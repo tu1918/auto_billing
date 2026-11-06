@@ -6,7 +6,7 @@
 
 **Architecture:** 证据层（`Op` 只追加 → `fold` 成 `Evidence`）与派生层（`derive(Evidence, config)` 纯函数算出 `LedgerView`）严格分离；写入全部经过 `LedgerSession` 单写者；M1 只用内存仓储，SQLite 与快照持久化留到 M2。
 
-**Tech Stack:** Flutter/Dart（M1 只用 Dart 部分）、`package:enough_convert`（GBK 解码）、`package:test`（经 `flutter test` 运行）。
+**Tech Stack:** Flutter/Dart（M1 只用 Dart 部分）、`package:enough_convert`（GBK 解码）、`package:crypto`（诊断包文件指纹）、`package:test`（经 `flutter test` 运行）。
 
 **Spec:** `docs/architecture.md`（分层与数据模型）、`docs/superpowers/specs/2026-11-06-auto-billing-design.md`（产品规则）
 
@@ -16,6 +16,7 @@
 - `lib/domain/` 与 `lib/ports/` 禁止 import：`package:flutter/*`、`drift`、`http`、`dart:io`、任何插件、任何 `lib/infra/*`。
 - Domain 不得调用 `DateTime.now()`、`Random()`；时间与 ID 由 `Clock` / `IdGen` 注入。
 - 解析时**一行都不许静默丢弃**：每行要么产出 `TxnDraft`，要么产出 `ParseIssue`。
+- 诊断包只装复现解析失败所需的最小信息，**生成时即脱敏**；导出前必须能原样预览，用户看过再决定发不发。卡号、验证码、对方姓名不得出现在包里。
 - 解析器一律带 `verified: false`（尚无真实样本）与列名指纹校验。
 - 业务阈值：合并窗口 10 分钟；配对窗口 10 分钟、还款类 2 小时；自动配对 ≥ 0.8，待确认 0.5–0.8，低于 0.5 不配对。
 - 坏行阈值：日常导入按比例 20%（分母为数据行）；首次回填按绝对条数 20 条，且需人工确认。
@@ -31,6 +32,7 @@
 3. **转账配对误伤**：同一天、同金额、不同账户的两笔独立消费（各 12 元）不能被自动配成转账，否则收支统计同时少两笔。
 4. **重复导入**：同一份账单导入两次；两份账单时间段重叠且有同一笔。期望：不产生重复流水，且报告如实说明合并了什么。
 5. **格式漂移**：GBK/UTF-8、BOM、前置说明行、列顺序变化、缺列。期望：报出「格式已变」并保留可读的列名差异，绝不半途写入错账。
+6. **诊断包脱敏**：导出包里不得出现完整卡号、验证码、对方姓名；但金额与时间必须保留，否则这个包就失去了诊断价值。
 
 ---
 
@@ -64,6 +66,7 @@ lib/
   application/usecases/import_bill.dart
   application/usecases/ingest_capture.dart
   application/views/import_report.dart
+  application/diagnostics/diagnostic_bundle.dart  # 诊断包 DTO 与装配（纯函数）
   infra/store/memory_store.dart       # 内存实现
   infra/text/text_decoder.dart        # 编码探测（UTF-8 / GBK / BOM）
   bin/ledger.dart                     # CLI 验收入口
@@ -1034,6 +1037,154 @@ git commit -m "feat(cli): 导入与摘要的命令行验收入口"
 
 ---
 
+### Task 17: 解析失败诊断包
+
+**Files:**
+- Create: `lib/domain/rules/mask.dart`、`lib/application/diagnostics/diagnostic_bundle.dart`、`test/fixtures/wechat_bad_row.csv`
+- Modify: `lib/domain/parser/csv_result.dart`（`ParseFormatException` 带实际表头）、`lib/domain/parser/wechat_csv.dart`、`lib/domain/parser/alipay_csv.dart`、`lib/application/views/import_report.dart`、`lib/application/usecases/import_bill.dart`、`lib/application/session/ledger_session.dart`、`bin/ledger.dart`
+- Test: `test/domain/mask_test.dart`、`test/application/diagnostics_test.dart`、`test/cli/ledger_cli_test.dart`
+
+**Interfaces:**
+- Consumes: `ParseIssue`、`ParseFormatException`、`CsvParseResult`、`ImportBillUseCase`。
+- Produces:
+  - `String maskDigits(String text)`：连续 ≥ 6 位数字保留后 4 位，其余打 `*`。
+  - `String maskSecrets(String text)`：先把 `验证码|动态码|校验码` 后 4–8 位数字整段打码，再套 `maskDigits`。
+  - `String maskCsvLine(String line, List<String> header)`：先 `maskSecrets`，再按表头把 `交易对方`、`对方账号`、`付款方`、`收款方`、`备注` 五列的单元格裁成「首字 + 若干个 `*`」；表头为空时只做 `maskSecrets`。
+  - `ParseFormatException` 增加 `final List<String> actualColumns`（默认 `const []`），两个解析器抛异常时传入已切出的表头。
+  - `const diagnosticFormatVersion = 'diag-1'`
+  - `final class DiagnosticSample { const DiagnosticSample({required int rowIndex, required String text}); Map<String, Object?> toJson(); }`
+  - `final class DiagnosticBundle { final String format; final DateTime generatedAt; final String batchId; final String source; final int parserVersion; final String? fileName; final String fileSha256; final int fileBytes; final int rows; final int badRows; final bool rejected; final String? rejectionReason; final bool formatUnverified; final List<String> missingColumns; final List<String> seenColumns; final List<DiagnosticSample> samples; final int samplesOmitted; Map<String, Object?> toJson(); String toPrettyJson(); }`
+  - `DiagnosticBundle? buildParseFailureBundle({required String text, required BillSource source, required String batchId, required DateTime generatedAt, required String fileSha256, required int fileBytes, required String? fileName, required int rows, required List<ParseIssue> issues, required bool rejected, required String? rejectionReason, required bool formatUnverified, List<String> missingColumns = const [], List<String> seenColumns = const []})`：`issues` 为空且未拒绝时返回 `null`。
+  - `ImportReport.diagnostics`（`DiagnosticBundle?`）；`ImportBillUseCase.call` 增加 `String? fileName`。
+  - `LedgerSession.now`（`DateTime get now => _clock.now()`），诊断包时间戳只能从注入的 Clock 来。
+
+- [ ] **Step 1: 造坏行 fixture 并写 mask 失败测试**
+
+`test/fixtures/wechat_bad_row.csv`：10 行前言 + 第 11 行表头（列名同 `wechat_sample.csv`）+ 第 12–16 行五条数据，不留空行。前四行正常；第 16 行金额为 `--`（坏行），`交易对方` 为 `张三`，`支付方式` 为 `招商银行储蓄卡(6222021234567890123)`（19 位），`备注` 为 `验证码123456`。坏行固定在第 16 行，比例为 1/5 = 20%，不超过日常阈值，因此走「接受但带 issue」这条路径，而不是整批拒绝。
+
+```dart
+test('卡号只留后四位', () {
+  expect(maskDigits('账号6222021234567890123'), '账号${'*' * 15}0123');
+});
+
+test('验证码整段打码，不保留后四位', () {
+  expect(maskSecrets('验证码123456，5分钟内有效'), '验证码******，5分钟内有效');
+});
+
+test('按列遮蔽对方姓名与卡号，金额与时间保留', () {
+  const header = ['交易时间','交易类型','交易对方','商品','收/支','金额(元)','支付方式','当前状态','交易单号','商户单号','备注'];
+  final masked = maskCsvLine(
+      '2026-11-05 12:00:00,转账,张三,借款,收入,200.00,招商银行储蓄卡(6222021234567890123),已收款,4200001234567892,,', header);
+  expect(masked, contains('张*'));
+  expect(masked, contains('200.00'));
+  expect(masked, isNot(contains('6222021234567890123')));
+  expect(masked, isNot(contains('4200001234567892')));
+});
+```
+
+- [ ] **Step 2: 运行确认失败，然后实现 mask**
+
+Run: `flutter test test/domain/mask_test.dart`
+Expected: FAIL，`maskDigits isn't defined`。
+
+实现顺序固定为「先整段打码验证码 → 再按列遮蔽 → 最后 `maskDigits`」，保证单元格遮蔽不会把已经打码的 `*` 又切碎。`maskDigits` 用 `RegExp(r'\d{6,}')` + `replaceAllMapped`，全程字符串拼接，不引入依赖。完成后 `flutter test test/domain/mask_test.dart` → 3 pass。
+
+- [ ] **Step 3: 写诊断包与用例接入的失败测试**
+
+```dart
+test('坏行原文进包，卡号与验证码已遮蔽', () {
+  final bundle = buildParseFailureBundle(
+    text: File('test/fixtures/wechat_bad_row.csv').readAsStringSync(),
+    source: BillSource.wechatCsv,
+    batchId: 'batch:x',
+    generatedAt: DateTime(2026, 11, 6, 13),
+    fileSha256: 'deadbeef',
+    fileBytes: 256,
+    fileName: 'wechat_bad_row.csv',
+    rows: 5,
+    issues: const [ParseIssue(rowIndex: 16, field: '金额(元)', message: '金额无法解析')],
+    rejected: false,
+    rejectionReason: null,
+    formatUnverified: false,
+    seenColumns: const ['交易时间', '交易对方', '金额(元)', '支付方式'],
+  )!;
+  final json = bundle.toPrettyJson();
+  expect(bundle.format, 'diag-1');
+  expect(bundle.samples.single.rowIndex, 16);
+  expect(json, contains('2026-11-05'));                  // 时间留着才定位得到那一行
+  expect(json, isNot(contains('6222021234567890123')));
+  expect(json, isNot(contains('123456')));
+});
+
+test('坏行超过 5 条只带前 5 条并计数', () {
+  final issues = [for (var i = 1; i <= 7; i++) ParseIssue(rowIndex: i, field: '金额(元)', message: '坏')];
+  final b = buildParseFailureBundle(text: 'a\nb\nc\nd\ne\nf\ng\n', issues: issues, …)!;
+  expect(b.samples, hasLength(5));
+  expect(b.samplesOmitted, 2);
+});
+
+test('格式漂移时报告带诊断包，含实际表头与缺失列', () async {
+  final r = await useCase(bytes: wrongHeaderFixture, …);
+  expect(r.diagnostics, isNotNull);
+  expect(r.diagnostics!.missingColumns, contains('交易单号'));
+  expect(r.diagnostics!.seenColumns, isNotEmpty);
+  expect(r.diagnostics!.formatUnverified, isTrue);
+});
+
+test('干净导入不产出诊断包', () async {
+  final r = await useCase(bytes: wechatFixture, …);
+  expect(r.diagnostics, isNull);
+});
+```
+
+- [ ] **Step 4: 运行确认失败，然后实现诊断包并接入导入用例**
+
+Run: `flutter test test/application/diagnostics_test.dart`
+Expected: FAIL，`buildParseFailureBundle isn't defined`。
+
+装配规则（`buildParseFailureBundle` 内，纯函数）：按 `ParseIssue.rowIndex`（1-based 文件行）取原文行，同一行多个 issue 只取一次；按行号升序取前 5 条，每行 `maskCsvLine` 后截到 200 字符；`samplesOmitted = 行数 - samples.length`。`toJson` 里 `format` 固定 `diag-1`，时间输出 ISO8601，`fileSha256` 由调用方传入。
+
+`ImportBillUseCase.call` 流程改为：`pubspec.yaml` 已有 `crypto`，且 `call` 里已经算过一次 `sha256` 摘要，直接复用这个 `digest`，不重复计算；`fileName` 只保留文件名（CLI 传 `File(path).uri.pathSegments.last`，**不传完整路径**）；表头不匹配（`formatUnverified`）、坏行超阈值、有坏行但被接受，这三种情况都把 `text` 与 `issues` 交给 `buildParseFailureBundle`，结果塞进 `ImportReport.diagnostics`；没有坏行且未拒绝时为 `null`。
+
+`wechat_csv.dart` / `alipay_csv.dart` 抛 `ParseFormatException` 时补传 `actualColumns: columns`；`_reject` 增加 `DiagnosticBundle? diagnostics` 参数原样透传。
+
+- [ ] **Step 5: 运行确认通过，接 CLI 导出与预览**
+
+Run: `flutter test test/application/diagnostics_test.dart test/domain/mask_test.dart`
+Expected: 7 pass。
+
+`bin/ledger.dart` / `lib/app/cli.dart`（`_import`）新增 `--diagnostics <路径>` 与 `--diagnostics -`：
+
+- `-` → 把 `report.diagnostics!.toPrettyJson()` 直接打到输出，不写文件（导出前预览）；
+- 路径 → 写 UTF-8 文件并打印 `诊断包已写入：<路径>`；
+- 没有诊断包时打印 `本次没有可导出的诊断包（没有解析失败）`；
+- 未带该参数但存在诊断包时，追加一行 `有 N 行没进来。诊断包已生成：--diagnostics -（预览）或 --diagnostics <文件>`。
+
+```dart
+test('--diagnostics - 输出脱敏预览', () async {
+  final out = await runCli(['import', 'test/fixtures/wechat_bad_row.csv', '--source', 'wechat',
+      '--start', '2026-10-01', '--end', '2026-11-30', '--diagnostics', '-']);
+  expect(out, contains('"format": "diag-1"'));
+  expect(out, contains('"badRows": 1'));
+  expect(out, isNot(contains('6222021234567890123')));
+});
+```
+
+- [ ] **Step 6: 全量回归并提交**
+
+Run: `flutter test`
+Expected: 全部通过（含 boundary，`mask.dart` 只依赖 `dart:core`）。
+
+```bash
+git add lib/domain/rules/mask.dart lib/application/diagnostics lib/application/views/import_report.dart \
+  lib/application/usecases/import_bill.dart lib/domain/parser lib/app/cli.dart bin test
+git commit -m "feat(app): 解析失败诊断包与脱敏导出"
+```
+
+**边界说明：** M1 只有 CSV 导入这一条失败路径，诊断包也只覆盖它；短信与通知的失败行要等 M3 采集侧有入口后复用同一份 `mask` 与 `DiagnosticBundle`，不另起一套格式。
+
+---
+
 ## Self-Review
 
 **Spec coverage**
@@ -1054,12 +1205,20 @@ git commit -m "feat(cli): 导入与摘要的命令行验收入口"
 | 导入幂等、阈值、报告来自实际结果、格式校验 | T14 |
 | 漏笔与余额差 | T15 |
 | 命令行验收 | T16 |
+| 解析失败诊断包、脱敏、导出前预览 | T17 |
 | 分层守卫 | T1 |
 
 **Step scan**：每个实现步骤都给了文件、签名与判定依据；没有「处理边界情况」「补测试」这类不决定任何事的行。T14 的 `ImportReport` 字段与 T13 的 `AppendOutcome` 在类型上对齐。
 
 **Type consistency**：`Direction`、`TxnStatus`、`FlowHint`、`AccountType` 在 T3 定义，T5/T6/T7/T8 只引用不重定义；`DerivationConfig` 在 T5 定义、T7 使用；`CsvParseResult` 在 T9 定义、T10/T11/T12 复用（T12 额外带 `balanceCents`，已在 T12 接口块注明）。
 
-**Review Focus 落点**：金额边界 → T2；跨年跨月 → T12、T5；配对误伤 → T7；重复导入 → T14；格式漂移 → T9、T10、T14。
+**Review Focus 落点**：金额边界 → T2；跨年跨月 → T12、T5；配对误伤 → T7；重复导入 → T14；格式漂移 → T9、T10、T14；诊断包脱敏 → T17。
 
-**已知缺口（M1 明确不做）**：快照持久化与启动校验、SQLite 迁移、加密、UI、采集、IMAP、备份。这些在 architecture §5–§11 有设计，留给 M2–M5。
+**已知缺口（M1 明确不做）**：快照持久化与启动校验、SQLite 迁移、加密、UI、采集、IMAP、备份、`Diagnostics.log` 与日志轮转。这些在 architecture §5–§11 有设计，留给 M2–M5。T17 只交付诊断包的**内容与脱敏**，落盘方式在 CLI 里是临时实现，M2 换成 `Diagnostics.exportBundle()`。
+
+**后续里程碑待办（不属于 M1 交付，但不许再漏）**
+
+| 待办 | 里程碑 | 内容 | 为什么不能拖 |
+|---|---|---|---|
+| D1 采集侧诊断快照 | M3 | 机型、ROM、系统版本、App 版本、通知使用权/监听权限状态、电池优化与自启动白名单、最后一次成功捕获时间、各通道（短信/通知）最近失败原因 | 这一半的故障是「根本没收到数据」，不是解析失败；没有这些字段，用户只能描述「它就是不行」，远程无法定位 |
+| D2 `Diagnostics` 端口落地 | M2 | `log()` 落本地环形日志、`exportBundle()` 打包 T17 的 bundle 与最近日志、保留期与体积上限 | M1 的 CLI 直接写文件只是验收通道；真实设备上需要权限、路径与清理策略 |

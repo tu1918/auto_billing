@@ -6,6 +6,7 @@ import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/import_bill.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
+import 'package:flowledger/infra/text/text_decoder.dart';
 
 final t0 = DateTime(2026, 11, 5, 12, 0);
 
@@ -38,7 +39,11 @@ String makeCsv({required int total, required int bad}) {
 }
 
 ImportBillUseCase useCaseFor(LedgerSession session, {bool firstRun = false}) =>
-    ImportBillUseCase(session: session, firstRun: firstRun);
+    ImportBillUseCase(
+        session: session,
+        decode: decodeCsvBytes,
+        firstRun: firstRun,
+      );
 
 LedgerSession newSession() => LedgerSession(
       store: MemoryStore(),

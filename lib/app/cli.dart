@@ -5,6 +5,7 @@ import '../application/usecases/import_bill.dart';
 import '../core/clock.dart';
 import '../core/money.dart';
 import '../infra/store/memory_store.dart';
+import '../infra/text/text_decoder.dart';
 
 const _usage = '用法：\n'
     '  ledger import <文件> --source wechat|alipay --start yyyy-MM-dd --end yyyy-MM-dd [--first-run]\n'
@@ -53,12 +54,14 @@ Future<String> _import(List<String> args) async {
   final start = DateTime.tryParse(flags['start'] ?? '');
   final end = DateTime.tryParse(flags['end'] ?? '');
   if (start == null || end == null) return _usage;
+  if (start.isAfter(end)) return '起始日期晚于结束日期';
 
   final file = File(path);
   if (!file.existsSync()) return '找不到文件：$path';
 
   final report = await ImportBillUseCase(
     session: _ledger,
+    decode: decodeCsvBytes,
     firstRun: flags['first-run'] == 'true',
   )(
     bytes: file.readAsBytesSync(),
@@ -75,6 +78,9 @@ Future<String> _import(List<String> args) async {
   if (report.rejected) {
     lines.add('整批被拒：${report.rejectionReason}');
   }
+  if (report.formatUnverified) {
+    lines.add('注意：解析规则尚未与真实导出样本核对，列名可能有偏差');
+  }
   for (final issue in report.issueList) {
     lines.add('  第 ${issue.rowIndex} 行 ${issue.field}：${issue.message}');
   }
@@ -83,7 +89,9 @@ Future<String> _import(List<String> args) async {
 
 String _summary() {
   final view = _ledger.view;
-  if (view.txns.isEmpty) return '还没有流水';
+  if (view.txns.isEmpty) {
+    return '还没有流水（M2 接入持久化之前，CLI 的账本只在单次进程内存在）';
+  }
 
   final latest = view.txns.last.occurredAt;
   final month = DateTime(latest.year, latest.month);

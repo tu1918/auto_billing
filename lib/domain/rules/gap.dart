@@ -1,28 +1,30 @@
 import '../model/ledger_view.dart';
 import '../model/op.dart';
 
+/// 一条对账用的银行存款余额快照，以及同刻的推算余额。
+typedef SmsBalanceCheck = ({
+  int smsCents,
+  int derivedCents,
+  DateTime at,
+});
+
 /// 只报两种能判定的缺口：银行余额对不上，以及账单覆盖区间里整天没有流水。
 List<Gap> detectGaps({
   required List<Txn> txns,
-  required Map<String, int> balances,
-  required Map<String, ({int cents, DateTime at})> smsBalances,
+  required Map<String, SmsBalanceCheck> smsChecks,
   required List<ImportBatchRecorded> batches,
 }) {
   final gaps = <Gap>[];
 
-  for (final entry in smsBalances.entries) {
-    final derived = balances[entry.key];
-    if (derived == null || derived == entry.value.cents) continue;
+  for (final entry in smsChecks.entries) {
+    final check = entry.value;
+    if (check.derivedCents == check.smsCents) continue;
     gaps.add(
       Gap(
         accountId: entry.key,
-        day: DateTime(
-          entry.value.at.year,
-          entry.value.at.month,
-          entry.value.at.day,
-        ),
+        day: DateTime(check.at.year, check.at.month, check.at.day),
         kind: GapKind.balanceMismatch,
-        message: '短信余额 ${entry.value.cents} 分与推算余额 $derived 分不一致',
+        message: '短信余额 ${check.smsCents} 分与推算余额 ${check.derivedCents} 分不一致',
       ),
     );
   }

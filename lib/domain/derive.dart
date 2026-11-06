@@ -53,14 +53,31 @@ LedgerView derive(
   Evidence evidence, [
   DerivationConfig config = const DerivationConfig(),
 ]) {
-  final claims = <String, AccountClaimed>{};
+  final rawClaims = <String, AccountClaimed>{};
   final merges = <String, String>{};
+  final deleted = <String>{};
+  final corrections = <String, Map<String, Object?>>{};
+  final confirmedGroups = <List<String>>[];
+  final rejectedId = <String>{};
+  final adjustments = <AdjustmentAdded>[];
+
   for (final decision in evidence.decisions) {
     switch (decision) {
       case AccountClaimed():
-        claims[decision.accountId] = decision;
+        rawClaims[decision.accountId] = decision;
       case AccountMerged():
         merges[decision.fromAccountId] = decision.intoAccountId;
+      case TxnDeleted():
+        deleted.add(decision.txnId);
+      case FieldLocked():
+        corrections.putIfAbsent(decision.txnId, () => {})[decision.field] =
+            decision.value;
+      case TransferConfirmed():
+        confirmedGroups.add(decision.txnIds);
+      case TransferRejected():
+        rejectedId.addAll(decision.txnIds);
+      case AdjustmentAdded():
+        adjustments.add(decision);
       default:
         break;
     }
@@ -74,6 +91,11 @@ LedgerView derive(
     }
     return current;
   }
+
+  /// 认领跟着逻辑实体走：合并之后仍然认得出来。
+  final claims = <String, AccountClaimed>{
+    for (final entry in rawClaims.entries) resolve(entry.key): entry.value,
+  };
 
   final accounts = <String, Account>{};
   final rawTxns = <Txn>[];
@@ -125,40 +147,100 @@ LedgerView derive(
 
   final merged = mergeTxns(rawTxns, window: config.mergeWindow).txns;
   final classified = merged
+      .where((txn) => !deleted.contains(txn.id))
       .map((txn) => txn.copyWith(flow: explicitFlows[txn.id] ?? classify(txn)))
       .toList();
-  final pairing = pairTransfers(classified, config);
+
+  final pairing = pairTransfers(
+    classified.where((txn) => !rejectedId.contains(txn.id)).toList(),
+    config,
+  );
+
+  final groups = <TransferGroup>[...pairing.groups];
+  for (final ids in confirmedGroups) {
+    final sorted = [...ids]..sort();
+    groups.add(
+      TransferGroup(id: sorted.first, txnIds: sorted, confidence: 1.0),
+    );
+  }
 
   final groupByTxn = <String, TransferGroup>{};
-  for (final group in pairing.groups) {
+  for (final group in groups) {
     for (final id in group.txnIds) {
       groupByTxn[id] = group;
     }
   }
 
+  Txn withCorrections(Txn txn) {
+    final patch = corrections[txn.id];
+    if (patch == null) return txn;
+    return Txn(
+      id: txn.id,
+      accountId: txn.accountId,
+      occurredAt: txn.occurredAt,
+      amountCents: txn.amountCents,
+      direction: txn.direction,
+      counterparty: patch['counterparty'] as String? ?? txn.counterparty,
+      description: patch['description'] as String? ?? txn.description,
+      externalId: txn.externalId,
+      status: txn.status,
+      flow: txn.flow,
+      sources: txn.sources,
+      groupId: txn.groupId,
+      rawId: txn.rawId,
+      rowIndex: txn.rowIndex,
+    );
+  }
+
   final txns = classified
       .map((txn) {
         final group = groupByTxn[txn.id];
-        if (group == null) return txn;
-        return txn.copyWith(groupId: group.id, flow: FlowKind.transfer);
+        final grouped = group == null
+            ? txn
+            : txn.copyWith(groupId: group.id, flow: FlowKind.transfer);
+        return withCorrections(grouped);
       })
-      .toList()
-    ..sort((a, b) {
-      final byTime = a.occurredAt.compareTo(b.occurredAt);
-      return byTime != 0 ? byTime : a.id.compareTo(b.id);
-    });
+      .toList();
 
-  /// 银行短信自带的余额，用来和推算余额对账。
-  final smsBalances = <String, ({int cents, DateTime at})>{};
-  for (final entry in evidence.parsedByRaw.entries) {
-    final raw = evidence.raws[entry.key];
-    final balanceText = raw?.meta['balance'];
-    if (balanceText == null || entry.value.drafts.isEmpty) continue;
-    final cents = Money.tryParse(balanceText)?.cents;
-    if (cents == null) continue;
-    final accountId = resolve(accountIdOf(entry.value.drafts.first.accountHint));
-    smsBalances[accountId] = (cents: cents, at: raw!.recordedAt);
+  for (final adjustment in adjustments) {
+    final accountId = resolve(adjustment.accountId);
+    accounts.putIfAbsent(
+      accountId,
+      () => Account(
+        id: accountId,
+        displayName: adjustment.accountId.replaceFirst('acct:', ''),
+        type: accountTypeOf(adjustment.accountId),
+        claimed: true,
+        openingBalanceCents: 0,
+        countsAsAsset: true,
+      ),
+    );
+    txns.add(
+      Txn(
+        id: 'adj:${adjustment.id}',
+        accountId: accountId,
+        occurredAt: adjustment.occurredAt,
+        amountCents: adjustment.amountCents.abs(),
+        direction: adjustment.amountCents >= 0
+            ? Direction.inflow
+            : Direction.outflow,
+        counterparty: '',
+        description: adjustment.note,
+        externalId: null,
+        status: TxnStatus.ok,
+        flow: FlowKind.adjustment,
+        sources: const {TxnSource.manual},
+        groupId: null,
+        rawId: '',
+        rowIndex: 0,
+      ),
+    );
   }
+
+  txns.sort((a, b) {
+    final byTime = a.occurredAt.compareTo(b.occurredAt);
+    return byTime != 0 ? byTime : a.id.compareTo(b.id);
+  });
 
   const investedFlows = {
     FlowKind.transfer,
@@ -166,23 +248,57 @@ LedgerView derive(
     FlowKind.investmentOut,
   };
 
+  int signedDelta(Iterable<Txn> items) => items
+      .where((txn) => !txn.isClosed)
+      .fold<int>(
+        0,
+        (sum, txn) => sum +
+            (txn.direction == Direction.inflow
+                ? txn.amountCents
+                : -txn.amountCents),
+      );
+
   final balances = <String, int>{};
   final netInvested = <String, int>{};
   for (final account in accounts.values) {
     final mine = txns.where((txn) => txn.accountId == account.id);
-    int delta(Iterable<Txn> items) => items.fold<int>(
-          0,
-          (sum, txn) => sum +
-              (txn.direction == Direction.inflow
-                  ? txn.amountCents
-                  : -txn.amountCents),
-        );
     if (account.isInvestment) {
       netInvested[account.id] = account.openingBalanceCents +
-          delta(mine.where((txn) => investedFlows.contains(txn.flow)));
+          signedDelta(mine.where((txn) => investedFlows.contains(txn.flow)));
     } else {
-      balances[account.id] = account.openingBalanceCents + delta(mine);
+      balances[account.id] = account.openingBalanceCents + signedDelta(mine);
     }
+  }
+
+  /// 同一账户取时间最晚的那条余额短信，并与「那一刻」的推算余额比对。
+  final latestSms =
+      <String, ({int cents, DateTime at, String accountId})>{};
+  for (final entry in evidence.parsedByRaw.entries) {
+    final raw = evidence.raws[entry.key];
+    final balanceText = raw?.meta['balance'];
+    if (balanceText == null || entry.value.drafts.isEmpty) continue;
+    final cents = Money.tryParse(balanceText)?.cents;
+    if (cents == null) continue;
+    final accountId = resolve(accountIdOf(entry.value.drafts.first.accountHint));
+    final at = raw!.recordedAt;
+    final current = latestSms[accountId];
+    if (current == null || at.isAfter(current.at)) {
+      latestSms[accountId] = (cents: cents, at: at, accountId: accountId);
+    }
+  }
+
+  final smsChecks = <String, SmsBalanceCheck>{};
+  for (final entry in latestSms.entries) {
+    final snapshot = entry.value;
+    final account = accounts[snapshot.accountId];
+    if (account == null) continue;
+    final upTo = txns.where((txn) =>
+        txn.accountId == account.id && !txn.occurredAt.isAfter(snapshot.at));
+    smsChecks[entry.key] = (
+      smsCents: snapshot.cents,
+      derivedCents: account.openingBalanceCents + signedDelta(upTo),
+      at: snapshot.at,
+    );
   }
 
   final pending = <PendingItem>[
@@ -200,7 +316,14 @@ LedgerView derive(
           txnId: null,
           message: '原始记录 $rawId 尚未解析',
         ),
-    ...pairing.pending,
+    for (final parsed in evidence.parsedByRaw.values)
+      for (final issue in parsed.issues)
+        PendingItem(
+          kind: PendingKind.parseIssue,
+          txnId: null,
+          message: '第 ${issue.rowIndex} 行 ${issue.field}：${issue.message}',
+        ),
+    ...pairing.pending.where((item) => !rejectedId.contains(item.txnId)),
   ];
 
   final accountList = accounts.values.toList()
@@ -209,12 +332,11 @@ LedgerView derive(
   return LedgerView(
     accounts: accountList,
     txns: txns,
-    groups: pairing.groups,
+    groups: groups,
     pending: pending,
     gaps: detectGaps(
       txns: txns,
-      balances: balances,
-      smsBalances: smsBalances,
+      smsChecks: smsChecks,
       batches: evidence.batches,
     ),
     balancesCents: balances,

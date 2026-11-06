@@ -53,6 +53,7 @@ PairingResult pairTransfers(List<Txn> txns, DerivationConfig config) {
     if (outs.isEmpty || ins.isEmpty) continue;
     for (final out in outs) {
       for (final incoming in ins) {
+        if (out.accountId == incoming.accountId) continue;
         final keyword = _hasKeyword(out) || _hasKeyword(incoming);
         final window = keyword ? config.repayWindow : config.pairWindow;
         final delta = incoming.occurredAt.difference(out.occurredAt).abs();
@@ -92,6 +93,9 @@ PairingResult pairTransfers(List<Txn> txns, DerivationConfig config) {
       score = score < config.pendingThreshold ? score : config.pendingThreshold;
     } else if (candidate.keyword && score < 0.9) {
       score = 0.9;
+    } else if (!candidate.keyword) {
+      // 没有任何「自己转给自己」的动词，只是金额与时间巧合：一律待确认。
+      score = score < config.pendingThreshold ? score : config.pendingThreshold;
     }
 
     if (used.contains(candidate.outflow.id) ||

@@ -73,6 +73,11 @@ final class Txn {
 
   bool get isRefunded => status == TxnStatus.refunded;
 
+  bool get isClosed => status == TxnStatus.closed;
+
+  /// 既不是退款也不是关闭：这笔钱真的动过。
+  bool get isEffective => !isRefunded && !isClosed;
+
   Txn copyWith({FlowKind? flow, String? groupId, Set<TxnSource>? sources}) => Txn(
         id: id,
         accountId: accountId,
@@ -168,14 +173,14 @@ final class LedgerView {
   int incomeCents(DateTime month) => txns
       .where((txn) =>
           txn.flow == FlowKind.income &&
-          !txn.isRefunded &&
+          txn.isEffective &&
           _inMonth(txn.occurredAt, month))
       .fold(0, (sum, txn) => sum + txn.amountCents);
 
   int expenseCents(DateTime month) => txns
       .where((txn) =>
           txn.flow == FlowKind.expense &&
-          !txn.isRefunded &&
+          txn.isEffective &&
           _inMonth(txn.occurredAt, month))
       .fold(0, (sum, txn) => sum + txn.amountCents);
 }

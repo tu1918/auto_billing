@@ -56,10 +56,10 @@ CsvParseResult parseWechatCsv(String text) {
 
   for (var i = headerIndex + 1; i < lines.length; i++) {
     final line = lines[i].trim();
-    if (line.isEmpty) continue;
+    if (isFooterLine(line)) continue;
     final rowNumber = i + 1;
     final fields = splitCsvLine(line);
-    if (fields.length <= amountAt) {
+    if (fields.length < columns.length) {
       issues.add(ParseIssue(
         rowIndex: rowNumber,
         field: '行',

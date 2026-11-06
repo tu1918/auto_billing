@@ -6,6 +6,7 @@ final class CsvParseResult {
     this.issues = const [],
     this.headerColumns = const [],
     this.balanceCents,
+    this.verified = false,
   });
 
   final List<TxnDraft> drafts;
@@ -14,6 +15,9 @@ final class CsvParseResult {
 
   /// 只有银行短信带余额。
   final int? balanceCents;
+
+  /// 列名是否已与真实导出样本核对过。M1 全部为 false。
+  final bool verified;
 }
 
 final class ParseFormatException implements Exception {
@@ -23,7 +27,17 @@ final class ParseFormatException implements Exception {
   final List<String> missingColumns;
 
   @override
-  String toString() => 'ParseFormatException: $message（缺失列：${missingColumns.join('、')}）';
+  String toString() =>
+      'ParseFormatException: $message（缺失列：${missingColumns.join('、')}）';
+}
+
+/// 账单尾部的分隔线与导出信息不是数据行。
+bool isFooterLine(String line) {
+  final text = line.trim();
+  if (text.isEmpty) return true;
+  if (RegExp(r'^-{3,}').hasMatch(text)) return true;
+  if (text.startsWith('导出时间')) return true;
+  return false;
 }
 
 /// 账单 CSV 的字段可能含逗号，按双引号规则切分。
