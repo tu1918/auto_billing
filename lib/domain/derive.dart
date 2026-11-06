@@ -76,6 +76,9 @@ LedgerView derive(
   final accounts = <String, Account>{};
   final rawTxns = <Txn>[];
 
+  /// 账单里的显式标记（如支付宝「不计收支」）优先于关键词推断。
+  final explicitFlows = <String, FlowKind>{};
+
   for (final entry in evidence.parsedByRaw.entries) {
     final source = evidence.raws[entry.key] == null
         ? TxnSource.csv
@@ -93,9 +96,13 @@ LedgerView derive(
           countsAsAsset: claim != null && claim.type != AccountType.other,
         );
       });
+      final txnId = 'txn:${entry.key}:${draft.rowIndex}';
+      if (draft.flowHint != FlowHint.none) {
+        explicitFlows[txnId] = flowKindOf(draft);
+      }
       rawTxns.add(
         Txn(
-          id: 'txn:${entry.key}:${draft.rowIndex}',
+          id: txnId,
           accountId: accountId,
           occurredAt: draft.occurredAt,
           amountCents: draft.amountCents,
@@ -115,8 +122,10 @@ LedgerView derive(
   }
 
   final merged = mergeTxns(rawTxns, window: config.mergeWindow).txns;
-  final classified =
-      merged.map((txn) => txn.copyWith(flow: classify(txn))).toList();
+  final classified = merged
+      .map((txn) =>
+          txn.copyWith(flow: explicitFlows[txn.id] ?? classify(txn)))
+      .toList();
   final pairing = pairTransfers(classified, config);
 
   final groupByTxn = <String, TransferGroup>{};

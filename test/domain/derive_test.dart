@@ -15,6 +15,7 @@ TxnDraft draft({
   FlowHint hint = FlowHint.none,
   String description = '矿泉水',
   DateTime? at,
+  int row = 0,
 }) =>
     TxnDraft(
       accountHint: account,
@@ -26,7 +27,7 @@ TxnDraft draft({
       externalId: null,
       status: TxnStatus.ok,
       flowHint: hint,
-      rowIndex: 0,
+      rowIndex: row,
     );
 
 Evidence evidenceWith(List<TxnDraft> drafts) => fold([
@@ -55,9 +56,14 @@ void main() {
 
   test('D-02 收支只统计 income/expense', () {
     final view = derive(evidenceWith([
-      draft(amount: 1200, direction: Direction.outflow),
-      draft(amount: 500, direction: Direction.inflow),
-      draft(amount: 999, direction: Direction.outflow, hint: FlowHint.transfer),
+      draft(amount: 1200, direction: Direction.outflow, row: 0),
+      draft(amount: 500, direction: Direction.inflow, row: 1),
+      draft(
+        amount: 999,
+        direction: Direction.outflow,
+        hint: FlowHint.transfer,
+        row: 2,
+      ),
     ]));
     expect(view.expenseCents(DateTime(2026, 11)), 1200);
     expect(view.incomeCents(DateTime(2026, 11)), 500);
@@ -65,12 +71,12 @@ void main() {
 
   test('D-03 派生与证据顺序无关', () {
     final evidence = evidenceWith([
-      draft(amount: 1200),
-      draft(amount: 500, direction: Direction.inflow),
+      draft(amount: 1200, row: 0),
+      draft(amount: 500, direction: Direction.inflow, row: 1),
     ]);
     final reversed = evidenceWith([
-      draft(amount: 500, direction: Direction.inflow),
-      draft(amount: 1200),
+      draft(amount: 500, direction: Direction.inflow, row: 1),
+      draft(amount: 1200, row: 0),
     ]);
     final a = derive(evidence).txns.map((txn) => txn.id).toList();
     final b = derive(reversed).txns.map((txn) => txn.id).toList();
