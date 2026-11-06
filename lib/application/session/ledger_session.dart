@@ -15,11 +15,13 @@ final class LedgerTx {
     required this.evidence,
     required this.view,
     required this.base,
+    required this.deviceId,
   });
 
   final Evidence evidence;
   final LedgerView view;
   final int base;
+  final String deviceId;
   final List<Op Function(String id, DateTime now)> _builders = [];
 
   List<Op Function(String id, DateTime now)> get builders =>
@@ -81,7 +83,12 @@ final class LedgerSession {
     try {
       for (var attempt = 0; attempt < 2; attempt++) {
         final base = await _store.version();
-        final tx = LedgerTx(evidence: _evidence, view: _view, base: base);
+        final tx = LedgerTx(
+          evidence: _evidence,
+          view: _view,
+          base: base,
+          deviceId: _deviceId,
+        );
         final executed = await body(tx);
 
         final ops = tx.builders
