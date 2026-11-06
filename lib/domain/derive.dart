@@ -3,6 +3,7 @@ import 'model/draft.dart';
 import 'model/evidence.dart';
 import 'model/ledger_view.dart';
 import 'model/op.dart';
+import 'rules/classify.dart';
 import 'rules/dedupe.dart';
 import 'rules/pairing.dart';
 
@@ -114,7 +115,9 @@ LedgerView derive(
   }
 
   final merged = mergeTxns(rawTxns, window: config.mergeWindow).txns;
-  final pairing = pairTransfers(merged, config);
+  final classified =
+      merged.map((txn) => txn.copyWith(flow: classify(txn))).toList();
+  final pairing = pairTransfers(classified, config);
 
   final groupByTxn = <String, TransferGroup>{};
   for (final group in pairing.groups) {
@@ -123,7 +126,7 @@ LedgerView derive(
     }
   }
 
-  final txns = merged
+  final txns = classified
       .map((txn) {
         final group = groupByTxn[txn.id];
         if (group == null) return txn;
@@ -135,19 +138,28 @@ LedgerView derive(
       return byTime != 0 ? byTime : a.id.compareTo(b.id);
     });
 
+  const investedFlows = {
+    FlowKind.transfer,
+    FlowKind.investmentIn,
+    FlowKind.investmentOut,
+  };
+
   final balances = <String, int>{};
   final netInvested = <String, int>{};
   for (final account in accounts.values) {
     final mine = txns.where((txn) => txn.accountId == account.id);
-    final delta = mine.fold<int>(
-      0,
-      (sum, txn) =>
-          sum + (txn.direction == Direction.inflow ? txn.amountCents : -txn.amountCents),
-    );
+    int delta(Iterable<Txn> items) => items.fold<int>(
+          0,
+          (sum, txn) => sum +
+              (txn.direction == Direction.inflow
+                  ? txn.amountCents
+                  : -txn.amountCents),
+        );
     if (account.isInvestment) {
-      netInvested[account.id] = account.openingBalanceCents + delta;
+      netInvested[account.id] = account.openingBalanceCents +
+          delta(mine.where((txn) => investedFlows.contains(txn.flow)));
     } else {
-      balances[account.id] = account.openingBalanceCents + delta;
+      balances[account.id] = account.openingBalanceCents + delta(mine);
     }
   }
 
