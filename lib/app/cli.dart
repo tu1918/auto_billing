@@ -65,6 +65,7 @@ Future<String> _import(List<String> args) async {
     firstRun: flags['first-run'] == 'true',
   )(
     bytes: file.readAsBytesSync(),
+    fileName: file.uri.pathSegments.last,
     source: source,
     rangeStart: start,
     rangeEnd: end,
@@ -84,6 +85,24 @@ Future<String> _import(List<String> args) async {
   for (final issue in report.issueList) {
     lines.add('  第 ${issue.rowIndex} 行 ${issue.field}：${issue.message}');
   }
+
+  final diagnostics = report.diagnostics;
+  final target = flags['diagnostics'];
+  if (target == null) {
+    if (diagnostics != null) {
+      lines.add(
+        '有 ${report.issues} 行没进来。诊断包已生成：--diagnostics -（预览）或 --diagnostics <文件>',
+      );
+    }
+  } else if (diagnostics == null) {
+    lines.add('本次没有可导出的诊断包（没有解析失败）');
+  } else if (target == '-') {
+    lines.add(diagnostics.toPrettyJson());
+  } else {
+    File(target).writeAsStringSync(diagnostics.toPrettyJson());
+    lines.add('诊断包已写入：$target');
+  }
+
   return lines.join('\n');
 }
 

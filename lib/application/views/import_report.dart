@@ -1,4 +1,5 @@
 import '../../domain/model/draft.dart';
+import '../diagnostics/diagnostic_bundle.dart';
 
 final class ImportReport {
   const ImportReport({
@@ -11,6 +12,7 @@ final class ImportReport {
     required this.rejected,
     required this.rejectionReason,
     required this.formatUnverified,
+    this.diagnostics,
   });
 
   final String batchId;
@@ -22,4 +24,7 @@ final class ImportReport {
   final bool rejected;
   final String? rejectionReason;
   final bool formatUnverified;
+
+  /// 有行没进来时才有；内容已脱敏，可直接给用户预览。
+  final DiagnosticBundle? diagnostics;
 }

@@ -21,10 +21,17 @@ final class CsvParseResult {
 }
 
 final class ParseFormatException implements Exception {
-  const ParseFormatException(this.message, this.missingColumns);
+  const ParseFormatException(
+    this.message,
+    this.missingColumns, {
+    this.actualColumns = const [],
+  });
 
   final String message;
   final List<String> missingColumns;
+
+  /// 文件里实际切出来的表头，用来诊断「到底漂移成了什么样」。
+  final List<String> actualColumns;
 
   @override
   String toString() =>

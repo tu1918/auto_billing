@@ -37,7 +37,7 @@ CsvParseResult parseWechatCsv(String text) {
 
   final missing = _required.where((name) => !columns.contains(name)).toList();
   if (missing.isNotEmpty) {
-    throw ParseFormatException('微信账单列名与预期不符', missing);
+    throw ParseFormatException('微信账单列名与预期不符', missing, actualColumns: columns);
   }
 
   int indexOf(String name) => columns.indexOf(name);

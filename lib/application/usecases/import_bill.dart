@@ -1,14 +1,15 @@
-
 import 'package:crypto/crypto.dart';
 
 import '../../domain/model/draft.dart';
 import '../../domain/model/op.dart';
 import '../../domain/parser/csv_result.dart';
 import '../../domain/parser/registry.dart';
+import '../diagnostics/diagnostic_bundle.dart';
 import '../session/ledger_session.dart';
 import '../views/import_report.dart';
 
 export '../../domain/parser/registry.dart' show BillSource;
+export '../diagnostics/diagnostic_bundle.dart' show DiagnosticBundle;
 
 /// 坏行超过阈值就整批不写：宁可少一份账，也不能让一份错账污染账本。
 const _dailyBadRatioLimit = 0.2;
@@ -33,6 +34,7 @@ final class ImportBillUseCase {
     required BillSource source,
     required DateTime rangeStart,
     required DateTime rangeEnd,
+    String? fileName,
   }) async {
     final digest = sha256.convert(bytes).toString();
     final batchId = 'batch:${source.name}:$digest';
@@ -41,6 +43,19 @@ final class ImportBillUseCase {
     try {
       text = decode(bytes);
     } on FormatException {
+      final diagnostics = _bundle(
+        text: '',
+        source: source,
+        batchId: batchId,
+        fileSha256: digest,
+        fileBytes: bytes.length,
+        fileName: fileName,
+        rows: 0,
+        issues: const [],
+        rejected: true,
+        rejectionReason: '无法解码文件内容',
+        formatUnverified: true,
+      );
       return _reject(
         batchId: batchId,
         source: source,
@@ -50,6 +65,7 @@ final class ImportBillUseCase {
         formatUnverified: true,
         rows: 0,
         issueList: const [],
+        diagnostics: diagnostics,
       );
     }
 
@@ -57,15 +73,33 @@ final class ImportBillUseCase {
     try {
       parsed = parseBill(source, text);
     } on ParseFormatException catch (error) {
+      final lineCount =
+          text.split('\n').where((line) => line.trim().isNotEmpty).length;
+      final reason = '格式已变：缺少列 ${error.missingColumns.join('、')}';
       return _reject(
         batchId: batchId,
         source: source,
         rangeStart: rangeStart,
         rangeEnd: rangeEnd,
-        reason: '格式已变：缺少列 ${error.missingColumns.join('、')}',
+        reason: reason,
         formatUnverified: true,
-        rows: text.split('\n').where((line) => line.trim().isNotEmpty).length,
+        rows: lineCount,
         issueList: const [],
+        diagnostics: _bundle(
+          text: text,
+          source: source,
+          batchId: batchId,
+          fileSha256: digest,
+          fileBytes: bytes.length,
+          fileName: fileName,
+          rows: lineCount,
+          issues: const [],
+          rejected: true,
+          rejectionReason: reason,
+          formatUnverified: true,
+          missingColumns: error.missingColumns,
+          seenColumns: error.actualColumns,
+        ),
       );
     }
 
@@ -76,15 +110,30 @@ final class ImportBillUseCase {
         : rows > 0 && badRows / rows > _dailyBadRatioLimit;
 
     if (overLimit) {
+      final reason = '坏行 $badRows / $rows，超过阈值';
       return _reject(
         batchId: batchId,
         source: source,
         rangeStart: rangeStart,
         rangeEnd: rangeEnd,
-        reason: '坏行 $badRows / $rows，超过阈值',
+        reason: reason,
         formatUnverified: !parsed.verified,
         rows: rows,
         issueList: parsed.issues,
+        diagnostics: _bundle(
+          text: text,
+          source: source,
+          batchId: batchId,
+          fileSha256: digest,
+          fileBytes: bytes.length,
+          fileName: fileName,
+          rows: rows,
+          issues: parsed.issues,
+          rejected: true,
+          rejectionReason: reason,
+          formatUnverified: !parsed.verified,
+          seenColumns: parsed.headerColumns,
+        ),
       );
     }
 
@@ -163,8 +212,54 @@ final class ImportBillUseCase {
       rejected: false,
       rejectionReason: null,
       formatUnverified: !parsed.verified,
+      diagnostics: _bundle(
+        text: text,
+        source: source,
+        batchId: batchId,
+        fileSha256: digest,
+        fileBytes: bytes.length,
+        fileName: fileName,
+        rows: rows,
+        issues: parsed.issues,
+        rejected: false,
+        rejectionReason: null,
+        formatUnverified: !parsed.verified,
+        seenColumns: parsed.headerColumns,
+      ),
     );
   }
+
+  DiagnosticBundle? _bundle({
+    required String text,
+    required BillSource source,
+    required String batchId,
+    required String fileSha256,
+    required int fileBytes,
+    required String? fileName,
+    required int rows,
+    required List<ParseIssue> issues,
+    required bool rejected,
+    required String? rejectionReason,
+    required bool formatUnverified,
+    List<String> missingColumns = const [],
+    List<String> seenColumns = const [],
+  }) =>
+      buildParseFailureBundle(
+        text: text,
+        source: source,
+        batchId: batchId,
+        generatedAt: _session.now,
+        fileSha256: fileSha256,
+        fileBytes: fileBytes,
+        fileName: fileName,
+        rows: rows,
+        issues: issues,
+        rejected: rejected,
+        rejectionReason: rejectionReason,
+        formatUnverified: formatUnverified,
+        missingColumns: missingColumns,
+        seenColumns: seenColumns,
+      );
 
   Future<ImportReport> _reject({
     required String batchId,
@@ -175,6 +270,7 @@ final class ImportBillUseCase {
     required bool formatUnverified,
     required int rows,
     required List<ParseIssue> issueList,
+    required DiagnosticBundle? diagnostics,
   }) async {
     await _session.run((tx) async {
       tx.append(
@@ -205,6 +301,7 @@ final class ImportBillUseCase {
       rejected: true,
       rejectionReason: reason,
       formatUnverified: formatUnverified,
+      diagnostics: diagnostics,
     );
   }
 }

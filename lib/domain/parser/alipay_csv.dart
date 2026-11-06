@@ -47,7 +47,7 @@ CsvParseResult parseAlipayCsv(String text) {
 
   final missing = _required.where((name) => !columns.contains(name)).toList();
   if (missing.isNotEmpty) {
-    throw ParseFormatException('支付宝账单列名与预期不符', missing);
+    throw ParseFormatException('支付宝账单列名与预期不符', missing, actualColumns: columns);
   }
 
   int indexOf(String name) => columns.indexOf(name);
