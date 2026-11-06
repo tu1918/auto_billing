@@ -1,6 +1,7 @@
 # 流水账本 · 架构设计
 
 - 日期：2026-11-06
+- 版本：v1.1（v1 经独立评审后修订，处置见 §19）
 - 状态：待评审
 - 配套文档：`docs/superpowers/specs/2026-11-06-auto-billing-design.md`（讲做什么、为什么；本文讲怎么组织代码）
 
@@ -11,9 +12,9 @@
 这套分层要同时满足四件事，后面每条规则都是为了它们：
 
 1. **核心逻辑能被无痛验证。** 配对、合并、解析是这个产品的全部风险所在，必须能在不启动模拟器、不接数据库的情况下单测。
-2. **平台可替换。** 一期只有 Android，iOS 与小程序延后。延后不等于将来重构，所以平台能力（通知、短信、邮件、网盘）全部藏在接口后面，域名核心不认识 Android。
-3. **数据可追溯。** 每一笔流水都要能回答「你凭什么认为有这笔钱」。所以原始证据与用户决定都是源数据，账本是源数据的投影。
-4. **单人可维护。** 不拆 monorepo、不引框架、不做用不上的抽象。边界靠 lint 和一个守卫测试守住，而不是靠目录纪律的口头约定。
+2. **平台可替换。** 一期只有 Android，iOS 与小程序延后。延后不等于将来重构，所以平台能力全部藏在接口后面，领域核心不认识 Android。
+3. **证据可追溯。** 每一笔流水都要能回答「你凭什么认为有这笔钱」。
+4. **单人可维护。** 不拆 monorepo、不引框架、不做用不上的抽象。边界靠 lint 和一个守卫测试守住。
 
 ## 2. 分层
 
@@ -23,9 +24,9 @@
 ├──────────────────────────────────────────────────────────┤
 │  Presentation（Flutter Widget / 页面状态）                 │  只调 Use Case
 ├──────────────────────────────────────────────────────────┤
-│  Application（用例编排：导入、采集入库、校准、备份、恢复）    │  事务边界在这层
+│  Application（用例编排、LedgerSession、事务边界）           │  唯一写入口
 ├──────────────────────────────────────────────────────────┤
-│  Domain（实体、规则、解析器、投影器）                        │  纯 Dart，无 IO
+│  Domain（实体、规则、解析器、折叠、派生）                    │  纯 Dart，无 IO
 ├──────────────────────────────────────────────────────────┤
 │  Ports（仓储与外部能力接口）                                │  只声明，不实现
 ├──────────────────────────────────────────────────────────┤
@@ -33,236 +34,378 @@
 └──────────────────────────────────────────────────────────┘
 ```
 
-依赖方向只有一个：**外层依赖内层，内层不知道外层存在**。Domain 对 Presentation、Infrastructure、Flutter、Android 一无所知。
+依赖方向只有一个：**外层依赖内层，内层不知道外层存在**。
 
-### 2.1 Domain（核心域）
+### 2.1 Domain
 
 放什么：
 
 - 实体与值对象：`Account`、`Txn`、`TransferGroup`、`Money`（整数分）、`TxnSource`、`FlowKind`。
-- 规则（纯函数，无状态）：去重指纹、多来源合并、转账与理财配对、理财流水分类、漏笔检测。
-- 解析器：CSV / 通知 / 短信 → `TxnDraft`。解析器只依赖字符串与配置，不碰文件与网络。
-- 投影器：`LedgerState apply(LedgerState, Op)`，以及 `LedgerState replay(List<Op>)`。
+- 规则（纯函数）：去重指纹、多来源合并、转账与理财配对、理财分类、漏笔检测、脱敏。
+- 解析器：CSV / 通知 / 短信 → `TxnDraft`，只依赖字符串。
+- 折叠：`Evidence fold(List<Op>)`；派生：`LedgerView derive(Evidence, DerivationConfig)`。
 
 禁止：
 
 - `import 'package:flutter/*'`、`drift`、`http`、`dart:io`、任何插件。
-- 读时钟、取随机数、写日志——时间与 ID 必须从外部注入，否则规则不可复现。
-- 抛异常表达业务结果。解析问题、配对不确定都是**数据**，不是异常。
+- 读时钟、取随机数、写日志。时间与 ID 从外部注入，否则规则不可复现。
+- 用异常表达业务结果。解析问题、配对不确定都是**数据**。
 
-### 2.2 Ports（端口）
+### 2.2 Ports
 
-只有接口，没有实现，没有逻辑。所有与外界打交道的能力都在这里声明一次：
+只有接口，没有实现，没有逻辑。
 
 ```dart
 abstract interface class Clock { DateTime now(); }
-abstract interface class IdGen { String newId(); }
+abstract interface class IdGen { String newId(); }   // 时间有序（UUIDv7 一类）
 
-/// 源数据的唯一写入方：追加 op 并原子更新投影。
 abstract interface class LedgerStore {
-  Future<void> append(List<Op> ops);          // 单事务：op_log + 投影
-  Future<List<Op>> readOpsSince(OpCursor c);
-  Future<LedgerSnapshot> loadSnapshot();
+  Future<SnapshotHeader?> loadSnapshot();
+  Future<List<Op>> readOpsAfter(Seq cursor);
+  Future<AppendOutcome> append(List<Op> ops, {required Seq base}); // 单事务
+  Future<void> putSnapshot(SnapshotHeader header, List<int> payload);
 }
 
-abstract interface class CaptureSource {      // 通知 / 短信 / 邮件
-  Stream<RawEvent> events();
-  Future<void> start();
+abstract interface class CaptureSource {          // 通知 / 短信
+  Future<List<PendingCapture>> drain();           // 拉取未确认的原始事件
+  Future<void> ack(List<CaptureId> ids);          // 确认已落库
+  Stream<CapabilityStatus> status();              // 为什么不工作，要能说清
+  Future<void> start(FilterConfig filter);
   Future<void> stop();
 }
 
-abstract interface class RemoteVault {        // 备份：WebDAV 或文件
-  Future<void> put(String key, List<int> encryptedBytes);
-  Future<List<int>?> get(String key);
+abstract interface class MailboxSource {          // IMAP 收账单
+  Future<List<MailAttachment>> fetchNew(TimeRange range);
 }
 
-abstract interface class CryptoBox {          // 口令派生 + 加解密
+abstract interface class ExternalNavigator {      // 跳转微信/支付宝导出页
+  Future<StepResult> runStep(NavStep step);       // 步骤由 Dart 下发，Kotlin 哑执行
+}
+
+abstract interface class SecureStore {            // 系统加密存储（凭据）
+  Future<String?> read(String key);
+  Future<void> write(String key, String value);
+  Future<void> delete(String key);
+}
+
+abstract interface class RemoteVault {            // 备份：WebDAV 或文件
+  Future<VaultEntry?> latest();
+  Future<List<VaultEntry>> list();
+  Future<void> put(String key, List<int> bytes);
+  Future<List<int>?> get(String key);
+  Future<void> delete(String key);
+  Future<VaultProbe> probe();                     // 未配置 / 配额 / 授权失败
+}
+
+abstract interface class CryptoBox {
   Future<KeyHandle> deriveKey(String passphrase, List<int> salt);
   Future<List<int>> seal(KeyHandle key, List<int> plain);
   Future<List<int>> open(KeyHandle key, List<int> sealed);
 }
 
-abstract interface class Navigator2External { // 跳转到微信/支付宝导出页
-  Future<JumpResult> openBillExportPage(BillChannel channel);
+abstract interface class Scheduler {              // 定时校准、收信、解析重试
+  Future<void> ensure(String taskId, SchedulePolicy policy);
+  Future<void> cancel(String taskId);
+}
+
+abstract interface class Diagnostics {            // 本地日志，用户决定是否导出
+  void log(LogLevel level, String event, [Map<String, Object?>? fields]);
+  Future<FileRef> exportBundle();
+}
+
+/// 读端口：页面要什么就声明什么，返回不可变 DTO，定义在 application/views
+abstract interface class LedgerQueries {
+  Future<HomeSummary> home();
+  Future<PagedTxns> txns(TxnFilter filter, PageCursor cursor);
+  Future<List<PendingItem>> pending();
+  Future<List<AccountView>> accounts();
+  Future<ReconcileReport> reconcilePreview();
 }
 ```
 
-`Navigator2External` 一期只有 Android 实现，iOS 给一个返回「不支持」的桩。这是刻意的：**能力缺失要显式表达，不要用 `try/catch` 吞掉。**
+`ExternalNavigator` 的形状是刻意的：**无障碍导航是多步、可中断、会随对方 App 改版失效的流程**，一个方法一个布尔表达不了「预填成功但用户中途退出」「选择器没找到」。所以步骤是 Dart 侧的数据，Kotlin 侧只做哑执行并逐步回报结果。
 
-### 2.3 Application（应用层）
+### 2.3 Application
 
-放什么：一个用例一个类，负责编排、事务边界、权限与副作用顺序。
+- 一个用例一个类，负责编排、事务边界、副作用顺序。
+- 用例不写 UI 文案，只返回结构化结果。
+- 用例之间不互相调用，共享逻辑下沉 Domain。
+- **唯一的共享可变对象是 `LedgerSession`（见 §4）。**
 
-- `ImportBillUseCase`：解码 → 解析 → 去重 → 合并 → 配对 → 一次性写 op → 返回 `ImportReport`。
-- `IngestCaptureUseCase`：原始事件 → 追加 `RawCaptured` op → 异步解析 → 追加 `Parsed` op。
-- `ConfirmTransferUseCase` / `CorrectFieldUseCase`：写用户决定，置 `user_locked`。
-- `ReconcileUseCase`：算疑似漏笔、与账单做差异。
-- `ReplayParserUseCase`：解析器升级后对历史原文重放，产出建议。
-- `BackupUseCase` / `RestoreUseCase`：快照加密上传、换机拉回。
-- `ClaimAccountUseCase`：认领待认领账户。
+### 2.4 Infrastructure
 
-规则：
+`db/`、`crypto/`、`vault/`、`mail/`、`capture/`、`nav/`。可以脏，但不能有业务判断。能问「这笔算不算收入」的代码一律不许出现在这里。
 
-- 用例是**唯一的事务边界**。一个用例内的多条 op 一次提交，要么全成要么全不成。
-- 用例不写 UI 文案，只返回结构化结果；文案归 Presentation。
-- 用例之间不互相调用，共享逻辑下沉到 Domain 或私有协作对象。
+### 2.5 Presentation
 
-### 2.4 Infrastructure（适配器）
-
-- `db/`：drift schema、迁移、`LedgerStore` 实现、投影表。
-- `crypto/`：Argon2id 派生、AES-GCM 封装。
-- `vault/`：WebDAV 最小客户端（PROPFIND/PUT/GET）、本地文件实现。
-- `mail/`：IMAP 最小子集（登录、按条件收信、取附件）、zip 解密。
-- `capture/`：platform channel 桥，把 Kotlin 推上来的通知/短信包装成 `RawEvent`。
-- `nav/`：无障碍导航的 channel 调用。
-
-规则：**这里可以脏，但不能有业务判断。** 能问「这笔算不算收入」的代码一律不许出现在 Infrastructure。
-
-### 2.5 Presentation（表现层）
-
-- 页面 + 状态管理，只调 Use Case，不碰 Repository、不碰 DB、不做金额运算。
-- 三个必须显式呈现的东西：来源标记（账单 / 通知 / 短信 / 手动）、推断标记（自动配对 vs 待确认）、口径提示（理财是净投入，不是余额）。
-- 展示层不缓存业务状态，页面重建后从用例读回。
+- 只调 Use Case 与 `LedgerQueries`，不碰 Repository、不碰 DB、不做金额运算。
+- 三个必须显式呈现的东西：来源标记、推断标记（自动配对 vs 待确认）、口径提示（理财是净投入，不是余额）。
+- 不缓存业务状态，页面重建后从读数端口读回。
 
 ### 2.6 Platform Shell（Kotlin）
 
-- 只做三件事：接收系统事件、把原始文本推给 Dart、返回结果。
-- **不做任何解析、不做任何判断、不认识「收入」「转账」这些概念。**
-- 采集回调必须毫秒级返回：落本地队列即返回，解析在 Dart 侧异步进行。通知回调里做正则匹配是本项目最容易犯的性能错误。
+- 只做三件事：接收系统事件、把原始字节写进自己的持久表、返回结果。
+- **不做语义判断**（不认识「收入」「转账」），但**允许按 Dart 下发的配置做传输层过滤**：只采集白名单内的包名与发送号码。配置为空即不采集，这是默认值。
+- 采集回调必须毫秒级返回。在通知回调里跑正则匹配是本项目最容易犯的性能错误。
 
-## 3. 目录结构
+## 3. 核心决策：证据与派生分离
 
-单包，不拆 monorepo。分层靠目录 + lint + 守卫测试。
+这是全篇最重要的一条，其余设计围着它转。
+
+账本里有两种东西，重放语义完全相反：
+
+| | 证据层（Evidence） | 派生层（View） |
+|---|---|---|
+| 内容 | 原始捕获、解析结果、用户决定 | 合并后的流水、转账分组、分类、余额、漏笔 |
+| 存哪 | `op_log`，只追加 | 不写日志，`derive()` 现算，结果缓存为快照 |
+| 何时变 | 新证据到来；解析器升级（追加新版 `Parsed`） | 代码或 `DerivationConfig` 变化；证据变化 |
+| 重放 | `fold`，必须 `replay == incremental` | 全量重跑，必须 `derive(同证据) == derive(同证据)` |
+
+```
+RawCaptured ──parse──▶ Parsed(v1) ─┐
+                          │        ├─fold─▶ Evidence ──derive(config)──▶ LedgerView
+Parsed(v2, 升级后) ───────┘        │                                     │
+UserDecision（锁定/确认/作废/合并）──┘                                     └─▶ 快照缓存
+```
+
+为什么必须分开：
+
+- 如果配对结果写进日志，它按「语义永不改变」就不能被推翻，配对调参等于造一堆覆盖 op，`user_locked` 与覆盖 op 的优先级立刻变成一团。
+- 如果配对只在 `apply` 里增量跑，晚到的账单会让早先基于通知的配对结论过时；增量不回访历史，全量重放结果不同——**而这恰好是本产品的主场景（先通知后账单）**。
+
+于是「重算」分成两件不同的事，各有各的触发条件，不需要任何合成 op：
+
+- **解析器升级** = 对历史原文追加新版 `Parsed`，`fold` 取每个 raw 的最高版本 → 证据变了。
+- **配对阈值调参** = 换 `DerivationConfig` 重跑 `derive` → 证据不变。
+
+`DerivationConfig` 带 `derivationVersion`，写进快照头；版本不一致时视为缓存失效，重算。
+
+## 4. 写入模型：单写者
+
+所有写都经过 `LedgerSession`——Application 层唯一的共享可变对象，持有当前证据、当前派生视图和一个串行写队列。
+
+```dart
+abstract interface class LedgerSession {
+  Future<T> run<T>(Future<T> Function(LedgerTx tx) body);
+}
+
+abstract interface class LedgerTx {
+  Evidence get evidence;              // 只读视图
+  LedgerView get view;                // 当前派生结果
+  void append(Op op);                 // 收集，提交时统一写
+  Seq get base;                       // 进入时的版本
+}
+```
+
+规则：
+
+- 变更类用例必须走 `run`，排队执行，同一时刻只有一个写者。
+- 提交时校验 `base` 与当前 `Seq` 一致，不一致返回 `AppendRejected`（业务结果，不抛异常），用例可重试一次。
+- 一批 op 在**一个事务**里写入 `op_log`，随后重算派生视图并更新快照。
+- 解析放在工作 isolate，只做纯计算（字符串 → `TxnDraft`），结果回主 isolate 再写。**状态不跨 isolate。**
+- 数据库访问只在主 isolate 的存储适配器里发生。
+
+为什么单独提这件事：至少三条并发路径会真的撞上——采集流写 `Parsed` 的同时用户在导入账单、用户双击、定时任务与手动导入重叠。撞上的后果不是崩溃，是静默重复入账。
+
+## 5. 存储：op_log + 快照，不建投影表
+
+| 表 | 内容 |
+|---|---|
+| `op_log` | `(device_id, seq)` 主键，op payload（msgpack/json），`op_format_version`，`recorded_at` |
+| `snapshot` | 单行：`last_seq`、`evidence_hash`、`derivation_version`、`config_version`、派生视图 payload |
+
+- **不建 drift 投影表。** M1/M2 阶段派生字段一定会改（配对规则、`flow_kind`、锁定粒度），投影表的迁移成本是纯负担；而 drift 生成类一旦被当 `LedgerState` 用，drift 类型就会漏出 infra。
+- 读路径：内存里的 `LedgerView`。启动时加载快照 → 校验 → 重放 `last_seq` 之后的 op → 派生一次。
+- 量级判断：两万笔以内的派生是几十毫秒级。若某次派生超过 300ms，再考虑加 SQL 投影表——到那时再加，不提前。
+- 快照是**缓存**，删掉只影响启动速度，不影响数据。
+
+## 6. 重建与重算
+
+启动时按顺序校验，任一不符即重建：
+
+1. `snapshot.last_seq` 与 `op_log` 尾部不一致 → 重放尾部。
+2. `derivation_version` / `config_version` 与当前代码不符 → 全量重派生。
+3. `evidence_hash` 与 `op_log` 前缀哈希不符 → 证据损坏，拒绝服务并引导从备份恢复。
+
+重建期间：
+
+- 写入仍然只进 `op_log`（证据层），派生视图标记为陈旧。
+- UI 显示「正在重算」，只读旧视图并标注；**不接受新的导入**。
+- 重建结果以单行 `snapshot` 替换的方式原子生效，不做原地覆盖。
+- 重建中途被杀是安全的：快照还是旧的，下次启动重新校验再来一次。
+
+`ReplayParserUseCase`（解析器升级）不另开路径，就是「追加新版 `Parsed` → 触发重派生」。
+
+## 7. 目录结构
+
+单包，不拆 monorepo。
 
 ```
 lib/
   core/                 # Money、Result、Failure、时间工具（纯）
   domain/
-    model/              # Account、Txn、TransferGroup、Op
-    rules/              # dedupe、merge、pairing、classify、gap
-    parser/             # csv/notify/sms 解析器 + ParserConfig
-    projector/          # apply / replay
-  ports/                # §2.2 的接口
+    model/              # Account、Txn、Op、Evidence、LedgerView
+    rules/              # dedupe、merge、pairing、classify、gap、mask
+    parser/             # csv/notify/sms 解析器（规则写在代码里）
+    fold.dart  derive.dart
+  ports/                # §2.2
   application/
+    session/            # LedgerSession
     usecases/
-    services/           # 协作对象，不跨用例共享可变状态
+    views/              # 读模型 DTO
   infra/
-    db/ crypto/ vault/ mail/ capture/ nav/
+    db/ crypto/ vault/ mail/ capture/ nav/ diag/
   ui/
     pages/ widgets/ state/
-  app/                  # 组合根：注入实现、路由、启动恢复
+  app/                  # 组合根：注入实现、路由、启动校验
 android/app/src/main/kotlin/...   # Platform Shell
 test/
   domain/ application/ infra/ boundary/
 ```
 
-## 4. 真源与投影
-
-这是全局最重要的约束，其余设计都围着它转。
-
-**写模型 = `op_log`（只追加）。读模型 = 投影表（可重建）。**
-
-```
-RawCaptured ──parse──▶ Parsed(suggestion) ──merge/pair──▶ Txn / TransferGroup 投影
-                                    ▲
-UserConfirmed / FieldSet ───────────┘（置 user_locked，之后不可被覆盖）
-```
-
-- `Op` 一旦写入，语义永不改变。要改语义就新增 op 类型，由投影器解释，历史 op 不动。
-- 投影是 `apply(state, op)` 的折叠。因此 `replay(全部 ops)` 与 `增量 apply` 必须得到同一个状态——这条用属性测试守住，它是整个数据可信度的地基。
-- 用户决定优先于解析器建议。解析器重放、新账单导入、配对算法调参，都不能改 `user_locked` 字段。
-- 快照是投影的序列化缓存，**不是真源**。删掉快照只会更慢，不会丢数据。
-
-## 5. 一次导入的完整链路
+## 8. 导入链路
 
 ```
 用户选文件
-  → ImportBillUseCase
+  → LedgerSession.run
       → CsvDecoder（infra：编码探测、BOM、跳过前言）
-      → BillParser（domain：配置驱动，输出 TxnDraft + List<ParseIssue>）
-      → Dedupe（domain：对投影做指纹匹配）
-      → Merge（domain：与已捕获的通知合并）
-      → Pairing（domain：转账与理财候选）
-      → LedgerStore.append(ops)   ← 唯一写入口，单事务
+      → BillParser（domain：输出 TxnDraft + List<ParseIssue>）
+      → 追加 RawCaptured（CSV 行）+ Parsed + ImportBatchRecorded
+      → 提交（单事务）→ 重派生
   → ImportReport{ 新增 / 合并 / 待确认 / 坏行 / 格式未验证 }
 ```
 
 硬规则：
 
-- **一行都不能静默丢弃。** 每行要么成为 `TxnDraft`，要么成为 `ParseIssue`，并在报告里可见。
-- 解析器有 `verified` 与「列名指纹」。列名集合不符时报告「格式已变」，保留原始 CSV 路径，不半途写入。
-- 坏行超过阈值（默认 20%）时整批回滚，避免用一份错账单污染账本。
+- **一行都不静默丢弃。** 每行要么成为 `TxnDraft`，要么成为 `ParseIssue`；`ParseIssue` 与 `ImportBatchRecorded` 都落 op，所以「待处理」有持久来源，不靠返回值记忆。
+- `ImportReport` 来自提交后的实际结果（`AppendOutcome.appliedOpIds` + 派生统计），不是提交前预估。
+- 解析器带 `verified: false` 与列名指纹。列名集合不符时报告「格式已变」，保留原始 CSV，不半途写入。
+- 坏行阈值：日常导入按比例（默认 20%，分母为数据行）；**首次历史回填按绝对条数**（默认 20 条）并要求人工确认——一年账单用比例判会一上来就整批被拒。
+- 阈值判定是 Domain 的策略，落不落库是 Application 的决定。
+- 原始 CSV 保留到该批次报告被用户确认后 7 天，由 `RetentionUseCase` 清理；报告里保留哈希与路径，文件没了也能说清来源。
 
-## 6. 采集链路
+## 9. 采集链路
 
 ```
-系统事件 ──Kotlin──▶ 本地队列 ──channel──▶ RawEvent(原始文本)
-  → IngestCaptureUseCase
-      → append(RawCaptured)      立即返回，UI 无感
-      → 后台解析 → append(Parsed)  解析失败也落一条 ParseIssue op
+系统事件 ──Kotlin──▶ Kotlin 持久表 ──drain──▶ PendingCapture
+  → LedgerSession.run
+      → 追加 RawCaptured（原样字节 + recordedAt + tzOffset）
+      → 工作 isolate 解析 → 追加 Parsed（或 Parsed{issues}）
+      → ack
 ```
 
-- 原始文本必须原样保存（含空格、标点、包裹的引号），因为解析器会升级，而通知不会再发一次。
-- 通知、短信、邮件三种来源共用一条管道，区别只在 `RawEvent.kind` 与对应解析器。
-- 采集层可被关闭。关闭后账本仍然可用，只是校准频率变高——这是产品允诺的降级路径。
+- **端口是拉取加确认，不是内存流。** `NotificationListenerService` 跑在 App 进程里，Flutter engine 可能没起来；流里的事件一死就没。Kotlin 侧只负责落自己的持久表，Dart 拉取、落 op、确认。进程被杀是安全路径，不是边缘情况。
+- **未解析的 `RawCaptured` 是一等状态。** 启动时扫「有 RawCaptured 无对应 Parsed」的记录重试，否则一次后台失败就永久卡在「解析中」。
+- 原始文本原样保存（含空格、引号），因为解析器会升级，而通知不会再发一次；但受 §10 的保留策略约束。
+- 三种来源共用一条管道，区别只在 `RawEvent.kind` 与对应解析器。
+- 采集可关闭。关闭后账本仍可用，只是校准频率变高。
 
-## 7. 依赖注入与组合根
+## 10. 隐私与原文保留
 
-- 全部依赖在 `app/` 里一次性装配：`LedgerStore`、`CryptoBox`、`RemoteVault`、`CaptureSource`、`Clock`、`IdGen`。
-- 面向接口取用，页面拿不到具体实现类型。
-- 测试用手写 Fake，不引 mock 框架：Fake 能让「重复导入幂等」这类性质被直接断言。
-- 不使用全局单例。`Clock`/`IdGen` 注入是可复现测试的前提。
+这是唯一可能造成真实伤害的地方，必须在入口而不是事后处理。
 
-## 8. 错误模型
+- **传输层白名单**：只采集配置内的包名（微信、支付宝）与发送号码（银行）。默认空，即不采集。Kotlin 只做字符串匹配，语义仍在 Domain。
+- **入库前脱敏**（Domain 纯函数，可测）：验证码、完整卡号、身份证号。原文命中即遮蔽，`raw_event` 不留明文。
+- **保留期**：`raw_event` 原文默认 30 天（覆盖解析器升级窗口），到期只留哈希与解析结果；原始 CSV 7 天（见 §8）。由启动时的 `RetentionUseCase` 执行。
+- **凭据不进账本**：IMAP 密码、账单压缩包密码只存 `SecureStore`，不写 `op_log`，不进快照。
+- **导出与删除**：用户可导出全量（含证据），可一键清空；两个操作都必须明确告知后果。
+
+## 11. 错误模型
 
 | 类别 | 处理 |
 |---|---|
-| 用户输入问题（文件坏了、列名不符、密码错） | 返回 `Failure`，界面可读，不抛异常 |
-| 单行解析失败 | 记 `ParseIssue`，继续处理其余行 |
-| 整批不可信（坏行超阈值、格式未验证且清空字段） | 整批回滚，保留原始文件供回溯 |
-| 外部依赖失败（网盘未配置、IMAP 掉线、权限被回收） | 功能局部降级，界面给出明确原因与修复入口 |
-| 不变量被破坏（投影对不上、op 无法解释） | 抛异常并停止写入，宁可停摆也不写脏数据 |
+| 用户输入问题（文件坏了、列名不符、密码错） | 返回 `Failure`，界面可读 |
+| 单行解析失败 | 记 `ParseIssue` op，继续处理其余行 |
+| 整批不可信（坏行超阈值） | 不写本批数据，但写 `ImportBatchRecorded{rejected}`，让「被拒」这件事在账本里有痕迹 |
+| 版本冲突（并发写） | `AppendRejected`，用例重试一次后提示 |
+| 外部依赖失败（网盘、IMAP、权限被回收） | 局部降级，界面给原因与修复入口；`CapabilityStatus` 负责说清「为什么不工作」 |
+| 证据损坏（哈希不符、op 无法解释） | 抛异常并停止写入，引导从备份恢复 |
 
 最后一行是硬要求：**账本宁可拒绝服务，也不能悄悄写错。**
 
-## 9. 测试策略（按层）
+## 12. 测试策略
 
-- **Domain**：纯单测；重点三组——解析器（fixture 驱动，含格式不匹配的反向用例）、配对（真实链路 + 误配反例）、投影（`replay == incremental` 属性测试，随机 op 序列）。
-- **Application**：Fake 端口，验证事务边界、幂等（同一份账单导入两次不产生重复）、回滚。
-- **Infrastructure**：DB 迁移从空库到最新版；WebDAV/IMAP 对本地 fake server；加密往返。
-- **Boundary**：一个守卫测试扫描 `lib/domain` 与 `lib/ports` 的 import，出现 flutter/drift/http/dart:io 即失败。这条测试比任何文档都有效。
-- **UI**：只测关键路径（流水列表标记、认领队列、校准入口），不做像素级。
+- **Domain**：解析器 fixture（含格式不匹配的反向用例）；配对（真实链路 + 误配反例）；折叠 `replay == incremental`（随机 op 序列属性测试）；派生 `增量维护 == 全量重跑`（若做增量优化）。
+- **Application**：Fake 端口；验证事务边界、幂等（同账单导入两次不重复）、版本冲突重试、坏行阈值。
+- **Infrastructure**：DB 迁移、WebDAV/IMAP 对本地 fake、加解密往返、快照恢复。
+- **Boundary**：守卫测试扫四层 import——`domain`/`ports` 禁一切外部；`application` 禁 `infra`、`ui`；`ui` 禁 `infra`、`domain/rules`；`infra` 之外禁止出现 platform channel 调用。**最可能退化的两条边是 `ui → infra` 和 `application → infra`**，只扫 domain 等于没扫。
+- **UI**：只测关键路径，不做像素级。
 
-## 10. 扩展点
+## 13. 扩展点
 
 | 要加的东西 | 只改这里 |
 |---|---|
-| 新数据源（如云闪付、券商对账单） | 新 `CaptureSource` 实现 + 新 `ParserConfig` + 注册 |
-| 新账单格式变体 | `ParserConfig`（列名、编码、偏移、状态白名单），必要时一个小解析器 |
-| iOS 端 | 新 UI + `CaptureSource` 桩（返回空流）+ 组合根换实现；domain/application 不动 |
-| 小程序端 | 新 UI + `RemoteVault` 换成 HTTP 服务实现（服务端只存密文）；domain 不动 |
+| 新数据源（云闪付、券商对账单） | 新 `CaptureSource`/`MailboxSource` 实现 + 新解析器 + 注册 |
+| 新账单格式变体 | 新解析器（规则写代码里），fixture 补齐 |
+| iOS 端 | 新 UI + `CaptureSource` 桩（`status()` 返回不支持）+ 组合根换实现 |
+| 小程序端 | 新 UI + `RemoteVault` 换成 HTTP 实现（服务端只存密文） |
 | 新同步方式 | 新 `RemoteVault` 实现 |
-| 新增一个配对规则 | `domain/rules/pairing` 加规则 + 权重，不动编排 |
 
-判据：如果一个需求要改到 Domain 去适配平台，说明分层有漏，先修边界再加功能。
+判据：要改 Domain 去适配平台，说明边界漏了。
 
-## 11. 版本与兼容
+**iOS 的派生归属现在就定（方案 A）**：只有一台「权威设备」（Android）做派生，其他端同步派生结果 + 自己的用户决定 op（手动补记作为 op 上行）。快照带 `derivationVersion`，与设备当前配置不一致时显式报错并重算，不静默合并。理由是 B 方案（各端都能派生）要求全网配置版本严格一致，恢复时会变成一类难查的数据问题，而单用户场景不需要。
 
-- `schemaVersion`：drift 迁移，逐版本可回退到快照。
-- `parserVersion`：解析器与规则表的版本，写进每条 `Parsed` op；`import_batch` 记录本次用哪版解析。
-- `opFormatVersion`：op 结构的版本，只增不改语义。
-- 备份文件带三者版本号，恢复时先校验再导入。
+## 14. 版本与兼容
 
-## 12. 明确不做的事
+- `schemaVersion`：SQLite 迁移。
+- `opFormatVersion`：op 结构版本，只增不改语义。
+- `parserVersion`：写进每条 `Parsed`，`fold` 取每个 raw 的最高版本。
+- `derivationVersion` / `configVersion`：写进快照头，不一致即重算。
+- 备份文件带全部版本号，恢复前校验。
 
-- 不做多模块 / melos 拆包：单人项目，拆包的成本高于收益，边界用 lint + 测试守。
-- 不做状态管理框架选型先行：先按页面局部状态写，出现跨页共享再加。
-- 不做事件总线：用例之间直接返回值，不广播。
-- 不做通用规则引擎：配对与分类是固定领域规则，配置化到「阈值 + 关键词表」为止。
-- 不在 Kotlin 侧做解析，不在 Presentation 做金额计算，不在 Infrastructure 做业务判断。
+**备份与恢复的语义定死**：备份 = 全量 `op_log` + 末尾快照；恢复 = **替换**本地数据，不做合并。合并留到第二端接入时再设计。
 
-## 13. 评审关注点
+## 15. 业务规则里容易被忽略的几条
 
-1. 「投影 = op 折叠」是否值得？代价是多一层间接与重放成本，换来的是可追溯、可重算、可审计。若嫌重，替代方案是直接改表 + 保留审计字段，但「解析器升级后重算」这个需求会变得很难做。
-2. 单包多目录 vs 多包：建议单包，除非将来有第二个人加入或要单独发布核心库。
-3. `user_locked` 的粒度：建议字段级（金额、时间、对方、归属账户各自可锁），不是整条记录级。整条锁会让「账单补全对方名称」这类低风险修正也被拒绝。
+- **op 全序**：`(recordedAt, deviceId, seq)`。单设备时即 `seq`。`IdGen` 用时间有序 id，省掉一次排序讨论。
+- **跨月归属**：按 `occurredAt` 的本地时区归月；补录流水归发生月，报表标注「补录」。这是用户最容易当场质疑的口径，先定死。
+- **短信没有年份**：`MM-DD HH:mm`，解析时用 `RawCaptured.recordedAt` 推断年份（若推得的日期晚于 `recordedAt` 则回退一年）。所以 `recordedAt` 是 op 的必备字段，不是可选。
+- **`transfer_group` 不变量**：组内至少两条、方向相反、金额相等、时间差在窗内。不满足的组降级为独立流水并标记，否则「组内不计收支」会静默吞掉一笔真实支出。
+- **作废与退款**：账单里的「已退款 / 交易关闭」是证据，不是过滤条件。原笔保留，状态按账单更新，退款本身作为一条流水进账；派生层负责让二者抵消。
+- **账户合并**：待认领队列里必然出现「工商银行储蓄卡(1234)」与「工行(1234)」是同一张卡。`AccountMerged(from, into)` 是证据；派生层做 id 重映射，`user_locked` 跟随逻辑实体而非物理 id，合并后锁不丢。
+- **待认领账户默认不计入资产**，认领时要求确认期初余额（可为 0），避免总资产在认领前后跳变。
+
+## 16. 明确不做的事
+
+- 不拆 monorepo / melos：边界用 lint + 守卫测试守。
+- 不建 SQL 投影表（见 §5），不达到性能瓶颈不加。
+- 不做通用解析配置引擎：第二个格式变体出现之前，抽象是纯成本。规则写在代码里，列名集中在每解析器顶部的一处常量。
+- 不做 `readOpsSince` / 增量同步游标：一期备份是整包，没有调用方。
+- 不做事件总线：用例直接返回值。
+- 不做通用规则引擎：配置化到「阈值 + 关键词表」为止。
+- 不做 CRDT。
+
+## 17. 启动顺序（组合根）
+
+1. 打开数据库，校验 `snapshot` 与 `op_log`（§6）。
+2. 装配端口实现，构造 `LedgerSession`，加载证据，派生视图。
+3. 跑 `RetentionUseCase`、扫描未解析的 `RawCaptured`。
+4. 启动 `Scheduler`（收信、漏笔检测、解析重试）。
+5. 若采集权限缺失，界面给 `CapabilityStatus` 与修复入口，不静默失败。
+
+## 18. 评审关注点
+
+1. `LedgerView` 一次全量派生 vs 增量维护：一期先全量，够快；加增量必须先有等价的属性测试。
+2. `LedgerSession` 是唯一共享可变对象，这是对「用例不共享可变状态」的明确例外——写在文档里，比让人偷偷共享好。
+3. `user_locked` 字段级而非整条记录级；且跟随逻辑实体，合并后要重映射（§15）。
+
+## 19. v1 评审处置
+
+| 评审意见 | 处置 |
+|---|---|
+| 证据与派生混在一起（P0-1） | **采纳**，§3 重写为两层，`Op` 只装证据，派生不写日志 |
+| 无单写者、幂等无机制（P0-2） | **采纳**，§4 `LedgerSession` + 版本前置 |
+| 「可重建」无组件、无崩溃恢复（P0-3） | **采纳**，§6 启动校验 + 单行快照原子替换 |
+| 缺作废/退款/删除/账户合并（P0-4） | **采纳**，§15 补四类证据与不变量 |
+| op 无全序、快照无水位（P0-5） | **采纳**，§5/§14/§15 |
+| 读侧无端口、守卫测试只扫一半（P1-6） | **采纳**，`LedgerQueries` + 四层守卫 |
+| `append` 返回 void、报告与坏行无处落地（P1-7） | **采纳**，`AppendOutcome` + `ImportBatchRecorded` |
+| 缺凭据、能力状态、定时器、备份列举端口（P1-8） | **采纳**，§2.2 补齐 |
+| `CaptureSource` 应为拉取-确认（P1-9） | **采纳**，§9 |
+| iOS「只换 UI」与手动补记冲突（P1-10） | **采纳方案 A**，§13 |
+| 原文留存无边界（P1-11） | **采纳**，§10；「Kotlin 不做判断」收敛为「不做语义判断，允许按配置做传输层过滤」 |
+| 投影表一期不值得（P2-12） | **采纳**，§5 改为 op_log + 快照 |
+| 砍 `readOpsSince`、解析配置引擎、`Navigator2External` 布尔返回（P2-13） | **采纳**，§16 / §2.2 |
+| 短信年份、CSV 回收、孤儿组、待认领默认值、跨月归属（P2-14） | **采纳**，§15 |
+
+**未采纳**：无。评审的四条 P0 都是开工前必须定的，其余为成本可控的补强。
