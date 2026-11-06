@@ -72,6 +72,23 @@ final class Txn {
   final int rowIndex;
 
   bool get isRefunded => status == TxnStatus.refunded;
+
+  Txn copyWith({FlowKind? flow, String? groupId, Set<TxnSource>? sources}) => Txn(
+        id: id,
+        accountId: accountId,
+        occurredAt: occurredAt,
+        amountCents: amountCents,
+        direction: direction,
+        counterparty: counterparty,
+        description: description,
+        externalId: externalId,
+        status: status,
+        flow: flow ?? this.flow,
+        sources: sources ?? this.sources,
+        groupId: groupId ?? this.groupId,
+        rawId: rawId,
+        rowIndex: rowIndex,
+      );
 }
 
 final class TransferGroup {

@@ -1,23 +1,12 @@
+import 'derivation_config.dart';
 import 'model/draft.dart';
 import 'model/evidence.dart';
 import 'model/ledger_view.dart';
 import 'model/op.dart';
+import 'rules/dedupe.dart';
+import 'rules/pairing.dart';
 
-final class DerivationConfig {
-  const DerivationConfig({
-    this.mergeWindow = const Duration(minutes: 10),
-    this.pairWindow = const Duration(minutes: 10),
-    this.repayWindow = const Duration(hours: 2),
-    this.autoThreshold = 0.8,
-    this.pendingThreshold = 0.5,
-  });
-
-  final Duration mergeWindow;
-  final Duration pairWindow;
-  final Duration repayWindow;
-  final double autoThreshold;
-  final double pendingThreshold;
-}
+export 'derivation_config.dart';
 
 AccountType accountTypeOf(String hint) {
   if (hint.contains('余额宝') ||
@@ -41,13 +30,20 @@ AccountType accountTypeOf(String hint) {
 
 String accountIdOf(String hint) => 'acct:$hint';
 
+TxnSource sourceOf(CaptureKind kind) => switch (kind) {
+      CaptureKind.csvWechat || CaptureKind.csvAlipay => TxnSource.csv,
+      CaptureKind.bankSms => TxnSource.sms,
+      CaptureKind.wechatNotify || CaptureKind.alipayNotify => TxnSource.notify,
+    };
+
 FlowKind flowKindOf(TxnDraft draft) => switch (draft.flowHint) {
       FlowHint.transfer => FlowKind.transfer,
       FlowHint.yieldIncome => FlowKind.yieldIncome,
       FlowHint.investmentIn => FlowKind.investmentIn,
       FlowHint.investmentOut => FlowKind.investmentOut,
-      FlowHint.none =>
-        draft.direction == Direction.outflow ? FlowKind.expense : FlowKind.income,
+      FlowHint.none => draft.direction == Direction.outflow
+          ? FlowKind.expense
+          : FlowKind.income,
     };
 
 LedgerView derive(
@@ -77,9 +73,12 @@ LedgerView derive(
   }
 
   final accounts = <String, Account>{};
-  final txns = <Txn>[];
+  final rawTxns = <Txn>[];
 
   for (final entry in evidence.parsedByRaw.entries) {
+    final source = evidence.raws[entry.key] == null
+        ? TxnSource.csv
+        : sourceOf(evidence.raws[entry.key]!.source);
     for (final draft in entry.value.drafts) {
       final accountId = resolve(accountIdOf(draft.accountHint));
       accounts.putIfAbsent(accountId, () {
@@ -93,7 +92,7 @@ LedgerView derive(
           countsAsAsset: claim != null && claim.type != AccountType.other,
         );
       });
-      txns.add(
+      rawTxns.add(
         Txn(
           id: 'txn:${entry.key}:${draft.rowIndex}',
           accountId: accountId,
@@ -105,7 +104,7 @@ LedgerView derive(
           externalId: draft.externalId,
           status: draft.status,
           flow: flowKindOf(draft),
-          sources: const {TxnSource.csv},
+          sources: {source},
           groupId: null,
           rawId: entry.key,
           rowIndex: draft.rowIndex,
@@ -114,10 +113,27 @@ LedgerView derive(
     }
   }
 
-  txns.sort((a, b) {
-    final byTime = a.occurredAt.compareTo(b.occurredAt);
-    return byTime != 0 ? byTime : a.id.compareTo(b.id);
-  });
+  final merged = mergeTxns(rawTxns, window: config.mergeWindow).txns;
+  final pairing = pairTransfers(merged, config);
+
+  final groupByTxn = <String, TransferGroup>{};
+  for (final group in pairing.groups) {
+    for (final id in group.txnIds) {
+      groupByTxn[id] = group;
+    }
+  }
+
+  final txns = merged
+      .map((txn) {
+        final group = groupByTxn[txn.id];
+        if (group == null) return txn;
+        return txn.copyWith(groupId: group.id, flow: FlowKind.transfer);
+      })
+      .toList()
+    ..sort((a, b) {
+      final byTime = a.occurredAt.compareTo(b.occurredAt);
+      return byTime != 0 ? byTime : a.id.compareTo(b.id);
+    });
 
   final balances = <String, int>{};
   final netInvested = <String, int>{};
@@ -126,8 +142,7 @@ LedgerView derive(
     final delta = mine.fold<int>(
       0,
       (sum, txn) =>
-          sum +
-          (txn.direction == Direction.inflow ? txn.amountCents : -txn.amountCents),
+          sum + (txn.direction == Direction.inflow ? txn.amountCents : -txn.amountCents),
     );
     if (account.isInvestment) {
       netInvested[account.id] = account.openingBalanceCents + delta;
@@ -151,6 +166,7 @@ LedgerView derive(
           txnId: null,
           message: '原始记录 $rawId 尚未解析',
         ),
+    ...pairing.pending,
   ];
 
   final accountList = accounts.values.toList()
@@ -159,7 +175,7 @@ LedgerView derive(
   return LedgerView(
     accounts: accountList,
     txns: txns,
-    groups: const [],
+    groups: pairing.groups,
     pending: pending,
     gaps: const [],
     balancesCents: balances,
