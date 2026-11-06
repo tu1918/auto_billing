@@ -2,7 +2,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flowledger/domain/derive.dart';
 import 'package:flowledger/domain/fold.dart';
 import 'package:flowledger/domain/model/draft.dart';
-import 'package:flowledger/domain/model/evidence.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/domain/rules/pairing.dart';

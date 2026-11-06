@@ -1,5 +1,4 @@
 import '../model/draft.dart';
-import '../model/op.dart';
 import 'alipay_csv.dart' as alipay;
 import 'csv_result.dart';
 import 'wechat_csv.dart' as wechat;
