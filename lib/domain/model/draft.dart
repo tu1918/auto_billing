@@ -1,0 +1,97 @@
+/// 解析产出的候选流水，以及解析过程中的问题。二者都只是数据，不是异常。
+enum Direction { inflow, outflow }
+
+enum TxnStatus { ok, refunded, closed }
+
+enum FlowHint { none, transfer, yieldIncome, investmentIn, investmentOut }
+
+enum AccountType {
+  wechatWallet,
+  alipayWallet,
+  bankCard,
+  creditCard,
+  huabei,
+  investment,
+  cash,
+  other,
+}
+
+enum CaptureKind { wechatNotify, alipayNotify, bankSms, csvWechat, csvAlipay }
+
+final class TxnDraft {
+  const TxnDraft({
+    required this.accountHint,
+    required this.occurredAt,
+    required this.amountCents,
+    required this.direction,
+    required this.counterparty,
+    required this.description,
+    required this.externalId,
+    required this.status,
+    required this.flowHint,
+    required this.rowIndex,
+  });
+
+  final String accountHint;
+  final DateTime occurredAt;
+  final int amountCents;
+  final Direction direction;
+  final String counterparty;
+  final String description;
+  final String? externalId;
+  final TxnStatus status;
+  final FlowHint flowHint;
+
+  /// 在源文件中的 1-based 行号，供用户回查。
+  final int rowIndex;
+
+  Map<String, Object?> toJson() => {
+        'accountHint': accountHint,
+        'occurredAt': occurredAt.toIso8601String(),
+        'amountCents': amountCents,
+        'direction': direction.name,
+        'counterparty': counterparty,
+        'description': description,
+        'externalId': externalId,
+        'status': status.name,
+        'flowHint': flowHint.name,
+        'rowIndex': rowIndex,
+      };
+
+  static TxnDraft fromJson(Map<String, Object?> json) => TxnDraft(
+        accountHint: json['accountHint']! as String,
+        occurredAt: DateTime.parse(json['occurredAt']! as String),
+        amountCents: json['amountCents']! as int,
+        direction: Direction.values.byName(json['direction']! as String),
+        counterparty: json['counterparty']! as String,
+        description: json['description']! as String,
+        externalId: json['externalId'] as String?,
+        status: TxnStatus.values.byName(json['status']! as String),
+        flowHint: FlowHint.values.byName(json['flowHint']! as String),
+        rowIndex: json['rowIndex']! as int,
+      );
+}
+
+final class ParseIssue {
+  const ParseIssue({
+    required this.rowIndex,
+    required this.field,
+    required this.message,
+  });
+
+  final int rowIndex;
+  final String field;
+  final String message;
+
+  Map<String, Object?> toJson() => {
+        'rowIndex': rowIndex,
+        'field': field,
+        'message': message,
+      };
+
+  static ParseIssue fromJson(Map<String, Object?> json) => ParseIssue(
+        rowIndex: json['rowIndex']! as int,
+        field: json['field']! as String,
+        message: json['message']! as String,
+      );
+}

@@ -1,0 +1,428 @@
+import 'draft.dart';
+
+/// op 结构版本。语义只增不改。
+const int opFormatVersion = 1;
+
+enum OpKind {
+  rawCaptured,
+  parsed,
+  fieldLocked,
+  transferConfirmed,
+  transferRejected,
+  accountClaimed,
+  accountMerged,
+  txnDeleted,
+  adjustmentAdded,
+  importBatchRecorded,
+}
+
+/// 证据层的一步。只追加，不可修改。
+sealed class Op {
+  const Op({
+    required this.id,
+    required this.deviceId,
+    required this.recordedAt,
+  });
+
+  final String id;
+  final String deviceId;
+  final DateTime recordedAt;
+
+  OpKind get kind;
+
+  Map<String, Object?> fields();
+
+  Map<String, Object?> toJson() => {
+        'format': opFormatVersion,
+        'kind': kind.name,
+        'id': id,
+        'deviceId': deviceId,
+        'recordedAt': recordedAt.toIso8601String(),
+        ...fields(),
+      };
+
+  static Op fromJson(Map<String, Object?> json) {
+    if (json['format'] != opFormatVersion) {
+      throw const FormatException('不支持的 op 格式版本');
+    }
+    final name = json['kind'];
+    final kind = name is String ? OpKind.values.asNameMap()[name] : null;
+    if (kind == null) throw const FormatException('未知的 op 类型');
+    return switch (kind) {
+      OpKind.rawCaptured => RawCaptured.fromJson(json),
+      OpKind.parsed => Parsed.fromJson(json),
+      OpKind.fieldLocked => FieldLocked.fromJson(json),
+      OpKind.transferConfirmed => TransferConfirmed.fromJson(json),
+      OpKind.transferRejected => TransferRejected.fromJson(json),
+      OpKind.accountClaimed => AccountClaimed.fromJson(json),
+      OpKind.accountMerged => AccountMerged.fromJson(json),
+      OpKind.txnDeleted => TxnDeleted.fromJson(json),
+      OpKind.adjustmentAdded => AdjustmentAdded.fromJson(json),
+      OpKind.importBatchRecorded => ImportBatchRecorded.fromJson(json),
+    };
+  }
+}
+
+DateTime _time(Map<String, Object?> json, String key) =>
+    DateTime.parse(json[key]! as String);
+
+List<String> _strings(Object? raw) =>
+    (raw as List<Object?>? ?? const []).cast<String>();
+
+final class RawCaptured extends Op {
+  const RawCaptured({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.source,
+    required this.payload,
+    required this.occurredAt,
+    required this.meta,
+  });
+
+  final CaptureKind source;
+
+  /// 原样文本，解析器升级后重放用。
+  final String payload;
+  final DateTime? occurredAt;
+  final Map<String, String> meta;
+
+  @override
+  OpKind get kind => OpKind.rawCaptured;
+
+  @override
+  Map<String, Object?> fields() => {
+        'source': source.name,
+        'payload': payload,
+        'occurredAt': occurredAt?.toIso8601String(),
+        'meta': meta,
+      };
+
+  factory RawCaptured.fromJson(Map<String, Object?> json) => RawCaptured(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        source: CaptureKind.values.byName(json['source']! as String),
+        payload: json['payload']! as String,
+        occurredAt:
+            json['occurredAt'] == null ? null : _time(json, 'occurredAt'),
+        meta: (json['meta'] as Map<Object?, Object?>? ?? const {})
+            .map((k, v) => MapEntry(k! as String, v! as String)),
+      );
+}
+
+final class Parsed extends Op {
+  const Parsed({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.rawId,
+    required this.parserVersion,
+    required this.drafts,
+    required this.issues,
+  });
+
+  final String rawId;
+  final int parserVersion;
+  final List<TxnDraft> drafts;
+  final List<ParseIssue> issues;
+
+  @override
+  OpKind get kind => OpKind.parsed;
+
+  @override
+  Map<String, Object?> fields() => {
+        'rawId': rawId,
+        'parserVersion': parserVersion,
+        'drafts': drafts.map((d) => d.toJson()).toList(),
+        'issues': issues.map((i) => i.toJson()).toList(),
+      };
+
+  factory Parsed.fromJson(Map<String, Object?> json) => Parsed(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        rawId: json['rawId']! as String,
+        parserVersion: json['parserVersion']! as int,
+        drafts: (json['drafts']! as List<Object?>)
+            .map((d) => TxnDraft.fromJson(d! as Map<String, Object?>))
+            .toList(),
+        issues: (json['issues']! as List<Object?>)
+            .map((i) => ParseIssue.fromJson(i! as Map<String, Object?>))
+            .toList(),
+      );
+}
+
+final class FieldLocked extends Op {
+  const FieldLocked({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.txnId,
+    required this.field,
+    required this.value,
+  });
+
+  final String txnId;
+  final String field;
+  final Object? value;
+
+  @override
+  OpKind get kind => OpKind.fieldLocked;
+
+  @override
+  Map<String, Object?> fields() => {
+        'txnId': txnId,
+        'field': field,
+        'value': value,
+      };
+
+  factory FieldLocked.fromJson(Map<String, Object?> json) => FieldLocked(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        txnId: json['txnId']! as String,
+        field: json['field']! as String,
+        value: json['value'],
+      );
+}
+
+final class TransferConfirmed extends Op {
+  const TransferConfirmed({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.txnIds,
+  });
+
+  final List<String> txnIds;
+
+  @override
+  OpKind get kind => OpKind.transferConfirmed;
+
+  @override
+  Map<String, Object?> fields() => {'txnIds': txnIds};
+
+  factory TransferConfirmed.fromJson(Map<String, Object?> json) =>
+      TransferConfirmed(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        txnIds: _strings(json['txnIds']),
+      );
+}
+
+final class TransferRejected extends Op {
+  const TransferRejected({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.txnIds,
+  });
+
+  final List<String> txnIds;
+
+  @override
+  OpKind get kind => OpKind.transferRejected;
+
+  @override
+  Map<String, Object?> fields() => {'txnIds': txnIds};
+
+  factory TransferRejected.fromJson(Map<String, Object?> json) =>
+      TransferRejected(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        txnIds: _strings(json['txnIds']),
+      );
+}
+
+final class AccountClaimed extends Op {
+  const AccountClaimed({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.accountId,
+    required this.name,
+    required this.type,
+    required this.openingBalanceCents,
+  });
+
+  final String accountId;
+  final String name;
+  final AccountType type;
+  final int openingBalanceCents;
+
+  @override
+  OpKind get kind => OpKind.accountClaimed;
+
+  @override
+  Map<String, Object?> fields() => {
+        'accountId': accountId,
+        'name': name,
+        'type': type.name,
+        'openingBalanceCents': openingBalanceCents,
+      };
+
+  factory AccountClaimed.fromJson(Map<String, Object?> json) => AccountClaimed(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        accountId: json['accountId']! as String,
+        name: json['name']! as String,
+        type: AccountType.values.byName(json['type']! as String),
+        openingBalanceCents: json['openingBalanceCents']! as int,
+      );
+}
+
+final class AccountMerged extends Op {
+  const AccountMerged({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.fromAccountId,
+    required this.intoAccountId,
+  });
+
+  final String fromAccountId;
+  final String intoAccountId;
+
+  @override
+  OpKind get kind => OpKind.accountMerged;
+
+  @override
+  Map<String, Object?> fields() => {
+        'fromAccountId': fromAccountId,
+        'intoAccountId': intoAccountId,
+      };
+
+  factory AccountMerged.fromJson(Map<String, Object?> json) => AccountMerged(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        fromAccountId: json['fromAccountId']! as String,
+        intoAccountId: json['intoAccountId']! as String,
+      );
+}
+
+final class TxnDeleted extends Op {
+  const TxnDeleted({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.txnId,
+  });
+
+  final String txnId;
+
+  @override
+  OpKind get kind => OpKind.txnDeleted;
+
+  @override
+  Map<String, Object?> fields() => {'txnId': txnId};
+
+  factory TxnDeleted.fromJson(Map<String, Object?> json) => TxnDeleted(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        txnId: json['txnId']! as String,
+      );
+}
+
+final class AdjustmentAdded extends Op {
+  const AdjustmentAdded({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.accountId,
+    required this.amountCents,
+    required this.occurredAt,
+    required this.note,
+  });
+
+  final String accountId;
+  final int amountCents;
+  final DateTime occurredAt;
+  final String note;
+
+  @override
+  OpKind get kind => OpKind.adjustmentAdded;
+
+  @override
+  Map<String, Object?> fields() => {
+        'accountId': accountId,
+        'amountCents': amountCents,
+        'occurredAt': occurredAt.toIso8601String(),
+        'note': note,
+      };
+
+  factory AdjustmentAdded.fromJson(Map<String, Object?> json) =>
+      AdjustmentAdded(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        accountId: json['accountId']! as String,
+        amountCents: json['amountCents']! as int,
+        occurredAt: _time(json, 'occurredAt'),
+        note: json['note']! as String,
+      );
+}
+
+final class ImportBatchRecorded extends Op {
+  const ImportBatchRecorded({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.batchId,
+    required this.source,
+    required this.rangeStart,
+    required this.rangeEnd,
+    required this.rows,
+    required this.newTxns,
+    required this.merged,
+    required this.issues,
+    required this.rejectedReason,
+  });
+
+  final String batchId;
+  final CaptureKind source;
+  final DateTime rangeStart;
+  final DateTime rangeEnd;
+  final int rows;
+  final int newTxns;
+  final int merged;
+  final int issues;
+  final String? rejectedReason;
+
+  @override
+  OpKind get kind => OpKind.importBatchRecorded;
+
+  @override
+  Map<String, Object?> fields() => {
+        'batchId': batchId,
+        'source': source.name,
+        'rangeStart': rangeStart.toIso8601String(),
+        'rangeEnd': rangeEnd.toIso8601String(),
+        'rows': rows,
+        'newTxns': newTxns,
+        'merged': merged,
+        'issues': issues,
+        'rejectedReason': rejectedReason,
+      };
+
+  factory ImportBatchRecorded.fromJson(Map<String, Object?> json) =>
+      ImportBatchRecorded(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        batchId: json['batchId']! as String,
+        source: CaptureKind.values.byName(json['source']! as String),
+        rangeStart: _time(json, 'rangeStart'),
+        rangeEnd: _time(json, 'rangeEnd'),
+        rows: json['rows']! as int,
+        newTxns: json['newTxns']! as int,
+        merged: json['merged']! as int,
+        issues: json['issues']! as int,
+        rejectedReason: json['rejectedReason'] as String?,
+      );
+}
