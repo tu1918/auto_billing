@@ -1,3 +1,4 @@
+import '../core/money.dart';
 import 'derivation_config.dart';
 import 'model/draft.dart';
 import 'model/evidence.dart';
@@ -5,6 +6,7 @@ import 'model/ledger_view.dart';
 import 'model/op.dart';
 import 'rules/classify.dart';
 import 'rules/dedupe.dart';
+import 'rules/gap.dart';
 import 'rules/pairing.dart';
 
 export 'derivation_config.dart';
@@ -123,8 +125,7 @@ LedgerView derive(
 
   final merged = mergeTxns(rawTxns, window: config.mergeWindow).txns;
   final classified = merged
-      .map((txn) =>
-          txn.copyWith(flow: explicitFlows[txn.id] ?? classify(txn)))
+      .map((txn) => txn.copyWith(flow: explicitFlows[txn.id] ?? classify(txn)))
       .toList();
   final pairing = pairTransfers(classified, config);
 
@@ -146,6 +147,18 @@ LedgerView derive(
       final byTime = a.occurredAt.compareTo(b.occurredAt);
       return byTime != 0 ? byTime : a.id.compareTo(b.id);
     });
+
+  /// 银行短信自带的余额，用来和推算余额对账。
+  final smsBalances = <String, ({int cents, DateTime at})>{};
+  for (final entry in evidence.parsedByRaw.entries) {
+    final raw = evidence.raws[entry.key];
+    final balanceText = raw?.meta['balance'];
+    if (balanceText == null || entry.value.drafts.isEmpty) continue;
+    final cents = Money.tryParse(balanceText)?.cents;
+    if (cents == null) continue;
+    final accountId = resolve(accountIdOf(entry.value.drafts.first.accountHint));
+    smsBalances[accountId] = (cents: cents, at: raw!.recordedAt);
+  }
 
   const investedFlows = {
     FlowKind.transfer,
@@ -198,7 +211,12 @@ LedgerView derive(
     txns: txns,
     groups: pairing.groups,
     pending: pending,
-    gaps: const [],
+    gaps: detectGaps(
+      txns: txns,
+      balances: balances,
+      smsBalances: smsBalances,
+      batches: evidence.batches,
+    ),
     balancesCents: balances,
     netInvestedCents: netInvested,
   );
