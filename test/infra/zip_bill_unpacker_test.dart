@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/infra/mail/zip_bill_unpacker.dart';
@@ -48,5 +49,17 @@ void main() {
     final files = await unpacker.unpack(bytes, fileName: '账单.csv');
     expect(files.single.fileName, '账单.csv');
     expect(files.single.bytes, bytes);
+  });
+
+  test('压缩包里只有一个无扩展名文件时也当账单解析', () async {
+    final content = utf8.encode('交易时间,交易类型');
+    final archive = Archive()
+      ..addFile(ArchiveFile.bytes('微信支付账单流水文件', content));
+    final zipBytes = ZipEncoder().encode(archive);
+
+    final files = await unpacker.unpack(zipBytes);
+
+    expect(files, hasLength(1));
+    expect(files.single.bytes, content);
   });
 }

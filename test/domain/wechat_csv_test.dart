@@ -51,4 +51,43 @@ void main() {
           .having((e) => e.missingColumns, 'missingColumns', contains('交易单号'))),
     );
   });
+
+  test('W-07 中性交易按转账双腿处理，不产生坏行', () {
+    const csv = '''
+交易时间,交易类型,交易对方,商品,收/支,金额(元),支付方式,当前状态,交易单号,商户单号,备注
+2026-11-06 12:00:00,零钱提现,工商银行(5590),/,/,200.00,工商银行储蓄卡(5590),提现已到账,ORDER1,,
+''';
+    final result = parseWechatCsv(csv);
+
+    expect(result.issues, isEmpty);
+    expect(result.drafts, hasLength(2));
+    final from = result.drafts[0];
+    final to = result.drafts[1];
+    expect(from.accountHint, '零钱');
+    expect(from.direction, Direction.outflow);
+    expect(from.amountCents, 20000);
+    expect(from.flowHint, FlowHint.transfer);
+    expect(from.rowIndex, 2);
+    expect(to.accountHint, '工商银行储蓄卡(5590)');
+    expect(to.direction, Direction.inflow);
+    expect(to.amountCents, 20000);
+    expect(to.flowHint, FlowHint.transfer);
+    expect(to.rowIndex, 1000002);
+    expect(from.externalId, to.externalId);
+  });
+
+  test('W-08 充值的中性交易方向相反', () {
+    const csv = '''
+交易时间,交易类型,交易对方,商品,收/支,金额(元),支付方式,当前状态,交易单号,商户单号,备注
+2026-11-06 12:00:00,充值,工商银行(5590),/,/,200.00,工商银行储蓄卡(5590),已到账,ORDER2,,
+''';
+    final result = parseWechatCsv(csv);
+
+    expect(result.issues, isEmpty);
+    expect(result.drafts, hasLength(2));
+    expect(result.drafts[0].accountHint, '工商银行储蓄卡(5590)');
+    expect(result.drafts[0].direction, Direction.outflow);
+    expect(result.drafts[1].accountHint, '零钱');
+    expect(result.drafts[1].direction, Direction.inflow);
+  });
 }

@@ -43,6 +43,7 @@ CsvParseResult parseWechatCsv(String text) {
   int indexOf(String name) => columns.indexOf(name);
 
   final timeAt = indexOf('交易时间');
+  final typeAt = indexOf('交易类型');
   final partyAt = indexOf('交易对方');
   final goodsAt = indexOf('商品');
   final directionAt = indexOf('收/支');
@@ -78,20 +79,6 @@ CsvParseResult parseWechatCsv(String text) {
       continue;
     }
 
-    final direction = switch (fields[directionAt]) {
-      '收入' => Direction.inflow,
-      '支出' => Direction.outflow,
-      _ => null,
-    };
-    if (direction == null) {
-      issues.add(ParseIssue(
-        rowIndex: rowNumber,
-        field: '收/支',
-        message: '未知的收支方向「${fields[directionAt]}」',
-      ));
-      continue;
-    }
-
     final occurredAt = DateTime.tryParse(fields[timeAt]);
     if (occurredAt == null) {
       issues.add(ParseIssue(
@@ -110,16 +97,91 @@ CsvParseResult parseWechatCsv(String text) {
             : TxnStatus.ok;
 
     final orderId = fields[orderAt];
+    final externalId = orderId.isEmpty ? null : orderId;
+    final counterparty = fields[partyAt];
+    final description = fields[goodsAt];
+    final pay = fields[payAt].isEmpty ? '微信零钱' : fields[payAt];
+    final directionText = fields[directionAt];
+
+    // 充值/提现/还款/理财申赎在中性交易里只有一条记录，需要拆成转账双腿。
+    if (directionText == '/') {
+      final pair = _neutralPair(
+        type: fields[typeAt],
+        pay: pay,
+        counterparty: counterparty,
+      );
+      if (pair != null) {
+        drafts.add(
+          TxnDraft(
+            accountHint: pair.from,
+            occurredAt: occurredAt,
+            amountCents: amount.cents,
+            direction: Direction.outflow,
+            counterparty: counterparty,
+            description: description,
+            externalId: externalId,
+            status: status,
+            flowHint: FlowHint.transfer,
+            rowIndex: rowNumber,
+          ),
+        );
+        drafts.add(
+          TxnDraft(
+            accountHint: pair.to,
+            occurredAt: occurredAt,
+            amountCents: amount.cents,
+            direction: Direction.inflow,
+            counterparty: counterparty,
+            description: description,
+            externalId: externalId,
+            status: status,
+            flowHint: FlowHint.transfer,
+            // 同一行的第二腿需要一个不同的 rowIndex，否则 txn id 会撞。
+            rowIndex: rowNumber + 1000000,
+          ),
+        );
+      } else {
+        drafts.add(
+          TxnDraft(
+            accountHint: pay,
+            occurredAt: occurredAt,
+            amountCents: amount.cents,
+            direction: Direction.outflow,
+            counterparty: counterparty,
+            description: description,
+            externalId: externalId,
+            status: status,
+            flowHint: FlowHint.transfer,
+            rowIndex: rowNumber,
+          ),
+        );
+      }
+      continue;
+    }
+
+    final direction = switch (directionText) {
+      '收入' => Direction.inflow,
+      '支出' => Direction.outflow,
+      _ => null,
+    };
+    if (direction == null) {
+      issues.add(ParseIssue(
+        rowIndex: rowNumber,
+        field: '收/支',
+        message: '未知的收支方向「$directionText」',
+      ));
+      continue;
+    }
 
     drafts.add(
       TxnDraft(
-        accountHint: fields[payAt].isEmpty ? '微信零钱' : fields[payAt],
+        accountHint: pay,
         occurredAt: occurredAt,
         amountCents: amount.cents,
         direction: direction,
-        counterparty: fields[partyAt],
-        description: fields[goodsAt],
-        externalId: orderId.isEmpty ? null : orderId,
+        counterparty: counterparty,
+        description: description,
+        externalId: externalId,
         status: status,
         flowHint: FlowHint.none,
         rowIndex: rowNumber,
@@ -132,4 +194,28 @@ CsvParseResult parseWechatCsv(String text) {
     issues: issues,
     headerColumns: columns,
   );
+}
+
+({String from, String to})? _neutralPair({
+  required String type,
+  required String pay,
+  required String counterparty,
+}) {
+  if (type.contains('提现')) return (from: '零钱', to: pay);
+  if (type.contains('充值')) return (from: pay, to: '零钱');
+  if (type.contains('还款')) {
+    return (from: pay, to: counterparty.isEmpty ? '信用卡' : counterparty);
+  }
+  if (type.contains('理财') ||
+      type.contains('基金') ||
+      type.contains('零钱通')) {
+    final outgoing = type.contains('购买') ||
+        type.contains('转入') ||
+        type.contains('存入');
+    final investment = counterparty.isEmpty ? '理财' : counterparty;
+    return outgoing
+        ? (from: pay, to: investment)
+        : (from: investment, to: pay);
+  }
+  return null;
 }
