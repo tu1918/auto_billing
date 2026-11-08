@@ -17,10 +17,10 @@ const _firstRunBadRowLimit = 20;
 
 final class ImportBillUseCase {
   ImportBillUseCase({
-    required LedgerSession session,
+    required this._session,
     required this.decode,
     this.firstRun = false,
-  }) : _session = session;
+  });
 
   final LedgerSession _session;
 

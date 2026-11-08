@@ -44,16 +44,12 @@ final class SessionRejected implements Exception {
 /// 唯一写入口：所有变更串行执行，同一时刻只有一个写者。
 final class LedgerSession {
   LedgerSession({
-    required LedgerStore store,
-    required Clock clock,
-    required IdGen idGen,
-    required String deviceId,
-    DerivationConfig config = const DerivationConfig(),
-  })  : _store = store,
-        _clock = clock,
-        _idGen = idGen,
-        _deviceId = deviceId,
-        _config = config;
+    required this._store,
+    required this._clock,
+    required this._idGen,
+    required this._deviceId,
+    this._config = const DerivationConfig(),
+  });
 
   final LedgerStore _store;
   final Clock _clock;

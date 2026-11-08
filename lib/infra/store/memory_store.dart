@@ -2,7 +2,7 @@ import '../../domain/model/op.dart';
 import '../../ports/ledger_store.dart';
 
 final class MemoryStore implements LedgerStore {
-  MemoryStore({bool Function(List<Op> ops)? failOn}) : _failOn = failOn;
+  MemoryStore({this._failOn});
 
   final bool Function(List<Op> ops)? _failOn;
   final List<Op> _ops = [];

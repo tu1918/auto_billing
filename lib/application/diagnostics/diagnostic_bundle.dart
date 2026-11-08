@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import '../../domain/model/draft.dart';
-import '../../domain/parser/csv_result.dart';
 import '../../domain/parser/registry.dart';
 import '../../domain/rules/mask.dart';
 
