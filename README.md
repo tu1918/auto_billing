@@ -2,7 +2,7 @@
 
 本地离线的自动记账应用（Android / Flutter）。从微信、支付宝账单以及支付通知、银行短信还原流水，按「证据 + 派生」分离的方式计算账户与资产，数据不出设备。
 
-> **状态**：M1 账本内核已完成。M2 的 op_log 持久化、`Diagnostics` 端口、Flutter 启动壳（只读首页）与邮箱导入（IMAP 直连收微信/支付宝账单）已就绪；流水列表与账户认领界面尚未开始。
+> **状态**：M1 账本内核已完成。M2 的 op_log 持久化、`Diagnostics` 端口、Flutter 启动壳（只读首页）、邮箱导入（IMAP 直连收微信/支付宝账单）与账户认领已就绪；流水列表尚未开始。
 
 ## 现在能做什么
 
@@ -13,6 +13,7 @@
 - 临时挪用双边欠条（待收回 / 待归还）与到期、逾期提醒
 - 追加式 op_log 文件仓储（崩溃留下的半行启动时截断，损坏行拒绝服务）；本地诊断环形日志与导出
 - 邮箱导入：配置 QQ / 163 / 126 / Gmail / Outlook / iCloud 或自定义 IMAP，按时间范围搜索微信/支付宝账单邮件，自动解压解密、识别来源、导入并给出报告
+- 账户认领：未认领账户不计入资产；认领时填写此刻的实际余额（负债填负数），期初以认领时刻为准，之前导入的流水不会重复计入
 
 ## 快速开始
 
@@ -20,7 +21,7 @@
 
 ```bash
 flutter pub get
-flutter test          # 152 个测试
+flutter test          # 159 个测试
 flutter analyze       # 应显示 No issues found!
 ```
 
@@ -33,46 +34,24 @@ flutter analyze       # 应显示 No issues found!
 
 QQ / 163 / 126 需要在网页版邮箱开启 IMAP 并生成授权码；Gmail / iCloud 需要应用专用密码（Gmail 还需先开启两步验证）。App 只直连你配置的 IMAP 服务器，不经过第三方后端。
 
+### 账户认领怎么用
+
+1. 首页点右上角的钱包图标，或点账户卡片里的「N 个账户待认领」。
+2. 点「认领」，填此刻该账户的实际余额；花呗/信用卡等负债填负数。
+3. 保存后账户才会计入总资产；已认领的账户点「调整」可以重设期初，新的期初以调整时刻为准。
+
+期初余额代表「认领那一刻的余额」，之前导入的流水已经包含在这个数里，不会再重复计入。
+
 ### 实机调试
 
-需要 Android SDK（`platform-tools`、`platforms;android-36`、`build-tools;36.0.0`、`ndk;28.2.13676358`）并设置 `ANDROID_HOME`。设备要求 Android 7.0+（`minSdk 24`）；无线调试需 Android 11+。
+需要 Android SDK（`platform-tools`、`platforms;android-36`、`build-tools;36.0.0`、`ndk;28.2.13676358`）并设置 `ANDROID_HOME`。WSL2 里 USB 不会自动透传，二选一：
 
-**设备侧**：开发者选项里打开「USB 调试」和「USB 安装」；插线后把 USB 用途改成「传输文件」；弹出「允许 USB 调试」时勾选始终允许。`adb shell svc power stayon true` 可避免调试时锁屏。
+- usbipd-win：Windows 侧 `usbipd bind --busid <id>`、`usbipd attach --wsl --busid <id>`，Linux 侧 `adb devices`
+- 无线调试：手机开启无线调试后 `adb pair <ip>:<配对端口>`、`adb connect <ip>:<连接端口>`
 
-**WSL2 透传（二选一）**：
+`flutter devices` 能看到设备后，`flutter run -d <deviceId>`。首页底部显示 op 条数与数据目录；诊断日志在应用私有目录的 `diagnostics/` 下。
 
-- USB：Windows 侧 `usbipd bind --busid <id>`、`usbipd attach --wsl --busid <id>`。设备重新枚举（开启调试、切换 USB 模式、重新插拔）后需要重新 attach。
-- 无线：`adb pair <ip>:<配对端口>`、`adb connect <ip>:<连接端口>`。
-
-WSL 里设备节点默认属于 `root:root`，首次使用要加 udev 规则，否则 `adb devices` 会报 `no permissions (missing udev rules?)`：
-
-```bash
-sudo tee /etc/udev/rules.d/51-android.rules >/dev/null <<'EOF'
-SUBSYSTEM=="usb", ATTR{idVendor}=="339b", MODE="0666", GROUP="plugdev"
-SUBSYSTEM=="usb", ATTR{idVendor}=="18d1", MODE="0666", GROUP="plugdev"
-EOF
-sudo udevadm control --reload-rules
-sudo udevadm trigger
-```
-
-`adb devices` 显示 `device` 后：
-
-```bash
-flutter run -d <deviceId>          # 带热重载
-# 或直接安装
-adb install --no-streaming -r build/app/outputs/flutter-apk/app-debug.apk
-```
-
-> usbipd 透传时流式安装容易在传输中断链，所以这里用 `--no-streaming`。
-
-运行后可确认持久化是否落盘：
-
-```bash
-adb shell run-as com.tuxjie.flowledger ls files/ledger files/diagnostics
-adb shell run-as com.tuxjie.flowledger cat files/diagnostics/diagnostics.log
-```
-
-首页底部显示 op 条数与数据目录（`/data/user/0/com.tuxjie.flowledger/files/ledger`）。已在荣耀 Magic4 Pro（Android 15）上验证。
+> usbipd 透传时流式安装容易在传输中断链，直接装 APK 用 `adb install --no-streaming -r build/app/outputs/flutter-apk/app-debug.apk`。
 
 ### 命令行（M1 的验收通道）
 
@@ -117,7 +96,7 @@ dart run bin/ledger.dart import test/fixtures/wechat_bad_row.csv \
 | 里程碑 | 内容 | 状态 |
 |---|---|---|
 | M1 账本内核 | 证据/派生、解析器、配对、导入、CLI 验收 | 完成 |
-| M2 Android 查看端 | Flutter 界面、账户认领与校准、持久化、`Diagnostics`、邮箱导入 | 进行中：持久化、诊断、启动壳与邮箱导入已就绪，流水列表/认领未开始 |
+| M2 Android 查看端 | Flutter 界面、账户认领与校准、持久化、`Diagnostics`、邮箱导入 | 进行中：持久化、诊断、启动壳、邮箱导入与账户认领已就绪，流水列表未开始 |
 | M3 Android 采集 | 通知与短信采集、`raw_event`、保活引导、采集侧诊断快照 | 未开始 |
 | M4 校准闭环 | 漏笔处理、无障碍导航到导出页、定时收信、本地通知（含欠条提醒） | 未开始 |
 | M5 备份与发布 | 加密快照、换机恢复、隐私政策、权限引导、备案与上架 | 未开始 |

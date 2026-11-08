@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:path_provider/path_provider.dart';
 
 import '../application/session/ledger_session.dart';
+import '../application/usecases/claim_account.dart';
 import '../application/usecases/import_from_mailbox.dart';
 import '../application/usecases/mail_settings.dart';
 import '../core/clock.dart';
@@ -23,6 +24,7 @@ final class BootData {
     required this.diagnostics,
     required this.mailSettings,
     required this.mailImport,
+    required this.claimAccount,
   });
 
   final LedgerSession session;
@@ -30,6 +32,7 @@ final class BootData {
   final Diagnostics diagnostics;
   final MailSettingsUseCase mailSettings;
   final ImportFromMailboxUseCase mailImport;
+  final ClaimAccountUseCase claimAccount;
 
   int get opCount => session.evidence.seen.length;
 }
@@ -72,6 +75,7 @@ Future<BootData> bootstrap() async {
       diagnostics: diagnostics,
       mailSettings: mailSettings,
       mailImport: mailImport,
+      claimAccount: ClaimAccountUseCase(session: session),
     );
   } catch (error, stack) {
     diagnostics.log(LogLevel.error, 'boot_failed', {

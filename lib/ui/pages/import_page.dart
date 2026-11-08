@@ -156,30 +156,10 @@ class _ImportPageState extends State<ImportPage> {
   }
 
   Future<void> _askPassword(MailImportItem item) async {
-    final controller = TextEditingController();
     final value = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text('${item.sourceLabel}账单解压密码'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          obscureText: true,
-          decoration: const InputDecoration(labelText: '解压密码'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
-            child: const Text('重试'),
-          ),
-        ],
-      ),
+      builder: (_) => _PasswordDialog(title: '${item.sourceLabel}账单解压密码'),
     );
-    controller.dispose();
     if (!mounted || value == null || value.isEmpty) return;
 
     final settings = _saved;
@@ -554,6 +534,46 @@ class _Chip extends StatelessWidget {
           borderRadius: BorderRadius.circular(999),
         ),
         child: Text(label, style: Theme.of(context).textTheme.labelMedium),
+      );
+}
+
+class _PasswordDialog extends StatefulWidget {
+  const _PasswordDialog({required this.title});
+
+  final String title;
+
+  @override
+  State<_PasswordDialog> createState() => _PasswordDialogState();
+}
+
+class _PasswordDialogState extends State<_PasswordDialog> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text(widget.title),
+        content: TextField(
+          controller: _controller,
+          autofocus: true,
+          obscureText: true,
+          decoration: const InputDecoration(labelText: '解压密码'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(_controller.text.trim()),
+            child: const Text('重试'),
+          ),
+        ],
       );
 }
 

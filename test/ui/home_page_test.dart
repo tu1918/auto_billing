@@ -42,4 +42,21 @@ void main() {
     await tester.tap(find.byTooltip('导入账单'));
     expect(tapped, isTrue);
   });
+
+  testWidgets('有账户认领入口时，点击会回调', (tester) async {
+    var tapped = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HomePage(
+          view: LedgerView.empty(),
+          opCount: 0,
+          dataDirectory: '/tmp/ledger',
+          onManageAccounts: () => tapped = true,
+        ),
+      ),
+    );
+
+    await tester.tap(find.byTooltip('账户认领'));
+    expect(tapped, isTrue);
+  });
 }

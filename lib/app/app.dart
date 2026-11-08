@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../ui/pages/accounts_page.dart';
 import '../ui/pages/boot_error_page.dart';
 import '../ui/pages/home_page.dart';
 import '../ui/pages/import_page.dart';
@@ -31,6 +32,18 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
     if (mounted) setState(() {});
   }
 
+  Future<void> _openAccounts(BootData data) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => AccountsPage(
+          session: data.session,
+          claim: data.claimAccount,
+        ),
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
@@ -56,6 +69,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
             opCount: data.opCount,
             dataDirectory: data.dataDirectory.path,
             onImport: () => _openImport(data),
+            onManageAccounts: () => _openAccounts(data),
           );
         },
       ),
