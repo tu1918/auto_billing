@@ -12,6 +12,7 @@ enum AccountType {
   creditCard,
   huabei,
   investment,
+  savingsPouch,
   cash,
   other,
 }

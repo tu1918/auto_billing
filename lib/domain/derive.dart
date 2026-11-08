@@ -11,14 +11,30 @@ import 'rules/pairing.dart';
 
 export 'derivation_config.dart';
 
+/// 认领之后算作自己资产的账户类型。花呗、信用卡是欠款，不在此列。
+const _assetTypes = {
+  AccountType.wechatWallet,
+  AccountType.alipayWallet,
+  AccountType.bankCard,
+  AccountType.investment,
+  AccountType.savingsPouch,
+  AccountType.cash,
+};
+
 AccountType accountTypeOf(String hint) {
+  if (hint.contains('小荷包')) return AccountType.savingsPouch;
   if (hint.contains('余额宝') ||
       hint.contains('零钱通') ||
       hint.contains('理财通') ||
-      hint.contains('基金')) {
+      hint.contains('基金') ||
+      hint.contains('理财') ||
+      hint.contains('黄金') ||
+      hint.contains('定期') ||
+      hint.contains('帮你投')) {
     return AccountType.investment;
   }
   if (hint.contains('花呗')) return AccountType.huabei;
+  if (hint.contains('信用卡')) return AccountType.creditCard;
   if (hint.contains('零钱') || hint.contains('微信')) {
     return AccountType.wechatWallet;
   }
@@ -60,6 +76,8 @@ LedgerView derive(
   final confirmedGroups = <List<String>>[];
   final rejectedId = <String>{};
   final adjustments = <AdjustmentAdded>[];
+  final borrowedOps = <Borrowed>[];
+  final repayOps = <BorrowRepaid>[];
 
   for (final decision in evidence.decisions) {
     switch (decision) {
@@ -78,6 +96,10 @@ LedgerView derive(
         rejectedId.addAll(decision.txnIds);
       case AdjustmentAdded():
         adjustments.add(decision);
+      case Borrowed():
+        borrowedOps.add(decision);
+      case BorrowRepaid():
+        repayOps.add(decision);
       default:
         break;
     }
@@ -96,6 +118,29 @@ LedgerView derive(
   final claims = <String, AccountClaimed>{
     for (final entry in rawClaims.entries) resolve(entry.key): entry.value,
   };
+
+  final repaidById = <String, int>{};
+  for (final op in repayOps) {
+    repaidById[op.borrowId] = (repaidById[op.borrowId] ?? 0) + op.amountCents;
+  }
+
+  final borrows = [
+    for (final op in borrowedOps)
+      Borrow(
+        id: op.id,
+        fromAccountId: resolve(op.fromAccountId),
+        toAccountId:
+            op.toAccountId == null ? null : resolve(op.toAccountId!),
+        amountCents: op.amountCents,
+        borrowedAt: op.recordedAt,
+        dueAt: op.dueAt,
+        reason: op.reason,
+        repaidCents: repaidById[op.id] ?? 0,
+      ),
+  ]..sort((a, b) {
+      final byDue = a.dueAt.compareTo(b.dueAt);
+      return byDue != 0 ? byDue : a.id.compareTo(b.id);
+    });
 
   final accounts = <String, Account>{};
   final rawTxns = <Txn>[];
@@ -117,7 +162,8 @@ LedgerView derive(
           type: claim?.type ?? accountTypeOf(draft.accountHint),
           claimed: claim != null,
           openingBalanceCents: claim?.openingBalanceCents ?? 0,
-          countsAsAsset: claim != null && claim.type != AccountType.other,
+          openingBalanceAt: claim?.recordedAt,
+          countsAsAsset: claim != null && _assetTypes.contains(claim.type),
         );
       });
       final txnId = 'txn:${entry.key}:${draft.rowIndex}';
@@ -212,7 +258,8 @@ LedgerView derive(
         type: accountTypeOf(adjustment.accountId),
         claimed: true,
         openingBalanceCents: 0,
-        countsAsAsset: true,
+        countsAsAsset:
+            _assetTypes.contains(accountTypeOf(adjustment.accountId)),
       ),
     );
     txns.add(
@@ -261,12 +308,15 @@ LedgerView derive(
   final balances = <String, int>{};
   final netInvested = <String, int>{};
   for (final account in accounts.values) {
+    final anchor = account.openingBalanceAt;
     final mine = txns.where((txn) => txn.accountId == account.id);
+    final counted = anchor == null
+        ? mine
+        : mine.where((txn) => txn.occurredAt.isAfter(anchor));
+    balances[account.id] = account.openingBalanceCents + signedDelta(counted);
     if (account.isInvestment) {
       netInvested[account.id] = account.openingBalanceCents +
-          signedDelta(mine.where((txn) => investedFlows.contains(txn.flow)));
-    } else {
-      balances[account.id] = account.openingBalanceCents + signedDelta(mine);
+          signedDelta(counted.where((txn) => investedFlows.contains(txn.flow)));
     }
   }
 
@@ -334,6 +384,7 @@ LedgerView derive(
     txns: txns,
     groups: groups,
     pending: pending,
+    borrows: borrows,
     gaps: detectGaps(
       txns: txns,
       smsChecks: smsChecks,

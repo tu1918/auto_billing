@@ -24,6 +24,7 @@ final class Account {
     required this.claimed,
     required this.openingBalanceCents,
     required this.countsAsAsset,
+    this.openingBalanceAt,
   });
 
   final String id;
@@ -31,9 +32,16 @@ final class Account {
   final AccountType type;
   final bool claimed;
   final int openingBalanceCents;
+
+  /// 期初余额对应的时刻。认领时就是认领那一刻，之前的流水已经在期初里。
+  final DateTime? openingBalanceAt;
   final bool countsAsAsset;
 
   bool get isInvestment => type == AccountType.investment;
+
+  /// 花呗与信用卡是欠款，不是自己的钱。
+  bool get isLiability =>
+      type == AccountType.huabei || type == AccountType.creditCard;
 }
 
 final class Txn {
@@ -120,6 +128,37 @@ final class PendingItem {
   final String message;
 }
 
+/// 从某个资金位置临时挪到另一个资金位置的钱，以及约定什么时候补回。
+/// 两侧都要能查到：被挪用的一侧待收回，占用的一侧待归还。
+final class Borrow {
+  const Borrow({
+    required this.id,
+    required this.fromAccountId,
+    required this.toAccountId,
+    required this.amountCents,
+    required this.borrowedAt,
+    required this.dueAt,
+    required this.reason,
+    required this.repaidCents,
+  });
+
+  final String id;
+  final String fromAccountId;
+  final String? toAccountId;
+  final int amountCents;
+  final DateTime borrowedAt;
+  final DateTime dueAt;
+  final String reason;
+  final int repaidCents;
+
+  int get outstandingCents {
+    final left = amountCents - repaidCents;
+    return left < 0 ? 0 : left;
+  }
+
+  bool get isSettled => outstandingCents == 0;
+}
+
 final class Gap {
   const Gap({
     required this.accountId,
@@ -141,6 +180,7 @@ final class LedgerView {
     required this.groups,
     required this.pending,
     required this.gaps,
+    required this.borrows,
     required this.balancesCents,
     required this.netInvestedCents,
   });
@@ -151,6 +191,7 @@ final class LedgerView {
         groups: [],
         pending: [],
         gaps: [],
+        borrows: [],
         balancesCents: {},
         netInvestedCents: {},
       );
@@ -161,18 +202,56 @@ final class LedgerView {
   final List<PendingItem> pending;
   final List<Gap> gaps;
 
-  /// 现金账户的推算余额。
+  /// 临时挪用留下的欠条，按到期时间排序。
+  final List<Borrow> borrows;
+
+  /// 各账户的推算余额：现金账户是现金，理财与小荷包是「期初 + 流水」。
+  /// 理财余额是现金成本口径加上已到账收益，不是持仓市值。
   final Map<String, int> balancesCents;
 
   /// 理财账户的累计净投入（转入 − 申购/赎回流出），不是市值。
   final Map<String, int> netInvestedCents;
+
+  /// 自己的钱：认领过的现金、银行卡、理财与小荷包账户余额之和。
+  /// 未认领的账户没有期初锚点，不计入，避免认领前后总资产跳变。
+  int get assetsCents => accounts
+      .where((account) => account.countsAsAsset)
+      .fold(0, (sum, account) => sum + (balancesCents[account.id] ?? 0));
+
+  /// 还没补回的钱。
+  int get borrowedOutstandingCents => borrows.fold(
+      0, (sum, borrow) => sum + borrow.outstandingCents);
+
+  /// 每个资金位置的待补回金额：正数是被挪走、待收回；负数是占用了别的钱、待归还。
+  /// 同一笔欠条两侧一正一负，合计为零。
+  Map<String, int> get borrowPositionsCents {
+    final positions = <String, int>{};
+    for (final borrow in borrows) {
+      if (borrow.isSettled) continue;
+      positions[borrow.fromAccountId] =
+          (positions[borrow.fromAccountId] ?? 0) + borrow.outstandingCents;
+      final to = borrow.toAccountId;
+      if (to != null) {
+        positions[to] = (positions[to] ?? 0) - borrow.outstandingCents;
+      }
+    }
+    return positions;
+  }
 
   bool _inMonth(DateTime at, DateTime month) =>
       at.year == month.year && at.month == month.month;
 
   int incomeCents(DateTime month) => txns
       .where((txn) =>
-          txn.flow == FlowKind.income &&
+          (txn.flow == FlowKind.income || txn.flow == FlowKind.yieldIncome) &&
+          txn.isEffective &&
+          _inMonth(txn.occurredAt, month))
+      .fold(0, (sum, txn) => sum + txn.amountCents);
+
+  /// 收入里由理财产生的那部分。
+  int yieldCents(DateTime month) => txns
+      .where((txn) =>
+          txn.flow == FlowKind.yieldIncome &&
           txn.isEffective &&
           _inMonth(txn.occurredAt, month))
       .fold(0, (sum, txn) => sum + txn.amountCents);

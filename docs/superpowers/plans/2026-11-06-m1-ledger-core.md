@@ -87,7 +87,7 @@ test/
 **Interfaces:**
 - Produces: 可运行的 `flutter test` 与 `flutter analyze`；`test/boundary/imports_test.dart` 的 `scanForbiddenImports` 供后续所有任务守护分层。
 
-- [ ] **Step 1: 安装 Flutter SDK**
+- [x] **Step 1: 安装 Flutter SDK**
 
 ```bash
 git clone --depth 1 -b stable https://github.com/flutter/flutter.git ~/flutter
@@ -97,7 +97,7 @@ git clone --depth 1 -b stable https://github.com/flutter/flutter.git ~/flutter
 国内网络加镜像前缀后重试即可：`export PUB_HOSTED_URL=https://pub.flutter-io.cn FLUTTER_STORAGE_BASE_URL=https://storage.flutter-io.cn`。
 Expected: 打印 Flutter 版本与 Dart 版本，无报错。把 `~/flutter/bin` 加进 `PATH`（写进 `~/.bashrc`）。
 
-- [ ] **Step 2: 在仓库根目录生成工程**
+- [x] **Step 2: 在仓库根目录生成工程**
 
 ```bash
 cd /home/tutu/workspace/tjwj/auto_billing
@@ -107,14 +107,14 @@ flutter pub add enough_convert
 
 Expected: 生成 `lib/`、`test/`、`android/`、`pubspec.yaml`。`docs/` 与 `.git/` 不受影响。
 
-- [ ] **Step 3: 裁掉模板并验证基线**
+- [x] **Step 3: 裁掉模板并验证基线**
 
 删除 `lib/main.dart` 与 `test/widget_test.dart`，把 `analysis_options.yaml` 的 `rules` 设为 `{avoid_print: true, prefer_const_constructors: true}`。
 
 Run: `flutter test`
 Expected: `No tests were found` 或 0 failure，退出码 0。
 
-- [ ] **Step 4: 写分层守卫测试**
+- [x] **Step 4: 写分层守卫测试**
 
 ```dart
 // test/boundary/imports_test.dart
@@ -146,7 +146,7 @@ void main() {
 
 文件顶部需要 `import 'dart:io';` 与 `package:test/test.dart`。`lib/domain`、`lib/ports` 此刻可能为空目录，测试仍然通过——它守的是将来。
 
-- [ ] **Step 5: 运行并提交**
+- [x] **Step 5: 运行并提交**
 
 Run: `flutter test test/boundary/imports_test.dart`
 Expected: 2 tests pass.
@@ -166,7 +166,7 @@ git add -A && git commit -m "chore: flutter 工程骨架与分层守卫测试"
 **Interfaces:**
 - Produces: `final class Money { const Money(this.cents); final int cents; static Money? tryParse(String raw); Money operator +(Money other); Money operator -(Money other); Money abs(); String toString(); }`
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 ```dart
 test('解析带货币符号与千分位', () {
@@ -190,21 +190,21 @@ test('格式化补两位', () {
 });
 ```
 
-- [ ] **Step 2: 运行确认失败**
+- [x] **Step 2: 运行确认失败**
 
 Run: `flutter test test/core/money_test.dart`
 Expected: FAIL，`Money isn't defined`。
 
-- [ ] **Step 3: 实现**
+- [x] **Step 3: 实现**
 
 用正则 `^(-)?(?:¥)?(\d{1,3}(?:,\d{3})*|\d+)(?:\.(\d{1,2}))?$` 校验并分组，分位用 `小数*100`，**全程整数运算**。全角数字不匹配即返回 null（不做归一化，账单里不会出现）。
 
-- [ ] **Step 4: 运行确认通过**
+- [x] **Step 4: 运行确认通过**
 
 Run: `flutter test test/core/money_test.dart`
 Expected: 4 tests pass.
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add lib/core/money.dart test/core/money_test.dart
@@ -239,7 +239,7 @@ git commit -m "feat(core): 整数分金额值对象"
   - `enum Direction { inflow, outflow }`、`enum TxnStatus { ok, refunded, closed }`、`enum FlowHint { none, transfer, yieldIncome, investmentIn, investmentOut }`、`enum AccountType { wechatWallet, alipayWallet, bankCard, creditCard, huabei, investment, cash, other }`
   - `final class ParseIssue { final int rowIndex; final String field; final String message; }`
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 ```dart
 test('每种 Op 都能 JSON 往返', () {
@@ -260,21 +260,21 @@ test('未知 kind 抛 FormatException', () {
 });
 ```
 
-- [ ] **Step 2: 运行确认失败**
+- [x] **Step 2: 运行确认失败**
 
 Run: `flutter test test/domain/op_test.dart`
 Expected: FAIL，`Op isn't defined`。
 
-- [ ] **Step 3: 实现**
+- [x] **Step 3: 实现**
 
 `toJson` 输出 `{format: 1, kind: <name>, id, deviceId, recordedAt: ISO8601, ...}`；金额字段输出 `cents`（int）；`TxnDraft` 里 `occurredAt` 也输出 ISO8601。`fromJson` 按 `kind` 分派，未知值抛 `FormatException`。
 
-- [ ] **Step 4: 运行确认通过**
+- [x] **Step 4: 运行确认通过**
 
 Run: `flutter test test/domain/op_test.dart`
 Expected: 2 tests pass.
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add lib/domain/model/op.dart lib/domain/model/draft.dart test/domain/op_test.dart
@@ -296,7 +296,7 @@ git commit -m "feat(domain): 证据 op 模型与 json codec"
   - `sealed class UserDecision`（`FieldLocked`/`TransferConfirmed`/`TransferRejected`/`AccountClaimed`/`AccountMerged`/`TxnDeleted`/`AdjustmentAdded` 的公共父类）
   - `Evidence fold(Iterable<Op> ops)`
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 ```dart
 test('同一 raw 的 Parsed 取最高 parserVersion', () {
@@ -318,21 +318,21 @@ test('fold 等价于逐个 apply', () {
 });
 ```
 
-- [ ] **Step 2: 运行确认失败**
+- [x] **Step 2: 运行确认失败**
 
 Run: `flutter test test/domain/fold_test.dart`
 Expected: FAIL。
 
-- [ ] **Step 3: 实现**
+- [x] **Step 3: 实现**
 
 `apply` 是纯函数：`RawCaptured` 按 id 存；`Parsed` 仅当 `parserVersion` 高于已有值时替换；其余子类按到达顺序追加进 `decisions`（`AccountMerged` 也进 decisions，由派生层处理重映射）；`ImportBatchRecorded` 追加进 `batches`。`fold` 用 `fold<Evidence>` 逐条调用 `apply`。
 
-- [ ] **Step 4: 运行确认通过**
+- [x] **Step 4: 运行确认通过**
 
 Run: `flutter test test/domain/fold_test.dart`
 Expected: 3 tests pass.
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add lib/domain test/domain/fold_test.dart
@@ -360,7 +360,7 @@ git commit -m "feat(domain): 证据折叠 fold 与增量 apply 等价"
   - `final class DerivationConfig { const DerivationConfig({Duration mergeWindow = const Duration(minutes: 10), Duration pairWindow = const Duration(minutes: 10), Duration repayWindow = const Duration(hours: 2), double autoThreshold = 0.8, double pendingThreshold = 0.5}); }`
   - `LedgerView derive(Evidence evidence, [DerivationConfig config = const DerivationConfig()])`
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 ```dart
 test('一个 Parsed 产出一笔流水与一个待认领账户', () {
@@ -389,21 +389,21 @@ test('派生与证据顺序无关', () {
 });
 ```
 
-- [ ] **Step 2: 运行确认失败**
+- [x] **Step 2: 运行确认失败**
 
 Run: `flutter test test/domain/derive_test.dart`
 Expected: FAIL。
 
-- [ ] **Step 3: 实现**
+- [x] **Step 3: 实现**
 
 `derive` 顺序：账户归并（含 `AccountMerged` 重映射）→ 流水生成 → 合并/配对/分类（后续任务接入，本步先返回空实现）→ 余额 → 待处理 → 缺口。流水 id 用 `'txn:${rawId}:${rowIndex}'` 保证跨重算稳定；账户 id 用 `'acct:' + accountHint` 的稳定哈希。所有输出列表按 `(occurredAt, id)` 排序。
 
-- [ ] **Step 4: 运行确认通过**
+- [x] **Step 4: 运行确认通过**
 
 Run: `flutter test test/domain/derive_test.dart`
 Expected: 3 tests pass.
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add lib/domain test/domain/derive_test.dart
@@ -422,7 +422,7 @@ git commit -m "feat(domain): 派生骨架与稳定 id"
 **Interfaces:**
 - Produces: `final class MergeOutcome { final List<Txn> txns; }`、`MergeOutcome mergeTxns(List<Txn> txns, {Duration window = const Duration(minutes: 10)})`
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 ```dart
 test('通知与账单同笔合并，账单为准', () {
@@ -444,21 +444,21 @@ test('不同账户不合并', () { … hasLength(2); });
 test('方向相反不合并', () { … hasLength(2); });
 ```
 
-- [ ] **Step 2: 运行确认失败**
+- [x] **Step 2: 运行确认失败**
 
 Run: `flutter test test/domain/dedupe_test.dart`
 Expected: FAIL。
 
-- [ ] **Step 3: 实现**
+- [x] **Step 3: 实现**
 
 按 `(accountId, direction, amountCents)` 建索引，桶内按时间排序后做双指针扫描；窗口内候选按来源优先级 `csv > sms > notify > manual` 选主，主记录 id 不变，`sources` 取并集，`externalId`/`counterparty` 取非空且优先级更高者。单桶内多对多时按时间最近配对，配不上的保留。
 
-- [ ] **Step 4: 运行确认通过**
+- [x] **Step 4: 运行确认通过**
 
 Run: `flutter test test/domain/dedupe_test.dart`
 Expected: 5 tests pass.
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add lib/domain test/domain/dedupe_test.dart
@@ -477,7 +477,7 @@ git commit -m "feat(domain): 同笔合并与来源优先级"
 **Interfaces:**
 - Produces: `final class PairingResult { final List<TransferGroup> groups; final List<PendingItem> pending; }`、`PairingResult pairTransfers(List<Txn> txns, DerivationConfig config)`
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 ```dart
 test('同额反向、十分钟内、唯一候选：自动配对并剔除收支', () {
@@ -512,23 +512,23 @@ test('组不变量：组内必须金额相等、方向相反、至少两条', ()
 });
 ```
 
-- [ ] **Step 2: 运行确认失败**
+- [x] **Step 2: 运行确认失败**
 
 Run: `flutter test test/domain/pairing_test.dart`
 Expected: FAIL。
 
-- [ ] **Step 3: 实现**
+- [x] **Step 3: 实现**
 
 按 `(amountCents)` 建桶，桶内按时间排序，反向方向两两评分：
 `0.5`（金额相等）+ `0.2`（时间窗内接近度，线性衰减）+ `0.2`（任一侧描述含关键词：提现/转入/还款/充值/余额宝/零钱通/申购/赎回）+ `0.1`（候选唯一）。
 ≥ `autoThreshold` 且候选唯一 → 成组；`pendingThreshold…autoThreshold` → 待确认；候选不唯一一律待确认，**不猜**。组 id 用组内最小 txn id。
 
-- [ ] **Step 4: 运行确认通过**
+- [x] **Step 4: 运行确认通过**
 
 Run: `flutter test test/domain/pairing_test.dart`
 Expected: 5 tests pass.
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add lib/domain test/domain/pairing_test.dart
@@ -547,7 +547,7 @@ git commit -m "feat(domain): 转账配对评分与待确认"
 **Interfaces:**
 - Produces: `FlowKind classify(Txn txn)`、`bool isInvestmentHint(String accountHint)`
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 ```dart
 test('余额转余额宝是转账不是支出', () {
@@ -574,21 +574,21 @@ test('理财相关流水一律不计入消费', () {
 });
 ```
 
-- [ ] **Step 2: 运行确认失败**
+- [x] **Step 2: 运行确认失败**
 
 Run: `flutter test test/domain/classify_test.dart`
 Expected: FAIL。
 
-- [ ] **Step 3: 实现**
+- [x] **Step 3: 实现**
 
 按关键词表（余额宝、零钱通、理财通、基金、申购、赎回、定期、黄金、收益、转入、提现、还款、充值）判定，顺序：`yieldIncome` → `investmentIn/Out` → `transfer` → `income/expense`。`netInvestedCents` 只累加 `investmentIn/Out`。
 
-- [ ] **Step 4: 运行确认通过**
+- [x] **Step 4: 运行确认通过**
 
 Run: `flutter test test/domain/classify_test.dart`
 Expected: 5 tests pass.
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add lib/domain test/domain/classify_test.dart
@@ -607,12 +607,12 @@ git commit -m "feat(domain): 理财流水分类与净投入口径"
 - Consumes: `TxnDraft`、`ParseIssue`、`Money.tryParse`。
 - Produces: `final class CsvParseResult { final List<TxnDraft> drafts; final List<ParseIssue> issues; final List<String> headerColumns; }`、`CsvParseResult parseWechatCsv(String text)`
 
-- [ ] **Step 1: 造 fixture**
+- [x] **Step 1: 造 fixture**
 
 `test/fixtures/wechat_sample.csv`（UTF-8 with BOM）：10 行前置说明 + 表头
 `交易时间,交易类型,交易对方,商品,收/支,金额(元),支付方式,当前状态,交易单号,商户单号,备注` + 4 条数据，覆盖：正常支出（`零钱`）、银行卡支出、收入、`已全额退款`，另加一行金额为 `--` 的坏行。
 
-- [ ] **Step 2: 写失败测试**
+- [x] **Step 2: 写失败测试**
 
 ```dart
 test('跳过前言并定位表头', () {
@@ -631,16 +631,16 @@ test('单行坏数据不拖垮整份文件', () {
 });
 ```
 
-- [ ] **Step 3: 运行确认失败**
+- [x] **Step 3: 运行确认失败**
 
 Run: `flutter test test/domain/wechat_csv_test.dart`
 Expected: FAIL。
 
-- [ ] **Step 4: 实现**
+- [x] **Step 4: 实现**
 
 按行扫描找到首个以 `交易时间` 开头且含 `交易单号` 的行作为表头（不依赖固定行号）；列名映射常量写在文件顶部；`收/支` 为 `收入` → inflow、`支出` → outflow、`/` 或空 → 产出 issue（`FlowHint.transfer` 留给支付宝的「不计收支」）；`支付方式` 作为 `accountHint`。
 
-- [ ] **Step 5: 运行确认通过并提交**
+- [x] **Step 5: 运行确认通过并提交**
 
 Run: `flutter test test/domain/wechat_csv_test.dart` → 3 pass
 
@@ -661,7 +661,7 @@ git commit -m "feat(parser): 微信账单 csv 解析"
 - Consumes: `parseWechatCsv` 的 `CsvParseResult` 结构。
 - Produces: `CsvParseResult parseAlipayCsv(String text)`、`String decodeCsvBytes(List<int> bytes)`
 
-- [ ] **Step 1: 造 GBK fixture**
+- [x] **Step 1: 造 GBK fixture**
 
 ```bash
 printf '%s\n' '支付宝交易记录明细查询' '账号:[xxx]' '起始日期:[2026-10-01 00:00:00]' \
@@ -671,7 +671,7 @@ printf '%s\n' '支付宝交易记录明细查询' '账号:[xxx]' '起始日期:[
   | iconv -f utf-8 -t gbk > test/fixtures/alipay_gbk.csv
 ```
 
-- [ ] **Step 2: 写失败测试**
+- [x] **Step 2: 写失败测试**
 
 ```dart
 test('GBK 字节解码', () {
@@ -690,16 +690,16 @@ test('余额宝作为账户提示', () {
 });
 ```
 
-- [ ] **Step 3: 运行确认失败**
+- [x] **Step 3: 运行确认失败**
 
 Run: `flutter test test/infra/text_decoder_test.dart test/domain/alipay_csv_test.dart`
 Expected: FAIL。
 
-- [ ] **Step 4: 实现**
+- [x] **Step 4: 实现**
 
 `decodeCsvBytes`：有 UTF-8 BOM 去 BOM 解 UTF-8；能按 UTF-8 严格解码就用 UTF-8；否则用 `GbkCodec().decode`。解析器表头锚点 `交易时间` + `交易订单号`，逻辑与微信共用一份私有 `_parseCsvRows`（同一函数里参数化列名，**不做通用配置引擎**）。
 
-- [ ] **Step 5: 运行确认通过并提交**
+- [x] **Step 5: 运行确认通过并提交**
 
 Run: `flutter test test/infra/text_decoder_test.dart test/domain/alipay_csv_test.dart` → 3 pass
 
@@ -719,7 +719,7 @@ git commit -m "feat(parser): 支付宝账单 csv 解析与 gbk 解码"
 **Interfaces:**
 - Produces: `CsvParseResult parseNotify(CaptureKind kind, String payload)`
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 ```dart
 test('微信支付凭证：付款', () {
@@ -741,16 +741,16 @@ test('无法识别的通知产出 issue 而不是崩溃', () {
 });
 ```
 
-- [ ] **Step 2: 运行确认失败**
+- [x] **Step 2: 运行确认失败**
 
 Run: `flutter test test/domain/notify_test.dart`
 Expected: FAIL。
 
-- [ ] **Step 3: 实现**
+- [x] **Step 3: 实现**
 
 按 `¥`/`元` 后的数字取金额（复用 `Money.tryParse`），按关键词（付款/支付/消费 vs 收款/到账/退款）定方向，`支付方式`/`付款方式` 后取账户；所有提取都容忍多余空格与换行。识别失败一律 issue，不猜。
 
-- [ ] **Step 4: 运行确认通过并提交**
+- [x] **Step 4: 运行确认通过并提交**
 
 Run: `flutter test test/domain/notify_test.dart` → 3 pass
 
@@ -771,7 +771,7 @@ git commit -m "feat(parser): 微信/支付宝支付通知解析"
 - Consumes: `RawCaptured.recordedAt`（年份推断的唯一依据）。
 - Produces: `CsvParseResult parseBankSms(String payload, {required DateTime recordedAt})`，产出的 `TxnDraft.accountHint` 形如 `招商银行储蓄卡(1234)`，余额写入 `TxnDraft.description` 之外的旁路：`parseBankSms` 同时返回 `int? balanceCents`（放在 `CsvParseResult.balanceCents`）。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 ```dart
 test('支出短信', () {
@@ -793,16 +793,16 @@ test('非银行短信不解析', () {
 });
 ```
 
-- [ ] **Step 2: 运行确认失败**
+- [x] **Step 2: 运行确认失败**
 
 Run: `flutter test test/domain/sms_test.dart`
 Expected: FAIL。
 
-- [ ] **Step 3: 实现**
+- [x] **Step 3: 实现**
 
 匹配 `【<银行名>】`、`账户(\d{4})`、`MM月DD日HH:mm`、金额、可选 `余额…元`。年份：先填 `recordedAt.year`，若推得时间晚于 `recordedAt` 超过 1 天则回退一年。银行名 → 账户类型映射表写在文件内（招行/工行/建行/中行/农行/交行 + `other`）。
 
-- [ ] **Step 4: 运行确认通过并提交**
+- [x] **Step 4: 运行确认通过并提交**
 
 Run: `flutter test test/domain/sms_test.dart` → 3 pass
 
@@ -828,7 +828,7 @@ git commit -m "feat(parser): 银行短信解析与跨年年份推断"
   - `final class LedgerSession { LedgerSession({required LedgerStore store, required Clock clock, required IdGen idGen, required String deviceId, DerivationConfig config}); Evidence get evidence; LedgerView get view; Future<T> run<T>(Future<T> Function(LedgerTx tx) body); }`
   - `final class LedgerTx { Evidence get evidence; LedgerView get view; void append(Op Function(String id, DateTime now) build); int get base; }`
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 ```dart
 test('并发写入串行化，不丢更新', () async {
@@ -857,16 +857,16 @@ test('投递失败时整批不写入', () async {
 });
 ```
 
-- [ ] **Step 2: 运行确认失败**
+- [x] **Step 2: 运行确认失败**
 
 Run: `flutter test test/application/ledger_session_test.dart`
 Expected: FAIL。
 
-- [ ] **Step 3: 实现**
+- [x] **Step 3: 实现**
 
 `run` 用一个 `Future` 链做互斥（`_tail = _tail.then(...)`），进入时记 `base = await store.version()`，`body` 执行完把收集到的 op 一次性 `append`；被拒则重跑 `body` 一次，再拒则抛 `AppendRejected`。成功后重新 `fold` 并 `derive`。`tx.append` 接收构造闭包，id 用 `idGen`、时间用 `clock`，保证 Op 的 id 与时间都由注入产生。
 
-- [ ] **Step 4: 运行确认通过并提交**
+- [x] **Step 4: 运行确认通过并提交**
 
 Run: `flutter test test/application/ledger_session_test.dart` → 3 pass
 
@@ -890,7 +890,7 @@ git commit -m "feat(app): 单写者会话与内存仓储"
   - `final class ImportReport { final String batchId; final int rows; final int newTxns; final int merged; final int issues; final List<ParseIssue> issueList; final bool rejected; final String? rejectionReason; final bool formatUnverified; }`
   - `final class ImportBillUseCase { ImportBillUseCase({required LedgerSession session, bool firstRun = false}); Future<ImportReport> call({required List<int> bytes, required BillSource source, required DateTime rangeStart, required DateTime rangeEnd}); }`
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 ```dart
 test('同一份账单导入两次不产生重复', () async {
@@ -925,16 +925,16 @@ test('格式不匹配时报出列名差异且不写入流水', () async {
 });
 ```
 
-- [ ] **Step 2: 运行确认失败**
+- [x] **Step 2: 运行确认失败**
 
 Run: `flutter test test/application/import_bill_test.dart`
 Expected: FAIL。
 
-- [ ] **Step 3: 实现**
+- [x] **Step 3: 实现**
 
 流程：解码 → 表头校验（缺列即返回 rejected，`rejectionReason` 内含缺失列名）→ 解析 → 阈值判定（`firstRun` 用 20 条绝对数，否则 20%）→ `session.run` 内追加 `RawCaptured`（`payload` 只存文件哈希与行数，不存全文）、`Parsed`、`ImportBatchRecorded` → 报告取提交后的实际结果（对比提交前后的 `view.txns.length` 与 `sources` 变化）。
 
-- [ ] **Step 4: 运行确认通过并提交**
+- [x] **Step 4: 运行确认通过并提交**
 
 Run: `flutter test test/application/import_bill_test.dart` → 4 pass
 
@@ -955,7 +955,7 @@ git commit -m "feat(app): 账单导入用例与阈值判定"
 **Interfaces:**
 - Produces: `List<Gap> detectGaps({required List<Txn> txns, required List<Account> accounts, required Map<String, int> lastSmsBalance, required DateTime rangeStart, required DateTime rangeEnd, required Set<String> parsedRawIds, required List<String> allRawIds})`
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 ```dart
 test('未解析的原文进入待处理', () {
@@ -972,16 +972,16 @@ test('账单覆盖区间内整天无流水产出 noData', () {
 });
 ```
 
-- [ ] **Step 2: 运行确认失败**
+- [x] **Step 2: 运行确认失败**
 
 Run: `flutter test test/domain/gap_test.dart`
 Expected: FAIL。
 
-- [ ] **Step 3: 实现**
+- [x] **Step 3: 实现**
 
 三类判定写成分函数；`noData` 只在「已有导入批次覆盖该日」且「该日无任何流水」时产出，避免把没数据的日子全报出来。
 
-- [ ] **Step 4: 运行确认通过并提交**
+- [x] **Step 4: 运行确认通过并提交**
 
 Run: `flutter test test/domain/gap_test.dart` → 3 pass
 
@@ -1002,7 +1002,7 @@ git commit -m "feat(domain): 漏笔与余额差检测"
 - Consumes: `ImportBillUseCase`、`LedgerSession`、`MemoryStore`。
 - Produces: `dart run bin/ledger.dart import <file> --source wechat\|alipay --start <yyyy-MM-dd> --end <yyyy-MM-dd>` 与 `dart run bin/ledger.dart summary`。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 ```dart
 test('import 后 summary 输出金额', () async {
@@ -1014,21 +1014,21 @@ test('import 后 summary 输出金额', () async {
 });
 ```
 
-- [ ] **Step 2: 运行确认失败**
+- [x] **Step 2: 运行确认失败**
 
 Run: `flutter test test/cli/ledger_cli_test.dart`
 Expected: FAIL。
 
-- [ ] **Step 3: 实现**
+- [x] **Step 3: 实现**
 
 `bin/ledger.dart` 只做参数解析、装配（`MemoryStore` + 系统时钟 + UUIDv7 生成器）、调用用例、打印中文报告。金额用 `Money.toString()`。M1 的存储是进程内的，CLI 单次调用只跑 `import` 一条命令即打印完整报告；`summary` 用于测试内注入共享 store 的场景，CLI 直接调用时提示「M2 接入持久化后可用」。
 
-- [ ] **Step 4: 运行确认通过并全量回归**
+- [x] **Step 4: 运行确认通过并全量回归**
 
 Run: `flutter test`
 Expected: 全部通过（含 boundary）。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add bin test/cli
@@ -1058,7 +1058,7 @@ git commit -m "feat(cli): 导入与摘要的命令行验收入口"
   - `ImportReport.diagnostics`（`DiagnosticBundle?`）；`ImportBillUseCase.call` 增加 `String? fileName`。
   - `LedgerSession.now`（`DateTime get now => _clock.now()`），诊断包时间戳只能从注入的 Clock 来。
 
-- [ ] **Step 1: 造坏行 fixture 并写 mask 失败测试**
+- [x] **Step 1: 造坏行 fixture 并写 mask 失败测试**
 
 `test/fixtures/wechat_bad_row.csv`：10 行前言 + 第 11 行表头（列名同 `wechat_sample.csv`）+ 第 12–16 行五条数据，不留空行。前四行正常；第 16 行金额为 `--`（坏行），`交易对方` 为 `张三`，`支付方式` 为 `招商银行储蓄卡(6222021234567890123)`（19 位），`备注` 为 `验证码123456`。坏行固定在第 16 行，比例为 1/5 = 20%，不超过日常阈值，因此走「接受但带 issue」这条路径，而不是整批拒绝。
 
@@ -1082,14 +1082,14 @@ test('按列遮蔽对方姓名与卡号，金额与时间保留', () {
 });
 ```
 
-- [ ] **Step 2: 运行确认失败，然后实现 mask**
+- [x] **Step 2: 运行确认失败，然后实现 mask**
 
 Run: `flutter test test/domain/mask_test.dart`
 Expected: FAIL，`maskDigits isn't defined`。
 
 实现顺序固定为「先整段打码验证码 → 再按列遮蔽 → 最后 `maskDigits`」，保证单元格遮蔽不会把已经打码的 `*` 又切碎。`maskDigits` 用 `RegExp(r'\d{6,}')` + `replaceAllMapped`，全程字符串拼接，不引入依赖。完成后 `flutter test test/domain/mask_test.dart` → 3 pass。
 
-- [ ] **Step 3: 写诊断包与用例接入的失败测试**
+- [x] **Step 3: 写诊断包与用例接入的失败测试**
 
 ```dart
 test('坏行原文进包，卡号与验证码已遮蔽', () {
@@ -1137,7 +1137,7 @@ test('干净导入不产出诊断包', () async {
 });
 ```
 
-- [ ] **Step 4: 运行确认失败，然后实现诊断包并接入导入用例**
+- [x] **Step 4: 运行确认失败，然后实现诊断包并接入导入用例**
 
 Run: `flutter test test/application/diagnostics_test.dart`
 Expected: FAIL，`buildParseFailureBundle isn't defined`。
@@ -1148,7 +1148,7 @@ Expected: FAIL，`buildParseFailureBundle isn't defined`。
 
 `wechat_csv.dart` / `alipay_csv.dart` 抛 `ParseFormatException` 时补传 `actualColumns: columns`；`_reject` 增加 `DiagnosticBundle? diagnostics` 参数原样透传。
 
-- [ ] **Step 5: 运行确认通过，接 CLI 导出与预览**
+- [x] **Step 5: 运行确认通过，接 CLI 导出与预览**
 
 Run: `flutter test test/application/diagnostics_test.dart test/domain/mask_test.dart`
 Expected: 7 pass。
@@ -1170,7 +1170,7 @@ test('--diagnostics - 输出脱敏预览', () async {
 });
 ```
 
-- [ ] **Step 6: 全量回归并提交**
+- [x] **Step 6: 全量回归并提交**
 
 Run: `flutter test`
 Expected: 全部通过（含 boundary，`mask.dart` 只依赖 `dart:core`）。
@@ -1182,6 +1182,104 @@ git commit -m "feat(app): 解析失败诊断包与脱敏导出"
 ```
 
 **边界说明：** M1 只有 CSV 导入这一条失败路径，诊断包也只覆盖它；短信与通知的失败行要等 M3 采集侧有入口后复用同一份 `mask` 与 `DiagnosticBundle`，不另起一套格式。
+
+---
+
+### Task 18: 资产口径（余额 / 理财 / 小荷包）
+
+**Goal:** 支付宝里存钱的三处——余额、理财（余额宝/基金/黄金/定期）、小荷包——各自是独立账户，认领后都进「资产合计」；理财的收益既进余额也进收入；花呗与信用卡是负债，不进资产。
+
+**Files:**
+- Modify: `lib/domain/model/draft.dart`、`lib/domain/model/ledger_view.dart`、`lib/domain/derive.dart`、`lib/app/cli.dart`
+- Test: `test/domain/assets_test.dart`
+
+**Interfaces:**
+- `AccountType` 新增 `savingsPouch`；`accountTypeOf` 识别 `小荷包`，并把 `理财`、`黄金`、`定期`、`帮你投` 归入 `investment`，`信用卡` 归入 `creditCard`（必须排在 `卡` 之前）。
+- `Account` 新增 `DateTime? openingBalanceAt`、`bool get isLiability`（花呗/信用卡）。
+- `Account.countsAsAsset = claimed && type ∈ {wechatWallet, alipayWallet, bankCard, investment, savingsPouch, cash}`。未认领仍不计入，避免认领前后总资产跳变。
+- `LedgerView.assetsCents`：所有 `countsAsAsset` 账户的 `balancesCents` 之和。
+- `LedgerView.yieldCents(month)`；`incomeCents(month)` 纳入 `FlowKind.yieldIncome`（与 spec「收益计为收入」对齐）。
+- `balancesCents` 覆盖全部账户（含理财）；理财余额 = 期初 + 流水（含收益），`netInvestedCents` 口径不变。
+- 余额锚点：`openingBalanceAt = claim.recordedAt`，只累加**晚于**锚点的流水。
+
+- [x] **Step 1: 写资产口径测试**
+
+`test/domain/assets_test.dart` 七条：小荷包与理财关键词的类型；三个位置认领后合计；未认领不计入；理财余额含收益而净投入不含；收益计入收入并可单查；期初锚点不重复计流水；花呗认领后仍是负债。
+
+- [x] **Step 2: 运行确认失败**
+
+Run: `flutter test test/domain/assets_test.dart`
+Expected: FAIL，`assetsCents` / `yieldCents` / `isLiability` 未定义。
+
+- [x] **Step 3: 实现类型、资产判定与余额口径**
+
+按上面的 Interfaces 改三处域文件，`_assetTypes` 常量放在 `accountTypeOf` 上方；`AdjustmentAdded` 建账户时同样按类型判定是否计资产。
+
+- [x] **Step 4: 运行确认通过并接 CLI**
+
+Run: `flutter test test/domain/assets_test.dart` → 7 pass。
+
+`summary` 增加「资产合计」，并带上「（N 个账户待认领，暂不计入）」；收入行标出「其中理财收益」。
+
+- [x] **Step 5: 全量回归并提交**
+
+Run: `flutter test`
+Expected: 115 pass（原 108 + 新增 7）。
+
+```bash
+git add lib/domain lib/app/cli.dart test/domain/assets_test.dart
+git commit -m "feat(domain): 资产口径覆盖余额、理财与小荷包"
+```
+
+**边界说明：** 金额不是账单里带的，只能来自认领时的期初余额；M1 没有认领入口，导入后三类账户都显示「待认领」，要等 M2 的认领/校准界面把数额录进来。理财「当前金额」是校准额加流水，不是市值，界面必须写明「截至上次校准」。
+
+---
+
+### Task 19: 临时挪用与补回提醒
+
+**Goal:** 预留的钱被临时挪到别处用时，记一张**双边欠条**：被挪用的一侧待收回（+），占用的一侧待归还（−），两侧合计为零；到期前 3 天、当天、逾期都会提醒该还给谁。
+
+**Files:**
+- Create: `lib/domain/rules/reminders.dart`
+- Modify: `lib/domain/model/op.dart`、`lib/domain/model/ledger_view.dart`、`lib/domain/derive.dart`、`lib/app/cli.dart`
+- Test: `test/domain/borrow_test.dart`
+
+**Interfaces:**
+- `OpKind.borrowed` / `OpKind.borrowRepaid`；`final class Borrowed extends Op { String fromAccountId; String? toAccountId; int amountCents; DateTime dueAt; String reason; }`（`to` 为空表示挪去花了、没有入账方向）；`final class BorrowRepaid extends Op { String borrowId; int amountCents; }`（`borrowId` 指向 `Borrowed` 的 op id，允许分次补回）。
+- `final class Borrow { String id; String fromAccountId; String? toAccountId; int amountCents; DateTime borrowedAt; DateTime dueAt; String reason; int repaidCents; int get outstandingCents; bool get isSettled; }`，`outstandingCents` 下限为 0。
+- `LedgerView.borrows`（按 `dueAt` 升序）、`LedgerView.borrowedOutstandingCents`、`LedgerView.borrowPositionsCents`（正数＝待收回，负数＝待归还，同一笔两侧抵消）。
+- `enum BorrowReminderKind { dueSoon, dueToday, overdue }`、`final class BorrowReminder { String borrowId; String fromAccountId; String? toAccountId; int outstandingCents; DateTime dueAt; BorrowReminderKind kind; int days; }`、`List<BorrowReminder> borrowReminders(Iterable<Borrow> borrows, DateTime now, {int aheadDays = 3})`。
+
+- [x] **Step 1: 写欠条与提醒的失败测试**
+
+`test/domain/borrow_test.dart` 十一条：部分补回、全额结清、超额补回不为负、证据顺序无关、账户合并后两侧都跟随、欠条不动余额与资产、提醒三档与结清不提醒、三个 op 的 JSON 往返、两侧位置一正一负合计为零、部分补回两侧同步减少、无入账方向时只有应收。
+
+- [x] **Step 2: 运行确认失败**
+
+Run: `flutter test test/domain/borrow_test.dart`
+Expected: FAIL，`Borrowed isn't defined`。
+
+- [x] **Step 3: 实现 op、派生与提醒规则**
+
+op 侧：`OpKind` 加两个值、`fromJson` 分派、两个类各自的 `fields()` 与 `fromJson`。派生侧：先收齐 `Borrowed`，再按 `borrowId` 累加 `BorrowRepaid`（两遍扫描，保证顺序无关），`from` 与 `to` 都走 `resolve()`。位置表 `borrowPositionsCents` 由未结清欠条实时算出：`from += outstanding`、`to -= outstanding`。提醒按日粒度比较：`days < 0` 逾期、`== 0` 当天、`<= aheadDays` 即将到期，结清跳过，按 `dueAt` 排序。
+
+- [x] **Step 4: 运行确认通过并接 CLI**
+
+Run: `flutter test test/domain/borrow_test.dart` → 11 pass。
+
+`summary` 有未结清欠条时追加「待补回：水电 +300.00｜生活费 -300.00」，并逐条打印提醒：`提醒：生活费 需归还 水电 300.00，还有 2 天到期`。CLI 不创建欠条（无持久化），欠条来自 M4 的界面。
+
+- [x] **Step 5: 全量回归并提交**
+
+Run: `flutter test`
+Expected: 126 pass（原 115 + 新增 11），`flutter analyze` 无新增告警。
+
+```bash
+git add lib/domain lib/app/cli.dart test/domain/borrow_test.dart
+git commit -m "feat(domain): 临时挪用双边欠条与补回提醒"
+```
+
+**边界说明：** 账本层只算「该提醒什么」，真正的推送走 `Scheduler` 端口（M4 接本地通知）。欠条是备忘，不生成流水、不改余额与资产——钱真的转走了由转账流水体现，重复记会重复计算。到期日到「日」为止，不做小时级提醒。
 
 ---
 
@@ -1206,6 +1304,8 @@ git commit -m "feat(app): 解析失败诊断包与脱敏导出"
 | 漏笔与余额差 | T15 |
 | 命令行验收 | T16 |
 | 解析失败诊断包、脱敏、导出前预览 | T17 |
+| 资产口径：余额/理财/小荷包、收益、期初锚点、负债不计入 | T18 |
+| 临时挪用双边欠条（待收回/待归还）、补回进度、到期与逾期提醒 | T19 |
 | 分层守卫 | T1 |
 
 **Step scan**：每个实现步骤都给了文件、签名与判定依据；没有「处理边界情况」「补测试」这类不决定任何事的行。T14 的 `ImportReport` 字段与 T13 的 `AppendOutcome` 在类型上对齐。

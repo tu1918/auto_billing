@@ -4,6 +4,7 @@ import '../application/session/ledger_session.dart';
 import '../application/usecases/import_bill.dart';
 import '../core/clock.dart';
 import '../core/money.dart';
+import '../domain/rules/reminders.dart';
 import '../infra/store/memory_store.dart';
 import '../infra/text/text_decoder.dart';
 
@@ -116,6 +117,50 @@ String _summary() {
   final month = DateTime(latest.year, latest.month);
   final label = '${month.year}年${month.month}月';
 
-  return '${label}｜支出 ${Money(view.expenseCents(month))}｜收入 ${Money(view.incomeCents(month))}\n'
-      '账户 ${view.accounts.length} 个｜流水 ${view.txns.length} 笔｜待处理 ${view.pending.length} 项｜缺口 ${view.gaps.length} 处';
+  final unclaimed = view.accounts.where((account) => !account.claimed).length;
+  final assetNote = unclaimed == 0 ? '' : '（$unclaimed 个账户待认领，暂不计入）';
+
+  final reminders = borrowReminders(view.borrows, _ledger.now);
+  final openBorrows = view.borrows.where((borrow) => !borrow.isSettled).length;
+  final overdue =
+      reminders.where((item) => item.kind == BorrowReminderKind.overdue).length;
+  final borrowNote = openBorrows == 0
+      ? ''
+      : '｜待补回 ${Money(view.borrowedOutstandingCents)}'
+          '（$openBorrows 笔，逾期 $overdue 笔）';
+
+  final lines = <String>[
+    '$label｜支出 ${Money(view.expenseCents(month))}｜收入 ${Money(view.incomeCents(month))}'
+        '（其中理财收益 ${Money(view.yieldCents(month))}）',
+    '资产合计 ${Money(view.assetsCents)}$assetNote$borrowNote｜'
+        '账户 ${view.accounts.length} 个｜流水 ${view.txns.length} 笔｜待处理 ${view.pending.length} 项｜缺口 ${view.gaps.length} 处',
+  ];
+
+  for (final reminder in reminders) {
+    final from = reminder.fromAccountId.replaceFirst('acct:', '');
+    final to = reminder.toAccountId?.replaceFirst('acct:', '');
+    final when = switch (reminder.kind) {
+      BorrowReminderKind.overdue => '已逾期 ${-reminder.days} 天',
+      BorrowReminderKind.dueToday => '今天到期',
+      BorrowReminderKind.dueSoon => '还有 ${reminder.days} 天到期',
+    };
+    final amount = Money(reminder.outstandingCents);
+    lines.add(to == null
+        ? '提醒：$from 需补回 $amount，$when'
+        : '提醒：$to 需归还 $from $amount，$when');
+  }
+
+  final positions = view.borrowPositionsCents;
+  if (positions.isNotEmpty) {
+    final parts = positions.entries.map((entry) {
+      final name = entry.key.replaceFirst('acct:', '');
+      final amount = entry.value > 0
+          ? '+${Money(entry.value)}'
+          : Money(entry.value);
+      return '$name $amount';
+    }).join('｜');
+    lines.add('待补回：$parts');
+  }
+
+  return lines.join('\n');
 }

@@ -13,6 +13,8 @@ enum OpKind {
   accountMerged,
   txnDeleted,
   adjustmentAdded,
+  borrowed,
+  borrowRepaid,
   importBatchRecorded,
 }
 
@@ -58,6 +60,8 @@ sealed class Op {
       OpKind.accountMerged => AccountMerged.fromJson(json),
       OpKind.txnDeleted => TxnDeleted.fromJson(json),
       OpKind.adjustmentAdded => AdjustmentAdded.fromJson(json),
+      OpKind.borrowed => Borrowed.fromJson(json),
+      OpKind.borrowRepaid => BorrowRepaid.fromJson(json),
       OpKind.importBatchRecorded => ImportBatchRecorded.fromJson(json),
     };
   }
@@ -365,6 +369,84 @@ final class AdjustmentAdded extends Op {
         amountCents: json['amountCents']! as int,
         occurredAt: _time(json, 'occurredAt'),
         note: json['note']! as String,
+      );
+}
+
+final class Borrowed extends Op {
+  const Borrowed({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.fromAccountId,
+    required this.toAccountId,
+    required this.amountCents,
+    required this.dueAt,
+    required this.reason,
+  });
+
+  /// 钱从哪个资金位置挪出来：这一侧记「待收回」。
+  final String fromAccountId;
+
+  /// 钱临时挪到哪个资金位置：这一侧记「待归还」。挪去花了就没有这一侧。
+  final String? toAccountId;
+  final int amountCents;
+
+  /// 约定补回的日期。
+  final DateTime dueAt;
+  final String reason;
+
+  @override
+  OpKind get kind => OpKind.borrowed;
+
+  @override
+  Map<String, Object?> fields() => {
+        'fromAccountId': fromAccountId,
+        'toAccountId': toAccountId,
+        'amountCents': amountCents,
+        'dueAt': dueAt.toIso8601String(),
+        'reason': reason,
+      };
+
+  factory Borrowed.fromJson(Map<String, Object?> json) => Borrowed(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        fromAccountId: json['fromAccountId']! as String,
+        toAccountId: json['toAccountId'] as String?,
+        amountCents: json['amountCents']! as int,
+        dueAt: _time(json, 'dueAt'),
+        reason: json['reason']! as String,
+      );
+}
+
+final class BorrowRepaid extends Op {
+  const BorrowRepaid({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.borrowId,
+    required this.amountCents,
+  });
+
+  /// 指向 `Borrowed` 的 op id。允许分次补回。
+  final String borrowId;
+  final int amountCents;
+
+  @override
+  OpKind get kind => OpKind.borrowRepaid;
+
+  @override
+  Map<String, Object?> fields() => {
+        'borrowId': borrowId,
+        'amountCents': amountCents,
+      };
+
+  factory BorrowRepaid.fromJson(Map<String, Object?> json) => BorrowRepaid(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        borrowId: json['borrowId']! as String,
+        amountCents: json['amountCents']! as int,
       );
 }
 
