@@ -9,7 +9,7 @@ import '../infra/store/memory_store.dart';
 import '../infra/text/text_decoder.dart';
 
 const _usage = '用法：\n'
-    '  ledger import <文件> --source wechat|alipay --start yyyy-MM-dd --end yyyy-MM-dd [--first-run]\n'
+    '  ledger import <文件> --source wechat|alipay --start yyyy-MM-dd --end yyyy-MM-dd [--first-run] [--diagnostics <文件|->]\n'
     '  ledger summary';
 
 LedgerSession? _session;
