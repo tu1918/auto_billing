@@ -19,6 +19,8 @@ const _assetTypes = {
   AccountType.investment,
   AccountType.savingsPouch,
   AccountType.cash,
+  AccountType.jdWallet,
+  AccountType.meituanWallet,
 };
 
 AccountType accountTypeOf(String hint) {
@@ -34,6 +36,12 @@ AccountType accountTypeOf(String hint) {
     return AccountType.investment;
   }
   if (hint.contains('花呗')) return AccountType.huabei;
+  // 京东白条、美团月付都是先消费后还款的负债，不是自己的钱。
+  if (hint.contains('白条') || hint.contains('月付')) {
+    return AccountType.creditCard;
+  }
+  if (hint.contains('京东余额')) return AccountType.jdWallet;
+  if (hint.contains('美团余额')) return AccountType.meituanWallet;
   if (hint.contains('信用卡')) return AccountType.creditCard;
   if (hint.contains('零钱') || hint.contains('微信')) {
     return AccountType.wechatWallet;
@@ -58,16 +66,24 @@ String canonicalAccountHint(String hint, {CaptureKind? source}) {
   if (amp > 0) text = text.substring(0, amp).trim();
 
   if (text.isEmpty || text == '/') {
-    return source == CaptureKind.csvAlipay ||
-            source == CaptureKind.csvPouch ||
-            source == CaptureKind.alipayNotify
-        ? '支付宝余额'
-        : '零钱';
+    return switch (source) {
+      CaptureKind.csvAlipay ||
+      CaptureKind.csvPouch ||
+      CaptureKind.alipayNotify => '支付宝余额',
+      CaptureKind.csvJd => '京东余额',
+      CaptureKind.csvMeituan => '美团余额',
+      _ => '零钱',
+    };
   }
   if (text == '账户余额' || text == '余额' || text == '支付宝余额') {
     return '支付宝余额';
   }
-  if (text == '微信零钱' || text == '零钱') return '零钱';
+  if (text == '微信零钱' || text == '零钱' || text == '微信支付') return '零钱';
+  // 京东/美团账单里的支付方式写的是「微信支付 / 支付宝支付」，
+  // 指的就是对应的钱包，不能因此多出两个账户。
+  if (text == '支付宝支付' || text == '支付宝') return '支付宝余额';
+  if (text == '京东支付') return '京东余额';
+  if (text == '美团支付') return '美团余额';
 
   for (final bank in const ['工商银行', '建设银行', '农业银行']) {
     final prefixed = '中国$bank';
@@ -82,6 +98,7 @@ String canonicalAccountHint(String hint, {CaptureKind? source}) {
 TxnSource sourceOf(CaptureKind kind) => switch (kind) {
   CaptureKind.csvWechat || CaptureKind.csvAlipay => TxnSource.csv,
   CaptureKind.csvPouch => TxnSource.pouch,
+  CaptureKind.csvJd || CaptureKind.csvMeituan => TxnSource.marketplace,
   CaptureKind.bankSms => TxnSource.sms,
   CaptureKind.wechatNotify || CaptureKind.alipayNotify => TxnSource.notify,
 };
@@ -91,6 +108,8 @@ TxnPlatform? platformOf(CaptureKind? kind) => switch (kind) {
   CaptureKind.csvAlipay ||
   CaptureKind.csvPouch ||
   CaptureKind.alipayNotify => TxnPlatform.alipay,
+  CaptureKind.csvJd => TxnPlatform.jd,
+  CaptureKind.csvMeituan => TxnPlatform.meituan,
   CaptureKind.bankSms => TxnPlatform.bank,
   null => null,
 };

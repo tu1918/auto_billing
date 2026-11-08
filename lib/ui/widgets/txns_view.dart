@@ -336,7 +336,7 @@ class _EmptyTxns extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            hasAny ? '换一个时间范围或平台试试。' : '先在首页导入微信或支付宝账单。',
+            hasAny ? '换一个时间范围或平台试试。' : '先在首页导入微信、支付宝、京东或美团账单。',
             textAlign: TextAlign.center,
             style: theme.textTheme.bodyMedium,
           ),

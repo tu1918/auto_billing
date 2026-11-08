@@ -302,6 +302,6 @@ void main() {
     await pumpTxns(tester, LedgerView.empty());
 
     expect(find.text('还没有流水'), findsOneWidget);
-    expect(find.text('先在首页导入微信或支付宝账单。'), findsOneWidget);
+    expect(find.text('先在首页导入微信、支付宝、京东或美团账单。'), findsOneWidget);
   });
 }

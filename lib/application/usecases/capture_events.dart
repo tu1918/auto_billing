@@ -178,7 +178,9 @@ final class CaptureEventsUseCase {
     ),
     CaptureKind.csvWechat ||
     CaptureKind.csvAlipay ||
-    CaptureKind.csvPouch => const CsvParseResult(
+    CaptureKind.csvPouch ||
+    CaptureKind.csvJd ||
+    CaptureKind.csvMeituan => const CsvParseResult(
       issues: [ParseIssue(rowIndex: 0, field: '来源', message: 'CSV 不应走实时采集通道')],
     ),
   };
@@ -186,6 +188,10 @@ final class CaptureEventsUseCase {
   int _parserVersionOf(CaptureKind kind) => switch (kind) {
     CaptureKind.wechatNotify || CaptureKind.alipayNotify => notifyParserVersion,
     CaptureKind.bankSms => smsParserVersion,
-    CaptureKind.csvWechat || CaptureKind.csvAlipay || CaptureKind.csvPouch => 1,
+    CaptureKind.csvWechat ||
+    CaptureKind.csvAlipay ||
+    CaptureKind.csvPouch ||
+    CaptureKind.csvJd ||
+    CaptureKind.csvMeituan => 1,
   };
 }

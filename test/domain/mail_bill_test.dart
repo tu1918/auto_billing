@@ -41,12 +41,27 @@ void main() {
       billSourceOfAttachment('download.zip', subject: '支付宝交易明细'),
       BillSource.alipayCsv,
     );
+    expect(
+      billSourceOfAttachment('京东交易流水(申请时间2026年11月08日19时47分53秒)_791.zip'),
+      BillSource.jdCsv,
+    );
+    expect(billSourceOfAttachment('京东交易流水.csv'), BillSource.jdCsv);
+    expect(
+      billSourceOfAttachment('美团账单(20260908-20261108)——【解压密码请在申请记录页查看】.zip'),
+      BillSource.meituanCsv,
+    );
+    expect(
+      billSourceOfAttachment('attachment.zip', subject: '美团账单'),
+      BillSource.meituanCsv,
+    );
   });
 
   test('非账单附件不会被误认', () {
     expect(billSourceOfAttachment('logo.png'), isNull);
     expect(billSourceOfAttachment('账单说明.txt'), isNull);
     expect(billSourceOfAttachment('支付宝logo.zip'), isNull);
+    expect(billSourceOfAttachment('京东logo.zip'), isNull);
+    expect(billSourceOfAttachment('美团logo.png'), isNull);
     expect(
       billSourceOfAttachment('attachment.zip', subject: '微信支付账单'),
       BillSource.wechatCsv,
@@ -59,8 +74,7 @@ void main() {
     expect(period!.start, DateTime(2026, 10, 1));
     expect(period.end, DateTime(2026, 10, 31));
 
-    final dashed =
-        billPeriodOfFileName('支付宝交易明细(2026-10-01-2026-10-31).zip');
+    final dashed = billPeriodOfFileName('支付宝交易明细(2026-10-01-2026-10-31).zip');
     expect(dashed!.start, DateTime(2026, 10, 1));
     expect(dashed.end, DateTime(2026, 10, 31));
 

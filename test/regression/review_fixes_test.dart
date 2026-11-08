@@ -302,13 +302,13 @@ void main() {
     expect(account.displayName, '工资卡');
   });
 
-  test('I10 未经真实样本核对的解析器在报告里被标出', () async {
+  test('I10 已用真实样本核对过的解析器不再标出未核对', () async {
     final session = newSession();
     final report = await importWechat(
       session,
       File('test/fixtures/wechat_sample.csv').readAsBytesSync(),
     );
-    expect(report.formatUnverified, isTrue);
+    expect(report.formatUnverified, isFalse);
   });
 
   test('I11 选错文件时返回可读拒绝而不是崩栈', () async {

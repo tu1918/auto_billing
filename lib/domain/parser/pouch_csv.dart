@@ -2,9 +2,9 @@ import '../../core/money.dart';
 import '../model/draft.dart';
 import 'csv_result.dart';
 
-const pouchParserVersion = 1;
+const pouchParserVersion = 2;
 
-const _required = ['订单号', '交易时间', '交易说明', '交易金额'];
+const _required = ['订单号', '交易时间', '交易说明'];
 
 final _pouchName = RegExp(r'支付宝小荷包名称\s*[:：]\s*(.+)$');
 
@@ -19,8 +19,9 @@ String? _pouchNameOf(List<String> lines) {
   return null;
 }
 
-/// 小荷包自己导出的「余额收支明细」：带说明文字和一行独立表头，
-/// 金额列用正负号表示进出，转入/转出/还款是账户间挪动。
+/// 小荷包自己导出的「余额收支明细」：带说明文字和一行独立表头。
+/// 旧版用带正负号的「交易金额」，新版拆成「收入金额 / 支出金额」两列，
+/// 两种都要支持。转入/转出/还款是账户间挪动。
 CsvParseResult parsePouchCsv(String text) {
   final lines = text.replaceFirst('\uFEFF', '').split(RegExp(r'\r?\n'));
 
@@ -44,21 +45,35 @@ CsvParseResult parsePouchCsv(String text) {
     throw ParseFormatException('未找到小荷包收支明细表头', List.of(_required));
   }
 
-  final missing = _required.where((column) => !columns.contains(column)).toList();
-  if (missing.isNotEmpty) {
+  int indexOf(String column) => columns.indexOf(column);
+
+  final signedAmount = columns.contains('交易金额');
+  final splitAmount = columns.contains('收入金额') && columns.contains('支出金额');
+  if (!signedAmount && !splitAmount) {
+    throw ParseFormatException('小荷包收支明细列名与预期不符', const [
+      '交易金额',
+      '收入金额',
+      '支出金额',
+    ], actualColumns: columns);
+  }
+
+  final baseMissing = _required
+      .where((column) => !columns.contains(column))
+      .toList();
+  if (baseMissing.isNotEmpty) {
     throw ParseFormatException(
       '小荷包收支明细列名与预期不符',
-      missing,
+      baseMissing,
       actualColumns: columns,
     );
   }
 
-  int indexOf(String column) => columns.indexOf(column);
-
   final orderAt = indexOf('订单号');
   final timeAt = indexOf('交易时间');
   final descriptionAt = indexOf('交易说明');
-  final amountAt = indexOf('交易金额');
+  final amountAt = signedAmount ? indexOf('交易金额') : -1;
+  final incomeAt = signedAmount ? -1 : indexOf('收入金额');
+  final expenseAt = signedAmount ? -1 : indexOf('支出金额');
   final accountHint = '支付宝小荷包($name)';
 
   final drafts = <TxnDraft>[];
@@ -74,19 +89,40 @@ CsvParseResult parsePouchCsv(String text) {
       continue;
     }
 
-    final amountText = fields[amountAt].replaceFirst(RegExp(r'^\+'), '');
-    final amount = Money.tryParse(amountText);
-    if (amount == null) {
-      issues.add(
-        ParseIssue(
-          rowIndex: rowNumber,
-          field: '交易金额',
-          message: '无法解析金额「${fields[amountAt]}」',
-        ),
-      );
-      continue;
+    final int cents;
+    if (signedAmount) {
+      final amountText = fields[amountAt].replaceFirst(RegExp(r'^\+'), '');
+      final amount = Money.tryParse(amountText);
+      if (amount == null) {
+        issues.add(
+          ParseIssue(
+            rowIndex: rowNumber,
+            field: '交易金额',
+            message: '无法解析金额「${fields[amountAt]}」',
+          ),
+        );
+        continue;
+      }
+      cents = amount.cents;
+    } else {
+      final incomeText = fields[incomeAt].trim();
+      final expenseText = fields[expenseAt].trim();
+      final income = incomeText.isEmpty ? null : Money.tryParse(incomeText);
+      final expense = expenseText.isEmpty ? null : Money.tryParse(expenseText);
+      if ((incomeText.isNotEmpty && income == null) ||
+          (expenseText.isNotEmpty && expense == null)) {
+        issues.add(
+          ParseIssue(
+            rowIndex: rowNumber,
+            field: '收入金额/支出金额',
+            message: '无法解析金额「$incomeText / $expenseText」',
+          ),
+        );
+        continue;
+      }
+      cents = (income?.cents ?? 0) - (expense?.cents ?? 0);
     }
-    if (amount.cents == 0) continue;
+    if (cents == 0) continue;
 
     final occurredAt = DateTime.tryParse(fields[timeAt].trim());
     if (occurredAt == null) {
@@ -106,8 +142,8 @@ CsvParseResult parsePouchCsv(String text) {
       TxnDraft(
         accountHint: accountHint,
         occurredAt: occurredAt,
-        amountCents: amount.cents.abs(),
-        direction: amount.cents >= 0 ? Direction.inflow : Direction.outflow,
+        amountCents: cents.abs(),
+        direction: cents >= 0 ? Direction.inflow : Direction.outflow,
         counterparty: '',
         description: description,
         externalId: orderId.isEmpty ? null : orderId,
@@ -122,6 +158,7 @@ CsvParseResult parsePouchCsv(String text) {
     drafts: drafts,
     issues: issues,
     headerColumns: columns,
+    verified: true,
   );
 }
 

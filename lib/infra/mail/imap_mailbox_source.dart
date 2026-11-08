@@ -234,7 +234,13 @@ final class ImapMailboxSource implements MailboxSource {
     var name = file.name.trim();
     name = name.split('/').last.split('\\').last;
     if (name.isEmpty) {
-      name = subject.contains('微信') ? '微信支付账单' : '支付宝账单';
+      name = subject.contains('微信')
+          ? '微信支付账单'
+          : subject.contains('京东')
+          ? '京东交易流水'
+          : subject.contains('美团')
+          ? '美团账单'
+          : '支付宝账单';
     }
     if (!name.toLowerCase().endsWith('.$extension')) {
       name = '${name.replaceAll(RegExp(r'\.[^.]*$'), '')}.$extension';
@@ -325,7 +331,9 @@ final class ImapMailboxSource implements MailboxSource {
       );
       return text.contains('交易时间') ||
           text.contains('微信支付账单') ||
-          text.contains('支付宝');
+          text.contains('支付宝') ||
+          text.contains('京东交易流水') ||
+          text.contains('美团交易账单');
     } catch (_) {
       return false;
     }
@@ -391,6 +399,8 @@ final class ImapMailboxSource implements MailboxSource {
       'SINCE $date SUBJECT "微信支付"',
       'SINCE $date SUBJECT "支付宝"',
       'SINCE $date SUBJECT "小荷包"',
+      'SINCE $date SUBJECT "京东"',
+      'SINCE $date SUBJECT "美团"',
     ];
 
     final ids = <int>{};
@@ -518,6 +528,8 @@ final class ImapMailboxSource implements MailboxSource {
     return subject.contains('微信') ||
         subject.contains('支付宝') ||
         subject.contains('小荷包') ||
+        subject.contains('京东') ||
+        subject.contains('美团') ||
         subject.contains('账单') ||
         subject.contains('交易明细') ||
         subject.contains('流水') ||

@@ -93,4 +93,20 @@ void main() {
     ]);
     expect(merged.txns, hasLength(2));
   });
+
+  test('U-06 平台订单明细并入支付渠道账单', () {
+    final merged = mergeTxns([
+      txn(id: 'jd1', amount: 1200, at: t0, source: TxnSource.marketplace),
+      txn(
+        id: 'wx1',
+        amount: 1200,
+        at: t0.add(const Duration(minutes: 1)),
+        source: TxnSource.csv,
+      ),
+    ]);
+
+    expect(merged.txns, hasLength(1));
+    expect(merged.txns.single.id, 'wx1');
+    expect(merged.txns.single.sources, {TxnSource.csv, TxnSource.marketplace});
+  });
 }

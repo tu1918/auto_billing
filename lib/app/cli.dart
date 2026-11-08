@@ -9,7 +9,7 @@ import '../infra/store/memory_store.dart';
 import '../infra/text/text_decoder.dart';
 
 const _usage = '用法：\n'
-    '  ledger import <文件> --source wechat|alipay --start yyyy-MM-dd --end yyyy-MM-dd [--first-run] [--diagnostics <文件|->]\n'
+    '  ledger import <文件> --source wechat|alipay|pouch|jd|meituan --start yyyy-MM-dd --end yyyy-MM-dd [--first-run] [--diagnostics <文件|->]\n'
     '  ledger summary';
 
 LedgerSession? _session;
@@ -48,6 +48,9 @@ Future<String> _import(List<String> args) async {
   final source = switch (flags['source']) {
     'wechat' => BillSource.wechatCsv,
     'alipay' => BillSource.alipayCsv,
+    'pouch' => BillSource.pouchCsv,
+    'jd' => BillSource.jdCsv,
+    'meituan' => BillSource.meituanCsv,
     _ => null,
   };
   if (source == null) return _usage;

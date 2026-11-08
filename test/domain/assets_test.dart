@@ -69,6 +69,23 @@ void main() {
     expect(accountTypeOf('账户余额'), AccountType.alipayWallet);
   });
 
+  test('A-01b 京东白条与美团月付是负债，平台余额是资产账户', () {
+    expect(accountTypeOf('京东白条'), AccountType.creditCard);
+    expect(accountTypeOf('美团月付'), AccountType.creditCard);
+    expect(accountTypeOf('京东余额'), AccountType.jdWallet);
+    expect(accountTypeOf('美团余额'), AccountType.meituanWallet);
+  });
+
+  test('A-01c 京东/美团的支付方式归并到同一个钱包账户', () {
+    expect(canonicalAccountHint('微信支付'), '零钱');
+    expect(canonicalAccountHint('支付宝支付'), '支付宝余额');
+    expect(canonicalAccountHint('/', source: CaptureKind.csvJd), '京东余额');
+    expect(canonicalAccountHint('/', source: CaptureKind.csvMeituan), '美团余额');
+    expect(sourceOf(CaptureKind.csvJd), TxnSource.marketplace);
+    expect(platformOf(CaptureKind.csvJd), TxnPlatform.jd);
+    expect(platformOf(CaptureKind.csvMeituan), TxnPlatform.meituan);
+  });
+
   test('A-02 认领后余额、余额宝、小荷包都进资产合计', () {
     final view = derive(
       evidenceWith(
@@ -322,7 +339,10 @@ void main() {
     expect(pouchTxns, hasLength(3));
     expect(pouchTxns.every((txn) => txn.flow == FlowKind.transfer), isTrue);
     expect(
-      pouchTxns.where((txn) => txn.direction == Direction.inflow).single.amountCents,
+      pouchTxns
+          .where((txn) => txn.direction == Direction.inflow)
+          .single
+          .amountCents,
       20000,
     );
   });
@@ -357,9 +377,7 @@ void main() {
     ]);
     expect(view.balancesCents['acct:支付宝小荷包(新名字)'], 8000);
     expect(
-      view.txns.where(
-        (txn) => txn.accountId == 'acct:支付宝小荷包(新名字)',
-      ),
+      view.txns.where((txn) => txn.accountId == 'acct:支付宝小荷包(新名字)'),
       hasLength(1),
     );
   });

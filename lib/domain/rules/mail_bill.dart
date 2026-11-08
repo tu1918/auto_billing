@@ -21,6 +21,21 @@ BillSource? billSourceOfAttachment(String fileName, {String? subject}) {
   final titleHasWechat =
       title.contains('微信') || titleLower.contains('wechat');
 
+  // 京东交易流水 / 美团账单也是账单附件，各自使用独立的解析器。
+  if (name.contains('京东') &&
+      (name.contains('交易流水') ||
+          name.contains('账单') ||
+          name.contains('明细'))) {
+    return BillSource.jdCsv;
+  }
+  if ((name.contains('美团') &&
+          (name.contains('账单') ||
+              name.contains('交易') ||
+              name.contains('明细'))) ||
+      lower.contains('meituan')) {
+    return BillSource.meituanCsv;
+  }
+
   // 小荷包导出的是自己的「余额收支明细」，文件名同样带「支付宝」，
   // 必须排在支付宝主账单之前识别。
   if (name.contains('小荷包') && name.contains('明细')) {
@@ -30,6 +45,9 @@ BillSource? billSourceOfAttachment(String fileName, {String? subject}) {
   // 英文导出名：alipay_record_... / wechat_bill_...
   if (lower.contains('alipay')) return BillSource.alipayCsv;
   if (lower.contains('wechat')) return BillSource.wechatCsv;
+  if (lower.contains('jd_bill') || lower.contains('jingdong')) {
+    return BillSource.jdCsv;
+  }
 
   if (name.contains('支付宝') &&
       (name.contains('账单') ||
@@ -55,6 +73,18 @@ BillSource? billSourceOfAttachment(String fileName, {String? subject}) {
   }
   if (titleHasWechat && (title.contains('账单') || title.contains('支付'))) {
     return BillSource.wechatCsv;
+  }
+  if (title.contains('京东') &&
+      (title.contains('交易流水') ||
+          title.contains('账单') ||
+          title.contains('明细'))) {
+    return BillSource.jdCsv;
+  }
+  if (title.contains('美团') &&
+      (title.contains('账单') ||
+          title.contains('交易') ||
+          title.contains('明细'))) {
+    return BillSource.meituanCsv;
   }
   return null;
 }

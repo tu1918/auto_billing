@@ -198,6 +198,8 @@ Color? _amountColor(Txn txn, ColorScheme colors) {
 String txnPlatformLabel(TxnPlatform platform) => switch (platform) {
   TxnPlatform.wechat => '微信',
   TxnPlatform.alipay => '支付宝',
+  TxnPlatform.jd => '京东',
+  TxnPlatform.meituan => '美团',
   TxnPlatform.bank => '银行',
   TxnPlatform.manual => '手动',
 };
@@ -227,6 +229,8 @@ Color _platformColor(TxnPlatform platform, ColorScheme colors) =>
     switch (platform) {
       TxnPlatform.wechat => const Color(0xFF07C160),
       TxnPlatform.alipay => const Color(0xFF1677FF),
+      TxnPlatform.jd => const Color(0xFFE1251B),
+      TxnPlatform.meituan => const Color(0xFFFFB300),
       TxnPlatform.bank => colors.onSurfaceVariant,
       TxnPlatform.manual => colors.tertiary,
     };
@@ -246,6 +250,7 @@ String _sourcesLabel(Set<TxnSource> sources) {
       switch (source) {
         TxnSource.csv => '账单',
         TxnSource.pouch => '小荷包',
+        TxnSource.marketplace => '平台订单',
         TxnSource.sms => '短信',
         TxnSource.notify => '通知',
         TxnSource.manual => '手动',

@@ -1,10 +1,10 @@
 import 'draft.dart';
 
-enum TxnSource { csv, sms, notify, manual, pouch }
+enum TxnSource { csv, sms, notify, manual, pouch, marketplace }
 
 /// 这笔流水来自哪个平台。`TxnSource` 只区分账单/短信/通知，
 /// 分不清微信和支付宝；对账时需要平台标记。
-enum TxnPlatform { wechat, alipay, bank, manual }
+enum TxnPlatform { wechat, alipay, jd, meituan, bank, manual }
 
 enum FlowKind {
   income,

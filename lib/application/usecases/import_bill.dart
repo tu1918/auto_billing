@@ -187,6 +187,8 @@ final class ImportBillUseCase {
               BillSource.wechatCsv => wechatParserVersion,
               BillSource.alipayCsv => alipayParserVersion,
               BillSource.pouchCsv => pouchParserVersion,
+              BillSource.jdCsv => jdParserVersion,
+              BillSource.meituanCsv => meituanParserVersion,
             },
             drafts: fresh,
             issues: parsed.issues,

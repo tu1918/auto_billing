@@ -15,6 +15,7 @@ import 'package:flowledger/application/usecases/merge_accounts.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/core/mail_account.dart';
 import 'package:flowledger/infra/capture/unsupported_capture_source.dart';
+import 'package:flowledger/infra/mail/memory_bill_inbox.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/infra/text/text_decoder.dart';
 import 'package:flowledger/ports/bill_unpacker.dart';
@@ -94,6 +95,7 @@ Future<BootData> testBootData() async {
     mailImport: ImportFromMailboxUseCase(
       mailbox: FakeMailbox(),
       unpacker: FakeUnpacker(),
+      inbox: MemoryBillInbox(),
       session: session,
       decode: decodeCsvBytes,
     ),

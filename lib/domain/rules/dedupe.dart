@@ -10,6 +10,9 @@ int _priorityOfSource(TxnSource source) => switch (source) {
       TxnSource.csv => 3,
       TxnSource.sms => 2,
       TxnSource.pouch => 2,
+      // 京东/美团的订单明细补上了支付渠道账单里看不到的消费；
+      // 支付渠道账单（csv）优先，同一笔钱出现两次时吸收平台明细。
+      TxnSource.marketplace => 2,
       TxnSource.notify => 1,
       TxnSource.manual => 0,
     };

@@ -139,5 +139,6 @@ CsvParseResult parseAlipayCsv(String text) {
     drafts: drafts,
     issues: issues,
     headerColumns: columns,
+    verified: true,
   );
 }

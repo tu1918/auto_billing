@@ -15,6 +15,8 @@ enum AccountType {
   savingsPouch,
   cash,
   other,
+  jdWallet,
+  meituanWallet,
 }
 
 enum CaptureKind {
@@ -24,6 +26,8 @@ enum CaptureKind {
   csvWechat,
   csvAlipay,
   csvPouch,
+  csvJd,
+  csvMeituan,
 }
 
 final class TxnDraft {

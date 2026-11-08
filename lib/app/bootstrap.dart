@@ -14,6 +14,7 @@ import '../core/clock.dart';
 import '../infra/capture/android_capture_source.dart';
 import '../infra/capture/unsupported_capture_source.dart';
 import '../infra/diag/file_diagnostics.dart';
+import '../infra/mail/file_bill_inbox.dart';
 import '../infra/mail/imap_mailbox_source.dart';
 import '../infra/mail/zip_bill_unpacker.dart';
 import '../infra/secure/flutter_secure_store.dart';
@@ -71,6 +72,9 @@ Future<BootData> bootstrap() async {
     final mailImport = ImportFromMailboxUseCase(
       mailbox: const ImapMailboxSource(),
       unpacker: const ZipBillUnpacker(),
+      inbox: FileBillInbox(
+        directory: Directory('${support.path}${Platform.pathSeparator}bills'),
+      ),
       session: session,
       decode: decodeCsvBytes,
     );

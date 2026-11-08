@@ -6,9 +6,11 @@ import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/import_from_mailbox.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/core/mail_account.dart';
+import 'package:flowledger/infra/mail/memory_bill_inbox.dart';
 import 'package:flowledger/infra/mail/zip_bill_unpacker.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/infra/text/text_decoder.dart';
+import 'package:flowledger/ports/bill_inbox.dart';
 import 'package:flowledger/ports/mailbox.dart';
 
 final t0 = DateTime(2026, 11, 5, 12);
@@ -53,93 +55,112 @@ final class FakeMailbox implements MailboxSource {
 }
 
 MailboxAccount account() => const MailboxAccount(
-      providerId: 'qq',
-      host: 'imap.qq.com',
-      username: 'me@qq.com',
-      password: 'secret',
-    );
+  providerId: 'qq',
+  host: 'imap.qq.com',
+  username: 'me@qq.com',
+  password: 'secret',
+);
 
 LedgerSession newSession() => LedgerSession(
-      store: MemoryStore(),
-      clock: FixedClock(),
-      idGen: SeqIdGen(),
-      deviceId: 'dev',
-    );
+  store: MemoryStore(),
+  clock: FixedClock(),
+  idGen: SeqIdGen(),
+  deviceId: 'dev',
+);
 
 ImportFromMailboxUseCase useCaseFor(
   FakeMailbox mailbox,
   LedgerSession session,
-) =>
-    ImportFromMailboxUseCase(
-      mailbox: mailbox,
-      unpacker: const ZipBillUnpacker(),
-      session: session,
-      decode: decodeCsvBytes,
-    );
+  MemoryBillInbox inbox,
+) => ImportFromMailboxUseCase(
+  mailbox: mailbox,
+  unpacker: const ZipBillUnpacker(),
+  inbox: inbox,
+  session: session,
+  decode: decodeCsvBytes,
+);
 
 MailAttachment wechatCsv() => MailAttachment(
-      messageId: 'm1',
-      subject: '微信支付账单',
-      receivedAt: t0,
-      fileName: '微信支付账单(20261001-20261031).csv',
-      bytes: File('test/fixtures/wechat_sample.csv').readAsBytesSync(),
-    );
+  messageId: 'm1',
+  subject: '微信支付账单',
+  receivedAt: t0,
+  fileName: '微信支付账单(20261001-20261031).csv',
+  bytes: File('test/fixtures/wechat_sample.csv').readAsBytesSync(),
+);
 
 void main() {
-  test('导入邮箱里的微信账单，重复收取保持幂等', () async {
+  test('获取账单只入库不解析，再次获取不重复收取', () async {
     final session = newSession();
-    final mailbox = FakeMailbox([wechatCsv()]);
-    final useCase = useCaseFor(mailbox, session);
+    final inbox = MemoryBillInbox();
+    final useCase = useCaseFor(FakeMailbox([wechatCsv()]), session, inbox);
 
-    final first = await useCase(account: account(), rangeDays: 90);
-    expect(first.items.single.status, MailImportStatus.imported);
-    expect(first.newTxns, 4);
-    expect(session.view.txns, hasLength(4));
+    final first = await useCase.fetchBills(account: account(), rangeDays: 90);
+    expect(first.fetched, 1);
+    expect(first.existing, 0);
+    expect(first.bills.single.state, BillInboxState.pending);
+    expect(session.view.txns, isEmpty);
 
-    final second = await useCase(account: account(), rangeDays: 90);
-    expect(second.newTxns, 0);
-    expect(second.merged, 4);
-    expect(session.view.txns, hasLength(4));
+    final second = await useCase.fetchBills(account: account(), rangeDays: 90);
+    expect(second.fetched, 0);
+    expect(second.existing, 1);
+    expect(second.bills, hasLength(1));
+    expect(session.view.txns, isEmpty);
   });
 
-  test('加密压缩包：缺密码、错密码都提示重试，正确密码才导入', () async {
+  test('填一份解压码只解析那一份，解析过的文件保留', () async {
     final zip = File('test/fixtures/bill_encrypted.zip').readAsBytesSync();
     final session = newSession();
-    final mailbox = FakeMailbox([
-      MailAttachment(
-        messageId: 'm2',
-        subject: '微信支付账单',
-        receivedAt: t0,
-        fileName: '微信支付账单(20261001-20261031).zip',
-        bytes: zip,
-      ),
-    ]);
-    final useCase = useCaseFor(mailbox, session);
+    final inbox = MemoryBillInbox();
+    final useCase = useCaseFor(
+      FakeMailbox([
+        MailAttachment(
+          messageId: 'm2',
+          subject: '微信支付账单',
+          receivedAt: t0,
+          fileName: '微信支付账单(20261001-20261031).zip',
+          bytes: zip,
+        ),
+      ]),
+      session,
+      inbox,
+    );
 
-    final missing = await useCase(account: account(), rangeDays: 90);
-    expect(missing.items.single.status, MailImportStatus.needsPassword);
+    final fetched = await useCase.fetchBills(account: account(), rangeDays: 90);
+    final bill = fetched.bills.single;
+    expect(bill.state, BillInboxState.pending);
+
+    final missing = await useCase.parseBill(bill.id);
+    expect(missing.status, BillParseStatus.needsPassword);
+    expect(missing.bill?.state, BillInboxState.pending);
     expect(session.view.txns, isEmpty);
 
-    final wrong = await useCase(
-      account: account(),
-      rangeDays: 90,
-      wechatZipPassword: '000000',
-    );
-    expect(wrong.items.single.status, MailImportStatus.needsPassword);
+    final wrong = await useCase.parseBill(bill.id, password: '000000');
+    expect(wrong.status, BillParseStatus.needsPassword);
     expect(session.view.txns, isEmpty);
 
-    final ok = await useCase(
-      account: account(),
-      rangeDays: 90,
-      wechatZipPassword: '123456',
-    );
-    expect(ok.items.single.status, MailImportStatus.imported);
+    final ok = await useCase.parseBill(bill.id, password: '123456');
+    expect(ok.status, BillParseStatus.parsed);
     expect(ok.newTxns, 1);
+    expect(ok.bill?.state, BillInboxState.parsed);
     expect(session.view.txns, hasLength(1));
+
+    // 已解析的文件保留在收件箱里，重复解析不会重复写入。
+    final again = await useCase.parseBill(bill.id, password: '123456');
+    expect(again.status, BillParseStatus.parsed);
+    expect(session.view.txns, hasLength(1));
+
+    final refetched = await useCase.fetchBills(
+      account: account(),
+      rangeDays: 90,
+    );
+    expect(refetched.fetched, 0);
+    expect(refetched.existing, 1);
+    expect(refetched.bills.single.state, BillInboxState.parsed);
   });
 
   test('非账单附件跳过，不影响同批其他账单', () async {
     final session = newSession();
+    final inbox = MemoryBillInbox();
     final mailbox = FakeMailbox([
       MailAttachment(
         messageId: 'm3',
@@ -151,15 +172,16 @@ void main() {
       wechatCsv(),
     ]);
 
-    final report =
-        await useCaseFor(mailbox, session)(account: account(), rangeDays: 90);
+    final report = await useCaseFor(
+      mailbox,
+      session,
+      inbox,
+    ).fetchBills(account: account(), rangeDays: 90);
 
-    expect(report.items, hasLength(2));
-    expect(
-      report.items.where((item) => item.status == MailImportStatus.unsupported),
-      hasLength(1),
-    );
-    expect(report.newTxns, 4);
+    expect(report.skipped, 1);
+    expect(report.bills, hasLength(1));
+    expect(report.bills.single.sourceLabel, '微信');
+    expect(session.view.txns, isEmpty);
   });
 
   test('登录失败按 MailFailure 返回给界面', () async {
@@ -173,7 +195,7 @@ void main() {
     );
 
     await expectLater(
-      useCaseFor(mailbox, session).verify(account()),
+      useCaseFor(mailbox, session, MemoryBillInbox()).verify(account()),
       throwsA(isA<MailFailure>()),
     );
   });
