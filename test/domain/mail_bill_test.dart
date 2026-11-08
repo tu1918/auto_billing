@@ -1,0 +1,53 @@
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:flowledger/domain/parser/registry.dart';
+import 'package:flowledger/domain/rules/mail_bill.dart';
+
+void main() {
+  test('识别微信与支付宝账单附件', () {
+    expect(
+      billSourceOfAttachment('微信支付账单(20261001-20261031).zip'),
+      BillSource.wechatCsv,
+    );
+    expect(
+      billSourceOfAttachment('微信支付账单(20261001-20261031).csv'),
+      BillSource.wechatCsv,
+    );
+    expect(
+      billSourceOfAttachment('支付宝交易明细(20261001-20261031).zip'),
+      BillSource.alipayCsv,
+    );
+    expect(
+      billSourceOfAttachment('支付宝账单(20261001-20261031).csv'),
+      BillSource.alipayCsv,
+    );
+  });
+
+  test('非账单附件不会被误认', () {
+    expect(billSourceOfAttachment('logo.png'), isNull);
+    expect(billSourceOfAttachment('账单说明.txt'), isNull);
+    expect(billSourceOfAttachment('支付宝logo.zip'), isNull);
+    expect(
+      billSourceOfAttachment('attachment.zip', subject: '微信支付账单'),
+      BillSource.wechatCsv,
+    );
+  });
+
+  test('从附件名解析账单区间', () {
+    final period = billPeriodOfFileName('微信支付账单(20261001-20261031).zip');
+    expect(period, isNotNull);
+    expect(period!.start, DateTime(2026, 10, 1));
+    expect(period.end, DateTime(2026, 10, 31));
+
+    final dashed =
+        billPeriodOfFileName('支付宝交易明细(2026-10-01-2026-10-31).zip');
+    expect(dashed!.start, DateTime(2026, 10, 1));
+    expect(dashed.end, DateTime(2026, 10, 31));
+  });
+
+  test('非法或不存在的区间返回 null', () {
+    expect(billPeriodOfFileName('微信支付账单.zip'), isNull);
+    expect(billPeriodOfFileName('微信支付账单(20261301-20261331).zip'), isNull);
+    expect(billPeriodOfFileName('微信支付账单(20261031-20261001).zip'), isNull);
+  });
+}

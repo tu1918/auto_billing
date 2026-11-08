@@ -4,24 +4,34 @@ import 'dart:math';
 import 'package:path_provider/path_provider.dart';
 
 import '../application/session/ledger_session.dart';
+import '../application/usecases/import_from_mailbox.dart';
+import '../application/usecases/mail_settings.dart';
 import '../core/clock.dart';
 import '../infra/diag/file_diagnostics.dart';
+import '../infra/mail/imap_mailbox_source.dart';
+import '../infra/mail/zip_bill_unpacker.dart';
+import '../infra/secure/flutter_secure_store.dart';
 import '../infra/store/file_store.dart';
+import '../infra/text/text_decoder.dart';
 import '../ports/diagnostics.dart';
 
 /// 启动时装配好的依赖。界面只读取这里暴露的数据。
 final class BootData {
   const BootData({
     required this.session,
-    required this.opCount,
     required this.dataDirectory,
     required this.diagnostics,
+    required this.mailSettings,
+    required this.mailImport,
   });
 
   final LedgerSession session;
-  final int opCount;
   final Directory dataDirectory;
   final Diagnostics diagnostics;
+  final MailSettingsUseCase mailSettings;
+  final ImportFromMailboxUseCase mailImport;
+
+  int get opCount => session.evidence.seen.length;
 }
 
 Future<BootData> bootstrap() async {
@@ -49,11 +59,19 @@ Future<BootData> bootstrap() async {
     await session.load();
     final opCount = await store.version();
     diagnostics.log(LogLevel.info, 'ledger_loaded', {'ops': opCount});
+    final mailSettings = MailSettingsUseCase(store: FlutterSecureStore());
+    final mailImport = ImportFromMailboxUseCase(
+      mailbox: const ImapMailboxSource(),
+      unpacker: const ZipBillUnpacker(),
+      session: session,
+      decode: decodeCsvBytes,
+    );
     return BootData(
       session: session,
-      opCount: opCount,
       dataDirectory: ledgerDirectory,
       diagnostics: diagnostics,
+      mailSettings: mailSettings,
+      mailImport: mailImport,
     );
   } catch (error, stack) {
     diagnostics.log(LogLevel.error, 'boot_failed', {

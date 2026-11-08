@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../ui/pages/boot_error_page.dart';
 import '../ui/pages/home_page.dart';
+import '../ui/pages/import_page.dart';
 import 'bootstrap.dart';
 
 final class FlowLedgerApp extends StatefulWidget {
@@ -16,6 +17,18 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
 
   void _retry() {
     setState(() => _boot = bootstrap());
+  }
+
+  Future<void> _openImport(BootData data) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ImportPage(
+          settings: data.mailSettings,
+          importer: data.mailImport,
+        ),
+      ),
+    );
+    if (mounted) setState(() {});
   }
 
   @override
@@ -42,6 +55,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
             view: data.session.view,
             opCount: data.opCount,
             dataDirectory: data.dataDirectory.path,
+            onImport: () => _openImport(data),
           );
         },
       ),

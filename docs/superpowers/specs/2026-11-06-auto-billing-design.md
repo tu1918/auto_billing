@@ -211,7 +211,7 @@
 - **采集层**：定义为平台无关接口 `CaptureSource`（通知、短信、邮件三个来源），Android 用 Kotlin 实现；iOS 将来提供空实现。
 - **Android 采集**：`NotificationListenerService`、`BroadcastReceiver`（短信）、`WorkManager`（定时收信），通过 platform channel 喂给 Dart。
 - **存储**：SQLite（drift）。
-- **网络**：WebDAV 客户端 + IMAP 客户端，均自实现最小子集。
+- **网络**：WebDAV 客户端自实现最小子集；IMAP 使用 `enough_mail` 的低层 API（TLS 993、搜索、MIME 附件解析），不启用它的账号体系、自动发现与后台同步。
 - **无服务端、无账号体系、无遥测。** 崩溃日志只落本地，由用户决定是否导出。
 - **发布配套**：隐私政策、权限用途说明、无障碍降级引导、App 备案材料。
 

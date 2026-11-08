@@ -75,7 +75,11 @@ abstract interface class CaptureSource {          // 通知 / 短信
 }
 
 abstract interface class MailboxSource {          // IMAP 收账单
-  Future<List<MailAttachment>> fetchNew(TimeRange range);
+  Future<void> verify(MailAccount account);       // 连接与登录自检
+  Future<List<MailAttachment>> fetchBillAttachments({
+    required MailAccount account,
+    required DateTime since,                      // 搜索窗口
+  });
 }
 
 abstract interface class ExternalNavigator {      // 跳转微信/支付宝导出页

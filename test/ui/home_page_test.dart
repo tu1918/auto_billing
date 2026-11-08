@@ -25,4 +25,21 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets('有导入入口时，点击会回调', (tester) async {
+    var tapped = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HomePage(
+          view: LedgerView.empty(),
+          opCount: 0,
+          dataDirectory: '/tmp/ledger',
+          onImport: () => tapped = true,
+        ),
+      ),
+    );
+
+    await tester.tap(find.byTooltip('导入账单'));
+    expect(tapped, isTrue);
+  });
 }

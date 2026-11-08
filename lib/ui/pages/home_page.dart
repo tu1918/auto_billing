@@ -9,24 +9,36 @@ final class HomePage extends StatelessWidget {
     required this.view,
     required this.opCount,
     required this.dataDirectory,
+    this.onImport,
   });
 
   final LedgerView view;
   final int opCount;
   final String dataDirectory;
+  final VoidCallback? onImport;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('流水账本')),
+      appBar: AppBar(
+        title: const Text('流水账本'),
+        actions: [
+          if (onImport != null)
+            IconButton(
+              onPressed: onImport,
+              tooltip: '导入账单',
+              icon: const Icon(Icons.file_download_outlined),
+            ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
         children: [
           _AssetsCard(view: view),
           const SizedBox(height: 16),
           if (view.accounts.isEmpty)
-            const _EmptyAccountsCard()
+            _EmptyAccountsCard(onImport: onImport)
           else
             _AccountsCard(view: view),
           const SizedBox(height: 24),
@@ -78,7 +90,9 @@ class _AssetsCard extends StatelessWidget {
 }
 
 class _EmptyAccountsCard extends StatelessWidget {
-  const _EmptyAccountsCard();
+  const _EmptyAccountsCard({required this.onImport});
+
+  final VoidCallback? onImport;
 
   @override
   Widget build(BuildContext context) {
@@ -92,10 +106,18 @@ class _EmptyAccountsCard extends StatelessWidget {
             Text('账本已就绪', style: theme.textTheme.titleMedium),
             const SizedBox(height: 8),
             Text(
-              '当前设备上还没有账户和流水。导入与账户认领界面属于 M2 后续；'
-              '这一步先验证启动、持久化目录与界面在真机上可用。',
+              '当前设备上还没有账户和流水。可以先导入微信/支付宝账单：'
+              '在 App 里申请导出并发送到你的邮箱，再把邮箱配置进来。',
               style: theme.textTheme.bodyMedium,
             ),
+            if (onImport != null) ...[
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                onPressed: onImport,
+                icon: const Icon(Icons.file_download_outlined),
+                label: const Text('导入账单'),
+              ),
+            ],
           ],
         ),
       ),

@@ -1,4 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 邮箱导入需要直连用户自己配置的 IMAP 服务器。 -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
         android:label="flowledger"
         android:name="${applicationName}"

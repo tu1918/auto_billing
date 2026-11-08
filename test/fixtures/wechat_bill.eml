@@ -1,0 +1,38 @@
+From: =?utf-8?b?5b6u5L+h5pSv5LuY?= <wechatpay@tencent.com>
+To: me@example.com
+Subject: =?utf-8?b?5b6u5L+h5pSv5LuY6LSm5Y2V?=
+Date: Mon, 02 Feb 2026 02:40:00 +0000
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="===============8688053296571845854=="
+
+--===============8688053296571845854==
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+
+你的微信支付账单已生成，请查收附件。
+
+--===============8688053296571845854==
+Content-Type: application/zip
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment;
+ filename*0*=utf-8''%E5%BE%AE%E4%BF%A1%E6%94%AF%E4%BB%98%E8%B4%A6%E5%8D%95%28;
+ filename*1*=20261001-20261031%29.zip
+MIME-Version: 1.0
+
+UEsDBBQACQAIABWBaF1Trg7PuAAAAN0AAAARABwAd2VjaGF0X3NhbXBsZS5jc3ZVVAkAAwku8GoJ
+LvBqdXgLAAEE6AMAAAToAwAALpagl0YDTxXnZlZkpDjmVOTRM+SOXBr+nPiFcCAso4cW8EoX7pK8
+7MsigVUO+8JN6Rr1rZP7mmgFJi+pNE97sBrVFxwf7+a0mc+7JwT0eJrs3rxatx8OIGTpztc9Io7g
+BrfAQ2eukRzhUZZXAWscqYQ1hlPNToPhZSCY79aCciIayU4LEAxKJMGI5yajxxwxb29rSG59ZxiY
+O1nbwSOpz76h0YHV/kogN3v8IOrNeV5tj80qVkA86FBLBwhTrg7PuAAAAN0AAABQSwECHgMUAAkA
+CAAVgWhdU64Oz7gAAADdAAAAEQAYAAAAAAABAAAApIEAAAAAd2VjaGF0X3NhbXBsZS5jc3ZVVAUA
+Awku8Gp1eAsAAQToAwAABOgDAABQSwUGAAAAAAEAAQBXAAAAEwEAAAAA
+
+--===============8688053296571845854==
+Content-Type: image/png
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="logo.png"
+MIME-Version: 1.0
+
+iVBORw0KGgo=
+
+--===============8688053296571845854==--
