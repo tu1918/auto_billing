@@ -1,0 +1,307 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:flowledger/domain/derive.dart';
+import 'package:flowledger/domain/fold.dart';
+import 'package:flowledger/domain/model/draft.dart';
+import 'package:flowledger/domain/model/ledger_view.dart';
+import 'package:flowledger/domain/model/op.dart';
+import 'package:flowledger/ui/widgets/txns_view.dart';
+
+final now = DateTime(2026, 11, 8, 12);
+
+TxnDraft draft({
+  required DateTime at,
+  required int amount,
+  required Direction direction,
+  required String account,
+  required int row,
+  String counterparty = '',
+  String description = '',
+}) => TxnDraft(
+  accountHint: account,
+  occurredAt: at,
+  amountCents: amount,
+  direction: direction,
+  counterparty: counterparty,
+  description: description,
+  externalId: null,
+  status: TxnStatus.ok,
+  flowHint: FlowHint.none,
+  rowIndex: row,
+);
+
+LedgerView sampleView() => derive(
+  fold([
+    Parsed(
+      id: 'p1',
+      deviceId: 'dev',
+      recordedAt: now,
+      rawId: 'r1',
+      parserVersion: 1,
+      drafts: [
+        draft(
+          at: DateTime(2026, 11, 6, 9),
+          amount: 20000,
+          direction: Direction.inflow,
+          account: '零钱',
+          row: 1,
+          counterparty: '张三',
+          description: '转账',
+        ),
+        draft(
+          at: DateTime(2026, 11, 5, 12),
+          amount: 1200,
+          direction: Direction.outflow,
+          account: '零钱',
+          row: 2,
+          counterparty: '便利店',
+          description: '矿泉水',
+        ),
+        draft(
+          at: DateTime(2026, 11, 5, 13, 20),
+          amount: 8850,
+          direction: Direction.outflow,
+          account: '招商银行储蓄卡(1234)',
+          row: 3,
+          counterparty: '超市',
+          description: '水果',
+        ),
+        draft(
+          at: DateTime(2026, 10, 1, 10),
+          amount: 1000,
+          direction: Direction.outflow,
+          account: '零钱',
+          row: 4,
+          counterparty: '旧账单',
+          description: '测试',
+        ),
+      ],
+      issues: const [],
+    ),
+  ]),
+);
+
+/// 同一天里各有一条微信与支付宝流水，用来验证平台标记与筛选。
+LedgerView platformView() => derive(
+  fold([
+    RawCaptured(
+      id: 'rw',
+      deviceId: 'dev',
+      recordedAt: now,
+      source: CaptureKind.csvWechat,
+      payload: '',
+      occurredAt: null,
+      meta: const {},
+    ),
+    Parsed(
+      id: 'pw',
+      deviceId: 'dev',
+      recordedAt: now,
+      rawId: 'rw',
+      parserVersion: 1,
+      drafts: [
+        draft(
+          at: DateTime(2026, 11, 6, 9),
+          amount: 20000,
+          direction: Direction.inflow,
+          account: '零钱',
+          row: 1,
+          counterparty: '张三',
+        ),
+      ],
+      issues: const [],
+    ),
+    RawCaptured(
+      id: 'ra',
+      deviceId: 'dev',
+      recordedAt: now,
+      source: CaptureKind.csvAlipay,
+      payload: '',
+      occurredAt: null,
+      meta: const {},
+    ),
+    Parsed(
+      id: 'pa',
+      deviceId: 'dev',
+      recordedAt: now,
+      rawId: 'ra',
+      parserVersion: 1,
+      drafts: [
+        draft(
+          at: DateTime(2026, 11, 6, 10),
+          amount: 500,
+          direction: Direction.outflow,
+          account: '支付宝余额',
+          row: 1,
+          counterparty: '便利店',
+        ),
+      ],
+      issues: const [],
+    ),
+  ]),
+);
+
+Future<void> pumpTxns(WidgetTester tester, LedgerView view) async {
+  await tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: TxnsView(view: view, now: now),
+      ),
+    ),
+  );
+}
+
+Future<void> expandFilters(WidgetTester tester) async {
+  await tester.tap(find.text('筛选'));
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets('筛选默认收起，点筛选后展开', (tester) async {
+    await pumpTxns(tester, sampleView());
+
+    expect(find.text('筛选'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, '本月'), findsNothing);
+    expect(find.widgetWithText(ChoiceChip, '全部平台'), findsNothing);
+
+    await expandFilters(tester);
+
+    expect(find.widgetWithText(ChoiceChip, '本月'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, '全部平台'), findsOneWidget);
+  });
+
+  testWidgets('按日倒序、组内按时间倒序，组头显示当日收支', (tester) async {
+    await pumpTxns(tester, sampleView());
+
+    expect(find.text('11月6日 周五'), findsOneWidget);
+    expect(find.text('11月5日 周四'), findsOneWidget);
+    expect(find.text('10月1日 周四'), findsOneWidget);
+    expect(find.text('收入 ¥ 200.00'), findsOneWidget);
+    expect(find.text('支出 ¥ 100.50'), findsOneWidget);
+    expect(find.text('支出 ¥ 10.00'), findsOneWidget);
+
+    final day6 = tester.getTopLeft(find.text('11月6日 周五')).dy;
+    final day5 = tester.getTopLeft(find.text('11月5日 周四')).dy;
+    final day1 = tester.getTopLeft(find.text('10月1日 周四')).dy;
+    expect(day6, lessThan(day5));
+    expect(day5, lessThan(day1));
+
+    final shop = tester.getTopLeft(find.text('超市')).dy;
+    final store = tester.getTopLeft(find.text('便利店')).dy;
+    expect(shop, lessThan(store));
+  });
+
+  testWidgets('点击日期可以折叠和展开当天流水', (tester) async {
+    await pumpTxns(tester, sampleView());
+
+    expect(find.text('超市'), findsOneWidget);
+    await tester.tap(find.text('11月5日 周四'));
+    await tester.pumpAndSettle();
+    expect(find.text('超市'), findsNothing);
+    expect(find.text('便利店'), findsNothing);
+
+    await tester.tap(find.text('11月5日 周四'));
+    await tester.pumpAndSettle();
+    expect(find.text('超市'), findsOneWidget);
+  });
+
+  testWidgets('按时间筛选：上月只保留上月流水，本月排除旧流水', (tester) async {
+    await pumpTxns(tester, sampleView());
+    await expandFilters(tester);
+
+    await tester.tap(find.text('上月'));
+    await tester.pumpAndSettle();
+    expect(find.text('旧账单'), findsOneWidget);
+    expect(find.text('超市'), findsNothing);
+    expect(find.text('1 笔 · 全部平台 · 2026-10-01 至 2026-10-31'), findsOneWidget);
+
+    await tester.tap(find.text('本月'));
+    await tester.pumpAndSettle();
+    expect(find.text('旧账单'), findsNothing);
+    expect(find.text('超市'), findsOneWidget);
+    expect(find.text('3 笔 · 全部平台 · 2026-11-01 至 2026-11-30'), findsOneWidget);
+  });
+
+  testWidgets('微信与支付宝流水分别标记，并可按平台筛选', (tester) async {
+    await pumpTxns(tester, platformView());
+    await expandFilters(tester);
+
+    final wechatRow = find.ancestor(
+      of: find.text('张三'),
+      matching: find.byType(ListTile),
+    );
+    final alipayRow = find.ancestor(
+      of: find.text('便利店'),
+      matching: find.byType(ListTile),
+    );
+    expect(
+      find.descendant(of: wechatRow, matching: find.text('微信')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: alipayRow, matching: find.text('支付宝')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.widgetWithText(ChoiceChip, '微信'));
+    await tester.pumpAndSettle();
+    expect(find.text('张三'), findsOneWidget);
+    expect(find.text('便利店'), findsNothing);
+    expect(find.text('1 笔 · 微信 · 全部时间'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(ChoiceChip, '支付宝'));
+    await tester.pumpAndSettle();
+    expect(find.text('张三'), findsNothing);
+    expect(find.text('便利店'), findsOneWidget);
+    expect(find.text('1 笔 · 支付宝 · 全部时间'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(ChoiceChip, '全部平台'));
+    await tester.pumpAndSettle();
+    expect(find.text('张三'), findsOneWidget);
+    expect(find.text('便利店'), findsOneWidget);
+  });
+
+  testWidgets('筛选结果为空时给出去全部流水的入口', (tester) async {
+    final view = derive(
+      fold([
+        Parsed(
+          id: 'p1',
+          deviceId: 'dev',
+          recordedAt: now,
+          rawId: 'r1',
+          parserVersion: 1,
+          drafts: [
+            draft(
+              at: DateTime(2026, 11, 6, 9),
+              amount: 20000,
+              direction: Direction.inflow,
+              account: '零钱',
+              row: 1,
+              counterparty: '张三',
+            ),
+          ],
+          issues: const [],
+        ),
+      ]),
+    );
+
+    await pumpTxns(tester, view);
+    await expandFilters(tester);
+
+    await tester.tap(find.text('上月'));
+    await tester.pumpAndSettle();
+    expect(find.text('没有符合条件的流水'), findsOneWidget);
+
+    await tester.tap(find.text('查看全部'));
+    await tester.pumpAndSettle();
+    expect(find.text('张三'), findsOneWidget);
+  });
+
+  testWidgets('空账本显示导入提示', (tester) async {
+    await pumpTxns(tester, LedgerView.empty());
+
+    expect(find.text('还没有流水'), findsOneWidget);
+    expect(find.text('先在首页导入微信或支付宝账单。'), findsOneWidget);
+  });
+}

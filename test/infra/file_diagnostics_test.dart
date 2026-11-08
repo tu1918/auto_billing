@@ -65,4 +65,21 @@ void main() {
         .toList();
     expect(files, hasLength(2));
   });
+
+  test('D-04 导出包含 Kotlin 采集侧日志', () async {
+    final diagnostics = FileDiagnostics(directory: dir);
+    await File('${dir.path}/capture.log').writeAsString(
+      '{"at":"2026-11-09T10:30:00.000+08:00","level":"info",'
+      '"event":"capture.sms_received","fields":{"length":42}}\n',
+    );
+
+    final ref = await diagnostics.exportBundle();
+    final exported =
+        jsonDecode(await File(ref.path).readAsString()) as Map<String, Object?>;
+
+    final captureLogs = (exported['captureLogs'] as List)
+        .cast<Map<String, Object?>>();
+    expect(captureLogs.single['event'], 'capture.sms_received');
+    expect((captureLogs.single['fields'] as Map)['length'], 42);
+  });
 }

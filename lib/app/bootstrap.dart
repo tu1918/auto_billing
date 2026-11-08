@@ -3,11 +3,16 @@ import 'dart:math';
 
 import 'package:path_provider/path_provider.dart';
 
+import '../application/capture/capture_runner.dart';
 import '../application/session/ledger_session.dart';
+import '../application/usecases/capture_events.dart';
 import '../application/usecases/claim_account.dart';
 import '../application/usecases/import_from_mailbox.dart';
 import '../application/usecases/mail_settings.dart';
+import '../application/usecases/merge_accounts.dart';
 import '../core/clock.dart';
+import '../infra/capture/android_capture_source.dart';
+import '../infra/capture/unsupported_capture_source.dart';
 import '../infra/diag/file_diagnostics.dart';
 import '../infra/mail/imap_mailbox_source.dart';
 import '../infra/mail/zip_bill_unpacker.dart';
@@ -25,6 +30,8 @@ final class BootData {
     required this.mailSettings,
     required this.mailImport,
     required this.claimAccount,
+    required this.mergeAccounts,
+    required this.captureRunner,
   });
 
   final LedgerSession session;
@@ -33,8 +40,8 @@ final class BootData {
   final MailSettingsUseCase mailSettings;
   final ImportFromMailboxUseCase mailImport;
   final ClaimAccountUseCase claimAccount;
-
-  int get opCount => session.evidence.seen.length;
+  final MergeAccountsUseCase mergeAccounts;
+  final CaptureRunner captureRunner;
 }
 
 Future<BootData> bootstrap() async {
@@ -45,9 +52,7 @@ Future<BootData> bootstrap() async {
   await ledgerDirectory.create(recursive: true);
 
   final diagnostics = FileDiagnostics(
-    directory: Directory(
-      '${support.path}${Platform.pathSeparator}diagnostics',
-    ),
+    directory: Directory('${support.path}${Platform.pathSeparator}diagnostics'),
   );
 
   try {
@@ -69,6 +74,18 @@ Future<BootData> bootstrap() async {
       session: session,
       decode: decodeCsvBytes,
     );
+    final captureSource = Platform.isAndroid
+        ? AndroidCaptureSource()
+        : const UnsupportedCaptureSource();
+    final captureRunner = CaptureRunner(
+      source: captureSource,
+      capture: CaptureEventsUseCase(
+        session: session,
+        source: captureSource,
+        diagnostics: diagnostics,
+      ),
+      diagnostics: diagnostics,
+    );
     return BootData(
       session: session,
       dataDirectory: ledgerDirectory,
@@ -76,6 +93,8 @@ Future<BootData> bootstrap() async {
       mailSettings: mailSettings,
       mailImport: mailImport,
       claimAccount: ClaimAccountUseCase(session: session),
+      mergeAccounts: MergeAccountsUseCase(session: session),
+      captureRunner: captureRunner,
     );
   } catch (error, stack) {
     diagnostics.log(LogLevel.error, 'boot_failed', {

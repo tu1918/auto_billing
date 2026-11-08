@@ -22,6 +22,14 @@ void main() {
       BillSource.alipayCsv,
     );
     expect(
+      billSourceOfAttachment('支付宝小荷包余额收支明细_20261108.zip'),
+      BillSource.pouchCsv,
+    );
+    expect(
+      billSourceOfAttachment('attachment.zip', subject: '支付宝小荷包余额收支明细'),
+      BillSource.pouchCsv,
+    );
+    expect(
       billSourceOfAttachment('alipay_record_20261001_20261031.csv'),
       BillSource.alipayCsv,
     );

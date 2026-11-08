@@ -21,6 +21,12 @@ BillSource? billSourceOfAttachment(String fileName, {String? subject}) {
   final titleHasWechat =
       title.contains('微信') || titleLower.contains('wechat');
 
+  // 小荷包导出的是自己的「余额收支明细」，文件名同样带「支付宝」，
+  // 必须排在支付宝主账单之前识别。
+  if (name.contains('小荷包') && name.contains('明细')) {
+    return BillSource.pouchCsv;
+  }
+
   // 英文导出名：alipay_record_... / wechat_bill_...
   if (lower.contains('alipay')) return BillSource.alipayCsv;
   if (lower.contains('wechat')) return BillSource.wechatCsv;
@@ -41,6 +47,9 @@ BillSource? billSourceOfAttachment(String fileName, {String? subject}) {
   }
 
   // 附件名被服务商改成 download.zip / record.csv 时，用主题兜底。
+  if (title.contains('小荷包') && title.contains('明细')) {
+    return BillSource.pouchCsv;
+  }
   if (titleHasAlipay && (title.contains('账单') || title.contains('交易明细'))) {
     return BillSource.alipayCsv;
   }

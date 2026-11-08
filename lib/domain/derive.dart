@@ -49,21 +49,72 @@ AccountType accountTypeOf(String hint) {
 
 String accountIdOf(String hint) => 'acct:$hint';
 
+/// 账单里的支付方式会带优惠后缀（如「工商银行储蓄卡(5590)&红包」），
+/// 也会用「账户余额」「余额」「支付宝余额」指同一个位置。账户身份按
+/// 规范化后的文本生成，避免一笔优惠造出一个新账户。
+String canonicalAccountHint(String hint, {CaptureKind? source}) {
+  var text = hint.trim();
+  final amp = text.indexOf('&');
+  if (amp > 0) text = text.substring(0, amp).trim();
+
+  if (text.isEmpty || text == '/') {
+    return source == CaptureKind.csvAlipay ||
+            source == CaptureKind.csvPouch ||
+            source == CaptureKind.alipayNotify
+        ? '支付宝余额'
+        : '零钱';
+  }
+  if (text == '账户余额' || text == '余额' || text == '支付宝余额') {
+    return '支付宝余额';
+  }
+  if (text == '微信零钱' || text == '零钱') return '零钱';
+
+  for (final bank in const ['工商银行', '建设银行', '农业银行']) {
+    final prefixed = '中国$bank';
+    if (text.startsWith(prefixed)) {
+      text = '$bank${text.substring(prefixed.length)}';
+      break;
+    }
+  }
+  return text;
+}
+
 TxnSource sourceOf(CaptureKind kind) => switch (kind) {
-      CaptureKind.csvWechat || CaptureKind.csvAlipay => TxnSource.csv,
-      CaptureKind.bankSms => TxnSource.sms,
-      CaptureKind.wechatNotify || CaptureKind.alipayNotify => TxnSource.notify,
-    };
+  CaptureKind.csvWechat || CaptureKind.csvAlipay => TxnSource.csv,
+  CaptureKind.csvPouch => TxnSource.pouch,
+  CaptureKind.bankSms => TxnSource.sms,
+  CaptureKind.wechatNotify || CaptureKind.alipayNotify => TxnSource.notify,
+};
+
+TxnPlatform? platformOf(CaptureKind? kind) => switch (kind) {
+  CaptureKind.csvWechat || CaptureKind.wechatNotify => TxnPlatform.wechat,
+  CaptureKind.csvAlipay ||
+  CaptureKind.csvPouch ||
+  CaptureKind.alipayNotify => TxnPlatform.alipay,
+  CaptureKind.bankSms => TxnPlatform.bank,
+  null => null,
+};
 
 FlowKind flowKindOf(TxnDraft draft) => switch (draft.flowHint) {
-      FlowHint.transfer => FlowKind.transfer,
-      FlowHint.yieldIncome => FlowKind.yieldIncome,
-      FlowHint.investmentIn => FlowKind.investmentIn,
-      FlowHint.investmentOut => FlowKind.investmentOut,
-      FlowHint.none => draft.direction == Direction.outflow
-          ? FlowKind.expense
-          : FlowKind.income,
-    };
+  FlowHint.transfer => FlowKind.transfer,
+  FlowHint.yieldIncome => FlowKind.yieldIncome,
+  FlowHint.investmentIn => FlowKind.investmentIn,
+  FlowHint.investmentOut => FlowKind.investmentOut,
+  FlowHint.none =>
+    draft.direction == Direction.outflow ? FlowKind.expense : FlowKind.income,
+};
+
+/// 外层账户上「支付宝小荷包-转入 / 转出」的对方账户文本。
+/// 只有明确是转账方向时才补对向流水，避免把小荷包里的消费当成账户间转账。
+String? _savingsPouchHintOf(Txn txn) {
+  if (txn.flow != FlowKind.transfer) return null;
+  if (!txn.counterparty.contains('小荷包')) return null;
+  if (!txn.description.contains('转入') && !txn.description.contains('转出')) {
+    return null;
+  }
+  final hint = canonicalAccountHint(txn.counterparty);
+  return accountTypeOf(hint) == AccountType.savingsPouch ? hint : null;
+}
 
 LedgerView derive(
   Evidence evidence, [
@@ -105,42 +156,66 @@ LedgerView derive(
     }
   }
 
+  /// 隐式别名：同一资金位置在账单里的不同写法。显式 AccountMerged
+  /// 优先于隐式别名，最终都落到同一个逻辑账户 id。
+  final aliases = <String, String>{};
+  for (final entry in evidence.parsedByRaw.entries) {
+    final source = evidence.raws[entry.key]?.source;
+    for (final draft in entry.value.drafts) {
+      final rawId = accountIdOf(draft.accountHint);
+      final canonicalId = accountIdOf(
+        canonicalAccountHint(draft.accountHint, source: source),
+      );
+      if (rawId != canonicalId) aliases[rawId] = canonicalId;
+    }
+  }
+
   String resolve(String accountId) {
     var current = accountId;
-    final guard = <String>{};
-    while (merges.containsKey(current) && guard.add(current)) {
-      current = merges[current]!;
+    final seen = <String>{current};
+    while (true) {
+      final next = merges[current] ?? aliases[current];
+      if (next == null || next == current || !seen.add(next)) break;
+      current = next;
     }
     return current;
   }
 
   /// 认领跟着逻辑实体走：合并之后仍然认得出来。
-  final claims = <String, AccountClaimed>{
-    for (final entry in rawClaims.entries) resolve(entry.key): entry.value,
-  };
+  /// 目标账户自己有认领时优先于被合并账户，避免合并方向不同导致
+  /// 名称与期初余额随机变化。
+  final claims = <String, AccountClaimed>{};
+  for (final entry in rawClaims.entries) {
+    final accountId = resolve(entry.key);
+    if (entry.key == accountId || !claims.containsKey(accountId)) {
+      claims[accountId] = entry.value;
+    }
+  }
 
   final repaidById = <String, int>{};
   for (final op in repayOps) {
     repaidById[op.borrowId] = (repaidById[op.borrowId] ?? 0) + op.amountCents;
   }
 
-  final borrows = [
-    for (final op in borrowedOps)
-      Borrow(
-        id: op.id,
-        fromAccountId: resolve(op.fromAccountId),
-        toAccountId:
-            op.toAccountId == null ? null : resolve(op.toAccountId!),
-        amountCents: op.amountCents,
-        borrowedAt: op.recordedAt,
-        dueAt: op.dueAt,
-        reason: op.reason,
-        repaidCents: repaidById[op.id] ?? 0,
-      ),
-  ]..sort((a, b) {
-      final byDue = a.dueAt.compareTo(b.dueAt);
-      return byDue != 0 ? byDue : a.id.compareTo(b.id);
-    });
+  final borrows =
+      [
+        for (final op in borrowedOps)
+          Borrow(
+            id: op.id,
+            fromAccountId: resolve(op.fromAccountId),
+            toAccountId: op.toAccountId == null
+                ? null
+                : resolve(op.toAccountId!),
+            amountCents: op.amountCents,
+            borrowedAt: op.recordedAt,
+            dueAt: op.dueAt,
+            reason: op.reason,
+            repaidCents: repaidById[op.id] ?? 0,
+          ),
+      ]..sort((a, b) {
+        final byDue = a.dueAt.compareTo(b.dueAt);
+        return byDue != 0 ? byDue : a.id.compareTo(b.id);
+      });
 
   final accounts = <String, Account>{};
   final rawTxns = <Txn>[];
@@ -149,17 +224,18 @@ LedgerView derive(
   final explicitFlows = <String, FlowKind>{};
 
   for (final entry in evidence.parsedByRaw.entries) {
-    final source = evidence.raws[entry.key] == null
-        ? TxnSource.csv
-        : sourceOf(evidence.raws[entry.key]!.source);
+    final raw = evidence.raws[entry.key];
+    final source = raw == null ? TxnSource.csv : sourceOf(raw.source);
     for (final draft in entry.value.drafts) {
+      final hint = canonicalAccountHint(draft.accountHint, source: raw?.source);
+      final platform = platformOf(raw?.source);
       final accountId = resolve(accountIdOf(draft.accountHint));
       accounts.putIfAbsent(accountId, () {
         final claim = claims[accountId];
         return Account(
           id: accountId,
-          displayName: claim?.name ?? draft.accountHint,
-          type: claim?.type ?? accountTypeOf(draft.accountHint),
+          displayName: claim?.name ?? hint,
+          type: claim?.type ?? accountTypeOf(hint),
           claimed: claim != null,
           openingBalanceCents: claim?.openingBalanceCents ?? 0,
           openingBalanceAt: claim?.recordedAt,
@@ -183,12 +259,31 @@ LedgerView derive(
           status: draft.status,
           flow: flowKindOf(draft),
           sources: {source},
+          platforms: platform == null ? const {} : {platform},
           groupId: null,
           rawId: entry.key,
           rowIndex: draft.rowIndex,
         ),
       );
     }
+  }
+
+  /// 认领过的账户即使没有任何流水也要存在：用户可能只录入余额
+  /// （例如只有余额、没有流水的零钱通）。
+  for (final entry in claims.entries) {
+    final claim = entry.value;
+    accounts.putIfAbsent(
+      entry.key,
+      () => Account(
+        id: entry.key,
+        displayName: claim.name,
+        type: claim.type,
+        claimed: true,
+        openingBalanceCents: claim.openingBalanceCents,
+        openingBalanceAt: claim.recordedAt,
+        countsAsAsset: _assetTypes.contains(claim.type),
+      ),
+    );
   }
 
   final merged = mergeTxns(rawTxns, window: config.mergeWindow).txns;
@@ -232,21 +327,76 @@ LedgerView derive(
       status: txn.status,
       flow: txn.flow,
       sources: txn.sources,
+      platforms: txn.platforms,
       groupId: txn.groupId,
       rawId: txn.rawId,
       rowIndex: txn.rowIndex,
     );
   }
 
-  final txns = classified
-      .map((txn) {
-        final group = groupByTxn[txn.id];
-        final grouped = group == null
-            ? txn
-            : txn.copyWith(groupId: group.id, flow: FlowKind.transfer);
-        return withCorrections(grouped);
-      })
-      .toList();
+  final txns = classified.map((txn) {
+    final group = groupByTxn[txn.id];
+    final grouped = group == null
+        ? txn
+        : txn.copyWith(groupId: group.id, flow: FlowKind.transfer);
+    return withCorrections(grouped);
+  }).toList();
+
+  /// 支付宝账单把「小荷包-转入 / 转出」记在外层账户上，小荷包一侧没有
+  /// 对应流水。缺了这一侧，小荷包明细只剩支出，余额会一路算成负数。
+  /// 这里按对方账户补一条方向相反的转账流水，让两侧余额同时成立。
+  for (final txn in List<Txn>.of(txns)) {
+    final hint = _savingsPouchHintOf(txn);
+    if (hint == null) continue;
+    final accountId = resolve(accountIdOf(hint));
+    if (accountId == txn.accountId) continue;
+
+    /// 如果导入了小荷包自己的收支明细，这一侧已经有真实流水，不再补对向。
+    final hasPouchSide = txns.any(
+      (other) =>
+          other.accountId == accountId &&
+          other.amountCents == txn.amountCents &&
+          other.direction != txn.direction &&
+          other.sources.contains(TxnSource.pouch) &&
+          other.occurredAt.difference(txn.occurredAt).abs() <=
+              config.mergeWindow,
+    );
+    if (hasPouchSide) continue;
+
+    accounts.putIfAbsent(
+      accountId,
+      () => Account(
+        id: accountId,
+        displayName: hint,
+        type: AccountType.savingsPouch,
+        claimed: false,
+        openingBalanceCents: 0,
+        countsAsAsset: false,
+      ),
+    );
+
+    txns.add(
+      Txn(
+        id: 'pouch:${txn.id}',
+        accountId: accountId,
+        occurredAt: txn.occurredAt,
+        amountCents: txn.amountCents,
+        direction: txn.direction == Direction.outflow
+            ? Direction.inflow
+            : Direction.outflow,
+        counterparty: accounts[txn.accountId]?.displayName ?? '',
+        description: txn.description,
+        externalId: txn.externalId,
+        status: txn.status,
+        flow: FlowKind.transfer,
+        sources: txn.sources,
+        platforms: txn.platforms,
+        groupId: null,
+        rawId: txn.rawId,
+        rowIndex: txn.rowIndex,
+      ),
+    );
+  }
 
   for (final adjustment in adjustments) {
     final accountId = resolve(adjustment.accountId);
@@ -258,8 +408,9 @@ LedgerView derive(
         type: accountTypeOf(adjustment.accountId),
         claimed: true,
         openingBalanceCents: 0,
-        countsAsAsset:
-            _assetTypes.contains(accountTypeOf(adjustment.accountId)),
+        countsAsAsset: _assetTypes.contains(
+          accountTypeOf(adjustment.accountId),
+        ),
       ),
     );
     txns.add(
@@ -277,6 +428,7 @@ LedgerView derive(
         status: TxnStatus.ok,
         flow: FlowKind.adjustment,
         sources: const {TxnSource.manual},
+        platforms: const {TxnPlatform.manual},
         groupId: null,
         rawId: '',
         rowIndex: 0,
@@ -299,7 +451,8 @@ LedgerView derive(
       .where((txn) => !txn.isClosed)
       .fold<int>(
         0,
-        (sum, txn) => sum +
+        (sum, txn) =>
+            sum +
             (txn.direction == Direction.inflow
                 ? txn.amountCents
                 : -txn.amountCents),
@@ -315,21 +468,23 @@ LedgerView derive(
         : mine.where((txn) => txn.occurredAt.isAfter(anchor));
     balances[account.id] = account.openingBalanceCents + signedDelta(counted);
     if (account.isInvestment) {
-      netInvested[account.id] = account.openingBalanceCents +
+      netInvested[account.id] =
+          account.openingBalanceCents +
           signedDelta(counted.where((txn) => investedFlows.contains(txn.flow)));
     }
   }
 
   /// 同一账户取时间最晚的那条余额短信，并与「那一刻」的推算余额比对。
-  final latestSms =
-      <String, ({int cents, DateTime at, String accountId})>{};
+  final latestSms = <String, ({int cents, DateTime at, String accountId})>{};
   for (final entry in evidence.parsedByRaw.entries) {
     final raw = evidence.raws[entry.key];
     final balanceText = raw?.meta['balance'];
     if (balanceText == null || entry.value.drafts.isEmpty) continue;
     final cents = Money.tryParse(balanceText)?.cents;
     if (cents == null) continue;
-    final accountId = resolve(accountIdOf(entry.value.drafts.first.accountHint));
+    final accountId = resolve(
+      accountIdOf(entry.value.drafts.first.accountHint),
+    );
     final at = raw!.recordedAt;
     final current = latestSms[accountId];
     if (current == null || at.isAfter(current.at)) {
@@ -342,8 +497,10 @@ LedgerView derive(
     final snapshot = entry.value;
     final account = accounts[snapshot.accountId];
     if (account == null) continue;
-    final upTo = txns.where((txn) =>
-        txn.accountId == account.id && !txn.occurredAt.isAfter(snapshot.at));
+    final upTo = txns.where(
+      (txn) =>
+          txn.accountId == account.id && !txn.occurredAt.isAfter(snapshot.at),
+    );
     smsChecks[entry.key] = (
       smsCents: snapshot.cents,
       derivedCents: account.openingBalanceCents + signedDelta(upTo),

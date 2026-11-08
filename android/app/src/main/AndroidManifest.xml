@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- 邮箱导入需要直连用户自己配置的 IMAP 服务器。 -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- 自动记账采集：只接收银行短信，通知读取由用户在系统设置里授权。 -->
+    <uses-permission android:name="android.permission.RECEIVE_SMS"/>
     <application
         android:label="flowledger"
         android:name="${applicationName}"
@@ -27,6 +29,25 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- 银行短信：只把疑似银行通知写入本地采集队列。 -->
+        <receiver
+            android:name=".capture.SmsReceiver"
+            android:exported="true"
+            android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter android:priority="999">
+                <action android:name="android.provider.Telephony.SMS_RECEIVED"/>
+            </intent-filter>
+        </receiver>
+        <!-- 微信 / 支付宝支付通知：用户需在系统「通知使用权」里手动开启。 -->
+        <service
+            android:name=".capture.NotificationCaptureService"
+            android:exported="false"
+            android:label="流水账本通知采集"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService"/>
+            </intent-filter>
+        </service>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

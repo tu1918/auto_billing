@@ -1,15 +1,20 @@
 import 'dart:io';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/app/app.dart';
 import 'package:flowledger/app/bootstrap.dart';
+import 'package:flowledger/application/capture/capture_runner.dart';
 import 'package:flowledger/application/session/ledger_session.dart';
+import 'package:flowledger/application/usecases/capture_events.dart';
 import 'package:flowledger/application/usecases/claim_account.dart';
 import 'package:flowledger/application/usecases/import_from_mailbox.dart';
 import 'package:flowledger/application/usecases/mail_settings.dart';
+import 'package:flowledger/application/usecases/merge_accounts.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/core/mail_account.dart';
+import 'package:flowledger/infra/capture/unsupported_capture_source.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/infra/text/text_decoder.dart';
 import 'package:flowledger/ports/bill_unpacker.dart';
@@ -59,8 +64,7 @@ final class FakeMailbox implements MailboxSource {
   Future<MailboxScan> fetchBillAttachments({
     required MailboxAccount account,
     required DateTime since,
-  }) async =>
-      MailboxScan.empty;
+  }) async => MailboxScan.empty;
 }
 
 final class FakeUnpacker implements BillUnpacker {
@@ -69,8 +73,7 @@ final class FakeUnpacker implements BillUnpacker {
     List<int> bytes, {
     String? fileName,
     String? password,
-  }) async =>
-      const [];
+  }) async => const [];
 }
 
 Future<BootData> testBootData() async {
@@ -81,10 +84,12 @@ Future<BootData> testBootData() async {
     deviceId: 'test',
   );
   await session.load();
+  final diagnostics = FakeDiagnostics();
+  final captureSource = const UnsupportedCaptureSource();
   return BootData(
     session: session,
     dataDirectory: Directory('/tmp/ledger'),
-    diagnostics: FakeDiagnostics(),
+    diagnostics: diagnostics,
     mailSettings: MailSettingsUseCase(store: MemorySecureStore()),
     mailImport: ImportFromMailboxUseCase(
       mailbox: FakeMailbox(),
@@ -93,25 +98,48 @@ Future<BootData> testBootData() async {
       decode: decodeCsvBytes,
     ),
     claimAccount: ClaimAccountUseCase(session: session),
+    mergeAccounts: MergeAccountsUseCase(session: session),
+    captureRunner: CaptureRunner(
+      source: captureSource,
+      capture: CaptureEventsUseCase(
+        session: session,
+        source: captureSource,
+        diagnostics: diagnostics,
+      ),
+      diagnostics: diagnostics,
+      interval: const Duration(minutes: 5),
+    ),
   );
 }
 
 void main() {
-  testWidgets('首页的两个入口都能压入对应页面', (tester) async {
+  testWidgets('首页是导入与设置，左右视图可切换', (tester) async {
     final data = await testBootData();
     await tester.pumpWidget(FlowLedgerApp(boot: () async => data));
     await tester.pumpAndSettle();
+
+    expect(find.byTooltip('导入账单'), findsOneWidget);
+    expect(find.byTooltip('设置'), findsOneWidget);
+    expect(find.byTooltip('账户与余额'), findsNothing);
+    expect(find.byTooltip('流水'), findsNothing);
+    expect(find.text('还没有流水'), findsOneWidget);
 
     await tester.tap(find.byTooltip('导入账单'));
     await tester.pumpAndSettle();
     expect(find.text('导入账单'), findsOneWidget);
     expect(find.text('邮箱配置'), findsOneWidget);
 
-    await tester.pageBack();
+    await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip('账户认领'));
+    await tester.tap(find.widgetWithText(Tab, '账户'));
     await tester.pumpAndSettle();
-    expect(find.text('账户认领'), findsOneWidget);
+    expect(find.text('还没有账户'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('设置'));
+    await tester.pumpAndSettle();
+    expect(find.text('设置'), findsOneWidget);
+    expect(find.text('自动记账采集'), findsOneWidget);
+    expect(find.text('数据与诊断'), findsOneWidget);
   });
 }

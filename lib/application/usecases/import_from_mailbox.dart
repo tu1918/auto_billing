@@ -38,10 +38,13 @@ final class MailImportItem {
   String get sourceLabel => switch (source) {
         BillSource.wechatCsv => '微信',
         BillSource.alipayCsv => '支付宝',
+        BillSource.pouchCsv => '小荷包',
         null => '未知来源',
       };
 
   bool get isWechat => source == BillSource.wechatCsv;
+
+  bool get isPouch => source == BillSource.pouchCsv;
 }
 
 final class MailImportReport {
@@ -97,6 +100,7 @@ final class ImportFromMailboxUseCase {
     required int rangeDays,
     String? wechatZipPassword,
     String? alipayZipPassword,
+    String? pouchZipPassword,
   }) async {
     final now = session.now;
     final scan = await mailbox.fetchBillAttachments(
@@ -119,13 +123,16 @@ final class ImportFromMailboxUseCase {
           attachment,
           source: null,
           status: MailImportStatus.unsupported,
-          message: '不是微信或支付宝的账单附件',
+          message: '不是微信、支付宝或小荷包的账单附件',
         ));
         continue;
       }
 
-      final password =
-          source == BillSource.wechatCsv ? wechatZipPassword : alipayZipPassword;
+      final password = switch (source) {
+        BillSource.wechatCsv => wechatZipPassword,
+        BillSource.alipayCsv => alipayZipPassword,
+        BillSource.pouchCsv => pouchZipPassword,
+      };
 
       List<UnpackedBill> bills;
       try {

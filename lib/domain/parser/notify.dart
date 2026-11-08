@@ -2,6 +2,8 @@ import '../../core/money.dart';
 import '../model/draft.dart';
 import 'csv_result.dart';
 
+const notifyParserVersion = 1;
+
 final _yenAmount = RegExp(r'¥\s*([0-9,]+(?:\.[0-9]{1,2})?)');
 final _yuanAmount = RegExp(r'([0-9,]+(?:\.[0-9]{1,2})?)\s*元');
 final _payMethod = RegExp(r'(?:支付方式|付款方式|支付账户)\s*[:：]?\s*(\S+)');

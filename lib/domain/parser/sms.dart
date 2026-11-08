@@ -2,6 +2,8 @@ import '../../core/money.dart';
 import '../model/draft.dart';
 import 'csv_result.dart';
 
+const smsParserVersion = 1;
+
 const _banks = [
   '招商银行',
   '工商银行',

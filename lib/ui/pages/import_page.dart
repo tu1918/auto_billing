@@ -26,6 +26,7 @@ class _ImportPageState extends State<ImportPage> {
   final _host = TextEditingController();
   final _wechatZip = TextEditingController();
   final _alipayZip = TextEditingController();
+  final _pouchZip = TextEditingController();
 
   MailSettings? _saved;
   MailImportReport? _report;
@@ -49,6 +50,7 @@ class _ImportPageState extends State<ImportPage> {
     _host.dispose();
     _wechatZip.dispose();
     _alipayZip.dispose();
+    _pouchZip.dispose();
     super.dispose();
   }
 
@@ -83,6 +85,7 @@ class _ImportPageState extends State<ImportPage> {
         : 90;
     _wechatZip.text = settings.wechatZipPassword ?? '';
     _alipayZip.text = settings.alipayZipPassword ?? '';
+    _pouchZip.text = settings.pouchZipPassword ?? '';
   }
 
   Future<void> _saveAndVerify() async {
@@ -109,6 +112,7 @@ class _ImportPageState extends State<ImportPage> {
         rangeDays: _rangeDays,
         wechatZipPassword: _textOrNull(_wechatZip.text),
         alipayZipPassword: _textOrNull(_alipayZip.text),
+        pouchZipPassword: _textOrNull(_pouchZip.text),
       );
       await widget.settings.save(settings);
       if (!mounted) return;
@@ -144,6 +148,7 @@ class _ImportPageState extends State<ImportPage> {
         rangeDays: settings.rangeDays,
         wechatZipPassword: settings.wechatZipPassword,
         alipayZipPassword: settings.alipayZipPassword,
+        pouchZipPassword: settings.pouchZipPassword,
       );
       if (mounted) setState(() => _report = report);
     } on MailFailure catch (error) {
@@ -166,6 +171,8 @@ class _ImportPageState extends State<ImportPage> {
     if (settings == null) return;
     final updated = item.isWechat
         ? settings.copyWith(wechatZipPassword: value)
+        : item.isPouch
+        ? settings.copyWith(pouchZipPassword: value)
         : settings.copyWith(alipayZipPassword: value);
     try {
       await widget.settings.save(updated);
@@ -209,6 +216,7 @@ class _ImportPageState extends State<ImportPage> {
     _host.clear();
     _wechatZip.clear();
     _alipayZip.clear();
+    _pouchZip.clear();
     setState(() {
       _saved = null;
       _editing = true;
@@ -338,7 +346,7 @@ class _ImportPageState extends State<ImportPage> {
             ExpansionTile(
               tilePadding: EdgeInsets.zero,
               title: const Text('账单解压密码（可选）'),
-              subtitle: const Text('微信和支付宝各存一个上次成功的密码'),
+              subtitle: const Text('微信、支付宝和小荷包各存一个上次成功的密码'),
               children: [
                 TextField(
                   controller: _wechatZip,
@@ -352,6 +360,13 @@ class _ImportPageState extends State<ImportPage> {
                   enabled: !_busy,
                   obscureText: true,
                   decoration: const InputDecoration(labelText: '支付宝账单解压密码'),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _pouchZip,
+                  enabled: !_busy,
+                  obscureText: true,
+                  decoration: const InputDecoration(labelText: '小荷包明细解压密码'),
                 ),
                 const SizedBox(height: 8),
                 Text(

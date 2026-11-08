@@ -390,6 +390,7 @@ final class ImapMailboxSource implements MailboxSource {
       'SINCE $date SUBJECT "交易明细"',
       'SINCE $date SUBJECT "微信支付"',
       'SINCE $date SUBJECT "支付宝"',
+      'SINCE $date SUBJECT "小荷包"',
     ];
 
     final ids = <int>{};
@@ -516,6 +517,7 @@ final class ImapMailboxSource implements MailboxSource {
     final lower = subject.toLowerCase();
     return subject.contains('微信') ||
         subject.contains('支付宝') ||
+        subject.contains('小荷包') ||
         subject.contains('账单') ||
         subject.contains('交易明细') ||
         subject.contains('流水') ||

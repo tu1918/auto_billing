@@ -1,0 +1,406 @@
+import 'package:flutter/material.dart';
+
+import '../../application/session/ledger_session.dart';
+import '../../application/usecases/claim_account.dart';
+import '../../core/money.dart';
+import '../../domain/model/ledger_view.dart';
+import '../widgets/account_visuals.dart';
+import '../widgets/balance_dialog.dart';
+import '../widgets/txn_day_section.dart';
+
+/// 账户视图：余额与校准时间、待补回、理财口径，以及这个账户的流水。
+final class AccountDetailPage extends StatefulWidget {
+  const AccountDetailPage({
+    super.key,
+    required this.session,
+    required this.claim,
+    required this.accountId,
+  });
+
+  final LedgerSession session;
+  final ClaimAccountUseCase claim;
+  final String accountId;
+
+  @override
+  State<AccountDetailPage> createState() => _AccountDetailPageState();
+}
+
+class _AccountDetailPageState extends State<AccountDetailPage> {
+  bool _busy = false;
+  String? _error;
+
+  Future<void> _calibrate(Account account) async {
+    final view = widget.session.view;
+    final initial = account.claimed ? (view.balancesCents[account.id] ?? 0) : 0;
+    final cents = await showBalanceDialog(
+      context,
+      account: account,
+      initialCents: initial,
+      claiming: !account.claimed,
+    );
+    if (cents == null || !mounted) return;
+
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.claim(
+        accountId: account.id,
+        name: account.displayName,
+        type: account.type,
+        openingBalanceCents: cents,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('已更新「${account.displayName}」的余额')));
+    } catch (error) {
+      if (mounted) setState(() => _error = '更新余额失败：$error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final view = widget.session.view;
+    final account = view.accounts
+        .where((item) => item.id == widget.accountId)
+        .firstOrNull;
+    if (account == null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('账户')),
+        body: const Center(child: Text('账户不存在或已被合并')),
+      );
+    }
+
+    final accountNames = {
+      for (final item in view.accounts) item.id: item.displayName,
+    };
+    final txns = view.txns.where((txn) => txn.accountId == account.id).toList();
+    final days = groupTxnsByDay(txns);
+    final borrows = view.borrows
+        .where(
+          (borrow) =>
+              !borrow.isSettled &&
+              (borrow.fromAccountId == account.id ||
+                  borrow.toAccountId == account.id),
+        )
+        .toList();
+    final pendingIn = borrows
+        .where((borrow) => borrow.fromAccountId == account.id)
+        .fold(0, (sum, borrow) => sum + borrow.outstandingCents);
+    final pendingOut = borrows
+        .where((borrow) => borrow.toAccountId == account.id)
+        .fold(0, (sum, borrow) => sum + borrow.outstandingCents);
+    final netInvested = view.netInvestedCents[account.id] ?? 0;
+    final totalYield = txns
+        .where((txn) => txn.isEffective && txn.flow == FlowKind.yieldIncome)
+        .fold(0, (sum, txn) => sum + txn.amountCents);
+
+    return Scaffold(
+      appBar: AppBar(title: Text(account.displayName)),
+      body: CustomScrollView(
+        slivers: [
+          SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_busy) const LinearProgressIndicator(),
+                if (_error != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                    child: _ErrorCard(message: _error!),
+                  ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                  child: _BalanceCard(
+                    account: account,
+                    balanceCents: view.balancesCents[account.id] ?? 0,
+                    netInvestedCents: netInvested,
+                    totalYieldCents: totalYield,
+                    busy: _busy,
+                    onCalibrate: () => _calibrate(account),
+                  ),
+                ),
+                if (borrows.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                    child: _BorrowCard(
+                      account: account,
+                      borrows: borrows,
+                      pendingInCents: pendingIn,
+                      pendingOutCents: pendingOut,
+                      accountNames: accountNames,
+                    ),
+                  ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 24, 16, 4),
+                  child: Row(
+                    children: [
+                      Text(
+                        '这个账户的流水',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      const Spacer(),
+                      Text(
+                        '${txns.length} 笔',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
+                if (txns.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
+                    child: Card(
+                      child: Padding(
+                        padding: EdgeInsets.all(16),
+                        child: Text('这个账户还没有流水。'),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          SliverList.builder(
+            itemCount: days.length,
+            itemBuilder: (context, index) {
+              final entry = days[index];
+              return TxnDaySection(
+                key: ValueKey(entry.day),
+                day: entry.day,
+                txns: entry.txns,
+                accountNames: accountNames,
+                showAccountName: false,
+              );
+            },
+          ),
+          const SliverToBoxAdapter(child: SizedBox(height: 24)),
+        ],
+      ),
+    );
+  }
+}
+
+class _BalanceCard extends StatelessWidget {
+  const _BalanceCard({
+    required this.account,
+    required this.balanceCents,
+    required this.netInvestedCents,
+    required this.totalYieldCents,
+    required this.busy,
+    required this.onCalibrate,
+  });
+
+  final Account account;
+  final int balanceCents;
+  final int netInvestedCents;
+  final int totalYieldCents;
+  final bool busy;
+  final VoidCallback onCalibrate;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final amount = account.isLiability
+        ? balanceCents <= 0
+              ? '负债 ¥ ${Money(balanceCents.abs())}'
+              : '余额 ¥ ${Money(balanceCents)}'
+        : '¥ ${Money(balanceCents)}';
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  accountIconOf(account.type),
+                  size: 20,
+                  color: colors.primary,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    accountTypeLabel(account.type),
+                    style: theme.textTheme.titleSmall,
+                  ),
+                ),
+                if (!account.claimed)
+                  Text(
+                    '待认领',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: colors.error,
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Text(
+              account.isLiability ? '当前欠款' : '当前余额',
+              style: theme.textTheme.labelLarge,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              amount,
+              style: theme.textTheme.headlineMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(_statusLine(account), style: theme.textTheme.bodySmall),
+            if (account.isInvestment) ...[
+              const SizedBox(height: 8),
+              Text(
+                '净投入 ¥ ${Money(netInvestedCents)} · 累计收益 ¥ ${Money(totalYieldCents)}',
+                style: theme.textTheme.bodySmall,
+              ),
+              const SizedBox(height: 2),
+              Text(
+                '现金成本口径，不是持仓市值。',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            ],
+            const SizedBox(height: 16),
+            FilledButton.tonalIcon(
+              onPressed: busy ? null : onCalibrate,
+              icon: const Icon(Icons.tune),
+              label: Text(account.claimed ? '校准余额' : '认领并录入余额'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BorrowCard extends StatelessWidget {
+  const _BorrowCard({
+    required this.account,
+    required this.borrows,
+    required this.pendingInCents,
+    required this.pendingOutCents,
+    required this.accountNames,
+  });
+
+  final Account account;
+  final List<Borrow> borrows;
+  final int pendingInCents;
+  final int pendingOutCents;
+  final Map<String, String> accountNames;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('待补回', style: theme.textTheme.titleMedium),
+            const SizedBox(height: 4),
+            if (pendingInCents > 0)
+              Text(
+                '待收回 ¥ ${Money(pendingInCents)}',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: colors.primary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            if (pendingOutCents > 0)
+              Text(
+                '待归还 ¥ ${Money(pendingOutCents)}',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: colors.error,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            for (final borrow in borrows) _borrowTile(context, borrow),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _borrowTile(BuildContext context, Borrow borrow) {
+    final isOut = borrow.fromAccountId == account.id;
+    final otherId = isOut ? borrow.toAccountId : borrow.fromAccountId;
+    final other = otherId == null ? null : accountNames[otherId];
+    final title = isOut ? '借给「${other ?? '外部'}」' : '欠「${other ?? '其他账户'}」';
+    final details = [
+      '到期 ${_dateText(borrow.dueAt)}',
+      if (borrow.reason.trim().isNotEmpty) borrow.reason,
+    ];
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: Icon(
+        isOut ? Icons.call_made : Icons.call_received,
+        color: isOut ? Theme.of(context).colorScheme.primary : null,
+      ),
+      title: Text(title),
+      subtitle: Text(details.join(' · ')),
+      trailing: Text('¥ ${Money(borrow.outstandingCents)}'),
+    );
+  }
+}
+
+String _statusLine(Account account) {
+  final at = account.openingBalanceAt;
+  final parts = [
+    if (!account.claimed)
+      '未认领 · 当前数字只按流水推算，不计入总资产'
+    else
+      '校准于 ${_dateTimeText(at)} · 之后的流水已累加',
+    if (account.isLiability) '负债不计入总资产',
+    if (account.isInvestment) '现金成本口径',
+  ];
+  return parts.join(' · ');
+}
+
+String _dateText(DateTime date) =>
+    '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+
+String _dateTimeText(DateTime? date) {
+  if (date == null) return '未知时间';
+  final hour = date.hour.toString().padLeft(2, '0');
+  final minute = date.minute.toString().padLeft(2, '0');
+  return '${_dateText(date)} $hour:$minute';
+}
+
+class _ErrorCard extends StatelessWidget {
+  const _ErrorCard({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Card(
+      color: colors.errorContainer,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          children: [
+            Icon(Icons.error_outline, color: colors.onErrorContainer),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                message,
+                style: TextStyle(color: colors.onErrorContainer),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

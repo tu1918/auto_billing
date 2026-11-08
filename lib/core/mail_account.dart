@@ -48,6 +48,7 @@ final class MailSettings {
     this.rangeDays = 90,
     this.wechatZipPassword,
     this.alipayZipPassword,
+    this.pouchZipPassword,
   });
 
   static const allowedRangeDays = <int>[30, 90, 180, 365];
@@ -56,14 +57,17 @@ final class MailSettings {
   final int rangeDays;
   final String? wechatZipPassword;
   final String? alipayZipPassword;
+  final String? pouchZipPassword;
 
   MailSettings copyWith({
     MailboxAccount? account,
     int? rangeDays,
     String? wechatZipPassword,
     String? alipayZipPassword,
+    String? pouchZipPassword,
     bool clearWechatZipPassword = false,
     bool clearAlipayZipPassword = false,
+    bool clearPouchZipPassword = false,
   }) =>
       MailSettings(
         account: account ?? this.account,
@@ -74,6 +78,9 @@ final class MailSettings {
         alipayZipPassword: clearAlipayZipPassword
             ? null
             : (alipayZipPassword ?? this.alipayZipPassword),
+        pouchZipPassword: clearPouchZipPassword
+            ? null
+            : (pouchZipPassword ?? this.pouchZipPassword),
       );
 
   Map<String, Object?> toJson() => {
@@ -81,6 +88,7 @@ final class MailSettings {
         'rangeDays': rangeDays,
         'wechatZipPassword': wechatZipPassword,
         'alipayZipPassword': alipayZipPassword,
+        'pouchZipPassword': pouchZipPassword,
       };
 
   static MailSettings fromJson(Map<String, Object?> json) => MailSettings(
@@ -91,5 +99,6 @@ final class MailSettings {
         rangeDays: json['rangeDays'] as int? ?? 90,
         wechatZipPassword: json['wechatZipPassword'] as String?,
         alipayZipPassword: json['alipayZipPassword'] as String?,
+        pouchZipPassword: json['pouchZipPassword'] as String?,
       );
 }

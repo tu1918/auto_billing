@@ -3,6 +3,7 @@ import 'package:flowledger/domain/derive.dart';
 import 'package:flowledger/domain/fold.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/evidence.dart';
+import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
 
 final t0 = DateTime(2026, 11, 5, 12, 0);
@@ -12,21 +13,22 @@ TxnDraft draft({
   int amount = 1000,
   Direction direction = Direction.inflow,
   String description = '默认',
+  String counterparty = '',
   DateTime? at,
   int row = 0,
-}) =>
-    TxnDraft(
-      accountHint: account,
-      occurredAt: at ?? t0,
-      amountCents: amount,
-      direction: direction,
-      counterparty: '',
-      description: description,
-      externalId: null,
-      status: TxnStatus.ok,
-      flowHint: FlowHint.none,
-      rowIndex: row,
-    );
+  FlowHint flowHint = FlowHint.none,
+}) => TxnDraft(
+  accountHint: account,
+  occurredAt: at ?? t0,
+  amountCents: amount,
+  direction: direction,
+  counterparty: counterparty,
+  description: description,
+  externalId: null,
+  status: TxnStatus.ok,
+  flowHint: flowHint,
+  rowIndex: row,
+);
 
 AccountClaimed claim({
   required String account,
@@ -34,16 +36,15 @@ AccountClaimed claim({
   int opening = 0,
   DateTime? at,
   String id = 'c1',
-}) =>
-    AccountClaimed(
-      id: id,
-      deviceId: 'dev',
-      recordedAt: at ?? t0,
-      accountId: 'acct:$account',
-      name: account,
-      type: type,
-      openingBalanceCents: opening,
-    );
+}) => AccountClaimed(
+  id: id,
+  deviceId: 'dev',
+  recordedAt: at ?? t0,
+  accountId: 'acct:$account',
+  name: account,
+  type: type,
+  openingBalanceCents: opening,
+);
 
 Evidence evidenceWith(List<TxnDraft> drafts, {List<Op> extra = const []}) =>
     fold([
@@ -69,53 +70,69 @@ void main() {
   });
 
   test('A-02 认领后余额、余额宝、小荷包都进资产合计', () {
-    final view = derive(evidenceWith(
-      [
-        draft(account: '账户余额', at: t0.subtract(const Duration(days: 1))),
-        draft(account: '余额宝', at: t0.subtract(const Duration(days: 1))),
-        draft(account: '小荷包', at: t0.subtract(const Duration(days: 1))),
-      ],
-      extra: [
-        claim(account: '账户余额', type: AccountType.alipayWallet, opening: 200000),
-        claim(account: '余额宝', type: AccountType.investment, opening: 3000000, id: 'c2'),
-        claim(account: '小荷包', type: AccountType.savingsPouch, opening: 50000, id: 'c3'),
-      ],
-    ));
+    final view = derive(
+      evidenceWith(
+        [
+          draft(account: '账户余额', at: t0.subtract(const Duration(days: 1))),
+          draft(account: '余额宝', at: t0.subtract(const Duration(days: 1))),
+          draft(account: '小荷包', at: t0.subtract(const Duration(days: 1))),
+        ],
+        extra: [
+          claim(
+            account: '账户余额',
+            type: AccountType.alipayWallet,
+            opening: 200000,
+          ),
+          claim(
+            account: '余额宝',
+            type: AccountType.investment,
+            opening: 3000000,
+            id: 'c2',
+          ),
+          claim(
+            account: '小荷包',
+            type: AccountType.savingsPouch,
+            opening: 50000,
+            id: 'c3',
+          ),
+        ],
+      ),
+    );
 
     expect(view.assetsCents, 3250000);
     expect(view.accounts.every((account) => account.countsAsAsset), isTrue);
   });
 
   test('A-03 未认领的账户不计入资产', () {
-    final view = derive(evidenceWith([
-      draft(account: '余额宝', amount: 100000),
-    ]));
+    final view = derive(evidenceWith([draft(account: '余额宝', amount: 100000)]));
 
     expect(view.balancesCents['acct:余额宝'], 100000);
     expect(view.assetsCents, 0);
   });
 
   test('A-04 理财余额含收益，净投入不含收益', () {
-    final view = derive(evidenceWith(
-      [
-        draft(account: '余额宝', amount: 2000, description: '余额宝-单笔转入'),
-        draft(
-          account: '余额宝',
-          amount: 1000,
-          direction: Direction.outflow,
-          description: '基金申购',
-          row: 1,
-        ),
-        draft(account: '余额宝', amount: 3, description: '余额宝-收益发放', row: 2),
-      ],
-      extra: [
-        claim(
-          account: '余额宝',
-          type: AccountType.investment,
-          at: DateTime(2026, 11, 1),
-        ),
-      ],
-    ));
+    final view = derive(
+      evidenceWith(
+        [
+          draft(account: '余额宝', amount: 2000, description: '余额宝-单笔转入'),
+          draft(
+            account: '余额宝',
+            amount: 1000,
+            direction: Direction.outflow,
+            description: '基金申购',
+            row: 1,
+          ),
+          draft(account: '余额宝', amount: 3, description: '余额宝-收益发放', row: 2),
+        ],
+        extra: [
+          claim(
+            account: '余额宝',
+            type: AccountType.investment,
+            at: DateTime(2026, 11, 1),
+          ),
+        ],
+      ),
+    );
 
     expect(view.balancesCents['acct:余额宝'], 1003);
     expect(view.netInvestedCents['acct:余额宝'], 1000);
@@ -123,46 +140,278 @@ void main() {
   });
 
   test('A-05 收益计入收入，也能单独查', () {
-    final view = derive(evidenceWith([
-      draft(account: '余额宝', amount: 3, description: '余额宝-收益发放'),
-    ]));
+    final view = derive(
+      evidenceWith([draft(account: '余额宝', amount: 3, description: '余额宝-收益发放')]),
+    );
 
     expect(view.yieldCents(DateTime(2026, 11)), 3);
     expect(view.incomeCents(DateTime(2026, 11)), 3);
   });
 
   test('A-06 期初余额以认领时刻为锚，之前的流水不重复算', () {
-    final view = derive(evidenceWith(
-      [
-        draft(account: '账户余额', amount: 100, at: t0.subtract(const Duration(days: 1))),
-        draft(account: '账户余额', amount: 50, at: t0.add(const Duration(days: 1)), row: 1),
-        draft(account: '账户余额', amount: 50, at: t0, row: 2),
-      ],
-      extra: [
-        claim(account: '账户余额', type: AccountType.alipayWallet, opening: 1000),
-      ],
-    ));
+    final view = derive(
+      evidenceWith(
+        [
+          draft(
+            account: '账户余额',
+            amount: 100,
+            at: t0.subtract(const Duration(days: 1)),
+          ),
+          draft(
+            account: '账户余额',
+            amount: 50,
+            at: t0.add(const Duration(days: 1)),
+            row: 1,
+          ),
+          draft(account: '账户余额', amount: 50, at: t0, row: 2),
+        ],
+        extra: [
+          claim(account: '账户余额', type: AccountType.alipayWallet, opening: 1000),
+        ],
+      ),
+    );
 
-    expect(view.balancesCents['acct:账户余额'], 1050);
+    expect(view.balancesCents['acct:支付宝余额'], 1050);
   });
 
   test('A-07 花呗是负债，认领了也不计入资产', () {
-    final view = derive(evidenceWith(
-      [
-        draft(
-          account: '花呗',
-          amount: 100,
-          direction: Direction.outflow,
-          description: '便利店',
-        ),
-      ],
-      extra: [
-        claim(account: '花呗', type: AccountType.huabei),
-      ],
-    ));
+    final view = derive(
+      evidenceWith(
+        [
+          draft(
+            account: '花呗',
+            amount: 100,
+            direction: Direction.outflow,
+            description: '便利店',
+          ),
+        ],
+        extra: [claim(account: '花呗', type: AccountType.huabei)],
+      ),
+    );
 
     expect(view.accounts.single.isLiability, isTrue);
     expect(view.accounts.single.countsAsAsset, isFalse);
     expect(view.assetsCents, 0);
+  });
+
+  test('A-08 只有认领、没有流水的账户也会出现在账户列表并计入资产', () {
+    final view = derive(
+      Evidence.empty().apply(
+        claim(account: '零钱通', type: AccountType.investment, opening: 500000),
+      ),
+    );
+
+    final account = view.accounts.single;
+    expect(account.id, 'acct:零钱通');
+    expect(account.claimed, isTrue);
+    expect(account.displayName, '零钱通');
+    expect(account.openingBalanceAt, t0);
+    expect(view.balancesCents['acct:零钱通'], 500000);
+    expect(view.assetsCents, 500000);
+  });
+
+  test('A-09 账户余额的几种写法归到同一个支付宝账户，认领跟着走', () {
+    final view = derive(
+      evidenceWith(
+        [
+          draft(
+            account: '账户余额',
+            amount: 100,
+            at: t0.add(const Duration(days: 1)),
+          ),
+          draft(
+            account: '支付宝余额',
+            amount: 50,
+            at: t0.add(const Duration(days: 2)),
+            row: 1,
+          ),
+          draft(
+            account: '余额',
+            amount: 25,
+            at: t0.add(const Duration(days: 3)),
+            row: 2,
+          ),
+        ],
+        extra: [
+          claim(account: '账户余额', type: AccountType.alipayWallet, opening: 1000),
+        ],
+      ),
+    );
+
+    final account = view.accounts.single;
+    expect(account.id, 'acct:支付宝余额');
+    expect(account.claimed, isTrue);
+    expect(view.balancesCents['acct:支付宝余额'], 1175);
+  });
+
+  test('A-10 优惠后缀与银行名前缀不产生新账户', () {
+    final view = derive(
+      evidenceWith([
+        draft(
+          account: '工商银行储蓄卡(5590)',
+          amount: 100,
+          at: t0.add(const Duration(days: 1)),
+        ),
+        draft(
+          account: '工商银行储蓄卡(5590)&红包',
+          amount: 50,
+          at: t0.add(const Duration(days: 2)),
+          row: 1,
+        ),
+        draft(
+          account: '中国工商银行储蓄卡(5590)',
+          amount: 25,
+          at: t0.add(const Duration(days: 3)),
+          row: 2,
+        ),
+        draft(
+          account: '余额宝&红包',
+          amount: 10,
+          at: t0.add(const Duration(days: 4)),
+          row: 3,
+        ),
+      ]),
+    );
+
+    final bank = view.accounts.firstWhere(
+      (account) => account.id == 'acct:工商银行储蓄卡(5590)',
+    );
+    expect(bank.displayName, '工商银行储蓄卡(5590)');
+    expect(view.balancesCents['acct:工商银行储蓄卡(5590)'], 175);
+    expect(view.accounts.map((account) => account.id), contains('acct:余额宝'));
+    expect(
+      view.accounts.map((account) => account.id),
+      isNot(contains('acct:余额宝&红包')),
+    );
+  });
+
+  test('A-12 小荷包的转入与转出会补到小荷包一侧，余额不再只减不增', () {
+    final view = derive(
+      evidenceWith([
+        draft(
+          account: '工商银行储蓄卡(5590)',
+          amount: 20000,
+          direction: Direction.outflow,
+          counterparty: '支付宝小荷包(生活费)',
+          description: '支付宝小荷包-转入',
+        ),
+        draft(
+          account: '支付宝小荷包(生活费)',
+          amount: 5000,
+          direction: Direction.outflow,
+          counterparty: '某便利店',
+          description: '买水',
+          row: 1,
+          flowHint: FlowHint.transfer,
+        ),
+        draft(
+          account: '账户余额',
+          amount: 3000,
+          direction: Direction.inflow,
+          counterparty: '支付宝小荷包(生活费)',
+          description: '支付宝小荷包-转出到余额',
+          row: 2,
+        ),
+      ]),
+    );
+
+    expect(view.balancesCents['acct:支付宝小荷包(生活费)'], 12000);
+    final pouchTxns = view.txns
+        .where((txn) => txn.accountId == 'acct:支付宝小荷包(生活费)')
+        .toList();
+    expect(pouchTxns, hasLength(3));
+    expect(pouchTxns.every((txn) => txn.flow == FlowKind.transfer), isTrue);
+    expect(
+      pouchTxns.where((txn) => txn.direction == Direction.inflow).single.amountCents,
+      20000,
+    );
+  });
+
+  test('A-13 小荷包合并后，补出来的对向流水跟着目标账户走', () {
+    final view = derive(
+      evidenceWith(
+        [
+          draft(
+            account: '工商银行储蓄卡(5590)',
+            amount: 8000,
+            direction: Direction.outflow,
+            counterparty: '支付宝小荷包(旧名字)',
+            description: '支付宝小荷包-转入',
+          ),
+        ],
+        extra: [
+          AccountMerged(
+            id: 'm1',
+            deviceId: 'dev',
+            recordedAt: t0,
+            fromAccountId: 'acct:支付宝小荷包(旧名字)',
+            intoAccountId: 'acct:支付宝小荷包(新名字)',
+          ),
+        ],
+      ),
+    );
+
+    expect(view.accounts.map((account) => account.id), [
+      'acct:工商银行储蓄卡(5590)',
+      'acct:支付宝小荷包(新名字)',
+    ]);
+    expect(view.balancesCents['acct:支付宝小荷包(新名字)'], 8000);
+    expect(
+      view.txns.where(
+        (txn) => txn.accountId == 'acct:支付宝小荷包(新名字)',
+      ),
+      hasLength(1),
+    );
+  });
+
+  test('A-14 对方名字像小荷包、但不是转入转出的消费不会补对向流水', () {
+    final view = derive(
+      evidenceWith([
+        draft(
+          account: '支付宝余额',
+          amount: 500,
+          direction: Direction.outflow,
+          counterparty: '小荷包便利店',
+          description: '买水',
+        ),
+      ]),
+    );
+
+    expect(view.accounts, hasLength(1));
+    expect(view.txns, hasLength(1));
+    expect(view.assetsCents, 0);
+  });
+
+  test('A-11 微信转账收款的「/」归到零钱，支付宝的同写法归到支付宝余额', () {
+    Evidence withSource(CaptureKind source) => fold([
+      RawCaptured(
+        id: 'r1',
+        deviceId: 'dev',
+        recordedAt: t0,
+        source: source,
+        payload: '',
+        occurredAt: null,
+        meta: const {},
+      ),
+      Parsed(
+        id: 'p1',
+        deviceId: 'dev',
+        recordedAt: t0,
+        rawId: 'r1',
+        parserVersion: 1,
+        drafts: [
+          draft(account: '/', amount: 2500, direction: Direction.inflow),
+        ],
+        issues: const [],
+      ),
+    ]);
+
+    final wechat = derive(withSource(CaptureKind.csvWechat));
+    expect(wechat.accounts.single.id, 'acct:零钱');
+    expect(wechat.accounts.single.type, AccountType.wechatWallet);
+
+    final alipay = derive(withSource(CaptureKind.csvAlipay));
+    expect(alipay.accounts.single.id, 'acct:支付宝余额');
+    expect(alipay.accounts.single.type, AccountType.alipayWallet);
   });
 }

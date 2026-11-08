@@ -9,6 +9,7 @@ final class MergeOutcome {
 int _priorityOfSource(TxnSource source) => switch (source) {
       TxnSource.csv => 3,
       TxnSource.sms => 2,
+      TxnSource.pouch => 2,
       TxnSource.notify => 1,
       TxnSource.manual => 0,
     };
@@ -31,6 +32,7 @@ Txn _merge(Txn primary, Txn other) => Txn(
       status: primary.status,
       flow: primary.flow,
       sources: {...primary.sources, ...other.sources},
+      platforms: {...primary.platforms, ...other.platforms},
       groupId: primary.groupId ?? other.groupId,
       rawId: primary.rawId,
       rowIndex: primary.rowIndex,

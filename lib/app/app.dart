@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 
-import '../ui/pages/accounts_page.dart';
 import '../ui/pages/boot_error_page.dart';
 import '../ui/pages/home_page.dart';
 import '../ui/pages/import_page.dart';
@@ -28,22 +28,8 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
   Future<void> _openImport(BuildContext context, BootData data) async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => ImportPage(
-          settings: data.mailSettings,
-          importer: data.mailImport,
-        ),
-      ),
-    );
-    if (mounted) setState(() {});
-  }
-
-  Future<void> _openAccounts(BuildContext context, BootData data) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => AccountsPage(
-          session: data.session,
-          claim: data.claimAccount,
-        ),
+        builder: (_) =>
+            ImportPage(settings: data.mailSettings, importer: data.mailImport),
       ),
     );
     if (mounted) setState(() {});
@@ -53,6 +39,9 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: '流水账本',
+      locale: const Locale('zh', 'CN'),
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF2E6E5E)),
       ),
@@ -70,11 +59,12 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
           }
           final data = snapshot.requireData;
           return HomePage(
-            view: data.session.view,
-            opCount: data.opCount,
+            session: data.session,
+            claim: data.claimAccount,
+            merge: data.mergeAccounts,
             dataDirectory: data.dataDirectory.path,
+            capture: data.captureRunner,
             onImport: () => _openImport(context, data),
-            onManageAccounts: () => _openAccounts(context, data),
           );
         },
       ),

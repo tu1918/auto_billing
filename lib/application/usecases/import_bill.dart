@@ -1,5 +1,6 @@
 import 'package:crypto/crypto.dart';
 
+import '../../domain/derive.dart' show canonicalAccountHint;
 import '../../domain/model/draft.dart';
 import '../../domain/model/op.dart';
 import '../../domain/parser/csv_result.dart';
@@ -137,20 +138,26 @@ final class ImportBillUseCase {
       );
     }
 
+    /// 同一笔转账的两侧（外层账户与小荷包）会共用订单号，幂等键必须带上
+    /// 账户；否则先导主账单再导小荷包明细时，小荷包这一侧会被当成重复丢掉。
+    String dedupeKey(TxnDraft draft) =>
+        '${draft.externalId}\u0000${canonicalAccountHint(draft.accountHint)}';
+
     final knownExternalIds = <String>{
       for (final parsedRaw in _session.evidence.parsedByRaw.values)
         for (final draft in parsedRaw.drafts)
-          if (draft.externalId != null) draft.externalId!,
+          if (draft.externalId != null) dedupeKey(draft),
     };
 
     final fresh = parsed.drafts
-        .where((draft) =>
-            draft.externalId == null ||
-            !knownExternalIds.contains(draft.externalId))
+        .where(
+          (draft) =>
+              draft.externalId == null ||
+              !knownExternalIds.contains(dedupeKey(draft)),
+        )
         .toList();
     final mergedCount = parsed.drafts.length - fresh.length;
 
-    final before = _session.view.txns.length;
     final rawId = 'raw:$digest';
 
     await _session.run((tx) async {
@@ -176,9 +183,11 @@ final class ImportBillUseCase {
             deviceId: tx.deviceId,
             recordedAt: now,
             rawId: rawId,
-            parserVersion: source == BillSource.alipayCsv
-                ? alipayParserVersion
-                : wechatParserVersion,
+            parserVersion: switch (source) {
+              BillSource.wechatCsv => wechatParserVersion,
+              BillSource.alipayCsv => alipayParserVersion,
+              BillSource.pouchCsv => pouchParserVersion,
+            },
             drafts: fresh,
             issues: parsed.issues,
           ),
@@ -205,7 +214,7 @@ final class ImportBillUseCase {
     return ImportReport(
       batchId: batchId,
       rows: rows,
-      newTxns: _session.view.txns.length - before,
+      newTxns: fresh.length,
       merged: mergedCount,
       issues: badRows,
       issueList: parsed.issues,

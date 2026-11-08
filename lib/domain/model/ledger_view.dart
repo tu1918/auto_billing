@@ -1,6 +1,10 @@
 import 'draft.dart';
 
-enum TxnSource { csv, sms, notify, manual }
+enum TxnSource { csv, sms, notify, manual, pouch }
+
+/// 这笔流水来自哪个平台。`TxnSource` 只区分账单/短信/通知，
+/// 分不清微信和支付宝；对账时需要平台标记。
+enum TxnPlatform { wechat, alipay, bank, manual }
 
 enum FlowKind {
   income,
@@ -12,7 +16,12 @@ enum FlowKind {
   adjustment,
 }
 
-enum PendingKind { transferCandidate, parseIssue, unclaimedAccount, unparsedRaw }
+enum PendingKind {
+  transferCandidate,
+  parseIssue,
+  unclaimedAccount,
+  unparsedRaw,
+}
 
 enum GapKind { noData, balanceMismatch }
 
@@ -60,6 +69,7 @@ final class Txn {
     required this.groupId,
     required this.rawId,
     required this.rowIndex,
+    this.platforms = const {},
   });
 
   final String id;
@@ -75,6 +85,9 @@ final class Txn {
 
   /// 这笔流水由哪些来源共同证明。
   final Set<TxnSource> sources;
+
+  /// 这笔流水来自哪些平台。合并后可能同时有微信与银行等。
+  final Set<TxnPlatform> platforms;
   final String? groupId;
   final String rawId;
   final int rowIndex;
@@ -86,22 +99,28 @@ final class Txn {
   /// 既不是退款也不是关闭：这笔钱真的动过。
   bool get isEffective => !isRefunded && !isClosed;
 
-  Txn copyWith({FlowKind? flow, String? groupId, Set<TxnSource>? sources}) => Txn(
-        id: id,
-        accountId: accountId,
-        occurredAt: occurredAt,
-        amountCents: amountCents,
-        direction: direction,
-        counterparty: counterparty,
-        description: description,
-        externalId: externalId,
-        status: status,
-        flow: flow ?? this.flow,
-        sources: sources ?? this.sources,
-        groupId: groupId ?? this.groupId,
-        rawId: rawId,
-        rowIndex: rowIndex,
-      );
+  Txn copyWith({
+    FlowKind? flow,
+    String? groupId,
+    Set<TxnSource>? sources,
+    Set<TxnPlatform>? platforms,
+  }) => Txn(
+    id: id,
+    accountId: accountId,
+    occurredAt: occurredAt,
+    amountCents: amountCents,
+    direction: direction,
+    counterparty: counterparty,
+    description: description,
+    externalId: externalId,
+    status: status,
+    flow: flow ?? this.flow,
+    sources: sources ?? this.sources,
+    platforms: platforms ?? this.platforms,
+    groupId: groupId ?? this.groupId,
+    rawId: rawId,
+    rowIndex: rowIndex,
+  );
 }
 
 final class TransferGroup {
@@ -186,15 +205,15 @@ final class LedgerView {
   });
 
   factory LedgerView.empty() => const LedgerView(
-        accounts: [],
-        txns: [],
-        groups: [],
-        pending: [],
-        gaps: [],
-        borrows: [],
-        balancesCents: {},
-        netInvestedCents: {},
-      );
+    accounts: [],
+    txns: [],
+    groups: [],
+    pending: [],
+    gaps: [],
+    borrows: [],
+    balancesCents: {},
+    netInvestedCents: {},
+  );
 
   final List<Account> accounts;
   final List<Txn> txns;
@@ -219,8 +238,8 @@ final class LedgerView {
       .fold(0, (sum, account) => sum + (balancesCents[account.id] ?? 0));
 
   /// 还没补回的钱。
-  int get borrowedOutstandingCents => borrows.fold(
-      0, (sum, borrow) => sum + borrow.outstandingCents);
+  int get borrowedOutstandingCents =>
+      borrows.fold(0, (sum, borrow) => sum + borrow.outstandingCents);
 
   /// 每个资金位置的待补回金额：正数是被挪走、待收回；负数是占用了别的钱、待归还。
   /// 同一笔欠条两侧一正一负，合计为零。
@@ -242,24 +261,30 @@ final class LedgerView {
       at.year == month.year && at.month == month.month;
 
   int incomeCents(DateTime month) => txns
-      .where((txn) =>
-          (txn.flow == FlowKind.income || txn.flow == FlowKind.yieldIncome) &&
-          txn.isEffective &&
-          _inMonth(txn.occurredAt, month))
+      .where(
+        (txn) =>
+            (txn.flow == FlowKind.income || txn.flow == FlowKind.yieldIncome) &&
+            txn.isEffective &&
+            _inMonth(txn.occurredAt, month),
+      )
       .fold(0, (sum, txn) => sum + txn.amountCents);
 
   /// 收入里由理财产生的那部分。
   int yieldCents(DateTime month) => txns
-      .where((txn) =>
-          txn.flow == FlowKind.yieldIncome &&
-          txn.isEffective &&
-          _inMonth(txn.occurredAt, month))
+      .where(
+        (txn) =>
+            txn.flow == FlowKind.yieldIncome &&
+            txn.isEffective &&
+            _inMonth(txn.occurredAt, month),
+      )
       .fold(0, (sum, txn) => sum + txn.amountCents);
 
   int expenseCents(DateTime month) => txns
-      .where((txn) =>
-          txn.flow == FlowKind.expense &&
-          txn.isEffective &&
-          _inMonth(txn.occurredAt, month))
+      .where(
+        (txn) =>
+            txn.flow == FlowKind.expense &&
+            txn.isEffective &&
+            _inMonth(txn.occurredAt, month),
+      )
       .fold(0, (sum, txn) => sum + txn.amountCents);
 }

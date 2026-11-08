@@ -34,8 +34,7 @@ Future<LedgerSession> importedSession({List<int>? bytes}) async {
     deviceId: 'dev',
   );
   await ImportBillUseCase(session: session, decode: decodeCsvBytes)(
-    bytes: bytes ??
-        File('test/fixtures/wechat_sample.csv').readAsBytesSync(),
+    bytes: bytes ?? File('test/fixtures/wechat_sample.csv').readAsBytesSync(),
     source: BillSource.wechatCsv,
     rangeStart: DateTime(2026, 10, 1),
     rangeEnd: DateTime(2026, 11, 30),
@@ -55,8 +54,9 @@ void main() {
       openingBalanceCents: 10000,
     );
 
-    final account = session.view.accounts
-        .firstWhere((item) => item.id == 'acct:零钱');
+    final account = session.view.accounts.firstWhere(
+      (item) => item.id == 'acct:零钱',
+    );
     expect(account.claimed, isTrue);
     expect(account.displayName, '微信零钱');
     expect(account.openingBalanceCents, 10000);
@@ -83,10 +83,7 @@ void main() {
     );
 
     expect(session.view.assetsCents, 20000);
-    expect(
-      session.evidence.decisions.whereType<AccountClaimed>().length,
-      2,
-    );
+    expect(session.evidence.decisions.whereType<AccountClaimed>().length, 2);
   });
 
   test('花呗认领后仍是负债，不计入资产', () async {
@@ -104,12 +101,32 @@ void main() {
       openingBalanceCents: -10000,
     );
 
-    final account =
-        session.view.accounts.firstWhere((item) => item.id == 'acct:花呗');
+    final account = session.view.accounts.firstWhere(
+      (item) => item.id == 'acct:花呗',
+    );
     expect(account.isLiability, isTrue);
     expect(account.countsAsAsset, isFalse);
     expect(session.view.assetsCents, 0);
     expect(session.view.balancesCents['acct:花呗'], -10000);
+  });
+
+  test('不传 accountId 时按名称生成账户', () async {
+    final session = await importedSession();
+    final claim = ClaimAccountUseCase(session: session);
+
+    await claim(
+      name: '零钱通',
+      type: AccountType.investment,
+      openingBalanceCents: 500000,
+    );
+
+    final account = session.view.accounts.firstWhere(
+      (item) => item.id == 'acct:零钱通',
+    );
+    expect(account.claimed, isTrue);
+    expect(account.type, AccountType.investment);
+    expect(session.view.balancesCents['acct:零钱通'], 500000);
+    expect(session.view.assetsCents, 500000);
   });
 
   test('账户信息不完整时拒绝写入', () async {

@@ -17,7 +17,14 @@ enum AccountType {
   other,
 }
 
-enum CaptureKind { wechatNotify, alipayNotify, bankSms, csvWechat, csvAlipay }
+enum CaptureKind {
+  wechatNotify,
+  alipayNotify,
+  bankSms,
+  csvWechat,
+  csvAlipay,
+  csvPouch,
+}
 
 final class TxnDraft {
   const TxnDraft({

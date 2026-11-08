@@ -1,24 +1,139 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:flowledger/domain/model/ledger_view.dart';
+import 'package:flowledger/application/session/ledger_session.dart';
+import 'package:flowledger/application/usecases/claim_account.dart';
+import 'package:flowledger/application/usecases/merge_accounts.dart';
+import 'package:flowledger/core/clock.dart';
+import 'package:flowledger/domain/model/draft.dart';
+import 'package:flowledger/domain/model/op.dart';
+import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/ui/pages/home_page.dart';
 
-void main() {
-  testWidgets('空账本显示总资产、就绪状态与数据目录', (tester) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        home: HomePage(
-          view: LedgerView.empty(),
-          opCount: 0,
-          dataDirectory: '/data/user/0/com.tuxjie.flowledger/files/ledger',
-        ),
+final t0 = DateTime(2026, 11, 5, 12, 0);
+
+final class FixedClock implements Clock {
+  @override
+  DateTime now() => t0;
+}
+
+final class SeqIdGen implements IdGen {
+  int _next = 0;
+
+  @override
+  String newId() => 'id-${_next++}';
+}
+
+Future<LedgerSession> sessionWith(List<Op> ops) async {
+  final store = MemoryStore();
+  if (ops.isNotEmpty) await store.append(ops, base: 0);
+  final session = LedgerSession(
+    store: store,
+    clock: FixedClock(),
+    idGen: SeqIdGen(),
+    deviceId: 'dev',
+  );
+  await session.load();
+  return session;
+}
+
+List<Op> sampleOps() => [
+  Parsed(
+    id: 'p1',
+    deviceId: 'dev',
+    recordedAt: t0,
+    rawId: 'r1',
+    parserVersion: 1,
+    drafts: [
+      TxnDraft(
+        accountHint: '零钱',
+        occurredAt: DateTime(2026, 11, 6, 9),
+        amountCents: 20000,
+        direction: Direction.inflow,
+        counterparty: '张三',
+        description: '转账备注',
+        externalId: '1',
+        status: TxnStatus.ok,
+        flowHint: FlowHint.none,
+        rowIndex: 1,
       ),
-    );
+    ],
+    issues: const [],
+  ),
+  AccountClaimed(
+    id: 'c1',
+    deviceId: 'dev',
+    recordedAt: t0,
+    accountId: 'acct:零钱',
+    name: '微信零钱',
+    type: AccountType.wechatWallet,
+    openingBalanceCents: 10000,
+  ),
+];
+
+Future<void> pumpHome(
+  WidgetTester tester,
+  LedgerSession session, {
+  VoidCallback? onImport,
+}) async {
+  await tester.pumpWidget(
+    MaterialApp(
+      home: HomePage(
+        session: session,
+        claim: ClaimAccountUseCase(session: session),
+        merge: MergeAccountsUseCase(session: session),
+        dataDirectory: '/data/user/0/com.tuxjie.flowledger/files/ledger',
+        onImport: onImport,
+      ),
+    ),
+  );
+}
+
+void main() {
+  testWidgets('默认显示总资产与流水，筛选默认收起', (tester) async {
+    final session = await sessionWith(sampleOps());
+    await pumpHome(tester, session);
 
     expect(find.text('流水账本'), findsOneWidget);
+    expect(find.text('总资产'), findsOneWidget);
+    expect(find.text('¥ 300.00'), findsOneWidget);
+    expect(find.text('张三'), findsOneWidget);
+    expect(find.text('自动记账采集'), findsNothing);
+
+    expect(find.text('筛选'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, '本月'), findsNothing);
+
+    await tester.tap(find.text('筛选'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(ChoiceChip, '本月'), findsOneWidget);
+  });
+
+  testWidgets('空账本显示总资产与流水空状态', (tester) async {
+    final session = await sessionWith(const []);
+    await pumpHome(tester, session);
+
     expect(find.text('¥ 0.00'), findsOneWidget);
-    expect(find.text('账本已就绪'), findsOneWidget);
+    expect(find.text('还没有流水'), findsOneWidget);
+  });
+
+  testWidgets('右上角是导入与设置，点击都会回调或打开设置', (tester) async {
+    var tapped = false;
+    final session = await sessionWith(const []);
+    await pumpHome(tester, session, onImport: () => tapped = true);
+
+    expect(find.byTooltip('导入账单'), findsOneWidget);
+    expect(find.byTooltip('设置'), findsOneWidget);
+    expect(find.byTooltip('账户与余额'), findsNothing);
+    expect(find.byTooltip('流水'), findsNothing);
+
+    await tester.tap(find.byTooltip('导入账单'));
+    expect(tapped, isTrue);
+
+    await tester.tap(find.byTooltip('设置'));
+    await tester.pumpAndSettle();
+    expect(find.text('设置'), findsOneWidget);
+    expect(find.text('数据与诊断'), findsOneWidget);
+    expect(find.text('当前平台不支持通知与短信采集。'), findsOneWidget);
     expect(find.text('op 记录 0 条'), findsOneWidget);
     expect(
       find.text('/data/user/0/com.tuxjie.flowledger/files/ledger'),
@@ -26,37 +141,43 @@ void main() {
     );
   });
 
-  testWidgets('有导入入口时，点击会回调', (tester) async {
-    var tapped = false;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: HomePage(
-          view: LedgerView.empty(),
-          opCount: 0,
-          dataDirectory: '/tmp/ledger',
-          onImport: () => tapped = true,
-        ),
-      ),
-    );
+  testWidgets('点账户页签显示账户视图与默认图标', (tester) async {
+    final session = await sessionWith(sampleOps());
+    await pumpHome(tester, session);
 
-    await tester.tap(find.byTooltip('导入账单'));
-    expect(tapped, isTrue);
+    await tester.tap(find.widgetWithText(Tab, '账户'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('1 个账户'), findsOneWidget);
+    expect(find.text('微信零钱'), findsOneWidget);
+    expect(find.text('校准'), findsOneWidget);
+    expect(find.byIcon(Icons.wechat), findsOneWidget);
   });
 
-  testWidgets('有账户认领入口时，点击会回调', (tester) async {
-    var tapped = false;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: HomePage(
-          view: LedgerView.empty(),
-          opCount: 0,
-          dataDirectory: '/tmp/ledger',
-          onManageAccounts: () => tapped = true,
-        ),
-      ),
-    );
+  testWidgets('左右滑动可以切换到账户视图', (tester) async {
+    final session = await sessionWith(sampleOps());
+    await pumpHome(tester, session);
 
-    await tester.tap(find.byTooltip('账户认领'));
-    expect(tapped, isTrue);
+    await tester.fling(find.byType(TabBarView), const Offset(-400, 0), 1000);
+    await tester.pumpAndSettle();
+
+    expect(find.text('1 个账户'), findsOneWidget);
+    expect(find.text('微信零钱'), findsOneWidget);
+  });
+
+  testWidgets('窄屏下首页与账户视图不溢出', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final session = await sessionWith(sampleOps());
+    await pumpHome(tester, session);
+
+    expect(find.text('总资产'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(Tab, '账户'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 个账户'), findsOneWidget);
   });
 }

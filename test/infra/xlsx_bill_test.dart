@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/parser/registry.dart';
 import 'package:flowledger/infra/mail/xlsx_to_csv.dart';
 import 'package:flowledger/infra/mail/zip_bill_unpacker.dart';
@@ -97,6 +98,48 @@ List<int> buildXlsx() {
 String _xml(String value) =>
     value.replaceAll('&', '&amp;').replaceAll('<', '&lt;');
 
+List<int> buildPouchXlsx() {
+  String cell(String ref, String value) =>
+      '<c r="$ref" t="inlineStr"><is><t>${_xml(value)}</t></is></c>';
+
+  final headers = [
+    '订单号',
+    '交易时间',
+    '交易说明',
+    '备注',
+    '分摊人昵称',
+    '分摊人姓名',
+    '实际分摊金额',
+    '交易操作人昵称',
+    '交易操作人姓名',
+    '交易金额',
+  ];
+  final headerCells = [
+    for (var i = 0; i < headers.length; i++)
+      cell('${String.fromCharCode(65 + i)}2', headers[i]),
+  ].join();
+  final dataCells = [
+    cell('A3', 'O1'),
+    cell('B3', '2026-11-07 13:31:44'),
+    cell('C3', '转入'),
+    cell('G3', '+450.00'),
+    cell('J3', '+450.00'),
+  ].join();
+
+  final sheetXml = '<?xml version="1.0" encoding="UTF-8"?>'
+      '<worksheet xmlns="$_ns"><sheetData>'
+      '<row r="1">${cell('A1', '支付宝小荷包名称：还款')}</row>'
+      '<row r="2">$headerCells</row>'
+      '<row r="3">$dataCells</row>'
+      '</sheetData></worksheet>';
+
+  final archive = Archive()
+    ..addFile(
+      ArchiveFile.bytes('xl/worksheets/sheet1.xml', utf8.encode(sheetXml)),
+    );
+  return ZipEncoder().encode(archive);
+}
+
 void main() {
   test('XLSX 转 CSV：Excel 序列号日期与数字金额', () {
     final csv = XlsxToCsv.tryConvert(buildXlsx());
@@ -129,5 +172,30 @@ void main() {
     expect(draft.amountCents, 1234);
     expect(draft.accountHint, '零钱');
     expect(draft.externalId, 'ORDER1');
+  });
+
+  test('外层 ZIP 里的小荷包 XLSX 解出后交给小荷包解析器', () async {
+    final xlsx = buildPouchXlsx();
+    final outer = Archive()
+      ..addFile(
+        ArchiveFile.bytes('支付宝小荷包余额收支明细.xlsx', xlsx),
+      );
+    final outerZip = ZipEncoder().encode(outer);
+
+    final bills = await const ZipBillUnpacker().unpack(outerZip);
+
+    expect(bills, hasLength(1));
+    expect(bills.single.fileName, endsWith('.csv'));
+
+    final parsed = parseBill(
+      BillSource.pouchCsv,
+      decodeCsvBytes(bills.single.bytes),
+    );
+    expect(parsed.issues, isEmpty);
+    final draft = parsed.drafts.single;
+    expect(draft.accountHint, '支付宝小荷包(还款)');
+    expect(draft.amountCents, 45000);
+    expect(draft.direction, Direction.inflow);
+    expect(draft.externalId, 'O1');
   });
 }

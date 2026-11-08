@@ -1,0 +1,351 @@
+import 'package:flutter/material.dart';
+
+import '../../core/money.dart';
+import '../../domain/model/ledger_view.dart';
+import 'txn_day_section.dart';
+
+enum TxnRangePreset { all, thisMonth, lastMonth, recent90, custom }
+
+/// 流水视图：按时间筛选，按自然日分组，每组可折叠。
+/// 筛选默认收起，只保留一行摘要与「筛选」按钮。
+final class TxnsView extends StatefulWidget {
+  const TxnsView({
+    super.key,
+    required this.view,
+    required this.now,
+    this.header,
+    this.footer,
+  });
+
+  final LedgerView view;
+
+  /// 由组合根注入，保证「本月 / 近 90 天」在测试里可复现。
+  final DateTime now;
+
+  /// 列表顶部的固定内容，例如首页的总资产卡片。
+  final Widget? header;
+
+  /// 列表末尾的附加信息，例如调试用的 op 记录与数据目录。
+  final Widget? footer;
+
+  @override
+  State<TxnsView> createState() => _TxnsViewState();
+}
+
+class _TxnsViewState extends State<TxnsView> {
+  TxnRangePreset _preset = TxnRangePreset.all;
+  DateTimeRange? _custom;
+  TxnPlatform? _platform;
+  bool _filtersExpanded = false;
+
+  int get _activeFilterCount =>
+      (_preset == TxnRangePreset.all ? 0 : 1) + (_platform == null ? 0 : 1);
+
+  DateTimeRange? get _range {
+    final now = widget.now;
+    switch (_preset) {
+      case TxnRangePreset.all:
+        return null;
+      case TxnRangePreset.thisMonth:
+        return DateTimeRange(
+          start: DateTime(now.year, now.month, 1),
+          end: DateTime(now.year, now.month + 1, 0, 23, 59, 59, 999),
+        );
+      case TxnRangePreset.lastMonth:
+        return DateTimeRange(
+          start: DateTime(now.year, now.month - 1, 1),
+          end: DateTime(now.year, now.month, 0, 23, 59, 59, 999),
+        );
+      case TxnRangePreset.recent90:
+        final today = DateTime(now.year, now.month, now.day);
+        return DateTimeRange(
+          start: today.subtract(const Duration(days: 89)),
+          end: DateTime(now.year, now.month, now.day, 23, 59, 59, 999),
+        );
+      case TxnRangePreset.custom:
+        return _custom;
+    }
+  }
+
+  Future<void> _selectPreset(TxnRangePreset preset) async {
+    if (preset != TxnRangePreset.custom) {
+      setState(() => _preset = preset);
+      return;
+    }
+
+    final today = DateTime(widget.now.year, widget.now.month, widget.now.day);
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(widget.now.year + 1, 12, 31),
+      initialDateRange:
+          _custom ??
+          DateTimeRange(
+            start: today.subtract(const Duration(days: 29)),
+            end: today,
+          ),
+      helpText: '选择流水时间范围',
+      cancelText: '取消',
+      confirmText: '确定',
+      saveText: '确定',
+    );
+    if (picked == null || !mounted) return;
+
+    setState(() {
+      _custom = DateTimeRange(
+        start: DateTime(
+          picked.start.year,
+          picked.start.month,
+          picked.start.day,
+        ),
+        end: DateTime(
+          picked.end.year,
+          picked.end.month,
+          picked.end.day,
+          23,
+          59,
+          59,
+          999,
+        ),
+      );
+      _preset = TxnRangePreset.custom;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final range = _range;
+    final filtered = widget.view.txns
+        .where(
+          (txn) =>
+              (_platform == null || txn.platforms.contains(_platform)) &&
+              (range == null ||
+                  (!txn.occurredAt.isBefore(range.start) &&
+                      !txn.occurredAt.isAfter(range.end))),
+        )
+        .toList();
+
+    final income = filtered
+        .where(
+          (txn) =>
+              txn.isEffective &&
+              (txn.flow == FlowKind.income || txn.flow == FlowKind.yieldIncome),
+        )
+        .fold(0, (sum, txn) => sum + txn.amountCents);
+    final expense = filtered
+        .where((txn) => txn.isEffective && txn.flow == FlowKind.expense)
+        .fold(0, (sum, txn) => sum + txn.amountCents);
+
+    final accountNames = {
+      for (final account in widget.view.accounts)
+        account.id: account.displayName,
+    };
+    final days = groupTxnsByDay(filtered);
+
+    return CustomScrollView(
+      slivers: [
+        if (widget.header != null) SliverToBoxAdapter(child: widget.header),
+        SliverToBoxAdapter(
+          child: _filterSummary(
+            context,
+            theme,
+            count: filtered.length,
+            range: range,
+            income: income,
+            expense: expense,
+          ),
+        ),
+        if (_filtersExpanded) SliverToBoxAdapter(child: _filterChips(context)),
+        const SliverToBoxAdapter(child: Divider(height: 1)),
+        if (days.isEmpty)
+          SliverToBoxAdapter(
+            child: _EmptyTxns(
+              hasAny: widget.view.txns.isNotEmpty,
+              onShowAll: () => setState(() {
+                _preset = TxnRangePreset.all;
+                _custom = null;
+                _platform = null;
+              }),
+            ),
+          )
+        else
+          SliverList.builder(
+            itemCount: days.length,
+            itemBuilder: (context, index) {
+              final entry = days[index];
+              return TxnDaySection(
+                key: ValueKey(entry.day),
+                day: entry.day,
+                txns: entry.txns,
+                accountNames: accountNames,
+              );
+            },
+          ),
+        if (widget.footer != null) SliverToBoxAdapter(child: widget.footer),
+        const SliverToBoxAdapter(child: SizedBox(height: 24)),
+      ],
+    );
+  }
+
+  Widget _filterSummary(
+    BuildContext context,
+    ThemeData theme, {
+    required int count,
+    required DateTimeRange? range,
+    required int income,
+    required int expense,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '$count 笔 · '
+                    '${_platform == null ? '全部平台' : txnPlatformLabel(_platform!)} · '
+                    '${_rangeLabel(range)}',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  if (income > 0 || expense > 0) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      [
+                        if (income > 0) '收入 ¥ ${Money(income)}',
+                        if (expense > 0) '支出 ¥ ${Money(expense)}',
+                      ].join(' · '),
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          TextButton.icon(
+            onPressed: () =>
+                setState(() => _filtersExpanded = !_filtersExpanded),
+            icon: Icon(
+              _filtersExpanded ? Icons.expand_less : Icons.tune,
+              size: 18,
+            ),
+            label: Text(
+              _activeFilterCount == 0 ? '筛选' : '筛选 $_activeFilterCount',
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _filterChips(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          child: Row(
+            children: [
+              for (final preset in TxnRangePreset.values)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(
+                    label: Text(_presetLabel(preset)),
+                    selected: _preset == preset,
+                    onSelected: (_) => _selectPreset(preset),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+          child: Row(
+            children: [
+              ChoiceChip(
+                label: const Text('全部平台'),
+                selected: _platform == null,
+                onSelected: (_) => setState(() => _platform = null),
+              ),
+              for (final platform in TxnPlatform.values)
+                Padding(
+                  padding: const EdgeInsets.only(left: 8),
+                  child: ChoiceChip(
+                    label: Text(txnPlatformLabel(platform)),
+                    selected: _platform == platform,
+                    onSelected: (_) => setState(() => _platform = platform),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+String _presetLabel(TxnRangePreset preset) => switch (preset) {
+  TxnRangePreset.all => '全部',
+  TxnRangePreset.thisMonth => '本月',
+  TxnRangePreset.lastMonth => '上月',
+  TxnRangePreset.recent90 => '近 90 天',
+  TxnRangePreset.custom => '自定义',
+};
+
+String _rangeLabel(DateTimeRange? range) {
+  if (range == null) return '全部时间';
+  return '${_shortDate(range.start)} 至 ${_shortDate(range.end)}';
+}
+
+String _shortDate(DateTime date) {
+  final month = date.month.toString().padLeft(2, '0');
+  final day = date.day.toString().padLeft(2, '0');
+  return '${date.year}-$month-$day';
+}
+
+class _EmptyTxns extends StatelessWidget {
+  const _EmptyTxns({required this.hasAny, required this.onShowAll});
+
+  final bool hasAny;
+  final VoidCallback onShowAll;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.all(32),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.receipt_long_outlined,
+            size: 48,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+          const SizedBox(height: 16),
+          Text(
+            hasAny ? '没有符合条件的流水' : '还没有流水',
+            style: theme.textTheme.titleMedium,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            hasAny ? '换一个时间范围或平台试试。' : '先在首页导入微信或支付宝账单。',
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodyMedium,
+          ),
+          if (hasAny) ...[
+            const SizedBox(height: 12),
+            TextButton(onPressed: onShowAll, child: const Text('查看全部')),
+          ],
+        ],
+      ),
+    );
+  }
+}

@@ -30,6 +30,7 @@ void main() {
       ),
       rangeDays: 180,
       wechatZipPassword: '123456',
+      pouchZipPassword: '654321',
     );
 
     await useCase.save(settings);
@@ -41,6 +42,7 @@ void main() {
     expect(loaded.rangeDays, 180);
     expect(loaded.wechatZipPassword, '123456');
     expect(loaded.alipayZipPassword, isNull);
+    expect(loaded.pouchZipPassword, '654321');
 
     await useCase.clear();
     expect(await useCase.load(), isNull);

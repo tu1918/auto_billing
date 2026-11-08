@@ -23,6 +23,10 @@ final class FileDiagnostics implements Diagnostics {
   File get _logFile =>
       File('${_directory.path}${Platform.pathSeparator}diagnostics.log');
 
+  /// Kotlin 采集侧与 Dart 写在同一个诊断目录，导出时一起带走。
+  File get _captureLogFile =>
+      File('${_directory.path}${Platform.pathSeparator}capture.log');
+
   @override
   void log(LogLevel level, String event, [Map<String, Object?>? fields]) {
     _directory.createSync(recursive: true);
@@ -46,7 +50,8 @@ final class FileDiagnostics implements Diagnostics {
       'format': 'diag-export-1',
       'exportedAt': exportedAt.toUtc().toIso8601String(),
       'payload': payload,
-      'logs': _readLogs(),
+      'logs': _readJsonLines(_logFile),
+      'captureLogs': _readJsonLines(_captureLogFile),
     });
     await file.writeAsString(content, flush: true);
     _pruneExports();
@@ -66,8 +71,7 @@ final class FileDiagnostics implements Diagnostics {
     temp.renameSync(file.path);
   }
 
-  List<Object?> _readLogs() {
-    final file = _logFile;
+  List<Object?> _readJsonLines(File file) {
     if (!file.existsSync()) return const [];
     final logs = <Object?>[];
     for (final line in file.readAsStringSync().split('\n')) {
