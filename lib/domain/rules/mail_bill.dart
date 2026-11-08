@@ -14,32 +14,73 @@ BillSource? billSourceOfAttachment(String fileName, {String? subject}) {
   final lower = name.toLowerCase();
   if (!lower.endsWith('.zip') && !lower.endsWith('.csv')) return null;
 
-  if (name.contains('微信支付账单')) return BillSource.wechatCsv;
+  final title = subject ?? '';
+  final titleLower = title.toLowerCase();
+  final titleHasAlipay =
+      title.contains('支付宝') || titleLower.contains('alipay');
+  final titleHasWechat =
+      title.contains('微信') || titleLower.contains('wechat');
+
+  // 英文导出名：alipay_record_... / wechat_bill_...
+  if (lower.contains('alipay')) return BillSource.alipayCsv;
+  if (lower.contains('wechat')) return BillSource.wechatCsv;
+
   if (name.contains('支付宝') &&
-      (name.contains('交易明细') || name.contains('账单'))) {
+      (name.contains('账单') ||
+          name.contains('交易明细') ||
+          lower.contains('record') ||
+          lower.contains('bill'))) {
     return BillSource.alipayCsv;
   }
+  if (name.contains('微信') &&
+      (name.contains('账单') ||
+          name.contains('支付') ||
+          lower.contains('bill') ||
+          lower.contains('pay'))) {
+    return BillSource.wechatCsv;
+  }
 
-  // 附件名被服务商改名时，用主题兜底；仍然只接受账单文件。
-  final title = subject ?? '';
-  if (title.contains('微信支付账单')) return BillSource.wechatCsv;
-  if (title.contains('支付宝') &&
-      (title.contains('交易明细') || title.contains('账单'))) {
+  // 附件名被服务商改成 download.zip / record.csv 时，用主题兜底。
+  if (titleHasAlipay && (title.contains('账单') || title.contains('交易明细'))) {
     return BillSource.alipayCsv;
+  }
+  if (titleHasWechat && (title.contains('账单') || title.contains('支付'))) {
+    return BillSource.wechatCsv;
   }
   return null;
 }
 
-/// 微信/支付宝的附件名通常带 `(20261001-20261031)`；取不到就返回 null。
+/// 微信/支付宝的附件名通常带 `(20261001-20261031)`；
+/// 英文导出名可能是 `alipay_record_20261001_20261031.zip`，也一并支持。
 BillPeriod? billPeriodOfFileName(String fileName) {
-  final match = RegExp(
+  final parenthesized = RegExp(
     r'\((\d{4})-?(\d{2})-?(\d{2})[-_至](\d{4})-?(\d{2})-?(\d{2})\)',
   ).firstMatch(fileName);
-  if (match == null) return null;
+  if (parenthesized != null) {
+    return _periodOf(parenthesized, 1, 2, 3, 4, 5, 6);
+  }
 
+  final compact = RegExp(
+    r'(\d{4})(\d{2})(\d{2})[-_](\d{4})(\d{2})(\d{2})',
+  ).firstMatch(fileName);
+  if (compact != null) {
+    return _periodOf(compact, 1, 2, 3, 4, 5, 6);
+  }
+  return null;
+}
+
+BillPeriod? _periodOf(
+  RegExpMatch match,
+  int y1,
+  int m1,
+  int d1,
+  int y2,
+  int m2,
+  int d2,
+) {
   int part(int index) => int.parse(match.group(index)!);
-  final start = _date(part(1), part(2), part(3));
-  final end = _date(part(4), part(5), part(6));
+  final start = _date(part(y1), part(m1), part(d1));
+  final end = _date(part(y2), part(m2), part(d2));
   if (start == null || end == null || start.isAfter(end)) return null;
   return BillPeriod(start, end);
 }

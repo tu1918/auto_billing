@@ -39,12 +39,16 @@ final class FakeMailbox implements MailboxSource {
   }
 
   @override
-  Future<List<MailAttachment>> fetchBillAttachments({
+  Future<MailboxScan> fetchBillAttachments({
     required MailboxAccount account,
     required DateTime since,
   }) async {
     fetchCount++;
-    return attachments;
+    return MailboxScan(
+      attachments: attachments,
+      mailboxCount: 1,
+      messageCount: attachments.length,
+    );
   }
 }
 

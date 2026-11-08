@@ -55,11 +55,15 @@ final class FakeMailbox implements MailboxSource {
   }
 
   @override
-  Future<List<MailAttachment>> fetchBillAttachments({
+  Future<MailboxScan> fetchBillAttachments({
     required MailboxAccount account,
     required DateTime since,
   }) async =>
-      attachments;
+      MailboxScan(
+        attachments: attachments,
+        mailboxCount: 1,
+        messageCount: attachments.length,
+      );
 }
 
 ({ImportPage page, MemorySecureStore store}) buildPage({
@@ -106,7 +110,7 @@ void main() {
     await tester.tap(find.text('立即收取账单'));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('没有找到微信/支付宝的账单邮件'), findsOneWidget);
+    expect(find.textContaining('没有找到最近'), findsOneWidget);
   });
 
   testWidgets('已保存的配置直接显示账户与收取按钮', (tester) async {

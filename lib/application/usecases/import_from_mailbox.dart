@@ -45,9 +45,19 @@ final class MailImportItem {
 }
 
 final class MailImportReport {
-  const MailImportReport({required this.items});
+  const MailImportReport({
+    required this.items,
+    required this.mailboxCount,
+    required this.messageCount,
+    this.folders = const [],
+  });
 
   final List<MailImportItem> items;
+
+  /// 这次扫描过的邮件文件夹数与候选邮件数，用来解释「为什么没找到」。
+  final int mailboxCount;
+  final int messageCount;
+  final List<MailboxFolderScan> folders;
 
   int get newTxns => items.fold(0, (sum, item) => sum + item.newTxns);
 
@@ -89,7 +99,7 @@ final class ImportFromMailboxUseCase {
     String? alipayZipPassword,
   }) async {
     final now = session.now;
-    final attachments = await mailbox.fetchBillAttachments(
+    final scan = await mailbox.fetchBillAttachments(
       account: account,
       since: now.subtract(Duration(days: rangeDays)),
     );
@@ -98,7 +108,7 @@ final class ImportFromMailboxUseCase {
     final seen = <String>{};
     final items = <MailImportItem>[];
 
-    for (final attachment in attachments) {
+    for (final attachment in scan.attachments) {
       final key = '${attachment.messageId}/${attachment.fileName}';
       if (!seen.add(key)) continue;
 
@@ -181,7 +191,12 @@ final class ImportFromMailboxUseCase {
     }
 
     items.sort((a, b) => b.receivedAt.compareTo(a.receivedAt));
-    return MailImportReport(items: items);
+    return MailImportReport(
+      items: items,
+      mailboxCount: scan.mailboxCount,
+      messageCount: scan.messageCount,
+      folders: scan.folders,
+    );
   }
 
   MailImportItem _item(

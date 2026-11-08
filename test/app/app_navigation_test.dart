@@ -56,11 +56,11 @@ final class FakeMailbox implements MailboxSource {
   Future<void> verify(MailboxAccount account) async {}
 
   @override
-  Future<List<MailAttachment>> fetchBillAttachments({
+  Future<MailboxScan> fetchBillAttachments({
     required MailboxAccount account,
     required DateTime since,
   }) async =>
-      const [];
+      MailboxScan.empty;
 }
 
 final class FakeUnpacker implements BillUnpacker {

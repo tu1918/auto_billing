@@ -21,6 +21,18 @@ void main() {
       billSourceOfAttachment('支付宝账单(20261001-20261031).csv'),
       BillSource.alipayCsv,
     );
+    expect(
+      billSourceOfAttachment('alipay_record_20261001_20261031.csv'),
+      BillSource.alipayCsv,
+    );
+    expect(
+      billSourceOfAttachment('wechat_bill_20261001_20261031.zip'),
+      BillSource.wechatCsv,
+    );
+    expect(
+      billSourceOfAttachment('download.zip', subject: '支付宝交易明细'),
+      BillSource.alipayCsv,
+    );
   });
 
   test('非账单附件不会被误认', () {
@@ -43,6 +55,10 @@ void main() {
         billPeriodOfFileName('支付宝交易明细(2026-10-01-2026-10-31).zip');
     expect(dashed!.start, DateTime(2026, 10, 1));
     expect(dashed.end, DateTime(2026, 10, 31));
+
+    final english = billPeriodOfFileName('alipay_record_20261001_20261031.zip');
+    expect(english!.start, DateTime(2026, 10, 1));
+    expect(english.end, DateTime(2026, 10, 31));
   });
 
   test('非法或不存在的区间返回 null', () {

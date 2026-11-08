@@ -441,6 +441,11 @@ class _ImportPageState extends State<ImportPage> {
           children: [
             Text('收取结果', style: theme.textTheme.titleMedium),
             const SizedBox(height: 8),
+            Text(
+              '扫描 ${report.mailboxCount} 个文件夹｜${report.messageCount} 封候选邮件',
+              style: theme.textTheme.bodySmall,
+            ),
+            const SizedBox(height: 8),
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -455,7 +460,12 @@ class _ImportPageState extends State<ImportPage> {
             const SizedBox(height: 12),
             if (report.isEmpty)
               Text(
-                '最近 ${_saved?.rangeDays ?? 90} 天没有找到微信/支付宝的账单邮件。',
+                report.messageCount == 0
+                    ? '扫描了 ${report.mailboxCount} 个邮件文件夹，没有找到最近 '
+                        '${_saved?.rangeDays ?? 90} 天的账单候选邮件。'
+                        '请确认账单邮件已发送到 ${_saved?.account.username ?? '配置的邮箱'}。'
+                    : '扫描了 ${report.mailboxCount} 个文件夹、${report.messageCount} 封候选邮件，'
+                        '但没有识别到微信/支付宝的账单附件。',
                 style: theme.textTheme.bodyMedium,
               )
             else
@@ -463,6 +473,29 @@ class _ImportPageState extends State<ImportPage> {
                 item: item,
                 onPassword: _busy ? null : () => _askPassword(item),
               ),
+            if (report.folders.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                title: const Text('扫描详情'),
+                subtitle: Text('${report.folders.length} 个文件夹'),
+                children: [
+                  for (final folder in report.folders)
+                    ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(folder.path),
+                      subtitle: Text(
+                        folder.error != null
+                            ? folder.error!
+                            : '扫描 ${folder.messageCount} 封｜匹配 ${folder.candidateCount} 封'
+                                '${folder.candidateSubjects.isEmpty ? '' : '\n${folder.candidateSubjects.take(3).join(' / ')}'}',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ),
+                ],
+              ),
+            ],
           ],
         ),
       ),
