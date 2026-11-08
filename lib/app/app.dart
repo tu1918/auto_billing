@@ -1,0 +1,50 @@
+import 'package:flutter/material.dart';
+
+import '../ui/pages/boot_error_page.dart';
+import '../ui/pages/home_page.dart';
+import 'bootstrap.dart';
+
+final class FlowLedgerApp extends StatefulWidget {
+  const FlowLedgerApp({super.key});
+
+  @override
+  State<FlowLedgerApp> createState() => _FlowLedgerAppState();
+}
+
+class _FlowLedgerAppState extends State<FlowLedgerApp> {
+  late Future<BootData> _boot = bootstrap();
+
+  void _retry() {
+    setState(() => _boot = bootstrap());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: '流水账本',
+      theme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF2E6E5E)),
+      ),
+      home: FutureBuilder<BootData>(
+        future: _boot,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const Scaffold(
+              body: Center(child: CircularProgressIndicator()),
+            );
+          }
+          final error = snapshot.error;
+          if (error != null) {
+            return BootErrorPage(message: '$error', onRetry: _retry);
+          }
+          final data = snapshot.requireData;
+          return HomePage(
+            view: data.session.view,
+            opCount: data.opCount,
+            dataDirectory: data.dataDirectory.path,
+          );
+        },
+      ),
+    );
+  }
+}
