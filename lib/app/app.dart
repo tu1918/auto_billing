@@ -7,20 +7,25 @@ import '../ui/pages/import_page.dart';
 import 'bootstrap.dart';
 
 final class FlowLedgerApp extends StatefulWidget {
-  const FlowLedgerApp({super.key});
+  const FlowLedgerApp({super.key, this.boot});
+
+  /// 测试时注入启动数据；正式运行走 bootstrap。
+  final Future<BootData> Function()? boot;
 
   @override
   State<FlowLedgerApp> createState() => _FlowLedgerAppState();
 }
 
 class _FlowLedgerAppState extends State<FlowLedgerApp> {
-  late Future<BootData> _boot = bootstrap();
+  late Future<BootData> _boot = _load();
+
+  Future<BootData> _load() => (widget.boot ?? bootstrap)();
 
   void _retry() {
-    setState(() => _boot = bootstrap());
+    setState(() => _boot = _load());
   }
 
-  Future<void> _openImport(BootData data) async {
+  Future<void> _openImport(BuildContext context, BootData data) async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => ImportPage(
@@ -32,7 +37,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
     if (mounted) setState(() {});
   }
 
-  Future<void> _openAccounts(BootData data) async {
+  Future<void> _openAccounts(BuildContext context, BootData data) async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => AccountsPage(
@@ -68,8 +73,8 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
             view: data.session.view,
             opCount: data.opCount,
             dataDirectory: data.dataDirectory.path,
-            onImport: () => _openImport(data),
-            onManageAccounts: () => _openAccounts(data),
+            onImport: () => _openImport(context, data),
+            onManageAccounts: () => _openAccounts(context, data),
           );
         },
       ),
