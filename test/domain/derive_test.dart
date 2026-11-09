@@ -42,6 +42,26 @@ Evidence evidenceWith(List<TxnDraft> drafts) => fold([
       ),
     ]);
 
+Op captured(String id, CaptureKind kind, DateTime at) => RawCaptured(
+      id: id,
+      deviceId: 'dev',
+      recordedAt: at,
+      source: kind,
+      payload: '',
+      occurredAt: at,
+      meta: const {},
+    );
+
+Op parsed(String id, String rawId, TxnDraft draft) => Parsed(
+      id: id,
+      deviceId: 'dev',
+      recordedAt: draft.occurredAt,
+      rawId: rawId,
+      parserVersion: 1,
+      drafts: [draft],
+      issues: const [],
+    );
+
 void main() {
   test('D-01 一个 Parsed 产出一笔流水与一个待认领账户', () {
     final view = derive(evidenceWith([draft()]));
@@ -185,5 +205,105 @@ void main() {
     expect(view.txns.single.occurredAt, pageAt);
     expect(view.txns.single.counterparty, '咖啡店');
     expect(view.txns.single.sources, {TxnSource.notify, TxnSource.page});
+  });
+
+  test('D-07 合并描述取账单原文', () {
+    final view = derive(
+      fold([
+        captured('raw-notify', CaptureKind.wechatNotify, t),
+        parsed(
+          'p-notify',
+          'raw-notify',
+          TxnDraft(
+            accountHint: '零钱',
+            occurredAt: t,
+            amountCents: 1200,
+            direction: Direction.outflow,
+            counterparty: '',
+            description: '微信支付通知',
+            externalId: null,
+            status: TxnStatus.ok,
+            flowHint: FlowHint.none,
+            rowIndex: 0,
+          ),
+        ),
+        captured(
+          'raw-csv',
+          CaptureKind.csvWechat,
+          t.add(const Duration(minutes: 1)),
+        ),
+        parsed(
+          'p-csv',
+          'raw-csv',
+          TxnDraft(
+            accountHint: '零钱',
+            occurredAt: t.add(const Duration(minutes: 1)),
+            amountCents: 1200,
+            direction: Direction.outflow,
+            counterparty: '便利店',
+            description: '便利店',
+            externalId: null,
+            status: TxnStatus.ok,
+            flowHint: FlowHint.none,
+            rowIndex: 1,
+            timeExplicit: true,
+            counterpartyExplicit: true,
+          ),
+        ),
+      ]),
+    );
+
+    expect(view.txns, hasLength(1));
+    expect(view.txns.single.description, '便利店');
+  });
+
+  test('D-08 合并保留账单的显式转账标记', () {
+    final view = derive(
+      fold([
+        captured('raw-notify', CaptureKind.wechatNotify, t),
+        parsed(
+          'p-notify',
+          'raw-notify',
+          TxnDraft(
+            accountHint: '零钱',
+            occurredAt: t,
+            amountCents: 1200,
+            direction: Direction.outflow,
+            counterparty: '',
+            description: '微信支付通知',
+            externalId: null,
+            status: TxnStatus.ok,
+            flowHint: FlowHint.none,
+            rowIndex: 0,
+          ),
+        ),
+        captured(
+          'raw-csv',
+          CaptureKind.csvWechat,
+          t.add(const Duration(minutes: 1)),
+        ),
+        parsed(
+          'p-csv',
+          'raw-csv',
+          TxnDraft(
+            accountHint: '零钱',
+            occurredAt: t.add(const Duration(minutes: 1)),
+            amountCents: 1200,
+            direction: Direction.outflow,
+            counterparty: '',
+            description: '零钱提现',
+            externalId: null,
+            status: TxnStatus.ok,
+            flowHint: FlowHint.transfer,
+            rowIndex: 1,
+            timeExplicit: true,
+          ),
+        ),
+      ]),
+    );
+
+    expect(view.txns, hasLength(1));
+    expect(view.txns.single.id, 'txn:raw-notify:0');
+    expect(view.txns.single.flow, FlowKind.transfer);
   });
 }

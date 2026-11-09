@@ -23,11 +23,12 @@ int _byTimeThenId(Txn a, Txn b) {
 /// 强键：`externalId` 相同的流水必定同一组，不受时间窗限制。同一单号
 /// 的成员金额、方向、账户不一致时整组标为 [TxnGroup.ambiguous]。
 /// 弱键：同账户、同金额、同方向，且与组内锚点（最早一条）的时间差
-/// 不超过 [window]。
-/// 单号按平台命名空间分配：支付宝主账单与小荷包明细会用不同单号记录
-/// 同一笔，所以弱键也允许带单号的流水并入另一组；同一来源在组内出现
-/// 两次则说明是两笔真实的同额交易，标为 [TxnGroup.ambiguous]，不能
-/// 自动合并。
+/// 不超过 [window]。无单号的流水可以并进任意组。
+/// 单号只在同一份账单里可比：支付宝主账单与它的小荷包明细会用不同
+/// 单号记录同一笔，只有这两组来源允许跨单号按弱键合并；其他来源组合
+/// 单号不同就各自成组（例如京东订单号与微信账单交易号）。同一来源在
+/// 组内出现两次则说明是两笔真实的同额交易，标为
+/// [TxnGroup.ambiguous]，不能自动合并。
 List<TxnGroup> groupTxns(List<Txn> txns, {required Duration window}) {
   final ordered = [...txns]..sort(_byTimeThenId);
 
@@ -76,16 +77,36 @@ final class _Bucket {
 }
 
 _Bucket? _firstMatch(List<_Bucket> buckets, Txn txn, Duration window) {
+  final keyed = txn.externalId?.isNotEmpty ?? false;
   for (final bucket in buckets) {
     final anchor = bucket.anchor;
     if (txn.accountId != anchor.accountId) continue;
     if (txn.amountCents != anchor.amountCents) continue;
     if (txn.direction != anchor.direction) continue;
     if (txn.occurredAt.difference(anchor.occurredAt).abs() > window) continue;
+    if (keyed && bucket.keys.isNotEmpty && !_isBillDetailPair(txn, bucket)) {
+      continue;
+    }
     return bucket;
   }
   return null;
 }
+
+/// 账单与它的明细用不同单号记录同一笔，只有这一组来源可以跨单号合并。
+bool _isBillDetailPair(Txn txn, _Bucket bucket) {
+  for (final member in bucket.members) {
+    for (final left in txn.sources) {
+      for (final right in member.sources) {
+        if (_isBillDetailSources(left, right)) return true;
+      }
+    }
+  }
+  return false;
+}
+
+bool _isBillDetailSources(TxnSource left, TxnSource right) =>
+    (left == TxnSource.csv && right == TxnSource.pouch) ||
+    (right == TxnSource.csv && left == TxnSource.pouch);
 
 /// 同一单号的成员必须账户、金额、方向一致；不一致说明证据互相矛盾。
 bool _hasKeyConflict(List<Txn> members) {

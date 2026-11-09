@@ -342,4 +342,96 @@ void main() {
       containsAll(<String>['n1', 'c1']),
     );
   });
+
+  test('U-30 不同单号的账单与小荷包明细按弱键合并', () {
+    final outcome = mergeTxns([
+      txn(
+        id: 'csv-1',
+        amount: 1200,
+        at: t0,
+        source: TxnSource.csv,
+        externalId: 'M1',
+      ),
+      txn(
+        id: 'pouch-1',
+        amount: 1200,
+        at: t0.add(const Duration(minutes: 1)),
+        source: TxnSource.pouch,
+        externalId: 'P2',
+      ),
+    ]);
+    expect(outcome.txns, hasLength(1));
+    expect(outcome.txns.single.sources, {TxnSource.csv, TxnSource.pouch});
+    expect(outcome.pending, isEmpty);
+  });
+
+  test('U-31 不同单号的同来源账单流水不合并', () {
+    final outcome = mergeTxns([
+      txn(
+        id: 'csv-1',
+        amount: 1200,
+        at: t0,
+        source: TxnSource.csv,
+        externalId: 'M1',
+      ),
+      txn(
+        id: 'csv-2',
+        amount: 1200,
+        at: t0.add(const Duration(minutes: 1)),
+        source: TxnSource.csv,
+        externalId: 'M2',
+      ),
+    ]);
+    expect(outcome.txns, hasLength(2));
+    expect(outcome.pending, isEmpty);
+  });
+
+  test('U-32 不同单号的京东明细与微信账单不合并', () {
+    final outcome = mergeTxns([
+      txn(
+        id: 'jd-1',
+        amount: 1200,
+        at: t0,
+        source: TxnSource.marketplace,
+        externalId: 'JD-1',
+      ),
+      txn(
+        id: 'csv-1',
+        amount: 1200,
+        at: t0.add(const Duration(minutes: 1)),
+        source: TxnSource.csv,
+        externalId: 'WX-1',
+      ),
+    ]);
+    expect(outcome.txns, hasLength(2));
+    expect(outcome.pending, isEmpty);
+  });
+
+  test('U-33 合并描述优先取账单原文', () {
+    final outcome = mergeTxns(
+      [
+        txn(
+          id: 'notify-1',
+          amount: 1200,
+          at: t0,
+          source: TxnSource.notify,
+          description: '微信支付通知',
+        ),
+        txn(
+          id: 'csv-1',
+          amount: 1200,
+          at: t0.add(const Duration(minutes: 1)),
+          source: TxnSource.csv,
+          description: '便利店',
+        ),
+      ],
+      provenance: const {
+        'notify-1': DraftProvenance(),
+        'csv-1': DraftProvenance(descriptionExplicit: true),
+      },
+    );
+    expect(outcome.txns.single.id, 'notify-1');
+    expect(outcome.txns.single.description, '便利店');
+    expect(outcome.survivorOf, {'notify-1': 'notify-1', 'csv-1': 'notify-1'});
+  });
 }

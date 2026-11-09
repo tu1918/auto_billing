@@ -7,17 +7,28 @@ final class DraftProvenance {
   const DraftProvenance({
     this.timeExplicit = false,
     this.counterpartyExplicit = false,
+    this.descriptionExplicit = false,
   });
 
   final bool timeExplicit;
   final bool counterpartyExplicit;
+
+  /// 描述来自账单原文的商品/用途，而不是通知、短信、页面的模板文案。
+  final bool descriptionExplicit;
 }
 
 final class MergeOutcome {
-  const MergeOutcome({required this.txns, required this.pending});
+  const MergeOutcome({
+    required this.txns,
+    required this.pending,
+    this.survivorOf = const {},
+  });
 
   final List<Txn> txns;
   final List<PendingItem> pending;
+
+  /// 组内每个流水 id → 合并后保留的流水 id。未进入合并组的流水不在表里。
+  final Map<String, String> survivorOf;
 }
 
 int _byTimeThenId(Txn a, Txn b) {
@@ -37,6 +48,7 @@ MergeOutcome mergeTxns(
 }) {
   final kept = <Txn>[];
   final pending = <PendingItem>[];
+  final survivorOf = <String, String>{};
 
   for (final group in groupTxns(txns, window: config.mergeWindow)) {
     final ambiguous =
@@ -53,11 +65,15 @@ MergeOutcome mergeTxns(
       kept.addAll(group.members);
       continue;
     }
-    kept.add(_mergeGroup(group.members, provenance));
+    final merged = _mergeGroup(group.members, provenance);
+    for (final member in group.members) {
+      survivorOf[member.id] = merged.id;
+    }
+    kept.add(merged);
   }
 
   kept.sort(_byTimeThenId);
-  return MergeOutcome(txns: kept, pending: pending);
+  return MergeOutcome(txns: kept, pending: pending, survivorOf: survivorOf);
 }
 
 /// 两个成员都显式给出商户且不同，说明它们不是同一笔。
@@ -104,7 +120,7 @@ Txn _mergeGroup(List<Txn> members, Map<String, DraftProvenance> provenance) {
     counterparty: explicitCounterparties.isNotEmpty
         ? explicitCounterparties.first
         : _firstNonEmpty(members.map((member) => member.counterparty)),
-    description: _firstNonEmpty(members.map((member) => member.description)),
+    description: _mergedDescription(members, provenance),
     externalId: _firstNonNull(members.map((member) => member.externalId)),
     status: members.any((member) => member.status == TxnStatus.refunded)
         ? TxnStatus.refunded
@@ -122,6 +138,20 @@ Txn _mergeGroup(List<Txn> members, Map<String, DraftProvenance> provenance) {
 
 String _firstNonEmpty(Iterable<String> values) =>
     values.firstWhere((value) => value.isNotEmpty, orElse: () => '');
+
+/// 账单原文的描述比通知模板更具体；显式描述都为空时才退回其他来源。
+String _mergedDescription(
+  List<Txn> members,
+  Map<String, DraftProvenance> provenance,
+) {
+  final explicit = _firstNonEmpty([
+    for (final member in members)
+      if (provenance[member.id]?.descriptionExplicit ?? false)
+        member.description,
+  ]);
+  if (explicit.isNotEmpty) return explicit;
+  return _firstNonEmpty(members.map((member) => member.description));
+}
 
 String? _firstNonNull(Iterable<String?> values) =>
     values.firstWhere((value) => value != null && value.isNotEmpty,

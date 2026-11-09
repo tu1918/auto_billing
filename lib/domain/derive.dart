@@ -105,6 +105,16 @@ TxnSource sourceOf(CaptureKind kind) => switch (kind) {
   CaptureKind.wechatPage || CaptureKind.alipayPage => TxnSource.page,
 };
 
+/// 账单原文写的是真实商品/用途；通知、短信、页面只有模板文案。
+bool _descriptionExplicitOf(TxnSource source) => switch (source) {
+  TxnSource.csv || TxnSource.pouch || TxnSource.marketplace => true,
+  TxnSource.notify ||
+  TxnSource.sms ||
+  TxnSource.page ||
+  TxnSource.manual =>
+    false,
+};
+
 TxnPlatform? platformOf(CaptureKind? kind) => switch (kind) {
   CaptureKind.csvWechat || CaptureKind.wechatNotify => TxnPlatform.wechat,
   CaptureKind.csvAlipay ||
@@ -270,6 +280,7 @@ LedgerView derive(
       provenance[txnId] = DraftProvenance(
         timeExplicit: draft.timeExplicit,
         counterpartyExplicit: draft.counterpartyExplicit,
+        descriptionExplicit: _descriptionExplicitOf(source),
       );
       if (draft.flowHint != FlowHint.none) {
         explicitFlows[txnId] = flowKindOf(draft);
@@ -319,6 +330,12 @@ LedgerView derive(
     config: config,
     provenance: provenance,
   );
+  // 显式标记跟着 survivor 走：被吸收那行的「转账/不计收支」不能丢，
+  // 否则分类只能靠关键词猜。
+  for (final entry in mergeOutcome.survivorOf.entries) {
+    final flow = explicitFlows[entry.key];
+    if (flow != null) explicitFlows.putIfAbsent(entry.value, () => flow);
+  }
   final merged = mergeOutcome.txns;
   final classified = merged
       .where((txn) => !deleted.contains(txn.id))
