@@ -13,6 +13,7 @@ object PageGate {
     const val REASON_EDITABLE = "editable"
     const val REASON_TRUNCATED = "truncated"
     const val REASON_ACTIVITY = "history_activity"
+    const val REASON_NOT_RESULT_ACTIVITY = "not_result_activity"
     const val REASON_REJECT_WORD = "reject_word"
     const val REASON_SUCCESS_WORD = "no_success_word"
     const val REASON_CURRENCY = "no_currency"
@@ -52,7 +53,44 @@ object PageGate {
         RegexOption.IGNORE_CASE,
     )
 
+    /** 微信结果页只有 H5 容器、扫一扫结果页和几个支付相关 Activity；聊天与列表一律不读。 */
+    private val wechatResultActivities = setOf(
+        "com.tencent.mm.framework.app.UIPageFragmentActivity",
+        "com.tencent.mm.plugin.lite.ui.WxaLiteAppTransparentLiteUI",
+        "com.tencent.mm.plugin.lite.ui.WxaLiteAppLiteUI",
+    )
+    private val wechatResultActivityHints = listOf(
+        ".wallet.",
+        ".wallet_core.",
+        ".remittance.",
+        ".wxpay.",
+        ".webview.ui.tools.",
+    )
+
+    /** 支付宝的聊天/消息/首页都带这些词；其余 `com.alipay.*` 页面才可能是结果页。 */
+    private val alipayBlockedActivityHints = listOf(
+        "messagebox",
+        "chat",
+        "launcher",
+        "conversation",
+    )
+    private val alipayActivityPrefixes = listOf("com.alipay.", "com.eg.android.AlipayGphone.")
+
     private val currencyMarkers = listOf("¥", "￥", "元")
+
+    /** 标签后跟数字的金额也算货币证据：支付宝收款页常见「收款金额 5.00」这种没有符号的写法。 */
+    private val amountLabels = listOf(
+        "实付款",
+        "实付金额",
+        "实际支付",
+        "支付金额",
+        "付款金额",
+        "转账金额",
+        "收款金额",
+    )
+    private val labelledAmount = Regex(
+        "(?:" + amountLabels.joinToString("|") + ").*[0-9]",
+    )
 
     fun accept(snapshot: PageSnapshot): Boolean = rejectReason(snapshot) == null
 
@@ -62,18 +100,37 @@ object PageGate {
         if (snapshot.editable) return REASON_EDITABLE
         if (snapshot.truncated) return REASON_TRUNCATED
         if (historyActivity.containsMatchIn(snapshot.activity)) return REASON_ACTIVITY
+        if (!isResultActivity(snapshot.packageName, snapshot.activity)) {
+            return REASON_NOT_RESULT_ACTIVITY
+        }
         if (snapshot.lines.any { line -> rejectWords.any { line.contains(it) } }) {
             return REASON_REJECT_WORD
         }
         if (!snapshot.lines.any { line -> successWords.any { line.contains(it) } }) {
             return REASON_SUCCESS_WORD
         }
-        if (!snapshot.lines.any { line -> currencyMarkers.any { line.contains(it) } }) {
-            return REASON_CURRENCY
-        }
+        if (!hasCurrencyEvidence(snapshot.lines)) return REASON_CURRENCY
         return null
     }
 
     /** 内容变化事件自带的文本里出现成功词时，才值得去读整页。 */
     fun looksRelevant(text: String): Boolean = successWords.any { text.contains(it) }
+
+    private fun isResultActivity(packageName: String, activity: String): Boolean =
+        when (packageName) {
+            WECHAT_PACKAGE ->
+                activity in wechatResultActivities ||
+                    wechatResultActivityHints.any { activity.contains(it) }
+            ALIPAY_PACKAGE -> {
+                val lower = activity.lowercase()
+                alipayBlockedActivityHints.none { lower.contains(it) } &&
+                    alipayActivityPrefixes.any { activity.startsWith(it) }
+            }
+            else -> false
+        }
+
+    private fun hasCurrencyEvidence(lines: List<String>): Boolean =
+        lines.any { line ->
+            currencyMarkers.any { line.contains(it) } || labelledAmount.containsMatchIn(line)
+        }
 }

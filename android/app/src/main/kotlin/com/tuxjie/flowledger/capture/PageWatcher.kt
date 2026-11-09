@@ -64,10 +64,19 @@ object PageWatcher : BillingWatcher {
 
         PageWindowTracker.onEvent(service, event)
 
-        // 只读内容变化：窗口切换只更新 tracker，避免每切一次窗口就读整棵节点树。
-        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) return
-        if (!PageGate.looksRelevant(eventText(event))) return
-        requestCheck(service, event.windowId)
+        when (event.eventType) {
+            // 结果页首次出现时内容还没渲染完，先读一次；读不到就交给后续内容变化事件。
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ->
+                requestCheck(service, windowIdOf(service, event), retry = false)
+
+            // 内容变化很频繁，只有事件自带的文本出现成功词时才值得读整棵节点树。
+            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
+                if (!PageGate.looksRelevant(eventText(event))) return
+                requestCheck(service, windowIdOf(service, event), retry = true)
+            }
+
+            else -> Unit
+        }
     }
 
     override fun status(context: Context): Map<String, Any?> {
@@ -123,16 +132,39 @@ object PageWatcher : BillingWatcher {
         )
     }
 
-    private fun requestCheck(service: AccessibilityService, windowId: Int) {
+    private fun requestCheck(service: AccessibilityService, windowId: Int, retry: Boolean) {
         if (windowId < 0) return
-        target = Target(service, windowId)
+        target = Target(service, windowId, retry)
         signals.trySend(Unit)
+    }
+
+    /** 事件自带 windowId 时直接用；否则退回 source 节点或当前活动窗口的 windowId。 */
+    @Suppress("DEPRECATION")
+    private fun windowIdOf(service: AccessibilityService, event: AccessibilityEvent): Int {
+        if (event.windowId >= 0) return event.windowId
+
+        val source = event.source
+        if (source != null) {
+            try {
+                if (source.windowId >= 0) return source.windowId
+            } finally {
+                source.recycle()
+            }
+        }
+
+        val active = service.rootInActiveWindow ?: return -1
+        try {
+            return active.windowId
+        } finally {
+            active.recycle()
+        }
     }
 
     private suspend fun checkOnce() {
         val current = target ?: return
+        val attempts = if (current.retry) MAX_ATTEMPTS else 1
         var attempt = 0
-        while (attempt < MAX_ATTEMPTS) {
+        while (attempt < attempts) {
             if (target !== current) return
 
             val snapshot = try {
@@ -152,7 +184,7 @@ object PageWatcher : BillingWatcher {
                 enqueueSnapshot(current.service, snapshot)
                 return
             }
-            if (reason !in retryableReasons || attempt == MAX_ATTEMPTS - 1) {
+            if (!current.retry || reason !in retryableReasons || attempt == attempts - 1) {
                 logRejected(current.service, snapshot, reason)
                 return
             }
@@ -231,6 +263,8 @@ object PageWatcher : BillingWatcher {
     private final class Target(
         val service: AccessibilityService,
         val windowId: Int,
+        /** true：页面还在渲染，允许 6 次重试；false：窗口切换触发的一次性读取。 */
+        val retry: Boolean,
     )
 
     private val ORDER_LABELS = listOf("交易单号", "订单号", "商户单号")
