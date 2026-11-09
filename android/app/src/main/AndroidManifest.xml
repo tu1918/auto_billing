@@ -3,6 +3,8 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- 自动记账采集：只接收银行短信，通知读取由用户在系统设置里授权。 -->
     <uses-permission android:name="android.permission.RECEIVE_SMS"/>
+    <!-- 识别到新流水时发本地通知；Android 13+ 由用户授权。 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <application
         android:label="flowledger"
         android:name="${applicationName}"

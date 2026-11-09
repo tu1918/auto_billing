@@ -151,6 +151,7 @@ void main() {
     expect(report.stored, 1);
     expect(report.drafts, 1);
     expect(report.issues, 0);
+    expect(report.newTxns, 1);
     expect(watcher.ackCount, 1);
 
     final raw = session.evidence.raws['raw:e1'];
@@ -212,9 +213,11 @@ void main() {
     final second = await useCase();
 
     expect(first.stored, 1);
+    expect(first.newTxns, 1);
     expect(second.received, 1);
     expect(second.stored, 0);
     expect(second.skipped, 1);
+    expect(second.newTxns, 0);
     expect(session.evidence.raws, hasLength(1));
     expect(session.view.txns, hasLength(1));
     expect(watcher.ackCount, 2);

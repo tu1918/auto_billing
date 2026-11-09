@@ -28,12 +28,15 @@ import '../infra/diag/file_diagnostics.dart';
 import '../infra/mail/file_bill_inbox.dart';
 import '../infra/mail/imap_mailbox_source.dart';
 import '../infra/mail/zip_bill_unpacker.dart';
+import '../infra/notify/android_txn_notifier.dart';
+import '../infra/notify/unsupported_txn_notifier.dart';
 import '../infra/secure/flutter_secure_store.dart';
 import '../infra/store/file_store.dart';
 import '../infra/text/text_decoder.dart';
 import '../ports/billing_watcher.dart';
 import '../ports/device_bridge.dart';
 import '../ports/diagnostics.dart';
+import '../ports/txn_notifier.dart';
 
 /// 启动时装配好的依赖。界面只读取这里暴露的数据。
 final class BootData {
@@ -51,6 +54,7 @@ final class BootData {
     required this.addTxn,
     required this.captureRunner,
     required this.deviceBridge,
+    required this.notifier,
   });
 
   final LedgerSession session;
@@ -66,6 +70,7 @@ final class BootData {
   final AddTxnUseCase addTxn;
   final CaptureRunner captureRunner;
   final DeviceBridge deviceBridge;
+  final TxnNotifier notifier;
 }
 
 Future<BootData> bootstrap() async {
@@ -113,6 +118,9 @@ Future<BootData> bootstrap() async {
     final DeviceBridge device = Platform.isAndroid
         ? AndroidDeviceBridge()
         : const UnsupportedDeviceBridge();
+    final TxnNotifier notifier = Platform.isAndroid
+        ? AndroidTxnNotifier()
+        : const UnsupportedTxnNotifier();
     final captureRunner = CaptureRunner(
       registry: registry,
       capture: CaptureEventsUseCase(
@@ -122,6 +130,7 @@ Future<BootData> bootstrap() async {
       ),
       diagnostics: diagnostics,
       device: device,
+      notifier: notifier,
     );
     return BootData(
       session: session,
@@ -137,6 +146,7 @@ Future<BootData> bootstrap() async {
       addTxn: AddTxnUseCase(session: session),
       captureRunner: captureRunner,
       deviceBridge: device,
+      notifier: notifier,
     );
   } catch (error, stack) {
     diagnostics.log(LogLevel.error, 'boot_failed', {

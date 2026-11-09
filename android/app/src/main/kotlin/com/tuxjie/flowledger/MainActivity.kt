@@ -1,8 +1,10 @@
 package com.tuxjie.flowledger
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import com.tuxjie.flowledger.capture.CaptureLog
 import com.tuxjie.flowledger.capture.CaptureStore
 import com.tuxjie.flowledger.capture.DeviceHealthBridge
@@ -17,6 +19,7 @@ import java.io.File
 class MainActivity : FlutterActivity() {
     private var pendingSaveResult: MethodChannel.Result? = null
     private var pendingSavePath: String? = null
+    private var pendingNotifyResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -84,6 +87,46 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "flowledger/notify",
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "status" -> result.success(TxnNotifications.status(this))
+                "requestPermission" -> requestNotificationPermission(result)
+                "openSettings" -> {
+                    TxnNotifications.openSettings(this)
+                    result.success(null)
+                }
+                "notify" -> {
+                    val count = call.argument<Int>("count") ?: 0
+                    result.success(TxnNotifications.notify(this, count))
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    private fun requestNotificationPermission(result: MethodChannel.Result) {
+        if (TxnNotifications.granted(this)) {
+            result.success(true)
+            return
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            // 系统级通知被关闭，只能去设置里打开。
+            TxnNotifications.openSettings(this)
+            result.success(false)
+            return
+        }
+        if (pendingNotifyResult != null) {
+            result.error("busy", "已有通知权限请求在进行", null)
+            return
+        }
+        pendingNotifyResult = result
+        requestPermissions(
+            arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+            TXN_NOTIFICATION_REQUEST,
+        )
     }
 
     private fun queueOf(call: MethodCall): String {
@@ -105,6 +148,11 @@ class MainActivity : FlutterActivity() {
         grantResults: IntArray,
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == TXN_NOTIFICATION_REQUEST) {
+            pendingNotifyResult?.success(TxnNotifications.granted(this))
+            pendingNotifyResult = null
+            return
+        }
         if (requestCode != SmsWatcher.SMS_PERMISSION_REQUEST) return
         val granted =
             grantResults.isNotEmpty() &&
@@ -188,6 +236,7 @@ class MainActivity : FlutterActivity() {
 
     private companion object {
         const val SAVE_FILE_REQUEST = 1002
+        const val TXN_NOTIFICATION_REQUEST = 1003
         const val DEFAULT_QUEUE = "notify"
         val QUEUES = setOf("notify", "sms", "page")
     }

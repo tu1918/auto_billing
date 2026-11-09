@@ -96,6 +96,13 @@ abstract interface class DeviceBridge {            // 与采集无关的系统�
   Future<void> confirmRecentTaskLocked();
 }
 
+abstract interface class TxnNotifier {             // 识别到新流水时发系统通知
+  Future<NotifyState> status();                    // granted / denied / unsupported
+  Future<bool> requestPermission();                // Android 13+ 弹权限框
+  Future<void> openSettings();                     // 去系统通知设置
+  Future<bool> notifyNewTxns(int count);           // 只报条数，不带金额
+}
+
 abstract interface class MailboxSource {          // IMAP 收账单
   Future<void> verify(MailAccount account);       // 连接与登录自检
   Future<List<MailAttachment>> fetchBillAttachments({
@@ -340,6 +347,7 @@ test/
 - **每个来源独立队列、独立 ack、独立状态。** 通知（`notify`）、短信（`sms`）、支付页面（`page`）各一个 `BillingWatcher`，Kotlin 侧按来源分目录（`capture/notify/`、`capture/sms/`、`capture/page/`）。drain 时把 `pending.jsonl` 原子改名成 `draining.jsonl`，处理中途被杀下一次还能拿到同一批；只 ack 拿到事件的那个来源。一个来源 drain 抛错只影响它自己：其他来源照常入库，失败来源不 ack、下一轮重试。
 - **页面采集只读节点文本。** 无障碍事件把页面上的可见文字按行拼成 payload，meta 带 `package`、`activity`、`windowId`、`orderId`、`truncated`。不截图、不做 OCR、不读输入框内容（页面上有可编辑控件就直接拒绝）。成功页只停留几秒，所以结果页出现与内容变化都读整页，读不到成功词再短时间重试几次。
 - **一轮结束按来源记数。** `CaptureReport.perSource` 给出每个来源本轮 drain 到的事件数（没事件的来源也在，值为 0，用来区分「这个来源没跑」和「跑了但没有事件」）；`capture.watcher_drained` 按来源记 `received` / `stored` / `skipped`。
+- **新增流水提醒。** `CaptureReport.newTxns` 用本轮前后的派生视图差集判断，只有真的多出流水才发一条系统通知；已经入过账、合并进已有流水的事件不提醒。通知只报条数，不带金额、商户与账户，锁屏按 PRIVATE 隐藏正文。Android 13+ 需要 `POST_NOTIFICATIONS`，设置页提供开启与系统设置入口；手动导入与手动补记属前台操作，不提醒。
 - **诊断事件名**：`capture.watcher_drained`、`capture.watcher_failed`（`phase` 为 `drain` 或 `parse`，带来源、错误与堆栈）、`capture.page_rejected`（Kotlin 侧拒绝页面时只记包名 / Activity / 原因 / 节点数）、`keepalive.open_failed`（系统设置入口全部打不开）。解析抛异常时事件仍照常入库并挂 `ParseIssue`，同时记一条 `capture.watcher_failed`。
 - **未解析的 `RawCaptured` 是一等状态。** 它会在派生结果的「待处理」里列出（`PendingKind.unparsedRaw`），不会因为一次后台失败就静默消失；启动时自动重试解析尚未接入（见 §17）。
 - 原始文本原样保存（含空格、引号），因为解析器会升级，而通知不会再发一次；但受 §10 的保留策略约束。

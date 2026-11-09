@@ -1,0 +1,18 @@
+import '../../ports/txn_notifier.dart';
+
+/// 非 Android 平台没有系统通知采集链路，界面据此隐藏入口。
+final class UnsupportedTxnNotifier implements TxnNotifier {
+  const UnsupportedTxnNotifier();
+
+  @override
+  Future<NotifyState> status() async => NotifyState.unsupported;
+
+  @override
+  Future<bool> requestPermission() async => false;
+
+  @override
+  Future<void> openSettings() async {}
+
+  @override
+  Future<bool> notifyNewTxns(int count) async => false;
+}

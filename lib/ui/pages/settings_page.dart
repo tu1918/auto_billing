@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../../application/capture/capture_runner.dart';
 import '../../ports/device_bridge.dart';
+import '../../ports/txn_notifier.dart';
 import '../widgets/background_keep_alive_card.dart';
 import '../widgets/capture_status_card.dart';
+import '../widgets/new_txn_notification_card.dart';
 
-/// 设置：自动记账采集、保活提示与本地数据信息。
+/// 设置：自动记账采集、新流水提醒、保活提示与本地数据信息。
 final class SettingsPage extends StatelessWidget {
   const SettingsPage({
     super.key,
@@ -13,12 +15,14 @@ final class SettingsPage extends StatelessWidget {
     required this.dataDirectory,
     required this.device,
     this.capture,
+    this.notifier,
   });
 
   final int opCount;
   final String dataDirectory;
   final DeviceBridge device;
   final CaptureRunner? capture;
+  final TxnNotifier? notifier;
 
   @override
   Widget build(BuildContext context) {
@@ -37,6 +41,10 @@ final class SettingsPage extends StatelessWidget {
                 child: Text('当前平台不支持通知与短信采集。'),
               ),
             ),
+          if (notifier != null) ...[
+            const SizedBox(height: 20),
+            NewTxnNotificationCard(notifier: notifier!),
+          ],
           const SizedBox(height: 20),
           BackgroundKeepAliveCard(bridge: device, startExpanded: true),
           const SizedBox(height: 20),

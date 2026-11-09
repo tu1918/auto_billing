@@ -3,6 +3,7 @@ import 'dart:async';
 import '../../ports/billing_watcher.dart';
 import '../../ports/device_bridge.dart';
 import '../../ports/diagnostics.dart';
+import '../../ports/txn_notifier.dart';
 import '../usecases/capture_events.dart';
 import 'watcher_registry.dart';
 
@@ -14,6 +15,7 @@ final class CaptureRunner {
     required this.capture,
     required this.diagnostics,
     required this.device,
+    this.notifier,
     this.interval = const Duration(seconds: 20),
   });
 
@@ -21,6 +23,9 @@ final class CaptureRunner {
   final CaptureEventsUseCase capture;
   final Diagnostics diagnostics;
   final DeviceBridge device;
+
+  /// 识别到新增流水时发系统通知；测试与不支持通知的平台可以不传。
+  final TxnNotifier? notifier;
   final Duration interval;
 
   Timer? _timer;
@@ -54,7 +59,11 @@ final class CaptureRunner {
           'received': report.received,
           'drafts': report.drafts,
           'issues': report.issues,
+          'newTxns': report.newTxns,
         });
+      }
+      if (report.newTxns > 0) {
+        await _notify(report.newTxns);
       }
       return report;
     } catch (error, stack) {
@@ -65,6 +74,24 @@ final class CaptureRunner {
       return null;
     } finally {
       _busy = false;
+    }
+  }
+
+  Future<void> _notify(int count) async {
+    final notifier = this.notifier;
+    if (notifier == null) return;
+    try {
+      final posted = await notifier.notifyNewTxns(count);
+      diagnostics.log(LogLevel.info, 'capture.notified', {
+        'count': count,
+        'posted': posted,
+      });
+    } catch (error, stack) {
+      diagnostics.log(LogLevel.error, 'capture.notify_failed', {
+        'count': count,
+        'error': '$error',
+        'stack': '$stack',
+      });
     }
   }
 

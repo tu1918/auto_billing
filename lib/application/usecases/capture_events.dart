@@ -15,6 +15,7 @@ final class CaptureReport {
     this.skipped = 0,
     this.drafts = 0,
     this.issues = 0,
+    this.newTxns = 0,
     this.perSource = const {},
   });
 
@@ -32,6 +33,9 @@ final class CaptureReport {
 
   /// 解析问题数。
   final int issues;
+
+  /// 本轮确实新增的流水条数；合并进已有流水的不算。
+  final int newTxns;
 
   /// 每个来源本轮 drain 到的事件数。没有事件的来源也在，值为 0，
   /// 这样界面上能区分「这个来源没跑」和「跑了但没有事件」。
@@ -138,8 +142,10 @@ final class CaptureEventsUseCase {
     var stored = 0;
     var drafts = 0;
     var issues = 0;
+    var newTxns = 0;
     final storedBySource = <TxnSource, int>{};
     if (fresh.isNotEmpty) {
+      final beforeIds = {for (final txn in session.view.txns) txn.id};
       await session.run((tx) async {
         for (final item in fresh) {
           final event = item.event;
@@ -182,6 +188,9 @@ final class CaptureEventsUseCase {
           issues += parsed.issues.length;
         }
       });
+      newTxns = session.view.txns
+          .where((txn) => !beforeIds.contains(txn.id))
+          .length;
     }
 
     for (final watcher in registry.all) {
@@ -202,6 +211,7 @@ final class CaptureEventsUseCase {
       skipped: skipped,
       drafts: drafts,
       issues: issues,
+      newTxns: newTxns,
       perSource: Map<TxnSource, int>.unmodifiable(perSource),
     );
     diagnostics.log(LogLevel.info, 'capture.applied', {
@@ -210,6 +220,7 @@ final class CaptureEventsUseCase {
       'skipped': report.skipped,
       'drafts': report.drafts,
       'issues': report.issues,
+      'newTxns': report.newTxns,
     });
     return report;
   }
