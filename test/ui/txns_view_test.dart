@@ -144,11 +144,55 @@ LedgerView platformView() => derive(
   ]),
 );
 
-Future<void> pumpTxns(WidgetTester tester, LedgerView view) async {
+/// 同额同账户的两条流水：自动规则判为「疑似同一笔」。
+LedgerView mergeCandidateView() => derive(
+  fold([
+    Parsed(
+      id: 'p1',
+      deviceId: 'dev',
+      recordedAt: now,
+      rawId: 'r1',
+      parserVersion: 1,
+      drafts: [
+        draft(
+          at: DateTime(2026, 11, 9, 10),
+          amount: 1200,
+          direction: Direction.outflow,
+          account: '零钱',
+          row: 1,
+          counterparty: '便利店',
+          description: '午饭',
+        ),
+        draft(
+          at: DateTime(2026, 11, 9, 10, 1),
+          amount: 1200,
+          direction: Direction.outflow,
+          account: '零钱',
+          row: 2,
+          counterparty: '便利店',
+          description: '午饭',
+        ),
+      ],
+      issues: const [],
+    ),
+  ]),
+);
+
+Future<void> pumpTxns(
+  WidgetTester tester,
+  LedgerView view, {
+  void Function(Txn txn, FlowKind flow)? onSetFlow,
+  void Function(List<Txn> candidates)? onMergeTap,
+}) async {
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
-        body: TxnsView(view: view, now: now),
+        body: TxnsView(
+          view: view,
+          now: now,
+          onSetFlow: onSetFlow,
+          onMergeTap: onMergeTap,
+        ),
       ),
     ),
   );
@@ -166,6 +210,7 @@ Txn txnWithSources({
   String account = '零钱',
   String counterparty = '便利店',
   String description = '矿泉水',
+  FlowKind flow = FlowKind.expense,
 }) => Txn(
   id: id,
   accountId: 'acct:$account',
@@ -176,7 +221,7 @@ Txn txnWithSources({
   description: description,
   externalId: null,
   status: TxnStatus.ok,
-  flow: FlowKind.expense,
+  flow: flow,
   sources: sources,
   groupId: null,
   rawId: 'r$id',
@@ -421,5 +466,56 @@ void main() {
     expect(sourceLabel(TxnSource.pouch), '小荷包导入');
     expect(sourceLabel(TxnSource.marketplace), '平台订单');
     expect(sourceLabel(TxnSource.manual), '手动记账');
+  });
+
+  testWidgets('行内菜单可以把状态改为不计入', (tester) async {
+    FlowKind? picked;
+    String? pickedId;
+    await pumpTxns(
+      tester,
+      sampleView(),
+      onSetFlow: (txn, flow) {
+        pickedId = txn.id;
+        picked = flow;
+      },
+    );
+
+    await tester.tap(find.byTooltip('修改状态').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('不计入'));
+    await tester.pumpAndSettle();
+
+    expect(picked, FlowKind.excluded);
+    expect(pickedId, isNotNull);
+  });
+
+  testWidgets('不计入用中性金额并显式标注', (tester) async {
+    await pumpDaySection(tester, [
+      txnWithSources(
+        id: 't1',
+        sources: {TxnSource.manual},
+        flow: FlowKind.excluded,
+      ),
+    ]);
+
+    expect(find.textContaining('不计入'), findsOneWidget);
+    expect(find.text('¥ 12.00'), findsOneWidget);
+    expect(find.text('-¥ 12.00'), findsNothing);
+  });
+
+  testWidgets('疑似同一笔 chip 把整组候选交给调用方', (tester) async {
+    List<String>? ids;
+    await pumpTxns(
+      tester,
+      mergeCandidateView(),
+      onMergeTap: (candidates) =>
+          ids = [for (final txn in candidates) txn.id],
+    );
+
+    expect(find.text('疑似同一笔'), findsNWidgets(2));
+    await tester.tap(find.widgetWithText(ActionChip, '疑似同一笔').first);
+    await tester.pumpAndSettle();
+
+    expect(ids, hasLength(2));
   });
 }

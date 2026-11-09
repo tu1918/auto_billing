@@ -15,6 +15,9 @@ enum FlowKind {
   investmentOut,
   yieldIncome,
   adjustment,
+
+  /// 用户判定这笔钱不计入收支：余额照旧按方向变动，只是不进收入/支出统计。
+  excluded,
 }
 
 enum PendingKind {

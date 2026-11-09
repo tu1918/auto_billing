@@ -41,6 +41,9 @@ class TxnDaySection extends StatelessWidget {
     required this.txns,
     required this.accountNames,
     this.showAccountName = true,
+    this.mergeGroups = const {},
+    this.onMergeTap,
+    this.onSetFlow,
   });
 
   final DateTime day;
@@ -49,6 +52,15 @@ class TxnDaySection extends StatelessWidget {
 
   /// 账户详情页里所有流水都属于同一个账户，不再重复显示账户名。
   final bool showAccountName;
+
+  /// 每个候选流水 id → 整组候选（含自己）。空表示没有疑似同一笔。
+  final Map<String, List<Txn>> mergeGroups;
+
+  /// 点「疑似同一笔」时把整组候选交给调用方。
+  final void Function(List<Txn> candidates)? onMergeTap;
+
+  /// 行内「修改状态」菜单选中后回调；为空时不显示菜单。
+  final void Function(Txn txn, FlowKind flow)? onSetFlow;
 
   @override
   Widget build(BuildContext context) {
@@ -86,6 +98,9 @@ class TxnDaySection extends StatelessWidget {
           _TxnTile(
             txn: txn,
             accountName: showAccountName ? accountNames[txn.accountId] : null,
+            mergeCandidates: mergeGroups[txn.id] ?? const [],
+            onMergeTap: onMergeTap,
+            onSetFlow: onSetFlow,
           ),
       ],
     );
@@ -93,10 +108,19 @@ class TxnDaySection extends StatelessWidget {
 }
 
 class _TxnTile extends StatelessWidget {
-  const _TxnTile({required this.txn, required this.accountName});
+  const _TxnTile({
+    required this.txn,
+    required this.accountName,
+    this.mergeCandidates = const [],
+    this.onMergeTap,
+    this.onSetFlow,
+  });
 
   final Txn txn;
   final String? accountName;
+  final List<Txn> mergeCandidates;
+  final void Function(List<Txn> candidates)? onMergeTap;
+  final void Function(Txn txn, FlowKind flow)? onSetFlow;
 
   @override
   Widget build(BuildContext context) {
@@ -123,12 +147,33 @@ class _TxnTile extends StatelessWidget {
 
     final amountColor = _amountColor(txn, colors);
     final platformBadge = _platformBadge(txn, theme);
-    final subtitle = Text(
+    Widget subtitleText = Text(
       details.join(' · '),
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
     );
     final fullSources = fullSourcesLabel(txn.sources);
+    if (fullSources.isNotEmpty) {
+      subtitleText = Tooltip(message: fullSources, child: subtitleText);
+    }
+    final subtitle = mergeCandidates.isEmpty
+        ? subtitleText
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              subtitleText,
+              const SizedBox(height: 2),
+              ActionChip(
+                label: const Text('疑似同一笔'),
+                avatar: const Icon(Icons.call_merge, size: 16),
+                labelStyle: theme.textTheme.labelSmall,
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                onPressed: () => onMergeTap?.call(mergeCandidates),
+              ),
+            ],
+          );
     return ListTile(
       leading: CircleAvatar(
         radius: 18,
@@ -157,19 +202,76 @@ class _TxnTile extends StatelessWidget {
           ),
         ],
       ),
-      subtitle: fullSources.isEmpty
-          ? subtitle
-          : Tooltip(message: fullSources, child: subtitle),
-      trailing: Text(
-        _amountText(txn),
-        style: theme.textTheme.titleSmall?.copyWith(
-          color: amountColor,
-          decoration: txn.isEffective ? null : TextDecoration.lineThrough,
-        ),
+      subtitle: subtitle,
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            _amountText(txn),
+            style: theme.textTheme.titleSmall?.copyWith(
+              color: amountColor,
+              decoration: txn.isEffective ? null : TextDecoration.lineThrough,
+            ),
+          ),
+          if (onSetFlow != null) _flowMenu(txn),
+        ],
       ),
     );
   }
+
+  Widget _flowMenu(Txn txn) {
+    final current = _manualFlowOf(txn);
+    PopupMenuItem<FlowKind> item(FlowKind flow) {
+      final selected = current == flow;
+      return PopupMenuItem<FlowKind>(
+        value: flow,
+        height: 40,
+        child: Row(
+          children: [
+            SizedBox(
+              width: 20,
+              child: selected ? const Icon(Icons.check, size: 18) : null,
+            ),
+            const SizedBox(width: 8),
+            Text(_flowMenuLabel(flow)),
+          ],
+        ),
+      );
+    }
+
+    return PopupMenuButton<FlowKind>(
+      tooltip: '修改状态',
+      icon: const Icon(Icons.more_vert, size: 18),
+      padding: EdgeInsets.zero,
+      onSelected: (flow) => onSetFlow?.call(txn, flow),
+      itemBuilder: (context) => [
+        const PopupMenuItem<FlowKind>(
+          enabled: false,
+          height: 36,
+          child: Text('修改状态'),
+        ),
+        item(FlowKind.expense),
+        item(FlowKind.income),
+        item(FlowKind.excluded),
+      ],
+    );
+  }
 }
+
+/// 菜单里只有三种状态；自动分出的转账、理财等不显示勾选。
+FlowKind? _manualFlowOf(Txn txn) => switch (txn.flow) {
+  FlowKind.expense => FlowKind.expense,
+  FlowKind.income || FlowKind.yieldIncome => FlowKind.income,
+  FlowKind.excluded => FlowKind.excluded,
+  _ => null,
+};
+
+String _flowMenuLabel(FlowKind flow) => switch (flow) {
+  FlowKind.expense => '支出',
+  FlowKind.income => '收入',
+  FlowKind.excluded => '不计入',
+  _ => flow.name,
+};
 
 String _dayLabel(DateTime day) {
   const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
@@ -181,7 +283,8 @@ String _amountText(Txn txn) {
   if (txn.flow == FlowKind.transfer ||
       txn.flow == FlowKind.investmentIn ||
       txn.flow == FlowKind.investmentOut ||
-      txn.flow == FlowKind.adjustment) {
+      txn.flow == FlowKind.adjustment ||
+      txn.flow == FlowKind.excluded) {
     return '¥ $amount';
   }
   return txn.direction == Direction.inflow ? '+¥ $amount' : '-¥ $amount';
@@ -195,7 +298,8 @@ Color? _amountColor(Txn txn, ColorScheme colors) {
   if (txn.flow == FlowKind.transfer ||
       txn.flow == FlowKind.investmentIn ||
       txn.flow == FlowKind.investmentOut ||
-      txn.flow == FlowKind.adjustment) {
+      txn.flow == FlowKind.adjustment ||
+      txn.flow == FlowKind.excluded) {
     return colors.onSurfaceVariant;
   }
   return null;
@@ -247,6 +351,7 @@ String? _flowLabel(Txn txn) => switch (txn.flow) {
   FlowKind.investmentOut => '理财申购',
   FlowKind.yieldIncome => '收益',
   FlowKind.adjustment => '余额校准',
+  FlowKind.excluded => '不计入',
   FlowKind.income || FlowKind.expense => null,
 };
 
@@ -255,6 +360,7 @@ IconData _iconOf(Txn txn) => switch (txn.flow) {
   FlowKind.investmentIn || FlowKind.investmentOut => Icons.trending_up,
   FlowKind.yieldIncome => Icons.savings_outlined,
   FlowKind.adjustment => Icons.tune,
+  FlowKind.excluded => Icons.remove_circle_outline,
   FlowKind.income || FlowKind.expense =>
     txn.direction == Direction.inflow ? Icons.south_west : Icons.north_east,
 };

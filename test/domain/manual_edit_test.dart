@@ -1,0 +1,273 @@
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:flowledger/domain/derive.dart';
+import 'package:flowledger/domain/fold.dart';
+import 'package:flowledger/domain/model/draft.dart';
+import 'package:flowledger/domain/model/ledger_view.dart';
+import 'package:flowledger/domain/model/op.dart';
+
+final now = DateTime(2026, 11, 10, 12);
+
+TxnDraft draft({
+  required DateTime at,
+  required int amount,
+  Direction direction = Direction.outflow,
+  String account = '零钱',
+  String description = '',
+  String? externalId,
+  int row = 1,
+}) =>
+    TxnDraft(
+      accountHint: account,
+      occurredAt: at,
+      amountCents: amount,
+      direction: direction,
+      counterparty: '',
+      description: description,
+      externalId: externalId,
+      status: TxnStatus.ok,
+      flowHint: FlowHint.none,
+      rowIndex: row,
+    );
+
+RawCaptured raw(String id, CaptureKind kind) => RawCaptured(
+      id: id,
+      deviceId: 'dev',
+      recordedAt: now,
+      source: kind,
+      payload: '',
+      occurredAt: null,
+      meta: const {},
+    );
+
+Parsed parsed(String rawId, List<TxnDraft> drafts, {int version = 1}) => Parsed(
+      id: 'p-$rawId',
+      deviceId: 'dev',
+      recordedAt: now,
+      rawId: rawId,
+      parserVersion: version,
+      drafts: drafts,
+      issues: const [],
+    );
+
+void main() {
+  test('M-01 字段锁把支出改成不计入，退出收支统计但余额照旧', () {
+    final view = derive(
+      fold([
+        parsed('r1', [
+          draft(at: DateTime(2026, 11, 9, 10), amount: 1200, description: '午饭'),
+        ]),
+        FieldLocked(
+          id: 'lock1',
+          deviceId: 'dev',
+          recordedAt: now,
+          txnId: 'txn:r1:1',
+          field: 'flow',
+          value: FlowKind.excluded.name,
+        ),
+      ]),
+    );
+
+    final txn = view.txns.single;
+    expect(txn.flow, FlowKind.excluded);
+    expect(view.expenseCents(DateTime(2026, 11)), 0);
+    expect(view.balancesCents['acct:零钱'], -1200);
+  });
+
+  test('M-02 字段锁把支出改成收入', () {
+    final view = derive(
+      fold([
+        parsed('r1', [draft(at: DateTime(2026, 11, 9, 10), amount: 1200)]),
+        FieldLocked(
+          id: 'lock1',
+          deviceId: 'dev',
+          recordedAt: now,
+          txnId: 'txn:r1:1',
+          field: 'flow',
+          value: FlowKind.income.name,
+        ),
+      ]),
+    );
+
+    expect(view.txns.single.flow, FlowKind.income);
+    expect(view.incomeCents(DateTime(2026, 11)), 1200);
+    expect(view.expenseCents(DateTime(2026, 11)), 0);
+  });
+
+  test('M-03 字段锁跟着合并后的 survivor 走', () {
+    final view = derive(
+      fold([
+        raw('rn', CaptureKind.wechatNotify),
+        parsed('rn', [
+          draft(at: DateTime(2026, 11, 9, 10), amount: 1200, row: 1),
+        ]),
+        raw('rc', CaptureKind.csvWechat),
+        parsed('rc', [
+          draft(at: DateTime(2026, 11, 9, 10, 3), amount: 1200, row: 1),
+        ]),
+        // 锁在被吸收的那条上，合并后仍然生效。
+        FieldLocked(
+          id: 'lock1',
+          deviceId: 'dev',
+          recordedAt: now,
+          txnId: 'txn:rc:1',
+          field: 'flow',
+          value: FlowKind.excluded.name,
+        ),
+      ]),
+    );
+
+    expect(view.txns, hasLength(1));
+    expect(view.txns.single.id, 'txn:rn:1');
+    expect(view.txns.single.flow, FlowKind.excluded);
+    expect(view.expenseCents(DateTime(2026, 11)), 0);
+  });
+
+  test('M-04 手动流水计入支出与余额，账户自动出现且未认领', () {
+    final view = derive(
+      fold([
+        TxnAdded(
+          id: 'm1',
+          deviceId: 'dev',
+          recordedAt: now,
+          accountHint: '现金',
+          occurredAt: DateTime(2026, 11, 9, 18),
+          amountCents: 2550,
+          direction: Direction.outflow,
+          flow: FlowKind.expense,
+          counterparty: '',
+          description: '晚饭',
+        ),
+      ]),
+    );
+
+    final txn = view.txns.single;
+    expect(txn.id, 'manual:m1');
+    expect(txn.accountId, 'acct:现金');
+    expect(txn.sources, {TxnSource.manual});
+    expect(txn.platforms, {TxnPlatform.manual});
+    expect(view.expenseCents(DateTime(2026, 11)), 2550);
+    expect(view.balancesCents['acct:现金'], -2550);
+    final account = view.accounts.single;
+    expect(account.claimed, isFalse);
+    expect(view.assetsCents, 0);
+  });
+
+  test('M-05 手动流水的不计入只退出收支，方向决定余额', () {
+    final view = derive(
+      fold([
+        TxnAdded(
+          id: 'm1',
+          deviceId: 'dev',
+          recordedAt: now,
+          accountHint: '现金',
+          occurredAt: DateTime(2026, 11, 9, 18),
+          amountCents: 5000,
+          direction: Direction.inflow,
+          flow: FlowKind.excluded,
+          counterparty: '',
+          description: '朋友还钱',
+        ),
+      ]),
+    );
+
+    expect(view.txns.single.flow, FlowKind.excluded);
+    expect(view.incomeCents(DateTime(2026, 11)), 0);
+    expect(view.expenseCents(DateTime(2026, 11)), 0);
+    expect(view.balancesCents['acct:现金'], 5000);
+  });
+
+  test('M-06 确认合并把疑似同一笔塌缩为一笔', () {
+    final ops = [
+      parsed('r1', [
+        draft(at: DateTime(2026, 11, 9, 10), amount: 1200, row: 1),
+        draft(at: DateTime(2026, 11, 9, 10, 1), amount: 1200, row: 2),
+      ]),
+    ];
+
+    final before = derive(fold(ops));
+    expect(before.txns, hasLength(2));
+    expect(
+      before.pending.where((item) => item.kind == PendingKind.mergeCandidate),
+      hasLength(1),
+    );
+
+    final after = derive(
+      fold([
+        ...ops,
+        TxnMergeConfirmed(
+          id: 'c1',
+          deviceId: 'dev',
+          recordedAt: now,
+          txnIds: const ['txn:r1:1', 'txn:r1:2'],
+        ),
+      ]),
+    );
+    expect(after.txns, hasLength(1));
+    expect(after.txns.single.id, 'txn:r1:1');
+    expect(
+      after.pending.where((item) => item.kind == PendingKind.mergeCandidate),
+      isEmpty,
+    );
+    expect(after.expenseCents(DateTime(2026, 11)), 1200);
+  });
+
+  test('M-07 拒绝合并后两笔都保留且不再提示', () {
+    final view = derive(
+      fold([
+        parsed('r1', [
+          draft(at: DateTime(2026, 11, 9, 10), amount: 1200, row: 1),
+          draft(at: DateTime(2026, 11, 9, 10, 1), amount: 1200, row: 2),
+        ]),
+        TxnMergeRejected(
+          id: 'c1',
+          deviceId: 'dev',
+          recordedAt: now,
+          txnIds: const ['txn:r1:1', 'txn:r1:2'],
+        ),
+      ]),
+    );
+
+    expect(view.txns, hasLength(2));
+    expect(
+      view.pending.where((item) => item.kind == PendingKind.mergeCandidate),
+      isEmpty,
+    );
+    expect(view.expenseCents(DateTime(2026, 11)), 2400);
+  });
+
+  test('M-08 同单号金额冲突的组确认也不合并', () {
+    final view = derive(
+      fold([
+        raw('rn', CaptureKind.wechatNotify),
+        parsed('rn', [
+          draft(
+            at: DateTime(2026, 11, 9, 10),
+            amount: 1200,
+            externalId: 'wx-1',
+          ),
+        ]),
+        raw('rc', CaptureKind.csvWechat),
+        parsed('rc', [
+          draft(
+            at: DateTime(2026, 11, 10, 10),
+            amount: 1300,
+            externalId: 'wx-1',
+          ),
+        ]),
+        TxnMergeConfirmed(
+          id: 'c1',
+          deviceId: 'dev',
+          recordedAt: now,
+          txnIds: const ['txn:rn:1', 'txn:rc:1'],
+        ),
+      ]),
+    );
+
+    expect(view.txns, hasLength(2));
+    expect(
+      view.pending.where((item) => item.kind == PendingKind.mergeCandidate),
+      isEmpty,
+    );
+  });
+}

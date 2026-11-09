@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flowledger/domain/model/draft.dart';
+import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
 
 final t = DateTime(2026, 11, 5, 12, 0);
@@ -80,12 +81,26 @@ List<Op> allOps() => [
         issues: 1,
         rejectedReason: null,
       ),
+      TxnAdded(
+        id: 'k',
+        deviceId: 'dev',
+        recordedAt: t,
+        accountHint: '现金',
+        occurredAt: t,
+        amountCents: 1250,
+        direction: Direction.outflow,
+        flow: FlowKind.expense,
+        counterparty: '',
+        description: '地铁',
+      ),
+      TxnMergeConfirmed(id: 'l', deviceId: 'dev', recordedAt: t, txnIds: const ['t1', 't2']),
+      TxnMergeRejected(id: 'm', deviceId: 'dev', recordedAt: t, txnIds: const ['t3', 't4']),
     ];
 
 void main() {
-  test('O-01 十种 op 都能 JSON 往返', () {
+  test('O-01 十三种 op 都能 JSON 往返', () {
     final ops = allOps();
-    expect(ops, hasLength(10));
+    expect(ops, hasLength(13));
     for (final op in ops) {
       expect(Op.fromJson(op.toJson()).toJson(), op.toJson(), reason: op.kind.name);
     }

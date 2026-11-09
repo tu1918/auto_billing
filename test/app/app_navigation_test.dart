@@ -9,11 +9,14 @@ import 'package:flowledger/application/capture/capture_runner.dart';
 import 'package:flowledger/application/capture/watcher_parsers.dart';
 import 'package:flowledger/application/capture/watcher_registry.dart';
 import 'package:flowledger/application/session/ledger_session.dart';
+import 'package:flowledger/application/usecases/add_txn.dart';
 import 'package:flowledger/application/usecases/capture_events.dart';
 import 'package:flowledger/application/usecases/claim_account.dart';
 import 'package:flowledger/application/usecases/import_from_mailbox.dart';
 import 'package:flowledger/application/usecases/mail_settings.dart';
 import 'package:flowledger/application/usecases/merge_accounts.dart';
+import 'package:flowledger/application/usecases/merge_txns.dart';
+import 'package:flowledger/application/usecases/set_txn_flow.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/core/mail_account.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
@@ -119,6 +122,10 @@ Future<BootData> testBootData() async {
     ),
     claimAccount: ClaimAccountUseCase(session: session),
     mergeAccounts: MergeAccountsUseCase(session: session),
+    setTxnFlow: SetTxnFlowUseCase(session: session),
+    confirmTxnMerge: ConfirmTxnMergeUseCase(session: session),
+    rejectTxnMerge: RejectTxnMergeUseCase(session: session),
+    addTxn: AddTxnUseCase(session: session),
     captureRunner: CaptureRunner(
       registry: registry,
       capture: CaptureEventsUseCase(

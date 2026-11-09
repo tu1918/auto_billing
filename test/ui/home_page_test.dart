@@ -2,8 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/application/session/ledger_session.dart';
+import 'package:flowledger/application/usecases/add_txn.dart';
 import 'package:flowledger/application/usecases/claim_account.dart';
 import 'package:flowledger/application/usecases/merge_accounts.dart';
+import 'package:flowledger/application/usecases/merge_txns.dart';
+import 'package:flowledger/application/usecases/set_txn_flow.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/op.dart';
@@ -73,6 +76,32 @@ List<Op> sampleOps() => [
   ),
 ];
 
+List<Op> duplicateOps() => [
+  Parsed(
+    id: 'p1',
+    deviceId: 'dev',
+    recordedAt: t0,
+    rawId: 'r1',
+    parserVersion: 1,
+    drafts: [
+      for (final row in [1, 2])
+        TxnDraft(
+          accountHint: '零钱',
+          occurredAt: DateTime(2026, 11, 9, 10, row - 1),
+          amountCents: 1200,
+          direction: Direction.outflow,
+          counterparty: '',
+          description: '午饭',
+          externalId: null,
+          status: TxnStatus.ok,
+          flowHint: FlowHint.none,
+          rowIndex: row,
+        ),
+    ],
+    issues: const [],
+  ),
+];
+
 Future<void> pumpHome(
   WidgetTester tester,
   LedgerSession session, {
@@ -84,6 +113,10 @@ Future<void> pumpHome(
         session: session,
         claim: ClaimAccountUseCase(session: session),
         merge: MergeAccountsUseCase(session: session),
+        setTxnFlow: SetTxnFlowUseCase(session: session),
+        confirmMerge: ConfirmTxnMergeUseCase(session: session),
+        rejectMerge: RejectTxnMergeUseCase(session: session),
+        addTxn: AddTxnUseCase(session: session),
         dataDirectory: '/data/user/0/com.tuxjie.flowledger/files/ledger',
         device: FakeDeviceBridge(),
         onImport: onImport,
@@ -182,5 +215,60 @@ void main() {
     await tester.tap(find.widgetWithText(Tab, '账户'));
     await tester.pumpAndSettle();
     expect(find.text('1 个账户'), findsOneWidget);
+  });
+
+  testWidgets('疑似同一笔可以合并为一笔', (tester) async {
+    final session = await sessionWith(duplicateOps());
+    await pumpHome(tester, session);
+
+    expect(find.text('疑似同一笔'), findsNWidgets(2));
+    await tester.tap(find.widgetWithText(ActionChip, '疑似同一笔').first);
+    await tester.pumpAndSettle();
+    expect(find.text('合并为一笔'), findsOneWidget);
+
+    await tester.tap(find.text('合并为一笔'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('疑似同一笔'), findsNothing);
+    expect(session.view.txns, hasLength(1));
+    expect(find.text('午饭'), findsOneWidget);
+  });
+
+  testWidgets('疑似同一笔可以拒绝合并', (tester) async {
+    final session = await sessionWith(duplicateOps());
+    await pumpHome(tester, session);
+
+    await tester.tap(find.widgetWithText(ActionChip, '疑似同一笔').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('不是同一笔'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('疑似同一笔'), findsNothing);
+    expect(session.view.txns, hasLength(2));
+    expect(find.text('午饭'), findsNWidgets(2));
+  });
+
+  testWidgets('底部 + 可以手动添加流水', (tester) async {
+    final session = await sessionWith(const []);
+    await pumpHome(tester, session);
+
+    expect(find.byTooltip('添加流水'), findsOneWidget);
+    await tester.tap(find.byTooltip('添加流水'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, '金额（元）'),
+      '12.50',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, '说明（可选）'),
+      '地铁',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, '添加'));
+    await tester.pumpAndSettle();
+
+    expect(session.view.txns, hasLength(1));
+    expect(find.text('地铁'), findsOneWidget);
+    expect(find.text('-¥ 12.50'), findsOneWidget);
   });
 }

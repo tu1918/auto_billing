@@ -156,12 +156,14 @@ LedgerView derive(
   final rawClaims = <String, AccountClaimed>{};
   final merges = <String, String>{};
   final deleted = <String>{};
-  final corrections = <String, Map<String, Object?>>{};
+  final fieldLocks = <FieldLocked>[];
   final confirmedGroups = <List<String>>[];
   final rejectedId = <String>{};
   final adjustments = <AdjustmentAdded>[];
   final borrowedOps = <Borrowed>[];
   final repayOps = <BorrowRepaid>[];
+  final manualTxns = <TxnAdded>[];
+  final mergeDecisions = <MergeDecision>[];
 
   for (final decision in evidence.decisions) {
     switch (decision) {
@@ -172,8 +174,7 @@ LedgerView derive(
       case TxnDeleted():
         deleted.add(decision.txnId);
       case FieldLocked():
-        corrections.putIfAbsent(decision.txnId, () => {})[decision.field] =
-            decision.value;
+        fieldLocks.add(decision);
       case TransferConfirmed():
         confirmedGroups.add(decision.txnIds);
       case TransferRejected():
@@ -184,6 +185,16 @@ LedgerView derive(
         borrowedOps.add(decision);
       case BorrowRepaid():
         repayOps.add(decision);
+      case TxnAdded():
+        manualTxns.add(decision);
+      case TxnMergeConfirmed():
+        mergeDecisions.add(
+          MergeDecision(txnIds: decision.txnIds, merged: true),
+        );
+      case TxnMergeRejected():
+        mergeDecisions.add(
+          MergeDecision(txnIds: decision.txnIds, merged: false),
+        );
       default:
         break;
     }
@@ -329,6 +340,7 @@ LedgerView derive(
     rawTxns,
     config: config,
     provenance: provenance,
+    decisions: mergeDecisions,
   );
   // 显式标记跟着 survivor 走：被吸收那行的「转账/不计收支」不能丢，
   // 否则分类只能靠关键词猜。
@@ -336,9 +348,21 @@ LedgerView derive(
     final flow = explicitFlows[entry.key];
     if (flow != null) explicitFlows.putIfAbsent(entry.value, () => flow);
   }
+
+  String survivorId(String txnId) => mergeOutcome.survivorOf[txnId] ?? txnId;
+
+  final deletedIds = {for (final id in deleted) survivorId(id)};
+
+  /// 字段锁跟着 survivor 走，按用户决定的先后顺序覆盖：后写的那次生效。
+  final corrections = <String, Map<String, Object?>>{};
+  for (final lock in fieldLocks) {
+    corrections.putIfAbsent(survivorId(lock.txnId), () => {})[lock.field] =
+        lock.value;
+  }
+
   final merged = mergeOutcome.txns;
   final classified = merged
-      .where((txn) => !deleted.contains(txn.id))
+      .where((txn) => !deletedIds.contains(txn.id))
       .map((txn) => txn.copyWith(flow: explicitFlows[txn.id] ?? classify(txn)))
       .toList();
 
@@ -365,6 +389,10 @@ LedgerView derive(
   Txn withCorrections(Txn txn) {
     final patch = corrections[txn.id];
     if (patch == null) return txn;
+    final lockedFlow = switch (patch['flow']) {
+      final String name => FlowKind.values.asNameMap()[name],
+      _ => null,
+    };
     return Txn(
       id: txn.id,
       accountId: txn.accountId,
@@ -375,7 +403,7 @@ LedgerView derive(
       description: patch['description'] as String? ?? txn.description,
       externalId: txn.externalId,
       status: txn.status,
-      flow: txn.flow,
+      flow: lockedFlow ?? txn.flow,
       sources: txn.sources,
       platforms: txn.platforms,
       groupId: txn.groupId,
@@ -482,6 +510,48 @@ LedgerView derive(
         groupId: null,
         rawId: '',
         rowIndex: 0,
+      ),
+    );
+  }
+
+  for (final manual in manualTxns) {
+    final hint = canonicalAccountHint(manual.accountHint);
+    final accountId = resolve(accountIdOf(hint));
+    accounts.putIfAbsent(
+      accountId,
+      () => Account(
+        id: accountId,
+        displayName: hint,
+        type: accountTypeOf(hint),
+        claimed: false,
+        openingBalanceCents: 0,
+        countsAsAsset: false,
+      ),
+    );
+    final direction = switch (manual.flow) {
+      FlowKind.income => Direction.inflow,
+      FlowKind.expense => Direction.outflow,
+      _ => manual.direction,
+    };
+    txns.add(
+      withCorrections(
+        Txn(
+          id: 'manual:${manual.id}',
+          accountId: accountId,
+          occurredAt: manual.occurredAt,
+          amountCents: manual.amountCents.abs(),
+          direction: direction,
+          counterparty: manual.counterparty,
+          description: manual.description,
+          externalId: null,
+          status: TxnStatus.ok,
+          flow: manual.flow,
+          sources: const {TxnSource.manual},
+          platforms: const {TxnPlatform.manual},
+          groupId: null,
+          rawId: '',
+          rowIndex: 0,
+        ),
       ),
     );
   }

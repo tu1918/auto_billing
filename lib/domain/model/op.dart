@@ -1,4 +1,5 @@
 import 'draft.dart';
+import 'ledger_view.dart';
 
 /// op 结构版本。语义只增不改。
 const int opFormatVersion = 1;
@@ -16,6 +17,9 @@ enum OpKind {
   borrowed,
   borrowRepaid,
   importBatchRecorded,
+  txnAdded,
+  txnMergeConfirmed,
+  txnMergeRejected,
 }
 
 /// 证据层的一步。只追加，不可修改。
@@ -63,6 +67,9 @@ sealed class Op {
       OpKind.borrowed => Borrowed.fromJson(json),
       OpKind.borrowRepaid => BorrowRepaid.fromJson(json),
       OpKind.importBatchRecorded => ImportBatchRecorded.fromJson(json),
+      OpKind.txnAdded => TxnAdded.fromJson(json),
+      OpKind.txnMergeConfirmed => TxnMergeConfirmed.fromJson(json),
+      OpKind.txnMergeRejected => TxnMergeRejected.fromJson(json),
     };
   }
 }
@@ -506,5 +513,112 @@ final class ImportBatchRecorded extends Op {
         merged: json['merged']! as int,
         issues: json['issues']! as int,
         rejectedReason: json['rejectedReason'] as String?,
+      );
+}
+
+/// 手动补记的一笔流水。账户只带账单里的写法，派生层负责归一与建号。
+final class TxnAdded extends Op {
+  const TxnAdded({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.accountHint,
+    required this.occurredAt,
+    required this.amountCents,
+    required this.direction,
+    required this.flow,
+    required this.counterparty,
+    required this.description,
+  });
+
+  final String accountHint;
+  final DateTime occurredAt;
+
+  /// 恒为正数；方向由 [direction] 给出。
+  final int amountCents;
+  final Direction direction;
+
+  /// 只允许 expense / income / excluded。
+  final FlowKind flow;
+  final String counterparty;
+  final String description;
+
+  @override
+  OpKind get kind => OpKind.txnAdded;
+
+  @override
+  Map<String, Object?> fields() => {
+        'accountHint': accountHint,
+        'occurredAt': occurredAt.toIso8601String(),
+        'amountCents': amountCents,
+        'direction': direction.name,
+        'flow': flow.name,
+        'counterparty': counterparty,
+        'description': description,
+      };
+
+  factory TxnAdded.fromJson(Map<String, Object?> json) => TxnAdded(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        accountHint: json['accountHint']! as String,
+        occurredAt: _time(json, 'occurredAt'),
+        amountCents: json['amountCents']! as int,
+        direction: Direction.values.byName(json['direction']! as String),
+        flow: FlowKind.values.byName(json['flow']! as String),
+        counterparty: json['counterparty']! as String,
+        description: json['description']! as String,
+      );
+}
+
+/// 用户确认一组流水是同一笔。合并结果仍由派生层按字段显式程度算。
+final class TxnMergeConfirmed extends Op {
+  const TxnMergeConfirmed({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.txnIds,
+  });
+
+  final List<String> txnIds;
+
+  @override
+  OpKind get kind => OpKind.txnMergeConfirmed;
+
+  @override
+  Map<String, Object?> fields() => {'txnIds': txnIds};
+
+  factory TxnMergeConfirmed.fromJson(Map<String, Object?> json) =>
+      TxnMergeConfirmed(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        txnIds: _strings(json['txnIds']),
+      );
+}
+
+/// 用户判定一组流水不是同一笔：各自保留，也不再提示疑似同一笔。
+final class TxnMergeRejected extends Op {
+  const TxnMergeRejected({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.txnIds,
+  });
+
+  final List<String> txnIds;
+
+  @override
+  OpKind get kind => OpKind.txnMergeRejected;
+
+  @override
+  Map<String, Object?> fields() => {'txnIds': txnIds};
+
+  factory TxnMergeRejected.fromJson(Map<String, Object?> json) =>
+      TxnMergeRejected(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        txnIds: _strings(json['txnIds']),
       );
 }

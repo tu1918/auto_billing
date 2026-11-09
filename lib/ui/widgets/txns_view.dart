@@ -15,6 +15,8 @@ final class TxnsView extends StatefulWidget {
     required this.now,
     this.header,
     this.footer,
+    this.onSetFlow,
+    this.onMergeTap,
   });
 
   final LedgerView view;
@@ -27,6 +29,12 @@ final class TxnsView extends StatefulWidget {
 
   /// 列表末尾的附加信息，例如调试用的 op 记录与数据目录。
   final Widget? footer;
+
+  /// 行内「修改状态」菜单选中后回调；为空时不显示菜单。
+  final void Function(Txn txn, FlowKind flow)? onSetFlow;
+
+  /// 点「疑似同一笔」时把整组候选交给调用方。
+  final void Function(List<Txn> candidates)? onMergeTap;
 
   @override
   State<TxnsView> createState() => _TxnsViewState();
@@ -143,6 +151,22 @@ class _TxnsViewState extends State<TxnsView> {
     };
     final days = groupTxnsByDay(filtered);
 
+    /// 疑似同一笔的候选组：组内每条流水都挂同一个 chip。
+    final txnsById = {for (final txn in widget.view.txns) txn.id: txn};
+    final mergeGroups = <String, List<Txn>>{};
+    for (final item in widget.view.pending) {
+      if (item.kind != PendingKind.mergeCandidate) continue;
+      final members = <Txn>[];
+      for (final id in item.candidateTxnIds) {
+        final txn = txnsById[id];
+        if (txn != null) members.add(txn);
+      }
+      if (members.length < 2) continue;
+      for (final member in members) {
+        mergeGroups[member.id] = members;
+      }
+    }
+
     return CustomScrollView(
       slivers: [
         if (widget.header != null) SliverToBoxAdapter(child: widget.header),
@@ -179,6 +203,9 @@ class _TxnsViewState extends State<TxnsView> {
                 day: entry.day,
                 txns: entry.txns,
                 accountNames: accountNames,
+                mergeGroups: mergeGroups,
+                onMergeTap: widget.onMergeTap,
+                onSetFlow: widget.onSetFlow,
               );
             },
           ),

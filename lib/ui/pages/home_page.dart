@@ -2,12 +2,17 @@ import 'package:flutter/material.dart';
 
 import '../../application/capture/capture_runner.dart';
 import '../../application/session/ledger_session.dart';
+import '../../application/usecases/add_txn.dart';
 import '../../application/usecases/claim_account.dart';
 import '../../application/usecases/merge_accounts.dart';
+import '../../application/usecases/merge_txns.dart';
+import '../../application/usecases/set_txn_flow.dart';
 import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../ports/device_bridge.dart';
 import '../widgets/accounts_view.dart';
+import '../widgets/add_txn_dialog.dart';
+import '../widgets/merge_candidate_sheet.dart';
 import '../widgets/txns_view.dart';
 import 'settings_page.dart';
 
@@ -18,6 +23,10 @@ final class HomePage extends StatefulWidget {
     required this.session,
     required this.claim,
     required this.merge,
+    required this.setTxnFlow,
+    required this.confirmMerge,
+    required this.rejectMerge,
+    required this.addTxn,
     required this.dataDirectory,
     required this.device,
     this.capture,
@@ -27,6 +36,10 @@ final class HomePage extends StatefulWidget {
   final LedgerSession session;
   final ClaimAccountUseCase claim;
   final MergeAccountsUseCase merge;
+  final SetTxnFlowUseCase setTxnFlow;
+  final ConfirmTxnMergeUseCase confirmMerge;
+  final RejectTxnMergeUseCase rejectMerge;
+  final AddTxnUseCase addTxn;
   final String dataDirectory;
   final DeviceBridge device;
 
@@ -73,6 +86,76 @@ class _HomePageState extends State<HomePage>
     if (mounted) setState(() {});
   }
 
+  Future<void> _setFlow(Txn txn, FlowKind flow) async {
+    try {
+      await widget.setTxnFlow(txnId: txn.id, flow: flow);
+      if (!mounted) return;
+      _showMessage('已改为${_flowName(flow)}');
+      _refresh();
+    } catch (error) {
+      if (mounted) _showMessage('修改状态失败：$error');
+    }
+  }
+
+  Future<void> _resolveMerge(List<Txn> candidates) async {
+    final accountNames = {
+      for (final account in widget.session.view.accounts)
+        account.id: account.displayName,
+    };
+    final merge = await showMergeCandidateSheet(
+      context,
+      candidates: candidates,
+      accountNames: accountNames,
+    );
+    if (merge == null || !mounted) return;
+
+    final ids = [for (final txn in candidates) txn.id];
+    try {
+      if (merge) {
+        await widget.confirmMerge(ids);
+        if (!mounted) return;
+        _showMessage('已合并为一笔');
+      } else {
+        await widget.rejectMerge(ids);
+        if (!mounted) return;
+        _showMessage('已按两笔保留');
+      }
+      _refresh();
+    } catch (error) {
+      if (mounted) _showMessage('处理疑似同一笔失败：$error');
+    }
+  }
+
+  Future<void> _addTxn() async {
+    final input = await showAddTxnDialog(
+      context,
+      accounts: widget.session.view.accounts,
+      now: widget.session.now,
+    );
+    if (input == null || !mounted) return;
+
+    try {
+      await widget.addTxn(
+        accountHint: input.accountHint,
+        amountCents: input.amountCents,
+        flow: input.flow,
+        direction: input.direction,
+        occurredAt: input.occurredAt,
+        description: input.description,
+      );
+      if (!mounted) return;
+      _showMessage('已添加流水');
+      _refresh();
+    } catch (error) {
+      if (mounted) _showMessage('添加流水失败：$error');
+    }
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
   @override
   Widget build(BuildContext context) {
     final view = widget.session.view;
@@ -106,6 +189,8 @@ class _HomePageState extends State<HomePage>
           TxnsView(
             view: view,
             now: widget.session.now,
+            onSetFlow: _setFlow,
+            onMergeTap: _resolveMerge,
             header: Padding(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
               child: _AssetsCard(view: view),
@@ -120,9 +205,22 @@ class _HomePageState extends State<HomePage>
           ),
         ],
       ),
+      floatingActionButton: FloatingActionButton(
+        onPressed: _addTxn,
+        tooltip: '添加流水',
+        child: const Icon(Icons.add),
+      ),
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
     );
   }
 }
+
+String _flowName(FlowKind flow) => switch (flow) {
+      FlowKind.expense => '支出',
+      FlowKind.income => '收入',
+      FlowKind.excluded => '不计入',
+      _ => flow.name,
+    };
 
 class _AssetsCard extends StatelessWidget {
   const _AssetsCard({required this.view});

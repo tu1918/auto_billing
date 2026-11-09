@@ -1,0 +1,210 @@
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:flowledger/application/session/ledger_session.dart';
+import 'package:flowledger/application/usecases/add_txn.dart';
+import 'package:flowledger/application/usecases/merge_txns.dart';
+import 'package:flowledger/application/usecases/set_txn_flow.dart';
+import 'package:flowledger/core/clock.dart';
+import 'package:flowledger/domain/model/draft.dart';
+import 'package:flowledger/domain/model/ledger_view.dart';
+import 'package:flowledger/domain/model/op.dart';
+import 'package:flowledger/infra/store/memory_store.dart';
+
+final t0 = DateTime(2026, 11, 10, 12);
+
+final class FixedClock implements Clock {
+  @override
+  DateTime now() => t0;
+}
+
+final class SeqIdGen implements IdGen {
+  int _next = 0;
+
+  @override
+  String newId() => 'id-${_next++}';
+}
+
+List<Op> duplicateOps() => [
+      Parsed(
+        id: 'p1',
+        deviceId: 'dev',
+        recordedAt: t0,
+        rawId: 'r1',
+        parserVersion: 1,
+        drafts: [
+          TxnDraft(
+            accountHint: '零钱',
+            occurredAt: DateTime(2026, 11, 9, 10),
+            amountCents: 1200,
+            direction: Direction.outflow,
+            counterparty: '',
+            description: '午饭',
+            externalId: null,
+            status: TxnStatus.ok,
+            flowHint: FlowHint.none,
+            rowIndex: 1,
+          ),
+          TxnDraft(
+            accountHint: '零钱',
+            occurredAt: DateTime(2026, 11, 9, 10, 1),
+            amountCents: 1200,
+            direction: Direction.outflow,
+            counterparty: '',
+            description: '午饭',
+            externalId: null,
+            status: TxnStatus.ok,
+            flowHint: FlowHint.none,
+            rowIndex: 2,
+          ),
+        ],
+        issues: const [],
+      ),
+    ];
+
+Future<LedgerSession> sessionWith(List<Op> ops) async {
+  final store = MemoryStore();
+  await store.append(ops, base: 0);
+  final session = LedgerSession(
+    store: store,
+    clock: FixedClock(),
+    idGen: SeqIdGen(),
+    deviceId: 'dev',
+  );
+  await session.load();
+  return session;
+}
+
+void main() {
+  test('A-01 改状态写一条 flow 字段锁并立即生效', () async {
+    final session = await sessionWith(duplicateOps());
+    final txn = session.view.txns.first;
+
+    await SetTxnFlowUseCase(session: session)(
+      txnId: txn.id,
+      flow: FlowKind.excluded,
+    );
+
+    final lock = session.evidence.decisions.whereType<FieldLocked>().single;
+    expect(lock.txnId, txn.id);
+    expect(lock.field, 'flow');
+    expect(lock.value, 'excluded');
+    expect(
+      session.view.txns.firstWhere((item) => item.id == txn.id).flow,
+      FlowKind.excluded,
+    );
+  });
+
+  test('A-02 只允许支出、收入、不计入', () async {
+    final session = await sessionWith(const []);
+    await expectLater(
+      SetTxnFlowUseCase(session: session)(
+        txnId: 'txn:x:1',
+        flow: FlowKind.transfer,
+      ),
+      throwsArgumentError,
+    );
+  });
+
+  test('A-03 确认合并后只保留一笔', () async {
+    final session = await sessionWith(duplicateOps());
+    final ids = [for (final txn in session.view.txns) txn.id];
+
+    await ConfirmTxnMergeUseCase(session: session)(ids);
+
+    expect(
+      session.evidence.decisions.whereType<TxnMergeConfirmed>(),
+      hasLength(1),
+    );
+    expect(session.view.txns, hasLength(1));
+    expect(
+      session.view.pending.where(
+        (item) => item.kind == PendingKind.mergeCandidate,
+      ),
+      isEmpty,
+    );
+  });
+
+  test('A-04 拒绝合并后保留两笔且不再提示', () async {
+    final session = await sessionWith(duplicateOps());
+    final ids = [for (final txn in session.view.txns) txn.id];
+
+    await RejectTxnMergeUseCase(session: session)(ids);
+
+    expect(
+      session.evidence.decisions.whereType<TxnMergeRejected>(),
+      hasLength(1),
+    );
+    expect(session.view.txns, hasLength(2));
+    expect(
+      session.view.pending.where(
+        (item) => item.kind == PendingKind.mergeCandidate,
+      ),
+      isEmpty,
+    );
+  });
+
+  test('A-05 少于两条流水不能做合并判断', () async {
+    final session = await sessionWith(const []);
+    await expectLater(
+      ConfirmTxnMergeUseCase(session: session)(const ['txn:x:1']),
+      throwsArgumentError,
+    );
+  });
+
+  test('A-06 手动添加流水写入证据并计入视图', () async {
+    final session = await sessionWith(const []);
+
+    await AddTxnUseCase(session: session)(
+      accountHint: '现金',
+      amountCents: 2550,
+      flow: FlowKind.expense,
+      direction: Direction.outflow,
+      occurredAt: DateTime(2026, 11, 9, 18),
+      description: '晚饭',
+    );
+
+    final added = session.evidence.decisions.whereType<TxnAdded>().single;
+    expect(added.accountHint, '现金');
+    expect(added.direction, Direction.outflow);
+    expect(session.view.txns.single.description, '晚饭');
+    expect(session.view.expenseCents(DateTime(2026, 11)), 2550);
+  });
+
+  test('A-07 收入方向由状态决定，不计入保留手选方向', () async {
+    final session = await sessionWith(const []);
+    final add = AddTxnUseCase(session: session);
+
+    await add(
+      accountHint: '现金',
+      amountCents: 1000,
+      flow: FlowKind.income,
+      direction: Direction.outflow,
+      occurredAt: DateTime(2026, 11, 9, 18),
+    );
+    await add(
+      accountHint: '现金',
+      amountCents: 2000,
+      flow: FlowKind.excluded,
+      direction: Direction.inflow,
+      occurredAt: DateTime(2026, 11, 9, 19),
+    );
+
+    final added = session.evidence.decisions.whereType<TxnAdded>().toList();
+    expect(added[0].direction, Direction.inflow);
+    expect(added[1].direction, Direction.inflow);
+  });
+
+  test('A-08 金额必须大于 0', () async {
+    final session = await sessionWith(const []);
+    await expectLater(
+      AddTxnUseCase(session: session)(
+        accountHint: '现金',
+        amountCents: 0,
+        flow: FlowKind.expense,
+        direction: Direction.outflow,
+        occurredAt: t0,
+      ),
+      throwsArgumentError,
+    );
+  });
+}

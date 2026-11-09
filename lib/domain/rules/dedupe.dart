@@ -31,6 +31,14 @@ final class MergeOutcome {
   final Map<String, String> survivorOf;
 }
 
+/// 用户对一组流水是否为同一笔的判断。按到达顺序排列，后到的决定覆盖先到的。
+final class MergeDecision {
+  const MergeDecision({required this.txnIds, required this.merged});
+
+  final List<String> txnIds;
+  final bool merged;
+}
+
 int _byTimeThenId(Txn a, Txn b) {
   final byTime = a.occurredAt.compareTo(b.occurredAt);
   return byTime != 0 ? byTime : a.id.compareTo(b.id);
@@ -42,18 +50,42 @@ int _byTimeThenId(Txn a, Txn b) {
 /// 无法自动合并的组原样保留，并产出一条
 /// [PendingKind.mergeCandidate] 待确认项；账单同一行拆出的转账两条腿除外，
 /// 它们原样保留但不报待确认。
+///
+/// [decisions] 是用户对疑似同一笔的判断：确认合并的组直接合并（成员必须
+/// 账户、金额、方向一致），拒绝的组原样保留且不再提示。
 MergeOutcome mergeTxns(
   List<Txn> txns, {
   DerivationConfig config = const DerivationConfig(),
   Map<String, DraftProvenance> provenance = const {},
+  List<MergeDecision> decisions = const [],
 }) {
   final kept = <Txn>[];
   final pending = <PendingItem>[];
   final survivorOf = <String, String>{};
 
   for (final group in groupTxns(txns, window: config.mergeWindow)) {
+    final decision = _decisionFor(group.members, decisions);
+    if (decision != null && !decision.merged) {
+      kept.addAll(group.members);
+      continue;
+    }
+
     final ambiguous =
         group.ambiguous || _hasCounterpartyConflict(group.members, provenance);
+    if (decision?.merged ?? false) {
+      // 成员账户/金额/方向互相矛盾时合并会丢掉一条真实证据，退回原样；
+      // 用户已经做过判断，不再重复提示。
+      if (_sameMoney(group.members)) {
+        final merged = _mergeGroup(group.members, provenance);
+        for (final member in group.members) {
+          survivorOf[member.id] = merged.id;
+        }
+        kept.add(merged);
+      } else {
+        kept.addAll(group.members);
+      }
+      continue;
+    }
     if (ambiguous) {
       // 账单里同一行的转账两条腿共用单号与原文，是刻意的两条记录，
       // 等转账配对处理，不该每次派生都报一条待确认。
@@ -79,6 +111,29 @@ MergeOutcome mergeTxns(
 
   kept.sort(_byTimeThenId);
   return MergeOutcome(txns: kept, pending: pending, survivorOf: survivorOf);
+}
+
+MergeDecision? _decisionFor(
+  List<Txn> members,
+  List<MergeDecision> decisions,
+) {
+  for (final decision in decisions.reversed) {
+    if (members.any((member) => decision.txnIds.contains(member.id))) {
+      return decision;
+    }
+  }
+  return null;
+}
+
+/// 合并要求成员确实可能是同一笔钱：同账户、同金额、同方向。
+bool _sameMoney(List<Txn> members) {
+  final first = members.first;
+  return members.every(
+    (member) =>
+        member.accountId == first.accountId &&
+        member.amountCents == first.amountCents &&
+        member.direction == first.direction,
+  );
 }
 
 /// 同一条原文记录里带同一个单号的两条流水，是账单刻意拆出的转账两条腿。
