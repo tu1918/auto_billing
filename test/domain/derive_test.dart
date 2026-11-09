@@ -90,4 +90,100 @@ void main() {
     expect(first, second);
     expect(first, 'txn:r1:0');
   });
+
+  test('D-05 同源等额流水不塌缩，留下疑似同一笔', () {
+    final view = derive(
+      evidenceWith([
+        draft(amount: 1200, row: 0),
+        draft(amount: 1200, at: t.add(const Duration(minutes: 1)), row: 1),
+      ]),
+    );
+    expect(view.txns, hasLength(2));
+    final pending = view.pending
+        .where((item) => item.kind == PendingKind.mergeCandidate)
+        .toList();
+    expect(pending, hasLength(1));
+    expect(
+      pending.single.candidateTxnIds,
+      containsAll(<String>['txn:r1:0', 'txn:r1:1']),
+    );
+  });
+
+  test('D-06 合并取页面显式的时间与商户', () {
+    final pageAt = t.add(const Duration(minutes: 1));
+    final view = derive(
+      fold([
+        RawCaptured(
+          id: 'raw-notify',
+          deviceId: 'dev',
+          recordedAt: t,
+          source: CaptureKind.wechatNotify,
+          payload: '',
+          occurredAt: t,
+          meta: const {},
+        ),
+        Parsed(
+          id: 'p-notify',
+          deviceId: 'dev',
+          recordedAt: t,
+          rawId: 'raw-notify',
+          parserVersion: 1,
+          drafts: [
+            TxnDraft(
+              accountHint: '零钱',
+              occurredAt: t,
+              amountCents: 1200,
+              direction: Direction.outflow,
+              counterparty: '',
+              description: '微信支付',
+              externalId: null,
+              status: TxnStatus.ok,
+              flowHint: FlowHint.none,
+              rowIndex: 0,
+            ),
+          ],
+          issues: const [],
+        ),
+        RawCaptured(
+          id: 'raw-page',
+          deviceId: 'dev',
+          recordedAt: pageAt,
+          source: CaptureKind.wechatPage,
+          payload: '',
+          occurredAt: pageAt,
+          meta: const {},
+        ),
+        Parsed(
+          id: 'p-page',
+          deviceId: 'dev',
+          recordedAt: pageAt,
+          rawId: 'raw-page',
+          parserVersion: 1,
+          drafts: [
+            TxnDraft(
+              accountHint: '零钱',
+              occurredAt: pageAt,
+              amountCents: 1200,
+              direction: Direction.outflow,
+              counterparty: '咖啡店',
+              description: '微信支付页面',
+              externalId: null,
+              status: TxnStatus.ok,
+              flowHint: FlowHint.none,
+              rowIndex: 0,
+              timeExplicit: true,
+              counterpartyExplicit: true,
+            ),
+          ],
+          issues: const [],
+        ),
+      ]),
+    );
+
+    expect(view.txns, hasLength(1));
+    expect(view.txns.single.id, 'txn:raw-notify:0');
+    expect(view.txns.single.occurredAt, pageAt);
+    expect(view.txns.single.counterparty, '咖啡店');
+    expect(view.txns.single.sources, {TxnSource.notify, TxnSource.page});
+  });
 }

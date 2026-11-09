@@ -15,6 +15,8 @@ Txn txn({
   String? externalId,
   String counterparty = '',
   String description = '',
+  TxnStatus status = TxnStatus.ok,
+  Set<TxnPlatform> platforms = const {},
 }) =>
     Txn(
       id: id,
@@ -25,18 +27,18 @@ Txn txn({
       counterparty: counterparty,
       description: description,
       externalId: externalId,
-      status: TxnStatus.ok,
+      status: status,
       flow: FlowKind.expense,
       sources: {source},
+      platforms: platforms,
       groupId: null,
       rawId: 'r',
       rowIndex: 0,
     );
 
 void main() {
-  test('U-01 通知与账单同笔合并，账单为准', () {
+  test('U-01 通知与账单同笔合并，来源并集', () {
     final merged = mergeTxns([
-      txn(id: 'n1', amount: 1200, at: t0, source: TxnSource.notify),
       txn(
         id: 'c1',
         amount: 1200,
@@ -45,9 +47,10 @@ void main() {
         externalId: '4200001234567890',
         counterparty: '便利店',
       ),
+      txn(id: 'n1', amount: 1200, at: t0, source: TxnSource.notify),
     ]);
     expect(merged.txns, hasLength(1));
-    expect(merged.txns.single.id, 'c1');
+    expect(merged.txns.single.id, 'n1');
     expect(merged.txns.single.externalId, '4200001234567890');
     expect(merged.txns.single.sources, {TxnSource.csv, TxnSource.notify});
   });
@@ -88,8 +91,18 @@ void main() {
 
   test('U-05 方向相反不合并', () {
     final merged = mergeTxns([
-      txn(id: 'n1', amount: 1200, direction: Direction.outflow, source: TxnSource.notify),
-      txn(id: 'c1', amount: 1200, direction: Direction.inflow, source: TxnSource.csv),
+      txn(
+        id: 'n1',
+        amount: 1200,
+        direction: Direction.outflow,
+        source: TxnSource.notify,
+      ),
+      txn(
+        id: 'c1',
+        amount: 1200,
+        direction: Direction.inflow,
+        source: TxnSource.csv,
+      ),
     ]);
     expect(merged.txns, hasLength(2));
   });
@@ -106,7 +119,227 @@ void main() {
     ]);
 
     expect(merged.txns, hasLength(1));
-    expect(merged.txns.single.id, 'wx1');
+    expect(merged.txns.single.id, 'jd1');
     expect(merged.txns.single.sources, {TxnSource.csv, TxnSource.marketplace});
+  });
+
+  test('U-20 页面 + 通知合并为一笔，来源并集', () {
+    final outcome = mergeTxns([
+      txn(id: 'page-1', amount: 1200, at: t0, source: TxnSource.page),
+      txn(id: 'notify-1', amount: 1200, at: t0, source: TxnSource.notify),
+    ]);
+    expect(outcome.txns, hasLength(1));
+    expect(outcome.txns.single.sources, {TxnSource.page, TxnSource.notify});
+    expect(outcome.pending, isEmpty);
+  });
+
+  test('U-21 页面 + 通知 + 短信合并为一笔', () {
+    final outcome = mergeTxns([
+      txn(id: 'page-1', amount: 1200, at: t0, source: TxnSource.page),
+      txn(
+        id: 'notify-1',
+        amount: 1200,
+        at: t0.add(const Duration(minutes: 1)),
+        source: TxnSource.notify,
+      ),
+      txn(
+        id: 'sms-1',
+        amount: 1200,
+        at: t0.add(const Duration(minutes: 2)),
+        source: TxnSource.sms,
+      ),
+    ]);
+    expect(outcome.txns, hasLength(1));
+    expect(outcome.txns.single.sources, {
+      TxnSource.page,
+      TxnSource.notify,
+      TxnSource.sms,
+    });
+    expect(outcome.pending, isEmpty);
+  });
+
+  test('U-22 两条通知 + 一条页面同额不塌缩', () {
+    final outcome = mergeTxns([
+      txn(id: 'notify-1', amount: 1200, at: t0, source: TxnSource.notify),
+      txn(
+        id: 'notify-2',
+        amount: 1200,
+        at: t0.add(const Duration(minutes: 1)),
+        source: TxnSource.notify,
+      ),
+      txn(
+        id: 'page-1',
+        amount: 1200,
+        at: t0.add(const Duration(minutes: 2)),
+        source: TxnSource.page,
+      ),
+    ]);
+    expect(outcome.txns, hasLength(3));
+    expect(outcome.pending, hasLength(1));
+    final pending = outcome.pending.single;
+    expect(pending.kind, PendingKind.mergeCandidate);
+    expect(
+      pending.candidateTxnIds,
+      containsAll(<String>['notify-1', 'notify-2', 'page-1']),
+    );
+  });
+
+  test('U-23 显式商户冲突不合并', () {
+    final outcome = mergeTxns(
+      [
+        txn(
+          id: 'page-1',
+          amount: 1200,
+          at: t0,
+          source: TxnSource.page,
+          counterparty: '便利店',
+        ),
+        txn(
+          id: 'notify-1',
+          amount: 1200,
+          at: t0.add(const Duration(minutes: 1)),
+          source: TxnSource.notify,
+          counterparty: '咖啡店',
+        ),
+      ],
+      provenance: const {
+        'page-1': DraftProvenance(
+          timeExplicit: true,
+          counterpartyExplicit: true,
+        ),
+        'notify-1': DraftProvenance(
+          timeExplicit: true,
+          counterpartyExplicit: true,
+        ),
+      },
+    );
+    expect(outcome.txns, hasLength(2));
+    expect(outcome.pending, hasLength(1));
+    expect(outcome.pending.single.kind, PendingKind.mergeCandidate);
+  });
+
+  test('U-24 强键跨窗口合并', () {
+    final outcome = mergeTxns([
+      txn(
+        id: 'n1',
+        amount: 1200,
+        at: t0,
+        source: TxnSource.notify,
+        externalId: 'wx-1',
+      ),
+      txn(
+        id: 'c1',
+        amount: 1200,
+        at: t0.add(const Duration(days: 1)),
+        source: TxnSource.csv,
+        externalId: 'wx-1',
+      ),
+    ]);
+    expect(outcome.txns, hasLength(1));
+    expect(outcome.pending, isEmpty);
+  });
+
+  test('U-25 来源顺序不影响结果', () {
+    List<Txn> inputs() => [
+          txn(id: 'notify-1', amount: 1200, at: t0, source: TxnSource.notify),
+          txn(
+            id: 'page-1',
+            amount: 1200,
+            at: t0.add(const Duration(minutes: 2)),
+            source: TxnSource.page,
+          ),
+        ];
+
+    final forward = mergeTxns(inputs());
+    final backward = mergeTxns(inputs().reversed.toList());
+    expect(forward.txns.single.id, 'notify-1');
+    expect(backward.txns.single.id, forward.txns.single.id);
+    expect(backward.txns.single.sources, forward.txns.single.sources);
+  });
+
+  test('U-26 金额冲突不合并', () {
+    final outcome = mergeTxns([
+      txn(id: 'n1', amount: 1200, source: TxnSource.notify),
+      txn(id: 'p1', amount: 1300, source: TxnSource.page),
+    ]);
+    expect(outcome.txns, hasLength(2));
+    expect(outcome.pending, isEmpty);
+  });
+
+  test('U-27 显式时间优先于推断时间', () {
+    final outcome = mergeTxns(
+      [
+        txn(id: 'notify-1', amount: 1200, at: t0, source: TxnSource.notify),
+        txn(
+          id: 'page-1',
+          amount: 1200,
+          at: t0.add(const Duration(minutes: 2)),
+          source: TxnSource.page,
+          counterparty: '咖啡店',
+        ),
+      ],
+      provenance: const {
+        'page-1': DraftProvenance(
+          timeExplicit: true,
+          counterpartyExplicit: true,
+        ),
+      },
+    );
+    final merged = outcome.txns.single;
+    expect(merged.id, 'notify-1');
+    expect(merged.occurredAt, t0.add(const Duration(minutes: 2)));
+    expect(merged.counterparty, '咖啡店');
+  });
+
+  test('U-28 合并状态、描述、单号按优先顺序取', () {
+    final outcome = mergeTxns([
+      txn(
+        id: 'notify-1',
+        amount: 1200,
+        at: t0,
+        source: TxnSource.notify,
+        platforms: const {TxnPlatform.bank},
+      ),
+      txn(
+        id: 'csv-1',
+        amount: 1200,
+        at: t0.add(const Duration(minutes: 1)),
+        source: TxnSource.csv,
+        description: '咖啡',
+        externalId: 'wx-1',
+        status: TxnStatus.refunded,
+        platforms: const {TxnPlatform.wechat},
+      ),
+    ]);
+    final merged = outcome.txns.single;
+    expect(merged.description, '咖啡');
+    expect(merged.externalId, 'wx-1');
+    expect(merged.status, TxnStatus.refunded);
+    expect(merged.platforms, {TxnPlatform.bank, TxnPlatform.wechat});
+  });
+
+  test('U-29 强键金额冲突标为疑似同一笔', () {
+    final outcome = mergeTxns([
+      txn(
+        id: 'n1',
+        amount: 1200,
+        at: t0,
+        source: TxnSource.notify,
+        externalId: 'wx-1',
+      ),
+      txn(
+        id: 'c1',
+        amount: 1300,
+        at: t0.add(const Duration(days: 1)),
+        source: TxnSource.csv,
+        externalId: 'wx-1',
+      ),
+    ]);
+    expect(outcome.txns, hasLength(2));
+    expect(outcome.pending.single.kind, PendingKind.mergeCandidate);
+    expect(
+      outcome.pending.single.candidateTxnIds,
+      containsAll(<String>['n1', 'c1']),
+    );
   });
 }

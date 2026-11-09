@@ -1,86 +1,128 @@
+import '../derivation_config.dart';
+import '../model/draft.dart';
 import '../model/ledger_view.dart';
+import 'match.dart';
+
+final class DraftProvenance {
+  const DraftProvenance({
+    this.timeExplicit = false,
+    this.counterpartyExplicit = false,
+  });
+
+  final bool timeExplicit;
+  final bool counterpartyExplicit;
+}
 
 final class MergeOutcome {
-  const MergeOutcome(this.txns);
+  const MergeOutcome({required this.txns, required this.pending});
 
   final List<Txn> txns;
+  final List<PendingItem> pending;
 }
 
-int _priorityOfSource(TxnSource source) => switch (source) {
-      TxnSource.csv => 3,
-      TxnSource.sms => 2,
-      TxnSource.pouch => 2,
-      // 京东/美团的订单明细补上了支付渠道账单里看不到的消费；
-      // 支付渠道账单（csv）优先，同一笔钱出现两次时吸收平台明细。
-      TxnSource.marketplace => 2,
-      TxnSource.notify => 1,
-      TxnSource.manual => 0,
-      // 暂时与短信同级，只为让 switch 穷尽；Task 5 会删掉来源优先级。
-      TxnSource.page => 2,
-    };
+int _byTimeThenId(Txn a, Txn b) {
+  final byTime = a.occurredAt.compareTo(b.occurredAt);
+  return byTime != 0 ? byTime : a.id.compareTo(b.id);
+}
 
-int priorityOf(Txn txn) => txn.sources
-    .map(_priorityOfSource)
-    .reduce((a, b) => a > b ? a : b);
-
-Txn _merge(Txn primary, Txn other) => Txn(
-      id: primary.id,
-      accountId: primary.accountId,
-      occurredAt: primary.occurredAt,
-      amountCents: primary.amountCents,
-      direction: primary.direction,
-      counterparty:
-          primary.counterparty.isNotEmpty ? primary.counterparty : other.counterparty,
-      description:
-          primary.description.isNotEmpty ? primary.description : other.description,
-      externalId: primary.externalId ?? other.externalId,
-      status: primary.status,
-      flow: primary.flow,
-      sources: {...primary.sources, ...other.sources},
-      platforms: {...primary.platforms, ...other.platforms},
-      groupId: primary.groupId ?? other.groupId,
-      rawId: primary.rawId,
-      rowIndex: primary.rowIndex,
-    );
-
-/// 同一笔钱可能先由通知到达、后由账单到达。只在**不同来源等级**之间合并：
-/// 两条同等级的流水是两笔交易，不是一笔。
+/// 同一笔钱可能先由通知、短信、页面到达，后由账单补齐。合并只按匹配键
+/// 分组（见 [groupTxns]），再按字段的显式程度取值，来源之间没有优先级。
+///
+/// 无法自动合并的组原样保留，并产出一条
+/// [PendingKind.mergeCandidate] 待确认项。
 MergeOutcome mergeTxns(
   List<Txn> txns, {
-  Duration window = const Duration(minutes: 10),
+  DerivationConfig config = const DerivationConfig(),
+  Map<String, DraftProvenance> provenance = const {},
 }) {
-  final ordered = [...txns]..sort((a, b) {
-      final byPriority = priorityOf(b).compareTo(priorityOf(a));
-      if (byPriority != 0) return byPriority;
-      final byTime = a.occurredAt.compareTo(b.occurredAt);
-      return byTime != 0 ? byTime : a.id.compareTo(b.id);
-    });
-
-  final absorbed = <String>{};
   final kept = <Txn>[];
+  final pending = <PendingItem>[];
 
-  for (var i = 0; i < ordered.length; i++) {
-    if (absorbed.contains(ordered[i].id)) continue;
-    var current = ordered[i];
-    for (var j = i + 1; j < ordered.length; j++) {
-      final candidate = ordered[j];
-      if (absorbed.contains(candidate.id)) continue;
-      if (candidate.accountId != current.accountId) continue;
-      if (candidate.direction != current.direction) continue;
-      if (candidate.amountCents != current.amountCents) continue;
-      if (priorityOf(candidate) >= priorityOf(current)) continue;
-      if (candidate.occurredAt.difference(current.occurredAt).abs() > window) {
-        continue;
-      }
-      absorbed.add(candidate.id);
-      current = _merge(current, candidate);
+  for (final group in groupTxns(txns, window: config.mergeWindow)) {
+    final ambiguous =
+        group.ambiguous || _hasCounterpartyConflict(group.members, provenance);
+    if (ambiguous) {
+      pending.add(
+        PendingItem(
+          kind: PendingKind.mergeCandidate,
+          txnId: group.members.first.id,
+          candidateTxnIds: group.members.map((member) => member.id).toList(),
+          message: '疑似同一笔：${group.members.length} 条同额流水',
+        ),
+      );
+      kept.addAll(group.members);
+      continue;
     }
-    kept.add(current);
+    kept.add(_mergeGroup(group.members, provenance));
   }
 
-  kept.sort((a, b) {
-    final byTime = a.occurredAt.compareTo(b.occurredAt);
-    return byTime != 0 ? byTime : a.id.compareTo(b.id);
-  });
-  return MergeOutcome(kept);
+  kept.sort(_byTimeThenId);
+  return MergeOutcome(txns: kept, pending: pending);
 }
+
+/// 两个成员都显式给出商户且不同，说明它们不是同一笔。
+bool _hasCounterpartyConflict(
+  List<Txn> members,
+  Map<String, DraftProvenance> provenance,
+) {
+  String? seen;
+  for (final member in members) {
+    if (!(provenance[member.id]?.counterpartyExplicit ?? false)) continue;
+    final counterparty = member.counterparty.trim();
+    if (seen == null) {
+      seen = counterparty;
+    } else if (seen != counterparty) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/// 合并一个组。成员已按时间、id 排序，第一条就是 survivor。
+Txn _mergeGroup(List<Txn> members, Map<String, DraftProvenance> provenance) {
+  final survivor = members.first;
+
+  final explicitTimes = [
+    for (final member in members)
+      if (provenance[member.id]?.timeExplicit ?? false) member,
+  ];
+
+  final explicitCounterparties = [
+    for (final member in members)
+      if (provenance[member.id]?.counterpartyExplicit ?? false)
+        member.counterparty,
+  ];
+
+  return Txn(
+    id: survivor.id,
+    accountId: survivor.accountId,
+    occurredAt: (explicitTimes.isEmpty ? members : explicitTimes)
+        .first
+        .occurredAt,
+    amountCents: survivor.amountCents,
+    direction: survivor.direction,
+    counterparty: explicitCounterparties.isNotEmpty
+        ? explicitCounterparties.first
+        : _firstNonEmpty(members.map((member) => member.counterparty)),
+    description: _firstNonEmpty(members.map((member) => member.description)),
+    externalId: _firstNonNull(members.map((member) => member.externalId)),
+    status: members.any((member) => member.status == TxnStatus.refunded)
+        ? TxnStatus.refunded
+        : members.any((member) => member.status == TxnStatus.closed)
+            ? TxnStatus.closed
+            : TxnStatus.ok,
+    flow: survivor.flow,
+    sources: <TxnSource>{for (final member in members) ...member.sources},
+    platforms: <TxnPlatform>{for (final member in members) ...member.platforms},
+    groupId: survivor.groupId,
+    rawId: survivor.rawId,
+    rowIndex: survivor.rowIndex,
+  );
+}
+
+String _firstNonEmpty(Iterable<String> values) =>
+    values.firstWhere((value) => value.isNotEmpty, orElse: () => '');
+
+String? _firstNonNull(Iterable<String?> values) =>
+    values.firstWhere((value) => value != null && value.isNotEmpty,
+        orElse: () => null);

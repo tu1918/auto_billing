@@ -21,6 +21,7 @@ enum PendingKind {
   parseIssue,
   unclaimedAccount,
   unparsedRaw,
+  mergeCandidate,
 }
 
 enum GapKind { noData, balanceMismatch }
@@ -140,11 +141,15 @@ final class PendingItem {
     required this.kind,
     required this.txnId,
     required this.message,
+    this.candidateTxnIds = const [],
   });
 
   final PendingKind kind;
   final String? txnId;
   final String message;
+
+  /// 疑似同一笔的候选流水 id。合并器不替用户决定时，把候选一起交出来。
+  final List<String> candidateTxnIds;
 }
 
 /// 从某个资金位置临时挪到另一个资金位置的钱，以及约定什么时候补回。

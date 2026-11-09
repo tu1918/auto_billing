@@ -242,6 +242,7 @@ LedgerView derive(
 
   final accounts = <String, Account>{};
   final rawTxns = <Txn>[];
+  final provenance = <String, DraftProvenance>{};
 
   /// 账单里的显式标记（如支付宝「不计收支」）优先于关键词推断。
   final explicitFlows = <String, FlowKind>{};
@@ -266,6 +267,10 @@ LedgerView derive(
         );
       });
       final txnId = 'txn:${entry.key}:${draft.rowIndex}';
+      provenance[txnId] = DraftProvenance(
+        timeExplicit: draft.timeExplicit,
+        counterpartyExplicit: draft.counterpartyExplicit,
+      );
       if (draft.flowHint != FlowHint.none) {
         explicitFlows[txnId] = flowKindOf(draft);
       }
@@ -309,7 +314,12 @@ LedgerView derive(
     );
   }
 
-  final merged = mergeTxns(rawTxns, window: config.mergeWindow).txns;
+  final mergeOutcome = mergeTxns(
+    rawTxns,
+    config: config,
+    provenance: provenance,
+  );
+  final merged = mergeOutcome.txns;
   final classified = merged
       .where((txn) => !deleted.contains(txn.id))
       .map((txn) => txn.copyWith(flow: explicitFlows[txn.id] ?? classify(txn)))
@@ -553,6 +563,7 @@ LedgerView derive(
           txnId: null,
           message: '第 ${issue.rowIndex} 行 ${issue.field}：${issue.message}',
         ),
+    ...mergeOutcome.pending,
     ...pairing.pending.where((item) => !rejectedId.contains(item.txnId)),
   ];
 

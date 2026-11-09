@@ -1,0 +1,120 @@
+import '../model/ledger_view.dart';
+
+final class TxnGroup {
+  const TxnGroup({
+    required this.members,
+    required this.ambiguous,
+    this.strongKey,
+  });
+
+  final List<Txn> members;
+  final bool ambiguous;
+  final String? strongKey;
+}
+
+int _byTimeThenId(Txn a, Txn b) {
+  final byTime = a.occurredAt.compareTo(b.occurredAt);
+  return byTime != 0 ? byTime : a.id.compareTo(b.id);
+}
+
+/// 合并只看匹配键，不看来源：通知、短信、页面、账单互为证据，没有谁
+/// 更权威。
+///
+/// 强键：`externalId` 相同的流水必定同一组，不受时间窗限制。同一单号
+/// 的成员金额、方向、账户不一致时整组标为 [TxnGroup.ambiguous]。
+/// 弱键：同账户、同金额、同方向，且与组内锚点（最早一条）的时间差
+/// 不超过 [window]。
+/// 单号按平台命名空间分配：支付宝主账单与小荷包明细会用不同单号记录
+/// 同一笔，所以弱键也允许带单号的流水并入另一组；同一来源在组内出现
+/// 两次则说明是两笔真实的同额交易，标为 [TxnGroup.ambiguous]，不能
+/// 自动合并。
+List<TxnGroup> groupTxns(List<Txn> txns, {required Duration window}) {
+  final ordered = [...txns]..sort(_byTimeThenId);
+
+  final buckets = <_Bucket>[];
+  final byKey = <String, _Bucket>{};
+
+  for (final txn in ordered) {
+    final key = txn.externalId;
+    var target = key == null || key.isEmpty ? null : byKey[key];
+    if (target == null) {
+      target = _firstMatch(buckets, txn, window);
+      if (target == null) {
+        final created = _Bucket();
+        buckets.add(created);
+        target = created;
+      }
+    }
+    target.members.add(txn);
+    if (key != null && key.isNotEmpty) {
+      target.keys.add(key);
+      byKey.putIfAbsent(key, () => target!);
+    }
+  }
+
+  final groups = <TxnGroup>[];
+  for (final bucket in buckets) {
+    final members = bucket.members..sort(_byTimeThenId);
+    groups.add(
+      TxnGroup(
+        members: members,
+        ambiguous: _hasKeyConflict(members) || _hasDuplicateSource(members),
+        strongKey: bucket.keys.length == 1 ? bucket.keys.single : null,
+      ),
+    );
+  }
+  groups.sort((a, b) => _byTimeThenId(a.members.first, b.members.first));
+  return groups;
+}
+
+final class _Bucket {
+  final List<Txn> members = [];
+  final Set<String> keys = {};
+
+  /// members 按时间顺序追加，第一条永远最早。
+  Txn get anchor => members.first;
+}
+
+_Bucket? _firstMatch(List<_Bucket> buckets, Txn txn, Duration window) {
+  for (final bucket in buckets) {
+    final anchor = bucket.anchor;
+    if (txn.accountId != anchor.accountId) continue;
+    if (txn.amountCents != anchor.amountCents) continue;
+    if (txn.direction != anchor.direction) continue;
+    if (txn.occurredAt.difference(anchor.occurredAt).abs() > window) continue;
+    return bucket;
+  }
+  return null;
+}
+
+/// 同一单号的成员必须账户、金额、方向一致；不一致说明证据互相矛盾。
+bool _hasKeyConflict(List<Txn> members) {
+  final firstByKey = <String, Txn>{};
+  for (final member in members) {
+    final key = member.externalId;
+    if (key == null || key.isEmpty) continue;
+    final first = firstByKey[key];
+    if (first == null) {
+      firstByKey[key] = member;
+      continue;
+    }
+    if (member.accountId != first.accountId ||
+        member.amountCents != first.amountCents ||
+        member.direction != first.direction) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool _hasDuplicateSource(List<Txn> members) {
+  final counts = <TxnSource, int>{};
+  for (final member in members) {
+    for (final source in member.sources) {
+      final count = (counts[source] ?? 0) + 1;
+      if (count > 1) return true;
+      counts[source] = count;
+    }
+  }
+  return false;
+}
