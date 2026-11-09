@@ -79,25 +79,63 @@ void main() {
   });
 
   test('P-04 密码页/历史账单页拒绝', () {
+    // 两个页面都有成功词，只有拒绝词能解释为什么没有 draft。
     final password = parsePaymentPage(
       const PaymentPageText(
         packageName: 'com.tencent.mm',
         activity: _wechatActivity,
-        lines: ['请输入支付密码', '¥ 12.00'],
+        lines: ['支付成功', '请输入支付密码', '¥ 12.00'],
       ),
       recordedAt: t0,
     );
     expect(password.drafts, isEmpty);
+    expect(password.issues.single.message, contains('请输入支付密码'));
 
     final history = parsePaymentPage(
       const PaymentPageText(
         packageName: 'com.eg.android.AlipayGphone',
         activity: _alipayActivity,
-        lines: ['全部账单', '¥ 12.00'],
+        lines: ['支付成功', '全部账单', '¥ 12.00'],
       ),
       recordedAt: t0,
     );
     expect(history.drafts, isEmpty);
+    expect(history.issues.single.message, contains('全部账单'));
+  });
+
+  test('P-10 结果页上的「账单详情」「交易详情」入口不影响解析', () {
+    final result = parsePaymentPage(
+      const PaymentPageText(
+        packageName: 'com.tencent.mm',
+        activity: _wechatActivity,
+        lines: [
+          '支付成功',
+          '¥ 12.00',
+          '商户全称：便利店',
+          '账单详情',
+          '交易详情',
+        ],
+      ),
+      recordedAt: t0,
+    );
+
+    expect(result.issues, isEmpty);
+    expect(result.drafts.single.amountCents, 1200);
+  });
+
+  test('P-11 历史/详情 Activity 页拒绝', () {
+    final result = parsePaymentPage(
+      const PaymentPageText(
+        packageName: 'com.tencent.mm',
+        activity: 'com.tencent.mm.plugin.remittance.ui.RemittanceDetailUI',
+        lines: ['支付成功', '¥ 12.00'],
+      ),
+      recordedAt: t0,
+    );
+
+    expect(result.drafts, isEmpty);
+    expect(result.issues.single.field, '页面');
+    expect(result.issues.single.message, contains('历史账单页'));
   });
 
   test('P-05 无交易号仍解析', () {
@@ -137,10 +175,10 @@ void main() {
         packageName: 'com.eg.android.AlipayGphone',
         activity: _alipayActivity,
         lines: [
-          '转账成功',
           '收款到账',
           '收款金额 5.00',
           '付款方 张三',
+          '账单详情',
         ],
       ),
       recordedAt: t0,

@@ -15,6 +15,8 @@ const _successWords = [
   '转账成功',
   '对方已收款',
   '已被接收',
+  '收款到账',
+  '收款成功',
 ];
 
 /// 支付页、密码页、历史账单页都会出现金额，只有结果页才允许记账。
@@ -28,9 +30,14 @@ const _rejectWords = [
   '退款中',
   '待支付',
   '全部账单',
-  '账单详情',
-  '交易详情',
 ];
+
+/// 「账单详情」「交易详情」是结果页上的入口链接，不能当拒绝词。
+/// 历史/详情页改按 Activity 识别。
+final _historyActivity = RegExp(
+  r'detail|orderinfo|billhistory|transactionrecord',
+  caseSensitive: false,
+);
 
 const _amountLabels = [
   '实付款',
@@ -183,6 +190,11 @@ CsvParseResult parsePaymentPage(
   final isAlipay = page.packageName == _alipayPackage;
   if (!isWechat && !isAlipay) {
     return _issue('来源', '不支持的页面来源「${page.packageName}」');
+  }
+
+  // 历史/详情页也会显示金额甚至成功字样，先按 Activity 排除。
+  if (_historyActivity.hasMatch(page.activity)) {
+    return _issue('页面', '不是支付结果页：历史账单页「${page.activity}」');
   }
 
   final lines = [
