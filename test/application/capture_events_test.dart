@@ -47,6 +47,7 @@ final class FakeWatcher implements BillingWatcher {
     required this.parser,
     this.parserVersion = 1,
     this.events = const [],
+    this.failDrains = 0,
   });
 
   @override
@@ -61,6 +62,9 @@ final class FakeWatcher implements BillingWatcher {
   /// 每次 drain 都返回同一批事件，用来验证幂等跳过。
   final List<CapturedEvent> events;
 
+  /// 前 N 次 drain 抛错，用来验证失败来源不影响其他来源、也不会被 ack。
+  int failDrains;
+
   int ackCount = 0;
 
   @override
@@ -68,7 +72,13 @@ final class FakeWatcher implements BillingWatcher {
       WatcherStatus(source: source, running: true, permissionGranted: true);
 
   @override
-  Future<List<CapturedEvent>> drain() async => events;
+  Future<List<CapturedEvent>> drain() async {
+    if (failDrains > 0) {
+      failDrains--;
+      throw StateError('drain 不可用');
+    }
+    return events;
+  }
 
   @override
   Future<void> ack() async => ackCount++;
@@ -263,10 +273,80 @@ void main() {
     expect(parsed.issues.single.field, '采集');
     expect(parsed.issues.single.message, contains('解析器崩了'));
     expect(
-      diagnostics.logs.where((entry) => entry.event == 'capture.parse_failed'),
+      diagnostics.logs.where(
+        (entry) => entry.event == 'capture.watcher_failed',
+      ),
       hasLength(1),
     );
+    expect(
+      diagnostics.logs
+          .singleWhere((entry) => entry.event == 'capture.watcher_failed')
+          .fields!['phase'],
+      'parse',
+    );
     expect(watcher.ackCount, 1);
+  });
+
+  test('C-10 每个来源单独记录 drain 结果，失败来源不影响其他来源', () async {
+    final session = await emptySession();
+    final diagnostics = RecordingDiagnostics();
+    final notify = FakeWatcher(
+      source: TxnSource.notify,
+      parserVersion: notifyParserVersion,
+      parser: parseNotifyEvent,
+      events: [notification()],
+    );
+    final sms = FakeWatcher(
+      source: TxnSource.sms,
+      parserVersion: smsParserVersion,
+      parser: parseSmsEvent,
+      events: [bankSms()],
+      failDrains: 1,
+    );
+    final useCase = CaptureEventsUseCase(
+      session: session,
+      registry: WatcherRegistry([notify, sms], diagnostics: diagnostics),
+      diagnostics: diagnostics,
+    );
+
+    final first = await useCase();
+
+    expect(first.perSource[TxnSource.notify], 1);
+    expect(first.perSource[TxnSource.sms], 0);
+    expect(first.stored, 1);
+    expect(notify.ackCount, 1);
+    expect(sms.ackCount, 0);
+
+    final failed = diagnostics.logs
+        .where((entry) => entry.event == 'capture.watcher_failed')
+        .toList();
+    expect(failed, hasLength(1));
+    expect(failed.single.level, LogLevel.error);
+    expect(failed.single.fields!['source'], 'sms');
+    expect(failed.single.fields!['phase'], 'drain');
+
+    final drained = {
+      for (final entry in diagnostics.logs)
+        if (entry.event == 'capture.watcher_drained')
+          entry.fields!['source'] as String: entry.fields!,
+    };
+    expect(drained.keys, containsAll(['notify', 'sms']));
+    expect(drained['notify']!['received'], 1);
+    expect(drained['notify']!['stored'], 1);
+    expect(drained['notify']!['skipped'], 0);
+    expect(drained['sms']!['received'], 0);
+    expect(drained['sms']!['stored'], 0);
+    expect(drained['sms']!['skipped'], 0);
+
+    // 失败来源没有被 ack，下一次 drain 还能拿到同一批事件。
+    final second = await useCase();
+
+    expect(second.perSource[TxnSource.notify], 1);
+    expect(second.perSource[TxnSource.sms], 1);
+    expect(second.stored, 1);
+    expect(second.skipped, 1);
+    expect(sms.ackCount, 1);
+    expect(session.evidence.raws.keys, containsAll(['raw:e1', 'raw:sms-1']));
   });
 
   test('空队列不写账本也不 ack', () async {

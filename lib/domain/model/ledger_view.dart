@@ -2,8 +2,9 @@ import 'draft.dart';
 
 enum TxnSource { csv, sms, notify, manual, pouch, marketplace, page }
 
-/// 这笔流水来自哪个平台。`TxnSource` 只区分账单/短信/通知，
-/// 分不清微信和支付宝；对账时需要平台标记。
+/// 这笔流水来自哪个平台。`TxnSource` 区分的是证据来源（账单、小荷包明细、
+/// 平台订单、支付页面、通知、短信、手动），分不清微信和支付宝；对账时
+/// 需要平台标记。
 enum TxnPlatform { wechat, alipay, jd, meituan, bank, manual }
 
 enum FlowKind {

@@ -27,8 +27,9 @@ final class WatcherRegistry {
           batches.add(WatchBatch(watcher: watcher, events: events));
         }
       } catch (error, stack) {
-        diagnostics?.log(LogLevel.error, 'capture.watcher_drain_failed', {
+        diagnostics?.log(LogLevel.error, 'capture.watcher_failed', {
           'source': watcher.source.name,
+          'phase': 'drain',
           'error': '$error',
           'stack': '$stack',
         });

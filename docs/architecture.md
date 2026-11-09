@@ -42,7 +42,7 @@
 
 - 实体与值对象：`Account`、`Txn`、`TransferGroup`、`Money`（整数分）、`TxnSource`、`FlowKind`。
 - 规则（纯函数）：去重指纹、多来源合并、转账与理财配对、理财分类、漏笔检测、脱敏。
-- 解析器：CSV / 通知 / 短信 → `TxnDraft`，只依赖字符串。
+- 解析器：CSV / 通知 / 短信 / 支付页面 → `TxnDraft`，只依赖字符串。
 - 折叠：`Evidence fold(List<Op>)`；派生：`LedgerView derive(Evidence, DerivationConfig)`。
 
 禁止：
@@ -66,12 +66,34 @@ abstract interface class LedgerStore {
   Future<void> putSnapshot(SnapshotHeader header, List<int> payload);
 }
 
-abstract interface class CaptureSource {          // 通知 / 短信
-  Future<List<PendingCapture>> drain();           // 拉取未确认的原始事件
-  Future<void> ack(List<CaptureId> ids);          // 确认已落库
-  Stream<CapabilityStatus> status();              // 为什么不工作，要能说清
-  Future<void> start(FilterConfig filter);
+abstract interface class BillingWatcher {          // 通知 / 短信 / 支付页面，一个来源一个实现
+  TxnSource get source;                            // 来源并列，没有优先级
+  int get parserVersion;                           // 写进 Parsed，解析器升级后可重放
+  BillingEventParser get parser;
+  Future<WatcherStatus> status();                  // 这个来源为什么不工作，要能说清
+  Future<List<CapturedEvent>> drain();             // 只拉这个来源的队列
+  Future<void> ack();                              // 确认已落库；没 ack 下次还能拿到
+  Future<void> start();
   Future<void> stop();
+  Future<void> requestPermission();
+}
+
+final class WatcherStatus {                        // 界面与诊断只读这一层
+  final TxnSource source;
+  final bool running;
+  final bool permissionGranted;
+  final int pending;                               // 尚未写入账本的事件数
+  final String? lastError;
+}
+
+abstract interface class DeviceBridge {            // 与采集无关的系统能力
+  Future<bool> saveFile(String path);              // 导出交给系统保存面板
+  Future<DeviceHealthStatus> health();             // 无障碍、电池优化、两项人工确认
+  Future<void> openAccessibilitySettings();
+  Future<void> openBatteryOptimizationSettings();
+  Future<void> openAutoStartSettings();
+  Future<void> confirmAutoStart();
+  Future<void> confirmRecentTaskLocked();
 }
 
 abstract interface class MailboxSource {          // IMAP 收账单
@@ -129,6 +151,10 @@ abstract interface class LedgerQueries {
 
 `ExternalNavigator` 的形状是刻意的：**无障碍导航是多步、可中断、会随对方 App 改版失效的流程**，一个方法一个布尔表达不了「预填成功但用户中途退出」「选择器没找到」。所以步骤是 Dart 侧的数据，Kotlin 侧只做哑执行并逐步回报结果。
 
+采集端口拆成「一个来源一个 `BillingWatcher`」，而不是一个端口管全部来源：每个来源有自己的队列目录、自己的 ack、自己的权限与失败（见 §9）。一轮 drain 的结果是 `WatchBatch`（watcher + 本批事件），汇总给界面的是 `CaptureOverview`。
+
+`WatcherStatus.lastError` 是为了让「这个来源为什么不工作」能显示出来，而不是让界面猜。`DeviceHealthStatus` 里只有无障碍与电池优化是系统状态；自启动与最近任务锁定没有可查询的接口，只记用户点「我已设置 / 我已锁定」的时间。`openAutoStartSettings` 用 `startActivity` + `try/catch` 逐个尝试厂商入口，不用 `resolveActivity` 预判——Android 11 的包可见性会把它过滤成 null，把本来能打开的入口误判掉；`keepalive.open_failed` 记录全部入口都失败的情况。
+
 ### 2.3 Application
 
 - 一个用例一个类，负责编排、事务边界、副作用顺序。
@@ -149,8 +175,18 @@ abstract interface class LedgerQueries {
 ### 2.6 Platform Shell（Kotlin）
 
 - 只做三件事：接收系统事件、把原始字节写进自己的持久表、返回结果。
-- **不做语义判断**（不认识「收入」「转账」），但**允许按 Dart 下发的配置做传输层过滤**：只采集白名单内的包名与发送号码。配置为空即不采集，这是默认值。
-- 采集回调必须毫秒级返回。在通知回调里跑正则匹配是本项目最容易犯的性能错误。
+- **不做语义判断**：不认识「收入」「转账」，不决定账户与收支方向；语义解析全在 Domain。
+- **允许传输层过滤**，只回答「这条事件值不值得入队」，规则按来源各写一套：
+  - 通知：只放行微信（`com.tencent.mm`）与支付宝（`com.eg.android.AlipayGphone`）里带金额和支付关键词的通知。其他通知只记包名与长度，不保存正文。
+  - 短信：只放行看起来像银行通知的短信；其他短信只记脱敏发送方与长度，不保存正文。
+  - 支付页面：见下。
+- **页面采集的传输层过滤**（`PageGate`）。Kotlin 可以按下列条件粗筛页面，但**不判断这笔是收入、支出还是转账，也不判断账户**——那是 Dart 的 `parsePaymentPage` 的事：
+  - 包名只接受微信与支付宝。微信走结果页 Activity 白名单（`UIPageFragmentActivity`、H5 容器，以及 `.wallet.` / `.wxpay.` / `.remittance.` 一类前缀）；支付宝走容器黑名单（聊天、消息、首页、`launcher`），其余 `com.alipay.*` 与 `com.eg.android.AlipayGphone.*` 页面才可能是结果页。
+  - Activity 命中 `detail` / `orderinfo` / `billhistory` / `transactionrecord` 的历史页直接拒绝；「账单详情」「交易详情」是结果页上的入口链接，不算拒绝词。
+  - 必须同时有成功词（`支付成功`、`转账成功`、`收款到账`、`收款成功` 等）与货币证据（`¥` / `元`，或「收款金额 5.00」这种标签加数字）才入队；出现密码、验证码、「确认支付」、「支付失败」、「交易关闭」等词同样拒绝。
+  - 拒绝只写 `capture.page_rejected`（包名、Activity、原因、节点数），不写页面正文：被拒的可能是密码页或别人的聊天页。
+  - 页面渲染是异步的：结果页出现时先读一次，内容变化时读整页，读不到成功词再在几百毫秒内重试几次，不做持续轮询；事件按窗口合并，只保留最后一次页面状态。
+- 采集回调必须毫秒级返回。在通知回调里跑正则匹配是本项目最容易犯的性能错误；页面读取放在后台协程里，通知与短信回调只做字符串粗筛。
 
 ## 3. 核心决策：证据与派生分离
 
@@ -250,7 +286,7 @@ lib/
   domain/
     model/              # Account、Txn、Op、Evidence、LedgerView
     rules/              # dedupe、merge、pairing、classify、gap、mask
-    parser/             # csv/notify/sms 解析器（规则写在代码里）
+    parser/             # csv/notify/sms/payment_page 解析器（规则写在代码里）
     fold.dart  derive.dart
   ports/                # §2.2
   application/
@@ -286,33 +322,43 @@ test/
 - 解析器带 `verified: false` 与列名指纹。列名集合不符时报告「格式已变」，保留原始 CSV，不半途写入。
 - 坏行阈值：日常导入按比例（默认 20%，分母为数据行）；**首次历史回填按绝对条数**（默认 20 条）并要求人工确认——一年账单用比例判会一上来就整批被拒。
 - 阈值判定是 Domain 的策略，落不落库是 Application 的决定。
-- 原始 CSV 保留到该批次报告被用户确认后 7 天，由 `RetentionUseCase` 清理；报告里保留哈希与路径，文件没了也能说清来源。
+- 原始 CSV 保留到该批次报告被用户确认后 7 天，由 `RetentionUseCase` 清理（清理任务尚未接入，见 §17）；报告里保留哈希与路径，文件没了也能说清来源。
 - 由此定死一条：**CSV 的证据是「解析结果 + 文件哈希」，不留全文**。所以解析器升级对通知/短信是重放原文，对 CSV 是重新导入（文件还在保留期内可直接重放，过期需用户重新导出）。这条写清楚，免得实现者以为 CSV 也能凭空重放。
 
 ## 9. 采集链路
 
 ```
-系统事件 ──Kotlin──▶ Kotlin 持久表 ──drain──▶ PendingCapture
+系统事件 ──Kotlin──▶ 每个来源一个队列（capture/<source>/pending.jsonl）
+  ──drain──▶ WatchBatch{watcher, events}
   → LedgerSession.run
-      → 追加 RawCaptured（原样字节 + recordedAt + tzOffset）
-      → 工作 isolate 解析 → 追加 Parsed（或 Parsed{issues}）
-      → ack
+      → 追加 RawCaptured（原文 + 来源 + recordedAt）
+      → 按该来源的解析器解析 → 追加 Parsed（或 Parsed{issues}）
+  → 只 ack 拿到事件的那个来源
 ```
 
 - **端口是拉取加确认，不是内存流。** `NotificationListenerService` 跑在 App 进程里，Flutter engine 可能没起来；流里的事件一死就没。Kotlin 侧只负责落自己的持久表，Dart 拉取、落 op、确认。进程被杀是安全路径，不是边缘情况。
-- **未解析的 `RawCaptured` 是一等状态。** 启动时扫「有 RawCaptured 无对应 Parsed」的记录重试，否则一次后台失败就永久卡在「解析中」。
+- **每个来源独立队列、独立 ack、独立状态。** 通知（`notify`）、短信（`sms`）、支付页面（`page`）各一个 `BillingWatcher`，Kotlin 侧按来源分目录（`capture/notify/`、`capture/sms/`、`capture/page/`）。drain 时把 `pending.jsonl` 原子改名成 `draining.jsonl`，处理中途被杀下一次还能拿到同一批；只 ack 拿到事件的那个来源。一个来源 drain 抛错只影响它自己：其他来源照常入库，失败来源不 ack、下一轮重试。
+- **页面采集只读节点文本。** 无障碍事件把页面上的可见文字按行拼成 payload，meta 带 `package`、`activity`、`windowId`、`orderId`、`truncated`。不截图、不做 OCR、不读输入框内容（页面上有可编辑控件就直接拒绝）。成功页只停留几秒，所以结果页出现时立刻读一次、内容变化时读整页，读不到成功词再短时间重试几次。
+- **一轮结束按来源记数。** `CaptureReport.perSource` 给出每个来源本轮 drain 到的事件数（没事件的来源也在，值为 0，用来区分「这个来源没跑」和「跑了但没有事件」）；`capture.watcher_drained` 按来源记 `received` / `stored` / `skipped`。
+- **诊断事件名**：`capture.watcher_drained`、`capture.watcher_failed`（`phase` 为 `drain` 或 `parse`，带来源、错误与堆栈）、`capture.page_rejected`（Kotlin 侧拒绝页面时只记包名 / Activity / 原因 / 节点数）、`keepalive.open_failed`（系统设置入口全部打不开）。解析抛异常时事件仍照常入库并挂 `ParseIssue`，同时记一条 `capture.watcher_failed`。
+- **未解析的 `RawCaptured` 是一等状态。** 它会在派生结果的「待处理」里列出（`PendingKind.unparsedRaw`），不会因为一次后台失败就静默消失；启动时自动重试解析尚未接入（见 §17）。
 - 原始文本原样保存（含空格、引号），因为解析器会升级，而通知不会再发一次；但受 §10 的保留策略约束。
-- 三种来源共用一条管道，区别只在 `RawEvent.kind` 与对应解析器。
+- 三个来源共用同一套入库与出错策略，区别只在来源、队列与解析器；队列与 ack 是按来源分开的，来源之间没有优先级。
 - 采集可关闭。关闭后账本仍可用，只是校准频率变高。
+- **本里程碑不做页面的截图与 OCR。** 页面路径只消费无障碍节点文本；截图 + 设备端 OCR 需要新增 `OcrEngine` 端口、图片落盘与单独的隐私评审，不在这一版范围内。
 
 ## 10. 隐私与原文保留
 
 这是唯一可能造成真实伤害的地方，必须在入口而不是事后处理。
 
-- **传输层白名单**：只采集配置内的包名（微信、支付宝）与发送号码（银行）。默认空，即不采集。Kotlin 只做字符串匹配，语义仍在 Domain。
+- **传输层过滤在 Kotlin 侧**：通知只放行微信 / 支付宝的支付类通知，短信只放行疑似银行通知，页面只放行支付结果页（§2.6）。规则写在 Kotlin 代码里，不是用户可编辑的配置；没命中的事件只记脱敏元数据，不保存正文。
 - **入库前脱敏**（Domain 纯函数，可测）：验证码、完整卡号、身份证号。原文命中即遮蔽，`raw_event` 不留明文。
-- **保留期**：`raw_event` 原文默认 30 天（覆盖解析器升级窗口），到期只留哈希与解析结果；原始 CSV 7 天（见 §8）。由启动时的 `RetentionUseCase` 执行。
+- **保留期**：`raw_event` 原文默认 30 天（覆盖解析器升级窗口），到期只留哈希与解析结果；原始 CSV 7 天（见 §8）。清理任务（`RetentionUseCase`）尚未接入，在那之前原文会一直留在本机。
+- **支付页面原文与通知、短信同一条保留线**：页面文本也以 `RawCaptured.payload` 入账，默认 30 天，到期只留哈希与解析结果；页面事件不单开一种保留策略。
+- **被拒页面只留元数据**：密码页、历史页、聊天页等在 `PageGate` 就被挡住，只写 `capture.page_rejected`（包名、Activity、原因、节点数），**不写页面正文**；这条元数据随 `capture.log` 进诊断导出，正文不会。
+- **页面采集不截图、不做 OCR**：只读无障碍节点上的可见文字，不读输入框内容；截图与设备端 OCR 明确不在这一版范围内（见 §9）。
 - **凭据不进账本**：IMAP 密码、账单压缩包密码只存 `SecureStore`，不写 `op_log`，不进快照。
+- **保活确认只在本机**：自启动与最近任务锁定的「已确认时间」存在系统偏好设置里，不进账本、不进备份。
 - **导出与删除**：用户可导出全量（含证据），可一键清空；两个操作都必须明确告知后果。
 
 ## 11. 错误模型
@@ -323,7 +369,7 @@ test/
 | 单行解析失败 | 记 `ParseIssue` op，继续处理其余行 |
 | 整批不可信（坏行超阈值） | 不写本批数据，但写 `ImportBatchRecorded{rejected}`，让「被拒」这件事在账本里有痕迹 |
 | 版本冲突（并发写） | `AppendRejected`，用例重试一次后提示 |
-| 外部依赖失败（网盘、IMAP、权限被回收） | 局部降级，界面给原因与修复入口；`CapabilityStatus` 负责说清「为什么不工作」 |
+| 外部依赖失败（网盘、IMAP、权限被回收） | 局部降级，界面给原因与修复入口；`WatcherStatus` 与 `DeviceHealthStatus` 负责说清「为什么不工作」 |
 | 证据损坏（哈希不符、op 无法解释） | 抛异常并停止写入，引导从备份恢复 |
 
 最后一行是硬要求：**账本宁可拒绝服务，也不能悄悄写错。**
@@ -340,9 +386,9 @@ test/
 
 | 要加的东西 | 只改这里 |
 |---|---|
-| 新数据源（云闪付、券商对账单） | 新 `CaptureSource`/`MailboxSource` 实现 + 新解析器 + 注册 |
+| 新数据源（云闪付、券商对账单） | 新 `BillingWatcher` 实现 + 新解析器 + 注册；不改 `CaptureEventsUseCase` |
 | 新账单格式变体 | 新解析器（规则写代码里），fixture 补齐 |
-| iOS 端 | 新 UI + `CaptureSource` 桩（`status()` 返回不支持）+ 组合根换实现 |
+| iOS 端 | 新 UI + `BillingWatcher` 桩（`UnsupportedBillingWatcher`，`status()` 返回不支持）+ 组合根换实现 |
 | 小程序端 | 新 UI + `RemoteVault` 换成 HTTP 实现（服务端只存密文） |
 | 新同步方式 | 新 `RemoteVault` 实现 |
 
@@ -367,6 +413,9 @@ test/
 - **短信没有年份**：`MM-DD HH:mm`，解析时用 `RawCaptured.recordedAt` 推断年份（若推得的日期晚于 `recordedAt` 则回退一年）。所以 `recordedAt` 是 op 的必备字段，不是可选。
 - **`transfer_group` 不变量**：组内至少两条、方向相反、金额相等、时间差在窗内。不满足的组降级为独立流水并标记，否则「组内不计收支」会静默吞掉一笔真实支出。
 - **作废与退款**：账单里的「已退款 / 交易关闭」是证据，不是过滤条件。原笔保留，状态按账单更新，退款本身作为一条流水进账；派生层负责让二者抵消。
+- **合并只看匹配键，不看来源。** 通知、短信、页面、账单互为证据，来源并列，没有谁更权威，Domain 里没有来源优先级。强键：同一 `externalId` 必定同一组，不受时间窗限制；同一单号的成员账户、金额或方向不一致时整组标「待确认」。弱键：同账户、同金额、同方向，且与组内最早一条的时间差在合并窗内。同一来源在同一组里出现两次，说明是两笔真实的同额交易，不自动合并，产出「疑似同一笔」待确认项。
+- **字段冲突看显式程度，不按来源挑。** 合并组里的时间、商户、描述取「显式给出」的那个（页面或账单里写明的字段）；两条都显式且商户不同，就不合并、标「疑似同一笔」。
+- **跨单号自动合并只有「账单 + 小荷包明细」这一组**：支付宝主账单与它的小荷包明细会用不同单号记录同一笔。其他来源组合单号不同就各自成组（例如京东订单号与微信账单交易号）；`csv + marketplace` 的跨单号合并留给 2026-11-08 的支付路径模型（订单 → 支付 → 腿），现在不做。
 - **账户合并**：待认领队列里必然出现「工商银行储蓄卡(1234)」与「工行(1234)」是同一张卡。`AccountMerged(from, into)` 是证据；派生层做 id 重映射，`user_locked` 跟随逻辑实体而非物理 id，合并后锁不丢。
 - **待认领账户默认不计入资产**，认领时要求确认期初余额（可为 0），避免总资产在认领前后跳变。
 - **资产口径**：资产合计 = 已认领的现金、银行卡、理财、小荷包、京东余额、美团余额账户余额之和；花呗、信用卡、京东白条、美团月付是负债，不计入。理财余额是「校准额 + 之后的流水（含收益）」，不是市值。期初余额带时刻，认领之前的流水已在期初里，不重复计入。
@@ -384,11 +433,14 @@ test/
 
 ## 17. 启动顺序（组合根）
 
-1. 打开数据库，校验 `snapshot` 与 `op_log`（§6）。
-2. 装配端口实现，构造 `LedgerSession`，加载证据，派生视图。
-3. 跑 `RetentionUseCase`、扫描未解析的 `RawCaptured`。
-4. 启动 `Scheduler`（收信、漏笔检测、解析重试）。
-5. 若采集权限缺失，界面给 `CapabilityStatus` 与修复入口，不静默失败。
+当前实现（`lib/app/bootstrap.dart`）：
+
+1. 打开仓储，`LedgerSession.load()` 重放 `op_log` 并派生视图（§6 的启动校验：快照与证据哈希校验尚未接入，目前每次启动全量重放）。
+2. 装配端口实现：`FileDiagnostics`、`FileStore`、IMAP 收信、`FlutterSecureStore`、`DeviceBridge`（Android 走通道，其他平台用 `UnsupportedDeviceBridge`）。
+3. 注册采集来源：`notify`、`sms`、`page` 各一个 `BillingWatcher`，装进 `WatcherRegistry`，再交给 `CaptureEventsUseCase` 与 `CaptureRunner`。通知监听、短信广播与无障碍服务由系统拉起，通道上的 `start()` / `stop()` 只是显式开关。
+4. 首页出现时 `CaptureRunner.start()` 开始轮询（每 20 秒一次；停留在设置页时从后台切回来会立即补一次）。设置页按来源读 `WatcherStatus`：每个来源一行「已开启 / 未开启」与待写入条数，页面来源的权限就是无障碍服务是否启用。缺权限时那一行给「去开启」，并写清是哪个系统设置，不静默失败。
+5. 保活卡另行读 `DeviceHealthStatus`：无障碍与电池优化直接读系统状态；自启动与最近任务锁定只能记用户确认的时间（`openAutoStartSettings` 逐个尝试厂商入口，`keepalive.open_failed` 记录全部失败）。
+6. 尚未接入：原文保留期清理（`RetentionUseCase`）、未解析 `RawCaptured` 的自动重试解析、`Scheduler`（收信 / 漏笔检测 / 提醒）。未解析记录目前以「待处理」显示在派生结果里。
 
 ## 18. 评审关注点
 

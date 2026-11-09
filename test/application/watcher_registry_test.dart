@@ -132,9 +132,15 @@ void main() {
     expect(sms.drainCount, 1);
     expect(
       diagnostics.logs.where(
-        (entry) => entry.event == 'capture.watcher_drain_failed',
+        (entry) => entry.event == 'capture.watcher_failed',
       ),
       hasLength(1),
+    );
+    expect(
+      diagnostics.logs
+          .singleWhere((entry) => entry.event == 'capture.watcher_failed')
+          .fields!['phase'],
+      'drain',
     );
   });
 

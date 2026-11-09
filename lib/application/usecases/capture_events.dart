@@ -1,5 +1,6 @@
 import '../../core/money.dart';
 import '../../domain/model/draft.dart';
+import '../../domain/model/ledger_view.dart';
 import '../../domain/model/op.dart';
 import '../../domain/parser/csv_result.dart';
 import '../../ports/billing_watcher.dart';
@@ -14,6 +15,7 @@ final class CaptureReport {
     this.skipped = 0,
     this.drafts = 0,
     this.issues = 0,
+    this.perSource = const {},
   });
 
   /// 本次 drain 拿到的事件数。
@@ -30,7 +32,19 @@ final class CaptureReport {
 
   /// 解析问题数。
   final int issues;
+
+  /// 每个来源本轮 drain 到的事件数。没有事件的来源也在，值为 0，
+  /// 这样界面上能区分「这个来源没跑」和「跑了但没有事件」。
+  final Map<TxnSource, int> perSource;
 }
+
+/// 一条已解析、还没写进账本的采集事件。
+typedef _FreshCapture = ({
+  TxnSource source,
+  CapturedEvent event,
+  CsvParseResult parsed,
+  int parserVersion,
+});
 
 /// 把各来源的采集队列写进账本。每个事件都保留原文，
 /// 解析失败也不丢，问题以 ParseIssue 的形式挂在同一条 raw 上。
@@ -47,7 +61,18 @@ final class CaptureEventsUseCase {
 
   Future<CaptureReport> call() async {
     final batches = await registry.drainAll();
-    if (batches.isEmpty) return const CaptureReport();
+    final perSource = <TxnSource, int>{
+      for (final watcher in registry.all) watcher.source: 0,
+    };
+    for (final batch in batches) {
+      final source = batch.watcher.source;
+      perSource[source] = (perSource[source] ?? 0) + batch.events.length;
+    }
+    if (batches.isEmpty) {
+      return CaptureReport(
+        perSource: Map<TxnSource, int>.unmodifiable(perSource),
+      );
+    }
 
     final received = batches.fold(0, (sum, batch) => sum + batch.events.length);
     diagnostics.log(LogLevel.info, 'capture.drained', {
@@ -55,14 +80,20 @@ final class CaptureEventsUseCase {
       'sources': [for (final batch in batches) batch.watcher.source.name],
     });
 
-    final fresh =
-        <({CapturedEvent event, CsvParseResult parsed, int parserVersion})>[];
+    final fresh = <_FreshCapture>[];
     var skipped = 0;
+    final skippedBySource = <TxnSource, int>{};
     for (final batch in batches) {
+      final source = batch.watcher.source;
       for (final event in batch.events) {
         final rawId = _rawIdOf(event);
         if (session.evidence.raws.containsKey(rawId)) {
           skipped++;
+          skippedBySource.update(
+            source,
+            (value) => value + 1,
+            ifAbsent: () => 1,
+          );
           continue;
         }
 
@@ -70,9 +101,10 @@ final class CaptureEventsUseCase {
         try {
           parsed = batch.watcher.parser(event);
         } catch (error, stack) {
-          diagnostics.log(LogLevel.error, 'capture.parse_failed', {
+          diagnostics.log(LogLevel.error, 'capture.watcher_failed', {
+            'source': source.name,
+            'phase': 'parse',
             'id': event.id,
-            'source': event.kind.name,
             'payload': event.payload,
             'error': '$error',
             'stack': '$stack',
@@ -95,6 +127,7 @@ final class CaptureEventsUseCase {
           'meta': event.meta,
         });
         fresh.add((
+          source: source,
           event: event,
           parsed: parsed,
           parserVersion: batch.watcher.parserVersion,
@@ -105,6 +138,7 @@ final class CaptureEventsUseCase {
     var stored = 0;
     var drafts = 0;
     var issues = 0;
+    final storedBySource = <TxnSource, int>{};
     if (fresh.isNotEmpty) {
       await session.run((tx) async {
         for (final item in fresh) {
@@ -139,9 +173,24 @@ final class CaptureEventsUseCase {
             ),
           );
           stored++;
+          storedBySource.update(
+            item.source,
+            (value) => value + 1,
+            ifAbsent: () => 1,
+          );
           drafts += parsed.drafts.length;
           issues += parsed.issues.length;
         }
+      });
+    }
+
+    for (final watcher in registry.all) {
+      final source = watcher.source;
+      diagnostics.log(LogLevel.info, 'capture.watcher_drained', {
+        'source': source.name,
+        'received': perSource[source] ?? 0,
+        'stored': storedBySource[source] ?? 0,
+        'skipped': skippedBySource[source] ?? 0,
       });
     }
 
@@ -153,6 +202,7 @@ final class CaptureEventsUseCase {
       skipped: skipped,
       drafts: drafts,
       issues: issues,
+      perSource: Map<TxnSource, int>.unmodifiable(perSource),
     );
     diagnostics.log(LogLevel.info, 'capture.applied', {
       'received': report.received,
