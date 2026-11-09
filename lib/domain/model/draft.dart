@@ -28,6 +28,8 @@ enum CaptureKind {
   csvPouch,
   csvJd,
   csvMeituan,
+  wechatPage,
+  alipayPage,
 }
 
 final class TxnDraft {
@@ -42,6 +44,8 @@ final class TxnDraft {
     required this.status,
     required this.flowHint,
     required this.rowIndex,
+    this.timeExplicit = false,
+    this.counterpartyExplicit = false,
   });
 
   final String accountHint;
@@ -57,6 +61,12 @@ final class TxnDraft {
   /// 在源文件中的 1-based 行号，供用户回查。
   final int rowIndex;
 
+  /// 时间来自原文还是采集时刻。只有原文写了时间才算显式。
+  final bool timeExplicit;
+
+  /// 对方是否来自原文的商户/收款方字段，而不是解析器补的占位。
+  final bool counterpartyExplicit;
+
   Map<String, Object?> toJson() => {
         'accountHint': accountHint,
         'occurredAt': occurredAt.toIso8601String(),
@@ -68,6 +78,8 @@ final class TxnDraft {
         'status': status.name,
         'flowHint': flowHint.name,
         'rowIndex': rowIndex,
+        'timeExplicit': timeExplicit,
+        'counterpartyExplicit': counterpartyExplicit,
       };
 
   static TxnDraft fromJson(Map<String, Object?> json) => TxnDraft(
@@ -81,6 +93,8 @@ final class TxnDraft {
         status: TxnStatus.values.byName(json['status']! as String),
         flowHint: FlowHint.values.byName(json['flowHint']! as String),
         rowIndex: json['rowIndex']! as int,
+        timeExplicit: json['timeExplicit'] as bool? ?? false,
+        counterpartyExplicit: json['counterpartyExplicit'] as bool? ?? false,
       );
 }
 

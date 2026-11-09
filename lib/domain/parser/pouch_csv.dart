@@ -150,6 +150,9 @@ CsvParseResult parsePouchCsv(String text) {
         status: TxnStatus.ok,
         flowHint: _flowHintOf(description),
         rowIndex: rowNumber,
+        timeExplicit: true,
+        // 小荷包明细没有对方字段。
+        counterpartyExplicit: false,
       ),
     );
   }

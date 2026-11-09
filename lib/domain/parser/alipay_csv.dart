@@ -131,6 +131,8 @@ CsvParseResult parseAlipayCsv(String text) {
         status: status,
         flowHint: _flowHintOf(description, directionText),
         rowIndex: rowNumber,
+        timeExplicit: true,
+        counterpartyExplicit: fields[partyAt].trim().isNotEmpty,
       ),
     );
   }

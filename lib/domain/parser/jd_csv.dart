@@ -144,6 +144,8 @@ CsvParseResult parseJdCsv(String text) {
           status: status,
           flowHint: FlowHint.transfer,
           rowIndex: rowNumber,
+          timeExplicit: true,
+          counterpartyExplicit: counterparty.trim().isNotEmpty,
         ),
       );
       drafts.add(
@@ -159,6 +161,8 @@ CsvParseResult parseJdCsv(String text) {
           flowHint: FlowHint.transfer,
           // 同一行的第二腿用不同 rowIndex，避免 txn id 相撞。
           rowIndex: rowNumber + 1000000,
+          timeExplicit: true,
+          counterpartyExplicit: counterparty.trim().isNotEmpty,
         ),
       );
       continue;
@@ -176,6 +180,8 @@ CsvParseResult parseJdCsv(String text) {
         status: status,
         flowHint: neutral ? FlowHint.transfer : FlowHint.none,
         rowIndex: rowNumber,
+        timeExplicit: true,
+        counterpartyExplicit: counterparty.trim().isNotEmpty,
       ),
     );
   }

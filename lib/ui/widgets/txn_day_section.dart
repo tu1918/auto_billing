@@ -254,6 +254,7 @@ String _sourcesLabel(Set<TxnSource> sources) {
         TxnSource.sms => '短信',
         TxnSource.notify => '通知',
         TxnSource.manual => '手动',
+        TxnSource.page => '页面',
       },
   ]..sort();
   return labels.join('+');

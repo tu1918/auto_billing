@@ -130,6 +130,8 @@ CsvParseResult parseMeituanCsv(String text) {
         status: TxnStatus.ok,
         flowHint: neutral || refund ? FlowHint.transfer : FlowHint.none,
         rowIndex: rowNumber,
+        timeExplicit: true,
+        counterpartyExplicit: title.trim().isNotEmpty,
       ),
     );
   }

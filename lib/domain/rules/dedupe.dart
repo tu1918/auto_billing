@@ -15,6 +15,8 @@ int _priorityOfSource(TxnSource source) => switch (source) {
       TxnSource.marketplace => 2,
       TxnSource.notify => 1,
       TxnSource.manual => 0,
+      // 暂时与短信同级，只为让 switch 穷尽；Task 5 会删掉来源优先级。
+      TxnSource.page => 2,
     };
 
 int priorityOf(Txn txn) => txn.sources

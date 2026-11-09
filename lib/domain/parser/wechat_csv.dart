@@ -123,6 +123,8 @@ CsvParseResult parseWechatCsv(String text) {
             status: status,
             flowHint: FlowHint.transfer,
             rowIndex: rowNumber,
+            timeExplicit: true,
+            counterpartyExplicit: counterparty.trim().isNotEmpty,
           ),
         );
         drafts.add(
@@ -138,6 +140,8 @@ CsvParseResult parseWechatCsv(String text) {
             flowHint: FlowHint.transfer,
             // 同一行的第二腿需要一个不同的 rowIndex，否则 txn id 会撞。
             rowIndex: rowNumber + 1000000,
+            timeExplicit: true,
+            counterpartyExplicit: counterparty.trim().isNotEmpty,
           ),
         );
       } else {
@@ -153,6 +157,8 @@ CsvParseResult parseWechatCsv(String text) {
             status: status,
             flowHint: FlowHint.transfer,
             rowIndex: rowNumber,
+            timeExplicit: true,
+            counterpartyExplicit: counterparty.trim().isNotEmpty,
           ),
         );
       }
@@ -185,6 +191,8 @@ CsvParseResult parseWechatCsv(String text) {
         status: status,
         flowHint: FlowHint.none,
         rowIndex: rowNumber,
+        timeExplicit: true,
+        counterpartyExplicit: counterparty.trim().isNotEmpty,
       ),
     );
   }

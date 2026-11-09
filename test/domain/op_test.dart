@@ -111,4 +111,42 @@ void main() {
     final drafts = parsed['drafts']! as List<Object?>;
     expect((drafts.single! as Map<String, Object?>)['amountCents'], 1200);
   });
+
+  test('P-07 旧 TxnDraft JSON 没有显式性字段时默认 false', () {
+    final legacy = TxnDraft.fromJson(const {
+      'accountHint': '零钱',
+      'occurredAt': '2026-11-05T12:00:00.000',
+      'amountCents': 1200,
+      'direction': 'outflow',
+      'counterparty': '便利店',
+      'description': '矿泉水',
+      'externalId': '4200001234567890',
+      'status': 'ok',
+      'flowHint': 'none',
+      'rowIndex': 14,
+    });
+
+    expect(legacy.timeExplicit, isFalse);
+    expect(legacy.counterpartyExplicit, isFalse);
+
+    final explicit = TxnDraft(
+      accountHint: '零钱',
+      occurredAt: t,
+      amountCents: 1200,
+      direction: Direction.outflow,
+      counterparty: '便利店',
+      description: '矿泉水',
+      externalId: null,
+      status: TxnStatus.ok,
+      flowHint: FlowHint.none,
+      rowIndex: 0,
+      timeExplicit: true,
+      counterpartyExplicit: true,
+    );
+    final roundTrip = TxnDraft.fromJson(explicit.toJson());
+    expect(roundTrip.timeExplicit, isTrue);
+    expect(roundTrip.counterpartyExplicit, isTrue);
+    expect(explicit.toJson()['timeExplicit'], isTrue);
+    expect(explicit.toJson()['counterpartyExplicit'], isTrue);
+  });
 }

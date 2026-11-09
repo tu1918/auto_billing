@@ -84,6 +84,9 @@ CsvParseResult parseNotify(
         status: TxnStatus.ok,
         flowHint: FlowHint.none,
         rowIndex: 0,
+        // 通知不带时间，只有采集时刻；对方字段有原文时才算显式。
+        timeExplicit: false,
+        counterpartyExplicit: peer != null,
       ),
     ],
   );

@@ -92,6 +92,9 @@ CsvParseResult parseBankSms(String payload, {required DateTime recordedAt}) {
         status: TxnStatus.ok,
         flowHint: FlowHint.none,
         rowIndex: 0,
+        // 短信里的「11月06日12:30」是原文时间；没有就只能用采集时刻。
+        timeExplicit: timeMatch != null,
+        counterpartyExplicit: false,
       ),
     ],
     balanceCents: balance,

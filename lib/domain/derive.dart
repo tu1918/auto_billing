@@ -69,7 +69,8 @@ String canonicalAccountHint(String hint, {CaptureKind? source}) {
     return switch (source) {
       CaptureKind.csvAlipay ||
       CaptureKind.csvPouch ||
-      CaptureKind.alipayNotify => '支付宝余额',
+      CaptureKind.alipayNotify ||
+      CaptureKind.alipayPage => '支付宝余额',
       CaptureKind.csvJd => '京东余额',
       CaptureKind.csvMeituan => '美团余额',
       _ => '零钱',
@@ -101,6 +102,7 @@ TxnSource sourceOf(CaptureKind kind) => switch (kind) {
   CaptureKind.csvJd || CaptureKind.csvMeituan => TxnSource.marketplace,
   CaptureKind.bankSms => TxnSource.sms,
   CaptureKind.wechatNotify || CaptureKind.alipayNotify => TxnSource.notify,
+  CaptureKind.wechatPage || CaptureKind.alipayPage => TxnSource.page,
 };
 
 TxnPlatform? platformOf(CaptureKind? kind) => switch (kind) {
@@ -111,6 +113,8 @@ TxnPlatform? platformOf(CaptureKind? kind) => switch (kind) {
   CaptureKind.csvJd => TxnPlatform.jd,
   CaptureKind.csvMeituan => TxnPlatform.meituan,
   CaptureKind.bankSms => TxnPlatform.bank,
+  CaptureKind.wechatPage => TxnPlatform.wechat,
+  CaptureKind.alipayPage => TxnPlatform.alipay,
   null => null,
 };
 
