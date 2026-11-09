@@ -15,6 +15,7 @@ import '../application/usecases/merge_accounts.dart';
 import '../core/clock.dart';
 import '../domain/model/ledger_view.dart';
 import '../domain/parser/notify.dart';
+import '../domain/parser/payment_page.dart';
 import '../domain/parser/sms.dart';
 import '../infra/capture/android_billing_watcher.dart';
 import '../infra/capture/unsupported_billing_watcher.dart';
@@ -90,6 +91,11 @@ Future<BootData> bootstrap() async {
     final registry = WatcherRegistry([
       _watcherFor(TxnSource.notify, notifyParserVersion, parseNotifyEvent),
       _watcherFor(TxnSource.sms, smsParserVersion, parseSmsEvent),
+      _watcherFor(
+        TxnSource.page,
+        paymentPageParserVersion,
+        parsePaymentPageEvent,
+      ),
     ], diagnostics: diagnostics);
     final DeviceBridge device = Platform.isAndroid
         ? AndroidDeviceBridge()

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 无障碍服务在系统设置里的名称与说明：只读支付结果页文字，不读密码、不截图。 -->
+    <string name="accessibility_label">流水账本页面识别</string>
+    <string name="accessibility_description">只读取微信 / 支付宝支付结果页的可见文字，用来把金额记进本机账本；不读取密码或输入框，不截图，不联网。</string>
+</resources>

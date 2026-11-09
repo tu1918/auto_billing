@@ -1,5 +1,8 @@
+import '../../domain/model/draft.dart';
+import '../../domain/model/page_text.dart';
 import '../../domain/parser/csv_result.dart';
 import '../../domain/parser/notify.dart';
+import '../../domain/parser/payment_page.dart';
 import '../../domain/parser/sms.dart';
 import '../../ports/billing_watcher.dart';
 
@@ -9,3 +12,26 @@ CsvParseResult parseNotifyEvent(CapturedEvent event) =>
 
 CsvParseResult parseSmsEvent(CapturedEvent event) =>
     parseBankSms(event.payload, recordedAt: event.occurredAt);
+
+/// 页面来源：Kotlin 只把可见文字按行放进 payload，包名与页面信息在 meta 里。
+CsvParseResult parsePaymentPageEvent(CapturedEvent event) {
+  if (event.kind != CaptureKind.wechatPage &&
+      event.kind != CaptureKind.alipayPage) {
+    return CsvParseResult(
+      issues: [
+        ParseIssue(rowIndex: 0, field: '来源', message: '不支持的来源 ${event.kind.name}'),
+      ],
+    );
+  }
+
+  return parsePaymentPage(
+    PaymentPageText(
+      packageName: event.meta['package'] ?? '',
+      activity: event.meta['activity'] ?? '',
+      lines: event.payload.split('\n'),
+      visitId: event.meta['visitId'],
+      orderId: event.meta['orderId'],
+    ),
+    recordedAt: event.occurredAt,
+  );
+}

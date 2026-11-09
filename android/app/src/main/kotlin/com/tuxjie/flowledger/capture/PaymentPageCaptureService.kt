@@ -1,0 +1,70 @@
+package com.tuxjie.flowledger.capture
+
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.content.Intent
+import android.view.accessibility.AccessibilityEvent
+
+/**
+ * 无障碍服务的系统入口。只转发事件，是否读取页面由 [PageWatcher] 决定；
+ * 不请求按键过滤、不抓屏，服务里没有任何截图或输入路径。
+ */
+class PaymentPageCaptureService : AccessibilityService() {
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        connected = true
+        val info = serviceInfo ?: return
+        info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
+            AccessibilityEvent.TYPE_WINDOWS_CHANGED or
+            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC
+        info.flags = info.flags or
+            AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
+            AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
+        info.notificationTimeout = 0
+        serviceInfo = info
+        CaptureLog.log(this, "info", "capture.page_service_connected")
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        val incoming = event ?: return
+        try {
+            WatcherRegistry.page.onEvent(this, incoming)
+        } catch (error: Exception) {
+            CaptureLog.log(
+                this,
+                "error",
+                "capture.page_event_failed",
+                mapOf("error" to error.message),
+            )
+        }
+    }
+
+    override fun onInterrupt() {
+        CaptureLog.log(this, "warning", "capture.page_service_interrupted")
+    }
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        disconnected()
+        return super.onUnbind(intent)
+    }
+
+    override fun onDestroy() {
+        disconnected()
+        super.onDestroy()
+    }
+
+    private fun disconnected() {
+        if (!connected) return
+        connected = false
+        WatcherRegistry.page.stop(this)
+        CaptureLog.log(this, "warning", "capture.page_service_disconnected")
+    }
+
+    companion object {
+        /** 服务是否已连上；与用户在设置里的开关不是一回事，见 PageWatcher.status。 */
+        @Volatile
+        var connected: Boolean = false
+            private set
+    }
+}

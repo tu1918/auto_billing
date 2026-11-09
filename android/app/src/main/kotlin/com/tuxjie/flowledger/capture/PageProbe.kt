@@ -1,0 +1,133 @@
+package com.tuxjie.flowledger.capture
+
+import android.accessibilityservice.AccessibilityService
+import android.view.accessibility.AccessibilityNodeInfo
+
+/** 一次页面读取的结果。只有文字，没有像素。 */
+final class PageSnapshot(
+    val lines: List<String>,
+    val editable: Boolean,
+    val truncated: Boolean,
+    val packageName: String,
+    val activity: String,
+    val windowId: Int,
+    val nodes: Int,
+)
+
+/**
+ * 从目标窗口的 root 做有界 BFS。预算固定：宁可整页丢弃，
+ * 也不把半棵树的文本放进队列，避免把截断页面解析成错金额。
+ */
+object PageProbe {
+    private const val MAX_NODES = 400
+    private const val MAX_DEPTH = 64
+    private const val MAX_CHARS = 16_000
+    private const val MAX_CHILDREN = 80
+
+    @Suppress("DEPRECATION")
+    fun read(service: AccessibilityService, windowId: Int): PageSnapshot? {
+        val root = rootOf(service, windowId) ?: return null
+        val packageName = root.packageName?.toString().orEmpty()
+        if (packageName.isEmpty()) {
+            root.recycle()
+            return null
+        }
+
+        val activity = PageWindowTracker.activityOf(windowId)
+        val lines = mutableListOf<String>()
+        val queue = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
+        val visited = mutableListOf<AccessibilityNodeInfo>()
+        var chars = 0
+        var nodes = 0
+        var editable = false
+        var truncated = false
+
+        try {
+            queue.addLast(root to 0)
+            visited.add(root)
+            while (queue.isNotEmpty()) {
+                if (nodes >= MAX_NODES) {
+                    truncated = true
+                    break
+                }
+                val (node, depth) = queue.removeFirst()
+                nodes++
+                if (depth > MAX_DEPTH) {
+                    truncated = true
+                    break
+                }
+                if (node.isEditable || node.isPassword) {
+                    editable = true
+                    break
+                }
+
+                if (node.isVisibleToUser) {
+                    for (text in visibleTextsOf(node)) {
+                        if (chars + text.length > MAX_CHARS) {
+                            truncated = true
+                            break
+                        }
+                        lines.add(text)
+                        chars += text.length
+                    }
+                    if (truncated) break
+                }
+
+                val childCount = node.childCount
+                if (childCount > MAX_CHILDREN) {
+                    truncated = true
+                    break
+                }
+                for (index in 0 until childCount) {
+                    if (visited.size >= MAX_NODES) {
+                        truncated = true
+                        break
+                    }
+                    val child = try {
+                        node.getChild(index)
+                    } catch (_: Exception) {
+                        null
+                    } ?: continue
+                    visited.add(child)
+                    queue.addLast(child to depth + 1)
+                }
+                if (truncated) break
+            }
+        } finally {
+            for (node in visited) {
+                try {
+                    node.recycle()
+                } catch (_: Exception) {
+                }
+            }
+        }
+
+        return PageSnapshot(
+            lines = lines,
+            editable = editable,
+            truncated = truncated,
+            packageName = packageName,
+            activity = activity,
+            windowId = windowId,
+            nodes = nodes,
+        )
+    }
+
+    @Suppress("DEPRECATION")
+    private fun rootOf(service: AccessibilityService, windowId: Int): AccessibilityNodeInfo? {
+        service.windows.firstOrNull { window -> window.id == windowId }?.root?.let { return it }
+        val active = service.rootInActiveWindow ?: return null
+        if (active.windowId == windowId) return active
+        active.recycle()
+        return null
+    }
+
+    private fun visibleTextsOf(node: AccessibilityNodeInfo): List<String> {
+        val texts = mutableListOf<String>()
+        val text = node.text?.toString()?.trim().orEmpty()
+        if (text.isNotEmpty()) texts.add(text)
+        val description = node.contentDescription?.toString()?.trim().orEmpty()
+        if (description.isNotEmpty() && description != text) texts.add(description)
+        return texts
+    }
+}
