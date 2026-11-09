@@ -94,6 +94,13 @@ object DeviceHealthBridge {
     }
 
     fun accessibilityEnabled(context: Context): Boolean {
+        // 列表里有本服务不等于服务在跑：无障碍总开关关掉时列表仍然保留。
+        val masterEnabled = Settings.Secure.getInt(
+            context.contentResolver,
+            Settings.Secure.ACCESSIBILITY_ENABLED,
+            0,
+        ) == 1
+        if (!masterEnabled) return false
         val enabled = Settings.Secure.getString(
             context.contentResolver,
             Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,

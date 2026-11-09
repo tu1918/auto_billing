@@ -17,6 +17,7 @@ Txn txn({
   String description = '',
   TxnStatus status = TxnStatus.ok,
   Set<TxnPlatform> platforms = const {},
+  String? rawId,
 }) =>
     Txn(
       id: id,
@@ -32,7 +33,7 @@ Txn txn({
       sources: {source},
       platforms: platforms,
       groupId: null,
-      rawId: 'r',
+      rawId: rawId ?? 'raw:$id',
       rowIndex: 0,
     );
 
@@ -433,5 +434,53 @@ void main() {
     expect(outcome.txns.single.id, 'notify-1');
     expect(outcome.txns.single.description, '便利店');
     expect(outcome.survivorOf, {'notify-1': 'notify-1', 'csv-1': 'notify-1'});
+  });
+
+  test('U-34 同单号的两次页面读取合并为一笔', () {
+    final outcome = mergeTxns([
+      txn(
+        id: 'page-1',
+        amount: 1200,
+        at: t0,
+        source: TxnSource.page,
+        externalId: '4200001234567890',
+      ),
+      txn(
+        id: 'page-2',
+        amount: 1200,
+        at: t0.add(const Duration(seconds: 4)),
+        source: TxnSource.page,
+        externalId: '4200001234567890',
+      ),
+    ]);
+    expect(outcome.txns, hasLength(1));
+    expect(outcome.txns.single.id, 'page-1');
+    expect(outcome.pending, isEmpty);
+  });
+
+  test('U-35 同一行的转账双腿不产生疑似同一笔', () {
+    final outcome = mergeTxns([
+      txn(
+        id: 'csv-1',
+        account: '零钱',
+        amount: 1200,
+        at: t0,
+        source: TxnSource.csv,
+        externalId: '1000000001',
+        rawId: 'raw:batch-wechat',
+      ),
+      txn(
+        id: 'csv-2',
+        account: '零钱通',
+        amount: 1200,
+        direction: Direction.inflow,
+        at: t0,
+        source: TxnSource.csv,
+        externalId: '1000000001',
+        rawId: 'raw:batch-wechat',
+      ),
+    ]);
+    expect(outcome.txns, hasLength(2));
+    expect(outcome.pending, isEmpty);
   });
 }

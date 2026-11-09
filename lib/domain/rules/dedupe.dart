@@ -40,7 +40,8 @@ int _byTimeThenId(Txn a, Txn b) {
 /// 分组（见 [groupTxns]），再按字段的显式程度取值，来源之间没有优先级。
 ///
 /// 无法自动合并的组原样保留，并产出一条
-/// [PendingKind.mergeCandidate] 待确认项。
+/// [PendingKind.mergeCandidate] 待确认项；账单同一行拆出的转账两条腿除外，
+/// 它们原样保留但不报待确认。
 MergeOutcome mergeTxns(
   List<Txn> txns, {
   DerivationConfig config = const DerivationConfig(),
@@ -54,14 +55,18 @@ MergeOutcome mergeTxns(
     final ambiguous =
         group.ambiguous || _hasCounterpartyConflict(group.members, provenance);
     if (ambiguous) {
-      pending.add(
-        PendingItem(
-          kind: PendingKind.mergeCandidate,
-          txnId: group.members.first.id,
-          candidateTxnIds: group.members.map((member) => member.id).toList(),
-          message: '疑似同一笔：${group.members.length} 条同额流水',
-        ),
-      );
+      // 账单里同一行的转账两条腿共用单号与原文，是刻意的两条记录，
+      // 等转账配对处理，不该每次派生都报一条待确认。
+      if (!_isSingleRowLegs(group.members)) {
+        pending.add(
+          PendingItem(
+            kind: PendingKind.mergeCandidate,
+            txnId: group.members.first.id,
+            candidateTxnIds: group.members.map((member) => member.id).toList(),
+            message: '疑似同一笔：${group.members.length} 条同额流水',
+          ),
+        );
+      }
       kept.addAll(group.members);
       continue;
     }
@@ -74,6 +79,18 @@ MergeOutcome mergeTxns(
 
   kept.sort(_byTimeThenId);
   return MergeOutcome(txns: kept, pending: pending, survivorOf: survivorOf);
+}
+
+/// 同一条原文记录里带同一个单号的两条流水，是账单刻意拆出的转账两条腿。
+/// 同一个原始记录下不同单号、或同单号来自不同记录的组合仍要人工确认。
+bool _isSingleRowLegs(List<Txn> members) {
+  if (members.length < 2) return false;
+  final rawId = members.first.rawId;
+  final externalId = members.first.externalId;
+  if (rawId.isEmpty || externalId == null || externalId.isEmpty) return false;
+  return members.every(
+    (member) => member.rawId == rawId && member.externalId == externalId,
+  );
 }
 
 /// 两个成员都显式给出商户且不同，说明它们不是同一笔。

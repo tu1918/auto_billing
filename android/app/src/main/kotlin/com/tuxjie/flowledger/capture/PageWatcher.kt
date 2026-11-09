@@ -64,14 +64,15 @@ object PageWatcher : BillingWatcher {
         PageWindowTracker.onEvent(service, event)
 
         when (event.eventType) {
-            // 结果页首次出现时内容还没渲染完，先读一次；读不到就交给后续内容变化事件。
+            // 结果页首次出现时内容往往还没渲染完，和内容变化事件一样走有界重试：
+            // 有的页面切过来之后才渲染「支付成功」，后续内容变化事件可能只带金额。
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ->
-                requestCheck(service, windowIdOf(service, event), retry = false)
+                requestCheck(service, windowIdOf(service, event))
 
             // 内容变化很频繁，只有事件自带的文本出现成功词时才值得读整棵节点树。
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
                 if (!PageGate.looksRelevant(eventText(event))) return
-                requestCheck(service, windowIdOf(service, event), retry = true)
+                requestCheck(service, windowIdOf(service, event))
             }
 
             else -> Unit
@@ -131,9 +132,9 @@ object PageWatcher : BillingWatcher {
         )
     }
 
-    private fun requestCheck(service: AccessibilityService, windowId: Int, retry: Boolean) {
+    private fun requestCheck(service: AccessibilityService, windowId: Int) {
         if (windowId < 0) return
-        target = Target(service, windowId, retry)
+        target = Target(service, windowId)
         signals.trySend(Unit)
     }
 
@@ -161,9 +162,8 @@ object PageWatcher : BillingWatcher {
 
     private suspend fun checkOnce() {
         val current = target ?: return
-        val attempts = if (current.retry) MAX_ATTEMPTS else 1
         var attempt = 0
-        while (attempt < attempts) {
+        while (attempt < MAX_ATTEMPTS) {
             if (target !== current) return
 
             val snapshot = try {
@@ -183,7 +183,7 @@ object PageWatcher : BillingWatcher {
                 enqueueSnapshot(current.service, snapshot)
                 return
             }
-            if (!current.retry || reason !in retryableReasons || attempt == attempts - 1) {
+            if (reason !in retryableReasons || attempt == MAX_ATTEMPTS - 1) {
                 logRejected(current.service, snapshot, reason)
                 return
             }
@@ -250,8 +250,6 @@ object PageWatcher : BillingWatcher {
     private final class Target(
         val service: AccessibilityService,
         val windowId: Int,
-        /** true：页面还在渲染，允许 6 次重试；false：窗口切换触发的一次性读取。 */
-        val retry: Boolean,
     )
 
     private val ORDER_LABELS = listOf("交易单号", "订单号", "商户单号")

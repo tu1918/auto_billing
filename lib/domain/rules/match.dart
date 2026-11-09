@@ -26,9 +26,12 @@ int _byTimeThenId(Txn a, Txn b) {
 /// 不超过 [window]。无单号的流水可以并进任意组。
 /// 单号只在同一份账单里可比：支付宝主账单与它的小荷包明细会用不同
 /// 单号记录同一笔，只有这两组来源允许跨单号按弱键合并；其他来源组合
-/// 单号不同就各自成组（例如京东订单号与微信账单交易号）。同一来源在
-/// 组内出现两次则说明是两笔真实的同额交易，标为
-/// [TxnGroup.ambiguous]，不能自动合并。
+/// 单号不同就各自成组（例如京东订单号与微信账单交易号）。
+///
+/// 同一个非空单号在组内出现两次、且账户金额方向都一致，就是同一笔付了
+/// 一次却被读了两遍（结果页被重复读取、无障碍服务重绑后重新上报），
+/// 按合并处理。只有没有共享单号的组里同一来源出现两次，才说明是两笔
+/// 真实的同额交易，标为 [TxnGroup.ambiguous]，不能自动合并。
 List<TxnGroup> groupTxns(List<Txn> txns, {required Duration window}) {
   final ordered = [...txns]..sort(_byTimeThenId);
 
@@ -59,7 +62,8 @@ List<TxnGroup> groupTxns(List<Txn> txns, {required Duration window}) {
     groups.add(
       TxnGroup(
         members: members,
-        ambiguous: _hasKeyConflict(members) || _hasDuplicateSource(members),
+        ambiguous: _hasKeyConflict(members) ||
+            (!_sharesExternalId(members) && _hasDuplicateSource(members)),
         strongKey: bucket.keys.length == 1 ? bucket.keys.single : null,
       ),
     );
@@ -124,6 +128,17 @@ bool _hasKeyConflict(List<Txn> members) {
         member.direction != first.direction) {
       return true;
     }
+  }
+  return false;
+}
+
+/// 至少两条流水带同一个非空单号：同一单号就是同一笔付了一次。
+bool _sharesExternalId(List<Txn> members) {
+  final seen = <String>{};
+  for (final member in members) {
+    final key = member.externalId;
+    if (key == null || key.isEmpty) continue;
+    if (!seen.add(key)) return true;
   }
   return false;
 }
