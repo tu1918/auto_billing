@@ -87,9 +87,10 @@ MergeOutcome mergeTxns(
       continue;
     }
     if (ambiguous) {
-      // 账单里同一行的转账两条腿共用单号与原文，是刻意的两条记录，
-      // 等转账配对处理，不该每次派生都报一条待确认。
-      if (!_isSingleRowLegs(group.members)) {
+      // 账单里同一行的转账两条腿共用单号与原文，是刻意的两条记录；
+      // 支付宝主账单与小荷包明细也会用同一个单号各记一侧。它们等着
+      // 转账配对处理，不该每次派生都报一条待确认。
+      if (!_isSingleRowLegs(group.members) && !_isTransferLegs(group.members)) {
         pending.add(
           PendingItem(
             kind: PendingKind.mergeCandidate,
@@ -134,6 +135,20 @@ bool _sameMoney(List<Txn> members) {
         member.amountCents == first.amountCents &&
         member.direction == first.direction,
   );
+}
+
+/// 同一个非空单号、同额、方向相反、账户不同的两条流水，是同一笔转账的
+/// 两侧（例如支付宝主账单记「小荷包-转入」、小荷包明细记入账）。一条流入
+/// 一条流出不可能是同一笔被读了两遍，原样保留，交给转账配对。
+bool _isTransferLegs(List<Txn> members) {
+  if (members.length != 2) return false;
+  final left = members.first;
+  final right = members.last;
+  final key = left.externalId;
+  if (key == null || key.isEmpty || key != right.externalId) return false;
+  return left.amountCents == right.amountCents &&
+      left.direction != right.direction &&
+      left.accountId != right.accountId;
 }
 
 /// 同一条原文记录里带同一个单号的两条流水，是账单刻意拆出的转账两条腿。

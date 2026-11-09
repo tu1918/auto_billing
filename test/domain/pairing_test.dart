@@ -15,6 +15,7 @@ Txn txn({
   required Direction direction,
   required DateTime at,
   String description = '',
+  String? externalId,
 }) =>
     Txn(
       id: id,
@@ -24,7 +25,7 @@ Txn txn({
       direction: direction,
       counterparty: '',
       description: description,
-      externalId: null,
+      externalId: externalId,
       status: TxnStatus.ok,
       flow: FlowKind.expense,
       sources: const {TxnSource.csv},
@@ -224,5 +225,31 @@ void main() {
     expect(view.groups, hasLength(1));
     expect(view.expenseCents(DateTime(2026, 11)), 0);
     expect(view.incomeCents(DateTime(2026, 11)), 0);
+  });
+
+  test('P-13 同单号反向同额直接成组，不看时间窗与关键词', () {
+    final result = pairTransfers([
+      txn(
+        id: 'out-1',
+        account: '支付宝余额',
+        amount: 20000,
+        direction: Direction.outflow,
+        at: t0,
+        externalId: 'T1',
+      ),
+      txn(
+        id: 'in-1',
+        account: '小荷包',
+        amount: 20000,
+        direction: Direction.inflow,
+        at: t0.add(const Duration(days: 2)),
+        externalId: 'T1',
+      ),
+    ], const DerivationConfig());
+
+    expect(result.groups, hasLength(1));
+    expect(result.groups.single.txnIds, ['in-1', 'out-1']);
+    expect(result.groups.single.confidence, 1);
+    expect(result.pending, isEmpty);
   });
 }

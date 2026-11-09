@@ -41,8 +41,38 @@ final class _Candidate {
 }
 
 PairingResult pairTransfers(List<Txn> txns, DerivationConfig config) {
-  final buckets = <int, List<Txn>>{};
+  final groups = <TransferGroup>[];
+  final pending = <PendingItem>[];
+  final used = <String>{};
+
+  /// 同一个非空单号、同额、方向相反、账户不同的两条流水是同一笔资金
+  /// 流转的两侧（例如支付宝主账单的「小荷包-转入」与小荷包明细的入账），
+  /// 单号就是证据，直接成组，不再按分数猜。
+  final byKey = <String, List<Txn>>{};
   for (final txn in txns) {
+    final key = txn.externalId;
+    if (key == null || key.isEmpty) continue;
+    byKey.putIfAbsent(key, () => []).add(txn);
+  }
+  for (final members in byKey.values) {
+    if (members.length != 2) continue;
+    final left = members.first;
+    final right = members.last;
+    if (left.amountCents != right.amountCents) continue;
+    if (left.direction == right.direction) continue;
+    if (left.accountId == right.accountId) continue;
+    final ids = [left.id, right.id]..sort();
+    groups.add(TransferGroup(id: ids.first, txnIds: ids, confidence: 1));
+    used.addAll(ids);
+  }
+
+  final rest = [
+    for (final txn in txns)
+      if (!used.contains(txn.id)) txn,
+  ];
+
+  final buckets = <int, List<Txn>>{};
+  for (final txn in rest) {
     buckets.putIfAbsent(txn.amountCents, () => []).add(txn);
   }
 
@@ -78,10 +108,6 @@ PairingResult pairTransfers(List<Txn> txns, DerivationConfig config) {
     outCount.update(candidate.outflow.id, (v) => v + 1, ifAbsent: () => 1);
     inCount.update(candidate.inflow.id, (v) => v + 1, ifAbsent: () => 1);
   }
-
-  final groups = <TransferGroup>[];
-  final pending = <PendingItem>[];
-  final used = <String>{};
 
   candidates.sort((a, b) => b.score.compareTo(a.score));
 

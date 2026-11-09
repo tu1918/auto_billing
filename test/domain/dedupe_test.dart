@@ -483,4 +483,51 @@ void main() {
     expect(outcome.txns, hasLength(2));
     expect(outcome.pending, isEmpty);
   });
+
+  test('U-36 主账单与小荷包明细的转账两侧不报疑似同一笔', () {
+    final outcome = mergeTxns([
+      txn(
+        id: 'csv-1',
+        account: '支付宝余额',
+        amount: 1200,
+        at: t0,
+        source: TxnSource.csv,
+        externalId: 'T1',
+      ),
+      txn(
+        id: 'pouch-1',
+        account: '小荷包',
+        amount: 1200,
+        direction: Direction.inflow,
+        at: t0,
+        source: TxnSource.pouch,
+        externalId: 'T1',
+      ),
+    ]);
+    expect(outcome.txns, hasLength(2));
+    expect(outcome.pending, isEmpty);
+  });
+
+  test('U-37 同单号同方向不同账户仍要人工确认', () {
+    final outcome = mergeTxns([
+      txn(
+        id: 'csv-1',
+        account: '零钱',
+        amount: 1200,
+        at: t0,
+        source: TxnSource.csv,
+        externalId: 'T1',
+      ),
+      txn(
+        id: 'pouch-1',
+        account: '小荷包',
+        amount: 1200,
+        at: t0,
+        source: TxnSource.pouch,
+        externalId: 'T1',
+      ),
+    ]);
+    expect(outcome.txns, hasLength(2));
+    expect(outcome.pending.single.kind, PendingKind.mergeCandidate);
+  });
 }
