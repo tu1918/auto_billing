@@ -56,6 +56,7 @@ class SmsReceiver : BroadcastReceiver() {
         )
         CaptureStore.enqueue(
             context = context,
+            queue = "sms",
             source = "bankSms",
             payload = body,
             occurredAtMs = occurredAtMs,

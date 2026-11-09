@@ -83,6 +83,7 @@ class NotificationCaptureService : NotificationListenerService() {
         )
         CaptureStore.enqueue(
             context = this,
+            queue = "notify",
             source = source,
             payload = body,
             occurredAtMs = sbn.postTime,

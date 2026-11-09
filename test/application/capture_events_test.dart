@@ -1,11 +1,16 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:flowledger/application/capture/watcher_parsers.dart';
+import 'package:flowledger/application/capture/watcher_registry.dart';
 import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/capture_events.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/domain/model/draft.dart';
+import 'package:flowledger/domain/model/ledger_view.dart';
+import 'package:flowledger/domain/parser/notify.dart';
+import 'package:flowledger/domain/parser/sms.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
-import 'package:flowledger/ports/capture_source.dart';
+import 'package:flowledger/ports/billing_watcher.dart';
 import 'package:flowledger/ports/diagnostics.dart';
 
 final t0 = DateTime(2026, 11, 9, 10, 30);
@@ -36,35 +41,46 @@ final class RecordingDiagnostics implements Diagnostics {
       const FileRef('/tmp/diagnostics.json');
 }
 
-final class FakeCaptureSource implements CaptureSource {
-  FakeCaptureSource(this.batches);
+final class FakeWatcher implements BillingWatcher {
+  FakeWatcher({
+    required this.source,
+    required this.parser,
+    this.parserVersion = 1,
+    this.events = const [],
+  });
 
-  final List<List<CapturedEvent>> batches;
-  int drainCount = 0;
+  @override
+  final TxnSource source;
+
+  @override
+  final int parserVersion;
+
+  @override
+  final BillingEventParser parser;
+
+  /// 每次 drain 都返回同一批事件，用来验证幂等跳过。
+  final List<CapturedEvent> events;
+
   int ackCount = 0;
-  CaptureStatus currentStatus = const CaptureStatus();
 
   @override
-  Future<List<CapturedEvent>> drain() async {
-    drainCount++;
-    if (batches.isEmpty) return const [];
-    return batches.removeAt(0);
-  }
+  Future<WatcherStatus> status() async =>
+      WatcherStatus(source: source, running: true, permissionGranted: true);
 
   @override
-  Future<CaptureStatus> status() async => currentStatus;
+  Future<List<CapturedEvent>> drain() async => events;
 
   @override
   Future<void> ack() async => ackCount++;
 
   @override
-  Future<void> openNotificationSettings() async {}
+  Future<void> start() async {}
 
   @override
-  Future<void> requestSmsPermission() async {}
+  Future<void> stop() async {}
 
   @override
-  Future<bool> saveFile(String path) async => true;
+  Future<void> requestPermission() async {}
 }
 
 Future<LedgerSession> emptySession() async {
@@ -78,6 +94,16 @@ Future<LedgerSession> emptySession() async {
   return session;
 }
 
+CaptureEventsUseCase useCaseWith(
+  LedgerSession session,
+  BillingWatcher watcher,
+  Diagnostics diagnostics,
+) => CaptureEventsUseCase(
+  session: session,
+  registry: WatcherRegistry([watcher]),
+  diagnostics: diagnostics,
+);
+
 CapturedEvent notification({
   String id = 'e1',
   String payload = '微信支付\n支付成功 ¥12.00 收款方: 便利店',
@@ -89,18 +115,25 @@ CapturedEvent notification({
   meta: const {'package': 'com.tencent.mm'},
 );
 
+CapturedEvent bankSms({String id = 'sms-1'}) => CapturedEvent(
+  id: id,
+  kind: CaptureKind.bankSms,
+  payload: '【招商银行】您账户尾号1234于11月09日10:30支出12.00元，余额1000.00元',
+  occurredAt: t0,
+  meta: const {'sender': '95555'},
+);
+
 void main() {
   test('通知事件解析成流水，并保留原文与诊断日志', () async {
     final session = await emptySession();
     final diagnostics = RecordingDiagnostics();
-    final source = FakeCaptureSource([
-      [notification()],
-    ]);
-    final useCase = CaptureEventsUseCase(
-      session: session,
-      source: source,
-      diagnostics: diagnostics,
+    final watcher = FakeWatcher(
+      source: TxnSource.notify,
+      parserVersion: 7,
+      parser: parseNotifyEvent,
+      events: [notification()],
     );
+    final useCase = useCaseWith(session, watcher, diagnostics);
 
     final report = await useCase();
 
@@ -108,7 +141,7 @@ void main() {
     expect(report.stored, 1);
     expect(report.drafts, 1);
     expect(report.issues, 0);
-    expect(source.ackCount, 1);
+    expect(watcher.ackCount, 1);
 
     final raw = session.evidence.raws['raw:e1'];
     expect(raw, isNotNull);
@@ -117,7 +150,8 @@ void main() {
     expect(raw.meta['package'], 'com.tencent.mm');
 
     final parsed = session.evidence.parsedByRaw['raw:e1'];
-    expect(parsed!.drafts, hasLength(1));
+    expect(parsed!.parserVersion, 7);
+    expect(parsed.drafts, hasLength(1));
     expect(session.view.txns.single.amountCents, 1200);
     expect(session.view.txns.single.accountId, 'acct:零钱');
     expect(session.view.txns.single.description, '微信支付通知');
@@ -134,22 +168,13 @@ void main() {
 
   test('银行短信写入余额，供后续对账使用', () async {
     final session = await emptySession();
-    final source = FakeCaptureSource([
-      [
-        CapturedEvent(
-          id: 'sms-1',
-          kind: CaptureKind.bankSms,
-          payload: '【招商银行】您账户尾号1234于11月09日10:30支出12.00元，余额1000.00元',
-          occurredAt: t0,
-          meta: const {'sender': '95555'},
-        ),
-      ],
-    ]);
-    final useCase = CaptureEventsUseCase(
-      session: session,
-      source: source,
-      diagnostics: RecordingDiagnostics(),
+    final watcher = FakeWatcher(
+      source: TxnSource.sms,
+      parserVersion: smsParserVersion,
+      parser: parseSmsEvent,
+      events: [bankSms()],
     );
+    final useCase = useCaseWith(session, watcher, RecordingDiagnostics());
 
     final report = await useCase();
 
@@ -165,15 +190,13 @@ void main() {
 
   test('重复 drain 同一事件时按 raw id 幂等跳过', () async {
     final session = await emptySession();
-    final source = FakeCaptureSource([
-      [notification()],
-      [notification()],
-    ]);
-    final useCase = CaptureEventsUseCase(
-      session: session,
-      source: source,
-      diagnostics: RecordingDiagnostics(),
+    final watcher = FakeWatcher(
+      source: TxnSource.notify,
+      parserVersion: notifyParserVersion,
+      parser: parseNotifyEvent,
+      events: [notification()],
     );
+    final useCase = useCaseWith(session, watcher, RecordingDiagnostics());
 
     final first = await useCase();
     final second = await useCase();
@@ -184,20 +207,19 @@ void main() {
     expect(second.skipped, 1);
     expect(session.evidence.raws, hasLength(1));
     expect(session.view.txns, hasLength(1));
-    expect(source.ackCount, 2);
+    expect(watcher.ackCount, 2);
   });
 
   test('解析失败也保留原文，并把问题挂到同一条 raw 上', () async {
     final session = await emptySession();
-    final source = FakeCaptureSource([
-      [notification(id: 'e-bad', payload: '支付宝\n一条没有金额的通知')],
-    ]);
     final diagnostics = RecordingDiagnostics();
-    final useCase = CaptureEventsUseCase(
-      session: session,
-      source: source,
-      diagnostics: diagnostics,
+    final watcher = FakeWatcher(
+      source: TxnSource.notify,
+      parserVersion: notifyParserVersion,
+      parser: parseNotifyEvent,
+      events: [notification(id: 'e-bad', payload: '支付宝\n一条没有金额的通知')],
     );
+    final useCase = useCaseWith(session, watcher, diagnostics);
 
     final report = await useCase();
 
@@ -220,19 +242,46 @@ void main() {
     );
   });
 
+  test('解析器抛异常时仍写入原文，问题记为采集异常', () async {
+    final session = await emptySession();
+    final diagnostics = RecordingDiagnostics();
+    final watcher = FakeWatcher(
+      source: TxnSource.notify,
+      parserVersion: notifyParserVersion,
+      parser: (_) => throw StateError('解析器崩了'),
+      events: [notification(id: 'e-throw')],
+    );
+    final useCase = useCaseWith(session, watcher, diagnostics);
+
+    final report = await useCase();
+
+    expect(report.stored, 1);
+    expect(report.issues, 1);
+    final raw = session.evidence.raws['raw:e-throw'];
+    expect(raw!.payload, contains('¥12.00'));
+    final parsed = session.evidence.parsedByRaw['raw:e-throw']!;
+    expect(parsed.issues.single.field, '采集');
+    expect(parsed.issues.single.message, contains('解析器崩了'));
+    expect(
+      diagnostics.logs.where((entry) => entry.event == 'capture.parse_failed'),
+      hasLength(1),
+    );
+    expect(watcher.ackCount, 1);
+  });
+
   test('空队列不写账本也不 ack', () async {
     final session = await emptySession();
-    final source = FakeCaptureSource([]);
-    final useCase = CaptureEventsUseCase(
-      session: session,
-      source: source,
-      diagnostics: RecordingDiagnostics(),
+    final watcher = FakeWatcher(
+      source: TxnSource.notify,
+      parser: parseNotifyEvent,
+      events: const [],
     );
+    final useCase = useCaseWith(session, watcher, RecordingDiagnostics());
 
     final report = await useCase();
 
     expect(report.received, 0);
-    expect(source.ackCount, 0);
+    expect(watcher.ackCount, 0);
     expect(session.evidence.raws, isEmpty);
   });
 }

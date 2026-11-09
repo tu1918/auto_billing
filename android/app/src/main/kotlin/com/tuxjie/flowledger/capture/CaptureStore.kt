@@ -6,7 +6,7 @@ import java.io.File
 import java.util.UUID
 
 /**
- * 通知与短信的本地队列。采集回调只做追加，不跑解析；
+ * 按来源分目录的本地队列（capture/<queue>/）。采集回调只做追加，不跑解析；
  * Dart 侧 drain 后解析入库，成功再 ack。
  *
  * pending.jsonl 是新事件；drain 时原子改名为 draining.jsonl，
@@ -20,6 +20,7 @@ object CaptureStore {
 
     fun enqueue(
         context: Context,
+        queue: String,
         source: String,
         payload: String,
         occurredAtMs: Long,
@@ -41,12 +42,13 @@ object CaptureStore {
         }
         synchronized(lock) {
             try {
-                File(directory(context), PENDING).appendText(event.toString() + "\n")
+                File(directory(context, queue), PENDING).appendText(event.toString() + "\n")
                 CaptureLog.log(
                     context,
                     "info",
                     "capture.queued",
                     mapOf(
+                        "queue" to queue,
                         "source" to source,
                         "id" to event.getString("id"),
                         "payloadBytes" to payload.toByteArray(Charsets.UTF_8).size,
@@ -57,15 +59,19 @@ object CaptureStore {
                     context,
                     "error",
                     "capture.enqueue_failed",
-                    mapOf("source" to source, "error" to error.message),
+                    mapOf(
+                        "queue" to queue,
+                        "source" to source,
+                        "error" to error.message,
+                    ),
                 )
             }
         }
     }
 
-    fun drain(context: Context): List<Map<String, Any?>> {
+    fun drain(context: Context, queue: String): List<Map<String, Any?>> {
         synchronized(lock) {
-            val directory = directory(context)
+            val directory = directory(context, queue)
             val pending = File(directory, PENDING)
             val draining = File(directory, DRAINING)
             if (!draining.exists() && pending.exists()) {
@@ -120,8 +126,9 @@ object CaptureStore {
                     "info",
                     "capture.drained",
                     mapOf(
+                        "queue" to queue,
                         "count" to events.size,
-                        "pending" to pendingCount(context),
+                        "pending" to pendingCount(context, queue),
                     ),
                 )
             }
@@ -129,9 +136,9 @@ object CaptureStore {
         }
     }
 
-    fun ack(context: Context) {
+    fun ack(context: Context, queue: String) {
         synchronized(lock) {
-            val file = File(directory(context), DRAINING)
+            val file = File(directory(context, queue), DRAINING)
             if (file.exists() && !file.delete()) {
                 CaptureLog.log(context, "warning", "capture.ack_failed")
             } else {
@@ -140,9 +147,9 @@ object CaptureStore {
         }
     }
 
-    fun pendingCount(context: Context): Int {
+    fun pendingCount(context: Context, queue: String): Int {
         synchronized(lock) {
-            val directory = directory(context)
+            val directory = directory(context, queue)
             return countLines(File(directory, PENDING)) +
                 countLines(File(directory, DRAINING))
         }
@@ -168,6 +175,6 @@ object CaptureStore {
         }
     }
 
-    private fun directory(context: Context): File =
-        File(context.filesDir, DIRECTORY).apply { mkdirs() }
+    private fun directory(context: Context, queue: String): File =
+        File(File(context.filesDir, DIRECTORY), queue).apply { mkdirs() }
 }

@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../../application/capture/capture_runner.dart';
-import '../../ports/capture_source.dart';
+import '../../domain/model/ledger_view.dart';
+import '../../ports/billing_watcher.dart';
 
 /// 采集状态卡：权限入口、待写入数量、立即采集与诊断导出。
-/// 权限没开时默认展开；权限齐全后自动收成一行。
+/// 没有任何来源在运行时默认展开；有来源运行后自动收成一行。
 final class CaptureStatusCard extends StatefulWidget {
   const CaptureStatusCard({
     super.key,
@@ -21,7 +22,7 @@ final class CaptureStatusCard extends StatefulWidget {
 
 class _CaptureStatusCardState extends State<CaptureStatusCard>
     with WidgetsBindingObserver {
-  CaptureStatus? _status;
+  CaptureOverview? _status;
   bool _busy = false;
   bool _expanded = false;
   bool _autoExpanded = false;
@@ -54,9 +55,9 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
       _status = status;
       if (!_autoExpanded) {
         _autoExpanded = true;
-        _expanded = widget.startExpanded || !status.ready;
+        _expanded = widget.startExpanded || !status.anyRunning;
       } else if (!widget.startExpanded &&
-          status.ready &&
+          status.anyRunning &&
           _expanded &&
           !_touched) {
         _expanded = false;
@@ -97,7 +98,7 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
     setState(() => _busy = true);
     try {
       final ref = await widget.runner.exportDiagnostics();
-      final saved = await widget.runner.source.saveFile(ref.path);
+      final saved = await widget.runner.saveFile(ref.path);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(saved ? '诊断日志已导出' : '诊断已生成，但未保存到所选位置')),
@@ -115,9 +116,9 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final status = _status;
-    final notificationsOn = status?.notificationAccess == true;
-    final smsOn = status?.smsPermission == true;
+    final overview = _status;
+    final notificationsOn = _permissionOf(overview, TxnSource.notify);
+    final smsOn = _permissionOf(overview, TxnSource.sms);
 
     return Card(
       child: Column(
@@ -141,14 +142,14 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
                           _summary(
                             notificationsOn,
                             smsOn,
-                            status?.pending ?? 0,
+                            overview?.pending ?? 0,
                           ),
                           style: theme.textTheme.bodySmall,
                         ),
                       ],
                     ),
                   ),
-                  if (!_expanded && !(notificationsOn && smsOn))
+                  if (!_expanded && !(overview?.anyRunning ?? false))
                     TextButton(
                       onPressed: () {
                         setState(() {
@@ -189,8 +190,9 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
                     action: notificationsOn
                         ? null
                         : TextButton(
-                            onPressed:
-                                widget.runner.source.openNotificationSettings,
+                            onPressed: () => _requestPermission(
+                              TxnSource.notify,
+                            ),
                             child: const Text('去开启'),
                           ),
                   ),
@@ -204,8 +206,7 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
                     action: smsOn
                         ? null
                         : TextButton(
-                            onPressed:
-                                widget.runner.source.requestSmsPermission,
+                            onPressed: () => _requestPermission(TxnSource.sms),
                             child: const Text('去授权'),
                           ),
                   ),
@@ -244,6 +245,17 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
         ],
       ),
     );
+  }
+
+  Future<void> _requestPermission(TxnSource source) async {
+    await widget.runner.registry.bySource(source)?.requestPermission();
+  }
+
+  bool _permissionOf(CaptureOverview? overview, TxnSource source) {
+    for (final item in overview?.watchers ?? const <WatcherStatus>[]) {
+      if (item.source == source) return item.permissionGranted;
+    }
+    return false;
   }
 
   String _summary(bool notificationsOn, bool smsOn, int pending) {

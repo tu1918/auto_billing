@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flowledger/app/app.dart';
 import 'package:flowledger/app/bootstrap.dart';
 import 'package:flowledger/application/capture/capture_runner.dart';
+import 'package:flowledger/application/capture/watcher_parsers.dart';
+import 'package:flowledger/application/capture/watcher_registry.dart';
 import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/capture_events.dart';
 import 'package:flowledger/application/usecases/claim_account.dart';
@@ -14,7 +16,11 @@ import 'package:flowledger/application/usecases/mail_settings.dart';
 import 'package:flowledger/application/usecases/merge_accounts.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/core/mail_account.dart';
-import 'package:flowledger/infra/capture/unsupported_capture_source.dart';
+import 'package:flowledger/domain/model/ledger_view.dart';
+import 'package:flowledger/domain/parser/notify.dart';
+import 'package:flowledger/domain/parser/sms.dart';
+import 'package:flowledger/infra/capture/unsupported_billing_watcher.dart';
+import 'package:flowledger/infra/device/unsupported_device_bridge.dart';
 import 'package:flowledger/infra/mail/memory_bill_inbox.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/infra/text/text_decoder.dart';
@@ -86,7 +92,18 @@ Future<BootData> testBootData() async {
   );
   await session.load();
   final diagnostics = FakeDiagnostics();
-  final captureSource = const UnsupportedCaptureSource();
+  final registry = WatcherRegistry([
+    const UnsupportedBillingWatcher(
+      source: TxnSource.notify,
+      parserVersion: notifyParserVersion,
+      parser: parseNotifyEvent,
+    ),
+    const UnsupportedBillingWatcher(
+      source: TxnSource.sms,
+      parserVersion: smsParserVersion,
+      parser: parseSmsEvent,
+    ),
+  ]);
   return BootData(
     session: session,
     dataDirectory: Directory('/tmp/ledger'),
@@ -102,13 +119,14 @@ Future<BootData> testBootData() async {
     claimAccount: ClaimAccountUseCase(session: session),
     mergeAccounts: MergeAccountsUseCase(session: session),
     captureRunner: CaptureRunner(
-      source: captureSource,
+      registry: registry,
       capture: CaptureEventsUseCase(
         session: session,
-        source: captureSource,
+        registry: registry,
         diagnostics: diagnostics,
       ),
       diagnostics: diagnostics,
+      device: const UnsupportedDeviceBridge(),
       interval: const Duration(minutes: 5),
     ),
   );

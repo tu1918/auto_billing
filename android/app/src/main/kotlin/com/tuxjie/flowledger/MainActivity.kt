@@ -11,6 +11,7 @@ import com.tuxjie.flowledger.capture.CaptureStore
 import com.tuxjie.flowledger.capture.NotificationCaptureService
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 
@@ -25,18 +26,32 @@ class MainActivity : FlutterActivity() {
             "flowledger/capture",
         ).setMethodCallHandler { call, result ->
             when (call.method) {
-                "status" -> result.success(status())
-                "drain" -> result.success(CaptureStore.drain(this))
+                "status" -> result.success(status(queueOf(call)))
+                "drain" -> result.success(CaptureStore.drain(this, queueOf(call)))
                 "ack" -> {
-                    CaptureStore.ack(this)
+                    CaptureStore.ack(this, queueOf(call))
                     result.success(null)
                 }
-                "openNotificationSettings" -> {
-                    openNotificationSettings()
+                "requestPermission" -> {
+                    requestPermission(queueOf(call))
                     result.success(null)
                 }
-                "requestSmsPermission" -> {
-                    requestSmsPermission()
+                "start" -> {
+                    CaptureLog.log(
+                        this,
+                        "info",
+                        "capture.start_requested",
+                        mapOf("queue" to queueOf(call)),
+                    )
+                    result.success(null)
+                }
+                "stop" -> {
+                    CaptureLog.log(
+                        this,
+                        "info",
+                        "capture.stop_requested",
+                        mapOf("queue" to queueOf(call)),
+                    )
                     result.success(null)
                 }
                 "saveFile" -> saveFile(call.argument<String>("path"), result)
@@ -45,11 +60,31 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun status(): Map<String, Any> = mapOf(
-        "notificationAccess" to notificationAccessEnabled(),
-        "smsPermission" to smsPermissionGranted(),
-        "pending" to CaptureStore.pendingCount(this),
-    )
+    private fun queueOf(call: MethodCall): String {
+        val queue = call.argument<String>("queue") ?: DEFAULT_QUEUE
+        return if (queue in QUEUES) queue else DEFAULT_QUEUE
+    }
+
+    private fun status(queue: String): Map<String, Any?> {
+        val permissionGranted = when (queue) {
+            "notify" -> notificationAccessEnabled()
+            "sms" -> smsPermissionGranted()
+            else -> false
+        }
+        return mapOf(
+            "running" to permissionGranted,
+            "permissionGranted" to permissionGranted,
+            "pending" to CaptureStore.pendingCount(this, queue),
+        )
+    }
+
+    private fun requestPermission(queue: String) {
+        when (queue) {
+            "notify" -> openNotificationSettings()
+            "sms" -> requestSmsPermission()
+            "page" -> openAccessibilitySettings()
+        }
+    }
 
     private fun smsPermissionGranted(): Boolean =
         checkSelfPermission(Manifest.permission.RECEIVE_SMS) ==
@@ -85,6 +120,21 @@ class MainActivity : FlutterActivity() {
                 )
             } catch (_: Exception) {
             }
+        }
+    }
+
+    private fun openAccessibilitySettings() {
+        val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            startActivity(intent)
+        } catch (error: Exception) {
+            CaptureLog.log(
+                this,
+                "error",
+                "capture.open_accessibility_settings_failed",
+                mapOf("error" to error.message),
+            )
         }
     }
 
@@ -190,5 +240,7 @@ class MainActivity : FlutterActivity() {
     private companion object {
         const val SMS_PERMISSION_REQUEST = 1001
         const val SAVE_FILE_REQUEST = 1002
+        const val DEFAULT_QUEUE = "notify"
+        val QUEUES = setOf("notify", "sms", "page")
     }
 }

@@ -2,10 +2,9 @@ import '../../core/money.dart';
 import '../../domain/model/draft.dart';
 import '../../domain/model/op.dart';
 import '../../domain/parser/csv_result.dart';
-import '../../domain/parser/notify.dart';
-import '../../domain/parser/sms.dart';
-import '../../ports/capture_source.dart';
+import '../../ports/billing_watcher.dart';
 import '../../ports/diagnostics.dart';
+import '../capture/watcher_registry.dart';
 import '../session/ledger_session.dart';
 
 final class CaptureReport {
@@ -33,66 +32,74 @@ final class CaptureReport {
   final int issues;
 }
 
-/// 把通知 / 短信采集队列写进账本。每个事件都保留原文，
+/// 把各来源的采集队列写进账本。每个事件都保留原文，
 /// 解析失败也不丢，问题以 ParseIssue 的形式挂在同一条 raw 上。
 final class CaptureEventsUseCase {
   const CaptureEventsUseCase({
     required this.session,
-    required this.source,
+    required this.registry,
     required this.diagnostics,
   });
 
   final LedgerSession session;
-  final CaptureSource source;
+  final WatcherRegistry registry;
   final Diagnostics diagnostics;
 
   Future<CaptureReport> call() async {
-    final events = await source.drain();
-    if (events.isEmpty) return const CaptureReport();
+    final batches = await registry.drainAll();
+    if (batches.isEmpty) return const CaptureReport();
 
+    final received = batches.fold(0, (sum, batch) => sum + batch.events.length);
     diagnostics.log(LogLevel.info, 'capture.drained', {
-      'count': events.length,
-      'sources': [for (final event in events) event.kind.name],
+      'count': received,
+      'sources': [for (final batch in batches) batch.watcher.source.name],
     });
 
-    final fresh = <({CapturedEvent event, CsvParseResult parsed})>[];
+    final fresh =
+        <({CapturedEvent event, CsvParseResult parsed, int parserVersion})>[];
     var skipped = 0;
-    for (final event in events) {
-      final rawId = _rawIdOf(event);
-      if (session.evidence.raws.containsKey(rawId)) {
-        skipped++;
-        continue;
-      }
+    for (final batch in batches) {
+      for (final event in batch.events) {
+        final rawId = _rawIdOf(event);
+        if (session.evidence.raws.containsKey(rawId)) {
+          skipped++;
+          continue;
+        }
 
-      CsvParseResult parsed;
-      try {
-        parsed = _parse(event);
-      } catch (error, stack) {
-        diagnostics.log(LogLevel.error, 'capture.parse_failed', {
+        CsvParseResult parsed;
+        try {
+          parsed = batch.watcher.parser(event);
+        } catch (error, stack) {
+          diagnostics.log(LogLevel.error, 'capture.parse_failed', {
+            'id': event.id,
+            'source': event.kind.name,
+            'payload': event.payload,
+            'error': '$error',
+            'stack': '$stack',
+          });
+          parsed = CsvParseResult(
+            issues: [
+              ParseIssue(rowIndex: 0, field: '采集', message: '解析异常：$error'),
+            ],
+          );
+        }
+
+        diagnostics.log(LogLevel.info, 'capture.event', {
           'id': event.id,
           'source': event.kind.name,
+          'occurredAt': event.occurredAt.toIso8601String(),
           'payload': event.payload,
-          'error': '$error',
-          'stack': '$stack',
+          'drafts': parsed.drafts.length,
+          'issues': parsed.issues.length,
+          'balanceCents': parsed.balanceCents,
+          'meta': event.meta,
         });
-        parsed = CsvParseResult(
-          issues: [
-            ParseIssue(rowIndex: 0, field: '采集', message: '解析异常：$error'),
-          ],
-        );
+        fresh.add((
+          event: event,
+          parsed: parsed,
+          parserVersion: batch.watcher.parserVersion,
+        ));
       }
-
-      diagnostics.log(LogLevel.info, 'capture.event', {
-        'id': event.id,
-        'source': event.kind.name,
-        'occurredAt': event.occurredAt.toIso8601String(),
-        'payload': event.payload,
-        'drafts': parsed.drafts.length,
-        'issues': parsed.issues.length,
-        'balanceCents': parsed.balanceCents,
-        'meta': event.meta,
-      });
-      fresh.add((event: event, parsed: parsed));
     }
 
     var stored = 0;
@@ -126,7 +133,7 @@ final class CaptureEventsUseCase {
               deviceId: tx.deviceId,
               recordedAt: now,
               rawId: _rawIdOf(event),
-              parserVersion: _parserVersionOf(event.kind),
+              parserVersion: item.parserVersion,
               drafts: parsed.drafts,
               issues: parsed.issues,
             ),
@@ -138,17 +145,10 @@ final class CaptureEventsUseCase {
       });
     }
 
-    try {
-      await source.ack();
-    } catch (error, stack) {
-      diagnostics.log(LogLevel.error, 'capture.ack_failed', {
-        'error': '$error',
-        'stack': '$stack',
-      });
-    }
+    await registry.ackAll(batches);
 
     final report = CaptureReport(
-      received: events.length,
+      received: received,
       stored: stored,
       skipped: skipped,
       drafts: drafts,
@@ -165,33 +165,4 @@ final class CaptureEventsUseCase {
   }
 
   String _rawIdOf(CapturedEvent event) => 'raw:${event.id}';
-
-  CsvParseResult _parse(CapturedEvent event) => switch (event.kind) {
-    CaptureKind.wechatNotify || CaptureKind.alipayNotify => parseNotify(
-      event.kind,
-      event.payload,
-      recordedAt: event.occurredAt,
-    ),
-    CaptureKind.bankSms => parseBankSms(
-      event.payload,
-      recordedAt: event.occurredAt,
-    ),
-    CaptureKind.csvWechat ||
-    CaptureKind.csvAlipay ||
-    CaptureKind.csvPouch ||
-    CaptureKind.csvJd ||
-    CaptureKind.csvMeituan => const CsvParseResult(
-      issues: [ParseIssue(rowIndex: 0, field: '来源', message: 'CSV 不应走实时采集通道')],
-    ),
-  };
-
-  int _parserVersionOf(CaptureKind kind) => switch (kind) {
-    CaptureKind.wechatNotify || CaptureKind.alipayNotify => notifyParserVersion,
-    CaptureKind.bankSms => smsParserVersion,
-    CaptureKind.csvWechat ||
-    CaptureKind.csvAlipay ||
-    CaptureKind.csvPouch ||
-    CaptureKind.csvJd ||
-    CaptureKind.csvMeituan => 1,
-  };
 }

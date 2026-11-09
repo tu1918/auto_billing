@@ -4,6 +4,8 @@ import 'dart:math';
 import 'package:path_provider/path_provider.dart';
 
 import '../application/capture/capture_runner.dart';
+import '../application/capture/watcher_parsers.dart';
+import '../application/capture/watcher_registry.dart';
 import '../application/session/ledger_session.dart';
 import '../application/usecases/capture_events.dart';
 import '../application/usecases/claim_account.dart';
@@ -11,8 +13,13 @@ import '../application/usecases/import_from_mailbox.dart';
 import '../application/usecases/mail_settings.dart';
 import '../application/usecases/merge_accounts.dart';
 import '../core/clock.dart';
-import '../infra/capture/android_capture_source.dart';
-import '../infra/capture/unsupported_capture_source.dart';
+import '../domain/model/ledger_view.dart';
+import '../domain/parser/notify.dart';
+import '../domain/parser/sms.dart';
+import '../infra/capture/android_billing_watcher.dart';
+import '../infra/capture/unsupported_billing_watcher.dart';
+import '../infra/device/android_device_bridge.dart';
+import '../infra/device/unsupported_device_bridge.dart';
 import '../infra/diag/file_diagnostics.dart';
 import '../infra/mail/file_bill_inbox.dart';
 import '../infra/mail/imap_mailbox_source.dart';
@@ -20,6 +27,8 @@ import '../infra/mail/zip_bill_unpacker.dart';
 import '../infra/secure/flutter_secure_store.dart';
 import '../infra/store/file_store.dart';
 import '../infra/text/text_decoder.dart';
+import '../ports/billing_watcher.dart';
+import '../ports/device_bridge.dart';
 import '../ports/diagnostics.dart';
 
 /// 启动时装配好的依赖。界面只读取这里暴露的数据。
@@ -78,17 +87,22 @@ Future<BootData> bootstrap() async {
       session: session,
       decode: decodeCsvBytes,
     );
-    final captureSource = Platform.isAndroid
-        ? AndroidCaptureSource()
-        : const UnsupportedCaptureSource();
+    final registry = WatcherRegistry([
+      _watcherFor(TxnSource.notify, notifyParserVersion, parseNotifyEvent),
+      _watcherFor(TxnSource.sms, smsParserVersion, parseSmsEvent),
+    ], diagnostics: diagnostics);
+    final DeviceBridge device = Platform.isAndroid
+        ? AndroidDeviceBridge()
+        : const UnsupportedDeviceBridge();
     final captureRunner = CaptureRunner(
-      source: captureSource,
+      registry: registry,
       capture: CaptureEventsUseCase(
         session: session,
-        source: captureSource,
+        registry: registry,
         diagnostics: diagnostics,
       ),
       diagnostics: diagnostics,
+      device: device,
     );
     return BootData(
       session: session,
@@ -108,6 +122,23 @@ Future<BootData> bootstrap() async {
     rethrow;
   }
 }
+
+/// 每个来源的采集实现：Android 走通道，其他平台显式不可用。
+BillingWatcher _watcherFor(
+  TxnSource source,
+  int parserVersion,
+  BillingEventParser parser,
+) => Platform.isAndroid
+    ? AndroidBillingWatcher(
+        source: source,
+        parserVersion: parserVersion,
+        parser: parser,
+      )
+    : UnsupportedBillingWatcher(
+        source: source,
+        parserVersion: parserVersion,
+        parser: parser,
+      );
 
 /// 每次安装生成一次，落盘后随数据目录一起走。
 Future<String> _deviceId(Directory directory) async {

@@ -1,22 +1,26 @@
 import 'dart:async';
 
-import '../../ports/capture_source.dart';
+import '../../ports/billing_watcher.dart';
+import '../../ports/device_bridge.dart';
 import '../../ports/diagnostics.dart';
 import '../usecases/capture_events.dart';
+import 'watcher_registry.dart';
 
 /// 采集轮询器：App 在前台时定时 drain，回到前台时立即补一次。
 /// 所有失败都写诊断日志，不向界面抛异常。
 final class CaptureRunner {
   CaptureRunner({
-    required this.source,
+    required this.registry,
     required this.capture,
     required this.diagnostics,
+    required this.device,
     this.interval = const Duration(seconds: 20),
   });
 
-  final CaptureSource source;
+  final WatcherRegistry registry;
   final CaptureEventsUseCase capture;
   final Diagnostics diagnostics;
+  final DeviceBridge device;
   final Duration interval;
 
   Timer? _timer;
@@ -64,17 +68,19 @@ final class CaptureRunner {
     }
   }
 
-  Future<CaptureStatus> status() async {
+  Future<CaptureOverview> status() async {
     try {
-      return await source.status();
+      return CaptureOverview(await registry.statusAll());
     } catch (error, stack) {
       diagnostics.log(LogLevel.error, 'capture.status_failed', {
         'error': '$error',
         'stack': '$stack',
       });
-      return const CaptureStatus();
+      return const CaptureOverview([]);
     }
   }
+
+  Future<bool> saveFile(String path) => device.saveFile(path);
 
   Future<FileRef> exportDiagnostics() =>
       diagnostics.exportBundle(payload: const {'format': 'capture-export-1'});
