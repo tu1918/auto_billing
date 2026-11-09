@@ -387,6 +387,32 @@ void main() {
     expect(find.textContaining('通知自动记账'), findsNothing);
   });
 
+  testWidgets('V-14 折叠的来源通过提示展示完整列表', (tester) async {
+    await pumpDaySection(tester, [
+      txnWithSources(
+        id: 't1',
+        sources: {
+          TxnSource.manual,
+          TxnSource.csv,
+          TxnSource.page,
+          TxnSource.notify,
+        },
+      ),
+    ]);
+
+    expect(find.textContaining('+1'), findsOneWidget);
+
+    const full = '手动记账+账单导入+支付页面记账+通知自动记账';
+    final tooltip = tester.widget<Tooltip>(
+      find.descendant(
+        of: find.byType(ListTile),
+        matching: find.byType(Tooltip),
+      ),
+    );
+    expect(tooltip.message, full);
+    expect(find.byTooltip(full), findsOneWidget);
+  });
+
   test('V-13 来源文案', () {
     expect(sourceLabel(TxnSource.page), '支付页面记账');
     expect(sourceLabel(TxnSource.notify), '通知自动记账');

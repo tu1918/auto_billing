@@ -27,17 +27,23 @@ int sourceDisplayRank(TxnSource source) => _displayRanks[source] ?? 0;
 
 const _visibleSourceCount = 3;
 
+/// 按显示优先级降序排列，不折叠。
+String fullSourcesLabel(Set<TxnSource> sources) =>
+    _orderedSources(sources).map(sourceLabel).join('+');
+
 /// 按显示优先级降序排列，超过三条的来源折叠成 `+N`。
 String sourcesLabel(Set<TxnSource> sources) {
   if (sources.isEmpty) return '';
-  final ordered = sources.toList()
-    ..sort((a, b) {
-      final byRank = sourceDisplayRank(b).compareTo(sourceDisplayRank(a));
-      return byRank != 0 ? byRank : a.index.compareTo(b.index);
-    });
+  final ordered = _orderedSources(sources);
   final hidden = ordered.length - _visibleSourceCount;
   return [
     ...ordered.take(_visibleSourceCount).map(sourceLabel),
     if (hidden > 0) '$hidden',
   ].join('+');
 }
+
+List<TxnSource> _orderedSources(Set<TxnSource> sources) => sources.toList()
+  ..sort((a, b) {
+    final byRank = sourceDisplayRank(b).compareTo(sourceDisplayRank(a));
+    return byRank != 0 ? byRank : a.index.compareTo(b.index);
+  });

@@ -123,6 +123,12 @@ class _TxnTile extends StatelessWidget {
 
     final amountColor = _amountColor(txn, colors);
     final platformBadge = _platformBadge(txn, theme);
+    final subtitle = Text(
+      details.join(' · '),
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+    );
+    final fullSources = fullSourcesLabel(txn.sources);
     return ListTile(
       leading: CircleAvatar(
         radius: 18,
@@ -151,11 +157,9 @@ class _TxnTile extends StatelessWidget {
           ),
         ],
       ),
-      subtitle: Text(
-        details.join(' · '),
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-      ),
+      subtitle: fullSources.isEmpty
+          ? subtitle
+          : Tooltip(message: fullSources, child: subtitle),
       trailing: Text(
         _amountText(txn),
         style: theme.textTheme.titleSmall?.copyWith(
