@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/money.dart';
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
+import 'source_badge.dart';
 
 typedef TxnDay = ({DateTime day, List<Txn> txns});
 
@@ -108,13 +109,14 @@ class _TxnTile extends StatelessWidget {
         : '无对方信息';
 
     final flow = _flowLabel(txn);
+    final sources = sourcesLabel(txn.sources);
     final details = [
       if (txn.counterparty.trim().isNotEmpty &&
           txn.description.trim().isNotEmpty)
         txn.description,
       ?accountName,
       ?flow,
-      _sourcesLabel(txn.sources),
+      if (sources.isNotEmpty) sources,
       if (txn.isRefunded) '已退款',
       if (txn.isClosed) '已关闭',
     ];
@@ -243,22 +245,6 @@ String? _flowLabel(Txn txn) => switch (txn.flow) {
   FlowKind.adjustment => '余额校准',
   FlowKind.income || FlowKind.expense => null,
 };
-
-String _sourcesLabel(Set<TxnSource> sources) {
-  final labels = [
-    for (final source in sources)
-      switch (source) {
-        TxnSource.csv => '账单',
-        TxnSource.pouch => '小荷包',
-        TxnSource.marketplace => '平台订单',
-        TxnSource.sms => '短信',
-        TxnSource.notify => '通知',
-        TxnSource.manual => '手动',
-        TxnSource.page => '页面',
-      },
-  ]..sort();
-  return labels.join('+');
-}
 
 IconData _iconOf(Txn txn) => switch (txn.flow) {
   FlowKind.transfer => Icons.swap_horiz,

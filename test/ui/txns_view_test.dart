@@ -6,6 +6,8 @@ import 'package:flowledger/domain/fold.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
+import 'package:flowledger/ui/widgets/source_badge.dart';
+import 'package:flowledger/ui/widgets/txn_day_section.dart';
 import 'package:flowledger/ui/widgets/txns_view.dart';
 
 final now = DateTime(2026, 11, 8, 12);
@@ -157,6 +159,44 @@ Future<void> expandFilters(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+Txn txnWithSources({
+  required String id,
+  required Set<TxnSource> sources,
+  int amount = 1200,
+  String account = '零钱',
+  String counterparty = '便利店',
+  String description = '矿泉水',
+}) => Txn(
+  id: id,
+  accountId: 'acct:$account',
+  occurredAt: DateTime(2026, 11, 9, 12),
+  amountCents: amount,
+  direction: Direction.outflow,
+  counterparty: counterparty,
+  description: description,
+  externalId: null,
+  status: TxnStatus.ok,
+  flow: FlowKind.expense,
+  sources: sources,
+  groupId: null,
+  rawId: 'r$id',
+  rowIndex: 0,
+);
+
+Future<void> pumpDaySection(WidgetTester tester, List<Txn> txns) async {
+  await tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: TxnDaySection(
+          day: DateTime(2026, 11, 9),
+          txns: txns,
+          accountNames: const {'acct:零钱': '零钱'},
+        ),
+      ),
+    ),
+  );
+}
+
 void main() {
   testWidgets('筛选默认收起，点筛选后展开', (tester) async {
     await pumpTxns(tester, sampleView());
@@ -303,5 +343,57 @@ void main() {
 
     expect(find.text('还没有流水'), findsOneWidget);
     expect(find.text('先在首页导入微信、支付宝、京东或美团账单。'), findsOneWidget);
+  });
+
+  testWidgets('V-10 多来源流水显示支付页面记账', (tester) async {
+    await pumpDaySection(tester, [
+      txnWithSources(
+        id: 't1',
+        sources: {TxnSource.notify, TxnSource.page},
+      ),
+    ]);
+
+    expect(find.textContaining('支付页面记账'), findsWidgets);
+    expect(find.textContaining('通知自动记账'), findsOneWidget);
+    expect(find.textContaining('支付页面记账+通知自动记账'), findsOneWidget);
+  });
+
+  testWidgets('V-11 只有通知时显示通知自动记账', (tester) async {
+    await pumpDaySection(tester, [
+      txnWithSources(id: 't1', sources: {TxnSource.notify}),
+    ]);
+
+    expect(find.textContaining('通知自动记账'), findsOneWidget);
+    expect(find.textContaining('支付页面记账'), findsNothing);
+  });
+
+  testWidgets('V-12 超过三个来源才折叠多余标签', (tester) async {
+    await pumpDaySection(tester, [
+      txnWithSources(
+        id: 't1',
+        sources: {
+          TxnSource.manual,
+          TxnSource.csv,
+          TxnSource.page,
+          TxnSource.notify,
+        },
+      ),
+    ]);
+
+    expect(
+      find.textContaining('手动记账+账单导入+支付页面记账+1'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('通知自动记账'), findsNothing);
+  });
+
+  test('V-13 来源文案', () {
+    expect(sourceLabel(TxnSource.page), '支付页面记账');
+    expect(sourceLabel(TxnSource.notify), '通知自动记账');
+    expect(sourceLabel(TxnSource.sms), '短信自动记账');
+    expect(sourceLabel(TxnSource.csv), '账单导入');
+    expect(sourceLabel(TxnSource.pouch), '小荷包导入');
+    expect(sourceLabel(TxnSource.marketplace), '平台订单');
+    expect(sourceLabel(TxnSource.manual), '手动记账');
   });
 }
