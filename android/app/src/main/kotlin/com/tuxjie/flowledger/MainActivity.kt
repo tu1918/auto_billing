@@ -1,14 +1,12 @@
 package com.tuxjie.flowledger
 
-import android.Manifest
 import android.app.Activity
-import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.provider.Settings
 import com.tuxjie.flowledger.capture.CaptureLog
 import com.tuxjie.flowledger.capture.CaptureStore
-import com.tuxjie.flowledger.capture.NotificationCaptureService
+import com.tuxjie.flowledger.capture.SmsWatcher
+import com.tuxjie.flowledger.capture.WatcherRegistry
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
@@ -33,25 +31,29 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "requestPermission" -> {
-                    requestPermission(queueOf(call))
+                    WatcherRegistry.byId(queueOf(call))?.requestPermission(this)
                     result.success(null)
                 }
                 "start" -> {
+                    val queue = queueOf(call)
                     CaptureLog.log(
                         this,
                         "info",
                         "capture.start_requested",
-                        mapOf("queue" to queueOf(call)),
+                        mapOf("queue" to queue),
                     )
+                    WatcherRegistry.byId(queue)?.start(this)
                     result.success(null)
                 }
                 "stop" -> {
+                    val queue = queueOf(call)
                     CaptureLog.log(
                         this,
                         "info",
                         "capture.stop_requested",
-                        mapOf("queue" to queueOf(call)),
+                        mapOf("queue" to queue),
                     )
+                    WatcherRegistry.byId(queue)?.stop(this)
                     result.success(null)
                 }
                 "saveFile" -> saveFile(call.argument<String>("path"), result)
@@ -65,90 +67,13 @@ class MainActivity : FlutterActivity() {
         return if (queue in QUEUES) queue else DEFAULT_QUEUE
     }
 
-    private fun status(queue: String): Map<String, Any?> {
-        val permissionGranted = when (queue) {
-            "notify" -> notificationAccessEnabled()
-            "sms" -> smsPermissionGranted()
-            else -> false
-        }
-        return mapOf(
-            "running" to permissionGranted,
-            "permissionGranted" to permissionGranted,
-            "pending" to CaptureStore.pendingCount(this, queue),
-        )
-    }
-
-    private fun requestPermission(queue: String) {
-        when (queue) {
-            "notify" -> openNotificationSettings()
-            "sms" -> requestSmsPermission()
-            "page" -> openAccessibilitySettings()
-        }
-    }
-
-    private fun smsPermissionGranted(): Boolean =
-        checkSelfPermission(Manifest.permission.RECEIVE_SMS) ==
-            PackageManager.PERMISSION_GRANTED
-
-    private fun notificationAccessEnabled(): Boolean {
-        val enabled = Settings.Secure.getString(
-            contentResolver,
-            "enabled_notification_listeners",
-        ) ?: return false
-        val expected = ComponentName(this, NotificationCaptureService::class.java)
-        return enabled.split(':').any {
-            ComponentName.unflattenFromString(it) == expected
-        }
-    }
-
-    private fun openNotificationSettings() {
-        val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        try {
-            startActivity(intent)
-        } catch (error: Exception) {
-            CaptureLog.log(
-                this,
-                "error",
-                "capture.open_notification_settings_failed",
-                mapOf("error" to error.message),
+    private fun status(queue: String): Map<String, Any?> =
+        WatcherRegistry.byId(queue)?.status(this)
+            ?: mapOf(
+                "running" to false,
+                "permissionGranted" to false,
+                "pending" to CaptureStore.pendingCount(this, queue),
             )
-            try {
-                startActivity(
-                    Intent(Settings.ACTION_SETTINGS)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                )
-            } catch (_: Exception) {
-            }
-        }
-    }
-
-    private fun openAccessibilitySettings() {
-        val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        try {
-            startActivity(intent)
-        } catch (error: Exception) {
-            CaptureLog.log(
-                this,
-                "error",
-                "capture.open_accessibility_settings_failed",
-                mapOf("error" to error.message),
-            )
-        }
-    }
-
-    private fun requestSmsPermission() {
-        if (smsPermissionGranted()) {
-            CaptureLog.log(this, "info", "capture.sms_permission_already")
-            return
-        }
-        CaptureLog.log(this, "info", "capture.sms_permission_requested")
-        requestPermissions(
-            arrayOf(Manifest.permission.RECEIVE_SMS),
-            SMS_PERMISSION_REQUEST,
-        )
-    }
 
     override fun onRequestPermissionsResult(
         requestCode: Int,
@@ -156,7 +81,7 @@ class MainActivity : FlutterActivity() {
         grantResults: IntArray,
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode != SMS_PERMISSION_REQUEST) return
+        if (requestCode != SmsWatcher.SMS_PERMISSION_REQUEST) return
         val granted =
             grantResults.isNotEmpty() &&
                 grantResults[0] == PackageManager.PERMISSION_GRANTED
@@ -238,7 +163,6 @@ class MainActivity : FlutterActivity() {
     }
 
     private companion object {
-        const val SMS_PERMISSION_REQUEST = 1001
         const val SAVE_FILE_REQUEST = 1002
         const val DEFAULT_QUEUE = "notify"
         val QUEUES = setOf("notify", "sms", "page")

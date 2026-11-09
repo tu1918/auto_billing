@@ -5,8 +5,8 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 
 /**
- * 微信 / 支付宝支付通知采集。只在传输层做包名与关键词粗筛，
- * 真正的语义解析留给 Dart。非支付通知不保存正文。
+ * 微信 / 支付宝支付通知的系统入口：只组装事件原文与元数据，
+ * 是否入队交给 [NotificationWatcher]。
  */
 class NotificationCaptureService : NotificationListenerService() {
     override fun onListenerConnected() {
@@ -57,34 +57,9 @@ class NotificationCaptureService : NotificationListenerService() {
             .filter { it.isNotBlank() }
             .joinToString("\n")
 
-        if (!looksLikePayment(source, title, body)) {
-            CaptureLog.log(
-                this,
-                "debug",
-                "capture.notification_ignored",
-                mapOf(
-                    "source" to source,
-                    "titleLength" to title.length,
-                    "length" to body.length,
-                ),
-            )
-            return
-        }
-
-        CaptureLog.log(
-            this,
-            "info",
-            "capture.notification_received",
-            mapOf(
-                "source" to source,
-                "postTime" to sbn.postTime,
-                "payload" to body,
-            ),
-        )
-        CaptureStore.enqueue(
+        WatcherRegistry.notification.enqueue(
             context = this,
-            queue = "notify",
-            source = source,
+            kind = source,
             payload = body,
             occurredAtMs = sbn.postTime,
             meta = mapOf(
@@ -94,31 +69,10 @@ class NotificationCaptureService : NotificationListenerService() {
         )
     }
 
-    private fun looksLikePayment(source: String, title: String, body: String): Boolean {
-        val text = "$title\n$body"
-        if (!AMOUNT.containsMatchIn(text)) return false
-        return when (source) {
-            "wechatNotify" ->
-                title.contains("微信支付") ||
-                    title.contains("微信收款") ||
-                    text.contains("微信支付") ||
-                    text.contains("支付成功") ||
-                    text.contains("收款到账")
-            "alipayNotify" ->
-                title.contains("支付宝") ||
-                    text.contains("支付宝") ||
-                    text.contains("支付成功") ||
-                    text.contains("付款成功") ||
-                    text.contains("收款到账")
-            else -> false
-        }
-    }
-
     private companion object {
         val MONITORED_PACKAGES = setOf(
             "com.tencent.mm",
             "com.eg.android.AlipayGphone",
         )
-        val AMOUNT = Regex("""[¥￥]\s*\d|[0-9]+(?:\.[0-9]{1,2})?\s*元""")
     }
 }
