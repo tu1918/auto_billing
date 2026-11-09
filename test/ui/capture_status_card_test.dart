@@ -47,6 +47,24 @@ final class FakeDeviceBridge implements DeviceBridge {
     savedPath = path;
     return true;
   }
+
+  @override
+  Future<DeviceHealthStatus> health() async => const DeviceHealthStatus();
+
+  @override
+  Future<void> openAccessibilitySettings() async {}
+
+  @override
+  Future<void> openBatteryOptimizationSettings() async {}
+
+  @override
+  Future<void> openAutoStartSettings() async {}
+
+  @override
+  Future<void> confirmAutoStart() async {}
+
+  @override
+  Future<void> confirmRecentTaskLocked() async {}
 }
 
 final class FakeWatcher implements BillingWatcher {

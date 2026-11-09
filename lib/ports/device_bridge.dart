@@ -1,5 +1,35 @@
-/// 与采集无关的系统能力：导出文件。后续任务在这里扩展保活健康检查。
+/// 保活相关的设备状态。自启动与最近任务锁定无法查询，只记用户确认过的时间。
+final class DeviceHealthStatus {
+  const DeviceHealthStatus({
+    this.accessibilityEnabled = false,
+    this.batteryOptimizationIgnored = false,
+    this.autoStartConfirmedAt,
+    this.recentTaskLockedConfirmedAt,
+  });
+
+  final bool accessibilityEnabled;
+  final bool batteryOptimizationIgnored;
+  final DateTime? autoStartConfirmedAt;
+  final DateTime? recentTaskLockedConfirmedAt;
+}
+
+/// 与采集无关的系统能力：导出文件、保活状态与系统设置跳转。
 abstract interface class DeviceBridge {
   /// 把导出的诊断文件交给系统保存面板。返回 false 表示用户取消。
   Future<bool> saveFile(String path);
+
+  /// 读当前设备状态；读不到的字段给默认值，不抛异常。
+  Future<DeviceHealthStatus> health();
+
+  /// 以下跳转只负责打开系统页面，打不开时由平台侧写日志。
+  Future<void> openAccessibilitySettings();
+
+  Future<void> openBatteryOptimizationSettings();
+
+  Future<void> openAutoStartSettings();
+
+  /// 自启动 / 最近任务锁定没有可查询的系统状态，记下用户确认的时间。
+  Future<void> confirmAutoStart();
+
+  Future<void> confirmRecentTaskLocked();
 }

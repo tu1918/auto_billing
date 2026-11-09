@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import com.tuxjie.flowledger.capture.CaptureLog
 import com.tuxjie.flowledger.capture.CaptureStore
+import com.tuxjie.flowledger.capture.DeviceHealthBridge
 import com.tuxjie.flowledger.capture.SmsWatcher
 import com.tuxjie.flowledger.capture.WatcherRegistry
 import io.flutter.embedding.android.FlutterActivity
@@ -57,6 +58,29 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "saveFile" -> saveFile(call.argument<String>("path"), result)
+                else -> result.notImplemented()
+            }
+        }
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "flowledger/device",
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "health" -> result.success(DeviceHealthBridge.health(this))
+                "openAccessibilitySettings" ->
+                    result.success(DeviceHealthBridge.openAccessibilitySettings(this))
+                "openBatteryOptimizationSettings" ->
+                    result.success(DeviceHealthBridge.openBatteryOptimizationSettings(this))
+                "openAutoStartSettings" ->
+                    result.success(DeviceHealthBridge.openAutoStartSettings(this))
+                "confirmAutoStart" -> {
+                    DeviceHealthBridge.confirmAutoStart(this)
+                    result.success(null)
+                }
+                "confirmRecentTaskLocked" -> {
+                    DeviceHealthBridge.confirmRecentTaskLocked(this)
+                    result.success(null)
+                }
                 else -> result.notImplemented()
             }
         }

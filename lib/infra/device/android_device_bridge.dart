@@ -2,16 +2,63 @@ import 'package:flutter/services.dart';
 
 import '../../ports/device_bridge.dart';
 
-/// Android 侧的系统能力都走 `flowledger/capture` 通道。
+/// Android 侧的系统能力：导出走 `flowledger/capture`，保活走 `flowledger/device`。
 final class AndroidDeviceBridge implements DeviceBridge {
-  AndroidDeviceBridge({MethodChannel? channel})
-    : _channel = channel ?? const MethodChannel('flowledger/capture');
+  AndroidDeviceBridge({
+    MethodChannel? captureChannel,
+    MethodChannel? deviceChannel,
+  }) : _captureChannel =
+           captureChannel ?? const MethodChannel('flowledger/capture'),
+       _deviceChannel =
+           deviceChannel ?? const MethodChannel('flowledger/device');
 
-  final MethodChannel _channel;
+  final MethodChannel _captureChannel;
+  final MethodChannel _deviceChannel;
 
   @override
   Future<bool> saveFile(String path) async {
-    final saved = await _channel.invokeMethod<bool>('saveFile', {'path': path});
+    final saved = await _captureChannel.invokeMethod<bool>('saveFile', {
+      'path': path,
+    });
     return saved ?? false;
   }
+
+  @override
+  Future<DeviceHealthStatus> health() async {
+    final raw = await _deviceChannel.invokeMapMethod<String, Object?>('health');
+    if (raw == null) return const DeviceHealthStatus();
+    return DeviceHealthStatus(
+      accessibilityEnabled: raw['accessibilityEnabled'] == true,
+      batteryOptimizationIgnored: raw['batteryOptimizationIgnored'] == true,
+      autoStartConfirmedAt: _parseTime(raw['autoStartConfirmedAt']),
+      recentTaskLockedConfirmedAt: _parseTime(
+        raw['recentTaskLockedConfirmedAt'],
+      ),
+    );
+  }
+
+  @override
+  Future<void> openAccessibilitySettings() =>
+      _invoke('openAccessibilitySettings');
+
+  @override
+  Future<void> openBatteryOptimizationSettings() =>
+      _invoke('openBatteryOptimizationSettings');
+
+  @override
+  Future<void> openAutoStartSettings() => _invoke('openAutoStartSettings');
+
+  @override
+  Future<void> confirmAutoStart() => _invoke('confirmAutoStart');
+
+  @override
+  Future<void> confirmRecentTaskLocked() => _invoke('confirmRecentTaskLocked');
+
+  Future<void> _invoke(String method) async {
+    await _deviceChannel.invokeMethod<Object?>(method);
+  }
+
+  /// 系统给的是 ISO 字符串；坏数据当没确认过，不抛异常。
+  static DateTime? _parseTime(Object? value) =>
+      value is String ? DateTime.tryParse(value) : null;
 }

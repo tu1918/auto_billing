@@ -1,9 +1,27 @@
 import '../../ports/device_bridge.dart';
 
-/// 非 Android 环境没有系统保存面板，导出直接失败。
+/// 非 Android 环境没有系统保存面板与保活设置，全部按默认值处理。
 final class UnsupportedDeviceBridge implements DeviceBridge {
   const UnsupportedDeviceBridge();
 
   @override
   Future<bool> saveFile(String path) async => false;
+
+  @override
+  Future<DeviceHealthStatus> health() async => const DeviceHealthStatus();
+
+  @override
+  Future<void> openAccessibilitySettings() async {}
+
+  @override
+  Future<void> openBatteryOptimizationSettings() async {}
+
+  @override
+  Future<void> openAutoStartSettings() async {}
+
+  @override
+  Future<void> confirmAutoStart() async {}
+
+  @override
+  Future<void> confirmRecentTaskLocked() async {}
 }

@@ -1,7 +1,6 @@
 package com.tuxjie.flowledger.capture
 
 import android.accessibilityservice.AccessibilityService
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
@@ -80,7 +79,7 @@ object PageWatcher : BillingWatcher {
     }
 
     override fun status(context: Context): Map<String, Any?> {
-        val permissionGranted = accessibilityEnabled(context)
+        val permissionGranted = DeviceHealthBridge.accessibilityEnabled(context)
         return mapOf(
             "running" to PaymentPageCaptureService.connected,
             "permissionGranted" to permissionGranted,
@@ -246,18 +245,6 @@ object PageWatcher : BillingWatcher {
             }
         }
         return null
-    }
-
-    private fun accessibilityEnabled(context: Context): Boolean {
-        val enabled = Settings.Secure.getString(
-            context.contentResolver,
-            "enabled_accessibility_services",
-        ) ?: return false
-        val expected = ComponentName(context, PaymentPageCaptureService::class.java)
-        return enabled
-            .split(':')
-            .mapNotNull { ComponentName.unflattenFromString(it) }
-            .any { it == expected }
     }
 
     private final class Target(
