@@ -149,7 +149,7 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
                       ],
                     ),
                   ),
-                  if (!_expanded && !(overview?.anyRunning ?? false))
+                  if (!_expanded && !(notificationsOn && smsOn))
                     TextButton(
                       onPressed: () {
                         setState(() {

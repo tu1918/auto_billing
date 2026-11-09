@@ -202,6 +202,34 @@ void main() {
     expect(find.text('去授权'), findsOneWidget);
   });
 
+  testWidgets('只开了通知时收起也能进到短信授权', (tester) async {
+    final notify = FakeWatcher(
+      source: TxnSource.notify,
+      watcherStatus: const WatcherStatus(
+        source: TxnSource.notify,
+        running: true,
+        permissionGranted: true,
+      ),
+    );
+    final sms = FakeWatcher(source: TxnSource.sms);
+    final runner = await runnerWith([notify, sms]);
+
+    await tester.pumpWidget(
+      MaterialApp(home: Scaffold(body: CaptureStatusCard(runner: runner))),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('去授权'), findsNothing);
+
+    await tester.tap(find.text('开启'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('去授权'), findsOneWidget);
+    await tester.tap(find.text('去授权'));
+    await tester.pumpAndSettle();
+    expect(sms.permissionCount, 1);
+  });
+
   testWidgets('空队列提示没有新的采集记录', (tester) async {
     final runner = await runnerWith([
       FakeWatcher(source: TxnSource.notify),
