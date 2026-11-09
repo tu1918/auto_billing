@@ -92,6 +92,7 @@ Future<BootData> testBootData() async {
   );
   await session.load();
   final diagnostics = FakeDiagnostics();
+  const device = UnsupportedDeviceBridge();
   final registry = WatcherRegistry([
     const UnsupportedBillingWatcher(
       source: TxnSource.notify,
@@ -126,9 +127,10 @@ Future<BootData> testBootData() async {
         diagnostics: diagnostics,
       ),
       diagnostics: diagnostics,
-      device: const UnsupportedDeviceBridge(),
+      device: device,
       interval: const Duration(minutes: 5),
     ),
+    deviceBridge: device,
   );
 }
 
@@ -160,6 +162,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('设置'), findsOneWidget);
     expect(find.text('自动记账采集'), findsOneWidget);
+    expect(find.text('保持自动记账运行'), findsOneWidget);
+
+    await tester.drag(find.byType(ListView), const Offset(0, -400));
+    await tester.pumpAndSettle();
     expect(find.text('数据与诊断'), findsOneWidget);
   });
 }

@@ -43,6 +43,7 @@ final class BootData {
     required this.claimAccount,
     required this.mergeAccounts,
     required this.captureRunner,
+    required this.deviceBridge,
   });
 
   final LedgerSession session;
@@ -53,6 +54,7 @@ final class BootData {
   final ClaimAccountUseCase claimAccount;
   final MergeAccountsUseCase mergeAccounts;
   final CaptureRunner captureRunner;
+  final DeviceBridge deviceBridge;
 }
 
 Future<BootData> bootstrap() async {
@@ -119,6 +121,7 @@ Future<BootData> bootstrap() async {
       claimAccount: ClaimAccountUseCase(session: session),
       mergeAccounts: MergeAccountsUseCase(session: session),
       captureRunner: captureRunner,
+      deviceBridge: device,
     );
   } catch (error, stack) {
     diagnostics.log(LogLevel.error, 'boot_failed', {

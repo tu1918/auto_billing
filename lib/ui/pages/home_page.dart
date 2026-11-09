@@ -6,6 +6,7 @@ import '../../application/usecases/claim_account.dart';
 import '../../application/usecases/merge_accounts.dart';
 import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
+import '../../ports/device_bridge.dart';
 import '../widgets/accounts_view.dart';
 import '../widgets/txns_view.dart';
 import 'settings_page.dart';
@@ -18,6 +19,7 @@ final class HomePage extends StatefulWidget {
     required this.claim,
     required this.merge,
     required this.dataDirectory,
+    required this.device,
     this.capture,
     this.onImport,
   });
@@ -26,6 +28,7 @@ final class HomePage extends StatefulWidget {
   final ClaimAccountUseCase claim;
   final MergeAccountsUseCase merge;
   final String dataDirectory;
+  final DeviceBridge device;
 
   /// 可选的采集轮询器；测试与纯查看场景可以不传。
   final CaptureRunner? capture;
@@ -61,6 +64,7 @@ class _HomePageState extends State<HomePage>
       MaterialPageRoute<void>(
         builder: (_) => SettingsPage(
           capture: widget.capture,
+          device: widget.device,
           opCount: widget.session.evidence.seen.length,
           dataDirectory: widget.dataDirectory,
         ),

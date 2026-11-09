@@ -4,8 +4,8 @@ import '../../application/capture/capture_runner.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../ports/billing_watcher.dart';
 
-/// 采集状态卡：权限入口、待写入数量、立即采集与诊断导出。
-/// 没有任何来源在运行时默认展开；有来源运行后自动收成一行。
+/// 采集状态卡：按来源列出权限与待写入数量，并提供立即采集与诊断导出。
+/// 还有来源没权限时默认展开；所有来源都开启后自动收成一行。
 final class CaptureStatusCard extends StatefulWidget {
   const CaptureStatusCard({
     super.key,
@@ -53,11 +53,14 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
     if (!mounted) return;
     setState(() {
       _status = status;
+      final allGranted = status.watchers.every(
+        (item) => item.permissionGranted,
+      );
       if (!_autoExpanded) {
         _autoExpanded = true;
-        _expanded = widget.startExpanded || !status.anyRunning;
+        _expanded = widget.startExpanded || !allGranted;
       } else if (!widget.startExpanded &&
-          status.anyRunning &&
+          allGranted &&
           _expanded &&
           !_touched) {
         _expanded = false;
@@ -117,8 +120,9 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final overview = _status;
-    final notificationsOn = _permissionOf(overview, TxnSource.notify);
-    final smsOn = _permissionOf(overview, TxnSource.sms);
+    final allGranted =
+        overview != null &&
+        overview.watchers.every((item) => item.permissionGranted);
 
     return Card(
       child: Column(
@@ -139,17 +143,13 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
                         Text('自动记账采集', style: theme.textTheme.titleSmall),
                         const SizedBox(height: 2),
                         Text(
-                          _summary(
-                            notificationsOn,
-                            smsOn,
-                            overview?.pending ?? 0,
-                          ),
+                          _summary(overview),
                           style: theme.textTheme.bodySmall,
                         ),
                       ],
                     ),
                   ),
-                  if (!_expanded && !(notificationsOn && smsOn))
+                  if (!_expanded && !allGranted)
                     TextButton(
                       onPressed: () {
                         setState(() {
@@ -175,41 +175,14 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '微信 / 支付宝的支付通知与银行短信会先落到本机采集队列，'
+                    '微信 / 支付宝的支付通知、银行短信与支付页面会先落到本机采集队列，'
                     '再解析成流水。解析失败的原文也会保留，方便回查格式。',
                     style: theme.textTheme.bodySmall,
                   ),
                   const SizedBox(height: 12),
-                  _permissionRow(
-                    icon: notificationsOn
-                        ? Icons.check_circle_outline
-                        : Icons.error_outline,
-                    color: notificationsOn ? colors.primary : colors.error,
-                    title: '通知读取',
-                    value: notificationsOn ? '已开启' : '未开启',
-                    action: notificationsOn
-                        ? null
-                        : TextButton(
-                            onPressed: () => _requestPermission(
-                              TxnSource.notify,
-                            ),
-                            child: const Text('去开启'),
-                          ),
-                  ),
-                  _permissionRow(
-                    icon: smsOn
-                        ? Icons.check_circle_outline
-                        : Icons.error_outline,
-                    color: smsOn ? colors.primary : colors.error,
-                    title: '短信接收',
-                    value: smsOn ? '已授权' : '未授权',
-                    action: smsOn
-                        ? null
-                        : TextButton(
-                            onPressed: () => _requestPermission(TxnSource.sms),
-                            child: const Text('去授权'),
-                          ),
-                  ),
+                  for (final status
+                      in overview?.watchers ?? const <WatcherStatus>[])
+                    _sourceRow(status),
                   const SizedBox(height: 8),
                   Wrap(
                     spacing: 8,
@@ -247,44 +220,67 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
     );
   }
 
-  Future<void> _requestPermission(TxnSource source) async {
-    await widget.runner.registry.bySource(source)?.requestPermission();
-  }
-
-  bool _permissionOf(CaptureOverview? overview, TxnSource source) {
-    for (final item in overview?.watchers ?? const <WatcherStatus>[]) {
-      if (item.source == source) return item.permissionGranted;
-    }
-    return false;
-  }
-
-  String _summary(bool notificationsOn, bool smsOn, int pending) {
-    final parts = [
-      notificationsOn ? '通知已开启' : '通知未开启',
-      smsOn ? '短信已授权' : '短信未授权',
-      if (pending > 0) '$pending 条待写入',
-    ];
-    return parts.join(' · ');
-  }
-
-  Widget _permissionRow({
-    required IconData icon,
-    required Color color,
-    required String title,
-    required String value,
-    required Widget? action,
-  }) {
+  Widget _sourceRow(WatcherStatus status) {
     final theme = Theme.of(context);
-    return Row(
-      children: [
-        Icon(icon, size: 18, color: color),
-        const SizedBox(width: 8),
-        Text(title, style: theme.textTheme.bodyMedium),
-        const SizedBox(width: 8),
-        Text(value, style: theme.textTheme.bodySmall?.copyWith(color: color)),
-        const Spacer(),
-        ?action,
-      ],
+    final colors = theme.colorScheme;
+    final granted = status.permissionGranted;
+    final watcher = widget.runner.registry.bySource(status.source);
+    return Padding(
+      key: ValueKey('capture-source-${status.source.name}'),
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          Icon(
+            granted ? Icons.check_circle_outline : Icons.error_outline,
+            size: 18,
+            color: granted ? colors.primary : colors.error,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _labelOf(status.source),
+                  style: theme.textTheme.bodyMedium,
+                ),
+                Text(
+                  granted ? '已开启' : '未开启',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: granted ? colors.primary : colors.error,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (status.pending > 0)
+            Text(
+              '待写入 ${status.pending} 条',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+          if (!granted && watcher != null)
+            TextButton(
+              onPressed: () => watcher.requestPermission(),
+              child: const Text('去开启'),
+            ),
+        ],
+      ),
     );
   }
+
+  String _summary(CaptureOverview? overview) {
+    if (overview == null) return '正在读取采集状态';
+    final running = overview.watchers.where((item) => item.running).length;
+    return '$running/${overview.watchers.length} 个来源已开启 · '
+        '${overview.pending} 条待写入';
+  }
 }
+
+String _labelOf(TxnSource source) => switch (source) {
+  TxnSource.notify => '通知自动记账',
+  TxnSource.sms => '短信自动记账',
+  TxnSource.page => '支付页面记账',
+  _ => source.name,
+};

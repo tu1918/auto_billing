@@ -63,6 +63,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
             claim: data.claimAccount,
             merge: data.mergeAccounts,
             dataDirectory: data.dataDirectory.path,
+            device: data.deviceBridge,
             capture: data.captureRunner,
             onImport: () => _openImport(context, data),
           );

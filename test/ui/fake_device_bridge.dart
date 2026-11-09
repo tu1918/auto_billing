@@ -1,0 +1,67 @@
+import 'package:flowledger/ports/device_bridge.dart';
+
+/// 可注入健康状态与计数的设备端口替身，供界面测试共用。
+final class FakeDeviceBridge implements DeviceBridge {
+  FakeDeviceBridge({
+    this.healthValue = const DeviceHealthStatus(),
+    this.healthError,
+    this.openError,
+    this.confirmError,
+  });
+
+  DeviceHealthStatus healthValue;
+  Object? healthError;
+  Object? openError;
+  Object? confirmError;
+
+  String? savedPath;
+  int healthCount = 0;
+  int openAccessibilityCount = 0;
+  int openBatteryCount = 0;
+  int openAutoStartCount = 0;
+  int confirmAutoStartCount = 0;
+  int confirmRecentTaskCount = 0;
+
+  @override
+  Future<bool> saveFile(String path) async {
+    savedPath = path;
+    return true;
+  }
+
+  @override
+  Future<DeviceHealthStatus> health() async {
+    healthCount++;
+    if (healthError != null) throw healthError!;
+    return healthValue;
+  }
+
+  @override
+  Future<void> openAccessibilitySettings() async {
+    openAccessibilityCount++;
+    if (openError != null) throw openError!;
+  }
+
+  @override
+  Future<void> openBatteryOptimizationSettings() async {
+    openBatteryCount++;
+    if (openError != null) throw openError!;
+  }
+
+  @override
+  Future<void> openAutoStartSettings() async {
+    openAutoStartCount++;
+    if (openError != null) throw openError!;
+  }
+
+  @override
+  Future<void> confirmAutoStart() async {
+    confirmAutoStartCount++;
+    if (confirmError != null) throw confirmError!;
+  }
+
+  @override
+  Future<void> confirmRecentTaskLocked() async {
+    confirmRecentTaskCount++;
+    if (confirmError != null) throw confirmError!;
+  }
+}

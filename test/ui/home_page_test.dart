@@ -10,6 +10,8 @@ import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/ui/pages/home_page.dart';
 
+import 'fake_device_bridge.dart';
+
 final t0 = DateTime(2026, 11, 5, 12, 0);
 
 final class FixedClock implements Clock {
@@ -83,6 +85,7 @@ Future<void> pumpHome(
         claim: ClaimAccountUseCase(session: session),
         merge: MergeAccountsUseCase(session: session),
         dataDirectory: '/data/user/0/com.tuxjie.flowledger/files/ledger',
+        device: FakeDeviceBridge(),
         onImport: onImport,
       ),
     ),
