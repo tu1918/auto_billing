@@ -271,4 +271,55 @@ void main() {
     expect(find.text('地铁'), findsOneWidget);
     expect(find.text('-¥ 12.50'), findsOneWidget);
   });
+
+  testWidgets('debug 包可以手动重新处理历史流水', (tester) async {
+    final store = MemoryStore();
+    final session = LedgerSession(
+      store: store,
+      clock: FixedClock(),
+      idGen: SeqIdGen(),
+      deviceId: 'dev',
+    );
+    await session.load();
+    await pumpHome(tester, session);
+
+    expect(find.byTooltip('重新处理流水'), findsOneWidget);
+    expect(find.text('晚饭'), findsNothing);
+
+    await store.append([
+      Parsed(
+        id: 'p2',
+        deviceId: 'dev',
+        recordedAt: t0,
+        rawId: 'r2',
+        parserVersion: 1,
+        drafts: [
+          TxnDraft(
+            accountHint: '零钱',
+            occurredAt: DateTime(2026, 11, 9, 18),
+            amountCents: 2500,
+            direction: Direction.outflow,
+            counterparty: '',
+            description: '晚饭',
+            externalId: null,
+            status: TxnStatus.ok,
+            flowHint: FlowHint.none,
+            rowIndex: 1,
+          ),
+        ],
+        issues: const [],
+      ),
+    ], base: await store.version());
+
+    // 绕过会话直接落库：页面仍是旧视图，刷新后才重算。
+    expect(find.text('晚饭'), findsNothing);
+    expect(session.view.txns, isEmpty);
+
+    await tester.tap(find.byTooltip('重新处理流水'));
+    await tester.pumpAndSettle();
+
+    expect(session.view.txns, hasLength(1));
+    expect(find.text('晚饭'), findsOneWidget);
+    expect(find.text('已重新处理 1 笔流水'), findsOneWidget);
+  });
 }

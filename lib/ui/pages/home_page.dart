@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../application/capture/capture_runner.dart';
@@ -54,6 +55,7 @@ final class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage>
     with SingleTickerProviderStateMixin {
   late final TabController _tabs = TabController(length: 2, vsync: this);
+  bool _reloading = false;
 
   @override
   void initState() {
@@ -156,6 +158,21 @@ class _HomePageState extends State<HomePage>
         .showSnackBar(SnackBar(content: Text(message)));
   }
 
+  /// 调试包专用：按当前规则重新 fold + derive 全部历史流水。
+  Future<void> _reload() async {
+    setState(() => _reloading = true);
+    try {
+      await widget.session.reload();
+      if (!mounted) return;
+      _showMessage('已重新处理 ${widget.session.view.txns.length} 笔流水');
+      _refresh();
+    } catch (error) {
+      if (mounted) _showMessage('重新处理失败：$error');
+    } finally {
+      if (mounted) setState(() => _reloading = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final view = widget.session.view;
@@ -163,6 +180,18 @@ class _HomePageState extends State<HomePage>
       appBar: AppBar(
         title: const Text('流水账本'),
         actions: [
+          if (kDebugMode)
+            IconButton(
+              onPressed: _reloading ? null : _reload,
+              tooltip: '重新处理流水',
+              icon: _reloading
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.refresh),
+            ),
           if (widget.onImport != null)
             IconButton(
               onPressed: widget.onImport,

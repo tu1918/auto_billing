@@ -72,6 +72,21 @@ final class LedgerSession {
     _view = derive(_evidence, _config);
   }
 
+  /// 调试用：重新读全部 op 并重跑派生。规则改了之后不必重启，就能让历史
+  /// 流水按新规则重算；与写入串行，避免读到写了一半的状态。
+  Future<void> reload() async {
+    final previous = _tail;
+    final gate = Completer<void>();
+    _tail = gate.future;
+    await previous;
+    try {
+      _evidence = fold(await _store.readAll());
+      _view = derive(_evidence, _config);
+    } finally {
+      gate.complete();
+    }
+  }
+
   Future<T> run<T>(Future<T> Function(LedgerTx tx) body) async {
     final previous = _tail;
     final gate = Completer<void>();
