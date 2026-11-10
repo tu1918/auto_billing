@@ -429,26 +429,6 @@ LedgerView derive(
       .map((txn) => txn.copyWith(flow: explicitFlows[txn.id] ?? classify(txn)))
       .toList();
 
-  final pairing = pairTransfers(
-    classified.where((txn) => !rejectedId.contains(txn.id)).toList(),
-    config,
-  );
-
-  final groups = <TransferGroup>[...pairing.groups];
-  for (final ids in confirmedGroups) {
-    final sorted = [...ids]..sort();
-    groups.add(
-      TransferGroup(id: sorted.first, txnIds: sorted, confidence: 1.0),
-    );
-  }
-
-  final groupByTxn = <String, TransferGroup>{};
-  for (final group in groups) {
-    for (final id in group.txnIds) {
-      groupByTxn[id] = group;
-    }
-  }
-
   Txn withCorrections(Txn txn) {
     final patch = corrections[txn.id];
     if (patch == null) return txn;
@@ -486,13 +466,7 @@ LedgerView derive(
     );
   }
 
-  final txns = classified.map((txn) {
-    final group = groupByTxn[txn.id];
-    final grouped = group == null
-        ? txn
-        : txn.copyWith(groupId: group.id, flow: FlowKind.transfer);
-    return withCorrections(grouped);
-  }).toList();
+  final txns = classified.map(withCorrections).toList();
 
   /// 支付宝账单把「小荷包-转入 / 转出」记在外层账户上，小荷包一侧没有
   /// 对应流水。缺了这一侧，小荷包明细只剩支出，余额会一路算成负数。
@@ -548,6 +522,33 @@ LedgerView derive(
         rowIndex: txn.rowIndex,
       ),
     );
+  }
+
+  /// 配对必须放在补齐小荷包对侧之后：否则「小荷包-转出到余额」的余额侧
+  /// 会跟同一时段、同金额的银行卡微信转账配成一对，真正的两侧反而落单。
+  final pairing = pairTransfers(
+    txns.where((txn) => !rejectedId.contains(txn.id)).toList(),
+    config,
+  );
+
+  final groups = <TransferGroup>[...pairing.groups];
+  for (final ids in confirmedGroups) {
+    final sorted = [...ids]..sort();
+    groups.add(
+      TransferGroup(id: sorted.first, txnIds: sorted, confidence: 1.0),
+    );
+  }
+
+  final groupByTxn = <String, TransferGroup>{};
+  for (final group in groups) {
+    for (final id in group.txnIds) {
+      groupByTxn[id] = group;
+    }
+  }
+  for (var i = 0; i < txns.length; i++) {
+    final group = groupByTxn[txns[i].id];
+    if (group == null) continue;
+    txns[i] = txns[i].copyWith(groupId: group.id, flow: FlowKind.transfer);
   }
 
   for (final adjustment in adjustments) {
