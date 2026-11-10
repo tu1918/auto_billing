@@ -8,6 +8,7 @@ import 'rules/classify.dart';
 import 'rules/dedupe.dart';
 import 'rules/gap.dart';
 import 'rules/pairing.dart';
+import 'rules/path_matching.dart';
 
 export 'derivation_config.dart';
 
@@ -111,8 +112,7 @@ bool _descriptionExplicitOf(TxnSource source) => switch (source) {
   TxnSource.notify ||
   TxnSource.sms ||
   TxnSource.page ||
-  TxnSource.manual =>
-    false,
+  TxnSource.manual => false,
 };
 
 TxnPlatform? platformOf(CaptureKind? kind) => switch (kind) {
@@ -164,6 +164,8 @@ LedgerView derive(
   final repayOps = <BorrowRepaid>[];
   final manualTxns = <TxnAdded>[];
   final mergeDecisions = <MergeDecision>[];
+  final confirmedPaths = <PathLinked>[];
+  final rejectedPathIds = <String>{};
 
   for (final decision in evidence.decisions) {
     switch (decision) {
@@ -199,6 +201,10 @@ LedgerView derive(
         mergeDecisions.add(
           MergeDecision(txnIds: decision.txnIds, merged: false),
         );
+      case PathLinked():
+        confirmedPaths.add(decision);
+      case PathRejected():
+        rejectedPathIds.addAll(decision.txnIds);
       default:
         break;
     }
@@ -317,6 +323,10 @@ LedgerView derive(
           groupId: null,
           rawId: entry.key,
           rowIndex: draft.rowIndex,
+          layer: draft.layer,
+          matchTime: draft.matchTime,
+          parentExternalId: draft.parentExternalId,
+          channel: draft.channel,
         ),
       );
     }
@@ -413,6 +423,10 @@ LedgerView derive(
       groupId: txn.groupId,
       rawId: txn.rawId,
       rowIndex: txn.rowIndex,
+      layer: txn.layer,
+      matchTime: txn.matchTime,
+      parentExternalId: txn.parentExternalId,
+      channel: txn.channel,
     );
   }
 
@@ -565,6 +579,13 @@ LedgerView derive(
     return byTime != 0 ? byTime : a.id.compareTo(b.id);
   });
 
+  final pathMatch = matchPaths(
+    txns,
+    config,
+    rejectedTxnIds: rejectedPathIds,
+    confirmedPaths: confirmedPaths,
+  );
+
   const investedFlows = {
     FlowKind.transfer,
     FlowKind.investmentIn,
@@ -656,6 +677,7 @@ LedgerView derive(
         ),
     ...mergeOutcome.pending,
     ...pairing.pending.where((item) => !rejectedId.contains(item.txnId)),
+    ...pathMatch.pending,
   ];
 
   final accountList = accounts.values.toList()
@@ -674,5 +696,6 @@ LedgerView derive(
     ),
     balancesCents: balances,
     netInvestedCents: netInvested,
+    paths: pathMatch.paths,
   );
 }

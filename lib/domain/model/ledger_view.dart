@@ -1,4 +1,5 @@
 import 'draft.dart';
+import 'payment_path.dart';
 
 enum TxnSource { csv, sms, notify, manual, pouch, marketplace, page }
 
@@ -26,6 +27,7 @@ enum PendingKind {
   unclaimedAccount,
   unparsedRaw,
   mergeCandidate,
+  pathCandidate,
 }
 
 enum GapKind { noData, balanceMismatch }
@@ -75,6 +77,10 @@ final class Txn {
     required this.rawId,
     required this.rowIndex,
     this.platforms = const {},
+    this.layer = PaymentLayer.leg,
+    this.matchTime,
+    this.parentExternalId,
+    this.channel,
   });
 
   final String id;
@@ -97,6 +103,20 @@ final class Txn {
   final String rawId;
   final int rowIndex;
 
+  /// 这笔记录在支付路径上的层，旧数据默认资金腿。
+  final PaymentLayer layer;
+
+  /// 跨层匹配用的时间，缺失时退回 occurredAt。
+  final DateTime? matchTime;
+
+  /// 上家的交易号，用于跨层强键匹配。
+  final String? parentExternalId;
+
+  /// 渠道标识：alipay / wechat / meituan 等。
+  final String? channel;
+
+  DateTime get effectiveMatchTime => matchTime ?? occurredAt;
+
   bool get isRefunded => status == TxnStatus.refunded;
 
   bool get isClosed => status == TxnStatus.closed;
@@ -109,6 +129,10 @@ final class Txn {
     String? groupId,
     Set<TxnSource>? sources,
     Set<TxnPlatform>? platforms,
+    PaymentLayer? layer,
+    DateTime? matchTime,
+    String? parentExternalId,
+    String? channel,
   }) => Txn(
     id: id,
     accountId: accountId,
@@ -125,6 +149,10 @@ final class Txn {
     groupId: groupId ?? this.groupId,
     rawId: rawId,
     rowIndex: rowIndex,
+    layer: layer ?? this.layer,
+    matchTime: matchTime ?? this.matchTime,
+    parentExternalId: parentExternalId ?? this.parentExternalId,
+    channel: channel ?? this.channel,
   );
 }
 
@@ -146,6 +174,7 @@ final class PendingItem {
     required this.txnId,
     required this.message,
     this.candidateTxnIds = const [],
+    this.candidatePaths = const [],
   });
 
   final PendingKind kind;
@@ -154,6 +183,9 @@ final class PendingItem {
 
   /// 疑似同一笔的候选流水 id。合并器不替用户决定时，把候选一起交出来。
   final List<String> candidateTxnIds;
+
+  /// 路径候选：每个元素是一条候选路径的流水 id 列表。
+  final List<List<String>> candidatePaths;
 }
 
 /// 从某个资金位置临时挪到另一个资金位置的钱，以及约定什么时候补回。
@@ -211,6 +243,7 @@ final class LedgerView {
     required this.borrows,
     required this.balancesCents,
     required this.netInvestedCents,
+    this.paths = const [],
   });
 
   factory LedgerView.empty() => const LedgerView(
@@ -232,6 +265,9 @@ final class LedgerView {
 
   /// 临时挪用留下的欠条，按到期时间排序。
   final List<Borrow> borrows;
+
+  /// 订单 / 支付单 / 资金腿拼出的支付路径，按时间排序。
+  final List<PaymentPath> paths;
 
   /// 各账户的推算余额：现金账户是现金，理财与小荷包是「期初 + 流水」。
   /// 理财余额是现金成本口径加上已到账收益，不是持仓市值。

@@ -79,9 +79,9 @@ CsvParseResult parseMeituanCsv(String text) {
       continue;
     }
 
+    final created = DateTime.tryParse(fields[createdTimeAt].trim());
     final occurredAt =
-        DateTime.tryParse(fields[successTimeAt].trim()) ??
-        DateTime.tryParse(fields[createdTimeAt].trim());
+        DateTime.tryParse(fields[successTimeAt].trim()) ?? created;
     if (occurredAt == null) {
       issues.add(
         ParseIssue(
@@ -132,6 +132,9 @@ CsvParseResult parseMeituanCsv(String text) {
         rowIndex: rowNumber,
         timeExplicit: true,
         counterpartyExplicit: title.trim().isNotEmpty,
+        layer: PaymentLayer.order,
+        channel: 'meituan',
+        matchTime: created ?? occurredAt,
       ),
     );
   }

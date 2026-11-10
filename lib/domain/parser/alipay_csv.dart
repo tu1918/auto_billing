@@ -76,11 +76,13 @@ CsvParseResult parseAlipayCsv(String text) {
 
     final amount = Money.tryParse(fields[amountAt]);
     if (amount == null) {
-      issues.add(ParseIssue(
-        rowIndex: rowNumber,
-        field: '金额',
-        message: '无法解析金额「${fields[amountAt]}」',
-      ));
+      issues.add(
+        ParseIssue(
+          rowIndex: rowNumber,
+          field: '金额',
+          message: '无法解析金额「${fields[amountAt]}」',
+        ),
+      );
       continue;
     }
 
@@ -91,21 +93,25 @@ CsvParseResult parseAlipayCsv(String text) {
       _ => null,
     };
     if (direction == null) {
-      issues.add(ParseIssue(
-        rowIndex: rowNumber,
-        field: '收/支',
-        message: '未知的收支方向「$directionText」',
-      ));
+      issues.add(
+        ParseIssue(
+          rowIndex: rowNumber,
+          field: '收/支',
+          message: '未知的收支方向「$directionText」',
+        ),
+      );
       continue;
     }
 
     final occurredAt = DateTime.tryParse(fields[timeAt]);
     if (occurredAt == null) {
-      issues.add(ParseIssue(
-        rowIndex: rowNumber,
-        field: '交易时间',
-        message: '无法解析时间「${fields[timeAt]}」',
-      ));
+      issues.add(
+        ParseIssue(
+          rowIndex: rowNumber,
+          field: '交易时间',
+          message: '无法解析时间「${fields[timeAt]}」',
+        ),
+      );
       continue;
     }
 
@@ -113,8 +119,8 @@ CsvParseResult parseAlipayCsv(String text) {
     final status = statusText.contains('退款')
         ? TxnStatus.refunded
         : statusText.contains('关闭') || statusText.contains('失败')
-            ? TxnStatus.closed
-            : TxnStatus.ok;
+        ? TxnStatus.closed
+        : TxnStatus.ok;
 
     final description = fields[goodsAt];
     final orderId = fields[orderAt];
@@ -133,6 +139,8 @@ CsvParseResult parseAlipayCsv(String text) {
         rowIndex: rowNumber,
         timeExplicit: true,
         counterpartyExplicit: fields[partyAt].trim().isNotEmpty,
+        layer: PaymentLayer.payment,
+        channel: 'alipay',
       ),
     );
   }

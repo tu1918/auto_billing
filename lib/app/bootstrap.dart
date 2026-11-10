@@ -11,6 +11,7 @@ import '../application/usecases/add_txn.dart';
 import '../application/usecases/capture_events.dart';
 import '../application/usecases/claim_account.dart';
 import '../application/usecases/import_from_mailbox.dart';
+import '../application/usecases/link_paths.dart';
 import '../application/usecases/mail_settings.dart';
 import '../application/usecases/merge_accounts.dart';
 import '../application/usecases/merge_txns.dart';
@@ -51,6 +52,7 @@ final class BootData {
     required this.setTxnFlow,
     required this.confirmTxnMerge,
     required this.rejectTxnMerge,
+    required this.linkPaths,
     required this.addTxn,
     required this.captureRunner,
     required this.deviceBridge,
@@ -67,6 +69,7 @@ final class BootData {
   final SetTxnFlowUseCase setTxnFlow;
   final ConfirmTxnMergeUseCase confirmTxnMerge;
   final RejectTxnMergeUseCase rejectTxnMerge;
+  final LinkPathsUseCase linkPaths;
   final AddTxnUseCase addTxn;
   final CaptureRunner captureRunner;
   final DeviceBridge deviceBridge;
@@ -143,6 +146,7 @@ Future<BootData> bootstrap() async {
       setTxnFlow: SetTxnFlowUseCase(session: session),
       confirmTxnMerge: ConfirmTxnMergeUseCase(session: session),
       rejectTxnMerge: RejectTxnMergeUseCase(session: session),
+      linkPaths: LinkPathsUseCase(session: session),
       addTxn: AddTxnUseCase(session: session),
       captureRunner: captureRunner,
       deviceBridge: device,

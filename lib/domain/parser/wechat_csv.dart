@@ -17,9 +17,7 @@ const _required = [
 ];
 
 CsvParseResult parseWechatCsv(String text) {
-  final lines = text
-      .replaceFirst('\uFEFF', '')
-      .split(RegExp(r'\r?\n'));
+  final lines = text.replaceFirst('\uFEFF', '').split(RegExp(r'\r?\n'));
 
   var headerIndex = -1;
   var columns = <String>[];
@@ -61,31 +59,31 @@ CsvParseResult parseWechatCsv(String text) {
     final rowNumber = i + 1;
     final fields = splitCsvLine(line);
     if (fields.length < columns.length) {
-      issues.add(ParseIssue(
-        rowIndex: rowNumber,
-        field: '行',
-        message: '列数不足',
-      ));
+      issues.add(ParseIssue(rowIndex: rowNumber, field: '行', message: '列数不足'));
       continue;
     }
 
     final amount = Money.tryParse(fields[amountAt]);
     if (amount == null) {
-      issues.add(ParseIssue(
-        rowIndex: rowNumber,
-        field: '金额(元)',
-        message: '无法解析金额「${fields[amountAt]}」',
-      ));
+      issues.add(
+        ParseIssue(
+          rowIndex: rowNumber,
+          field: '金额(元)',
+          message: '无法解析金额「${fields[amountAt]}」',
+        ),
+      );
       continue;
     }
 
     final occurredAt = DateTime.tryParse(fields[timeAt]);
     if (occurredAt == null) {
-      issues.add(ParseIssue(
-        rowIndex: rowNumber,
-        field: '交易时间',
-        message: '无法解析时间「${fields[timeAt]}」',
-      ));
+      issues.add(
+        ParseIssue(
+          rowIndex: rowNumber,
+          field: '交易时间',
+          message: '无法解析时间「${fields[timeAt]}」',
+        ),
+      );
       continue;
     }
 
@@ -93,8 +91,8 @@ CsvParseResult parseWechatCsv(String text) {
     final status = statusText.contains('退款')
         ? TxnStatus.refunded
         : statusText.contains('关闭') || statusText.contains('撤销')
-            ? TxnStatus.closed
-            : TxnStatus.ok;
+        ? TxnStatus.closed
+        : TxnStatus.ok;
 
     final orderId = fields[orderAt];
     final externalId = orderId.isEmpty ? null : orderId;
@@ -125,6 +123,8 @@ CsvParseResult parseWechatCsv(String text) {
             rowIndex: rowNumber,
             timeExplicit: true,
             counterpartyExplicit: counterparty.trim().isNotEmpty,
+            layer: PaymentLayer.payment,
+            channel: 'wechat',
           ),
         );
         drafts.add(
@@ -142,6 +142,8 @@ CsvParseResult parseWechatCsv(String text) {
             rowIndex: rowNumber + 1000000,
             timeExplicit: true,
             counterpartyExplicit: counterparty.trim().isNotEmpty,
+            layer: PaymentLayer.payment,
+            channel: 'wechat',
           ),
         );
       } else {
@@ -159,6 +161,8 @@ CsvParseResult parseWechatCsv(String text) {
             rowIndex: rowNumber,
             timeExplicit: true,
             counterpartyExplicit: counterparty.trim().isNotEmpty,
+            layer: PaymentLayer.payment,
+            channel: 'wechat',
           ),
         );
       }
@@ -171,11 +175,13 @@ CsvParseResult parseWechatCsv(String text) {
       _ => null,
     };
     if (direction == null) {
-      issues.add(ParseIssue(
-        rowIndex: rowNumber,
-        field: '收/支',
-        message: '未知的收支方向「$directionText」',
-      ));
+      issues.add(
+        ParseIssue(
+          rowIndex: rowNumber,
+          field: '收/支',
+          message: '未知的收支方向「$directionText」',
+        ),
+      );
       continue;
     }
 
@@ -193,6 +199,8 @@ CsvParseResult parseWechatCsv(String text) {
         rowIndex: rowNumber,
         timeExplicit: true,
         counterpartyExplicit: counterparty.trim().isNotEmpty,
+        layer: PaymentLayer.payment,
+        channel: 'wechat',
       ),
     );
   }
@@ -215,16 +223,11 @@ CsvParseResult parseWechatCsv(String text) {
   if (type.contains('还款')) {
     return (from: pay, to: counterparty.isEmpty ? '信用卡' : counterparty);
   }
-  if (type.contains('理财') ||
-      type.contains('基金') ||
-      type.contains('零钱通')) {
-    final outgoing = type.contains('购买') ||
-        type.contains('转入') ||
-        type.contains('存入');
+  if (type.contains('理财') || type.contains('基金') || type.contains('零钱通')) {
+    final outgoing =
+        type.contains('购买') || type.contains('转入') || type.contains('存入');
     final investment = counterparty.isEmpty ? '理财' : counterparty;
-    return outgoing
-        ? (from: pay, to: investment)
-        : (from: investment, to: pay);
+    return outgoing ? (from: pay, to: investment) : (from: investment, to: pay);
   }
   return null;
 }

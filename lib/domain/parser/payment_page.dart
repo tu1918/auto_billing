@@ -39,15 +39,7 @@ final _historyActivity = RegExp(
   caseSensitive: false,
 );
 
-const _amountLabels = [
-  '实付款',
-  '实付金额',
-  '实际支付',
-  '支付金额',
-  '付款金额',
-  '转账金额',
-  '收款金额',
-];
+const _amountLabels = ['实付款', '实付金额', '实际支付', '支付金额', '付款金额', '转账金额', '收款金额'];
 
 const _marketingWords = ['优惠', '红包', '立减', '积分', '返现', '优惠券', '抵扣'];
 
@@ -74,23 +66,9 @@ const _inflowCounterpartyLabels = [
   '商户名称',
 ];
 
-const _paymentMethodLabels = [
-  '付款方式',
-  '支付方式',
-  '扣款方式',
-  '付款账户',
-  '支付账户',
-  '支付渠道',
-];
+const _paymentMethodLabels = ['付款方式', '支付方式', '扣款方式', '付款账户', '支付账户', '支付渠道'];
 
-const _timeLabels = [
-  '支付时间',
-  '付款时间',
-  '交易时间',
-  '转账时间',
-  '完成时间',
-  '创建时间',
-];
+const _timeLabels = ['支付时间', '付款时间', '交易时间', '转账时间', '完成时间', '创建时间'];
 
 const _orderIdLabels = [
   '交易单号',
@@ -297,14 +275,7 @@ DateTime? _parseDateTime(String text, DateTime recordedAt) {
   var parsed = DateTime(recordedAt.year, month, day, hour, minute, second);
   // 1 月看去年 12 月的账单时，补出来的日期会跑到未来，往回收一年。
   if (parsed.difference(recordedAt) > const Duration(days: 1)) {
-    parsed = DateTime(
-      recordedAt.year - 1,
-      month,
-      day,
-      hour,
-      minute,
-      second,
-    );
+    parsed = DateTime(recordedAt.year - 1, month, day, hour, minute, second);
   }
   return parsed;
 }
@@ -373,8 +344,7 @@ CsvParseResult parsePaymentPage(
   final explicitTime = _explicitTimeOf(lines, recordedAt);
   final counterparty = _counterpartyOf(lines, inflow: inflow);
   final orderId = (_explicitOrderIdOf(lines) ?? page.orderId)?.trim();
-  final accountHint =
-      _paymentMethodOf(lines) ?? (isWechat ? '零钱' : '支付宝余额');
+  final accountHint = _paymentMethodOf(lines) ?? (isWechat ? '零钱' : '支付宝余额');
 
   return CsvParseResult(
     drafts: [
@@ -391,6 +361,8 @@ CsvParseResult parsePaymentPage(
         rowIndex: 0,
         timeExplicit: explicitTime != null,
         counterpartyExplicit: counterparty.isNotEmpty,
+        layer: PaymentLayer.payment,
+        channel: isWechat ? 'wechat' : 'alipay',
       ),
     ],
   );

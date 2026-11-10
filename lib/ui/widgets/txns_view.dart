@@ -18,6 +18,7 @@ final class TxnsView extends StatefulWidget {
     this.onSetFlow,
     this.onMergeTap,
     this.onMergeWith,
+    this.onPathTap,
   });
 
   final LedgerView view;
@@ -39,6 +40,9 @@ final class TxnsView extends StatefulWidget {
 
   /// 行内「与其他流水合并…」选中后把当前流水交给调用方。
   final void Function(Txn txn)? onMergeWith;
+
+  /// 点「路径待确认」时把整组候选路径交给调用方。
+  final void Function(List<List<String>> candidatePaths)? onPathTap;
 
   @override
   State<TxnsView> createState() => _TxnsViewState();
@@ -171,6 +175,17 @@ class _TxnsViewState extends State<TxnsView> {
       }
     }
 
+    /// 路径候选：候选里出现过的每条流水都挂同一个 chip。
+    final pathGroups = <String, List<List<String>>>{};
+    for (final item in widget.view.pending) {
+      if (item.kind != PendingKind.pathCandidate) continue;
+      for (final path in item.candidatePaths) {
+        for (final id in path) {
+          pathGroups[id] = item.candidatePaths;
+        }
+      }
+    }
+
     return CustomScrollView(
       slivers: [
         if (widget.header != null) SliverToBoxAdapter(child: widget.header),
@@ -208,7 +223,9 @@ class _TxnsViewState extends State<TxnsView> {
                 txns: entry.txns,
                 accountNames: accountNames,
                 mergeGroups: mergeGroups,
+                pathGroups: pathGroups,
                 onMergeTap: widget.onMergeTap,
+                onPathTap: widget.onPathTap,
                 onSetFlow: widget.onSetFlow,
                 onMergeWith: widget.onMergeWith,
               );

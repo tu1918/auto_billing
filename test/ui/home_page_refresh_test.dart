@@ -8,6 +8,7 @@ import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/add_txn.dart';
 import 'package:flowledger/application/usecases/capture_events.dart';
 import 'package:flowledger/application/usecases/claim_account.dart';
+import 'package:flowledger/application/usecases/link_paths.dart';
 import 'package:flowledger/application/usecases/merge_accounts.dart';
 import 'package:flowledger/application/usecases/merge_txns.dart';
 import 'package:flowledger/application/usecases/set_txn_flow.dart';
@@ -60,11 +61,8 @@ final class QueueWatcher implements BillingWatcher {
   BillingEventParser get parser => parseNotifyEvent;
 
   @override
-  Future<WatcherStatus> status() async => WatcherStatus(
-    source: source,
-    running: true,
-    permissionGranted: true,
-  );
+  Future<WatcherStatus> status() async =>
+      WatcherStatus(source: source, running: true, permissionGranted: true);
 
   @override
   Future<List<CapturedEvent>> drain() async => [...events];
@@ -125,6 +123,7 @@ Future<(LedgerSession, QueueWatcher, CaptureRunner)> pumpHome(
         setTxnFlow: SetTxnFlowUseCase(session: session),
         confirmMerge: ConfirmTxnMergeUseCase(session: session),
         rejectMerge: RejectTxnMergeUseCase(session: session),
+        linkPaths: LinkPathsUseCase(session: session),
         addTxn: AddTxnUseCase(session: session),
         dataDirectory: '/data/user/0/com.tuxjie.flowledger/files/ledger',
         device: FakeDeviceBridge(),

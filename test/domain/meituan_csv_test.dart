@@ -15,6 +15,9 @@ void main() {
     expect(result.drafts, hasLength(4));
 
     final paid = result.drafts[0];
+    expect(paid.layer, PaymentLayer.order);
+    expect(paid.matchTime, DateTime(2026, 10, 1, 13, 39, 35));
+    expect(paid.channel, 'meituan');
     expect(paid.amountCents, 3800);
     expect(paid.occurredAt, DateTime(2026, 10, 1, 13, 39, 47));
     expect(paid.accountHint, '支付宝支付');

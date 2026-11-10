@@ -20,6 +20,7 @@ TxnDraft draft({
   required int row,
   String counterparty = '',
   String description = '',
+  PaymentLayer layer = PaymentLayer.leg,
 }) => TxnDraft(
   accountHint: account,
   occurredAt: at,
@@ -31,6 +32,7 @@ TxnDraft draft({
   status: TxnStatus.ok,
   flowHint: FlowHint.none,
   rowIndex: row,
+  layer: layer,
 );
 
 LedgerView sampleView() => derive(
@@ -178,12 +180,56 @@ LedgerView mergeCandidateView() => derive(
   ]),
 );
 
+/// 两笔等额订单抢一条支付：派生层不替用户选，产出路径候选。
+LedgerView pathCandidateView() => derive(
+  fold([
+    Parsed(
+      id: 'p1',
+      deviceId: 'dev',
+      recordedAt: now,
+      rawId: 'r1',
+      parserVersion: 1,
+      drafts: [
+        draft(
+          at: DateTime(2026, 11, 9, 10),
+          amount: 3000,
+          direction: Direction.outflow,
+          account: '美团',
+          row: 1,
+          counterparty: '美团外卖',
+          layer: PaymentLayer.order,
+        ),
+        draft(
+          at: DateTime(2026, 11, 9, 10, 1),
+          amount: 3000,
+          direction: Direction.outflow,
+          account: '京东',
+          row: 2,
+          counterparty: '京东商城',
+          layer: PaymentLayer.order,
+        ),
+        draft(
+          at: DateTime(2026, 11, 9, 10, 2),
+          amount: 3000,
+          direction: Direction.outflow,
+          account: '支付宝余额',
+          row: 3,
+          counterparty: '支付宝',
+          layer: PaymentLayer.payment,
+        ),
+      ],
+      issues: const [],
+    ),
+  ]),
+);
+
 Future<void> pumpTxns(
   WidgetTester tester,
   LedgerView view, {
   void Function(Txn txn, FlowKind flow)? onSetFlow,
   void Function(List<Txn> candidates)? onMergeTap,
   void Function(Txn txn)? onMergeWith,
+  void Function(List<List<String>> candidatePaths)? onPathTap,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
@@ -194,6 +240,7 @@ Future<void> pumpTxns(
           onSetFlow: onSetFlow,
           onMergeTap: onMergeTap,
           onMergeWith: onMergeWith,
+          onPathTap: onPathTap,
         ),
       ),
     ),
@@ -394,10 +441,7 @@ void main() {
 
   testWidgets('V-10 多来源流水显示支付页面记账', (tester) async {
     await pumpDaySection(tester, [
-      txnWithSources(
-        id: 't1',
-        sources: {TxnSource.notify, TxnSource.page},
-      ),
+      txnWithSources(id: 't1', sources: {TxnSource.notify, TxnSource.page}),
     ]);
 
     expect(find.textContaining('支付页面记账'), findsWidgets);
@@ -427,10 +471,7 @@ void main() {
       ),
     ]);
 
-    expect(
-      find.textContaining('手动记账+账单导入+支付页面记账+1'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('手动记账+账单导入+支付页面记账+1'), findsOneWidget);
     expect(find.textContaining('通知自动记账'), findsNothing);
   });
 
@@ -527,8 +568,7 @@ void main() {
     await pumpTxns(
       tester,
       mergeCandidateView(),
-      onMergeTap: (candidates) =>
-          ids = [for (final txn in candidates) txn.id],
+      onMergeTap: (candidates) => ids = [for (final txn in candidates) txn.id],
     );
 
     expect(find.text('疑似同一笔'), findsNWidgets(2));
@@ -536,5 +576,21 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(ids, hasLength(2));
+  });
+
+  testWidgets('路径待确认 chip 把候选路径交给调用方', (tester) async {
+    List<List<String>>? paths;
+    await pumpTxns(
+      tester,
+      pathCandidateView(),
+      onPathTap: (candidatePaths) => paths = candidatePaths,
+    );
+
+    expect(find.text('路径待确认'), findsWidgets);
+    await tester.tap(find.widgetWithText(ActionChip, '路径待确认').first);
+    await tester.pumpAndSettle();
+
+    expect(paths, hasLength(2));
+    expect(paths!.map((path) => path.first).toSet(), {'txn:r1:1', 'txn:r1:2'});
   });
 }

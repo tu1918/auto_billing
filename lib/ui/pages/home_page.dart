@@ -8,6 +8,7 @@ import '../../application/session/ledger_session.dart';
 import '../../application/usecases/add_txn.dart';
 import '../../application/usecases/capture_events.dart';
 import '../../application/usecases/claim_account.dart';
+import '../../application/usecases/link_paths.dart';
 import '../../application/usecases/merge_accounts.dart';
 import '../../application/usecases/merge_txns.dart';
 import '../../application/usecases/set_txn_flow.dart';
@@ -19,6 +20,7 @@ import '../widgets/accounts_view.dart';
 import '../widgets/add_txn_dialog.dart';
 import '../widgets/manual_merge_sheet.dart';
 import '../widgets/merge_candidate_sheet.dart';
+import '../widgets/payment_path_sheet.dart';
 import '../widgets/txns_view.dart';
 import 'settings_page.dart';
 
@@ -32,6 +34,7 @@ final class HomePage extends StatefulWidget {
     required this.setTxnFlow,
     required this.confirmMerge,
     required this.rejectMerge,
+    required this.linkPaths,
     required this.addTxn,
     required this.dataDirectory,
     required this.device,
@@ -46,6 +49,7 @@ final class HomePage extends StatefulWidget {
   final SetTxnFlowUseCase setTxnFlow;
   final ConfirmTxnMergeUseCase confirmMerge;
   final RejectTxnMergeUseCase rejectMerge;
+  final LinkPathsUseCase linkPaths;
   final AddTxnUseCase addTxn;
   final String dataDirectory;
   final DeviceBridge device;
@@ -191,15 +195,43 @@ class _HomePageState extends State<HomePage>
     if (keepId == null || !mounted) return;
 
     try {
-      await widget.confirmMerge(
-        [source.id, target.id],
-        keepTxnId: keepId,
-      );
+      await widget.confirmMerge([source.id, target.id], keepTxnId: keepId);
       if (!mounted) return;
       _showMessage('已合并为一笔');
       _refresh();
     } catch (error) {
       if (mounted) _showMessage('合并失败：$error');
+    }
+  }
+
+  /// 确认或否认一组「订单 / 支付 / 资金腿」属于同一次支付。
+  Future<void> _resolvePath(List<List<String>> candidatePaths) async {
+    final view = widget.session.view;
+    final txnsById = {for (final txn in view.txns) txn.id: txn};
+    final accountNames = {
+      for (final account in view.accounts) account.id: account.displayName,
+    };
+    final choice = await showPaymentPathSheet(
+      context,
+      candidatePaths: candidatePaths,
+      txnsById: txnsById,
+      accountNames: accountNames,
+    );
+    if (choice == null || !mounted) return;
+
+    try {
+      if (choice.confirm) {
+        await widget.linkPaths.confirm(txnIds: choice.txnIds);
+        if (!mounted) return;
+        _showMessage('已确认支付路径');
+      } else {
+        await widget.linkPaths.reject(txnIds: choice.txnIds);
+        if (!mounted) return;
+        _showMessage('已按不同支付保留');
+      }
+      _refresh();
+    } catch (error) {
+      if (mounted) _showMessage('处理支付路径失败：$error');
     }
   }
 
@@ -296,6 +328,7 @@ class _HomePageState extends State<HomePage>
             onSetFlow: _setFlow,
             onMergeTap: _resolveMerge,
             onMergeWith: _mergeWith,
+            onPathTap: _resolvePath,
             header: Padding(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
               child: _AssetsCard(view: view),
@@ -321,11 +354,11 @@ class _HomePageState extends State<HomePage>
 }
 
 String _flowName(FlowKind flow) => switch (flow) {
-      FlowKind.expense => '支出',
-      FlowKind.income => '收入',
-      FlowKind.excluded => '不计入',
-      _ => flow.name,
-    };
+  FlowKind.expense => '支出',
+  FlowKind.income => '收入',
+  FlowKind.excluded => '不计入',
+  _ => flow.name,
+};
 
 class _AssetsCard extends StatelessWidget {
   const _AssetsCard({required this.view});

@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/add_txn.dart';
 import 'package:flowledger/application/usecases/claim_account.dart';
+import 'package:flowledger/application/usecases/link_paths.dart';
 import 'package:flowledger/application/usecases/merge_accounts.dart';
 import 'package:flowledger/application/usecases/merge_txns.dart';
 import 'package:flowledger/application/usecases/set_txn_flow.dart';
@@ -116,6 +117,7 @@ Future<void> pumpHome(
         setTxnFlow: SetTxnFlowUseCase(session: session),
         confirmMerge: ConfirmTxnMergeUseCase(session: session),
         rejectMerge: RejectTxnMergeUseCase(session: session),
+        linkPaths: LinkPathsUseCase(session: session),
         addTxn: AddTxnUseCase(session: session),
         dataDirectory: '/data/user/0/com.tuxjie.flowledger/files/ledger',
         device: FakeDeviceBridge(),
@@ -345,10 +347,7 @@ void main() {
       find.widgetWithText(TextFormField, '金额（元）'),
       '12.50',
     );
-    await tester.enterText(
-      find.widgetWithText(TextFormField, '说明（可选）'),
-      '地铁',
-    );
+    await tester.enterText(find.widgetWithText(TextFormField, '说明（可选）'), '地铁');
     await tester.tap(find.widgetWithText(FilledButton, '添加'));
     await tester.pumpAndSettle();
 

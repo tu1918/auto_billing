@@ -132,11 +132,8 @@ MergeOutcome mergeTxns(
   );
 }
 
-({
-  List<Txn> txns,
-  List<PendingItem> pending,
-  Map<String, String> survivorOf,
-}) _applyManualMerges(
+({List<Txn> txns, List<PendingItem> pending, Map<String, String> survivorOf})
+_applyManualMerges(
   List<Txn> txns,
   List<PendingItem> pending,
   Map<String, String> survivorOf,
@@ -328,13 +325,16 @@ Txn _mergeManualGroup(List<Txn> members, String? keepTxnId) {
     groupId: survivor.groupId,
     rawId: survivor.rawId,
     rowIndex: survivor.rowIndex,
+    layer: survivor.layer,
+    matchTime: survivor.matchTime,
+    parentExternalId:
+        survivor.parentExternalId ??
+        _firstNonNull(members.map((member) => member.parentExternalId)),
+    channel: survivor.channel,
   );
 }
 
-MergeDecision? _decisionFor(
-  List<Txn> members,
-  List<MergeDecision> decisions,
-) {
+MergeDecision? _decisionFor(List<Txn> members, List<MergeDecision> decisions) {
   for (final decision in decisions.reversed) {
     if (members.any((member) => decision.txnIds.contains(member.id))) {
       return decision;
@@ -416,9 +416,8 @@ Txn _mergeGroup(List<Txn> members, Map<String, DraftProvenance> provenance) {
   return Txn(
     id: survivor.id,
     accountId: survivor.accountId,
-    occurredAt: (explicitTimes.isEmpty ? members : explicitTimes)
-        .first
-        .occurredAt,
+    occurredAt:
+        (explicitTimes.isEmpty ? members : explicitTimes).first.occurredAt,
     amountCents: survivor.amountCents,
     direction: survivor.direction,
     counterparty: explicitCounterparties.isNotEmpty
@@ -429,14 +428,20 @@ Txn _mergeGroup(List<Txn> members, Map<String, DraftProvenance> provenance) {
     status: members.any((member) => member.status == TxnStatus.refunded)
         ? TxnStatus.refunded
         : members.any((member) => member.status == TxnStatus.closed)
-            ? TxnStatus.closed
-            : TxnStatus.ok,
+        ? TxnStatus.closed
+        : TxnStatus.ok,
     flow: survivor.flow,
     sources: <TxnSource>{for (final member in members) ...member.sources},
     platforms: <TxnPlatform>{for (final member in members) ...member.platforms},
     groupId: survivor.groupId,
     rawId: survivor.rawId,
     rowIndex: survivor.rowIndex,
+    layer: survivor.layer,
+    matchTime: survivor.matchTime,
+    parentExternalId:
+        survivor.parentExternalId ??
+        _firstNonNull(members.map((member) => member.parentExternalId)),
+    channel: survivor.channel,
   );
 }
 
@@ -457,6 +462,7 @@ String _mergedDescription(
   return _firstNonEmpty(members.map((member) => member.description));
 }
 
-String? _firstNonNull(Iterable<String?> values) =>
-    values.firstWhere((value) => value != null && value.isNotEmpty,
-        orElse: () => null);
+String? _firstNonNull(Iterable<String?> values) => values.firstWhere(
+  (value) => value != null && value.isNotEmpty,
+  orElse: () => null,
+);

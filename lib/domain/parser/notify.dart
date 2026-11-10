@@ -39,11 +39,7 @@ CsvParseResult parseNotify(
   if (amount == null) {
     return CsvParseResult(
       issues: [
-        ParseIssue(
-          rowIndex: 0,
-          field: '金额',
-          message: '未识别的通知文本「$text」',
-        ),
+        ParseIssue(rowIndex: 0, field: '金额', message: '未识别的通知文本「$text」'),
       ],
     );
   }
@@ -54,11 +50,7 @@ CsvParseResult parseNotify(
   if (!isInflow && !isOutflow) {
     return CsvParseResult(
       issues: [
-        ParseIssue(
-          rowIndex: 0,
-          field: '收/支',
-          message: '未识别的通知文本「$text」',
-        ),
+        ParseIssue(rowIndex: 0, field: '收/支', message: '未识别的通知文本「$text」'),
       ],
     );
   }
@@ -73,8 +65,8 @@ CsvParseResult parseNotify(
   return CsvParseResult(
     drafts: [
       TxnDraft(
-        accountHint: method ??
-            (kind == CaptureKind.wechatNotify ? '微信零钱' : '支付宝余额'),
+        accountHint:
+            method ?? (kind == CaptureKind.wechatNotify ? '微信零钱' : '支付宝余额'),
         occurredAt: recordedAt,
         amountCents: amount.abs().cents,
         direction: direction,
@@ -87,6 +79,8 @@ CsvParseResult parseNotify(
         // 通知不带时间，只有采集时刻；对方字段有原文时才算显式。
         timeExplicit: false,
         counterpartyExplicit: peer != null,
+        layer: PaymentLayer.payment,
+        channel: kind == CaptureKind.wechatNotify ? 'wechat' : 'alipay',
       ),
     ],
   );

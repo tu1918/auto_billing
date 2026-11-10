@@ -5,6 +5,10 @@ enum TxnStatus { ok, refunded, closed }
 
 enum FlowHint { none, transfer, yieldIncome, investmentIn, investmentOut }
 
+/// 支付路径上的三层：平台订单、支付单、资金腿。账单导入与采集默认只带
+/// 资金信息（leg），只有明确写着订单或支付的来源才标上层。
+enum PaymentLayer { order, payment, leg }
+
 enum AccountType {
   wechatWallet,
   alipayWallet,
@@ -46,6 +50,10 @@ final class TxnDraft {
     required this.rowIndex,
     this.timeExplicit = false,
     this.counterpartyExplicit = false,
+    this.layer = PaymentLayer.leg,
+    this.matchTime,
+    this.parentExternalId,
+    this.channel,
   });
 
   final String accountHint;
@@ -67,35 +75,59 @@ final class TxnDraft {
   /// 对方是否来自原文的商户/收款方字段，而不是解析器补的占位。
   final bool counterpartyExplicit;
 
+  /// 这笔记录在支付路径上的层。旧数据没有这个字段时按资金腿处理。
+  final PaymentLayer layer;
+
+  /// 跨层匹配用的时间：订单取「创建时间」，避免下单与付款跨分钟后配不上。
+  final DateTime? matchTime;
+
+  /// 上家的交易号（例如订单的商家单号），有强键时优先按强键匹配。
+  final String? parentExternalId;
+
+  /// 渠道标识：alipay / wechat / meituan 等，供跨层匹配时排除不同渠道。
+  final String? channel;
+
   Map<String, Object?> toJson() => {
-        'accountHint': accountHint,
-        'occurredAt': occurredAt.toIso8601String(),
-        'amountCents': amountCents,
-        'direction': direction.name,
-        'counterparty': counterparty,
-        'description': description,
-        'externalId': externalId,
-        'status': status.name,
-        'flowHint': flowHint.name,
-        'rowIndex': rowIndex,
-        'timeExplicit': timeExplicit,
-        'counterpartyExplicit': counterpartyExplicit,
-      };
+    'accountHint': accountHint,
+    'occurredAt': occurredAt.toIso8601String(),
+    'amountCents': amountCents,
+    'direction': direction.name,
+    'counterparty': counterparty,
+    'description': description,
+    'externalId': externalId,
+    'status': status.name,
+    'flowHint': flowHint.name,
+    'rowIndex': rowIndex,
+    'timeExplicit': timeExplicit,
+    'counterpartyExplicit': counterpartyExplicit,
+    'layer': layer.name,
+    'matchTime': matchTime?.toIso8601String(),
+    'parentExternalId': parentExternalId,
+    'channel': channel,
+  };
 
   static TxnDraft fromJson(Map<String, Object?> json) => TxnDraft(
-        accountHint: json['accountHint']! as String,
-        occurredAt: DateTime.parse(json['occurredAt']! as String),
-        amountCents: json['amountCents']! as int,
-        direction: Direction.values.byName(json['direction']! as String),
-        counterparty: json['counterparty']! as String,
-        description: json['description']! as String,
-        externalId: json['externalId'] as String?,
-        status: TxnStatus.values.byName(json['status']! as String),
-        flowHint: FlowHint.values.byName(json['flowHint']! as String),
-        rowIndex: json['rowIndex']! as int,
-        timeExplicit: json['timeExplicit'] as bool? ?? false,
-        counterpartyExplicit: json['counterpartyExplicit'] as bool? ?? false,
-      );
+    accountHint: json['accountHint']! as String,
+    occurredAt: DateTime.parse(json['occurredAt']! as String),
+    amountCents: json['amountCents']! as int,
+    direction: Direction.values.byName(json['direction']! as String),
+    counterparty: json['counterparty']! as String,
+    description: json['description']! as String,
+    externalId: json['externalId'] as String?,
+    status: TxnStatus.values.byName(json['status']! as String),
+    flowHint: FlowHint.values.byName(json['flowHint']! as String),
+    rowIndex: json['rowIndex']! as int,
+    timeExplicit: json['timeExplicit'] as bool? ?? false,
+    counterpartyExplicit: json['counterpartyExplicit'] as bool? ?? false,
+    layer: PaymentLayer.values.byName(
+      json['layer'] as String? ?? PaymentLayer.leg.name,
+    ),
+    matchTime: json['matchTime'] == null
+        ? null
+        : DateTime.parse(json['matchTime']! as String),
+    parentExternalId: json['parentExternalId'] as String?,
+    channel: json['channel'] as String?,
+  );
 }
 
 final class ParseIssue {
@@ -110,14 +142,14 @@ final class ParseIssue {
   final String message;
 
   Map<String, Object?> toJson() => {
-        'rowIndex': rowIndex,
-        'field': field,
-        'message': message,
-      };
+    'rowIndex': rowIndex,
+    'field': field,
+    'message': message,
+  };
 
   static ParseIssue fromJson(Map<String, Object?> json) => ParseIssue(
-        rowIndex: json['rowIndex']! as int,
-        field: json['field']! as String,
-        message: json['message']! as String,
-      );
+    rowIndex: json['rowIndex']! as int,
+    field: json['field']! as String,
+    message: json['message']! as String,
+  );
 }

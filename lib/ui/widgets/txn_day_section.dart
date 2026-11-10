@@ -42,7 +42,9 @@ class TxnDaySection extends StatelessWidget {
     required this.accountNames,
     this.showAccountName = true,
     this.mergeGroups = const {},
+    this.pathGroups = const {},
     this.onMergeTap,
+    this.onPathTap,
     this.onSetFlow,
     this.onMergeWith,
   });
@@ -57,8 +59,14 @@ class TxnDaySection extends StatelessWidget {
   /// 每个候选流水 id → 整组候选（含自己）。空表示没有疑似同一笔。
   final Map<String, List<Txn>> mergeGroups;
 
+  /// 每个路径候选流水 id → 整组候选路径。
+  final Map<String, List<List<String>>> pathGroups;
+
   /// 点「疑似同一笔」时把整组候选交给调用方。
   final void Function(List<Txn> candidates)? onMergeTap;
+
+  /// 点「路径待确认」时把整组候选路径交给调用方。
+  final void Function(List<List<String>> candidatePaths)? onPathTap;
 
   /// 行内「修改状态」菜单选中后回调；为空时不显示状态项。
   final void Function(Txn txn, FlowKind flow)? onSetFlow;
@@ -103,7 +111,9 @@ class TxnDaySection extends StatelessWidget {
             txn: txn,
             accountName: showAccountName ? accountNames[txn.accountId] : null,
             mergeCandidates: mergeGroups[txn.id] ?? const [],
+            pathCandidates: pathGroups[txn.id] ?? const [],
             onMergeTap: onMergeTap,
+            onPathTap: onPathTap,
             onSetFlow: onSetFlow,
             onMergeWith: onMergeWith,
           ),
@@ -117,7 +127,9 @@ class _TxnTile extends StatelessWidget {
     required this.txn,
     required this.accountName,
     this.mergeCandidates = const [],
+    this.pathCandidates = const [],
     this.onMergeTap,
+    this.onPathTap,
     this.onSetFlow,
     this.onMergeWith,
   });
@@ -125,7 +137,9 @@ class _TxnTile extends StatelessWidget {
   final Txn txn;
   final String? accountName;
   final List<Txn> mergeCandidates;
+  final List<List<String>> pathCandidates;
   final void Function(List<Txn> candidates)? onMergeTap;
+  final void Function(List<List<String>> candidatePaths)? onPathTap;
   final void Function(Txn txn, FlowKind flow)? onSetFlow;
   final void Function(Txn txn)? onMergeWith;
 
@@ -163,22 +177,36 @@ class _TxnTile extends StatelessWidget {
     if (fullSources.isNotEmpty) {
       subtitleText = Tooltip(message: fullSources, child: subtitleText);
     }
-    final subtitle = mergeCandidates.isEmpty
+    final chips = [
+      if (mergeCandidates.isNotEmpty)
+        ActionChip(
+          label: const Text('疑似同一笔'),
+          avatar: const Icon(Icons.call_merge, size: 16),
+          labelStyle: theme.textTheme.labelSmall,
+          visualDensity: VisualDensity.compact,
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          onPressed: () => onMergeTap?.call(mergeCandidates),
+        ),
+      if (pathCandidates.isNotEmpty)
+        ActionChip(
+          label: const Text('路径待确认'),
+          avatar: const Icon(Icons.alt_route, size: 16),
+          labelStyle: theme.textTheme.labelSmall,
+          visualDensity: VisualDensity.compact,
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          onPressed: () => onPathTap?.call(pathCandidates),
+        ),
+    ];
+    final subtitle = chips.isEmpty
         ? subtitleText
         : Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               subtitleText,
               const SizedBox(height: 2),
-              ActionChip(
-                label: const Text('疑似同一笔'),
-                avatar: const Icon(Icons.call_merge, size: 16),
-                labelStyle: theme.textTheme.labelSmall,
-                visualDensity: VisualDensity.compact,
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                onPressed: () => onMergeTap?.call(mergeCandidates),
-              ),
+              Wrap(spacing: 6, children: chips),
             ],
           );
     return ListTile(
@@ -228,10 +256,7 @@ class _TxnTile extends StatelessWidget {
 
   Widget _rowMenu(Txn txn) {
     final current = _manualFlowOf(txn);
-    PopupMenuItem<_TxnRowAction> flowItem(
-      FlowKind flow,
-      _TxnRowAction action,
-    ) {
+    PopupMenuItem<_TxnRowAction> flowItem(FlowKind flow, _TxnRowAction action) {
       final selected = current == flow;
       return PopupMenuItem<_TxnRowAction>(
         value: action,
@@ -272,18 +297,14 @@ class _TxnTile extends StatelessWidget {
           flowItem(FlowKind.income, _TxnRowAction.flowIncome),
           flowItem(FlowKind.excluded, _TxnRowAction.flowExcluded),
         ],
-        if (onSetFlow != null && onMergeWith != null)
-          const PopupMenuDivider(),
+        if (onSetFlow != null && onMergeWith != null) const PopupMenuDivider(),
         if (onMergeWith != null)
           const PopupMenuItem<_TxnRowAction>(
             value: _TxnRowAction.mergeWith,
             height: 44,
             child: Row(
               children: [
-                SizedBox(
-                  width: 20,
-                  child: Icon(Icons.call_merge, size: 18),
-                ),
+                SizedBox(width: 20, child: Icon(Icons.call_merge, size: 18)),
                 SizedBox(width: 8),
                 Text('与其他流水合并…'),
               ],

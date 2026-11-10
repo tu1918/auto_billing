@@ -11,6 +11,8 @@ String fixtureText() =>
 void main() {
   test('A-02 支出行的字段映射', () {
     final draft = parseAlipayCsv(fixtureText()).drafts[0];
+    expect(draft.layer, PaymentLayer.payment);
+    expect(draft.channel, 'alipay');
     expect(draft.accountHint, '余额宝');
     expect(draft.amountCents, 1200);
     expect(draft.externalId, '2026110522001');

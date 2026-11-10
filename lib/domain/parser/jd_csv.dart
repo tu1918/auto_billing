@@ -146,6 +146,8 @@ CsvParseResult parseJdCsv(String text) {
           rowIndex: rowNumber,
           timeExplicit: true,
           counterpartyExplicit: counterparty.trim().isNotEmpty,
+          layer: PaymentLayer.order,
+          channel: 'jd',
         ),
       );
       drafts.add(
@@ -163,6 +165,8 @@ CsvParseResult parseJdCsv(String text) {
           rowIndex: rowNumber + 1000000,
           timeExplicit: true,
           counterpartyExplicit: counterparty.trim().isNotEmpty,
+          layer: PaymentLayer.order,
+          channel: 'jd',
         ),
       );
       continue;
@@ -182,6 +186,8 @@ CsvParseResult parseJdCsv(String text) {
         rowIndex: rowNumber,
         timeExplicit: true,
         counterpartyExplicit: counterparty.trim().isNotEmpty,
+        layer: PaymentLayer.order,
+        channel: 'jd',
       ),
     );
   }

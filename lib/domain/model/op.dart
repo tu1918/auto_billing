@@ -20,6 +20,8 @@ enum OpKind {
   txnAdded,
   txnMergeConfirmed,
   txnMergeRejected,
+  pathLinked,
+  pathRejected,
 }
 
 /// 证据层的一步。只追加，不可修改。
@@ -39,13 +41,13 @@ sealed class Op {
   Map<String, Object?> fields();
 
   Map<String, Object?> toJson() => {
-        'format': opFormatVersion,
-        'kind': kind.name,
-        'id': id,
-        'deviceId': deviceId,
-        'recordedAt': recordedAt.toIso8601String(),
-        ...fields(),
-      };
+    'format': opFormatVersion,
+    'kind': kind.name,
+    'id': id,
+    'deviceId': deviceId,
+    'recordedAt': recordedAt.toIso8601String(),
+    ...fields(),
+  };
 
   static Op fromJson(Map<String, Object?> json) {
     if (json['format'] != opFormatVersion) {
@@ -70,6 +72,8 @@ sealed class Op {
       OpKind.txnAdded => TxnAdded.fromJson(json),
       OpKind.txnMergeConfirmed => TxnMergeConfirmed.fromJson(json),
       OpKind.txnMergeRejected => TxnMergeRejected.fromJson(json),
+      OpKind.pathLinked => PathLinked.fromJson(json),
+      OpKind.pathRejected => PathRejected.fromJson(json),
     };
   }
 }
@@ -103,23 +107,23 @@ final class RawCaptured extends Op {
 
   @override
   Map<String, Object?> fields() => {
-        'source': source.name,
-        'payload': payload,
-        'occurredAt': occurredAt?.toIso8601String(),
-        'meta': meta,
-      };
+    'source': source.name,
+    'payload': payload,
+    'occurredAt': occurredAt?.toIso8601String(),
+    'meta': meta,
+  };
 
   factory RawCaptured.fromJson(Map<String, Object?> json) => RawCaptured(
-        id: json['id']! as String,
-        deviceId: json['deviceId']! as String,
-        recordedAt: _time(json, 'recordedAt'),
-        source: CaptureKind.values.byName(json['source']! as String),
-        payload: json['payload']! as String,
-        occurredAt:
-            json['occurredAt'] == null ? null : _time(json, 'occurredAt'),
-        meta: (json['meta'] as Map<Object?, Object?>? ?? const {})
-            .map((k, v) => MapEntry(k! as String, v! as String)),
-      );
+    id: json['id']! as String,
+    deviceId: json['deviceId']! as String,
+    recordedAt: _time(json, 'recordedAt'),
+    source: CaptureKind.values.byName(json['source']! as String),
+    payload: json['payload']! as String,
+    occurredAt: json['occurredAt'] == null ? null : _time(json, 'occurredAt'),
+    meta: (json['meta'] as Map<Object?, Object?>? ?? const {}).map(
+      (k, v) => MapEntry(k! as String, v! as String),
+    ),
+  );
 }
 
 final class Parsed extends Op {
@@ -143,25 +147,25 @@ final class Parsed extends Op {
 
   @override
   Map<String, Object?> fields() => {
-        'rawId': rawId,
-        'parserVersion': parserVersion,
-        'drafts': drafts.map((d) => d.toJson()).toList(),
-        'issues': issues.map((i) => i.toJson()).toList(),
-      };
+    'rawId': rawId,
+    'parserVersion': parserVersion,
+    'drafts': drafts.map((d) => d.toJson()).toList(),
+    'issues': issues.map((i) => i.toJson()).toList(),
+  };
 
   factory Parsed.fromJson(Map<String, Object?> json) => Parsed(
-        id: json['id']! as String,
-        deviceId: json['deviceId']! as String,
-        recordedAt: _time(json, 'recordedAt'),
-        rawId: json['rawId']! as String,
-        parserVersion: json['parserVersion']! as int,
-        drafts: (json['drafts']! as List<Object?>)
-            .map((d) => TxnDraft.fromJson(d! as Map<String, Object?>))
-            .toList(),
-        issues: (json['issues']! as List<Object?>)
-            .map((i) => ParseIssue.fromJson(i! as Map<String, Object?>))
-            .toList(),
-      );
+    id: json['id']! as String,
+    deviceId: json['deviceId']! as String,
+    recordedAt: _time(json, 'recordedAt'),
+    rawId: json['rawId']! as String,
+    parserVersion: json['parserVersion']! as int,
+    drafts: (json['drafts']! as List<Object?>)
+        .map((d) => TxnDraft.fromJson(d! as Map<String, Object?>))
+        .toList(),
+    issues: (json['issues']! as List<Object?>)
+        .map((i) => ParseIssue.fromJson(i! as Map<String, Object?>))
+        .toList(),
+  );
 }
 
 final class FieldLocked extends Op {
@@ -183,19 +187,19 @@ final class FieldLocked extends Op {
 
   @override
   Map<String, Object?> fields() => {
-        'txnId': txnId,
-        'field': field,
-        'value': value,
-      };
+    'txnId': txnId,
+    'field': field,
+    'value': value,
+  };
 
   factory FieldLocked.fromJson(Map<String, Object?> json) => FieldLocked(
-        id: json['id']! as String,
-        deviceId: json['deviceId']! as String,
-        recordedAt: _time(json, 'recordedAt'),
-        txnId: json['txnId']! as String,
-        field: json['field']! as String,
-        value: json['value'],
-      );
+    id: json['id']! as String,
+    deviceId: json['deviceId']! as String,
+    recordedAt: _time(json, 'recordedAt'),
+    txnId: json['txnId']! as String,
+    field: json['field']! as String,
+    value: json['value'],
+  );
 }
 
 final class TransferConfirmed extends Op {
@@ -269,21 +273,21 @@ final class AccountClaimed extends Op {
 
   @override
   Map<String, Object?> fields() => {
-        'accountId': accountId,
-        'name': name,
-        'type': type.name,
-        'openingBalanceCents': openingBalanceCents,
-      };
+    'accountId': accountId,
+    'name': name,
+    'type': type.name,
+    'openingBalanceCents': openingBalanceCents,
+  };
 
   factory AccountClaimed.fromJson(Map<String, Object?> json) => AccountClaimed(
-        id: json['id']! as String,
-        deviceId: json['deviceId']! as String,
-        recordedAt: _time(json, 'recordedAt'),
-        accountId: json['accountId']! as String,
-        name: json['name']! as String,
-        type: AccountType.values.byName(json['type']! as String),
-        openingBalanceCents: json['openingBalanceCents']! as int,
-      );
+    id: json['id']! as String,
+    deviceId: json['deviceId']! as String,
+    recordedAt: _time(json, 'recordedAt'),
+    accountId: json['accountId']! as String,
+    name: json['name']! as String,
+    type: AccountType.values.byName(json['type']! as String),
+    openingBalanceCents: json['openingBalanceCents']! as int,
+  );
 }
 
 final class AccountMerged extends Op {
@@ -303,17 +307,17 @@ final class AccountMerged extends Op {
 
   @override
   Map<String, Object?> fields() => {
-        'fromAccountId': fromAccountId,
-        'intoAccountId': intoAccountId,
-      };
+    'fromAccountId': fromAccountId,
+    'intoAccountId': intoAccountId,
+  };
 
   factory AccountMerged.fromJson(Map<String, Object?> json) => AccountMerged(
-        id: json['id']! as String,
-        deviceId: json['deviceId']! as String,
-        recordedAt: _time(json, 'recordedAt'),
-        fromAccountId: json['fromAccountId']! as String,
-        intoAccountId: json['intoAccountId']! as String,
-      );
+    id: json['id']! as String,
+    deviceId: json['deviceId']! as String,
+    recordedAt: _time(json, 'recordedAt'),
+    fromAccountId: json['fromAccountId']! as String,
+    intoAccountId: json['intoAccountId']! as String,
+  );
 }
 
 final class TxnDeleted extends Op {
@@ -333,11 +337,11 @@ final class TxnDeleted extends Op {
   Map<String, Object?> fields() => {'txnId': txnId};
 
   factory TxnDeleted.fromJson(Map<String, Object?> json) => TxnDeleted(
-        id: json['id']! as String,
-        deviceId: json['deviceId']! as String,
-        recordedAt: _time(json, 'recordedAt'),
-        txnId: json['txnId']! as String,
-      );
+    id: json['id']! as String,
+    deviceId: json['deviceId']! as String,
+    recordedAt: _time(json, 'recordedAt'),
+    txnId: json['txnId']! as String,
+  );
 }
 
 final class AdjustmentAdded extends Op {
@@ -361,11 +365,11 @@ final class AdjustmentAdded extends Op {
 
   @override
   Map<String, Object?> fields() => {
-        'accountId': accountId,
-        'amountCents': amountCents,
-        'occurredAt': occurredAt.toIso8601String(),
-        'note': note,
-      };
+    'accountId': accountId,
+    'amountCents': amountCents,
+    'occurredAt': occurredAt.toIso8601String(),
+    'note': note,
+  };
 
   factory AdjustmentAdded.fromJson(Map<String, Object?> json) =>
       AdjustmentAdded(
@@ -407,23 +411,23 @@ final class Borrowed extends Op {
 
   @override
   Map<String, Object?> fields() => {
-        'fromAccountId': fromAccountId,
-        'toAccountId': toAccountId,
-        'amountCents': amountCents,
-        'dueAt': dueAt.toIso8601String(),
-        'reason': reason,
-      };
+    'fromAccountId': fromAccountId,
+    'toAccountId': toAccountId,
+    'amountCents': amountCents,
+    'dueAt': dueAt.toIso8601String(),
+    'reason': reason,
+  };
 
   factory Borrowed.fromJson(Map<String, Object?> json) => Borrowed(
-        id: json['id']! as String,
-        deviceId: json['deviceId']! as String,
-        recordedAt: _time(json, 'recordedAt'),
-        fromAccountId: json['fromAccountId']! as String,
-        toAccountId: json['toAccountId'] as String?,
-        amountCents: json['amountCents']! as int,
-        dueAt: _time(json, 'dueAt'),
-        reason: json['reason']! as String,
-      );
+    id: json['id']! as String,
+    deviceId: json['deviceId']! as String,
+    recordedAt: _time(json, 'recordedAt'),
+    fromAccountId: json['fromAccountId']! as String,
+    toAccountId: json['toAccountId'] as String?,
+    amountCents: json['amountCents']! as int,
+    dueAt: _time(json, 'dueAt'),
+    reason: json['reason']! as String,
+  );
 }
 
 final class BorrowRepaid extends Op {
@@ -444,17 +448,17 @@ final class BorrowRepaid extends Op {
 
   @override
   Map<String, Object?> fields() => {
-        'borrowId': borrowId,
-        'amountCents': amountCents,
-      };
+    'borrowId': borrowId,
+    'amountCents': amountCents,
+  };
 
   factory BorrowRepaid.fromJson(Map<String, Object?> json) => BorrowRepaid(
-        id: json['id']! as String,
-        deviceId: json['deviceId']! as String,
-        recordedAt: _time(json, 'recordedAt'),
-        borrowId: json['borrowId']! as String,
-        amountCents: json['amountCents']! as int,
-      );
+    id: json['id']! as String,
+    deviceId: json['deviceId']! as String,
+    recordedAt: _time(json, 'recordedAt'),
+    borrowId: json['borrowId']! as String,
+    amountCents: json['amountCents']! as int,
+  );
 }
 
 final class ImportBatchRecorded extends Op {
@@ -488,16 +492,16 @@ final class ImportBatchRecorded extends Op {
 
   @override
   Map<String, Object?> fields() => {
-        'batchId': batchId,
-        'source': source.name,
-        'rangeStart': rangeStart.toIso8601String(),
-        'rangeEnd': rangeEnd.toIso8601String(),
-        'rows': rows,
-        'newTxns': newTxns,
-        'merged': merged,
-        'issues': issues,
-        'rejectedReason': rejectedReason,
-      };
+    'batchId': batchId,
+    'source': source.name,
+    'rangeStart': rangeStart.toIso8601String(),
+    'rangeEnd': rangeEnd.toIso8601String(),
+    'rows': rows,
+    'newTxns': newTxns,
+    'merged': merged,
+    'issues': issues,
+    'rejectedReason': rejectedReason,
+  };
 
   factory ImportBatchRecorded.fromJson(Map<String, Object?> json) =>
       ImportBatchRecorded(
@@ -548,27 +552,27 @@ final class TxnAdded extends Op {
 
   @override
   Map<String, Object?> fields() => {
-        'accountHint': accountHint,
-        'occurredAt': occurredAt.toIso8601String(),
-        'amountCents': amountCents,
-        'direction': direction.name,
-        'flow': flow.name,
-        'counterparty': counterparty,
-        'description': description,
-      };
+    'accountHint': accountHint,
+    'occurredAt': occurredAt.toIso8601String(),
+    'amountCents': amountCents,
+    'direction': direction.name,
+    'flow': flow.name,
+    'counterparty': counterparty,
+    'description': description,
+  };
 
   factory TxnAdded.fromJson(Map<String, Object?> json) => TxnAdded(
-        id: json['id']! as String,
-        deviceId: json['deviceId']! as String,
-        recordedAt: _time(json, 'recordedAt'),
-        accountHint: json['accountHint']! as String,
-        occurredAt: _time(json, 'occurredAt'),
-        amountCents: json['amountCents']! as int,
-        direction: Direction.values.byName(json['direction']! as String),
-        flow: FlowKind.values.byName(json['flow']! as String),
-        counterparty: json['counterparty']! as String,
-        description: json['description']! as String,
-      );
+    id: json['id']! as String,
+    deviceId: json['deviceId']! as String,
+    recordedAt: _time(json, 'recordedAt'),
+    accountHint: json['accountHint']! as String,
+    occurredAt: _time(json, 'occurredAt'),
+    amountCents: json['amountCents']! as int,
+    direction: Direction.values.byName(json['direction']! as String),
+    flow: FlowKind.values.byName(json['flow']! as String),
+    counterparty: json['counterparty']! as String,
+    description: json['description']! as String,
+  );
 }
 
 /// 用户确认一组流水是同一笔。合并结果仍由派生层按字段显式程度算。
@@ -591,9 +595,9 @@ final class TxnMergeConfirmed extends Op {
 
   @override
   Map<String, Object?> fields() => {
-        'txnIds': txnIds,
-        if (keepTxnId != null) 'keepTxnId': keepTxnId,
-      };
+    'txnIds': txnIds,
+    if (keepTxnId != null) 'keepTxnId': keepTxnId,
+  };
 
   factory TxnMergeConfirmed.fromJson(Map<String, Object?> json) =>
       TxnMergeConfirmed(
@@ -629,4 +633,64 @@ final class TxnMergeRejected extends Op {
         recordedAt: _time(json, 'recordedAt'),
         txnIds: _strings(json['txnIds']),
       );
+}
+
+/// 用户确认几条流水属于同一次支付（订单 / 支付单 / 资金腿）。
+final class PathLinked extends Op {
+  const PathLinked({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    this.orderTxnId,
+    this.paymentTxnId,
+    this.legTxnId,
+  });
+
+  final String? orderTxnId;
+  final String? paymentTxnId;
+  final String? legTxnId;
+
+  @override
+  OpKind get kind => OpKind.pathLinked;
+
+  @override
+  Map<String, Object?> fields() => {
+    if (orderTxnId != null) 'orderTxnId': orderTxnId,
+    if (paymentTxnId != null) 'paymentTxnId': paymentTxnId,
+    if (legTxnId != null) 'legTxnId': legTxnId,
+  };
+
+  factory PathLinked.fromJson(Map<String, Object?> json) => PathLinked(
+    id: json['id']! as String,
+    deviceId: json['deviceId']! as String,
+    recordedAt: _time(json, 'recordedAt'),
+    orderTxnId: json['orderTxnId'] as String?,
+    paymentTxnId: json['paymentTxnId'] as String?,
+    legTxnId: json['legTxnId'] as String?,
+  );
+}
+
+/// 用户判定这几条流水不是同一次支付：不再自动把它们配成路径。
+final class PathRejected extends Op {
+  const PathRejected({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.txnIds,
+  });
+
+  final List<String> txnIds;
+
+  @override
+  OpKind get kind => OpKind.pathRejected;
+
+  @override
+  Map<String, Object?> fields() => {'txnIds': txnIds};
+
+  factory PathRejected.fromJson(Map<String, Object?> json) => PathRejected(
+    id: json['id']! as String,
+    deviceId: json['deviceId']! as String,
+    recordedAt: _time(json, 'recordedAt'),
+    txnIds: _strings(json['txnIds']),
+  );
 }

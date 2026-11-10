@@ -13,6 +13,7 @@ import 'package:flowledger/application/usecases/add_txn.dart';
 import 'package:flowledger/application/usecases/capture_events.dart';
 import 'package:flowledger/application/usecases/claim_account.dart';
 import 'package:flowledger/application/usecases/import_from_mailbox.dart';
+import 'package:flowledger/application/usecases/link_paths.dart';
 import 'package:flowledger/application/usecases/mail_settings.dart';
 import 'package:flowledger/application/usecases/merge_accounts.dart';
 import 'package:flowledger/application/usecases/merge_txns.dart';
@@ -126,6 +127,7 @@ Future<BootData> testBootData() async {
     setTxnFlow: SetTxnFlowUseCase(session: session),
     confirmTxnMerge: ConfirmTxnMergeUseCase(session: session),
     rejectTxnMerge: RejectTxnMergeUseCase(session: session),
+    linkPaths: LinkPathsUseCase(session: session),
     addTxn: AddTxnUseCase(session: session),
     captureRunner: CaptureRunner(
       registry: registry,
