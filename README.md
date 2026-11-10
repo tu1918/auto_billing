@@ -82,6 +82,17 @@ QQ / 163 / 126 需要在网页版邮箱开启 IMAP 并生成授权码；Gmail / 
 - usbipd-win：Windows 侧 `usbipd bind --busid <id>`、`usbipd attach --wsl --busid <id>`，Linux 侧 `adb devices`
 - 无线调试：手机开启无线调试后 `adb pair <ip>:<配对端口>`、`adb connect <ip>:<连接端口>`
 
+装到真机直接用项目脚本，默认走 Windows 侧 adb（手机在本地 USB 上，比 usbip 快）：
+
+```bash
+tool/install_android.sh                         # debug + arm64
+BUILD_NUMBER=2010 tool/install_android.sh       # 指定 build number
+ADB=/path/to/adb.exe tool/install_android.sh    # 指定 adb
+USE_WSL_ADB=1 BUSID=1-1 tool/install_android.sh # 强制 WSL adb + usbip
+```
+
+脚本会自动：找 Windows adb（常见在 `%TEMP%\platform-tools` 或 Android SDK）→ 必要时把 usbip 设备 detach 回 Windows → 构建 arm64 debug APK → 复制到 Windows 临时目录 → `adb install -r -d` → 启动应用。找不到 Windows adb 时回退 WSL adb + usbip attach。`-d` 用于覆盖手机上 versionCode 更高的旧安装，数据保留。
+
 `flutter devices` 能看到设备后，`flutter run -d <deviceId>`。首页右上角「设置」里显示 op 条数、数据目录与采集诊断；诊断日志在应用私有目录的 `diagnostics/` 下。
 
 > usbipd 透传时流式安装容易在传输中断链，直接装 APK 用 `adb install --no-streaming -r build/app/outputs/flutter-apk/app-debug.apk`。
