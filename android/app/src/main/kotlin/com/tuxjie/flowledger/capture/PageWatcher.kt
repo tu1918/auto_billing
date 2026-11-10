@@ -204,7 +204,7 @@ object PageWatcher : BillingWatcher {
                 "package" to snapshot.packageName,
                 "activity" to snapshot.activity,
                 "windowId" to snapshot.windowId.toString(),
-                "orderId" to extractOrderId(snapshot.lines),
+                "orderId" to PageFields.orderId(snapshot.lines),
                 "truncated" to snapshot.truncated.toString(),
             ),
         )
@@ -233,26 +233,8 @@ object PageWatcher : BillingWatcher {
         return builder.toString()
     }
 
-    private fun extractOrderId(lines: List<String>): String? {
-        for (line in lines) {
-            for (label in ORDER_LABELS) {
-                val at = line.indexOf(label)
-                if (at < 0) continue
-                val rest = line.substring(at + label.length)
-                    .replaceFirst(LABEL_SEPARATOR, "")
-                val value = ORDER_VALUE.find(rest)?.value
-                if (value != null) return value
-            }
-        }
-        return null
-    }
-
     private final class Target(
         val service: AccessibilityService,
         val windowId: Int,
     )
-
-    private val ORDER_LABELS = listOf("交易单号", "订单号", "商户单号")
-    private val ORDER_VALUE = Regex("[A-Za-z0-9][A-Za-z0-9_-]*")
-    private val LABEL_SEPARATOR = Regex("^[\\s:：·•]+")
 }
