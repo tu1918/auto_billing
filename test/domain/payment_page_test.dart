@@ -1,8 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flowledger/domain/derive.dart';
+import 'package:flowledger/domain/fold.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
+import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/domain/model/page_text.dart';
+import 'package:flowledger/domain/parser/csv_result.dart';
 import 'package:flowledger/domain/parser/notify.dart';
 import 'package:flowledger/domain/parser/payment_page.dart';
 import 'package:flowledger/domain/parser/sms.dart';
@@ -52,6 +55,20 @@ void main() {
           '优惠 3.00',
           '红包 1.00',
         ],
+      ),
+      recordedAt: t0,
+    );
+
+    expect(result.issues, isEmpty);
+    expect(result.drafts.single.amountCents, 1200);
+  });
+
+  test('P-02b 分行时下一行的优惠金额不会被当成实付', () {
+    final result = parsePaymentPage(
+      const PaymentPageText(
+        packageName: 'com.tencent.mm',
+        activity: _wechatActivity,
+        lines: ['支付成功', '实付款', '优惠 3.00', '¥ 12.00'],
       ),
       recordedAt: t0,
     );
@@ -188,6 +205,251 @@ void main() {
     expect(draft.direction, Direction.inflow);
     expect(draft.accountHint, '支付宝余额');
     expect(draft.description, '支付宝页面');
+  });
+
+  test('P-12 无障碍分行文本解析出对方、付款方式、时间与单号', () {
+    final result = parsePaymentPage(
+      const PaymentPageText(
+        packageName: 'com.tencent.mm',
+        activity: _wechatActivity,
+        lines: [
+          '转账成功',
+          '¥ 12.00',
+          '收款方',
+          '李四',
+          '付款方',
+          '张三',
+          '付款方式',
+          '零钱',
+          '转账时间',
+          '2026-11-09 10:30:12',
+          '转账单号',
+          '4200001234202611091234567890',
+        ],
+      ),
+      recordedAt: t0,
+    );
+
+    final draft = result.drafts.single;
+    expect(draft.counterparty, '李四');
+    expect(draft.accountHint, '零钱');
+    expect(draft.externalId, '4200001234202611091234567890');
+    expect(draft.occurredAt, DateTime(2026, 11, 9, 10, 30, 12));
+    expect(draft.timeExplicit, isTrue);
+  });
+
+  test('P-13 「付款方式」不会被当成付款方「式」', () {
+    final result = parsePaymentPage(
+      const PaymentPageText(
+        packageName: 'com.tencent.mm',
+        activity: _wechatActivity,
+        lines: ['支付成功', '¥ 12.00', '付款方式', '零钱'],
+      ),
+      recordedAt: t0,
+    );
+
+    final draft = result.drafts.single;
+    expect(draft.counterparty, isNot('式'));
+    expect(draft.counterparty, isEmpty);
+    expect(draft.counterpartyExplicit, isFalse);
+    expect(draft.accountHint, '零钱');
+  });
+
+  test('P-13b 标签和值挤在同一个节点里也能解析', () {
+    final result = parsePaymentPage(
+      const PaymentPageText(
+        packageName: 'com.tencent.mm',
+        activity: _wechatActivity,
+        lines: ['支付成功', '¥ 12.00', '收款方便利店', '付款方式零钱'],
+      ),
+      recordedAt: t0,
+    );
+
+    final draft = result.drafts.single;
+    expect(draft.counterparty, '便利店');
+    expect(draft.accountHint, '零钱');
+  });
+
+  test('P-14 收款页分行的付款方与金额', () {
+    final result = parsePaymentPage(
+      const PaymentPageText(
+        packageName: 'com.eg.android.AlipayGphone',
+        activity: _alipayActivity,
+        lines: [
+          '收款到账',
+          '收款金额',
+          '5.00',
+          '付款方',
+          '张三',
+        ],
+      ),
+      recordedAt: t0,
+    );
+
+    final draft = result.drafts.single;
+    expect(draft.amountCents, 500);
+    expect(draft.direction, Direction.inflow);
+    expect(draft.counterparty, '张三');
+  });
+
+  test('P-15 没有年份的支付时间按采集年份补全', () {
+    final result = parsePaymentPage(
+      const PaymentPageText(
+        packageName: 'com.tencent.mm',
+        activity: _wechatActivity,
+        lines: ['支付成功', '¥ 12.00', '支付时间', '11月9日 10:30'],
+      ),
+      recordedAt: DateTime(2026, 11, 10, 9),
+    );
+
+    final draft = result.drafts.single;
+    expect(draft.occurredAt, DateTime(2026, 11, 9, 10, 30));
+    expect(draft.timeExplicit, isTrue);
+  });
+
+  test('P-16 隔几天再看一次账单，仍然合并成支付时那一笔', () {
+    const lines = [
+      '交易成功',
+      '¥ 12.00',
+      '收款方',
+      '便利店',
+      '付款方式',
+      '零钱',
+      '支付时间',
+      '2026-11-09 10:30:12',
+      '交易号',
+      '2026110912345678',
+    ];
+
+    CsvParseResult parseOnce(DateTime recordedAt) => parsePaymentPage(
+      const PaymentPageText(
+        packageName: 'com.tencent.mm',
+        activity: _wechatActivity,
+        lines: lines,
+      ),
+      recordedAt: recordedAt,
+    );
+
+    final first = parseOnce(DateTime(2026, 11, 10, 20));
+    final second = parseOnce(DateTime(2026, 11, 15, 8));
+    final evidence = fold([
+      RawCaptured(
+        id: 'raw:page-1',
+        deviceId: 'dev',
+        recordedAt: DateTime(2026, 11, 10, 20),
+        source: CaptureKind.wechatPage,
+        payload: lines.join('\n'),
+        occurredAt: DateTime(2026, 11, 10, 20),
+        meta: const {},
+      ),
+      Parsed(
+        id: 'parsed:page-1',
+        deviceId: 'dev',
+        recordedAt: DateTime(2026, 11, 10, 20),
+        rawId: 'raw:page-1',
+        parserVersion: paymentPageParserVersion,
+        drafts: first.drafts,
+        issues: first.issues,
+      ),
+      RawCaptured(
+        id: 'raw:page-2',
+        deviceId: 'dev',
+        recordedAt: DateTime(2026, 11, 15, 8),
+        source: CaptureKind.wechatPage,
+        payload: lines.join('\n'),
+        occurredAt: DateTime(2026, 11, 15, 8),
+        meta: const {},
+      ),
+      Parsed(
+        id: 'parsed:page-2',
+        deviceId: 'dev',
+        recordedAt: DateTime(2026, 11, 15, 8),
+        rawId: 'raw:page-2',
+        parserVersion: paymentPageParserVersion,
+        drafts: second.drafts,
+        issues: second.issues,
+      ),
+    ]);
+
+    final view = derive(evidence);
+    expect(view.txns, hasLength(1));
+    expect(view.txns.single.occurredAt, DateTime(2026, 11, 9, 10, 30, 12));
+    expect(view.txns.single.counterparty, '便利店');
+    expect(view.txns.single.externalId, '2026110912345678');
+  });
+
+  test('P-17 先有通知、后看账单，合并成同一笔并采用支付时间', () {
+    const lines = [
+      '交易成功',
+      '¥ 12.00',
+      '收款方',
+      '便利店',
+      '付款方式',
+      '零钱',
+      '支付时间',
+      '2026-11-09 10:30:12',
+      '交易号',
+      '2026110912345678',
+    ];
+    final notify = parseNotify(
+      CaptureKind.wechatNotify,
+      '微信支付\n支付成功 ¥12.00 收款方: 便利店',
+      recordedAt: DateTime(2026, 11, 9, 10, 31),
+    );
+    final page = parsePaymentPage(
+      const PaymentPageText(
+        packageName: 'com.tencent.mm',
+        activity: _wechatActivity,
+        lines: lines,
+      ),
+      recordedAt: DateTime(2026, 11, 10, 20),
+    );
+
+    final evidence = fold([
+      RawCaptured(
+        id: 'raw:notify-1',
+        deviceId: 'dev',
+        recordedAt: DateTime(2026, 11, 9, 10, 31),
+        source: CaptureKind.wechatNotify,
+        payload: '微信支付\n支付成功 ¥12.00 收款方: 便利店',
+        occurredAt: DateTime(2026, 11, 9, 10, 31),
+        meta: const {},
+      ),
+      Parsed(
+        id: 'parsed:notify-1',
+        deviceId: 'dev',
+        recordedAt: DateTime(2026, 11, 9, 10, 31),
+        rawId: 'raw:notify-1',
+        parserVersion: notifyParserVersion,
+        drafts: notify.drafts,
+        issues: notify.issues,
+      ),
+      RawCaptured(
+        id: 'raw:page-1',
+        deviceId: 'dev',
+        recordedAt: DateTime(2026, 11, 10, 20),
+        source: CaptureKind.wechatPage,
+        payload: lines.join('\n'),
+        occurredAt: DateTime(2026, 11, 10, 20),
+        meta: const {},
+      ),
+      Parsed(
+        id: 'parsed:page-1',
+        deviceId: 'dev',
+        recordedAt: DateTime(2026, 11, 10, 20),
+        rawId: 'raw:page-1',
+        parserVersion: paymentPageParserVersion,
+        drafts: page.drafts,
+        issues: page.issues,
+      ),
+    ]);
+
+    final view = derive(evidence);
+    expect(view.txns, hasLength(1));
+    final txn = view.txns.single;
+    expect(txn.occurredAt, DateTime(2026, 11, 9, 10, 30, 12));
+    expect(txn.sources, {TxnSource.notify, TxnSource.page});
+    expect(txn.externalId, '2026110912345678');
   });
 
   test('P-08 页面来源映射', () {
