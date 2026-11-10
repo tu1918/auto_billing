@@ -161,7 +161,6 @@ class _TxnsViewState extends State<TxnsView> {
       for (final account in widget.view.accounts)
         account.id: account.displayName,
     };
-    final days = groupTxnsByDay(filtered);
 
     /// 疑似同一笔的候选组：组内每条流水都挂同一个 chip。
     final txnsById = {for (final txn in widget.view.txns) txn.id: txn};
@@ -190,6 +189,33 @@ class _TxnsViewState extends State<TxnsView> {
       }
     }
 
+    /// 已配对的转账组折叠成一行；还挂着待确认 chip 的组先不折叠，
+    /// 避免把「疑似同一笔」「路径待确认」藏起来。
+    final rawGroupByTxn = <String, TransferGroup>{};
+    for (final group in widget.view.groups) {
+      for (final id in group.txnIds) {
+        rawGroupByTxn[id] = group;
+      }
+    }
+    final blockedGroupIds = <String>{};
+    for (final entry in rawGroupByTxn.entries) {
+      if ((mergeGroups[entry.key]?.isNotEmpty ?? false) ||
+          (pathGroups[entry.key]?.isNotEmpty ?? false)) {
+        blockedGroupIds.add(entry.value.id);
+      }
+    }
+    final transferGroups = <String, TransferGroup>{
+      for (final entry in rawGroupByTxn.entries)
+        if (!blockedGroupIds.contains(entry.value.id)) entry.key: entry.value,
+    };
+
+    final days = groupTxnsByDay(filtered);
+    final shownCount = days.fold(
+      0,
+      (sum, entry) =>
+          sum + displayTxnEntries(entry.txns, transferGroups).length,
+    );
+
     return CustomScrollView(
       slivers: [
         if (widget.header != null) SliverToBoxAdapter(child: widget.header),
@@ -197,7 +223,7 @@ class _TxnsViewState extends State<TxnsView> {
           child: _filterSummary(
             context,
             theme,
-            count: filtered.length,
+            count: shownCount,
             range: range,
             income: income,
             expense: expense,
@@ -228,6 +254,7 @@ class _TxnsViewState extends State<TxnsView> {
                 accountNames: accountNames,
                 mergeGroups: mergeGroups,
                 pathGroups: pathGroups,
+                transferGroups: transferGroups,
                 onTxnTap: widget.onTxnTap,
                 onMergeTap: widget.onMergeTap,
                 onPathTap: widget.onPathTap,

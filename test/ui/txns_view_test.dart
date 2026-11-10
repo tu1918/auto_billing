@@ -180,6 +180,40 @@ LedgerView mergeCandidateView() => derive(
   ]),
 );
 
+/// 一笔资金转移的两侧：派生层应把两条腿配成一组。
+LedgerView transferGroupView() => derive(
+  fold([
+    Parsed(
+      id: 'p1',
+      deviceId: 'dev',
+      recordedAt: now,
+      rawId: 'r1',
+      parserVersion: 1,
+      drafts: [
+        draft(
+          at: DateTime(2026, 11, 9, 10),
+          amount: 5000,
+          direction: Direction.outflow,
+          account: '零钱',
+          row: 1,
+          counterparty: '支付宝余额',
+          description: '转出到余额',
+        ),
+        draft(
+          at: DateTime(2026, 11, 9, 10, 0, 20),
+          amount: 5000,
+          direction: Direction.inflow,
+          account: '支付宝余额',
+          row: 2,
+          counterparty: '零钱',
+          description: '转入',
+        ),
+      ],
+      issues: const [],
+    ),
+  ]),
+);
+
 /// 两笔等额订单抢一条支付：派生层不替用户选，产出路径候选。
 LedgerView pathCandidateView() => derive(
   fold([
@@ -623,5 +657,30 @@ void main() {
 
     expect(mergeTaps, 1);
     expect(detailTaps, 0);
+  });
+
+  testWidgets('转账的两条腿折叠成一组，计数按一组算', (tester) async {
+    final view = transferGroupView();
+    expect(view.groups, hasLength(1));
+
+    await pumpTxns(tester, view);
+
+    expect(find.text('零钱 → 支付宝余额'), findsOneWidget);
+    expect(find.text('资金转移'), findsOneWidget);
+    expect(find.text('1 笔 · 全部平台 · 全部时间'), findsOneWidget);
+    expect(find.text('转出到余额'), findsNothing);
+    expect(find.text('转入'), findsNothing);
+  });
+
+  testWidgets('点转账组展开后显示两条腿', (tester) async {
+    await pumpTxns(tester, transferGroupView());
+
+    await tester.tap(find.text('零钱 → 支付宝余额'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('支付宝余额'), findsOneWidget);
+    expect(find.text('零钱'), findsOneWidget);
+    expect(find.textContaining('转出到余额'), findsOneWidget);
+    expect(find.textContaining('转入'), findsOneWidget);
   });
 }

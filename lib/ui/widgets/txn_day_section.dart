@@ -43,6 +43,7 @@ class TxnDaySection extends StatelessWidget {
     this.showAccountName = true,
     this.mergeGroups = const {},
     this.pathGroups = const {},
+    this.transferGroups = const {},
     this.onTxnTap,
     this.onMergeTap,
     this.onPathTap,
@@ -62,6 +63,9 @@ class TxnDaySection extends StatelessWidget {
 
   /// 每个路径候选流水 id → 整组候选路径。
   final Map<String, List<List<String>>> pathGroups;
+
+  /// 每个已配对流水 id → 它所属的转账组；两侧齐全时折叠成一行。
+  final Map<String, TransferGroup> transferGroups;
 
   /// 点一行流水时交给调用方查看详情；为空时行不可点。
   final void Function(Txn txn)? onTxnTap;
@@ -110,12 +114,169 @@ class TxnDaySection extends StatelessWidget {
       ),
       subtitle: Text(summary.join(' · '), style: theme.textTheme.bodySmall),
       children: [
-        for (final txn in txns)
+        for (final entry in displayTxnEntries(txns, transferGroups))
+          switch (entry) {
+            TxnSingleEntry(:final txn) => _TxnTile(
+              txn: txn,
+              accountName: showAccountName ? accountNames[txn.accountId] : null,
+              mergeCandidates: mergeGroups[txn.id] ?? const [],
+              pathCandidates: pathGroups[txn.id] ?? const [],
+              onTxnTap: onTxnTap,
+              onMergeTap: onMergeTap,
+              onPathTap: onPathTap,
+              onSetFlow: onSetFlow,
+              onMergeWith: onMergeWith,
+            ),
+            TxnGroupEntry(:final group, :final members) => _TransferGroupTile(
+              group: group,
+              members: members,
+              accountNames: accountNames,
+              showAccountName: showAccountName,
+              mergeGroups: mergeGroups,
+              pathGroups: pathGroups,
+              onTxnTap: onTxnTap,
+              onMergeTap: onMergeTap,
+              onPathTap: onPathTap,
+              onSetFlow: onSetFlow,
+              onMergeWith: onMergeWith,
+            ),
+          },
+      ],
+    );
+  }
+}
+
+sealed class TxnDisplayEntry {
+  const TxnDisplayEntry();
+}
+
+final class TxnSingleEntry extends TxnDisplayEntry {
+  const TxnSingleEntry(this.txn);
+
+  final Txn txn;
+}
+
+final class TxnGroupEntry extends TxnDisplayEntry {
+  const TxnGroupEntry(this.group, this.members);
+
+  final TransferGroup group;
+  final List<Txn> members;
+}
+
+/// 把已配对的转账腿收成一组；只有组内所有腿都在当前列表里才折叠，
+/// 跨天或被筛选掉一侧时仍按单条显示。
+List<TxnDisplayEntry> displayTxnEntries(
+  List<Txn> txns,
+  Map<String, TransferGroup> transferGroups,
+) {
+  final byId = {for (final txn in txns) txn.id: txn};
+  final shown = <String>{};
+  final entries = <TxnDisplayEntry>[];
+  for (final txn in txns) {
+    if (shown.contains(txn.id)) continue;
+    final group = transferGroups[txn.id];
+    if (group != null) {
+      final members = <Txn>[];
+      var complete = true;
+      for (final id in group.txnIds) {
+        final member = byId[id];
+        if (member == null) {
+          complete = false;
+          break;
+        }
+        members.add(member);
+      }
+      if (complete) {
+        shown.addAll(group.txnIds);
+        entries.add(TxnGroupEntry(group, members));
+        continue;
+      }
+    }
+    shown.add(txn.id);
+    entries.add(TxnSingleEntry(txn));
+  }
+  return entries;
+}
+
+/// 一笔资金转移的两条腿：收起时只显示「账户 A → 账户 B」与金额。
+class _TransferGroupTile extends StatelessWidget {
+  const _TransferGroupTile({
+    required this.group,
+    required this.members,
+    required this.accountNames,
+    required this.showAccountName,
+    this.mergeGroups = const {},
+    this.pathGroups = const {},
+    this.onTxnTap,
+    this.onMergeTap,
+    this.onPathTap,
+    this.onSetFlow,
+    this.onMergeWith,
+  });
+
+  final TransferGroup group;
+  final List<Txn> members;
+  final Map<String, String> accountNames;
+  final bool showAccountName;
+  final Map<String, List<Txn>> mergeGroups;
+  final Map<String, List<List<String>>> pathGroups;
+  final void Function(Txn txn)? onTxnTap;
+  final void Function(List<Txn> candidates)? onMergeTap;
+  final void Function(List<List<String>> candidatePaths)? onPathTap;
+  final void Function(Txn txn, FlowKind flow)? onSetFlow;
+  final void Function(Txn txn)? onMergeWith;
+
+  String _nameOf(Txn txn) =>
+      accountNames[txn.accountId] ?? txn.accountId.replaceFirst('acct:', '');
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final out = members
+        .where((txn) => txn.direction == Direction.outflow)
+        .firstOrNull;
+    final incoming = members
+        .where((txn) => txn.direction == Direction.inflow)
+        .firstOrNull;
+    final title = out != null && incoming != null
+        ? '${_nameOf(out)} → ${_nameOf(incoming)}'
+        : '资金转移';
+    final amount = (out ?? members.first).amountCents;
+
+    return ExpansionTile(
+      key: ObjectKey(group.id),
+      tilePadding: const EdgeInsets.symmetric(horizontal: 16),
+      childrenPadding: const EdgeInsets.only(bottom: 8),
+      leading: CircleAvatar(
+        radius: 18,
+        backgroundColor: colors.surfaceContainerHighest,
+        child: Icon(Icons.swap_horiz, size: 18, color: colors.onSurfaceVariant),
+      ),
+      title: Row(
+        children: [
+          Expanded(
+            child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            '¥ ${Money(amount)}',
+            style: theme.textTheme.titleSmall?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+      subtitle: Text('资金转移', style: theme.textTheme.bodySmall),
+      children: [
+        for (final member in members)
           _TxnTile(
-            txn: txn,
-            accountName: showAccountName ? accountNames[txn.accountId] : null,
-            mergeCandidates: mergeGroups[txn.id] ?? const [],
-            pathCandidates: pathGroups[txn.id] ?? const [],
+            txn: member,
+            accountName: showAccountName
+                ? accountNames[member.accountId]
+                : null,
+            mergeCandidates: mergeGroups[member.id] ?? const [],
+            pathCandidates: pathGroups[member.id] ?? const [],
             onTxnTap: onTxnTap,
             onMergeTap: onMergeTap,
             onPathTap: onPathTap,
