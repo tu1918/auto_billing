@@ -413,12 +413,19 @@ LedgerView derive(
       final String name => FlowKind.values.asNameMap()[name],
       _ => null,
     };
+    // 手动把流水改成收入 / 支出时，方向跟着翻，金额符号与账户余额才一致。
+    // 「不计入」只影响统计口径，钱的方向仍保留原样。
+    final direction = switch (lockedFlow) {
+      FlowKind.income => Direction.inflow,
+      FlowKind.expense => Direction.outflow,
+      _ => txn.direction,
+    };
     return Txn(
       id: txn.id,
       accountId: txn.accountId,
       occurredAt: txn.occurredAt,
       amountCents: txn.amountCents,
-      direction: txn.direction,
+      direction: direction,
       counterparty: patch['counterparty'] as String? ?? txn.counterparty,
       description: patch['description'] as String? ?? txn.description,
       externalId: txn.externalId,

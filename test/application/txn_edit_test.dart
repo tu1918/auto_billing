@@ -25,41 +25,66 @@ final class SeqIdGen implements IdGen {
 }
 
 List<Op> duplicateOps() => [
-      Parsed(
-        id: 'p1',
-        deviceId: 'dev',
-        recordedAt: t0,
-        rawId: 'r1',
-        parserVersion: 1,
-        drafts: [
-          TxnDraft(
-            accountHint: '零钱',
-            occurredAt: DateTime(2026, 11, 9, 10),
-            amountCents: 1200,
-            direction: Direction.outflow,
-            counterparty: '',
-            description: '午饭',
-            externalId: null,
-            status: TxnStatus.ok,
-            flowHint: FlowHint.none,
-            rowIndex: 1,
-          ),
-          TxnDraft(
-            accountHint: '零钱',
-            occurredAt: DateTime(2026, 11, 9, 10, 1),
-            amountCents: 1200,
-            direction: Direction.outflow,
-            counterparty: '',
-            description: '午饭',
-            externalId: null,
-            status: TxnStatus.ok,
-            flowHint: FlowHint.none,
-            rowIndex: 2,
-          ),
-        ],
-        issues: const [],
+  Parsed(
+    id: 'p1',
+    deviceId: 'dev',
+    recordedAt: t0,
+    rawId: 'r1',
+    parserVersion: 1,
+    drafts: [
+      TxnDraft(
+        accountHint: '零钱',
+        occurredAt: DateTime(2026, 11, 9, 10),
+        amountCents: 1200,
+        direction: Direction.outflow,
+        counterparty: '',
+        description: '午饭',
+        externalId: null,
+        status: TxnStatus.ok,
+        flowHint: FlowHint.none,
+        rowIndex: 1,
       ),
-    ];
+      TxnDraft(
+        accountHint: '零钱',
+        occurredAt: DateTime(2026, 11, 9, 10, 1),
+        amountCents: 1200,
+        direction: Direction.outflow,
+        counterparty: '',
+        description: '午饭',
+        externalId: null,
+        status: TxnStatus.ok,
+        flowHint: FlowHint.none,
+        rowIndex: 2,
+      ),
+    ],
+    issues: const [],
+  ),
+];
+
+List<Op> singleOutflowOps() => [
+  Parsed(
+    id: 'p1',
+    deviceId: 'dev',
+    recordedAt: t0,
+    rawId: 'r1',
+    parserVersion: 1,
+    drafts: [
+      TxnDraft(
+        accountHint: '零钱',
+        occurredAt: DateTime(2026, 11, 9, 10),
+        amountCents: 1200,
+        direction: Direction.outflow,
+        counterparty: '',
+        description: '午饭',
+        externalId: null,
+        status: TxnStatus.ok,
+        flowHint: FlowHint.none,
+        rowIndex: 1,
+      ),
+    ],
+    issues: const [],
+  ),
+];
 
 Future<LedgerSession> sessionWith(List<Op> ops) async {
   final store = MemoryStore();
@@ -129,9 +154,7 @@ void main() {
     final ids = [for (final txn in session.view.txns) txn.id];
     final keep = ids.last;
 
-    await ConfirmTxnMergeUseCase(
-      session: session,
-    )(ids, keepTxnId: keep);
+    await ConfirmTxnMergeUseCase(session: session)(ids, keepTxnId: keep);
 
     final decision = session.evidence.decisions
         .whereType<TxnMergeConfirmed>()
@@ -145,9 +168,7 @@ void main() {
     final ids = [for (final txn in session.view.txns) txn.id];
 
     await expectLater(
-      ConfirmTxnMergeUseCase(
-        session: session,
-      )(ids, keepTxnId: 'txn:不存在'),
+      ConfirmTxnMergeUseCase(session: session)(ids, keepTxnId: 'txn:不存在'),
       throwsArgumentError,
     );
   });
@@ -220,6 +241,32 @@ void main() {
     final added = session.evidence.decisions.whereType<TxnAdded>().toList();
     expect(added[0].direction, Direction.inflow);
     expect(added[1].direction, Direction.inflow);
+  });
+
+  test('A-09 改为收入时方向与余额一起翻正', () async {
+    final session = await sessionWith(singleOutflowOps());
+    final txn = session.view.txns.single;
+    expect(session.view.balancesCents[txn.accountId], -1200);
+
+    await SetTxnFlowUseCase(session: session)(
+      txnId: txn.id,
+      flow: FlowKind.income,
+    );
+
+    final income = session.view.txns.single;
+    expect(income.flow, FlowKind.income);
+    expect(income.direction, Direction.inflow);
+    expect(session.view.balancesCents[txn.accountId], 1200);
+
+    await SetTxnFlowUseCase(session: session)(
+      txnId: txn.id,
+      flow: FlowKind.excluded,
+    );
+
+    // 「不计入」不带方向信息：回到原始解析出的方向，只影响统计口径。
+    final excluded = session.view.txns.single;
+    expect(excluded.direction, Direction.outflow);
+    expect(session.view.balancesCents[txn.accountId], -1200);
   });
 
   test('A-08 金额必须大于 0', () async {
