@@ -8,7 +8,6 @@ final t0 = DateTime(2026, 11, 9, 10, 31);
 
 const _wechatActivity =
     'com.tencent.mm.framework.app.UIPageFragmentActivity';
-const _alipayActivity = 'com.eg.android.AlipayGphone.AlipayLogin';
 
 void main() {
   test('页面事件：微信支付页解析出零钱账户与金额', () {
@@ -51,7 +50,7 @@ void main() {
         occurredAt: t0,
         meta: const {
           'package': 'com.eg.android.AlipayGphone',
-          'activity': _alipayActivity,
+          'activity': 'com.alipay.android.msp.ui.views.MspContainerActivity',
           'orderId': '2026110900001',
         },
       ),

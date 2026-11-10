@@ -12,8 +12,7 @@ import 'package:flowledger/domain/parser/sms.dart';
 
 final t0 = DateTime(2026, 11, 9, 10, 31);
 
-const _wechatActivity =
-    'com.tencent.mm.framework.app.UIPageFragmentActivity';
+const _wechatActivity = 'com.tencent.mm.framework.app.UIPageFragmentActivity';
 const _alipayActivity = 'com.eg.android.AlipayGphone.AlipayLogin';
 
 void main() {
@@ -49,12 +48,7 @@ void main() {
       const PaymentPageText(
         packageName: 'com.tencent.mm',
         activity: _wechatActivity,
-        lines: [
-          '支付成功',
-          '实付款 12.00',
-          '优惠 3.00',
-          '红包 1.00',
-        ],
+        lines: ['支付成功', '实付款 12.00', '优惠 3.00', '红包 1.00'],
       ),
       recordedAt: t0,
     );
@@ -82,11 +76,7 @@ void main() {
       const PaymentPageText(
         packageName: 'com.tencent.mm',
         activity: _wechatActivity,
-        lines: [
-          '支付成功',
-          '实付款 12.00',
-          '实付款 10.00',
-        ],
+        lines: ['支付成功', '实付款 12.00', '实付款 10.00'],
       ),
       recordedAt: t0,
     );
@@ -111,7 +101,7 @@ void main() {
     final history = parsePaymentPage(
       const PaymentPageText(
         packageName: 'com.eg.android.AlipayGphone',
-        activity: _alipayActivity,
+        activity: 'com.alipay.mobile.nebulax.xriver.activity.XRiverActivity',
         lines: ['支付成功', '全部账单', '¥ 12.00'],
       ),
       recordedAt: t0,
@@ -125,13 +115,7 @@ void main() {
       const PaymentPageText(
         packageName: 'com.tencent.mm',
         activity: _wechatActivity,
-        lines: [
-          '支付成功',
-          '¥ 12.00',
-          '商户全称：便利店',
-          '账单详情',
-          '交易详情',
-        ],
+        lines: ['支付成功', '¥ 12.00', '商户全称：便利店', '账单详情', '交易详情'],
       ),
       recordedAt: t0,
     );
@@ -190,13 +174,8 @@ void main() {
     final result = parsePaymentPage(
       const PaymentPageText(
         packageName: 'com.eg.android.AlipayGphone',
-        activity: _alipayActivity,
-        lines: [
-          '收款到账',
-          '收款金额 5.00',
-          '付款方 张三',
-          '账单详情',
-        ],
+        activity: 'com.alipay.android.msp.ui.views.MspContainerActivity',
+        lines: ['收款到账', '收款金额 5.00', '付款方 张三', '账单详情'],
       ),
       recordedAt: t0,
     );
@@ -274,14 +253,8 @@ void main() {
     final result = parsePaymentPage(
       const PaymentPageText(
         packageName: 'com.eg.android.AlipayGphone',
-        activity: _alipayActivity,
-        lines: [
-          '收款到账',
-          '收款金额',
-          '5.00',
-          '付款方',
-          '张三',
-        ],
+        activity: 'com.alipay.android.msp.ui.views.MspContainerActivity',
+        lines: ['收款到账', '收款金额', '5.00', '付款方', '张三'],
       ),
       recordedAt: t0,
     );
@@ -473,5 +446,82 @@ void main() {
     ).drafts.single;
     expect(sms.timeExplicit, isTrue);
     expect(sms.counterpartyExplicit, isFalse);
+  });
+
+  test('P-18 支付宝首页的消息卡片不当成支付结果页', () {
+    final result = parsePaymentPage(
+      const PaymentPageText(
+        packageName: 'com.eg.android.AlipayGphone',
+        activity: _alipayActivity,
+        lines: [
+          '首页',
+          '消息盒子 记账本 记账本文件发送成功通知 1小时前',
+          '苏果生活超市(中海国际社区店) 付款成功￥24.80  13小时前',
+          '扫一扫',
+          '收付款',
+        ],
+      ),
+      recordedAt: t0,
+    );
+
+    expect(result.drafts, isEmpty);
+    expect(result.issues.single.message, contains('不是支付结果页'));
+  });
+
+  test('P-19 账单详情页采用支付时间、付款方式与收款方全称', () {
+    final result = parsePaymentPage(
+      const PaymentPageText(
+        packageName: 'com.eg.android.AlipayGphone',
+        activity: 'com.alipay.mobile.nebulax.xriver.activity.XRiverActivity',
+        lines: [
+          '返回',
+          '账单详情',
+          '支出15元',
+          '交易成功',
+          '支付时间',
+          '2026-11-09 12:06:14',
+          '付款方式',
+          '花呗 查看扣款顺序',
+          '商品说明',
+          '公共服务平台餐厅',
+          '收款方全称',
+          '南京麒麟创智生活服务有限公司',
+          '账单管理',
+        ],
+      ),
+      recordedAt: DateTime(2026, 11, 10, 7, 41),
+    );
+
+    final draft = result.drafts.single;
+    expect(draft.occurredAt, DateTime(2026, 11, 9, 12, 6, 14));
+    expect(draft.timeExplicit, isTrue);
+    expect(draft.accountHint, '花呗');
+    expect(draft.counterparty, '南京麒麟创智生活服务有限公司');
+    expect(draft.amountCents, 1500);
+  });
+
+  test('P-20 提现页按转账入账并采用创建时间', () {
+    final result = parsePaymentPage(
+      const PaymentPageText(
+        packageName: 'com.eg.android.AlipayGphone',
+        activity: 'com.alipay.mobile.nebulax.xriver.activity.XRiverActivity',
+        lines: [
+          '40元',
+          '交易成功',
+          '创建时间',
+          '2026-11-07 13:32:07',
+          '提现到',
+          '中国工商银行（5590）***杰',
+          '处理进度',
+          '银行反馈已入账，如有疑问请联系银行客服',
+        ],
+      ),
+      recordedAt: DateTime(2026, 11, 10, 7, 42),
+    );
+
+    final draft = result.drafts.single;
+    expect(draft.occurredAt, DateTime(2026, 11, 7, 13, 32, 7));
+    expect(draft.accountHint, '支付宝余额');
+    expect(draft.flowHint, FlowHint.transfer);
   });
 }

@@ -73,6 +73,9 @@ object PageGate {
         "chat",
         "launcher",
         "conversation",
+        // 支付宝首页的 Activity 叫 AlipayLogin，消息卡片里会带「付款成功￥xx」，
+        // 不排掉就会把几小时前的旧消息当成一笔新支付。
+        "alipaylogin",
     )
     private val alipayActivityPrefixes = listOf("com.alipay.", "com.eg.android.AlipayGphone.")
 

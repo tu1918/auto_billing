@@ -18,24 +18,23 @@ Txn txn({
   TxnStatus status = TxnStatus.ok,
   Set<TxnPlatform> platforms = const {},
   String? rawId,
-}) =>
-    Txn(
-      id: id,
-      accountId: 'acct:$account',
-      occurredAt: at ?? t0,
-      amountCents: amount,
-      direction: direction,
-      counterparty: counterparty,
-      description: description,
-      externalId: externalId,
-      status: status,
-      flow: FlowKind.expense,
-      sources: {source},
-      platforms: platforms,
-      groupId: null,
-      rawId: rawId ?? 'raw:$id',
-      rowIndex: 0,
-    );
+}) => Txn(
+  id: id,
+  accountId: 'acct:$account',
+  occurredAt: at ?? t0,
+  amountCents: amount,
+  direction: direction,
+  counterparty: counterparty,
+  description: description,
+  externalId: externalId,
+  status: status,
+  flow: FlowKind.expense,
+  sources: {source},
+  platforms: platforms,
+  groupId: null,
+  rawId: rawId ?? 'raw:$id',
+  rowIndex: 0,
+);
 
 void main() {
   test('U-01 通知与账单同笔合并，来源并集', () {
@@ -242,14 +241,14 @@ void main() {
 
   test('U-25 来源顺序不影响结果', () {
     List<Txn> inputs() => [
-          txn(id: 'notify-1', amount: 1200, at: t0, source: TxnSource.notify),
-          txn(
-            id: 'page-1',
-            amount: 1200,
-            at: t0.add(const Duration(minutes: 2)),
-            source: TxnSource.page,
-          ),
-        ];
+      txn(id: 'notify-1', amount: 1200, at: t0, source: TxnSource.notify),
+      txn(
+        id: 'page-1',
+        amount: 1200,
+        at: t0.add(const Duration(minutes: 2)),
+        source: TxnSource.page,
+      ),
+    ];
 
     final forward = mergeTxns(inputs());
     final backward = mergeTxns(inputs().reversed.toList());
@@ -529,5 +528,53 @@ void main() {
     ]);
     expect(outcome.txns, hasLength(2));
     expect(outcome.pending.single.kind, PendingKind.mergeCandidate);
+  });
+
+  test('U-38 结果页与详情页在同一秒读到同一次支付时自动合并', () {
+    final outcome = mergeTxns([
+      txn(
+        id: 'page-1',
+        amount: 1500,
+        at: t0.add(const Duration(seconds: 3)),
+        source: TxnSource.page,
+        externalId: '2026111023001496371436247382',
+        counterparty: '南京麒麟创智生活服务有限公司',
+      ),
+      txn(
+        id: 'page-2',
+        amount: 1500,
+        at: t0,
+        source: TxnSource.page,
+        counterparty: '南京麒麟创智生活服务有限公司',
+      ),
+    ]);
+
+    expect(outcome.txns, hasLength(1));
+    expect(outcome.pending, isEmpty);
+    expect(outcome.txns.single.sources, {TxnSource.page});
+  });
+
+  test('U-39 同额页面读取相隔几分钟时仍交给用户确认', () {
+    final outcome = mergeTxns([
+      txn(
+        id: 'page-1',
+        amount: 1500,
+        at: t0,
+        source: TxnSource.page,
+        externalId: '2026111023001496371436247382',
+      ),
+      txn(
+        id: 'page-2',
+        amount: 1500,
+        at: t0.add(const Duration(minutes: 5)),
+        source: TxnSource.page,
+      ),
+    ]);
+
+    expect(outcome.txns, hasLength(2));
+    expect(
+      outcome.pending.where((item) => item.kind == PendingKind.mergeCandidate),
+      hasLength(1),
+    );
   });
 }

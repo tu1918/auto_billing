@@ -39,6 +39,13 @@ final _historyActivity = RegExp(
   caseSensitive: false,
 );
 
+/// 支付宝首页、消息列表、聊天页不是支付结果页；首页的消息卡片会带
+/// 「付款成功￥xx」和「N小时前」，只看成功词会把它当成一笔新支付。
+final _nonResultAlipayActivity = RegExp(
+  r'alipaylogin|launcher|messagebox|chat|conversation',
+  caseSensitive: false,
+);
+
 const _amountLabels = ['实付款', '实付金额', '实际支付', '支付金额', '付款金额', '转账金额', '收款金额'];
 
 const _marketingWords = ['优惠', '红包', '立减', '积分', '返现', '优惠券', '抵扣'];
@@ -47,19 +54,23 @@ const _marketingWords = ['优惠', '红包', '立减', '积分', '返现', '优�
 const _outflowCounterpartyLabels = [
   '商户全称',
   '商户名称',
+  '收款方全称',
   '收款方',
   '收款人',
   '交易对方',
   '对方名称',
+  '付款方全称',
   '付款方',
   '付款人',
 ];
 
 const _inflowCounterpartyLabels = [
+  '付款方全称',
   '付款方',
   '付款人',
   '交易对方',
   '对方名称',
+  '收款方全称',
   '收款方',
   '收款人',
   '商户全称',
@@ -317,6 +328,9 @@ CsvParseResult parsePaymentPage(
   if (_historyActivity.hasMatch(page.activity)) {
     return _issue('页面', '不是支付结果页：历史账单页「${page.activity}」');
   }
+  if (isAlipay && _nonResultAlipayActivity.hasMatch(page.activity)) {
+    return _issue('页面', '不是支付结果页：支付宝首页/消息页「${page.activity}」');
+  }
 
   final lines = [
     for (final line in page.lines)
@@ -344,7 +358,16 @@ CsvParseResult parsePaymentPage(
   final explicitTime = _explicitTimeOf(lines, recordedAt);
   final counterparty = _counterpartyOf(lines, inflow: inflow);
   final orderId = (_explicitOrderIdOf(lines) ?? page.orderId)?.trim();
-  final accountHint = _paymentMethodOf(lines) ?? (isWechat ? '零钱' : '支付宝余额');
+  final method = _paymentMethodOf(lines);
+  // 节点里常把按钮文案和账户挤在一起（「花呗 查看扣款顺序」），
+  // 账户只取第一段，避免同一种支付方式被拆成两个账户。
+  final accountHint = method == null
+      ? (isWechat ? '零钱' : '支付宝余额')
+      : method.split(RegExp(r'\s+')).first.trim();
+  // 提现到银行卡是户间转移，不是支出。
+  final withdrawal = lines.any(
+    (line) => line.contains('提现到') || line.contains('提现说明'),
+  );
 
   return CsvParseResult(
     drafts: [
@@ -357,7 +380,7 @@ CsvParseResult parsePaymentPage(
         description: isWechat ? '微信支付页面' : '支付宝页面',
         externalId: orderId == null || orderId.isEmpty ? null : orderId,
         status: TxnStatus.ok,
-        flowHint: FlowHint.none,
+        flowHint: withdrawal ? FlowHint.transfer : FlowHint.none,
         rowIndex: 0,
         timeExplicit: explicitTime != null,
         counterpartyExplicit: counterparty.isNotEmpty,

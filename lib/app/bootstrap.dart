@@ -12,6 +12,7 @@ import '../application/usecases/capture_events.dart';
 import '../application/usecases/claim_account.dart';
 import '../application/usecases/import_from_mailbox.dart';
 import '../application/usecases/link_paths.dart';
+import '../application/usecases/replay_parses.dart';
 import '../application/usecases/mail_settings.dart';
 import '../application/usecases/merge_accounts.dart';
 import '../application/usecases/merge_txns.dart';
@@ -97,6 +98,27 @@ Future<BootData> bootstrap() async {
       deviceId: await _deviceId(ledgerDirectory),
     );
     await session.load();
+    // 解析器升级后重放旧事件：新的 Parsed 版本更高，折叠时会替换旧流水。
+    final replayed = await ReplayParsedUseCase(
+      session: session,
+      parsers: {
+        TxnSource.notify: const ReplaySpec(
+          version: notifyParserVersion,
+          parse: parseNotifyEvent,
+        ),
+        TxnSource.sms: const ReplaySpec(
+          version: smsParserVersion,
+          parse: parseSmsEvent,
+        ),
+        TxnSource.page: const ReplaySpec(
+          version: paymentPageParserVersion,
+          parse: parsePaymentPageEvent,
+        ),
+      },
+    )();
+    if (replayed > 0) {
+      diagnostics.log(LogLevel.info, 'parsed_replayed', {'raws': replayed});
+    }
     final opCount = await store.version();
     diagnostics.log(LogLevel.info, 'ledger_loaded', {'ops': opCount});
     final mailSettings = MailSettingsUseCase(store: FlutterSecureStore());

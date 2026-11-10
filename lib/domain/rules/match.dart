@@ -62,7 +62,8 @@ List<TxnGroup> groupTxns(List<Txn> txns, {required Duration window}) {
     groups.add(
       TxnGroup(
         members: members,
-        ambiguous: _hasKeyConflict(members) ||
+        ambiguous:
+            _hasKeyConflict(members) ||
             (!_sharesExternalId(members) && _hasDuplicateSource(members)),
         strongKey: bucket.keys.length == 1 ? bucket.keys.single : null,
       ),
@@ -143,14 +144,25 @@ bool _sharesExternalId(List<Txn> members) {
   return false;
 }
 
+/// 页面来源在同一分钟内重复读到同额同账户，是结果页与详情页先后上报
+/// 同一次支付，不算两笔真实交易。通知/短信仍然保守：同一分钟内两条
+/// 同额通知可能是两笔真实支付。相隔几分钟的页面读取也交给用户确认。
+const _captureSources = {TxnSource.page};
+
 bool _hasDuplicateSource(List<Txn> members) {
   final counts = <TxnSource, int>{};
   for (final member in members) {
     for (final source in member.sources) {
-      final count = (counts[source] ?? 0) + 1;
-      if (count > 1) return true;
-      counts[source] = count;
+      counts[source] = (counts[source] ?? 0) + 1;
     }
   }
-  return false;
+  final duplicated = counts.entries.where((entry) => entry.value > 1);
+  if (duplicated.isEmpty) return false;
+  if (duplicated.every((entry) => _captureSources.contains(entry.key))) {
+    final times = [for (final member in members) member.occurredAt]..sort();
+    if (times.last.difference(times.first) <= const Duration(seconds: 60)) {
+      return false;
+    }
+  }
+  return true;
 }

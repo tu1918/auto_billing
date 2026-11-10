@@ -1,0 +1,222 @@
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:flowledger/application/capture/watcher_parsers.dart';
+import 'package:flowledger/application/session/ledger_session.dart';
+import 'package:flowledger/application/usecases/replay_parses.dart';
+import 'package:flowledger/core/clock.dart';
+import 'package:flowledger/domain/model/draft.dart';
+import 'package:flowledger/domain/model/ledger_view.dart';
+import 'package:flowledger/domain/model/op.dart';
+import 'package:flowledger/domain/parser/payment_page.dart';
+import 'package:flowledger/infra/store/memory_store.dart';
+
+final t0 = DateTime(2026, 11, 10, 12);
+
+final class FixedClock implements Clock {
+  @override
+  DateTime now() => t0;
+}
+
+final class SeqIdGen implements IdGen {
+  int _next = 0;
+
+  @override
+  String newId() => 'id-${_next++}';
+}
+
+const _captureAt = '2026-11-10T07:41:36.481';
+
+const _detailLines = [
+  '账单详情',
+  '支出15元',
+  '交易成功',
+  '支付时间',
+  '2026-11-09 12:06:14',
+  '付款方式',
+  '花呗 查看扣款顺序',
+  '商品说明',
+  '公共服务平台餐厅',
+  '收款方全称',
+  '南京麒麟创智生活服务有限公司',
+];
+
+const _homeLines = ['首页', '苏果生活超市(中海国际社区店) 付款成功￥24.80  13小时前', '扫一扫'];
+
+List<Op> csvBillOps() => [
+  RawCaptured(
+    id: 'raw:bill',
+    deviceId: 'dev',
+    recordedAt: DateTime(2026, 11, 9, 20),
+    source: CaptureKind.csvAlipay,
+    payload: 'csv:alipayCsv:sha256=test:rows=1',
+    occurredAt: DateTime(2026, 11, 9),
+    meta: const {},
+  ),
+  Parsed(
+    id: 'parsed:bill',
+    deviceId: 'dev',
+    recordedAt: DateTime(2026, 11, 9, 20),
+    rawId: 'raw:bill',
+    parserVersion: 1,
+    drafts: [
+      TxnDraft(
+        accountHint: '花呗',
+        occurredAt: DateTime(2026, 11, 9, 12, 6, 13),
+        amountCents: 1500,
+        direction: Direction.outflow,
+        counterparty: '南京麒麟创智生活服务有限公司',
+        description: '公共服务平台餐厅',
+        externalId: '2026110923001496371429032916',
+        status: TxnStatus.ok,
+        flowHint: FlowHint.none,
+        rowIndex: 12,
+      ),
+    ],
+    issues: const [],
+  ),
+];
+
+List<Op> legacyOps() => [
+  RawCaptured(
+    id: 'raw:detail',
+    deviceId: 'dev',
+    recordedAt: DateTime.parse(_captureAt),
+    source: CaptureKind.alipayPage,
+    payload: _detailLines.join('\n'),
+    occurredAt: DateTime.parse(_captureAt),
+    meta: const {
+      'package': 'com.eg.android.AlipayGphone',
+      'activity': 'com.alipay.mobile.nebulax.xriver.activity.XRiverActivity',
+    },
+  ),
+  Parsed(
+    id: 'parsed:detail',
+    deviceId: 'dev',
+    recordedAt: DateTime.parse(_captureAt),
+    rawId: 'raw:detail',
+    parserVersion: 1,
+    drafts: [
+      TxnDraft(
+        accountHint: '支付宝余额',
+        occurredAt: DateTime.parse(_captureAt),
+        amountCents: 1500,
+        direction: Direction.outflow,
+        counterparty: '式',
+        description: '支付宝页面',
+        externalId: null,
+        status: TxnStatus.ok,
+        flowHint: FlowHint.none,
+        rowIndex: 0,
+      ),
+    ],
+    issues: const [],
+  ),
+  RawCaptured(
+    id: 'raw:home',
+    deviceId: 'dev',
+    recordedAt: DateTime.parse(_captureAt),
+    source: CaptureKind.alipayPage,
+    payload: _homeLines.join('\n'),
+    occurredAt: DateTime.parse(_captureAt),
+    meta: const {
+      'package': 'com.eg.android.AlipayGphone',
+      'activity': 'com.eg.android.AlipayGphone.AlipayLogin',
+    },
+  ),
+  Parsed(
+    id: 'parsed:home',
+    deviceId: 'dev',
+    recordedAt: DateTime.parse(_captureAt),
+    rawId: 'raw:home',
+    parserVersion: 1,
+    drafts: [
+      TxnDraft(
+        accountHint: '支付宝余额',
+        occurredAt: DateTime.parse(_captureAt),
+        amountCents: 2480,
+        direction: Direction.outflow,
+        counterparty: '',
+        description: '支付宝页面',
+        externalId: null,
+        status: TxnStatus.ok,
+        flowHint: FlowHint.none,
+        rowIndex: 0,
+      ),
+    ],
+    issues: const [],
+  ),
+];
+
+ReplayParsedUseCase replayUseCase(LedgerSession session) => ReplayParsedUseCase(
+  session: session,
+  parsers: {
+    TxnSource.page: const ReplaySpec(
+      version: paymentPageParserVersion,
+      parse: parsePaymentPageEvent,
+    ),
+  },
+);
+
+Future<LedgerSession> sessionWith(List<Op> ops) async {
+  final store = MemoryStore();
+  await store.append(ops, base: 0);
+  final session = LedgerSession(
+    store: store,
+    clock: FixedClock(),
+    idGen: SeqIdGen(),
+    deviceId: 'dev',
+  );
+  await session.load();
+  return session;
+}
+
+void main() {
+  test('RP-01 旧解析版本的页面事件按当前解析器重放', () async {
+    final session = await sessionWith(legacyOps());
+    expect(session.view.txns, hasLength(2));
+
+    final count = await replayUseCase(session)();
+
+    expect(count, 2);
+    final txns = session.view.txns;
+    expect(txns, hasLength(1));
+    expect(txns.single.occurredAt, DateTime(2026, 11, 9, 12, 6, 14));
+    expect(txns.single.accountId, 'acct:花呗');
+    expect(txns.single.counterparty, '南京麒麟创智生活服务有限公司');
+    expect(txns.single.amountCents, 1500);
+  });
+
+  test('RP-02 已是当前版本时不重复写 op', () async {
+    final session = await sessionWith(legacyOps());
+    final useCase = replayUseCase(session);
+
+    expect(await useCase(), 2);
+    final seen = session.evidence.seen.length;
+    expect(await useCase(), 0);
+    expect(session.evidence.seen.length, seen);
+    expect(
+      session.evidence.parsedByRaw.values.every(
+        (parsed) => parsed.parserVersion == paymentPageParserVersion,
+      ),
+      isTrue,
+    );
+  });
+
+  test('RP-03 重放后的详情页与账单同一笔合并', () async {
+    final session = await sessionWith([...legacyOps(), ...csvBillOps()]);
+
+    await replayUseCase(session)();
+
+    final txn = session.view.txns.single;
+    expect(txn.sources, {TxnSource.csv, TxnSource.page});
+    expect(txn.accountId, 'acct:花呗');
+    expect(
+      txn.occurredAt
+          .difference(DateTime(2026, 11, 9, 12, 6, 13))
+          .inSeconds
+          .abs(),
+      lessThanOrEqualTo(1),
+    );
+    expect(txn.externalId, '2026110923001496371429032916');
+  });
+}
