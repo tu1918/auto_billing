@@ -66,6 +66,16 @@ void main() {
       billSourceOfAttachment('attachment.zip', subject: '微信支付账单'),
       BillSource.wechatCsv,
     );
+
+    expect(
+      billSourceOfAttachment('dy_202611081930340510073666374128477.zip'),
+      BillSource.douyinPdf,
+    );
+    expect(billSourceOfAttachment('抖音支付交易流水.pdf'), BillSource.douyinPdf);
+    expect(
+      billSourceOfAttachment('attachment.pdf', subject: '抖音支付账单'),
+      BillSource.douyinPdf,
+    );
   });
 
   test('从附件名解析账单区间', () {

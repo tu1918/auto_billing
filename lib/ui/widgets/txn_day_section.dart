@@ -381,6 +381,7 @@ String txnPlatformLabel(TxnPlatform platform) => switch (platform) {
   TxnPlatform.alipay => '支付宝',
   TxnPlatform.jd => '京东',
   TxnPlatform.meituan => '美团',
+  TxnPlatform.douyin => '抖音',
   TxnPlatform.bank => '银行',
   TxnPlatform.manual => '手动',
 };
@@ -412,6 +413,7 @@ Color _platformColor(TxnPlatform platform, ColorScheme colors) =>
       TxnPlatform.alipay => const Color(0xFF1677FF),
       TxnPlatform.jd => const Color(0xFFE1251B),
       TxnPlatform.meituan => const Color(0xFFFFB300),
+      TxnPlatform.douyin => const Color(0xFF161823),
       TxnPlatform.bank => colors.onSurfaceVariant,
       TxnPlatform.manual => colors.tertiary,
     };

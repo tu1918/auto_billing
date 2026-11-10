@@ -74,8 +74,10 @@ final class ImportBillUseCase {
     try {
       parsed = parseBill(source, text);
     } on ParseFormatException catch (error) {
-      final lineCount =
-          text.split('\n').where((line) => line.trim().isNotEmpty).length;
+      final lineCount = text
+          .split('\n')
+          .where((line) => line.trim().isNotEmpty)
+          .length;
       final reason = '格式已变：缺少列 ${error.missingColumns.join('、')}';
       return _reject(
         batchId: batchId,
@@ -189,6 +191,7 @@ final class ImportBillUseCase {
               BillSource.pouchCsv => pouchParserVersion,
               BillSource.jdCsv => jdParserVersion,
               BillSource.meituanCsv => meituanParserVersion,
+              BillSource.douyinPdf => douyinParserVersion,
             },
             drafts: fresh,
             issues: parsed.issues,
@@ -254,23 +257,22 @@ final class ImportBillUseCase {
     required bool formatUnverified,
     List<String> missingColumns = const [],
     List<String> seenColumns = const [],
-  }) =>
-      buildParseFailureBundle(
-        text: text,
-        source: source,
-        batchId: batchId,
-        generatedAt: _session.now,
-        fileSha256: fileSha256,
-        fileBytes: fileBytes,
-        fileName: fileName,
-        rows: rows,
-        issues: issues,
-        rejected: rejected,
-        rejectionReason: rejectionReason,
-        formatUnverified: formatUnverified,
-        missingColumns: missingColumns,
-        seenColumns: seenColumns,
-      );
+  }) => buildParseFailureBundle(
+    text: text,
+    source: source,
+    batchId: batchId,
+    generatedAt: _session.now,
+    fileSha256: fileSha256,
+    fileBytes: fileBytes,
+    fileName: fileName,
+    rows: rows,
+    issues: issues,
+    rejected: rejected,
+    rejectionReason: rejectionReason,
+    formatUnverified: formatUnverified,
+    missingColumns: missingColumns,
+    seenColumns: seenColumns,
+  );
 
   Future<ImportReport> _reject({
     required String batchId,

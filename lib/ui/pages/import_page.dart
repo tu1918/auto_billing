@@ -474,7 +474,8 @@ class _ImportPageState extends State<ImportPage> {
                 if (report.skipped > 0)
                   _Chip(label: '跳过 ${report.skipped} 个非账单附件'),
                 _Chip(
-                  label: '待解析 ${_bills.where((bill) => bill.isPending).length} 份',
+                  label:
+                      '待解析 ${_bills.where((bill) => bill.isPending).length} 份',
                 ),
               ],
             ),
@@ -486,7 +487,7 @@ class _ImportPageState extends State<ImportPage> {
                           '${_saved?.rangeDays ?? 90} 天的账单候选邮件。'
                           '请确认账单邮件已发送到 ${_saved?.account.username ?? '配置的邮箱'}。'
                     : '扫描了 ${report.mailboxCount} 个文件夹、${report.messageCount} 封候选邮件，'
-                          '但没有识别到微信/支付宝/京东/美团的账单附件。',
+                          '但没有识别到微信/支付宝/京东/美团/抖音的账单附件。',
                 style: theme.textTheme.bodyMedium,
               )
             else

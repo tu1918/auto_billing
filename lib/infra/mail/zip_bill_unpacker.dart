@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:archive/archive.dart';
 
 import '../../ports/bill_unpacker.dart';
+import '../pdf/pdf_table_text.dart';
 import 'xlsx_to_csv.dart';
 
 /// 微信/支付宝账单压缩包：CSV 直接取出，XLSX 转成 CSV 再交给解析器。
@@ -16,6 +17,9 @@ final class ZipBillUnpacker implements BillUnpacker {
     String? password,
   }) async {
     if (!_isZip(bytes)) {
+      if (_looksLikePdf(bytes)) {
+        return [_pdfBill(fileName ?? 'bill.pdf', bytes)];
+      }
       return [UnpackedBill(fileName: fileName ?? 'bill.csv', bytes: bytes)];
     }
 
@@ -28,50 +32,53 @@ final class ZipBillUnpacker implements BillUnpacker {
               !entry.name.split('/').last.startsWith('.'))
             entry,
       ];
-      final csvs = files
-          .where((entry) => entry.name.toLowerCase().endsWith('.csv'))
+      final candidates = files
+          .where(
+            (entry) =>
+                entry.name.toLowerCase().endsWith('.csv') ||
+                _looksLikePdf(entry.content),
+          )
           .toList();
       // 有些账单导出不给 .csv 扩展名；只有一个文件时直接当账单解析。
-      final selected = csvs.isNotEmpty
-          ? csvs
+      final selected = candidates.isNotEmpty
+          ? candidates
           : (files.length == 1 ? files : const <ArchiveFile>[]);
 
       if (selected.isEmpty) {
         final names = files.map((entry) => entry.name).take(5).join('、');
         throw UnpackFailure(
           UnpackFailureKind.corrupt,
-          names.isEmpty
-              ? '压缩包里没有文件'
-              : '压缩包里没有找到 CSV/XLSX 文件（找到：$names）',
+          names.isEmpty ? '压缩包里没有文件' : '压缩包里没有找到 CSV/XLSX/PDF 文件（找到：$names）',
         );
       }
 
-      final bills = <UnpackedBill>[];
+      final unpacked = <UnpackedBill>[];
       for (final entry in selected) {
         final content = entry.content;
         if (content.isEmpty) continue;
         final name = entry.name.split('/').last;
+        if (_looksLikePdf(content)) {
+          unpacked.add(_pdfBill(name, content));
+          continue;
+        }
         if (_looksLikeXlsx(name, content)) {
           final csv = XlsxToCsv.tryConvert(content);
           if (csv != null) {
             final base = name.toLowerCase().endsWith('.xlsx')
                 ? name.substring(0, name.length - 5)
                 : name;
-            bills.add(
+            unpacked.add(
               UnpackedBill(fileName: '$base.csv', bytes: utf8.encode(csv)),
             );
             continue;
           }
         }
-        bills.add(UnpackedBill(fileName: name, bytes: content));
+        unpacked.add(UnpackedBill(fileName: name, bytes: content));
       }
-      if (bills.isEmpty) {
-        throw const UnpackFailure(
-          UnpackFailureKind.corrupt,
-          '压缩包里的账单文件是空的',
-        );
+      if (unpacked.isEmpty) {
+        throw const UnpackFailure(UnpackFailureKind.corrupt, '压缩包里的账单文件是空的');
       }
-      return bills;
+      return unpacked;
     } on ArchivePasswordException {
       if (password == null || password.isEmpty) {
         throw const UnpackFailure(
@@ -79,10 +86,7 @@ final class ZipBillUnpacker implements BillUnpacker {
           '这个账单压缩包需要解压密码',
         );
       }
-      throw const UnpackFailure(
-        UnpackFailureKind.wrongPassword,
-        '解压密码不正确',
-      );
+      throw const UnpackFailure(UnpackFailureKind.wrongPassword, '解压密码不正确');
     } on ArchiveException catch (error) {
       throw UnpackFailure(
         UnpackFailureKind.corrupt,
@@ -90,6 +94,27 @@ final class ZipBillUnpacker implements BillUnpacker {
       );
     }
   }
+
+  /// 抖音账单是 PDF：先把文字按表头还原成表格，再交给领域解析器。
+  UnpackedBill _pdfBill(String name, List<int> bytes) {
+    String text;
+    try {
+      text = extractPdfTableText(bytes);
+    } catch (error) {
+      throw UnpackFailure(UnpackFailureKind.corrupt, 'PDF 账单解析失败：$error');
+    }
+    if (text.trim().isEmpty) {
+      throw const UnpackFailure(UnpackFailureKind.corrupt, 'PDF 里没有找到交易流水表格');
+    }
+    return UnpackedBill(fileName: name, bytes: utf8.encode(text));
+  }
+
+  bool _looksLikePdf(List<int> bytes) =>
+      bytes.length >= 4 &&
+      bytes[0] == 0x25 &&
+      bytes[1] == 0x50 &&
+      bytes[2] == 0x44 &&
+      bytes[3] == 0x46;
 
   bool _looksLikeXlsx(String fileName, List<int> bytes) =>
       fileName.toLowerCase().endsWith('.xlsx') ||

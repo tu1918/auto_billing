@@ -12,20 +12,27 @@ final class BillPeriod {
 BillSource? billSourceOfAttachment(String fileName, {String? subject}) {
   final name = fileName.trim();
   final lower = name.toLowerCase();
-  if (!lower.endsWith('.zip') && !lower.endsWith('.csv')) return null;
+  if (!lower.endsWith('.zip') &&
+      !lower.endsWith('.csv') &&
+      !lower.endsWith('.pdf')) {
+    return null;
+  }
 
   final title = subject ?? '';
   final titleLower = title.toLowerCase();
-  final titleHasAlipay =
-      title.contains('支付宝') || titleLower.contains('alipay');
-  final titleHasWechat =
-      title.contains('微信') || titleLower.contains('wechat');
+  final titleHasAlipay = title.contains('支付宝') || titleLower.contains('alipay');
+  final titleHasWechat = title.contains('微信') || titleLower.contains('wechat');
+
+  // 抖音支付导出的压缩包名以 dy_ 开头，里面是 PDF 流水。
+  if (name.contains('抖音') ||
+      lower.startsWith('dy_') ||
+      lower.contains('douyin')) {
+    return BillSource.douyinPdf;
+  }
 
   // 京东交易流水 / 美团账单也是账单附件，各自使用独立的解析器。
   if (name.contains('京东') &&
-      (name.contains('交易流水') ||
-          name.contains('账单') ||
-          name.contains('明细'))) {
+      (name.contains('交易流水') || name.contains('账单') || name.contains('明细'))) {
     return BillSource.jdCsv;
   }
   if ((name.contains('美团') &&
@@ -81,10 +88,12 @@ BillSource? billSourceOfAttachment(String fileName, {String? subject}) {
     return BillSource.jdCsv;
   }
   if (title.contains('美团') &&
-      (title.contains('账单') ||
-          title.contains('交易') ||
-          title.contains('明细'))) {
+      (title.contains('账单') || title.contains('交易') || title.contains('明细'))) {
     return BillSource.meituanCsv;
+  }
+  if (title.contains('抖音') &&
+      (title.contains('账单') || title.contains('交易') || title.contains('流水'))) {
+    return BillSource.douyinPdf;
   }
   return null;
 }
@@ -99,9 +108,8 @@ BillPeriod? billPeriodOfFileName(String fileName) {
     return _periodOf(parenthesized, 1, 2, 3, 4, 5, 6);
   }
 
-  final compact = RegExp(
-    r'(\d{4})(\d{2})(\d{2})[-_](\d{4})(\d{2})(\d{2})',
-  ).firstMatch(fileName);
+  final compact = RegExp(r'(\d{4})(\d{2})(\d{2})[-_](\d{4})(\d{2})(\d{2})')
+      .firstMatch(fileName);
   if (compact != null) {
     return _periodOf(compact, 1, 2, 3, 4, 5, 6);
   }

@@ -22,6 +22,7 @@ const _assetTypes = {
   AccountType.cash,
   AccountType.jdWallet,
   AccountType.meituanWallet,
+  AccountType.douyinWallet,
 };
 
 AccountType accountTypeOf(String hint) {
@@ -43,6 +44,7 @@ AccountType accountTypeOf(String hint) {
   }
   if (hint.contains('京东余额')) return AccountType.jdWallet;
   if (hint.contains('美团余额')) return AccountType.meituanWallet;
+  if (hint.contains('抖音余额')) return AccountType.douyinWallet;
   if (hint.contains('信用卡')) return AccountType.creditCard;
   if (hint.contains('零钱') || hint.contains('微信')) {
     return AccountType.wechatWallet;
@@ -74,6 +76,7 @@ String canonicalAccountHint(String hint, {CaptureKind? source}) {
       CaptureKind.alipayPage => '支付宝余额',
       CaptureKind.csvJd => '京东余额',
       CaptureKind.csvMeituan => '美团余额',
+      CaptureKind.csvDouyin => '抖音余额',
       _ => '零钱',
     };
   }
@@ -100,7 +103,9 @@ String canonicalAccountHint(String hint, {CaptureKind? source}) {
 TxnSource sourceOf(CaptureKind kind) => switch (kind) {
   CaptureKind.csvWechat || CaptureKind.csvAlipay => TxnSource.csv,
   CaptureKind.csvPouch => TxnSource.pouch,
-  CaptureKind.csvJd || CaptureKind.csvMeituan => TxnSource.marketplace,
+  CaptureKind.csvJd ||
+  CaptureKind.csvMeituan ||
+  CaptureKind.csvDouyin => TxnSource.marketplace,
   CaptureKind.bankSms => TxnSource.sms,
   CaptureKind.wechatNotify || CaptureKind.alipayNotify => TxnSource.notify,
   CaptureKind.wechatPage || CaptureKind.alipayPage => TxnSource.page,
@@ -122,6 +127,7 @@ TxnPlatform? platformOf(CaptureKind? kind) => switch (kind) {
   CaptureKind.alipayNotify => TxnPlatform.alipay,
   CaptureKind.csvJd => TxnPlatform.jd,
   CaptureKind.csvMeituan => TxnPlatform.meituan,
+  CaptureKind.csvDouyin => TxnPlatform.douyin,
   CaptureKind.bankSms => TxnPlatform.bank,
   CaptureKind.wechatPage => TxnPlatform.wechat,
   CaptureKind.alipayPage => TxnPlatform.alipay,

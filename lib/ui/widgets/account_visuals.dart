@@ -15,6 +15,7 @@ IconData accountIconOf(AccountType type) => switch (type) {
   AccountType.other => Icons.account_balance_outlined,
   AccountType.jdWallet => Icons.shopping_cart_outlined,
   AccountType.meituanWallet => Icons.restaurant_outlined,
+  AccountType.douyinWallet => Icons.music_note_outlined,
 };
 
 String accountTypeLabel(AccountType type) => switch (type) {
@@ -29,4 +30,5 @@ String accountTypeLabel(AccountType type) => switch (type) {
   AccountType.other => '其他',
   AccountType.jdWallet => '京东余额',
   AccountType.meituanWallet => '美团余额',
+  AccountType.douyinWallet => '抖音余额',
 };

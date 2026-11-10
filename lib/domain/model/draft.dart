@@ -21,6 +21,7 @@ enum AccountType {
   other,
   jdWallet,
   meituanWallet,
+  douyinWallet,
 }
 
 enum CaptureKind {
@@ -32,6 +33,7 @@ enum CaptureKind {
   csvPouch,
   csvJd,
   csvMeituan,
+  csvDouyin,
   wechatPage,
   alipayPage,
 }

@@ -7,6 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flowledger/infra/mail/zip_bill_unpacker.dart';
 import 'package:flowledger/ports/bill_unpacker.dart';
 
+import '../fixtures/synthetic_pdf.dart';
+
 void main() {
   const unpacker = ZipBillUnpacker();
   final zip = File('test/fixtures/bill_encrypted.zip').readAsBytesSync();
@@ -61,5 +63,29 @@ void main() {
 
     expect(files, hasLength(1));
     expect(files.single.bytes, content);
+  });
+
+  test('压缩包里的 PDF 账单转成表格文字', () async {
+    final pdf = buildPdf([douyinTablePage()]);
+    final archive = Archive()
+      ..addFile(ArchiveFile('dy_2026.pdf', pdf.length, pdf));
+    final bytes = ZipEncoder().encode(archive);
+
+    final files = await unpacker.unpack(bytes);
+
+    expect(files, hasLength(1));
+    final text = utf8.decode(files.single.bytes);
+    expect(text, contains('交易时间'));
+    expect(text, contains('2026-11-07 09:51:06'));
+    expect(text, contains('工商银行借记卡（5'));
+  });
+
+  test('直接传入的 PDF 也转成表格文字', () async {
+    final pdf = buildPdf([douyinTablePage()]);
+
+    final files = await unpacker.unpack(pdf);
+
+    expect(files, hasLength(1));
+    expect(utf8.decode(files.single.bytes), contains('交易时间'));
   });
 }
