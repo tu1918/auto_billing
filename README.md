@@ -28,7 +28,7 @@
 
 ```bash
 flutter pub get
-flutter test          # 360 个测试
+flutter test          # 388 个测试
 flutter analyze       # 应显示 No issues found!
 ```
 
