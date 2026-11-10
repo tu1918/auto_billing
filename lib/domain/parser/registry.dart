@@ -10,7 +10,7 @@ import 'wechat_csv.dart' as wechat;
 enum BillSource { wechatCsv, alipayCsv, pouchCsv, jdCsv, meituanCsv, douyinPdf }
 
 const wechatParserVersion = wechat.parserVersion;
-const alipayParserVersion = 1;
+const alipayParserVersion = 2;
 const pouchParserVersion = pouch.pouchParserVersion;
 const jdParserVersion = jd.jdParserVersion;
 const meituanParserVersion = meituan.meituanParserVersion;

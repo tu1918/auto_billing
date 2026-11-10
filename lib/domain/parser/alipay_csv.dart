@@ -14,8 +14,24 @@ const _required = [
   '交易订单号',
 ];
 
-FlowHint _flowHintOf(String description, String directionText) {
-  if (directionText == '不计收支') return FlowHint.transfer;
+/// 支付宝会把「从别处出钱」的消费记成不计收支：小荷包付款在小荷包里
+/// 还有一条支出，主账单只记资金变动。这些商户消费仍然要算支出，
+/// 否则界面只剩一个没有正负号的中性金额。
+const _transferCategories = {'投资理财', '信用借还', '账户存取', '转账红包', '退款'};
+
+/// 分类缺失或含糊时，用说明里的动作词判断是不是内部流转。
+const _transferWords = ['充值', '提现', '转入', '转出', '还款', '转账'];
+
+FlowHint _flowHintOf(
+  String description,
+  String directionText,
+  String category,
+) {
+  if (directionText == '不计收支') {
+    if (_transferCategories.contains(category)) return FlowHint.transfer;
+    if (_transferWords.any(description.contains)) return FlowHint.transfer;
+    return FlowHint.none;
+  }
   if (description.contains('收益') || description.contains('分红')) {
     return FlowHint.yieldIncome;
   }
@@ -53,6 +69,7 @@ CsvParseResult parseAlipayCsv(String text) {
   int indexOf(String name) => columns.indexOf(name);
 
   final timeAt = indexOf('交易时间');
+  final categoryAt = indexOf('交易分类');
   final partyAt = indexOf('交易对方');
   final goodsAt = indexOf('商品说明');
   final directionAt = indexOf('收/支');
@@ -135,7 +152,11 @@ CsvParseResult parseAlipayCsv(String text) {
         description: description,
         externalId: orderId.isEmpty ? null : orderId,
         status: status,
-        flowHint: _flowHintOf(description, directionText),
+        flowHint: _flowHintOf(
+          description,
+          directionText,
+          fields[categoryAt].trim(),
+        ),
         rowIndex: rowNumber,
         timeExplicit: true,
         counterpartyExplicit: fields[partyAt].trim().isNotEmpty,

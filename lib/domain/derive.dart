@@ -4,6 +4,7 @@ import 'model/draft.dart';
 import 'model/evidence.dart';
 import 'model/ledger_view.dart';
 import 'model/op.dart';
+import 'parser/registry.dart' show alipayParserVersion;
 import 'rules/classify.dart';
 import 'rules/dedupe.dart';
 import 'rules/gap.dart';
@@ -134,14 +135,51 @@ TxnPlatform? platformOf(CaptureKind? kind) => switch (kind) {
   null => null,
 };
 
-FlowKind flowKindOf(TxnDraft draft) => switch (draft.flowHint) {
+FlowKind flowKindOfHint(FlowHint hint, Direction direction) => switch (hint) {
   FlowHint.transfer => FlowKind.transfer,
   FlowHint.yieldIncome => FlowKind.yieldIncome,
   FlowHint.investmentIn => FlowKind.investmentIn,
   FlowHint.investmentOut => FlowKind.investmentOut,
   FlowHint.none =>
-    draft.direction == Direction.outflow ? FlowKind.expense : FlowKind.income,
+    direction == Direction.outflow ? FlowKind.expense : FlowKind.income,
 };
+
+FlowKind flowKindOf(TxnDraft draft) =>
+    flowKindOfHint(draft.flowHint, draft.direction);
+
+/// 旧版支付宝解析器把所有「不计收支」都当成转账，小荷包付款的商户消费
+/// 因此在界面上没有正负号。重新导入要密码、拿不到原文，所以对旧证据
+/// 在派生时补一次纠正：没有流转动作词的按支出算。
+/// 解析器版本升到 2 之后导入的数据已有分类信息，不再走这条兼容路径。
+const _legacyAlipayTransferWords = [
+  '充值',
+  '提现',
+  '转入',
+  '转出',
+  '还款',
+  '转账',
+  '退款',
+  '申购',
+  '赎回',
+  '收益',
+  '分红',
+  '基金',
+  '余额宝',
+  '小荷包',
+];
+
+FlowHint _effectiveFlowHint(
+  TxnDraft draft,
+  CaptureKind? kind,
+  int parserVersion,
+) {
+  if (kind != CaptureKind.csvAlipay) return draft.flowHint;
+  if (parserVersion >= alipayParserVersion) return draft.flowHint;
+  if (draft.flowHint != FlowHint.transfer) return draft.flowHint;
+  final text = '${draft.description} ${draft.counterparty}';
+  if (_legacyAlipayTransferWords.any(text.contains)) return FlowHint.transfer;
+  return FlowHint.none;
+}
 
 /// 外层账户上「支付宝小荷包-转入 / 转出」的对方账户文本。
 /// 只有明确是转账方向时才补对向流水，避免把小荷包里的消费当成账户间转账。
@@ -309,8 +347,13 @@ LedgerView derive(
         counterpartyExplicit: draft.counterpartyExplicit,
         descriptionExplicit: _descriptionExplicitOf(source),
       );
-      if (draft.flowHint != FlowHint.none) {
-        explicitFlows[txnId] = flowKindOf(draft);
+      final draftFlow = _effectiveFlowHint(
+        draft,
+        raw?.source,
+        entry.value.parserVersion,
+      );
+      if (draftFlow != FlowHint.none) {
+        explicitFlows[txnId] = flowKindOfHint(draftFlow, draft.direction);
       }
       rawTxns.add(
         Txn(
@@ -323,7 +366,7 @@ LedgerView derive(
           description: draft.description,
           externalId: draft.externalId,
           status: draft.status,
-          flow: flowKindOf(draft),
+          flow: flowKindOfHint(draftFlow, draft.direction),
           sources: {source},
           platforms: platform == null ? const {} : {platform},
           groupId: null,
