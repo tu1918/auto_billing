@@ -21,6 +21,7 @@ import '../widgets/add_txn_dialog.dart';
 import '../widgets/manual_merge_sheet.dart';
 import '../widgets/merge_candidate_sheet.dart';
 import '../widgets/payment_path_sheet.dart';
+import '../widgets/txn_detail_sheet.dart';
 import '../widgets/txns_view.dart';
 import 'settings_page.dart';
 
@@ -204,6 +205,10 @@ class _HomePageState extends State<HomePage>
     }
   }
 
+  Future<void> _openTxnDetail(Txn txn) {
+    return showTxnDetailSheet(context, txn: txn, view: widget.session.view);
+  }
+
   /// 确认或否认一组「订单 / 支付 / 资金腿」属于同一次支付。
   Future<void> _resolvePath(List<List<String>> candidatePaths) async {
     final view = widget.session.view;
@@ -325,6 +330,7 @@ class _HomePageState extends State<HomePage>
           TxnsView(
             view: view,
             now: widget.session.now,
+            onTxnTap: _openTxnDetail,
             onSetFlow: _setFlow,
             onMergeTap: _resolveMerge,
             onMergeWith: _mergeWith,

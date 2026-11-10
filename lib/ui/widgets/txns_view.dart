@@ -15,6 +15,7 @@ final class TxnsView extends StatefulWidget {
     required this.now,
     this.header,
     this.footer,
+    this.onTxnTap,
     this.onSetFlow,
     this.onMergeTap,
     this.onMergeWith,
@@ -31,6 +32,9 @@ final class TxnsView extends StatefulWidget {
 
   /// 列表末尾的附加信息，例如调试用的 op 记录与数据目录。
   final Widget? footer;
+
+  /// 点一行流水时交给调用方查看详情；为空时行不可点。
+  final void Function(Txn txn)? onTxnTap;
 
   /// 行内「修改状态」菜单选中后回调；为空时不显示菜单。
   final void Function(Txn txn, FlowKind flow)? onSetFlow;
@@ -224,6 +228,7 @@ class _TxnsViewState extends State<TxnsView> {
                 accountNames: accountNames,
                 mergeGroups: mergeGroups,
                 pathGroups: pathGroups,
+                onTxnTap: widget.onTxnTap,
                 onMergeTap: widget.onMergeTap,
                 onPathTap: widget.onPathTap,
                 onSetFlow: widget.onSetFlow,

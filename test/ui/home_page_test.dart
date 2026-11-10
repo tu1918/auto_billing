@@ -146,6 +146,19 @@ void main() {
     expect(find.widgetWithText(ChoiceChip, '本月'), findsOneWidget);
   });
 
+  testWidgets('点击流水打开详情', (tester) async {
+    final session = await sessionWith(sampleOps());
+    await pumpHome(tester, session);
+
+    await tester.tap(find.text('张三'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('流水详情'), findsOneWidget);
+    expect(find.text('微信零钱'), findsWidgets);
+    expect(find.text('2026-11-06 09:00:00'), findsOneWidget);
+    expect(find.text('单号'), findsOneWidget);
+  });
+
   testWidgets('空账本显示总资产与流水空状态', (tester) async {
     final session = await sessionWith(const []);
     await pumpHome(tester, session);

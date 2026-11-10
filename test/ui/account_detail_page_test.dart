@@ -99,6 +99,13 @@ void main() {
     expect(find.text('3 笔'), findsOneWidget);
     expect(find.text('张三'), findsOneWidget);
     expect(find.text('+¥ 200.00'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('张三'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('张三'));
+    await tester.pumpAndSettle();
+    expect(find.text('流水详情'), findsOneWidget);
+    expect(find.text('+¥ 200.00'), findsWidgets);
   });
 
   testWidgets('欠条的另一侧显示待归还', (tester) async {

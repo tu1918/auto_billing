@@ -226,6 +226,7 @@ LedgerView pathCandidateView() => derive(
 Future<void> pumpTxns(
   WidgetTester tester,
   LedgerView view, {
+  void Function(Txn txn)? onTxnTap,
   void Function(Txn txn, FlowKind flow)? onSetFlow,
   void Function(List<Txn> candidates)? onMergeTap,
   void Function(Txn txn)? onMergeWith,
@@ -237,6 +238,7 @@ Future<void> pumpTxns(
         body: TxnsView(
           view: view,
           now: now,
+          onTxnTap: onTxnTap,
           onSetFlow: onSetFlow,
           onMergeTap: onMergeTap,
           onMergeWith: onMergeWith,
@@ -592,5 +594,34 @@ void main() {
 
     expect(paths, hasLength(2));
     expect(paths!.map((path) => path.first).toSet(), {'txn:r1:1', 'txn:r1:2'});
+  });
+
+  testWidgets('点击流水行把整笔交给详情回调', (tester) async {
+    Txn? picked;
+    await pumpTxns(tester, sampleView(), onTxnTap: (txn) => picked = txn);
+
+    await tester.tap(find.text('便利店'));
+    await tester.pumpAndSettle();
+
+    expect(picked, isNotNull);
+    expect(picked!.counterparty, '便利店');
+    expect(picked!.amountCents, 1200);
+  });
+
+  testWidgets('点候选 chip 不会同时触发行点击', (tester) async {
+    var detailTaps = 0;
+    var mergeTaps = 0;
+    await pumpTxns(
+      tester,
+      mergeCandidateView(),
+      onTxnTap: (_) => detailTaps++,
+      onMergeTap: (_) => mergeTaps++,
+    );
+
+    await tester.tap(find.widgetWithText(ActionChip, '疑似同一笔').first);
+    await tester.pumpAndSettle();
+
+    expect(mergeTaps, 1);
+    expect(detailTaps, 0);
   });
 }

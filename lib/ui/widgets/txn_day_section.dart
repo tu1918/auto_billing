@@ -43,6 +43,7 @@ class TxnDaySection extends StatelessWidget {
     this.showAccountName = true,
     this.mergeGroups = const {},
     this.pathGroups = const {},
+    this.onTxnTap,
     this.onMergeTap,
     this.onPathTap,
     this.onSetFlow,
@@ -61,6 +62,9 @@ class TxnDaySection extends StatelessWidget {
 
   /// 每个路径候选流水 id → 整组候选路径。
   final Map<String, List<List<String>>> pathGroups;
+
+  /// 点一行流水时交给调用方查看详情；为空时行不可点。
+  final void Function(Txn txn)? onTxnTap;
 
   /// 点「疑似同一笔」时把整组候选交给调用方。
   final void Function(List<Txn> candidates)? onMergeTap;
@@ -112,6 +116,7 @@ class TxnDaySection extends StatelessWidget {
             accountName: showAccountName ? accountNames[txn.accountId] : null,
             mergeCandidates: mergeGroups[txn.id] ?? const [],
             pathCandidates: pathGroups[txn.id] ?? const [],
+            onTxnTap: onTxnTap,
             onMergeTap: onMergeTap,
             onPathTap: onPathTap,
             onSetFlow: onSetFlow,
@@ -128,6 +133,7 @@ class _TxnTile extends StatelessWidget {
     required this.accountName,
     this.mergeCandidates = const [],
     this.pathCandidates = const [],
+    this.onTxnTap,
     this.onMergeTap,
     this.onPathTap,
     this.onSetFlow,
@@ -138,6 +144,7 @@ class _TxnTile extends StatelessWidget {
   final String? accountName;
   final List<Txn> mergeCandidates;
   final List<List<String>> pathCandidates;
+  final void Function(Txn txn)? onTxnTap;
   final void Function(List<Txn> candidates)? onMergeTap;
   final void Function(List<List<String>> candidatePaths)? onPathTap;
   final void Function(Txn txn, FlowKind flow)? onSetFlow;
@@ -166,7 +173,7 @@ class _TxnTile extends StatelessWidget {
       if (txn.isClosed) '已关闭',
     ];
 
-    final amountColor = _amountColor(txn, colors);
+    final amountColor = txnAmountColor(txn, colors);
     final platformBadge = _platformBadge(txn, theme);
     Widget subtitleText = Text(
       details.join(' · '),
@@ -210,6 +217,7 @@ class _TxnTile extends StatelessWidget {
             ],
           );
     return ListTile(
+      onTap: onTxnTap == null ? null : () => onTxnTap!(txn),
       leading: CircleAvatar(
         radius: 18,
         backgroundColor: colors.surfaceContainerHighest,
@@ -242,7 +250,7 @@ class _TxnTile extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            _amountText(txn),
+            txnAmountText(txn),
             style: theme.textTheme.titleSmall?.copyWith(
               color: amountColor,
               decoration: txn.isEffective ? null : TextDecoration.lineThrough,
@@ -349,7 +357,7 @@ String _dayLabel(DateTime day) {
   return '${day.month}月${day.day}日 ${weekdays[day.weekday - 1]}';
 }
 
-String _amountText(Txn txn) {
+String txnAmountText(Txn txn) {
   final amount = Money(txn.amountCents);
   if (txn.flow == FlowKind.transfer ||
       txn.flow == FlowKind.investmentIn ||
@@ -361,7 +369,7 @@ String _amountText(Txn txn) {
   return txn.direction == Direction.inflow ? '+¥ $amount' : '-¥ $amount';
 }
 
-Color? _amountColor(Txn txn, ColorScheme colors) {
+Color? txnAmountColor(Txn txn, ColorScheme colors) {
   if (!txn.isEffective) return colors.onSurfaceVariant;
   if (txn.flow == FlowKind.income || txn.flow == FlowKind.yieldIncome) {
     return colors.primary;
@@ -390,7 +398,7 @@ Widget? _platformBadge(Txn txn, ThemeData theme) {
   if (txn.platforms.isEmpty) return null;
   final platforms = txn.platforms.toList()
     ..sort((a, b) => a.index.compareTo(b.index));
-  final color = _platformColor(platforms.first, theme.colorScheme);
+  final color = txnPlatformColor(platforms.first, theme.colorScheme);
   return Container(
     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
     decoration: BoxDecoration(
@@ -407,7 +415,7 @@ Widget? _platformBadge(Txn txn, ThemeData theme) {
   );
 }
 
-Color _platformColor(TxnPlatform platform, ColorScheme colors) =>
+Color txnPlatformColor(TxnPlatform platform, ColorScheme colors) =>
     switch (platform) {
       TxnPlatform.wechat => const Color(0xFF07C160),
       TxnPlatform.alipay => const Color(0xFF1677FF),

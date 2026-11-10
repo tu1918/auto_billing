@@ -7,6 +7,7 @@ import '../../domain/model/ledger_view.dart';
 import '../widgets/account_visuals.dart';
 import '../widgets/balance_dialog.dart';
 import '../widgets/txn_day_section.dart';
+import '../widgets/txn_detail_sheet.dart';
 
 /// 账户视图：余额与校准时间、待补回、理财口径，以及这个账户的流水。
 final class AccountDetailPage extends StatefulWidget {
@@ -60,6 +61,14 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _openTxnDetail(Txn txn) {
+    return showTxnDetailSheet(
+      context,
+      txn: txn,
+      view: widget.session.view,
+    );
   }
 
   @override
@@ -174,6 +183,7 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
                 txns: entry.txns,
                 accountNames: accountNames,
                 showAccountName: false,
+                onTxnTap: _openTxnDetail,
               );
             },
           ),
