@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../application/capture/capture_runner.dart';
 import '../../application/session/ledger_session.dart';
 import '../../application/usecases/add_txn.dart';
+import '../../application/usecases/capture_events.dart';
 import '../../application/usecases/claim_account.dart';
 import '../../application/usecases/merge_accounts.dart';
 import '../../application/usecases/merge_txns.dart';
@@ -56,21 +59,45 @@ final class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final TabController _tabs = TabController(length: 2, vsync: this);
+  StreamSubscription<CaptureReport>? _captureSub;
   bool _reloading = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _captureSub = widget.capture?.reports.listen((_) {
+      if (mounted) setState(() {});
+    });
     widget.capture?.start();
   }
 
   @override
   void dispose() {
+    _captureSub?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     widget.capture?.stop();
     _tabs.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(_refreshFromSources());
+  }
+
+  /// 回到账本时把后台写过的 op 读回来，并立即 drain 一次采集队列，
+  /// 不再等 20 秒轮询，也不要求用户手动点刷新。
+  Future<void> _refreshFromSources() async {
+    try {
+      await widget.session.reload();
+    } catch (error) {
+      if (mounted) _showMessage('刷新流水失败：$error');
+    }
+    await widget.capture?.poll();
+    if (mounted) setState(() {});
   }
 
   void _refresh() {

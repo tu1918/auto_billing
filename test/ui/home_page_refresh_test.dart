@@ -1,0 +1,164 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:flowledger/application/capture/capture_runner.dart';
+import 'package:flowledger/application/capture/watcher_parsers.dart';
+import 'package:flowledger/application/capture/watcher_registry.dart';
+import 'package:flowledger/application/session/ledger_session.dart';
+import 'package:flowledger/application/usecases/add_txn.dart';
+import 'package:flowledger/application/usecases/capture_events.dart';
+import 'package:flowledger/application/usecases/claim_account.dart';
+import 'package:flowledger/application/usecases/merge_accounts.dart';
+import 'package:flowledger/application/usecases/merge_txns.dart';
+import 'package:flowledger/application/usecases/set_txn_flow.dart';
+import 'package:flowledger/core/clock.dart';
+import 'package:flowledger/domain/model/draft.dart';
+import 'package:flowledger/domain/model/ledger_view.dart';
+import 'package:flowledger/domain/parser/notify.dart';
+import 'package:flowledger/infra/device/unsupported_device_bridge.dart';
+import 'package:flowledger/infra/store/memory_store.dart';
+import 'package:flowledger/ports/billing_watcher.dart';
+import 'package:flowledger/ports/diagnostics.dart';
+import 'package:flowledger/ui/pages/home_page.dart';
+
+import 'fake_device_bridge.dart';
+
+final t0 = DateTime(2026, 11, 9, 10, 30);
+
+final class FixedClock implements Clock {
+  @override
+  DateTime now() => t0;
+}
+
+final class SeqIdGen implements IdGen {
+  int _next = 0;
+
+  @override
+  String newId() => 'id-${_next++}';
+}
+
+final class SilentDiagnostics implements Diagnostics {
+  @override
+  void log(LogLevel level, String event, [Map<String, Object?>? fields]) {}
+
+  @override
+  Future<FileRef> exportBundle({Map<String, Object?>? payload}) async =>
+      const FileRef('/tmp/diagnostics.json');
+}
+
+/// 采集队列由测试手动追加；每次 drain 返回当前队列。
+final class QueueWatcher implements BillingWatcher {
+  final events = <CapturedEvent>[];
+
+  @override
+  TxnSource get source => TxnSource.notify;
+
+  @override
+  int get parserVersion => notifyParserVersion;
+
+  @override
+  BillingEventParser get parser => parseNotifyEvent;
+
+  @override
+  Future<WatcherStatus> status() async => WatcherStatus(
+    source: source,
+    running: true,
+    permissionGranted: true,
+  );
+
+  @override
+  Future<List<CapturedEvent>> drain() async => [...events];
+
+  @override
+  Future<void> ack() async {}
+
+  @override
+  Future<void> start() async {}
+
+  @override
+  Future<void> stop() async {}
+
+  @override
+  Future<void> requestPermission() async {}
+}
+
+CapturedEvent payment(String id) => CapturedEvent(
+  id: id,
+  kind: CaptureKind.wechatNotify,
+  payload: '微信支付\n支付成功 ¥12.00 收款方: 便利店',
+  occurredAt: t0,
+  meta: const {'package': 'com.tencent.mm'},
+);
+
+Future<(LedgerSession, QueueWatcher, CaptureRunner)> pumpHome(
+  WidgetTester tester,
+) async {
+  final session = LedgerSession(
+    store: MemoryStore(),
+    clock: FixedClock(),
+    idGen: SeqIdGen(),
+    deviceId: 'dev',
+  );
+  await session.load();
+
+  final watcher = QueueWatcher();
+  final registry = WatcherRegistry([watcher]);
+  final runner = CaptureRunner(
+    registry: registry,
+    capture: CaptureEventsUseCase(
+      session: session,
+      registry: registry,
+      diagnostics: SilentDiagnostics(),
+    ),
+    diagnostics: SilentDiagnostics(),
+    device: const UnsupportedDeviceBridge(),
+    interval: const Duration(hours: 1),
+  );
+  addTearDown(runner.stop);
+
+  await tester.pumpWidget(
+    MaterialApp(
+      home: HomePage(
+        session: session,
+        claim: ClaimAccountUseCase(session: session),
+        merge: MergeAccountsUseCase(session: session),
+        setTxnFlow: SetTxnFlowUseCase(session: session),
+        confirmMerge: ConfirmTxnMergeUseCase(session: session),
+        rejectMerge: RejectTxnMergeUseCase(session: session),
+        addTxn: AddTxnUseCase(session: session),
+        dataDirectory: '/data/user/0/com.tuxjie.flowledger/files/ledger',
+        device: FakeDeviceBridge(),
+        capture: runner,
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  return (session, watcher, runner);
+}
+
+void main() {
+  testWidgets('采集轮询到新流水后首页立即刷新', (tester) async {
+    final (session, watcher, runner) = await pumpHome(tester);
+    expect(find.text('便利店'), findsNothing);
+    expect(session.view.txns, isEmpty);
+
+    watcher.events.add(payment('notify-1'));
+    await runner.poll();
+    await tester.pumpAndSettle();
+
+    expect(session.view.txns, hasLength(1));
+    expect(find.text('便利店'), findsOneWidget);
+  });
+
+  testWidgets('从后台回到账本时立即采集并刷新流水', (tester) async {
+    final (session, watcher, _) = await pumpHome(tester);
+    expect(session.view.txns, isEmpty);
+
+    watcher.events.add(payment('notify-2'));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+
+    expect(session.view.txns, hasLength(1));
+    expect(find.text('便利店'), findsOneWidget);
+  });
+}

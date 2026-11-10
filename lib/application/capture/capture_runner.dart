@@ -30,8 +30,12 @@ final class CaptureRunner {
 
   Timer? _timer;
   bool _busy = false;
+  final _reports = StreamController<CaptureReport>.broadcast();
 
   bool get running => _timer != null;
+
+  /// 每轮真正写入了新证据时发一次，界面据此重建。
+  Stream<CaptureReport> get reports => _reports.stream;
 
   void start() {
     if (_timer != null) return;
@@ -65,6 +69,7 @@ final class CaptureRunner {
       if (report.newTxns > 0) {
         await _notify(report.newTxns);
       }
+      if (report.received > 0) _reports.add(report);
       return report;
     } catch (error, stack) {
       diagnostics.log(LogLevel.error, 'capture.runner_failed', {
