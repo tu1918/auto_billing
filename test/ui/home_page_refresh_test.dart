@@ -8,6 +8,7 @@ import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/add_txn.dart';
 import 'package:flowledger/application/usecases/capture_events.dart';
 import 'package:flowledger/application/usecases/claim_account.dart';
+import 'package:flowledger/application/usecases/delete_txn.dart';
 import 'package:flowledger/application/usecases/link_paths.dart';
 import 'package:flowledger/application/usecases/merge_accounts.dart';
 import 'package:flowledger/application/usecases/merge_txns.dart';
@@ -125,6 +126,7 @@ Future<(LedgerSession, QueueWatcher, CaptureRunner)> pumpHome(
         rejectMerge: RejectTxnMergeUseCase(session: session),
         linkPaths: LinkPathsUseCase(session: session),
         addTxn: AddTxnUseCase(session: session),
+        deleteTxn: DeleteTxnUseCase(session: session),
         dataDirectory: '/data/user/0/com.tuxjie.flowledger/files/ledger',
         device: FakeDeviceBridge(),
         capture: runner,

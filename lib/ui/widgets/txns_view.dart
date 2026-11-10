@@ -19,6 +19,7 @@ final class TxnsView extends StatefulWidget {
     this.onSetFlow,
     this.onMergeTap,
     this.onMergeWith,
+    this.onDelete,
     this.onPathTap,
   });
 
@@ -44,6 +45,9 @@ final class TxnsView extends StatefulWidget {
 
   /// 行内「与其他流水合并…」选中后把当前流水交给调用方。
   final void Function(Txn txn)? onMergeWith;
+
+  /// 行内「删除流水…」选中后把当前流水交给调用方；为空时不显示删除项。
+  final void Function(Txn txn)? onDelete;
 
   /// 点「路径待确认」时把整组候选路径交给调用方。
   final void Function(List<List<String>> candidatePaths)? onPathTap;
@@ -260,6 +264,7 @@ class _TxnsViewState extends State<TxnsView> {
                 onPathTap: widget.onPathTap,
                 onSetFlow: widget.onSetFlow,
                 onMergeWith: widget.onMergeWith,
+                onDelete: widget.onDelete,
               );
             },
           ),

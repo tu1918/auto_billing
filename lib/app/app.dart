@@ -67,6 +67,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
             rejectMerge: data.rejectTxnMerge,
             linkPaths: data.linkPaths,
             addTxn: data.addTxn,
+            deleteTxn: data.deleteTxn,
             dataDirectory: data.dataDirectory.path,
             device: data.deviceBridge,
             capture: data.captureRunner,

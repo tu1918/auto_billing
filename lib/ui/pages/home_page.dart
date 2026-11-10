@@ -8,6 +8,7 @@ import '../../application/session/ledger_session.dart';
 import '../../application/usecases/add_txn.dart';
 import '../../application/usecases/capture_events.dart';
 import '../../application/usecases/claim_account.dart';
+import '../../application/usecases/delete_txn.dart';
 import '../../application/usecases/link_paths.dart';
 import '../../application/usecases/merge_accounts.dart';
 import '../../application/usecases/merge_txns.dart';
@@ -37,6 +38,7 @@ final class HomePage extends StatefulWidget {
     required this.rejectMerge,
     required this.linkPaths,
     required this.addTxn,
+    required this.deleteTxn,
     required this.dataDirectory,
     required this.device,
     this.capture,
@@ -52,6 +54,7 @@ final class HomePage extends StatefulWidget {
   final RejectTxnMergeUseCase rejectMerge;
   final LinkPathsUseCase linkPaths;
   final AddTxnUseCase addTxn;
+  final DeleteTxnUseCase deleteTxn;
   final String dataDirectory;
   final DeviceBridge device;
 
@@ -133,6 +136,44 @@ class _HomePageState extends State<HomePage>
       _refresh();
     } catch (error) {
       if (mounted) _showMessage('修改状态失败：$error');
+    }
+  }
+
+  Future<void> _deleteTxn(Txn txn) async {
+    final label = txn.counterparty.trim().isNotEmpty
+        ? txn.counterparty.trim()
+        : txn.description.trim().isNotEmpty
+        ? txn.description.trim()
+        : '这笔流水';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('删除这笔流水？'),
+        content: Text(
+          '$label · ¥ ${Money(txn.amountCents)}\n'
+          '删除后本机账本不再显示，导入的账单原件不受影响。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    try {
+      await widget.deleteTxn(txn.id);
+      if (!mounted) return;
+      _showMessage('已删除');
+      _refresh();
+    } catch (error) {
+      if (mounted) _showMessage('删除失败：$error');
     }
   }
 
@@ -334,6 +375,7 @@ class _HomePageState extends State<HomePage>
             onSetFlow: _setFlow,
             onMergeTap: _resolveMerge,
             onMergeWith: _mergeWith,
+            onDelete: _deleteTxn,
             onPathTap: _resolvePath,
             header: Padding(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),

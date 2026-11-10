@@ -10,6 +10,7 @@ import '../application/session/ledger_session.dart';
 import '../application/usecases/add_txn.dart';
 import '../application/usecases/capture_events.dart';
 import '../application/usecases/claim_account.dart';
+import '../application/usecases/delete_txn.dart';
 import '../application/usecases/import_from_mailbox.dart';
 import '../application/usecases/link_paths.dart';
 import '../application/usecases/replay_parses.dart';
@@ -55,6 +56,7 @@ final class BootData {
     required this.rejectTxnMerge,
     required this.linkPaths,
     required this.addTxn,
+    required this.deleteTxn,
     required this.captureRunner,
     required this.deviceBridge,
     required this.notifier,
@@ -72,6 +74,7 @@ final class BootData {
   final RejectTxnMergeUseCase rejectTxnMerge;
   final LinkPathsUseCase linkPaths;
   final AddTxnUseCase addTxn;
+  final DeleteTxnUseCase deleteTxn;
   final CaptureRunner captureRunner;
   final DeviceBridge deviceBridge;
   final TxnNotifier notifier;
@@ -170,6 +173,7 @@ Future<BootData> bootstrap() async {
       rejectTxnMerge: RejectTxnMergeUseCase(session: session),
       linkPaths: LinkPathsUseCase(session: session),
       addTxn: AddTxnUseCase(session: session),
+      deleteTxn: DeleteTxnUseCase(session: session),
       captureRunner: captureRunner,
       deviceBridge: device,
       notifier: notifier,

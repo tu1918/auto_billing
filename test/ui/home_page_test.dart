@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/add_txn.dart';
 import 'package:flowledger/application/usecases/claim_account.dart';
+import 'package:flowledger/application/usecases/delete_txn.dart';
 import 'package:flowledger/application/usecases/link_paths.dart';
 import 'package:flowledger/application/usecases/merge_accounts.dart';
 import 'package:flowledger/application/usecases/merge_txns.dart';
@@ -119,6 +120,7 @@ Future<void> pumpHome(
         rejectMerge: RejectTxnMergeUseCase(session: session),
         linkPaths: LinkPathsUseCase(session: session),
         addTxn: AddTxnUseCase(session: session),
+        deleteTxn: DeleteTxnUseCase(session: session),
         dataDirectory: '/data/user/0/com.tuxjie.flowledger/files/ledger',
         device: FakeDeviceBridge(),
         onImport: onImport,
@@ -418,5 +420,24 @@ void main() {
     expect(session.view.txns, hasLength(1));
     expect(find.text('晚饭'), findsOneWidget);
     expect(find.text('已重新处理 1 笔流水'), findsOneWidget);
+  });
+
+  testWidgets('删除流水需要二次确认，确认后从列表消失', (tester) async {
+    final session = await sessionWith(sampleOps());
+    await pumpHome(tester, session);
+
+    await tester.tap(find.byTooltip('更多操作').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除流水…'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('删除这笔流水？'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(FilledButton, '删除'));
+    await tester.pumpAndSettle();
+
+    expect(session.view.txns, isEmpty);
+    expect(find.text('张三'), findsNothing);
+    expect(find.text('已删除'), findsOneWidget);
   });
 }

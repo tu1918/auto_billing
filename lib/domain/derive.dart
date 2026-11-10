@@ -474,6 +474,7 @@ LedgerView derive(
   for (final txn in List<Txn>.of(txns)) {
     final hint = _savingsPouchHintOf(txn);
     if (hint == null) continue;
+    if (deletedIds.contains('pouch:${txn.id}')) continue;
     final accountId = resolve(accountIdOf(hint));
     if (accountId == txn.accountId) continue;
 
@@ -552,6 +553,7 @@ LedgerView derive(
   }
 
   for (final adjustment in adjustments) {
+    if (deletedIds.contains('adj:${adjustment.id}')) continue;
     final accountId = resolve(adjustment.accountId);
     accounts.putIfAbsent(
       accountId,
@@ -590,6 +592,7 @@ LedgerView derive(
   }
 
   for (final manual in manualTxns) {
+    if (deletedIds.contains('manual:${manual.id}')) continue;
     final hint = canonicalAccountHint(manual.accountHint);
     final accountId = resolve(accountIdOf(hint));
     accounts.putIfAbsent(
