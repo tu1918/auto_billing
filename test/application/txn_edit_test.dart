@@ -124,6 +124,34 @@ void main() {
     );
   });
 
+  test('A-03b 人工合并记录保留的是哪一笔', () async {
+    final session = await sessionWith(duplicateOps());
+    final ids = [for (final txn in session.view.txns) txn.id];
+    final keep = ids.last;
+
+    await ConfirmTxnMergeUseCase(
+      session: session,
+    )(ids, keepTxnId: keep);
+
+    final decision = session.evidence.decisions
+        .whereType<TxnMergeConfirmed>()
+        .single;
+    expect(decision.keepTxnId, keep);
+    expect(session.view.txns.single.id, keep);
+  });
+
+  test('A-03c 保留的流水必须在合并组里', () async {
+    final session = await sessionWith(duplicateOps());
+    final ids = [for (final txn in session.view.txns) txn.id];
+
+    await expectLater(
+      ConfirmTxnMergeUseCase(
+        session: session,
+      )(ids, keepTxnId: 'txn:不存在'),
+      throwsArgumentError,
+    );
+  });
+
   test('A-04 拒绝合并后保留两笔且不再提示', () async {
     final session = await sessionWith(duplicateOps());
     final ids = [for (final txn in session.view.txns) txn.id];

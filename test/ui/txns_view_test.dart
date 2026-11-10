@@ -183,6 +183,7 @@ Future<void> pumpTxns(
   LedgerView view, {
   void Function(Txn txn, FlowKind flow)? onSetFlow,
   void Function(List<Txn> candidates)? onMergeTap,
+  void Function(Txn txn)? onMergeWith,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
@@ -192,6 +193,7 @@ Future<void> pumpTxns(
           now: now,
           onSetFlow: onSetFlow,
           onMergeTap: onMergeTap,
+          onMergeWith: onMergeWith,
         ),
       ),
     ),
@@ -480,13 +482,30 @@ void main() {
       },
     );
 
-    await tester.tap(find.byTooltip('修改状态').first);
+    await tester.tap(find.byTooltip('更多操作').first);
     await tester.pumpAndSettle();
     await tester.tap(find.text('不计入'));
     await tester.pumpAndSettle();
 
     expect(picked, FlowKind.excluded);
     expect(pickedId, isNotNull);
+  });
+
+  testWidgets('行内菜单可以把当前流水交给人工合并', (tester) async {
+    Txn? picked;
+    await pumpTxns(
+      tester,
+      sampleView(),
+      onSetFlow: (_, _) {},
+      onMergeWith: (txn) => picked = txn,
+    );
+
+    await tester.tap(find.byTooltip('更多操作').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('与其他流水合并…'));
+    await tester.pumpAndSettle();
+
+    expect(picked, isNotNull);
   });
 
   testWidgets('不计入用中性金额并显式标注', (tester) async {

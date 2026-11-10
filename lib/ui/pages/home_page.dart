@@ -17,6 +17,7 @@ import '../../ports/device_bridge.dart';
 import '../../ports/txn_notifier.dart';
 import '../widgets/accounts_view.dart';
 import '../widgets/add_txn_dialog.dart';
+import '../widgets/manual_merge_sheet.dart';
 import '../widgets/merge_candidate_sheet.dart';
 import '../widgets/txns_view.dart';
 import 'settings_page.dart';
@@ -135,17 +136,17 @@ class _HomePageState extends State<HomePage>
       for (final account in widget.session.view.accounts)
         account.id: account.displayName,
     };
-    final merge = await showMergeCandidateSheet(
+    final choice = await showMergeCandidateSheet(
       context,
       candidates: candidates,
       accountNames: accountNames,
     );
-    if (merge == null || !mounted) return;
+    if (choice == null || !mounted) return;
 
     final ids = [for (final txn in candidates) txn.id];
     try {
-      if (merge) {
-        await widget.confirmMerge(ids);
+      if (choice.merge) {
+        await widget.confirmMerge(ids, keepTxnId: choice.keepTxnId);
         if (!mounted) return;
         _showMessage('已合并为一笔');
       } else {
@@ -156,6 +157,49 @@ class _HomePageState extends State<HomePage>
       _refresh();
     } catch (error) {
       if (mounted) _showMessage('处理疑似同一笔失败：$error');
+    }
+  }
+
+  /// 任选另一笔流水，二次确认后合并为一笔，并明确保留哪一笔。
+  Future<void> _mergeWith(Txn source) async {
+    final view = widget.session.view;
+    final candidates = [
+      for (final txn in view.txns)
+        if (txn.id != source.id) txn,
+    ];
+    if (candidates.isEmpty) {
+      _showMessage('没有可以合并的另一笔流水');
+      return;
+    }
+    final accountNames = {
+      for (final account in view.accounts) account.id: account.displayName,
+    };
+
+    final target = await showTxnPickerSheet(
+      context,
+      candidates: candidates,
+      accountNames: accountNames,
+    );
+    if (target == null || !mounted) return;
+
+    final keepId = await showManualMergeConfirm(
+      context,
+      first: source,
+      second: target,
+      accountNames: accountNames,
+    );
+    if (keepId == null || !mounted) return;
+
+    try {
+      await widget.confirmMerge(
+        [source.id, target.id],
+        keepTxnId: keepId,
+      );
+      if (!mounted) return;
+      _showMessage('已合并为一笔');
+      _refresh();
+    } catch (error) {
+      if (mounted) _showMessage('合并失败：$error');
     }
   }
 
@@ -251,6 +295,7 @@ class _HomePageState extends State<HomePage>
             now: widget.session.now,
             onSetFlow: _setFlow,
             onMergeTap: _resolveMerge,
+            onMergeWith: _mergeWith,
             header: Padding(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
               child: _AssetsCard(view: view),

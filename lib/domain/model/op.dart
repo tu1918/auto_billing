@@ -578,15 +578,22 @@ final class TxnMergeConfirmed extends Op {
     required super.deviceId,
     required super.recordedAt,
     required this.txnIds,
+    this.keepTxnId,
   });
 
   final List<String> txnIds;
+
+  /// 用户明确选择保留哪一笔。旧记录没有这个字段时按最早一条保留。
+  final String? keepTxnId;
 
   @override
   OpKind get kind => OpKind.txnMergeConfirmed;
 
   @override
-  Map<String, Object?> fields() => {'txnIds': txnIds};
+  Map<String, Object?> fields() => {
+        'txnIds': txnIds,
+        if (keepTxnId != null) 'keepTxnId': keepTxnId,
+      };
 
   factory TxnMergeConfirmed.fromJson(Map<String, Object?> json) =>
       TxnMergeConfirmed(
@@ -594,6 +601,7 @@ final class TxnMergeConfirmed extends Op {
         deviceId: json['deviceId']! as String,
         recordedAt: _time(json, 'recordedAt'),
         txnIds: _strings(json['txnIds']),
+        keepTxnId: json['keepTxnId'] as String?,
       );
 }
 

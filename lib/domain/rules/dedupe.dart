@@ -33,10 +33,17 @@ final class MergeOutcome {
 
 /// 用户对一组流水是否为同一笔的判断。按到达顺序排列，后到的决定覆盖先到的。
 final class MergeDecision {
-  const MergeDecision({required this.txnIds, required this.merged});
+  const MergeDecision({
+    required this.txnIds,
+    required this.merged,
+    this.keepTxnId,
+  });
 
   final List<String> txnIds;
   final bool merged;
+
+  /// 人工指定保留哪一笔；为空时沿用自动合并的 survivor（最早一条）。
+  final String? keepTxnId;
 }
 
 int _byTimeThenId(Txn a, Txn b) {
@@ -62,9 +69,13 @@ MergeOutcome mergeTxns(
   final kept = <Txn>[];
   final pending = <PendingItem>[];
   final survivorOf = <String, String>{};
+  final autoDecisions = [
+    for (final decision in decisions)
+      if (decision.keepTxnId?.trim().isEmpty ?? true) decision,
+  ];
 
   for (final group in groupTxns(txns, window: config.mergeWindow)) {
-    final decision = _decisionFor(group.members, decisions);
+    final decision = _decisionFor(group.members, autoDecisions);
     if (decision != null && !decision.merged) {
       kept.addAll(group.members);
       continue;
@@ -110,8 +121,214 @@ MergeOutcome mergeTxns(
     kept.add(merged);
   }
 
-  kept.sort(_byTimeThenId);
-  return MergeOutcome(txns: kept, pending: pending, survivorOf: survivorOf);
+  /// 自动合并之后再应用带保留目标的人工合并：这样人工选择的是
+  /// 界面上真正可见的那两条，已经并进它们的原始流水不会被重新拆出来。
+  final applied = _applyManualMerges(kept, pending, survivorOf, decisions);
+  applied.txns.sort(_byTimeThenId);
+  return MergeOutcome(
+    txns: applied.txns,
+    pending: applied.pending,
+    survivorOf: applied.survivorOf,
+  );
+}
+
+({
+  List<Txn> txns,
+  List<PendingItem> pending,
+  Map<String, String> survivorOf,
+}) _applyManualMerges(
+  List<Txn> txns,
+  List<PendingItem> pending,
+  Map<String, String> survivorOf,
+  List<MergeDecision> decisions,
+) {
+  final byId = {for (final txn in txns) txn.id: txn};
+  final groups = _manualMergeGroups(decisions, byId);
+  if (groups.isEmpty) {
+    return (txns: txns, pending: pending, survivorOf: survivorOf);
+  }
+
+  final removed = <String>{};
+  final mergedTxns = <Txn>[];
+  for (final group in groups) {
+    final merged = _mergeManualGroup(group.members, group.keepTxnId);
+    final memberIds = {for (final member in group.members) member.id};
+    removed.addAll(memberIds);
+
+    // 自动合并吸收进来的原始 id 也要指向最终的 survivor，
+    // 否则字段锁和显式分类会丢。
+    for (final entry in survivorOf.entries.toList()) {
+      if (memberIds.contains(entry.value)) survivorOf[entry.key] = merged.id;
+    }
+    for (final id in memberIds) {
+      survivorOf[id] = merged.id;
+    }
+    mergedTxns.add(merged);
+  }
+
+  final mergedPending = <PendingItem>[];
+  for (final item in pending) {
+    if (item.kind != PendingKind.mergeCandidate) {
+      mergedPending.add(item);
+      continue;
+    }
+    final resolved = <String>{
+      for (final id in item.candidateTxnIds) survivorOf[id] ?? id,
+    };
+    if (resolved.length < 2) continue;
+    mergedPending.add(
+      PendingItem(
+        kind: item.kind,
+        txnId: resolved.first,
+        message: item.message,
+        candidateTxnIds: resolved.toList(),
+      ),
+    );
+  }
+
+  return (
+    txns: [
+      for (final txn in txns)
+        if (!removed.contains(txn.id)) txn,
+      ...mergedTxns,
+    ],
+    pending: mergedPending,
+    survivorOf: survivorOf,
+  );
+}
+
+final class _ManualMergeGroup {
+  const _ManualMergeGroup({required this.members, this.keepTxnId});
+
+  final List<Txn> members;
+  final String? keepTxnId;
+}
+
+/// 带明确保留目标的人工合并按并查集归组。一个用户决定可以跨自动匹配键，
+/// 后续决定还可以把已有组合并成更大的组。旧记录没有保留目标时仍走
+/// 自动分组，避免改变历史记录的合并口径。
+List<_ManualMergeGroup> _manualMergeGroups(
+  List<MergeDecision> decisions,
+  Map<String, Txn> byId,
+) {
+  List<String> existingIds(MergeDecision decision) => [
+    for (final id in decision.txnIds)
+      if (byId.containsKey(id)) id,
+  ]..sort();
+
+  /// 同一个 id 集合以最后一次决定为准，避免先确认后拒绝仍然合并。
+  final latest = <String, MergeDecision>{};
+  for (final decision in decisions) {
+    final ids = existingIds(decision);
+    if (ids.length < 2) continue;
+    latest[ids.join('|')] = decision;
+  }
+
+  final parent = <String, String>{};
+  String find(String id) {
+    var root = id;
+    while (parent[root] != null && parent[root] != root) {
+      root = parent[root]!;
+    }
+    var current = id;
+    while (parent[current] != null && parent[current] != current) {
+      final next = parent[current]!;
+      parent[current] = root;
+      current = next;
+    }
+    return root;
+  }
+
+  void union(String left, String right) {
+    final rootLeft = find(left);
+    final rootRight = find(right);
+    if (rootLeft == rootRight) return;
+    if (rootLeft.compareTo(rootRight) <= 0) {
+      parent[rootRight] = rootLeft;
+    } else {
+      parent[rootLeft] = rootRight;
+    }
+  }
+
+  bool isEffective(MergeDecision decision) {
+    final ids = existingIds(decision);
+    return ids.length >= 2 && identical(latest[ids.join('|')], decision);
+  }
+
+  bool isManual(MergeDecision decision) {
+    final keep = decision.keepTxnId?.trim();
+    return decision.merged &&
+        isEffective(decision) &&
+        keep != null &&
+        keep.isNotEmpty;
+  }
+
+  for (final decision in decisions) {
+    if (!isManual(decision)) continue;
+    final ids = existingIds(decision);
+    for (final id in ids) {
+      parent.putIfAbsent(id, () => id);
+    }
+    for (var index = 1; index < ids.length; index++) {
+      union(ids.first, ids[index]);
+    }
+  }
+
+  final components = <String, List<String>>{};
+  for (final id in parent.keys) {
+    components.putIfAbsent(find(id), () => []).add(id);
+  }
+
+  final keepByRoot = <String, String>{};
+  for (final decision in decisions) {
+    if (!isManual(decision)) continue;
+    final keep = decision.keepTxnId!.trim();
+    if (!parent.containsKey(keep)) continue;
+    keepByRoot[find(existingIds(decision).first)] = keep;
+  }
+
+  final groups = <_ManualMergeGroup>[];
+  for (final ids in components.values) {
+    if (ids.length < 2) continue;
+    final members = [for (final id in ids) byId[id]!]..sort(_byTimeThenId);
+    final keep = keepByRoot[find(ids.first)];
+    groups.add(
+      _ManualMergeGroup(
+        members: members,
+        keepTxnId: keep != null && ids.contains(keep) ? keep : null,
+      ),
+    );
+  }
+  groups.sort((a, b) => _byTimeThenId(a.members.first, b.members.first));
+  return groups;
+}
+
+/// 人工合并保留用户选中的那笔的金额、账户、时间与说明，
+/// 只把来源和平台取并集，避免把两条不同金额的流水再算一遍。
+Txn _mergeManualGroup(List<Txn> members, String? keepTxnId) {
+  final survivor = members.firstWhere(
+    (member) => member.id == keepTxnId,
+    orElse: () => members.first,
+  );
+  return Txn(
+    id: survivor.id,
+    accountId: survivor.accountId,
+    occurredAt: survivor.occurredAt,
+    amountCents: survivor.amountCents,
+    direction: survivor.direction,
+    counterparty: survivor.counterparty,
+    description: survivor.description,
+    externalId:
+        survivor.externalId ??
+        _firstNonNull(members.map((member) => member.externalId)),
+    status: survivor.status,
+    flow: survivor.flow,
+    sources: <TxnSource>{for (final member in members) ...member.sources},
+    platforms: <TxnPlatform>{for (final member in members) ...member.platforms},
+    groupId: survivor.groupId,
+    rawId: survivor.rawId,
+    rowIndex: survivor.rowIndex,
+  );
 }
 
 MergeDecision? _decisionFor(

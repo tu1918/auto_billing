@@ -5,9 +5,16 @@ import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
 import 'source_badge.dart';
 
-/// 「疑似同一笔」候选列表。返回 true 表示合并为一笔，false 表示不是同一笔，
-/// null 表示用户直接关掉弹层。
-Future<bool?> showMergeCandidateSheet(
+/// 用户对「疑似同一笔」的处理结果。合并时带上明确选择保留的流水 id。
+final class MergeCandidateChoice {
+  const MergeCandidateChoice({required this.merge, this.keepTxnId});
+
+  final bool merge;
+  final String? keepTxnId;
+}
+
+/// 「疑似同一笔」候选列表。返回 null 表示用户直接关掉弹层。
+Future<MergeCandidateChoice?> showMergeCandidateSheet(
   BuildContext context, {
   required List<Txn> candidates,
   required Map<String, String> accountNames,
@@ -27,7 +34,7 @@ Future<bool?> showMergeCandidateSheet(
         txn.direction == first.direction,
   );
 
-  return showModalBottomSheet<bool>(
+  return showModalBottomSheet<MergeCandidateChoice>(
     context: context,
     showDragHandle: true,
     builder: (context) => _MergeCandidateSheet(
@@ -38,7 +45,7 @@ Future<bool?> showMergeCandidateSheet(
   );
 }
 
-class _MergeCandidateSheet extends StatelessWidget {
+class _MergeCandidateSheet extends StatefulWidget {
   const _MergeCandidateSheet({
     required this.candidates,
     required this.accountNames,
@@ -48,6 +55,13 @@ class _MergeCandidateSheet extends StatelessWidget {
   final List<Txn> candidates;
   final Map<String, String> accountNames;
   final bool mergeable;
+
+  @override
+  State<_MergeCandidateSheet> createState() => _MergeCandidateSheetState();
+}
+
+class _MergeCandidateSheetState extends State<_MergeCandidateSheet> {
+  late String _keepId = widget.candidates.first.id;
 
   @override
   Widget build(BuildContext context) {
@@ -62,10 +76,10 @@ class _MergeCandidateSheet extends StatelessWidget {
             Text('疑似同一笔', style: theme.textTheme.titleLarge),
             const SizedBox(height: 8),
             Text(
-              mergeable
-                  ? '下面 ${candidates.length} 条流水的金额、账户与方向一致。'
-                        '合并后只保留最早一条，来源合并，不再重复计入。'
-                  : '下面 ${candidates.length} 条流水的账户、金额或方向不一致，'
+              widget.mergeable
+                  ? '下面 ${widget.candidates.length} 条流水的金额、账户与方向一致。'
+                        '合并后只保留你选中的一笔，来源合并，不再重复计入。'
+                  : '下面 ${widget.candidates.length} 条流水的账户、金额或方向不一致，'
                         '合并会丢掉一条真实记录，只能分别保留。',
               style: theme.textTheme.bodySmall,
             ),
@@ -73,15 +87,52 @@ class _MergeCandidateSheet extends StatelessWidget {
             ConstrainedBox(
               constraints: const BoxConstraints(maxHeight: 260),
               child: SingleChildScrollView(
-                child: Column(
-                  children: [
-                    for (final txn in candidates)
-                      _CandidateRow(
-                        txn: txn,
-                        accountName: accountNames[txn.accountId],
+                child: widget.mergeable
+                    ? RadioGroup<String>(
+                        groupValue: _keepId,
+                        onChanged: (value) {
+                          if (value != null) {
+                            setState(() => _keepId = value);
+                          }
+                        },
+                        child: Column(
+                          children: [
+                            for (final txn in widget.candidates)
+                              RadioListTile<String>(
+                                key: ValueKey('merge-candidate-keep-${txn.id}'),
+                                value: txn.id,
+                                contentPadding: EdgeInsets.zero,
+                                visualDensity: VisualDensity.compact,
+                                title: Text(
+                                  _titleOf(txn),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodyMedium,
+                                ),
+                                subtitle: Text(
+                                  _detailOf(
+                                    txn,
+                                    widget.accountNames[txn.accountId],
+                                  ),
+                                  style: theme.textTheme.bodySmall,
+                                ),
+                                secondary: Text(
+                                  _amountOf(txn),
+                                  style: theme.textTheme.titleSmall,
+                                ),
+                              ),
+                          ],
+                        ),
+                      )
+                    : Column(
+                        children: [
+                          for (final txn in widget.candidates)
+                            _PlainCandidateRow(
+                              txn: txn,
+                              accountName: widget.accountNames[txn.accountId],
+                            ),
+                        ],
                       ),
-                  ],
-                ),
               ),
             ),
             const SizedBox(height: 12),
@@ -89,13 +140,17 @@ class _MergeCandidateSheet extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
                 TextButton(
-                  onPressed: () => Navigator.of(context).pop(false),
+                  onPressed: () => Navigator.of(context).pop(
+                    const MergeCandidateChoice(merge: false),
+                  ),
                   child: const Text('不是同一笔'),
                 ),
                 const SizedBox(width: 8),
-                if (mergeable)
+                if (widget.mergeable)
                   FilledButton(
-                    onPressed: () => Navigator.of(context).pop(true),
+                    onPressed: () => Navigator.of(context).pop(
+                      MergeCandidateChoice(merge: true, keepTxnId: _keepId),
+                    ),
                     child: const Text('合并为一笔'),
                   ),
               ],
@@ -107,8 +162,8 @@ class _MergeCandidateSheet extends StatelessWidget {
   }
 }
 
-class _CandidateRow extends StatelessWidget {
-  const _CandidateRow({required this.txn, required this.accountName});
+class _PlainCandidateRow extends StatelessWidget {
+  const _PlainCandidateRow({required this.txn, required this.accountName});
 
   final Txn txn;
   final String? accountName;
@@ -116,18 +171,6 @@ class _CandidateRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final title = txn.counterparty.trim().isNotEmpty
-        ? txn.counterparty
-        : txn.description.trim().isNotEmpty
-        ? txn.description
-        : '无对方信息';
-    final sources = sourcesLabel(txn.sources);
-    final subtitle = [
-      _timeLabel(txn.occurredAt),
-      ?accountName,
-      if (sources.isNotEmpty) sources,
-    ].join(' · ');
-    final sign = txn.direction == Direction.inflow ? '+¥' : '-¥';
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
@@ -138,24 +181,44 @@ class _CandidateRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  title,
+                  _titleOf(txn),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodyMedium,
                 ),
-                Text(subtitle, style: theme.textTheme.bodySmall),
+                Text(
+                  _detailOf(txn, accountName),
+                  style: theme.textTheme.bodySmall,
+                ),
               ],
             ),
           ),
           const SizedBox(width: 12),
-          Text(
-            '$sign ${Money(txn.amountCents)}',
-            style: theme.textTheme.titleSmall,
-          ),
+          Text(_amountOf(txn), style: theme.textTheme.titleSmall),
         ],
       ),
     );
   }
+}
+
+String _titleOf(Txn txn) {
+  if (txn.counterparty.trim().isNotEmpty) return txn.counterparty.trim();
+  if (txn.description.trim().isNotEmpty) return txn.description.trim();
+  return '无对方信息';
+}
+
+String _detailOf(Txn txn, String? accountName) {
+  final sources = sourcesLabel(txn.sources);
+  return [
+    _timeLabel(txn.occurredAt),
+    ?accountName,
+    if (sources.isNotEmpty) sources,
+  ].join(' · ');
+}
+
+String _amountOf(Txn txn) {
+  final sign = txn.direction == Direction.inflow ? '+¥' : '-¥';
+  return '$sign ${Money(txn.amountCents)}';
 }
 
 String _timeLabel(DateTime at) {

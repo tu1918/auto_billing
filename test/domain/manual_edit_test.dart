@@ -212,6 +212,117 @@ void main() {
     expect(after.expenseCents(DateTime(2026, 11)), 1200);
   });
 
+  test('M-09 人工合并任意两笔并保留指定的一笔', () {
+    final view = derive(
+      fold([
+        raw('r1', CaptureKind.wechatNotify),
+        parsed('r1', [
+          draft(
+            at: DateTime(2026, 11, 9, 10),
+            amount: 1200,
+            account: '零钱',
+            description: '美团订单',
+          ),
+        ]),
+        raw('r2', CaptureKind.csvWechat),
+        parsed('r2', [
+          draft(
+            at: DateTime(2026, 11, 9, 10, 5),
+            amount: 1200,
+            account: '招商银行储蓄卡',
+            description: '美团订单',
+          ),
+        ]),
+        TxnMergeConfirmed(
+          id: 'c1',
+          deviceId: 'dev',
+          recordedAt: now,
+          txnIds: const ['txn:r1:1', 'txn:r2:1'],
+          keepTxnId: 'txn:r2:1',
+        ),
+      ]),
+    );
+
+    final txn = view.txns.single;
+    expect(txn.id, 'txn:r2:1');
+    expect(txn.accountId, 'acct:招商银行储蓄卡');
+    expect(txn.amountCents, 1200);
+    expect(txn.sources, {TxnSource.notify, TxnSource.csv});
+    expect(
+      view.pending.where((item) => item.kind == PendingKind.mergeCandidate),
+      isEmpty,
+    );
+  });
+
+  test('M-10 人工合并允许保留金额不同的一笔', () {
+    final view = derive(
+      fold([
+        parsed('r1', [
+          draft(at: DateTime(2026, 11, 9, 10), amount: 1200, description: '午饭'),
+        ]),
+        parsed('r2', [
+          draft(
+            at: DateTime(2026, 11, 9, 12),
+            amount: 1500,
+            description: '午饭',
+            row: 2,
+          ),
+        ]),
+        TxnMergeConfirmed(
+          id: 'c1',
+          deviceId: 'dev',
+          recordedAt: now,
+          txnIds: const ['txn:r1:1', 'txn:r2:2'],
+          keepTxnId: 'txn:r2:2',
+        ),
+      ]),
+    );
+
+    final txn = view.txns.single;
+    expect(txn.id, 'txn:r2:2');
+    expect(txn.amountCents, 1500);
+    expect(view.expenseCents(DateTime(2026, 11)), 1500);
+  });
+
+  test('M-11 人工合并两个已自动合并的组，不把被吸收的原始流水拆回来', () {
+    final view = derive(
+      fold([
+        raw('a1', CaptureKind.wechatNotify),
+        parsed('a1', [
+          draft(at: DateTime(2026, 11, 9, 10), amount: 1200),
+        ]),
+        raw('a2', CaptureKind.wechatPage),
+        parsed('a2', [
+          draft(at: DateTime(2026, 11, 9, 10), amount: 1200),
+        ]),
+        raw('b1', CaptureKind.wechatNotify),
+        parsed('b1', [
+          draft(at: DateTime(2026, 11, 9, 11), amount: 1200),
+        ]),
+        raw('b2', CaptureKind.wechatPage),
+        parsed('b2', [
+          draft(at: DateTime(2026, 11, 9, 11), amount: 1200),
+        ]),
+        TxnMergeConfirmed(
+          id: 'c1',
+          deviceId: 'dev',
+          recordedAt: now,
+          txnIds: const ['txn:a1:1', 'txn:b1:1'],
+          keepTxnId: 'txn:b1:1',
+        ),
+      ]),
+    );
+
+    final txn = view.txns.single;
+    expect(txn.id, 'txn:b1:1');
+    expect(txn.amountCents, 1200);
+    expect(txn.sources, {TxnSource.notify, TxnSource.page});
+    expect(
+      view.pending.where((item) => item.kind == PendingKind.mergeCandidate),
+      isEmpty,
+    );
+  });
+
   test('M-07 拒绝合并后两笔都保留且不再提示', () {
     final view = derive(
       fold([

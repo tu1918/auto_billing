@@ -17,6 +17,7 @@ final class TxnsView extends StatefulWidget {
     this.footer,
     this.onSetFlow,
     this.onMergeTap,
+    this.onMergeWith,
   });
 
   final LedgerView view;
@@ -35,6 +36,9 @@ final class TxnsView extends StatefulWidget {
 
   /// 点「疑似同一笔」时把整组候选交给调用方。
   final void Function(List<Txn> candidates)? onMergeTap;
+
+  /// 行内「与其他流水合并…」选中后把当前流水交给调用方。
+  final void Function(Txn txn)? onMergeWith;
 
   @override
   State<TxnsView> createState() => _TxnsViewState();
@@ -206,6 +210,7 @@ class _TxnsViewState extends State<TxnsView> {
                 mergeGroups: mergeGroups,
                 onMergeTap: widget.onMergeTap,
                 onSetFlow: widget.onSetFlow,
+                onMergeWith: widget.onMergeWith,
               );
             },
           ),

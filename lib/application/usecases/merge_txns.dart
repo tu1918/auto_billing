@@ -1,15 +1,21 @@
 import '../../domain/model/op.dart';
 import '../session/ledger_session.dart';
 
-/// 确认一组「疑似同一笔」的流水是同一笔。合并细节由派生层决定：
-/// 保留最早一条，来源与平台取并集，字段按显式程度取。
+/// 人工确认若干流水是同一笔。可以合并任意两笔，不受金额、账户、
+/// 方向或自动分组限制；[keepTxnId] 指定保留哪一笔，来源与平台取并集。
+/// 没有指定时沿用旧行为，保留最早一条。
 final class ConfirmTxnMergeUseCase {
   const ConfirmTxnMergeUseCase({required this.session});
 
   final LedgerSession session;
 
-  Future<void> call(List<String> txnIds) async {
+  Future<void> call(List<String> txnIds, {String? keepTxnId}) async {
     final ids = _normalize(txnIds);
+    final keep = keepTxnId?.trim();
+    if (keep != null && keep.isNotEmpty && !ids.contains(keep)) {
+      throw ArgumentError('保留的流水必须属于合并组');
+    }
+
     await session.run((tx) async {
       tx.append(
         (id, now) => TxnMergeConfirmed(
@@ -17,6 +23,7 @@ final class ConfirmTxnMergeUseCase {
           deviceId: tx.deviceId,
           recordedAt: now,
           txnIds: ids,
+          keepTxnId: keep == null || keep.isEmpty ? null : keep,
         ),
       );
     });

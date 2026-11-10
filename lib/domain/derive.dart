@@ -189,7 +189,11 @@ LedgerView derive(
         manualTxns.add(decision);
       case TxnMergeConfirmed():
         mergeDecisions.add(
-          MergeDecision(txnIds: decision.txnIds, merged: true),
+          MergeDecision(
+            txnIds: decision.txnIds,
+            merged: true,
+            keepTxnId: decision.keepTxnId,
+          ),
         );
       case TxnMergeRejected():
         mergeDecisions.add(

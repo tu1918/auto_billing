@@ -44,6 +44,7 @@ class TxnDaySection extends StatelessWidget {
     this.mergeGroups = const {},
     this.onMergeTap,
     this.onSetFlow,
+    this.onMergeWith,
   });
 
   final DateTime day;
@@ -59,8 +60,11 @@ class TxnDaySection extends StatelessWidget {
   /// 点「疑似同一笔」时把整组候选交给调用方。
   final void Function(List<Txn> candidates)? onMergeTap;
 
-  /// 行内「修改状态」菜单选中后回调；为空时不显示菜单。
+  /// 行内「修改状态」菜单选中后回调；为空时不显示状态项。
   final void Function(Txn txn, FlowKind flow)? onSetFlow;
+
+  /// 行内「与其他流水合并…」选中后回调；为空时不显示合并项。
+  final void Function(Txn txn)? onMergeWith;
 
   @override
   Widget build(BuildContext context) {
@@ -101,6 +105,7 @@ class TxnDaySection extends StatelessWidget {
             mergeCandidates: mergeGroups[txn.id] ?? const [],
             onMergeTap: onMergeTap,
             onSetFlow: onSetFlow,
+            onMergeWith: onMergeWith,
           ),
       ],
     );
@@ -114,6 +119,7 @@ class _TxnTile extends StatelessWidget {
     this.mergeCandidates = const [],
     this.onMergeTap,
     this.onSetFlow,
+    this.onMergeWith,
   });
 
   final Txn txn;
@@ -121,6 +127,7 @@ class _TxnTile extends StatelessWidget {
   final List<Txn> mergeCandidates;
   final void Function(List<Txn> candidates)? onMergeTap;
   final void Function(Txn txn, FlowKind flow)? onSetFlow;
+  final void Function(Txn txn)? onMergeWith;
 
   @override
   Widget build(BuildContext context) {
@@ -213,18 +220,21 @@ class _TxnTile extends StatelessWidget {
               decoration: txn.isEffective ? null : TextDecoration.lineThrough,
             ),
           ),
-          if (onSetFlow != null) _flowMenu(txn),
+          if (onSetFlow != null || onMergeWith != null) _rowMenu(txn),
         ],
       ),
     );
   }
 
-  Widget _flowMenu(Txn txn) {
+  Widget _rowMenu(Txn txn) {
     final current = _manualFlowOf(txn);
-    PopupMenuItem<FlowKind> item(FlowKind flow) {
+    PopupMenuItem<_TxnRowAction> flowItem(
+      FlowKind flow,
+      _TxnRowAction action,
+    ) {
       final selected = current == flow;
-      return PopupMenuItem<FlowKind>(
-        value: flow,
+      return PopupMenuItem<_TxnRowAction>(
+        value: action,
         height: 40,
         child: Row(
           children: [
@@ -239,23 +249,63 @@ class _TxnTile extends StatelessWidget {
       );
     }
 
-    return PopupMenuButton<FlowKind>(
-      tooltip: '修改状态',
+    return PopupMenuButton<_TxnRowAction>(
+      tooltip: '更多操作',
       icon: const Icon(Icons.more_vert, size: 18),
       padding: EdgeInsets.zero,
-      onSelected: (flow) => onSetFlow?.call(txn, flow),
+      onSelected: (action) {
+        final flow = action.flowKind;
+        if (flow != null) {
+          onSetFlow?.call(txn, flow);
+        } else {
+          onMergeWith?.call(txn);
+        }
+      },
       itemBuilder: (context) => [
-        const PopupMenuItem<FlowKind>(
-          enabled: false,
-          height: 36,
-          child: Text('修改状态'),
-        ),
-        item(FlowKind.expense),
-        item(FlowKind.income),
-        item(FlowKind.excluded),
+        if (onSetFlow != null) ...[
+          const PopupMenuItem<_TxnRowAction>(
+            enabled: false,
+            height: 36,
+            child: Text('修改状态'),
+          ),
+          flowItem(FlowKind.expense, _TxnRowAction.flowExpense),
+          flowItem(FlowKind.income, _TxnRowAction.flowIncome),
+          flowItem(FlowKind.excluded, _TxnRowAction.flowExcluded),
+        ],
+        if (onSetFlow != null && onMergeWith != null)
+          const PopupMenuDivider(),
+        if (onMergeWith != null)
+          const PopupMenuItem<_TxnRowAction>(
+            value: _TxnRowAction.mergeWith,
+            height: 44,
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 20,
+                  child: Icon(Icons.call_merge, size: 18),
+                ),
+                SizedBox(width: 8),
+                Text('与其他流水合并…'),
+              ],
+            ),
+          ),
       ],
     );
   }
+}
+
+enum _TxnRowAction {
+  mergeWith,
+  flowExpense,
+  flowIncome,
+  flowExcluded;
+
+  FlowKind? get flowKind => switch (this) {
+    flowExpense => FlowKind.expense,
+    flowIncome => FlowKind.income,
+    flowExcluded => FlowKind.excluded,
+    mergeWith => null,
+  };
 }
 
 /// 菜单里只有三种状态；自动分出的转账、理财等不显示勾选。
