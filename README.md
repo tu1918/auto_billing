@@ -29,7 +29,7 @@
 
 ```bash
 flutter pub get
-flutter test          # 404 个测试
+flutter test          # 420 个测试
 flutter analyze       # 应显示 No issues found!
 ```
 
