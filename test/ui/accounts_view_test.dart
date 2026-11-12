@@ -154,7 +154,7 @@ void main() {
 
     await tester.pumpWidget(accountsView(session));
 
-    await tester.tap(find.text('添加'));
+    await tester.tap(find.widgetWithText(FilledButton, '添加账户'));
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextFormField).at(0), '零钱通');
@@ -176,7 +176,12 @@ void main() {
     await tester.pumpWidget(accountsView(session));
 
     expect(find.text('2 个账户'), findsOneWidget);
-    expect(find.text('合并'), findsOneWidget);
+    expect(find.text('添加'), findsNothing);
+    expect(find.text('合并'), findsNothing);
+
+    await tester.tap(find.text('管理'));
+    await tester.pumpAndSettle();
+    expect(find.text('账户管理'), findsOneWidget);
 
     await tester.tap(find.text('合并'));
     await tester.pumpAndSettle();
