@@ -140,4 +140,13 @@ void main() {
     );
     expect(result.drafts.single.direction, Direction.outflow);
   });
+
+  test('N-13 支付宝组合支付只取第一个真实出资账户', () {
+    final result = parseNotify(
+      CaptureKind.alipayNotify,
+      '交易提醒\n你已成功付款47.40元 收款方 北京火山引擎 付款方式 账户余额&支付宝小荷包(水电煤气（250）)',
+      recordedAt: recordedAt,
+    );
+    expect(result.drafts.single.accountHint, '账户余额');
+  });
 }

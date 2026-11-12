@@ -627,4 +627,24 @@ void main() {
     expect(draft.direction, Direction.outflow);
     expect(draft.accountHint, '工商银行储蓄卡(5590)');
   });
+
+  test('P-26 支付宝组合支付按第一个真实出资账户记账', () {
+    final result = parsePaymentPage(
+      const PaymentPageText(
+        packageName: 'com.eg.android.AlipayGphone',
+        activity: 'com.alipay.android.msp.ui.views.MspContainerActivity',
+        lines: [
+          '支付成功',
+          '¥ 47.40',
+          '付款方式',
+          '账户余额&支付宝小荷包(水电煤气（250）)',
+          '收款方全称',
+          '北京火山引擎科技有限公司',
+        ],
+      ),
+      recordedAt: t0,
+    );
+
+    expect(result.drafts.single.accountHint, '账户余额');
+  });
 }

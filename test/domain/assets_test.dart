@@ -86,6 +86,15 @@ void main() {
     expect(platformOf(CaptureKind.csvMeituan), TxnPlatform.meituan);
   });
 
+  test('A-01d 旧数据的组合支付方式仍归到真实出资账户', () {
+    expect(canonicalAccountHint('工商银行储蓄卡(5590)&红包'), '工商银行储蓄卡(5590)');
+    expect(canonicalAccountHint('红包&花呗'), '花呗');
+    expect(
+      canonicalAccountHint('账户余额&支付宝小荷包(水电煤气（250）)'),
+      '支付宝余额',
+    );
+  });
+
   test('A-02 认领后余额、余额宝、小荷包都进资产合计', () {
     final view = derive(
       evidenceWith(
