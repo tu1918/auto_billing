@@ -3,7 +3,7 @@ import '../model/draft.dart';
 import '../model/page_text.dart';
 import 'csv_result.dart';
 
-const paymentPageParserVersion = 2;
+const paymentPageParserVersion = 4;
 
 const _wechatPackage = 'com.tencent.mm';
 const _alipayPackage = 'com.eg.android.AlipayGphone';
@@ -17,6 +17,10 @@ const _successWords = [
   '已被接收',
   '收款到账',
   '收款成功',
+  '已支付',
+  '支付完成',
+  '付款完成',
+  '已付款',
 ];
 
 /// 支付页、密码页、历史账单页都会出现金额，只有结果页才允许记账。
@@ -46,9 +50,41 @@ final _nonResultAlipayActivity = RegExp(
   caseSensitive: false,
 );
 
-const _amountLabels = ['实付款', '实付金额', '实际支付', '支付金额', '付款金额', '转账金额', '收款金额'];
+const _amountLabels = [
+  '实付款',
+  '实付金额',
+  '实际付款',
+  '实际支付',
+  '支付金额',
+  '付款金额',
+  '交易金额',
+  '转账金额',
+  '收款金额',
+  '支出金额',
+  '收入金额',
+  '支出',
+  '收入',
+];
 
-const _marketingWords = ['优惠', '红包', '立减', '积分', '返现', '优惠券', '抵扣'];
+/// 订单原价、优惠前金额：结果页会同时显示原价和实付，不能当支付金额。
+const _originalAmountLabels = ['订单金额', '商品金额', '商品总价', '原价'];
+
+const _marketingWords = [
+  '优惠',
+  '红包',
+  '立减',
+  '积分',
+  '返现',
+  '优惠券',
+  '代金券',
+  '抵扣',
+  '补贴',
+  '满减',
+  '折扣',
+  '领券',
+  '领取',
+  '奖励',
+];
 
 /// 付款方是「自己」，收款方/商户才是对方。支出优先取对方，收入优先取付款方。
 const _outflowCounterpartyLabels = [
@@ -79,6 +115,9 @@ const _inflowCounterpartyLabels = [
 
 const _paymentMethodLabels = ['付款方式', '支付方式', '扣款方式', '付款账户', '支付账户', '支付渠道'];
 
+/// 收银台结果页会把付款方式单独显示一行，没有「付款方式」标签。
+const _knownPayMethods = ['支付宝小荷包', '余额宝', '零钱通', '账户余额', '支付宝余额', '花呗', '零钱'];
+
 const _timeLabels = ['支付时间', '付款时间', '交易时间', '转账时间', '完成时间', '创建时间'];
 
 const _orderIdLabels = [
@@ -102,6 +141,12 @@ final _currencyAmount = RegExp(
 /// 标签后面直接跟数字时没有货币标记，按紧邻的数值读。
 final _bareAmount = RegExp(r'([0-9][0-9,]*(?:\.[0-9]{1,2})?)');
 
+/// 整行只有一个金额时按金额读，例如「支付成功」下面的「2.00」。
+final _bareAmountLine = RegExp(r'^[+]?[0-9][0-9,]*\.[0-9]{1,2}$');
+
+/// 无障碍节点会把「¥」和数字拆成两行或两段。
+final _currencyOnlyLine = RegExp(r'[¥￥]$');
+
 /// 带年份的日期；时间部分可有可无。
 final _dateTime = RegExp(
   r'(\d{4})\s*[-/年.]\s*(\d{1,2})\s*[-/月.]\s*(\d{1,2})\s*日?'
@@ -120,6 +165,7 @@ const _labelSeparators = {':', '：', '·', '•'};
 
 final _allLabels = <String>{
   ..._amountLabels,
+  ..._originalAmountLabels,
   ..._paymentMethodLabels,
   ..._outflowCounterpartyLabels,
   ..._inflowCounterpartyLabels,
@@ -186,11 +232,6 @@ String? _valueAt(
   return parts.isEmpty ? null : parts.join(' ');
 }
 
-List<String> _amountTextsIn(String text) => [
-  for (final match in _currencyAmount.allMatches(text))
-    match.group(1) ?? match.group(2)!,
-];
-
 String? _firstBareAmount(String text) {
   final match = _bareAmount.firstMatch(text);
   return match?.group(1);
@@ -209,33 +250,140 @@ String? _rejectWordOf(List<String> lines) {
 bool _hasSuccessWord(List<String> lines) =>
     lines.any((line) => _successWords.any(line.contains));
 
-/// 有标签金额时只用标签金额；否则用全部非营销金额。
-/// 结果必须恰好一个且大于 0，否则不猜。
-List<Money> _amountCandidates(List<String> lines) {
-  final labelled = <Money>[];
-  final unlabelled = <Money>[];
+/// 减号在货币符号前：结果页上的「-￥0.08」是优惠，不是这笔支付。
+bool _isNegativeAt(String line, int index) {
+  var cursor = index - 1;
+  while (cursor >= 0 && line[cursor].trim().isEmpty) {
+    cursor--;
+  }
+  if (cursor < 0) return false;
+  final char = line[cursor];
+  return char == '-' || char == '−' || char == '－';
+}
 
+List<Money> _amountsInLine(String line) {
+  final result = <Money>[];
+  for (final match in _currencyAmount.allMatches(line)) {
+    if (_isNegativeAt(line, match.start)) continue;
+    final text = match.group(1) ?? match.group(2);
+    final amount = text == null ? null : Money.tryParse(text);
+    if (amount != null && amount.cents > 0) result.add(amount);
+  }
+  return result;
+}
+
+/// 整行只有一个数字时它才是金额，避免把日期、单号、年份读成钱。
+Money? _bareAmountOfLine(String line) {
+  if (!_bareAmountLine.hasMatch(line)) return null;
+  final amount = Money.tryParse(line.replaceAll('+', ''));
+  return amount == null || amount.cents <= 0 ? null : amount;
+}
+
+bool _isNoiseAmountLine(String line) =>
+    _marketingWords.any(line.contains) ||
+    _originalAmountLabels.any((label) => _startsWithLabel(line, label));
+
+/// 无障碍节点会把「¥」和数字拆成两行，先拼回去再找金额。
+List<String> _joinCurrencyLines(List<String> lines) {
+  final joined = <String>[];
   for (var index = 0; index < lines.length; index++) {
     final line = lines[index];
-    var hasLabel = false;
+    final next = index + 1 < lines.length ? lines[index + 1] : '';
+    if (_currencyOnlyLine.hasMatch(line) && _bareAmountLine.hasMatch(next)) {
+      joined.add('$line$next');
+      index++;
+    } else {
+      joined.add(line);
+    }
+  }
+  return joined;
+}
+
+/// 「支付成功￥49.92」这种成功词和金额在同一行，是最强的实付证据。
+List<Money> _successAnchoredAmounts(List<String> lines) {
+  final result = <Money>[];
+  for (final line in lines) {
+    if (!_successWords.any(line.contains)) continue;
+    result.addAll(_amountsInLine(line));
+  }
+  return result;
+}
+
+/// 成功词相邻的一行有金额时用它；向两边最多看三行，遇到营销金额就跳过。
+List<Money> _successAdjacentAmounts(List<String> lines) {
+  final joined = _joinCurrencyLines(lines);
+  final result = <Money>[];
+  for (var index = 0; index < joined.length; index++) {
+    if (!_successWords.any(joined[index].contains)) continue;
+    result.addAll(_firstAmountAround(joined, index, 1));
+    result.addAll(_firstAmountAround(joined, index, -1));
+  }
+  return result;
+}
+
+List<Money> _firstAmountAround(List<String> lines, int index, int step) {
+  for (
+    var cursor = index + step;
+    cursor >= 0 && cursor < lines.length;
+    cursor += step
+  ) {
+    final line = lines[cursor];
+    if (line.isEmpty || _isNoiseAmountLine(line)) continue;
+    final amounts = _amountsInLine(line);
+    if (amounts.isNotEmpty) return amounts;
+    final bare = _bareAmountOfLine(line);
+    if (bare != null) return [bare];
+    if ((cursor - index).abs() >= 3) break;
+  }
+  return const [];
+}
+
+/// 有标签金额时只用标签金额；「实付款 12.00」优先于页面上的原价与优惠。
+List<Money> _labelledAmounts(List<String> lines) {
+  final result = <Money>[];
+  for (var index = 0; index < lines.length; index++) {
     for (final label in _amountLabels) {
       final value = _valueAt(lines, index, label);
       if (value == null) continue;
-      hasLabel = true;
       final text = _firstBareAmount(value);
       if (text == null) continue;
       final amount = Money.tryParse(text);
-      if (amount != null) labelled.add(amount);
-    }
-    if (hasLabel) continue;
-    if (_marketingWords.any(line.contains)) continue;
-    for (final text in _amountTextsIn(line)) {
-      final amount = Money.tryParse(text);
-      if (amount != null) unlabelled.add(amount);
+      if (amount != null && amount.cents > 0) result.add(amount);
     }
   }
+  return result;
+}
 
-  return labelled.isNotEmpty ? labelled : unlabelled;
+/// 没有任何标签和成功词时，退回页面上的全部正经金额。
+List<Money> _plainAmounts(List<String> lines) {
+  final result = <Money>[];
+  for (final line in lines) {
+    if (_isNoiseAmountLine(line)) continue;
+    if (_allLabels.any((label) => _startsWithLabel(line, label))) continue;
+    result.addAll(_amountsInLine(line));
+    final bare = _bareAmountOfLine(line);
+    if (bare != null) result.add(bare);
+  }
+  return result;
+}
+
+/// 按证据强度取第一组非空金额：成功词同行 > 标签 > 成功词邻行 > 全页。
+/// 结果必须恰好一个且大于 0，否则不猜。
+List<Money> _amountCandidates(List<String> lines) {
+  final pools = [
+    _successAnchoredAmounts(lines),
+    _labelledAmounts(lines),
+    _successAdjacentAmounts(lines),
+    _plainAmounts(lines),
+  ];
+  for (final pool in pools) {
+    final distinct = <int, Money>{};
+    for (final amount in pool) {
+      if (amount.cents > 0) distinct[amount.cents] = amount;
+    }
+    if (distinct.isNotEmpty) return distinct.values.toList();
+  }
+  return const [];
 }
 
 /// 按标签优先级逐行找；支出先找收款方/商户，收入先找付款方。
@@ -252,12 +400,25 @@ String _counterpartyOf(List<String> lines, {required bool inflow}) {
   return '';
 }
 
+final _bankCardLine = RegExp(r'^[^\s]+(?:储蓄卡|信用卡|银行卡)(?:\([^)]*\)|（[^）]*）)?$');
+
 String? _paymentMethodOf(List<String> lines) {
   for (final label in _paymentMethodLabels) {
     for (var index = 0; index < lines.length; index++) {
       final value = _valueAt(lines, index, label);
       if (value != null) return value;
     }
+  }
+  for (final line in lines) {
+    for (final method in _knownPayMethods) {
+      if (line == method || line.startsWith('$method ')) {
+        return method;
+      }
+      if (line.startsWith('$method(') || line.startsWith('$method（')) {
+        return line;
+      }
+    }
+    if (_bankCardLine.hasMatch(line)) return line;
   }
   return null;
 }

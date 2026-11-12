@@ -524,4 +524,107 @@ void main() {
     expect(draft.accountHint, '支付宝余额');
     expect(draft.flowHint, FlowHint.transfer);
   });
+
+  test('P-21 收银台结果页的原价与立减不抢实付', () {
+    final result = parsePaymentPage(
+      const PaymentPageText(
+        packageName: 'com.eg.android.AlipayGphone',
+        activity: 'com.alipay.android.msp.ui.views.MspContainerActivity',
+        lines: [
+          '完成',
+          '杭州深度求索',
+          '¥',
+          '49.92',
+          '付款成功',
+          '回首页',
+          '返回商家',
+          '花呗',
+          '支付成功￥49.92',
+          '支付成功',
+          '49.92',
+          '￥50.00',
+          '杭州深度求索',
+          '交易方式',
+          '遇财神立减',
+          '花呗',
+          '-￥0.08',
+        ],
+      ),
+      recordedAt: DateTime(2026, 11, 10, 15, 27),
+    );
+
+    final draft = result.drafts.single;
+    expect(draft.amountCents, 4992);
+    expect(draft.accountHint, '花呗');
+    expect(draft.direction, Direction.outflow);
+  });
+
+  test('P-22 货币符号与数字拆行时仍能读出金额', () {
+    final result = parsePaymentPage(
+      const PaymentPageText(
+        packageName: 'com.tencent.mm',
+        activity: _wechatActivity,
+        lines: ['支付成功', '¥', '12.00', '商户全称：便利店'],
+      ),
+      recordedAt: t0,
+    );
+
+    expect(result.drafts.single.amountCents, 1200);
+  });
+
+  test('P-23 优惠行在前、减号金额在后时不参与金额候选', () {
+    final result = parsePaymentPage(
+      const PaymentPageText(
+        packageName: 'com.eg.android.AlipayGphone',
+        activity: 'com.alipay.android.msp.ui.views.MspContainerActivity',
+        lines: ['支付成功', '¥12.00', '订单金额', '¥15.00', '立减优惠', '-¥3.00', '返回商家'],
+      ),
+      recordedAt: t0,
+    );
+
+    expect(result.drafts.single.amountCents, 1200);
+  });
+
+  test('P-24 没有「付款方式」标签时按页面上的已知方式识别账户', () {
+    final result = parsePaymentPage(
+      const PaymentPageText(
+        packageName: 'com.eg.android.AlipayGphone',
+        activity: 'com.alipay.android.msp.ui.views.MspContainerActivity',
+        lines: ['支付成功', '¥12.00', '花呗', '商家订单号 2026111100001'],
+      ),
+      recordedAt: t0,
+    );
+
+    expect(result.drafts.single.accountHint, '花呗');
+  });
+
+  test('P-25 真机支付宝 1548.92 结果页：原价、立减与银行卡付款方式', () {
+    final result = parsePaymentPage(
+      const PaymentPageText(
+        packageName: 'com.eg.android.AlipayGphone',
+        activity: 'com.alipay.android.msp.ui.views.MspContainerActivity',
+        lines: [
+          '完成',
+          '完成',
+          '回首页',
+          '返回商家',
+          '支付成功￥1548.92',
+          '支付成功',
+          '1548.92',
+          '￥1549.00',
+          '北京八斗学院',
+          '付款方式',
+          '遇财神立减',
+          '工商银行储蓄卡(5590)',
+          '-￥0.08',
+        ],
+      ),
+      recordedAt: DateTime(2026, 11, 11, 20, 47),
+    );
+
+    final draft = result.drafts.single;
+    expect(draft.amountCents, 154892);
+    expect(draft.direction, Direction.outflow);
+    expect(draft.accountHint, '工商银行储蓄卡(5590)');
+  });
 }

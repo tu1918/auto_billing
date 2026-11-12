@@ -28,6 +28,10 @@ object PageGate {
         "已被接收",
         "收款到账",
         "收款成功",
+        "已支付",
+        "支付完成",
+        "付款完成",
+        "已付款",
     )
 
     /**
@@ -80,6 +84,9 @@ object PageGate {
     private val alipayActivityPrefixes = listOf("com.alipay.", "com.eg.android.AlipayGphone.")
 
     private val currencyMarkers = listOf("¥", "￥", "元")
+
+    /** 无障碍节点可能只给「49.92」一行，没有货币符号。 */
+    private val bareAmount = Regex("""^[+\-−]?\d{1,9}\.\d{1,2}$""")
 
     /** 标签后跟数字的金额也算货币证据：支付宝收款页常见「收款金额 5.00」这种没有符号的写法。 */
     private val amountLabels = listOf(
@@ -134,6 +141,8 @@ object PageGate {
 
     private fun hasCurrencyEvidence(lines: List<String>): Boolean =
         lines.any { line ->
-            currencyMarkers.any { line.contains(it) } || labelledAmount.containsMatchIn(line)
+            currencyMarkers.any { line.contains(it) } ||
+                labelledAmount.containsMatchIn(line) ||
+                bareAmount.matches(line.trim())
         }
 }

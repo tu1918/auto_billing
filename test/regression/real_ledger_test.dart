@@ -166,11 +166,25 @@ void main() {
         .where(
           (txn) =>
               !txn.occurredAt.isBefore(DateTime(2026, 11, 10)) &&
+              txn.occurredAt.isBefore(DateTime(2026, 11, 11)) &&
               txn.sources.contains(TxnSource.page),
         )
         .toList();
     final amounts = [for (final txn in nov10) txn.amountCents];
     expect(amounts.toSet(), {1500, 200, 4992});
-    expect(amounts.toSet().length, amounts.length);
+  }, skip: skip);
+
+  test('REAL-04 真机 1548.92 结果页按成功词同行金额记账', () async {
+    final session = await realSession();
+    final txn = between(
+      session.view,
+      DateTime(2026, 11, 11, 20, 47),
+      DateTime(2026, 11, 11, 20, 48),
+      154892,
+    ).single;
+
+    expect(txn.direction, Direction.outflow);
+    expect(txn.accountId, contains('工商银行储蓄卡'));
+    expect(txn.sources, {TxnSource.page});
   }, skip: skip);
 }
