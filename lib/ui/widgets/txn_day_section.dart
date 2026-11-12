@@ -49,7 +49,6 @@ class TxnDaySection extends StatelessWidget {
     this.onPathTap,
     this.onSetFlow,
     this.onMergeWith,
-    this.onDelete,
   });
 
   final DateTime day;
@@ -82,9 +81,6 @@ class TxnDaySection extends StatelessWidget {
 
   /// 行内「与其他流水合并…」选中后回调；为空时不显示合并项。
   final void Function(Txn txn)? onMergeWith;
-
-  /// 行内「删除流水…」选中后回调；为空时不显示删除项。
-  final void Function(Txn txn)? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -130,7 +126,6 @@ class TxnDaySection extends StatelessWidget {
               onPathTap: onPathTap,
               onSetFlow: onSetFlow,
               onMergeWith: onMergeWith,
-              onDelete: onDelete,
             ),
             TxnGroupEntry(:final group, :final members) => _TransferGroupTile(
               group: group,
@@ -144,7 +139,6 @@ class TxnDaySection extends StatelessWidget {
               onPathTap: onPathTap,
               onSetFlow: onSetFlow,
               onMergeWith: onMergeWith,
-              onDelete: onDelete,
             ),
           },
       ],
@@ -218,7 +212,6 @@ class _TransferGroupTile extends StatelessWidget {
     this.onPathTap,
     this.onSetFlow,
     this.onMergeWith,
-    this.onDelete,
   });
 
   final TransferGroup group;
@@ -232,7 +225,6 @@ class _TransferGroupTile extends StatelessWidget {
   final void Function(List<List<String>> candidatePaths)? onPathTap;
   final void Function(Txn txn, FlowKind flow)? onSetFlow;
   final void Function(Txn txn)? onMergeWith;
-  final void Function(Txn txn)? onDelete;
 
   String _nameOf(Txn txn) =>
       accountNames[txn.accountId] ?? txn.accountId.replaceFirst('acct:', '');
@@ -290,7 +282,6 @@ class _TransferGroupTile extends StatelessWidget {
             onPathTap: onPathTap,
             onSetFlow: onSetFlow,
             onMergeWith: onMergeWith,
-            onDelete: onDelete,
           ),
       ],
     );
@@ -308,7 +299,6 @@ class _TxnTile extends StatelessWidget {
     this.onPathTap,
     this.onSetFlow,
     this.onMergeWith,
-    this.onDelete,
   });
 
   final Txn txn;
@@ -320,7 +310,6 @@ class _TxnTile extends StatelessWidget {
   final void Function(List<List<String>> candidatePaths)? onPathTap;
   final void Function(Txn txn, FlowKind flow)? onSetFlow;
   final void Function(Txn txn)? onMergeWith;
-  final void Function(Txn txn)? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -468,8 +457,6 @@ class _TxnTile extends StatelessWidget {
             onSetFlow?.call(txn, FlowKind.excluded);
           case _TxnRowAction.mergeWith:
             onMergeWith?.call(txn);
-          case _TxnRowAction.delete:
-            onDelete?.call(txn);
         }
       },
       itemBuilder: (context) => [
@@ -496,30 +483,12 @@ class _TxnTile extends StatelessWidget {
               ],
             ),
           ),
-        if (onDelete != null) ...[
-          if (onSetFlow != null || onMergeWith != null)
-            const PopupMenuDivider(),
-          const PopupMenuItem<_TxnRowAction>(
-            value: _TxnRowAction.delete,
-            height: 44,
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 20,
-                  child: Icon(Icons.delete_outline, size: 18),
-                ),
-                SizedBox(width: 8),
-                Text('删除流水…'),
-              ],
-            ),
-          ),
-        ],
       ],
     );
   }
 }
 
-enum _TxnRowAction { mergeWith, delete, flowExpense, flowIncome, flowExcluded }
+enum _TxnRowAction { mergeWith, flowExpense, flowIncome, flowExcluded }
 
 /// 菜单里只有三种状态；自动分出的转账、理财等不显示勾选。
 FlowKind? _manualFlowOf(Txn txn) => switch (txn.flow) {

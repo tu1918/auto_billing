@@ -11,13 +11,13 @@ import '../application/usecases/add_txn.dart';
 import '../application/usecases/capture_events.dart';
 import '../application/usecases/claim_account.dart';
 import '../application/usecases/delete_txn.dart';
+import '../application/usecases/edit_txn.dart';
 import '../application/usecases/import_from_mailbox.dart';
 import '../application/usecases/link_paths.dart';
 import '../application/usecases/replay_parses.dart';
 import '../application/usecases/mail_settings.dart';
 import '../application/usecases/merge_accounts.dart';
 import '../application/usecases/merge_txns.dart';
-import '../application/usecases/set_txn_flow.dart';
 import '../core/clock.dart';
 import '../domain/model/ledger_view.dart';
 import '../domain/parser/notify.dart';
@@ -51,7 +51,7 @@ final class BootData {
     required this.mailImport,
     required this.claimAccount,
     required this.mergeAccounts,
-    required this.setTxnFlow,
+    required this.editTxn,
     required this.confirmTxnMerge,
     required this.rejectTxnMerge,
     required this.linkPaths,
@@ -69,7 +69,7 @@ final class BootData {
   final ImportFromMailboxUseCase mailImport;
   final ClaimAccountUseCase claimAccount;
   final MergeAccountsUseCase mergeAccounts;
-  final SetTxnFlowUseCase setTxnFlow;
+  final EditTxnUseCase editTxn;
   final ConfirmTxnMergeUseCase confirmTxnMerge;
   final RejectTxnMergeUseCase rejectTxnMerge;
   final LinkPathsUseCase linkPaths;
@@ -168,7 +168,7 @@ Future<BootData> bootstrap() async {
       mailImport: mailImport,
       claimAccount: ClaimAccountUseCase(session: session),
       mergeAccounts: MergeAccountsUseCase(session: session),
-      setTxnFlow: SetTxnFlowUseCase(session: session),
+      editTxn: EditTxnUseCase(session: session),
       confirmTxnMerge: ConfirmTxnMergeUseCase(session: session),
       rejectTxnMerge: RejectTxnMergeUseCase(session: session),
       linkPaths: LinkPathsUseCase(session: session),

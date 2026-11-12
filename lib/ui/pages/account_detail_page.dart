@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../application/session/ledger_session.dart';
 import '../../application/usecases/claim_account.dart';
+import '../../application/usecases/delete_txn.dart';
+import '../../application/usecases/edit_txn.dart';
 import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
 import '../widgets/account_visuals.dart';
@@ -63,12 +65,25 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
     }
   }
 
-  Future<void> _openTxnDetail(Txn txn) {
-    return showTxnDetailSheet(
+  Future<void> _openTxnDetail(Txn txn) async {
+    final edit = EditTxnUseCase(session: widget.session);
+    final delete = DeleteTxnUseCase(session: widget.session);
+    await showTxnDetailSheet(
       context,
       txn: txn,
       view: widget.session.view,
+      actions: (
+        setFlow: (flow) => edit(txnId: txn.id, flow: flow),
+        setAccount: (accountId) => edit(txnId: txn.id, accountId: accountId),
+        setCounterparty: (counterparty) =>
+            edit(txnId: txn.id, counterparty: counterparty),
+        delete: () => delete(txn.id),
+        onChanged: () {
+          if (mounted) setState(() {});
+        },
+      ),
     );
+    if (mounted) setState(() {});
   }
 
   @override

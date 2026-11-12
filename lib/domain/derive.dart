@@ -443,9 +443,27 @@ LedgerView derive(
       FlowKind.expense => Direction.outflow,
       _ => txn.direction,
     };
+    final lockedAccountId = switch (patch['accountId']) {
+      final String id => resolve(id),
+      _ => null,
+    };
+    final accountId = lockedAccountId ?? txn.accountId;
+    if (accountId != txn.accountId) {
+      accounts.putIfAbsent(
+        accountId,
+        () => Account(
+          id: accountId,
+          displayName: accountId.replaceFirst('acct:', ''),
+          type: accountTypeOf(accountId),
+          claimed: false,
+          openingBalanceCents: 0,
+          countsAsAsset: false,
+        ),
+      );
+    }
     return Txn(
       id: txn.id,
-      accountId: txn.accountId,
+      accountId: accountId,
       occurredAt: txn.occurredAt,
       amountCents: txn.amountCents,
       direction: direction,
@@ -550,6 +568,11 @@ LedgerView derive(
     final group = groupByTxn[txns[i].id];
     if (group == null) continue;
     txns[i] = txns[i].copyWith(groupId: group.id, flow: FlowKind.transfer);
+  }
+
+  /// 字段锁最后生效：自动配对判成「转账」的流水，用户也能改回支出 / 收入。
+  for (var i = 0; i < txns.length; i++) {
+    txns[i] = withCorrections(txns[i]);
   }
 
   for (final adjustment in adjustments) {

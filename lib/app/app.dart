@@ -62,7 +62,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
             session: data.session,
             claim: data.claimAccount,
             merge: data.mergeAccounts,
-            setTxnFlow: data.setTxnFlow,
+            editTxn: data.editTxn,
             confirmMerge: data.confirmTxnMerge,
             rejectMerge: data.rejectTxnMerge,
             linkPaths: data.linkPaths,

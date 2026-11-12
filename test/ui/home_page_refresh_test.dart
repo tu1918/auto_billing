@@ -12,7 +12,7 @@ import 'package:flowledger/application/usecases/delete_txn.dart';
 import 'package:flowledger/application/usecases/link_paths.dart';
 import 'package:flowledger/application/usecases/merge_accounts.dart';
 import 'package:flowledger/application/usecases/merge_txns.dart';
-import 'package:flowledger/application/usecases/set_txn_flow.dart';
+import 'package:flowledger/application/usecases/edit_txn.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
@@ -121,7 +121,7 @@ Future<(LedgerSession, QueueWatcher, CaptureRunner)> pumpHome(
         session: session,
         claim: ClaimAccountUseCase(session: session),
         merge: MergeAccountsUseCase(session: session),
-        setTxnFlow: SetTxnFlowUseCase(session: session),
+        editTxn: EditTxnUseCase(session: session),
         confirmMerge: ConfirmTxnMergeUseCase(session: session),
         rejectMerge: RejectTxnMergeUseCase(session: session),
         linkPaths: LinkPathsUseCase(session: session),

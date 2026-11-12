@@ -125,7 +125,10 @@ final class Txn {
   bool get isEffective => !isRefunded && !isClosed;
 
   Txn copyWith({
+    String? accountId,
     FlowKind? flow,
+    Direction? direction,
+    String? counterparty,
     String? groupId,
     Set<TxnSource>? sources,
     Set<TxnPlatform>? platforms,
@@ -135,11 +138,11 @@ final class Txn {
     String? channel,
   }) => Txn(
     id: id,
-    accountId: accountId,
+    accountId: accountId ?? this.accountId,
     occurredAt: occurredAt,
     amountCents: amountCents,
-    direction: direction,
-    counterparty: counterparty,
+    direction: direction ?? this.direction,
+    counterparty: counterparty ?? this.counterparty,
     description: description,
     externalId: externalId,
     status: status,

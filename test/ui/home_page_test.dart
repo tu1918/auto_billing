@@ -8,9 +8,10 @@ import 'package:flowledger/application/usecases/delete_txn.dart';
 import 'package:flowledger/application/usecases/link_paths.dart';
 import 'package:flowledger/application/usecases/merge_accounts.dart';
 import 'package:flowledger/application/usecases/merge_txns.dart';
-import 'package:flowledger/application/usecases/set_txn_flow.dart';
+import 'package:flowledger/application/usecases/edit_txn.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/domain/model/draft.dart';
+import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/ui/pages/home_page.dart';
@@ -115,7 +116,7 @@ Future<void> pumpHome(
         session: session,
         claim: ClaimAccountUseCase(session: session),
         merge: MergeAccountsUseCase(session: session),
-        setTxnFlow: SetTxnFlowUseCase(session: session),
+        editTxn: EditTxnUseCase(session: session),
         confirmMerge: ConfirmTxnMergeUseCase(session: session),
         rejectMerge: RejectTxnMergeUseCase(session: session),
         linkPaths: LinkPathsUseCase(session: session),
@@ -422,13 +423,37 @@ void main() {
     expect(find.text('已重新处理 1 笔流水'), findsOneWidget);
   });
 
-  testWidgets('删除流水需要二次确认，确认后从列表消失', (tester) async {
+  testWidgets('详情里可以修改收支状态', (tester) async {
     final session = await sessionWith(sampleOps());
     await pumpHome(tester, session);
 
-    await tester.tap(find.byTooltip('更多操作').first);
+    await tester.tap(find.text('张三'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('删除流水…'));
+    await tester.tap(find.byKey(const ValueKey('txn-edit-flow')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.descendant(of: find.byType(SimpleDialog), matching: find.text('支出')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(session.view.txns.single.flow, FlowKind.expense);
+    expect(find.text('已改为支出'), findsOneWidget);
+  });
+
+  testWidgets('删除流水在详情底部，二次确认后从列表消失', (tester) async {
+    final session = await sessionWith(sampleOps());
+    await pumpHome(tester, session);
+
+    await tester.tap(find.text('张三'));
+    await tester.pumpAndSettle();
+
+    // 行内菜单不再提供删除。
+    expect(find.text('删除流水…'), findsNothing);
+
+    final deleteButton = find.byKey(const ValueKey('txn-delete'));
+    await tester.ensureVisible(deleteButton);
+    await tester.tap(deleteButton);
     await tester.pumpAndSettle();
 
     expect(find.text('删除这笔流水？'), findsOneWidget);

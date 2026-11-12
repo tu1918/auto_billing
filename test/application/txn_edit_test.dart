@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/add_txn.dart';
 import 'package:flowledger/application/usecases/merge_txns.dart';
-import 'package:flowledger/application/usecases/set_txn_flow.dart';
+import 'package:flowledger/application/usecases/edit_txn.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
@@ -86,6 +86,80 @@ List<Op> singleOutflowOps() => [
   ),
 ];
 
+List<Op> twoAccountOps() => [
+  Parsed(
+    id: 'p1',
+    deviceId: 'dev',
+    recordedAt: t0,
+    rawId: 'r1',
+    parserVersion: 1,
+    drafts: [
+      TxnDraft(
+        accountHint: '零钱',
+        occurredAt: DateTime(2026, 11, 9, 10),
+        amountCents: 1200,
+        direction: Direction.outflow,
+        counterparty: '便利店',
+        description: '午饭',
+        externalId: null,
+        status: TxnStatus.ok,
+        flowHint: FlowHint.none,
+        rowIndex: 1,
+      ),
+      TxnDraft(
+        accountHint: '银行卡',
+        occurredAt: DateTime(2026, 11, 9, 11),
+        amountCents: 500,
+        direction: Direction.outflow,
+        counterparty: '地铁',
+        description: '通勤',
+        externalId: null,
+        status: TxnStatus.ok,
+        flowHint: FlowHint.none,
+        rowIndex: 2,
+      ),
+    ],
+    issues: const [],
+  ),
+];
+
+List<Op> transferPairOps() => [
+  Parsed(
+    id: 'p1',
+    deviceId: 'dev',
+    recordedAt: t0,
+    rawId: 'r1',
+    parserVersion: 1,
+    drafts: [
+      TxnDraft(
+        accountHint: '零钱',
+        occurredAt: DateTime(2026, 11, 9, 10),
+        amountCents: 10000,
+        direction: Direction.outflow,
+        counterparty: '',
+        description: '提现',
+        externalId: null,
+        status: TxnStatus.ok,
+        flowHint: FlowHint.none,
+        rowIndex: 1,
+      ),
+      TxnDraft(
+        accountHint: '招商银行储蓄卡(1234)',
+        occurredAt: DateTime(2026, 11, 9, 10, 2),
+        amountCents: 10000,
+        direction: Direction.inflow,
+        counterparty: '',
+        description: '微信零钱提现',
+        externalId: null,
+        status: TxnStatus.ok,
+        flowHint: FlowHint.none,
+        rowIndex: 2,
+      ),
+    ],
+    issues: const [],
+  ),
+];
+
 Future<LedgerSession> sessionWith(List<Op> ops) async {
   final store = MemoryStore();
   await store.append(ops, base: 0);
@@ -104,7 +178,7 @@ void main() {
     final session = await sessionWith(duplicateOps());
     final txn = session.view.txns.first;
 
-    await SetTxnFlowUseCase(session: session)(
+    await EditTxnUseCase(session: session)(
       txnId: txn.id,
       flow: FlowKind.excluded,
     );
@@ -122,7 +196,7 @@ void main() {
   test('A-02 只允许支出、收入、不计入', () async {
     final session = await sessionWith(const []);
     await expectLater(
-      SetTxnFlowUseCase(session: session)(
+      EditTxnUseCase(session: session)(
         txnId: 'txn:x:1',
         flow: FlowKind.transfer,
       ),
@@ -248,7 +322,7 @@ void main() {
     final txn = session.view.txns.single;
     expect(session.view.balancesCents[txn.accountId], -1200);
 
-    await SetTxnFlowUseCase(session: session)(
+    await EditTxnUseCase(session: session)(
       txnId: txn.id,
       flow: FlowKind.income,
     );
@@ -258,7 +332,7 @@ void main() {
     expect(income.direction, Direction.inflow);
     expect(session.view.balancesCents[txn.accountId], 1200);
 
-    await SetTxnFlowUseCase(session: session)(
+    await EditTxnUseCase(session: session)(
       txnId: txn.id,
       flow: FlowKind.excluded,
     );
@@ -267,6 +341,74 @@ void main() {
     final excluded = session.view.txns.single;
     expect(excluded.direction, Direction.outflow);
     expect(session.view.balancesCents[txn.accountId], -1200);
+  });
+
+  test('A-10 改账户写 accountId 字段锁，余额跟着迁移', () async {
+    final session = await sessionWith(twoAccountOps());
+    final txn = session.view.txns.firstWhere(
+      (item) => item.accountId == 'acct:零钱',
+    );
+    const target = 'acct:银行卡';
+
+    await EditTxnUseCase(session: session)(txnId: txn.id, accountId: target);
+
+    final lock = session.evidence.decisions.whereType<FieldLocked>().single;
+    expect(lock.field, 'accountId');
+    expect(lock.value, target);
+    expect(
+      session.view.txns.firstWhere((item) => item.id == txn.id).accountId,
+      target,
+    );
+    expect(session.view.balancesCents['acct:零钱'], 0);
+    expect(session.view.balancesCents[target], -1700);
+  });
+
+  test('A-11 改对方写 counterparty 字段锁并立即生效', () async {
+    final session = await sessionWith(twoAccountOps());
+    final txn = session.view.txns.first;
+
+    await EditTxnUseCase(session: session)(txnId: txn.id, counterparty: '街角咖啡');
+
+    final lock = session.evidence.decisions.whereType<FieldLocked>().single;
+    expect(lock.field, 'counterparty');
+    expect(lock.value, '街角咖啡');
+    expect(
+      session.view.txns.firstWhere((item) => item.id == txn.id).counterparty,
+      '街角咖啡',
+    );
+  });
+
+  test('A-12 未知账户不能写入', () async {
+    final session = await sessionWith(twoAccountOps());
+    final txn = session.view.txns.first;
+
+    await expectLater(
+      EditTxnUseCase(session: session)(txnId: txn.id, accountId: 'acct:不存在'),
+      throwsArgumentError,
+    );
+  });
+
+  test('A-13 手改收支状态能压过自动配对出的转账', () async {
+    final session = await sessionWith(transferPairOps());
+    expect(
+      session.view.txns.map((item) => item.flow),
+      everyElement(FlowKind.transfer),
+    );
+
+    final outgoing = session.view.txns.firstWhere(
+      (item) => item.direction == Direction.outflow,
+    );
+    await EditTxnUseCase(session: session)(
+      txnId: outgoing.id,
+      flow: FlowKind.expense,
+    );
+
+    final changed = session.view.txns.firstWhere(
+      (item) => item.id == outgoing.id,
+    );
+    expect(changed.flow, FlowKind.expense);
+    expect(changed.direction, Direction.outflow);
+    expect(session.view.expenseCents(DateTime(2026, 11)), 10000);
   });
 
   test('A-08 金额必须大于 0', () async {

@@ -18,7 +18,7 @@ import 'package:flowledger/application/usecases/link_paths.dart';
 import 'package:flowledger/application/usecases/mail_settings.dart';
 import 'package:flowledger/application/usecases/merge_accounts.dart';
 import 'package:flowledger/application/usecases/merge_txns.dart';
-import 'package:flowledger/application/usecases/set_txn_flow.dart';
+import 'package:flowledger/application/usecases/edit_txn.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/core/mail_account.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
@@ -125,7 +125,7 @@ Future<BootData> testBootData() async {
     ),
     claimAccount: ClaimAccountUseCase(session: session),
     mergeAccounts: MergeAccountsUseCase(session: session),
-    setTxnFlow: SetTxnFlowUseCase(session: session),
+    editTxn: EditTxnUseCase(session: session),
     confirmTxnMerge: ConfirmTxnMergeUseCase(session: session),
     rejectTxnMerge: RejectTxnMergeUseCase(session: session),
     linkPaths: LinkPathsUseCase(session: session),

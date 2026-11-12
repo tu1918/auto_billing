@@ -49,14 +49,27 @@ Txn txn({
   channel: channel,
 );
 
-LedgerView viewWith(List<Txn> txns, {PaymentPath? path}) => LedgerView(
-  accounts: const [account],
+const bankAccount = Account(
+  id: 'acct:银行卡',
+  displayName: '招商银行',
+  type: AccountType.bankCard,
+  claimed: true,
+  openingBalanceCents: 0,
+  countsAsAsset: true,
+);
+
+LedgerView viewWith(
+  List<Txn> txns, {
+  PaymentPath? path,
+  List<Account> accounts = const [account],
+}) => LedgerView(
+  accounts: accounts,
   txns: txns,
   groups: const [],
   pending: const [],
   gaps: const [],
   borrows: const [],
-  balancesCents: const {'acct:零钱': 0},
+  balancesCents: {for (final item in accounts) item.id: 0},
   netInvestedCents: const {},
   paths: [?path],
 );
@@ -65,6 +78,7 @@ Future<void> pumpSheet(
   WidgetTester tester, {
   required Txn txn,
   required LedgerView view,
+  TxnDetailActions? actions,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
@@ -72,8 +86,12 @@ Future<void> pumpSheet(
         builder: (context) => Scaffold(
           body: Center(
             child: TextButton(
-              onPressed: () =>
-                  showTxnDetailSheet(context, txn: txn, view: view),
+              onPressed: () => showTxnDetailSheet(
+                context,
+                txn: txn,
+                view: view,
+                actions: actions,
+              ),
               child: const Text('打开详情'),
             ),
           ),
@@ -170,5 +188,137 @@ void main() {
 
     expect(find.text('流水详情'), findsOneWidget);
     expect(find.text('同一次支付'), findsNothing);
+  });
+
+  testWidgets('详情里可以修改账户、收支与对方', (tester) async {
+    String? accountId;
+    FlowKind? flow;
+    String? counterparty;
+    final leg = txn(
+      id: 'leg',
+      counterparty: '便利店',
+      description: '午饭',
+      amountCents: 1200,
+      flow: FlowKind.expense,
+      layer: PaymentLayer.leg,
+    );
+
+    await pumpSheet(
+      tester,
+      txn: leg,
+      view: viewWith([leg], accounts: const [account, bankAccount]),
+      actions: (
+        setFlow: (value) async => flow = value,
+        setAccount: (value) async => accountId = value,
+        setCounterparty: (value) async => counterparty = value,
+        delete: () async {},
+        onChanged: null,
+      ),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('txn-edit-account')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(SimpleDialog),
+        matching: find.text('招商银行'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(accountId, bankAccount.id);
+    expect(find.text('招商银行'), findsWidgets);
+
+    await tester.tap(find.byKey(const ValueKey('txn-edit-flow')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(of: find.byType(SimpleDialog), matching: find.text('收入')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(flow, FlowKind.income);
+    expect(find.text('已改为收入'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('txn-edit-counterparty')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '街角咖啡');
+    await tester.tap(find.widgetWithText(FilledButton, '保存'));
+    await tester.pumpAndSettle();
+
+    expect(counterparty, '街角咖啡');
+    expect(find.text('街角咖啡'), findsWidgets);
+  });
+
+  testWidgets('编辑对方可以直接选择一个账户', (tester) async {
+    String? counterparty;
+    final leg = txn(
+      id: 'leg',
+      counterparty: '便利店',
+      description: '午饭',
+      amountCents: 1200,
+      flow: FlowKind.expense,
+      layer: PaymentLayer.leg,
+    );
+
+    await pumpSheet(
+      tester,
+      txn: leg,
+      view: viewWith([leg], accounts: const [account, bankAccount]),
+      actions: (
+        setFlow: (_) async {},
+        setAccount: (_) async {},
+        setCounterparty: (value) async => counterparty = value,
+        delete: () async {},
+        onChanged: null,
+      ),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('txn-edit-counterparty')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ActionChip, '招商银行'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '保存'));
+    await tester.pumpAndSettle();
+
+    expect(counterparty, '招商银行');
+  });
+
+  testWidgets('删除入口在详情最底部，确认后关闭弹层', (tester) async {
+    var deleted = false;
+    final leg = txn(
+      id: 'leg',
+      counterparty: '便利店',
+      description: '午饭',
+      amountCents: 1200,
+      flow: FlowKind.expense,
+      layer: PaymentLayer.leg,
+    );
+
+    await pumpSheet(
+      tester,
+      txn: leg,
+      view: viewWith([leg]),
+      actions: (
+        setFlow: (_) async {},
+        setAccount: (_) async {},
+        setCounterparty: (_) async {},
+        delete: () async => deleted = true,
+        onChanged: null,
+      ),
+    );
+
+    final deleteButton = find.byKey(const ValueKey('txn-delete'));
+    await tester.ensureVisible(deleteButton);
+    await tester.pumpAndSettle();
+    await tester.tap(deleteButton);
+    await tester.pumpAndSettle();
+
+    expect(find.text('删除这笔流水？'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(FilledButton, '删除'));
+    await tester.pumpAndSettle();
+
+    expect(deleted, isTrue);
+    expect(find.text('流水详情'), findsNothing);
   });
 }

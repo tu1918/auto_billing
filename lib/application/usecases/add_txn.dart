@@ -2,7 +2,7 @@ import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/op.dart';
 import '../session/ledger_session.dart';
-import 'set_txn_flow.dart';
+import 'edit_txn.dart';
 
 /// 手动补记一笔账单里没有的流水。账户写法原样写入证据，派生层负责
 /// 归一与建号；账户不存在时会以未认领状态出现。
@@ -23,7 +23,7 @@ final class AddTxnUseCase {
     final hint = accountHint.trim();
     if (hint.isEmpty) throw ArgumentError('账户不能为空');
     if (amountCents <= 0) throw ArgumentError('金额必须大于 0');
-    if (!SetTxnFlowUseCase.manualFlows.contains(flow)) {
+    if (!EditTxnUseCase.manualFlows.contains(flow)) {
       throw ArgumentError('状态只能是支出、收入或不计入');
     }
 

@@ -9,10 +9,10 @@ import '../../application/usecases/add_txn.dart';
 import '../../application/usecases/capture_events.dart';
 import '../../application/usecases/claim_account.dart';
 import '../../application/usecases/delete_txn.dart';
+import '../../application/usecases/edit_txn.dart';
 import '../../application/usecases/link_paths.dart';
 import '../../application/usecases/merge_accounts.dart';
 import '../../application/usecases/merge_txns.dart';
-import '../../application/usecases/set_txn_flow.dart';
 import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../ports/device_bridge.dart';
@@ -33,7 +33,7 @@ final class HomePage extends StatefulWidget {
     required this.session,
     required this.claim,
     required this.merge,
-    required this.setTxnFlow,
+    required this.editTxn,
     required this.confirmMerge,
     required this.rejectMerge,
     required this.linkPaths,
@@ -49,7 +49,7 @@ final class HomePage extends StatefulWidget {
   final LedgerSession session;
   final ClaimAccountUseCase claim;
   final MergeAccountsUseCase merge;
-  final SetTxnFlowUseCase setTxnFlow;
+  final EditTxnUseCase editTxn;
   final ConfirmTxnMergeUseCase confirmMerge;
   final RejectTxnMergeUseCase rejectMerge;
   final LinkPathsUseCase linkPaths;
@@ -130,50 +130,12 @@ class _HomePageState extends State<HomePage>
 
   Future<void> _setFlow(Txn txn, FlowKind flow) async {
     try {
-      await widget.setTxnFlow(txnId: txn.id, flow: flow);
+      await widget.editTxn(txnId: txn.id, flow: flow);
       if (!mounted) return;
       _showMessage('已改为${_flowName(flow)}');
       _refresh();
     } catch (error) {
       if (mounted) _showMessage('修改状态失败：$error');
-    }
-  }
-
-  Future<void> _deleteTxn(Txn txn) async {
-    final label = txn.counterparty.trim().isNotEmpty
-        ? txn.counterparty.trim()
-        : txn.description.trim().isNotEmpty
-        ? txn.description.trim()
-        : '这笔流水';
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('删除这笔流水？'),
-        content: Text(
-          '$label · ¥ ${Money(txn.amountCents)}\n'
-          '删除后本机账本不再显示，导入的账单原件不受影响。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-
-    try {
-      await widget.deleteTxn(txn.id);
-      if (!mounted) return;
-      _showMessage('已删除');
-      _refresh();
-    } catch (error) {
-      if (mounted) _showMessage('删除失败：$error');
     }
   }
 
@@ -246,8 +208,22 @@ class _HomePageState extends State<HomePage>
     }
   }
 
-  Future<void> _openTxnDetail(Txn txn) {
-    return showTxnDetailSheet(context, txn: txn, view: widget.session.view);
+  Future<void> _openTxnDetail(Txn txn) async {
+    await showTxnDetailSheet(
+      context,
+      txn: txn,
+      view: widget.session.view,
+      actions: (
+        setFlow: (flow) => widget.editTxn(txnId: txn.id, flow: flow),
+        setAccount: (accountId) =>
+            widget.editTxn(txnId: txn.id, accountId: accountId),
+        setCounterparty: (counterparty) =>
+            widget.editTxn(txnId: txn.id, counterparty: counterparty),
+        delete: () => widget.deleteTxn(txn.id),
+        onChanged: _refresh,
+      ),
+    );
+    if (mounted) _refresh();
   }
 
   /// 确认或否认一组「订单 / 支付 / 资金腿」属于同一次支付。
@@ -375,7 +351,6 @@ class _HomePageState extends State<HomePage>
             onSetFlow: _setFlow,
             onMergeTap: _resolveMerge,
             onMergeWith: _mergeWith,
-            onDelete: _deleteTxn,
             onPathTap: _resolvePath,
             header: Padding(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),

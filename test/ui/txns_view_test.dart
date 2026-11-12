@@ -264,7 +264,6 @@ Future<void> pumpTxns(
   void Function(Txn txn, FlowKind flow)? onSetFlow,
   void Function(List<Txn> candidates)? onMergeTap,
   void Function(Txn txn)? onMergeWith,
-  void Function(Txn txn)? onDelete,
   void Function(List<List<String>> candidatePaths)? onPathTap,
 }) async {
   await tester.pumpWidget(
@@ -277,7 +276,6 @@ Future<void> pumpTxns(
           onSetFlow: onSetFlow,
           onMergeTap: onMergeTap,
           onMergeWith: onMergeWith,
-          onDelete: onDelete,
           onPathTap: onPathTap,
         ),
       ),
@@ -686,21 +684,18 @@ void main() {
     expect(find.textContaining('转入'), findsOneWidget);
   });
 
-  testWidgets('行内菜单可以删除当前流水', (tester) async {
-    Txn? picked;
+  testWidgets('行内菜单不再提供删除入口', (tester) async {
     await pumpTxns(
       tester,
       sampleView(),
       onSetFlow: (_, _) {},
-      onDelete: (txn) => picked = txn,
+      onMergeWith: (_) {},
     );
 
     await tester.tap(find.byTooltip('更多操作').first);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('删除流水…'));
-    await tester.pumpAndSettle();
 
-    expect(picked, isNotNull);
-    expect(picked!.counterparty, '张三');
+    expect(find.text('删除流水…'), findsNothing);
+    expect(find.text('与其他流水合并…'), findsOneWidget);
   });
 }
