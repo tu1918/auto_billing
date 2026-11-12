@@ -172,6 +172,21 @@ void main() {
         .toList();
     final amounts = [for (final txn in nov10) txn.amountCents];
     expect(amounts.toSet(), {1500, 200, 4992});
+
+    // 15:30 是采集侧去重修复前对同一张结果页的再次读取，间隔超过 60 秒，
+    // 账本不自动合并同额页面流水，而是按「疑似同一笔」交给用户确认。
+    final repeated = nov10.where((txn) => txn.amountCents == 4992).toList();
+    expect(repeated, hasLength(3));
+    expect(
+      session.view.pending.any(
+        (item) =>
+            item.kind == PendingKind.mergeCandidate &&
+            item.candidateTxnIds.toSet().containsAll(
+              repeated.map((txn) => txn.id),
+            ),
+      ),
+      isTrue,
+    );
   }, skip: skip);
 
   test('REAL-04 真机 1548.92 结果页按成功词同行金额记账', () async {

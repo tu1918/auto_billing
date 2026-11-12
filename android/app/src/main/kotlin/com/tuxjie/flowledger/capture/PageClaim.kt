@@ -1,50 +1,39 @@
 package com.tuxjie.flowledger.capture
 
-import java.security.MessageDigest
-
 /**
- * 事件去重：同一页文本只入队一次，挡住打字机式的内容变化事件，
+ * 事件去重：同一页只入队一次，挡住打字机式的内容变化事件，
  * 也挡住「退出账单、再点开」时新窗口重复上报同一页。
  * 只防事件风暴，不承担账本去重（账本按事件 id 与单号幂等）。
+ *
+ * 页面文字会随优惠卡片、加载动画变化，所以身份按「单号 > 窗口」算，
+ * 不把正文算进去；同一身份 10 分钟内只认一次，避免把同一笔结果页
+ * 的多次刷新记成多笔。
  */
 object PageClaim {
     private const val MAX_ENTRIES = 256
-    private val whitespace = Regex("\\s+")
+    private const val DUPLICATE_WINDOW_MS = 10 * 60 * 1000L
 
-    private val claimed = object : LinkedHashMap<String, Unit>(MAX_ENTRIES, 0.75f, true) {
+    private val lastSeen = object : LinkedHashMap<String, Long>(MAX_ENTRIES, 0.75f, true) {
         override fun removeEldestEntry(
-            eldest: MutableMap.MutableEntry<String, Unit>?,
+            eldest: MutableMap.MutableEntry<String, Long>?,
         ): Boolean = size > MAX_ENTRIES
     }
 
     /** 第一次见到这个页面返回 true；同一页面的后续事件返回 false。 */
-    fun claim(snapshot: PageSnapshot): Boolean {
+    fun claim(snapshot: PageSnapshot, nowMs: Long = System.currentTimeMillis()): Boolean {
         val signature = signatureOf(snapshot)
-        synchronized(claimed) {
-            if (claimed.containsKey(signature)) return false
-            claimed[signature] = Unit
+        synchronized(lastSeen) {
+            val previous = lastSeen[signature]
+            if (previous != null && nowMs - previous < DUPLICATE_WINDOW_MS) return false
+            lastSeen[signature] = nowMs
             return true
         }
     }
 
     fun signatureOf(snapshot: PageSnapshot): String {
-        val text = snapshot.lines.joinToString("\n").replace(whitespace, " ").trim()
-        // 有单号时用单号做身份：重新打开同一张账单会换窗口，但单号与文字
-        // 相同，应该视为同一页。没有单号时仍按窗口区分，避免把两笔同额
-        // 真实支付（结果页文字一模一样）吞掉一笔。
         val identity = PageFields.orderId(snapshot.lines)
             ?.let { "order:$it" }
-            ?: "window:${snapshot.windowId}"
-        val raw = listOf(
-            snapshot.packageName,
-            snapshot.activity,
-            identity,
-            text,
-        ).joinToString("|")
-        val digest = MessageDigest.getInstance("SHA-256")
-            .digest(raw.toByteArray(Charsets.UTF_8))
-        return digest.joinToString("") { byte ->
-            (byte.toInt() and 0xFF).toString(16).padStart(2, '0')
-        }
+            ?: "window:${snapshot.windowId}:${snapshot.activity}"
+        return listOf(snapshot.packageName, identity).joinToString("|")
     }
 }
