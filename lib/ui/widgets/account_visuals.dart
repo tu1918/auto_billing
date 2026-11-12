@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../../core/money.dart';
 import '../../domain/model/draft.dart';
+import '../../domain/model/ledger_view.dart';
 
 /// 账户类型的默认图标。账单不会告诉我们品牌图标，按类型给出稳定的视觉标记。
 IconData accountIconOf(AccountType type) => switch (type) {
@@ -32,3 +34,36 @@ String accountTypeLabel(AccountType type) => switch (type) {
   AccountType.meituanWallet => '美团余额',
   AccountType.douyinWallet => '抖音余额',
 };
+
+/// 账户余额的展示口径：负债显示为欠款，其余直接显示余额。
+String accountBalanceText(Account account, int cents) {
+  if (account.isLiability) {
+    return cents <= 0 ? '负债 ¥ ${Money(cents.abs())}' : '余额 ¥ ${Money(cents)}';
+  }
+  return '¥ ${Money(cents)}';
+}
+
+/// 账户卡片副标题里的状态：认领时间、理财口径与待补回。
+String accountStatusText(Account account, {int pendingCents = 0}) {
+  final parts = [
+    if (!account.claimed)
+      '未认领 · 不计入总资产'
+    else
+      '校准于 ${accountDateTimeText(account.openingBalanceAt)}',
+    if (account.isInvestment) '现金成本口径',
+    if (pendingCents > 0)
+      '待收回 ¥ ${Money(pendingCents)}'
+    else if (pendingCents < 0)
+      '待归还 ¥ ${Money(-pendingCents)}',
+  ];
+  return parts.join(' · ');
+}
+
+String accountDateTimeText(DateTime? date) {
+  if (date == null) return '未知时间';
+  final month = date.month.toString().padLeft(2, '0');
+  final day = date.day.toString().padLeft(2, '0');
+  final hour = date.hour.toString().padLeft(2, '0');
+  final minute = date.minute.toString().padLeft(2, '0');
+  return '${date.year}-$month-$day $hour:$minute';
+}

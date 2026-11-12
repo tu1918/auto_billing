@@ -18,6 +18,7 @@ import '../../domain/model/ledger_view.dart';
 import '../../ports/device_bridge.dart';
 import '../../ports/txn_notifier.dart';
 import '../widgets/accounts_view.dart';
+import '../widgets/add_account_dialog.dart';
 import '../widgets/add_txn_dialog.dart';
 import '../widgets/manual_merge_sheet.dart';
 import '../widgets/merge_candidate_sheet.dart';
@@ -77,10 +78,16 @@ class _HomePageState extends State<HomePage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _tabs.addListener(_onTabChanged);
     _captureSub = widget.capture?.reports.listen((_) {
       if (mounted) setState(() {});
     });
     widget.capture?.start();
+  }
+
+  /// 底部按钮跟着页签走：流水页添加流水，账户页添加账户。
+  void _onTabChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
@@ -88,6 +95,7 @@ class _HomePageState extends State<HomePage>
     _captureSub?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     widget.capture?.stop();
+    _tabs.removeListener(_onTabChanged);
     _tabs.dispose();
     super.dispose();
   }
@@ -282,6 +290,17 @@ class _HomePageState extends State<HomePage>
     }
   }
 
+  Future<void> _addAccount() async {
+    try {
+      final name = await addAccountWithDialog(context, claim: widget.claim);
+      if (name == null || !mounted) return;
+      _showMessage('已添加「$name」');
+      _refresh();
+    } catch (error) {
+      if (mounted) _showMessage('添加账户失败：$error');
+    }
+  }
+
   void _showMessage(String message) {
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(message)));
@@ -366,11 +385,18 @@ class _HomePageState extends State<HomePage>
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _addTxn,
-        tooltip: '添加流水',
-        child: const Icon(Icons.add),
-      ),
+      floatingActionButton: _tabs.index == 1
+          ? FloatingActionButton.extended(
+              onPressed: _addAccount,
+              tooltip: '添加账户',
+              icon: const Icon(Icons.add),
+              label: const Text('添加账户'),
+            )
+          : FloatingActionButton(
+              onPressed: _addTxn,
+              tooltip: '添加流水',
+              child: const Icon(Icons.add),
+            ),
       floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
     );
   }

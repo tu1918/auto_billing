@@ -372,6 +372,66 @@ void main() {
     expect(find.text('-¥ 12.50'), findsOneWidget);
   });
 
+  testWidgets('账户页的 + 添加账户而不是流水', (tester) async {
+    final session = await sessionWith(const []);
+    await pumpHome(tester, session);
+
+    await tester.tap(find.widgetWithText(Tab, '账户'));
+    await tester.pumpAndSettle();
+
+    expect(find.byTooltip('添加流水'), findsNothing);
+    expect(find.byTooltip('添加账户'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('添加账户'));
+    await tester.pumpAndSettle();
+    expect(find.text('添加账户'), findsWidgets);
+
+    await tester.enterText(find.widgetWithText(TextFormField, '账户名称'), '零钱通');
+    await tester.enterText(
+      find.widgetWithText(TextFormField, '当前余额（元）'),
+      '500.00',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, '添加'));
+    await tester.pumpAndSettle();
+
+    expect(session.view.txns, isEmpty);
+    expect(session.view.accounts, hasLength(1));
+    expect(session.view.accounts.single.id, 'acct:零钱通');
+    expect(session.view.assetsCents, 50000);
+    expect(find.text('已添加「零钱通」'), findsOneWidget);
+  });
+
+  testWidgets('滑到账户页后底部按钮也变成添加账户', (tester) async {
+    final session = await sessionWith(sampleOps());
+    await pumpHome(tester, session);
+    expect(find.byTooltip('添加流水'), findsOneWidget);
+
+    await tester.fling(find.byType(TabBarView), const Offset(-400, 0), 1000);
+    await tester.pumpAndSettle();
+
+    expect(find.text('1 个账户'), findsOneWidget);
+    expect(find.byTooltip('添加流水'), findsNothing);
+    expect(find.byTooltip('添加账户'), findsOneWidget);
+  });
+
+  testWidgets('账户页的「管理」打开统一账户管理', (tester) async {
+    final session = await sessionWith(sampleOps());
+    await pumpHome(tester, session);
+
+    await tester.tap(find.widgetWithText(Tab, '账户'));
+    await tester.pumpAndSettle();
+    expect(find.text('添加'), findsNothing);
+    expect(find.text('合并'), findsNothing);
+
+    await tester.tap(find.text('管理'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('账户管理'), findsOneWidget);
+    expect(find.text('1 个账户'), findsOneWidget);
+    expect(find.byTooltip('管理「微信零钱」'), findsOneWidget);
+    expect(find.text('添加账户'), findsOneWidget);
+  });
+
   testWidgets('debug 包可以手动重新处理历史流水', (tester) async {
     final store = MemoryStore();
     final session = LedgerSession(
