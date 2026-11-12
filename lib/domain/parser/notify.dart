@@ -2,21 +2,97 @@ import '../../core/money.dart';
 import '../model/draft.dart';
 import 'csv_result.dart';
 
-const notifyParserVersion = 1;
+const notifyParserVersion = 2;
 
-final _yenAmount = RegExp(r'¥\s*([0-9,]+(?:\.[0-9]{1,2})?)');
-final _yuanAmount = RegExp(r'([0-9,]+(?:\.[0-9]{1,2})?)\s*元');
-final _payMethod = RegExp(r'(?:支付方式|付款方式|支付账户)\s*[:：]?\s*(\S+)');
-final _peer = RegExp(r'(?:收款方|付款方|对方|商户)\s*[:：]?\s*(\S+)');
+/// 通知里的写法比账单随意：全角￥、人民币/RMB，以及「支出47.40元」这类
+/// 动词直接带金额。有货币标记时只认货币金额，没有时才退回裸数字。
+final _currencyAmount = RegExp(
+  r'(?:¥|人民币|RMB|CNY)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)'
+  r'|([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*(?:元|块|圆)',
+  caseSensitive: false,
+);
+final _semanticAmount = RegExp(
+  r'(?:金额|消费|支付|支出|收入|转入|转出|扣款|付款|收款|入账|提现|退款|转账)'
+  r'[^0-9¥]{0,8}¥?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)',
+);
+final _payMethod = RegExp(
+  r'(?:支付方式|付款方式|支付账户|扣款方式|收款方式)\s*[:：]?\s*([^\s,，。;；]+)',
+);
+final _peer = RegExp(r'(?:收款方|付款方|对方|商户(?!单号))\s*[:：]?\s*([^\s:：,，。;；]+)');
 
-const _inflowWords = ['收款到账', '收款成功', '到账', '退款', '收入'];
-const _outflowWords = ['付款', '支付成功', '已支付', '消费', '扣款'];
+/// 待支付、失败、验证码都不是已经发生的流水。
+const _ignoreWords = [
+  '待支付',
+  '未支付',
+  '还未支付',
+  '支付失败',
+  '付款失败',
+  '扣款失败',
+  '转账失败',
+  '交易关闭',
+  '自动取消',
+  '验证码',
+  '登录提醒',
+  '配置更新',
+];
 
+const _refundWords = ['退款', '退回', '返还'];
+
+const _inflowWords = [
+  '收款到账',
+  '收款成功',
+  '已收款',
+  '收到转账',
+  '收到一笔',
+  '到账',
+  '入账',
+  '转入',
+  '收入',
+  '收款',
+];
+
+/// 不写裸「支付」：微信支付、支付宝的标题里一直有这两个字。
+const _outflowWords = [
+  '支出',
+  '付款',
+  '已支付',
+  '支付成功',
+  '成功支付',
+  '支付了',
+  '消费',
+  '扣款',
+  '转出',
+  '提现',
+  '转给',
+  '买单',
+  '代扣',
+];
+
+/// 通知标题本身就是支付通知的固定入口，正文可以不写方向。
+const _wechatTitles = ['微信支付', '微信收款'];
+const _alipayTitles = ['交易提醒', '小荷包资金变动提醒', '支付宝'];
+
+String _normalize(String text) => text
+    .replaceAll('\u00a0', ' ')
+    .replaceAll('￥', '¥')
+    .replaceAll(RegExp(r'\s+'), ' ')
+    .trim();
+
+/// 有货币符号或「元」时只认货币金额，裸数字只在完全没有货币标记时才看，
+/// 否则「领取12个积分」会抢在「47.40元」前面。
 String? _amountText(String text) {
-  final yen = _yenAmount.firstMatch(text);
-  if (yen != null) return yen.group(1);
-  final yuan = _yuanAmount.firstMatch(text);
-  return yuan?.group(1);
+  final currency = _currencyAmount.firstMatch(text);
+  if (currency != null) return currency.group(1) ?? currency.group(2);
+  return _semanticAmount.firstMatch(text)?.group(1);
+}
+
+String _titleOf(String text) => text.split(' ').first;
+
+bool _titleIsPayment(CaptureKind kind, String title) {
+  final words = kind == CaptureKind.wechatNotify
+      ? _wechatTitles
+      : _alipayTitles;
+  return words.any(title.contains);
 }
 
 CsvParseResult parseNotify(
@@ -32,7 +108,17 @@ CsvParseResult parseNotify(
     );
   }
 
-  final text = payload.replaceAll(RegExp(r'\s+'), ' ').trim();
+  final text = _normalize(payload);
+  for (final word in _ignoreWords) {
+    if (text.contains(word)) {
+      return CsvParseResult(
+        issues: [
+          ParseIssue(rowIndex: 0, field: '通知', message: '不是支付通知：出现「$word」'),
+        ],
+      );
+    }
+  }
+
   final amountText = _amountText(text);
   final amount = amountText == null ? null : Money.tryParse(amountText);
 
@@ -44,10 +130,13 @@ CsvParseResult parseNotify(
     );
   }
 
-  final actionText = text.replaceAll(_peer, '');
+  final actionText = text.replaceAll(_peer, ' ').replaceAll(_payMethod, ' ');
+  final isRefund = _refundWords.any(actionText.contains);
   final isInflow = _inflowWords.any(actionText.contains);
   final isOutflow = _outflowWords.any(actionText.contains);
-  if (!isInflow && !isOutflow) {
+  final titleSaysPayment = _titleIsPayment(kind, _titleOf(text));
+
+  if (!isRefund && !isInflow && !isOutflow && !titleSaysPayment) {
     return CsvParseResult(
       issues: [
         ParseIssue(rowIndex: 0, field: '收/支', message: '未识别的通知文本「$text」'),
@@ -55,7 +144,7 @@ CsvParseResult parseNotify(
     );
   }
 
-  final direction = isInflow && !isOutflow
+  final direction = isRefund || (isInflow && !isOutflow)
       ? Direction.inflow
       : Direction.outflow;
 

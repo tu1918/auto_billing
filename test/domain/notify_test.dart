@@ -59,4 +59,85 @@ void main() {
     expect(result.drafts, isEmpty);
     expect(result.issues, hasLength(1));
   });
+
+  test('N-06 支付宝交易提醒用「支出」表示付款', () {
+    final result = parseNotify(
+      CaptureKind.alipayNotify,
+      '交易提醒\n你有一笔47.40元的支出，点击领取12个支付宝积分。',
+      recordedAt: recordedAt,
+    );
+    final draft = result.drafts.single;
+    expect(draft.amountCents, 4740);
+    expect(draft.direction, Direction.outflow);
+    expect(draft.accountHint, '支付宝余额');
+  });
+
+  test('N-07 支付宝小额支出的 0.10 元也能识别', () {
+    final result = parseNotify(
+      CaptureKind.alipayNotify,
+      '交易提醒\n你有一笔0.10元的支出',
+      recordedAt: recordedAt,
+    );
+    expect(result.drafts.single.amountCents, 10);
+  });
+
+  test('N-08 全角￥与人民币写法都能当金额', () {
+    final yuan = parseNotify(
+      CaptureKind.wechatNotify,
+      '微信支付\n已支付￥2.00',
+      recordedAt: recordedAt,
+    );
+    expect(yuan.drafts.single.amountCents, 200);
+
+    final rmb = parseNotify(
+      CaptureKind.alipayNotify,
+      '支付宝 消费 RMB 23.45 收款方 便利店',
+      recordedAt: recordedAt,
+    );
+    expect(rmb.drafts.single.amountCents, 2345);
+  });
+
+  test('N-09 待支付、失败与验证码不记账', () {
+    for (final text in [
+      '交易提醒\n订单待支付20.00元',
+      '微信支付\n支付失败 ¥20.00',
+      '支付宝\n验证码 123456，订单 20.00元',
+    ]) {
+      final result = parseNotify(
+        CaptureKind.alipayNotify,
+        text,
+        recordedAt: recordedAt,
+      );
+      expect(result.drafts, isEmpty, reason: text);
+    }
+  });
+
+  test('N-10 收到转账是流入，积分数字不抢金额', () {
+    final result = parseNotify(
+      CaptureKind.alipayNotify,
+      '支付宝\n你收到一笔转账 12.00元，点击领取12个积分',
+      recordedAt: recordedAt,
+    );
+    final draft = result.drafts.single;
+    expect(draft.direction, Direction.inflow);
+    expect(draft.amountCents, 1200);
+  });
+
+  test('N-11 小荷包资金变动提醒', () {
+    final result = parseNotify(
+      CaptureKind.alipayNotify,
+      '小荷包资金变动提醒\n小林消费了12.80元',
+      recordedAt: recordedAt,
+    );
+    expect(result.drafts.single.amountCents, 1280);
+  });
+
+  test('N-12 标题是交易提醒时方向按支出兜底', () {
+    final result = parseNotify(
+      CaptureKind.alipayNotify,
+      '交易提醒\n47.40元',
+      recordedAt: recordedAt,
+    );
+    expect(result.drafts.single.direction, Direction.outflow);
+  });
 }

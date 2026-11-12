@@ -101,22 +101,47 @@ object NotificationWatcher : BillingWatcher {
     private fun looksLikePayment(source: String, title: String, body: String): Boolean {
         val text = "$title\n$body"
         if (!AMOUNT.containsMatchIn(text)) return false
+        if (IGNORE.containsMatchIn(text)) return false
         return when (source) {
             "wechatNotify" ->
-                title.contains("微信支付") ||
-                    title.contains("微信收款") ||
+                WECHAT_TITLES.any { title.contains(it) } ||
                     text.contains("微信支付") ||
-                    text.contains("支付成功") ||
-                    text.contains("收款到账")
+                    text.contains("微信收款") ||
+                    text.contains("付款金额") ||
+                    PAYMENT_WORDS.any { text.contains(it) }
             "alipayNotify" ->
-                title.contains("支付宝") ||
+                ALIPAY_TITLES.any { title.contains(it) } ||
                     text.contains("支付宝") ||
-                    text.contains("支付成功") ||
-                    text.contains("付款成功") ||
-                    text.contains("收款到账")
+                    PAYMENT_WORDS.any { text.contains(it) }
             else -> false
         }
     }
 
-    private val AMOUNT = Regex("""[¥￥]\s*\d|[0-9]+(?:\.[0-9]{1,2})?\s*元""")
+    /** 标题是官方支付通道时不再要求正文出现 App 名称。 */
+    private val WECHAT_TITLES = listOf("微信支付", "微信收款", "微信收款助手")
+    private val ALIPAY_TITLES = listOf("交易提醒", "支付宝", "小荷包资金变动提醒")
+
+    /** 支付宝通知常用「你有一笔47.40元的支出」，只说「支出」不说「支付」。 */
+    private val PAYMENT_WORDS = listOf(
+        "支付成功",
+        "付款成功",
+        "交易成功",
+        "转账成功",
+        "已支付",
+        "支付完成",
+        "付款完成",
+        "收款到账",
+        "收款成功",
+        "收入",
+        "支出",
+        "消费",
+    )
+
+    /** 待支付、失败与验证码不是已经发生的流水。 */
+    private val IGNORE = Regex("待支付|未支付|还未支付|支付失败|付款失败|扣款失败|交易关闭|验证码")
+
+    private val AMOUNT = Regex(
+        """[¥￥]\s*\d|(?:人民币|RMB|CNY)\s*\d|\d+(?:\.\d{1,2})?\s*[元块圆]""",
+        RegexOption.IGNORE_CASE,
+    )
 }
