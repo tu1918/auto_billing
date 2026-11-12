@@ -1,9 +1,10 @@
 import '../../core/money.dart';
 import '../model/draft.dart';
 import '../model/page_text.dart';
+import 'alipay_payment_method.dart';
 import 'csv_result.dart';
 
-const paymentPageParserVersion = 4;
+const paymentPageParserVersion = 5;
 
 const _wechatPackage = 'com.tencent.mm';
 const _alipayPackage = 'com.eg.android.AlipayGphone';
@@ -522,9 +523,13 @@ CsvParseResult parsePaymentPage(
   final method = _paymentMethodOf(lines);
   // 节点里常把按钮文案和账户挤在一起（「花呗 查看扣款顺序」），
   // 账户只取第一段，避免同一种支付方式被拆成两个账户。
-  final accountHint = method == null
-      ? (isWechat ? '零钱' : '支付宝余额')
-      : method.split(RegExp(r'\s+')).first.trim();
+  final methodToken = method?.split(RegExp(r'\s+')).first.trim();
+  final fallback = isWechat ? '零钱' : '支付宝余额';
+  final accountHint = methodToken == null || methodToken.isEmpty
+      ? fallback
+      : isAlipay
+      ? (alipayFundingAccountOf(methodToken) ?? fallback)
+      : methodToken;
   // 提现到银行卡是户间转移，不是支出。
   final withdrawal = lines.any(
     (line) => line.contains('提现到') || line.contains('提现说明'),

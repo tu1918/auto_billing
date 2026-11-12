@@ -1,5 +1,6 @@
 import '../../core/money.dart';
 import '../model/draft.dart';
+import 'alipay_payment_method.dart';
 import 'csv_result.dart';
 
 const _required = [
@@ -141,10 +142,12 @@ CsvParseResult parseAlipayCsv(String text) {
 
     final description = fields[goodsAt];
     final orderId = fields[orderAt];
+    final payText = fields[payAt].trim();
 
     drafts.add(
       TxnDraft(
-        accountHint: fields[payAt].isEmpty ? '支付宝余额' : fields[payAt],
+        // 组合支付用 `&` 连接出资账户与优惠项，只有前者是账户。
+        accountHint: alipayFundingAccountOf(payText) ?? '支付宝余额',
         occurredAt: occurredAt,
         amountCents: amount.cents,
         direction: direction,

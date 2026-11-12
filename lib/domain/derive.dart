@@ -4,6 +4,7 @@ import 'model/draft.dart';
 import 'model/evidence.dart';
 import 'model/ledger_view.dart';
 import 'model/op.dart';
+import 'parser/alipay_payment_method.dart';
 import 'parser/registry.dart' show alipayParserVersion;
 import 'rules/classify.dart';
 import 'rules/dedupe.dart';
@@ -66,8 +67,9 @@ String accountIdOf(String hint) => 'acct:$hint';
 /// 规范化后的文本生成，避免一笔优惠造出一个新账户。
 String canonicalAccountHint(String hint, {CaptureKind? source}) {
   var text = hint.trim();
-  final amp = text.indexOf('&');
-  if (amp > 0) text = text.substring(0, amp).trim();
+  // 旧数据里组合支付可能还没被拆开：优惠段不是账户，取第一个出资段。
+  final funding = alipayFundingAccountOf(text);
+  if (funding != null) text = funding;
 
   if (text.isEmpty || text == '/') {
     return switch (source) {

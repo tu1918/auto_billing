@@ -1,8 +1,9 @@
 import '../../core/money.dart';
 import '../model/draft.dart';
+import 'alipay_payment_method.dart';
 import 'csv_result.dart';
 
-const notifyParserVersion = 2;
+const notifyParserVersion = 3;
 
 /// 通知里的写法比账单随意：全角￥、人民币/RMB，以及「支出47.40元」这类
 /// 动词直接带金额。有货币标记时只认货币金额，没有时才退回裸数字。
@@ -150,12 +151,17 @@ CsvParseResult parseNotify(
 
   final method = _payMethod.firstMatch(text)?.group(1);
   final peer = _peer.firstMatch(text)?.group(1);
+  final fallback = kind == CaptureKind.wechatNotify ? '微信零钱' : '支付宝余额';
+  final accountHint = method == null
+      ? fallback
+      : kind == CaptureKind.alipayNotify
+      ? (alipayFundingAccountOf(method) ?? fallback)
+      : method;
 
   return CsvParseResult(
     drafts: [
       TxnDraft(
-        accountHint:
-            method ?? (kind == CaptureKind.wechatNotify ? '微信零钱' : '支付宝余额'),
+        accountHint: accountHint,
         occurredAt: recordedAt,
         amountCents: amount.abs().cents,
         direction: direction,
