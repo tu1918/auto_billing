@@ -18,7 +18,8 @@ final class TransferMarkInput {
 }
 
 /// 现有流水改成资金转移时的设置：两侧账户与是否补回。
-/// 这笔流水本身已经是其中一侧，这里只让用户补上另一侧。
+/// 这笔流水本身已经是其中一侧，这里只让用户补上另一侧；对侧流水由
+/// 派生层补齐。
 Future<TransferMarkInput?> showTransferMarkDialog(
   BuildContext context, {
   required Txn txn,

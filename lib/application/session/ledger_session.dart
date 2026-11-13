@@ -65,6 +65,8 @@ final class LedgerSession {
 
   LedgerView get view => _view;
 
+  DerivationConfig get config => _config;
+
   DateTime get now => _clock.now();
 
   Future<void> load() async {

@@ -2,6 +2,7 @@ import 'package:crypto/crypto.dart';
 
 import '../../domain/derive.dart' show canonicalAccountHint;
 import '../../domain/model/draft.dart';
+import '../../domain/model/ledger_view.dart';
 import '../../domain/model/op.dart';
 import '../../domain/parser/csv_result.dart';
 import '../../domain/parser/registry.dart';
@@ -145,19 +146,62 @@ final class ImportBillUseCase {
     String dedupeKey(TxnDraft draft) =>
         '${draft.externalId}\u0000${canonicalAccountHint(draft.accountHint)}';
 
+    /// 派生流水也要参与去重：手动标成资金转移后，对侧会生成一条带原单号
+    /// 的镜像腿。之后再导对侧账单，这一行已经在账本里，不能再算一次。
+    String txnAccountHint(Txn txn) => txn.accountId.startsWith('acct:')
+        ? txn.accountId.substring('acct:'.length)
+        : txn.accountId;
+
     final knownExternalIds = <String>{
       for (final parsedRaw in _session.evidence.parsedByRaw.values)
         for (final draft in parsedRaw.drafts)
           if (draft.externalId != null) dedupeKey(draft),
+      for (final txn in _session.view.txns)
+        if (txn.id.startsWith('transferMark:') &&
+            txn.externalId != null &&
+            txn.externalId!.isNotEmpty)
+          '${txn.externalId}\u0000${canonicalAccountHint(txnAccountHint(txn))}',
     };
 
-    final fresh = parsed.drafts
-        .where(
-          (draft) =>
-              draft.externalId == null ||
-              !knownExternalIds.contains(dedupeKey(draft)),
-        )
-        .toList();
+    /// 对侧账单可能用另一个交易号记录同一笔转账，单号对不上时按
+    /// 账户、金额、方向与时间窗兜底。只针对标记资金转移生成的镜像腿，
+    /// 避免把普通账单行也按弱键误吞。
+    String weakKey(String hint, int amountCents, Direction direction) =>
+        '${canonicalAccountHint(hint)}\u0000$amountCents\u0000${direction.name}';
+
+    final generatedTransferLegs = <String, List<DateTime>>{};
+    for (final txn in _session.view.txns) {
+      if (!txn.id.startsWith('transferMark:') ||
+          txn.flow != FlowKind.transfer) {
+        continue;
+      }
+      generatedTransferLegs
+          .putIfAbsent(
+            weakKey(txnAccountHint(txn), txn.amountCents, txn.direction),
+            () => [],
+          )
+          .add(txn.occurredAt);
+    }
+
+    bool alreadyKnown(TxnDraft draft) {
+      if (draft.externalId != null &&
+          knownExternalIds.contains(dedupeKey(draft))) {
+        return true;
+      }
+      final times = generatedTransferLegs[weakKey(
+        draft.accountHint,
+        draft.amountCents,
+        draft.direction,
+      )];
+      if (times == null) return false;
+      return times.any(
+        (time) =>
+            time.difference(draft.occurredAt).abs() <=
+            _session.config.mergeWindow,
+      );
+    }
+
+    final fresh = parsed.drafts.where((draft) => !alreadyKnown(draft)).toList();
     final mergedCount = parsed.drafts.length - fresh.length;
 
     final rawId = 'raw:$digest';

@@ -806,6 +806,143 @@ LedgerView derive(
   }
   borrows.sort(compareBorrows);
 
+  /// 被标成资金转移的流水只代表一侧。对侧还没有流水时补一条镜像腿，
+  /// 让两端余额同时成立；对侧已经导入过真实流水时直接合成一组，不重复
+  /// 造腿。镜像保留原流水的单号、说明与来源，后续再导入对侧账单时可按
+  /// 这些信息识别为同一笔，不再重复入库。
+  for (final entry in latestTransferMark.entries) {
+    if (entry.key.startsWith('transferMark:')) continue;
+    final mark = entry.value;
+    final fromHint = mark.fromAccountId;
+    final toHint = mark.toAccountId;
+    if (fromHint == null || toHint == null) continue;
+    final txnIndex = txns.indexWhere(
+      (item) => item.id == entry.key && item.flow == FlowKind.transfer,
+    );
+    if (txnIndex < 0) continue;
+    final txn = txns[txnIndex];
+    if (txn.groupId != null) continue;
+    final fromId = resolve(fromHint);
+    final toId = resolve(toHint);
+    if (fromId == toId) continue;
+    final String counterpartId;
+    if (txn.accountId == fromId) {
+      counterpartId = toId;
+    } else if (txn.accountId == toId) {
+      counterpartId = fromId;
+    } else {
+      // 这笔流水不在用户选的两端里，无法判断它是哪一侧。
+      continue;
+    }
+
+    final groupId = 'transferMark:${entry.key}';
+    final otherId = '$groupId:other';
+    if (deletedIds.contains(otherId)) continue;
+
+    final candidates = txns.where(
+      (item) =>
+          item.id != txn.id &&
+          item.accountId == counterpartId &&
+          item.direction != txn.direction &&
+          item.amountCents == txn.amountCents &&
+          item.isEffective &&
+          !deletedIds.contains(item.id),
+    );
+    Txn? existing;
+    final key = txn.externalId;
+    if (key != null && key.isNotEmpty) {
+      existing = candidates
+          .where((item) => item.externalId == key)
+          .firstOrNull;
+    }
+    if (existing == null) {
+      final nearby = candidates
+          .where(
+            (item) =>
+                item.occurredAt.difference(txn.occurredAt).abs() <=
+                config.mergeWindow,
+          )
+          .toList()
+        ..sort(
+          (a, b) => a.occurredAt
+              .difference(txn.occurredAt)
+              .abs()
+              .compareTo(b.occurredAt.difference(txn.occurredAt).abs()),
+        );
+      existing = nearby.firstOrNull;
+    }
+
+    if (existing != null) {
+      if (existing.groupId != null) continue;
+      final lockedFlow = corrections[existing.id]?['flow'];
+      if (lockedFlow != null && lockedFlow != FlowKind.transfer.name) {
+        continue;
+      }
+      final existingIndex = txns.indexWhere((item) => item.id == existing!.id);
+      txns[txnIndex] = txn.copyWith(
+        groupId: groupId,
+        flow: FlowKind.transfer,
+      );
+      txns[existingIndex] = existing.copyWith(
+        groupId: groupId,
+        flow: FlowKind.transfer,
+      );
+      groups.add(
+        TransferGroup(
+          id: groupId,
+          txnIds: [txn.id, existing.id],
+          confidence: 1,
+        ),
+      );
+      continue;
+    }
+
+    final counterpartHint = counterpartId.replaceFirst('acct:', '');
+    accounts.putIfAbsent(
+      counterpartId,
+      () => Account(
+        id: counterpartId,
+        displayName: counterpartHint,
+        type: accountTypeOf(counterpartHint),
+        claimed: false,
+        openingBalanceCents: 0,
+        countsAsAsset: false,
+      ),
+    );
+
+    final mirror = withCorrections(
+      Txn(
+        id: otherId,
+        accountId: counterpartId,
+        occurredAt: txn.occurredAt,
+        amountCents: txn.amountCents,
+        direction: txn.direction == Direction.outflow
+            ? Direction.inflow
+            : Direction.outflow,
+        counterparty: accounts[txn.accountId]?.displayName ?? '',
+        description: txn.description,
+        externalId: txn.externalId,
+        status: txn.status,
+        flow: FlowKind.transfer,
+        sources: txn.sources,
+        platforms: txn.platforms,
+        groupId: groupId,
+        rawId: txn.rawId,
+        rowIndex: txn.rowIndex,
+        layer: PaymentLayer.leg,
+        matchTime: txn.matchTime,
+        parentExternalId: txn.parentExternalId,
+        channel: txn.channel,
+      ),
+    );
+
+    txns[txnIndex] = txn.copyWith(groupId: groupId, flow: FlowKind.transfer);
+    txns.add(mirror);
+    groups.add(
+      TransferGroup(id: groupId, txnIds: [txn.id, otherId], confidence: 1),
+    );
+  }
+
   txns.sort((a, b) {
     final byTime = a.occurredAt.compareTo(b.occurredAt);
     return byTime != 0 ? byTime : a.id.compareTo(b.id);

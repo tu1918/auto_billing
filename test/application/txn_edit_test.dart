@@ -398,6 +398,16 @@ void main() {
       session.view.txns.firstWhere((item) => item.id == txn.id).flow,
       FlowKind.transfer,
     );
+    final mirror = session.view.txns.singleWhere(
+      (item) =>
+          item.accountId == 'acct:银行卡' && item.flow == FlowKind.transfer,
+    );
+    expect(mirror.direction, Direction.inflow);
+    expect(mirror.amountCents, 1200);
+    expect(
+      session.view.groups.single.txnIds,
+      containsAll([txn.id, mirror.id]),
+    );
     // 另一笔「通勤」500 元仍是支出，只有被改的 1200 元退出收支。
     expect(session.view.expenseCents(DateTime(2026, 11)), 500);
     expect(session.view.borrows.single.amountCents, 1200);

@@ -628,7 +628,8 @@ final class TransferAdded extends Op {
 }
 
 /// 用户把已有的某一笔流水标成资金转移。这笔流水本身就是转移的一侧，
-/// 另一侧与是否要补回由用户指定；派生层不再额外生成流水腿。
+/// 另一侧与是否要补回由用户指定；派生层在对侧没有真实流水时补一条
+/// 同组镜像腿，并保留原流水的单号等信息。
 final class TxnTransferMarked extends Op {
   const TxnTransferMarked({
     required super.id,

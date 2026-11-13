@@ -433,16 +433,21 @@ void main() {
     expect(view.borrowedOutstandingCents, 50000);
   });
 
-  test('M-15 现有流水标成资金转移并补回，不新增流水，只留欠条', () {
+  test('M-15 现有流水标成资金转移并补回，对侧补镜像腿并留欠条', () {
     final view = derive(
       fold([
         parsed('r1', [
-          draft(at: DateTime(2026, 11, 9, 10), amount: 1200, description: '午饭'),
+          draft(
+            at: DateTime(2026, 11, 9, 10),
+            amount: 1200,
+            description: '午饭',
+            externalId: 'ORDER-1',
+          ),
         ]),
         AccountClaimed(
           id: 'c1',
           deviceId: 'dev',
-          recordedAt: now,
+          recordedAt: DateTime(2026, 11, 8),
           accountId: 'acct:银行卡',
           name: '招商银行储蓄卡',
           type: AccountType.bankCard,
@@ -468,16 +473,78 @@ void main() {
       ]),
     );
 
-    expect(view.txns, hasLength(1));
-    expect(view.txns.single.flow, FlowKind.transfer);
+    expect(view.txns, hasLength(2));
+    final marked = view.txns.singleWhere(
+      (txn) => txn.id == 'txn:r1:1',
+    );
+    expect(marked.flow, FlowKind.transfer);
+    final mirror = view.txns.singleWhere((txn) => txn.id != marked.id);
+    expect(mirror.accountId, 'acct:银行卡');
+    expect(mirror.direction, Direction.inflow);
+    expect(mirror.amountCents, 1200);
+    expect(mirror.flow, FlowKind.transfer);
+    expect(mirror.externalId, 'ORDER-1');
+    expect(mirror.description, '午饭');
+    expect(mirror.sources, {TxnSource.csv});
+    expect(mirror.groupId, marked.groupId);
+    expect(view.groups.single.txnIds, containsAll([marked.id, mirror.id]));
     expect(view.expenseCents(DateTime(2026, 11)), 0);
     expect(view.balancesCents['acct:零钱'], -1200);
+    expect(view.balancesCents['acct:银行卡'], 1200);
     final borrow = view.borrows.single;
     expect(borrow.amountCents, 1200);
     expect(borrow.dueAt, isNull);
     expect(borrow.reason, '资金转移');
     expect(view.borrowPositionsCents['acct:零钱'], 1200);
     expect(view.borrowPositionsCents['acct:银行卡'], -1200);
+  });
+
+  test('M-15b 对侧已有真实流水时直接成组，不再补镜像腿', () {
+    final view = derive(
+      fold([
+        parsed('r1', [
+          draft(
+            at: DateTime(2026, 11, 9, 10),
+            amount: 1200,
+            description: '午饭',
+          ),
+          draft(
+            at: DateTime(2026, 11, 9, 10),
+            amount: 1200,
+            direction: Direction.inflow,
+            account: '银行卡',
+            description: '午饭',
+            row: 2,
+          ),
+        ]),
+        FieldLocked(
+          id: 'lock1',
+          deviceId: 'dev',
+          recordedAt: now,
+          txnId: 'txn:r1:1',
+          field: 'flow',
+          value: FlowKind.transfer.name,
+        ),
+        TxnTransferMarked(
+          id: 'mark1',
+          deviceId: 'dev',
+          recordedAt: now,
+          txnId: 'txn:r1:1',
+          fromAccountId: 'acct:零钱',
+          toAccountId: 'acct:银行卡',
+          needsRepay: false,
+        ),
+      ]),
+    );
+
+    expect(view.txns, hasLength(2));
+    final marked = view.txns.singleWhere((txn) => txn.id == 'txn:r1:1');
+    final other = view.txns.singleWhere((txn) => txn.id == 'txn:r1:2');
+    expect(other.flow, FlowKind.transfer);
+    expect(other.groupId, marked.groupId);
+    expect(view.groups.single.txnIds, containsAll([marked.id, other.id]));
+    expect(view.balancesCents['acct:零钱'], -1200);
+    expect(view.balancesCents['acct:银行卡'], 1200);
   });
 
   test('M-16 补回设置以最后一次标记为准', () {

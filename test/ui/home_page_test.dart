@@ -449,7 +449,13 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, '保存'));
     await tester.pumpAndSettle();
 
-    expect(session.view.txns.single.flow, FlowKind.transfer);
+    expect(
+      session.view.txns
+          .firstWhere((txn) => txn.id == 'txn:r1:1')
+          .flow,
+      FlowKind.transfer,
+    );
+    expect(session.view.groups, hasLength(1));
     expect(session.view.borrows.single.amountCents, 20000);
     expect(session.view.borrowPositionsCents['acct:招商银行储蓄卡'], 20000);
     expect(session.view.borrowPositionsCents['acct:零钱'], -20000);

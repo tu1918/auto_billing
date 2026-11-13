@@ -6,7 +6,8 @@ import '../session/ledger_session.dart';
 /// 派生层最后应用，所以能推翻自动分类与自动配对给出的结果。
 ///
 /// 改成资金转移时还可以指定转出 / 转入账户与是否补回：这笔流水本身
-/// 就是转移的一侧，补回义务由 `TxnTransferMarked` 记录，不再新增流水腿。
+/// 就是转移的一侧，补回义务由 `TxnTransferMarked` 记录；对侧流水由派生层
+/// 补齐，并保留原流水的单号等信息供后续导入去重。
 final class EditTxnUseCase {
   const EditTxnUseCase({required this.session});
 
