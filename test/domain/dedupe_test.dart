@@ -197,7 +197,7 @@ void main() {
         txn(
           id: 'notify-1',
           amount: 1200,
-          at: t0.add(const Duration(minutes: 1)),
+          at: t0.add(const Duration(milliseconds: 500)),
           source: TxnSource.notify,
           counterparty: '咖啡店',
         ),
@@ -237,6 +237,52 @@ void main() {
     ]);
     expect(outcome.txns, hasLength(1));
     expect(outcome.pending, isEmpty);
+  });
+
+  test('U-29 显式交易时间相差超过一秒不合并', () {
+    final outcome = mergeTxns(
+      [
+        txn(
+          id: 'p1',
+          amount: 1200,
+          at: t0,
+          source: TxnSource.page,
+          counterparty: '便利店',
+        ),
+        txn(
+          id: 'p2',
+          amount: 1200,
+          at: t0.add(const Duration(minutes: 5)),
+          source: TxnSource.page,
+          counterparty: '便利店',
+        ),
+      ],
+      provenance: const {
+        'p1': DraftProvenance(timeExplicit: true, counterpartyExplicit: true),
+        'p2': DraftProvenance(timeExplicit: true, counterpartyExplicit: true),
+      },
+    );
+    expect(outcome.txns, hasLength(2));
+    expect(outcome.pending, isEmpty);
+  });
+
+  test('U-30 显式交易时间相差一秒内合并', () {
+    final outcome = mergeTxns(
+      [
+        txn(id: 'p1', amount: 1200, at: t0, source: TxnSource.page),
+        txn(
+          id: 'n1',
+          amount: 1200,
+          at: t0.add(const Duration(milliseconds: 500)),
+          source: TxnSource.notify,
+        ),
+      ],
+      provenance: const {
+        'p1': DraftProvenance(timeExplicit: true),
+        'n1': DraftProvenance(timeExplicit: true),
+      },
+    );
+    expect(outcome.txns, hasLength(1));
   });
 
   test('U-25 来源顺序不影响结果', () {

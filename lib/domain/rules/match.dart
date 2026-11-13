@@ -32,7 +32,15 @@ int _byTimeThenId(Txn a, Txn b) {
 /// 一次却被读了两遍（结果页被重复读取、无障碍服务重绑后重新上报），
 /// 按合并处理。只有没有共享单号的组里同一来源出现两次，才说明是两笔
 /// 真实的同额交易，标为 [TxnGroup.ambiguous]，不能自动合并。
-List<TxnGroup> groupTxns(List<Txn> txns, {required Duration window}) {
+/// 两边都带显式交易时间时，同一笔的差距通常不超过一秒；超过就是两笔。
+/// 通知只有到达时间、没有交易时间，不参与这个紧键，仍走宽窗口。
+const _explicitTimeTolerance = Duration(seconds: 1);
+
+List<TxnGroup> groupTxns(
+  List<Txn> txns, {
+  required Duration window,
+  Set<String> explicitTimeIds = const {},
+}) {
   final ordered = [...txns]..sort(_byTimeThenId);
 
   final buckets = <_Bucket>[];
@@ -42,7 +50,7 @@ List<TxnGroup> groupTxns(List<Txn> txns, {required Duration window}) {
     final key = txn.externalId;
     var target = key == null || key.isEmpty ? null : byKey[key];
     if (target == null) {
-      target = _firstMatch(buckets, txn, window);
+      target = _firstMatch(buckets, txn, window, explicitTimeIds);
       if (target == null) {
         final created = _Bucket();
         buckets.add(created);
@@ -81,14 +89,26 @@ final class _Bucket {
   Txn get anchor => members.first;
 }
 
-_Bucket? _firstMatch(List<_Bucket> buckets, Txn txn, Duration window) {
+_Bucket? _firstMatch(
+  List<_Bucket> buckets,
+  Txn txn,
+  Duration window,
+  Set<String> explicitTimeIds,
+) {
   final keyed = txn.externalId?.isNotEmpty ?? false;
+  final txnExplicit = explicitTimeIds.contains(txn.id);
   for (final bucket in buckets) {
     final anchor = bucket.anchor;
     if (txn.accountId != anchor.accountId) continue;
     if (txn.amountCents != anchor.amountCents) continue;
     if (txn.direction != anchor.direction) continue;
-    if (txn.occurredAt.difference(anchor.occurredAt).abs() > window) continue;
+    final delta = txn.occurredAt.difference(anchor.occurredAt).abs();
+    final anchorExplicit = explicitTimeIds.contains(anchor.id);
+    if (txnExplicit && anchorExplicit) {
+      if (delta > _explicitTimeTolerance) continue;
+    } else if (delta > window) {
+      continue;
+    }
     if (keyed && bucket.keys.isNotEmpty && !_isBillDetailPair(txn, bucket)) {
       continue;
     }

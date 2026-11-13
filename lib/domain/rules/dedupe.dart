@@ -74,7 +74,14 @@ MergeOutcome mergeTxns(
       if (decision.keepTxnId?.trim().isEmpty ?? true) decision,
   ];
 
-  for (final group in groupTxns(txns, window: config.mergeWindow)) {
+  for (final group in groupTxns(
+    txns,
+    window: config.mergeWindow,
+    explicitTimeIds: {
+      for (final entry in provenance.entries)
+        if (entry.value.timeExplicit) entry.key,
+    },
+  )) {
     final decision = _decisionFor(group.members, autoDecisions);
     if (decision != null && !decision.merged) {
       kept.addAll(group.members);
