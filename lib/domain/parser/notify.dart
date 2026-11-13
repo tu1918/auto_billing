@@ -1,9 +1,10 @@
 import '../../core/money.dart';
 import '../model/draft.dart';
+import 'alipay_balance_recharge.dart';
 import 'alipay_payment_method.dart';
 import 'csv_result.dart';
 
-const notifyParserVersion = 3;
+const notifyParserVersion = 4;
 
 /// 通知里的写法比账单随意：全角￥、人民币/RMB，以及「支出47.40元」这类
 /// 动词直接带金额。有货币标记时只认货币金额，没有时才退回裸数字。
@@ -133,7 +134,10 @@ CsvParseResult parseNotify(
 
   final actionText = text.replaceAll(_peer, ' ').replaceAll(_payMethod, ' ');
   final isRefund = _refundWords.any(actionText.contains);
-  final isInflow = _inflowWords.any(actionText.contains);
+  final balanceRecharge =
+      kind == CaptureKind.alipayNotify &&
+      isAlipayBalanceRecharge(actionText);
+  final isInflow = balanceRecharge || _inflowWords.any(actionText.contains);
   final isOutflow = _outflowWords.any(actionText.contains);
   final titleSaysPayment = _titleIsPayment(kind, _titleOf(text));
 
@@ -152,7 +156,10 @@ CsvParseResult parseNotify(
   final method = _payMethod.firstMatch(text)?.group(1);
   final peer = _peer.firstMatch(text)?.group(1);
   final fallback = kind == CaptureKind.wechatNotify ? '微信零钱' : '支付宝余额';
-  final accountHint = method == null
+  // 充值的付款方式只是出资来源，入账目标是支付宝余额。
+  final accountHint = balanceRecharge
+      ? fallback
+      : method == null
       ? fallback
       : kind == CaptureKind.alipayNotify
       ? (alipayFundingAccountOf(method) ?? fallback)
@@ -169,7 +176,7 @@ CsvParseResult parseNotify(
         description: kind == CaptureKind.wechatNotify ? '微信支付通知' : '支付宝通知',
         externalId: null,
         status: TxnStatus.ok,
-        flowHint: FlowHint.none,
+        flowHint: balanceRecharge ? FlowHint.transfer : FlowHint.none,
         rowIndex: 0,
         // 通知不带时间，只有采集时刻；对方字段有原文时才算显式。
         timeExplicit: false,

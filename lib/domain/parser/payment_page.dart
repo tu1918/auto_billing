@@ -1,10 +1,11 @@
 import '../../core/money.dart';
 import '../model/draft.dart';
 import '../model/page_text.dart';
+import 'alipay_balance_recharge.dart';
 import 'alipay_payment_method.dart';
 import 'csv_result.dart';
 
-const paymentPageParserVersion = 5;
+const paymentPageParserVersion = 6;
 
 const _wechatPackage = 'com.tencent.mm';
 const _alipayPackage = 'com.eg.android.AlipayGphone';
@@ -22,6 +23,7 @@ const _successWords = [
   '支付完成',
   '付款完成',
   '已付款',
+  '充值成功',
 ];
 
 /// 支付页、密码页、历史账单页都会出现金额，只有结果页才允许记账。
@@ -516,7 +518,10 @@ CsvParseResult parsePaymentPage(
     return _issue('金额', shown);
   }
 
-  final inflow = lines.any((line) => _inflowWords.any(line.contains));
+  final balanceRecharge =
+      isAlipay && isAlipayBalanceRecharge(lines.join(' '));
+  final inflow =
+      balanceRecharge || lines.any((line) => _inflowWords.any(line.contains));
   final explicitTime = _explicitTimeOf(lines, recordedAt);
   final counterparty = _counterpartyOf(lines, inflow: inflow);
   final orderId = (_explicitOrderIdOf(lines) ?? page.orderId)?.trim();
@@ -525,7 +530,10 @@ CsvParseResult parsePaymentPage(
   // 账户只取第一段，避免同一种支付方式被拆成两个账户。
   final methodToken = method?.split(RegExp(r'\s+')).first.trim();
   final fallback = isWechat ? '零钱' : '支付宝余额';
-  final accountHint = methodToken == null || methodToken.isEmpty
+  // 充值的付款方式只是出资来源，入账目标是支付宝余额。
+  final accountHint = balanceRecharge
+      ? fallback
+      : methodToken == null || methodToken.isEmpty
       ? fallback
       : isAlipay
       ? (alipayFundingAccountOf(methodToken) ?? fallback)
@@ -546,7 +554,9 @@ CsvParseResult parsePaymentPage(
         description: isWechat ? '微信支付页面' : '支付宝页面',
         externalId: orderId == null || orderId.isEmpty ? null : orderId,
         status: TxnStatus.ok,
-        flowHint: withdrawal ? FlowHint.transfer : FlowHint.none,
+        flowHint: balanceRecharge || withdrawal
+            ? FlowHint.transfer
+            : FlowHint.none,
         rowIndex: 0,
         timeExplicit: explicitTime != null,
         counterpartyExplicit: counterparty.isNotEmpty,

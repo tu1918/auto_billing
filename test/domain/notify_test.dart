@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flowledger/domain/derive.dart';
 import 'package:flowledger/domain/model/draft.dart';
+import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/parser/notify.dart';
 
 final recordedAt = DateTime(2026, 11, 5, 12, 1);
@@ -148,5 +150,33 @@ void main() {
       recordedAt: recordedAt,
     );
     expect(result.drafts.single.accountHint, '账户余额');
+  });
+
+  test('N-14 支付宝余额充值是入账的资金转移，不计入支出', () {
+    final result = parseNotify(
+      CaptureKind.alipayNotify,
+      '支付宝\n充值成功5.00元 付款方式 工商银行储蓄卡(5590)',
+      recordedAt: recordedAt,
+    );
+
+    final draft = result.drafts.single;
+    expect(draft.amountCents, 500);
+    expect(draft.direction, Direction.inflow);
+    expect(draft.accountHint, '支付宝余额');
+    expect(draft.flowHint, FlowHint.transfer);
+    expect(flowKindOf(draft), FlowKind.transfer);
+  });
+
+  test('N-15 话费充值仍然是支出，不当作账户间转移', () {
+    final result = parseNotify(
+      CaptureKind.alipayNotify,
+      '支付宝\n话费充值成功50.00元',
+      recordedAt: recordedAt,
+    );
+
+    final draft = result.drafts.single;
+    expect(draft.direction, Direction.outflow);
+    expect(draft.flowHint, FlowHint.none);
+    expect(flowKindOf(draft), FlowKind.expense);
   });
 }

@@ -647,4 +647,27 @@ void main() {
 
     expect(result.drafts.single.accountHint, '账户余额');
   });
+
+  test('P-27 支付宝余额充值结果页是入账的资金转移，付款卡不算入账账户', () {
+    final result = parsePaymentPage(
+      const PaymentPageText(
+        packageName: 'com.eg.android.AlipayGphone',
+        activity: 'com.alipay.android.msp.ui.views.MspContainerActivity',
+        lines: [
+          '充值成功',
+          '¥5.00',
+          '付款方式',
+          '工商银行储蓄卡(5590)',
+        ],
+      ),
+      recordedAt: t0,
+    );
+
+    final draft = result.drafts.single;
+    expect(draft.amountCents, 500);
+    expect(draft.direction, Direction.inflow);
+    expect(draft.accountHint, '支付宝余额');
+    expect(draft.flowHint, FlowHint.transfer);
+    expect(flowKindOf(draft), FlowKind.transfer);
+  });
 }
