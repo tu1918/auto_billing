@@ -802,6 +802,56 @@ void main() {
     expect(find.textContaining('转入'), findsOneWidget);
   });
 
+  testWidgets('资金转移在两端分别显示支出与收入', (tester) async {
+    await pumpTxns(tester, transferGroupView());
+
+    // 行内有正负号，但当日收支合计不计资金转移。
+    expect(find.text('收入 ¥ 50.00'), findsNothing);
+    expect(find.text('支出 ¥ 50.00'), findsNothing);
+    expect(find.text('无收支，仅转账、理财或校准'), findsOneWidget);
+
+    await tester.tap(find.text('零钱 → 支付宝余额'));
+    await tester.pumpAndSettle();
+
+    // 每行以这笔流水自己的账户为标题，符号才不会被读成对方的收支。
+    expect(find.textContaining('转给 支付宝余额'), findsOneWidget);
+    expect(find.textContaining('来自 零钱'), findsOneWidget);
+    expect(find.text('-¥ 50.00'), findsOneWidget);
+    expect(find.text('+¥ 50.00'), findsOneWidget);
+    expect(find.textContaining('资金转移（支出）'), findsOneWidget);
+    expect(find.textContaining('资金转移（收入）'), findsOneWidget);
+    // 转出端排在转入端前面，与折叠行「零钱 → 支付宝余额」一致。
+    expect(
+      tester.getTopLeft(find.text('零钱')).dy,
+      lessThan(tester.getTopLeft(find.text('支付宝余额')).dy),
+    );
+  });
+
+  testWidgets('账户详情里资金转移计入这个账户自己的当日收支', (tester) async {
+    final view = transferGroupView();
+    final txns = view.txns
+        .where((txn) => txn.accountId == 'acct:零钱')
+        .toList();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TxnDaySection(
+            day: DateTime(2026, 11, 9),
+            txns: txns,
+            accountNames: const {},
+            showAccountName: false,
+            includeTransfersInTotals: true,
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('支出 ¥ 50.00'), findsOneWidget);
+    expect(find.text('收入 ¥ 50.00'), findsNothing);
+    expect(find.text('-¥ 50.00'), findsOneWidget);
+  });
+
   testWidgets('过路转账折叠成一组，标题显示真正的两端，展开保留四条腿', (tester) async {
     final view = chainedTransferView();
     expect(view.groups, hasLength(1));

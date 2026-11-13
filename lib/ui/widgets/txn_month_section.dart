@@ -9,15 +9,21 @@ typedef TxnMonth = ({DateTime month, List<Txn> txns, List<TxnDay> days});
 
 typedef TxnTotals = ({int income, int expense});
 
-/// 有效流水的收入与支出合计；转账、理财申赎与校准不计入。
-TxnTotals txnTotals(Iterable<Txn> txns) {
+/// 有效流水的收入与支出合计。资金转移只在行内显示正负号，不计入账本
+/// 合计；[includeTransfers] 为 true 时按方向计入账户自己的收支合计。
+TxnTotals txnTotals(Iterable<Txn> txns, {bool includeTransfers = false}) {
   var income = 0;
   var expense = 0;
   for (final txn in txns) {
-    if (!txn.isEffective) continue;
-    if (txn.flow == FlowKind.income || txn.flow == FlowKind.yieldIncome) {
+    final isIncome = includeTransfers
+        ? txn.countsAsAccountIncome
+        : txn.countsAsIncome;
+    final isExpense = includeTransfers
+        ? txn.countsAsAccountExpense
+        : txn.countsAsExpense;
+    if (isIncome) {
       income += txn.amountCents;
-    } else if (txn.flow == FlowKind.expense) {
+    } else if (isExpense) {
       expense += txn.amountCents;
     }
   }

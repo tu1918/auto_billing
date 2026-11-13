@@ -42,6 +42,7 @@ class TxnDaySection extends StatefulWidget {
     required this.txns,
     required this.accountNames,
     this.showAccountName = true,
+    this.includeTransfersInTotals = false,
     this.mergeGroups = const {},
     this.pathGroups = const {},
     this.transferGroups = const {},
@@ -58,6 +59,9 @@ class TxnDaySection extends StatefulWidget {
 
   /// 账户详情页里所有流水都属于同一个账户，不再重复显示账户名。
   final bool showAccountName;
+
+  /// 账户详情页里资金转移计入这个账户自己的收支合计；账本合计不计。
+  final bool includeTransfersInTotals;
 
   /// 每个候选流水 id → 整组候选（含自己）。空表示没有疑似同一笔。
   final Map<String, List<Txn>> mergeGroups;
@@ -95,13 +99,17 @@ class _TxnDaySectionState extends State<TxnDaySection> {
     final txns = widget.txns;
     final income = txns
         .where(
-          (txn) =>
-              txn.isEffective &&
-              (txn.flow == FlowKind.income || txn.flow == FlowKind.yieldIncome),
+          (txn) => widget.includeTransfersInTotals
+              ? txn.countsAsAccountIncome
+              : txn.countsAsIncome,
         )
         .fold(0, (sum, txn) => sum + txn.amountCents);
     final expense = txns
-        .where((txn) => txn.isEffective && txn.flow == FlowKind.expense)
+        .where(
+          (txn) => widget.includeTransfersInTotals
+              ? txn.countsAsAccountExpense
+              : txn.countsAsExpense,
+        )
         .fold(0, (sum, txn) => sum + txn.amountCents);
 
     return Column(
@@ -222,7 +230,7 @@ class _DayHeader extends StatelessWidget {
             if (income > 0 && expense > 0) const SizedBox(width: 8),
             if (expense > 0) Text('支出 ¥ ${Money(expense)}', style: totalStyle),
             if (income == 0 && expense == 0)
-              Text('无收支，仅转账或校准', style: totalStyle),
+              Text('无收支，仅转账、理财或校准', style: totalStyle),
             const SizedBox(width: 2),
             Icon(
               expanded ? Icons.expand_less : Icons.expand_more,
@@ -363,6 +371,26 @@ class _TransferGroupTileState extends State<_TransferGroupTile> {
       ? null
       : widget.accountNames[accountId] ?? accountId.replaceFirst('acct:', '');
 
+  /// 展开时按「转出端 → 中间腿 → 转入端」排列，与折叠行标题的方向一致。
+  List<Txn> get _orderedMembers {
+    final fromId = widget.group.fromAccountId;
+    final toId = widget.group.toAccountId;
+    int rank(Txn txn) {
+      if (txn.accountId == fromId && txn.direction == Direction.outflow) {
+        return 0;
+      }
+      if (txn.accountId == toId && txn.direction == Direction.inflow) {
+        return 2;
+      }
+      return 1;
+    }
+
+    return [...widget.members]..sort((a, b) {
+      final byRank = rank(a).compareTo(rank(b));
+      return byRank != 0 ? byRank : a.occurredAt.compareTo(b.occurredAt);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -449,7 +477,7 @@ class _TransferGroupTileState extends State<_TransferGroupTile> {
           ),
         ),
         if (_expanded)
-          for (final member in members)
+          for (final member in _orderedMembers)
             _TxnTile(
               txn: member,
               accountName: widget.showAccountName
@@ -495,20 +523,36 @@ class _TxnTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final title = txn.counterparty.trim().isNotEmpty
-        ? txn.counterparty
-        : txn.description.trim().isNotEmpty
-        ? txn.description
+    final counterparty = txn.counterparty.trim();
+    final description = txn.description.trim();
+
+    /// 混合列表里，资金转移端点腿的金额符号属于这笔流水自己的账户。
+    /// 用账户名当标题、把对方写进副标题，避免读成「对方账户的收入 / 支出」。
+    final subject = txn.statFlow == null ? null : accountName?.trim();
+    final title = subject != null && subject.isNotEmpty
+        ? subject
+        : counterparty.isNotEmpty
+        ? counterparty
+        : description.isNotEmpty
+        ? description
         : '无对方信息';
 
     final flow = _flowLabel(txn);
     final sources = sourcesLabel(txn.sources);
     final details = [
       _timeLabel(txn.occurredAt),
-      if (txn.counterparty.trim().isNotEmpty &&
-          txn.description.trim().isNotEmpty)
-        txn.description,
-      ?accountName,
+      if (subject != null && subject.isNotEmpty)
+        '${txn.direction == Direction.inflow ? '来自' : '转给'} '
+            '${counterparty.isEmpty ? '未提供' : counterparty}'
+      else ...[
+        if (counterparty.isNotEmpty && description.isNotEmpty) description,
+        ?accountName,
+      ],
+      if (subject != null &&
+          subject.isNotEmpty &&
+          description.isNotEmpty &&
+          description != '资金转移')
+        description,
       ?flow,
       if (sources.isNotEmpty) sources,
       if (txn.isRefunded) '已退款',
@@ -747,8 +791,14 @@ String _timeLabel(DateTime at) {
 
 String txnAmountText(Txn txn) {
   final amount = Money(txn.amountCents);
-  if (txn.flow == FlowKind.transfer ||
-      txn.flow == FlowKind.investmentIn ||
+  if (txn.flow == FlowKind.transfer) {
+    return switch (txn.statFlow) {
+      FlowKind.income => '+¥ $amount',
+      FlowKind.expense => '-¥ $amount',
+      _ => '¥ $amount',
+    };
+  }
+  if (txn.flow == FlowKind.investmentIn ||
       txn.flow == FlowKind.investmentOut ||
       txn.flow == FlowKind.adjustment ||
       txn.flow == FlowKind.excluded) {
@@ -759,11 +809,17 @@ String txnAmountText(Txn txn) {
 
 Color? txnAmountColor(Txn txn, ColorScheme colors) {
   if (!txn.isEffective) return colors.onSurfaceVariant;
+  if (txn.flow == FlowKind.transfer) {
+    return switch (txn.statFlow) {
+      FlowKind.income => colors.primary,
+      FlowKind.expense => null,
+      _ => colors.onSurfaceVariant,
+    };
+  }
   if (txn.flow == FlowKind.income || txn.flow == FlowKind.yieldIncome) {
     return colors.primary;
   }
-  if (txn.flow == FlowKind.transfer ||
-      txn.flow == FlowKind.investmentIn ||
+  if (txn.flow == FlowKind.investmentIn ||
       txn.flow == FlowKind.investmentOut ||
       txn.flow == FlowKind.adjustment ||
       txn.flow == FlowKind.excluded) {
@@ -794,7 +850,11 @@ Color txnPlatformColor(TxnPlatform platform, ColorScheme colors) =>
     };
 
 String? _flowLabel(Txn txn) => switch (txn.flow) {
-  FlowKind.transfer => '资金转移',
+  FlowKind.transfer => switch (txn.statFlow) {
+    FlowKind.expense => '资金转移（支出）',
+    FlowKind.income => '资金转移（收入）',
+    _ => '资金转移',
+  },
   FlowKind.investmentIn => '理财赎回',
   FlowKind.investmentOut => '理财申购',
   FlowKind.yieldIncome => '收益',

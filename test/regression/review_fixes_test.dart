@@ -246,6 +246,7 @@ void main() {
     final view = derive(evidence);
     expect(view.groups, hasLength(1));
     expect(view.expenseCents(DateTime(2026, 11)), 0);
+    expect(view.incomeCents(DateTime(2026, 11)), 0);
   });
 
   test('I8c 解析问题进入待处理', () {

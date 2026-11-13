@@ -152,9 +152,18 @@ void main() {
       );
       expect(source.counterparty, '支付宝小荷包(小猫基金)');
       expect(target.counterparty, '支付宝小荷包(生活费)');
+      expect(source.statFlow, FlowKind.expense);
+      expect(target.statFlow, FlowKind.income);
+      // 经过支付宝余额的两条腿是路径证据，不作为收支两端。
+      for (final wallet in view.txns.where(
+        (item) => item.accountId == 'acct:支付宝余额',
+      )) {
+        expect(wallet.statFlow, isNull);
+      }
       expect(view.balancesCents['acct:支付宝余额'], 0);
       expect(view.balancesCents['acct:支付宝小荷包(生活费)'], -20000);
       expect(view.balancesCents['acct:支付宝小荷包(小猫基金)'], 20000);
+      // 两端只决定行内正负号与颜色，仍不计入收支合计。
       expect(view.expenseCents(t0), 0);
       expect(view.incomeCents(t0), 0);
     });

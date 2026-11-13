@@ -363,7 +363,7 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
               ),
               const SizedBox(height: 4),
               Text(
-                '${_flowLabel(_txn.flow)} · ${_statusLabel(_txn.status)}',
+                '${_txnFlowLabel(_txn)} · ${_statusLabel(_txn.status)}',
                 style: theme.textTheme.bodySmall,
               ),
               const Divider(height: 32),
@@ -376,7 +376,7 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
               ),
               _EditableDetailRow(
                 label: '收支',
-                value: _flowLabel(_txn.flow),
+                value: _txnFlowLabel(_txn),
                 onTap: _actions == null ? null : _pickFlow,
                 editKey: const ValueKey('txn-edit-flow'),
               ),
@@ -742,6 +742,16 @@ String _flowLabel(FlowKind flow) => switch (flow) {
   FlowKind.yieldIncome => '收益',
   FlowKind.adjustment => '余额校准',
   FlowKind.excluded => '不计入',
+};
+
+/// 资金转移的两端分别记支出与收入；中间过路腿只写「资金转移」。
+String _txnFlowLabel(Txn txn) => switch (txn.flow) {
+  FlowKind.transfer => switch (txn.statFlow) {
+    FlowKind.expense => '资金转移（支出）',
+    FlowKind.income => '资金转移（收入）',
+    _ => '资金转移',
+  },
+  _ => _flowLabel(txn.flow),
 };
 
 String _statusLabel(TxnStatus status) => switch (status) {

@@ -219,7 +219,7 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
                     'txn-month-header-${month.month.year}-${month.month.month}',
                   ),
                   month: month.month,
-                  totals: txnTotals(month.txns),
+                  totals: txnTotals(month.txns, includeTransfers: true),
                   dayCount: month.days.length,
                   txnCount: month.txns.length,
                   expanded: !_collapsedMonths.contains(month.month),
@@ -238,6 +238,7 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
                     txns: entry.txns,
                     accountNames: accountNames,
                     showAccountName: false,
+                    includeTransfersInTotals: true,
                     onTxnTap: _openTxnDetail,
                   );
                 },

@@ -498,6 +498,7 @@ LedgerView derive(
       matchTime: txn.matchTime,
       parentExternalId: txn.parentExternalId,
       channel: txn.channel,
+      statFlow: txn.statFlow,
     );
   }
 
@@ -833,19 +834,30 @@ LedgerView derive(
       (item) => item.id == entry.key && item.flow == FlowKind.transfer,
     );
     if (txnIndex < 0) continue;
-    final txn = txns[txnIndex];
+    var txn = txns[txnIndex];
     if (txn.groupId != null) continue;
     final fromId = resolve(fromHint);
     final toId = resolve(toHint);
     if (fromId == toId) continue;
     final String counterpartId;
+    final Direction sideDirection;
     if (txn.accountId == fromId) {
       counterpartId = toId;
+      sideDirection = Direction.outflow;
     } else if (txn.accountId == toId) {
       counterpartId = fromId;
+      sideDirection = Direction.inflow;
     } else {
       // 这笔流水不在用户选的两端里，无法判断它是哪一侧。
       continue;
+    }
+
+    /// 用户明确指定了转出 / 转入：这笔流水在转出端必须是出账、在转入端
+    /// 必须是入账。导入时的方向与声明相反时以用户声明为准，保证两端
+    /// 一 + 一 -，余额与收支口径也一致。
+    if (txn.direction != sideDirection) {
+      txn = txn.copyWith(direction: sideDirection);
+      txns[txnIndex] = txn;
     }
 
     final groupId = 'transferMark:${entry.key}';
@@ -1021,6 +1033,25 @@ LedgerView derive(
   /// 对方回填之后字段锁最后生效：手改的对方与收支状态仍然优先。
   for (var i = 0; i < txns.length; i++) {
     txns[i] = withCorrections(txns[i]);
+  }
+
+  /// 一笔资金转移在两端分别是支出与收入：转出账户的一端显示支出，
+  /// 转入账户的一端显示收入。这里只决定行内正负号与颜色，不计入收支
+  /// 合计；串联经过的中间账户一进一出，只作路径证据。
+  for (var i = 0; i < txns.length; i++) {
+    final txn = txns[i];
+    if (txn.flow != FlowKind.transfer) continue;
+    final group = finalGroupByTxn[txn.id];
+    if (group == null) continue;
+    if (txn.accountId != group.fromAccountId &&
+        txn.accountId != group.toAccountId) {
+      continue;
+    }
+    txns[i] = txn.copyWith(
+      statFlow: txn.direction == Direction.outflow
+          ? FlowKind.expense
+          : FlowKind.income,
+    );
   }
 
   txns.sort((a, b) {

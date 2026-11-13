@@ -489,6 +489,7 @@ void main() {
     expect(mirror.groupId, marked.groupId);
     expect(view.groups.single.txnIds, containsAll([marked.id, mirror.id]));
     expect(view.expenseCents(DateTime(2026, 11)), 0);
+    expect(view.incomeCents(DateTime(2026, 11)), 0);
     expect(view.balancesCents['acct:零钱'], -1200);
     expect(view.balancesCents['acct:银行卡'], 1200);
     final borrow = view.borrows.single;
@@ -645,5 +646,61 @@ void main() {
     expect(view.txns, isEmpty);
     expect(view.groups, isEmpty);
     expect(view.borrows, isEmpty);
+  });
+
+  test('M-18 标记转账的转出 / 转入优先，流水方向按声明摆正', () {
+    final view = derive(
+      fold([
+        parsed('r1', [
+          draft(
+            at: DateTime(2026, 11, 13, 14, 3),
+            amount: 500,
+            direction: Direction.outflow,
+            account: '支付宝余额',
+            description: '支付宝通知',
+          ),
+        ]),
+        FieldLocked(
+          id: 'lock1',
+          deviceId: 'dev',
+          recordedAt: now,
+          txnId: 'txn:r1:1',
+          field: 'flow',
+          value: FlowKind.transfer.name,
+        ),
+        // 用户声明工行 → 支付宝余额；导入时支付宝这笔是出账，按声明摆正。
+        TxnTransferMarked(
+          id: 'mark1',
+          deviceId: 'dev',
+          recordedAt: now,
+          txnId: 'txn:r1:1',
+          fromAccountId: 'acct:工商银行储蓄卡(5590)',
+          toAccountId: 'acct:支付宝余额',
+        ),
+      ]),
+    );
+
+    final group = view.groups.single;
+    expect(group.fromAccountId, 'acct:工商银行储蓄卡(5590)');
+    expect(group.toAccountId, 'acct:支付宝余额');
+    final bank = view.txns.singleWhere(
+      (txn) => txn.accountId == 'acct:工商银行储蓄卡(5590)',
+    );
+    final alipay = view.txns.singleWhere(
+      (txn) => txn.accountId == 'acct:支付宝余额',
+    );
+    expect(bank.direction, Direction.outflow);
+    expect(alipay.direction, Direction.inflow);
+    expect(bank.statFlow, FlowKind.expense);
+    expect(alipay.statFlow, FlowKind.income);
+    expect(bank.countsAsExpense, isFalse);
+    expect(bank.countsAsAccountExpense, isTrue);
+    expect(alipay.countsAsIncome, isFalse);
+    expect(alipay.countsAsAccountIncome, isTrue);
+    expect(view.balancesCents['acct:工商银行储蓄卡(5590)'], -500);
+    expect(view.balancesCents['acct:支付宝余额'], 500);
+    // 行内显示为支出 / 收入，但不计入收支合计。
+    expect(view.incomeCents(DateTime(2026, 11)), 0);
+    expect(view.expenseCents(DateTime(2026, 11)), 0);
   });
 }

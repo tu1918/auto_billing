@@ -636,13 +636,10 @@ class _AssetsCard extends StatelessWidget {
           txn.occurredAt.month == now.month,
     );
     final income = monthTxns
-        .where(
-          (txn) =>
-              txn.flow == FlowKind.income || txn.flow == FlowKind.yieldIncome,
-        )
+        .where((txn) => txn.countsAsIncome)
         .fold(0, (sum, txn) => sum + txn.amountCents);
     final expense = monthTxns
-        .where((txn) => txn.flow == FlowKind.expense)
+        .where((txn) => txn.countsAsExpense)
         .fold(0, (sum, txn) => sum + txn.amountCents);
     final muted = Colors.white.withValues(alpha: 0.72);
     return Container(

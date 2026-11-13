@@ -105,7 +105,7 @@
   - `investment` 的「余额」是**现金成本口径加上已到账收益**（期初 + 转入 − 申赎转出 + 收益），不是持仓市值。界面上必须标明「截至上次校准」，市值涨跌只能靠下一次校准修正。
   - 花呗、信用卡是负债，认领后也不计入资产合计。
 - `txn`：一笔资金变动。`account_id`、`occurred_at`、`amount_cents`、`direction`、`counterparty`、`description`、`external_id`、`status`、`source`、`transfer_group_id`、`raw_event_id`、`user_locked`（是否被用户确认过）、`flow_kind`（`income / expense / transfer / investment_in / investment_out / yield / adjustment`）。
-- `transfer_group`：配对组。组内流水不计入收支统计。
+- `transfer_group`：配对组。两端在流水行显示正负号，但不计入收支统计。
 - `borrow`：临时挪用欠条，双边记。`from_account_id`（被挪用，待收回）、`to_account_id`（临时占用，待归还，挪去花了可为空）、`amount_cents`、`borrowed_at`、`due_at`、`reason`、`repaid_cents`。它不是流水，不参与余额与收支计算。
 - `import_batch`：一次 CSV 导入的元信息（来源、覆盖区间、总行数、新增/重复/冲突数、解析器版本）。
 - `raw_event`：原始通知/短信/CSV 行文本，保留原始字节与解析器版本。
@@ -159,7 +159,7 @@
 
 | 场景 | 记法 | 举例 |
 |---|---|---|
-| 自有资金在账户间挪动 | `transfer`，配对，不计收支 | 余额 → 余额宝；余额宝 → 基金申购 |
+| 自有资金在账户间挪动 | `transfer`，配对，行内显示正负号但不计收支 | 余额 → 余额宝；余额宝 → 基金申购 |
 | 理财产生的收益 | `yield`，计为收入 | 余额宝每日收益、分红到账 |
 | 赎回、取出回到银行卡 | `transfer` / `investment_out`，配对 | 基金赎回、定期到期回卡 |
 

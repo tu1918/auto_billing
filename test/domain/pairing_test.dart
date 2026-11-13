@@ -196,7 +196,7 @@ void main() {
     expect(result.groups, isEmpty);
   });
 
-  test('P-07 配对后的两条都不计入支出', () {
+  test('P-07 配对后的两条不计入当日收支', () {
     final evidence = fold([
       Parsed(
         id: 'p1',

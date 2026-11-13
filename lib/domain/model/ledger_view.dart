@@ -81,6 +81,7 @@ final class Txn {
     this.matchTime,
     this.parentExternalId,
     this.channel,
+    this.statFlow,
   });
 
   final String id;
@@ -115,6 +116,26 @@ final class Txn {
   /// 渠道标识：alipay / wechat / meituan 等。
   final String? channel;
 
+  /// 收支统计口径。为空时跟随 [flow]。资金转移的两端在派生层分别写成
+  /// 支出 / 收入，只决定流水行的正负号与颜色，不计入收入 / 支出合计。
+  final FlowKind? statFlow;
+
+  bool get countsAsIncome =>
+      isEffective &&
+      (flow == FlowKind.income || flow == FlowKind.yieldIncome);
+
+  bool get countsAsExpense => isEffective && flow == FlowKind.expense;
+
+  /// 账户视图里的收支：资金转移的端点腿按方向算作这个账户的收入 / 支出。
+  /// 账本合计（[LedgerView.incomeCents] / [LedgerView.expenseCents]）不计
+  /// 资金转移，避免自己的钱在账户间挪动时把收支撑大；串联经过的中间腿
+  /// 只是路径证据，也不计入。
+  bool get countsAsAccountIncome =>
+      countsAsIncome || (isEffective && statFlow == FlowKind.income);
+
+  bool get countsAsAccountExpense =>
+      countsAsExpense || (isEffective && statFlow == FlowKind.expense);
+
   DateTime get effectiveMatchTime => matchTime ?? occurredAt;
 
   bool get isRefunded => status == TxnStatus.refunded;
@@ -136,6 +157,7 @@ final class Txn {
     DateTime? matchTime,
     String? parentExternalId,
     String? channel,
+    FlowKind? statFlow,
   }) => Txn(
     id: id,
     accountId: accountId ?? this.accountId,
@@ -156,6 +178,7 @@ final class Txn {
     matchTime: matchTime ?? this.matchTime,
     parentExternalId: parentExternalId ?? this.parentExternalId,
     channel: channel ?? this.channel,
+    statFlow: statFlow ?? this.statFlow,
   );
 }
 
@@ -318,12 +341,7 @@ final class LedgerView {
       at.year == month.year && at.month == month.month;
 
   int incomeCents(DateTime month) => txns
-      .where(
-        (txn) =>
-            (txn.flow == FlowKind.income || txn.flow == FlowKind.yieldIncome) &&
-            txn.isEffective &&
-            _inMonth(txn.occurredAt, month),
-      )
+      .where((txn) => txn.countsAsIncome && _inMonth(txn.occurredAt, month))
       .fold(0, (sum, txn) => sum + txn.amountCents);
 
   /// 收入里由理财产生的那部分。
@@ -337,11 +355,6 @@ final class LedgerView {
       .fold(0, (sum, txn) => sum + txn.amountCents);
 
   int expenseCents(DateTime month) => txns
-      .where(
-        (txn) =>
-            txn.flow == FlowKind.expense &&
-            txn.isEffective &&
-            _inMonth(txn.occurredAt, month),
-      )
+      .where((txn) => txn.countsAsExpense && _inMonth(txn.occurredAt, month))
       .fold(0, (sum, txn) => sum + txn.amountCents);
 }

@@ -160,14 +160,10 @@ class _TxnsViewState extends State<TxnsView> {
         .toList();
 
     final income = filtered
-        .where(
-          (txn) =>
-              txn.isEffective &&
-              (txn.flow == FlowKind.income || txn.flow == FlowKind.yieldIncome),
-        )
+        .where((txn) => txn.countsAsIncome)
         .fold(0, (sum, txn) => sum + txn.amountCents);
     final expense = filtered
-        .where((txn) => txn.isEffective && txn.flow == FlowKind.expense)
+        .where((txn) => txn.countsAsExpense)
         .fold(0, (sum, txn) => sum + txn.amountCents);
 
     final accountNames = {

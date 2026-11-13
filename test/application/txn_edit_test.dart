@@ -343,6 +343,7 @@ void main() {
     expect(session.view.groups, hasLength(1));
     expect(session.view.borrows.single.outstandingCents, 2550);
     expect(session.view.expenseCents(DateTime(2026, 11)), 2550);
+    expect(session.view.incomeCents(DateTime(2026, 11)), 0);
     expect(session.view.balancesCents['acct:招商银行储蓄卡'], -2550);
     expect(session.view.balancesCents['acct:零钱'], 2550 - 2550);
   });
@@ -367,6 +368,7 @@ void main() {
     expect(session.view.txns, hasLength(2));
     expect(session.view.groups, hasLength(1));
     expect(session.view.expenseCents(DateTime(2026, 11)), 0);
+    expect(session.view.incomeCents(DateTime(2026, 11)), 0);
     expect(session.view.balancesCents['acct:招商银行储蓄卡'], -1000);
     expect(session.view.balancesCents['acct:零钱'], 1000);
   });
@@ -428,8 +430,9 @@ void main() {
     expect(mirror.direction, Direction.inflow);
     expect(mirror.amountCents, 1200);
     expect(session.view.groups.single.txnIds, containsAll([txn.id, mirror.id]));
-    // 另一笔「通勤」500 元仍是支出，只有被改的 1200 元退出收支。
+    // 另一笔「通勤」500 元仍是支出，被改的 1200 元退出收支合计。
     expect(session.view.expenseCents(DateTime(2026, 11)), 500);
+    expect(session.view.incomeCents(DateTime(2026, 11)), 0);
     expect(session.view.borrows.single.amountCents, 1200);
     expect(session.view.borrowPositionsCents['acct:零钱'], 1200);
     expect(session.view.borrowPositionsCents['acct:银行卡'], -1200);
