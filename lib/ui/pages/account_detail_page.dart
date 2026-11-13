@@ -335,7 +335,7 @@ class _BorrowCard extends StatelessWidget {
             const SizedBox(height: 4),
             if (pendingInCents > 0)
               Text(
-                '待收回 ¥ ${Money(pendingInCents)}',
+                '需要补入 ¥ ${Money(pendingInCents)}',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: colors.primary,
                   fontWeight: FontWeight.w600,
@@ -343,7 +343,7 @@ class _BorrowCard extends StatelessWidget {
               ),
             if (pendingOutCents > 0)
               Text(
-                '待归还 ¥ ${Money(pendingOutCents)}',
+                '需要补出 ¥ ${Money(pendingOutCents)}',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: colors.error,
                   fontWeight: FontWeight.w600,
@@ -362,7 +362,7 @@ class _BorrowCard extends StatelessWidget {
     final other = otherId == null ? null : accountNames[otherId];
     final title = isOut ? '借给「${other ?? '外部'}」' : '欠「${other ?? '其他账户'}」';
     final details = [
-      '到期 ${_dateText(borrow.dueAt)}',
+      if (borrow.dueAt != null) '到期 ${_dateText(borrow.dueAt!)}',
       if (borrow.reason.trim().isNotEmpty) borrow.reason,
     ];
     return ListTile(

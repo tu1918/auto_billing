@@ -52,9 +52,9 @@ String accountStatusText(Account account, {int pendingCents = 0}) {
       '校准于 ${accountDateTimeText(account.openingBalanceAt)}',
     if (account.isInvestment) '现金成本口径',
     if (pendingCents > 0)
-      '待收回 ¥ ${Money(pendingCents)}'
+      '需要补入 ¥ ${Money(pendingCents)}'
     else if (pendingCents < 0)
-      '待归还 ¥ ${Money(-pendingCents)}',
+      '需要补出 ¥ ${Money(-pendingCents)}',
   ];
   return parts.join(' · ');
 }

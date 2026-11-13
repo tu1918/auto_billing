@@ -16,39 +16,38 @@ TxnDraft draft({
   String description = '',
   String? externalId,
   int row = 1,
-}) =>
-    TxnDraft(
-      accountHint: account,
-      occurredAt: at,
-      amountCents: amount,
-      direction: direction,
-      counterparty: '',
-      description: description,
-      externalId: externalId,
-      status: TxnStatus.ok,
-      flowHint: FlowHint.none,
-      rowIndex: row,
-    );
+}) => TxnDraft(
+  accountHint: account,
+  occurredAt: at,
+  amountCents: amount,
+  direction: direction,
+  counterparty: '',
+  description: description,
+  externalId: externalId,
+  status: TxnStatus.ok,
+  flowHint: FlowHint.none,
+  rowIndex: row,
+);
 
 RawCaptured raw(String id, CaptureKind kind) => RawCaptured(
-      id: id,
-      deviceId: 'dev',
-      recordedAt: now,
-      source: kind,
-      payload: '',
-      occurredAt: null,
-      meta: const {},
-    );
+  id: id,
+  deviceId: 'dev',
+  recordedAt: now,
+  source: kind,
+  payload: '',
+  occurredAt: null,
+  meta: const {},
+);
 
 Parsed parsed(String rawId, List<TxnDraft> drafts, {int version = 1}) => Parsed(
-      id: 'p-$rawId',
-      deviceId: 'dev',
-      recordedAt: now,
-      rawId: rawId,
-      parserVersion: version,
-      drafts: drafts,
-      issues: const [],
-    );
+  id: 'p-$rawId',
+  deviceId: 'dev',
+  recordedAt: now,
+  rawId: rawId,
+  parserVersion: version,
+  drafts: drafts,
+  issues: const [],
+);
 
 void main() {
   test('M-01 字段锁把支出改成不计入，退出收支统计但余额照旧', () {
@@ -288,21 +287,13 @@ void main() {
     final view = derive(
       fold([
         raw('a1', CaptureKind.wechatNotify),
-        parsed('a1', [
-          draft(at: DateTime(2026, 11, 9, 10), amount: 1200),
-        ]),
+        parsed('a1', [draft(at: DateTime(2026, 11, 9, 10), amount: 1200)]),
         raw('a2', CaptureKind.wechatPage),
-        parsed('a2', [
-          draft(at: DateTime(2026, 11, 9, 10), amount: 1200),
-        ]),
+        parsed('a2', [draft(at: DateTime(2026, 11, 9, 10), amount: 1200)]),
         raw('b1', CaptureKind.wechatNotify),
-        parsed('b1', [
-          draft(at: DateTime(2026, 11, 9, 11), amount: 1200),
-        ]),
+        parsed('b1', [draft(at: DateTime(2026, 11, 9, 11), amount: 1200)]),
         raw('b2', CaptureKind.wechatPage),
-        parsed('b2', [
-          draft(at: DateTime(2026, 11, 9, 11), amount: 1200),
-        ]),
+        parsed('b2', [draft(at: DateTime(2026, 11, 9, 11), amount: 1200)]),
         TxnMergeConfirmed(
           id: 'c1',
           deviceId: 'dev',
@@ -380,5 +371,92 @@ void main() {
       view.pending.where((item) => item.kind == PendingKind.mergeCandidate),
       isEmpty,
     );
+  });
+
+  test('M-12 手动资金转移生成两条腿并折叠成一个转账组', () {
+    final view = derive(
+      fold([
+        TransferAdded(
+          id: 't1',
+          deviceId: 'dev',
+          recordedAt: now,
+          fromAccountHint: '招商银行储蓄卡',
+          toAccountHint: '零钱',
+          amountCents: 50000,
+          occurredAt: DateTime(2026, 11, 9, 10),
+        ),
+      ]),
+    );
+
+    expect(view.txns, hasLength(2));
+    final out = view.txns.firstWhere(
+      (txn) => txn.direction == Direction.outflow,
+    );
+    final incoming = view.txns.firstWhere(
+      (txn) => txn.direction == Direction.inflow,
+    );
+    expect(out.id, 'transfer:t1:out');
+    expect(out.accountId, 'acct:招商银行储蓄卡');
+    expect(out.flow, FlowKind.transfer);
+    expect(out.groupId, 'transfer:t1');
+    expect(incoming.id, 'transfer:t1:in');
+    expect(incoming.accountId, 'acct:零钱');
+    expect(view.groups.single.txnIds, ['transfer:t1:out', 'transfer:t1:in']);
+    expect(view.incomeCents(DateTime(2026, 11)), 0);
+    expect(view.expenseCents(DateTime(2026, 11)), 0);
+    expect(view.balancesCents['acct:招商银行储蓄卡'], -50000);
+    expect(view.balancesCents['acct:零钱'], 50000);
+  });
+
+  test('M-13 资金转移勾选需要补回后，两侧账户各留一笔待补回', () {
+    final view = derive(
+      fold([
+        TransferAdded(
+          id: 't1',
+          deviceId: 'dev',
+          recordedAt: now,
+          fromAccountHint: '招商银行储蓄卡',
+          toAccountHint: '零钱',
+          amountCents: 50000,
+          occurredAt: DateTime(2026, 11, 9, 10),
+          needsRepay: true,
+        ),
+      ]),
+    );
+
+    final borrow = view.borrows.single;
+    expect(borrow.amountCents, 50000);
+    expect(borrow.dueAt, isNull);
+    expect(borrow.reason, '资金转移');
+    expect(view.borrowPositionsCents['acct:招商银行储蓄卡'], 50000);
+    expect(view.borrowPositionsCents['acct:零钱'], -50000);
+    expect(view.borrowedOutstandingCents, 50000);
+  });
+
+  test('M-14 删掉资金转移任意一侧，两侧与补回义务一起消失', () {
+    final view = derive(
+      fold([
+        TransferAdded(
+          id: 't1',
+          deviceId: 'dev',
+          recordedAt: now,
+          fromAccountHint: '招商银行储蓄卡',
+          toAccountHint: '零钱',
+          amountCents: 50000,
+          occurredAt: DateTime(2026, 11, 9, 10),
+          needsRepay: true,
+        ),
+        TxnDeleted(
+          id: 'd1',
+          deviceId: 'dev',
+          recordedAt: now,
+          txnId: 'transfer:t1:out',
+        ),
+      ]),
+    );
+
+    expect(view.txns, isEmpty);
+    expect(view.groups, isEmpty);
+    expect(view.borrows, isEmpty);
   });
 }

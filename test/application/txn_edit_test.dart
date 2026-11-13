@@ -317,6 +317,69 @@ void main() {
     expect(added[1].direction, Direction.inflow);
   });
 
+  test('A-15 手动添加流水可同时记录资金转移', () async {
+    final session = await sessionWith(const []);
+
+    await AddTxnUseCase(session: session)(
+      accountHint: '零钱',
+      amountCents: 2550,
+      flow: FlowKind.expense,
+      direction: Direction.outflow,
+      occurredAt: DateTime(2026, 11, 9, 18),
+      description: '晚饭',
+      transferFromAccountHint: '招商银行储蓄卡',
+      transferToAccountHint: '零钱',
+      transferAmountCents: 2550,
+      transferNeedsRepay: true,
+    );
+
+    final transfer = session.evidence.decisions
+        .whereType<TransferAdded>()
+        .single;
+    expect(transfer.fromAccountHint, '招商银行储蓄卡');
+    expect(transfer.toAccountHint, '零钱');
+    expect(transfer.needsRepay, isTrue);
+    expect(session.view.txns, hasLength(3));
+    expect(session.view.groups, hasLength(1));
+    expect(session.view.borrows.single.outstandingCents, 2550);
+    expect(session.view.expenseCents(DateTime(2026, 11)), 2550);
+    expect(session.view.balancesCents['acct:招商银行储蓄卡'], -2550);
+    expect(session.view.balancesCents['acct:零钱'], 2550 - 2550);
+  });
+
+  test('A-16 资金转移必须两个不同账户且金额大于 0', () async {
+    final session = await sessionWith(const []);
+    final add = AddTxnUseCase(session: session);
+
+    await expectLater(
+      add(
+        accountHint: '零钱',
+        amountCents: 1000,
+        flow: FlowKind.expense,
+        direction: Direction.outflow,
+        occurredAt: t0,
+        transferFromAccountHint: '零钱',
+        transferToAccountHint: '零钱',
+        transferAmountCents: 1000,
+      ),
+      throwsArgumentError,
+    );
+    await expectLater(
+      add(
+        accountHint: '零钱',
+        amountCents: 1000,
+        flow: FlowKind.expense,
+        direction: Direction.outflow,
+        occurredAt: t0,
+        transferFromAccountHint: '招商银行储蓄卡',
+        transferToAccountHint: '零钱',
+        transferAmountCents: 0,
+      ),
+      throwsArgumentError,
+    );
+    expect(session.view.txns, isEmpty);
+  });
+
   test('A-09 改为收入时方向与余额一起翻正', () async {
     final session = await sessionWith(singleOutflowOps());
     final txn = session.view.txns.single;

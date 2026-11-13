@@ -37,7 +37,10 @@ List<BorrowReminder> borrowReminders(
 
   for (final borrow in borrows) {
     if (borrow.isSettled) continue;
-    final due = DateTime(borrow.dueAt.year, borrow.dueAt.month, borrow.dueAt.day);
+    final dueAt = borrow.dueAt;
+    // 资金转移附带的补回没有约定期限，不参与到期提醒。
+    if (dueAt == null) continue;
+    final due = DateTime(dueAt.year, dueAt.month, dueAt.day);
     final days = due.difference(today).inDays;
 
     final BorrowReminderKind kind;
@@ -57,7 +60,7 @@ List<BorrowReminder> borrowReminders(
         fromAccountId: borrow.fromAccountId,
         toAccountId: borrow.toAccountId,
         outstandingCents: borrow.outstandingCents,
-        dueAt: borrow.dueAt,
+        dueAt: dueAt,
         kind: kind,
         days: days,
       ),

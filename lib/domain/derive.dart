@@ -209,6 +209,7 @@ LedgerView derive(
   final borrowedOps = <Borrowed>[];
   final repayOps = <BorrowRepaid>[];
   final manualTxns = <TxnAdded>[];
+  final transferOps = <TransferAdded>[];
   final mergeDecisions = <MergeDecision>[];
   final confirmedPaths = <PathLinked>[];
   final rejectedPathIds = <String>{};
@@ -235,6 +236,8 @@ LedgerView derive(
         repayOps.add(decision);
       case TxnAdded():
         manualTxns.add(decision);
+      case TransferAdded():
+        transferOps.add(decision);
       case TxnMergeConfirmed():
         mergeDecisions.add(
           MergeDecision(
@@ -297,6 +300,11 @@ LedgerView derive(
     repaidById[op.borrowId] = (repaidById[op.borrowId] ?? 0) + op.amountCents;
   }
 
+  /// 一笔资金转移是一条逻辑记录：删掉任意一侧，两侧一起消失。
+  bool transferDeleted(TransferAdded op) =>
+      deleted.contains('transfer:${op.id}:out') ||
+      deleted.contains('transfer:${op.id}:in');
+
   final borrows =
       [
         for (final op in borrowedOps)
@@ -312,8 +320,34 @@ LedgerView derive(
             reason: op.reason,
             repaidCents: repaidById[op.id] ?? 0,
           ),
+
+        /// 资金转移勾选「需要补回」后，转出侧待补入、转入侧待补出。
+        /// 转移本身已经动了余额，欠条只负责记这笔钱还没补回去。
+        for (final op in transferOps)
+          if (op.needsRepay && !transferDeleted(op))
+            Borrow(
+              id: 'transfer:${op.id}',
+              fromAccountId: resolve(
+                accountIdOf(canonicalAccountHint(op.fromAccountHint)),
+              ),
+              toAccountId: resolve(
+                accountIdOf(canonicalAccountHint(op.toAccountHint)),
+              ),
+              amountCents: op.amountCents,
+              borrowedAt: op.occurredAt,
+              dueAt: null,
+              reason: '资金转移',
+              repaidCents: repaidById['transfer:${op.id}'] ?? 0,
+            ),
       ]..sort((a, b) {
-        final byDue = a.dueAt.compareTo(b.dueAt);
+        final aDue = a.dueAt;
+        final bDue = b.dueAt;
+        if (aDue == null || bDue == null) {
+          if (aDue != null) return -1;
+          if (bDue != null) return 1;
+          return a.id.compareTo(b.id);
+        }
+        final byDue = aDue.compareTo(bDue);
         return byDue != 0 ? byDue : a.id.compareTo(b.id);
       });
 
@@ -656,6 +690,81 @@ LedgerView derive(
           rowIndex: 0,
         ),
       ),
+    );
+  }
+
+  /// 资金转移是一笔逻辑记录：两条腿 + 一个转账组。它不参与自动配对，
+  /// 避免和金额相近的其他流水配错；账户不存在时以未认领状态出现。
+  for (final op in transferOps) {
+    if (transferDeleted(op)) continue;
+    final fromHint = canonicalAccountHint(op.fromAccountHint);
+    final toHint = canonicalAccountHint(op.toAccountHint);
+    final fromId = resolve(accountIdOf(fromHint));
+    final toId = resolve(accountIdOf(toHint));
+    if (fromId == toId) continue;
+
+    Account ensureAccount(String accountId, String hint) =>
+        accounts.putIfAbsent(
+          accountId,
+          () => Account(
+            id: accountId,
+            displayName: hint,
+            type: accountTypeOf(hint),
+            claimed: false,
+            openingBalanceCents: 0,
+            countsAsAsset: false,
+          ),
+        );
+
+    final from = ensureAccount(fromId, fromHint);
+    final to = ensureAccount(toId, toHint);
+    final groupId = 'transfer:${op.id}';
+    final outId = '$groupId:out';
+    final inId = '$groupId:in';
+
+    Txn leg({
+      required String id,
+      required String accountId,
+      required Direction direction,
+      required String counterparty,
+    }) => withCorrections(
+      Txn(
+        id: id,
+        accountId: accountId,
+        occurredAt: op.occurredAt,
+        amountCents: op.amountCents.abs(),
+        direction: direction,
+        counterparty: counterparty,
+        description: '资金转移',
+        externalId: null,
+        status: TxnStatus.ok,
+        flow: FlowKind.transfer,
+        sources: const {TxnSource.manual},
+        platforms: const {TxnPlatform.manual},
+        groupId: groupId,
+        rawId: '',
+        rowIndex: 0,
+      ),
+    );
+
+    txns.add(
+      leg(
+        id: outId,
+        accountId: fromId,
+        direction: Direction.outflow,
+        counterparty: to.displayName,
+      ),
+    );
+    txns.add(
+      leg(
+        id: inId,
+        accountId: toId,
+        direction: Direction.inflow,
+        counterparty: from.displayName,
+      ),
+    );
+    groups.add(
+      TransferGroup(id: groupId, txnIds: [outId, inId], confidence: 1),
     );
   }
 

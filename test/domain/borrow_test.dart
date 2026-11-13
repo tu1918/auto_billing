@@ -14,31 +14,29 @@ Borrowed borrowed({
   String reason = '临时挪用',
   String id = 'b1',
   DateTime? at,
-}) =>
-    Borrowed(
-      id: id,
-      deviceId: 'dev',
-      recordedAt: at ?? t0,
-      fromAccountId: 'acct:$from',
-      toAccountId: to == null ? null : 'acct:$to',
-      amountCents: amount,
-      dueAt: due ?? DateTime(2026, 11, 15),
-      reason: reason,
-    );
+}) => Borrowed(
+  id: id,
+  deviceId: 'dev',
+  recordedAt: at ?? t0,
+  fromAccountId: 'acct:$from',
+  toAccountId: to == null ? null : 'acct:$to',
+  amountCents: amount,
+  dueAt: due ?? DateTime(2026, 11, 15),
+  reason: reason,
+);
 
 BorrowRepaid repaid({
   String borrowId = 'b1',
   int amount = 50000,
   String id = 'r1',
   DateTime? at,
-}) =>
-    BorrowRepaid(
-      id: id,
-      deviceId: 'dev',
-      recordedAt: at ?? t0.add(const Duration(days: 1)),
-      borrowId: borrowId,
-      amountCents: amount,
-    );
+}) => BorrowRepaid(
+  id: id,
+  deviceId: 'dev',
+  recordedAt: at ?? t0.add(const Duration(days: 1)),
+  borrowId: borrowId,
+  amountCents: amount,
+);
 
 void main() {
   test('B-01 挪用后有未补回金额，部分补回后减少', () {
@@ -72,23 +70,25 @@ void main() {
   });
 
   test('B-05 账户合并后挪用两侧都跟着新账户', () {
-    final view = derive(fold([
-      borrowed(from: '工行(1234)', to: '招行(1234)'),
-      AccountMerged(
-        id: 'm1',
-        deviceId: 'dev',
-        recordedAt: t0,
-        fromAccountId: 'acct:工行(1234)',
-        intoAccountId: 'acct:工商银行储蓄卡(1234)',
-      ),
-      AccountMerged(
-        id: 'm2',
-        deviceId: 'dev',
-        recordedAt: t0,
-        fromAccountId: 'acct:招行(1234)',
-        intoAccountId: 'acct:招商银行储蓄卡(1234)',
-      ),
-    ]));
+    final view = derive(
+      fold([
+        borrowed(from: '工行(1234)', to: '招行(1234)'),
+        AccountMerged(
+          id: 'm1',
+          deviceId: 'dev',
+          recordedAt: t0,
+          fromAccountId: 'acct:工行(1234)',
+          intoAccountId: 'acct:工商银行储蓄卡(1234)',
+        ),
+        AccountMerged(
+          id: 'm2',
+          deviceId: 'dev',
+          recordedAt: t0,
+          fromAccountId: 'acct:招行(1234)',
+          intoAccountId: 'acct:招商银行储蓄卡(1234)',
+        ),
+      ]),
+    );
 
     expect(view.borrows.single.fromAccountId, 'acct:工商银行储蓄卡(1234)');
     expect(view.borrows.single.toAccountId, 'acct:招商银行储蓄卡(1234)');
@@ -103,14 +103,16 @@ void main() {
   });
 
   test('B-07 到期前三天提醒、当天提醒、逾期提醒，结清的不提醒', () {
-    final view = derive(fold([
-      borrowed(id: 'b1', due: DateTime(2026, 11, 10)),
-      borrowed(id: 'b2', due: DateTime(2026, 11, 7)),
-      borrowed(id: 'b3', due: DateTime(2026, 11, 2)),
-      borrowed(id: 'b4', due: DateTime(2026, 11, 20)),
-      borrowed(id: 'b5', due: DateTime(2026, 11, 8)),
-      repaid(borrowId: 'b5', amount: 50000),
-    ]));
+    final view = derive(
+      fold([
+        borrowed(id: 'b1', due: DateTime(2026, 11, 10)),
+        borrowed(id: 'b2', due: DateTime(2026, 11, 7)),
+        borrowed(id: 'b3', due: DateTime(2026, 11, 2)),
+        borrowed(id: 'b4', due: DateTime(2026, 11, 20)),
+        borrowed(id: 'b5', due: DateTime(2026, 11, 8)),
+        repaid(borrowId: 'b5', amount: 50000),
+      ]),
+    );
 
     final reminders = borrowReminders(view.borrows, t0);
 
@@ -129,8 +131,11 @@ void main() {
 
   test('B-08 挪用与补回的 op 能 JSON 往返', () {
     for (final op in <Op>[borrowed(), borrowed(to: null), repaid()]) {
-      expect(Op.fromJson(op.toJson()).toJson(), op.toJson(),
-          reason: op.kind.name);
+      expect(
+        Op.fromJson(op.toJson()).toJson(),
+        op.toJson(),
+        reason: op.kind.name,
+      );
     }
   });
 
@@ -153,5 +158,27 @@ void main() {
     final view = derive(fold([borrowed(amount: 30000, to: null)]));
 
     expect(view.borrowPositionsCents, {'acct:小荷包-水电': 30000});
+  });
+
+  test('B-12 资金转移的补回没有期限，不产生到期提醒', () {
+    final view = derive(
+      fold([
+        TransferAdded(
+          id: 't1',
+          deviceId: 'dev',
+          recordedAt: t0,
+          fromAccountHint: '零钱',
+          toAccountHint: '招商银行储蓄卡',
+          amountCents: 50000,
+          occurredAt: t0,
+          needsRepay: true,
+        ),
+      ]),
+    );
+
+    expect(view.borrows.single.dueAt, isNull);
+    expect(borrowReminders(view.borrows, t0), isEmpty);
+    expect(view.borrowPositionsCents['acct:零钱'], 50000);
+    expect(view.borrowPositionsCents['acct:招商银行储蓄卡'], -50000);
   });
 }

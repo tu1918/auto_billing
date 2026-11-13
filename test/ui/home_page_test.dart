@@ -79,6 +79,19 @@ List<Op> sampleOps() => [
   ),
 ];
 
+List<Op> twoAccountOps() => [
+  ...sampleOps(),
+  AccountClaimed(
+    id: 'c2',
+    deviceId: 'dev',
+    recordedAt: t0,
+    accountId: 'acct:招商银行储蓄卡',
+    name: '招商银行储蓄卡',
+    type: AccountType.bankCard,
+    openingBalanceCents: 100000,
+  ),
+];
+
 List<Op> duplicateOps() => [
   Parsed(
     id: 'p1',
@@ -370,6 +383,53 @@ void main() {
     expect(session.view.txns, hasLength(1));
     expect(find.text('地铁'), findsOneWidget);
     expect(find.text('-¥ 12.50'), findsOneWidget);
+  });
+
+  testWidgets('手动添加流水时可以附带资金转移与补回', (tester) async {
+    final session = await sessionWith(twoAccountOps());
+    await pumpHome(tester, session);
+
+    await tester.tap(find.byTooltip('添加流水'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, '金额（元）'),
+      '12.50',
+    );
+    await tester.enterText(find.widgetWithText(TextFormField, '说明（可选）'), '地铁');
+
+    final transferSwitch = find.widgetWithText(SwitchListTile, '同时记录资金转移');
+    await tester.ensureVisible(transferSwitch);
+    await tester.tap(transferSwitch);
+    await tester.pumpAndSettle();
+
+    // 转移金额默认跟这笔流水的金额一致。
+    expect(
+      tester
+          .widget<TextFormField>(find.widgetWithText(TextFormField, '转移金额（元）'))
+          .controller
+          ?.text,
+      '12.50',
+    );
+
+    final repay = find.widgetWithText(CheckboxListTile, '需要补回');
+    await tester.ensureVisible(repay);
+    await tester.tap(repay);
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('需要补入 ¥ 12.50'), findsOneWidget);
+    expect(find.textContaining('需要补出 ¥ 12.50'), findsOneWidget);
+
+    final submit = find.widgetWithText(FilledButton, '添加');
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+
+    expect(session.view.groups, hasLength(1));
+    expect(session.view.borrows.single.outstandingCents, 1250);
+    expect(session.view.borrowPositionsCents['acct:招商银行储蓄卡'], 1250);
+    expect(session.view.borrowPositionsCents['acct:零钱'], -1250);
+    expect(find.text('已添加流水与资金转移'), findsOneWidget);
   });
 
   testWidgets('账户页的 + 添加账户而不是流水', (tester) async {

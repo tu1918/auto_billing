@@ -91,7 +91,7 @@ void main() {
     expect(find.textContaining('校准于 2026-12-01 12:00'), findsOneWidget);
 
     expect(find.text('待补回'), findsOneWidget);
-    expect(find.text('待收回 ¥ 300.00'), findsOneWidget);
+    expect(find.text('需要补入 ¥ 300.00'), findsOneWidget);
     expect(find.text('借给「小荷包」'), findsOneWidget);
     expect(find.textContaining('到期 2026-12-31'), findsOneWidget);
 
@@ -108,7 +108,7 @@ void main() {
     expect(find.text('+¥ 200.00'), findsWidgets);
   });
 
-  testWidgets('欠条的另一侧显示待归还', (tester) async {
+  testWidgets('欠条的另一侧显示需要补出', (tester) async {
     final session = await importedSession();
     final claim = ClaimAccountUseCase(session: session);
     await claim(
@@ -148,7 +148,7 @@ void main() {
       ),
     );
 
-    expect(find.text('待归还 ¥ 300.00'), findsOneWidget);
+    expect(find.text('需要补出 ¥ 300.00'), findsOneWidget);
     expect(find.text('欠「微信零钱」'), findsOneWidget);
   });
 

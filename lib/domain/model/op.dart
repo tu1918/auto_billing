@@ -18,6 +18,7 @@ enum OpKind {
   borrowRepaid,
   importBatchRecorded,
   txnAdded,
+  transferAdded,
   txnMergeConfirmed,
   txnMergeRejected,
   pathLinked,
@@ -70,6 +71,7 @@ sealed class Op {
       OpKind.borrowRepaid => BorrowRepaid.fromJson(json),
       OpKind.importBatchRecorded => ImportBatchRecorded.fromJson(json),
       OpKind.txnAdded => TxnAdded.fromJson(json),
+      OpKind.transferAdded => TransferAdded.fromJson(json),
       OpKind.txnMergeConfirmed => TxnMergeConfirmed.fromJson(json),
       OpKind.txnMergeRejected => TxnMergeRejected.fromJson(json),
       OpKind.pathLinked => PathLinked.fromJson(json),
@@ -572,6 +574,54 @@ final class TxnAdded extends Op {
     flow: FlowKind.values.byName(json['flow']! as String),
     counterparty: json['counterparty']! as String,
     description: json['description']! as String,
+  );
+}
+
+/// 手动补记的一笔自己账户之间的资金转移。两条腿与补回义务都由派生层生成，
+/// 证据里只留用户实际选的两个账户、金额与是否要补回。
+final class TransferAdded extends Op {
+  const TransferAdded({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.fromAccountHint,
+    required this.toAccountHint,
+    required this.amountCents,
+    required this.occurredAt,
+    this.needsRepay = false,
+  });
+
+  final String fromAccountHint;
+  final String toAccountHint;
+
+  /// 恒为正数；方向由转出 / 转入决定。
+  final int amountCents;
+  final DateTime occurredAt;
+
+  /// 转出方要补回：转出账户记待补入，转入账户记待补出。
+  final bool needsRepay;
+
+  @override
+  OpKind get kind => OpKind.transferAdded;
+
+  @override
+  Map<String, Object?> fields() => {
+    'fromAccountHint': fromAccountHint,
+    'toAccountHint': toAccountHint,
+    'amountCents': amountCents,
+    'occurredAt': occurredAt.toIso8601String(),
+    'needsRepay': needsRepay,
+  };
+
+  factory TransferAdded.fromJson(Map<String, Object?> json) => TransferAdded(
+    id: json['id']! as String,
+    deviceId: json['deviceId']! as String,
+    recordedAt: _time(json, 'recordedAt'),
+    fromAccountHint: json['fromAccountHint']! as String,
+    toAccountHint: json['toAccountHint']! as String,
+    amountCents: json['amountCents']! as int,
+    occurredAt: _time(json, 'occurredAt'),
+    needsRepay: json['needsRepay'] as bool? ?? false,
   );
 }
 

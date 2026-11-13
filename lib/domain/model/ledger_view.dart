@@ -210,7 +210,9 @@ final class Borrow {
   final String? toAccountId;
   final int amountCents;
   final DateTime borrowedAt;
-  final DateTime dueAt;
+
+  /// 约定的补回时间。资金转移附带的补回没有期限，这里为空。
+  final DateTime? dueAt;
   final String reason;
   final int repaidCents;
 

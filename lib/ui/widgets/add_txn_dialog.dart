@@ -4,6 +4,21 @@ import '../../core/money.dart';
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
 
+/// 手动补记时可选附带的一笔自己账户之间的资金转移。
+final class ManualTransferInput {
+  const ManualTransferInput({
+    required this.fromAccountHint,
+    required this.toAccountHint,
+    required this.amountCents,
+    required this.needsRepay,
+  });
+
+  final String fromAccountHint;
+  final String toAccountHint;
+  final int amountCents;
+  final bool needsRepay;
+}
+
 /// 手动补记一条流水的输入。金额恒为正数，方向由状态决定。
 final class ManualTxnInput {
   const ManualTxnInput({
@@ -13,6 +28,7 @@ final class ManualTxnInput {
     required this.direction,
     required this.occurredAt,
     required this.description,
+    this.transfer,
   });
 
   final String accountHint;
@@ -21,6 +37,9 @@ final class ManualTxnInput {
   final Direction direction;
   final DateTime occurredAt;
   final String description;
+
+  /// 同一笔操作里附带记录的资金转移。
+  final ManualTransferInput? transfer;
 }
 
 Future<ManualTxnInput?> showAddTxnDialog(
@@ -51,23 +70,48 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
   final _amountController = TextEditingController();
   final _descriptionController = TextEditingController();
   final _accountController = TextEditingController(text: '现金');
+  final _transferAmountController = TextEditingController();
 
   late final List<Account> _accounts = [...widget.accounts]
     ..sort((a, b) => a.displayName.compareTo(b.displayName));
   late final bool _startsWithAccount = _accounts.isNotEmpty;
-  late String _accountId =
-      _startsWithAccount ? _accounts.first.id : _newAccount;
+  late String _accountId = _startsWithAccount
+      ? _accounts.first.id
+      : _newAccount;
   late DateTime _occurredAt = widget.now;
   FlowKind _flow = FlowKind.expense;
   Direction _direction = Direction.outflow;
 
+  bool _transferOn = false;
+  bool _transferNeedsRepay = false;
+  late String _transferFromId;
+  late String _transferToId;
+
   bool get _customAccount => _accountId == _newAccount;
+
+  bool get _canTransfer => _accounts.length >= 2;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_accounts.isEmpty) {
+      _transferFromId = '';
+      _transferToId = '';
+    } else {
+      // 默认从另一个账户转入当前记账账户，转账方向和付款账户一致。
+      _transferToId = _accounts.first.id;
+      _transferFromId = _accounts.length >= 2
+          ? _accounts[1].id
+          : _accounts.first.id;
+    }
+  }
 
   @override
   void dispose() {
     _amountController.dispose();
     _descriptionController.dispose();
     _accountController.dispose();
+    _transferAmountController.dispose();
     super.dispose();
   }
 
@@ -113,6 +157,27 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
     });
   }
 
+  String _accountHintOf(String accountId) => _accounts
+      .firstWhere((account) => account.id == accountId)
+      .id
+      .replaceFirst('acct:', '');
+
+  String _accountNameOf(String accountId) =>
+      _accounts.firstWhere((account) => account.id == accountId).displayName;
+
+  void _toggleTransfer(bool value) {
+    setState(() {
+      _transferOn = value;
+      // 常见情形是转移金额就等于这笔流水的金额，先填上，用户仍可修改。
+      if (value && _transferAmountController.text.trim().isEmpty) {
+        final money = Money.tryParse(_amountController.text);
+        if (money != null && money.cents > 0) {
+          _transferAmountController.text = Money(money.cents).toString();
+        }
+      }
+    });
+  }
+
   void _submit() {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     final money = Money.tryParse(_amountController.text);
@@ -120,10 +185,20 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
 
     final hint = _customAccount
         ? _accountController.text.trim()
-        : _accounts
-            .firstWhere((account) => account.id == _accountId)
-            .id
-            .replaceFirst('acct:', '');
+        : _accountHintOf(_accountId);
+
+    ManualTransferInput? transfer;
+    if (_transferOn && _canTransfer) {
+      final transferMoney = Money.tryParse(_transferAmountController.text);
+      if (transferMoney == null || transferMoney.cents <= 0) return;
+      transfer = ManualTransferInput(
+        fromAccountHint: _accountHintOf(_transferFromId),
+        toAccountHint: _accountHintOf(_transferToId),
+        amountCents: transferMoney.cents,
+        needsRepay: _transferNeedsRepay,
+      );
+    }
+
     Navigator.of(context).pop(
       ManualTxnInput(
         accountHint: hint,
@@ -132,6 +207,20 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
         direction: _direction,
         occurredAt: _occurredAt,
         description: _descriptionController.text.trim(),
+        transfer: transfer,
+      ),
+    );
+  }
+
+  Widget _repayHint(ThemeData theme) {
+    final money = Money.tryParse(_transferAmountController.text);
+    if (money == null || money.cents <= 0) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Text(
+        '「${_accountNameOf(_transferFromId)}」需要补入 ¥ ${Money(money.cents)}，'
+        '「${_accountNameOf(_transferToId)}」需要补出 ¥ ${Money(money.cents)}',
+        style: theme.textTheme.bodySmall,
       ),
     );
   }
@@ -249,6 +338,102 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
                   validator: (value) =>
                       (value ?? '').trim().isEmpty ? '请输入账户名称' : null,
                 ),
+              ],
+              const SizedBox(height: 12),
+              Text('资金转移（可选）', style: theme.textTheme.labelLarge),
+              if (!_canTransfer)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    '至少需要两个账户才能记录资金转移。',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                )
+              else ...[
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: const Text('同时记录资金转移'),
+                  subtitle: const Text('从自己的一个账户转到另一个账户，不计入收支'),
+                  value: _transferOn,
+                  onChanged: _toggleTransfer,
+                ),
+                if (_transferOn) ...[
+                  DropdownButtonFormField<String>(
+                    initialValue: _transferFromId,
+                    decoration: const InputDecoration(labelText: '转出账户'),
+                    items: [
+                      for (final account in _accounts)
+                        DropdownMenuItem(
+                          value: account.id,
+                          child: Text(
+                            account.displayName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: (value) {
+                      if (value == null) return;
+                      setState(() => _transferFromId = value);
+                    },
+                    validator: (value) =>
+                        value == _transferToId ? '不能与转入账户相同' : null,
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    initialValue: _transferToId,
+                    decoration: const InputDecoration(labelText: '转入账户'),
+                    items: [
+                      for (final account in _accounts)
+                        DropdownMenuItem(
+                          value: account.id,
+                          child: Text(
+                            account.displayName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: (value) {
+                      if (value == null) return;
+                      setState(() => _transferToId = value);
+                    },
+                    validator: (value) =>
+                        value == _transferFromId ? '不能与转出账户相同' : null,
+                  ),
+                  const SizedBox(height: 8),
+                  TextFormField(
+                    controller: _transferAmountController,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: '转移金额（元）',
+                      hintText: '例如 100.00',
+                      prefixText: '¥ ',
+                    ),
+                    onChanged: (_) => setState(() {}),
+                    validator: (value) {
+                      final money = Money.tryParse(value ?? '');
+                      if (money == null || money.cents <= 0) {
+                        return '请输入大于 0 的转移金额';
+                      }
+                      return null;
+                    },
+                  ),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    title: const Text('需要补回'),
+                    subtitle: const Text('之后要把这笔钱补回转出账户'),
+                    value: _transferNeedsRepay,
+                    onChanged: (value) =>
+                        setState(() => _transferNeedsRepay = value ?? false),
+                  ),
+                  if (_transferNeedsRepay) _repayHint(theme),
+                ],
               ],
               const SizedBox(height: 12),
               Row(

@@ -281,9 +281,13 @@ class _HomePageState extends State<HomePage>
         direction: input.direction,
         occurredAt: input.occurredAt,
         description: input.description,
+        transferFromAccountHint: input.transfer?.fromAccountHint,
+        transferToAccountHint: input.transfer?.toAccountHint,
+        transferAmountCents: input.transfer?.amountCents,
+        transferNeedsRepay: input.transfer?.needsRepay ?? false,
       );
       if (!mounted) return;
-      _showMessage('已添加流水');
+      _showMessage(input.transfer == null ? '已添加流水' : '已添加流水与资金转移');
       _refresh();
     } catch (error) {
       if (mounted) _showMessage('添加流水失败：$error');
