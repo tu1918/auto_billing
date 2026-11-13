@@ -6,6 +6,7 @@ import '../../application/usecases/delete_txn.dart';
 import '../../application/usecases/edit_txn.dart';
 import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
+import '../theme/ledger_theme.dart';
 import '../widgets/account_visuals.dart';
 import '../widgets/balance_dialog.dart';
 import '../widgets/txn_day_section.dart';
@@ -241,7 +242,7 @@ class _BalanceCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+    final muted = Colors.white.withValues(alpha: 0.72);
     final amount = account.isLiability
         ? balanceCents <= 0
               ? '负债 ¥ ${Money(balanceCents.abs())}'
@@ -249,8 +250,9 @@ class _BalanceCard extends StatelessWidget {
         : '¥ ${Money(balanceCents)}';
 
     return Card(
+      color: LedgerColors.green,
       child: Padding(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.all(24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -259,20 +261,22 @@ class _BalanceCard extends StatelessWidget {
                 Icon(
                   accountIconOf(account.type),
                   size: 20,
-                  color: colors.primary,
+                  color: Colors.white,
                 ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     accountTypeLabel(account.type),
-                    style: theme.textTheme.titleSmall,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      color: Colors.white,
+                    ),
                   ),
                 ),
                 if (!account.claimed)
                   Text(
                     '待认领',
                     style: theme.textTheme.labelMedium?.copyWith(
-                      color: colors.error,
+                      color: const Color(0xFFFFB4A5),
                     ),
                   ),
               ],
@@ -280,34 +284,37 @@ class _BalanceCard extends StatelessWidget {
             const SizedBox(height: 12),
             Text(
               account.isLiability ? '当前欠款' : '当前余额',
-              style: theme.textTheme.labelLarge,
+              style: theme.textTheme.labelLarge?.copyWith(color: muted),
             ),
             const SizedBox(height: 4),
             Text(
               amount,
-              style: theme.textTheme.headlineMedium?.copyWith(
-                fontWeight: FontWeight.w600,
-              ),
+              style: ledgerMoneyStyle(context, size: 34, color: Colors.white),
             ),
             const SizedBox(height: 8),
-            Text(_statusLine(account), style: theme.textTheme.bodySmall),
+            Text(
+              _statusLine(account),
+              style: theme.textTheme.bodySmall?.copyWith(color: muted),
+            ),
             if (account.isInvestment) ...[
               const SizedBox(height: 8),
               Text(
                 '净投入 ¥ ${Money(netInvestedCents)} · 累计收益 ¥ ${Money(totalYieldCents)}',
-                style: theme.textTheme.bodySmall,
+                style: theme.textTheme.bodySmall?.copyWith(color: Colors.white),
               ),
               const SizedBox(height: 2),
               Text(
                 '现金成本口径，不是持仓市值。',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.onSurfaceVariant,
-                ),
+                style: theme.textTheme.bodySmall?.copyWith(color: muted),
               ),
             ],
             const SizedBox(height: 16),
-            FilledButton.tonalIcon(
+            FilledButton.icon(
               onPressed: busy ? null : onCalibrate,
+              style: FilledButton.styleFrom(
+                backgroundColor: Colors.white,
+                foregroundColor: LedgerColors.green,
+              ),
               icon: const Icon(Icons.tune),
               label: Text(account.claimed ? '校准余额' : '认领并录入余额'),
             ),

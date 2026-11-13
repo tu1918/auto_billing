@@ -266,7 +266,7 @@ class _ImportPageState extends State<ImportPage> {
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 40),
               children: [
                 if (_error != null) ...[
                   _ErrorCard(message: _error!),
@@ -294,11 +294,11 @@ class _ImportPageState extends State<ImportPage> {
     final provider = mailProviderById(_providerId);
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('邮箱配置', style: theme.textTheme.titleMedium),
+            Text('邮箱配置', style: theme.textTheme.titleLarge),
             const SizedBox(height: 4),
             Text(
               '只直连你填写的邮箱服务器，不经过任何第三方。授权码只保存在系统加密存储里。',

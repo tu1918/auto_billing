@@ -159,6 +159,10 @@ void main() {
     expect(find.byTooltip('流水'), findsNothing);
     expect(find.text('还没有流水'), findsOneWidget);
 
+    final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
+    expect(app.theme?.colorScheme.primary, const Color(0xFF123E35));
+    expect(app.theme?.scaffoldBackgroundColor, const Color(0xFFF4F6F2));
+
     await tester.tap(find.byTooltip('导入账单'));
     await tester.pumpAndSettle();
     expect(find.text('导入账单'), findsOneWidget);

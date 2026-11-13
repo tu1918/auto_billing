@@ -4,6 +4,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import '../ui/pages/boot_error_page.dart';
 import '../ui/pages/home_page.dart';
 import '../ui/pages/import_page.dart';
+import '../ui/theme/ledger_theme.dart';
 import 'bootstrap.dart';
 
 final class FlowLedgerApp extends StatefulWidget {
@@ -42,9 +43,8 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
       locale: const Locale('zh', 'CN'),
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF2E6E5E)),
-      ),
+      theme: buildLedgerTheme(),
+      darkTheme: buildLedgerTheme(Brightness.dark),
       home: FutureBuilder<BootData>(
         future: _boot,
         builder: (context, snapshot) {

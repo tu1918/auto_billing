@@ -13,13 +13,13 @@ import '../../application/usecases/edit_txn.dart';
 import '../../application/usecases/link_paths.dart';
 import '../../application/usecases/merge_accounts.dart';
 import '../../application/usecases/merge_txns.dart';
-import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../ports/device_bridge.dart';
 import '../../ports/txn_notifier.dart';
+import '../theme/ledger_theme.dart';
 import '../widgets/accounts_view.dart';
-import '../widgets/add_account_dialog.dart';
 import '../widgets/add_txn_dialog.dart';
+import '../widgets/ledger_money_text.dart';
 import '../widgets/manual_merge_sheet.dart';
 import '../widgets/merge_candidate_sheet.dart';
 import '../widgets/payment_path_sheet.dart';
@@ -28,7 +28,7 @@ import '../widgets/txn_detail_sheet.dart';
 import '../widgets/txns_view.dart';
 import 'settings_page.dart';
 
-/// 首页：总资产 + 流水在左边，账户视图在右边，左右滑动切换。
+/// 首页：流水与账户通过底部页签或左右滑动切换，中间始终用于记一笔。
 final class HomePage extends StatefulWidget {
   const HomePage({
     super.key,
@@ -74,6 +74,7 @@ class _HomePageState extends State<HomePage>
   late final TabController _tabs = TabController(length: 2, vsync: this);
   StreamSubscription<CaptureReport>? _captureSub;
   bool _reloading = false;
+  bool _amountsHidden = false;
 
   @override
   void initState() {
@@ -86,7 +87,6 @@ class _HomePageState extends State<HomePage>
     widget.capture?.start();
   }
 
-  /// 底部按钮跟着页签走：流水页添加流水，账户页添加账户。
   void _onTabChanged() {
     if (mounted) setState(() {});
   }
@@ -196,9 +196,11 @@ class _HomePageState extends State<HomePage>
     final ids = [for (final txn in candidates) txn.id];
     try {
       if (choice.merge) {
-        await widget.confirmMerge(ids, keepTxnId: choice.keepTxnId);
+        await widget.confirmMerge(choice.txnIds, keepTxnId: choice.keepTxnId);
         if (!mounted) return;
-        _showMessage('已合并为一笔');
+        _showMessage(
+          choice.txnIds.length == ids.length ? '已合并为一笔' : '已合并选中的流水',
+        );
       } else {
         await widget.rejectMerge(ids);
         if (!mounted) return;
@@ -280,6 +282,32 @@ class _HomePageState extends State<HomePage>
     if (mounted) _refresh();
   }
 
+  Future<void> _reviewPending(PendingItem item) async {
+    switch (item.kind) {
+      case PendingKind.mergeCandidate:
+        final txnsById = {
+          for (final txn in widget.session.view.txns) txn.id: txn,
+        };
+        final candidates = [
+          for (final id in item.candidateTxnIds)
+            if (txnsById[id] != null) txnsById[id]!,
+        ];
+        if (candidates.length < 2) {
+          _showMessage('这条待确认记录已不存在');
+          return;
+        }
+        await _resolveMerge(candidates);
+      case PendingKind.pathCandidate:
+        if (item.candidatePaths.isEmpty) {
+          _showMessage('这条待确认记录已不存在');
+          return;
+        }
+        await _resolvePath(item.candidatePaths);
+      default:
+        return;
+    }
+  }
+
   /// 确认或否认一组「订单 / 支付 / 资金腿」属于同一次支付。
   Future<void> _resolvePath(List<List<String>> candidatePaths) async {
     final view = widget.session.view;
@@ -333,21 +361,16 @@ class _HomePageState extends State<HomePage>
         transferNeedsRepay: input.transfer?.needsRepay ?? false,
       );
       if (!mounted) return;
-      _showMessage(input.transfer == null ? '已添加流水' : '已添加流水与资金转移');
+      _showMessage(
+        input.flow == FlowKind.transfer
+            ? '已保存资金转移'
+            : input.transfer == null
+            ? '已保存流水'
+            : '已保存流水与资金转移',
+      );
       _refresh();
     } catch (error) {
       if (mounted) _showMessage('添加流水失败：$error');
-    }
-  }
-
-  Future<void> _addAccount() async {
-    try {
-      final name = await addAccountWithDialog(context, claim: widget.claim);
-      if (name == null || !mounted) return;
-      _showMessage('已添加「$name」');
-      _refresh();
-    } catch (error) {
-      if (mounted) _showMessage('添加账户失败：$error');
     }
   }
 
@@ -374,9 +397,36 @@ class _HomePageState extends State<HomePage>
   @override
   Widget build(BuildContext context) {
     final view = widget.session.view;
+    final colors = Theme.of(context).colorScheme;
+    final pending = view.pending
+        .where(
+          (item) =>
+              item.kind == PendingKind.mergeCandidate ||
+              item.kind == PendingKind.pathCandidate,
+        )
+        .toList();
     return Scaffold(
       appBar: AppBar(
-        title: const Text('流水账本'),
+        toolbarHeight: 72,
+        title: Row(
+          children: [
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: colors.primary,
+                borderRadius: BorderRadius.circular(13),
+              ),
+              child: Icon(
+                Icons.menu_book_rounded,
+                size: 21,
+                color: colors.onPrimary,
+              ),
+            ),
+            const SizedBox(width: 12),
+            const Text('流水账本'),
+          ],
+        ),
         actions: [
           if (kDebugMode)
             IconButton(
@@ -401,14 +451,8 @@ class _HomePageState extends State<HomePage>
             tooltip: '设置',
             icon: const Icon(Icons.settings_outlined),
           ),
+          const SizedBox(width: 8),
         ],
-        bottom: TabBar(
-          controller: _tabs,
-          tabs: const [
-            Tab(text: '流水'),
-            Tab(text: '账户'),
-          ],
-        ),
       ),
       body: TabBarView(
         controller: _tabs,
@@ -421,9 +465,26 @@ class _HomePageState extends State<HomePage>
             onMergeTap: _resolveMerge,
             onMergeWith: _mergeWith,
             onPathTap: _resolvePath,
+            onAddTxn: _addTxn,
+            onImport: widget.onImport,
             header: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-              child: _AssetsCard(view: view),
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+              child: Column(
+                children: [
+                  _AssetsCard(
+                    view: view,
+                    now: widget.session.now,
+                    obscured: _amountsHidden,
+                    onToggleObscured: () =>
+                        setState(() => _amountsHidden = !_amountsHidden),
+                  ),
+                  if (pending.isNotEmpty)
+                    _PendingCard(
+                      count: pending.length,
+                      onTap: () => _reviewPending(pending.first),
+                    ),
+                ],
+              ),
             ),
           ),
           AccountsView(
@@ -435,19 +496,42 @@ class _HomePageState extends State<HomePage>
           ),
         ],
       ),
-      floatingActionButton: _tabs.index == 1
-          ? FloatingActionButton.extended(
-              onPressed: _addAccount,
-              tooltip: '添加账户',
-              icon: const Icon(Icons.add),
-              label: const Text('添加账户'),
-            )
-          : FloatingActionButton(
-              onPressed: _addTxn,
-              tooltip: '添加流水',
-              child: const Icon(Icons.add),
+      floatingActionButton: FloatingActionButton(
+        onPressed: _addTxn,
+        tooltip: '记一笔',
+        child: const Icon(Icons.add_rounded, size: 30),
+      ),
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
+      bottomNavigationBar: BottomAppBar(
+        height: 82,
+        padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
+        color: Colors.transparent,
+        elevation: 0,
+        child: Container(
+          decoration: BoxDecoration(
+            color: colors.surfaceContainerLowest,
+            borderRadius: BorderRadius.circular(28),
+            border: Border.all(color: colors.outlineVariant),
+          ),
+          child: TabBar(
+            controller: _tabs,
+            indicator: BoxDecoration(
+              color: colors.primary,
+              borderRadius: BorderRadius.circular(22),
             ),
-      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
+            indicatorPadding: const EdgeInsets.all(5),
+            labelColor: colors.onPrimary,
+            unselectedLabelColor: colors.onSurfaceVariant,
+            tabs: const [
+              Tab(icon: Icon(Icons.receipt_long_outlined), text: '流水'),
+              Tab(
+                icon: Icon(Icons.account_balance_wallet_outlined),
+                text: '账户',
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -461,33 +545,186 @@ String _flowName(FlowKind flow) => switch (flow) {
 };
 
 class _AssetsCard extends StatelessWidget {
-  const _AssetsCard({required this.view});
+  const _AssetsCard({
+    required this.view,
+    required this.now,
+    required this.obscured,
+    required this.onToggleObscured,
+  });
 
   final LedgerView view;
+  final DateTime now;
+  final bool obscured;
+  final VoidCallback onToggleObscured;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('总资产', style: theme.textTheme.labelLarge),
-            const SizedBox(height: 8),
-            Text(
-              '¥ ${Money(view.assetsCents)}',
-              style: theme.textTheme.headlineMedium?.copyWith(
-                fontWeight: FontWeight.w600,
+    final monthTxns = view.txns.where(
+      (txn) =>
+          txn.isEffective &&
+          txn.occurredAt.year == now.year &&
+          txn.occurredAt.month == now.month,
+    );
+    final income = monthTxns
+        .where(
+          (txn) =>
+              txn.flow == FlowKind.income || txn.flow == FlowKind.yieldIncome,
+        )
+        .fold(0, (sum, txn) => sum + txn.amountCents);
+    final expense = monthTxns
+        .where((txn) => txn.flow == FlowKind.expense)
+        .fold(0, (sum, txn) => sum + txn.amountCents);
+    final muted = Colors.white.withValues(alpha: 0.72);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(24, 20, 16, 20),
+      decoration: BoxDecoration(
+        color: LedgerColors.green,
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                '总资产',
+                style: theme.textTheme.labelLarge?.copyWith(color: muted),
               ),
+              const Spacer(),
+              IconButton(
+                onPressed: onToggleObscured,
+                tooltip: obscured ? '显示金额' : '隐藏金额',
+                visualDensity: VisualDensity.compact,
+                icon: Icon(
+                  obscured
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined,
+                  size: 20,
+                  color: muted,
+                ),
+              ),
+            ],
+          ),
+          LedgerMoneyText(
+            view.assetsCents,
+            obscured: obscured,
+            size: 38,
+            color: Colors.white,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '已校准资产 · 数据仅保存在本机',
+            style: theme.textTheme.bodySmall?.copyWith(color: muted),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 18),
+            child: Divider(color: Colors.white.withValues(alpha: 0.18)),
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: _MonthAmount(
+                  label: '本月收入',
+                  cents: income,
+                  obscured: obscured,
+                ),
+              ),
+              Container(
+                width: 1,
+                height: 42,
+                color: Colors.white.withValues(alpha: 0.18),
+              ),
+              const SizedBox(width: 20),
+              Expanded(
+                child: _MonthAmount(
+                  label: '本月支出',
+                  cents: expense,
+                  obscured: obscured,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MonthAmount extends StatelessWidget {
+  const _MonthAmount({
+    required this.label,
+    required this.cents,
+    required this.obscured,
+  });
+
+  final String label;
+  final int cents;
+  final bool obscured;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: theme.textTheme.labelMedium?.copyWith(
+            color: Colors.white.withValues(alpha: 0.68),
+          ),
+        ),
+        const SizedBox(height: 5),
+        LedgerMoneyText(
+          cents,
+          obscured: obscured,
+          size: 18,
+          color: Colors.white,
+          weight: FontWeight.w600,
+        ),
+      ],
+    );
+  }
+}
+
+class _PendingCard extends StatelessWidget {
+  const _PendingCard({required this.count, required this.onTap});
+
+  final int count;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Material(
+        color: colors.tertiaryContainer,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(16),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Row(
+              children: [
+                Icon(Icons.rate_review_outlined, color: colors.tertiary),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('$count 项待确认', style: theme.textTheme.titleSmall),
+                      Text('确认后才能还原准确的资金路径', style: theme.textTheme.bodySmall),
+                    ],
+                  ),
+                ),
+                Text('去处理', style: TextStyle(color: colors.tertiary)),
+                Icon(Icons.chevron_right, color: colors.tertiary),
+              ],
             ),
-            const SizedBox(height: 12),
-            Text(
-              '只算校准过的现金、银行卡、理财与小荷包；花呗和信用卡是负债，不计入。',
-              style: theme.textTheme.bodySmall,
-            ),
-          ],
+          ),
         ),
       ),
     );

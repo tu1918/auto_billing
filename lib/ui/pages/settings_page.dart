@@ -30,7 +30,7 @@ final class SettingsPage extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('设置')),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 40),
         children: [
           if (capture != null)
             CaptureStatusCard(runner: capture!, startExpanded: true)
@@ -48,7 +48,7 @@ final class SettingsPage extends StatelessWidget {
           const SizedBox(height: 20),
           BackgroundKeepAliveCard(bridge: device, startExpanded: true),
           const SizedBox(height: 20),
-          Text('数据与诊断', style: theme.textTheme.titleMedium),
+          Text('数据与诊断', style: theme.textTheme.titleLarge),
           const SizedBox(height: 8),
           Card(
             child: Padding(

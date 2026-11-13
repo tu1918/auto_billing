@@ -7,7 +7,7 @@ import 'txn_day_section.dart';
 enum TxnRangePreset { all, thisMonth, lastMonth, recent90, custom }
 
 /// 流水视图：按时间筛选，按自然日分组，每组可折叠。
-/// 筛选默认收起，只保留一行摘要与「筛选」按钮。
+/// 常用时间筛选直接显示，平台筛选默认收进「筛选」面板。
 final class TxnsView extends StatefulWidget {
   const TxnsView({
     super.key,
@@ -20,6 +20,8 @@ final class TxnsView extends StatefulWidget {
     this.onMergeTap,
     this.onMergeWith,
     this.onPathTap,
+    this.onAddTxn,
+    this.onImport,
   });
 
   final LedgerView view;
@@ -47,6 +49,9 @@ final class TxnsView extends StatefulWidget {
 
   /// 点「路径待确认」时把整组候选路径交给调用方。
   final void Function(List<List<String>> candidatePaths)? onPathTap;
+
+  final VoidCallback? onAddTxn;
+  final VoidCallback? onImport;
 
   @override
   State<TxnsView> createState() => _TxnsViewState();
@@ -229,12 +234,17 @@ class _TxnsViewState extends State<TxnsView> {
             expense: expense,
           ),
         ),
+        SliverToBoxAdapter(child: _quickRangeChips(context)),
         if (_filtersExpanded) SliverToBoxAdapter(child: _filterChips(context)),
-        const SliverToBoxAdapter(child: Divider(height: 1)),
+        const SliverToBoxAdapter(
+          child: Divider(height: 1, indent: 20, endIndent: 20),
+        ),
         if (days.isEmpty)
           SliverToBoxAdapter(
             child: _EmptyTxns(
               hasAny: widget.view.txns.isNotEmpty,
+              onAddTxn: widget.onAddTxn,
+              onImport: widget.onImport,
               onShowAll: () => setState(() {
                 _preset = TxnRangePreset.all;
                 _custom = null;
@@ -278,47 +288,67 @@ class _TxnsViewState extends State<TxnsView> {
     required int expense,
   }) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
-      child: Row(
+      padding: const EdgeInsets.fromLTRB(20, 12, 12, 0),
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '$count 笔 · '
-                    '${_platform == null ? '全部平台' : txnPlatformLabel(_platform!)} · '
-                    '${_rangeLabel(range)}',
-                    style: theme.textTheme.bodySmall,
-                  ),
-                  if (income > 0 || expense > 0) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      [
-                        if (income > 0) '收入 ¥ ${Money(income)}',
-                        if (expense > 0) '支出 ¥ ${Money(expense)}',
-                      ].join(' · '),
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ],
-                ],
+          Row(
+            children: [
+              Text('流水明细', style: theme.textTheme.titleLarge),
+              const Spacer(),
+              TextButton.icon(
+                onPressed: () =>
+                    setState(() => _filtersExpanded = !_filtersExpanded),
+                icon: Icon(
+                  _filtersExpanded ? Icons.expand_less : Icons.tune,
+                  size: 18,
+                ),
+                label: Text(
+                  _activeFilterCount == 0 ? '筛选' : '筛选 $_activeFilterCount',
+                ),
+              ),
+            ],
+          ),
+          Text(
+            '$count 笔 · '
+            '${_platform == null ? '全部平台' : txnPlatformLabel(_platform!)} · '
+            '${_rangeLabel(range)}',
+            style: theme.textTheme.bodySmall,
+          ),
+          if (income > 0 || expense > 0) ...[
+            const SizedBox(height: 6),
+            Text(
+              [
+                if (income > 0) '收入 ¥ ${Money(income)}',
+                if (expense > 0) '支出 ¥ ${Money(expense)}',
+              ].join(' · '),
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
-          ),
-          TextButton.icon(
-            onPressed: () =>
-                setState(() => _filtersExpanded = !_filtersExpanded),
-            icon: Icon(
-              _filtersExpanded ? Icons.expand_less : Icons.tune,
-              size: 18,
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _quickRangeChips(BuildContext context) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+      child: Row(
+        children: [
+          for (final preset in TxnRangePreset.values)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: ChoiceChip(
+                label: Text(_presetLabel(preset)),
+                selected: _preset == preset,
+                showCheckmark: false,
+                onSelected: (_) => _selectPreset(preset),
+              ),
             ),
-            label: Text(
-              _activeFilterCount == 0 ? '筛选' : '筛选 $_activeFilterCount',
-            ),
-          ),
         ],
       ),
     );
@@ -328,26 +358,13 @@ class _TxnsViewState extends State<TxnsView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-          child: Row(
-            children: [
-              for (final preset in TxnRangePreset.values)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    label: Text(_presetLabel(preset)),
-                    selected: _preset == preset,
-                    onSelected: (_) => _selectPreset(preset),
-                  ),
-                ),
-            ],
-          ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+          child: Text('按平台查看', style: Theme.of(context).textTheme.labelLarge),
         ),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
           child: Row(
             children: [
               ChoiceChip(
@@ -392,10 +409,17 @@ String _shortDate(DateTime date) {
 }
 
 class _EmptyTxns extends StatelessWidget {
-  const _EmptyTxns({required this.hasAny, required this.onShowAll});
+  const _EmptyTxns({
+    required this.hasAny,
+    required this.onShowAll,
+    this.onAddTxn,
+    this.onImport,
+  });
 
   final bool hasAny;
   final VoidCallback onShowAll;
+  final VoidCallback? onAddTxn;
+  final VoidCallback? onImport;
 
   @override
   Widget build(BuildContext context) {
@@ -423,7 +447,32 @@ class _EmptyTxns extends StatelessWidget {
           ),
           if (hasAny) ...[
             const SizedBox(height: 12),
-            TextButton(onPressed: onShowAll, child: const Text('查看全部')),
+            FilledButton.tonalIcon(
+              onPressed: onShowAll,
+              icon: const Icon(Icons.filter_alt_off_outlined),
+              label: const Text('清除筛选'),
+            ),
+          ] else ...[
+            const SizedBox(height: 20),
+            Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              alignment: WrapAlignment.center,
+              children: [
+                if (onImport != null)
+                  FilledButton.icon(
+                    onPressed: onImport,
+                    icon: const Icon(Icons.file_download_outlined),
+                    label: const Text('导入账单'),
+                  ),
+                if (onAddTxn != null)
+                  OutlinedButton.icon(
+                    onPressed: onAddTxn,
+                    icon: const Icon(Icons.edit_outlined),
+                    label: const Text('手动记一笔'),
+                  ),
+              ],
+            ),
           ],
         ],
       ),

@@ -4,6 +4,7 @@ import '../../core/money.dart';
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/payment_path.dart';
+import '../theme/ledger_theme.dart';
 import 'source_badge.dart';
 import 'transfer_mark_dialog.dart';
 import 'txn_day_section.dart';
@@ -354,8 +355,9 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
               const SizedBox(height: 8),
               Text(
                 txnAmountText(_txn),
-                style: theme.textTheme.headlineMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
+                style: ledgerMoneyStyle(
+                  context,
+                  size: 34,
                   color: txnAmountColor(_txn, colors),
                 ),
               ),

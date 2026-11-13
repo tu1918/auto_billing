@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/money.dart';
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
+import '../theme/ledger_theme.dart';
 import 'source_badge.dart';
 
 typedef TxnDay = ({DateTime day, List<Txn> txns});
@@ -34,7 +35,7 @@ List<TxnDay> groupTxnsByDay(Iterable<Txn> txns) {
 }
 
 /// 一天的可折叠流水块，流水页与账户详情页共用。
-class TxnDaySection extends StatelessWidget {
+class TxnDaySection extends StatefulWidget {
   const TxnDaySection({
     super.key,
     required this.day,
@@ -83,8 +84,15 @@ class TxnDaySection extends StatelessWidget {
   final void Function(Txn txn)? onMergeWith;
 
   @override
+  State<TxnDaySection> createState() => _TxnDaySectionState();
+}
+
+class _TxnDaySectionState extends State<TxnDaySection> {
+  bool _expanded = true;
+
+  @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final txns = widget.txns;
     final income = txns
         .where(
           (txn) =>
@@ -96,52 +104,123 @@ class TxnDaySection extends StatelessWidget {
         .where((txn) => txn.isEffective && txn.flow == FlowKind.expense)
         .fold(0, (sum, txn) => sum + txn.amountCents);
 
-    final summary = [
-      if (income > 0) '收入 ¥ ${Money(income)}',
-      if (expense > 0) '支出 ¥ ${Money(expense)}',
-    ];
-    if (summary.isEmpty) summary.add('无收支，仅转账或校准');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _DayHeader(
+          day: widget.day,
+          income: income,
+          expense: expense,
+          expanded: _expanded,
+          onTap: () => setState(() => _expanded = !_expanded),
+        ),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 160),
+          curve: Curves.easeOut,
+          alignment: Alignment.topCenter,
+          child: _expanded
+              ? Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Column(
+                    children: [
+                      for (final entry in displayTxnEntries(
+                        txns,
+                        widget.transferGroups,
+                      ))
+                        switch (entry) {
+                          TxnSingleEntry(:final txn) => _TxnTile(
+                            txn: txn,
+                            accountName: widget.showAccountName
+                                ? widget.accountNames[txn.accountId]
+                                : null,
+                            mergeCandidates:
+                                widget.mergeGroups[txn.id] ?? const [],
+                            pathCandidates:
+                                widget.pathGroups[txn.id] ?? const [],
+                            onTxnTap: widget.onTxnTap,
+                            onMergeTap: widget.onMergeTap,
+                            onPathTap: widget.onPathTap,
+                            onSetFlow: widget.onSetFlow,
+                            onMergeWith: widget.onMergeWith,
+                          ),
+                          TxnGroupEntry(:final group, :final members) =>
+                            _TransferGroupTile(
+                              group: group,
+                              members: members,
+                              accountNames: widget.accountNames,
+                              showAccountName: widget.showAccountName,
+                              mergeGroups: widget.mergeGroups,
+                              pathGroups: widget.pathGroups,
+                              onTxnTap: widget.onTxnTap,
+                              onMergeTap: widget.onMergeTap,
+                              onPathTap: widget.onPathTap,
+                              onSetFlow: widget.onSetFlow,
+                              onMergeWith: widget.onMergeWith,
+                            ),
+                        },
+                    ],
+                  ),
+                )
+              : const SizedBox(width: double.infinity),
+        ),
+      ],
+    );
+  }
+}
 
-    return ExpansionTile(
-      initiallyExpanded: true,
-      tilePadding: const EdgeInsets.symmetric(horizontal: 16),
-      childrenPadding: const EdgeInsets.only(bottom: 8),
-      title: Text(
-        _dayLabel(day),
-        style: theme.textTheme.titleSmall?.copyWith(
-          fontWeight: FontWeight.w600,
+/// 日期头只占一行：日期在左，当日支/收在右，点击折叠。
+class _DayHeader extends StatelessWidget {
+  const _DayHeader({
+    required this.day,
+    required this.income,
+    required this.expense,
+    required this.expanded,
+    required this.onTap,
+  });
+
+  final DateTime day;
+  final int income;
+  final int expense;
+  final bool expanded;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final totalStyle = theme.textTheme.labelSmall?.copyWith(
+      color: colors.onSurfaceVariant,
+      fontWeight: FontWeight.w600,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 10, 12, 6),
+        child: Row(
+          children: [
+            Text(
+              _dayLabel(day),
+              style: theme.textTheme.labelLarge?.copyWith(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const Spacer(),
+            if (income > 0) Text('收入 ¥ ${Money(income)}', style: totalStyle),
+            if (income > 0 && expense > 0) const SizedBox(width: 10),
+            if (expense > 0) Text('支出 ¥ ${Money(expense)}', style: totalStyle),
+            if (income == 0 && expense == 0)
+              Text('无收支，仅转账或校准', style: totalStyle),
+            const SizedBox(width: 4),
+            Icon(
+              expanded ? Icons.expand_less : Icons.expand_more,
+              size: 18,
+              color: colors.onSurfaceVariant,
+            ),
+          ],
         ),
       ),
-      subtitle: Text(summary.join(' · '), style: theme.textTheme.bodySmall),
-      children: [
-        for (final entry in displayTxnEntries(txns, transferGroups))
-          switch (entry) {
-            TxnSingleEntry(:final txn) => _TxnTile(
-              txn: txn,
-              accountName: showAccountName ? accountNames[txn.accountId] : null,
-              mergeCandidates: mergeGroups[txn.id] ?? const [],
-              pathCandidates: pathGroups[txn.id] ?? const [],
-              onTxnTap: onTxnTap,
-              onMergeTap: onMergeTap,
-              onPathTap: onPathTap,
-              onSetFlow: onSetFlow,
-              onMergeWith: onMergeWith,
-            ),
-            TxnGroupEntry(:final group, :final members) => _TransferGroupTile(
-              group: group,
-              members: members,
-              accountNames: accountNames,
-              showAccountName: showAccountName,
-              mergeGroups: mergeGroups,
-              pathGroups: pathGroups,
-              onTxnTap: onTxnTap,
-              onMergeTap: onMergeTap,
-              onPathTap: onPathTap,
-              onSetFlow: onSetFlow,
-              onMergeWith: onMergeWith,
-            ),
-          },
-      ],
     );
   }
 }
@@ -199,7 +278,7 @@ List<TxnDisplayEntry> displayTxnEntries(
 }
 
 /// 一笔资金转移的两条腿：收起时只显示「账户 A → 账户 B」与金额。
-class _TransferGroupTile extends StatelessWidget {
+class _TransferGroupTile extends StatefulWidget {
   const _TransferGroupTile({
     required this.group,
     required this.members,
@@ -226,17 +305,26 @@ class _TransferGroupTile extends StatelessWidget {
   final void Function(Txn txn, FlowKind flow)? onSetFlow;
   final void Function(Txn txn)? onMergeWith;
 
+  @override
+  State<_TransferGroupTile> createState() => _TransferGroupTileState();
+}
+
+class _TransferGroupTileState extends State<_TransferGroupTile> {
+  bool _expanded = false;
+
   String _nameOf(Txn txn) =>
-      accountNames[txn.accountId] ?? txn.accountId.replaceFirst('acct:', '');
+      widget.accountNames[txn.accountId] ??
+      txn.accountId.replaceFirst('acct:', '');
 
   String? _nameOfId(String? accountId) => accountId == null
       ? null
-      : accountNames[accountId] ?? accountId.replaceFirst('acct:', '');
+      : widget.accountNames[accountId] ?? accountId.replaceFirst('acct:', '');
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final members = widget.members;
     final out = members
         .where((txn) => txn.direction == Direction.outflow)
         .firstOrNull;
@@ -244,52 +332,94 @@ class _TransferGroupTile extends StatelessWidget {
         .where((txn) => txn.direction == Direction.inflow)
         .firstOrNull;
     final from =
-        _nameOfId(group.fromAccountId) ?? (out == null ? null : _nameOf(out));
+        _nameOfId(widget.group.fromAccountId) ??
+        (out == null ? null : _nameOf(out));
     final to =
-        _nameOfId(group.toAccountId) ??
+        _nameOfId(widget.group.toAccountId) ??
         (incoming == null ? null : _nameOf(incoming));
     final title = from != null && to != null ? '$from → $to' : '资金转移';
     final amount = (out ?? members.first).amountCents;
 
-    return ExpansionTile(
-      key: ObjectKey(group.id),
-      tilePadding: const EdgeInsets.symmetric(horizontal: 16),
-      childrenPadding: const EdgeInsets.only(bottom: 8),
-      leading: CircleAvatar(
-        radius: 18,
-        backgroundColor: colors.surfaceContainerHighest,
-        child: Icon(Icons.swap_horiz, size: 18, color: colors.onSurfaceVariant),
-      ),
-      title: Row(
-        children: [
-          Expanded(
-            child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            '¥ ${Money(amount)}',
-            style: theme.textTheme.titleSmall?.copyWith(
-              color: colors.onSurfaceVariant,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          margin: const EdgeInsets.fromLTRB(16, 0, 8, 2),
+          decoration: const BoxDecoration(
+            border: Border(
+              left: BorderSide(color: LedgerColors.jade, width: 1.5),
             ),
           ),
-        ],
-      ),
-      subtitle: Text('资金转移', style: theme.textTheme.bodySmall),
-      children: [
-        for (final member in members)
-          _TxnTile(
-            txn: member,
-            accountName: showAccountName
-                ? accountNames[member.accountId]
-                : null,
-            mergeCandidates: mergeGroups[member.id] ?? const [],
-            pathCandidates: pathGroups[member.id] ?? const [],
-            onTxnTap: onTxnTap,
-            onMergeTap: onMergeTap,
-            onPathTap: onPathTap,
-            onSetFlow: onSetFlow,
-            onMergeWith: onMergeWith,
+          child: ListTile(
+            key: ObjectKey(widget.group.id),
+            onTap: () => setState(() => _expanded = !_expanded),
+            dense: true,
+            visualDensity: VisualDensity.compact,
+            minVerticalPadding: 6,
+            contentPadding: const EdgeInsets.only(left: 10, right: 6),
+            horizontalTitleGap: 10,
+            minLeadingWidth: 34,
+            leading: Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: colors.surfaceContainerHigh,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(
+                Icons.swap_horiz,
+                size: 18,
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+            title: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+            ),
+            subtitle: Text(
+              '资金转移',
+              maxLines: 1,
+              style: theme.textTheme.bodySmall?.copyWith(fontSize: 11.5),
+            ),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '¥ ${Money(amount)}',
+                  style: ledgerMoneyStyle(
+                    context,
+                    size: 15,
+                    color: colors.onSurfaceVariant,
+                    weight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(width: 2),
+                Icon(
+                  _expanded ? Icons.expand_less : Icons.expand_more,
+                  size: 18,
+                  color: colors.onSurfaceVariant,
+                ),
+              ],
+            ),
           ),
+        ),
+        if (_expanded)
+          for (final member in members)
+            _TxnTile(
+              txn: member,
+              accountName: widget.showAccountName
+                  ? widget.accountNames[member.accountId]
+                  : null,
+              mergeCandidates: widget.mergeGroups[member.id] ?? const [],
+              pathCandidates: widget.pathGroups[member.id] ?? const [],
+              onTxnTap: widget.onTxnTap,
+              onMergeTap: widget.onMergeTap,
+              onPathTap: widget.onPathTap,
+              onSetFlow: widget.onSetFlow,
+              onMergeWith: widget.onMergeWith,
+            ),
       ],
     );
   }
@@ -331,6 +461,7 @@ class _TxnTile extends StatelessWidget {
     final flow = _flowLabel(txn);
     final sources = sourcesLabel(txn.sources);
     final details = [
+      _timeLabel(txn.occurredAt),
       if (txn.counterparty.trim().isNotEmpty &&
           txn.description.trim().isNotEmpty)
         txn.description,
@@ -342,16 +473,37 @@ class _TxnTile extends StatelessWidget {
     ];
 
     final amountColor = txnAmountColor(txn, colors);
-    final platformBadge = _platformBadge(txn, theme);
+    final platforms = txn.platforms.toList()
+      ..sort((a, b) => a.index.compareTo(b.index));
+    final platformLabel = platforms.isEmpty
+        ? null
+        : platforms.map(txnPlatformLabel).join('+');
     Widget subtitleText = Text(
       details.join(' · '),
-      maxLines: 2,
+      maxLines: 1,
       overflow: TextOverflow.ellipsis,
+      style: theme.textTheme.bodySmall?.copyWith(fontSize: 11.5),
     );
     final fullSources = fullSourcesLabel(txn.sources);
     if (fullSources.isNotEmpty) {
       subtitleText = Tooltip(message: fullSources, child: subtitleText);
     }
+    final meta = Row(
+      children: [
+        if (platformLabel != null) ...[
+          Text(
+            platformLabel,
+            style: theme.textTheme.labelSmall?.copyWith(
+              fontSize: 10.5,
+              color: txnPlatformColor(platforms.first, colors),
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(width: 6),
+        ],
+        Expanded(child: subtitleText),
+      ],
+    );
     final chips = [
       if (mergeCandidates.isNotEmpty)
         ActionChip(
@@ -375,57 +527,72 @@ class _TxnTile extends StatelessWidget {
         ),
     ];
     final subtitle = chips.isEmpty
-        ? subtitleText
+        ? meta
         : Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              subtitleText,
+              meta,
               const SizedBox(height: 2),
               Wrap(spacing: 6, children: chips),
             ],
           );
-    return ListTile(
-      onTap: onTxnTap == null ? null : () => onTxnTap!(txn),
-      leading: CircleAvatar(
-        radius: 18,
-        backgroundColor: colors.surfaceContainerHighest,
-        child: Icon(
-          _iconOf(txn),
-          size: 18,
-          color: amountColor ?? colors.onSurface,
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 0, 8, 2),
+      decoration: const BoxDecoration(
+        border: Border(left: BorderSide(color: LedgerColors.jade, width: 1.5)),
+      ),
+      child: ListTile(
+        onTap: onTxnTap == null ? null : () => onTxnTap!(txn),
+        dense: true,
+        visualDensity: VisualDensity.compact,
+        minVerticalPadding: 6,
+        contentPadding: const EdgeInsets.only(left: 10, right: 4),
+        horizontalTitleGap: 10,
+        minLeadingWidth: 34,
+        leading: Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            color: colors.surfaceContainerHigh,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Icon(
+            _iconOf(txn),
+            size: 18,
+            color: amountColor ?? colors.onSurface,
+          ),
         ),
-      ),
-      title: Row(
-        children: [
-          if (platformBadge != null) ...[
-            platformBadge,
-            const SizedBox(width: 6),
+        title: Text(
+          title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w500,
+            color: txn.isEffective ? colors.onSurface : Colors.grey,
+          ),
+        ),
+        subtitle: subtitle,
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              txnAmountText(txn),
+              style:
+                  ledgerMoneyStyle(
+                    context,
+                    size: 15,
+                    color: amountColor,
+                    weight: FontWeight.w600,
+                  ).copyWith(
+                    decoration: txn.isEffective
+                        ? null
+                        : TextDecoration.lineThrough,
+                  ),
+            ),
+            if (onSetFlow != null || onMergeWith != null) _rowMenu(txn),
           ],
-          Expanded(
-            child: Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: txn.isEffective
-                  ? null
-                  : const TextStyle(color: Colors.grey),
-            ),
-          ),
-        ],
-      ),
-      subtitle: subtitle,
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            txnAmountText(txn),
-            style: theme.textTheme.titleSmall?.copyWith(
-              color: amountColor,
-              decoration: txn.isEffective ? null : TextDecoration.lineThrough,
-            ),
-          ),
-          if (onSetFlow != null || onMergeWith != null) _rowMenu(txn),
-        ],
+        ),
       ),
     );
   }
@@ -452,7 +619,8 @@ class _TxnTile extends StatelessWidget {
 
     return PopupMenuButton<_TxnRowAction>(
       tooltip: '更多操作',
-      icon: const Icon(Icons.more_vert, size: 18),
+      icon: const Icon(Icons.more_vert, size: 16),
+      iconSize: 16,
       padding: EdgeInsets.zero,
       onSelected: (action) {
         switch (action) {
@@ -528,6 +696,12 @@ String _dayLabel(DateTime day) {
   return '${day.month}月${day.day}日 ${weekdays[day.weekday - 1]}';
 }
 
+String _timeLabel(DateTime at) {
+  final hour = at.hour.toString().padLeft(2, '0');
+  final minute = at.minute.toString().padLeft(2, '0');
+  return '$hour:$minute';
+}
+
 String txnAmountText(Txn txn) {
   final amount = Money(txn.amountCents);
   if (txn.flow == FlowKind.transfer ||
@@ -564,27 +738,6 @@ String txnPlatformLabel(TxnPlatform platform) => switch (platform) {
   TxnPlatform.bank => '银行',
   TxnPlatform.manual => '手动',
 };
-
-Widget? _platformBadge(Txn txn, ThemeData theme) {
-  if (txn.platforms.isEmpty) return null;
-  final platforms = txn.platforms.toList()
-    ..sort((a, b) => a.index.compareTo(b.index));
-  final color = txnPlatformColor(platforms.first, theme.colorScheme);
-  return Container(
-    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-    decoration: BoxDecoration(
-      color: color.withValues(alpha: 0.12),
-      borderRadius: BorderRadius.circular(4),
-    ),
-    child: Text(
-      platforms.map(txnPlatformLabel).join('+'),
-      style: theme.textTheme.labelSmall?.copyWith(
-        color: color,
-        fontWeight: FontWeight.w600,
-      ),
-    ),
-  );
-}
 
 Color txnPlatformColor(TxnPlatform platform, ColorScheme colors) =>
     switch (platform) {

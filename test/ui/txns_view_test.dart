@@ -319,6 +319,8 @@ Future<void> pumpTxns(
   void Function(List<Txn> candidates)? onMergeTap,
   void Function(Txn txn)? onMergeWith,
   void Function(List<List<String>> candidatePaths)? onPathTap,
+  VoidCallback? onAddTxn,
+  VoidCallback? onImport,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
@@ -331,6 +333,8 @@ Future<void> pumpTxns(
           onMergeTap: onMergeTap,
           onMergeWith: onMergeWith,
           onPathTap: onPathTap,
+          onAddTxn: onAddTxn,
+          onImport: onImport,
         ),
       ),
     ),
@@ -382,16 +386,16 @@ Future<void> pumpDaySection(WidgetTester tester, List<Txn> txns) async {
 }
 
 void main() {
-  testWidgets('筛选默认收起，点筛选后展开', (tester) async {
+  testWidgets('常用时间直接可见，平台筛选默认收起', (tester) async {
     await pumpTxns(tester, sampleView());
 
     expect(find.text('筛选'), findsOneWidget);
-    expect(find.widgetWithText(ChoiceChip, '本月'), findsNothing);
+    expect(find.widgetWithText(ChoiceChip, '本月'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, '上月'), findsOneWidget);
     expect(find.widgetWithText(ChoiceChip, '全部平台'), findsNothing);
 
     await expandFilters(tester);
 
-    expect(find.widgetWithText(ChoiceChip, '本月'), findsOneWidget);
     expect(find.widgetWithText(ChoiceChip, '全部平台'), findsOneWidget);
   });
 
@@ -517,16 +521,27 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('没有符合条件的流水'), findsOneWidget);
 
-    await tester.tap(find.text('查看全部'));
+    await tester.tap(find.text('清除筛选'));
     await tester.pumpAndSettle();
     expect(find.text('张三'), findsOneWidget);
   });
 
-  testWidgets('空账本显示导入提示', (tester) async {
-    await pumpTxns(tester, LedgerView.empty());
+  testWidgets('空账本提供导入和记一笔入口', (tester) async {
+    var imports = 0;
+    var additions = 0;
+    await pumpTxns(
+      tester,
+      LedgerView.empty(),
+      onImport: () => imports++,
+      onAddTxn: () => additions++,
+    );
 
     expect(find.text('还没有流水'), findsOneWidget);
     expect(find.text('先在首页导入微信、支付宝、京东或美团账单。'), findsOneWidget);
+    await tester.tap(find.text('导入账单'));
+    await tester.tap(find.text('手动记一笔'));
+    expect(imports, 1);
+    expect(additions, 1);
   });
 
   testWidgets('V-10 多来源流水显示支付页面记账', (tester) async {

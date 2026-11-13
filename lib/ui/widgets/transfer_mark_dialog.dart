@@ -158,6 +158,7 @@ class _TransferMarkDialogState extends State<_TransferMarkDialog> {
               ] else ...[
                 DropdownButtonFormField<String>(
                   initialValue: _fromId,
+                  isExpanded: true,
                   decoration: const InputDecoration(labelText: '转出账户'),
                   items: [
                     for (final account in _accounts)
@@ -179,6 +180,7 @@ class _TransferMarkDialogState extends State<_TransferMarkDialog> {
                 const SizedBox(height: 8),
                 DropdownButtonFormField<String>(
                   initialValue: _toId,
+                  isExpanded: true,
                   decoration: const InputDecoration(labelText: '转入账户'),
                   items: [
                     for (final account in _accounts)

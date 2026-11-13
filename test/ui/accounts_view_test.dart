@@ -63,6 +63,8 @@ void main() {
     await tester.pumpWidget(accountsView(session));
 
     expect(find.text('2 个账户'), findsOneWidget);
+    expect(find.text('账户资产'), findsOneWidget);
+    expect(find.text('2 个待认领'), findsOneWidget);
     expect(find.text('待认领'), findsOneWidget);
     expect(find.text('认领'), findsNWidgets(2));
 
@@ -169,6 +171,24 @@ void main() {
     expect(session.view.balancesCents['acct:零钱通'], 50000);
     expect(session.view.assetsCents, 50000);
     expect(find.text('零钱通'), findsOneWidget);
+  });
+
+  testWidgets('360dp 窄屏与长账户名不溢出', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final session = await importedSession();
+    await ClaimAccountUseCase(session: session)(
+      name: '招商银行储蓄卡(1234) · 这是一张名称特别长的工资卡',
+      type: AccountType.bankCard,
+      openingBalanceCents: 10000,
+    );
+    await tester.pumpWidget(accountsView(session));
+    await tester.pumpAndSettle();
+
+    expect(find.text('账户资产'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('两个账户可以合并成一个逻辑账户', (tester) async {

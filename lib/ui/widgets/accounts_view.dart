@@ -9,6 +9,7 @@ import '../pages/account_management_page.dart';
 import 'account_visuals.dart';
 import 'add_account_dialog.dart';
 import 'balance_dialog.dart';
+import 'ledger_money_text.dart';
 
 /// 账户视图：列出所有资金位置，显示默认图标、余额、校准时间与待补回。
 /// 添加、合并等管理动作集中在「账户管理」页。
@@ -126,7 +127,7 @@ class _AccountsViewState extends State<AccountsView> {
       ..sort(_byName);
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 112),
       children: [
         if (_busy) const LinearProgressIndicator(),
         if (_error != null) ...[
@@ -147,9 +148,21 @@ class _AccountsViewState extends State<AccountsView> {
             ),
           ],
         ),
-        const SizedBox(height: 4),
-        const _IntroCard(),
+        const SizedBox(height: 8),
+        _AccountOverview(view: view, unclaimed: unclaimed.length),
         const SizedBox(height: 12),
+        if (view.accounts.isNotEmpty)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FilledButton.tonalIcon(
+              onPressed: _busy ? null : _addAccount,
+              icon: const Icon(Icons.add, size: 18),
+              label: const Text('添加账户'),
+            ),
+          ),
+        const SizedBox(height: 12),
+        Text('余额 = 最近一次校准 + 之后的流水', style: theme.textTheme.bodySmall),
+        const SizedBox(height: 20),
         if (view.accounts.isEmpty)
           _EmptyAccountsCard(onAdd: _addAccount, onImport: widget.onImport)
         else ...[
@@ -179,55 +192,109 @@ class _AccountsViewState extends State<AccountsView> {
     final position = view.borrowPositionsCents[account.id] ?? 0;
     final balance = view.balancesCents[account.id] ?? 0;
 
+    final theme = Theme.of(context);
     return Card(
-      margin: const EdgeInsets.only(bottom: 8),
+      margin: const EdgeInsets.only(bottom: 10),
       child: ListTile(
         onTap: () => _openDetail(account),
-        leading: CircleAvatar(child: Icon(accountIconOf(account.type))),
-        title: Text(account.displayName),
+        contentPadding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+        leading: Container(
+          width: 42,
+          height: 42,
+          decoration: BoxDecoration(
+            color: theme.colorScheme.primaryContainer,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Icon(
+            accountIconOf(account.type),
+            color: theme.colorScheme.primary,
+          ),
+        ),
+        title: Text(
+          account.displayName,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            const SizedBox(height: 3),
             Text(
-              '${accountTypeLabel(account.type)} · '
-              '${accountBalanceText(account, balance)}',
-              style: Theme.of(context).textTheme.bodySmall,
+              accountTypeLabel(account.type),
+              style: theme.textTheme.bodySmall,
             ),
             Text(
               accountStatusText(account, pendingCents: position),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
+              style: theme.textTheme.bodySmall,
             ),
           ],
         ),
         isThreeLine: true,
-        trailing: TextButton(
-          onPressed: _busy ? null : () => _claim(account),
-          child: Text(account.claimed ? '校准' : '认领'),
+        trailing: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Text(
+              accountBalanceText(account, balance),
+              style: theme.textTheme.labelLarge?.copyWith(
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+            TextButton(
+              onPressed: _busy ? null : () => _claim(account),
+              style: TextButton.styleFrom(
+                minimumSize: const Size(52, 32),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+              ),
+              child: Text(account.claimed ? '校准' : '认领'),
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-class _IntroCard extends StatelessWidget {
-  const _IntroCard();
+class _AccountOverview extends StatelessWidget {
+  const _AccountOverview({required this.view, required this.unclaimed});
+
+  final LedgerView view;
+  final int unclaimed;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Text(
-          '账单里没有余额。这里显示「最近一次校准 + 之后的流水」；'
-          '点「认领」或「校准」填入你此刻看到的真实余额。'
-          '添加、合并等管理动作都在「管理」里。',
-          style: theme.textTheme.bodySmall,
-        ),
+    final colors = theme.colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: colors.primaryContainer,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            Icons.account_balance_wallet_outlined,
+            color: colors.primary,
+            size: 28,
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('账户资产', style: theme.textTheme.labelLarge),
+                const SizedBox(height: 4),
+                LedgerMoneyText(view.assetsCents, size: 28),
+                const SizedBox(height: 4),
+                Text('$unclaimed 个待认领', style: theme.textTheme.bodySmall),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
