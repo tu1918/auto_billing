@@ -29,7 +29,7 @@
 
 ```bash
 flutter pub get
-flutter test          # 453 个测试
+flutter test          # 476 个测试
 flutter analyze       # 应显示 No issues found!
 ```
 
@@ -136,6 +136,7 @@ dart run bin/ledger.dart import test/fixtures/wechat_bad_row.csv \
 - 邮箱导入设计：[`docs/superpowers/specs/2026-11-08-m2-email-import-design.md`](docs/superpowers/specs/2026-11-08-m2-email-import-design.md)
 - 账户视图与流水视图设计：[`docs/superpowers/specs/2026-11-08-m2-txn-list-and-balance-calibration-design.md`](docs/superpowers/specs/2026-11-08-m2-txn-list-and-balance-calibration-design.md)
 - 架构：[`docs/architecture.md`](docs/architecture.md)
+- 新支付页面适配规范：[`docs/page-adaptation.md`](docs/page-adaptation.md)
 - M1 实现计划：[`docs/superpowers/plans/2026-11-06-m1-ledger-core.md`](docs/superpowers/plans/2026-11-06-m1-ledger-core.md)
 - 测试用例：[`docs/superpowers/plans/2026-11-06-m1-test-cases.md`](docs/superpowers/plans/2026-11-06-m1-test-cases.md)
 
