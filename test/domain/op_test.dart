@@ -145,12 +145,21 @@ List<Op> allOps() => [
     occurredAt: t,
     needsRepay: true,
   ),
+  TxnTransferMarked(
+    id: 'q',
+    deviceId: 'dev',
+    recordedAt: t,
+    txnId: 'txn:a:14',
+    fromAccountId: 'acct:零钱',
+    toAccountId: 'acct:招商银行储蓄卡(1234)',
+    needsRepay: true,
+  ),
 ];
 
 void main() {
-  test('O-01 十六种 op 都能 JSON 往返', () {
+  test('O-01 十七种 op 都能 JSON 往返', () {
     final ops = allOps();
-    expect(ops, hasLength(16));
+    expect(ops, hasLength(17));
     for (final op in ops) {
       expect(
         Op.fromJson(op.toJson()).toJson(),

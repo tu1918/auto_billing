@@ -19,6 +19,7 @@ enum OpKind {
   importBatchRecorded,
   txnAdded,
   transferAdded,
+  txnTransferMarked,
   txnMergeConfirmed,
   txnMergeRejected,
   pathLinked,
@@ -72,6 +73,7 @@ sealed class Op {
       OpKind.importBatchRecorded => ImportBatchRecorded.fromJson(json),
       OpKind.txnAdded => TxnAdded.fromJson(json),
       OpKind.transferAdded => TransferAdded.fromJson(json),
+      OpKind.txnTransferMarked => TxnTransferMarked.fromJson(json),
       OpKind.txnMergeConfirmed => TxnMergeConfirmed.fromJson(json),
       OpKind.txnMergeRejected => TxnMergeRejected.fromJson(json),
       OpKind.pathLinked => PathLinked.fromJson(json),
@@ -623,6 +625,51 @@ final class TransferAdded extends Op {
     occurredAt: _time(json, 'occurredAt'),
     needsRepay: json['needsRepay'] as bool? ?? false,
   );
+}
+
+/// 用户把已有的某一笔流水标成资金转移。这笔流水本身就是转移的一侧，
+/// 另一侧与是否要补回由用户指定；派生层不再额外生成流水腿。
+final class TxnTransferMarked extends Op {
+  const TxnTransferMarked({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.txnId,
+    this.fromAccountId,
+    this.toAccountId,
+    this.needsRepay = false,
+  });
+
+  final String txnId;
+
+  /// 转出 / 转入账户。只标记状态、不设置补回时可以为空。
+  final String? fromAccountId;
+  final String? toAccountId;
+
+  /// 转出方要补回：转出账户记待补入，转入账户记待补出。
+  final bool needsRepay;
+
+  @override
+  OpKind get kind => OpKind.txnTransferMarked;
+
+  @override
+  Map<String, Object?> fields() => {
+    'txnId': txnId,
+    if (fromAccountId != null) 'fromAccountId': fromAccountId,
+    if (toAccountId != null) 'toAccountId': toAccountId,
+    'needsRepay': needsRepay,
+  };
+
+  factory TxnTransferMarked.fromJson(Map<String, Object?> json) =>
+      TxnTransferMarked(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        txnId: json['txnId']! as String,
+        fromAccountId: json['fromAccountId'] as String?,
+        toAccountId: json['toAccountId'] as String?,
+        needsRepay: json['needsRepay'] as bool? ?? false,
+      );
 }
 
 /// 用户确认一组流水是同一笔。合并结果仍由派生层按字段显式程度算。

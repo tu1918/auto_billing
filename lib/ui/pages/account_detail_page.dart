@@ -74,6 +74,18 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
       view: widget.session.view,
       actions: (
         setFlow: (flow) => edit(txnId: txn.id, flow: flow),
+        setTransfer:
+            ({
+              String? fromAccountId,
+              String? toAccountId,
+              required bool needsRepay,
+            }) => edit(
+              txnId: txn.id,
+              flow: FlowKind.transfer,
+              transferFromAccountId: fromAccountId,
+              transferToAccountId: toAccountId,
+              transferNeedsRepay: needsRepay,
+            ),
         setAccount: (accountId) => edit(txnId: txn.id, accountId: accountId),
         setCounterparty: (counterparty) =>
             edit(txnId: txn.id, counterparty: counterparty),

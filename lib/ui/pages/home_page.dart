@@ -23,6 +23,7 @@ import '../widgets/add_txn_dialog.dart';
 import '../widgets/manual_merge_sheet.dart';
 import '../widgets/merge_candidate_sheet.dart';
 import '../widgets/payment_path_sheet.dart';
+import '../widgets/transfer_mark_dialog.dart';
 import '../widgets/txn_detail_sheet.dart';
 import '../widgets/txns_view.dart';
 import 'settings_page.dart';
@@ -137,10 +138,43 @@ class _HomePageState extends State<HomePage>
   }
 
   Future<void> _setFlow(Txn txn, FlowKind flow) async {
+    if (flow == FlowKind.transfer) {
+      await _markTransfer(txn);
+      return;
+    }
     try {
       await widget.editTxn(txnId: txn.id, flow: flow);
       if (!mounted) return;
       _showMessage('已改为${_flowName(flow)}');
+      _refresh();
+    } catch (error) {
+      if (mounted) _showMessage('修改状态失败：$error');
+    }
+  }
+
+  /// 把已有流水改成资金转移：这条流水本身算一侧，用户补另一侧并决定是否补回。
+  Future<void> _markTransfer(Txn txn) async {
+    final current = widget.session.view.borrows
+        .where((borrow) => borrow.id == 'transferMark:${txn.id}')
+        .firstOrNull;
+    final input = await showTransferMarkDialog(
+      context,
+      txn: txn,
+      accounts: widget.session.view.accounts,
+      current: current,
+    );
+    if (input == null || !mounted) return;
+
+    try {
+      await widget.editTxn(
+        txnId: txn.id,
+        flow: FlowKind.transfer,
+        transferFromAccountId: input.fromAccountId,
+        transferToAccountId: input.toAccountId,
+        transferNeedsRepay: input.needsRepay,
+      );
+      if (!mounted) return;
+      _showMessage(input.needsRepay ? '已改为资金转移，需要补回' : '已改为资金转移');
       _refresh();
     } catch (error) {
       if (mounted) _showMessage('修改状态失败：$error');
@@ -223,6 +257,18 @@ class _HomePageState extends State<HomePage>
       view: widget.session.view,
       actions: (
         setFlow: (flow) => widget.editTxn(txnId: txn.id, flow: flow),
+        setTransfer:
+            ({
+              String? fromAccountId,
+              String? toAccountId,
+              required bool needsRepay,
+            }) => widget.editTxn(
+              txnId: txn.id,
+              flow: FlowKind.transfer,
+              transferFromAccountId: fromAccountId,
+              transferToAccountId: toAccountId,
+              transferNeedsRepay: needsRepay,
+            ),
         setAccount: (accountId) =>
             widget.editTxn(txnId: txn.id, accountId: accountId),
         setCounterparty: (counterparty) =>
@@ -410,6 +456,7 @@ String _flowName(FlowKind flow) => switch (flow) {
   FlowKind.expense => '支出',
   FlowKind.income => '收入',
   FlowKind.excluded => '不计入',
+  FlowKind.transfer => '资金转移',
   _ => flow.name,
 };
 

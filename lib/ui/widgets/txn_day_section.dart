@@ -455,6 +455,8 @@ class _TxnTile extends StatelessWidget {
             onSetFlow?.call(txn, FlowKind.income);
           case _TxnRowAction.flowExcluded:
             onSetFlow?.call(txn, FlowKind.excluded);
+          case _TxnRowAction.flowTransfer:
+            onSetFlow?.call(txn, FlowKind.transfer);
           case _TxnRowAction.mergeWith:
             onMergeWith?.call(txn);
         }
@@ -469,6 +471,7 @@ class _TxnTile extends StatelessWidget {
           flowItem(FlowKind.expense, _TxnRowAction.flowExpense),
           flowItem(FlowKind.income, _TxnRowAction.flowIncome),
           flowItem(FlowKind.excluded, _TxnRowAction.flowExcluded),
+          flowItem(FlowKind.transfer, _TxnRowAction.flowTransfer),
         ],
         if (onSetFlow != null && onMergeWith != null) const PopupMenuDivider(),
         if (onMergeWith != null)
@@ -488,13 +491,20 @@ class _TxnTile extends StatelessWidget {
   }
 }
 
-enum _TxnRowAction { mergeWith, flowExpense, flowIncome, flowExcluded }
+enum _TxnRowAction {
+  mergeWith,
+  flowExpense,
+  flowIncome,
+  flowExcluded,
+  flowTransfer,
+}
 
-/// 菜单里只有三种状态；自动分出的转账、理财等不显示勾选。
+/// 菜单里的手动状态；理财申赎等仍由自动分类给出，不显示勾选。
 FlowKind? _manualFlowOf(Txn txn) => switch (txn.flow) {
   FlowKind.expense => FlowKind.expense,
   FlowKind.income || FlowKind.yieldIncome => FlowKind.income,
   FlowKind.excluded => FlowKind.excluded,
+  FlowKind.transfer => FlowKind.transfer,
   _ => null,
 };
 
@@ -502,6 +512,7 @@ String _flowMenuLabel(FlowKind flow) => switch (flow) {
   FlowKind.expense => '支出',
   FlowKind.income => '收入',
   FlowKind.excluded => '不计入',
+  FlowKind.transfer => '资金转移',
   _ => flow.name,
 };
 
@@ -580,7 +591,7 @@ Color txnPlatformColor(TxnPlatform platform, ColorScheme colors) =>
     };
 
 String? _flowLabel(Txn txn) => switch (txn.flow) {
-  FlowKind.transfer => '转账',
+  FlowKind.transfer => '资金转移',
   FlowKind.investmentIn => '理财赎回',
   FlowKind.investmentOut => '理财申购',
   FlowKind.yieldIncome => '收益',

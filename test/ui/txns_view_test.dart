@@ -568,6 +568,19 @@ void main() {
     expect(pickedId, isNotNull);
   });
 
+  testWidgets('行内菜单可以改为资金转移', (tester) async {
+    FlowKind? picked;
+    await pumpTxns(tester, sampleView(), onSetFlow: (_, flow) => picked = flow);
+
+    await tester.tap(find.byTooltip('更多操作').first);
+    await tester.pumpAndSettle();
+    expect(find.text('资金转移'), findsOneWidget);
+    await tester.tap(find.text('资金转移'));
+    await tester.pumpAndSettle();
+
+    expect(picked, FlowKind.transfer);
+  });
+
   testWidgets('行内菜单可以把当前流水交给人工合并', (tester) async {
     Txn? picked;
     await pumpTxns(

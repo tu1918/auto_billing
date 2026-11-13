@@ -210,6 +210,7 @@ LedgerView derive(
   final repayOps = <BorrowRepaid>[];
   final manualTxns = <TxnAdded>[];
   final transferOps = <TransferAdded>[];
+  final transferMarks = <TxnTransferMarked>[];
   final mergeDecisions = <MergeDecision>[];
   final confirmedPaths = <PathLinked>[];
   final rejectedPathIds = <String>{};
@@ -238,6 +239,8 @@ LedgerView derive(
         manualTxns.add(decision);
       case TransferAdded():
         transferOps.add(decision);
+      case TxnTransferMarked():
+        transferMarks.add(decision);
       case TxnMergeConfirmed():
         mergeDecisions.add(
           MergeDecision(
@@ -305,51 +308,50 @@ LedgerView derive(
       deleted.contains('transfer:${op.id}:out') ||
       deleted.contains('transfer:${op.id}:in');
 
-  final borrows =
-      [
-        for (final op in borrowedOps)
-          Borrow(
-            id: op.id,
-            fromAccountId: resolve(op.fromAccountId),
-            toAccountId: op.toAccountId == null
-                ? null
-                : resolve(op.toAccountId!),
-            amountCents: op.amountCents,
-            borrowedAt: op.recordedAt,
-            dueAt: op.dueAt,
-            reason: op.reason,
-            repaidCents: repaidById[op.id] ?? 0,
-          ),
+  int compareBorrows(Borrow a, Borrow b) {
+    final aDue = a.dueAt;
+    final bDue = b.dueAt;
+    if (aDue == null || bDue == null) {
+      if (aDue != null) return -1;
+      if (bDue != null) return 1;
+      return a.id.compareTo(b.id);
+    }
+    final byDue = aDue.compareTo(bDue);
+    return byDue != 0 ? byDue : a.id.compareTo(b.id);
+  }
 
-        /// 资金转移勾选「需要补回」后，转出侧待补入、转入侧待补出。
-        /// 转移本身已经动了余额，欠条只负责记这笔钱还没补回去。
-        for (final op in transferOps)
-          if (op.needsRepay && !transferDeleted(op))
-            Borrow(
-              id: 'transfer:${op.id}',
-              fromAccountId: resolve(
-                accountIdOf(canonicalAccountHint(op.fromAccountHint)),
-              ),
-              toAccountId: resolve(
-                accountIdOf(canonicalAccountHint(op.toAccountHint)),
-              ),
-              amountCents: op.amountCents,
-              borrowedAt: op.occurredAt,
-              dueAt: null,
-              reason: '资金转移',
-              repaidCents: repaidById['transfer:${op.id}'] ?? 0,
-            ),
-      ]..sort((a, b) {
-        final aDue = a.dueAt;
-        final bDue = b.dueAt;
-        if (aDue == null || bDue == null) {
-          if (aDue != null) return -1;
-          if (bDue != null) return 1;
-          return a.id.compareTo(b.id);
-        }
-        final byDue = aDue.compareTo(bDue);
-        return byDue != 0 ? byDue : a.id.compareTo(b.id);
-      });
+  final borrows = <Borrow>[
+    for (final op in borrowedOps)
+      Borrow(
+        id: op.id,
+        fromAccountId: resolve(op.fromAccountId),
+        toAccountId: op.toAccountId == null ? null : resolve(op.toAccountId!),
+        amountCents: op.amountCents,
+        borrowedAt: op.recordedAt,
+        dueAt: op.dueAt,
+        reason: op.reason,
+        repaidCents: repaidById[op.id] ?? 0,
+      ),
+
+    /// 资金转移勾选「需要补回」后，转出侧待补入、转入侧待补出。
+    /// 转移本身已经动了余额，欠条只负责记这笔钱还没补回去。
+    for (final op in transferOps)
+      if (op.needsRepay && !transferDeleted(op))
+        Borrow(
+          id: 'transfer:${op.id}',
+          fromAccountId: resolve(
+            accountIdOf(canonicalAccountHint(op.fromAccountHint)),
+          ),
+          toAccountId: resolve(
+            accountIdOf(canonicalAccountHint(op.toAccountHint)),
+          ),
+          amountCents: op.amountCents,
+          borrowedAt: op.occurredAt,
+          dueAt: null,
+          reason: '资金转移',
+          repaidCents: repaidById['transfer:${op.id}'] ?? 0,
+        ),
+  ]..sort(compareBorrows);
 
   final accounts = <String, Account>{};
   final rawTxns = <Txn>[];
@@ -767,6 +769,42 @@ LedgerView derive(
       TransferGroup(id: groupId, txnIds: [outId, inId], confidence: 1),
     );
   }
+
+  /// 已有的某一笔流水被标成资金转移：这条流水本身就算一侧，
+  /// 用户指定另一侧。只有最后一次标记生效；需要补回时生成欠条。
+  /// 流水后来被改成别的状态时，旧的补回义务也跟着失效。
+  final latestTransferMark = <String, TxnTransferMarked>{};
+  for (final mark in transferMarks) {
+    latestTransferMark[survivorId(mark.txnId)] = mark;
+  }
+  for (final entry in latestTransferMark.entries) {
+    final mark = entry.value;
+    if (!mark.needsRepay) continue;
+    final fromHint = mark.fromAccountId;
+    final toHint = mark.toAccountId;
+    if (fromHint == null || toHint == null) continue;
+    final txn = txns
+        .where((item) => item.id == entry.key && item.flow == FlowKind.transfer)
+        .firstOrNull;
+    if (txn == null) continue;
+    final fromId = resolve(fromHint);
+    final toId = resolve(toHint);
+    if (fromId == toId) continue;
+    final borrowId = 'transferMark:${entry.key}';
+    borrows.add(
+      Borrow(
+        id: borrowId,
+        fromAccountId: fromId,
+        toAccountId: toId,
+        amountCents: txn.amountCents,
+        borrowedAt: txn.occurredAt,
+        dueAt: null,
+        reason: '资金转移',
+        repaidCents: repaidById[borrowId] ?? 0,
+      ),
+    );
+  }
+  borrows.sort(compareBorrows);
 
   txns.sort((a, b) {
     final byTime = a.occurredAt.compareTo(b.occurredAt);

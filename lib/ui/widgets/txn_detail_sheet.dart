@@ -5,11 +5,18 @@ import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/payment_path.dart';
 import 'source_badge.dart';
+import 'transfer_mark_dialog.dart';
 import 'txn_day_section.dart';
 
 /// 详情弹层里的写操作。调用方已经绑定好当前流水。
 typedef TxnDetailActions = ({
   Future<void> Function(FlowKind flow) setFlow,
+  Future<void> Function({
+    String? fromAccountId,
+    String? toAccountId,
+    required bool needsRepay,
+  })
+  setTransfer,
   Future<void> Function(String accountId) setAccount,
   Future<void> Function(String counterparty) setCounterparty,
   Future<void> Function() delete,
@@ -48,6 +55,10 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
   late Txn _txn = widget.txn;
   bool _busy = false;
 
+  /// 本次弹层里刚保存的资金转移设置。父视图刷新前，再次打开对话框时
+  /// 先用它回填，避免看起来像没保存。
+  TransferMarkInput? _lastTransfer;
+
   TxnDetailActions? get _actions => widget.actions;
 
   void _message(String text) {
@@ -75,6 +86,54 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
       });
       actions.onChanged?.call();
       _message('已改为${_flowLabel(flow)}');
+    } catch (error) {
+      if (mounted) _message('修改状态失败：$error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _markTransfer() async {
+    final actions = _actions;
+    if (actions == null || _busy) return;
+    final stored = _lastTransfer;
+    final current = stored == null
+        ? widget.view.borrows
+              .where((borrow) => borrow.id == 'transferMark:${_txn.id}')
+              .firstOrNull
+        : stored.needsRepay
+        ? Borrow(
+            id: 'transferMark:${_txn.id}',
+            fromAccountId: stored.fromAccountId ?? _txn.accountId,
+            toAccountId: stored.toAccountId ?? _txn.accountId,
+            amountCents: _txn.amountCents,
+            borrowedAt: _txn.occurredAt,
+            dueAt: null,
+            reason: '资金转移',
+            repaidCents: 0,
+          )
+        : null;
+    final input = await showTransferMarkDialog(
+      context,
+      txn: _txn,
+      accounts: widget.view.accounts,
+      current: current,
+    );
+    if (input == null || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await actions.setTransfer(
+        fromAccountId: input.fromAccountId,
+        toAccountId: input.toAccountId,
+        needsRepay: input.needsRepay,
+      );
+      if (!mounted) return;
+      setState(() {
+        _lastTransfer = input;
+        _txn = _txn.copyWith(flow: FlowKind.transfer);
+      });
+      actions.onChanged?.call();
+      _message(input.needsRepay ? '已改为资金转移，需要补回' : '已改为资金转移');
     } catch (error) {
       if (mounted) _message('修改状态失败：$error');
     } finally {
@@ -132,6 +191,7 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
             FlowKind.expense,
             FlowKind.income,
             FlowKind.excluded,
+            FlowKind.transfer,
           ])
             ListTile(
               title: Text(_flowLabel(flow)),
@@ -141,7 +201,11 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
         ],
       ),
     );
-    if (picked != null && picked != _txn.flow) await _setFlow(picked);
+    if (picked == FlowKind.transfer) {
+      await _markTransfer();
+    } else if (picked != null && picked != _txn.flow) {
+      await _setFlow(picked);
+    }
   }
 
   Future<void> _pickAccount() async {
@@ -670,7 +734,7 @@ FlowKind? _manualFlowOf(FlowKind flow) => switch (flow) {
 String _flowLabel(FlowKind flow) => switch (flow) {
   FlowKind.income => '收入',
   FlowKind.expense => '支出',
-  FlowKind.transfer => '转账',
+  FlowKind.transfer => '资金转移',
   FlowKind.investmentIn => '理财赎回',
   FlowKind.investmentOut => '理财申购',
   FlowKind.yieldIncome => '收益',

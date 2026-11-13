@@ -4,16 +4,27 @@ import '../session/ledger_session.dart';
 
 /// 手动改一笔流水的收支状态、账户或对方。每项写一条字段锁，
 /// 派生层最后应用，所以能推翻自动分类与自动配对给出的结果。
+///
+/// 改成资金转移时还可以指定转出 / 转入账户与是否补回：这笔流水本身
+/// 就是转移的一侧，补回义务由 `TxnTransferMarked` 记录，不再新增流水腿。
 final class EditTxnUseCase {
   const EditTxnUseCase({required this.session});
 
   final LedgerSession session;
 
-  /// 用户能选的收支状态：支出、收入、不计入。
+  /// 手动添加流水时可选的收支状态。
   static const manualFlows = {
     FlowKind.expense,
     FlowKind.income,
     FlowKind.excluded,
+  };
+
+  /// 修改已有流水时可选的收支状态：多出「资金转移」。
+  static const editableFlows = {
+    FlowKind.expense,
+    FlowKind.income,
+    FlowKind.excluded,
+    FlowKind.transfer,
   };
 
   Future<void> call({
@@ -21,14 +32,22 @@ final class EditTxnUseCase {
     FlowKind? flow,
     String? accountId,
     String? counterparty,
+    String? transferFromAccountId,
+    String? transferToAccountId,
+    bool? transferNeedsRepay,
   }) async {
     final id = txnId.trim();
     if (id.isEmpty) throw ArgumentError('缺少流水');
-    if (flow == null && accountId == null && counterparty == null) {
+    if (flow == null &&
+        accountId == null &&
+        counterparty == null &&
+        transferFromAccountId == null &&
+        transferToAccountId == null &&
+        transferNeedsRepay == null) {
       throw ArgumentError('没有要修改的字段');
     }
-    if (flow != null && !manualFlows.contains(flow)) {
-      throw ArgumentError('状态只能是支出、收入或不计入');
+    if (flow != null && !editableFlows.contains(flow)) {
+      throw ArgumentError('状态只能是支出、收入、不计入或资金转移');
     }
 
     final account = accountId?.trim();
@@ -39,10 +58,40 @@ final class EditTxnUseCase {
         !session.view.accounts.any((item) => item.id == account)) {
       throw ArgumentError('账户不存在');
     }
+
+    final from = transferFromAccountId?.trim();
+    final to = transferToAccountId?.trim();
+    final hasTransferAccounts = from != null || to != null;
+    if (hasTransferAccounts && flow != FlowKind.transfer) {
+      throw ArgumentError('只有改为资金转移时才能设置转出与转入账户');
+    }
+    if (transferNeedsRepay == true && flow != FlowKind.transfer) {
+      throw ArgumentError('只有资金转移才能设置补回');
+    }
+    if (hasTransferAccounts) {
+      if (from == null || from.isEmpty || to == null || to.isEmpty) {
+        throw ArgumentError('资金转移需要同时选择转出与转入账户');
+      }
+      if (from == to) {
+        throw ArgumentError('资金转移的转出与转入不能是同一个账户');
+      }
+      for (final target in [from, to]) {
+        if (!session.view.accounts.any((item) => item.id == target)) {
+          throw ArgumentError('账户不存在');
+        }
+      }
+    }
+
     final party = counterparty?.trim();
     final lockedFlow = flow;
     final lockedAccount = account;
     final lockedParty = party;
+    final lockedFrom = from;
+    final lockedTo = to;
+    final lockedNeedsRepay = transferNeedsRepay ?? false;
+    final markedTransfer =
+        lockedFlow == FlowKind.transfer &&
+        (hasTransferAccounts || transferNeedsRepay != null);
 
     await session.run((tx) async {
       void lock(String field, Object? value) {
@@ -61,6 +110,19 @@ final class EditTxnUseCase {
       if (lockedFlow != null) lock('flow', lockedFlow.name);
       if (lockedAccount != null) lock('accountId', lockedAccount);
       if (lockedParty != null) lock('counterparty', lockedParty);
+      if (markedTransfer) {
+        tx.append(
+          (opId, now) => TxnTransferMarked(
+            id: opId,
+            deviceId: tx.deviceId,
+            recordedAt: now,
+            txnId: id,
+            fromAccountId: lockedFrom,
+            toAccountId: lockedTo,
+            needsRepay: lockedNeedsRepay,
+          ),
+        );
+      }
     });
   }
 }

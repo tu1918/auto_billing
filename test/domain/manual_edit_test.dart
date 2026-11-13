@@ -433,6 +433,126 @@ void main() {
     expect(view.borrowedOutstandingCents, 50000);
   });
 
+  test('M-15 现有流水标成资金转移并补回，不新增流水，只留欠条', () {
+    final view = derive(
+      fold([
+        parsed('r1', [
+          draft(at: DateTime(2026, 11, 9, 10), amount: 1200, description: '午饭'),
+        ]),
+        AccountClaimed(
+          id: 'c1',
+          deviceId: 'dev',
+          recordedAt: now,
+          accountId: 'acct:银行卡',
+          name: '招商银行储蓄卡',
+          type: AccountType.bankCard,
+          openingBalanceCents: 0,
+        ),
+        FieldLocked(
+          id: 'lock1',
+          deviceId: 'dev',
+          recordedAt: now,
+          txnId: 'txn:r1:1',
+          field: 'flow',
+          value: FlowKind.transfer.name,
+        ),
+        TxnTransferMarked(
+          id: 'mark1',
+          deviceId: 'dev',
+          recordedAt: now,
+          txnId: 'txn:r1:1',
+          fromAccountId: 'acct:零钱',
+          toAccountId: 'acct:银行卡',
+          needsRepay: true,
+        ),
+      ]),
+    );
+
+    expect(view.txns, hasLength(1));
+    expect(view.txns.single.flow, FlowKind.transfer);
+    expect(view.expenseCents(DateTime(2026, 11)), 0);
+    expect(view.balancesCents['acct:零钱'], -1200);
+    final borrow = view.borrows.single;
+    expect(borrow.amountCents, 1200);
+    expect(borrow.dueAt, isNull);
+    expect(borrow.reason, '资金转移');
+    expect(view.borrowPositionsCents['acct:零钱'], 1200);
+    expect(view.borrowPositionsCents['acct:银行卡'], -1200);
+  });
+
+  test('M-16 补回设置以最后一次标记为准', () {
+    final base = [
+      parsed('r1', [
+        draft(at: DateTime(2026, 11, 9, 10), amount: 1200, description: '午饭'),
+      ]),
+      FieldLocked(
+        id: 'lock1',
+        deviceId: 'dev',
+        recordedAt: now,
+        txnId: 'txn:r1:1',
+        field: 'flow',
+        value: FlowKind.transfer.name,
+      ),
+    ];
+    TxnTransferMarked mark(String id, bool needsRepay) => TxnTransferMarked(
+      id: id,
+      deviceId: 'dev',
+      recordedAt: now,
+      txnId: 'txn:r1:1',
+      fromAccountId: 'acct:零钱',
+      toAccountId: 'acct:银行卡',
+      needsRepay: needsRepay,
+    );
+
+    final kept = derive(fold([...base, mark('m1', true), mark('m2', false)]));
+    expect(kept.borrows, isEmpty);
+
+    final reopened = derive(
+      fold([...base, mark('m1', false), mark('m2', true)]),
+    );
+    expect(reopened.borrows.single.outstandingCents, 1200);
+  });
+
+  test('M-17 流水后来改回支出时补回义务一起失效', () {
+    final view = derive(
+      fold([
+        parsed('r1', [
+          draft(at: DateTime(2026, 11, 9, 10), amount: 1200, description: '午饭'),
+        ]),
+        FieldLocked(
+          id: 'lock1',
+          deviceId: 'dev',
+          recordedAt: now,
+          txnId: 'txn:r1:1',
+          field: 'flow',
+          value: FlowKind.transfer.name,
+        ),
+        TxnTransferMarked(
+          id: 'mark1',
+          deviceId: 'dev',
+          recordedAt: now,
+          txnId: 'txn:r1:1',
+          fromAccountId: 'acct:零钱',
+          toAccountId: 'acct:银行卡',
+          needsRepay: true,
+        ),
+        FieldLocked(
+          id: 'lock2',
+          deviceId: 'dev',
+          recordedAt: now,
+          txnId: 'txn:r1:1',
+          field: 'flow',
+          value: FlowKind.expense.name,
+        ),
+      ]),
+    );
+
+    expect(view.txns.single.flow, FlowKind.expense);
+    expect(view.expenseCents(DateTime(2026, 11)), 1200);
+    expect(view.borrows, isEmpty);
+    expect(view.borrowPositionsCents, isEmpty);
+  });
+
   test('M-14 删掉资金转移任意一侧，两侧与补回义务一起消失', () {
     final view = derive(
       fold([

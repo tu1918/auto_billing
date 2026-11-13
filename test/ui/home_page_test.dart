@@ -432,6 +432,30 @@ void main() {
     expect(find.text('已添加流水与资金转移'), findsOneWidget);
   });
 
+  testWidgets('行内菜单可以把现有流水改成资金转移并设置补回', (tester) async {
+    final session = await sessionWith(twoAccountOps());
+    await pumpHome(tester, session);
+
+    await tester.tap(find.byTooltip('更多操作').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('资金转移'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('改为资金转移'), findsOneWidget);
+    await tester.tap(find.widgetWithText(CheckboxListTile, '需要补回'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('需要补入 ¥ 200.00'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(FilledButton, '保存'));
+    await tester.pumpAndSettle();
+
+    expect(session.view.txns.single.flow, FlowKind.transfer);
+    expect(session.view.borrows.single.amountCents, 20000);
+    expect(session.view.borrowPositionsCents['acct:招商银行储蓄卡'], 20000);
+    expect(session.view.borrowPositionsCents['acct:零钱'], -20000);
+    expect(find.text('已改为资金转移，需要补回'), findsOneWidget);
+  });
+
   testWidgets('账户页的 + 添加账户而不是流水', (tester) async {
     final session = await sessionWith(const []);
     await pumpHome(tester, session);

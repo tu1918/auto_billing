@@ -209,6 +209,11 @@ void main() {
       view: viewWith([leg], accounts: const [account, bankAccount]),
       actions: (
         setFlow: (value) async => flow = value,
+        setTransfer: ({
+          String? fromAccountId,
+          String? toAccountId,
+          required bool needsRepay,
+        }) async {},
         setAccount: (value) async => accountId = value,
         setCounterparty: (value) async => counterparty = value,
         delete: () async {},
@@ -249,6 +254,66 @@ void main() {
     expect(find.text('街角咖啡'), findsWidgets);
   });
 
+  testWidgets('详情里可以把流水改成资金转移并设置补回', (tester) async {
+    String? fromId;
+    String? toId;
+    bool? repay;
+    final leg = txn(
+      id: 'leg',
+      counterparty: '便利店',
+      description: '午饭',
+      amountCents: 1200,
+      flow: FlowKind.expense,
+      layer: PaymentLayer.leg,
+    );
+
+    await pumpSheet(
+      tester,
+      txn: leg,
+      view: viewWith([leg], accounts: const [account, bankAccount]),
+      actions: (
+        setFlow: (_) async {},
+        setTransfer:
+            ({
+              String? fromAccountId,
+              String? toAccountId,
+              required bool needsRepay,
+            }) async {
+              fromId = fromAccountId;
+              toId = toAccountId;
+              repay = needsRepay;
+            },
+        setAccount: (_) async {},
+        setCounterparty: (_) async {},
+        delete: () async {},
+        onChanged: null,
+      ),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('txn-edit-flow')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(SimpleDialog),
+        matching: find.text('资金转移'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('改为资金转移'), findsOneWidget);
+    await tester.tap(find.widgetWithText(CheckboxListTile, '需要补回'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('需要补入 ¥ 12.00'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(FilledButton, '保存'));
+    await tester.pumpAndSettle();
+
+    expect(fromId, account.id);
+    expect(toId, bankAccount.id);
+    expect(repay, isTrue);
+    expect(find.text('已改为资金转移，需要补回'), findsOneWidget);
+  });
+
   testWidgets('编辑对方可以直接选择一个账户', (tester) async {
     String? counterparty;
     final leg = txn(
@@ -266,6 +331,11 @@ void main() {
       view: viewWith([leg], accounts: const [account, bankAccount]),
       actions: (
         setFlow: (_) async {},
+        setTransfer: ({
+          String? fromAccountId,
+          String? toAccountId,
+          required bool needsRepay,
+        }) async {},
         setAccount: (_) async {},
         setCounterparty: (value) async => counterparty = value,
         delete: () async {},
@@ -300,6 +370,11 @@ void main() {
       view: viewWith([leg]),
       actions: (
         setFlow: (_) async {},
+        setTransfer: ({
+          String? fromAccountId,
+          String? toAccountId,
+          required bool needsRepay,
+        }) async {},
         setAccount: (_) async {},
         setCounterparty: (_) async {},
         delete: () async => deleted = true,

@@ -193,12 +193,12 @@ void main() {
     );
   });
 
-  test('A-02 只允许支出、收入、不计入', () async {
+  test('A-02 只允许支出、收入、不计入或资金转移', () async {
     final session = await sessionWith(const []);
     await expectLater(
       EditTxnUseCase(session: session)(
         txnId: 'txn:x:1',
-        flow: FlowKind.transfer,
+        flow: FlowKind.adjustment,
       ),
       throwsArgumentError,
     );
@@ -378,6 +378,106 @@ void main() {
       throwsArgumentError,
     );
     expect(session.view.txns, isEmpty);
+  });
+
+  test('A-17 已有流水可以改为资金转移并设置补回', () async {
+    final session = await sessionWith(twoAccountOps());
+    final txn = session.view.txns.firstWhere(
+      (item) => item.accountId == 'acct:零钱',
+    );
+
+    await EditTxnUseCase(session: session)(
+      txnId: txn.id,
+      flow: FlowKind.transfer,
+      transferFromAccountId: 'acct:零钱',
+      transferToAccountId: 'acct:银行卡',
+      transferNeedsRepay: true,
+    );
+
+    expect(
+      session.view.txns.firstWhere((item) => item.id == txn.id).flow,
+      FlowKind.transfer,
+    );
+    // 另一笔「通勤」500 元仍是支出，只有被改的 1200 元退出收支。
+    expect(session.view.expenseCents(DateTime(2026, 11)), 500);
+    expect(session.view.borrows.single.amountCents, 1200);
+    expect(session.view.borrowPositionsCents['acct:零钱'], 1200);
+    expect(session.view.borrowPositionsCents['acct:银行卡'], -1200);
+    expect(
+      session.evidence.decisions.whereType<TxnTransferMarked>(),
+      hasLength(1),
+    );
+  });
+
+  test('A-18 取消补回后只保留资金转移状态', () async {
+    final session = await sessionWith(twoAccountOps());
+    final txn = session.view.txns.firstWhere(
+      (item) => item.accountId == 'acct:零钱',
+    );
+    final edit = EditTxnUseCase(session: session);
+
+    await edit(
+      txnId: txn.id,
+      flow: FlowKind.transfer,
+      transferFromAccountId: 'acct:零钱',
+      transferToAccountId: 'acct:银行卡',
+      transferNeedsRepay: true,
+    );
+    expect(session.view.borrows, hasLength(1));
+
+    await edit(
+      txnId: txn.id,
+      flow: FlowKind.transfer,
+      transferFromAccountId: 'acct:零钱',
+      transferToAccountId: 'acct:银行卡',
+      transferNeedsRepay: false,
+    );
+
+    expect(session.view.borrows, isEmpty);
+    expect(session.view.borrowPositionsCents, isEmpty);
+    expect(
+      session.view.txns.firstWhere((item) => item.id == txn.id).flow,
+      FlowKind.transfer,
+    );
+  });
+
+  test('A-19 补回需要两个不同且存在的账户', () async {
+    final session = await sessionWith(twoAccountOps());
+    final txn = session.view.txns.firstWhere(
+      (item) => item.accountId == 'acct:零钱',
+    );
+    final edit = EditTxnUseCase(session: session);
+
+    await expectLater(
+      edit(
+        txnId: txn.id,
+        flow: FlowKind.transfer,
+        transferFromAccountId: 'acct:零钱',
+        transferToAccountId: 'acct:零钱',
+        transferNeedsRepay: true,
+      ),
+      throwsArgumentError,
+    );
+    await expectLater(
+      edit(
+        txnId: txn.id,
+        flow: FlowKind.transfer,
+        transferFromAccountId: 'acct:零钱',
+        transferToAccountId: 'acct:不存在',
+        transferNeedsRepay: true,
+      ),
+      throwsArgumentError,
+    );
+    await expectLater(
+      edit(
+        txnId: txn.id,
+        flow: FlowKind.expense,
+        transferFromAccountId: 'acct:零钱',
+        transferToAccountId: 'acct:银行卡',
+      ),
+      throwsArgumentError,
+    );
+    expect(session.view.borrows, isEmpty);
   });
 
   test('A-09 改为收入时方向与余额一起翻正', () async {
