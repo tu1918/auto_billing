@@ -169,16 +169,17 @@ _applyManualMerges(
       mergedPending.add(item);
       continue;
     }
-    final resolved = <String>{
-      for (final id in item.candidateTxnIds) survivorOf[id] ?? id,
+    final unresolved = <String>{
+      for (final id in item.candidateTxnIds)
+        if (!removed.contains(id)) id,
     };
-    if (resolved.length < 2) continue;
+    if (unresolved.length < 2) continue;
     mergedPending.add(
       PendingItem(
         kind: item.kind,
-        txnId: resolved.first,
+        txnId: unresolved.first,
         message: item.message,
-        candidateTxnIds: resolved.toList(),
+        candidateTxnIds: unresolved.toList(),
       ),
     );
   }
