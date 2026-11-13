@@ -17,6 +17,7 @@ import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/ui/pages/home_page.dart';
 
 import 'fake_device_bridge.dart';
+import 'phone_viewport.dart';
 
 final t0 = DateTime(2026, 11, 5, 12, 0);
 
@@ -202,6 +203,8 @@ Future<void> pumpHome(
   LedgerSession session, {
   VoidCallback? onImport,
 }) async {
+  // 默认的 800×600 太矮，手机上会看不到首页第一天的流水。
+  usePhoneHeight(tester);
   await tester.pumpWidget(
     MaterialApp(
       home: HomePage(
@@ -310,7 +313,7 @@ void main() {
     final session = await sessionWith(sampleOps());
     await pumpHome(tester, session);
 
-    await tester.tap(find.widgetWithText(Tab, '账户'));
+    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')));
     await tester.pumpAndSettle();
 
     expect(find.text('1 个账户'), findsOneWidget);
@@ -341,7 +344,7 @@ void main() {
 
     expect(find.text('总资产'), findsOneWidget);
 
-    await tester.tap(find.widgetWithText(Tab, '账户'));
+    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')));
     await tester.pumpAndSettle();
     expect(find.text('1 个账户'), findsOneWidget);
   });
@@ -363,7 +366,7 @@ void main() {
     await tester.tap(find.text('去处理'));
     await tester.pumpAndSettle();
 
-    expect(find.text('路径待确认'), findsOneWidget);
+    expect(find.text('路径待确认'), findsWidgets);
     expect(find.text('确认这条路径'), findsOneWidget);
   });
 
@@ -666,7 +669,7 @@ void main() {
     final session = await sessionWith(const []);
     await pumpHome(tester, session);
 
-    await tester.tap(find.widgetWithText(Tab, '账户'));
+    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')));
     await tester.pumpAndSettle();
 
     expect(find.byTooltip('记一笔'), findsOneWidget);
@@ -708,7 +711,7 @@ void main() {
     final session = await sessionWith(sampleOps());
     await pumpHome(tester, session);
 
-    await tester.tap(find.widgetWithText(Tab, '账户'));
+    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')));
     await tester.pumpAndSettle();
     expect(find.text('添加'), findsNothing);
     expect(find.text('合并'), findsNothing);

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
 import 'txn_day_section.dart';
+import 'txn_month_section.dart';
 
 enum TxnRangePreset { all, thisMonth, lastMonth, recent90, custom }
 
@@ -62,6 +63,13 @@ class _TxnsViewState extends State<TxnsView> {
   DateTimeRange? _custom;
   TxnPlatform? _platform;
   bool _filtersExpanded = false;
+  final Set<DateTime> _collapsedMonths = {};
+
+  void _toggleMonth(DateTime month) {
+    setState(() {
+      if (!_collapsedMonths.remove(month)) _collapsedMonths.add(month);
+    });
+  }
 
   int get _activeFilterCount =>
       (_preset == TxnRangePreset.all ? 0 : 1) + (_platform == null ? 0 : 1);
@@ -214,11 +222,11 @@ class _TxnsViewState extends State<TxnsView> {
         if (!blockedGroupIds.contains(entry.value.id)) entry.key: entry.value,
     };
 
-    final days = groupTxnsByDay(filtered);
-    final shownCount = days.fold(
+    final months = groupTxnsByMonth(filtered);
+    final shownCount = months.fold(
       0,
-      (sum, entry) =>
-          sum + displayTxnEntries(entry.txns, transferGroups).length,
+      (sum, month) =>
+          sum + displayTxnEntries(month.txns, transferGroups).length,
     );
 
     return CustomScrollView(
@@ -236,10 +244,7 @@ class _TxnsViewState extends State<TxnsView> {
         ),
         SliverToBoxAdapter(child: _quickRangeChips(context)),
         if (_filtersExpanded) SliverToBoxAdapter(child: _filterChips(context)),
-        const SliverToBoxAdapter(
-          child: Divider(height: 1, indent: 20, endIndent: 20),
-        ),
-        if (days.isEmpty)
+        if (months.isEmpty)
           SliverToBoxAdapter(
             child: _EmptyTxns(
               hasAny: widget.view.txns.isNotEmpty,
@@ -253,26 +258,49 @@ class _TxnsViewState extends State<TxnsView> {
             ),
           )
         else
-          SliverList.builder(
-            itemCount: days.length,
-            itemBuilder: (context, index) {
-              final entry = days[index];
-              return TxnDaySection(
-                key: ValueKey(entry.day),
-                day: entry.day,
-                txns: entry.txns,
-                accountNames: accountNames,
-                mergeGroups: mergeGroups,
-                pathGroups: pathGroups,
-                transferGroups: transferGroups,
-                onTxnTap: widget.onTxnTap,
-                onMergeTap: widget.onMergeTap,
-                onPathTap: widget.onPathTap,
-                onSetFlow: widget.onSetFlow,
-                onMergeWith: widget.onMergeWith,
-              );
-            },
-          ),
+          for (final month in months) ...[
+            SliverPersistentHeader(
+              pinned: true,
+              delegate: TxnMonthHeaderDelegate(
+                extent: txnMonthHeaderExtent(context),
+                child: TxnMonthHeader(
+                  key: ValueKey(
+                    'txn-month-header-${month.month.year}-${month.month.month}',
+                  ),
+                  month: month.month,
+                  totals: txnTotals(month.txns),
+                  dayCount: month.days.length,
+                  txnCount: displayTxnEntries(
+                    month.txns,
+                    transferGroups,
+                  ).length,
+                  expanded: !_collapsedMonths.contains(month.month),
+                  onTap: () => _toggleMonth(month.month),
+                ),
+              ),
+            ),
+            if (!_collapsedMonths.contains(month.month))
+              SliverList.builder(
+                itemCount: month.days.length,
+                itemBuilder: (context, index) {
+                  final entry = month.days[index];
+                  return TxnDaySection(
+                    key: ValueKey(entry.day),
+                    day: entry.day,
+                    txns: entry.txns,
+                    accountNames: accountNames,
+                    mergeGroups: mergeGroups,
+                    pathGroups: pathGroups,
+                    transferGroups: transferGroups,
+                    onTxnTap: widget.onTxnTap,
+                    onMergeTap: widget.onMergeTap,
+                    onPathTap: widget.onPathTap,
+                    onSetFlow: widget.onSetFlow,
+                    onMergeWith: widget.onMergeWith,
+                  );
+                },
+              ),
+          ],
         if (widget.footer != null) SliverToBoxAdapter(child: widget.footer),
         const SliverToBoxAdapter(child: SizedBox(height: 24)),
       ],

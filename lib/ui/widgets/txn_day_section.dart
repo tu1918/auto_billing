@@ -168,7 +168,8 @@ class _TxnDaySectionState extends State<TxnDaySection> {
   }
 }
 
-/// 日期头只占一行：日期在左，当日支/收在右，点击折叠。
+/// 日期头：左边一枚日期戳锚住这一天，右边是当日收支。
+/// 戳的左沿与流水行的左侧栏线对齐，栏线在两天之间断开。
 class _DayHeader extends StatelessWidget {
   const _DayHeader({
     required this.day,
@@ -189,30 +190,40 @@ class _DayHeader extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final totalStyle = theme.textTheme.labelSmall?.copyWith(
+      fontSize: 11.5,
       color: colors.onSurfaceVariant,
       fontWeight: FontWeight.w600,
       fontFeatures: const [FontFeature.tabularFigures()],
     );
     return InkWell(
+      key: ValueKey('txn-day-header-${day.year}-${day.month}-${day.day}'),
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 10, 12, 6),
+        padding: const EdgeInsets.fromLTRB(16, 14, 10, 6),
         child: Row(
           children: [
+            _DayStamp(day: day),
+            const SizedBox(width: 10),
             Text(
-              _dayLabel(day),
-              style: theme.textTheme.labelLarge?.copyWith(
-                fontSize: 13,
+              _weekdayLabel(day),
+              style: theme.textTheme.labelMedium?.copyWith(
+                fontSize: 12.5,
                 fontWeight: FontWeight.w600,
+                letterSpacing: 0.2,
+                color: colors.onSurface,
               ),
             ),
             const Spacer(),
-            if (income > 0) Text('收入 ¥ ${Money(income)}', style: totalStyle),
-            if (income > 0 && expense > 0) const SizedBox(width: 10),
+            if (income > 0)
+              Text(
+                '收入 ¥ ${Money(income)}',
+                style: totalStyle?.copyWith(color: colors.primary),
+              ),
+            if (income > 0 && expense > 0) const SizedBox(width: 8),
             if (expense > 0) Text('支出 ¥ ${Money(expense)}', style: totalStyle),
             if (income == 0 && expense == 0)
               Text('无收支，仅转账或校准', style: totalStyle),
-            const SizedBox(width: 4),
+            const SizedBox(width: 2),
             Icon(
               expanded ? Icons.expand_less : Icons.expand_more,
               size: 18,
@@ -220,6 +231,38 @@ class _DayHeader extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// 账簿式的日期戳：描边方框里只放日号，与流水行的图标同宽同高。
+class _DayStamp extends StatelessWidget {
+  const _DayStamp({required this.day});
+
+  final DateTime day;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      width: 34,
+      height: 34,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        border: Border.all(
+          color: colors.primary.withValues(alpha: 0.45),
+          width: 1.2,
+        ),
+        borderRadius: BorderRadius.circular(9),
+      ),
+      child: Text(
+        '${day.day}',
+        style: ledgerMoneyStyle(
+          context,
+          size: 15,
+          color: colors.primary,
+        ).copyWith(height: 1),
       ),
     );
   }
@@ -691,9 +734,9 @@ String _flowMenuLabel(FlowKind flow) => switch (flow) {
   _ => flow.name,
 };
 
-String _dayLabel(DateTime day) {
+String _weekdayLabel(DateTime day) {
   const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
-  return '${day.month}月${day.day}日 ${weekdays[day.weekday - 1]}';
+  return weekdays[day.weekday - 1];
 }
 
 String _timeLabel(DateTime at) {

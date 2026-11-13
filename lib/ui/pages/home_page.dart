@@ -496,37 +496,106 @@ class _HomePageState extends State<HomePage>
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _addTxn,
-        tooltip: '记一笔',
-        child: const Icon(Icons.add_rounded, size: 30),
-      ),
-      floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
       bottomNavigationBar: BottomAppBar(
         height: 82,
         padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
         color: Colors.transparent,
         elevation: 0,
         child: Container(
+          padding: const EdgeInsets.all(5),
           decoration: BoxDecoration(
             color: colors.surfaceContainerLowest,
             borderRadius: BorderRadius.circular(28),
             border: Border.all(color: colors.outlineVariant),
           ),
-          child: TabBar(
-            controller: _tabs,
-            indicator: BoxDecoration(
-              color: colors.primary,
-              borderRadius: BorderRadius.circular(22),
-            ),
-            indicatorPadding: const EdgeInsets.all(5),
-            labelColor: colors.onPrimary,
-            unselectedLabelColor: colors.onSurfaceVariant,
-            tabs: const [
-              Tab(icon: Icon(Icons.receipt_long_outlined), text: '流水'),
-              Tab(
-                icon: Icon(Icons.account_balance_wallet_outlined),
-                text: '账户',
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: _TrayTab(
+                  key: const ValueKey('tray-tab-txns'),
+                  selected: _tabs.index == 0,
+                  icon: Icons.receipt_long_outlined,
+                  label: '流水',
+                  onTap: () => _tabs.animateTo(0),
+                ),
+              ),
+              Center(
+                child: IconButton.filled(
+                  onPressed: _addTxn,
+                  tooltip: '记一笔',
+                  icon: const Icon(Icons.add_rounded, size: 26),
+                  style: IconButton.styleFrom(
+                    fixedSize: const Size(46, 46),
+                    minimumSize: const Size(46, 46),
+                    padding: EdgeInsets.zero,
+                    backgroundColor: colors.primary,
+                    foregroundColor: colors.onPrimary,
+                    shape: const CircleBorder(),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: _TrayTab(
+                  key: const ValueKey('tray-tab-accounts'),
+                  selected: _tabs.index == 1,
+                  icon: Icons.account_balance_wallet_outlined,
+                  label: '账户',
+                  onTap: () => _tabs.animateTo(1),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 托盘里的页签：选中时铺满主色圆角块，和原来的 TabBar 指示器一致。
+class _TrayTab extends StatelessWidget {
+  const _TrayTab({
+    super.key,
+    required this.selected,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final bool selected;
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final foreground = selected ? colors.onPrimary : colors.onSurfaceVariant;
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(22),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+          decoration: BoxDecoration(
+            color: selected ? colors.primary : Colors.transparent,
+            borderRadius: BorderRadius.circular(22),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 20, color: foreground),
+              const SizedBox(height: 2),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: foreground,
+                ),
               ),
             ],
           ),

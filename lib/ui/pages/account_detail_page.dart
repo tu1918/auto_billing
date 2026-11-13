@@ -11,6 +11,7 @@ import '../widgets/account_visuals.dart';
 import '../widgets/balance_dialog.dart';
 import '../widgets/txn_day_section.dart';
 import '../widgets/txn_detail_sheet.dart';
+import '../widgets/txn_month_section.dart';
 
 /// 账户视图：余额与校准时间、待补回、理财口径，以及这个账户的流水。
 final class AccountDetailPage extends StatefulWidget {
@@ -32,6 +33,13 @@ final class AccountDetailPage extends StatefulWidget {
 class _AccountDetailPageState extends State<AccountDetailPage> {
   bool _busy = false;
   String? _error;
+  final Set<DateTime> _collapsedMonths = {};
+
+  void _toggleMonth(DateTime month) {
+    setState(() {
+      if (!_collapsedMonths.remove(month)) _collapsedMonths.add(month);
+    });
+  }
 
   Future<void> _calibrate(Account account) async {
     final view = widget.session.view;
@@ -116,7 +124,7 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
       for (final item in view.accounts) item.id: item.displayName,
     };
     final txns = view.txns.where((txn) => txn.accountId == account.id).toList();
-    final days = groupTxnsByDay(txns);
+    final months = groupTxnsByMonth(txns);
     final borrows = view.borrows
         .where(
           (borrow) =>
@@ -201,20 +209,40 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
               ],
             ),
           ),
-          SliverList.builder(
-            itemCount: days.length,
-            itemBuilder: (context, index) {
-              final entry = days[index];
-              return TxnDaySection(
-                key: ValueKey(entry.day),
-                day: entry.day,
-                txns: entry.txns,
-                accountNames: accountNames,
-                showAccountName: false,
-                onTxnTap: _openTxnDetail,
-              );
-            },
-          ),
+          for (final month in months) ...[
+            SliverPersistentHeader(
+              pinned: true,
+              delegate: TxnMonthHeaderDelegate(
+                extent: txnMonthHeaderExtent(context),
+                child: TxnMonthHeader(
+                  key: ValueKey(
+                    'txn-month-header-${month.month.year}-${month.month.month}',
+                  ),
+                  month: month.month,
+                  totals: txnTotals(month.txns),
+                  dayCount: month.days.length,
+                  txnCount: month.txns.length,
+                  expanded: !_collapsedMonths.contains(month.month),
+                  onTap: () => _toggleMonth(month.month),
+                ),
+              ),
+            ),
+            if (!_collapsedMonths.contains(month.month))
+              SliverList.builder(
+                itemCount: month.days.length,
+                itemBuilder: (context, index) {
+                  final entry = month.days[index];
+                  return TxnDaySection(
+                    key: ValueKey(entry.day),
+                    day: entry.day,
+                    txns: entry.txns,
+                    accountNames: accountNames,
+                    showAccountName: false,
+                    onTxnTap: _openTxnDetail,
+                  );
+                },
+              ),
+          ],
           const SliverToBoxAdapter(child: SizedBox(height: 24)),
         ],
       ),

@@ -23,6 +23,7 @@ import 'package:flowledger/ports/billing_watcher.dart';
 import 'package:flowledger/ports/diagnostics.dart';
 import 'package:flowledger/ui/pages/home_page.dart';
 
+import '../ui/phone_viewport.dart';
 import 'fake_device_bridge.dart';
 
 final t0 = DateTime(2026, 11, 9, 10, 30);
@@ -92,6 +93,7 @@ CapturedEvent payment(String id) => CapturedEvent(
 Future<(LedgerSession, QueueWatcher, CaptureRunner)> pumpHome(
   WidgetTester tester,
 ) async {
+  usePhoneHeight(tester);
   final session = LedgerSession(
     store: MemoryStore(),
     clock: FixedClock(),

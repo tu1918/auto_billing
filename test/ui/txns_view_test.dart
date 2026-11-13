@@ -399,19 +399,24 @@ void main() {
     expect(find.widgetWithText(ChoiceChip, '全部平台'), findsOneWidget);
   });
 
-  testWidgets('按日倒序、组内按时间倒序，组头显示当日收支', (tester) async {
+  testWidgets('按日倒序、组内按时间倒序，日头显示当日收支', (tester) async {
     await pumpTxns(tester, sampleView());
 
-    expect(find.text('11月6日 周五'), findsOneWidget);
-    expect(find.text('11月5日 周四'), findsOneWidget);
-    expect(find.text('10月1日 周四'), findsOneWidget);
+    expect(find.text('周五'), findsOneWidget);
+    expect(find.text('周四'), findsNWidgets(2));
     expect(find.text('收入 ¥ 200.00'), findsOneWidget);
     expect(find.text('支出 ¥ 100.50'), findsOneWidget);
     expect(find.text('支出 ¥ 10.00'), findsOneWidget);
 
-    final day6 = tester.getTopLeft(find.text('11月6日 周五')).dy;
-    final day5 = tester.getTopLeft(find.text('11月5日 周四')).dy;
-    final day1 = tester.getTopLeft(find.text('10月1日 周四')).dy;
+    final day6 = tester
+        .getTopLeft(find.byKey(const ValueKey('txn-day-header-2026-11-6')))
+        .dy;
+    final day5 = tester
+        .getTopLeft(find.byKey(const ValueKey('txn-day-header-2026-11-5')))
+        .dy;
+    final day1 = tester
+        .getTopLeft(find.byKey(const ValueKey('txn-day-header-2026-10-1')))
+        .dy;
     expect(day6, lessThan(day5));
     expect(day5, lessThan(day1));
 
@@ -420,16 +425,47 @@ void main() {
     expect(shop, lessThan(store));
   });
 
+  testWidgets('月份页签显示当月收支，并可整体折叠', (tester) async {
+    await pumpTxns(tester, sampleView());
+
+    expect(find.text('2026'), findsNWidgets(2));
+    expect(find.text('2 天 · 3 笔'), findsOneWidget);
+    expect(find.text('1 天 · 1 笔'), findsOneWidget);
+    expect(find.text('收 ¥ 200.00'), findsOneWidget);
+    expect(find.text('支 ¥ 100.50'), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const ValueKey('txn-month-header-2026-11')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('超市'), findsNothing);
+    expect(find.text('便利店'), findsNothing);
+    expect(find.text('2 天 · 3 笔'), findsOneWidget);
+    expect(find.text('旧账单'), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const ValueKey('txn-month-header-2026-11')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('超市'), findsOneWidget);
+  });
+
   testWidgets('点击日期可以折叠和展开当天流水', (tester) async {
     await pumpTxns(tester, sampleView());
 
     expect(find.text('超市'), findsOneWidget);
-    await tester.tap(find.text('11月5日 周四'));
+    await tester.tap(
+      find.byKey(const ValueKey('txn-day-header-2026-11-5')),
+    );
     await tester.pumpAndSettle();
     expect(find.text('超市'), findsNothing);
     expect(find.text('便利店'), findsNothing);
 
-    await tester.tap(find.text('11月5日 周四'));
+    await tester.tap(
+      find.byKey(const ValueKey('txn-day-header-2026-11-5')),
+    );
     await tester.pumpAndSettle();
     expect(find.text('超市'), findsOneWidget);
   });

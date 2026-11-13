@@ -35,6 +35,8 @@ import 'package:flowledger/ports/diagnostics.dart';
 import 'package:flowledger/ports/mailbox.dart';
 import 'package:flowledger/ports/secure_store.dart';
 
+import '../ui/phone_viewport.dart';
+
 final class FixedClock implements Clock {
   @override
   DateTime now() => DateTime(2026, 11, 8, 12);
@@ -149,6 +151,7 @@ Future<BootData> testBootData() async {
 
 void main() {
   testWidgets('首页是导入与设置，左右视图可切换', (tester) async {
+    usePhoneHeight(tester);
     final data = await testBootData();
     await tester.pumpWidget(FlowLedgerApp(boot: () async => data));
     await tester.pumpAndSettle();
@@ -171,7 +174,7 @@ void main() {
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.widgetWithText(Tab, '账户'));
+    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')));
     await tester.pumpAndSettle();
     expect(find.text('还没有账户'), findsOneWidget);
 
