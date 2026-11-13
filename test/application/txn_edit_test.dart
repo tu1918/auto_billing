@@ -347,6 +347,30 @@ void main() {
     expect(session.view.balancesCents['acct:零钱'], 2550 - 2550);
   });
 
+  test('A-20 直接新增资金转移只写两侧流水，不计支出', () async {
+    final session = await sessionWith(const []);
+
+    await AddTxnUseCase(session: session)(
+      accountHint: '零钱',
+      amountCents: 1000,
+      flow: FlowKind.transfer,
+      direction: Direction.outflow,
+      occurredAt: DateTime(2026, 11, 9, 18),
+      transferFromAccountHint: '招商银行储蓄卡',
+      transferToAccountHint: '零钱',
+      transferAmountCents: 1000,
+      transferNeedsRepay: false,
+    );
+
+    expect(session.evidence.decisions.whereType<TxnAdded>(), isEmpty);
+    expect(session.evidence.decisions.whereType<TransferAdded>(), hasLength(1));
+    expect(session.view.txns, hasLength(2));
+    expect(session.view.groups, hasLength(1));
+    expect(session.view.expenseCents(DateTime(2026, 11)), 0);
+    expect(session.view.balancesCents['acct:招商银行储蓄卡'], -1000);
+    expect(session.view.balancesCents['acct:零钱'], 1000);
+  });
+
   test('A-16 资金转移必须两个不同账户且金额大于 0', () async {
     final session = await sessionWith(const []);
     final add = AddTxnUseCase(session: session);
@@ -399,15 +423,11 @@ void main() {
       FlowKind.transfer,
     );
     final mirror = session.view.txns.singleWhere(
-      (item) =>
-          item.accountId == 'acct:银行卡' && item.flow == FlowKind.transfer,
+      (item) => item.accountId == 'acct:银行卡' && item.flow == FlowKind.transfer,
     );
     expect(mirror.direction, Direction.inflow);
     expect(mirror.amountCents, 1200);
-    expect(
-      session.view.groups.single.txnIds,
-      containsAll([txn.id, mirror.id]),
-    );
+    expect(session.view.groups.single.txnIds, containsAll([txn.id, mirror.id]));
     // 另一笔「通勤」500 元仍是支出，只有被改的 1200 元退出收支。
     expect(session.view.expenseCents(DateTime(2026, 11)), 500);
     expect(session.view.borrows.single.amountCents, 1200);

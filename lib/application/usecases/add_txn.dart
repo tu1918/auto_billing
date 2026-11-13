@@ -29,8 +29,9 @@ final class AddTxnUseCase {
     final hint = accountHint.trim();
     if (hint.isEmpty) throw ArgumentError('账户不能为空');
     if (amountCents <= 0) throw ArgumentError('金额必须大于 0');
-    if (!EditTxnUseCase.manualFlows.contains(flow)) {
-      throw ArgumentError('状态只能是支出、收入或不计入');
+    if (flow != FlowKind.transfer &&
+        !EditTxnUseCase.manualFlows.contains(flow)) {
+      throw ArgumentError('状态只能是支出、收入、不计入或资金转移');
     }
 
     final fromHint = transferFromAccountHint?.trim();
@@ -51,6 +52,25 @@ final class AddTxnUseCase {
       if (transferAmount == null || transferAmount <= 0) {
         throw ArgumentError('资金转移金额必须大于 0');
       }
+    }
+
+    if (flow == FlowKind.transfer) {
+      if (!hasTransfer) throw ArgumentError('资金转移需要选择转出与转入账户');
+      await session.run((tx) async {
+        tx.append(
+          (id, now) => TransferAdded(
+            id: id,
+            deviceId: tx.deviceId,
+            recordedAt: now,
+            fromAccountHint: fromHint!,
+            toAccountHint: toHint!,
+            amountCents: transferAmount!,
+            occurredAt: occurredAt,
+            needsRepay: transferNeedsRepay,
+          ),
+        );
+      });
+      return;
     }
 
     final resolvedDirection = switch (flow) {
