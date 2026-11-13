@@ -190,11 +190,13 @@ abstract interface class LedgerQueries {
 - **页面采集的传输层过滤**（`PageGate`）。Kotlin 可以按下列条件粗筛页面，但**不判断这笔是收入、支出还是转账，也不判断账户**——那是 Dart 的 `parsePaymentPage` 的事：
   - 规则不写在 Kotlin：包名、Activity 白名单/黑名单、提示词、隐私词都来自 Dart 的 `lib/domain/parser/page_rules.dart`，App 启动时通过 `flowledger/capture` 注入并落盘；粗筛只读注入结果，不再维护第二份词表。
   - 包名由 `pageSources` 配置：每个来源给 Activity 精确名或子串提示，配了阻塞片段的先排除（微信结果页白名单；支付宝首页、消息、聊天）。新增来源只需登记 package 与规则。
-  - Activity 命中 `detail` / `orderinfo` / `billhistory` / `transactionrecord` 的历史页直接拒绝；「账单详情」「交易详情」是结果页上的入口链接，不算拒绝词。
+  - Activity 命中 `detail` / `orderinfo` / `billhistory` / `transactionrecord` 的历史页默认拒绝；只有紧跟在一个已接受的结果页之后（5 分钟内、同一来源），才作为**补充证据**放行：页面必须露出订单号，或同时露出时间与付款方式，且不能是「全部账单」列表页。补充证据只补字段，不单独生成流水。
+  - 同一窗口的内容变化归到一次页面停留（visit）：页面文字不变不进队；订单号、时间、付款方式等字段真的多出来时（例如用户点了「展开」），再入队一次带 `enrichment=true` 的补充事件。详情页也借用最近一次停留的 `visitId`。
+  - 不可见节点（折叠、被遮挡、滚动区外）的文字单独放进 `hidden`，只用于补订单号与时间，不参与金额、方向、对方判断；密码、验证码行在 Kotlin 侧就被剔除。
   - 必须同时有提示词（`支付成功`、`已支付`、`充值成功` 等，与 Dart 同一份）与至少一个数字才入队；密码、验证码页不采正文。业务性的「支付失败」「待支付」不在这里判断，留给 Dart。
   - 规则未注入（装完还没打开过 App）时一律拒收，诊断里记 `words_not_injected`。
   - 拒绝只写 `capture.page_rejected`（包名、Activity、原因、节点数），不写页面正文：被拒的可能是密码页或别人的聊天页。
-  - 页面渲染是异步的：结果页出现与内容变化都读整页，读不到成功词再在几百毫秒内重试几次（最多 6 次，每次间隔 120 ms），不做持续轮询；事件按窗口合并，只保留最后一次页面状态。
+  - 页面渲染是异步的：结果页出现与内容变化都读整页，读不到成功词再在几百毫秒内重试几次（最多 6 次，每次间隔 120 ms），不做持续轮询；事件按窗口合并，只保留最后一次页面状态。内容变化事件只有在页面已读过、详情页已入队或事件自带成功词时才触发整页读取，同一窗口两次读取至少隔 500 ms。
 - 采集回调必须毫秒级返回。在通知回调里跑正则匹配是本项目最容易犯的性能错误；页面读取放在后台协程里，通知与短信回调只做字符串粗筛。
 
 ## 3. 核心决策：证据与派生分离
@@ -347,7 +349,8 @@ test/
 
 - **端口是拉取加确认，不是内存流。** `NotificationListenerService` 跑在 App 进程里，Flutter engine 可能没起来；流里的事件一死就没。Kotlin 侧只负责落自己的持久表，Dart 拉取、落 op、确认。进程被杀是安全路径，不是边缘情况。
 - **每个来源独立队列、独立 ack、独立状态。** 通知（`notify`）、短信（`sms`）、支付页面（`page`）各一个 `BillingWatcher`，Kotlin 侧按来源分目录（`capture/notify/`、`capture/sms/`、`capture/page/`）。drain 时把 `pending.jsonl` 原子改名成 `draining.jsonl`，处理中途被杀下一次还能拿到同一批；只 ack 拿到事件的那个来源。一个来源 drain 抛错只影响它自己：其他来源照常入库，失败来源不 ack、下一轮重试。
-- **页面采集只读节点文本。** 无障碍事件把页面上的可见文字按行拼成 payload，meta 带 `package`、`activity`、`windowId`、`orderId`、`truncated`。不截图、不做 OCR、不读输入框内容（页面上有可编辑控件就直接拒绝）。成功页只停留几秒，所以结果页出现与内容变化都读整页，读不到成功词再短时间重试几次。
+- **页面采集只读节点文本。** 无障碍事件把页面上的可见文字按行拼成 payload，meta 带 `package`、`activity`、`windowId`、`orderId`、`truncated`、`hidden`、`visitId`、`pageKind`、`enrichment`。不截图、不做 OCR、不读输入框内容（页面上有可编辑控件就直接拒绝）。成功页只停留几秒，所以结果页出现与内容变化都读整页，读不到成功词再短时间重试几次。
+- **页面补充证据不生成流水。** `enrichment=true` 的 Parsed 产出 `enrichmentOnly` 草稿，派生时按 `visitId`、同单号或「金额 + 方向 + 渠道 + 10 分钟窗」找唯一目标，只补订单号、显式时间、更具体的账户/对方/说明；找不到或有歧义就不动。展开后的同一页、从结果页点进的详情页都走这条路。
 - **一轮结束按来源记数。** `CaptureReport.perSource` 给出每个来源本轮 drain 到的事件数（没事件的来源也在，值为 0，用来区分「这个来源没跑」和「跑了但没有事件」）；`capture.watcher_drained` 按来源记 `received` / `stored` / `skipped`。
 - **新增流水提醒。** `CaptureReport.newTxns` 用本轮前后的派生视图差集判断，只有真的多出流水才发一条系统通知；已经入过账、合并进已有流水的事件不提醒。通知只报条数，不带金额、商户与账户，锁屏按 PRIVATE 隐藏正文。Android 13+ 需要 `POST_NOTIFICATIONS`，设置页提供开启与系统设置入口；手动导入与手动补记属前台操作，不提醒。
 - **诊断事件名**：`capture.watcher_drained`、`capture.watcher_failed`（`phase` 为 `drain` 或 `parse`，带来源、错误与堆栈）、`capture.page_rejected`（Kotlin 侧拒绝页面时只记包名 / Activity / 原因 / 节点数）、`keepalive.open_failed`（系统设置入口全部打不开）。解析抛异常时事件仍照常入库并挂 `ParseIssue`，同时记一条 `capture.watcher_failed`。
@@ -364,8 +367,8 @@ test/
 - **传输层过滤在 Kotlin 侧**：通知只放行微信 / 支付宝的支付类通知，短信只放行疑似银行通知，页面只放行支付结果页（§2.6）。规则写在 Kotlin 代码里，不是用户可编辑的配置；没命中的事件只记脱敏元数据，不保存正文。
 - **入库前脱敏**（Domain 纯函数，可测）：验证码、完整卡号、身份证号。原文命中即遮蔽，`raw_event` 不留明文。
 - **保留期**：`raw_event` 原文默认 30 天（覆盖解析器升级窗口），到期只留哈希与解析结果；原始 CSV 7 天（见 §8）。清理任务（`RetentionUseCase`）尚未接入，在那之前原文会一直留在本机。
-- **支付页面原文与通知、短信同一条保留线**：页面文本也以 `RawCaptured.payload` 入账，默认 30 天，到期只留哈希与解析结果；页面事件不单开一种保留策略。
-- **被拒页面只留元数据**：密码页、历史页、聊天页等在 `PageGate` 就被挡住，只写 `capture.page_rejected`（包名、Activity、原因、节点数），**不写页面正文**；这条元数据随 `capture.log` 进诊断导出，正文不会。
+- **支付页面原文与通知、短信同一条保留线**：页面可见文本以 `RawCaptured.payload` 入账，不可见节点文本放在 `meta.hidden`，同样默认 30 天，到期只留哈希与解析结果；页面事件不单开一种保留策略。`meta.hidden` 只用于补订单号与时间，诊断日志不记录它。
+- **被拒页面只留元数据**：密码页、历史列表页、聊天页等在 `PageGate` 就被挡住，只写 `capture.page_rejected`（包名、Activity、原因、节点数），**不写页面正文**；这条元数据随 `capture.log` 进诊断导出，正文不会。
 - **页面采集不截图、不做 OCR**：只读无障碍节点上的可见文字，不读输入框内容；截图与设备端 OCR 明确不在这一版范围内（见 §9）。
 - **凭据不进账本**：IMAP 密码、账单压缩包密码只存 `SecureStore`，不写 `op_log`，不进快照。
 - **保活确认只在本机**：自启动与最近任务锁定的「已确认时间」存在系统偏好设置里，不进账本、不进备份。

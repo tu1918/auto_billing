@@ -6,8 +6,10 @@ import android.view.accessibility.AccessibilityNodeInfo
 /** 一次页面读取的结果。只有文字，没有像素。 */
 final class PageSnapshot(
     val lines: List<String>,
+    val hiddenLines: List<String>,
     val editable: Boolean,
     val truncated: Boolean,
+    val hiddenTruncated: Boolean,
     val packageName: String,
     val activity: String,
     val windowId: Int,
@@ -22,6 +24,8 @@ object PageProbe {
     private const val MAX_NODES = 400
     private const val MAX_DEPTH = 64
     private const val MAX_CHARS = 16_000
+    private const val MAX_HIDDEN_CHARS = 8_000
+    private const val MAX_HIDDEN_LINES = 160
     private const val MAX_CHILDREN = 80
 
     @Suppress("DEPRECATION")
@@ -35,12 +39,15 @@ object PageProbe {
 
         val activity = PageWindowTracker.activityOf(windowId)
         val lines = mutableListOf<String>()
+        val hiddenLines = mutableListOf<String>()
         val queue = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
         val visited = mutableListOf<AccessibilityNodeInfo>()
         var chars = 0
+        var hiddenChars = 0
         var nodes = 0
         var editable = false
         var truncated = false
+        var hiddenTruncated = false
 
         try {
             queue.addLast(root to 0)
@@ -71,6 +78,21 @@ object PageProbe {
                         chars += text.length
                     }
                     if (truncated) break
+                } else if (!hiddenTruncated) {
+                    // 折叠、被遮挡、滚动区外的节点仍可能带着订单号。它们只
+                    // 进入 hiddenLines，Dart 侧只用这些文字补标识字段。
+                    for (text in visibleTextsOf(node)) {
+                        if (hiddenChars + text.length > MAX_HIDDEN_CHARS ||
+                            hiddenLines.size >= MAX_HIDDEN_LINES
+                        ) {
+                            hiddenTruncated = true
+                            break
+                        }
+                        if (text !in hiddenLines) {
+                            hiddenLines.add(text)
+                            hiddenChars += text.length
+                        }
+                    }
                 }
 
                 val childCount = node.childCount
@@ -102,10 +124,13 @@ object PageProbe {
             }
         }
 
+        val visible = lines.toSet()
         return PageSnapshot(
             lines = lines,
+            hiddenLines = hiddenLines.filter { it !in visible }.take(MAX_HIDDEN_LINES),
             editable = editable,
             truncated = truncated,
+            hiddenTruncated = hiddenTruncated,
             packageName = packageName,
             activity = activity,
             windowId = windowId,

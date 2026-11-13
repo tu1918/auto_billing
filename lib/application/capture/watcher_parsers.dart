@@ -31,12 +31,20 @@ CsvParseResult parsePaymentPageEvent(
     );
   }
 
+  final hidden = event.meta['hidden'];
   final page = PaymentPageText(
     packageName: event.meta['package'] ?? '',
     activity: event.meta['activity'] ?? '',
     lines: event.payload.split('\n'),
+    hiddenLines: hidden == null || hidden.isEmpty
+        ? const []
+        : [
+            for (final line in hidden.split('\n'))
+              if (line.trim().isNotEmpty) line,
+          ],
     visitId: event.meta['visitId'],
     orderId: event.meta['orderId'],
+    enrichment: event.meta['enrichment'] == 'true',
   );
   return parseWithPageExtension(
         page,

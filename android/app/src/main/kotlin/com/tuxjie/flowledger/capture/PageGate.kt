@@ -21,6 +21,8 @@ object PageGate {
     const val REASON_SUCCESS_WORD = "no_success_word"
     const val REASON_CURRENCY = "no_currency"
     const val REASON_NO_WORDS = "words_not_injected"
+    const val REASON_DETAIL_NO_VISIT = "detail_no_recent_visit"
+    const val REASON_DETAIL_NO_FIELDS = "detail_no_fields"
 
     /** 金额、日期、单号都含数字；是否有钱交给 Dart 判断，这里只挡纯文字页面。 */
     private val digit = Regex("\\d")
@@ -52,6 +54,46 @@ object PageGate {
     /** 内容变化事件自带的文本里出现提示词时，才值得去读整页。 */
     fun looksRelevant(text: String): Boolean =
         PageGateWords.current?.prompts?.any { text.contains(it) } == true
+
+    fun hasDetailTitle(snapshot: PageSnapshot): Boolean {
+        val rules = PageGateWords.current ?: return false
+        return PageFields.hasDetailTitle(snapshot.lines, rules.detailTitles)
+    }
+
+    fun hasResultActions(snapshot: PageSnapshot): Boolean =
+        PageFields.hasResultActions(snapshot.lines)
+
+    fun isDetailActivity(activity: String): Boolean =
+        PageGateWords.current?.historyActivity?.containsMatchIn(activity) == true
+
+    /**
+     * 详情页只作为补充证据：必须紧跟在一次已接受的结果页之后，
+     * 且页面里确实有单号或「时间 + 付款方式」，否则仍按历史页拒收。
+     */
+    fun detailRejectReason(
+        snapshot: PageSnapshot,
+        hasRecentVisit: Boolean,
+    ): String? {
+        val rules = PageGateWords.current ?: return REASON_NO_WORDS
+        if (!hasRecentVisit) return REASON_DETAIL_NO_VISIT
+        if (snapshot.editable) return REASON_EDITABLE
+        if (snapshot.truncated) return REASON_TRUNCATED
+        if (rules.sourceOf(snapshot.packageName) == null) return REASON_PACKAGE
+        val all = snapshot.lines + snapshot.hiddenLines
+        if (all.any { line -> rules.privacy.any { line.contains(it) } }) {
+            return REASON_REJECT_WORD
+        }
+        // 没有详情标题的历史页，如果顶部就是「全部账单」，那是列表，不是单笔详情。
+        val titled = PageFields.looksLikeDetail(snapshot.lines, rules.detailTitles)
+        if (!titled &&
+            snapshot.lines.take(6).any { it.contains("全部账单") }
+        ) {
+            return REASON_DETAIL_NO_FIELDS
+        }
+        if (!PageFields.hasDetailFields(all)) return REASON_DETAIL_NO_FIELDS
+        if (!all.any { digit.containsMatchIn(it) }) return REASON_DETAIL_NO_FIELDS
+        return null
+    }
 
     private fun matchesActivity(
         activity: String,

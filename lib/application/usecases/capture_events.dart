@@ -128,7 +128,10 @@ final class CaptureEventsUseCase {
           'drafts': parsed.drafts.length,
           'issues': parsed.issues.length,
           'balanceCents': parsed.balanceCents,
-          'meta': event.meta,
+          'meta': {
+            for (final entry in event.meta.entries)
+              if (entry.key != 'hidden') entry.key: entry.value,
+          },
         });
         fresh.add((
           source: source,

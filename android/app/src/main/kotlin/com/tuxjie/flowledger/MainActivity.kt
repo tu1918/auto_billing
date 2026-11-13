@@ -40,6 +40,8 @@ class MainActivity : FlutterActivity() {
                     val version = call.argument<Int>("version") ?: 0
                     val prompts = call.argument<List<String>>("prompts") ?: emptyList()
                     val privacy = call.argument<List<String>>("privacy") ?: emptyList()
+                    val detailTitles =
+                        call.argument<List<String>>("detailTitles") ?: emptyList()
                     val historyActivity = call.argument<String>("historyActivity")
                     val rawSources =
                         call.argument<List<Map<String, Any?>>>("sources") ?: emptyList()
@@ -58,6 +60,7 @@ class MainActivity : FlutterActivity() {
                         version,
                         prompts,
                         privacy,
+                        detailTitles,
                         historyActivity,
                         sources,
                     )

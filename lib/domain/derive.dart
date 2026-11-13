@@ -51,8 +51,15 @@ bool _descriptionExplicitOf(TxnSource source) => switch (source) {
   TxnSource.manual => false,
 };
 
-TxnPlatform? platformOf(CaptureKind? kind) => switch (kind) {
-  CaptureKind.csvWechat || CaptureKind.wechatNotify => TxnPlatform.wechat,
+typedef _DraftEntry = ({
+  String rawId,
+  RawCaptured? raw,
+  TxnDraft draft,
+  TxnSource source,
+  int parserVersion,
+});
+
+TxnPlatform? platformOf(CaptureKind? kind) => switch (kind) {  CaptureKind.csvWechat || CaptureKind.wechatNotify => TxnPlatform.wechat,
   CaptureKind.csvAlipay ||
   CaptureKind.csvPouch ||
   CaptureKind.alipayNotify => TxnPlatform.alipay,
@@ -177,6 +184,125 @@ TransferGroup _groupOf(List<String> ids, List<Txn> txns) {
   );
 }
 
+const _enrichmentWindow = Duration(minutes: 10);
+
+bool _isDefaultPageAccount(String hint) =>
+    hint == '零钱' || hint == '支付宝余额';
+
+bool _isTemplateDescription(String description) =>
+    description == '支付页面' || description.endsWith('页面');
+
+bool _weakEnrichmentMatch(TxnDraft base, TxnDraft enrichment) {
+  if (enrichment.amountCents <= 0) return false;
+  if (base.amountCents != enrichment.amountCents) return false;
+  if (base.direction != enrichment.direction) return false;
+  if (enrichment.channel != null &&
+      base.channel != null &&
+      enrichment.channel != base.channel) {
+    return false;
+  }
+  // 两边都是显式交易时间时，同一笔的差距通常不超过一秒；超过就不补，
+  // 避免把同额的另一笔订单号贴错。通知时间不是交易时间，只走宽窗口。
+  final window = base.timeExplicit && enrichment.timeExplicit
+      ? const Duration(seconds: 1)
+      : _enrichmentWindow;
+  if (base.occurredAt.difference(enrichment.occurredAt).abs() > window) {
+    return false;
+  }
+  if (base.accountHint != enrichment.accountHint &&
+      !_isDefaultPageAccount(base.accountHint)) {
+    return false;
+  }
+  return true;
+}
+
+/// 补充证据只找唯一的目标：同一 visit、同一单号，或金额/方向/渠道/时间窗
+/// 都唯一对得上的那一笔。找不到或有歧义就不动，绝不猜。
+int? _enrichmentTargetIndex(
+  List<_DraftEntry> bases,
+  TxnDraft enrichment,
+) {
+  final visitId = enrichment.visitId;
+  if (visitId != null && visitId.isNotEmpty) {
+    final sameVisit = [
+      for (var index = 0; index < bases.length; index++)
+        if (bases[index].draft.visitId == visitId) index,
+    ];
+    if (sameVisit.length == 1) return sameVisit.single;
+    if (sameVisit.length > 1) {
+      final orderId = enrichment.externalId;
+      if (orderId == null || orderId.isEmpty) return null;
+      final sameOrder = [
+        for (final index in sameVisit)
+          if (bases[index].draft.externalId == orderId) index,
+      ];
+      return sameOrder.length == 1 ? sameOrder.single : null;
+    }
+    // 基准记录来自旧版本、没有 visitId 时，继续按单号找。
+  }
+
+  final orderId = enrichment.externalId;
+  if (orderId != null && orderId.isNotEmpty) {
+    final sameOrder = [
+      for (var index = 0; index < bases.length; index++)
+        if (bases[index].draft.externalId == orderId) index,
+    ];
+    if (sameOrder.length == 1) return sameOrder.single;
+    if (sameOrder.isNotEmpty) return null;
+    if (visitId != null && visitId.isNotEmpty) return null;
+  } else if (visitId != null && visitId.isNotEmpty) {
+    return null;
+  }
+
+  final candidates = [
+    for (var index = 0; index < bases.length; index++)
+      if (_weakEnrichmentMatch(bases[index].draft, enrichment)) index,
+  ];
+  return candidates.length == 1 ? candidates.single : null;
+}
+
+/// 只补缺的字段：单号、显式时间、更具体的账户/对方/说明。
+/// 金额、方向、状态永远以原流水为准。
+TxnDraft _applyEnrichment(TxnDraft base, TxnDraft enrichment) {
+  final useTime = !base.timeExplicit && enrichment.timeExplicit;
+  final useCounterparty =
+      (base.counterparty.isEmpty || !base.counterpartyExplicit) &&
+      enrichment.counterparty.isNotEmpty;
+  final useAccount =
+      base.flowHint == FlowHint.none &&
+      enrichment.accountHint.isNotEmpty &&
+      enrichment.accountHint != base.accountHint &&
+      (base.accountHint.isEmpty || _isDefaultPageAccount(base.accountHint));
+  final useDescription =
+      _isTemplateDescription(base.description) &&
+      enrichment.description.isNotEmpty &&
+      !_isTemplateDescription(enrichment.description);
+  final baseExternalId = base.externalId;
+  return TxnDraft(
+    accountHint: useAccount ? enrichment.accountHint : base.accountHint,
+    occurredAt: useTime ? enrichment.occurredAt : base.occurredAt,
+    amountCents: base.amountCents,
+    direction: base.direction,
+    counterparty: useCounterparty ? enrichment.counterparty : base.counterparty,
+    description: useDescription ? enrichment.description : base.description,
+    externalId: baseExternalId == null || baseExternalId.isEmpty
+        ? enrichment.externalId
+        : baseExternalId,
+    status: base.status,
+    flowHint: base.flowHint,
+    rowIndex: base.rowIndex,
+    timeExplicit: base.timeExplicit || useTime,
+    counterpartyExplicit:
+        base.counterpartyExplicit ||
+        (useCounterparty && enrichment.counterpartyExplicit),
+    layer: base.layer,
+    matchTime: base.matchTime ?? enrichment.matchTime,
+    parentExternalId: base.parentExternalId ?? enrichment.parentExternalId,
+    channel: base.channel ?? enrichment.channel,
+    visitId: base.visitId ?? enrichment.visitId,
+  );
+}
+
 LedgerView derive(
   Evidence evidence, [
   DerivationConfig config = const DerivationConfig(),
@@ -250,6 +376,7 @@ LedgerView derive(
   for (final entry in evidence.parsedByRaw.entries) {
     final source = evidence.raws[entry.key]?.source;
     for (final draft in entry.value.drafts) {
+      if (draft.enrichmentOnly) continue;
       final rawId = accountIdOf(draft.accountHint);
       final canonicalId = accountIdOf(
         canonicalAccountHint(draft.accountHint, source: source),
@@ -342,10 +469,55 @@ LedgerView derive(
   /// 账单里的显式标记（如支付宝「不计收支」）优先于关键词推断。
   final explicitFlows = <String, FlowKind>{};
 
-  for (final entry in evidence.parsedByRaw.entries) {
-    final raw = evidence.raws[entry.key];
-    final source = raw == null ? TxnSource.csv : sourceOf(raw.source);
-    for (final draft in entry.value.drafts) {
+  /// 页面补充证据（展开后的结果页、详情页）只贴字段，不自己成流水。
+  /// 先按 visitId、单号、金额+时间窗找唯一的目标；找不到或有歧义就不动。
+  final parsedEntries = <_DraftEntry>[
+    for (final entry in evidence.parsedByRaw.entries)
+      for (final draft in entry.value.drafts)
+        (
+          rawId: entry.key,
+          raw: evidence.raws[entry.key],
+          draft: draft,
+          source: evidence.raws[entry.key] == null
+              ? TxnSource.csv
+              : sourceOf(evidence.raws[entry.key]!.source),
+          parserVersion: entry.value.parserVersion,
+        ),
+  ];
+  final enrichments = [
+    for (final item in parsedEntries)
+      if (item.draft.enrichmentOnly) item,
+  ]..sort((left, right) {
+    final leftAt = left.raw?.recordedAt ?? left.draft.occurredAt;
+    final rightAt = right.raw?.recordedAt ?? right.draft.occurredAt;
+    final byTime = leftAt.compareTo(rightAt);
+    if (byTime != 0) return byTime;
+    final byRaw = left.rawId.compareTo(right.rawId);
+    return byRaw != 0
+        ? byRaw
+        : left.draft.rowIndex.compareTo(right.draft.rowIndex);
+  });
+  final baseEntries = [
+    for (final item in parsedEntries)
+      if (!item.draft.enrichmentOnly) item,
+  ];
+  for (final enrichment in enrichments) {
+    final index = _enrichmentTargetIndex(baseEntries, enrichment.draft);
+    if (index == null) continue;
+    baseEntries[index] = (
+      rawId: baseEntries[index].rawId,
+      raw: baseEntries[index].raw,
+      draft: _applyEnrichment(baseEntries[index].draft, enrichment.draft),
+      source: baseEntries[index].source,
+      parserVersion: baseEntries[index].parserVersion,
+    );
+  }
+
+  for (final entry in baseEntries) {
+    final raw = entry.raw;
+    final source = entry.source;
+    final draft = entry.draft;
+    {
       final hint = canonicalAccountHint(draft.accountHint, source: raw?.source);
       final platform = platformOf(raw?.source);
       final accountId = resolve(accountIdOf(draft.accountHint));
@@ -361,7 +533,7 @@ LedgerView derive(
           countsAsAsset: claim != null && _assetTypes.contains(claim.type),
         );
       });
-      final txnId = 'txn:${entry.key}:${draft.rowIndex}';
+      final txnId = 'txn:${entry.rawId}:${draft.rowIndex}';
       provenance[txnId] = DraftProvenance(
         timeExplicit: draft.timeExplicit,
         counterpartyExplicit: draft.counterpartyExplicit,
@@ -370,7 +542,7 @@ LedgerView derive(
       final draftFlow = _effectiveFlowHint(
         draft,
         raw?.source,
-        entry.value.parserVersion,
+        entry.parserVersion,
       );
       if (draftFlow != FlowHint.none) {
         explicitFlows[txnId] = flowKindOfHint(draftFlow, draft.direction);
@@ -390,7 +562,7 @@ LedgerView derive(
           sources: {source},
           platforms: platform == null ? const {} : {platform},
           groupId: null,
-          rawId: entry.key,
+          rawId: entry.rawId,
           rowIndex: draft.rowIndex,
           layer: draft.layer,
           matchTime: draft.matchTime,

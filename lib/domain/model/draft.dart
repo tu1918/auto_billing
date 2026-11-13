@@ -59,6 +59,8 @@ final class TxnDraft {
     this.matchTime,
     this.parentExternalId,
     this.channel,
+    this.visitId,
+    this.enrichmentOnly = false,
   });
 
   final String accountHint;
@@ -92,6 +94,12 @@ final class TxnDraft {
   /// 渠道标识：alipay / wechat / meituan 等，供跨层匹配时排除不同渠道。
   final String? channel;
 
+  /// 页面停留标识。同一 visit 的多次读取（展开、详情页）归到同一笔。
+  final String? visitId;
+
+  /// 这条记录只补充字段，不生成自己的流水。
+  final bool enrichmentOnly;
+
   Map<String, Object?> toJson() => {
     'accountHint': accountHint,
     'occurredAt': occurredAt.toIso8601String(),
@@ -109,6 +117,8 @@ final class TxnDraft {
     'matchTime': matchTime?.toIso8601String(),
     'parentExternalId': parentExternalId,
     'channel': channel,
+    'visitId': visitId,
+    'enrichmentOnly': enrichmentOnly,
   };
 
   static TxnDraft fromJson(Map<String, Object?> json) => TxnDraft(
@@ -132,6 +142,8 @@ final class TxnDraft {
         : DateTime.parse(json['matchTime']! as String),
     parentExternalId: json['parentExternalId'] as String?,
     channel: json['channel'] as String?,
+    visitId: json['visitId'] as String?,
+    enrichmentOnly: json['enrichmentOnly'] as bool? ?? false,
   );
 }
 

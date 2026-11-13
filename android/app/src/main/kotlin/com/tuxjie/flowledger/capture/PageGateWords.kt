@@ -16,6 +16,7 @@ object PageGateWords {
     private const val PREFS = "page_gate"
     private const val KEY_PROMPTS = "prompts"
     private const val KEY_PRIVACY = "privacy"
+    private const val KEY_DETAIL_TITLES = "detail_titles"
     private const val KEY_HISTORY = "history_activity"
     private const val KEY_SOURCES = "sources"
     private const val KEY_VERSION = "version"
@@ -35,6 +36,7 @@ object PageGateWords {
     final class Rules(
         val prompts: List<String>,
         val privacy: List<String>,
+        val detailTitles: List<String>,
         val historyActivity: Regex?,
         val sources: List<Source>,
     ) {
@@ -60,12 +62,14 @@ object PageGateWords {
         version: Int,
         prompts: List<String>,
         privacy: List<String>,
+        detailTitles: List<String>,
         historyActivity: String?,
         sources: List<Source>,
     ) {
         val rules = Rules(
             prompts = prompts.filter { it.isNotBlank() },
             privacy = privacy.filter { it.isNotBlank() },
+            detailTitles = detailTitles.filter { it.isNotBlank() },
             historyActivity = historyActivity
                 ?.takeIf { it.isNotBlank() }
                 ?.let { Regex(it, RegexOption.IGNORE_CASE) },
@@ -77,6 +81,7 @@ object PageGateWords {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(KEY_PROMPTS, rules.prompts.joinToString("\n"))
             .putString(KEY_PRIVACY, rules.privacy.joinToString("\n"))
+            .putString(KEY_DETAIL_TITLES, rules.detailTitles.joinToString("\n"))
             .putString(KEY_HISTORY, historyActivity)
             .putString(KEY_SOURCES, encodeSources(rules.sources))
             .putInt(KEY_VERSION, version)
@@ -91,6 +96,10 @@ object PageGateWords {
         loaded = Rules(
             prompts = prompts.lines().filter { it.isNotBlank() },
             privacy = prefs.getString(KEY_PRIVACY, null)
+                ?.lines()
+                ?.filter { it.isNotBlank() }
+                ?: emptyList(),
+            detailTitles = prefs.getString(KEY_DETAIL_TITLES, null)
                 ?.lines()
                 ?.filter { it.isNotBlank() }
                 ?: emptyList(),

@@ -6,7 +6,7 @@ import 'alipay_payment_method.dart';
 import 'csv_result.dart';
 import 'page_rules.dart';
 
-const paymentPageParserVersion = 6;
+const paymentPageParserVersion = 7;
 
 /// 支付页、密码页、历史账单页都会出现金额，只有结果页才允许记账。
 const _rejectWords = [
@@ -214,9 +214,11 @@ String? _firstBareAmount(String text) {
 }
 
 /// 页面成功词与拒绝词都按整页判断：命中拒绝词先否决，再说成功。
-String? _rejectWordOf(List<String> lines) {
+String? _rejectWordOf(List<String> lines, {bool enrichment = false}) {
   for (final line in lines) {
     for (final word in _rejectWords) {
+      // 详情页上的「全部账单」是入口链接，不是业务状态。
+      if (enrichment && word == '全部账单') continue;
       if (line.contains(word)) return word;
     }
   }
@@ -462,42 +464,64 @@ CsvParseResult parsePaymentPage(
   final isAlipay = source.channel == 'alipay';
 
   // 历史/详情页也会显示金额甚至成功字样，先按 Activity 排除。
-  if (_historyActivity.hasMatch(page.activity)) {
-    return _issue('页面', '不是支付结果页：历史账单页「${page.activity}」');
-  }
-  if (!source.matchesActivity(page.activity)) {
-    return _issue('页面', '不是支付结果页：非结果页 Activity「${page.activity}」');
+  // 补充证据（用户从结果页点进详情、或展开同一页）例外：它不生成流水，
+  // 只把读到的字段贴回对应的那一笔。
+  if (!page.enrichment) {
+    if (_historyActivity.hasMatch(page.activity)) {
+      return _issue('页面', '不是支付结果页：历史账单页「${page.activity}」');
+    }
+    if (!source.matchesActivity(page.activity)) {
+      return _issue('页面', '不是支付结果页：非结果页 Activity「${page.activity}」');
+    }
   }
 
   final lines = [
     for (final line in page.lines)
       if (line.trim().isNotEmpty) line.trim(),
   ];
+  final hiddenLines = [
+    for (final line in page.hiddenLines)
+      if (line.trim().isNotEmpty) line.trim(),
+  ];
 
-  final reject = _rejectWordOf(lines);
+  final reject = _rejectWordOf(lines, enrichment: page.enrichment);
   if (reject != null) {
     return _issue('页面', '不是支付结果页：出现「$reject」');
   }
-  if (!_hasSuccessWord(lines)) {
+  if (!page.enrichment && !_hasSuccessWord(lines)) {
     return _issue('页面', '不是支付结果页：没有成功提示');
   }
 
   final candidates = _amountCandidates(lines);
   final distinct = {for (final amount in candidates) amount.cents};
-  if (distinct.length != 1 || distinct.single <= 0) {
-    final shown = distinct.isEmpty
-        ? '未识别到金额'
-        : '金额不唯一：${distinct.map((cents) => Money(cents)).join('、')}';
-    return _issue('金额', shown);
+  final int amountCents;
+  if (page.enrichment) {
+    // 详情页可能不展示金额，也可能同时展示原价与实付；补充证据不靠金额记账。
+    amountCents = distinct.length == 1 ? distinct.single : 0;
+  } else {
+    if (distinct.length != 1 || distinct.single <= 0) {
+      final shown = distinct.isEmpty
+          ? '未识别到金额'
+          : '金额不唯一：${distinct.map((cents) => Money(cents)).join('、')}';
+      return _issue('金额', shown);
+    }
+    amountCents = distinct.single;
   }
 
   final balanceRecharge =
       source.appliesBalanceRecharge && isAlipayBalanceRecharge(lines.join(' '));
   final inflow =
       balanceRecharge || lines.any((line) => _inflowWords.any(line.contains));
-  final explicitTime = _explicitTimeOf(lines, recordedAt);
+  // 不可见节点只补标识字段：订单号与时间。金额、方向、对方仍只看可见文字。
+  final explicitTime =
+      _explicitTimeOf(lines, recordedAt) ??
+      (hiddenLines.isEmpty ? null : _explicitTimeOf(hiddenLines, recordedAt));
   final counterparty = _counterpartyOf(lines, inflow: inflow);
-  final orderId = (_explicitOrderIdOf(lines) ?? page.orderId)?.trim();
+  final orderId =
+      (_explicitOrderIdOf(lines) ??
+              _explicitOrderIdOf(hiddenLines) ??
+              page.orderId)
+          ?.trim();
   final method = _paymentMethodOf(lines);
   // 节点里常把按钮文案和账户挤在一起（「花呗 查看扣款顺序」），
   // 账户只取第一段，避免同一种支付方式被拆成两个账户。
@@ -521,7 +545,7 @@ CsvParseResult parsePaymentPage(
       TxnDraft(
         accountHint: accountHint,
         occurredAt: explicitTime ?? recordedAt,
-        amountCents: distinct.single,
+        amountCents: amountCents,
         direction: inflow ? Direction.inflow : Direction.outflow,
         counterparty: counterparty,
         description: '${source.label}页面',
@@ -535,6 +559,8 @@ CsvParseResult parsePaymentPage(
         counterpartyExplicit: counterparty.isNotEmpty,
         layer: PaymentLayer.payment,
         channel: source.channel,
+        visitId: page.visitId,
+        enrichmentOnly: page.enrichment,
       ),
     ],
   );

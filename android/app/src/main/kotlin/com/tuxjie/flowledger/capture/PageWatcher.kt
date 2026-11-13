@@ -57,6 +57,11 @@ object PageWatcher : BillingWatcher {
         }
     }
 
+    /** 内容变化很频繁，同一窗口两次整页读取之间至少隔这么久。 */
+    private const val CONTENT_READ_INTERVAL_MS = 500L
+
+    private val lastReadAt = HashMap<Int, Long>()
+
     fun onEvent(service: AccessibilityService, event: AccessibilityEvent) {
         val packageName = event.packageName?.toString().orEmpty()
         if (!PageGateWords.acceptsPackage(packageName)) return
@@ -69,15 +74,38 @@ object PageWatcher : BillingWatcher {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ->
                 requestCheck(service, windowIdOf(service, event))
 
-            // 内容变化很频繁，只有事件自带的文本出现成功词时才值得读整棵节点树。
+            // 内容变化很频繁。只有页面已经读过（用户可能刚点了「展开」）、
+            // 详情页还在补充、或事件自带成功词时，才值得再读整棵节点树。
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
-                if (!PageGate.looksRelevant(eventText(event))) return
-                requestCheck(service, windowIdOf(service, event))
+                val windowId = windowIdOf(service, event)
+                if (windowId < 0) return
+                val activity = PageWindowTracker.activityOf(windowId)
+                val readingVisit = PageClaim.hasActiveVisit(windowId, activity)
+                val readingDetail = PageClaim.hasActiveDetailWindow(windowId, activity)
+                if (!readingVisit &&
+                    !readingDetail &&
+                    !PageGate.looksRelevant(eventText(event))
+                ) {
+                    return
+                }
+                if (!allowContentRead(windowId)) return
+                requestCheck(service, windowId)
             }
 
             else -> Unit
         }
     }
+
+    private fun allowContentRead(windowId: Int): Boolean =
+        synchronized(lastReadAt) {
+            val now = System.currentTimeMillis()
+            val previous = lastReadAt[windowId]
+            if (previous != null && now - previous < CONTENT_READ_INTERVAL_MS) {
+                return false
+            }
+            lastReadAt[windowId] = now
+            true
+        }
 
     override fun status(context: Context): Map<String, Any?> {
         val permissionGranted = DeviceHealthBridge.accessibilityEnabled(context)
@@ -178,9 +206,62 @@ object PageWatcher : BillingWatcher {
                 return
             } ?: return
 
+            val hasRecentVisit =
+                PageClaim.hasActiveVisitForPackage(snapshot.packageName)
+            val detailPage = PageGate.isDetailActivity(snapshot.activity) ||
+                (
+                    hasRecentVisit &&
+                        PageGate.hasDetailTitle(snapshot) &&
+                        !PageGate.hasResultActions(snapshot)
+                    )
+            if (detailPage) {
+                val reason = PageGate.detailRejectReason(
+                    snapshot,
+                    hasRecentVisit,
+                )
+                if (reason == null) {
+                    val visitId = PageClaim.claimDetail(snapshot) ?: return
+                    PageClaim.markDetailWindow(snapshot.windowId, snapshot.activity)
+                    enqueueSnapshot(
+                        current.service,
+                        snapshot,
+                        visitId = visitId,
+                        enrichment = true,
+                        detail = true,
+                    )
+                    return
+                }
+                if (reason == PageGate.REASON_DETAIL_NO_FIELDS &&
+                    attempt < MAX_ATTEMPTS - 1
+                ) {
+                    attempt++
+                    delay(RETRY_DELAY_MS)
+                    continue
+                }
+                logRejected(current.service, snapshot, reason)
+                return
+            }
+
             val reason = PageGate.rejectReason(snapshot)
             if (reason == null) {
-                enqueueSnapshot(current.service, snapshot)
+                val claim = PageClaim.claim(snapshot)
+                when (claim.kind) {
+                    ClaimKind.NEW -> enqueueSnapshot(
+                        current.service,
+                        snapshot,
+                        visitId = claim.visitId,
+                        enrichment = false,
+                        detail = false,
+                    )
+                    ClaimKind.ENRICHMENT -> enqueueSnapshot(
+                        current.service,
+                        snapshot,
+                        visitId = claim.visitId,
+                        enrichment = true,
+                        detail = false,
+                    )
+                    ClaimKind.DUPLICATE -> Unit
+                }
                 return
             }
             if (reason !in retryableReasons || attempt == MAX_ATTEMPTS - 1) {
@@ -192,9 +273,14 @@ object PageWatcher : BillingWatcher {
         }
     }
 
-    private fun enqueueSnapshot(service: AccessibilityService, snapshot: PageSnapshot) {
-        if (!PageClaim.claim(snapshot)) return
-
+    private fun enqueueSnapshot(
+        service: AccessibilityService,
+        snapshot: PageSnapshot,
+        visitId: String?,
+        enrichment: Boolean,
+        detail: Boolean,
+    ) {
+        val hidden = sanitizeHidden(snapshot.hiddenLines)
         enqueue(
             context = service,
             kind = when (snapshot.packageName) {
@@ -208,10 +294,28 @@ object PageWatcher : BillingWatcher {
                 "package" to snapshot.packageName,
                 "activity" to snapshot.activity,
                 "windowId" to snapshot.windowId.toString(),
-                "orderId" to PageFields.orderId(snapshot.lines),
+                "orderId" to PageFields.orderId(snapshot.lines + hidden),
                 "truncated" to snapshot.truncated.toString(),
+                "hidden" to hidden.joinToString("\n").takeIf { it.isNotEmpty() },
+                "hiddenTruncated" to snapshot.hiddenTruncated.toString(),
+                "visitId" to visitId,
+                "pageKind" to if (detail) "detail" else "result",
+                "enrichment" to enrichment.toString(),
             ),
         )
+    }
+
+    /** 不可见节点只用于补标识字段；密码、验证码一类的内容不落盘。 */
+    private fun sanitizeHidden(lines: List<String>): List<String> {
+        if (lines.isEmpty()) return emptyList()
+        val privacy = PageGateWords.current?.privacy ?: emptyList()
+        return lines.asSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .filter { line -> privacy.none { line.contains(it) } }
+            .distinct()
+            .take(160)
+            .toList()
     }
 
     /** 拒绝只记元数据，不写正文：被拒的页面可能是密码页或别的聊天窗口。 */

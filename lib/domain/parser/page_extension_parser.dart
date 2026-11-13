@@ -16,11 +16,17 @@ CsvParseResult? parseWithPageExtension(
   if (extensions.isEmpty) return null;
   final source = pageSourceOf(page.packageName);
   if (source == null) return null;
-  if (_historyActivity.hasMatch(page.activity)) return null;
-  if (!source.matchesActivity(page.activity)) return null;
+  if (!page.enrichment) {
+    if (_historyActivity.hasMatch(page.activity)) return null;
+    if (!source.matchesActivity(page.activity)) return null;
+  }
 
   final lines = [
     for (final line in page.lines)
+      if (line.trim().isNotEmpty) line.trim(),
+  ];
+  final hiddenLines = [
+    for (final line in page.hiddenLines)
       if (line.trim().isNotEmpty) line.trim(),
   ];
   final matched = [
@@ -36,28 +42,42 @@ CsvParseResult? parseWithPageExtension(
   }
   final extension = matched.first;
 
-  final reject = _rejectWordOf([...extension.rejectWords, ..._safetyRejectWords], lines);
+  final reject = _rejectWordOf(
+    [...extension.rejectWords, ..._safetyRejectWords],
+    lines,
+    enrichment: page.enrichment,
+  );
   if (reject != null) {
     return _issue('页面', '不是支付结果页：出现「$reject」');
   }
-  if (!_anyContains(lines, extension.successWords)) {
+  if (!page.enrichment && !_anyContains(lines, extension.successWords)) {
     return _issue('页面', '不是支付结果页：没有扩展登记的提示词');
   }
 
   final allLabels = _allLabelsOf(extension);
   final amounts = _amountCandidates(lines, extension, allLabels);
   final distinct = {for (final amount in amounts) amount.cents};
-  if (distinct.length != 1 || distinct.single <= 0) {
-    final shown = distinct.isEmpty
-        ? '未识别到金额'
-        : '金额不唯一：${distinct.map((cents) => Money(cents)).join('、')}';
-    return _issue('金额', shown);
+  final int amountCents;
+  if (page.enrichment) {
+    amountCents = distinct.length == 1 ? distinct.single : 0;
+  } else {
+    if (distinct.length != 1 || distinct.single <= 0) {
+      final shown = distinct.isEmpty
+          ? '未识别到金额'
+          : '金额不唯一：${distinct.map((cents) => Money(cents)).join('、')}';
+      return _issue('金额', shown);
+    }
+    amountCents = distinct.single;
   }
 
   final inflow = _directionOf(lines, extension.direction);
   final method = _paymentMethodOf(lines, extension, allLabels);
   final accountHint = _accountOf(method, extension, source.channel);
-  final explicitTime = _explicitTimeOf(lines, extension, recordedAt);
+  final explicitTime =
+      _explicitTimeOf(lines, extension, recordedAt) ??
+      (hiddenLines.isEmpty
+          ? null
+          : _explicitTimeOf(hiddenLines, extension, recordedAt));
   final counterparty = _counterpartyOf(
     lines,
     extension,
@@ -65,7 +85,9 @@ CsvParseResult? parseWithPageExtension(
     allLabels: allLabels,
   );
   final orderId =
-      (_explicitOrderIdOf(lines, extension.orderIdLabels) ?? page.orderId)
+      (_explicitOrderIdOf(lines, extension.orderIdLabels) ??
+              _explicitOrderIdOf(hiddenLines, extension.orderIdLabels) ??
+              page.orderId)
           ?.trim();
 
   return CsvParseResult(
@@ -73,7 +95,7 @@ CsvParseResult? parseWithPageExtension(
       TxnDraft(
         accountHint: accountHint,
         occurredAt: explicitTime ?? recordedAt,
-        amountCents: distinct.single,
+        amountCents: amountCents,
         direction: inflow ? Direction.inflow : Direction.outflow,
         counterparty: counterparty,
         description: _descriptionOf(lines, extension, allLabels),
@@ -87,6 +109,8 @@ CsvParseResult? parseWithPageExtension(
         counterpartyExplicit: counterparty.isNotEmpty,
         layer: extension.layer,
         channel: extension.channel ?? source.channel,
+        visitId: page.visitId,
+        enrichmentOnly: page.enrichment,
       ),
     ],
   );
@@ -157,9 +181,14 @@ Set<String> _allLabelsOf(PageExtension extension) => {
 bool _anyContains(List<String> lines, List<String> words) =>
     words.any((word) => lines.any((line) => line.contains(word)));
 
-String? _rejectWordOf(List<String> words, List<String> lines) {
+String? _rejectWordOf(
+  List<String> words,
+  List<String> lines, {
+  bool enrichment = false,
+}) {
   for (final line in lines) {
     for (final word in words) {
+      if (enrichment && word == '全部账单') continue;
       if (line.contains(word)) return word;
     }
   }

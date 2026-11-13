@@ -10,13 +10,16 @@
 无障碍事件
   → 包名是否已配置（PageGateWords，来自 page_rules.dart）
   → 读取该窗口的可见文字（PageProbe，最多 400 节点 / 16000 字）
+      + 不可见节点文字（最多 8000 字，只用于补订单号/时间）
   → 粗筛 PageGate：输入控件、截断、历史页、Activity、提示词、数字
-  → 入队（capture 队列，按单号或窗口 10 分钟内去重）
+      + 详情页：仅在最近 5 分钟有结果页时放行，作为补充证据
+  → 入队（capture 队列，按 visit / 单号 / 窗口去重）
   → App 每 20 秒 drain 一次（前台），或手动「立即采集」
   → Dart 先找匹配的页面适配文件（page_extension_parser.dart）
       → 命中：按文件里的金额、方向、账户、对方、说明、时间、单号规则解析
       → 未命中：退回通用 parsePaymentPage
   → TxnDraft → derive → 流水
+      + enrichmentOnly 草稿只贴字段，不生成自己的流水
 ```
 
 两个关键分工：
