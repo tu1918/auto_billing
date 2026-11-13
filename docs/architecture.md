@@ -295,7 +295,7 @@ lib/
   domain/
     model/              # Account、Txn、Op、Evidence、LedgerView
     rules/              # dedupe、merge、pairing、classify、gap、mask
-    parser/             # csv/notify/sms/payment_page 解析器（规则写在代码里）
+    parser/             # csv/notify/sms 解析器；页面适配 JSON 解释器
     fold.dart  derive.dart
   ports/                # §2.2
   application/

@@ -1,0 +1,246 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flowledger/domain/model/draft.dart';
+import 'package:flowledger/domain/model/page_text.dart';
+import 'package:flowledger/domain/parser/page_extension.dart';
+import 'package:flowledger/domain/parser/page_extension_parser.dart';
+
+final t0 = DateTime(2026, 11, 10, 12);
+
+List<PageExtension> builtins() => [
+  for (final file in Directory('assets/pages').listSync().whereType<File>())
+    PageExtension.fromJsonString(file.readAsStringSync()),
+];
+
+PaymentPageText alipayPage(
+  List<String> lines, {
+  String? orderId,
+  String activity = 'com.alipay.mobile.nebulax.xriver.activity.XRiverActivity',
+}) => PaymentPageText(
+  packageName: 'com.eg.android.AlipayGphone',
+  activity: activity,
+  lines: lines,
+  orderId: orderId,
+);
+
+void main() {
+  test('X-01 内置适配文件全部通过校验', () {
+    final extensions = builtins();
+    expect(extensions.map((item) => item.id).toSet(), {
+      'alipay.transfer',
+      'alipay.withdraw',
+      'alipay.cashier',
+      'alipay.bill_detail',
+    });
+  });
+
+  test('X-02 真机转账成功页：收款方式算入账，打码账号是对方', () {
+    final result = parseWithPageExtension(
+      alipayPage([
+        '返回',
+        '账单详情',
+        '5元',
+        '转账成功',
+        '创建时间',
+        '2026-11-07 19:34:29',
+        '收款方式',
+        '账户余额',
+        '转账备注',
+        '淘宝评价奖励',
+        '更多',
+        '账单管理',
+        '计入收支',
+        '开关',
+        't*********5',
+        '2026-11-07 19:34:29',
+        '淘宝评价奖励',
+        '账单分类',
+        '转账红包',
+      ]),
+      builtins(),
+      recordedAt: t0,
+    );
+
+    final draft = result!.drafts.single;
+    expect(draft.amountCents, 500);
+    expect(draft.direction, Direction.inflow);
+    expect(draft.accountHint, '账户余额');
+    expect(draft.counterparty, 't*********5');
+    expect(draft.description, '淘宝评价奖励');
+    expect(draft.occurredAt, DateTime(2026, 11, 7, 19, 34, 29));
+    expect(draft.layer, PaymentLayer.payment);
+  });
+
+  test('X-03 真机提现页：提现到的银行是对方，按资金转移入账', () {
+    final result = parseWithPageExtension(
+      alipayPage([
+        '返回',
+        '40元',
+        '交易成功',
+        '创建时间',
+        '2026-11-07 13:32:07',
+        '提现到',
+        '中国工商银行（5590）***杰',
+        '处理进度',
+        '银行反馈已入账，如有疑问请联系银行客服',
+        '提现说明',
+        '实时提现',
+      ]),
+      builtins(),
+      recordedAt: t0,
+    );
+
+    final draft = result!.drafts.single;
+    expect(draft.amountCents, 4000);
+    expect(draft.direction, Direction.outflow);
+    expect(draft.accountHint, '支付宝余额');
+    expect(draft.counterparty, '中国工商银行（5590）***杰');
+    expect(draft.flowHint, FlowHint.transfer);
+    expect(draft.occurredAt, DateTime(2026, 11, 7, 13, 32, 7));
+  });
+
+  test('X-04 真机收银台成功页：原价与立减不抢实付，商户在付款方式前一行', () {
+    final result = parseWithPageExtension(
+      alipayPage([
+        '完成',
+        '完成',
+        '回首页',
+        '返回商家',
+        '支付成功￥1548.92',
+        '支付成功',
+        '1548.92',
+        '￥1549.00',
+        '北京八斗学院',
+        '付款方式',
+        '遇财神立减',
+        '工商银行储蓄卡(5590)',
+        '-￥0.08',
+      ], activity: 'com.alipay.android.msp.ui.views.MspContainerActivity'),
+      builtins(),
+      recordedAt: DateTime(2026, 11, 11, 20, 47),
+    );
+
+    final draft = result!.drafts.single;
+    expect(draft.amountCents, 154892);
+    expect(draft.accountHint, '工商银行储蓄卡(5590)');
+    expect(draft.counterparty, '北京八斗学院');
+    expect(draft.direction, Direction.outflow);
+  });
+
+  test('X-05 真机账单详情页：商品说明与收款方全称', () {
+    final result = parseWithPageExtension(
+      alipayPage([
+        '返回',
+        '账单详情',
+        '支出15元',
+        '交易成功',
+        '支付时间',
+        '2026-11-09 12:06:14',
+        '付款方式',
+        '花呗 查看扣款顺序',
+        '商品说明',
+        '公共服务平台餐厅',
+        '收单机构',
+        '拉卡拉支付股份有限公司',
+        '收款方全称',
+        '南京麒麟创智生活服务有限公司',
+        '账单分类',
+        '餐饮美食',
+      ]),
+      builtins(),
+      recordedAt: t0,
+    );
+
+    final draft = result!.drafts.single;
+    expect(draft.amountCents, 1500);
+    expect(draft.accountHint, '花呗');
+    expect(draft.counterparty, '南京麒麟创智生活服务有限公司');
+    expect(draft.description, '公共服务平台餐厅');
+  });
+
+  test('X-06 同一页命中多份扩展时高优先级生效', () {
+    final result = parseWithPageExtension(
+      alipayPage([
+        '返回',
+        '账单详情',
+        '40元',
+        '交易成功',
+        '创建时间',
+        '2026-11-07 13:32:07',
+        '提现到',
+        '中国工商银行（5590）***杰',
+        '提现说明',
+        '实时提现',
+      ]),
+      builtins(),
+      recordedAt: t0,
+    );
+
+    expect(result!.drafts.single.flowHint, FlowHint.transfer);
+    expect(result.drafts.single.counterparty, '中国工商银行（5590）***杰');
+  });
+
+  test('X-07 首页消息卡片不命中任何扩展，退回通用解析', () {
+    final result = parseWithPageExtension(
+      const PaymentPageText(
+        packageName: 'com.eg.android.AlipayGphone',
+        activity: 'com.eg.android.AlipayGphone.AlipayLogin',
+        lines: ['首页', '南京麒麟创智生活服务有限公司', '付款成功￥15.00'],
+      ),
+      builtins(),
+      recordedAt: t0,
+    );
+    expect(result, isNull);
+  });
+
+  test('X-08 未知字段与非法枚举整份拒绝', () {
+    final base = builtins().first.toJson();
+    expect(
+      () => PageExtension.fromJson({...base, 'extra': 1}),
+      throwsA(isA<PageExtensionError>()),
+    );
+    expect(
+      () => PageExtension.fromJson({...base, 'schema': 2}),
+      throwsA(isA<PageExtensionError>()),
+    );
+    expect(
+      () => PageExtension.fromJson({
+        ...base,
+        'direction': {'fixed': 'sideways'},
+      }),
+      throwsA(isA<PageExtensionError>()),
+    );
+    expect(
+      () => PageExtension.fromJson({...base, 'successWords': <String>[]}),
+      throwsA(isA<PageExtensionError>()),
+    );
+  });
+
+  test('X-09 扩展 JSON 可以往返序列化', () {
+    for (final extension in builtins()) {
+      final again = PageExtension.fromJson(extension.toJson());
+      expect(again.id, extension.id);
+      expect(again.priority, extension.priority);
+      expect(again.successWords, extension.successWords);
+    }
+  });
+
+  test('X-10 省略可选对象时使用默认规则', () {
+    final json = builtins().first.toJson()
+      ..remove('amount')
+      ..remove('direction')
+      ..remove('counterparty')
+      ..remove('description')
+      ..remove('time')
+      ..remove('orderId')
+      ..remove('flow')
+      ..remove('output');
+
+    final extension = PageExtension.fromJson(json);
+    expect(extension.amount.labels, isEmpty);
+    expect(extension.direction.fixed, Direction.outflow);
+    expect(extension.layer, PaymentLayer.payment);
+    expect(extension.channel, isNull);
+  });
+}

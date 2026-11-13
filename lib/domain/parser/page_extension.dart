@@ -1,0 +1,535 @@
+import 'dart:convert';
+
+import '../model/draft.dart';
+import '../model/page_text.dart';
+
+/// 页面适配扩展的加载/校验错误。坏文件整份拒绝，不带着半份规则上线。
+final class PageExtensionError implements Exception {
+  const PageExtensionError(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// 扩展匹配条件。只允许字面量，不写正则：扩展数据由应用侧导入，
+/// 正则回溯会同时卡住采集与界面。
+final class PageExtensionMatch {
+  const PageExtensionMatch({
+    required this.packageName,
+    this.activityContains = const [],
+    this.anyLineContains = const [],
+    this.noLineContains = const [],
+  });
+
+  final String packageName;
+
+  /// Activity 子串，空表示整个包都匹配。
+  final List<String> activityContains;
+
+  /// 页面文字里至少出现其中一个词才匹配。
+  final List<String> anyLineContains;
+
+  /// 页面文字里出现任意一个词就不匹配。
+  final List<String> noLineContains;
+
+  bool matches(PaymentPageText page, List<String> lines) {
+    if (page.packageName != packageName) return false;
+    if (activityContains.isNotEmpty &&
+        !activityContains.any(page.activity.contains)) {
+      return false;
+    }
+    if (anyLineContains.isNotEmpty &&
+        !anyLineContains.any((word) => lines.any((line) => line.contains(word)))) {
+      return false;
+    }
+    return !noLineContains.any(
+      (word) => lines.any((line) => line.contains(word)),
+    );
+  }
+
+  Map<String, Object?> toJson() => {
+    'package': packageName,
+    'activityContains': activityContains,
+    'anyLineContains': anyLineContains,
+    'noLineContains': noLineContains,
+  };
+}
+
+/// 金额取数规则。优先级固定：成功词同行 > 标签金额 > 成功词邻行 > 全页。
+final class PageAmountRules {
+  const PageAmountRules({
+    this.labels = const [],
+    this.originalLabels = const [],
+    this.noiseWords = const [],
+    this.successLine = true,
+  });
+
+  final List<String> labels;
+  final List<String> originalLabels;
+  final List<String> noiseWords;
+
+  /// 是否信任「支付成功￥12.00」这种成功词同行金额。
+  final bool successLine;
+
+  Map<String, Object?> toJson() => {
+    'labels': labels,
+    'originalLabels': originalLabels,
+    'noiseWords': noiseWords,
+    'successLine': successLine,
+  };
+}
+
+/// 收支方向。命中 `inflowWhenAny` 的行算收入，命中 `outflowWhenAny` 算支出；
+/// 都没命中时用 `fixed`。
+final class PageDirectionRules {
+  const PageDirectionRules({
+    this.inflowWhenAny = const [],
+    this.outflowWhenAny = const [],
+    this.fixed = Direction.outflow,
+  });
+
+  final List<String> inflowWhenAny;
+  final List<String> outflowWhenAny;
+  final Direction fixed;
+
+  Map<String, Object?> toJson() => {
+    'inflowWhenAny': inflowWhenAny,
+    'outflowWhenAny': outflowWhenAny,
+    'fixed': fixed.name,
+  };
+}
+
+/// 账户取数：先读付款方式标签的值，再找页面上的已知账户名，最后用默认账户。
+final class PageAccountRules {
+  const PageAccountRules({
+    required this.defaultAccount,
+    this.methodLabels = const [],
+    this.knownTokens = const [],
+    this.alipayFunding = false,
+  });
+
+  final String defaultAccount;
+  final List<String> methodLabels;
+  final List<String> knownTokens;
+
+  /// 支付宝组合支付里只取第一个真实出资账户，优惠项不是账户。
+  final bool alipayFunding;
+
+  Map<String, Object?> toJson() => {
+    'default': defaultAccount,
+    'methodLabels': methodLabels,
+    'knownTokens': knownTokens,
+    'alipayFunding': alipayFunding,
+  };
+}
+
+/// 对方取数：标签 > 打码账号行 > 付款方式前一行 > 时间前一行。
+final class PageCounterpartyRules {
+  const PageCounterpartyRules({
+    this.labels = const [],
+    this.inflowLabels = const [],
+    this.maskedLine = false,
+    this.merchantBeforeMethodLabel = false,
+    this.merchantBeforeDateTime = false,
+  });
+
+  final List<String> labels;
+
+  /// 收入页可以换一份标签；为空时仍用 [labels]。
+  final List<String> inflowLabels;
+
+  /// 「t*********5」这种单独一行的打码账号。
+  final bool maskedLine;
+
+  /// 收银台结果页把商户名放在「付款方式」前一行。
+  final bool merchantBeforeMethodLabel;
+
+  /// 账单详情摘要块是「商户 / 时间 / 收单机构」。
+  final bool merchantBeforeDateTime;
+
+  Map<String, Object?> toJson() => {
+    'labels': labels,
+    'inflowLabels': inflowLabels,
+    'maskedLine': maskedLine,
+    'merchantBeforeMethodLabel': merchantBeforeMethodLabel,
+    'merchantBeforeDateTime': merchantBeforeDateTime,
+  };
+}
+
+/// 说明字段取数：商品说明/转账备注 > 商户名 > 固定文案。
+final class PageDescriptionRules {
+  const PageDescriptionRules({
+    this.labels = const [],
+    this.merchantFallback = true,
+    this.fallback = '支付页面',
+  });
+
+  final List<String> labels;
+  final bool merchantFallback;
+  final String fallback;
+
+  Map<String, Object?> toJson() => {
+    'labels': labels,
+    'merchantFallback': merchantFallback,
+    'fallback': fallback,
+  };
+}
+
+/// 一份声明式页面适配文件。字段只描述「怎么读这一页」，
+/// 不包含可执行代码，也不引用外部状态。
+final class PageExtension {
+  const PageExtension({
+    required this.id,
+    required this.name,
+    required this.revision,
+    required this.priority,
+    required this.match,
+    required this.successWords,
+    required this.rejectWords,
+    required this.amount,
+    required this.direction,
+    required this.account,
+    required this.counterparty,
+    required this.description,
+    required this.timeLabels,
+    required this.orderIdLabels,
+    required this.transferWhenAny,
+    required this.layer,
+    this.channel,
+  });
+
+  static const schemaVersion = 1;
+
+  /// 文件大小上限；超过说明不是一份页面适配文件。
+  static const maxBytes = 64 * 1024;
+
+  final String id;
+  final String name;
+  final int revision;
+  final int priority;
+  final PageExtensionMatch match;
+  final List<String> successWords;
+  final List<String> rejectWords;
+  final PageAmountRules amount;
+  final PageDirectionRules direction;
+  final PageAccountRules account;
+  final PageCounterpartyRules counterparty;
+  final PageDescriptionRules description;
+  final List<String> timeLabels;
+  final List<String> orderIdLabels;
+  final List<String> transferWhenAny;
+  final PaymentLayer layer;
+  final String? channel;
+
+  static PageExtension fromJsonString(String source) {
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(source);
+    } on FormatException catch (error) {
+      throw PageExtensionError('不是有效的 JSON：${error.message}');
+    }
+    if (decoded is! Map) {
+      throw const PageExtensionError('顶层必须是 JSON 对象');
+    }
+    return fromJson(decoded.cast<String, Object?>());
+  }
+
+  static PageExtension fromJson(Map<String, Object?> json) {
+    _rejectUnknown(json, _topKeys, '顶层');
+    if (_int(json, 'schema') != schemaVersion) {
+      throw PageExtensionError('不支持的 schema：${json['schema']}');
+    }
+    final id = _string(json, 'id');
+    if (!RegExp(r'^[a-z0-9][a-z0-9._-]{0,63}$').hasMatch(id)) {
+      throw PageExtensionError('id 只能用小写字母、数字、点、下划线和短横线：$id');
+    }
+    final priority = _int(json, 'priority');
+    if (priority < 0 || priority > 10000) {
+      throw const PageExtensionError('priority 必须在 0 到 10000 之间');
+    }
+    final revision = json.containsKey('revision') ? _int(json, 'revision') : 1;
+    if (revision < 1) {
+      throw const PageExtensionError('revision 必须大于 0');
+    }
+
+    final matchJson = _map(json, 'match', required: true);
+    _rejectUnknown(matchJson, _matchKeys, 'match');
+    final match = PageExtensionMatch(
+      packageName: _string(matchJson, 'package'),
+      activityContains: _strings(matchJson, 'activityContains'),
+      anyLineContains: _strings(matchJson, 'anyLineContains'),
+      noLineContains: _strings(matchJson, 'noLineContains'),
+    );
+
+    final successWords = _strings(json, 'successWords');
+    if (successWords.isEmpty) {
+      throw const PageExtensionError('successWords 不能为空');
+    }
+
+    final amountJson = _map(json, 'amount');
+    _rejectUnknown(amountJson, _amountKeys, 'amount');
+    final amount = PageAmountRules(
+      labels: _strings(amountJson, 'labels'),
+      originalLabels: _strings(amountJson, 'originalLabels'),
+      noiseWords: _strings(amountJson, 'noiseWords'),
+      successLine: amountJson.containsKey('successLine')
+          ? _bool(amountJson, 'successLine')
+          : true,
+    );
+
+    final directionJson = _map(json, 'direction');
+    _rejectUnknown(directionJson, _directionKeys, 'direction');
+    final fixed = directionJson.containsKey('fixed')
+        ? _direction(directionJson, 'fixed')
+        : Direction.outflow;
+    final direction = PageDirectionRules(
+      inflowWhenAny: _strings(directionJson, 'inflowWhenAny'),
+      outflowWhenAny: _strings(directionJson, 'outflowWhenAny'),
+      fixed: fixed,
+    );
+
+    final accountJson = _map(json, 'account', required: true);
+    _rejectUnknown(accountJson, _accountKeys, 'account');
+    final account = PageAccountRules(
+      defaultAccount: _string(accountJson, 'default'),
+      methodLabels: _strings(accountJson, 'methodLabels'),
+      knownTokens: _strings(accountJson, 'knownTokens'),
+      alipayFunding: accountJson.containsKey('alipayFunding') &&
+          _bool(accountJson, 'alipayFunding'),
+    );
+
+    final counterpartyJson = _map(json, 'counterparty');
+    _rejectUnknown(counterpartyJson, _counterpartyKeys, 'counterparty');
+    final counterparty = PageCounterpartyRules(
+      labels: _strings(counterpartyJson, 'labels'),
+      inflowLabels: _strings(counterpartyJson, 'inflowLabels'),
+      maskedLine:
+          counterpartyJson.containsKey('maskedLine') &&
+          _bool(counterpartyJson, 'maskedLine'),
+      merchantBeforeMethodLabel:
+          counterpartyJson.containsKey('merchantBeforeMethodLabel') &&
+          _bool(counterpartyJson, 'merchantBeforeMethodLabel'),
+      merchantBeforeDateTime:
+          counterpartyJson.containsKey('merchantBeforeDateTime') &&
+          _bool(counterpartyJson, 'merchantBeforeDateTime'),
+    );
+
+    final descriptionJson = _map(json, 'description');
+    _rejectUnknown(descriptionJson, _descriptionKeys, 'description');
+    final description = PageDescriptionRules(
+      labels: _strings(descriptionJson, 'labels'),
+      merchantFallback: descriptionJson.containsKey('merchantFallback')
+          ? _bool(descriptionJson, 'merchantFallback')
+          : true,
+      fallback: descriptionJson.containsKey('fallback')
+          ? _string(descriptionJson, 'fallback')
+          : '支付页面',
+    );
+
+    final timeJson = _map(json, 'time');
+    _rejectUnknown(timeJson, const {'labels'}, 'time');
+
+    final orderIdJson = _map(json, 'orderId');
+    _rejectUnknown(orderIdJson, const {'labels'}, 'orderId');
+
+    final flowJson = _map(json, 'flow');
+    _rejectUnknown(flowJson, const {'transferWhenAny'}, 'flow');
+
+    final outputJson = _map(json, 'output');
+    _rejectUnknown(outputJson, const {'layer', 'channel'}, 'output');
+    final layerName = outputJson.containsKey('layer')
+        ? _string(outputJson, 'layer')
+        : PaymentLayer.payment.name;
+    final layer = PaymentLayer.values.asNameMap()[layerName];
+    if (layer == null) {
+      throw const PageExtensionError('layer 只能是 order、payment 或 leg');
+    }
+    final channel = outputJson.containsKey('channel')
+        ? _string(outputJson, 'channel')
+        : null;
+
+    return PageExtension(
+      id: id,
+      name: _string(json, 'name'),
+      revision: revision,
+      priority: priority,
+      match: match,
+      successWords: successWords,
+      rejectWords: _strings(json, 'rejectWords'),
+      amount: amount,
+      direction: direction,
+      account: account,
+      counterparty: counterparty,
+      description: description,
+      timeLabels: _strings(timeJson, 'labels'),
+      orderIdLabels: _strings(orderIdJson, 'labels'),
+      transferWhenAny: _strings(flowJson, 'transferWhenAny'),
+      layer: layer,
+      channel: channel,
+    );
+  }
+
+  Map<String, Object?> toJson() => {
+    'schema': schemaVersion,
+    'id': id,
+    'name': name,
+    'revision': revision,
+    'priority': priority,
+    'match': match.toJson(),
+    'successWords': successWords,
+    'rejectWords': rejectWords,
+    'amount': amount.toJson(),
+    'direction': direction.toJson(),
+    'account': account.toJson(),
+    'counterparty': counterparty.toJson(),
+    'description': description.toJson(),
+    'time': {'labels': timeLabels},
+    'orderId': {'labels': orderIdLabels},
+    'flow': {'transferWhenAny': transferWhenAny},
+    'output': {'layer': layer.name, if (channel != null) 'channel': channel},
+  };
+}
+
+/// 一次加载的结果。坏文件只影响自己，不会让其它扩展或通用解析失效。
+final class PageExtensionCatalog {
+  const PageExtensionCatalog({
+    required this.extensions,
+    required this.errors,
+    required this.revision,
+  });
+
+  final List<PageExtension> extensions;
+  final List<String> errors;
+
+  /// 内容指纹变化时递增，用于让旧原文重新解析。
+  final int revision;
+}
+
+/// 导入一份适配文件的结果；失败时 [catalog] 仍是当前可用的规则。
+final class PageExtensionImport {
+  const PageExtensionImport({required this.catalog, this.id, this.error});
+
+  final PageExtensionCatalog catalog;
+  final String? id;
+  final String? error;
+}
+
+const _topKeys = {
+  'schema',
+  'id',
+  'name',
+  'revision',
+  'priority',
+  'match',
+  'successWords',
+  'rejectWords',
+  'amount',
+  'direction',
+  'account',
+  'counterparty',
+  'description',
+  'time',
+  'orderId',
+  'flow',
+  'output',
+};
+
+const _matchKeys = {
+  'package',
+  'activityContains',
+  'anyLineContains',
+  'noLineContains',
+};
+
+const _amountKeys = {'labels', 'originalLabels', 'noiseWords', 'successLine'};
+const _directionKeys = {'inflowWhenAny', 'outflowWhenAny', 'fixed'};
+const _accountKeys = {
+  'default',
+  'methodLabels',
+  'knownTokens',
+  'alipayFunding',
+};
+const _counterpartyKeys = {
+  'labels',
+  'inflowLabels',
+  'maskedLine',
+  'merchantBeforeMethodLabel',
+  'merchantBeforeDateTime',
+};
+const _descriptionKeys = {'labels', 'merchantFallback', 'fallback'};
+
+void _rejectUnknown(
+  Map<String, Object?> json,
+  Set<String> allowed,
+  String where,
+) {
+  final unknown = json.keys.where((key) => !allowed.contains(key)).toList();
+  if (unknown.isNotEmpty) {
+    throw PageExtensionError('$where 出现未知字段：${unknown.join('、')}');
+  }
+}
+
+Map<String, Object?> _map(
+  Map<String, Object?> json,
+  String key, {
+  bool required = false,
+}) {
+  final value = json[key];
+  if (value == null) {
+    if (required) throw PageExtensionError('缺少对象字段 $key');
+    return const {};
+  }
+  if (value is Map<String, Object?>) return value;
+  if (value is Map) return value.cast<String, Object?>();
+  throw PageExtensionError('$key 必须是对象');
+}
+
+String _string(Map<String, Object?> json, String key) {
+  final value = json[key];
+  if (value is! String || value.trim().isEmpty) {
+    throw PageExtensionError('缺少字符串字段 $key');
+  }
+  if (value.length > 128) {
+    throw PageExtensionError('$key 过长');
+  }
+  return value;
+}
+
+int _int(Map<String, Object?> json, String key) {
+  final value = json[key];
+  if (value is! int) throw PageExtensionError('缺少整数字段 $key');
+  return value;
+}
+
+bool _bool(Map<String, Object?> json, String key) {
+  final value = json[key];
+  if (value is! bool) throw PageExtensionError('$key 必须是布尔值');
+  return value;
+}
+
+List<String> _strings(Map<String, Object?> json, String key) {
+  final value = json[key];
+  if (value == null) return const [];
+  if (value is! List) throw PageExtensionError('$key 必须是字符串数组');
+  if (value.length > 64) throw PageExtensionError('$key 条目过多');
+  final result = <String>[];
+  for (final item in value) {
+    if (item is! String || item.trim().isEmpty) {
+      throw PageExtensionError('$key 只能包含非空字符串');
+    }
+    if (item.length > 64) throw PageExtensionError('$key 里有字符串过长');
+    result.add(item);
+  }
+  return result;
+}
+
+Direction _direction(Map<String, Object?> json, String key) {
+  final value = _string(json, key);
+  final direction = Direction.values.asNameMap()[value];
+  if (direction == null) {
+    throw PageExtensionError('$key 只能是 inflow 或 outflow');
+  }
+  return direction;
+}

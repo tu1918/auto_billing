@@ -14,6 +14,7 @@ import '../application/usecases/delete_txn.dart';
 import '../application/usecases/edit_txn.dart';
 import '../application/usecases/import_from_mailbox.dart';
 import '../application/usecases/link_paths.dart';
+import '../application/usecases/page_extensions.dart';
 import '../application/usecases/replay_parses.dart';
 import '../application/usecases/mail_settings.dart';
 import '../application/usecases/merge_accounts.dart';
@@ -22,7 +23,6 @@ import '../core/clock.dart';
 import '../domain/model/ledger_view.dart';
 import '../domain/parser/notify.dart';
 import '../domain/parser/page_rules.dart';
-import '../domain/parser/payment_page.dart';
 import '../domain/parser/sms.dart';
 import '../infra/capture/android_billing_watcher.dart';
 import '../infra/capture/page_words_channel.dart';
@@ -35,6 +35,7 @@ import '../infra/mail/imap_mailbox_source.dart';
 import '../infra/mail/zip_bill_unpacker.dart';
 import '../infra/notify/android_txn_notifier.dart';
 import '../infra/notify/unsupported_txn_notifier.dart';
+import '../infra/parser/page_extension_store.dart';
 import '../infra/secure/flutter_secure_store.dart';
 import '../infra/store/file_store.dart';
 import '../infra/text/text_decoder.dart';
@@ -62,6 +63,7 @@ final class BootData {
     required this.captureRunner,
     required this.deviceBridge,
     required this.notifier,
+    this.pageExtensions,
   });
 
   final LedgerSession session;
@@ -80,6 +82,7 @@ final class BootData {
   final CaptureRunner captureRunner;
   final DeviceBridge deviceBridge;
   final TxnNotifier notifier;
+  final PageExtensionService? pageExtensions;
 }
 
 Future<BootData> bootstrap() async {
@@ -106,6 +109,16 @@ Future<BootData> bootstrap() async {
       deviceId: await _deviceId(ledgerDirectory),
     );
     await session.load();
+    final pageExtensions = PageExtensionService(
+      store: PageExtensionStore(
+        directory: Directory(
+          '${support.path}${Platform.pathSeparator}page_extensions',
+        ),
+      ),
+      session: session,
+      diagnostics: diagnostics,
+    );
+    await pageExtensions.load();
     // 解析器升级后重放旧事件：新的 Parsed 版本更高，折叠时会替换旧流水。
     final replayed = await ReplayParsedUseCase(
       session: session,
@@ -118,9 +131,9 @@ Future<BootData> bootstrap() async {
           version: smsParserVersion,
           parse: parseSmsEvent,
         ),
-        TxnSource.page: const ReplaySpec(
-          version: paymentPageParserVersion,
-          parse: parsePaymentPageEvent,
+        TxnSource.page: ReplaySpec(
+          version: pageExtensions.parserVersion,
+          parse: pageExtensions.parser,
         ),
       },
     )();
@@ -144,8 +157,9 @@ Future<BootData> bootstrap() async {
       _watcherFor(TxnSource.sms, smsParserVersion, parseSmsEvent),
       _watcherFor(
         TxnSource.page,
-        paymentPageParserVersion,
-        parsePaymentPageEvent,
+        pageExtensions.parserVersion,
+        pageExtensions.parser,
+        liveParserVersion: () => pageExtensions.parserVersion,
       ),
     ], diagnostics: diagnostics);
     final DeviceBridge device = Platform.isAndroid
@@ -182,6 +196,7 @@ Future<BootData> bootstrap() async {
       captureRunner: captureRunner,
       deviceBridge: device,
       notifier: notifier,
+      pageExtensions: pageExtensions,
     );
   } catch (error, stack) {
     diagnostics.log(LogLevel.error, 'boot_failed', {
@@ -212,12 +227,14 @@ Future<void> _injectPageWords(Diagnostics diagnostics) async {
 BillingWatcher _watcherFor(
   TxnSource source,
   int parserVersion,
-  BillingEventParser parser,
-) => Platform.isAndroid
+  BillingEventParser parser, {
+  int Function()? liveParserVersion,
+}) => Platform.isAndroid
     ? AndroidBillingWatcher(
         source: source,
         parserVersion: parserVersion,
         parser: parser,
+        liveParserVersion: liveParserVersion,
       )
     : UnsupportedBillingWatcher(
         source: source,

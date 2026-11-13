@@ -24,6 +24,10 @@ final class AndroidDeviceBridge implements DeviceBridge {
   }
 
   @override
+  Future<String?> pickJsonFile() =>
+      _captureChannel.invokeMethod<String>('pickFile');
+
+  @override
   Future<DeviceHealthStatus> health() async {
     final raw = await _deviceChannel.invokeMapMethod<String, Object?>('health');
     if (raw == null) return const DeviceHealthStatus();

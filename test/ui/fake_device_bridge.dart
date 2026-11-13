@@ -15,6 +15,7 @@ final class FakeDeviceBridge implements DeviceBridge {
   Object? confirmError;
 
   String? savedPath;
+  String? pickedJson;
   int healthCount = 0;
   int openAccessibilityCount = 0;
   int openBatteryCount = 0;
@@ -27,6 +28,9 @@ final class FakeDeviceBridge implements DeviceBridge {
     savedPath = path;
     return true;
   }
+
+  @override
+  Future<String?> pickJsonFile() async => pickedJson;
 
   @override
   Future<DeviceHealthStatus> health() async {

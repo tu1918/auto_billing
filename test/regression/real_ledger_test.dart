@@ -10,6 +10,7 @@ import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/domain/parser/notify.dart';
+import 'package:flowledger/domain/parser/page_extension.dart';
 import 'package:flowledger/domain/parser/payment_page.dart';
 import 'package:flowledger/domain/parser/sms.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
@@ -17,6 +18,14 @@ import 'package:flowledger/infra/store/memory_store.dart';
 /// 真机样本只在本地存在（test/fixtures/real/ 已 gitignore）。
 /// 用 `flutter test test/regression/real_ledger_test.dart` 在开发机跑。
 final fixture = File('test/fixtures/real/op_log.jsonl');
+
+/// 内置适配文件直接从仓库读，和打包进 App 的是同一份 JSON。
+List<PageExtension> builtinExtensions() => [
+  for (final file in Directory('assets/pages').listSync().whereType<File>())
+    PageExtension.fromJsonString(file.readAsStringSync()),
+];
+
+final _pageVersion = paymentPageParserVersion * 1000000000000 + 1;
 
 final class FixedClock implements Clock {
   @override
@@ -47,6 +56,7 @@ Future<LedgerSession> realSession() async {
     deviceId: 'dev',
   );
   await session.load();
+  final extensions = builtinExtensions();
   await ReplayParsedUseCase(
     session: session,
     parsers: {
@@ -58,9 +68,10 @@ Future<LedgerSession> realSession() async {
         version: smsParserVersion,
         parse: parseSmsEvent,
       ),
-      TxnSource.page: const ReplaySpec(
-        version: paymentPageParserVersion,
-        parse: parsePaymentPageEvent,
+      TxnSource.page: ReplaySpec(
+        version: _pageVersion,
+        parse: (event) =>
+            parsePaymentPageEvent(event, extensions: extensions),
       ),
     },
   )();
@@ -237,6 +248,51 @@ void main() {
     ).single;
 
     expect(txn.direction, Direction.outflow);
+    expect(txn.accountId, contains('工商银行储蓄卡'));
+    expect(txn.sources, {TxnSource.page});
+  }, skip: skip);
+
+  test('REAL-05 真机 500 元转账收款页不再记成一条反向支出', () async {
+    final session = await realSession();
+    final rows = between(
+      session.view,
+      DateTime(2026, 11, 7, 19, 34, 29),
+      DateTime(2026, 11, 7, 19, 34, 30),
+      500,
+    );
+
+    expect(rows, hasLength(1));
+    expect(rows.single.direction, Direction.inflow);
+    expect(rows.single.sources, {TxnSource.csv, TxnSource.page});
+    expect(rows.single.counterparty, 't*********5');
+    expect(rows.single.description, '淘宝评价奖励');
+    expect(rows.single.flow, FlowKind.income);
+  }, skip: skip);
+
+  test('REAL-06 真机提现页补上收款银行，和账单合并为一笔', () async {
+    final session = await realSession();
+    final rows = between(
+      session.view,
+      DateTime(2026, 11, 7, 13, 32, 7),
+      DateTime(2026, 11, 7, 13, 32, 8),
+      4000,
+    );
+
+    expect(rows, hasLength(1));
+    expect(rows.single.counterparty, contains('中国工商银行'));
+    expect(rows.single.sources, {TxnSource.csv, TxnSource.page});
+  }, skip: skip);
+
+  test('REAL-07 真机收银台 1548.92 页读出商户与付款卡', () async {
+    final session = await realSession();
+    final txn = between(
+      session.view,
+      DateTime(2026, 11, 11, 20, 47),
+      DateTime(2026, 11, 11, 20, 48),
+      154892,
+    ).single;
+
+    expect(txn.counterparty, '北京八斗学院');
     expect(txn.accountId, contains('工商银行储蓄卡'));
     expect(txn.sources, {TxnSource.page});
   }, skip: skip);

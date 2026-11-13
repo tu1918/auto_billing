@@ -66,6 +66,10 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
+  # 内置的页面适配文件；导入的文件在应用私有目录，不在这里。
+  assets:
+    - assets/pages/
+
   # To add assets to your application, add an assets section, like this:
   # assets:
   #   - images/a_dot_burr.jpeg

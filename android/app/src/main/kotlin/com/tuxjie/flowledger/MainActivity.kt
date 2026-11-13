@@ -21,6 +21,7 @@ class MainActivity : FlutterActivity() {
     private var pendingSaveResult: MethodChannel.Result? = null
     private var pendingSavePath: String? = null
     private var pendingNotifyResult: MethodChannel.Result? = null
+    private var pendingPickResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -99,6 +100,7 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "saveFile" -> saveFile(call.argument<String>("path"), result)
+                "pickFile" -> pickFile(result)
                 else -> result.notImplemented()
             }
         }
@@ -206,8 +208,7 @@ class MainActivity : FlutterActivity() {
     private fun Map<String, Any?>.strings(key: String): List<String> =
         (this[key] as? List<*>)?.filterIsInstance<String>() ?: emptyList()
 
-    private fun saveFile(path: String?, result: MethodChannel.Result) {
-        if (path == null) {
+    private fun saveFile(path: String?, result: MethodChannel.Result) {        if (path == null) {
             result.error("bad_args", "缺少文件路径", null)
             return
         }
@@ -240,6 +241,10 @@ class MainActivity : FlutterActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == PICK_FILE_REQUEST) {
+            finishPickFile(resultCode, data)
+            return
+        }
         if (requestCode != SAVE_FILE_REQUEST) return
 
         val result = pendingSaveResult ?: return
@@ -275,8 +280,76 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    /// 导入页面适配文件：只读用户选中的 JSON，不改动系统里的原文件。
+    private fun pickFile(result: MethodChannel.Result) {
+        if (pendingPickResult != null) {
+            result.error("busy", "已有导入操作在进行", null)
+            return
+        }
+        pendingPickResult = result
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/json"
+            putExtra(
+                Intent.EXTRA_MIME_TYPES,
+                arrayOf("application/json", "text/plain", "application/octet-stream"),
+            )
+        }
+        try {
+            startActivityForResult(intent, PICK_FILE_REQUEST)
+        } catch (error: Exception) {
+            pendingPickResult = null
+            result.error("pick_failed", error.message, null)
+        }
+    }
+
+    private fun finishPickFile(resultCode: Int, data: Intent?) {
+        val result = pendingPickResult ?: return
+        pendingPickResult = null
+        val uri = data?.data
+        if (resultCode != Activity.RESULT_OK || uri == null) {
+            result.success(null)
+            return
+        }
+        try {
+            val text = contentResolver.openInputStream(uri)?.use { stream ->
+                stream.bufferedReader(Charsets.UTF_8).use { reader ->
+                    // 适配文件上限 64KB，读多一字节用来判断超限。
+                    val buffer = CharArray(MAX_EXTENSION_CHARS + 1)
+                    var length = 0
+                    while (length < buffer.size) {
+                        val read = reader.read(buffer, length, buffer.size - length)
+                        if (read < 0) break
+                        length += read
+                    }
+                    if (length > MAX_EXTENSION_CHARS) {
+                        throw IllegalStateException("文件超过 64KB")
+                    }
+                    String(buffer, 0, length)
+                }
+            } ?: throw IllegalStateException("无法读取文件")
+            CaptureLog.log(
+                this,
+                "info",
+                "capture.page_extension_picked",
+                mapOf("chars" to text.length),
+            )
+            result.success(text)
+        } catch (error: Exception) {
+            CaptureLog.log(
+                this,
+                "warning",
+                "capture.page_extension_pick_failed",
+                mapOf("error" to error.message),
+            )
+            result.error("pick_failed", error.message, null)
+        }
+    }
+
     private companion object {
         const val SAVE_FILE_REQUEST = 1002
+        const val PICK_FILE_REQUEST = 1004
+        const val MAX_EXTENSION_CHARS = 64 * 1024
         const val TXN_NOTIFICATION_REQUEST = 1003
         const val DEFAULT_QUEUE = "notify"
         val QUEUES = setOf("notify", "sms", "page")

@@ -9,16 +9,21 @@ import '../../ports/billing_watcher.dart';
 final class AndroidBillingWatcher implements BillingWatcher {
   AndroidBillingWatcher({
     required this.source,
-    required this.parserVersion,
+    required int parserVersion,
     required this.parser,
+    int Function()? liveParserVersion,
     MethodChannel? channel,
-  }) : _channel = channel ?? const MethodChannel('flowledger/capture');
+  }) : _liveParserVersion = liveParserVersion ?? (() => parserVersion),
+       _channel = channel ?? const MethodChannel('flowledger/capture');
 
   @override
   final TxnSource source;
 
+  /// 页面适配文件在运行中导入时会推进版本号；其它来源用固定值。
+  final int Function() _liveParserVersion;
+
   @override
-  final int parserVersion;
+  int get parserVersion => _liveParserVersion();
 
   @override
   final BillingEventParser parser;

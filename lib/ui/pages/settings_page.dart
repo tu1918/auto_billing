@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../../application/capture/capture_runner.dart';
+import '../../application/usecases/page_extensions.dart';
 import '../../ports/device_bridge.dart';
 import '../../ports/txn_notifier.dart';
 import '../widgets/background_keep_alive_card.dart';
 import '../widgets/capture_status_card.dart';
 import '../widgets/new_txn_notification_card.dart';
+import '../widgets/page_extension_card.dart';
 
 /// 设置：自动记账采集、新流水提醒、保活提示与本地数据信息。
 final class SettingsPage extends StatelessWidget {
@@ -16,6 +18,8 @@ final class SettingsPage extends StatelessWidget {
     required this.device,
     this.capture,
     this.notifier,
+    this.pageExtensions,
+    this.onChanged,
   });
 
   final int opCount;
@@ -23,6 +27,8 @@ final class SettingsPage extends StatelessWidget {
   final DeviceBridge device;
   final CaptureRunner? capture;
   final TxnNotifier? notifier;
+  final PageExtensionService? pageExtensions;
+  final VoidCallback? onChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -47,6 +53,14 @@ final class SettingsPage extends StatelessWidget {
           ],
           const SizedBox(height: 20),
           BackgroundKeepAliveCard(bridge: device, startExpanded: true),
+          if (pageExtensions != null) ...[
+            const SizedBox(height: 20),
+            PageExtensionCard(
+              service: pageExtensions!,
+              device: device,
+              onChanged: onChanged,
+            ),
+          ],
           const SizedBox(height: 20),
           Text('数据与诊断', style: theme.textTheme.titleLarge),
           const SizedBox(height: 8),

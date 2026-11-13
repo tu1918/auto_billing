@@ -1,0 +1,64 @@
+{
+  "schema": 1,
+  "id": "alipay.bill_detail",
+  "name": "支付宝账单详情页",
+  "revision": 1,
+  "priority": 100,
+  "match": {
+    "package": "com.eg.android.AlipayGphone",
+    "activityContains": [
+      "com.alipay.mobile.nebulax.xriver.activity.XRiverActivity"
+    ],
+    "anyLineContains": ["账单详情", "交易成功"]
+  },
+  "successWords": ["交易成功", "支付成功", "付款成功", "收款到账"],
+  "rejectWords": [],
+  "amount": {
+    "labels": ["支出金额", "收入金额", "交易金额", "支出", "收入"],
+    "originalLabels": ["订单金额", "商品金额"],
+    "noiseWords": ["立减", "优惠", "红包", "奖励", "积分", "遇财神"]
+  },
+  "direction": {
+    "inflowWhenAny": ["收入"],
+    "outflowWhenAny": ["支出"],
+    "fixed": "outflow"
+  },
+  "account": {
+    "default": "支付宝余额",
+    "methodLabels": ["付款方式", "支付方式", "收款方式"],
+    "knownTokens": [
+      "支付宝小荷包",
+      "账户余额",
+      "支付宝余额",
+      "余额宝",
+      "花呗",
+      "零钱"
+    ],
+    "alipayFunding": true
+  },
+  "counterparty": {
+    "labels": ["收款方全称", "商户全称", "收款方", "付款方", "收款人"],
+    "inflowLabels": ["付款方", "付款人"],
+    "maskedLine": true,
+    "merchantBeforeMethodLabel": true,
+    "merchantBeforeDateTime": true
+  },
+  "description": {
+    "labels": ["商品说明", "转账备注"],
+    "merchantFallback": true,
+    "fallback": "支付宝页面"
+  },
+  "time": {
+    "labels": ["支付时间", "创建时间", "交易时间", "转账时间", "完成时间"]
+  },
+  "orderId": {
+    "labels": ["订单号", "交易单号", "转账单号", "流水号", "商户单号"]
+  },
+  "flow": {
+    "transferWhenAny": ["提现", "余额充值", "充值到余额"]
+  },
+  "output": {
+    "layer": "payment",
+    "channel": "alipay"
+  }
+}

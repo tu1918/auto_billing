@@ -13,6 +13,7 @@ import '../../application/usecases/edit_txn.dart';
 import '../../application/usecases/link_paths.dart';
 import '../../application/usecases/merge_accounts.dart';
 import '../../application/usecases/merge_txns.dart';
+import '../../application/usecases/page_extensions.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../ports/device_bridge.dart';
 import '../../ports/txn_notifier.dart';
@@ -45,6 +46,7 @@ final class HomePage extends StatefulWidget {
     required this.device,
     this.capture,
     this.notifier,
+    this.pageExtensions,
     this.onImport,
   });
 
@@ -63,6 +65,7 @@ final class HomePage extends StatefulWidget {
   /// 可选的采集轮询器；测试与纯查看场景可以不传。
   final CaptureRunner? capture;
   final TxnNotifier? notifier;
+  final PageExtensionService? pageExtensions;
   final VoidCallback? onImport;
 
   @override
@@ -131,6 +134,8 @@ class _HomePageState extends State<HomePage>
           device: widget.device,
           opCount: widget.session.evidence.seen.length,
           dataDirectory: widget.dataDirectory,
+          pageExtensions: widget.pageExtensions,
+          onChanged: _refresh,
         ),
       ),
     );

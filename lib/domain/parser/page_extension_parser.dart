@@ -1,0 +1,650 @@
+import '../../core/money.dart';
+import '../model/draft.dart';
+import '../model/page_text.dart';
+import 'alipay_payment_method.dart';
+import 'csv_result.dart';
+import 'page_extension.dart';
+import 'page_rules.dart';
+
+/// 扩展解释器。命中的页面完全按扩展里的声明解析；没命中返回 `null`，
+/// 由调用方退回通用解析器。扩展只描述「怎么读」，不执行任何代码。
+CsvParseResult? parseWithPageExtension(
+  PaymentPageText page,
+  List<PageExtension> extensions, {
+  required DateTime recordedAt,
+}) {
+  if (extensions.isEmpty) return null;
+  final source = pageSourceOf(page.packageName);
+  if (source == null) return null;
+  if (_historyActivity.hasMatch(page.activity)) return null;
+  if (!source.matchesActivity(page.activity)) return null;
+
+  final lines = [
+    for (final line in page.lines)
+      if (line.trim().isNotEmpty) line.trim(),
+  ];
+  final matched = [
+    for (final extension in extensions)
+      if (extension.match.matches(page, lines)) extension,
+  ]..sort(_byPriority);
+  if (matched.isEmpty) return null;
+  if (matched.length > 1 && matched[0].priority == matched[1].priority) {
+    return _issue(
+      '页面',
+      '页面匹配到多个扩展：${matched[0].id}、${matched[1].id}',
+    );
+  }
+  final extension = matched.first;
+
+  final reject = _rejectWordOf([...extension.rejectWords, ..._safetyRejectWords], lines);
+  if (reject != null) {
+    return _issue('页面', '不是支付结果页：出现「$reject」');
+  }
+  if (!_anyContains(lines, extension.successWords)) {
+    return _issue('页面', '不是支付结果页：没有扩展登记的提示词');
+  }
+
+  final allLabels = _allLabelsOf(extension);
+  final amounts = _amountCandidates(lines, extension, allLabels);
+  final distinct = {for (final amount in amounts) amount.cents};
+  if (distinct.length != 1 || distinct.single <= 0) {
+    final shown = distinct.isEmpty
+        ? '未识别到金额'
+        : '金额不唯一：${distinct.map((cents) => Money(cents)).join('、')}';
+    return _issue('金额', shown);
+  }
+
+  final inflow = _directionOf(lines, extension.direction);
+  final method = _paymentMethodOf(lines, extension, allLabels);
+  final accountHint = _accountOf(method, extension, source.channel);
+  final explicitTime = _explicitTimeOf(lines, extension, recordedAt);
+  final counterparty = _counterpartyOf(
+    lines,
+    extension,
+    inflow: inflow,
+    allLabels: allLabels,
+  );
+  final orderId =
+      (_explicitOrderIdOf(lines, extension.orderIdLabels) ?? page.orderId)
+          ?.trim();
+
+  return CsvParseResult(
+    drafts: [
+      TxnDraft(
+        accountHint: accountHint,
+        occurredAt: explicitTime ?? recordedAt,
+        amountCents: distinct.single,
+        direction: inflow ? Direction.inflow : Direction.outflow,
+        counterparty: counterparty,
+        description: _descriptionOf(lines, extension, allLabels),
+        externalId: orderId == null || orderId.isEmpty ? null : orderId,
+        status: TxnStatus.ok,
+        flowHint: _anyContains(lines, extension.transferWhenAny)
+            ? FlowHint.transfer
+            : FlowHint.none,
+        rowIndex: 0,
+        timeExplicit: explicitTime != null,
+        counterpartyExplicit: counterparty.isNotEmpty,
+        layer: extension.layer,
+        channel: extension.channel ?? source.channel,
+      ),
+    ],
+  );
+}
+
+int _byPriority(PageExtension a, PageExtension b) {
+  final byPriority = b.priority.compareTo(a.priority);
+  return byPriority != 0 ? byPriority : a.id.compareTo(b.id);
+}
+
+CsvParseResult _issue(String field, String message) => CsvParseResult(
+  issues: [ParseIssue(rowIndex: 0, field: field, message: message)],
+);
+
+final _historyActivity = RegExp(
+  pageHistoryActivityPattern,
+  caseSensitive: false,
+);
+
+/// 扩展只补充业务词；这些是任何结果页都不该记账的状态词。
+const _safetyRejectWords = [
+  '请输入支付密码',
+  '确认支付',
+  '确认付款',
+  '支付失败',
+  '交易关闭',
+  '已退还',
+  '退款中',
+  '待支付',
+  '全部账单',
+];
+
+const _uiActionWords = ['查看', '点击', '详情', '管理', '领取', '立即', '返回'];
+
+final _currencyAmount = RegExp(
+  r'(?:¥|￥)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)|([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*元',
+);
+final _bareAmount = RegExp(r'([0-9][0-9,]*(?:\.[0-9]{1,2})?)');
+final _bareAmountLine = RegExp(r'^[+]?[0-9][0-9,]*\.[0-9]{1,2}$');
+final _currencyOnlyLine = RegExp(r'[¥￥]$');
+final _orderIdValue = RegExp(r'[A-Za-z0-9][A-Za-z0-9_-]*');
+final _bankCardLine = RegExp(
+  r'^[^\s]+(?:储蓄卡|信用卡|银行卡)(?:\([^)]*\)|（[^）]*）)?$',
+);
+const _labelSeparators = {':', '：', '·', '•'};
+
+final _dateTime = RegExp(
+  r'(\d{4})\s*[-/年.]\s*(\d{1,2})\s*[-/月.]\s*(\d{1,2})\s*日?'
+  r'(?:\s*(\d{1,2})[:时点](\d{2})(?::(\d{2}))?)?',
+);
+final _monthDayTime = RegExp(
+  r'(\d{1,2})\s*月\s*(\d{1,2})\s*日?\s*'
+  r'(?:(\d{1,2})[:时点](\d{2})(?::(\d{2}))?)?',
+);
+
+Set<String> _allLabelsOf(PageExtension extension) => {
+  ...extension.amount.labels,
+  ...extension.amount.originalLabels,
+  ...extension.amount.noiseWords,
+  ...extension.account.methodLabels,
+  ...extension.counterparty.labels,
+  ...extension.counterparty.inflowLabels,
+  ...extension.description.labels,
+  ...extension.timeLabels,
+  ...extension.orderIdLabels,
+};
+
+bool _anyContains(List<String> lines, List<String> words) =>
+    words.any((word) => lines.any((line) => line.contains(word)));
+
+String? _rejectWordOf(List<String> words, List<String> lines) {
+  for (final line in lines) {
+    for (final word in words) {
+      if (line.contains(word)) return word;
+    }
+  }
+  return null;
+}
+
+bool _startsWithLabel(String line, String label, Set<String> allLabels) {
+  if (!line.startsWith(label)) return false;
+  if (line.length == label.length) return true;
+  final next = line[label.length];
+  if (next.trim().isEmpty || _labelSeparators.contains(next)) return true;
+  return !allLabels.any(
+    (other) => other.length > label.length && line.startsWith(other),
+  );
+}
+
+String _stripSeparators(String text) {
+  var rest = text.trimLeft();
+  while (rest.isNotEmpty && _labelSeparators.contains(rest[0])) {
+    rest = rest.substring(1).trimLeft();
+  }
+  return rest.trim();
+}
+
+bool _isBoundary(
+  String line,
+  PageExtension extension,
+  Set<String> allLabels,
+) =>
+    extension.amount.noiseWords.any(line.contains) ||
+    _anyContains([line], extension.successWords) ||
+    _safetyRejectWords.any(line.contains) ||
+    allLabels.any((label) => _startsWithLabel(line, label, allLabels));
+
+String? _valueAt(
+  List<String> lines,
+  int index,
+  String label,
+  PageExtension extension,
+  Set<String> allLabels, {
+  int maxFollowLines = 1,
+}) {
+  final line = lines[index];
+  if (!_startsWithLabel(line, label, allLabels)) return null;
+
+  final inline = _stripSeparators(line.substring(label.length));
+  if (inline.isNotEmpty) return inline;
+
+  final parts = <String>[];
+  for (var cursor = index + 1; cursor < lines.length; cursor++) {
+    final next = lines[cursor].trim();
+    if (next.isEmpty) continue;
+    if (_isBoundary(next, extension, allLabels)) break;
+    parts.add(next);
+    if (parts.length >= maxFollowLines) break;
+  }
+  return parts.isEmpty ? null : parts.join(' ');
+}
+
+bool _isNegativeAt(String line, int index) {
+  var cursor = index - 1;
+  while (cursor >= 0 && line[cursor].trim().isEmpty) {
+    cursor--;
+  }
+  if (cursor < 0) return false;
+  final char = line[cursor];
+  return char == '-' || char == '−' || char == '－';
+}
+
+List<Money> _amountsInLine(String line) {
+  final result = <Money>[];
+  for (final match in _currencyAmount.allMatches(line)) {
+    if (_isNegativeAt(line, match.start)) continue;
+    final text = match.group(1) ?? match.group(2);
+    final amount = text == null ? null : Money.tryParse(text);
+    if (amount != null && amount.cents > 0) result.add(amount);
+  }
+  return result;
+}
+
+Money? _bareAmountOfLine(String line) {
+  if (!_bareAmountLine.hasMatch(line)) return null;
+  final amount = Money.tryParse(line.replaceAll('+', ''));
+  return amount == null || amount.cents <= 0 ? null : amount;
+}
+
+bool _isNoiseAmountLine(
+  String line,
+  PageExtension extension,
+  Set<String> allLabels,
+) =>
+    extension.amount.noiseWords.any(line.contains) ||
+    extension.amount.originalLabels.any(
+      (label) => _startsWithLabel(line, label, allLabels),
+    );
+
+List<String> _joinCurrencyLines(List<String> lines) {
+  final joined = <String>[];
+  for (var index = 0; index < lines.length; index++) {
+    final line = lines[index];
+    final next = index + 1 < lines.length ? lines[index + 1] : '';
+    if (_currencyOnlyLine.hasMatch(line) && _bareAmountLine.hasMatch(next)) {
+      joined.add('$line$next');
+      index++;
+    } else {
+      joined.add(line);
+    }
+  }
+  return joined;
+}
+
+List<Money> _amountCandidates(
+  List<String> lines,
+  PageExtension extension,
+  Set<String> allLabels,
+) {
+  final pools = <List<Money>>[
+    if (extension.amount.successLine)
+      _successAmounts(lines, extension.successWords),
+    _labelledAmounts(lines, extension, allLabels),
+    _adjacentAmounts(lines, extension.successWords, extension, allLabels),
+    _plainAmounts(lines, extension, allLabels),
+  ];
+
+  for (final pool in pools) {
+    final distinct = <int, Money>{
+      for (final amount in pool)
+        if (amount.cents > 0) amount.cents: amount,
+    };
+    if (distinct.isNotEmpty) return distinct.values.toList();
+  }
+  return const [];
+}
+
+List<Money> _successAmounts(List<String> lines, List<String> successWords) {
+  final result = <Money>[];
+  for (final line in lines) {
+    if (!successWords.any(line.contains)) continue;
+    result.addAll(_amountsInLine(line));
+  }
+  return result;
+}
+
+List<Money> _labelledAmounts(
+  List<String> lines,
+  PageExtension extension,
+  Set<String> allLabels,
+) {
+  final result = <Money>[];
+  for (var index = 0; index < lines.length; index++) {
+    for (final label in extension.amount.labels) {
+      final value = _valueAt(lines, index, label, extension, allLabels);
+      if (value == null) continue;
+      final match = _bareAmount.firstMatch(value);
+      final text = match?.group(1);
+      if (text == null) continue;
+      final amount = Money.tryParse(text);
+      if (amount != null && amount.cents > 0) result.add(amount);
+    }
+  }
+  return result;
+}
+
+List<Money> _adjacentAmounts(
+  List<String> lines,
+  List<String> successWords,
+  PageExtension extension,
+  Set<String> allLabels,
+) {
+  final joined = _joinCurrencyLines(lines);
+  final result = <Money>[];
+  for (var index = 0; index < joined.length; index++) {
+    if (!successWords.any(joined[index].contains)) continue;
+    result.addAll(_firstAmountAround(joined, index, 1, extension, allLabels));
+    result.addAll(_firstAmountAround(joined, index, -1, extension, allLabels));
+  }
+  return result;
+}
+
+List<Money> _firstAmountAround(
+  List<String> lines,
+  int index,
+  int step,
+  PageExtension extension,
+  Set<String> allLabels,
+) {
+  for (
+    var cursor = index + step;
+    cursor >= 0 && cursor < lines.length;
+    cursor += step
+  ) {
+    final line = lines[cursor];
+    if (line.isEmpty || _isNoiseAmountLine(line, extension, allLabels)) {
+      continue;
+    }
+    final amounts = _amountsInLine(line);
+    if (amounts.isNotEmpty) return amounts;
+    final bare = _bareAmountOfLine(line);
+    if (bare != null) return [bare];
+    if ((cursor - index).abs() >= 3) break;
+  }
+  return const [];
+}
+
+List<Money> _plainAmounts(
+  List<String> lines,
+  PageExtension extension,
+  Set<String> allLabels,
+) {
+  final result = <Money>[];
+  for (final line in lines) {
+    if (_isNoiseAmountLine(line, extension, allLabels)) continue;
+    if (allLabels.any((label) => _startsWithLabel(line, label, allLabels))) {
+      continue;
+    }
+    result.addAll(_amountsInLine(line));
+    final bare = _bareAmountOfLine(line);
+    if (bare != null) result.add(bare);
+  }
+  return result;
+}
+
+bool _directionOf(List<String> lines, PageDirectionRules rules) {
+  if (_anyContains(lines, rules.inflowWhenAny)) return true;
+  if (_anyContains(lines, rules.outflowWhenAny)) return false;
+  return rules.fixed == Direction.inflow;
+}
+
+String? _paymentMethodOf(
+  List<String> lines,
+  PageExtension extension,
+  Set<String> allLabels,
+) {
+  for (final label in extension.account.methodLabels) {
+    for (var index = 0; index < lines.length; index++) {
+      final value = _valueAt(lines, index, label, extension, allLabels);
+      if (value != null) return value;
+    }
+  }
+  for (final line in lines) {
+    for (final token in extension.account.knownTokens) {
+      if (line == token || line.startsWith('$token ') ||
+          line.startsWith('$token(') || line.startsWith('$token（')) {
+        return line.startsWith('$token(') || line.startsWith('$token（')
+            ? line
+            : token;
+      }
+    }
+    if (_bankCardLine.hasMatch(line)) return line;
+  }
+  return null;
+}
+
+String _accountOf(
+  String? method,
+  PageExtension extension,
+  String channel,
+) {
+  final fallback = extension.account.defaultAccount;
+  final token = method?.split(RegExp(r'\s+')).first.trim();
+  if (token == null || token.isEmpty) return fallback;
+  if (extension.account.alipayFunding && channel == 'alipay') {
+    return alipayFundingAccountOf(token) ?? fallback;
+  }
+  return token;
+}
+
+String _counterpartyOf(
+  List<String> lines,
+  PageExtension extension, {
+  required bool inflow,
+  required Set<String> allLabels,
+}) {
+  final rules = extension.counterparty;
+  final labels = inflow && rules.inflowLabels.isNotEmpty
+      ? rules.inflowLabels
+      : rules.labels;
+  for (final label in labels) {
+    for (var index = 0; index < lines.length; index++) {
+      final value = _valueAt(lines, index, label, extension, allLabels);
+      if (value != null) return value;
+    }
+  }
+  if (rules.maskedLine) {
+    for (final line in lines) {
+      if (_looksLikeMaskedAccount(line)) return line;
+    }
+  }
+  if (rules.merchantBeforeMethodLabel) {
+    final merchant = _merchantBeforeMethodLabel(lines, extension, allLabels);
+    if (merchant.isNotEmpty) return merchant;
+  }
+  if (rules.merchantBeforeDateTime) {
+    final merchant = _merchantBeforeDateTime(
+      lines,
+      extension,
+      allLabels,
+    );
+    if (merchant.isNotEmpty) return merchant;
+  }
+  return '';
+}
+
+bool _looksLikeMaskedAccount(String line) {
+  if (!RegExp(r'\*{3,}').hasMatch(line) || line.contains(RegExp(r'\s'))) {
+    return false;
+  }
+  return line.replaceAll(RegExp(r'[\d*]'), '').isNotEmpty;
+}
+
+String _merchantBeforeMethodLabel(
+  List<String> lines,
+  PageExtension extension,
+  Set<String> allLabels,
+) {
+  for (var index = 0; index < lines.length; index++) {
+    final isMethod = extension.account.methodLabels.any(
+      (label) => _startsWithLabel(lines[index], label, allLabels),
+    );
+    if (!isMethod) continue;
+    for (var cursor = index - 1; cursor >= 0 && index - cursor <= 3; cursor--) {
+      final candidate = lines[cursor].trim();
+      if (candidate.isEmpty) continue;
+      if (!_looksLikeMerchant(candidate, extension, allLabels)) break;
+      return candidate;
+    }
+  }
+  return '';
+}
+
+String _merchantBeforeDateTime(
+  List<String> lines,
+  PageExtension extension,
+  Set<String> allLabels,
+) {
+  for (var index = 1; index < lines.length; index++) {
+    if (!_dateTime.hasMatch(lines[index])) continue;
+    final candidate = lines[index - 1].trim();
+    if (!_looksLikeMerchant(candidate, extension, allLabels)) continue;
+    return candidate;
+  }
+  return '';
+}
+
+bool _looksLikeMerchant(
+  String line,
+  PageExtension extension,
+  Set<String> allLabels,
+) {
+  if (line.length < 2 || line.length > 40) return false;
+  if (!RegExp(r'[A-Za-z\u4e00-\u9fa5]').hasMatch(line)) return false;
+  if (line.contains('¥') || line.contains('￥')) return false;
+  if (_bareAmountOfLine(line) != null) return false;
+  if (_dateTime.hasMatch(line) || _monthDayTime.hasMatch(line)) return false;
+  if (_anyContains([line], extension.successWords)) return false;
+  if (_anyContains([line], extension.rejectWords)) return false;
+  if (_safetyRejectWords.any(line.contains)) return false;
+  if (extension.amount.noiseWords.any(line.contains)) return false;
+  if (_uiActionWords.any(line.contains)) return false;
+  if (extension.account.knownTokens.any(line.contains)) return false;
+  if (_bankCardLine.hasMatch(line)) return false;
+  if (allLabels.any((label) => _startsWithLabel(line, label, allLabels))) {
+    return false;
+  }
+  return true;
+}
+
+String _descriptionOf(
+  List<String> lines,
+  PageExtension extension,
+  Set<String> allLabels,
+) {
+  for (final label in extension.description.labels) {
+    for (var index = 0; index < lines.length; index++) {
+      final value = _descriptionValueAt(
+        lines,
+        index,
+        label,
+        extension,
+        allLabels,
+      );
+      if (value == null) continue;
+      if (value.length > 40) continue;
+      if (_uiActionWords.any(value.contains)) continue;
+      return value;
+    }
+  }
+  if (extension.description.merchantFallback) {
+    final merchant = _merchantBeforeMethodLabel(lines, extension, allLabels);
+    if (merchant.isNotEmpty) return merchant;
+  }
+  return extension.description.fallback;
+}
+
+String? _descriptionValueAt(
+  List<String> lines,
+  int index,
+  String label,
+  PageExtension extension,
+  Set<String> allLabels,
+) {
+  final line = lines[index];
+  if (!_startsWithLabel(line, label, allLabels)) return null;
+
+  final inline = _stripSeparators(line.substring(label.length));
+  if (inline.isNotEmpty) return inline;
+
+  for (var cursor = index + 1; cursor < lines.length; cursor++) {
+    final next = lines[cursor].trim();
+    if (next.isEmpty) continue;
+    if (_anyContains([next], extension.successWords)) return null;
+    if (_safetyRejectWords.any(next.contains)) return null;
+    if (allLabels.any((other) => _startsWithLabel(next, other, allLabels))) {
+      return null;
+    }
+    return next;
+  }
+  return null;
+}
+
+DateTime? _explicitTimeOf(
+  List<String> lines,
+  PageExtension extension,
+  DateTime recordedAt,
+) {
+  for (final label in extension.timeLabels) {
+    final all = _allLabelsOf(extension);
+    for (var index = 0; index < lines.length; index++) {
+      final value = _valueAt(
+        lines,
+        index,
+        label,
+        extension,
+        all,
+        maxFollowLines: 2,
+      );
+      if (value == null) continue;
+      final parsed = _parseDateTime(value, recordedAt);
+      if (parsed != null) return parsed;
+    }
+  }
+  return null;
+}
+
+String? _explicitOrderIdOf(List<String> lines, List<String> labels) {
+  for (final label in labels) {
+    for (var index = 0; index < lines.length; index++) {
+      if (!lines[index].startsWith(label)) continue;
+      final inline = _stripSeparators(lines[index].substring(label.length));
+      final text = inline.isNotEmpty
+          ? inline
+          : index + 1 < lines.length
+          ? lines[index + 1]
+          : '';
+      final match = _orderIdValue.firstMatch(text);
+      if (match != null) return match.group(0);
+    }
+  }
+  return null;
+}
+
+DateTime? _parseDateTime(String text, DateTime recordedAt) {
+  final full = _dateTime.firstMatch(text);
+  if (full != null) {
+    return DateTime(
+      int.parse(full.group(1)!),
+      int.parse(full.group(2)!),
+      int.parse(full.group(3)!),
+      int.parse(full.group(4) ?? '0'),
+      int.parse(full.group(5) ?? '0'),
+      int.parse(full.group(6) ?? '0'),
+    );
+  }
+
+  final monthDay = _monthDayTime.firstMatch(text);
+  if (monthDay == null) return null;
+  final month = int.parse(monthDay.group(1)!);
+  final day = int.parse(monthDay.group(2)!);
+  final hour = int.parse(monthDay.group(3) ?? '0');
+  final minute = int.parse(monthDay.group(4) ?? '0');
+  final second = int.parse(monthDay.group(5) ?? '0');
+
+  var parsed = DateTime(recordedAt.year, month, day, hour, minute, second);
+  if (parsed.difference(recordedAt) > const Duration(days: 1)) {
+    parsed = DateTime(recordedAt.year - 1, month, day, hour, minute, second);
+  }
+  return parsed;
+}

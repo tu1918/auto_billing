@@ -8,6 +8,9 @@ final class UnsupportedDeviceBridge implements DeviceBridge {
   Future<bool> saveFile(String path) async => false;
 
   @override
+  Future<String?> pickJsonFile() async => null;
+
+  @override
   Future<DeviceHealthStatus> health() async => const DeviceHealthStatus();
 
   @override

@@ -1,0 +1,58 @@
+{
+  "schema": 1,
+  "id": "alipay.withdraw",
+  "name": "支付宝提现页",
+  "revision": 1,
+  "priority": 300,
+  "match": {
+    "package": "com.eg.android.AlipayGphone",
+    "activityContains": [
+      "com.alipay.mobile.nebulax.xriver.activity.XRiverActivity",
+      "com.alipay.android.msp.ui.views.MspContainerActivity"
+    ],
+    "anyLineContains": ["提现到"]
+  },
+  "successWords": ["交易成功", "提现成功"],
+  "rejectWords": [],
+  "amount": {
+    "labels": ["提现金额"],
+    "originalLabels": [],
+    "noiseWords": ["立减", "优惠", "红包"]
+  },
+  "direction": {
+    "inflowWhenAny": [],
+    "outflowWhenAny": [],
+    "fixed": "outflow"
+  },
+  "account": {
+    "default": "支付宝余额",
+    "methodLabels": ["付款方式", "支付方式"],
+    "knownTokens": ["账户余额", "支付宝余额", "余额宝"],
+    "alipayFunding": true
+  },
+  "counterparty": {
+    "labels": ["提现到", "收款方全称", "收款方"],
+    "inflowLabels": [],
+    "maskedLine": false,
+    "merchantBeforeMethodLabel": false,
+    "merchantBeforeDateTime": false
+  },
+  "description": {
+    "labels": ["提现说明"],
+    "merchantFallback": false,
+    "fallback": "支付宝提现"
+  },
+  "time": {
+    "labels": ["创建时间", "支付时间"]
+  },
+  "orderId": {
+    "labels": ["订单号", "交易号", "流水号"]
+  },
+  "flow": {
+    "transferWhenAny": ["提现"]
+  },
+  "output": {
+    "layer": "payment",
+    "channel": "alipay"
+  }
+}

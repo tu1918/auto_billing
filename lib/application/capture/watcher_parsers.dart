@@ -2,6 +2,8 @@ import '../../domain/model/draft.dart';
 import '../../domain/model/page_text.dart';
 import '../../domain/parser/csv_result.dart';
 import '../../domain/parser/notify.dart';
+import '../../domain/parser/page_extension.dart';
+import '../../domain/parser/page_extension_parser.dart';
 import '../../domain/parser/payment_page.dart';
 import '../../domain/parser/sms.dart';
 import '../../ports/billing_watcher.dart';
@@ -14,7 +16,11 @@ CsvParseResult parseSmsEvent(CapturedEvent event) =>
     parseBankSms(event.payload, recordedAt: event.occurredAt);
 
 /// 页面来源：Kotlin 只把可见文字按行放进 payload，包名与页面信息在 meta 里。
-CsvParseResult parsePaymentPageEvent(CapturedEvent event) {
+/// 先按载入的适配文件解析；没有扩展命中时退回通用解析器。
+CsvParseResult parsePaymentPageEvent(
+  CapturedEvent event, {
+  List<PageExtension> extensions = const [],
+}) {
   if (event.kind != CaptureKind.wechatPage &&
       event.kind != CaptureKind.alipayPage &&
       event.kind != CaptureKind.page) {
@@ -25,14 +31,17 @@ CsvParseResult parsePaymentPageEvent(CapturedEvent event) {
     );
   }
 
-  return parsePaymentPage(
-    PaymentPageText(
-      packageName: event.meta['package'] ?? '',
-      activity: event.meta['activity'] ?? '',
-      lines: event.payload.split('\n'),
-      visitId: event.meta['visitId'],
-      orderId: event.meta['orderId'],
-    ),
-    recordedAt: event.occurredAt,
+  final page = PaymentPageText(
+    packageName: event.meta['package'] ?? '',
+    activity: event.meta['activity'] ?? '',
+    lines: event.payload.split('\n'),
+    visitId: event.meta['visitId'],
+    orderId: event.meta['orderId'],
   );
+  return parseWithPageExtension(
+        page,
+        extensions,
+        recordedAt: event.occurredAt,
+      ) ??
+      parsePaymentPage(page, recordedAt: event.occurredAt);
 }
