@@ -20,6 +20,7 @@ TxnDraft draft({
   required int row,
   String counterparty = '',
   String description = '',
+  String? externalId,
   PaymentLayer layer = PaymentLayer.leg,
 }) => TxnDraft(
   accountHint: account,
@@ -28,7 +29,7 @@ TxnDraft draft({
   direction: direction,
   counterparty: counterparty,
   description: description,
-  externalId: null,
+  externalId: externalId,
   status: TxnStatus.ok,
   flowHint: FlowHint.none,
   rowIndex: row,
@@ -207,6 +208,59 @@ LedgerView transferGroupView() => derive(
           row: 2,
           counterparty: '零钱',
           description: '转入',
+        ),
+      ],
+      issues: const [],
+    ),
+  ]),
+);
+
+LedgerView chainedTransferView() => derive(
+  fold([
+    Parsed(
+      id: 'p1',
+      deviceId: 'dev',
+      recordedAt: now,
+      rawId: 'r1',
+      parserVersion: 2,
+      drafts: [
+        draft(
+          at: DateTime(2026, 11, 9, 10),
+          amount: 20000,
+          direction: Direction.inflow,
+          account: '账户余额',
+          row: 1,
+          counterparty: '支付宝小荷包(生活费)',
+          description: '支付宝小荷包-转出',
+          externalId: 'T1',
+        ),
+        draft(
+          at: DateTime(2026, 11, 9, 10),
+          amount: 20000,
+          direction: Direction.outflow,
+          account: '账户余额',
+          row: 2,
+          counterparty: '支付宝小荷包(小猫基金)',
+          description: '支付宝小荷包-转入',
+          externalId: 'T2',
+        ),
+        draft(
+          at: DateTime(2026, 11, 9, 10),
+          amount: 20000,
+          direction: Direction.outflow,
+          account: '支付宝小荷包(生活费)',
+          row: 3,
+          description: '转出',
+          externalId: 'T1',
+        ),
+        draft(
+          at: DateTime(2026, 11, 9, 10),
+          amount: 20000,
+          direction: Direction.inflow,
+          account: '支付宝小荷包(小猫基金)',
+          row: 4,
+          description: '转入',
+          externalId: 'T2',
         ),
       ],
       issues: const [],
@@ -695,6 +749,26 @@ void main() {
     expect(find.text('零钱'), findsOneWidget);
     expect(find.textContaining('转出到余额'), findsOneWidget);
     expect(find.textContaining('转入'), findsOneWidget);
+  });
+
+  testWidgets('过路转账折叠成一组，标题显示真正的两端，展开保留四条腿', (tester) async {
+    final view = chainedTransferView();
+    expect(view.groups, hasLength(1));
+    expect(view.groups.single.txnIds, hasLength(4));
+
+    await pumpTxns(tester, view);
+
+    expect(find.text('支付宝小荷包(生活费) → 支付宝小荷包(小猫基金)'), findsOneWidget);
+    expect(find.text('1 笔 · 全部平台 · 全部时间'), findsOneWidget);
+
+    await tester.tap(find.text('支付宝小荷包(生活费) → 支付宝小荷包(小猫基金)'));
+    await tester.pumpAndSettle();
+
+    // 经过支付宝余额的两条腿作为路径证据仍然显示。
+    expect(find.textContaining('支付宝小荷包-转出'), findsOneWidget);
+    expect(find.textContaining('支付宝小荷包-转入'), findsOneWidget);
+    expect(find.text('支付宝小荷包(生活费)'), findsWidgets);
+    expect(find.text('支付宝小荷包(小猫基金)'), findsWidgets);
   });
 
   testWidgets('行内菜单不再提供删除入口', (tester) async {

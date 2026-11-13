@@ -23,8 +23,9 @@ const _keywords = [
   '理财通',
 ];
 
-bool _hasKeyword(Txn txn) =>
-    _keywords.any((k) => txn.description.contains(k) || txn.counterparty.contains(k));
+bool _hasKeyword(Txn txn) => _keywords.any(
+  (k) => txn.description.contains(k) || txn.counterparty.contains(k),
+);
 
 final class _Candidate {
   _Candidate({
@@ -62,7 +63,17 @@ PairingResult pairTransfers(List<Txn> txns, DerivationConfig config) {
     if (left.direction == right.direction) continue;
     if (left.accountId == right.accountId) continue;
     final ids = [left.id, right.id]..sort();
-    groups.add(TransferGroup(id: ids.first, txnIds: ids, confidence: 1));
+    final outgoing = left.direction == Direction.outflow ? left : right;
+    final incoming = left.direction == Direction.outflow ? right : left;
+    groups.add(
+      TransferGroup(
+        id: ids.first,
+        txnIds: ids,
+        confidence: 1,
+        fromAccountId: outgoing.accountId,
+        toAccountId: incoming.accountId,
+      ),
+    );
     used.addAll(ids);
   }
 
@@ -113,7 +124,8 @@ PairingResult pairTransfers(List<Txn> txns, DerivationConfig config) {
 
   for (final candidate in candidates) {
     final unique =
-        outCount[candidate.outflow.id] == 1 && inCount[candidate.inflow.id] == 1;
+        outCount[candidate.outflow.id] == 1 &&
+        inCount[candidate.inflow.id] == 1;
     var score = candidate.score;
     if (!unique) {
       score = score < config.pendingThreshold ? score : config.pendingThreshold;
@@ -147,15 +159,20 @@ PairingResult pairTransfers(List<Txn> txns, DerivationConfig config) {
         ..add(candidate.inflow.id);
       final ids = [candidate.outflow.id, candidate.inflow.id]..sort();
       groups.add(
-        TransferGroup(id: ids.first, txnIds: ids, confidence: score),
+        TransferGroup(
+          id: ids.first,
+          txnIds: ids,
+          confidence: score,
+          fromAccountId: candidate.outflow.accountId,
+          toAccountId: candidate.inflow.accountId,
+        ),
       );
     } else if (score >= config.pendingThreshold) {
       pending.add(
         PendingItem(
           kind: PendingKind.transferCandidate,
           txnId: candidate.outflow.id,
-          message:
-              '疑似转账：${Money(candidate.outflow.amountCents)} 的进出账，需要确认',
+          message: '疑似转账：${Money(candidate.outflow.amountCents)} 的进出账，需要确认',
         ),
       );
     }

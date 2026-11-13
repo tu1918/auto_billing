@@ -1,17 +1,20 @@
 import '../core/money.dart';
+import 'accounts.dart';
 import 'derivation_config.dart';
 import 'model/draft.dart';
 import 'model/evidence.dart';
 import 'model/ledger_view.dart';
 import 'model/op.dart';
-import 'parser/alipay_payment_method.dart';
 import 'parser/registry.dart' show alipayParserVersion;
 import 'rules/classify.dart';
 import 'rules/dedupe.dart';
 import 'rules/gap.dart';
+import 'rules/own_account.dart';
 import 'rules/pairing.dart';
 import 'rules/path_matching.dart';
+import 'rules/transfer_chain.dart';
 
+export 'accounts.dart';
 export 'derivation_config.dart';
 
 /// 认领之后算作自己资产的账户类型。花呗、信用卡是欠款，不在此列。
@@ -26,82 +29,6 @@ const _assetTypes = {
   AccountType.meituanWallet,
   AccountType.douyinWallet,
 };
-
-AccountType accountTypeOf(String hint) {
-  if (hint.contains('小荷包')) return AccountType.savingsPouch;
-  if (hint.contains('余额宝') ||
-      hint.contains('零钱通') ||
-      hint.contains('理财通') ||
-      hint.contains('基金') ||
-      hint.contains('理财') ||
-      hint.contains('黄金') ||
-      hint.contains('定期') ||
-      hint.contains('帮你投')) {
-    return AccountType.investment;
-  }
-  if (hint.contains('花呗')) return AccountType.huabei;
-  // 京东白条、美团月付都是先消费后还款的负债，不是自己的钱。
-  if (hint.contains('白条') || hint.contains('月付')) {
-    return AccountType.creditCard;
-  }
-  if (hint.contains('京东余额')) return AccountType.jdWallet;
-  if (hint.contains('美团余额')) return AccountType.meituanWallet;
-  if (hint.contains('抖音余额')) return AccountType.douyinWallet;
-  if (hint.contains('信用卡')) return AccountType.creditCard;
-  if (hint.contains('零钱') || hint.contains('微信')) {
-    return AccountType.wechatWallet;
-  }
-  if (hint.contains('余额') || hint.contains('支付宝')) {
-    return AccountType.alipayWallet;
-  }
-  if (hint.contains('储蓄卡') || hint.contains('银行') || hint.contains('卡')) {
-    return AccountType.bankCard;
-  }
-  return AccountType.other;
-}
-
-String accountIdOf(String hint) => 'acct:$hint';
-
-/// 账单里的支付方式会带优惠后缀（如「工商银行储蓄卡(5590)&红包」），
-/// 也会用「账户余额」「余额」「支付宝余额」指同一个位置。账户身份按
-/// 规范化后的文本生成，避免一笔优惠造出一个新账户。
-String canonicalAccountHint(String hint, {CaptureKind? source}) {
-  var text = hint.trim();
-  // 旧数据里组合支付可能还没被拆开：优惠段不是账户，取第一个出资段。
-  final funding = alipayFundingAccountOf(text);
-  if (funding != null) text = funding;
-
-  if (text.isEmpty || text == '/') {
-    return switch (source) {
-      CaptureKind.csvAlipay ||
-      CaptureKind.csvPouch ||
-      CaptureKind.alipayNotify ||
-      CaptureKind.alipayPage => '支付宝余额',
-      CaptureKind.csvJd => '京东余额',
-      CaptureKind.csvMeituan => '美团余额',
-      CaptureKind.csvDouyin => '抖音余额',
-      _ => '零钱',
-    };
-  }
-  if (text == '账户余额' || text == '余额' || text == '支付宝余额') {
-    return '支付宝余额';
-  }
-  if (text == '微信零钱' || text == '零钱' || text == '微信支付') return '零钱';
-  // 京东/美团账单里的支付方式写的是「微信支付 / 支付宝支付」，
-  // 指的就是对应的钱包，不能因此多出两个账户。
-  if (text == '支付宝支付' || text == '支付宝') return '支付宝余额';
-  if (text == '京东支付') return '京东余额';
-  if (text == '美团支付') return '美团余额';
-
-  for (final bank in const ['工商银行', '建设银行', '农业银行']) {
-    final prefixed = '中国$bank';
-    if (text.startsWith(prefixed)) {
-      text = '$bank${text.substring(prefixed.length)}';
-      break;
-    }
-  }
-  return text;
-}
 
 TxnSource sourceOf(CaptureKind kind) => switch (kind) {
   CaptureKind.csvWechat || CaptureKind.csvAlipay => TxnSource.csv,
@@ -183,16 +110,68 @@ FlowHint _effectiveFlowHint(
   return FlowHint.none;
 }
 
-/// 外层账户上「支付宝小荷包-转入 / 转出」的对方账户文本。
-/// 只有明确是转账方向时才补对向流水，避免把小荷包里的消费当成账户间转账。
-String? _savingsPouchHintOf(Txn txn) {
-  if (txn.flow != FlowKind.transfer) return null;
-  if (!txn.counterparty.contains('小荷包')) return null;
-  if (!txn.description.contains('转入') && !txn.description.contains('转出')) {
-    return null;
+/// 在对方的账户上找一条能对上这笔流水的腿。同单号最可靠；没有单号时
+/// 看金额、方向与时间窗。多条候选时不算找到，也不补镜像，交给配对去判断。
+({Txn? leg, bool ambiguous}) _counterpartLegOf(
+  List<Txn> txns,
+  Txn source,
+  String accountId,
+  Duration window,
+  Set<String> deletedIds,
+) {
+  final onAccount = txns.where(
+    (txn) =>
+        txn.id != source.id &&
+        txn.accountId == accountId &&
+        !deletedIds.contains(txn.id),
+  );
+  final key = source.externalId;
+  if (key != null && key.isNotEmpty) {
+    final sameKey = onAccount.where((txn) => txn.externalId == key).toList();
+    if (sameKey.length == 1) {
+      final leg = sameKey.single;
+      if (leg.amountCents == source.amountCents &&
+          leg.direction != source.direction &&
+          leg.isEffective) {
+        return (leg: leg, ambiguous: false);
+      }
+      return (leg: null, ambiguous: true);
+    }
+    if (sameKey.length > 1) return (leg: null, ambiguous: true);
   }
-  final hint = canonicalAccountHint(txn.counterparty);
-  return accountTypeOf(hint) == AccountType.savingsPouch ? hint : null;
+  final nearby = onAccount
+      .where(
+        (txn) =>
+            txn.amountCents == source.amountCents &&
+            txn.direction != source.direction &&
+            txn.isEffective &&
+            txn.occurredAt.difference(source.occurredAt).abs() <= window,
+      )
+      .toList();
+  if (nearby.length == 1) return (leg: nearby.single, ambiguous: false);
+  return (leg: null, ambiguous: nearby.length > 1);
+}
+
+/// 手动确认的组没有显式两端，按组内第一条出账 / 入账腿补上。
+TransferGroup _groupOf(List<String> ids, List<Txn> txns) {
+  final byId = {for (final txn in txns) txn.id: txn};
+  final members = [
+    for (final id in ids)
+      if (byId[id] != null) byId[id]!,
+  ];
+  final outgoing = members
+      .where((txn) => txn.direction == Direction.outflow)
+      .firstOrNull;
+  final incoming = members
+      .where((txn) => txn.direction == Direction.inflow)
+      .firstOrNull;
+  return TransferGroup(
+    id: ids.first,
+    txnIds: ids,
+    confidence: 1,
+    fromAccountId: outgoing?.accountId,
+    toAccountId: incoming?.accountId,
+  );
 }
 
 LedgerView derive(
@@ -524,34 +503,52 @@ LedgerView derive(
 
   final txns = classified.map(withCorrections).toList();
 
-  /// 支付宝账单把「小荷包-转入 / 转出」记在外层账户上，小荷包一侧没有
-  /// 对应流水。缺了这一侧，小荷包明细只剩支出，余额会一路算成负数。
-  /// 这里按对方账户补一条方向相反的转账流水，让两侧余额同时成立。
-  for (final txn in List<Txn>.of(txns)) {
-    final hint = _savingsPouchHintOf(txn);
-    if (hint == null) continue;
-    if (deletedIds.contains('pouch:${txn.id}')) continue;
-    final accountId = resolve(accountIdOf(hint));
-    if (accountId == txn.accountId) continue;
+  /// 用户已经明确指定过转账两端（手动标记或确认成组）的流水，不再按
+  /// 对方账户自动补镜像，避免自动判断与用户决定打架。
+  final userDecidedTransferIds = <String>{
+    for (final mark in transferMarks) survivorId(mark.txnId),
+    for (final ids in confirmedGroups) ...ids.map(survivorId),
+  };
 
-    /// 如果导入了小荷包自己的收支明细，这一侧已经有真实流水，不再补对向。
-    final hasPouchSide = txns.any(
-      (other) =>
-          other.accountId == accountId &&
-          other.amountCents == txn.amountCents &&
-          other.direction != txn.direction &&
-          other.sources.contains(TxnSource.pouch) &&
-          other.occurredAt.difference(txn.occurredAt).abs() <=
-              config.mergeWindow,
+  /// 对方能对上自己的账户时，这笔钱就是账户之间挪动。已有对侧真实流水
+  /// （例如小荷包自己导出的明细）就直接交给配对成组；没有就补一条镜像腿，
+  /// 让小荷包、银行卡等账户的余额同时成立。
+  for (final txn in List<Txn>.of(txns)) {
+    if (!txn.isEffective) continue;
+    if (userDecidedTransferIds.contains(txn.id)) continue;
+    final lockedFlow = corrections[txn.id]?['flow'];
+    if (lockedFlow != null && lockedFlow != FlowKind.transfer.name) continue;
+
+    final own = ownAccountOf(txn, accounts, resolve);
+    if (own == null) continue;
+
+    final index = txns.indexWhere((item) => item.id == txn.id);
+    if (index < 0) continue;
+    if (txn.flow != FlowKind.transfer) {
+      txns[index] = txns[index].copyWith(flow: FlowKind.transfer);
+    }
+
+    final counterpart = _counterpartLegOf(
+      txns,
+      txn,
+      own.accountId,
+      config.mergeWindow,
+      deletedIds,
     );
-    if (hasPouchSide) continue;
+    if (counterpart.leg != null || counterpart.ambiguous) continue;
+
+    final mirrorId = own.type == AccountType.savingsPouch
+        ? 'pouch:${txn.id}'
+        : 'auto:${txn.id}';
+    if (deletedIds.contains(mirrorId)) continue;
+    if (txns.any((item) => item.id == mirrorId)) continue;
 
     accounts.putIfAbsent(
-      accountId,
+      own.accountId,
       () => Account(
-        id: accountId,
-        displayName: hint,
-        type: AccountType.savingsPouch,
+        id: own.accountId,
+        displayName: own.displayName,
+        type: own.type,
         claimed: false,
         openingBalanceCents: 0,
         countsAsAsset: false,
@@ -560,8 +557,8 @@ LedgerView derive(
 
     txns.add(
       Txn(
-        id: 'pouch:${txn.id}',
-        accountId: accountId,
+        id: mirrorId,
+        accountId: own.accountId,
         occurredAt: txn.occurredAt,
         amountCents: txn.amountCents,
         direction: txn.direction == Direction.outflow
@@ -577,6 +574,10 @@ LedgerView derive(
         groupId: null,
         rawId: txn.rawId,
         rowIndex: txn.rowIndex,
+        layer: PaymentLayer.leg,
+        matchTime: txn.matchTime,
+        parentExternalId: txn.parentExternalId,
+        channel: txn.channel,
       ),
     );
   }
@@ -589,11 +590,14 @@ LedgerView derive(
   );
 
   final groups = <TransferGroup>[...pairing.groups];
+  final protectedGroupIds = <String>{};
+  final protectedTxnIds = <String>{};
   for (final ids in confirmedGroups) {
     final sorted = [...ids]..sort();
-    groups.add(
-      TransferGroup(id: sorted.first, txnIds: sorted, confidence: 1.0),
-    );
+    final group = _groupOf(sorted, txns);
+    groups.add(group);
+    protectedGroupIds.add(group.id);
+    protectedTxnIds.addAll(sorted);
   }
 
   final groupByTxn = <String, TransferGroup>{};
@@ -766,8 +770,16 @@ LedgerView derive(
       ),
     );
     groups.add(
-      TransferGroup(id: groupId, txnIds: [outId, inId], confidence: 1),
+      TransferGroup(
+        id: groupId,
+        txnIds: [outId, inId],
+        confidence: 1,
+        fromAccountId: fromId,
+        toAccountId: toId,
+      ),
     );
+    protectedGroupIds.add(groupId);
+    protectedTxnIds.addAll([outId, inId]);
   }
 
   /// 已有的某一笔流水被标成资金转移：这条流水本身就算一侧，
@@ -777,6 +789,7 @@ LedgerView derive(
   for (final mark in transferMarks) {
     latestTransferMark[survivorId(mark.txnId)] = mark;
   }
+  protectedTxnIds.addAll(latestTransferMark.keys);
   for (final entry in latestTransferMark.entries) {
     final mark = entry.value;
     if (!mark.needsRepay) continue;
@@ -851,24 +864,23 @@ LedgerView derive(
     Txn? existing;
     final key = txn.externalId;
     if (key != null && key.isNotEmpty) {
-      existing = candidates
-          .where((item) => item.externalId == key)
-          .firstOrNull;
+      existing = candidates.where((item) => item.externalId == key).firstOrNull;
     }
     if (existing == null) {
-      final nearby = candidates
-          .where(
-            (item) =>
-                item.occurredAt.difference(txn.occurredAt).abs() <=
-                config.mergeWindow,
-          )
-          .toList()
-        ..sort(
-          (a, b) => a.occurredAt
-              .difference(txn.occurredAt)
-              .abs()
-              .compareTo(b.occurredAt.difference(txn.occurredAt).abs()),
-        );
+      final nearby =
+          candidates
+              .where(
+                (item) =>
+                    item.occurredAt.difference(txn.occurredAt).abs() <=
+                    config.mergeWindow,
+              )
+              .toList()
+            ..sort(
+              (a, b) => a.occurredAt
+                  .difference(txn.occurredAt)
+                  .abs()
+                  .compareTo(b.occurredAt.difference(txn.occurredAt).abs()),
+            );
       existing = nearby.firstOrNull;
     }
 
@@ -879,10 +891,7 @@ LedgerView derive(
         continue;
       }
       final existingIndex = txns.indexWhere((item) => item.id == existing!.id);
-      txns[txnIndex] = txn.copyWith(
-        groupId: groupId,
-        flow: FlowKind.transfer,
-      );
+      txns[txnIndex] = txn.copyWith(groupId: groupId, flow: FlowKind.transfer);
       txns[existingIndex] = existing.copyWith(
         groupId: groupId,
         flow: FlowKind.transfer,
@@ -892,8 +901,12 @@ LedgerView derive(
           id: groupId,
           txnIds: [txn.id, existing.id],
           confidence: 1,
+          fromAccountId: fromId,
+          toAccountId: toId,
         ),
       );
+      protectedGroupIds.add(groupId);
+      protectedTxnIds.addAll([txn.id, existing.id]);
       continue;
     }
 
@@ -939,8 +952,75 @@ LedgerView derive(
     txns[txnIndex] = txn.copyWith(groupId: groupId, flow: FlowKind.transfer);
     txns.add(mirror);
     groups.add(
-      TransferGroup(id: groupId, txnIds: [txn.id, otherId], confidence: 1),
+      TransferGroup(
+        id: groupId,
+        txnIds: [txn.id, otherId],
+        confidence: 1,
+        fromAccountId: fromId,
+        toAccountId: toId,
+      ),
     );
+    protectedGroupIds.add(groupId);
+    protectedTxnIds.addAll([txn.id, otherId]);
+  }
+
+  /// 同一账户上同额、反向、时间接近的两条转移腿是一次过路时，把前后
+  /// 两个自动转账组合并成一组：折叠行显示真正的两端，展开仍能看到全部腿，
+  /// 过路账户上的两条保留为路径证据。
+  final chainGroups = mergeTransferChains(
+    groups: groups,
+    txns: txns,
+    protectedGroupIds: protectedGroupIds,
+    protectedTxnIds: protectedTxnIds,
+    window: config.pairWindow,
+  );
+  groups
+    ..clear()
+    ..addAll(chainGroups);
+
+  final finalGroupByTxn = <String, TransferGroup>{};
+  for (final group in groups) {
+    for (final id in group.txnIds) {
+      finalGroupByTxn[id] = group;
+    }
+  }
+  for (var i = 0; i < txns.length; i++) {
+    final group = finalGroupByTxn[txns[i].id];
+    if (group == null) continue;
+    if (txns[i].groupId == group.id && txns[i].flow == FlowKind.transfer) {
+      continue;
+    }
+    txns[i] = txns[i].copyWith(groupId: group.id, flow: FlowKind.transfer);
+  }
+
+  /// 两端腿互相填对方；中间过路腿保留原文，作为路径证据。
+  for (final group in groups) {
+    final fromId = group.fromAccountId;
+    final toId = group.toAccountId;
+    if (fromId == null || toId == null || fromId == toId) continue;
+    final fromName =
+        accounts[fromId]?.displayName ?? fromId.replaceFirst('acct:', '');
+    final toName =
+        accounts[toId]?.displayName ?? toId.replaceFirst('acct:', '');
+    for (var i = 0; i < txns.length; i++) {
+      final txn = txns[i];
+      if (!group.txnIds.contains(txn.id)) continue;
+      final String? counterparty;
+      if (txn.accountId == fromId) {
+        counterparty = toName;
+      } else if (txn.accountId == toId) {
+        counterparty = fromName;
+      } else {
+        counterparty = null;
+      }
+      if (counterparty == null || counterparty == txn.counterparty) continue;
+      txns[i] = txn.copyWith(counterparty: counterparty);
+    }
+  }
+
+  /// 对方回填之后字段锁最后生效：手改的对方与收支状态仍然优先。
+  for (var i = 0; i < txns.length; i++) {
+    txns[i] = withCorrections(txns[i]);
   }
 
   txns.sort((a, b) {

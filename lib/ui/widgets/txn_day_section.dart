@@ -229,6 +229,10 @@ class _TransferGroupTile extends StatelessWidget {
   String _nameOf(Txn txn) =>
       accountNames[txn.accountId] ?? txn.accountId.replaceFirst('acct:', '');
 
+  String? _nameOfId(String? accountId) => accountId == null
+      ? null
+      : accountNames[accountId] ?? accountId.replaceFirst('acct:', '');
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -239,9 +243,12 @@ class _TransferGroupTile extends StatelessWidget {
     final incoming = members
         .where((txn) => txn.direction == Direction.inflow)
         .firstOrNull;
-    final title = out != null && incoming != null
-        ? '${_nameOf(out)} → ${_nameOf(incoming)}'
-        : '资金转移';
+    final from =
+        _nameOfId(group.fromAccountId) ?? (out == null ? null : _nameOf(out));
+    final to =
+        _nameOfId(group.toAccountId) ??
+        (incoming == null ? null : _nameOf(incoming));
+    final title = from != null && to != null ? '$from → $to' : '资金转移';
     final amount = (out ?? members.first).amountCents;
 
     return ExpansionTile(

@@ -164,11 +164,18 @@ final class TransferGroup {
     required this.id,
     required this.txnIds,
     required this.confidence,
+    this.fromAccountId,
+    this.toAccountId,
   });
 
   final String id;
   final List<String> txnIds;
   final double confidence;
+
+  /// 这笔资金转移的起点与终点。多段串联时是首尾两端，中间腿仍在 [txnIds]。
+  /// 旧的手动组可能没有两端，展示层退回按方向取第一条腿。
+  final String? fromAccountId;
+  final String? toAccountId;
 }
 
 final class PendingItem {

@@ -94,7 +94,7 @@ void main() {
     expect(txn.direction, Direction.outflow);
   }, skip: skip);
 
-  test('REAL-02 10-29 的 100 / 268 认出小荷包↔余额，提现与微信转账各自独立', () async {
+  test('REAL-02 10-29 的 100 / 268 认出小荷包↔余额↔银行卡，提现与微信转账各自独立', () async {
     final session = await realSession();
     for (final cents in [10000, 26800]) {
       final chain = between(
@@ -103,7 +103,7 @@ void main() {
         DateTime(2026, 10, 29, 12, 20),
         cents,
       );
-      expect(chain, hasLength(4), reason: '$cents 应识别出四条腿');
+      expect(chain, hasLength(5), reason: '$cents 应识别出五条腿');
 
       final pouch = chain.singleWhere((txn) => txn.accountId.contains('小荷包'));
       final balanceIn = chain.singleWhere(
@@ -111,25 +111,63 @@ void main() {
             txn.accountId == 'acct:支付宝余额' && txn.direction == Direction.inflow,
       );
       final withdraw = chain.singleWhere(
-        (txn) => txn.description.contains('提现'),
+        (txn) =>
+            txn.accountId == 'acct:支付宝余额' && txn.description.contains('提现'),
+      );
+      final bankIn = chain.singleWhere(
+        (txn) =>
+            txn.accountId.contains('浙江农商') &&
+            txn.direction == Direction.inflow &&
+            txn.description.contains('提现'),
       );
       final wechat = chain.singleWhere(
         (txn) => txn.description.contains('微信转账'),
       );
 
-      // 小荷包与余额是同一笔转账的两侧。
+      // 小荷包、余额与银行卡是同一笔转账的四条腿，中间经过余额。
       expect(pouch.groupId, isNotNull);
       expect(balanceIn.groupId, pouch.groupId);
+      expect(withdraw.groupId, pouch.groupId);
+      expect(bankIn.groupId, pouch.groupId);
       expect(pouch.flow, FlowKind.transfer);
       expect(balanceIn.flow, FlowKind.transfer);
-
-      // 余额提现到银行是资金流转；银行卡的微信转账是对外一笔，单独保留。
       expect(withdraw.flow, FlowKind.transfer);
-      expect(withdraw.counterparty, contains('浙江农商'));
+      expect(bankIn.flow, FlowKind.transfer);
+      expect(pouch.counterparty, contains('浙江农商'));
+      expect(bankIn.counterparty, contains('小荷包'));
+
+      // 银行卡的微信转账是对外一笔，单独保留。
       expect(wechat.direction, Direction.outflow);
       expect(wechat.accountId, contains('浙江农商'));
       expect(wechat.groupId, isNull);
     }
+  }, skip: skip);
+
+  test('REAL-02b 10-17 小荷包→小荷包识别为一次过路转账，余额两条保留', () async {
+    final session = await realSession();
+    final legs = between(
+      session.view,
+      DateTime(2026, 10, 17, 7, 37, 28),
+      DateTime(2026, 10, 17, 7, 37, 29),
+      20000,
+    );
+    expect(legs, hasLength(4));
+
+    final group = session.view.groups.singleWhere(
+      (item) => item.txnIds.toSet().containsAll(legs.map((txn) => txn.id)),
+    );
+    expect(group.fromAccountId, contains('生活费'));
+    expect(group.toAccountId, contains('小猫基金'));
+
+    final source = legs.singleWhere((txn) => txn.accountId.contains('生活费'));
+    final target = legs.singleWhere((txn) => txn.accountId.contains('小猫基金'));
+    expect(source.counterparty, contains('小猫基金'));
+    expect(target.counterparty, contains('生活费'));
+
+    // 经过支付宝余额的两条腿仍在组内，作为路径证据。
+    final balance = legs.where((txn) => txn.accountId == 'acct:支付宝余额');
+    expect(balance, hasLength(2));
+    expect(balance.every((txn) => txn.groupId == group.id), isTrue);
   }, skip: skip);
 
   test('REAL-03 支付页面重复采集与账单合并为一笔', () async {
