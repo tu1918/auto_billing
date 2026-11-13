@@ -21,9 +21,11 @@ import '../application/usecases/merge_txns.dart';
 import '../core/clock.dart';
 import '../domain/model/ledger_view.dart';
 import '../domain/parser/notify.dart';
+import '../domain/parser/page_rules.dart';
 import '../domain/parser/payment_page.dart';
 import '../domain/parser/sms.dart';
 import '../infra/capture/android_billing_watcher.dart';
+import '../infra/capture/page_words_channel.dart';
 import '../infra/capture/unsupported_billing_watcher.dart';
 import '../infra/device/android_device_bridge.dart';
 import '../infra/device/unsupported_device_bridge.dart';
@@ -93,6 +95,9 @@ Future<BootData> bootstrap() async {
 
   try {
     diagnostics.log(LogLevel.info, 'app_start');
+    if (Platform.isAndroid) {
+      await _injectPageWords(diagnostics);
+    }
     final store = FileStore(directory: ledgerDirectory);
     final session = LedgerSession(
       store: store,
@@ -184,6 +189,22 @@ Future<BootData> bootstrap() async {
       'stack': '$stack',
     });
     rethrow;
+  }
+}
+
+/// 页面提示词只有 Dart 一份，启动时推给 Kotlin 粗筛；注入失败不影响启动，
+/// 只是采集侧会拒收页面，诊断里能查到原因。
+Future<void> _injectPageWords(Diagnostics diagnostics) async {
+  try {
+    await const PageWordsChannel().inject();
+    diagnostics.log(LogLevel.info, 'capture.page_words_injected', {
+      'version': PageWordsChannel.version,
+      'prompts': pagePrompts.length,
+    });
+  } catch (error) {
+    diagnostics.log(LogLevel.warning, 'capture.page_words_inject_failed', {
+      'error': '$error',
+    });
   }
 }
 

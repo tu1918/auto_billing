@@ -670,4 +670,35 @@ void main() {
     expect(draft.flowHint, FlowHint.transfer);
     expect(flowKindOf(draft), FlowKind.transfer);
   });
+
+  test('P-28 充值成功页用「支付方式」标签与全角括号卡号也能识别', () {
+    final result = parsePaymentPage(
+      const PaymentPageText(
+        packageName: 'com.eg.android.AlipayGphone',
+        activity: 'com.alipay.android.msp.ui.views.MspContainerActivity',
+        lines: ['充值成功', '￥1.00', '支付方式     工商银行储蓄卡（5590）'],
+      ),
+      recordedAt: t0,
+    );
+
+    final draft = result.drafts.single;
+    expect(draft.amountCents, 100);
+    expect(draft.direction, Direction.inflow);
+    expect(draft.accountHint, '支付宝余额');
+    expect(draft.flowHint, FlowHint.transfer);
+  });
+
+  test('P-29 未在 page_rules 登记的来源直接拒绝', () {
+    final result = parsePaymentPage(
+      const PaymentPageText(
+        packageName: 'com.example.pay',
+        activity: 'com.example.pay.CashierActivity',
+        lines: ['支付成功', '¥1.00'],
+      ),
+      recordedAt: t0,
+    );
+
+    expect(result.drafts, isEmpty);
+    expect(result.issues.single.message, contains('不支持的页面来源'));
+  });
 }

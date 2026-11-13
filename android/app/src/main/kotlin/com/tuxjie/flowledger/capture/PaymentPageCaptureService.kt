@@ -13,6 +13,8 @@ class PaymentPageCaptureService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         connected = true
+        // 服务可能比 Flutter 引擎先起来，词表从落盘副本读回。
+        PageGateWords.load(this)
         val info = serviceInfo ?: return
         info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
             AccessibilityEvent.TYPE_WINDOWS_CHANGED or

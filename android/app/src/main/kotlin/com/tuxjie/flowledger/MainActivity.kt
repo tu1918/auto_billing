@@ -8,6 +8,7 @@ import android.os.Build
 import com.tuxjie.flowledger.capture.CaptureLog
 import com.tuxjie.flowledger.capture.CaptureStore
 import com.tuxjie.flowledger.capture.DeviceHealthBridge
+import com.tuxjie.flowledger.capture.PageGateWords
 import com.tuxjie.flowledger.capture.SmsWatcher
 import com.tuxjie.flowledger.capture.WatcherRegistry
 import io.flutter.embedding.android.FlutterActivity
@@ -32,6 +33,43 @@ class MainActivity : FlutterActivity() {
                 "drain" -> result.success(CaptureStore.drain(this, queueOf(call)))
                 "ack" -> {
                     CaptureStore.ack(this, queueOf(call))
+                    result.success(null)
+                }
+                "injectPageWords" -> {
+                    val version = call.argument<Int>("version") ?: 0
+                    val prompts = call.argument<List<String>>("prompts") ?: emptyList()
+                    val privacy = call.argument<List<String>>("privacy") ?: emptyList()
+                    val historyActivity = call.argument<String>("historyActivity")
+                    val rawSources =
+                        call.argument<List<Map<String, Any?>>>("sources") ?: emptyList()
+                    val sources = rawSources.mapNotNull { raw ->
+                        val packageName = raw["package"] as? String
+                            ?: return@mapNotNull null
+                        PageGateWords.Source(
+                            packageName = packageName,
+                            activities = raw.strings("activities"),
+                            activityHints = raw.strings("hints"),
+                            blockedActivityHints = raw.strings("blocked"),
+                        )
+                    }
+                    PageGateWords.update(
+                        this,
+                        version,
+                        prompts,
+                        privacy,
+                        historyActivity,
+                        sources,
+                    )
+                    CaptureLog.log(
+                        this,
+                        "info",
+                        "capture.page_words_injected",
+                        mapOf(
+                            "version" to version,
+                            "prompts" to prompts.size,
+                            "sources" to sources.size,
+                        ),
+                    )
                     result.success(null)
                 }
                 "requestPermission" -> {
@@ -164,6 +202,9 @@ class MainActivity : FlutterActivity() {
             mapOf("granted" to granted),
         )
     }
+
+    private fun Map<String, Any?>.strings(key: String): List<String> =
+        (this[key] as? List<*>)?.filterIsInstance<String>() ?: emptyList()
 
     private fun saveFile(path: String?, result: MethodChannel.Result) {
         if (path == null) {

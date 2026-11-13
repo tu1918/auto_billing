@@ -4,27 +4,9 @@ import '../model/page_text.dart';
 import 'alipay_balance_recharge.dart';
 import 'alipay_payment_method.dart';
 import 'csv_result.dart';
+import 'page_rules.dart';
 
 const paymentPageParserVersion = 6;
-
-const _wechatPackage = 'com.tencent.mm';
-const _alipayPackage = 'com.eg.android.AlipayGphone';
-
-const _successWords = [
-  '支付成功',
-  '付款成功',
-  '交易成功',
-  '转账成功',
-  '对方已收款',
-  '已被接收',
-  '收款到账',
-  '收款成功',
-  '已支付',
-  '支付完成',
-  '付款完成',
-  '已付款',
-  '充值成功',
-];
 
 /// 支付页、密码页、历史账单页都会出现金额，只有结果页才允许记账。
 const _rejectWords = [
@@ -39,17 +21,8 @@ const _rejectWords = [
   '全部账单',
 ];
 
-/// 「账单详情」「交易详情」是结果页上的入口链接，不能当拒绝词。
-/// 历史/详情页改按 Activity 识别。
 final _historyActivity = RegExp(
-  r'detail|orderinfo|billhistory|transactionrecord',
-  caseSensitive: false,
-);
-
-/// 支付宝首页、消息列表、聊天页不是支付结果页；首页的消息卡片会带
-/// 「付款成功￥xx」和「N小时前」，只看成功词会把它当成一笔新支付。
-final _nonResultAlipayActivity = RegExp(
-  r'alipaylogin|launcher|messagebox|chat|conversation',
+  pageHistoryActivityPattern,
   caseSensitive: false,
 );
 
@@ -206,7 +179,7 @@ bool _startsWithLabel(String line, String label) {
 /// 就不能把它当成本字段的值（例如「实付款」下面是「优惠 3.00」）。
 bool _looksLikeFieldBoundary(String line) =>
     _marketingWords.any(line.contains) ||
-    _successWords.any(line.contains) ||
+    pagePrompts.any(line.contains) ||
     _rejectWords.any(line.contains) ||
     _allLabels.any((label) => _startsWithLabel(line, label));
 
@@ -251,7 +224,7 @@ String? _rejectWordOf(List<String> lines) {
 }
 
 bool _hasSuccessWord(List<String> lines) =>
-    lines.any((line) => _successWords.any(line.contains));
+    lines.any((line) => pagePrompts.any(line.contains));
 
 /// 减号在货币符号前：结果页上的「-￥0.08」是优惠，不是这笔支付。
 bool _isNegativeAt(String line, int index) {
@@ -306,7 +279,7 @@ List<String> _joinCurrencyLines(List<String> lines) {
 List<Money> _successAnchoredAmounts(List<String> lines) {
   final result = <Money>[];
   for (final line in lines) {
-    if (!_successWords.any(line.contains)) continue;
+    if (!pagePrompts.any(line.contains)) continue;
     result.addAll(_amountsInLine(line));
   }
   return result;
@@ -317,7 +290,7 @@ List<Money> _successAdjacentAmounts(List<String> lines) {
   final joined = _joinCurrencyLines(lines);
   final result = <Money>[];
   for (var index = 0; index < joined.length; index++) {
-    if (!_successWords.any(joined[index].contains)) continue;
+    if (!pagePrompts.any(joined[index].contains)) continue;
     result.addAll(_firstAmountAround(joined, index, 1));
     result.addAll(_firstAmountAround(joined, index, -1));
   }
@@ -482,18 +455,18 @@ CsvParseResult parsePaymentPage(
   PaymentPageText page, {
   required DateTime recordedAt,
 }) {
-  final isWechat = page.packageName == _wechatPackage;
-  final isAlipay = page.packageName == _alipayPackage;
-  if (!isWechat && !isAlipay) {
+  final source = pageSourceOf(page.packageName);
+  if (source == null) {
     return _issue('来源', '不支持的页面来源「${page.packageName}」');
   }
+  final isAlipay = source.channel == 'alipay';
 
   // 历史/详情页也会显示金额甚至成功字样，先按 Activity 排除。
   if (_historyActivity.hasMatch(page.activity)) {
     return _issue('页面', '不是支付结果页：历史账单页「${page.activity}」');
   }
-  if (isAlipay && _nonResultAlipayActivity.hasMatch(page.activity)) {
-    return _issue('页面', '不是支付结果页：支付宝首页/消息页「${page.activity}」');
+  if (!source.matchesActivity(page.activity)) {
+    return _issue('页面', '不是支付结果页：非结果页 Activity「${page.activity}」');
   }
 
   final lines = [
@@ -519,7 +492,7 @@ CsvParseResult parsePaymentPage(
   }
 
   final balanceRecharge =
-      isAlipay && isAlipayBalanceRecharge(lines.join(' '));
+      source.appliesBalanceRecharge && isAlipayBalanceRecharge(lines.join(' '));
   final inflow =
       balanceRecharge || lines.any((line) => _inflowWords.any(line.contains));
   final explicitTime = _explicitTimeOf(lines, recordedAt);
@@ -529,7 +502,7 @@ CsvParseResult parsePaymentPage(
   // 节点里常把按钮文案和账户挤在一起（「花呗 查看扣款顺序」），
   // 账户只取第一段，避免同一种支付方式被拆成两个账户。
   final methodToken = method?.split(RegExp(r'\s+')).first.trim();
-  final fallback = isWechat ? '零钱' : '支付宝余额';
+  final fallback = source.defaultAccount;
   // 充值的付款方式只是出资来源，入账目标是支付宝余额。
   final accountHint = balanceRecharge
       ? fallback
@@ -551,7 +524,7 @@ CsvParseResult parsePaymentPage(
         amountCents: distinct.single,
         direction: inflow ? Direction.inflow : Direction.outflow,
         counterparty: counterparty,
-        description: isWechat ? '微信支付页面' : '支付宝页面',
+        description: '${source.label}页面',
         externalId: orderId == null || orderId.isEmpty ? null : orderId,
         status: TxnStatus.ok,
         flowHint: balanceRecharge || withdrawal
@@ -561,7 +534,7 @@ CsvParseResult parsePaymentPage(
         timeExplicit: explicitTime != null,
         counterpartyExplicit: counterparty.isNotEmpty,
         layer: PaymentLayer.payment,
-        channel: isWechat ? 'wechat' : 'alipay',
+        channel: source.channel,
       ),
     ],
   );

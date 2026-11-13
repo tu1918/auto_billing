@@ -39,6 +39,7 @@ TxnSource sourceOf(CaptureKind kind) => switch (kind) {
   CaptureKind.bankSms => TxnSource.sms,
   CaptureKind.wechatNotify || CaptureKind.alipayNotify => TxnSource.notify,
   CaptureKind.wechatPage || CaptureKind.alipayPage => TxnSource.page,
+  CaptureKind.page => TxnSource.page,
 };
 
 /// 账单原文写的是真实商品/用途；通知、短信、页面只有模板文案。
@@ -61,6 +62,8 @@ TxnPlatform? platformOf(CaptureKind? kind) => switch (kind) {
   CaptureKind.bankSms => TxnPlatform.bank,
   CaptureKind.wechatPage => TxnPlatform.wechat,
   CaptureKind.alipayPage => TxnPlatform.alipay,
+  // 其它来源的平台标记等页面扩展落地后再补。
+  CaptureKind.page => null,
   null => null,
 };
 

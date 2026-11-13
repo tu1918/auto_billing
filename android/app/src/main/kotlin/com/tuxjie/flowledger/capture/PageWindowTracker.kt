@@ -15,7 +15,7 @@ object PageWindowTracker {
 
     fun onEvent(service: AccessibilityService, event: AccessibilityEvent) {
         val packageName = event.packageName?.toString().orEmpty()
-        if (packageName !in PAGE_PACKAGES) return
+        if (!PageGateWords.acceptsPackage(packageName)) return
 
         when (event.eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {

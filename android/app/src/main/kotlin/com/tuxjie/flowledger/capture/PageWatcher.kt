@@ -59,7 +59,7 @@ object PageWatcher : BillingWatcher {
 
     fun onEvent(service: AccessibilityService, event: AccessibilityEvent) {
         val packageName = event.packageName?.toString().orEmpty()
-        if (packageName !in PAGE_PACKAGES) return
+        if (!PageGateWords.acceptsPackage(packageName)) return
 
         PageWindowTracker.onEvent(service, event)
 
@@ -197,7 +197,11 @@ object PageWatcher : BillingWatcher {
 
         enqueue(
             context = service,
-            kind = if (snapshot.packageName == WECHAT_PACKAGE) "wechatPage" else "alipayPage",
+            kind = when (snapshot.packageName) {
+                WECHAT_PACKAGE -> "wechatPage"
+                ALIPAY_PACKAGE -> "alipayPage"
+                else -> "page"
+            },
             payload = snapshot.lines.joinToString("\n"),
             occurredAtMs = System.currentTimeMillis(),
             meta = mapOf(

@@ -16,7 +16,8 @@ CsvParseResult parseSmsEvent(CapturedEvent event) =>
 /// 页面来源：Kotlin 只把可见文字按行放进 payload，包名与页面信息在 meta 里。
 CsvParseResult parsePaymentPageEvent(CapturedEvent event) {
   if (event.kind != CaptureKind.wechatPage &&
-      event.kind != CaptureKind.alipayPage) {
+      event.kind != CaptureKind.alipayPage &&
+      event.kind != CaptureKind.page) {
     return CsvParseResult(
       issues: [
         ParseIssue(rowIndex: 0, field: '来源', message: '不支持的来源 ${event.kind.name}'),
