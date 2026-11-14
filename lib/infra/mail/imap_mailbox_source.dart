@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:enough_mail/enough_mail.dart';
 
 import '../../core/mail_account.dart';
+import '../../domain/rules/mail_bill.dart';
 import '../../domain/rules/mail_link.dart';
 import '../../ports/mailbox.dart';
 
@@ -133,7 +134,12 @@ final class ImapMailboxSource implements MailboxSource {
           .timeout(timeout);
       final messageCount = headers.messages.length;
       final candidates = headers.messages
-          .where((message) => _looksLikeBillSubject(message.decodeSubject()))
+          .where(
+            (message) => looksLikeBillMail(
+              subject: message.decodeSubject(),
+              from: senderAddressOf(message),
+            ),
+          )
           .toList();
       final candidateSubjects = [
         for (final message in candidates) _candidateLabel(message),
@@ -394,6 +400,7 @@ final class ImapMailboxSource implements MailboxSource {
       'SINCE $date FROM "wechatpay"',
       'SINCE $date FROM "alipay"',
       'SINCE $date FROM "wechat"',
+      if (douyinBillImportEnabled) 'SINCE $date FROM "douyin"',
       'SINCE $date SUBJECT "账单"',
       'SINCE $date SUBJECT "交易明细"',
       'SINCE $date SUBJECT "微信支付"',
@@ -401,6 +408,7 @@ final class ImapMailboxSource implements MailboxSource {
       'SINCE $date SUBJECT "小荷包"',
       'SINCE $date SUBJECT "京东"',
       'SINCE $date SUBJECT "美团"',
+      if (douyinBillImportEnabled) 'SINCE $date SUBJECT "抖音"',
     ];
 
     final ids = <int>{};
@@ -522,22 +530,6 @@ final class ImapMailboxSource implements MailboxSource {
         _ => stage,
       };
 
-  bool _looksLikeBillSubject(String? subject) {
-    if (subject == null) return false;
-    final lower = subject.toLowerCase();
-    return subject.contains('微信') ||
-        subject.contains('支付宝') ||
-        subject.contains('小荷包') ||
-        subject.contains('京东') ||
-        subject.contains('美团') ||
-        subject.contains('账单') ||
-        subject.contains('交易明细') ||
-        subject.contains('流水') ||
-        lower.contains('alipay') ||
-        lower.contains('wechat') ||
-        lower.contains('bill');
-  }
-
   String _imapDate(DateTime date) {
     const months = [
       'Jan',
@@ -619,4 +611,12 @@ Iterable<MimePart> _namedParts(MimePart part) sync* {
   for (final child in part.parts ?? const <MimePart>[]) {
     yield* _namedParts(child);
   }
+}
+
+/// 发件人地址，用于判断这封邮件是不是账单。只看主题会漏掉抖音这类
+/// 主题里不写「账单」的邮件。独立成函数，方便用本地 .eml 做测试。
+String senderAddressOf(MimeMessage message) {
+  final from = message.from;
+  if (from == null || from.isEmpty) return '';
+  return from.map((address) => address.email).join(',');
 }

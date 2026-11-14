@@ -66,15 +66,37 @@ void main() {
       billSourceOfAttachment('attachment.zip', subject: '微信支付账单'),
       BillSource.wechatCsv,
     );
+  });
 
+  test('抖音账单停用期间附件不识别、邮件也不当候选', () {
     expect(
       billSourceOfAttachment('dy_202611081930340510073666374128477.zip'),
-      BillSource.douyinPdf,
+      isNull,
     );
-    expect(billSourceOfAttachment('抖音支付交易流水.pdf'), BillSource.douyinPdf);
+    expect(billSourceOfAttachment('抖音支付交易流水.pdf'), isNull);
     expect(
       billSourceOfAttachment('attachment.pdf', subject: '抖音支付账单'),
-      BillSource.douyinPdf,
+      isNull,
+    );
+    expect(
+      looksLikeBillMail(
+        subject: '抖音支付交易记录',
+        from: 'douyinpay@douyin.com',
+      ),
+      isFalse,
+    );
+    expect(looksLikeBillMail(subject: '【抖音】你申请的交易记录已生成'), isFalse);
+    expect(
+      looksLikeBillMail(subject: '付款成功', from: 'service@douyin.com'),
+      isFalse,
+    );
+  });
+
+  test('普通邮件不会被当成账单候选', () {
+    expect(looksLikeBillMail(subject: '周末一起吃饭'), isFalse);
+    expect(
+      looksLikeBillMail(subject: 'Newsletter', from: 'news@example.com'),
+      isFalse,
     );
   });
 
