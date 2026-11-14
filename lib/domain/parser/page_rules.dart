@@ -16,6 +16,7 @@ final class PageSource {
     this.blockedActivityHints = const [],
     this.appliesBalanceRecharge = false,
     this.allowAnyActivity = false,
+    this.ocrActivityHints = const [],
   });
 
   final String packageName;
@@ -45,6 +46,10 @@ final class PageSource {
   /// 放行这个包的任何 Activity。没有 Activity 样本的平台先用它收页面；
   /// 拿到支付页 Activity 后应改成 [activityHints]。
   final bool allowAnyActivity;
+
+  /// 无障碍树是空的页面（微信转账、红包的自绘 UI）：按 Activity 片段
+  /// 触发截图 OCR。识别结果仍按行文本进入同一套解析器。
+  final List<String> ocrActivityHints;
 
   bool matchesActivity(String activity) {
     final lower = activity.toLowerCase();
@@ -101,6 +106,8 @@ const pageSources = [
       '.wxpay.',
       '.webview.ui.tools.',
     ],
+    // 这几个页面文字完全不进无障碍树（节点数恒为 1），只能靠截图识别。
+    ocrActivityHints: ['.remittance.', '.luckymoney.'],
   ),
   PageSource(
     packageName: 'com.eg.android.AlipayGphone',

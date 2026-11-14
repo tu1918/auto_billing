@@ -44,7 +44,65 @@ void main() {
       'alipay.cashier',
       'alipay.bill_detail',
       'douyin.bill_detail',
+      'wechat.transfer_in',
+      'wechat.luckymoney_in',
     });
+  });
+
+  test('X-01b 真机 OCR 转账收款页：己/已 误识仍按收款时间入账', () {
+    // 无障碍读不到微信自绘页，这几行来自截图 OCR 原文（含「己」「余額」等误字）。
+    final result = parseWithPageExtension(
+      const PaymentPageText(
+        packageName: 'com.tencent.mm',
+        activity: 'com.tencent.mm.plugin.remittance.ui.RemittanceDetailUI',
+        lines: [
+          '你己收款,资全已存入零钱',
+          '1.00',
+          '零钱余額',
+          '转账时间',
+          '2026年11月14日 09:47:46',
+          '收款时间',
+          '2026年11月14日 09:47:54',
+          '账单详情',
+        ],
+      ),
+      builtins(),
+      recordedAt: t0,
+    );
+
+    final draft = result!.drafts.single;
+    expect(draft.amountCents, 100);
+    expect(draft.direction, Direction.inflow);
+    expect(draft.accountHint, '零钱');
+    expect(draft.description, '微信转账');
+    expect(draft.occurredAt, DateTime(2026, 11, 14, 9, 47, 46));
+  });
+
+  test('X-01c 真机 OCR 红包收款页：已存入零钱才算入账', () {
+    final result = parseWithPageExtension(
+      const PaymentPageText(
+        packageName: 'com.tencent.mm',
+        activity: 'com.tencent.mm.plugin.luckymoney.ui.LuckyMoneyNewDetailUI',
+        lines: [
+          '8我也要制作',
+          '|封面由个人制作',
+          '方晶的红包',
+          '恭喜发财,大吉大利',
+          '1.00',
+          '已存入零钱,可直接转账〉',
+          '回复表精到聊天',
+        ],
+      ),
+      builtins(),
+      recordedAt: t0,
+    );
+
+    final draft = result!.drafts.single;
+    expect(draft.amountCents, 100);
+    expect(draft.direction, Direction.inflow);
+    expect(draft.accountHint, '零钱');
+    expect(draft.description, '微信红包');
+    expect(draft.timeExplicit, isFalse);
   });
 
   test('X-02 真机转账成功页：收款方式算入账，打码账号是对方', () {

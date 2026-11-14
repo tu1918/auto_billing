@@ -11,7 +11,7 @@ final class PageWordsChannel {
     : _channel = channel ?? const MethodChannel('flowledger/capture');
 
   /// 规则结构变化时递增，Kotlin 侧据此判断注入的是哪一版。
-  static const version = 7;
+  static const version = 8;
 
   final MethodChannel _channel;
 
@@ -67,6 +67,7 @@ List<Map<String, Object?>> _sourcesOf(List<PageExtension> extensions) {
         'blocked': source.blockedActivityHints,
         'allowAny': source.allowAnyActivity,
         'explicit': declared[source.packageName]?.toList() ?? const [],
+        'ocr': source.ocrActivityHints,
       },
     for (final entry in declared.entries)
       if (!registered.containsKey(entry.key))
@@ -78,6 +79,7 @@ List<Map<String, Object?>> _sourcesOf(List<PageExtension> extensions) {
           'blocked': const <String>[],
           'allowAny': entry.value.isEmpty,
           'explicit': entry.value.toList(),
+          'ocr': const <String>[],
         },
   ];
 }
