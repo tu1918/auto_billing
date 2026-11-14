@@ -303,7 +303,7 @@ class _BalanceCard extends StatelessWidget {
                 ),
                 if (!account.claimed)
                   Text(
-                    '待认领',
+                    '未注册',
                     style: theme.textTheme.labelMedium?.copyWith(
                       color: const Color(0xFFFFB4A5),
                     ),
@@ -345,7 +345,7 @@ class _BalanceCard extends StatelessWidget {
                 foregroundColor: LedgerColors.green,
               ),
               icon: const Icon(Icons.tune),
-              label: Text(account.claimed ? '校准余额' : '认领并录入余额'),
+              label: Text(account.claimed ? '校准余额' : '注册并登记余额'),
             ),
           ],
         ),
@@ -430,7 +430,7 @@ String _statusLine(Account account) {
   final at = account.openingBalanceAt;
   final parts = [
     if (!account.claimed)
-      '未认领 · 当前数字只按流水推算，不计入总资产'
+      '未注册 · 当前数字只按流水推算，不计入总资产'
     else
       '校准于 ${_dateTimeText(at)} · 之后的流水已累加',
     if (account.isLiability) '负债不计入总资产',

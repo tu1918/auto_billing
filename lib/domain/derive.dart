@@ -19,7 +19,7 @@ import 'rules/wechat_transfer_state.dart';
 export 'accounts.dart';
 export 'derivation_config.dart';
 
-/// 认领之后算作自己资产的账户类型。花呗、信用卡是欠款，不在此列。
+/// 注册之后算作自己资产的账户类型。花呗、信用卡是欠款，不在此列。
 const _assetTypes = {
   AccountType.wechatWallet,
   AccountType.alipayWallet,
@@ -402,8 +402,8 @@ LedgerView derive(
     return current;
   }
 
-  /// 认领跟着逻辑实体走：合并之后仍然认得出来。
-  /// 目标账户自己有认领时优先于被合并账户，避免合并方向不同导致
+  /// 注册跟着逻辑实体走：合并之后仍然认得出来。
+  /// 目标账户自己有注册记录时优先于被合并账户，避免合并方向不同导致
   /// 名称与期初余额随机变化。
   final claims = <String, AccountClaimed>{};
   for (final entry in rawClaims.entries) {
@@ -580,7 +580,7 @@ LedgerView derive(
     }
   }
 
-  /// 认领过的账户即使没有任何流水也要存在：用户可能只录入余额
+  /// 注册过的账户即使没有任何流水也要存在：用户可能只录入余额
   /// （例如只有余额、没有流水的零钱通）。
   for (final entry in claims.entries) {
     final claim = entry.value;
@@ -617,8 +617,8 @@ LedgerView derive(
     return accountId;
   }
 
-  /// 转账前确认页观察到的账户也是账户来源：没有对应账户时先注册为未认领，
-  /// 认领后才计入资产。
+  /// 转账前确认页观察到的账户也是账户来源：没有对应账户时先建为未注册，
+  /// 注册后才计入资产。
   for (final intent in wechatTransfers.intents) {
     final hint = intent.accountHint;
     if (hint == null || hint.trim().isEmpty) continue;
@@ -1008,7 +1008,7 @@ LedgerView derive(
   }
 
   /// 资金转移是一笔逻辑记录：两条腿 + 一个转账组。它不参与自动配对，
-  /// 避免和金额相近的其他流水配错；账户不存在时以未认领状态出现。
+  /// 避免和金额相近的其他流水配错；账户不存在时以未注册状态出现。
   for (final op in transferOps) {
     if (transferDeleted(op)) continue;
     final fromHint = canonicalAccountHint(op.fromAccountHint);
@@ -1462,7 +1462,7 @@ LedgerView derive(
         PendingItem(
           kind: PendingKind.unclaimedAccount,
           txnId: null,
-          message: '账户「${account.displayName}」待认领',
+          message: '账户「${account.displayName}」未注册',
         ),
     for (final rawId in evidence.raws.keys)
       if (!evidence.parsedByRaw.containsKey(rawId))

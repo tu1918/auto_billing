@@ -169,7 +169,7 @@ class _WechatTransferInboxSheetState extends State<_WechatTransferInboxSheet> {
     }
   }
 
-  /// 常用账户：零钱、零钱通在前，再补已认领的账户，最多五个。
+  /// 常用账户：零钱、零钱通在前，再补已注册的账户，最多五个。
   List<String> _quickAccounts() {
     final names = <String>['零钱', '零钱通'];
     for (final account in widget.accounts) {
@@ -360,7 +360,7 @@ class _NoticeTile extends StatelessWidget {
   }
 }
 
-/// 给某笔转账指定出账账户：已认领账户 + 常见钱包/银行卡文本输入。
+/// 给某笔转账指定出账账户：已注册账户 + 常见钱包/银行卡文本输入。
 Future<String?> showWechatTransferAccountSheet(
   BuildContext context, {
   required WechatTransferView transfer,

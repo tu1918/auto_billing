@@ -4,11 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/application/session/ledger_session.dart';
+import 'package:flowledger/application/usecases/account_prefs.dart';
 import 'package:flowledger/application/usecases/claim_account.dart';
 import 'package:flowledger/application/usecases/import_bill.dart';
 import 'package:flowledger/application/usecases/merge_accounts.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/domain/model/draft.dart';
+import 'package:flowledger/infra/store/account_prefs_store.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/infra/text/text_decoder.dart';
 import 'package:flowledger/ui/widgets/accounts_view.dart';
@@ -47,38 +49,43 @@ Future<LedgerSession> importedSession({Clock? clock}) async {
   return session;
 }
 
-Widget accountsView(LedgerSession session) => MaterialApp(
+Widget accountsView(
+  LedgerSession session, {
+  AccountPrefsUseCase? prefs,
+}) => MaterialApp(
   home: Scaffold(
     body: AccountsView(
       session: session,
       claim: ClaimAccountUseCase(session: session),
+      accountPrefs:
+          prefs ?? AccountPrefsUseCase(store: MemoryAccountPrefsStore()),
       merge: MergeAccountsUseCase(session: session),
     ),
   ),
 );
 
 void main() {
-  testWidgets('认领账户后列表移动到已校准并写回账本', (tester) async {
+  testWidgets('注册账户后列表移动到已校准并写回账本', (tester) async {
     final session = await importedSession();
     await tester.pumpWidget(accountsView(session));
 
     expect(find.text('2 个账户'), findsOneWidget);
     expect(find.text('账户资产'), findsOneWidget);
-    expect(find.text('2 个待认领'), findsOneWidget);
-    expect(find.text('待认领'), findsOneWidget);
-    expect(find.text('认领'), findsNWidgets(2));
+    expect(find.text('2 个未注册账户'), findsOneWidget);
+    expect(find.text('未注册账户'), findsOneWidget);
+    expect(find.text('注册'), findsNWidgets(2));
 
     final wechatTile = find.ancestor(
       of: find.text('零钱'),
       matching: find.byType(ListTile),
     );
     await tester.tap(
-      find.descendant(of: wechatTile, matching: find.text('认领')),
+      find.descendant(of: wechatTile, matching: find.text('注册')),
     );
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextFormField), '100.00');
-    await tester.tap(find.widgetWithText(FilledButton, '认领'));
+    await tester.tap(find.widgetWithText(FilledButton, '注册'));
     await tester.pumpAndSettle();
 
     expect(find.text('已校准'), findsOneWidget);
@@ -92,15 +99,29 @@ void main() {
     expect(session.view.assetsCents, 10000);
   });
 
+  testWidgets('暂时忽略的未注册账户从列表和计数里消失', (tester) async {
+    final session = await importedSession();
+    final store = MemoryAccountPrefsStore(['acct:零钱']);
+    await tester.pumpWidget(
+      accountsView(session, prefs: AccountPrefsUseCase(store: store)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('1 个未注册账户'), findsOneWidget);
+    expect(find.text('零钱'), findsNothing);
+    expect(find.text('招商银行储蓄卡(1234)'), findsOneWidget);
+    expect(find.text('已忽略 1 个未注册账户，可在「管理」里恢复'), findsOneWidget);
+  });
+
   testWidgets('金额不合法时留在对话框里提示', (tester) async {
     final session = await importedSession();
     await tester.pumpWidget(accountsView(session));
 
-    await tester.tap(find.text('认领').first);
+    await tester.tap(find.text('注册').first);
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextFormField), 'abc');
-    await tester.tap(find.widgetWithText(FilledButton, '认领'));
+    await tester.tap(find.widgetWithText(FilledButton, '注册'));
     await tester.pumpAndSettle();
 
     expect(find.text('请输入有效金额，例如 1234.56'), findsOneWidget);
@@ -121,7 +142,7 @@ void main() {
       openingBalanceCents: 10000,
     );
 
-    // 认领后又有 12.00 支出和 200.00 收入，推算余额 288.00。
+    // 注册后又有 12.00 支出和 200.00 收入，推算余额 288.00。
     expect(session.view.balancesCents['acct:零钱'], 28800);
     clock.value = t0;
 

@@ -50,7 +50,7 @@ final class Account {
   final bool claimed;
   final int openingBalanceCents;
 
-  /// 期初余额对应的时刻。认领时就是认领那一刻，之前的流水已经在期初里。
+  /// 期初余额对应的时刻。注册时就是注册那一刻，之前的流水已经在期初里。
   final DateTime? openingBalanceAt;
   final bool countsAsAsset;
 
@@ -317,8 +317,8 @@ final class LedgerView {
   /// 理财账户的累计净投入（转入 − 申购/赎回流出），不是市值。
   final Map<String, int> netInvestedCents;
 
-  /// 自己的钱：认领过的现金、银行卡、理财与小荷包账户余额之和。
-  /// 未认领的账户没有期初锚点，不计入，避免认领前后总资产跳变。
+  /// 自己的钱：注册过的现金、银行卡、理财与小荷包账户余额之和。
+  /// 未注册的账户没有期初锚点，不计入，避免注册前后总资产跳变。
   int get assetsCents => accounts
       .where((account) => account.countsAsAsset)
       .fold(0, (sum, account) => sum + (balancesCents[account.id] ?? 0));

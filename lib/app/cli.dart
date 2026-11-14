@@ -121,7 +121,7 @@ String _summary() {
   final label = '${month.year}年${month.month}月';
 
   final unclaimed = view.accounts.where((account) => !account.claimed).length;
-  final assetNote = unclaimed == 0 ? '' : '（$unclaimed 个账户待认领，暂不计入）';
+  final assetNote = unclaimed == 0 ? '' : '（$unclaimed 个账户未注册，暂不计入）';
 
   final reminders = borrowReminders(view.borrows, _ledger.now);
   final openBorrows = view.borrows.where((borrow) => !borrow.isSettled).length;

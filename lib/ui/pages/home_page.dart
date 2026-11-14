@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../application/capture/capture_runner.dart';
 import '../../application/session/ledger_session.dart';
+import '../../application/usecases/account_prefs.dart';
 import '../../application/usecases/add_txn.dart';
 import '../../application/usecases/capture_events.dart';
 import '../../application/usecases/claim_account.dart';
@@ -38,6 +39,7 @@ final class HomePage extends StatefulWidget {
     super.key,
     required this.session,
     required this.claim,
+    required this.accountPrefs,
     required this.merge,
     required this.editTxn,
     required this.confirmMerge,
@@ -55,6 +57,7 @@ final class HomePage extends StatefulWidget {
 
   final LedgerSession session;
   final ClaimAccountUseCase claim;
+  final AccountPrefsUseCase accountPrefs;
   final MergeAccountsUseCase merge;
   final EditTxnUseCase editTxn;
   final ConfirmTxnMergeUseCase confirmMerge;
@@ -569,6 +572,7 @@ class _HomePageState extends State<HomePage>
           AccountsView(
             session: widget.session,
             claim: widget.claim,
+            accountPrefs: widget.accountPrefs,
             merge: widget.merge,
             onChanged: _refresh,
             onImport: widget.onImport,

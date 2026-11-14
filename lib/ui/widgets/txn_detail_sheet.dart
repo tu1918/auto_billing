@@ -238,7 +238,7 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
                   for (final account in accounts)
                     ListTile(
                       title: Text(account.displayName),
-                      subtitle: account.claimed ? null : const Text('待认领'),
+                      subtitle: account.claimed ? null : const Text('未注册'),
                       trailing: account.id == _txn.accountId
                           ? const Icon(Icons.check)
                           : null,

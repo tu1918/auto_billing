@@ -2,7 +2,7 @@ import '../../domain/model/op.dart';
 import '../session/ledger_session.dart';
 
 /// 把两个资金位置合并成一个逻辑账户。合并只写一条 AccountMerged 证据，
-/// 派生层负责把流水、认领与欠条重映射到目标账户。
+/// 派生层负责把流水、注册与欠条重映射到目标账户。
 final class MergeAccountsUseCase {
   const MergeAccountsUseCase({required this.session});
 

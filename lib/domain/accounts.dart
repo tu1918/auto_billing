@@ -74,5 +74,21 @@ String canonicalAccountHint(String hint, {CaptureKind? source}) {
       break;
     }
   }
-  return text;
+  return _normalizeCardSuffix(text);
+}
+
+/// 银行卡尾号的写法不统一：「工商银行借记卡（5590）」「工商银行储蓄卡 (5590)」
+/// 是同一张卡。只归一化「…卡 + 括号尾号」这一种后缀，小荷包这类自定义括号名
+/// 不动——它们的账户身份已经落在账本里了。
+///
+/// 借记卡与储蓄卡是同一类卡的两种叫法，尾号相同时按储蓄卡归一。
+final _cardSuffix = RegExp(r'^(.*?)[\s\u3000]*[(（][\s\u3000]*(\d{3,4})[\s\u3000]*[)）]$');
+
+String _normalizeCardSuffix(String text) {
+  final match = _cardSuffix.firstMatch(text);
+  if (match == null) return text;
+  var head = match.group(1)!.replaceAll(RegExp(r'[\s\u3000]+'), '');
+  if (!head.endsWith('卡')) return text;
+  head = head.replaceAll('借记卡', '储蓄卡');
+  return '$head(${match.group(2)})';
 }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/application/session/ledger_session.dart';
+import 'package:flowledger/application/usecases/account_prefs.dart';
 import 'package:flowledger/application/usecases/add_txn.dart';
 import 'package:flowledger/application/usecases/claim_account.dart';
 import 'package:flowledger/application/usecases/delete_txn.dart';
@@ -13,6 +14,7 @@ import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
+import 'package:flowledger/infra/store/account_prefs_store.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/ui/pages/home_page.dart';
 
@@ -210,6 +212,7 @@ Future<void> pumpHome(
       home: HomePage(
         session: session,
         claim: ClaimAccountUseCase(session: session),
+        accountPrefs: AccountPrefsUseCase(store: MemoryAccountPrefsStore()),
         merge: MergeAccountsUseCase(session: session),
         editTxn: EditTxnUseCase(session: session),
         confirmMerge: ConfirmTxnMergeUseCase(session: session),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../application/session/ledger_session.dart';
+import '../../application/usecases/account_prefs.dart';
 import '../../application/usecases/claim_account.dart';
 import '../../application/usecases/merge_accounts.dart';
 import '../../domain/model/ledger_view.dart';
@@ -18,6 +19,7 @@ final class AccountsView extends StatefulWidget {
     super.key,
     required this.session,
     required this.claim,
+    required this.accountPrefs,
     required this.merge,
     this.onChanged,
     this.onImport,
@@ -25,6 +27,7 @@ final class AccountsView extends StatefulWidget {
 
   final LedgerSession session;
   final ClaimAccountUseCase claim;
+  final AccountPrefsUseCase accountPrefs;
   final MergeAccountsUseCase merge;
   final VoidCallback? onChanged;
   final VoidCallback? onImport;
@@ -36,6 +39,18 @@ final class AccountsView extends StatefulWidget {
 class _AccountsViewState extends State<AccountsView> {
   bool _busy = false;
   String? _error;
+  Set<String> _ignored = const {};
+
+  @override
+  void initState() {
+    super.initState();
+    _reloadIgnored();
+  }
+
+  Future<void> _reloadIgnored() async {
+    final ignored = await widget.accountPrefs.loadIgnored();
+    if (mounted) setState(() => _ignored = ignored);
+  }
 
   void _refresh() {
     if (mounted) setState(() {});
@@ -95,12 +110,16 @@ class _AccountsViewState extends State<AccountsView> {
         builder: (_) => AccountManagementPage(
           session: widget.session,
           claim: widget.claim,
+          accountPrefs: widget.accountPrefs,
           merge: widget.merge,
           onChanged: _refresh,
         ),
       ),
     );
-    if (mounted) _refresh();
+    if (mounted) {
+      _refresh();
+      await _reloadIgnored();
+    }
   }
 
   Future<void> _openDetail(Account account) async {
@@ -120,9 +139,13 @@ class _AccountsViewState extends State<AccountsView> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final view = widget.session.view;
-    final unclaimed =
+    final unregistered =
         view.accounts.where((account) => !account.claimed).toList()
           ..sort(_byName);
+    final visible = unregistered
+        .where((account) => !_ignored.contains(account.id))
+        .toList();
+    final ignoredCount = unregistered.length - visible.length;
     final claimed = view.accounts.where((account) => account.claimed).toList()
       ..sort(_byName);
 
@@ -149,7 +172,7 @@ class _AccountsViewState extends State<AccountsView> {
           ],
         ),
         const SizedBox(height: 8),
-        _AccountOverview(view: view, unclaimed: unclaimed.length),
+        _AccountOverview(view: view, unregistered: visible.length),
         const SizedBox(height: 12),
         if (view.accounts.isNotEmpty)
           Align(
@@ -166,10 +189,20 @@ class _AccountsViewState extends State<AccountsView> {
         if (view.accounts.isEmpty)
           _EmptyAccountsCard(onAdd: _addAccount, onImport: widget.onImport)
         else ...[
-          if (unclaimed.isNotEmpty) ...[
-            const _SectionHeader(title: '待认领', caption: '设好当前余额后才会计入总资产'),
+          if (visible.isNotEmpty) ...[
+            const _SectionHeader(
+              title: '未注册账户',
+              caption: '登记当前余额后才计入总资产',
+            ),
             const SizedBox(height: 8),
-            for (final account in unclaimed) _accountTile(account),
+            for (final account in visible) _accountTile(account),
+          ],
+          if (ignoredCount > 0) ...[
+            const SizedBox(height: 4),
+            Text(
+              '已忽略 $ignoredCount 个未注册账户，可在「管理」里恢复',
+              style: theme.textTheme.bodySmall,
+            ),
           ],
           if (claimed.isNotEmpty) ...[
             const SizedBox(height: 8),
@@ -249,7 +282,7 @@ class _AccountsViewState extends State<AccountsView> {
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 padding: const EdgeInsets.symmetric(horizontal: 8),
               ),
-              child: Text(account.claimed ? '校准' : '认领'),
+              child: Text(account.claimed ? '校准' : '注册'),
             ),
           ],
         ),
@@ -259,10 +292,10 @@ class _AccountsViewState extends State<AccountsView> {
 }
 
 class _AccountOverview extends StatelessWidget {
-  const _AccountOverview({required this.view, required this.unclaimed});
+  const _AccountOverview({required this.view, required this.unregistered});
 
   final LedgerView view;
-  final int unclaimed;
+  final int unregistered;
 
   @override
   Widget build(BuildContext context) {
@@ -290,7 +323,8 @@ class _AccountOverview extends StatelessWidget {
                 const SizedBox(height: 4),
                 LedgerMoneyText(view.assetsCents, size: 28),
                 const SizedBox(height: 4),
-                Text('$unclaimed 个待认领', style: theme.textTheme.bodySmall),
+                if (unregistered > 0)
+                  Text('$unregistered 个未注册账户', style: theme.textTheme.bodySmall),
               ],
             ),
           ),

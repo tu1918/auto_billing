@@ -5,6 +5,7 @@ import 'package:flowledger/application/capture/capture_runner.dart';
 import 'package:flowledger/application/capture/watcher_parsers.dart';
 import 'package:flowledger/application/capture/watcher_registry.dart';
 import 'package:flowledger/application/session/ledger_session.dart';
+import 'package:flowledger/application/usecases/account_prefs.dart';
 import 'package:flowledger/application/usecases/add_txn.dart';
 import 'package:flowledger/application/usecases/capture_events.dart';
 import 'package:flowledger/application/usecases/claim_account.dart';
@@ -18,6 +19,7 @@ import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/parser/notify.dart';
 import 'package:flowledger/infra/device/unsupported_device_bridge.dart';
+import 'package:flowledger/infra/store/account_prefs_store.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/ports/billing_watcher.dart';
 import 'package:flowledger/ports/diagnostics.dart';
@@ -122,6 +124,7 @@ Future<(LedgerSession, QueueWatcher, CaptureRunner)> pumpHome(
       home: HomePage(
         session: session,
         claim: ClaimAccountUseCase(session: session),
+        accountPrefs: AccountPrefsUseCase(store: MemoryAccountPrefsStore()),
         merge: MergeAccountsUseCase(session: session),
         editTxn: EditTxnUseCase(session: session),
         confirmMerge: ConfirmTxnMergeUseCase(session: session),

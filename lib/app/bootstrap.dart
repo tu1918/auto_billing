@@ -7,6 +7,7 @@ import '../application/capture/capture_runner.dart';
 import '../application/capture/watcher_parsers.dart';
 import '../application/capture/watcher_registry.dart';
 import '../application/session/ledger_session.dart';
+import '../application/usecases/account_prefs.dart';
 import '../application/usecases/add_txn.dart';
 import '../application/usecases/capture_events.dart';
 import '../application/usecases/claim_account.dart';
@@ -40,6 +41,7 @@ import '../infra/notify/android_txn_notifier.dart';
 import '../infra/notify/unsupported_txn_notifier.dart';
 import '../infra/parser/page_extension_store.dart';
 import '../infra/secure/flutter_secure_store.dart';
+import '../infra/store/account_prefs_store.dart';
 import '../infra/store/file_store.dart';
 import '../infra/text/text_decoder.dart';
 import '../ports/billing_watcher.dart';
@@ -56,6 +58,7 @@ final class BootData {
     required this.mailSettings,
     required this.mailImport,
     required this.claimAccount,
+    required this.accountPrefs,
     required this.mergeAccounts,
     required this.editTxn,
     required this.confirmTxnMerge,
@@ -75,6 +78,7 @@ final class BootData {
   final MailSettingsUseCase mailSettings;
   final ImportFromMailboxUseCase mailImport;
   final ClaimAccountUseCase claimAccount;
+  final AccountPrefsUseCase accountPrefs;
   final MergeAccountsUseCase mergeAccounts;
   final EditTxnUseCase editTxn;
   final ConfirmTxnMergeUseCase confirmTxnMerge;
@@ -197,6 +201,9 @@ Future<BootData> bootstrap() async {
       mailSettings: mailSettings,
       mailImport: mailImport,
       claimAccount: ClaimAccountUseCase(session: session),
+      accountPrefs: AccountPrefsUseCase(
+        store: FileAccountPrefsStore(directory: support),
+      ),
       mergeAccounts: MergeAccountsUseCase(session: session),
       editTxn: EditTxnUseCase(session: session),
       confirmTxnMerge: ConfirmTxnMergeUseCase(session: session),

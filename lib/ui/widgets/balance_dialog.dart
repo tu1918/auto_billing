@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
 
-/// 认领（第一次）或校准（之后）一个账户的余额。
+/// 注册（第一次）或校准（之后）一个账户的余额。
 /// 返回用户输入的金额（分）；取消返回 null。
 Future<int?> showBalanceDialog(
   BuildContext context, {
@@ -55,7 +55,7 @@ class _BalanceDialogState extends State<_BalanceDialog> {
     return AlertDialog(
       title: Text(
         widget.claiming
-            ? '认领「${account.displayName}」'
+            ? '登记「${account.displayName}」的当前余额'
             : '校准「${account.displayName}」',
       ),
       content: Form(
@@ -84,7 +84,7 @@ class _BalanceDialogState extends State<_BalanceDialog> {
               widget.claiming
                   ? account.isLiability
                         ? '负债填负数，例如欠 1000 元填 -1000。花呗和信用卡不计入总资产。'
-                        : '填写此刻该账户的实际余额。之前导入的流水已经包含在这个数里，不会再重复计入。'
+                        : '登记账户当前余额。之前导入的流水已经包含在这个数里，不会再重复计入。'
                   : '账单不含余额，请填入你此刻看到的实际余额；校准之后的流水会自动累加。',
               style: theme.textTheme.bodySmall,
             ),
@@ -112,7 +112,7 @@ class _BalanceDialogState extends State<_BalanceDialog> {
             if (money == null) return;
             Navigator.of(context).pop(money.cents);
           },
-          child: Text(widget.claiming ? '认领' : '保存'),
+          child: Text(widget.claiming ? '注册' : '保存'),
         ),
       ],
     );

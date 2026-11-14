@@ -43,11 +43,11 @@ String accountBalanceText(Account account, int cents) {
   return '¥ ${Money(cents)}';
 }
 
-/// 账户卡片副标题里的状态：认领时间、理财口径与待补回。
+/// 账户卡片副标题里的状态：校准时间、理财口径与待补回。
 String accountStatusText(Account account, {int pendingCents = 0}) {
   final parts = [
     if (!account.claimed)
-      '未认领 · 不计入总资产'
+      '未注册 · 不计入总资产'
     else
       '校准于 ${accountDateTimeText(account.openingBalanceAt)}',
     if (account.isInvestment) '现金成本口径',

@@ -4,10 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/application/session/ledger_session.dart';
+import 'package:flowledger/application/usecases/account_prefs.dart';
 import 'package:flowledger/application/usecases/claim_account.dart';
 import 'package:flowledger/application/usecases/import_bill.dart';
 import 'package:flowledger/application/usecases/merge_accounts.dart';
 import 'package:flowledger/core/clock.dart';
+import 'package:flowledger/infra/store/account_prefs_store.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/infra/text/text_decoder.dart';
 import 'package:flowledger/ui/pages/account_management_page.dart';
@@ -42,23 +44,28 @@ Future<LedgerSession> importedSession() async {
   return session;
 }
 
-Widget managementPage(LedgerSession session) => MaterialApp(
+Widget managementPage(
+  LedgerSession session, {
+  AccountPrefsUseCase? prefs,
+}) => MaterialApp(
   home: AccountManagementPage(
     session: session,
     claim: ClaimAccountUseCase(session: session),
+    accountPrefs:
+        prefs ?? AccountPrefsUseCase(store: MemoryAccountPrefsStore()),
     merge: MergeAccountsUseCase(session: session),
   ),
 );
 
 void main() {
-  testWidgets('按待认领与已校准分组，并显示账户数与总资产', (tester) async {
+  testWidgets('按未注册与已校准分组，并显示账户数与总资产', (tester) async {
     final session = await importedSession();
     await tester.pumpWidget(managementPage(session));
 
     expect(find.text('账户管理'), findsOneWidget);
     expect(find.text('2 个账户'), findsOneWidget);
-    expect(find.text('2 个待认领 · 总资产 ¥ 0.00'), findsOneWidget);
-    expect(find.text('待认领'), findsOneWidget);
+    expect(find.text('2 个未注册 · 总资产 ¥ 0.00'), findsOneWidget);
+    expect(find.text('未注册账户'), findsOneWidget);
     expect(find.text('已校准'), findsNothing);
     expect(find.text('零钱'), findsOneWidget);
     expect(find.text('招商银行储蓄卡(1234)'), findsOneWidget);
@@ -96,22 +103,22 @@ void main() {
     expect(find.text('已添加「零钱通」'), findsOneWidget);
   });
 
-  testWidgets('账户菜单可以认领并录入余额', (tester) async {
+  testWidgets('账户菜单可以注册并登记余额', (tester) async {
     final session = await importedSession();
     await tester.pumpWidget(managementPage(session));
 
     await tester.tap(find.byTooltip('管理「零钱」'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('认领并录入余额…'));
+    await tester.tap(find.text('注册并登记余额…'));
     await tester.pumpAndSettle();
 
-    expect(find.text('认领「零钱」'), findsOneWidget);
+    expect(find.text('登记「零钱」的当前余额'), findsOneWidget);
 
     await tester.enterText(find.byType(TextFormField), '100.00');
-    await tester.tap(find.widgetWithText(FilledButton, '认领'));
+    await tester.tap(find.widgetWithText(FilledButton, '注册'));
     await tester.pumpAndSettle();
 
-    expect(find.text('1 个待认领 · 总资产 ¥ 100.00'), findsOneWidget);
+    expect(find.text('1 个未注册 · 总资产 ¥ 100.00'), findsOneWidget);
     expect(find.text('已校准'), findsOneWidget);
     expect(find.textContaining('已更新'), findsOneWidget);
 
@@ -141,5 +148,40 @@ void main() {
     expect(session.view.accounts.single.id, 'acct:招商银行储蓄卡(1234)');
     expect(find.text('已合并到「招商银行储蓄卡(1234)」'), findsOneWidget);
     expect(find.text('1 个账户'), findsOneWidget);
+  });
+
+  testWidgets('未注册账户可以暂时忽略，并在已忽略里恢复', (tester) async {
+    final session = await importedSession();
+    final store = MemoryAccountPrefsStore();
+    final prefs = AccountPrefsUseCase(store: store);
+    await tester.pumpWidget(managementPage(session, prefs: prefs));
+
+    await tester.tap(find.byTooltip('管理「零钱」'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('暂时忽略'));
+    await tester.pumpAndSettle();
+
+    expect(await store.loadIgnored(), {'acct:零钱'});
+    expect(find.text('已忽略'), findsOneWidget);
+    expect(find.text('1 个未注册 · 总资产 ¥ 0.00'), findsOneWidget);
+    expect(find.text('微信零钱 · 已忽略'), findsOneWidget);
+    // 账本没有变化：账户还在，只是列表里收起来了。
+    expect(
+      session.view.accounts.any((account) => account.id == 'acct:零钱'),
+      isTrue,
+    );
+
+    final ignoredTile = find.ancestor(
+      of: find.text('零钱'),
+      matching: find.byType(ListTile),
+    );
+    await tester.tap(
+      find.descendant(of: ignoredTile, matching: find.text('恢复')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(await store.loadIgnored(), isEmpty);
+    expect(find.text('已忽略'), findsNothing);
+    expect(find.text('2 个未注册 · 总资产 ¥ 0.00'), findsOneWidget);
   });
 }

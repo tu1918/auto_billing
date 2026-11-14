@@ -61,6 +61,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
           return HomePage(
             session: data.session,
             claim: data.claimAccount,
+            accountPrefs: data.accountPrefs,
             merge: data.mergeAccounts,
             editTxn: data.editTxn,
             confirmMerge: data.confirmTxnMerge,

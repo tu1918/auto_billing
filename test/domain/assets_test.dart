@@ -95,6 +95,34 @@ void main() {
     );
   });
 
+  test('A-01e 银行卡尾号的全半角括号与空格归到同一个账户', () {
+    expect(
+      canonicalAccountHint('工商银行储蓄卡（5590）'),
+      '工商银行储蓄卡(5590)',
+    );
+    expect(
+      canonicalAccountHint('工商银行储蓄卡 (5590)'),
+      '工商银行储蓄卡(5590)',
+    );
+    expect(
+      canonicalAccountHint('工商银行储蓄卡( 5590 )'),
+      '工商银行储蓄卡(5590)',
+    );
+    expect(
+      canonicalAccountHint('工商银行借记卡（5590）'),
+      '工商银行储蓄卡(5590)',
+    );
+    expect(
+      canonicalAccountHint('工商银行借记卡（ 5590 ）'),
+      '工商银行储蓄卡(5590)',
+    );
+    // 小荷包这类自定义括号名不是卡号，不能被改写。
+    expect(
+      canonicalAccountHint('支付宝小荷包(水电煤气（250）)'),
+      '支付宝小荷包(水电煤气（250）)',
+    );
+  });
+
   test('A-02 认领后余额、余额宝、小荷包都进资产合计', () {
     final view = derive(
       evidenceWith(

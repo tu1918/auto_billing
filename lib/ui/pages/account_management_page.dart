@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../application/session/ledger_session.dart';
+import '../../application/usecases/account_prefs.dart';
 import '../../application/usecases/claim_account.dart';
 import '../../application/usecases/merge_accounts.dart';
 import '../../core/money.dart';
@@ -10,23 +11,25 @@ import '../widgets/add_account_dialog.dart';
 import '../widgets/balance_dialog.dart';
 import 'account_detail_page.dart';
 
-enum _AccountAction { claim, merge, detail }
+enum _AccountAction { claim, merge, detail, ignore }
 
 typedef _MergeChoice = ({String fromId, String intoId});
 
-/// 统一的账户管理：添加、认领 / 校准与合并都在这一页完成，
-/// 账户视图本身只保留查看与快捷认领。
+/// 统一的账户管理：添加、注册 / 校准、暂时忽略与合并都在这一页完成，
+/// 账户视图本身只保留查看与快捷注册。
 final class AccountManagementPage extends StatefulWidget {
   const AccountManagementPage({
     super.key,
     required this.session,
     required this.claim,
+    required this.accountPrefs,
     required this.merge,
     this.onChanged,
   });
 
   final LedgerSession session;
   final ClaimAccountUseCase claim;
+  final AccountPrefsUseCase accountPrefs;
   final MergeAccountsUseCase merge;
   final VoidCallback? onChanged;
 
@@ -37,10 +40,45 @@ final class AccountManagementPage extends StatefulWidget {
 class _AccountManagementPageState extends State<AccountManagementPage> {
   bool _busy = false;
   String? _error;
+  Set<String> _ignored = const {};
+
+  @override
+  void initState() {
+    super.initState();
+    _reloadIgnored();
+  }
+
+  Future<void> _reloadIgnored() async {
+    final ignored = await widget.accountPrefs.loadIgnored();
+    if (mounted) setState(() => _ignored = ignored);
+  }
 
   void _refresh() {
     if (mounted) setState(() {});
     widget.onChanged?.call();
+  }
+
+  Future<void> _setIgnored(Account account, {required bool ignored}) async {
+    try {
+      final ids = await widget.accountPrefs.setIgnored(
+        account.id,
+        ignored: ignored,
+      );
+      if (!mounted) return;
+      setState(() => _ignored = ids);
+      widget.onChanged?.call();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            ignored
+                ? '已忽略「${account.displayName}」，可在「已忽略」里恢复'
+                : '已恢复「${account.displayName}」',
+          ),
+        ),
+      );
+    } catch (error) {
+      if (mounted) setState(() => _error = '更新忽略状态失败：$error');
+    }
   }
 
   Future<void> _addAccount() async {
@@ -143,7 +181,13 @@ class _AccountManagementPageState extends State<AccountManagementPage> {
   Widget build(BuildContext context) {
     final view = widget.session.view;
     final accounts = view.accounts.toList()..sort(_byName);
-    final unclaimed = accounts.where((account) => !account.claimed).toList();
+    final unregistered = accounts.where((account) => !account.claimed).toList();
+    final visible = unregistered
+        .where((account) => !_ignored.contains(account.id))
+        .toList();
+    final ignored = unregistered
+        .where((account) => _ignored.contains(account.id))
+        .toList();
     final claimed = accounts.where((account) => account.claimed).toList();
 
     return Scaffold(
@@ -169,20 +213,33 @@ class _AccountManagementPageState extends State<AccountManagementPage> {
           _SummaryCard(
             view: view,
             total: accounts.length,
-            unclaimed: unclaimed.length,
+            unregistered: visible.length,
           ),
           const SizedBox(height: 12),
           if (accounts.isEmpty)
             _EmptyAccountsCard(onAdd: _addAccount)
           else ...[
-            if (unclaimed.isNotEmpty) ...[
-              const _SectionHeader(title: '待认领', caption: '录入此刻的真实余额后才会计入总资产'),
+            if (visible.isNotEmpty) ...[
+              const _SectionHeader(
+                title: '未注册账户',
+                caption: '登记此刻的真实余额后才计入总资产',
+              ),
               const SizedBox(height: 8),
-              for (final account in unclaimed)
+              for (final account in visible)
                 _accountTile(account, accountCount: accounts.length),
             ],
+            if (ignored.isNotEmpty) ...[
+              if (visible.isNotEmpty) const SizedBox(height: 12),
+              const _SectionHeader(
+                title: '已忽略',
+                caption: '只影响列表展示，不改账本；可以随时恢复',
+              ),
+              const SizedBox(height: 8),
+              for (final account in ignored) _ignoredTile(account),
+            ],
             if (claimed.isNotEmpty) ...[
-              if (unclaimed.isNotEmpty) const SizedBox(height: 8),
+              if (visible.isNotEmpty || ignored.isNotEmpty)
+                const SizedBox(height: 12),
               const _SectionHeader(
                 title: '已校准',
                 caption: '校准以此刻为新的基准，之后的流水自动累加',
@@ -230,11 +287,12 @@ class _AccountManagementPageState extends State<AccountManagementPage> {
             _AccountAction.claim => _claim(account),
             _AccountAction.merge => _merge(fromAccountId: account.id),
             _AccountAction.detail => _openDetail(account),
+            _AccountAction.ignore => _setIgnored(account, ignored: true),
           },
           itemBuilder: (_) => [
             PopupMenuItem(
               value: _AccountAction.claim,
-              child: Text(account.claimed ? '校准余额…' : '认领并录入余额…'),
+              child: Text(account.claimed ? '校准余额…' : '注册并登记余额…'),
             ),
             PopupMenuItem(
               value: _AccountAction.merge,
@@ -245,7 +303,31 @@ class _AccountManagementPageState extends State<AccountManagementPage> {
               value: _AccountAction.detail,
               child: Text('查看这个账户的流水'),
             ),
+            if (!account.claimed)
+              const PopupMenuItem(
+                value: _AccountAction.ignore,
+                child: Text('暂时忽略'),
+              ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _ignoredTile(Account account) {
+    final theme = Theme.of(context);
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: ListTile(
+        leading: CircleAvatar(child: Icon(accountIconOf(account.type))),
+        title: Text(account.displayName),
+        subtitle: Text(
+          '${accountTypeLabel(account.type)} · 已忽略',
+          style: theme.textTheme.bodySmall,
+        ),
+        trailing: TextButton(
+          onPressed: _busy ? null : () => _setIgnored(account, ignored: false),
+          child: const Text('恢复'),
         ),
       ),
     );
@@ -256,12 +338,12 @@ class _SummaryCard extends StatelessWidget {
   const _SummaryCard({
     required this.view,
     required this.total,
-    required this.unclaimed,
+    required this.unregistered,
   });
 
   final LedgerView view;
   final int total;
-  final int unclaimed;
+  final int unregistered;
 
   @override
   Widget build(BuildContext context) {
@@ -283,9 +365,9 @@ class _SummaryCard extends StatelessWidget {
                   Text('$total 个账户', style: theme.textTheme.titleMedium),
                   const SizedBox(height: 2),
                   Text(
-                    unclaimed == 0
-                        ? '全部已校准 · 总资产 ¥ ${Money(view.assetsCents)}'
-                        : '$unclaimed 个待认领 · 总资产 ¥ ${Money(view.assetsCents)}',
+                    unregistered == 0
+                        ? '总资产 ¥ ${Money(view.assetsCents)}'
+                        : '$unregistered 个未注册 · 总资产 ¥ ${Money(view.assetsCents)}',
                     style: theme.textTheme.bodySmall,
                   ),
                 ],

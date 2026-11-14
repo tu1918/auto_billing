@@ -120,7 +120,7 @@ final class WechatTransferState {
 
   final List<RefundLink> refunds;
 
-  /// 意图页，供派生注册未认领账户。
+  /// 意图页，供派生层建未注册账户。
   final List<WechatTransferIntent> intents;
 }
 

@@ -5,7 +5,7 @@ import '../session/ledger_session.dart';
 import 'edit_txn.dart';
 
 /// 手动补记一笔账单里没有的流水。账户写法原样写入证据，派生层负责
-/// 归一与建号；账户不存在时会以未认领状态出现。
+/// 归一与建号；账户不存在时会以未注册状态出现。
 ///
 /// 可以同时补记一笔自己账户之间的资金转移，两笔在同一个事务里写入。
 final class AddTxnUseCase {

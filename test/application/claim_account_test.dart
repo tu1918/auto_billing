@@ -65,6 +65,24 @@ void main() {
     expect(session.view.assetsCents, 10000);
   });
 
+  test('新账户的名字按同一套写法归一成账户 id', () async {
+    final session = await importedSession();
+    final claim = ClaimAccountUseCase(session: session);
+
+    await claim(
+      name: '工商银行借记卡（5590）',
+      type: AccountType.bankCard,
+      openingBalanceCents: 30005,
+    );
+
+    final account = session.view.accounts.firstWhere(
+      (item) => item.id == 'acct:工商银行储蓄卡(5590)',
+    );
+    expect(account.claimed, isTrue);
+    expect(account.displayName, '工商银行借记卡（5590）');
+    expect(account.openingBalanceCents, 30005);
+    expect(session.view.assetsCents, 30005);  });
+
   test('再次认领同一账户时以最新期初为准', () async {
     final session = await importedSession();
     final claim = ClaimAccountUseCase(session: session);
