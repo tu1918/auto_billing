@@ -72,12 +72,15 @@ String normalizeWechatOcr(String text) => text
 
 const _expiredWords = ['已过期'];
 const _refundedWords = ['已退还', '已退回'];
-const _confirmedWords = ['已收款', '已被接收'];
+const _confirmedWords = ['已收款'];
+
+/// 「胡子怡已收款」是对方收下了我的转账；「你已收款」是对方转入，必须排除。
+final _peerConfirmed = RegExp(r'([^\s，,。<>＞〉|]+?)已收款');
 const _waitingWords = ['待你收款', '待收款', '未收款'];
 const _incomingConfirmedWords = ['已收款', '收款时间', '已存入零钱'];
 
 const _timeLabelWords = ['转账时间', '创建时间'];
-const _outgoingWords = ['转账给', '将退还给你', '对方未收款', '已被接收'];
+const _outgoingWords = ['转账给', '将退还给你', '对方未收款'];
 
 /// 待对方收款页会写「待 XX 收款」或「待 XX 确认收款」，XX 是对方昵称。
 final _awaiting = RegExp(r'待\s*([^\s，,。<>＞〉|]+?)\s*(?:确认)?收款');
@@ -252,7 +255,15 @@ WechatTransferPageResult parseWechatTransferPage(
   final wanted = awaiting != null && !awaitingMe;
   if (awaitingMe) return const WechatTransferSkip();
 
-  final hasOutgoing = wanted || _containsAny(text, _outgoingWords);
+  // 「胡子怡已收款」写的是对方昵称，是对方收下了我的转账；
+  // 「你已收款」写的是自己，是对方转入，走下面的 incoming 分支。
+  final peerConfirmedMatch = _peerConfirmed.firstMatch(text);
+  final peerConfirmed =
+      peerConfirmedMatch != null &&
+      peerConfirmedMatch.group(1)!.trim() != '你';
+
+  final hasOutgoing =
+      wanted || peerConfirmed || _containsAny(text, _outgoingWords);
   if (!hasOutgoing) {
     final incoming =
         _containsAny(text, _expiredWords) ||
@@ -270,7 +281,7 @@ WechatTransferPageResult parseWechatTransferPage(
 
   final expired = _containsAny(text, _expiredWords);
   final refunded = _containsAny(text, _refundedWords);
-  final confirmed = _containsAny(text, _confirmedWords);
+  final confirmed = _containsAny(text, _confirmedWords) || peerConfirmed;
   final initiated = wanted;
 
   if (!expired && !refunded && !confirmed && !initiated &&

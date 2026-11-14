@@ -303,10 +303,10 @@ void main() {
     );
   });
 
-  test('W-16 详情页「已被接收」→ 对方已收款', () {
+  test('W-16 详情页「胡子怡已收款」→ 对方已收款', () {
     final result = parseWechatTransferPage(
       page(const [
-        '已被接收',
+        '胡子怡已收款',
         '0.01',
         '转账时间',
         '2026年11月14日 22:20:44',
@@ -317,5 +317,21 @@ void main() {
     final observation = (result as WechatTransferObserve).observation;
     expect(observation.kind, WechatTransferEventKind.confirmed);
     expect(observation.amountCents, 1);
+  });
+
+  test('W-17 「你已收款，资金已存入零钱」是对方转入，交给 JSON 记收入', () {
+    final result = parseWechatTransferPage(
+      page(const [
+        '你已收款，资金已存入零钱',
+        '1.00',
+        '转账时间',
+        '2026年11月14日 09:47:46',
+        '收款时间',
+        '2026年11月14日 09:47:54',
+        '账单详情',
+      ]),
+      recordedAt: t0,
+    );
+    expect(result, isA<WechatTransferDelegateIncoming>());
   });
 }
