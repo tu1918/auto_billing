@@ -165,6 +165,31 @@ void main() {
     expect(draft.accountHint, '支付宝余额');
     expect(draft.flowHint, FlowHint.transfer);
     expect(flowKindOf(draft), FlowKind.transfer);
+    // 付款卡是转移的另一端：派生层靠它补镜像腿并成组。
+    expect(draft.counterparty, '工商银行储蓄卡(5590)');
+    expect(draft.counterpartyExplicit, isFalse);
+  });
+
+  test('N-14b 支付方式不是对方，真正的收款方不会被漏掉', () {
+    final result = parseNotify(
+      CaptureKind.alipayNotify,
+      '交易提醒\n你已成功付款47.40元 付款方式 账户余额 收款方 北京火山引擎',
+      recordedAt: recordedAt,
+    );
+
+    final draft = result.drafts.single;
+    expect(draft.counterparty, '北京火山引擎');
+    expect(draft.counterpartyExplicit, isTrue);
+  });
+
+  test('N-14c 带全称/名称后缀的对方标签取标签后的值', () {
+    final result = parseNotify(
+      CaptureKind.alipayNotify,
+      '交易提醒\n你已成功付款12.00元 收款方全称 某某科技有限公司',
+      recordedAt: recordedAt,
+    );
+
+    expect(result.drafts.single.counterparty, '某某科技有限公司');
   });
 
   test('N-15 话费充值仍然是支出，不当作账户间转移', () {

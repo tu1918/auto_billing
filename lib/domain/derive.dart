@@ -686,6 +686,10 @@ LedgerView derive(
     for (final ids in confirmedGroups) ...ids.map(survivorId),
   };
 
+  /// 识别成资金转移、对侧还没有真实流水时补的镜像腿：两条腿由派生层
+  /// 一起生成，直接成一组，不再交给配对按金额与关键词去猜。
+  final mirrorGroups = <TransferGroup>[];
+
   /// 对方能对上自己的账户时，这笔钱就是账户之间挪动。已有对侧真实流水
   /// （例如小荷包自己导出的明细）就直接交给配对成组；没有就补一条镜像腿，
   /// 让小荷包、银行卡等账户的余额同时成立。
@@ -716,8 +720,13 @@ LedgerView derive(
     final mirrorId = own.type == AccountType.savingsPouch
         ? 'pouch:${txn.id}'
         : 'auto:${txn.id}';
+    final groupId = own.type == AccountType.savingsPouch
+        ? 'pouch-group:${txn.id}'
+        : 'auto-group:${txn.id}';
     if (deletedIds.contains(mirrorId)) continue;
     if (txns.any((item) => item.id == mirrorId)) continue;
+    // 用户拒绝过这对自动配对，就不要每次重算再合上。
+    if (rejectedId.contains(txn.id) || rejectedId.contains(mirrorId)) continue;
 
     accounts.putIfAbsent(
       own.accountId,
@@ -731,6 +740,7 @@ LedgerView derive(
       ),
     );
 
+    txns[index] = txns[index].copyWith(groupId: groupId);
     txns.add(
       Txn(
         id: mirrorId,
@@ -747,7 +757,7 @@ LedgerView derive(
         flow: FlowKind.transfer,
         sources: txn.sources,
         platforms: txn.platforms,
-        groupId: null,
+        groupId: groupId,
         rawId: txn.rawId,
         rowIndex: txn.rowIndex,
         layer: PaymentLayer.leg,
@@ -756,16 +766,32 @@ LedgerView derive(
         channel: txn.channel,
       ),
     );
+    mirrorGroups.add(
+      TransferGroup(
+        id: groupId,
+        txnIds: [txn.id, mirrorId],
+        confidence: 1,
+        fromAccountId: txn.direction == Direction.outflow
+            ? txn.accountId
+            : own.accountId,
+        toAccountId: txn.direction == Direction.outflow
+            ? own.accountId
+            : txn.accountId,
+      ),
+    );
   }
 
   /// 配对必须放在补齐小荷包对侧之后：否则「小荷包-转出到余额」的余额侧
   /// 会跟同一时段、同金额的银行卡微信转账配成一对，真正的两侧反而落单。
+  /// 已经成组的镜像腿不再参与配对，避免同一对腿被重复分组。
   final pairing = pairTransfers(
-    txns.where((txn) => !rejectedId.contains(txn.id)).toList(),
+    txns
+        .where((txn) => txn.groupId == null && !rejectedId.contains(txn.id))
+        .toList(),
     config,
   );
 
-  final groups = <TransferGroup>[...pairing.groups];
+  final groups = <TransferGroup>[...mirrorGroups, ...pairing.groups];
   final protectedGroupIds = <String>{};
   final protectedTxnIds = <String>{};
   for (final ids in confirmedGroups) {

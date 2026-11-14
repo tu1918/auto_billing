@@ -268,6 +268,60 @@ void main() {
       expect(mirror.direction, Direction.inflow);
       expect(mirror.counterparty, '工商银行储蓄卡(5590)');
     });
+
+    test('T-05 识别为资金转移的余额充值：补镜像腿并成一组，两端各计一侧', () {
+      final view = derive(
+        fold([
+          raw('rn', CaptureKind.alipayNotify),
+          parsed('rn', [
+            draft(
+              account: '支付宝余额',
+              amount: 500,
+              direction: Direction.inflow,
+              counterparty: '工商银行储蓄卡(5590)',
+              description: '支付宝通知',
+              row: 0,
+              at: t0.add(const Duration(minutes: 1)),
+            ),
+          ]),
+          AccountClaimed(
+            id: 'c1',
+            deviceId: 'dev',
+            recordedAt: t0,
+            accountId: 'acct:工商银行储蓄卡(5590)',
+            name: '工商银行储蓄卡(5590)',
+            type: AccountType.bankCard,
+            openingBalanceCents: 0,
+          ),
+        ]),
+      );
+
+      expect(view.txns, hasLength(2));
+      expect(view.groups, hasLength(1));
+      final group = view.groups.single;
+      expect(group.fromAccountId, 'acct:工商银行储蓄卡(5590)');
+      expect(group.toAccountId, 'acct:支付宝余额');
+
+      final out = view.txns.singleWhere(
+        (item) => item.accountId == 'acct:工商银行储蓄卡(5590)',
+      );
+      final income = view.txns.singleWhere(
+        (item) => item.accountId == 'acct:支付宝余额',
+      );
+      expect(out.direction, Direction.outflow);
+      expect(income.direction, Direction.inflow);
+      expect(out.groupId, group.id);
+      expect(income.groupId, group.id);
+      expect(out.counterparty, '支付宝余额');
+      expect(income.counterparty, '工商银行储蓄卡(5590)');
+      expect(out.statFlow, FlowKind.expense);
+      expect(income.statFlow, FlowKind.income);
+      // 转移不计入账本合计，只改动两个账户的余额。
+      expect(view.expenseCents(t0), 0);
+      expect(view.incomeCents(t0), 0);
+      expect(view.balancesCents['acct:支付宝余额'], 500);
+      expect(view.balancesCents['acct:工商银行储蓄卡(5590)'], -500);
+    });
   });
 
   group('银行卡尾号匹配', () {

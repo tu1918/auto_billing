@@ -20,7 +20,15 @@ final _semanticAmount = RegExp(
 final _payMethod = RegExp(
   r'(?:支付方式|付款方式|支付账户|扣款方式|收款方式)\s*[:：]?\s*([^\s,，。;；]+)',
 );
-final _peer = RegExp(r'(?:收款方|付款方|对方|商户(?!单号))\s*[:：]?\s*([^\s:：,，。;；]+)');
+
+/// 对方字段。长标签放前面，避免「收款方全称」只吃掉「全称」；
+/// 「收款方式」「付款方式」是支付方式标签，不是对方。
+final _peer = RegExp(
+  r'(?:收款方全称|付款方全称|商户全称|商户名称|交易对方|对方名称|'
+  r'收款方(?!式|全称)|付款方(?!式|全称)|收款人|付款人|对方|'
+  r'商户(?!单号|全称|名称))'
+  r'\s*[:：]?\s*([^\s:：,，。;；]+)',
+);
 
 /// 待支付、失败、验证码都不是已经发生的流水。
 const _ignoreWords = [
@@ -164,6 +172,9 @@ CsvParseResult parseNotify(
       : kind == CaptureKind.alipayNotify
       ? (alipayFundingAccountOf(method) ?? fallback)
       : method;
+  // 余额充值通知通常不写对方：入账目标是支付宝余额，付款卡就是转移的另一端。
+  // 补上之后派生层才能补镜像腿并成组，而不是留一条落单的资金转移。
+  final counterparty = peer ?? (balanceRecharge ? (method ?? '') : '');
 
   return CsvParseResult(
     drafts: [
@@ -172,7 +183,7 @@ CsvParseResult parseNotify(
         occurredAt: recordedAt,
         amountCents: amount.abs().cents,
         direction: direction,
-        counterparty: peer ?? '',
+        counterparty: counterparty,
         description: kind == CaptureKind.wechatNotify ? '微信支付通知' : '支付宝通知',
         externalId: null,
         status: TxnStatus.ok,
