@@ -14,4 +14,10 @@ abstract interface class TxnNotifier {
   Future<void> openSettings();
 
   Future<bool> notifyNewTxns(int count);
+
+  /// 微信转账状态变化：对方已收款，或者已确认但还缺出账账户。
+  Future<bool> notifyWechatTransfer({
+    required String title,
+    required String body,
+  });
 }

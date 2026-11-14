@@ -15,4 +15,10 @@ final class UnsupportedTxnNotifier implements TxnNotifier {
 
   @override
   Future<bool> notifyNewTxns(int count) async => false;
+
+  @override
+  Future<bool> notifyWechatTransfer({
+    required String title,
+    required String body,
+  }) async => false;
 }

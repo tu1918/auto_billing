@@ -161,6 +161,11 @@ class MainActivity : FlutterActivity() {
                     val count = call.argument<Int>("count") ?: 0
                     result.success(TxnNotifications.notify(this, count))
                 }
+                "notifyTransfer" -> {
+                    val title = call.argument<String>("title") ?: "微信转账已确认"
+                    val body = call.argument<String>("body") ?: ""
+                    result.success(TxnNotifications.notifyTransfer(this, title, body))
+                }
                 else -> result.notImplemented()
             }
         }

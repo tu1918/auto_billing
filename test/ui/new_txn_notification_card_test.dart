@@ -27,6 +27,12 @@ final class FakeNotifier implements TxnNotifier {
 
   @override
   Future<bool> notifyNewTxns(int count) async => true;
+
+  @override
+  Future<bool> notifyWechatTransfer({
+    required String title,
+    required String body,
+  }) async => true;
 }
 
 Future<void> pumpCard(WidgetTester tester, TxnNotifier notifier) async {

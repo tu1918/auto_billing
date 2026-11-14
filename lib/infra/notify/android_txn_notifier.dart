@@ -35,4 +35,16 @@ final class AndroidTxnNotifier implements TxnNotifier {
     });
     return posted ?? false;
   }
+
+  @override
+  Future<bool> notifyWechatTransfer({
+    required String title,
+    required String body,
+  }) async {
+    final posted = await _channel.invokeMethod<bool>('notifyTransfer', {
+      'title': title,
+      'body': body,
+    });
+    return posted ?? false;
+  }
 }

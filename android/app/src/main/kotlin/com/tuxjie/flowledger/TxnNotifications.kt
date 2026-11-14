@@ -22,6 +22,7 @@ import androidx.core.content.ContextCompat
 object TxnNotifications {
     private const val CHANNEL_ID = "new_txns"
     private const val NOTIFICATION_ID = 2001
+    private const val TRANSFER_NOTIFICATION_ID = 2002
 
     fun status(context: Context): Map<String, Any?> = mapOf(
         "supported" to true,
@@ -62,6 +63,38 @@ object TxnNotifications {
             .build()
         return try {
             NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
+            true
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
+    /** 微信转账状态变化：对方已收款，或已确认但还缺出账账户。 */
+    fun notifyTransfer(context: Context, title: String, body: String): Boolean {
+        if (!granted(context)) return false
+        ensureChannel(context)
+
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pending = PendingIntent.getActivity(
+            context,
+            0,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_ledger)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setContentIntent(pending)
+            .setAutoCancel(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .build()
+        return try {
+            NotificationManagerCompat.from(context).notify(TRANSFER_NOTIFICATION_ID, notification)
             true
         } catch (_: SecurityException) {
             false

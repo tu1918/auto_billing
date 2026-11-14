@@ -120,7 +120,8 @@ class _NewTxnNotificationCardState extends State<NewTxnNotificationCard>
             ),
             const SizedBox(height: 8),
             Text(
-              '识别到新的流水记录时发一条系统通知。只显示条数，不显示金额、商户与账户。',
+              '识别到新的流水记录、或者微信转账被对方收款时发一条系统通知。'
+              '新流水只显示条数；转账提醒带对方与金额，缺出账账户时会写出来。',
               style: theme.textTheme.bodySmall,
             ),
             const SizedBox(height: 4),

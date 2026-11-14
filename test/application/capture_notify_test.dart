@@ -55,23 +55,40 @@ final class RecordingNotifier implements TxnNotifier {
     counts.add(count);
     return true;
   }
+
+  final transfers = <({String title, String body})>[];
+
+  @override
+  Future<bool> notifyWechatTransfer({
+    required String title,
+    required String body,
+  }) async {
+    transfers.add((title: title, body: body));
+    return true;
+  }
 }
 
 /// 每次 drain 都返回同一批事件；重复入库由 raw id 幂等拦住。
 final class FakeWatcher implements BillingWatcher {
-  FakeWatcher({required this.events});
+  FakeWatcher({
+    required this.events,
+    this.source = TxnSource.notify,
+    this.customParser,
+  });
 
   final List<CapturedEvent> events;
   int ackCount = 0;
 
   @override
-  TxnSource get source => TxnSource.notify;
+  final TxnSource source;
+
+  final BillingEventParser? customParser;
 
   @override
   int get parserVersion => notifyParserVersion;
 
   @override
-  BillingEventParser get parser => parseNotifyEvent;
+  BillingEventParser get parser => customParser ?? parseNotifyEvent;
 
   @override
   Future<WatcherStatus> status() async => WatcherStatus(
@@ -202,6 +219,72 @@ void main() {
     expect(report!.newTxns, 1);
     expect(session.view.txns, hasLength(1));
   });
+
+  test('对方收款后发一条转账通知；缺出账账户时明确提示', () async {
+    final session = LedgerSession(
+      store: MemoryStore(),
+      clock: FixedClock(),
+      idGen: SeqIdGen(),
+      deviceId: 'dev',
+    );
+    await session.load();
+    final notifier = RecordingNotifier();
+    final runner = await runnerWith(
+      session,
+      FakeWatcher(
+        source: TxnSource.page,
+        customParser: parsePaymentPageEvent,
+        events: [
+          CapturedEvent(
+            id: 'e-pending',
+            kind: CaptureKind.wechatPage,
+            payload: [
+              '待胡子怡收款',
+              '0.01',
+              '转账时间',
+              '2026年11月14日 22:49:25',
+            ].join('\n'),
+            occurredAt: t0,
+            meta: const {
+              'package': 'com.tencent.mm',
+              'activity':
+                  'com.tencent.mm.plugin.remittance.ui.RemittanceDetailUI',
+            },
+          ),
+          CapturedEvent(
+            id: 'e-confirmed',
+            kind: CaptureKind.wechatPage,
+            payload: [
+              '胡子怡己收款',
+              '0.01',
+              '转账时间',
+              '2026年11月14日 22:49:25',
+              '收款时间',
+              '2026年11月14日 23:11:58',
+            ].join('\n'),
+            occurredAt: t0,
+            meta: const {
+              'package': 'com.tencent.mm',
+              'activity':
+                  'com.tencent.mm.plugin.remittance.ui.RemittanceDetailUI',
+            },
+          ),
+        ],
+      ),
+      notifier,
+    );
+
+    await runner.poll();
+
+    expect(notifier.transfers, hasLength(1));
+    expect(notifier.transfers.single.title, '微信转账已确认');
+    expect(notifier.transfers.single.body, contains('胡子怡 ¥0.01 已收款'));
+    expect(notifier.transfers.single.body, contains('待确定出账账户'));
+
+    // 同一状态再采一次不重复提醒。
+    await runner.poll();
+    expect(notifier.transfers, hasLength(1));
+  });
 }
 
 final class _ThrowingNotifier implements TxnNotifier {
@@ -216,6 +299,14 @@ final class _ThrowingNotifier implements TxnNotifier {
 
   @override
   Future<bool> notifyNewTxns(int count) async {
+    throw StateError('通知渠道不可用');
+  }
+
+  @override
+  Future<bool> notifyWechatTransfer({
+    required String title,
+    required String body,
+  }) async {
     throw StateError('通知渠道不可用');
   }
 }

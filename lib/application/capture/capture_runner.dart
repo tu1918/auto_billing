@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import '../../core/money.dart';
+import '../../domain/model/wechat_transfer.dart';
 import '../../ports/billing_watcher.dart';
 import '../../ports/capture_signals.dart';
 import '../../ports/device_bridge.dart';
@@ -94,6 +96,7 @@ final class CaptureRunner {
     }
     _busy = true;
     try {
+      final confirmedBefore = _confirmedTransferIds();
       final report = await capture();
       if (report.received > 0) {
         diagnostics.log(LogLevel.info, 'capture.runner_polled', {
@@ -106,7 +109,10 @@ final class CaptureRunner {
       if (report.newTxns > 0) {
         await _notify(report.newTxns);
       }
-      if (report.received > 0) _reports.add(report);
+      if (report.received > 0) {
+        await _notifyTransfers(confirmedBefore);
+        _reports.add(report);
+      }
       return report;
     } catch (error, stack) {
       diagnostics.log(LogLevel.error, 'capture.runner_failed', {
@@ -135,6 +141,52 @@ final class CaptureRunner {
     } catch (error, stack) {
       diagnostics.log(LogLevel.error, 'capture.notify_failed', {
         'count': count,
+        'error': '$error',
+        'stack': '$stack',
+      });
+    }
+  }
+
+  Set<String> _confirmedTransferIds() => {
+    for (final transfer in capture.session.view.wechatTransferInbox.transfers)
+      if (transfer.state == WechatTransferEventKind.confirmed)
+        transfer.transferId,
+  };
+
+  /// 微信转账刚变成「对方已收款」时提醒一次；还缺出账账户时明确说出来，
+  /// 否则用户不打开 App 就不知道要不要补账户。
+  Future<void> _notifyTransfers(Set<String> confirmedBefore) async {
+    final notifier = this.notifier;
+    if (notifier == null) return;
+    final fresh = [
+      for (final transfer in capture.session.view.wechatTransferInbox.transfers)
+        if (transfer.state == WechatTransferEventKind.confirmed &&
+            !confirmedBefore.contains(transfer.transferId))
+          transfer,
+    ];
+    if (fresh.isEmpty) return;
+
+    final needAccount = fresh.where((transfer) => transfer.accountMissing).length;
+    final first = fresh.first;
+    final amount = first.amountCents == null
+        ? '金额未识别'
+        : '¥${Money(first.amountCents!)}';
+    final body = StringBuffer('${first.counterparty} $amount 已收款');
+    if (fresh.length > 1) body.write(' 等 ${fresh.length} 笔');
+    if (needAccount > 0) body.write(' · 待确定出账账户');
+    try {
+      final posted = await notifier.notifyWechatTransfer(
+        title: '微信转账已确认',
+        body: body.toString(),
+      );
+      diagnostics.log(LogLevel.info, 'capture.transfer_notified', {
+        'count': fresh.length,
+        'needAccount': needAccount,
+        'posted': posted,
+      });
+    } catch (error, stack) {
+      diagnostics.log(LogLevel.error, 'capture.transfer_notify_failed', {
+        'count': fresh.length,
         'error': '$error',
         'stack': '$stack',
       });
