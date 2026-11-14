@@ -669,11 +669,15 @@ LedgerView derive(
 
     if (status != TxnStatus.refunded) continue;
     final refundId = wechatTransferTxnId(transfer.transferId, refund: true);
+    final refundHint = transfer.refundAccountHint;
+    final refundAccountId = refundHint == null || refundHint.trim().isEmpty
+        ? accountId
+        : ensureTransferAccount(refundHint);
     explicitFlows[refundId] = FlowKind.expense;
     rawTxns.add(
       Txn(
         id: refundId,
-        accountId: accountId,
+        accountId: refundAccountId,
         occurredAt: transfer.occurredAt,
         amountCents: amountCents,
         direction: Direction.inflow,

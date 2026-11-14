@@ -219,4 +219,55 @@ void main() {
     );
     expect(txn.externalId, '2026110923001496371429032916');
   });
+
+  test('RP-07 页面重放不覆盖微信转账 raw 的旧 JSON 结果', () async {
+    final session = await sessionWith([
+      RawCaptured(
+        id: 'raw:transfer',
+        deviceId: 'dev',
+        recordedAt: t0,
+        source: CaptureKind.wechatPage,
+        payload: [
+          '转账给 方晶',
+          '1.00',
+          '待对方收款',
+          '零钱',
+          '转账时间',
+          '2026年11月14日 10:05:21',
+        ].join('\n'),
+        occurredAt: t0,
+        meta: const {
+          'package': 'com.tencent.mm',
+          'activity':
+              'com.tencent.mm.plugin.remittance.ui.RemittanceDetailUI',
+        },
+      ),
+      Parsed(
+        id: 'parsed:transfer',
+        deviceId: 'dev',
+        recordedAt: t0,
+        rawId: 'raw:transfer',
+        parserVersion: 1,
+        drafts: [
+          TxnDraft(
+            accountHint: '零钱',
+            occurredAt: t0,
+            amountCents: 100,
+            direction: Direction.outflow,
+            counterparty: '方晶',
+            description: '微信转账',
+            externalId: null,
+            status: TxnStatus.ok,
+            flowHint: FlowHint.none,
+            rowIndex: 0,
+          ),
+        ],
+        issues: const [],
+      ),
+    ]);
+
+    expect(await replayUseCase(session)(), 0);
+    expect(session.view.txns.single.id, 'txn:raw:transfer:0');
+    expect(session.evidence.parsedByRaw['raw:transfer']!.drafts, hasLength(1));
+  });
 }

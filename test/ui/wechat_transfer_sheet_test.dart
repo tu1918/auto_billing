@@ -12,6 +12,7 @@ WechatTransferView transfer({
   String counterparty = '方晶',
   int? amountCents = 100,
   String? accountHint = '零钱',
+  bool accountInferred = false,
   WechatTransferEventKind state = WechatTransferEventKind.initiated,
 }) => WechatTransferView(
   transferId: id,
@@ -21,15 +22,20 @@ WechatTransferView transfer({
   counterparty: counterparty,
   sourceRawId: id,
   accountHint: accountHint,
+  accountInferred: accountInferred,
 );
 
 WechatTransferNotice notice({
   WechatTransferEventKind kind = WechatTransferEventKind.confirmed,
   List<String> candidates = const ['raw:a', 'raw:b'],
+  String counterparty = '',
+  int? amountCents,
 }) => WechatTransferNotice(
   kind: kind,
   sourceRawId: 'raw:notice',
   recordedAt: t0,
+  counterparty: counterparty,
+  amountCents: amountCents,
   candidateTransferIds: candidates,
 );
 
@@ -86,6 +92,8 @@ void main() {
                   notice: notice(
                     kind: WechatTransferEventKind.refunded,
                     candidates: const ['raw:a', 'raw:b'],
+                    counterparty: '方晶',
+                    amountCents: 100,
                   ),
                   candidates: [
                     transfer(id: 'raw:a', counterparty: '方晶'),
@@ -123,8 +131,9 @@ void main() {
             body: TextButton(
               onPressed: () => showWechatTransferMatchSheet(
                 context,
-                notice: notice(candidates: const []),
-                candidates: const [],
+                notice: notice(candidates: const ['raw:a']),
+                candidates: [transfer(id: 'raw:a', counterparty: '方晶')],
+                available: [transfer(id: 'raw:a', counterparty: '方晶')],
               ),
               child: const Text('打开'),
             ),
@@ -137,6 +146,41 @@ void main() {
 
     expect(find.textContaining('去微信打开对应的转账详情页'), findsOneWidget);
     expect(find.text('方晶'), findsNothing);
+  });
+
+  testWidgets('U-03c 页面事件零候选时可以从待确认转账里手动指定', (tester) async {
+    String? selected;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () async {
+                selected = await showWechatTransferMatchSheet(
+                  context,
+                  notice: notice(
+                    kind: WechatTransferEventKind.refunded,
+                    candidates: const [],
+                    counterparty: '方晶',
+                    amountCents: 100,
+                  ),
+                  candidates: const [],
+                  available: [transfer(id: 'raw:x', counterparty: '张三')],
+                );
+              },
+              child: const Text('打开'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('张三'), findsOneWidget);
+    await tester.tap(find.text('张三'));
+    await tester.pumpAndSettle();
+    expect(selected, 'raw:x');
   });
 
   testWidgets('U-05 独立区块显示三个桶的条数，全空时不显示', (tester) async {
@@ -166,5 +210,39 @@ void main() {
     expect(find.text('待确认 2'), findsOneWidget);
     expect(find.text('对方已收款 1'), findsOneWidget);
     expect(find.text('已退还·过期 1'), findsOneWidget);
+  });
+
+  testWidgets('U-06 推断账户在待确认行里明确标注', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => showWechatTransferInboxSheet(
+                context,
+                inbox: WechatTransferState(
+                  transfers: [transfer(accountInferred: true)],
+                  received: const [],
+                  refunded: const [],
+                  refunds: const [],
+                  intents: const [],
+                ),
+                txnsById: const {},
+                accounts: const [],
+                onAssignAccount: (_) async {},
+                onMatch: (_) async {},
+                onIgnore: (_) async {},
+                onTxnTap: (_) {},
+              ),
+              child: const Text('打开'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('零钱（页面推断）'), findsOneWidget);
   });
 }

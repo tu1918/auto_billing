@@ -21,6 +21,7 @@ final class _Transfer {
   String? accountHint;
   bool accountInferred;
   String? refundTxnId;
+  String? refundAccountHint;
 
   bool get accountMissing => (accountHint ?? '').isEmpty;
 
@@ -35,6 +36,7 @@ final class _Transfer {
     accountInferred: accountInferred,
     originalTxnId: wechatTransferTxnId(transferId),
     refundTxnId: refundTxnId,
+    refundAccountHint: refundAccountHint,
   );
 }
 
@@ -156,13 +158,15 @@ WechatTransferState resolveWechatTransfers(Iterable<Op> decisions) {
   bool isMatched(_Transfer transfer, WechatTransferEventKind kind) =>
       transfer.state == kind;
 
-  void applyTerminal(
-    _Transfer transfer,
-    WechatTransferEventKind kind,
-  ) {
+  void applyTerminal(_Transfer transfer, WechatTransferEvent event) {
+    final kind = event.eventKind;
     transfer.state = kind;
     if (kind == WechatTransferEventKind.refunded ||
         kind == WechatTransferEventKind.expired) {
+      final refundHint = event.accountHint;
+      if (refundHint != null && refundHint.trim().isNotEmpty) {
+        transfer.refundAccountHint = refundHint;
+      }
       transfer.refundTxnId = wechatTransferTxnId(
         transfer.transferId,
         refund: true,
@@ -249,7 +253,7 @@ WechatTransferState resolveWechatTransfers(Iterable<Op> decisions) {
       if (transfer == null) {
         addNotice(event);
       } else if (transfer.state == WechatTransferEventKind.initiated) {
-        applyTerminal(transfer, event.eventKind);
+        applyTerminal(transfer, event);
       } else if (!isMatched(transfer, event.eventKind)) {
         addNotice(event);
       }
@@ -270,7 +274,7 @@ WechatTransferState resolveWechatTransfers(Iterable<Op> decisions) {
           )
           .toList();
       if (candidates.length == 1) {
-        applyTerminal(candidates.single, event.eventKind);
+        applyTerminal(candidates.single, event);
       } else if (candidates.isEmpty) {
         if (!consumedAsDuplicate(event)) addNotice(event);
       } else {
@@ -291,7 +295,7 @@ WechatTransferState resolveWechatTransfers(Iterable<Op> decisions) {
           )
           .toList();
       if (candidates.length == 1) {
-        applyTerminal(candidates.single, event.eventKind);
+        applyTerminal(candidates.single, event);
       } else if (candidates.isEmpty) {
         if (!consumedAsDuplicate(event)) addNotice(event);
       } else {
@@ -324,7 +328,7 @@ WechatTransferState resolveWechatTransfers(Iterable<Op> decisions) {
 
     final transfer = candidates.single;
     if (transfer.state == WechatTransferEventKind.initiated) {
-      applyTerminal(transfer, event.eventKind);
+      applyTerminal(transfer, event);
       consumeOlderNotice(transfer, event);
     } else if (!isMatched(transfer, event.eventKind)) {
       addNotice(event);

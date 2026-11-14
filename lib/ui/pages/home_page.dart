@@ -16,6 +16,7 @@ import '../../application/usecases/merge_txns.dart';
 import '../../application/usecases/page_extensions.dart';
 import '../../application/usecases/wechat_transfers.dart';
 import '../../domain/model/ledger_view.dart';
+import '../../domain/model/wechat_transfer.dart';
 import '../../ports/device_bridge.dart';
 import '../../ports/txn_notifier.dart';
 import '../theme/ledger_theme.dart';
@@ -325,6 +326,11 @@ class _HomePageState extends State<HomePage>
           context,
           notice: notice,
           candidates: candidates,
+          available: [
+            for (final transfer in inbox.transfers)
+              if (transfer.state == WechatTransferEventKind.initiated)
+                transfer,
+          ],
         );
         if (transferId == null || !mounted) return;
         await MatchWechatTransferUseCase(session: widget.session)(

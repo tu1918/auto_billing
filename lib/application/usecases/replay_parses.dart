@@ -27,6 +27,9 @@ final class ReplayParsedUseCase {
   Future<int> call() async {
     final stale = <({RawCaptured raw, ReplaySpec spec})>[];
     for (final raw in session.evidence.raws.values) {
+      // 微信转账 raw 由状态机与显式重放用例负责；页面重放会把它写成
+      // 0 drafts，覆盖旧 JSON 转出 draft，让历史支出凭空消失。
+      if (_wechatTransferRaw(raw)) continue;
       final spec = parsers[sourceOf(raw.source)];
       if (spec == null) continue;
       final parsed = session.evidence.parsedByRaw[raw.id];
@@ -56,6 +59,11 @@ final class ReplayParsedUseCase {
 
     return stale.length;
   }
+
+  bool _wechatTransferRaw(RawCaptured raw) =>
+      raw.source == CaptureKind.wechatPage &&
+      raw.meta['package'] == 'com.tencent.mm' &&
+      (raw.meta['activity'] ?? '').contains('.remittance.');
 
   CsvParseResult _parse(ReplaySpec spec, RawCaptured raw) {
     try {

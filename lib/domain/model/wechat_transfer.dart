@@ -30,6 +30,7 @@ final class WechatTransferView {
     this.accountInferred = false,
     this.originalTxnId,
     this.refundTxnId,
+    this.refundAccountHint,
   });
 
   final String transferId;
@@ -46,6 +47,9 @@ final class WechatTransferView {
   /// 已生成的原支出与反向流入；账户或金额缺省时可能还没有对应流水。
   final String? originalTxnId;
   final String? refundTxnId;
+
+  /// 退还页写明的到账账户（「退还至 / 到账账户」）；为空时按原路退回。
+  final String? refundAccountHint;
 
   bool get accountMissing => (accountHint ?? '').isEmpty;
   bool get amountMissing => amountCents == null;

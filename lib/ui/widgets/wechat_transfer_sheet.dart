@@ -144,7 +144,7 @@ Future<void> showWechatTransferInboxSheet(
                   subtitle: Text(
                     '${_dateTimeText(transfer.occurredAt)}'
                     ' · ${_stateLabel(transfer.state)}'
-                    ' · ${transfer.accountMissing ? '未确认出账账户' : transfer.accountHint}',
+                    ' · ${transfer.accountMissing ? '未确认出账账户' : transfer.accountInferred ? '${transfer.accountHint}（页面推断）' : transfer.accountHint}',
                   ),
                   onTap: () async {
                     Navigator.of(context).pop();
@@ -333,7 +333,15 @@ Future<String?> showWechatTransferMatchSheet(
   BuildContext context, {
   required WechatTransferNotice notice,
   required List<WechatTransferView> candidates,
+  List<WechatTransferView> available = const [],
 }) {
+  final noIdentity =
+      notice.counterparty.trim().isEmpty && notice.amountCents == null;
+  final options = noIdentity
+      ? const <WechatTransferView>[]
+      : candidates.isNotEmpty
+      ? candidates
+      : available;
   return showModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,
@@ -347,10 +355,16 @@ Future<String?> showWechatTransferMatchSheet(
           children: [
             Text('匹配转账', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 8),
-            if (candidates.isEmpty)
-              const Text('去微信打开对应的转账详情页，按转账时间匹配；也可以先忽略这条通知。')
-            else
-              for (final candidate in candidates)
+            if (options.isEmpty)
+              Text(
+                noIdentity
+                    ? '去微信打开对应的转账详情页，按转账时间匹配；也可以先忽略这条通知。'
+                    : '没有可选的待确认转账；去微信打开对应的转账详情页，或先忽略。',
+              )
+            else ...[
+              if (candidates.isEmpty)
+                const Text('这条终态事件没有自动候选，从待确认转账里手动选择：'),
+              for (final candidate in options)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text(candidate.counterparty),
@@ -362,6 +376,7 @@ Future<String?> showWechatTransferMatchSheet(
                   onTap: () =>
                       Navigator.of(context).pop(candidate.transferId),
                 ),
+            ],
             const SizedBox(height: 8),
             Align(
               alignment: Alignment.centerRight,

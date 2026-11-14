@@ -57,6 +57,10 @@ String normalizeWechatOcr(String text) => text
     .replaceAll('\u00a0', ' ')
     .replaceAll('你己收款', '你已收款')
     .replaceAll('己收款', '已收款')
+    .replaceAll('己退还', '已退还')
+    .replaceAll('己退回', '已退回')
+    .replaceAll('己过期', '已过期')
+    .replaceAll('己存入零钱', '已存入零钱')
     .replaceAll('资全', '资金')
     .replaceAll('資', '资')
     .replaceAll('餘', '余');
@@ -70,6 +74,9 @@ const _incomingConfirmedWords = ['已收款', '收款时间', '已存入零钱']
 
 const _timeLabelWords = ['转账时间', '创建时间'];
 const _outgoingWords = ['转账给'];
+
+/// 详情页入口只在单笔详情出现；状态词漏读时用它兜底成 skip，而不是发起页。
+const _terminalPageWords = ['账单详情', '交易详情', '转账详情'];
 
 final _dateTime = RegExp(
   r'(\d{4})\s*[-/年.]\s*(\d{1,2})\s*[-/月.]\s*(\d{1,2})\s*日?'
@@ -255,6 +262,11 @@ WechatTransferPageResult parseWechatTransferPage(
   }
 
   if (transferTime != null) {
+    // 没有命中任何状态词、却已经是账单详情页：不能凭「有转账时间」就
+    // 当成发起页，否则漏读的「已退还 / 已过期」会变成新的待确认支出。
+    if (_terminalPageWords.any(text.contains)) {
+      return const WechatTransferSkip();
+    }
     return WechatTransferObserve(
       _observation(
         kind: WechatTransferEventKind.initiated,

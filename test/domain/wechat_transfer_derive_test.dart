@@ -44,14 +44,17 @@ WechatTransferEvent initiatedEvent({
 WechatTransferEvent refundEvent({
   String rawId = 'raw:refund',
   String counterparty = '方晶',
+  String? account,
+  int? amount,
 }) => WechatTransferEvent(
   id: 'op:$rawId',
   deviceId: 'dev',
   recordedAt: t0.add(const Duration(minutes: 60)),
   eventKind: WechatTransferEventKind.refunded,
   direction: WechatTransferDirection.outgoing,
-  amountCents: null,
+  amountCents: amount,
   counterparty: counterparty,
+  accountHint: account,
   occurredAt: t0,
   sourceRawId: rawId,
   parserVersion: 1,
@@ -223,5 +226,21 @@ void main() {
     ]);
     expect(view.txns.where((t) => t.direction == Direction.inflow), hasLength(1));
     expect(view.wechatTransferInbox.refunded, isEmpty);
+  });
+
+  test('D-09 退还页写明的到账账户用于退款腿，原支出仍按出账账户', () {
+    final view = viewOf([
+      ...claimedCash(),
+      initiatedEvent(amount: 100),
+      refundEvent(amount: 100, account: '招商银行储蓄卡'),
+    ]);
+    final original = view.txns.firstWhere(
+      (txn) => txn.direction == Direction.outflow,
+    );
+    final refund = view.txns.firstWhere(
+      (txn) => txn.direction == Direction.inflow,
+    );
+    expect(original.accountId, 'acct:零钱');
+    expect(refund.accountId, 'acct:招商银行储蓄卡');
   });
 }

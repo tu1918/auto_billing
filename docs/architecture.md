@@ -362,7 +362,7 @@ test/
 - 三个来源共用同一套入库与出错策略，区别只在来源、队列与解析器；队列与 ack 是按来源分开的，来源之间没有优先级。
 - 采集可关闭。关闭后账本仍可用，只是校准频率变高。
 - **OCR 只作为空树页的替补通道。** 覆盖面限于注入侧登记的 Activity（微信转账、红包），不扩散到 `LauncherUI`、公众号、网页页；识别结果仍是纯文本行，解析链路与无障碍文本完全相同。OCR 会误字（实测「已收款」读成「你己收款」、「余额」读成「余額」），所以微信转账页面不再由适配文件决定状态，而是先走 `parseWechatTransferPage` 的状态机分支（见下一条）；未重放的历史 raw 仍可回退 `wechat_transfer_out.json`，昵称用受限的行正则提取。未领取的「待你收款」页没有 `收款时间` 行，由状态机直接跳过，不会被误记成收入。
-- **微信转账走独立状态机。** `com.tencent.mm` 且 Activity 含 `.remittance.` 的页面先经过 `parseWechatTransferPage`：出账/终态页产出 `WechatTransferEvent` 证据（状态、转账时间、金额、账户、对方），退还/过期/待收款等对方转入页返回 skip 并写 0 drafts 的 `Parsed`，已确认的对方转入才交给 `wechat_transfer_in.json`。微信转账终态通知先经过 `parseWechatTransferNotify`，只产出 `confirmed / refunded / expired` 观察，不生成流水。三个桶（待确认、对方已收款、已退还/过期）与退款反向腿由派生层 `resolveWechatTransfers` 实时计算，不新增转账相关 `PendingKind`；匹配不唯一时留在桶里等用户指认或忽略。显式重放历史转账只在设置页手动触发。
+- **微信转账走独立状态机。** `com.tencent.mm` 且 Activity 含 `.remittance.` 的页面先经过 `parseWechatTransferPage`：出账/终态页产出 `WechatTransferEvent` 证据（状态、转账时间、金额、账户、对方），退还/过期/待收款等对方转入页返回 skip 并写 0 drafts 的 `Parsed`，已确认的对方转入才交给 `wechat_transfer_in.json`。微信转账终态通知先经过 `parseWechatTransferNotify`，只产出 `confirmed / refunded / expired` 观察，不生成流水。三个桶（待确认、对方已收款、已退还/过期）与退款反向腿由派生层 `resolveWechatTransfers` 实时计算，不新增转账相关 `PendingKind`；匹配不唯一时留在桶里等用户指认或忽略。显式重放历史转账只在设置页手动触发；按适配版本自动重放旧 Parsed 时会跳过微信转账 raw，避免把历史转出覆盖成 0 drafts。状态词漏读且页面已是账单详情时按 skip 处理，不凭「有转账时间」冒充发起页。
 
 ## 10. 隐私与原文保留
 

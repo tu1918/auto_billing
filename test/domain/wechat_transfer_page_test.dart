@@ -152,4 +152,48 @@ void main() {
       isA<WechatTransferSkip>(),
     );
   });
+
+  test('W-08 「己退还 / 己过期」OCR 误字也识别为终态', () {
+    final refunded = parseWechatTransferPage(
+      page(const [
+        '转账给 方晶',
+        '1.00',
+        '己退还',
+        '零钱',
+        '转账时间',
+        '2026年11月14日 10:05:21',
+      ]),
+      recordedAt: t0,
+    ) as WechatTransferObserve;
+    expect(refunded.observation.kind, WechatTransferEventKind.refunded);
+    final expired = parseWechatTransferPage(
+      page(const [
+        '转账给 方晶',
+        '1.00',
+        '己过期',
+        '零钱',
+        '转账时间',
+        '2026年11月14日 10:05:21',
+      ]),
+      recordedAt: t0,
+    ) as WechatTransferObserve;
+    expect(expired.observation.kind, WechatTransferEventKind.expired);
+  });
+
+  test('W-09 有账单详情但没有状态词 → skip，不冒充发起页', () {
+    expect(
+      parseWechatTransferPage(
+        page(const [
+          '转账给 方晶',
+          '1.00',
+          '零钱',
+          '转账时间',
+          '2026年11月14日 10:05:21',
+          '账单详情',
+        ]),
+        recordedAt: t0,
+      ),
+      isA<WechatTransferSkip>(),
+    );
+  });
 }
