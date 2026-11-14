@@ -9,7 +9,7 @@
 ```
 无障碍事件
   → 包名是否已配置（PageGateWords，来自 page_rules.dart）
-  → 读取该窗口的可见文字（PageProbe，最多 400 节点 / 16000 字）
+  → 读取该窗口的可见文字（PageProbe，最多 600 节点 / 16000 字；单节点子数上限 160）
       + 不可见节点文字（最多 8000 字，只用于补订单号/时间）
   → 粗筛 PageGate：输入控件、截断、历史页、Activity、提示词、数字
       + 详情页：仅在最近 5 分钟有结果页时放行，作为补充证据
@@ -135,6 +135,7 @@
 | `counterparty.maskedLine` | 否 | 允许把单独一行的打码账号（`t*********5`）当对方。 |
 | `counterparty.merchantBeforeMethodLabel` | 否 | 收银台结果页：商户名在「付款方式」上一行。 |
 | `counterparty.merchantBeforeDateTime` | 否 | 账单详情摘要块：商户名在时间行上一行。 |
+| `counterparty.merchantBeforeAmount` | 否 | 账单详情：商户名在单独一行的金额上一行（抖音账单详情）。 |
 | `description.labels` | 否 | 商品说明、转账备注等说明字段。 |
 | `description.merchantFallback` | 否 | 没有说明时用商户名，默认 `true`。 |
 | `description.fallback` | 否 | 最终兜底文案；内置文件写「支付宝页面」。 |
@@ -149,6 +150,7 @@
 固定优先级：**成功词同行 > 标签金额 > 成功词邻行 > 全页**。任一档出现两个不同金额就报「金额不唯一」，不猜。
 
 - 只认带货币符号或「元」的金额；标签值紧邻的数字也算。
+- 单独一行的金额可以带正负号，`-19.88` 与 `+19.88` 都按 19.88 取；方向仍由 `direction` 决定。
 - `-￥0.08`、优惠行、原价行不进入实付。
 - 无障碍把 `¥` 和数字拆成两行时会先拼回去。
 
@@ -171,11 +173,13 @@
 3. 再按 `match` 条件筛；`anyLineContains` 是「至少一个」，`noLineContains` 是「一个都不能有」。
 4. 命中多份时取 `priority` 最大的；前两名优先级相同则整页报「页面匹配到多个扩展」，不记账。
 
+没写适配的平台先在 `page_rules.dart` 里整包放行（`allowAnyActivity: true`）：只靠传输层的「提示词 + 数字」粗筛收集样本，拿到支付页 Activity 或适配文件后再收窄。常见消费平台（美团、京东、淘宝、拼多多、小红书、饿了么、携程、12306、B 站等）目前处于这个阶段。
+
 加载期还会做一次冲突检查：**匹配条件完全相同**的多份扩展，只有在优先级也相同时才整组停用并报错；有明确更高优先级时按高优先级那份解析，导入文件因此可以覆盖内置规则。`id` 与内置文件重复会被拒绝（内置先加载），覆盖请换一个 id。
 
 ## 5. 导入与真机验证
 
-1. **抓样本**。真机打开该页面，点「设置 → 采集状态卡 → 导出诊断」；或在终端看 `adb logcat -s FlowLedger`（Kotlin 采集日志）与 `capture.log`。
+1. **抓样本**。真机打开该页面，点「设置 → 采集状态卡 → 导出诊断 / 分享诊断」；或在终端看 `adb logcat -s FlowLedger`（Kotlin 采集日志）与 `capture.log`。导出的 JSON 里有 `logs`、`captureLogs` 和 `pageSamples`：`pageSamples` 是传输层拒绝、但形态像单笔账单的页面，每条带 `at`、`package`、`app`、`activity`、`reason` 与 `lines`，用户直接发这份文件即可。「分享诊断」走系统分享面板，可以直接发微信或邮件。
 2. **记下三样东西**：`package`、`activity`、页面文字（按无障碍节点顺序，一行一个节点）。注意节点顺序不等于视觉顺序，`¥` 和数字可能被拆成两行。
 3. **判断卡在哪一层**：
    - `capture.page_rejected` 的 `reason` 说明传输层拒绝原因（见第 8 节）；
@@ -194,6 +198,7 @@
 - 字符串 ≤ 64 字（`name` 等 ≤ 128），数组 ≤ 64 项。
 - 文件里**没有正则、没有脚本、没有网络与文件路径**；解释器只做字面量、行首、金额与标签匹配。
 - 导入只读用户选中的文件，复制到应用私有目录，不改系统原文件。
+- 未识别页面样本只写本机 `diagnostics/page_samples.jsonl`：最多 20 条，仅收录带金额、支付词、单笔账单特征且不含隐私词的页面；不联网、不自动上传，只有用户主动导出诊断时才随文件带走。
 - 非 Android 平台没有导入入口（`DeviceBridge.pickJsonFile` 返回 `null`）。
 - 扩展不能绕过隐私词与 Activity 黑名单；传输层仍然先拒密码页、首页、聊天页。
 
@@ -215,9 +220,9 @@
 | `reason=unsupported_package` | 包名没登记 | 在 `page_rules.dart` 加 `PageSource` |
 | `reason=history_activity` | Activity 命中历史页正则 | 正常排除；若误判，收窄正则 |
 | `reason=not_result_activity` | 被 `blockedActivityHints` 排除，或不在 hints 里 | 调 Activity 规则 |
-| `reason=no_success_word` | 传输层提示词未登记 | 加进 `pagePrompts` |
+| `reason=no_success_word` | 传输层提示词未登记 | 页面会进 `pageSamples`；加进 `pagePrompts`，或给该页写适配文件 |
 | `reason=no_currency` | 整页没有一个数字 | 页面不含金额，通常无需处理 |
-| `reason=editable` / `truncated` | 密码/输入页，或节点超预算 | 正常；节点超预算可检查页面是否嵌套过深 |
+| `reason=editable` / `truncated` | 密码/输入页，或节点超预算（日志里的 `truncatedBy` 指出是 nodes / depth / children / chars） | 列表页正常；单笔支付页被截断就调预算或收窄读取窗口 |
 | `capture.event` 有 payload，但 `drafts=0` | Dart 拒绝 | 看该事件 `issues`：金额不唯一、拒绝词、没有成功提示、Activity 不符合 |
 | 设置页报「出现未知字段」 | JSON 里有 schema 不认识的键 | 删掉未知键，或升级解释器后再用 |
 | 设置页报「匹配条件重复，已停用」 | 两份文件匹配条件相同且优先级也相同 | 调 `priority` 或收窄 `match` |
@@ -245,3 +250,4 @@
 | `alipay_withdraw.json` | 支付宝提现页 | 「提现到」的银行当对方；标为资金转移 |
 | `alipay_cashier.json` | 收银台支付成功页 | 成功词同行取实付；商户在付款方式上一行；立减/原价不计 |
 | `alipay_bill_detail.json` | 支付宝账单详情页 | 收款方全称、商品说明、付款方式；提现/余额充值算资金转移 |
+| `douyin_bill_detail.json` | 抖音账单详情页（`BulletContainerActivity`） | 带符号大金额取实付；商户在金额上一行；「商品订单」下一行当说明；交易单号当外部单号 |
