@@ -79,6 +79,40 @@ void main() {
     expect(selected, '零钱通');
   });
 
+  testWidgets('U-02b 账户很多时选择面板可滚动，不撑破底部', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => showWechatTransferAccountSheet(
+                context,
+                transfer: transfer(accountHint: null),
+                accounts: [
+                  for (var i = 0; i < 16; i++)
+                    Account(
+                      id: 'acct:$i',
+                      displayName: '账户$i',
+                      type: AccountType.investment,
+                      claimed: true,
+                      openingBalanceCents: 0,
+                      countsAsAsset: true,
+                    ),
+                ],
+              ),
+              child: const Text('打开'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('选择出账账户'), findsOneWidget);
+  });
+
   testWidgets('U-03 匹配面板：页面同秒多笔列候选', (tester) async {
     String? selected;
     await tester.pumpWidget(
@@ -181,6 +215,34 @@ void main() {
     await tester.tap(find.text('张三'));
     await tester.pumpAndSettle();
     expect(selected, 'raw:x');
+  });
+
+  testWidgets('U-03d 候选很多时匹配面板可滚动，不撑破底部', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => showWechatTransferMatchSheet(
+                context,
+                notice: notice(candidates: const [], counterparty: '方晶'),
+                candidates: const [],
+                available: [
+                  for (var i = 0; i < 16; i++)
+                    transfer(id: 'raw:x$i', counterparty: '账户$i'),
+                ],
+              ),
+              child: const Text('打开'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('匹配转账'), findsOneWidget);
   });
 
   testWidgets('U-05 独立区块显示三个桶的条数，全空时不显示', (tester) async {

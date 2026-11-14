@@ -274,57 +274,64 @@ Future<String?> showWechatTransferAccountSheet(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (context) => SafeArea(
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          16,
-          0,
-          16,
-          16 + MediaQuery.viewInsetsOf(context).bottom,
+    builder: (context) {
+      final insets = MediaQuery.viewInsetsOf(context);
+      return Padding(
+        padding: EdgeInsets.only(bottom: insets.bottom),
+        child: SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight:
+                  (MediaQuery.sizeOf(context).height - insets.bottom) * 0.85,
+            ),
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              children: [
+                Text(
+                  '选择出账账户',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '${transfer.counterparty} · ${_amountText(transfer.amountCents)}'
+                  ' · ${_dateTimeText(transfer.occurredAt)}',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 8),
+                for (final option in options)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    title: Text(option),
+                    onTap: () => Navigator.of(context).pop(option),
+                  ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: controller,
+                  decoration: const InputDecoration(
+                    labelText: '其他账户',
+                    hintText: '例如 工商银行储蓄卡(5590)',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: FilledButton(
+                    onPressed: () {
+                      final value = controller.text.trim();
+                      if (value.isEmpty) return;
+                      Navigator.of(context).pop(value);
+                    },
+                    child: const Text('确定'),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('选择出账账户', style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 4),
-            Text(
-              '${transfer.counterparty} · ${_amountText(transfer.amountCents)}'
-              ' · ${_dateTimeText(transfer.occurredAt)}',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-            const SizedBox(height: 8),
-            for (final option in options)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                dense: true,
-                title: Text(option),
-                onTap: () => Navigator.of(context).pop(option),
-              ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: controller,
-              decoration: const InputDecoration(
-                labelText: '其他账户',
-                hintText: '例如 工商银行储蓄卡(5590)',
-              ),
-            ),
-            const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerRight,
-              child: FilledButton(
-                onPressed: () {
-                  final value = controller.text.trim();
-                  if (value.isEmpty) return;
-                  Navigator.of(context).pop(value);
-                },
-                child: const Text('确定'),
-              ),
-            ),
-          ],
-        ),
-      ),
-    ),
+      );
+    },
   );
 }
 
@@ -347,11 +354,13 @@ Future<String?> showWechatTransferMatchSheet(
     isScrollControlled: true,
     showDragHandle: true,
     builder: (context) => SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+        ),
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
           children: [
             Text('匹配转账', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 8),
