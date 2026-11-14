@@ -184,13 +184,13 @@ abstract interface class LedgerQueries {
 - 只做三件事：接收系统事件、把原始字节写进自己的持久表、返回结果。
 - **不做语义判断**：不认识「收入」「转账」，不决定账户与收支方向；语义解析全在 Domain。
 - **允许传输层过滤**，只回答「这条事件值不值得入队」，规则按来源各写一套：
-  - 通知：只放行微信（`com.tencent.mm`）与支付宝（`com.eg.android.AlipayGphone`）里带金额和支付关键词的通知。其他通知只记包名与长度，不保存正文。
+  - 通知：只放行微信（`com.tencent.mm`）与支付宝（`com.eg.android.AlipayGphone`）里带金额和支付关键词的通知。其他通知只记长度与脱敏预览（数字串替换成 `#`，标题只记长度），不保存正文；预览是为了判断某种通知值不值得补规则。
   - 短信：只放行看起来像银行通知的短信；其他短信只记脱敏发送方与长度，不保存正文。
   - 支付页面：见下。
 - **页面采集的传输层过滤**（`PageGate`）。Kotlin 可以按下列条件粗筛页面，但**不判断这笔是收入、支出还是转账，也不判断账户**——那是 Dart 的 `parsePaymentPage` 的事：
-  - 规则不写在 Kotlin：包名、Activity 白名单/黑名单、提示词、隐私词都来自 Dart 的 `lib/domain/parser/page_rules.dart`，App 启动时通过 `flowledger/capture` 注入并落盘；粗筛只读注入结果，不再维护第二份词表。
-  - 包名由 `pageSources` 配置：每个来源给 Activity 精确名或子串提示，配了阻塞片段的先排除（微信结果页白名单；支付宝首页、消息、聊天）。新增来源只需登记 package 与规则。
-  - Activity 命中 `detail` / `orderinfo` / `billhistory` / `transactionrecord` 的历史页默认拒绝；只有紧跟在一个已接受的结果页之后（5 分钟内、同一来源），才作为**补充证据**放行：页面必须露出订单号，或同时露出时间与付款方式，且不能是「全部账单」列表页。补充证据只补字段，不单独生成流水。
+  - 规则不写在 Kotlin：包名、Activity 白名单/黑名单、提示词、隐私词来自 Dart；内置来源在 `lib/domain/parser/page_rules.dart`，已启用页面适配文件声明的包名、Activity 与成功词也一并合并进来，App 启动时通过 `flowledger/capture` 注入并落盘，导入文件后重新注入。粗筛只读注入结果，不再维护第二份词表。
+  - 包名由内置 `pageSources` 或适配文件配置：每个来源给 Activity 精确名或子串提示，配了阻塞片段的先排除（微信结果页白名单；支付宝首页、消息、聊天）。新增来源可以登记 package 与规则，也可以直接导入一份适配文件。
+  - Activity 命中 `detail` / `orderinfo` / `billhistory` / `transactionrecord` 的历史页默认拒绝；适配文件在 `activityContains` 里点名的 Activity 例外。其余详情页只有紧跟在一个已接受的结果页之后（5 分钟内、同一来源），才作为**补充证据**放行：页面必须露出订单号，或同时露出时间与付款方式，且不能是「全部账单」列表页。补充证据只补字段，不单独生成流水。
   - 同一窗口的内容变化归到一次页面停留（visit）：页面文字不变不进队；订单号、时间、付款方式等字段真的多出来时（例如用户点了「展开」），再入队一次带 `enrichment=true` 的补充事件。详情页也借用最近一次停留的 `visitId`。
   - 不可见节点（折叠、被遮挡、滚动区外）的文字单独放进 `hidden`，只用于补订单号与时间，不参与金额、方向、对方判断；密码、验证码行在 Kotlin 侧就被剔除。
   - 必须同时有提示词（`支付成功`、`已支付`、`充值成功` 等，与 Dart 同一份）与至少一个数字才入队；密码、验证码页不采正文。业务性的「支付失败」「待支付」不在这里判断，留给 Dart。
@@ -351,7 +351,8 @@ test/
 - **端口是拉取加确认，不是内存流。** `NotificationListenerService` 跑在 App 进程里，Flutter engine 可能没起来；流里的事件一死就没。Kotlin 侧只负责落自己的持久表，Dart 拉取、落 op、确认。进程被杀是安全路径，不是边缘情况。
 - **落盘成功后再唤醒，不监听文件。** 事件写完临时文件并 rename 到 `pending/` 后，`CaptureStore` 通过进程内 `CaptureQueueListener` 发出信号，`EventChannel('flowledger/capture_events')` 把它交给 Dart；`CaptureRunner` 去抖 150ms 后立即 drain，不再等 20 秒。信号不带正文；没有 Dart 订阅方（engine 未起来）时只落盘不发信号，20 秒定时器与回到前台时的 `poll()` 负责补齐。
 - **每个来源独立队列、独立 ack、独立状态。** 通知（`notify`）、短信（`sms`）、支付页面（`page`）各一个 `BillingWatcher`，Kotlin 侧按来源分目录（`capture/notify/`、`capture/sms/`、`capture/page/`）。事件一条一个文件，落在 `pending/`；写盘先写同目录临时文件再 rename，drain 只读完整文件。ack 把本轮 drain 到的文件移到 `processed/`（每来源保留最近 200 条供本机排障），drain 之后新写入的文件不受影响；旧版 `pending.jsonl` / `draining.jsonl` 会在 drain 或查状态时自动迁移，未 ack 的事件继续作为待处理。一个来源 drain 抛错只影响它自己：其他来源照常入库，失败来源不 ack、下一轮重试。
-- **页面采集只读节点文本。** 无障碍事件把页面上的可见文字按行拼成 payload，meta 带 `package`、`activity`、`windowId`、`orderId`、`truncated`、`hidden`、`visitId`、`pageKind`、`enrichment`。不截图、不做 OCR、不读输入框内容（页面上有可编辑控件就直接拒绝）。成功页只停留几秒，所以结果页出现与内容变化都读整页，读不到成功词再短时间重试几次。
+- **页面采集只读节点文本。** 无障碍事件把页面上的可见文字按行拼成 payload，meta 带 `package`、`activity`、`windowId`、`orderId`、`truncated`、`hidden`、`visitId`、`pageKind`、`enrichment`。不保存截图、不做 OCR、不读输入框内容（页面上有可编辑控件就直接拒绝）。成功页只停留几秒，所以结果页出现与内容变化都读整页，读不到成功词再短时间重试几次。
+- **空树页只做可行性探针。** 节点数 ≤ 1 的页面（微信 `RemittanceDetailUI`、`LauncherUI`、公众号与网页页）文字根本没有进无障碍树；拒绝时用 `AccessibilityService.takeScreenshotOfWindow` 试截一次，只记 `capture.screen_probe` 的成功与否、尺寸或错误码（含 `secure_window`），图片当场释放、不落盘。用来判断这类页面值不值得上 OCR，不参与入账。
 - **页面补充证据不生成流水。** `enrichment=true` 的 Parsed 产出 `enrichmentOnly` 草稿，派生时按 `visitId`、同单号或「金额 + 方向 + 渠道 + 10 分钟窗」找唯一目标，只补订单号、显式时间、更具体的账户/对方/说明；找不到或有歧义就不动。展开后的同一页、从结果页点进的详情页都走这条路。
 - **一轮结束按来源记数。** `CaptureReport.perSource` 给出每个来源本轮 drain 到的事件数（没事件的来源也在，值为 0，用来区分「这个来源没跑」和「跑了但没有事件」）；`capture.watcher_drained` 按来源记 `received` / `stored` / `skipped`。
 - **新增流水提醒。** `CaptureReport.newTxns` 用本轮前后的派生视图差集判断，只有真的多出流水才发一条系统通知；已经入过账、合并进已有流水的事件不提醒。通知只报条数，不带金额、商户与账户，锁屏按 PRIVATE 隐藏正文。Android 13+ 需要 `POST_NOTIFICATIONS`，设置页提供开启与系统设置入口；手动导入与手动补记属前台操作，不提醒。
@@ -360,7 +361,7 @@ test/
 - 原始文本原样保存（含空格、引号），因为解析器会升级，而通知不会再发一次；但受 §10 的保留策略约束。
 - 三个来源共用同一套入库与出错策略，区别只在来源、队列与解析器；队列与 ack 是按来源分开的，来源之间没有优先级。
 - 采集可关闭。关闭后账本仍可用，只是校准频率变高。
-- **本里程碑不做页面的截图与 OCR。** 页面路径只消费无障碍节点文本；截图 + 设备端 OCR 需要新增 `OcrEngine` 端口、图片落盘与单独的隐私评审，不在这一版范围内。
+- **本里程碑不做页面的截图与 OCR。** 页面路径只消费无障碍节点文本；截图 + 设备端 OCR 需要新增 `OcrEngine` 端口、图片落盘与单独的隐私评审，不在这一版范围内。空树页能否被截只有在 `capture.screen_probe` 里确认过之后才值得立项。
 
 ## 10. 隐私与原文保留
 

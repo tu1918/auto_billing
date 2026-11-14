@@ -13,6 +13,7 @@
 
 - **文本路径已完成**：无障碍服务只读节点文本；`PageGate` 做包名 / Activity / 成功词 / 货币证据 / 密码控件粗筛；`parsePaymentPage` 解析商户、金额、时间、订单号与方向；`page` 来源与通知、短信并列，独立队列与 ack；保活卡覆盖无障碍、电池优化、自启动、最近任务锁定；流水来源显示「支付页面记账」。
 - **截图 + OCR 未做**：只在节点文本缺商户 / 时间 / 订单号时才需要；截图前必须先过成功状态检查，并新增 `OcrEngine` 端口、图片落盘与单独的隐私与包体评审。
+- 2026-11-14 复测：微信 `RemittanceDetailUI`（转账/收款详情）节点数恒为 1，`uiautomator dump` 也只返回一个 `bounds=[0,0][0,0]` 的根节点——文字完全没进无障碍树，规则与适配文件都无从下手。已加 `capture.screen_probe`：空树页用 `takeScreenshotOfWindow` 试截，只记结果码，不落盘。下一步按结果分流：可截 → 无障碍截图 + 本地 OCR 复用 `PageSnapshot.lines` 契约；`secure_window` → OCR 也不可行，只剩通知 / 账单 / 手输。
 - 已完成：页面事件已接入支付路径模型（页面按支付层入库，与订单、资金腿拼路径）。
 - 待办：微信成功页空树兼容入口（先在本机做 A/B 验证，不要把 `SelectToSpeakService` 类名技巧带进正式包）；iQOO / Android 16 实机验收清单尚未执行。
 
@@ -92,5 +93,5 @@
   - 设置页的停用 / 删除 / 查看原文入口；目前只能导入，删除要去私有目录。
   - 非 Android 平台的导入通道（桌面端目前返回不支持）。
   - 「未知页面」提示：命中通用解析且近期反复出现时提示用户补适配文件。
-  - 匹配条件的变化还没有走 Kotlin 注入通道；新包名仍需在 `page_rules.dart` 登记后传输层才会收页。
+  - 2026-11-14：适配文件已接入 Kotlin 注入通道——文件声明的 `package`、`activityContains` 与 `successWords` 会并入传输层放行规则；导入后立即重新注入，新包名/新 Activity 不必再改 `page_rules.dart`。点名的 Activity 还可绕过历史页正则；隐私词与 `blockedActivityHints` 仍不可绕过。
 
