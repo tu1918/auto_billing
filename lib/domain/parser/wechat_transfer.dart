@@ -1,0 +1,279 @@
+import '../../core/money.dart';
+import '../model/page_text.dart';
+import '../model/wechat_transfer.dart';
+
+export '../model/wechat_transfer.dart';
+
+const _wechatPackage = 'com.tencent.mm';
+const _remittanceActivity = '.remittance.';
+
+/// 微信转账页面不显示转账单号；身份来自转账时间 + 金额 + 账户 + 对方。
+final class WechatTransferObservation {
+  const WechatTransferObservation({
+    required this.kind,
+    required this.direction,
+    required this.occurredAt,
+    required this.counterparty,
+    this.amountCents,
+    this.accountHint,
+    this.accountInferred = false,
+  });
+
+  final WechatTransferEventKind kind;
+  final WechatTransferDirection direction;
+  final DateTime occurredAt;
+  final String counterparty;
+  final int? amountCents;
+  final String? accountHint;
+
+  /// 账户来自裸「零钱」行，而不是「付款方式」标签。
+  final bool accountInferred;
+}
+
+sealed class WechatTransferPageResult {
+  const WechatTransferPageResult();
+}
+
+final class NotWechatTransfer extends WechatTransferPageResult {
+  const NotWechatTransfer();
+}
+
+final class WechatTransferSkip extends WechatTransferPageResult {
+  const WechatTransferSkip();
+}
+
+final class WechatTransferObserve extends WechatTransferPageResult {
+  const WechatTransferObserve(this.observation);
+
+  final WechatTransferObservation observation;
+}
+
+final class WechatTransferDelegateIncoming extends WechatTransferPageResult {
+  const WechatTransferDelegateIncoming();
+}
+
+/// 设备端 OCR 的常见误字。只在这里归一化一次，状态词按归一化后的文本判断。
+String normalizeWechatOcr(String text) => text
+    .replaceAll('\u00a0', ' ')
+    .replaceAll('你己收款', '你已收款')
+    .replaceAll('己收款', '已收款')
+    .replaceAll('资全', '资金')
+    .replaceAll('資', '资')
+    .replaceAll('餘', '余');
+
+const _expiredWords = ['已过期'];
+const _refundedWords = ['已退还', '已退回'];
+const _confirmedWords = ['已收款'];
+const _initiatedWords = ['待对方收款'];
+const _waitingWords = ['待你收款', '待收款', '未收款'];
+const _incomingConfirmedWords = ['已收款', '收款时间', '已存入零钱'];
+
+const _timeLabelWords = ['转账时间', '创建时间'];
+const _outgoingWords = ['转账给'];
+
+final _dateTime = RegExp(
+  r'(\d{4})\s*[-/年.]\s*(\d{1,2})\s*[-/月.]\s*(\d{1,2})\s*日?'
+  r'(?:\s*(\d{1,2})[:时点](\d{2})(?::(\d{2}))?)?',
+);
+
+final _counterpartyPattern = RegExp(
+  r'转账给\s*[:：]?\s*([^\s，,。<>＞〉|]+)',
+);
+
+final _bareAmountLine = RegExp(r'^[+]?[¥￥]?\s*([0-9][0-9,]*\.[0-9]{1,2})$');
+
+const _accountLabels = ['付款方式', '支付方式', '到账账户', '退还至'];
+final _accountWord = RegExp(r'零钱通|零钱|银行|储蓄卡|信用卡');
+final _accountBankLine = RegExp(
+  r'^[^\s]+(?:储蓄卡|信用卡|银行卡)(?:\([^)]*\)|（[^）]*）)?$',
+);
+
+bool _containsAny(String text, List<String> words) =>
+    words.any(text.contains);
+
+String? _valueAfterLabel(List<String> lines, String label) {
+  for (var index = 0; index < lines.length; index++) {
+    final line = lines[index];
+    if (!line.startsWith(label)) continue;
+    final inline = line
+        .substring(label.length)
+        .replaceFirst(RegExp(r'^[\s:：·•]+'), '')
+        .trim();
+    if (inline.isNotEmpty) return inline;
+    for (var next = index + 1; next < lines.length; next++) {
+      final value = lines[next].trim();
+      if (value.isEmpty) continue;
+      return value;
+    }
+    return null;
+  }
+  return null;
+}
+
+({String? hint, bool inferred}) _accountOf(List<String> lines) {
+  for (final label in _accountLabels) {
+    final value = _valueAfterLabel(lines, label);
+    if (value == null || value.isEmpty) continue;
+    return (hint: value.split(RegExp(r'\s+')).first.trim(), inferred: false);
+  }
+
+  final candidates = <String>[
+    for (final line in lines)
+      if (!line.contains('余额') &&
+          (_accountWord.hasMatch(line) || _accountBankLine.hasMatch(line)))
+        line,
+  ];
+  if (candidates.length == 1) {
+    return (hint: candidates.single.trim(), inferred: true);
+  }
+  return (hint: null, inferred: false);
+}
+
+DateTime? _transferTimeOf(List<String> lines) {
+  for (final line in lines) {
+    for (final label in _timeLabelWords) {
+      if (!line.contains(label)) continue;
+      final match = _dateTime.firstMatch(line);
+      if (match != null) return _dateOf(match);
+    }
+  }
+  for (final line in lines) {
+    final match = _dateTime.firstMatch(line);
+    if (match != null) return _dateOf(match);
+  }
+  return null;
+}
+
+DateTime _dateOf(RegExpMatch match) => DateTime(
+  int.parse(match.group(1)!),
+  int.parse(match.group(2)!),
+  int.parse(match.group(3)!),
+  int.parse(match.group(4) ?? '0'),
+  int.parse(match.group(5) ?? '0'),
+  int.parse(match.group(6) ?? '0'),
+);
+
+int? _amountOf(List<String> lines) {
+  final amounts = <int>{};
+  for (final line in lines) {
+    final match = _bareAmountLine.firstMatch(line.replaceAll(' ', ''));
+    if (match == null) continue;
+    final amount = Money.tryParse(match.group(1)!);
+    if (amount != null && amount.cents > 0) amounts.add(amount.cents);
+  }
+  return amounts.length == 1 ? amounts.single : null;
+}
+
+WechatTransferObservation _observation({
+  required WechatTransferEventKind kind,
+  required DateTime occurredAt,
+  required String counterparty,
+  int? amountCents,
+  String? accountHint,
+  bool accountInferred = false,
+}) => WechatTransferObservation(
+  kind: kind,
+  direction: WechatTransferDirection.outgoing,
+  occurredAt: occurredAt,
+  counterparty: counterparty,
+  amountCents: amountCents,
+  accountHint: accountHint,
+  accountInferred: accountInferred,
+);
+
+WechatTransferPageResult parseWechatTransferPage(
+  PaymentPageText page, {
+  required DateTime recordedAt,
+}) {
+  if (page.packageName != _wechatPackage ||
+      !page.activity.contains(_remittanceActivity)) {
+    return const NotWechatTransfer();
+  }
+
+  final lines = [
+    for (final line in page.lines)
+      if (normalizeWechatOcr(line).trim().isNotEmpty)
+        normalizeWechatOcr(line).trim(),
+  ];
+  final text = lines.join('\n');
+
+  final hasOutgoing = _containsAny(text, _outgoingWords);
+  if (!hasOutgoing) {
+    final incoming =
+        _containsAny(text, _expiredWords) ||
+        _containsAny(text, _refundedWords) ||
+        _containsAny(text, _incomingConfirmedWords) ||
+        _containsAny(text, _waitingWords);
+    if (!incoming) return const NotWechatTransfer();
+    if (_containsAny(text, _expiredWords) ||
+        _containsAny(text, _refundedWords) ||
+        _containsAny(text, _waitingWords)) {
+      return const WechatTransferSkip();
+    }
+    return const WechatTransferDelegateIncoming();
+  }
+
+  final expired = _containsAny(text, _expiredWords);
+  final refunded = _containsAny(text, _refundedWords);
+  final confirmed = _containsAny(text, _confirmedWords);
+  final initiated = _containsAny(text, _initiatedWords);
+
+  if (!expired && !refunded && !confirmed && _containsAny(text, _waitingWords)) {
+    return const WechatTransferSkip();
+  }
+
+  final counterparty =
+      _counterpartyPattern.firstMatch(text)?.group(1)?.trim() ?? '对方';
+  final amountCents = _amountOf(lines);
+  final account = _accountOf(lines);
+  final transferTime = _transferTimeOf(lines);
+
+  WechatTransferEventKind? kind;
+  if (expired) {
+    kind = WechatTransferEventKind.expired;
+  } else if (refunded) {
+    kind = WechatTransferEventKind.refunded;
+  } else if (confirmed) {
+    kind = WechatTransferEventKind.confirmed;
+  } else if (initiated) {
+    kind = WechatTransferEventKind.initiated;
+  }
+
+  if (kind != null) {
+    // 终态与发起页都必须读到转账时间：匹配键精确到秒，不拿采集时刻冒充。
+    if (transferTime == null) return const WechatTransferSkip();
+    return WechatTransferObserve(
+      _observation(
+        kind: kind,
+        occurredAt: transferTime,
+        counterparty: counterparty,
+        amountCents: amountCents,
+        accountHint: account.hint,
+        accountInferred: account.inferred,
+      ),
+    );
+  }
+
+  if (transferTime != null) {
+    return WechatTransferObserve(
+      _observation(
+        kind: WechatTransferEventKind.initiated,
+        occurredAt: transferTime,
+        counterparty: counterparty,
+        amountCents: amountCents,
+        accountHint: account.hint,
+        accountInferred: account.inferred,
+      ),
+    );
+  }
+
+  return WechatTransferObserve(
+    _observation(
+      kind: WechatTransferEventKind.intent,
+      occurredAt: recordedAt,
+      counterparty: counterparty,
+      amountCents: amountCents,
+      accountHint: account.hint,
+    ),
+  );
+}
