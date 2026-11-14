@@ -206,6 +206,14 @@ object PageWatcher : BillingWatcher {
                 return
             } ?: return
 
+            // 空树页重试也读不到新文字，直接走截图 OCR，省掉 6 次等待。
+            if (!snapshot.editable &&
+                snapshot.nodes <= 1 &&
+                requestOcr(current.service, snapshot)
+            ) {
+                return
+            }
+
             val hasRecentVisit =
                 PageClaim.hasActiveVisitForPackage(snapshot.packageName)
             val detailPage = PageGate.isDetailActivity(snapshot) ||
@@ -343,10 +351,10 @@ object PageWatcher : BillingWatcher {
         )
     }
 
-    /** 只有 Dart 注入过 `ocr` 规则的 Activity 才截图；其它空树页仍然只记拒绝。 */
-    private fun requestOcr(service: AccessibilityService, snapshot: PageSnapshot) {
-        val source = PageGateWords.current?.sourceOf(snapshot.packageName) ?: return
-        if (!source.ocrMatch(snapshot.activity)) return
+    /** 只有 Dart 注入过 `ocr` 规则的 Activity 才截图；返回是否已交给 OCR。 */
+    private fun requestOcr(service: AccessibilityService, snapshot: PageSnapshot): Boolean {
+        val source = PageGateWords.current?.sourceOf(snapshot.packageName) ?: return false
+        if (!source.ocrMatch(snapshot.activity)) return false
         PageOcr.recognize(service, snapshot.windowId, snapshot.activity) { lines, error ->
             onOcrLines(
                 service,
@@ -357,6 +365,7 @@ object PageWatcher : BillingWatcher {
                 error,
             )
         }
+        return true
     }
 
     private fun onOcrLines(
