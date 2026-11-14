@@ -7,7 +7,8 @@ import android.provider.Settings
 
 /**
  * 微信 / 支付宝支付通知来源。只在传输层做关键词粗筛，
- * 真正的语义解析留给 Dart。非支付通知不保存正文。
+ * 真正的语义解析留给 Dart。非支付通知不保存正文：被拒时只记脱敏痕迹
+ * （数字换成 #、标题不落正文），用来判断某种通知值不值得补规则。
  */
 object NotificationWatcher : BillingWatcher {
     override val id = "notify"
@@ -54,6 +55,7 @@ object NotificationWatcher : BillingWatcher {
         val title = meta["title"].orEmpty()
         val body = payload
         if (!looksLikePayment(source, title, body)) {
+            val text = "$title\n$body"
             CaptureLog.log(
                 context,
                 "debug",
@@ -62,6 +64,11 @@ object NotificationWatcher : BillingWatcher {
                     "source" to source,
                     "titleLength" to title.length,
                     "length" to body.length,
+                    "titleKeyword" to WECHAT_TITLES.plus(ALIPAY_TITLES)
+                        .firstOrNull { title.contains(it) },
+                    "words" to PREVIEW_WORDS.filter { text.contains(it) },
+                    "hasAmount" to AMOUNT.containsMatchIn(text),
+                    "preview" to previewOf(body.removePrefix(title)),
                 ),
             )
             return
@@ -135,6 +142,33 @@ object NotificationWatcher : BillingWatcher {
         "收入",
         "支出",
         "消费",
+    )
+
+    /**
+     * 被拒通知的脱敏预览：金额数字串换成 #，其余原样但截断。
+     * 微信转账通知常写成「【转账】12.00」这类不带货币标记的样子，
+     * 只有留下形状才知道该补哪条规则。
+     */
+    private fun previewOf(text: String): String = text
+        .replace(Regex("[0-9][0-9,]*\\.?[0-9]*"), "#")
+        .replace(Regex("\\s+"), " ")
+        .trim()
+        .take(PREVIEW_LIMIT)
+
+    private const val PREVIEW_LIMIT = 48
+    private val PREVIEW_WORDS = listOf(
+        "转账",
+        "请收款",
+        "待收款",
+        "已收款",
+        "收款",
+        "到账",
+        "微信支付",
+        "微信零钱",
+        "支出",
+        "付款",
+        "元",
+        "¥",
     )
 
     /** 待支付、失败与验证码不是已经发生的流水。 */

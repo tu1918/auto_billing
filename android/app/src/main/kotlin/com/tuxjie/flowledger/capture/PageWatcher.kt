@@ -319,10 +319,17 @@ object PageWatcher : BillingWatcher {
     }
 
     /** 拒绝原因只记元数据；形态像单笔账单的页面另存一份本机样本，供导出补适配。 */
-    private fun logRejected(context: Context, snapshot: PageSnapshot, reason: String) {
-        PageSample.record(context, snapshot, reason)
+    private fun logRejected(
+        service: AccessibilityService,
+        snapshot: PageSnapshot,
+        reason: String,
+    ) {
+        PageSample.record(service, snapshot, reason)
+        if (snapshot.nodes <= 1) {
+            ScreenProbe.probe(service, snapshot.windowId, snapshot.activity)
+        }
         CaptureLog.log(
-            context,
+            service,
             "debug",
             "capture.page_rejected",
             mapOf(

@@ -50,7 +50,8 @@
                 <action android:name="android.service.notification.NotificationListenerService"/>
             </intent-filter>
         </service>
-        <!-- 支付结果页：用户需在系统「无障碍」里手动开启；只读可见文字，不截图。 -->
+        <!-- 支付结果页：用户需在系统「无障碍」里手动开启；只读可见文字，
+             空树页只做一次截屏可行性探针，不保存图片。 -->
         <service
             android:name=".capture.PaymentPageCaptureService"
             android:exported="false"
