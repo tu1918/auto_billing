@@ -279,11 +279,14 @@ class _DayStamp extends StatelessWidget {
       ),
       child: Text(
         '${day.day}',
+        // headlineMedium 的 -1 字距是为 34 号标题设的；带到这里，两位日号会
+        // 被挤在一起，末位字距还会把整组数字推得偏右。日期戳只放一个数，
+        // 用比例数字即可，不必为对齐金额保留等宽数字。
         style: ledgerMoneyStyle(
           context,
           size: 15,
           color: colors.primary,
-        ).copyWith(height: 1),
+        ).copyWith(height: 1, letterSpacing: 0, fontFeatures: const []),
       ),
     );
   }
@@ -575,20 +578,13 @@ class _RefundGroupTileState extends State<_RefundGroupTile> {
                 ),
                 child: Row(
                   children: [
-                    Icon(
-                      Icons.replay_rounded,
-                      size: 18,
-                      color: colors.error,
-                    ),
+                    Icon(Icons.replay_rounded, size: 18, color: colors.error),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            '微信转账 · 已退还',
-                            style: theme.textTheme.titleSmall,
-                          ),
+                          Text('微信转账 · 已退还', style: theme.textTheme.titleSmall),
                           Text(
                             '对方未领取，款项已原路退回',
                             style: theme.textTheme.bodySmall?.copyWith(
