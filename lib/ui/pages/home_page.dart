@@ -317,6 +317,13 @@ class _HomePageState extends State<HomePage>
         );
         _refresh();
       },
+      onAssignAccountHint: (transfer, hint) async {
+        await AssignWechatTransferAccountUseCase(session: widget.session)(
+          transferId: transfer.transferId,
+          accountHint: hint,
+        );
+        _refresh();
+      },
       onMatch: (notice) async {
         final candidates = [
           for (final id in notice.candidateTransferIds)

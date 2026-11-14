@@ -95,29 +95,106 @@ final class WechatTransferCard extends StatelessWidget {
 }
 
 /// 三个桶的分组列表。终态行按通知类型分流：无身份通知只提示打开详情页。
+/// 缺出账账户的待确认行直接在行下列出常用账户，点一下就能补上。
 Future<void> showWechatTransferInboxSheet(
   BuildContext context, {
   required WechatTransferState inbox,
   required Map<String, Txn> txnsById,
   required List<Account> accounts,
   required Future<void> Function(WechatTransferView transfer) onAssignAccount,
+  required Future<void> Function(WechatTransferView transfer, String accountHint)
+      onAssignAccountHint,
   required Future<void> Function(WechatTransferNotice notice) onMatch,
   required Future<void> Function(String sourceRawId) onIgnore,
   required void Function(Txn txn) onTxnTap,
 }) {
-  final waiting = inbox.transfers
-      .where(
-        (transfer) =>
-            transfer.state == WechatTransferEventKind.initiated ||
-            transfer.accountMissing ||
-            transfer.amountMissing,
-      )
-      .toList();
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (context) => SafeArea(
+    builder: (context) => _WechatTransferInboxSheet(
+      inbox: inbox,
+      txnsById: txnsById,
+      accounts: accounts,
+      onAssignAccount: onAssignAccount,
+      onAssignAccountHint: onAssignAccountHint,
+      onMatch: onMatch,
+      onIgnore: onIgnore,
+      onTxnTap: onTxnTap,
+    ),
+  );
+}
+
+class _WechatTransferInboxSheet extends StatefulWidget {
+  const _WechatTransferInboxSheet({
+    required this.inbox,
+    required this.txnsById,
+    required this.accounts,
+    required this.onAssignAccount,
+    required this.onAssignAccountHint,
+    required this.onMatch,
+    required this.onIgnore,
+    required this.onTxnTap,
+  });
+
+  final WechatTransferState inbox;
+  final Map<String, Txn> txnsById;
+  final List<Account> accounts;
+  final Future<void> Function(WechatTransferView transfer) onAssignAccount;
+  final Future<void> Function(WechatTransferView transfer, String accountHint)
+      onAssignAccountHint;
+  final Future<void> Function(WechatTransferNotice notice) onMatch;
+  final Future<void> Function(String sourceRawId) onIgnore;
+  final void Function(Txn txn) onTxnTap;
+
+  @override
+  State<_WechatTransferInboxSheet> createState() =>
+      _WechatTransferInboxSheetState();
+}
+
+class _WechatTransferInboxSheetState extends State<_WechatTransferInboxSheet> {
+  /// 刚在面板里指定过账户的转账：不等父页面刷新，先把这行移出待确认。
+  final _resolved = <String>{};
+  bool _assigning = false;
+
+  Future<void> _assign(WechatTransferView transfer, String hint) async {
+    if (_assigning) return;
+    setState(() => _assigning = true);
+    try {
+      await widget.onAssignAccountHint(transfer, hint);
+      if (!mounted) return;
+      setState(() => _resolved.add(transfer.transferId));
+    } finally {
+      if (mounted) setState(() => _assigning = false);
+    }
+  }
+
+  /// 常用账户：零钱、零钱通在前，再补已认领的账户，最多五个。
+  List<String> _quickAccounts() {
+    final names = <String>['零钱', '零钱通'];
+    for (final account in widget.accounts) {
+      final name = account.displayName.trim();
+      if (name.isEmpty || names.contains(name)) continue;
+      names.add(name);
+      if (names.length >= 5) break;
+    }
+    return names;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final inbox = widget.inbox;
+    final waiting = inbox.transfers
+        .where(
+          (transfer) =>
+              !_resolved.contains(transfer.transferId) &&
+              (transfer.state == WechatTransferEventKind.initiated ||
+                  transfer.accountMissing ||
+                  transfer.amountMissing),
+        )
+        .toList();
+    return SafeArea(
       child: ConstrainedBox(
         constraints: BoxConstraints(
           maxHeight: MediaQuery.sizeOf(context).height * 0.85,
@@ -126,7 +203,7 @@ Future<void> showWechatTransferInboxSheet(
           shrinkWrap: true,
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
           children: [
-            Text('微信转账', style: Theme.of(context).textTheme.titleLarge),
+            Text('微信转账', style: theme.textTheme.titleLarge),
             const SizedBox(height: 8),
             if (inbox.transfers.isEmpty &&
                 inbox.received.isEmpty &&
@@ -135,7 +212,7 @@ Future<void> showWechatTransferInboxSheet(
             if (waiting.isNotEmpty) ...[
               const SizedBox(height: 8),
               _SectionTitle('待确认', waiting.length),
-              for (final transfer in waiting)
+              for (final transfer in waiting) ...[
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text(
@@ -147,24 +224,49 @@ Future<void> showWechatTransferInboxSheet(
                     ' · ${transfer.accountMissing ? '未确认出账账户' : transfer.accountInferred ? '${transfer.accountHint}（页面推断）' : transfer.accountHint}',
                   ),
                   onTap: () async {
+                    if (transfer.accountMissing) return;
                     Navigator.of(context).pop();
-                    if (transfer.accountMissing) {
-                      await onAssignAccount(transfer);
-                      return;
-                    }
-                    final txn = txnsById[transfer.originalTxnId];
-                    if (txn != null) onTxnTap(txn);
+                    final txn = widget.txnsById[transfer.originalTxnId];
+                    if (txn != null) widget.onTxnTap(txn);
                   },
                   trailing: transfer.amountMissing
                       ? TextButton(
                           onPressed: () async {
                             Navigator.of(context).pop();
-                            await onIgnore(transfer.sourceRawId);
+                            await widget.onIgnore(transfer.sourceRawId);
                           },
                           child: const Text('忽略'),
                         )
                       : const Icon(Icons.chevron_right),
                 ),
+                if (transfer.accountMissing)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 2, bottom: 8),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: [
+                        for (final name in _quickAccounts())
+                          ActionChip(
+                            label: Text(name),
+                            onPressed: _assigning
+                                ? null
+                                : () => _assign(transfer, name),
+                          ),
+                        ActionChip(
+                          avatar: const Icon(Icons.edit_outlined, size: 16),
+                          label: const Text('其他'),
+                          onPressed: _assigning
+                              ? null
+                              : () async {
+                                  Navigator.of(context).pop();
+                                  await widget.onAssignAccount(transfer);
+                                },
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
             ],
             if (inbox.received.isNotEmpty) ...[
               const SizedBox(height: 8),
@@ -173,8 +275,8 @@ Future<void> showWechatTransferInboxSheet(
                 _NoticeTile(
                   notice: notice,
                   label: '对方已收款',
-                  onMatch: onMatch,
-                  onIgnore: onIgnore,
+                  onMatch: widget.onMatch,
+                  onIgnore: widget.onIgnore,
                 ),
             ],
             if (inbox.refunded.isNotEmpty) ...[
@@ -184,15 +286,15 @@ Future<void> showWechatTransferInboxSheet(
                 _NoticeTile(
                   notice: notice,
                   label: _stateLabel(notice.kind),
-                  onMatch: onMatch,
-                  onIgnore: onIgnore,
+                  onMatch: widget.onMatch,
+                  onIgnore: widget.onIgnore,
                 ),
             ],
           ],
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _SectionTitle extends StatelessWidget {

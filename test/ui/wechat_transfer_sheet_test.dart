@@ -292,6 +292,7 @@ void main() {
                 txnsById: const {},
                 accounts: const [],
                 onAssignAccount: (_) async {},
+                onAssignAccountHint: (transfer, hint) async {},
                 onMatch: (_) async {},
                 onIgnore: (_) async {},
                 onTxnTap: (_) {},
@@ -306,5 +307,50 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('零钱（页面推断）'), findsOneWidget);
+  });
+
+  testWidgets('U-07 缺出账账户时在行下直接点账户，不用再进一层', (tester) async {
+    final assigned = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => showWechatTransferInboxSheet(
+                context,
+                inbox: WechatTransferState(
+                  transfers: [transfer(accountHint: null)],
+                  received: const [],
+                  refunded: const [],
+                  refunds: const [],
+                  intents: const [],
+                ),
+                txnsById: const {},
+                accounts: const [],
+                onAssignAccount: (_) async {},
+                onAssignAccountHint: (target, hint) async {
+                  assigned.add('${target.transferId}|$hint');
+                },
+                onMatch: (_) async {},
+                onIgnore: (_) async {},
+                onTxnTap: (_) {},
+              ),
+              child: const Text('打开'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('方晶 · ¥1.00'), findsOneWidget);
+    expect(find.textContaining('未确认出账账户'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(ActionChip, '零钱'));
+    await tester.pumpAndSettle();
+
+    expect(assigned, ['raw:init|零钱']);
+    expect(find.textContaining('方晶 · ¥1.00'), findsNothing);
   });
 }
