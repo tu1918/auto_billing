@@ -1440,6 +1440,22 @@ LedgerView derive(
     );
   }
 
+  /// 待处理项是对「当前还存在的流水」的提示：用户删掉其中一条后，
+  /// 旧候选不能继续留在卡片上，否则点开只会提示记录已不存在。
+  final liveTxnIds = {for (final txn in txns) txn.id};
+  bool hasLiveCandidates(PendingItem item) {
+    if (item.kind == PendingKind.mergeCandidate) {
+      return item.candidateTxnIds.length >= 2 &&
+          item.candidateTxnIds.every(liveTxnIds.contains);
+    }
+    if (item.kind == PendingKind.pathCandidate) {
+      return item.candidatePaths.any(
+        (path) => path.length >= 2 && path.every(liveTxnIds.contains),
+      );
+    }
+    return item.txnId == null || liveTxnIds.contains(item.txnId);
+  }
+
   final pending = <PendingItem>[
     for (final account in accounts.values)
       if (!account.claimed)
@@ -1462,9 +1478,11 @@ LedgerView derive(
           txnId: null,
           message: '第 ${issue.rowIndex} 行 ${issue.field}：${issue.message}',
         ),
-    ...mergeOutcome.pending,
-    ...pairing.pending.where((item) => !rejectedId.contains(item.txnId)),
-    ...pathMatch.pending,
+    ...mergeOutcome.pending.where(hasLiveCandidates),
+    ...pairing.pending.where(
+      (item) => !rejectedId.contains(item.txnId) && hasLiveCandidates(item),
+    ),
+    ...pathMatch.pending.where(hasLiveCandidates),
   ];
 
   final accountList = accounts.values.toList()

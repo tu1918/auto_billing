@@ -306,4 +306,34 @@ void main() {
     expect(view.txns.single.id, 'txn:raw-notify:0');
     expect(view.txns.single.flow, FlowKind.transfer);
   });
+
+  test('D-10 引用已删除流水的疑似同一笔不再出现在待处理', () {
+    final view = derive(
+      fold([
+        Parsed(
+          id: 'p1',
+          deviceId: 'dev',
+          recordedAt: t,
+          rawId: 'r1',
+          parserVersion: 1,
+          drafts: [
+            draft(amount: 1200, row: 0),
+            draft(amount: 1200, at: t.add(const Duration(minutes: 1)), row: 1),
+          ],
+          issues: const [],
+        ),
+        TxnDeleted(
+          id: 'd1',
+          deviceId: 'dev',
+          recordedAt: t,
+          txnId: 'txn:r1:1',
+        ),
+      ]),
+    );
+    expect(view.txns, hasLength(1));
+    expect(
+      view.pending.where((item) => item.kind == PendingKind.mergeCandidate),
+      isEmpty,
+    );
+  });
 }
