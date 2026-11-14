@@ -15,6 +15,8 @@ final class PageExtensionError implements Exception {
 
 /// 扩展匹配条件。只允许字面量，不写正则：扩展数据由应用侧导入，
 /// 正则回溯会同时卡住采集与界面。
+/// 例外是 `counterparty.regex`：只用于从整行取昵称，加载期校验、
+/// 禁嵌套量词，单页匹配共享 50ms 预算。
 final class PageExtensionMatch {
   const PageExtensionMatch({
     required this.packageName,
@@ -125,10 +127,11 @@ final class PageAccountRules {
   };
 }
 
-/// 对方取数：标签 > 打码账号行 > 付款方式前一行 > 时间前一行 > 金额前一行。
+/// 对方取数：标签 > 行正则 > 打码账号行 > 付款方式前一行 > 时间前一行 > 金额前一行。
 final class PageCounterpartyRules {
   const PageCounterpartyRules({
     this.labels = const [],
+    this.regex = const [],
     this.inflowLabels = const [],
     this.maskedLine = false,
     this.merchantBeforeMethodLabel = false,
@@ -137,6 +140,10 @@ final class PageCounterpartyRules {
   });
 
   final List<String> labels;
+
+  /// 从整行文本里取昵称的正则（「XX的红包」「转账给 XX」这类后缀文本）。
+  /// 取第一个捕获组，没有捕获组时取整段匹配；单页共享 50ms 预算。
+  final List<String> regex;
 
   /// 收入页可以换一份标签；为空时仍用 [labels]。
   final List<String> inflowLabels;
@@ -155,6 +162,7 @@ final class PageCounterpartyRules {
 
   Map<String, Object?> toJson() => {
     'labels': labels,
+    'regex': regex,
     'inflowLabels': inflowLabels,
     'maskedLine': maskedLine,
     'merchantBeforeMethodLabel': merchantBeforeMethodLabel,
@@ -309,6 +317,7 @@ final class PageExtension {
     _rejectUnknown(counterpartyJson, _counterpartyKeys, 'counterparty');
     final counterparty = PageCounterpartyRules(
       labels: _strings(counterpartyJson, 'labels'),
+      regex: _regexes(counterpartyJson, 'regex'),
       inflowLabels: _strings(counterpartyJson, 'inflowLabels'),
       maskedLine:
           counterpartyJson.containsKey('maskedLine') &&
@@ -461,6 +470,7 @@ const _accountKeys = {
 };
 const _counterpartyKeys = {
   'labels',
+  'regex',
   'inflowLabels',
   'maskedLine',
   'merchantBeforeMethodLabel',
@@ -532,6 +542,25 @@ List<String> _strings(Map<String, Object?> json, String key) {
     result.add(item);
   }
   return result;
+}
+
+/// 括号里已有量词、括号本身又带量词（`(a+)+`、`(.*)*`）会指数回溯，
+/// 短行也可能卡住；导入时直接拒绝，避免只能靠 50ms 预算兜底。
+final _nestedQuantifier = RegExp(r'\([^)]*[*+?][^)]*\)\s*[*+?{]');
+
+List<String> _regexes(Map<String, Object?> json, String key) {
+  final patterns = _strings(json, key);
+  for (final pattern in patterns) {
+    if (_nestedQuantifier.hasMatch(pattern)) {
+      throw PageExtensionError('$key 里有嵌套量词，回溯会失控：$pattern');
+    }
+    try {
+      RegExp(pattern);
+    } on FormatException catch (error) {
+      throw PageExtensionError('$key 里的正则无效：$pattern（${error.message}）');
+    }
+  }
+  return patterns;
 }
 
 Direction _direction(Map<String, Object?> json, String key) {

@@ -30,6 +30,7 @@
   },
   "counterparty": {
     "labels": ["付款方", "发送方"],
+    "regex": ["^(.+)的红包$"],
     "inflowLabels": [],
     "maskedLine": false,
     "merchantBeforeMethodLabel": false,

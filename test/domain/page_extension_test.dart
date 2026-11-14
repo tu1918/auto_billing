@@ -287,6 +287,42 @@ void main() {
     );
   });
 
+  test('X-08b 对方正则导入期校验：无效语法与嵌套量词拒绝', () {
+    final base = builtins().first.toJson();
+    final counterparty = (base['counterparty'] as Map).cast<String, Object?>();
+
+    expect(
+      () => PageExtension.fromJson({
+        ...base,
+        'counterparty': {
+          ...counterparty,
+          'regex': ['('],
+        },
+      }),
+      throwsA(isA<PageExtensionError>()),
+    );
+    expect(
+      () => PageExtension.fromJson({
+        ...base,
+        'counterparty': {
+          ...counterparty,
+          'regex': ['(a+)+'],
+        },
+      }),
+      throwsA(isA<PageExtensionError>()),
+    );
+    expect(
+      () => PageExtension.fromJson({
+        ...base,
+        'counterparty': {
+          ...counterparty,
+          'regex': [r'^(.+)的红包$'],
+        },
+      }),
+      returnsNormally,
+    );
+  });
+
   test('X-09 扩展 JSON 可以往返序列化', () {
     for (final extension in builtins()) {
       final again = PageExtension.fromJson(extension.toJson());

@@ -480,6 +480,8 @@ String _counterpartyOf(
       if (value != null) return value;
     }
   }
+  final fromRegex = _regexCounterpartyOf(lines, rules.regex);
+  if (fromRegex != null) return fromRegex;
   if (rules.maskedLine) {
     for (final line in lines) {
       if (_looksLikeMaskedAccount(line)) return line;
@@ -502,6 +504,37 @@ String _counterpartyOf(
     if (merchant.isNotEmpty) return merchant;
   }
   return '';
+}
+
+/// 行正则取对方。只试 ≤64 字的行，单页累计超过 50ms 就放弃剩余匹配，
+/// 避免一份导入文件拖慢整个采集 drain。
+const _counterpartyRegexBudget = Duration(milliseconds: 50);
+const _regexLineMaxLength = 64;
+const _regexValueMaxLength = 40;
+
+String? _regexCounterpartyOf(List<String> lines, List<String> patterns) {
+  if (patterns.isEmpty) return null;
+  final clock = Stopwatch()..start();
+  final compiled = <RegExp>[
+    for (final pattern in patterns) RegExp(pattern),
+  ];
+  for (final pattern in compiled) {
+    for (final line in lines) {
+      if (clock.elapsed >= _counterpartyRegexBudget) return null;
+      if (line.length > _regexLineMaxLength) continue;
+      final match = pattern.firstMatch(line);
+      if (match == null) continue;
+      final raw = match.groupCount > 0 ? match.group(1) : match.group(0);
+      final value = raw?.trim();
+      if (value == null ||
+          value.isEmpty ||
+          value.length > _regexValueMaxLength) {
+        continue;
+      }
+      return value;
+    }
+  }
+  return null;
 }
 
 bool _looksLikeMaskedAccount(String line) {
