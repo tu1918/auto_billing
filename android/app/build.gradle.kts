@@ -52,6 +52,8 @@ android {
 dependencies {
     // 分享诊断用 FileProvider 把私有目录里的文件交给系统分享面板。
     implementation("androidx.core:core-ktx:1.13.1")
+    // 空树页截图识别：中文模型随 APK 打包，不依赖 Google Play 服务、不联网。
+    implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
 }
 
 kotlin {

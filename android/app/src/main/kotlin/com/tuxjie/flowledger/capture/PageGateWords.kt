@@ -31,12 +31,17 @@ object PageGateWords {
         val allowAnyActivity: Boolean = false,
         /** 适配文件点名的 Activity：命中即放行，不受历史页正则限制。 */
         val explicitActivities: List<String> = emptyList(),
+        /** 无障碍读不到文字、需要截图 OCR 的 Activity 片段（微信转账/红包）。 */
+        val ocrActivities: List<String> = emptyList(),
     ) {
         val effectiveHints: List<String>
             get() = activityHints.ifEmpty { listOf(packageName) }
 
         fun explicitMatch(activity: String): Boolean =
             explicitActivities.any { activity.contains(it) }
+
+        fun ocrMatch(activity: String): Boolean =
+            ocrActivities.any { activity.contains(it) }
     }
 
     /** 一次注入的全部页面规则。 */
@@ -130,6 +135,7 @@ object PageGateWords {
                         put("blocked", JSONArray(source.blockedActivityHints))
                         put("allowAny", source.allowAnyActivity)
                         put("explicit", JSONArray(source.explicitActivities))
+                        put("ocr", JSONArray(source.ocrActivities))
                     },
                 )
             }
@@ -156,6 +162,7 @@ object PageGateWords {
                         blockedActivityHints = item.optJSONArray("blocked").strings(),
                         allowAnyActivity = item.optBoolean("allowAny", false),
                         explicitActivities = item.optJSONArray("explicit").strings(),
+                        ocrActivities = item.optJSONArray("ocr").strings(),
                     ),
                 )
             }

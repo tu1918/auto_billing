@@ -279,6 +279,7 @@ object PageWatcher : BillingWatcher {
         visitId: String?,
         enrichment: Boolean,
         detail: Boolean,
+        ocr: Boolean = false,
     ) {
         val hidden = sanitizeHidden(snapshot.hiddenLines)
         enqueue(
@@ -301,6 +302,7 @@ object PageWatcher : BillingWatcher {
                 "visitId" to visitId,
                 "pageKind" to if (detail) "detail" else "result",
                 "enrichment" to enrichment.toString(),
+                "ocr" to "true".takeIf { ocr },
             ),
         )
     }
@@ -318,16 +320,14 @@ object PageWatcher : BillingWatcher {
             .toList()
     }
 
-    /** 拒绝原因只记元数据；形态像单笔账单的页面另存一份本机样本，供导出补适配。 */
+    /** 拒绝原因只记元数据；空树页对已登记的 Activity 走截图 OCR。 */
     private fun logRejected(
         service: AccessibilityService,
         snapshot: PageSnapshot,
         reason: String,
     ) {
         PageSample.record(service, snapshot, reason)
-        if (snapshot.nodes <= 1) {
-            ScreenProbe.probe(service, snapshot.windowId, snapshot.activity)
-        }
+        if (snapshot.nodes <= 1) requestOcr(service, snapshot)
         CaptureLog.log(
             service,
             "debug",
@@ -340,6 +340,116 @@ object PageWatcher : BillingWatcher {
                 "truncated" to snapshot.truncated,
                 "truncatedBy" to snapshot.truncatedBy,
             ),
+        )
+    }
+
+    /** 只有 Dart 注入过 `ocr` 规则的 Activity 才截图；其它空树页仍然只记拒绝。 */
+    private fun requestOcr(service: AccessibilityService, snapshot: PageSnapshot) {
+        val source = PageGateWords.current?.sourceOf(snapshot.packageName) ?: return
+        if (!source.ocrMatch(snapshot.activity)) return
+        PageOcr.recognize(service, snapshot.windowId, snapshot.activity) { lines, error ->
+            onOcrLines(
+                service,
+                snapshot.packageName,
+                snapshot.activity,
+                snapshot.windowId,
+                lines,
+                error,
+            )
+        }
+    }
+
+    private fun onOcrLines(
+        service: AccessibilityService,
+        packageName: String,
+        activity: String,
+        windowId: Int,
+        rawLines: List<String>,
+        error: String?,
+    ) {
+        if (error != null) {
+            CaptureLog.log(
+                service,
+                "info",
+                "capture.page_ocr",
+                mapOf("activity" to activity, "ok" to false, "error" to error),
+            )
+            return
+        }
+
+        val privacy = PageGateWords.current?.privacy ?: emptyList()
+        val lines = rawLines.asSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .filter { line -> privacy.none { line.contains(it) } }
+            .distinct()
+            .take(200)
+            .toList()
+        // 空的或没有数字的截图不当成账单页，避免把聊天、菜单文字写进队列。
+        if (lines.size < 2 || lines.none { line -> line.any { it.isDigit() } }) {
+            CaptureLog.log(
+                service,
+                "info",
+                "capture.page_ocr",
+                mapOf(
+                    "activity" to activity,
+                    "ok" to true,
+                    "used" to false,
+                    "lines" to lines.size,
+                ),
+            )
+            return
+        }
+
+        val snapshot = PageSnapshot(
+            lines = lines,
+            hiddenLines = emptyList(),
+            editable = false,
+            truncated = false,
+            truncatedBy = null,
+            hiddenTruncated = false,
+            packageName = packageName,
+            activity = activity,
+            windowId = windowId,
+            nodes = lines.size,
+        )
+        val claim = PageClaim.claim(snapshot)
+        if (claim.kind != ClaimKind.NEW) {
+            CaptureLog.log(
+                service,
+                "info",
+                "capture.page_ocr",
+                mapOf(
+                    "activity" to activity,
+                    "ok" to true,
+                    "used" to false,
+                    "lines" to lines.size,
+                    "claim" to claim.kind.name,
+                ),
+            )
+            return
+        }
+
+        CaptureLog.log(
+            service,
+            "info",
+            "capture.page_ocr",
+            mapOf(
+                "activity" to activity,
+                "ok" to true,
+                "used" to true,
+                "lines" to lines.size,
+                "chars" to lines.sumOf { it.length },
+                "visitId" to claim.visitId,
+            ),
+        )
+        enqueueSnapshot(
+            service,
+            snapshot,
+            visitId = claim.visitId,
+            enrichment = false,
+            detail = false,
+            ocr = true,
         )
     }
 
