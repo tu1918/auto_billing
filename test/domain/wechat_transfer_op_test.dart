@@ -19,6 +19,7 @@ void main() {
       occurredAt: DateTime(2026, 11, 14, 10, 5),
       accountHint: '零钱',
       accountInferred: true,
+      timeInferred: true,
       sourceRawId: 'raw:r1',
       parserVersion: 1,
     );
@@ -26,6 +27,7 @@ void main() {
     expect(back.eventKind, WechatTransferEventKind.initiated);
     expect(back.amountCents, 100);
     expect(back.accountInferred, isTrue);
+    expect(back.timeInferred, isTrue);
     expect(back.sourceRawId, 'raw:r1');
   });
 

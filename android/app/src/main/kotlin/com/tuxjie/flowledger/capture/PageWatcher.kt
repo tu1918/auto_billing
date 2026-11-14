@@ -62,6 +62,13 @@ object PageWatcher : BillingWatcher {
 
     private val lastReadAt = HashMap<Int, Long>()
 
+    /** 微信转账结果页（UIPageFragmentActivity）没有独立 Activity，靠最近一次
+     *  RemittanceUI 判断；窗口取 2 分钟，避免把普通网页也送去截图。 */
+    private const val WECHAT_RESULT_WINDOW_MS = 120_000L
+
+    @Volatile
+    private var lastWechatRemittanceAt = 0L
+
     fun onEvent(service: AccessibilityService, event: AccessibilityEvent) {
         val packageName = event.packageName?.toString().orEmpty()
         if (!PageGateWords.acceptsPackage(packageName)) return
@@ -354,7 +361,18 @@ object PageWatcher : BillingWatcher {
     /** 只有 Dart 注入过 `ocr` 规则的 Activity 才截图；返回是否已交给 OCR。 */
     private fun requestOcr(service: AccessibilityService, snapshot: PageSnapshot): Boolean {
         val source = PageGateWords.current?.sourceOf(snapshot.packageName) ?: return false
-        if (!source.ocrMatch(snapshot.activity)) return false
+        val now = System.currentTimeMillis()
+        val isWechat = snapshot.packageName == "com.tencent.mm"
+        if (isWechat && snapshot.activity.contains(".remittance.")) {
+            lastWechatRemittanceAt = now
+        }
+        // 转账成功页和普通网页共用 UIPageFragmentActivity，只在刚看过转账页的
+        // 时间窗内放行 OCR；识别文本还要过 PageGate 的成功词闸门才会入队。
+        val transferResult =
+            isWechat &&
+                snapshot.activity.contains("UIPageFragmentActivity") &&
+                now - lastWechatRemittanceAt <= WECHAT_RESULT_WINDOW_MS
+        if (!source.ocrMatch(snapshot.activity) && !transferResult) return false
         PageOcr.recognize(service, snapshot.windowId, snapshot.activity) { lines, error ->
             onOcrLines(
                 service,

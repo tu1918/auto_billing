@@ -17,6 +17,7 @@ final class WechatTransferObservation {
     this.amountCents,
     this.accountHint,
     this.accountInferred = false,
+    this.timeInferred = false,
   });
 
   final WechatTransferEventKind kind;
@@ -28,6 +29,9 @@ final class WechatTransferObservation {
 
   /// 账户来自裸「零钱」行，而不是「付款方式」标签。
   final bool accountInferred;
+
+  /// 支付成功页没有转账时间，先用观察时刻占位。
+  final bool timeInferred;
 }
 
 sealed class WechatTransferPageResult {
@@ -74,6 +78,10 @@ const _incomingConfirmedWords = ['已收款', '收款时间', '已存入零钱']
 
 const _timeLabelWords = ['转账时间', '创建时间'];
 const _outgoingWords = ['转账给'];
+
+/// 支付成功页只写「待 XX 确认收款」，没有转账时间。
+final _awaitingConfirm = RegExp(r'待\s*([^\s，,。<>＞〉|]+?)\s*确认收款');
+const _wechatResultHost = 'UIPageFragmentActivity';
 
 /// 详情页入口只在单笔详情出现；状态词漏读时用它兜底成 skip，而不是发起页。
 const _terminalPageWords = ['账单详情', '交易详情', '转账详情'];
@@ -178,6 +186,7 @@ WechatTransferObservation _observation({
   int? amountCents,
   String? accountHint,
   bool accountInferred = false,
+  bool timeInferred = false,
 }) => WechatTransferObservation(
   kind: kind,
   direction: WechatTransferDirection.outgoing,
@@ -186,14 +195,17 @@ WechatTransferObservation _observation({
   amountCents: amountCents,
   accountHint: accountHint,
   accountInferred: accountInferred,
+  timeInferred: timeInferred,
 );
 
 WechatTransferPageResult parseWechatTransferPage(
   PaymentPageText page, {
   required DateTime recordedAt,
 }) {
+  final isRemittance = page.activity.contains(_remittanceActivity);
+  final isResultHost = page.activity.contains(_wechatResultHost);
   if (page.packageName != _wechatPackage ||
-      !page.activity.contains(_remittanceActivity)) {
+      (!isRemittance && !isResultHost)) {
     return const NotWechatTransfer();
   }
 
@@ -203,6 +215,25 @@ WechatTransferPageResult parseWechatTransferPage(
         normalizeWechatOcr(line).trim(),
   ];
   final text = lines.join('\n');
+
+  // 支付成功页（UIPageFragmentActivity）是转账发起成功的唯一即时证据：
+  // 页面没有转账时间，先用观察时刻进入待确认桶，详情页到达后再校正。
+  if (!isRemittance && isResultHost) {
+    final awaiting = _awaitingConfirm.firstMatch(text);
+    if (awaiting == null) return const NotWechatTransfer();
+    final recipient = awaiting.group(1)!.trim();
+    // 「待你确认收款」是对方转入、钱还没进来；只有写对方名字才是发起转出。
+    if (recipient == '你') return const WechatTransferSkip();
+    return WechatTransferObserve(
+      _observation(
+        kind: WechatTransferEventKind.initiated,
+        occurredAt: recordedAt,
+        counterparty: recipient,
+        amountCents: _amountOf(lines),
+        timeInferred: true,
+      ),
+    );
+  }
 
   final hasOutgoing = _containsAny(text, _outgoingWords);
   if (!hasOutgoing) {

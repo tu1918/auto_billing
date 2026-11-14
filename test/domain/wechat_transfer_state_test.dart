@@ -14,6 +14,7 @@ WechatTransferEvent event(
   String? account = '零钱',
   int recordedOffsetMinutes = 0,
   int recordedOffsetSeconds = 0,
+  bool timeInferred = false,
 }) => WechatTransferEvent(
   id: raw,
   deviceId: 'dev',
@@ -26,6 +27,7 @@ WechatTransferEvent event(
   counterparty: counterparty,
   occurredAt: at ?? t0,
   accountHint: account,
+  timeInferred: timeInferred,
   sourceRawId: raw,
   parserVersion: 1,
 );
@@ -368,4 +370,39 @@ void main() {
     expect(state.received, isEmpty);
   });
 
+
+  test('S-15 支付成功页的推断时间被详情页的真实转账时间校正，只留一条', () {
+    final state = resolveWechatTransfers([
+      event(
+        'raw:result',
+        WechatTransferEventKind.initiated,
+        counterparty: '胡子怡',
+        account: null,
+        at: t0,
+        timeInferred: true,
+      ),
+      event(
+        'raw:detail',
+        WechatTransferEventKind.initiated,
+        counterparty: '胡子怡(**怡)',
+        account: null,
+        at: t0.add(const Duration(seconds: 5)),
+        recordedOffsetMinutes: 1,
+      ),
+      event(
+        'raw:confirm',
+        WechatTransferEventKind.confirmed,
+        counterparty: '胡子怡',
+        amount: 100,
+        at: t0.add(const Duration(seconds: 5)),
+        recordedOffsetMinutes: 2,
+      ),
+    ]);
+    expect(state.transfers, hasLength(1));
+    final transfer = state.transfers.single;
+    expect(transfer.occurredAt, t0.add(const Duration(seconds: 5)));
+    expect(transfer.timeInferred, isFalse);
+    expect(transfer.state, WechatTransferEventKind.confirmed);
+    expect(state.received, isEmpty);
+  });
 }

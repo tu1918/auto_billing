@@ -794,6 +794,7 @@ final class WechatTransferEvent extends Op {
     this.amountCents,
     this.accountHint,
     this.accountInferred = false,
+    this.timeInferred = false,
   });
 
   /// 与 `Op.kind` 同名会冲突，Dart 字段用 eventKind；JSON 键也是 eventKind。
@@ -811,6 +812,9 @@ final class WechatTransferEvent extends Op {
   /// 账户来自裸「零钱」行，不是「付款方式」标签。
   final bool accountInferred;
 
+  /// 支付成功页没有转账时间，先用观察时刻占位；详情页到达后校正。
+  final bool timeInferred;
+
   /// 首次观察到这笔转账的原始记录 id，同时也是 transferId。
   final String sourceRawId;
   final int parserVersion;
@@ -827,6 +831,7 @@ final class WechatTransferEvent extends Op {
     'occurredAt': occurredAt.toIso8601String(),
     if (accountHint != null) 'accountHint': accountHint,
     'accountInferred': accountInferred,
+    if (timeInferred) 'timeInferred': true,
     'sourceRawId': sourceRawId,
     'parserVersion': parserVersion,
   };
@@ -847,6 +852,7 @@ final class WechatTransferEvent extends Op {
         occurredAt: _time(json, 'occurredAt'),
         accountHint: json['accountHint'] as String?,
         accountInferred: json['accountInferred'] as bool? ?? false,
+        timeInferred: json['timeInferred'] as bool? ?? false,
         sourceRawId: json['sourceRawId']! as String,
         parserVersion: json['parserVersion']! as int,
       );

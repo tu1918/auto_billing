@@ -28,6 +28,7 @@ final class WechatTransferView {
     required this.sourceRawId,
     this.accountHint,
     this.accountInferred = false,
+    this.timeInferred = false,
     this.originalTxnId,
     this.refundTxnId,
     this.refundAccountHint,
@@ -43,6 +44,9 @@ final class WechatTransferView {
   final String sourceRawId;
   final String? accountHint;
   final bool accountInferred;
+
+  /// 支付成功页没有转账时间，先用观察时刻占位；详情页到达后用真实时间校正。
+  final bool timeInferred;
 
   /// 已生成的原支出与反向流入；账户或金额缺省时可能还没有对应流水。
   final String? originalTxnId;
@@ -123,6 +127,9 @@ final class WechatTransferState {
 const wechatTransferExpiry = Duration(hours: 24);
 const wechatTransferExpiryTolerance = Duration(seconds: 30);
 const wechatTransferIntentWindow = Duration(minutes: 10);
+
+/// 支付成功页与转账详情页之间的最大时间差；用于把推断时间校正成真实时间。
+const wechatTransferResultWindow = Duration(minutes: 10);
 
 /// 微信过期/退还通知与页面按转账时间 + 24 小时比对时的误差窗口。
 const wechatTransferDuplicateWindow = Duration(hours: 25);

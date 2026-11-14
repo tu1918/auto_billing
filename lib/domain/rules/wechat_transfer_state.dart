@@ -10,16 +10,18 @@ final class _Transfer {
       counterparty = event.counterparty,
       sourceRawId = event.sourceRawId,
       accountHint = event.accountHint,
-      accountInferred = event.accountInferred;
+      accountInferred = event.accountInferred,
+      timeInferred = event.timeInferred;
 
   final String transferId;
   WechatTransferEventKind state;
-  final int? amountCents;
-  final DateTime occurredAt;
+  int? amountCents;
+  DateTime occurredAt;
   final String counterparty;
   final String sourceRawId;
   String? accountHint;
   bool accountInferred;
+  bool timeInferred;
   String? refundTxnId;
   String? refundAccountHint;
 
@@ -34,6 +36,7 @@ final class _Transfer {
     sourceRawId: sourceRawId,
     accountHint: accountHint,
     accountInferred: accountInferred,
+    timeInferred: timeInferred,
     originalTxnId: wechatTransferTxnId(transferId),
     refundTxnId: refundTxnId,
     refundAccountHint: refundAccountHint,
@@ -44,6 +47,9 @@ bool _isLater(Op left, Op right) {
   final byTime = left.recordedAt.compareTo(right.recordedAt);
   return byTime != 0 ? byTime > 0 : left.id.compareTo(right.id) > 0;
 }
+
+String _baseCounterparty(String value) =>
+    value.replaceAll(RegExp(r'[（(][^）)]*[）)]'), '').trim();
 
 DateTime _second(DateTime at) =>
     DateTime(at.year, at.month, at.day, at.hour, at.minute, at.second);
@@ -117,8 +123,43 @@ WechatTransferState resolveWechatTransfers(Iterable<Op> decisions) {
 
   /// 先建所有发起视图，再应用状态事件：通知先到、发起页后到也不会丢候选。
   final transfers = <String, _Transfer>{};
+
+  /// 支付成功页用观察时刻占位，详情页带真实转账时间；两者按对方、金额与
+  /// 时间窗认成同一笔，只保留一条并把推断时间校正为真实时间。
+  _Transfer? inferredPeer(WechatTransferEvent event) {
+    for (final transfer in transfers.values) {
+      if (transfer.timeInferred == event.timeInferred) continue;
+      if (_baseCounterparty(transfer.counterparty) !=
+          _baseCounterparty(event.counterparty)) {
+        continue;
+      }
+      final left = transfer.amountCents;
+      final right = event.amountCents;
+      if (left != null && right != null && left != right) continue;
+      if (transfer.occurredAt.difference(event.occurredAt).abs() >
+          wechatTransferResultWindow) {
+        continue;
+      }
+      return transfer;
+    }
+    return null;
+  }
+
   for (final event in events) {
     if (event.eventKind != WechatTransferEventKind.initiated) continue;
+    final existing = inferredPeer(event);
+    if (existing != null) {
+      if (existing.timeInferred && !event.timeInferred) {
+        existing.occurredAt = event.occurredAt;
+        existing.timeInferred = false;
+        existing.amountCents ??= event.amountCents;
+        if (existing.accountMissing && (event.accountHint ?? '').trim().isNotEmpty) {
+          existing.accountHint = event.accountHint;
+          existing.accountInferred = event.accountInferred;
+        }
+      }
+      continue;
+    }
     transfers.putIfAbsent(event.sourceRawId, () => _Transfer(event));
   }
 

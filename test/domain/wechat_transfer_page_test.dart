@@ -196,4 +196,51 @@ void main() {
       isA<WechatTransferSkip>(),
     );
   });
+
+  test('W-10 支付成功页「待 XX 确认收款」→ 发起事件，时间取观察时刻', () {
+    final result = parseWechatTransferPage(
+      const PaymentPageText(
+        packageName: 'com.tencent.mm',
+        activity: 'com.tencent.mm.framework.app.UIPageFragmentActivity',
+        lines: ['支付成功', '待胡子怡确认收款', '¥1.00', '完成'],
+      ),
+      recordedAt: t0,
+    );
+    final observation = (result as WechatTransferObserve).observation;
+    expect(observation.kind, WechatTransferEventKind.initiated);
+    expect(observation.direction, WechatTransferDirection.outgoing);
+    expect(observation.counterparty, '胡子怡');
+    expect(observation.amountCents, 100);
+    expect(observation.occurredAt, t0);
+    expect(observation.accountHint, isNull);
+    expect(observation.timeInferred, isTrue);
+  });
+
+  test('W-11 同一 Activity 的普通网页不冒充转账页', () {
+    expect(
+      parseWechatTransferPage(
+        const PaymentPageText(
+          packageName: 'com.tencent.mm',
+          activity: 'com.tencent.mm.framework.app.UIPageFragmentActivity',
+          lines: ['今日头条', '某篇文章标题', '阅读 1234'],
+        ),
+        recordedAt: t0,
+      ),
+      isA<NotWechatTransfer>(),
+    );
+  });
+
+  test('W-12 支付成功页的「待你确认收款」是对方转入，不记支出', () {
+    expect(
+      parseWechatTransferPage(
+        const PaymentPageText(
+          packageName: 'com.tencent.mm',
+          activity: 'com.tencent.mm.framework.app.UIPageFragmentActivity',
+          lines: ['¥1.00', '待你确认收款'],
+        ),
+        recordedAt: t0,
+      ),
+      isA<WechatTransferSkip>(),
+    );
+  });
 }
