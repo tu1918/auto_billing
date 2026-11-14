@@ -1,0 +1,58 @@
+{
+  "schema": 1,
+  "id": "douyin.bill_detail",
+  "name": "抖音账单详情页",
+  "revision": 1,
+  "priority": 100,
+  "match": {
+    "package": "com.ss.android.ugc.aweme",
+    "activityContains": ["BulletContainerActivity"],
+    "anyLineContains": ["支付成功", "付款成功", "交易单号"],
+    "noLineContains": []
+  },
+  "successWords": ["支付成功", "付款成功", "支付完成"],
+  "rejectWords": ["退款成功", "退款已到账"],
+  "amount": {
+    "labels": ["实付金额", "支付金额"],
+    "originalLabels": ["订单金额", "商品金额"],
+    "noiseWords": ["优惠", "立减", "红包", "奖励", "积分", "免单", "券"],
+    "successLine": true
+  },
+  "direction": {
+    "inflowWhenAny": [],
+    "outflowWhenAny": [],
+    "fixed": "outflow"
+  },
+  "account": {
+    "default": "抖音余额",
+    "methodLabels": ["支付方式"],
+    "knownTokens": ["抖音月付", "抖音支付", "抖音余额", "零钱", "花呗"],
+    "alipayFunding": false
+  },
+  "counterparty": {
+    "labels": ["商户名称", "商户全称", "收款方"],
+    "inflowLabels": [],
+    "maskedLine": false,
+    "merchantBeforeMethodLabel": false,
+    "merchantBeforeDateTime": false,
+    "merchantBeforeAmount": true
+  },
+  "description": {
+    "labels": ["商品订单"],
+    "merchantFallback": false,
+    "fallback": "抖音页面"
+  },
+  "time": {
+    "labels": ["支付时间", "下单时间", "交易时间"]
+  },
+  "orderId": {
+    "labels": ["交易单号", "商户单号"]
+  },
+  "flow": {
+    "transferWhenAny": ["提现", "余额充值"]
+  },
+  "output": {
+    "layer": "payment",
+    "channel": "douyin"
+  }
+}

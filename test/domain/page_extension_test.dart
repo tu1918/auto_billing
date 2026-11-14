@@ -24,6 +24,16 @@ PaymentPageText alipayPage(
   orderId: orderId,
 );
 
+PaymentPageText douyinPage(
+  List<String> lines, {
+  String activity =
+      'com.ss.android.ugc.aweme.bullet.ui.BulletContainerActivity',
+}) => PaymentPageText(
+  packageName: 'com.ss.android.ugc.aweme',
+  activity: activity,
+  lines: lines,
+);
+
 void main() {
   test('X-01 内置适配文件全部通过校验', () {
     final extensions = builtins();
@@ -32,6 +42,7 @@ void main() {
       'alipay.withdraw',
       'alipay.cashier',
       'alipay.bill_detail',
+      'douyin.bill_detail',
     });
   });
 
@@ -226,7 +237,59 @@ void main() {
     }
   });
 
-  test('X-10 省略可选对象时使用默认规则', () {
+  test('X-10 抖音账单详情：带符号大金额、商户在金额上一行、商品订单当说明', () {
+    final result = parseWithPageExtension(
+      douyinPage([
+        '丞心·美学(中海店)',
+        '-19.88',
+        '免单奖励下单后抽免单',
+        '点击展开',
+        '商品订单',
+        '周一至周四可用 精剪➕洗吹+造型',
+        '返回 按钮',
+        '删除',
+        '支付成功',
+        '抖音支付优惠￥0.02',
+        '支付时间2026-11-09 17:38:42',
+        '支付方式抖音月付',
+        '月付账单信息11月11日券使用后计入月付账单',
+        '抖音支付积分积分2日未领取已过期',
+        '申请电子交易凭证',
+        '规则',
+        '商户单号1116729012703738062',
+        '交易单号2001022611090706723122969474',
+        '已过期，下单后24小时内可抽',
+        '恭喜你，有机会获得16元支付红包',
+      ]),
+      builtins(),
+      recordedAt: t0,
+    );
+
+    final draft = result!.drafts.single;
+    expect(draft.amountCents, 1988);
+    expect(draft.direction, Direction.outflow);
+    expect(draft.accountHint, '抖音月付');
+    expect(draft.counterparty, '丞心·美学(中海店)');
+    expect(draft.description, '周一至周四可用 精剪➕洗吹+造型');
+    expect(draft.occurredAt, DateTime(2026, 11, 9, 17, 38, 42));
+    expect(draft.externalId, '2001022611090706723122969474');
+    expect(draft.layer, PaymentLayer.payment);
+    expect(draft.channel, 'douyin');
+  });
+
+  test('X-11 抖音非账单页不命中扩展', () {
+    final result = parseWithPageExtension(
+      douyinPage(
+        ['推荐', '关注', '支付成功￥1.00'],
+        activity: 'com.ss.android.ugc.aweme.main.MainActivity',
+      ),
+      builtins(),
+      recordedAt: t0,
+    );
+    expect(result, isNull);
+  });
+
+  test('X-12 省略可选对象时使用默认规则', () {
     final json = builtins().first.toJson()
       ..remove('amount')
       ..remove('direction')

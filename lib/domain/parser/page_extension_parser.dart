@@ -149,7 +149,7 @@ final _currencyAmount = RegExp(
   r'(?:¥|￥)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)|([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*元',
 );
 final _bareAmount = RegExp(r'([0-9][0-9,]*(?:\.[0-9]{1,2})?)');
-final _bareAmountLine = RegExp(r'^[+]?[0-9][0-9,]*\.[0-9]{1,2}$');
+final _bareAmountLine = RegExp(r'^[+\-−－]?[0-9][0-9,]*\.[0-9]{1,2}$');
 final _currencyOnlyLine = RegExp(r'[¥￥]$');
 final _orderIdValue = RegExp(r'[A-Za-z0-9][A-Za-z0-9_-]*');
 final _bankCardLine = RegExp(
@@ -271,7 +271,7 @@ List<Money> _amountsInLine(String line) {
 
 Money? _bareAmountOfLine(String line) {
   if (!_bareAmountLine.hasMatch(line)) return null;
-  final amount = Money.tryParse(line.replaceAll('+', ''));
+  final amount = Money.tryParse(line.replaceAll(RegExp(r'^[+\-−－]'), ''));
   return amount == null || amount.cents <= 0 ? null : amount;
 }
 
@@ -489,6 +489,10 @@ String _counterpartyOf(
     );
     if (merchant.isNotEmpty) return merchant;
   }
+  if (rules.merchantBeforeAmount) {
+    final merchant = _merchantBeforeAmount(lines, extension, allLabels);
+    if (merchant.isNotEmpty) return merchant;
+  }
   return '';
 }
 
@@ -529,6 +533,28 @@ String _merchantBeforeDateTime(
     final candidate = lines[index - 1].trim();
     if (!_looksLikeMerchant(candidate, extension, allLabels)) continue;
     return candidate;
+  }
+  return '';
+}
+
+/// 账单详情把大金额单独放一行（`-19.88`），商户名紧挨在上一行。
+String _merchantBeforeAmount(
+  List<String> lines,
+  PageExtension extension,
+  Set<String> allLabels,
+) {
+  for (var index = 0; index < lines.length; index++) {
+    final line = lines[index];
+    if (_isNoiseAmountLine(line, extension, allLabels)) continue;
+    if (_amountsInLine(line).isEmpty && _bareAmountOfLine(line) == null) {
+      continue;
+    }
+    for (var cursor = index - 1; cursor >= 0 && index - cursor <= 3; cursor--) {
+      final candidate = lines[cursor].trim();
+      if (candidate.isEmpty) continue;
+      if (!_looksLikeMerchant(candidate, extension, allLabels)) break;
+      return candidate;
+    }
   }
   return '';
 }

@@ -125,7 +125,7 @@ final class PageAccountRules {
   };
 }
 
-/// 对方取数：标签 > 打码账号行 > 付款方式前一行 > 时间前一行。
+/// 对方取数：标签 > 打码账号行 > 付款方式前一行 > 时间前一行 > 金额前一行。
 final class PageCounterpartyRules {
   const PageCounterpartyRules({
     this.labels = const [],
@@ -133,6 +133,7 @@ final class PageCounterpartyRules {
     this.maskedLine = false,
     this.merchantBeforeMethodLabel = false,
     this.merchantBeforeDateTime = false,
+    this.merchantBeforeAmount = false,
   });
 
   final List<String> labels;
@@ -149,12 +150,16 @@ final class PageCounterpartyRules {
   /// 账单详情摘要块是「商户 / 时间 / 收单机构」。
   final bool merchantBeforeDateTime;
 
+  /// 账单详情把商户名放在大金额上一行（抖音账单详情）。
+  final bool merchantBeforeAmount;
+
   Map<String, Object?> toJson() => {
     'labels': labels,
     'inflowLabels': inflowLabels,
     'maskedLine': maskedLine,
     'merchantBeforeMethodLabel': merchantBeforeMethodLabel,
     'merchantBeforeDateTime': merchantBeforeDateTime,
+    'merchantBeforeAmount': merchantBeforeAmount,
   };
 }
 
@@ -314,6 +319,9 @@ final class PageExtension {
       merchantBeforeDateTime:
           counterpartyJson.containsKey('merchantBeforeDateTime') &&
           _bool(counterpartyJson, 'merchantBeforeDateTime'),
+      merchantBeforeAmount:
+          counterpartyJson.containsKey('merchantBeforeAmount') &&
+          _bool(counterpartyJson, 'merchantBeforeAmount'),
     );
 
     final descriptionJson = _map(json, 'description');
@@ -457,6 +465,7 @@ const _counterpartyKeys = {
   'maskedLine',
   'merchantBeforeMethodLabel',
   'merchantBeforeDateTime',
+  'merchantBeforeAmount',
 };
 const _descriptionKeys = {'labels', 'merchantFallback', 'fallback'};
 

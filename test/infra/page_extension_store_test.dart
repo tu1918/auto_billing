@@ -163,7 +163,7 @@ void main() {
       directory: directory,
     ).load();
 
-    expect(catalog.extensions, hasLength(4));
+    expect(catalog.extensions, hasLength(5));
     expect(catalog.errors, isEmpty);
   });
 }

@@ -14,6 +14,7 @@ const builtinPageExtensionAssets = [
   'assets/pages/alipay_withdraw.json',
   'assets/pages/alipay_cashier.json',
   'assets/pages/alipay_bill_detail.json',
+  'assets/pages/douyin_bill_detail.json',
 ];
 
 /// 页面适配文件仓库：内置只看主包资源，导入的文件落在应用私有目录。
