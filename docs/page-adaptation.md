@@ -266,4 +266,5 @@
 | `alipay_bill_detail.json` | 支付宝账单详情页 | 收款方全称、商品说明、付款方式；提现/余额充值算资金转移 |
 | `douyin_bill_detail.json` | 抖音账单详情页（`BulletContainerActivity`） | 带符号大金额取实付；商户在金额上一行；「商品订单」下一行当说明；交易单号当外部单号 |
 | `wechat_transfer_in.json` | 微信转账收款详情（`RemittanceDetailUI`，空树页 OCR） | `收款时间` 行才认；方向固定入账；「转账给」「对方已收款」挡出账页 |
-| `wechat_luckymoney_in.json` | 微信红包详情（`luckymoney.*`，空树页 OCR） | `已存入零钱` 才认；方向固定入账；未领取 / 已发出的页不匹配 |
+| `wechat_transfer_out.json` | 微信转账付款详情（`remittance.*`，空树页 OCR） | `转账给` 行才认；方向固定支出；`counterparty.regex` 从「转账给 XX」取昵称 |
+| `wechat_luckymoney_in.json` | 微信红包详情（`luckymoney.*`，空树页 OCR） | `已存入零钱` 才认；方向固定入账；`counterparty.regex` 从「XX的红包」取昵称；未领取 / 已发出的页不匹配 |

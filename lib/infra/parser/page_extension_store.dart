@@ -16,6 +16,7 @@ const builtinPageExtensionAssets = [
   'assets/pages/alipay_bill_detail.json',
   'assets/pages/douyin_bill_detail.json',
   'assets/pages/wechat_transfer_in.json',
+  'assets/pages/wechat_transfer_out.json',
   'assets/pages/wechat_luckymoney_in.json',
 ];
 

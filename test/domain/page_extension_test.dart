@@ -45,6 +45,7 @@ void main() {
       'alipay.bill_detail',
       'douyin.bill_detail',
       'wechat.transfer_in',
+      'wechat.transfer_out',
       'wechat.luckymoney_in',
     });
   });
@@ -101,8 +102,37 @@ void main() {
     expect(draft.amountCents, 100);
     expect(draft.direction, Direction.inflow);
     expect(draft.accountHint, '零钱');
+    expect(draft.counterparty, '方晶');
     expect(draft.description, '微信红包');
     expect(draft.timeExplicit, isFalse);
+  });
+
+  test('X-01d 真机 OCR 转账出账页：转账给 XX 取昵称，固定支出', () {
+    // 出账页与收款页同一个 Activity，靠「转账给」区分；昵称没有标签，只能整行正则取。
+    final result = parseWithPageExtension(
+      const PaymentPageText(
+        packageName: 'com.tencent.mm',
+        activity: 'com.tencent.mm.plugin.remittance.ui.RemittanceDetailUI',
+        lines: [
+          '转账给 方晶',
+          '1.00',
+          '零钱',
+          '转账时间',
+          '2026年11月14日 10:05:21',
+          '账单详情',
+        ],
+      ),
+      builtins(),
+      recordedAt: t0,
+    );
+
+    final draft = result!.drafts.single;
+    expect(draft.amountCents, 100);
+    expect(draft.direction, Direction.outflow);
+    expect(draft.accountHint, '零钱');
+    expect(draft.counterparty, '方晶');
+    expect(draft.description, '微信转账');
+    expect(draft.occurredAt, DateTime(2026, 11, 14, 10, 5, 21));
   });
 
   test('X-02 真机转账成功页：收款方式算入账，打码账号是对方', () {

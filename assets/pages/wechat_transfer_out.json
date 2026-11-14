@@ -1,0 +1,57 @@
+{
+  "schema": 1,
+  "id": "wechat.transfer_out",
+  "name": "微信转账付款",
+  "revision": 1,
+  "priority": 115,
+  "match": {
+    "package": "com.tencent.mm",
+    "activityContains": ["remittance"],
+    "anyLineContains": ["转账给"],
+    "noLineContains": []
+  },
+  "successWords": ["转账给"],
+  "rejectWords": [],
+  "amount": {
+    "labels": ["转账金额"],
+    "originalLabels": [],
+    "noiseWords": ["红包", "优惠", "立减"]
+  },
+  "direction": {
+    "inflowWhenAny": [],
+    "outflowWhenAny": [],
+    "fixed": "outflow"
+  },
+  "account": {
+    "default": "零钱",
+    "methodLabels": ["付款方式", "支付方式"],
+    "knownTokens": ["零钱", "零钱通"],
+    "alipayFunding": false
+  },
+  "counterparty": {
+    "labels": [],
+    "regex": ["转账给\\s*[:：]?\\s*([^\\s，,。<>＞〉|]+)"],
+    "inflowLabels": [],
+    "maskedLine": false,
+    "merchantBeforeMethodLabel": false,
+    "merchantBeforeDateTime": false
+  },
+  "description": {
+    "labels": ["转账备注"],
+    "merchantFallback": false,
+    "fallback": "微信转账"
+  },
+  "time": {
+    "labels": ["转账时间", "创建时间"]
+  },
+  "orderId": {
+    "labels": ["转账单号", "交易单号"]
+  },
+  "flow": {
+    "transferWhenAny": []
+  },
+  "output": {
+    "layer": "payment",
+    "channel": "wechat"
+  }
+}
