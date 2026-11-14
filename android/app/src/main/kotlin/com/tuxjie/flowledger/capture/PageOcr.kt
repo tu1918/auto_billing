@@ -43,6 +43,7 @@ object PageOcr {
         service: AccessibilityService,
         windowId: Int,
         activity: String,
+        retry: Boolean = false,
         onDone: (lines: List<String>, error: String?) -> Unit,
     ) {
         if (Build.VERSION.SDK_INT < MIN_SDK) {
@@ -55,7 +56,8 @@ object PageOcr {
             if (!inFlight.add(key)) return
             val now = System.currentTimeMillis()
             val previous = lastShotAt[key]
-            if (previous != null && now - previous < SHOT_INTERVAL_MS) {
+            // 转场帧空读后的补读要跳过 3 秒节流，否则会被直接吞掉。
+            if (!retry && previous != null && now - previous < SHOT_INTERVAL_MS) {
                 inFlight.remove(key)
                 return
             }

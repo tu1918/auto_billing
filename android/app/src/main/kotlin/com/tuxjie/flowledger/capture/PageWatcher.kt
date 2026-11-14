@@ -3,6 +3,8 @@ package com.tuxjie.flowledger.capture
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 import kotlinx.coroutines.CoroutineScope
@@ -21,6 +23,10 @@ object PageWatcher : BillingWatcher {
 
     private const val MAX_ATTEMPTS = 6
     private const val RETRY_DELAY_MS = 120L
+
+    /** 截图落在转场帧上会读到 0 行；补读的次数与间隔。 */
+    private const val MAX_OCR_RETRIES = 2
+    private const val OCR_RETRY_DELAY_MS = 1200L
 
     /** 页面渲染是异步的：第一次读不到成功词时重试几次，而不是持续轮询。 */
     private val retryableReasons = setOf(
@@ -359,7 +365,11 @@ object PageWatcher : BillingWatcher {
     }
 
     /** 只有 Dart 注入过 `ocr` 规则的 Activity 才截图；返回是否已交给 OCR。 */
-    private fun requestOcr(service: AccessibilityService, snapshot: PageSnapshot): Boolean {
+    private fun requestOcr(
+        service: AccessibilityService,
+        snapshot: PageSnapshot,
+        attempt: Int = 0,
+    ): Boolean {
         val source = PageGateWords.current?.sourceOf(snapshot.packageName) ?: return false
         val now = System.currentTimeMillis()
         val isWechat = snapshot.packageName == "com.tencent.mm"
@@ -373,14 +383,18 @@ object PageWatcher : BillingWatcher {
                 snapshot.activity.contains("UIPageFragmentActivity") &&
                 now - lastWechatRemittanceAt <= WECHAT_RESULT_WINDOW_MS
         if (!source.ocrMatch(snapshot.activity) && !transferResult) return false
-        PageOcr.recognize(service, snapshot.windowId, snapshot.activity) { lines, error ->
+        PageOcr.recognize(
+            service,
+            snapshot.windowId,
+            snapshot.activity,
+            retry = attempt > 0,
+        ) { lines, error ->
             onOcrLines(
                 service,
-                snapshot.packageName,
-                snapshot.activity,
-                snapshot.windowId,
+                snapshot,
                 lines,
                 error,
+                attempt,
             )
         }
         return true
@@ -388,12 +402,12 @@ object PageWatcher : BillingWatcher {
 
     private fun onOcrLines(
         service: AccessibilityService,
-        packageName: String,
-        activity: String,
-        windowId: Int,
+        snapshot: PageSnapshot,
         rawLines: List<String>,
         error: String?,
+        attempt: Int,
     ) {
+        val activity = snapshot.activity
         if (error != null) {
             CaptureLog.log(
                 service,
@@ -423,24 +437,33 @@ object PageWatcher : BillingWatcher {
                     "ok" to true,
                     "used" to false,
                     "lines" to lines.size,
+                    "attempt" to attempt,
                 ),
             )
+            // 页面刚打开时截图可能落在转场帧上（全黑、0 行）。过一会儿再读一次，
+            // 否则这一页就整页漏采，只能等用户再点一下触发新的窗口事件。
+            if (attempt < MAX_OCR_RETRIES) {
+                Handler(Looper.getMainLooper()).postDelayed(
+                    { requestOcr(service, snapshot, attempt + 1) },
+                    OCR_RETRY_DELAY_MS,
+                )
+            }
             return
         }
 
-        val snapshot = PageSnapshot(
+        val ocrSnapshot = PageSnapshot(
             lines = lines,
             hiddenLines = emptyList(),
             editable = false,
             truncated = false,
             truncatedBy = null,
             hiddenTruncated = false,
-            packageName = packageName,
+            packageName = snapshot.packageName,
             activity = activity,
-            windowId = windowId,
+            windowId = snapshot.windowId,
             nodes = lines.size,
         )
-        val claim = PageClaim.claim(snapshot)
+        val claim = PageClaim.claim(ocrSnapshot)
         if (claim.kind != ClaimKind.NEW) {
             CaptureLog.log(
                 service,
@@ -472,7 +495,7 @@ object PageWatcher : BillingWatcher {
         )
         enqueueSnapshot(
             service,
-            snapshot,
+            ocrSnapshot,
             visitId = claim.visitId,
             enrichment = false,
             detail = false,
