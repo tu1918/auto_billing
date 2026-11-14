@@ -134,6 +134,7 @@ class _HomePageState extends State<HomePage>
           capture: widget.capture,
           notifier: widget.notifier,
           device: widget.device,
+          session: widget.session,
           opCount: widget.session.evidence.seen.length,
           dataDirectory: widget.dataDirectory,
           pageExtensions: widget.pageExtensions,
