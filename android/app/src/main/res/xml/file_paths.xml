@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- 分享诊断时只暴露 cache/share，不暴露账本与采集队列。 -->
+    <cache-path name="share" path="share/" />
+</paths>

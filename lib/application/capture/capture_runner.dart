@@ -114,6 +114,8 @@ final class CaptureRunner {
 
   Future<bool> saveFile(String path) => device.saveFile(path);
 
+  Future<bool> shareFile(String path) => device.shareFile(path);
+
   Future<FileRef> exportDiagnostics() =>
       diagnostics.exportBundle(payload: const {'format': 'capture-export-1'});
 }

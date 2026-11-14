@@ -49,6 +49,11 @@ android {
     }
 }
 
+dependencies {
+    // 分享诊断用 FileProvider 把私有目录里的文件交给系统分享面板。
+    implementation("androidx.core:core-ktx:1.13.1")
+}
+
 kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17

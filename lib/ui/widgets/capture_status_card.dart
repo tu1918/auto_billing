@@ -115,6 +115,25 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
     }
   }
 
+  Future<void> _shareDiagnostics() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final ref = await widget.runner.exportDiagnostics();
+      final shared = await widget.runner.shareFile(ref.path);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(shared ? '已打开系统分享' : '分享没有打开，详情已写入诊断日志')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('分享诊断失败：$error')));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -200,14 +219,19 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
                       ),
                       TextButton.icon(
                         onPressed: _busy ? null : _exportDiagnostics,
-                        icon: const Icon(Icons.ios_share, size: 18),
+                        icon: const Icon(Icons.save_alt, size: 18),
                         label: const Text('导出诊断'),
+                      ),
+                      TextButton.icon(
+                        onPressed: _busy ? null : _shareDiagnostics,
+                        icon: const Icon(Icons.ios_share, size: 18),
+                        label: const Text('分享诊断'),
                       ),
                     ],
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    '采集日志只存在本机；「导出诊断」会把采集日志、账本日志与解析包一起交给你保存。',
+                    '采集日志只存在本机；「导出诊断」交给你保存，「分享诊断」直接发给其他应用。',
                     style: theme.textTheme.labelSmall?.copyWith(
                       color: colors.onSurfaceVariant,
                     ),

@@ -15,6 +15,7 @@ final class FakeDeviceBridge implements DeviceBridge {
   Object? confirmError;
 
   String? savedPath;
+  String? sharedPath;
   String? pickedJson;
   int healthCount = 0;
   int openAccessibilityCount = 0;
@@ -26,6 +27,12 @@ final class FakeDeviceBridge implements DeviceBridge {
   @override
   Future<bool> saveFile(String path) async {
     savedPath = path;
+    return true;
+  }
+
+  @override
+  Future<bool> shareFile(String path) async {
+    sharedPath = path;
     return true;
   }
 

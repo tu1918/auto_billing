@@ -24,6 +24,14 @@ final class AndroidDeviceBridge implements DeviceBridge {
   }
 
   @override
+  Future<bool> shareFile(String path) async {
+    final shared = await _captureChannel.invokeMethod<bool>('shareFile', {
+      'path': path,
+    });
+    return shared ?? false;
+  }
+
+  @override
   Future<String?> pickJsonFile() =>
       _captureChannel.invokeMethod<String>('pickFile');
 

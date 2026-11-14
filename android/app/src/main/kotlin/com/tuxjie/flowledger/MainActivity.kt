@@ -2,9 +2,11 @@ package com.tuxjie.flowledger
 
 import android.Manifest
 import android.app.Activity
+import android.content.ClipData
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.core.content.FileProvider
 import com.tuxjie.flowledger.capture.CaptureLog
 import com.tuxjie.flowledger.capture.CaptureStore
 import com.tuxjie.flowledger.capture.DeviceHealthBridge
@@ -105,6 +107,7 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "saveFile" -> saveFile(call.argument<String>("path"), result)
+                "shareFile" -> shareFile(call.argument<String>("path"), result)
                 "pickFile" -> pickFile(result)
                 else -> result.notImplemented()
             }
@@ -212,6 +215,62 @@ class MainActivity : FlutterActivity() {
 
     private fun Map<String, Any?>.strings(key: String): List<String> =
         (this[key] as? List<*>)?.filterIsInstance<String>() ?: emptyList()
+
+    private fun shareFile(path: String?, result: MethodChannel.Result) {
+        if (path == null) {
+            result.error("bad_args", "缺少文件路径", null)
+            return
+        }
+        val source = File(path)
+        val root = filesDir.canonicalPath + File.separator
+        if (!source.exists() || !source.canonicalPath.startsWith(root)) {
+            result.error("bad_path", "只能分享应用私有目录里的文件", null)
+            return
+        }
+        try {
+            // FileProvider 只暴露 cache/share，不把私有目录整体交出去。
+            val shareDir = File(cacheDir, "share").apply { mkdirs() }
+            pruneShareDir(shareDir)
+            val target = File(shareDir, source.name)
+            source.copyTo(target, overwrite = true)
+            val uri = FileProvider.getUriForFile(
+                this,
+                "$packageName.fileprovider",
+                target,
+            )
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/json"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, source.name)
+                clipData = ClipData.newRawUri(source.name, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(intent, "分享诊断"))
+            CaptureLog.log(
+                this,
+                "info",
+                "capture.diagnostics_shared",
+                mapOf("bytes" to target.length()),
+            )
+            result.success(true)
+        } catch (error: Exception) {
+            CaptureLog.log(
+                this,
+                "error",
+                "capture.diagnostics_share_failed",
+                mapOf("error" to error.message),
+            )
+            result.error("share_failed", error.message, null)
+        }
+    }
+
+    /** 只留最近 5 份分享副本，避免缓存目录越积越大。 */
+    private fun pruneShareDir(directory: File) {
+        val files = directory.listFiles()
+            ?.sortedByDescending { it.lastModified() }
+            ?: return
+        files.drop(5).forEach { it.delete() }
+    }
 
     private fun saveFile(path: String?, result: MethodChannel.Result) {        if (path == null) {
             result.error("bad_args", "缺少文件路径", null)

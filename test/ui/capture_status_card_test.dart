@@ -228,6 +228,10 @@ void main() {
 
     expect(device.savedPath, '/tmp/diagnostics.json');
     expect(find.text('诊断日志已导出'), findsOneWidget);
+
+    await tester.tap(find.text('分享诊断'));
+    await tester.pumpAndSettle();
+    expect(device.sharedPath, '/tmp/diagnostics.json');
   });
 
   testWidgets('没有任何来源运行时默认展开', (tester) async {
