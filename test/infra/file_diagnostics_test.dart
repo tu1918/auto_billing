@@ -82,4 +82,24 @@ void main() {
     expect(captureLogs.single['event'], 'capture.sms_received');
     expect((captureLogs.single['fields'] as Map)['length'], 42);
   });
+
+  test('D-05 导出包含未识别页面的样本（包名、时间、页面文字）', () async {
+    final diagnostics = FileDiagnostics(directory: dir);
+    await File('${dir.path}/page_samples.jsonl').writeAsString(
+      '{"at":"2026-11-13T22:40:00.000+08:00","package":"com.sankuai.meituan",'
+      '"app":"美团","activity":"com.meituan.PayResultActivity",'
+      '"reason":"no_success_word","lines":["丞心·美学","-19.88"]}\n',
+    );
+
+    final ref = await diagnostics.exportBundle();
+    final exported =
+        jsonDecode(await File(ref.path).readAsString()) as Map<String, Object?>;
+
+    final samples = (exported['pageSamples'] as List)
+        .cast<Map<String, Object?>>();
+    expect(samples.single['package'], 'com.sankuai.meituan');
+    expect(samples.single['at'], '2026-11-13T22:40:00.000+08:00');
+    expect(samples.single['activity'], 'com.meituan.PayResultActivity');
+    expect((samples.single['lines'] as List), ['丞心·美学', '-19.88']);
+  });
 }

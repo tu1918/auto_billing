@@ -9,7 +9,7 @@ final class PageWordsChannel {
     : _channel = channel ?? const MethodChannel('flowledger/capture');
 
   /// 规则结构变化时递增，Kotlin 侧据此判断注入的是哪一版。
-  static const version = 4;
+  static const version = 6;
 
   final MethodChannel _channel;
 
@@ -23,9 +23,11 @@ final class PageWordsChannel {
       for (final source in pageSources)
         {
           'package': source.packageName,
+          'label': source.label,
           'activities': source.activities,
-          'hints': source.effectiveActivityHints,
+          'hints': source.activityHints,
           'blocked': source.blockedActivityHints,
+          'allowAny': source.allowAnyActivity,
         },
     ],
   });

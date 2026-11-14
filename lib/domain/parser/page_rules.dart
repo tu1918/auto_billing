@@ -15,6 +15,7 @@ final class PageSource {
     this.activityHints = const [],
     this.blockedActivityHints = const [],
     this.appliesBalanceRecharge = false,
+    this.allowAnyActivity = false,
   });
 
   final String packageName;
@@ -41,14 +42,16 @@ final class PageSource {
   /// 是否套用支付宝的余额充值规则：充值到余额是账户间转移。
   final bool appliesBalanceRecharge;
 
-  List<String> get effectiveActivityHints =>
-      activityHints.isEmpty ? [packageName] : activityHints;
+  /// 放行这个包的任何 Activity。没有 Activity 样本的平台先用它收页面；
+  /// 拿到支付页 Activity 后应改成 [activityHints]。
+  final bool allowAnyActivity;
 
   bool matchesActivity(String activity) {
     final lower = activity.toLowerCase();
     if (blockedActivityHints.any(lower.contains)) return false;
     if (activities.contains(activity)) return true;
-    return effectiveActivityHints.any(activity.contains);
+    if (allowAnyActivity) return true;
+    return activityHints.any(activity.contains);
   }
 }
 
@@ -115,6 +118,116 @@ const pageSources = [
       'alipaylogin',
     ],
     appliesBalanceRecharge: true,
+  ),
+  PageSource(
+    packageName: 'com.ss.android.ugc.aweme',
+    channel: 'douyin',
+    label: '抖音支付',
+    defaultAccount: '抖音余额',
+    // 账单详情跑在 Bullet 容器里；首页、直播、启动页都不采。
+    activityHints: ['BulletContainerActivity'],
+  ),
+
+  // 常见消费平台先整包放行，用来收集真实页面结构：传输层仍然要求
+  // 提示词 + 数字，只会读像支付结果的页面；被拒但像单笔账单的页面
+  // 会写进导出的页面样本，供后续补适配文件或收窄到支付 Activity。
+  PageSource(
+    packageName: 'com.sankuai.meituan',
+    channel: 'meituan',
+    label: '美团',
+    allowAnyActivity: true,
+    defaultAccount: '美团余额',
+  ),
+  PageSource(
+    packageName: 'com.sankuai.meituan.takeoutnew',
+    channel: 'meituan',
+    label: '美团外卖',
+    allowAnyActivity: true,
+    defaultAccount: '美团余额',
+  ),
+  PageSource(
+    packageName: 'com.jingdong.app.mall',
+    channel: 'jd',
+    label: '京东',
+    allowAnyActivity: true,
+    defaultAccount: '京东余额',
+  ),
+  PageSource(
+    packageName: 'com.taobao.taobao',
+    channel: 'taobao',
+    label: '淘宝',
+    allowAnyActivity: true,
+    defaultAccount: '支付宝余额',
+  ),
+  PageSource(
+    packageName: 'com.taobao.idlefish',
+    channel: 'idlefish',
+    label: '闲鱼',
+    allowAnyActivity: true,
+    defaultAccount: '支付宝余额',
+  ),
+  PageSource(
+    packageName: 'com.xunmeng.pinduoduo',
+    channel: 'pinduoduo',
+    label: '拼多多',
+    allowAnyActivity: true,
+    defaultAccount: '零钱',
+  ),
+  PageSource(
+    packageName: 'com.xingin.xhs',
+    channel: 'xiaohongshu',
+    label: '小红书',
+    allowAnyActivity: true,
+    defaultAccount: '支付宝余额',
+  ),
+  PageSource(
+    packageName: 'me.ele',
+    channel: 'ele',
+    label: '饿了么',
+    allowAnyActivity: true,
+    defaultAccount: '支付宝余额',
+  ),
+  PageSource(
+    packageName: 'ctrip.android.view',
+    channel: 'ctrip',
+    label: '携程',
+    allowAnyActivity: true,
+    defaultAccount: '支付宝余额',
+  ),
+  PageSource(
+    packageName: 'com.MobileTicket',
+    channel: 'rail12306',
+    label: '铁路12306',
+    allowAnyActivity: true,
+    defaultAccount: '支付宝余额',
+  ),
+  PageSource(
+    packageName: 'tv.danmaku.bili',
+    channel: 'bilibili',
+    label: '哔哩哔哩',
+    allowAnyActivity: true,
+    defaultAccount: '支付宝余额',
+  ),
+  PageSource(
+    packageName: 'com.smile.gifmaker',
+    channel: 'kuaishou',
+    label: '快手',
+    allowAnyActivity: true,
+    defaultAccount: '支付宝余额',
+  ),
+  PageSource(
+    packageName: 'com.sdu.didi.psnger',
+    channel: 'didi',
+    label: '滴滴出行',
+    allowAnyActivity: true,
+    defaultAccount: '支付宝余额',
+  ),
+  PageSource(
+    packageName: 'com.dianping.v1',
+    channel: 'dianping',
+    label: '大众点评',
+    allowAnyActivity: true,
+    defaultAccount: '美团余额',
   ),
 ];
 

@@ -24,9 +24,11 @@ object PageGateWords {
     /** 一个来源 App 的页面规则。 */
     final class Source(
         val packageName: String,
+        val label: String,
         val activities: List<String>,
         val activityHints: List<String>,
         val blockedActivityHints: List<String>,
+        val allowAnyActivity: Boolean = false,
     ) {
         val effectiveHints: List<String>
             get() = activityHints.ifEmpty { listOf(packageName) }
@@ -117,9 +119,11 @@ object PageGateWords {
                 put(
                     JSONObject().apply {
                         put("package", source.packageName)
+                        put("label", source.label)
                         put("activities", JSONArray(source.activities))
                         put("hints", JSONArray(source.activityHints))
                         put("blocked", JSONArray(source.blockedActivityHints))
+                        put("allowAny", source.allowAnyActivity)
                     },
                 )
             }
@@ -140,9 +144,11 @@ object PageGateWords {
                 add(
                     Source(
                         packageName = packageName,
+                        label = item.optString("label"),
                         activities = item.optJSONArray("activities").strings(),
                         activityHints = item.optJSONArray("hints").strings(),
                         blockedActivityHints = item.optJSONArray("blocked").strings(),
+                        allowAnyActivity = item.optBoolean("allowAny", false),
                     ),
                 )
             }

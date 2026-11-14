@@ -9,6 +9,7 @@ final class PageSnapshot(
     val hiddenLines: List<String>,
     val editable: Boolean,
     val truncated: Boolean,
+    val truncatedBy: String?,
     val hiddenTruncated: Boolean,
     val packageName: String,
     val activity: String,
@@ -21,12 +22,12 @@ final class PageSnapshot(
  * 也不把半棵树的文本放进队列，避免把截断页面解析成错金额。
  */
 object PageProbe {
-    private const val MAX_NODES = 400
-    private const val MAX_DEPTH = 64
+    private const val MAX_NODES = 600
+    private const val MAX_DEPTH = 80
     private const val MAX_CHARS = 16_000
     private const val MAX_HIDDEN_CHARS = 8_000
     private const val MAX_HIDDEN_LINES = 160
-    private const val MAX_CHILDREN = 80
+    private const val MAX_CHILDREN = 160
 
     @Suppress("DEPRECATION")
     fun read(service: AccessibilityService, windowId: Int): PageSnapshot? {
@@ -47,6 +48,7 @@ object PageProbe {
         var nodes = 0
         var editable = false
         var truncated = false
+        var truncatedBy: String? = null
         var hiddenTruncated = false
 
         try {
@@ -55,12 +57,14 @@ object PageProbe {
             while (queue.isNotEmpty()) {
                 if (nodes >= MAX_NODES) {
                     truncated = true
+                    truncatedBy = "nodes"
                     break
                 }
                 val (node, depth) = queue.removeFirst()
                 nodes++
                 if (depth > MAX_DEPTH) {
                     truncated = true
+                    truncatedBy = "depth"
                     break
                 }
                 if (node.isEditable || node.isPassword) {
@@ -72,6 +76,7 @@ object PageProbe {
                     for (text in visibleTextsOf(node)) {
                         if (chars + text.length > MAX_CHARS) {
                             truncated = true
+                            truncatedBy = "chars"
                             break
                         }
                         lines.add(text)
@@ -98,11 +103,13 @@ object PageProbe {
                 val childCount = node.childCount
                 if (childCount > MAX_CHILDREN) {
                     truncated = true
+                    truncatedBy = "children"
                     break
                 }
                 for (index in 0 until childCount) {
                     if (visited.size >= MAX_NODES) {
                         truncated = true
+                        truncatedBy = "nodes"
                         break
                     }
                     val child = try {
@@ -130,6 +137,7 @@ object PageProbe {
             hiddenLines = hiddenLines.filter { it !in visible }.take(MAX_HIDDEN_LINES),
             editable = editable,
             truncated = truncated,
+            truncatedBy = truncatedBy,
             hiddenTruncated = hiddenTruncated,
             packageName = packageName,
             activity = activity,

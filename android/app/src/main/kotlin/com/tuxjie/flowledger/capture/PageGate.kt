@@ -102,6 +102,7 @@ object PageGate {
         val lower = activity.lowercase()
         if (source.blockedActivityHints.any { lower.contains(it) }) return false
         if (activity in source.activities) return true
+        if (source.allowAnyActivity) return true
         return source.effectiveHints.any { activity.contains(it) }
     }
 }

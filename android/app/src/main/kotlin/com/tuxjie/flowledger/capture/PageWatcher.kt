@@ -318,8 +318,9 @@ object PageWatcher : BillingWatcher {
             .toList()
     }
 
-    /** 拒绝只记元数据，不写正文：被拒的页面可能是密码页或别的聊天窗口。 */
+    /** 拒绝原因只记元数据；形态像单笔账单的页面另存一份本机样本，供导出补适配。 */
     private fun logRejected(context: Context, snapshot: PageSnapshot, reason: String) {
+        PageSample.record(context, snapshot, reason)
         CaptureLog.log(
             context,
             "debug",
@@ -330,6 +331,7 @@ object PageWatcher : BillingWatcher {
                 "reason" to reason,
                 "nodes" to snapshot.nodes,
                 "truncated" to snapshot.truncated,
+                "truncatedBy" to snapshot.truncatedBy,
             ),
         )
     }

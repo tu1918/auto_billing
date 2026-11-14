@@ -27,6 +27,10 @@ final class FileDiagnostics implements Diagnostics {
   File get _captureLogFile =>
       File('${_directory.path}${Platform.pathSeparator}capture.log');
 
+  /// 未识别页面的本机样本（包名、Activity、时间、页面文字）。
+  File get _pageSampleFile =>
+      File('${_directory.path}${Platform.pathSeparator}page_samples.jsonl');
+
   @override
   void log(LogLevel level, String event, [Map<String, Object?>? fields]) {
     _directory.createSync(recursive: true);
@@ -52,6 +56,7 @@ final class FileDiagnostics implements Diagnostics {
       'payload': payload,
       'logs': _readJsonLines(_logFile),
       'captureLogs': _readJsonLines(_captureLogFile),
+      'pageSamples': _readJsonLines(_pageSampleFile),
     });
     await file.writeAsString(content, flush: true);
     _pruneExports();

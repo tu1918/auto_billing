@@ -773,6 +773,18 @@ String _channelLabel(String? channel) {
     'alipay' => '支付宝',
     'meituan' => '美团',
     'jd' => '京东',
+    'douyin' => '抖音',
+    'taobao' => '淘宝',
+    'idlefish' => '闲鱼',
+    'pinduoduo' => '拼多多',
+    'xiaohongshu' => '小红书',
+    'ele' => '饿了么',
+    'ctrip' => '携程',
+    'rail12306' => '铁路12306',
+    'bilibili' => '哔哩哔哩',
+    'kuaishou' => '快手',
+    'didi' => '滴滴出行',
+    'dianping' => '大众点评',
     _ => channel,
   };
 }

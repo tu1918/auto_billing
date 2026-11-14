@@ -50,9 +50,11 @@ class MainActivity : FlutterActivity() {
                             ?: return@mapNotNull null
                         PageGateWords.Source(
                             packageName = packageName,
+                            label = raw["label"] as? String ?: packageName,
                             activities = raw.strings("activities"),
                             activityHints = raw.strings("hints"),
                             blockedActivityHints = raw.strings("blocked"),
+                            allowAnyActivity = raw["allowAny"] as? Boolean ?: false,
                         )
                     }
                     PageGateWords.update(
