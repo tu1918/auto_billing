@@ -1,11 +1,8 @@
-import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/application/capture/watcher_parsers.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/wechat_transfer.dart';
-import 'package:flowledger/domain/parser/page_extension.dart';
 import 'package:flowledger/ports/billing_watcher.dart';
 
 final t0 = DateTime(2026, 11, 9, 10, 31);
@@ -129,10 +126,7 @@ void main() {
     expect(result.wechatTransfer, isNull);
   });
 
-  test('C-03 已确认的对方转入仍交给 JSON', () {
-    final extension = PageExtension.fromJsonString(
-      File('assets/pages/wechat_transfer_in.json').readAsStringSync(),
-    );
+  test('C-03 已确认的对方转入：转账线直接出收入，时间用收款时间', () {
     final result = parsePaymentPageEvent(
       CapturedEvent(
         id: 'e3',
@@ -152,9 +146,10 @@ void main() {
           'activity': _remittanceActivity,
         },
       ),
-      extensions: [extension],
     );
-    expect(result.drafts.single.direction, Direction.inflow);
+    final draft = result.drafts.single;
+    expect(draft.direction, Direction.inflow);
+    expect(draft.occurredAt, DateTime(2026, 11, 14, 9, 47, 54));
     expect(result.wechatTransfer, isNull);
   });
 

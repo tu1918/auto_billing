@@ -64,10 +64,14 @@ CsvParseResult parsePaymentPageEvent(
   );
   return switch (transfer) {
     WechatTransferSkip() => const CsvParseResult(),
+    WechatTransferIncome(:final draft) => CsvParseResult(drafts: [draft]),
+    WechatTransferIssue(:final field, :final message) => CsvParseResult(
+      issues: [ParseIssue(rowIndex: 0, field: field, message: message)],
+    ),
     WechatTransferObserve(:final observation) => CsvParseResult(
       wechatTransfer: observation,
     ),
-    NotWechatTransfer() || WechatTransferDelegateIncoming() =>
+    NotWechatTransfer() =>
       parseWithPageExtension(
             page,
             extensions,

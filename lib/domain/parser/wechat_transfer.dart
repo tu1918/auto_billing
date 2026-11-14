@@ -1,4 +1,5 @@
 import '../../core/money.dart';
+import '../model/draft.dart';
 import '../model/page_text.dart';
 import '../model/wechat_transfer.dart';
 
@@ -52,8 +53,20 @@ final class WechatTransferObserve extends WechatTransferPageResult {
   final WechatTransferObservation observation;
 }
 
-final class WechatTransferDelegateIncoming extends WechatTransferPageResult {
-  const WechatTransferDelegateIncoming();
+/// 「你已收款，资金已存入零钱」：钱已经到零钱，直接生成一笔收入。
+/// 这个页面不进状态机——转入没有待确认、退还、过期这些状态。
+final class WechatTransferIncome extends WechatTransferPageResult {
+  const WechatTransferIncome(this.draft);
+
+  final TxnDraft draft;
+}
+
+/// 微信转账页读不出账本需要的字段（例如金额），照样记一条解析问题。
+final class WechatTransferIssue extends WechatTransferPageResult {
+  const WechatTransferIssue(this.field, this.message);
+
+  final String field;
+  final String message;
 }
 
 /// 设备端 OCR 的常见误字。只在这里归一化一次，状态词按归一化后的文本判断。
@@ -166,11 +179,40 @@ DateTime? _transferTimeOf(List<String> lines) {
       if (match != null) return _dateOf(match);
     }
   }
-  for (final line in lines) {
-    final match = _dateTime.firstMatch(line);
-    if (match != null) return _dateOf(match);
+  // 标签没带值（OCR 常把值排到标签上面）：收款时间 / 退款时间都在转账时间之后，
+  // 早的那条才是转账时间，也是和发起页对齐的键。
+  final all = _dateTimesOf(lines)..sort();
+  return all.isEmpty ? null : all.first;
+}
+
+/// 页面上出现的所有日期时间，按行序。
+List<DateTime> _dateTimesOf(List<String> lines) => [
+  for (final line in lines)
+    for (final match in _dateTime.allMatches(line)) _dateOf(match),
+];
+
+/// 收款页同时写转账时间和收款时间：转账在前、收款在后，流水时间用收款时间
+/// （钱进零钱的时刻）。只读到一条就用那一条。
+DateTime? _receivedAtOf(List<String> lines) {
+  final all = _dateTimesOf(lines)..sort();
+  return all.isEmpty ? null : all.last;
+}
+
+/// 收款页写的是「零钱余额 / 零钱通余额」，不是付款方式；读不到方式时按零钱记。
+String _inflowAccountOf(List<String> lines) {
+  for (final label in const ['收款方式', '到账账户']) {
+    final value = _valueAfterLabel(lines, label);
+    if (value != null && value.isNotEmpty) {
+      return value.split(RegExp(r'\s+')).first.trim();
+    }
   }
-  return null;
+  final toChange = lines.any(
+    (line) =>
+        line == '零钱通' ||
+        line.startsWith('零钱通 ') ||
+        line.startsWith('零钱通余额'),
+  );
+  return toChange ? '零钱通' : '零钱';
 }
 
 DateTime _dateOf(RegExpMatch match) => DateTime(
@@ -211,6 +253,36 @@ WechatTransferObservation _observation({
   accountInferred: accountInferred,
   timeInferred: timeInferred,
 );
+
+WechatTransferPageResult _incomeOf(
+  PaymentPageText page,
+  List<String> lines, {
+  required DateTime recordedAt,
+}) {
+  final amountCents = _amountOf(lines);
+  if (amountCents == null) return const WechatTransferIssue('金额', '未识别到金额');
+  final receivedAt = _receivedAtOf(lines);
+  return WechatTransferIncome(
+    TxnDraft(
+      accountHint: _inflowAccountOf(lines),
+      occurredAt: receivedAt ?? recordedAt,
+      amountCents: amountCents,
+      direction: Direction.inflow,
+      counterparty: '',
+      description: '微信转账',
+      externalId: null,
+      status: TxnStatus.ok,
+      flowHint: FlowHint.none,
+      rowIndex: 0,
+      timeExplicit: receivedAt != null,
+      counterpartyExplicit: false,
+      layer: PaymentLayer.payment,
+      channel: 'wechat',
+      visitId: page.visitId,
+      enrichmentOnly: page.enrichment,
+    ),
+  );
+}
 
 WechatTransferPageResult parseWechatTransferPage(
   PaymentPageText page, {
@@ -276,7 +348,7 @@ WechatTransferPageResult parseWechatTransferPage(
         _containsAny(text, _waitingWords)) {
       return const WechatTransferSkip();
     }
-    return const WechatTransferDelegateIncoming();
+    return _incomeOf(page, lines, recordedAt: recordedAt);
   }
 
   final expired = _containsAny(text, _expiredWords);

@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/page_text.dart';
 import 'package:flowledger/domain/parser/wechat_transfer.dart';
 
@@ -37,7 +38,7 @@ void main() {
     expect(observation.accountInferred, isTrue);
   });
 
-  test('W-02 收款页（含 OCR 误字）→ 交给 JSON', () {
+  test('W-02 收款页（含 OCR 误字）→ 直接记一笔收入，时间用收款时间', () {
     final result = parseWechatTransferPage(
       page(const [
         '你己收款,资全已存入零钱',
@@ -51,7 +52,75 @@ void main() {
       ]),
       recordedAt: t0,
     );
-    expect(result, isA<WechatTransferDelegateIncoming>());
+    final draft = (result as WechatTransferIncome).draft;
+    expect(draft.amountCents, 100);
+    expect(draft.direction, Direction.inflow);
+    expect(draft.accountHint, '零钱');
+    expect(draft.description, '微信转账');
+    expect(draft.occurredAt, DateTime(2026, 11, 14, 9, 47, 54));
+    expect(draft.timeExplicit, isTrue);
+  });
+
+  test('W-02b 真机 OCR 值排到标签上面：两条时间都读，流水用较晚的收款时间', () {
+    // 22:52:52 抓到的原文：22:26:13 是转账时间，排到了「转账时间」标签上面，
+    // 22:32:00 在「收款时间」下面。行序变了，判断不能跟着变。
+    final result = parseWechatTransferPage(
+      page(const [
+        '你己收款,资金己存入零钱',
+        '1.01',
+        '零钱余额',
+        '2026年11月14日 22:26:13',
+        '转账时间',
+        '收款时间',
+        '2026年11月14日 22:32:00',
+        '账单详情',
+      ]),
+      recordedAt: DateTime(2026, 11, 14, 22, 52, 51),
+    );
+    final draft = (result as WechatTransferIncome).draft;
+    expect(draft.amountCents, 101);
+    expect(draft.occurredAt, DateTime(2026, 11, 14, 22, 32, 0));
+    expect(draft.timeExplicit, isTrue);
+  });
+
+  test('W-02c 只读到转账时间：用它，不拿采集时刻冒充', () {
+    final result = parseWechatTransferPage(
+      page(const [
+        '你己收款,资金己存入零钱',
+        '1.01',
+        '零钱余额',
+        '2026年11月14日 22:26:13',
+        '转账时间',
+        '收款时间',
+        '账单详情',
+      ]),
+      recordedAt: DateTime(2026, 11, 14, 22, 52, 51),
+    );
+    final draft = (result as WechatTransferIncome).draft;
+    expect(draft.occurredAt, DateTime(2026, 11, 14, 22, 26, 13));
+    expect(draft.timeExplicit, isTrue);
+  });
+
+  test('W-02d 一条时间都没有 → 用采集时刻并标为推断', () {
+    final result = parseWechatTransferPage(
+      page(const ['你已收款,资金已存入零钱', '1.01', '零钱余额']),
+      recordedAt: DateTime(2026, 11, 14, 22, 52, 51),
+    );
+    final draft = (result as WechatTransferIncome).draft;
+    expect(draft.occurredAt, DateTime(2026, 11, 14, 22, 52, 51));
+    expect(draft.timeExplicit, isFalse);
+  });
+
+  test('W-02e 收款页金额读不出来 → 记解析问题，不生成流水', () {
+    final result = parseWechatTransferPage(
+      page(const [
+        '你已收款,资金已存入零钱',
+        '收款时间',
+        '2026年11月14日 22:32:00',
+      ]),
+      recordedAt: t0,
+    );
+    expect(result, isA<WechatTransferIssue>());
   });
 
   test('W-03 对方转入的待收款 / 已退还 / 已过期 → skip，不生成流水', () {
@@ -319,7 +388,27 @@ void main() {
     expect(observation.amountCents, 1);
   });
 
-  test('W-17 「你已收款，资金已存入零钱」是对方转入，交给 JSON 记收入', () {
+  test('W-18 对方已收款页行序打乱：转账时间取较早的那条', () {
+    // 真机 OCR 的行框排序会变，收款时间可能排到转账时间前面；
+    // 早的那条才是转账时间，也是和发起页对齐的键。
+    final result = parseWechatTransferPage(
+      page(const [
+        '胡子怡已收款',
+        '0.01',
+        '2026年11月14日 22:23:54',
+        '收款时间',
+        '2026年11月14日 22:20:44',
+        '转账时间',
+        '账单详情',
+      ]),
+      recordedAt: t0,
+    );
+    final observation = (result as WechatTransferObserve).observation;
+    expect(observation.kind, WechatTransferEventKind.confirmed);
+    expect(observation.occurredAt, DateTime(2026, 11, 14, 22, 20, 44));
+  });
+
+  test('W-17 「你已收款，资金已存入零钱」不再交给 JSON，由转账线直接记收入', () {
     final result = parseWechatTransferPage(
       page(const [
         '你已收款，资金已存入零钱',
@@ -332,6 +421,10 @@ void main() {
       ]),
       recordedAt: t0,
     );
-    expect(result, isA<WechatTransferDelegateIncoming>());
+    final draft = (result as WechatTransferIncome).draft;
+    expect(draft.direction, Direction.inflow);
+    expect(draft.occurredAt, DateTime(2026, 11, 14, 9, 47, 54));
+    // 收款页不显示汇款人，不编造对方。
+    expect(draft.counterparty, '');
   });
 }
