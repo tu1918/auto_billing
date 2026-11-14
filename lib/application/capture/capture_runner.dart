@@ -96,7 +96,7 @@ final class CaptureRunner {
     }
     _busy = true;
     try {
-      final confirmedBefore = _confirmedTransferIds();
+      final transfersBefore = _transferStates();
       final report = await capture();
       if (report.received > 0) {
         diagnostics.log(LogLevel.info, 'capture.runner_polled', {
@@ -110,7 +110,7 @@ final class CaptureRunner {
         await _notify(report.newTxns);
       }
       if (report.received > 0) {
-        await _notifyTransfers(confirmedBefore);
+        await _notifyTransfers(transfersBefore);
         _reports.add(report);
       }
       return report;
@@ -147,45 +147,86 @@ final class CaptureRunner {
     }
   }
 
-  Set<String> _confirmedTransferIds() => {
+  Map<String, WechatTransferEventKind> _transferStates() => {
     for (final transfer in capture.session.view.wechatTransferInbox.transfers)
-      if (transfer.state == WechatTransferEventKind.confirmed)
-        transfer.transferId,
+      transfer.transferId: transfer.state,
   };
 
-  /// 微信转账刚变成「对方已收款」时提醒一次；还缺出账账户时明确说出来，
-  /// 否则用户不打开 App 就不知道要不要补账户。
-  Future<void> _notifyTransfers(Set<String> confirmedBefore) async {
+  /// 发起与对方收款各提醒一次：发起后用户能确认「这笔转出去了」，对方收款后
+  /// 也知道状态变了；缺出账账户时明确说出来，否则用户不打开 App 就不知道
+  /// 要不要补账户。同一笔的两条通知共用一个系统通知位，后一条覆盖前一条。
+  Future<void> _notifyTransfers(
+    Map<String, WechatTransferEventKind> statesBefore,
+  ) async {
+    if (notifier == null) return;
+
+    final initiated = _freshTransfers(
+      statesBefore,
+      WechatTransferEventKind.initiated,
+    );
+    if (initiated.isNotEmpty) {
+      await _postTransferNotice(
+        logEvent: 'capture.transfer_initiated_notified',
+        title: '微信转账已发起',
+        status: '待对方确认',
+        fresh: initiated,
+      );
+    }
+
+    final confirmed = _freshTransfers(
+      statesBefore,
+      WechatTransferEventKind.confirmed,
+    );
+    if (confirmed.isNotEmpty) {
+      await _postTransferNotice(
+        logEvent: 'capture.transfer_notified',
+        title: '微信转账已确认',
+        status: '已收款',
+        fresh: confirmed,
+      );
+    }
+  }
+
+  List<WechatTransferView> _freshTransfers(
+    Map<String, WechatTransferEventKind> statesBefore,
+    WechatTransferEventKind kind,
+  ) => [
+    for (final transfer in capture.session.view.wechatTransferInbox.transfers)
+      if (transfer.state == kind && statesBefore[transfer.transferId] != kind)
+        transfer,
+  ];
+
+  Future<void> _postTransferNotice({
+    required String logEvent,
+    required String title,
+    required String status,
+    required List<WechatTransferView> fresh,
+  }) async {
     final notifier = this.notifier;
     if (notifier == null) return;
-    final fresh = [
-      for (final transfer in capture.session.view.wechatTransferInbox.transfers)
-        if (transfer.state == WechatTransferEventKind.confirmed &&
-            !confirmedBefore.contains(transfer.transferId))
-          transfer,
-    ];
-    if (fresh.isEmpty) return;
-
-    final needAccount = fresh.where((transfer) => transfer.accountMissing).length;
+    final needAccount = fresh
+        .where((transfer) => transfer.accountMissing)
+        .length;
     final first = fresh.first;
     final amount = first.amountCents == null
         ? '金额未识别'
         : '¥${Money(first.amountCents!)}';
-    final body = StringBuffer('${first.counterparty} $amount 已收款');
+    final body = StringBuffer('${first.counterparty} $amount $status');
     if (fresh.length > 1) body.write(' 等 ${fresh.length} 笔');
     if (needAccount > 0) body.write(' · 待确定出账账户');
     try {
       final posted = await notifier.notifyWechatTransfer(
-        title: '微信转账已确认',
+        title: title,
         body: body.toString(),
       );
-      diagnostics.log(LogLevel.info, 'capture.transfer_notified', {
+      diagnostics.log(LogLevel.info, logEvent, {
         'count': fresh.length,
         'needAccount': needAccount,
         'posted': posted,
       });
     } catch (error, stack) {
       diagnostics.log(LogLevel.error, 'capture.transfer_notify_failed', {
+        'title': title,
         'count': fresh.length,
         'error': '$error',
         'stack': '$stack',

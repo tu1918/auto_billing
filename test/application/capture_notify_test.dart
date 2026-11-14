@@ -91,11 +91,8 @@ final class FakeWatcher implements BillingWatcher {
   BillingEventParser get parser => customParser ?? parseNotifyEvent;
 
   @override
-  Future<WatcherStatus> status() async => WatcherStatus(
-    source: source,
-    running: true,
-    permissionGranted: true,
-  );
+  Future<WatcherStatus> status() async =>
+      WatcherStatus(source: source, running: true, permissionGranted: true);
 
   @override
   Future<List<CapturedEvent>> drain() async => events;
@@ -218,6 +215,74 @@ void main() {
     expect(report, isNotNull);
     expect(report!.newTxns, 1);
     expect(session.view.txns, hasLength(1));
+  });
+
+  test('发起转账也发一条通知，确认后再发一条', () async {
+    final session = LedgerSession(
+      store: MemoryStore(),
+      clock: FixedClock(),
+      idGen: SeqIdGen(),
+      deviceId: 'dev',
+    );
+    await session.load();
+    final notifier = RecordingNotifier();
+    final events = <CapturedEvent>[
+      CapturedEvent(
+        id: 'e-pending',
+        kind: CaptureKind.wechatPage,
+        payload: ['待胡子怡收款', '0.01', '转账时间', '2026年11月14日 22:49:25'].join('\n'),
+        occurredAt: t0,
+        meta: const {
+          'package': 'com.tencent.mm',
+          'activity': 'com.tencent.mm.plugin.remittance.ui.RemittanceDetailUI',
+        },
+      ),
+    ];
+    final runner = await runnerWith(
+      session,
+      FakeWatcher(
+        source: TxnSource.page,
+        customParser: parsePaymentPageEvent,
+        events: events,
+      ),
+      notifier,
+    );
+
+    await runner.poll();
+
+    expect(notifier.transfers, hasLength(1));
+    expect(notifier.transfers.single.title, '微信转账已发起');
+    expect(notifier.transfers.single.body, contains('胡子怡 ¥0.01 待对方确认'));
+    expect(notifier.transfers.single.body, contains('待确定出账账户'));
+
+    // 同一状态再采一次不重复提醒。
+    await runner.poll();
+    expect(notifier.transfers, hasLength(1));
+
+    events.add(
+      CapturedEvent(
+        id: 'e-confirmed',
+        kind: CaptureKind.wechatPage,
+        payload: [
+          '胡子怡己收款',
+          '0.01',
+          '转账时间',
+          '2026年11月14日 22:49:25',
+          '收款时间',
+          '2026年11月14日 23:11:58',
+        ].join('\n'),
+        occurredAt: t0,
+        meta: const {
+          'package': 'com.tencent.mm',
+          'activity': 'com.tencent.mm.plugin.remittance.ui.RemittanceDetailUI',
+        },
+      ),
+    );
+    await runner.poll();
+
+    expect(notifier.transfers, hasLength(2));
+    expect(notifier.transfers.last.title, '微信转账已确认');
+    expect(notifier.transfers.last.body, contains('胡子怡 ¥0.01 已收款'));
   });
 
   test('对方收款后发一条转账通知；缺出账账户时明确提示', () async {
