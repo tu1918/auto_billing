@@ -142,7 +142,7 @@ final class Txn {
 
   bool get isClosed => status == TxnStatus.closed;
 
-  /// 既不是退款也不是关闭：这笔钱真的动过。
+  /// 既不是退款也不是关闭：这笔钱真的动过。`pending` 已扣款，仍算有效。
   bool get isEffective => !isRefunded && !isClosed;
 
   Txn copyWith({

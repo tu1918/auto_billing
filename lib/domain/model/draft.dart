@@ -1,7 +1,7 @@
 /// 解析产出的候选流水，以及解析过程中的问题。二者都只是数据，不是异常。
 enum Direction { inflow, outflow }
 
-enum TxnStatus { ok, refunded, closed }
+enum TxnStatus { ok, pending, refunded, closed }
 
 enum FlowHint { none, transfer, yieldIncome, investmentIn, investmentOut }
 

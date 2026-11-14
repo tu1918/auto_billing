@@ -46,6 +46,21 @@ final class MergeDecision {
   final String? keepTxnId;
 }
 
+/// 合并多条流水的状态：退款最优先，其次是关闭；待对方确认只表示钱已扣、
+/// 还没结清，遇到正常状态时仍保留。两条都待确认时结果待确认。
+TxnStatus mergeStatusOf(Iterable<TxnStatus> statuses) {
+  var result = TxnStatus.ok;
+  for (final status in statuses) {
+    if (status == TxnStatus.refunded) return TxnStatus.refunded;
+    if (status == TxnStatus.closed) {
+      result = TxnStatus.closed;
+    } else if (status == TxnStatus.pending && result == TxnStatus.ok) {
+      result = TxnStatus.pending;
+    }
+  }
+  return result;
+}
+
 int _byTimeThenId(Txn a, Txn b) {
   final byTime = a.occurredAt.compareTo(b.occurredAt);
   return byTime != 0 ? byTime : a.id.compareTo(b.id);
@@ -433,11 +448,7 @@ Txn _mergeGroup(List<Txn> members, Map<String, DraftProvenance> provenance) {
         : _firstNonEmpty(members.map((member) => member.counterparty)),
     description: _mergedDescription(members, provenance),
     externalId: _firstNonNull(members.map((member) => member.externalId)),
-    status: members.any((member) => member.status == TxnStatus.refunded)
-        ? TxnStatus.refunded
-        : members.any((member) => member.status == TxnStatus.closed)
-        ? TxnStatus.closed
-        : TxnStatus.ok,
+    status: mergeStatusOf(members.map((member) => member.status)),
     flow: survivor.flow,
     sources: <TxnSource>{for (final member in members) ...member.sources},
     platforms: <TxnPlatform>{for (final member in members) ...member.platforms},

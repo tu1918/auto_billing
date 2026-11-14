@@ -756,6 +756,7 @@ String _txnFlowLabel(Txn txn) => switch (txn.flow) {
 
 String _statusLabel(TxnStatus status) => switch (status) {
   TxnStatus.ok => '正常',
+  TxnStatus.pending => '待对方确认',
   TxnStatus.refunded => '已退款',
   TxnStatus.closed => '已关闭',
 };

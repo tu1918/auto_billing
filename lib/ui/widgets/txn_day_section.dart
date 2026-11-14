@@ -555,6 +555,7 @@ class _TxnTile extends StatelessWidget {
         description,
       ?flow,
       if (sources.isNotEmpty) sources,
+      if (txn.status == TxnStatus.pending) '待对方确认',
       if (txn.isRefunded) '已退款',
       if (txn.isClosed) '已关闭',
     ];
