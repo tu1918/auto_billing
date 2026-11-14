@@ -10,7 +10,7 @@ WechatTransferObservation? parseWechatTransferNotify(
   final text = normalizeWechatOcr(payload)
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
-  if (!text.contains('微信转账')) return null;
+  if (!text.contains('微信转账') && !text.contains('[转账]')) return null;
   // 待收款还不是终态；收到转账 / 收款到账 是对方转入，交给通用解析器。
   if (text.contains('待收款') ||
       text.contains('待你收款') ||
@@ -24,7 +24,7 @@ WechatTransferObservation? parseWechatTransferNotify(
     kind = WechatTransferEventKind.expired;
   } else if (text.contains('已退还') || text.contains('已退回')) {
     kind = WechatTransferEventKind.refunded;
-  } else if (text.contains('已收款')) {
+  } else if (text.contains('已收款') || text.contains('已被接收')) {
     kind = WechatTransferEventKind.confirmed;
   } else {
     return null;

@@ -64,6 +64,7 @@ String normalizeWechatOcr(String text) => text
     .replaceAll('己退还', '已退还')
     .replaceAll('己退回', '已退回')
     .replaceAll('己过期', '已过期')
+    .replaceAll('己退款', '已退款')
     .replaceAll('己存入零钱', '已存入零钱')
     .replaceAll('资全', '资金')
     .replaceAll('資', '资')
@@ -72,15 +73,17 @@ String normalizeWechatOcr(String text) => text
 const _expiredWords = ['已过期'];
 const _refundedWords = ['已退还', '已退回'];
 const _confirmedWords = ['已收款'];
-const _initiatedWords = ['待对方收款'];
 const _waitingWords = ['待你收款', '待收款', '未收款'];
 const _incomingConfirmedWords = ['已收款', '收款时间', '已存入零钱'];
 
 const _timeLabelWords = ['转账时间', '创建时间'];
-const _outgoingWords = ['转账给'];
+const _outgoingWords = ['转账给', '将退还给你', '对方未收款'];
 
-/// 支付成功页只写「待 XX 确认收款」，没有转账时间。
-final _awaitingConfirm = RegExp(r'待\s*([^\s，,。<>＞〉|]+?)\s*确认收款');
+/// 待对方收款页会写「待 XX 收款」或「待 XX 确认收款」，XX 是对方昵称。
+final _awaiting = RegExp(r'待\s*([^\s，,。<>＞〉|]+?)\s*(?:确认)?收款');
+
+/// 退还页写「已退款到零钱 / 已退还至 …」，这是退款到账账户。
+final _refundTo = RegExp(r'(?:已退款到|已退还至|退款到|退还至)\s*([^\s，,。<>＞〉|]+)');
 const _wechatResultHost = 'UIPageFragmentActivity';
 
 /// 详情页入口只在单笔详情出现；状态词漏读时用它兜底成 skip，而不是发起页。
@@ -130,6 +133,14 @@ String? _valueAfterLabel(List<String> lines, String label) {
     final value = _valueAfterLabel(lines, label);
     if (value == null || value.isEmpty) continue;
     return (hint: value.split(RegExp(r'\s+')).first.trim(), inferred: false);
+  }
+
+  final refundTo = _refundTo.firstMatch(lines.join(' '));
+  if (refundTo != null) {
+    var value = refundTo.group(1)!.trim();
+    if (value.startsWith('零钱通')) value = '零钱通';
+    if (value.startsWith('零钱')) value = '零钱';
+    return (hint: value, inferred: true);
   }
 
   final candidates = <String>[
@@ -219,10 +230,10 @@ WechatTransferPageResult parseWechatTransferPage(
   // 支付成功页（UIPageFragmentActivity）是转账发起成功的唯一即时证据：
   // 页面没有转账时间，先用观察时刻进入待确认桶，详情页到达后再校正。
   if (!isRemittance && isResultHost) {
-    final awaiting = _awaitingConfirm.firstMatch(text);
+    final awaiting = _awaiting.firstMatch(text);
     if (awaiting == null) return const NotWechatTransfer();
     final recipient = awaiting.group(1)!.trim();
-    // 「待你确认收款」是对方转入、钱还没进来；只有写对方名字才是发起转出。
+    // 「待你收款」是对方转入、钱还没进来；只有写对方名字才是发起转出。
     if (recipient == '你') return const WechatTransferSkip();
     return WechatTransferObserve(
       _observation(
@@ -235,7 +246,13 @@ WechatTransferPageResult parseWechatTransferPage(
     );
   }
 
-  final hasOutgoing = _containsAny(text, _outgoingWords);
+  final awaiting = _awaiting.firstMatch(text);
+  final awaitingMe = awaiting?.group(1)?.trim() == '你';
+  // 待对方收款页即使 OCR 漏掉「转账给」，写对方昵称的「待 XX 收款」仍是转出。
+  final wanted = awaiting != null && !awaitingMe;
+  if (awaitingMe) return const WechatTransferSkip();
+
+  final hasOutgoing = wanted || _containsAny(text, _outgoingWords);
   if (!hasOutgoing) {
     final incoming =
         _containsAny(text, _expiredWords) ||
@@ -254,14 +271,17 @@ WechatTransferPageResult parseWechatTransferPage(
   final expired = _containsAny(text, _expiredWords);
   final refunded = _containsAny(text, _refundedWords);
   final confirmed = _containsAny(text, _confirmedWords);
-  final initiated = _containsAny(text, _initiatedWords);
+  final initiated = wanted;
 
-  if (!expired && !refunded && !confirmed && _containsAny(text, _waitingWords)) {
+  if (!expired && !refunded && !confirmed && !initiated &&
+      _containsAny(text, _waitingWords)) {
     return const WechatTransferSkip();
   }
 
   final counterparty =
-      _counterpartyPattern.firstMatch(text)?.group(1)?.trim() ?? '对方';
+      _counterpartyPattern.firstMatch(text)?.group(1)?.trim() ??
+      awaiting?.group(1)?.trim() ??
+      '对方';
   final amountCents = _amountOf(lines);
   final account = _accountOf(lines);
   final transferTime = _transferTimeOf(lines);

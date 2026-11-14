@@ -40,4 +40,15 @@ void main() {
     );
     expect(parseWechatTransferNotify('微信转账', recordedAt: t0), isNull);
   });
+
+  test('N-04 真机「[转账] 已被接收」→ 对方已收款', () {
+    final observation = parseWechatTransferNotify(
+      '[转账] 已被接收',
+      recordedAt: t0,
+    );
+    expect(observation, isNotNull);
+    expect(observation!.kind, WechatTransferEventKind.confirmed);
+    expect(observation.counterparty, '');
+    expect(observation.amountCents, isNull);
+  });
 }

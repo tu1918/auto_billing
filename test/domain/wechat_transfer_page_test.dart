@@ -243,4 +243,63 @@ void main() {
       isA<WechatTransferSkip>(),
     );
   });
+
+  test('W-13 真机待收款页「待胡子怡收款」→ 发起事件（无「转账给」）', () {
+    final result = parseWechatTransferPage(
+      page(const [
+        '待胡子怡收款',
+        '0.01',
+        '1天內对方未收款,将退还给你。提醒对方收款',
+        '转账时间',
+        '2026年11月14日 22:20:44',
+        '账单译情',
+      ]),
+      recordedAt: t0,
+    );
+    final observation = (result as WechatTransferObserve).observation;
+    expect(observation.kind, WechatTransferEventKind.initiated);
+    expect(observation.counterparty, '胡子怡');
+    expect(observation.amountCents, 1);
+    expect(observation.occurredAt, DateTime(2026, 11, 14, 22, 20, 44));
+  });
+
+  test('W-14 出账退还页读「已退款到零钱」作为退款账户', () {
+    final result = parseWechatTransferPage(
+      page(const [
+        '转账给 方晶',
+        '0.01',
+        '已退还',
+        '己退款到零钱线 详情',
+        '转账时间',
+        '2026年11月14日 10:01:49',
+        '退款时间',
+        '2026年11月14日 10:02:37',
+        '账单详情',
+      ]),
+      recordedAt: t0,
+    );
+    final observation = (result as WechatTransferObserve).observation;
+    expect(observation.kind, WechatTransferEventKind.refunded);
+    expect(observation.accountHint, '零钱');
+  });
+
+  test('W-15 没有出账语境的退回页仍跳过，不记成收入', () {
+    expect(
+      parseWechatTransferPage(
+        page(const [
+          'LOVe',
+          '“you 已退还',
+          '0.01',
+          '己退款到零钱线 详情',
+          '2026年11月14日 10:01:49',
+          '转账时间',
+          '退款时间',
+          '2026年11月14日 10:02:37',
+          '|账单详情',
+        ]),
+        recordedAt: t0,
+      ),
+      isA<WechatTransferSkip>(),
+    );
+  });
 }
