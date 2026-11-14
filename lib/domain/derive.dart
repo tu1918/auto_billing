@@ -5,6 +5,7 @@ import 'model/draft.dart';
 import 'model/evidence.dart';
 import 'model/ledger_view.dart';
 import 'model/op.dart';
+import 'model/wechat_transfer.dart';
 import 'parser/registry.dart' show alipayParserVersion;
 import 'rules/classify.dart';
 import 'rules/dedupe.dart';
@@ -13,6 +14,7 @@ import 'rules/own_account.dart';
 import 'rules/pairing.dart';
 import 'rules/path_matching.dart';
 import 'rules/transfer_chain.dart';
+import 'rules/wechat_transfer_state.dart';
 
 export 'accounts.dart';
 export 'derivation_config.dart';
@@ -322,6 +324,10 @@ LedgerView derive(
   final mergeDecisions = <MergeDecision>[];
   final confirmedPaths = <PathLinked>[];
   final rejectedPathIds = <String>{};
+  final transferEventRaws = <String>{
+    for (final decision in evidence.decisions)
+      if (decision is WechatTransferEvent) decision.sourceRawId,
+  };
 
   for (final decision in evidence.decisions) {
     switch (decision) {
@@ -473,7 +479,8 @@ LedgerView derive(
   /// 先按 visitId、单号、金额+时间窗找唯一的目标；找不到或有歧义就不动。
   final parsedEntries = <_DraftEntry>[
     for (final entry in evidence.parsedByRaw.entries)
-      for (final draft in entry.value.drafts)
+      if (!transferEventRaws.contains(entry.key))
+        for (final draft in entry.value.drafts)
         (
           rawId: entry.key,
           raw: evidence.raws[entry.key],
@@ -587,6 +594,101 @@ LedgerView derive(
         openingBalanceCents: claim.openingBalanceCents,
         openingBalanceAt: claim.recordedAt,
         countsAsAsset: _assetTypes.contains(claim.type),
+      ),
+    );
+  }
+
+  final wechatTransfers = resolveWechatTransfers(evidence.decisions);
+
+  String ensureTransferAccount(String hint) {
+    final canonical = canonicalAccountHint(hint);
+    final accountId = resolve(accountIdOf(canonical));
+    accounts.putIfAbsent(
+      accountId,
+      () => Account(
+        id: accountId,
+        displayName: canonical,
+        type: accountTypeOf(canonical),
+        claimed: false,
+        openingBalanceCents: 0,
+        countsAsAsset: false,
+      ),
+    );
+    return accountId;
+  }
+
+  /// 转账前确认页观察到的账户也是账户来源：没有对应账户时先注册为未认领，
+  /// 认领后才计入资产。
+  for (final intent in wechatTransfers.intents) {
+    final hint = intent.accountHint;
+    if (hint == null || hint.trim().isEmpty) continue;
+    ensureTransferAccount(hint);
+  }
+
+  TxnStatus transferStatusOf(WechatTransferEventKind state) => switch (state) {
+    WechatTransferEventKind.initiated => TxnStatus.pending,
+    WechatTransferEventKind.confirmed || WechatTransferEventKind.intent =>
+      TxnStatus.ok,
+    WechatTransferEventKind.refunded ||
+    WechatTransferEventKind.expired => TxnStatus.refunded,
+  };
+
+  /// 微信转账在合并之前生成自己的流水：待确认支出照常计入支出与余额，
+  /// 退还/过期再补一条反向流入，两条都标 refunded，净额为零。
+  /// 账户或金额缺省的转账只留在收件箱，不入账。
+  for (final transfer in wechatTransfers.transfers) {
+    final hint = transfer.accountHint;
+    final amountCents = transfer.amountCents;
+    if (hint == null || hint.trim().isEmpty || amountCents == null) continue;
+
+    final accountId = ensureTransferAccount(hint);
+    final status = transferStatusOf(transfer.state);
+    final originalId = wechatTransferTxnId(transfer.transferId);
+    explicitFlows[originalId] = FlowKind.expense;
+    rawTxns.add(
+      Txn(
+        id: originalId,
+        accountId: accountId,
+        occurredAt: transfer.occurredAt,
+        amountCents: amountCents,
+        direction: Direction.outflow,
+        counterparty: transfer.counterparty,
+        description: '微信转账',
+        externalId: null,
+        status: status,
+        flow: FlowKind.expense,
+        sources: const {TxnSource.page},
+        platforms: const {TxnPlatform.wechat},
+        groupId: null,
+        rawId: transfer.sourceRawId,
+        rowIndex: 0,
+        layer: PaymentLayer.payment,
+        channel: 'wechat',
+      ),
+    );
+
+    if (status != TxnStatus.refunded) continue;
+    final refundId = wechatTransferTxnId(transfer.transferId, refund: true);
+    explicitFlows[refundId] = FlowKind.expense;
+    rawTxns.add(
+      Txn(
+        id: refundId,
+        accountId: accountId,
+        occurredAt: transfer.occurredAt,
+        amountCents: amountCents,
+        direction: Direction.inflow,
+        counterparty: transfer.counterparty,
+        description: '微信转账退还',
+        externalId: null,
+        status: TxnStatus.refunded,
+        flow: FlowKind.expense,
+        sources: const {TxnSource.page},
+        platforms: const {TxnPlatform.wechat},
+        groupId: null,
+        rawId: transfer.sourceRawId,
+        rowIndex: 0,
+        layer: PaymentLayer.payment,
+        channel: 'wechat',
       ),
     );
   }
@@ -1378,5 +1480,6 @@ LedgerView derive(
     balancesCents: balances,
     netInvestedCents: netInvested,
     paths: pathMatch.paths,
+    wechatTransferInbox: wechatTransfers,
   );
 }
