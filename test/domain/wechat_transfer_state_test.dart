@@ -1,0 +1,370 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flowledger/domain/model/op.dart';
+import 'package:flowledger/domain/model/wechat_transfer.dart';
+import 'package:flowledger/domain/rules/wechat_transfer_state.dart';
+
+final t0 = DateTime(2026, 11, 14, 10, 30);
+
+WechatTransferEvent event(
+  String raw,
+  WechatTransferEventKind kind, {
+  int? amount = 100,
+  String counterparty = '方晶',
+  DateTime? at,
+  String? account = '零钱',
+  int recordedOffsetMinutes = 0,
+  int recordedOffsetSeconds = 0,
+}) => WechatTransferEvent(
+  id: raw,
+  deviceId: 'dev',
+  recordedAt: t0.add(
+    Duration(minutes: recordedOffsetMinutes, seconds: recordedOffsetSeconds),
+  ),
+  eventKind: kind,
+  direction: WechatTransferDirection.outgoing,
+  amountCents: amount,
+  counterparty: counterparty,
+  occurredAt: at ?? t0,
+  accountHint: account,
+  sourceRawId: raw,
+  parserVersion: 1,
+);
+
+void main() {
+  test('S-01 唯一待确认转账被唯一确认事件匹配', () {
+    final state = resolveWechatTransfers([
+      event('raw:init', WechatTransferEventKind.initiated, at: t0),
+      event(
+        'raw:confirm',
+        WechatTransferEventKind.confirmed,
+        amount: null,
+        account: null,
+        counterparty: '',
+        recordedOffsetMinutes: 30,
+      ),
+    ]);
+    expect(state.transfers.single.state, WechatTransferEventKind.confirmed);
+    expect(state.received, isEmpty);
+    expect(state.refunded, isEmpty);
+  });
+
+  test('S-02 同一秒多笔待确认时不自动匹配，事件留在收款桶并带候选', () {
+    final state = resolveWechatTransfers([
+      event('raw:a', WechatTransferEventKind.initiated, at: t0),
+      event('raw:b', WechatTransferEventKind.initiated, at: t0),
+      event(
+        'raw:c',
+        WechatTransferEventKind.confirmed,
+        amount: null,
+        account: null,
+        counterparty: '方晶',
+        recordedOffsetMinutes: 20,
+      ),
+    ]);
+    expect(
+      state.transfers.every(
+        (t) => t.state == WechatTransferEventKind.initiated,
+      ),
+      isTrue,
+    );
+    expect(state.received.single.kind, WechatTransferEventKind.confirmed);
+    expect(state.received.single.candidateTransferIds, hasLength(2));
+    expect(state.refunded, isEmpty);
+  });
+
+  test('S-03 过期事件按 24 小时 + 30 秒窗口匹配，偏差太大不匹配', () {
+    final near = resolveWechatTransfers([
+      event('raw:init', WechatTransferEventKind.initiated, at: t0),
+      event(
+        'raw:exp',
+        WechatTransferEventKind.expired,
+        amount: null,
+        account: null,
+        counterparty: '',
+        recordedOffsetMinutes: 24 * 60,
+        recordedOffsetSeconds: 20,
+      ),
+    ]);
+    expect(near.transfers.single.state, WechatTransferEventKind.expired);
+    final far = resolveWechatTransfers([
+      event('raw:init', WechatTransferEventKind.initiated, at: t0),
+      event(
+        'raw:exp',
+        WechatTransferEventKind.expired,
+        amount: null,
+        account: null,
+        counterparty: '',
+        recordedOffsetMinutes: 12 * 60,
+      ),
+    ]);
+    expect(far.transfers.single.state, WechatTransferEventKind.initiated);
+  });
+
+  test('S-04 退还生成退款链接；无过期事件不改状态', () {
+    final refunded = resolveWechatTransfers([
+      event('raw:init', WechatTransferEventKind.initiated, at: t0),
+      event(
+        'raw:refund',
+        WechatTransferEventKind.refunded,
+        amount: null,
+        account: null,
+        counterparty: '',
+        recordedOffsetMinutes: 60,
+      ),
+    ]);
+    final link = refunded.refunds.single;
+    expect(link.originalTxnId, endsWith(':out'));
+    expect(link.refundTxnId, endsWith(':refund'));
+    expect(refunded.transfers.single.state, WechatTransferEventKind.refunded);
+  });
+
+  test('S-05 待确认期间可指定账户；未指定账户保留在视图里', () {
+    final assigned = resolveWechatTransfers([
+      event('raw:init', WechatTransferEventKind.initiated, account: null),
+      WechatTransferAccountAssigned(
+        id: 'a',
+        deviceId: 'dev',
+        recordedAt: t0,
+        transferId: 'raw:init',
+        accountHint: '零钱通',
+      ),
+    ]);
+    expect(assigned.transfers.single.accountHint, '零钱通');
+  });
+
+  test('S-06 用户匹配与忽略消解桶里的终态事件', () {
+    final matched = resolveWechatTransfers([
+      event('raw:a', WechatTransferEventKind.initiated, at: t0),
+      event(
+        'raw:b',
+        WechatTransferEventKind.initiated,
+        at: t0.add(const Duration(minutes: 5)),
+      ),
+      event(
+        'raw:c',
+        WechatTransferEventKind.confirmed,
+        amount: null,
+        account: null,
+        counterparty: '',
+        recordedOffsetMinutes: 20,
+      ),
+      WechatTransferMatched(
+        id: 'm',
+        deviceId: 'dev',
+        recordedAt: t0,
+        sourceRawId: 'raw:c',
+        transferId: 'raw:b',
+      ),
+    ]);
+    expect(matched.received, isEmpty);
+    expect(
+      matched.transfers
+          .firstWhere((t) => t.transferId == 'raw:b')
+          .state,
+      WechatTransferEventKind.confirmed,
+    );
+
+    final ignored = resolveWechatTransfers([
+      event('raw:init', WechatTransferEventKind.initiated),
+      event(
+        'raw:x',
+        WechatTransferEventKind.confirmed,
+        amount: 200,
+        account: null,
+        counterparty: '',
+        recordedOffsetMinutes: 10,
+      ),
+      WechatTransferIgnored(
+        id: 'i',
+        deviceId: 'dev',
+        recordedAt: t0,
+        sourceRawId: 'raw:x',
+      ),
+    ]);
+    expect(ignored.received, isEmpty);
+    expect(ignored.transfers.single.state, WechatTransferEventKind.initiated);
+  });
+
+  test('S-07 零候选终态事件留在对应桶', () {
+    final state = resolveWechatTransfers([
+      event(
+        'raw:refund',
+        WechatTransferEventKind.refunded,
+        amount: 100,
+        account: null,
+      ),
+    ]);
+    expect(state.transfers, isEmpty);
+    expect(state.refunded.single.sourceRawId, 'raw:refund');
+    expect(state.refunded.single.candidateTransferIds, isEmpty);
+  });
+
+  test('S-08 终态先到、发起页后到，桶里的终态自动消费', () {
+    final state = resolveWechatTransfers([
+      event(
+        'raw:refund',
+        WechatTransferEventKind.refunded,
+        amount: 100,
+        account: null,
+      ),
+      event(
+        'raw:init',
+        WechatTransferEventKind.initiated,
+        at: t0,
+        recordedOffsetMinutes: 30,
+      ),
+    ]);
+    expect(state.refunded, isEmpty);
+    expect(state.transfers.single.state, WechatTransferEventKind.refunded);
+    expect(state.refunds, hasLength(1));
+  });
+
+  test('S-09 发起事件缺金额仍建视图，标记 amountMissing', () {
+    final state = resolveWechatTransfers([
+      event('raw:init', WechatTransferEventKind.initiated, amount: null),
+    ]);
+    expect(state.transfers.single.amountCents, isNull);
+    expect(state.transfers.single.amountMissing, isTrue);
+  });
+
+  test('S-10 无身份过期通知在多笔待确认里按 30 秒窗口命中唯一一笔', () {
+    final state = resolveWechatTransfers([
+      event('raw:a', WechatTransferEventKind.initiated, at: t0),
+      event(
+        'raw:b',
+        WechatTransferEventKind.initiated,
+        at: t0.add(const Duration(hours: 1)),
+      ),
+      event(
+        'raw:exp',
+        WechatTransferEventKind.expired,
+        amount: null,
+        account: null,
+        counterparty: '',
+        recordedOffsetMinutes: 24 * 60,
+        recordedOffsetSeconds: 20,
+      ),
+    ]);
+    expect(state.refunded, isEmpty);
+    expect(
+      state.transfers
+          .firstWhere((t) => t.transferId == 'raw:a')
+          .state,
+      WechatTransferEventKind.expired,
+    );
+    expect(
+      state.transfers
+          .firstWhere((t) => t.transferId == 'raw:b')
+          .state,
+      WechatTransferEventKind.initiated,
+    );
+  });
+
+  test('S-11 无身份收款通知在多笔待确认时留桶', () {
+    final state = resolveWechatTransfers([
+      event('raw:a', WechatTransferEventKind.initiated, at: t0),
+      event(
+        'raw:b',
+        WechatTransferEventKind.initiated,
+        at: t0.add(const Duration(minutes: 5)),
+      ),
+      event(
+        'raw:confirm',
+        WechatTransferEventKind.confirmed,
+        amount: null,
+        account: null,
+        counterparty: '',
+        recordedOffsetMinutes: 20,
+      ),
+    ]);
+    expect(state.received.single.candidateTransferIds, hasLength(2));
+    expect(
+      state.transfers.every(
+        (t) => t.state == WechatTransferEventKind.initiated,
+      ),
+      isTrue,
+    );
+  });
+
+  test('S-12 新过期通知优先匹配窗口内的待确认转账，而不是当作旧过期重复', () {
+    final state = resolveWechatTransfers([
+      event('raw:a', WechatTransferEventKind.initiated, at: t0),
+      event(
+        'raw:a.exp',
+        WechatTransferEventKind.expired,
+        amount: null,
+        account: null,
+        counterparty: '',
+        recordedOffsetSeconds: 86402,
+      ),
+      event(
+        'raw:b',
+        WechatTransferEventKind.initiated,
+        at: t0.add(const Duration(seconds: 60)),
+        recordedOffsetSeconds: 60,
+      ),
+      event(
+        'raw:b.exp',
+        WechatTransferEventKind.expired,
+        amount: null,
+        account: null,
+        counterparty: '',
+        recordedOffsetSeconds: 86462,
+      ),
+    ]);
+    expect(state.refunded, isEmpty);
+    expect(
+      state.transfers
+          .firstWhere((t) => t.transferId == 'raw:a')
+          .state,
+      WechatTransferEventKind.expired,
+    );
+    expect(
+      state.transfers
+          .firstWhere((t) => t.transferId == 'raw:b')
+          .state,
+      WechatTransferEventKind.expired,
+    );
+  });
+
+  test('S-13 页面匹配后剩余无身份通知不捡漏匹配另一笔', () {
+    final state = resolveWechatTransfers([
+      event('raw:a', WechatTransferEventKind.initiated, at: t0),
+      event(
+        'raw:b',
+        WechatTransferEventKind.initiated,
+        at: t0.add(const Duration(minutes: 5)),
+        recordedOffsetMinutes: 5,
+      ),
+      event(
+        'raw:notify',
+        WechatTransferEventKind.confirmed,
+        amount: null,
+        account: null,
+        counterparty: '',
+        recordedOffsetMinutes: 10,
+      ),
+      event(
+        'raw:page',
+        WechatTransferEventKind.confirmed,
+        amount: 100,
+        account: null,
+        at: t0,
+        recordedOffsetMinutes: 20,
+      ),
+    ]);
+    expect(
+      state.transfers
+          .firstWhere((t) => t.transferId == 'raw:a')
+          .state,
+      WechatTransferEventKind.confirmed,
+    );
+    expect(
+      state.transfers
+          .firstWhere((t) => t.transferId == 'raw:b')
+          .state,
+      WechatTransferEventKind.initiated,
+    );
+    expect(state.received, isEmpty);
+  });
+}

@@ -1,5 +1,127 @@
-/// 微信转账的方向与生命周期状态。放在模型层，供证据 op、页面解析器与
-/// 派生视图共用，避免 model 反过来依赖 parser。
+/// 微信转账的派生视图。转账身份由首次观察到的来源 raw 决定；匹配在
+/// 派生层实时计算，不冻结进事件日志。
+library;
+
 enum WechatTransferDirection { outgoing, incoming }
 
 enum WechatTransferEventKind { intent, initiated, confirmed, refunded, expired }
+
+/// 原支出与退款到账两条流水的关系。退款折叠与详情跳转都从这里来，
+/// 不复用 `TransferGroup`（同账户两条腿会被配对逻辑跳过）。
+final class RefundLink {
+  const RefundLink({
+    required this.originalTxnId,
+    required this.refundTxnId,
+  });
+
+  final String originalTxnId;
+  final String refundTxnId;
+}
+
+final class WechatTransferView {
+  const WechatTransferView({
+    required this.transferId,
+    required this.state,
+    required this.amountCents,
+    required this.occurredAt,
+    required this.counterparty,
+    required this.sourceRawId,
+    this.accountHint,
+    this.accountInferred = false,
+    this.originalTxnId,
+    this.refundTxnId,
+  });
+
+  final String transferId;
+
+  /// initiated / confirmed / refunded / expired。
+  final WechatTransferEventKind state;
+  final int? amountCents;
+  final DateTime occurredAt;
+  final String counterparty;
+  final String sourceRawId;
+  final String? accountHint;
+  final bool accountInferred;
+
+  /// 已生成的原支出与反向流入；账户或金额缺省时可能还没有对应流水。
+  final String? originalTxnId;
+  final String? refundTxnId;
+
+  bool get accountMissing => (accountHint ?? '').isEmpty;
+  bool get amountMissing => amountCents == null;
+}
+
+/// 一条还没匹配上的终态事件：收款桶与退款桶共用，靠 kind 区分。
+final class WechatTransferNotice {
+  const WechatTransferNotice({
+    required this.kind,
+    required this.sourceRawId,
+    required this.recordedAt,
+    this.amountCents,
+    this.counterparty = '',
+    this.candidateTransferIds = const [],
+  });
+
+  final WechatTransferEventKind kind;
+  final String sourceRawId;
+  final DateTime recordedAt;
+  final int? amountCents;
+  final String counterparty;
+  final List<String> candidateTransferIds;
+}
+
+/// 转账前确认页观察到的账户与意图，只用于注册账户和补发起页账户。
+final class WechatTransferIntent {
+  const WechatTransferIntent({
+    required this.at,
+    required this.counterparty,
+    required this.amountCents,
+    this.accountHint,
+  });
+
+  final DateTime at;
+  final String counterparty;
+  final int amountCents;
+  final String? accountHint;
+}
+
+final class WechatTransferState {
+  const WechatTransferState({
+    required this.transfers,
+    required this.received,
+    required this.refunded,
+    required this.refunds,
+    required this.intents,
+  });
+
+  const WechatTransferState.empty()
+    : transfers = const [],
+      received = const [],
+      refunded = const [],
+      refunds = const [],
+      intents = const [];
+
+  /// 所有已解析转账（含终态），供派生生成流水。
+  final List<WechatTransferView> transfers;
+
+  /// 收款桶：未匹配的对方已收款事件。
+  final List<WechatTransferNotice> received;
+
+  /// 退款桶：未匹配的已退还 / 已过期事件。
+  final List<WechatTransferNotice> refunded;
+
+  final List<RefundLink> refunds;
+
+  /// 意图页，供派生注册未认领账户。
+  final List<WechatTransferIntent> intents;
+}
+
+const wechatTransferExpiry = Duration(hours: 24);
+const wechatTransferExpiryTolerance = Duration(seconds: 30);
+const wechatTransferIntentWindow = Duration(minutes: 10);
+
+/// 微信过期/退还通知与页面按转账时间 + 24 小时比对时的误差窗口。
+const wechatTransferDuplicateWindow = Duration(hours: 25);
+
+String wechatTransferTxnId(String transferId, {bool refund = false}) =>
+    'txn:wechat:$transferId:${refund ? 'refund' : 'out'}';
