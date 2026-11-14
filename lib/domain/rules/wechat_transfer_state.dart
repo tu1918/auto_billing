@@ -17,7 +17,7 @@ final class _Transfer {
   WechatTransferEventKind state;
   int? amountCents;
   DateTime occurredAt;
-  final String counterparty;
+  String counterparty;
   final String sourceRawId;
   String? accountHint;
   bool accountInferred;
@@ -26,6 +26,10 @@ final class _Transfer {
   String? refundAccountHint;
 
   bool get accountMissing => (accountHint ?? '').isEmpty;
+
+  /// 页面写的时间只到秒；带毫秒的只能是截图时刻，也就是占位时间。
+  /// 历史事件没有 `timeInferred` 标记，靠毫秒兜底。
+  bool get timeIsPlaceholder => _isPlaceholder(occurredAt, timeInferred);
 
   WechatTransferView toView() => WechatTransferView(
     transferId: transferId,
@@ -43,6 +47,10 @@ final class _Transfer {
   );
 }
 
+/// 页面写的时间只到秒；带毫秒的只能是截图时刻，是占位时间。
+bool _isPlaceholder(DateTime at, bool inferred) =>
+    inferred || at.millisecond != 0 || at.microsecond != 0;
+
 bool _isLater(Op left, Op right) {
   final byTime = left.recordedAt.compareTo(right.recordedAt);
   return byTime != 0 ? byTime > 0 : left.id.compareTo(right.id) > 0;
@@ -56,6 +64,13 @@ DateTime _second(DateTime at) =>
 
 bool _sameSecond(DateTime left, DateTime right) =>
     _second(left) == _second(right);
+
+/// 账户一边没读到不算冲突；两边都写了才比较。
+bool _sameAccount(String? left, String? right) {
+  final a = (left ?? '').trim();
+  final b = (right ?? '').trim();
+  return a.isEmpty || b.isEmpty || a == b;
+}
 
 bool _expiryHit(_Transfer transfer, DateTime recordedAt) =>
     (transfer.occurredAt
@@ -127,29 +142,37 @@ WechatTransferState resolveWechatTransfers(Iterable<Op> decisions) {
   /// 支付成功页用观察时刻占位，详情页带真实转账时间；两者按对方、金额与
   /// 时间窗认成同一笔，只保留一条并把推断时间校正为真实时间。
   _Transfer? inferredPeer(WechatTransferEvent event) {
-    for (final transfer in transfers.values) {
-      if (transfer.timeInferred == event.timeInferred) continue;
-      if (_baseCounterparty(transfer.counterparty) !=
+    final eventPlaceholder = _isPlaceholder(event.occurredAt, event.timeInferred);
+    final candidates = <_Transfer>[
+      for (final transfer in transfers.values)
+        if (transfer.timeIsPlaceholder != eventPlaceholder &&
+            (transfer.amountCents == null ||
+                event.amountCents == null ||
+                transfer.amountCents == event.amountCents) &&
+            transfer.occurredAt.difference(event.occurredAt).abs() <=
+                wechatTransferResultWindow)
+          transfer,
+    ];
+    if (candidates.isEmpty) return null;
+    for (final transfer in candidates) {
+      if (_baseCounterparty(transfer.counterparty) ==
           _baseCounterparty(event.counterparty)) {
-        continue;
+        return transfer;
       }
-      final left = transfer.amountCents;
-      final right = event.amountCents;
-      if (left != null && right != null && left != right) continue;
-      if (transfer.occurredAt.difference(event.occurredAt).abs() >
-          wechatTransferResultWindow) {
-        continue;
-      }
-      return transfer;
     }
-    return null;
+    // 对方昵称常被 OCR 读歪（胡子怡 / 胡子恰）；只有一笔候选时按同一笔处理，
+    // 否则会把同一笔转账记成两条，一条永远停在待确认。
+    return candidates.length == 1 ? candidates.single : null;
   }
 
   /// 同一笔转账的详情页可能被反复打开，采集会产生多条 raw；身份相同的
   /// 观察只留最早一条。身份 = 转账时间到秒 + 金额 + 账户 + 对方。
   _Transfer? sameIdentityPeer(WechatTransferEvent event) {
     for (final transfer in transfers.values) {
-      if (transfer.timeInferred != event.timeInferred) continue;
+      if (transfer.timeIsPlaceholder !=
+          _isPlaceholder(event.occurredAt, event.timeInferred)) {
+        continue;
+      }
       if (!_sameSecond(transfer.occurredAt, event.occurredAt)) continue;
       if (_baseCounterparty(transfer.counterparty) !=
           _baseCounterparty(event.counterparty)) {
@@ -158,13 +181,7 @@ WechatTransferState resolveWechatTransfers(Iterable<Op> decisions) {
       final left = transfer.amountCents;
       final right = event.amountCents;
       if (left != null && right != null && left != right) continue;
-      final leftAccount = (transfer.accountHint ?? '').trim();
-      final rightAccount = (event.accountHint ?? '').trim();
-      if (leftAccount.isNotEmpty &&
-          rightAccount.isNotEmpty &&
-          leftAccount != rightAccount) {
-        continue;
-      }
+      if (!_sameAccount(transfer.accountHint, event.accountHint)) continue;
       return transfer;
     }
     return null;
@@ -174,9 +191,14 @@ WechatTransferState resolveWechatTransfers(Iterable<Op> decisions) {
     if (event.eventKind != WechatTransferEventKind.initiated) continue;
     final existing = inferredPeer(event) ?? sameIdentityPeer(event);
     if (existing != null) {
-      if (existing.timeInferred && !event.timeInferred) {
+      if (existing.timeIsPlaceholder &&
+          !_isPlaceholder(event.occurredAt, event.timeInferred)) {
         existing.occurredAt = event.occurredAt;
         existing.timeInferred = false;
+        // 支付成功页只有小屏截图，昵称最容易读歪；详情页的名字更可信。
+        if (event.counterparty.trim().isNotEmpty) {
+          existing.counterparty = event.counterparty;
+        }
       }
       existing.amountCents ??= event.amountCents;
       if (existing.accountMissing &&
@@ -383,6 +405,33 @@ WechatTransferState resolveWechatTransfers(Iterable<Op> decisions) {
           .where((transfer) => transfer.amountCents == event.amountCents)
           .toList();
       if (byAmount.isNotEmpty) candidates = byAmount;
+    }
+
+    if (candidates.isEmpty) {
+      // 支付成功页没有转账时间，只能用观察时刻占位；对方收款页带来真实转账时间，
+      // 两者对不上秒。占位时间与真实转账时间只差截图延迟（实测 13 秒），
+      // 一分钟窗内只有一笔同额占位转账时认成同一笔，用真实时间覆盖占位。
+      // 对方昵称常被 OCR 读歪（胡子怡/胡子恰），不作为硬条件。
+      final placeholders = transfers.values
+          .where(
+            (transfer) =>
+                transfer.timeIsPlaceholder &&
+                transfer.state == WechatTransferEventKind.initiated &&
+                (event.amountCents == null ||
+                    transfer.amountCents == null ||
+                    transfer.amountCents == event.amountCents) &&
+                transfer.occurredAt
+                        .difference(event.occurredAt)
+                        .abs() <=
+                    wechatTransferResultWindow,
+          )
+          .toList();
+      if (placeholders.length == 1) {
+        final transfer = placeholders.single;
+        transfer.occurredAt = event.occurredAt;
+        transfer.timeInferred = false;
+        candidates = [transfer];
+      }
     }
 
     if (candidates.length != 1) {

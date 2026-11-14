@@ -411,6 +411,118 @@ void main() {
     expect(state.received, isEmpty);
   });
 
+  test('S-15b 对方收款页带真实转账时间，校正支付成功页的占位时间后匹配', () {
+    // 真机：支付成功页「待胡子恰确认收款 0.01」只有采集时刻（22:49:38）；
+    // 详情页「胡子怡已收款」给出真实转账时间 22:49:25、收款时间 23:11:58。
+    // 昵称被 OCR 读歪，但金额一致、10 分钟内只有这一笔占位转账，按同一笔处理。
+    final resultAt = DateTime(2026, 11, 14, 22, 49, 38, 46);
+    final state = resolveWechatTransfers([
+      event(
+        'raw:result',
+        WechatTransferEventKind.initiated,
+        amount: 1,
+        counterparty: '胡子恰',
+        account: null,
+        at: resultAt,
+        timeInferred: true,
+      ),
+      event(
+        'raw:page',
+        WechatTransferEventKind.confirmed,
+        amount: 1,
+        counterparty: '胡子怡',
+        at: DateTime(2026, 11, 14, 22, 49, 25),
+        recordedOffsetMinutes: 22,
+      ),
+    ]);
+    expect(state.transfers, hasLength(1));
+    final transfer = state.transfers.single;
+    expect(transfer.state, WechatTransferEventKind.confirmed);
+    expect(transfer.occurredAt, DateTime(2026, 11, 14, 22, 49, 25));
+    expect(transfer.timeInferred, isFalse);
+    expect(state.received, isEmpty);
+  });
+
+  test('S-15c 两笔同额占位转账都能命中时不猜，终态留收款桶', () {
+    final resultAt = DateTime(2026, 11, 14, 22, 49, 38, 46);
+    final state = resolveWechatTransfers([
+      event(
+        'raw:a',
+        WechatTransferEventKind.initiated,
+        amount: 1,
+        counterparty: '甲',
+        account: null,
+        at: resultAt,
+        timeInferred: true,
+      ),
+      event(
+        'raw:b',
+        WechatTransferEventKind.initiated,
+        amount: 1,
+        counterparty: '乙',
+        account: null,
+        at: resultAt.add(const Duration(seconds: 20)),
+        timeInferred: true,
+      ),
+      event(
+        'raw:page',
+        WechatTransferEventKind.confirmed,
+        amount: 1,
+        counterparty: '丙',
+        at: DateTime(2026, 11, 14, 22, 49, 25),
+        recordedOffsetMinutes: 22,
+      ),
+    ]);
+    expect(state.received, hasLength(1));
+    expect(
+      state.transfers.where((t) => t.state == WechatTransferEventKind.confirmed),
+      isEmpty,
+    );
+  });
+
+  test('S-15d 真机：支付成功页未记推断标记 + 昵称读歪，仍合成一条并确认', () {
+    // 22:49:38.046 抓到「支付成功 / 待胡子恰确认收款 0.01」（占位时刻，带毫秒）；
+    // 22:51:51 抓到「待胡子怡收款」，转账时间 22:49:25；
+    // 23:15:16 抓到「胡子怡已收款」，转账时间 22:49:25、收款时间 23:11:58。
+    final resultAt = DateTime(2026, 11, 14, 22, 49, 38, 46);
+    final state = resolveWechatTransfers([
+      event(
+        'raw:result',
+        WechatTransferEventKind.initiated,
+        amount: 1,
+        counterparty: '胡子恰',
+        account: null,
+        at: resultAt,
+      ),
+      event(
+        'raw:detail',
+        WechatTransferEventKind.initiated,
+        amount: 1,
+        counterparty: '胡子怡',
+        account: null,
+        at: DateTime(2026, 11, 14, 22, 49, 25),
+        recordedOffsetMinutes: 2,
+      ),
+      event(
+        'raw:page',
+        WechatTransferEventKind.confirmed,
+        amount: 1,
+        counterparty: '胡子怡',
+        at: DateTime(2026, 11, 14, 22, 49, 25),
+        recordedOffsetMinutes: 26,
+      ),
+    ]);
+    expect(state.transfers, hasLength(1));
+    final transfer = state.transfers.single;
+    expect(transfer.state, WechatTransferEventKind.confirmed);
+    expect(transfer.occurredAt, DateTime(2026, 11, 14, 22, 49, 25));
+    expect(
+      state.transfers
+          .where((t) => t.state == WechatTransferEventKind.initiated),
+      isEmpty,
+    );
+  });
+
   test('S-16 同一笔详情页被重复观察只留一条', () {
     final state = resolveWechatTransfers([
       event(

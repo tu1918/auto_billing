@@ -407,4 +407,32 @@ void main() {
     expect(session.evidence.parsedByRaw['raw:e1']!.drafts, isEmpty);
     expect(session.view.txns.single.status, TxnStatus.pending);
   });
+
+  test('C-04b 支付成功页的推断时间写进事件 op，重放后仍能校正', () async {
+    final session = await emptySession();
+    final watcher = FakeWatcher(
+      source: TxnSource.page,
+      parser: parsePaymentPageEvent,
+      events: [
+        CapturedEvent(
+          id: 'e-result',
+          kind: CaptureKind.wechatPage,
+          payload: ['支付成功', '待胡子怡确认收款', '0.01', '完成'].join('\n'),
+          occurredAt: t0,
+          meta: const {
+            'package': 'com.tencent.mm',
+            'activity':
+                'com.tencent.mm.framework.app.UIPageFragmentActivity',
+          },
+        ),
+      ],
+    );
+    await useCaseWith(session, watcher, RecordingDiagnostics())();
+
+    final event = session.evidence.decisions
+        .whereType<WechatTransferEvent>()
+        .single;
+    expect(event.timeInferred, isTrue);
+    expect(event.occurredAt, t0);
+  });
 }

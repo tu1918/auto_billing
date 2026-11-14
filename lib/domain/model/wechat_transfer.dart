@@ -128,8 +128,10 @@ const wechatTransferExpiry = Duration(hours: 24);
 const wechatTransferExpiryTolerance = Duration(seconds: 30);
 const wechatTransferIntentWindow = Duration(minutes: 10);
 
-/// 支付成功页与转账详情页之间的最大时间差；用于把推断时间校正成真实时间。
-const wechatTransferResultWindow = Duration(minutes: 10);
+/// 支付成功页只有截图时刻可用，和真实转账时间差的是「页面出现到截图」这段延迟，
+/// 只有几秒到几十秒；真实样本是 13 秒。窗口按这个量级收紧，避免把几分钟后
+/// 另一笔同额转账认成同一笔。
+const wechatTransferResultWindow = Duration(minutes: 1);
 
 /// 微信过期/退还通知与页面按转账时间 + 24 小时比对时的误差窗口。
 const wechatTransferDuplicateWindow = Duration(hours: 25);
