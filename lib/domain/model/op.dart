@@ -1,5 +1,6 @@
 import 'draft.dart';
 import 'ledger_view.dart';
+import 'wechat_transfer.dart';
 
 /// op 结构版本。语义只增不改。
 const int opFormatVersion = 1;
@@ -24,6 +25,10 @@ enum OpKind {
   txnMergeRejected,
   pathLinked,
   pathRejected,
+  wechatTransferEvent,
+  wechatTransferMatched,
+  wechatTransferAccountAssigned,
+  wechatTransferIgnored,
 }
 
 /// 证据层的一步。只追加，不可修改。
@@ -78,6 +83,11 @@ sealed class Op {
       OpKind.txnMergeRejected => TxnMergeRejected.fromJson(json),
       OpKind.pathLinked => PathLinked.fromJson(json),
       OpKind.pathRejected => PathRejected.fromJson(json),
+      OpKind.wechatTransferEvent => WechatTransferEvent.fromJson(json),
+      OpKind.wechatTransferMatched => WechatTransferMatched.fromJson(json),
+      OpKind.wechatTransferAccountAssigned =>
+        WechatTransferAccountAssigned.fromJson(json),
+      OpKind.wechatTransferIgnored => WechatTransferIgnored.fromJson(json),
     };
   }
 }
@@ -768,6 +778,169 @@ final class PathLinked extends Op {
   );
 }
 
+/// 微信转账页面/通知观察到的生命周期证据。转账身份由来源 raw 与转账时间
+/// 决定；这里只存身份字段与状态，匹配在派生层实时计算。
+final class WechatTransferEvent extends Op {
+  const WechatTransferEvent({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.eventKind,
+    required this.direction,
+    required this.counterparty,
+    required this.occurredAt,
+    required this.sourceRawId,
+    required this.parserVersion,
+    this.amountCents,
+    this.accountHint,
+    this.accountInferred = false,
+  });
+
+  /// 与 `Op.kind` 同名会冲突，Dart 字段用 eventKind；JSON 键也是 eventKind。
+  final WechatTransferEventKind eventKind;
+  final WechatTransferDirection direction;
+
+  /// 详情页可能只有状态没有金额。
+  final int? amountCents;
+  final String counterparty;
+
+  /// 转账时间；意图页用观察时刻。
+  final DateTime occurredAt;
+  final String? accountHint;
+
+  /// 账户来自裸「零钱」行，不是「付款方式」标签。
+  final bool accountInferred;
+
+  /// 首次观察到这笔转账的原始记录 id，同时也是 transferId。
+  final String sourceRawId;
+  final int parserVersion;
+
+  @override
+  OpKind get kind => OpKind.wechatTransferEvent;
+
+  @override
+  Map<String, Object?> fields() => {
+    'eventKind': eventKind.name,
+    'direction': direction.name,
+    if (amountCents != null) 'amountCents': amountCents,
+    'counterparty': counterparty,
+    'occurredAt': occurredAt.toIso8601String(),
+    if (accountHint != null) 'accountHint': accountHint,
+    'accountInferred': accountInferred,
+    'sourceRawId': sourceRawId,
+    'parserVersion': parserVersion,
+  };
+
+  factory WechatTransferEvent.fromJson(Map<String, Object?> json) =>
+      WechatTransferEvent(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        eventKind: WechatTransferEventKind.values.byName(
+          json['eventKind']! as String,
+        ),
+        direction: WechatTransferDirection.values.byName(
+          json['direction']! as String,
+        ),
+        amountCents: json['amountCents'] as int?,
+        counterparty: json['counterparty']! as String,
+        occurredAt: _time(json, 'occurredAt'),
+        accountHint: json['accountHint'] as String?,
+        accountInferred: json['accountInferred'] as bool? ?? false,
+        sourceRawId: json['sourceRawId']! as String,
+        parserVersion: json['parserVersion']! as int,
+      );
+}
+
+/// 用户把一条没有身份的状态事件指到某笔待确认转账。
+final class WechatTransferMatched extends Op {
+  const WechatTransferMatched({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.sourceRawId,
+    required this.transferId,
+  });
+
+  final String sourceRawId;
+  final String transferId;
+
+  @override
+  OpKind get kind => OpKind.wechatTransferMatched;
+
+  @override
+  Map<String, Object?> fields() => {
+    'sourceRawId': sourceRawId,
+    'transferId': transferId,
+  };
+
+  factory WechatTransferMatched.fromJson(Map<String, Object?> json) =>
+      WechatTransferMatched(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        sourceRawId: json['sourceRawId']! as String,
+        transferId: json['transferId']! as String,
+      );
+}
+
+/// 用户给某笔转账指定出账账户（含未确认账户的补选）。
+final class WechatTransferAccountAssigned extends Op {
+  const WechatTransferAccountAssigned({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.transferId,
+    required this.accountHint,
+  });
+
+  final String transferId;
+  final String accountHint;
+
+  @override
+  OpKind get kind => OpKind.wechatTransferAccountAssigned;
+
+  @override
+  Map<String, Object?> fields() => {
+    'transferId': transferId,
+    'accountHint': accountHint,
+  };
+
+  factory WechatTransferAccountAssigned.fromJson(Map<String, Object?> json) =>
+      WechatTransferAccountAssigned(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        transferId: json['transferId']! as String,
+        accountHint: json['accountHint']! as String,
+      );
+}
+
+/// 用户放弃一条无法匹配的状态事件。
+final class WechatTransferIgnored extends Op {
+  const WechatTransferIgnored({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.sourceRawId,
+  });
+
+  final String sourceRawId;
+
+  @override
+  OpKind get kind => OpKind.wechatTransferIgnored;
+
+  @override
+  Map<String, Object?> fields() => {'sourceRawId': sourceRawId};
+
+  factory WechatTransferIgnored.fromJson(Map<String, Object?> json) =>
+      WechatTransferIgnored(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        sourceRawId: json['sourceRawId']! as String,
+      );
+}
 /// 用户判定这几条流水不是同一次支付：不再自动把它们配成路径。
 final class PathRejected extends Op {
   const PathRejected({

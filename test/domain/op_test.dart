@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
+import 'package:flowledger/domain/model/wechat_transfer.dart';
 
 final t = DateTime(2026, 11, 5, 12, 0);
 
@@ -154,12 +155,46 @@ List<Op> allOps() => [
     toAccountId: 'acct:招商银行储蓄卡(1234)',
     needsRepay: true,
   ),
+  WechatTransferEvent(
+    id: 'r',
+    deviceId: 'dev',
+    recordedAt: t,
+    eventKind: WechatTransferEventKind.initiated,
+    direction: WechatTransferDirection.outgoing,
+    amountCents: 100,
+    counterparty: '方晶',
+    occurredAt: t,
+    accountHint: '零钱',
+    accountInferred: true,
+    sourceRawId: 'raw:r',
+    parserVersion: 1,
+  ),
+  WechatTransferMatched(
+    id: 's',
+    deviceId: 'dev',
+    recordedAt: t,
+    sourceRawId: 'raw:confirm',
+    transferId: 'raw:r',
+  ),
+  WechatTransferAccountAssigned(
+    id: 't',
+    deviceId: 'dev',
+    recordedAt: t,
+    transferId: 'raw:r',
+    accountHint: '零钱通',
+  ),
+  WechatTransferIgnored(
+    id: 'u',
+    deviceId: 'dev',
+    recordedAt: t,
+    sourceRawId: 'raw:orphan',
+  ),
 ];
 
 void main() {
-  test('O-01 十七种 op 都能 JSON 往返', () {
+  test('O-01 二十一种 op 都能 JSON 往返', () {
     final ops = allOps();
-    expect(ops, hasLength(17));
+    expect(ops, hasLength(21));
     for (final op in ops) {
       expect(
         Op.fromJson(op.toJson()).toJson(),
