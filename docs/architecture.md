@@ -351,17 +351,17 @@ test/
 - **端口是拉取加确认，不是内存流。** `NotificationListenerService` 跑在 App 进程里，Flutter engine 可能没起来；流里的事件一死就没。Kotlin 侧只负责落自己的持久表，Dart 拉取、落 op、确认。进程被杀是安全路径，不是边缘情况。
 - **落盘成功后再唤醒，不监听文件。** 事件写完临时文件并 rename 到 `pending/` 后，`CaptureStore` 通过进程内 `CaptureQueueListener` 发出信号，`EventChannel('flowledger/capture_events')` 把它交给 Dart；`CaptureRunner` 去抖 150ms 后立即 drain，不再等 20 秒。信号不带正文；没有 Dart 订阅方（engine 未起来）时只落盘不发信号，20 秒定时器与回到前台时的 `poll()` 负责补齐。
 - **每个来源独立队列、独立 ack、独立状态。** 通知（`notify`）、短信（`sms`）、支付页面（`page`）各一个 `BillingWatcher`，Kotlin 侧按来源分目录（`capture/notify/`、`capture/sms/`、`capture/page/`）。事件一条一个文件，落在 `pending/`；写盘先写同目录临时文件再 rename，drain 只读完整文件。ack 把本轮 drain 到的文件移到 `processed/`（每来源保留最近 200 条供本机排障），drain 之后新写入的文件不受影响；旧版 `pending.jsonl` / `draining.jsonl` 会在 drain 或查状态时自动迁移，未 ack 的事件继续作为待处理。一个来源 drain 抛错只影响它自己：其他来源照常入库，失败来源不 ack、下一轮重试。
-- **页面采集只读节点文本。** 无障碍事件把页面上的可见文字按行拼成 payload，meta 带 `package`、`activity`、`windowId`、`orderId`、`truncated`、`hidden`、`visitId`、`pageKind`、`enrichment`。不保存截图、不做 OCR、不读输入框内容（页面上有可编辑控件就直接拒绝）。成功页只停留几秒，所以结果页出现与内容变化都读整页，读不到成功词再短时间重试几次。
-- **空树页只做可行性探针。** 节点数 ≤ 1 的页面（微信 `RemittanceDetailUI`、`LauncherUI`、公众号与网页页）文字根本没有进无障碍树；拒绝时用 `AccessibilityService.takeScreenshotOfWindow` 试截一次，只记 `capture.screen_probe` 的成功与否、尺寸或错误码（含 `secure_window`），图片当场释放、不落盘。用来判断这类页面值不值得上 OCR，不参与入账。
+- **页面采集只读节点文本。** 无障碍事件把页面上的可见文字按行拼成 payload，meta 带 `package`、`activity`、`windowId`、`orderId`、`truncated`、`hidden`、`visitId`、`pageKind`、`enrichment`。不保存截图、不读输入框内容（页面上有可编辑控件就直接拒绝）。成功页只停留几秒，所以结果页出现与内容变化都读整页，读不到成功词再短时间重试几次。
+- **空树页走设备端 OCR。** 节点数 ≤ 1 的页面（微信 `RemittanceDetailUI`、`luckymoney.*`）文字根本没有进无障碍树；只有 Dart 注入点名 `ocrActivities` 的 Activity，才用 `AccessibilityService.takeScreenshotOfWindow` 截当前窗口，在本机跑 ML Kit 中文识别（`PageOcr.kt`），按行框中心点重排成阅读顺序的行，再包成普通页面文本走同一套 `PageClaim` 与解析链路。图片识别完立即释放、不落盘；同一窗口 3 秒内只截一次，上一次没返回就跳过。`capture.page_ocr` 只记 `ok` / `used` / `lines` / `chars` / `visitId`。
 - **页面补充证据不生成流水。** `enrichment=true` 的 Parsed 产出 `enrichmentOnly` 草稿，派生时按 `visitId`、同单号或「金额 + 方向 + 渠道 + 10 分钟窗」找唯一目标，只补订单号、显式时间、更具体的账户/对方/说明；找不到或有歧义就不动。展开后的同一页、从结果页点进的详情页都走这条路。
 - **一轮结束按来源记数。** `CaptureReport.perSource` 给出每个来源本轮 drain 到的事件数（没事件的来源也在，值为 0，用来区分「这个来源没跑」和「跑了但没有事件」）；`capture.watcher_drained` 按来源记 `received` / `stored` / `skipped`。
 - **新增流水提醒。** `CaptureReport.newTxns` 用本轮前后的派生视图差集判断，只有真的多出流水才发一条系统通知；已经入过账、合并进已有流水的事件不提醒。通知只报条数，不带金额、商户与账户，锁屏按 PRIVATE 隐藏正文。Android 13+ 需要 `POST_NOTIFICATIONS`，设置页提供开启与系统设置入口；手动导入与手动补记属前台操作，不提醒。
-- **诊断事件名**：`capture.watcher_drained`、`capture.watcher_failed`（`phase` 为 `drain` 或 `parse`，带来源、错误与堆栈）、`capture.page_rejected`（Kotlin 侧拒绝页面时只记包名 / Activity / 原因 / 节点数）、`keepalive.open_failed`（系统设置入口全部打不开）。唤醒链路另有 `capture.signal_listener_attached` / `capture.signal_listener_detached`（Kotlin）、`capture.signalled` 与 `capture.signal_failed`（Dart）；旧队列迁移记 `capture.legacy_migrated`。解析抛异常时事件仍照常入库并挂 `ParseIssue`，同时记一条 `capture.watcher_failed`。
+- **诊断事件名**：`capture.watcher_drained`、`capture.watcher_failed`（`phase` 为 `drain` 或 `parse`，带来源、错误与堆栈）、`capture.page_rejected`（Kotlin 侧拒绝页面时只记包名 / Activity / 原因 / 节点数）、`capture.page_ocr`（空树页截图 OCR 的结果：`ok` / `used` / `lines` / `chars` / `visitId`）、`keepalive.open_failed`（系统设置入口全部打不开）。唤醒链路另有 `capture.signal_listener_attached` / `capture.signal_listener_detached`（Kotlin）、`capture.signalled` 与 `capture.signal_failed`（Dart）；旧队列迁移记 `capture.legacy_migrated`。解析抛异常时事件仍照常入库并挂 `ParseIssue`，同时记一条 `capture.watcher_failed`。
 - **未解析的 `RawCaptured` 是一等状态。** 它会在派生结果的「待处理」里列出（`PendingKind.unparsedRaw`），不会因为一次后台失败就静默消失；启动时自动重试解析尚未接入（见 §17）。
 - 原始文本原样保存（含空格、引号），因为解析器会升级，而通知不会再发一次；但受 §10 的保留策略约束。
 - 三个来源共用同一套入库与出错策略，区别只在来源、队列与解析器；队列与 ack 是按来源分开的，来源之间没有优先级。
 - 采集可关闭。关闭后账本仍可用，只是校准频率变高。
-- **本里程碑不做页面的截图与 OCR。** 页面路径只消费无障碍节点文本；截图 + 设备端 OCR 需要新增 `OcrEngine` 端口、图片落盘与单独的隐私评审，不在这一版范围内。空树页能否被截只有在 `capture.screen_probe` 里确认过之后才值得立项。
+- **OCR 只作为空树页的替补通道。** 覆盖面限于注入侧登记的 Activity（微信转账、红包），不扩散到 `LauncherUI`、公众号、网页页；识别结果仍是纯文本行，解析链路与无障碍文本完全相同。OCR 会误字（实测「已收款」读成「你己收款」、「余额」读成「余額」），所以这些页面的适配文件只登记识别后仍稳定的字面词（如 `收款时间`），并用 `noLineContains` 挡住未收款页与出账页。未领取的「待你收款」页没有 `收款时间` 行，因此不会被误记成收入。
 
 ## 10. 隐私与原文保留
 
@@ -372,7 +372,7 @@ test/
 - **保留期**：`raw_event` 原文默认 30 天（覆盖解析器升级窗口），到期只留哈希与解析结果；原始 CSV 7 天（见 §8）。清理任务（`RetentionUseCase`）尚未接入，在那之前原文会一直留在本机。
 - **支付页面原文与通知、短信同一条保留线**：页面可见文本以 `RawCaptured.payload` 入账，不可见节点文本放在 `meta.hidden`，同样默认 30 天，到期只留哈希与解析结果；页面事件不单开一种保留策略。`meta.hidden` 只用于补订单号与时间，诊断日志不记录它。
 - **被拒页面只留元数据**：密码页、历史列表页、聊天页等在 `PageGate` 就被挡住，只写 `capture.page_rejected`（包名、Activity、原因、节点数），**不写页面正文**；这条元数据随 `capture.log` 进诊断导出，正文不会。
-- **页面采集不截图、不做 OCR**：只读无障碍节点上的可见文字，不读输入框内容；截图与设备端 OCR 明确不在这一版范围内（见 §9）。
+- **页面 OCR 不留像素**：截图只活在识别过程里，不写文件、不进诊断包；诊断只记成功与否、行数与字符数。识别出的行文本与无障碍节点文本同一条保留线（`RawCaptured.payload`，默认 30 天），入库前同样过验证码 / 卡号脱敏。
 - **凭据不进账本**：IMAP 密码、账单压缩包密码只存 `SecureStore`，不写 `op_log`，不进快照。
 - **保活确认只在本机**：自启动与最近任务锁定的「已确认时间」存在系统偏好设置里，不进账本、不进备份。
 - **导出与删除**：用户可导出全量（含证据），可一键清空；两个操作都必须明确告知后果。
