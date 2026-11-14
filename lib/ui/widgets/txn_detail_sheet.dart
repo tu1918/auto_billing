@@ -31,22 +31,33 @@ Future<void> showTxnDetailSheet(
   required Txn txn,
   required LedgerView view,
   TxnDetailActions? actions,
+  void Function(Txn txn)? onOpenTxn,
 }) {
   return showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
-    builder: (context) =>
-        _TxnDetailSheet(txn: txn, view: view, actions: actions),
+    builder: (context) => _TxnDetailSheet(
+      txn: txn,
+      view: view,
+      actions: actions,
+      onOpenTxn: onOpenTxn,
+    ),
   );
 }
 
 class _TxnDetailSheet extends StatefulWidget {
-  const _TxnDetailSheet({required this.txn, required this.view, this.actions});
+  const _TxnDetailSheet({
+    required this.txn,
+    required this.view,
+    this.actions,
+    this.onOpenTxn,
+  });
 
   final Txn txn;
   final LedgerView view;
   final TxnDetailActions? actions;
+  final void Function(Txn txn)? onOpenTxn;
 
   @override
   State<_TxnDetailSheet> createState() => _TxnDetailSheetState();
@@ -310,6 +321,18 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
         const <Txn>[];
     final platforms = _txn.platforms.toList()
       ..sort((a, b) => a.index.compareTo(b.index));
+    final refundLink = widget.view.wechatTransferInbox.refunds
+        .where(
+          (link) =>
+              link.originalTxnId == _txn.id || link.refundTxnId == _txn.id,
+        )
+        .firstOrNull;
+    final isOriginalLeg = refundLink?.originalTxnId == _txn.id;
+    final linkedTxn = refundLink == null
+        ? null
+        : txnsById[isOriginalLeg
+              ? refundLink.refundTxnId
+              : refundLink.originalTxnId];
 
     return SafeArea(
       child: ConstrainedBox(
@@ -416,6 +439,22 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
               ),
               _DetailRow(label: '层级', value: _layerLabel(_txn.layer)),
               _DetailRow(label: '渠道', value: _channelLabel(_txn.channel)),
+              if (linkedTxn != null)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('关联流水'),
+                  subtitle: Text(isOriginalLeg ? '退款到账' : '原支出'),
+                  trailing: widget.onOpenTxn == null
+                      ? null
+                      : const Text('查看'),
+                  onTap: widget.onOpenTxn == null
+                      ? null
+                      : () {
+                          final target = linkedTxn;
+                          Navigator.of(context).pop();
+                          widget.onOpenTxn!(target);
+                        },
+                ),
               if (_txn.rowIndex > 0)
                 _DetailRow(label: '账单行号', value: '第 ${_txn.rowIndex} 行'),
               if (path != null && pathTxns.length > 1) ...[

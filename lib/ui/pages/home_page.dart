@@ -14,6 +14,7 @@ import '../../application/usecases/link_paths.dart';
 import '../../application/usecases/merge_accounts.dart';
 import '../../application/usecases/merge_txns.dart';
 import '../../application/usecases/page_extensions.dart';
+import '../../application/usecases/wechat_transfers.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../ports/device_bridge.dart';
 import '../../ports/txn_notifier.dart';
@@ -27,6 +28,7 @@ import '../widgets/payment_path_sheet.dart';
 import '../widgets/transfer_mark_dialog.dart';
 import '../widgets/txn_detail_sheet.dart';
 import '../widgets/txns_view.dart';
+import '../widgets/wechat_transfer_sheet.dart';
 import 'settings_page.dart';
 
 /// 首页：流水与账户通过底部页签或左右滑动切换，中间始终用于记一笔。
@@ -283,6 +285,60 @@ class _HomePageState extends State<HomePage>
         delete: () => widget.deleteTxn(txn.id),
         onChanged: _refresh,
       ),
+      onOpenTxn: _openTxnDetail,
+    );
+    if (mounted) _refresh();
+  }
+
+  Future<void> _openWechatTransfers() async {
+    final view = widget.session.view;
+    final inbox = view.wechatTransferInbox;
+    final txnsById = {for (final txn in view.txns) txn.id: txn};
+    final transfersById = {
+      for (final transfer in inbox.transfers) transfer.transferId: transfer,
+    };
+    await showWechatTransferInboxSheet(
+      context,
+      inbox: inbox,
+      txnsById: txnsById,
+      accounts: view.accounts,
+      onAssignAccount: (transfer) async {
+        final hint = await showWechatTransferAccountSheet(
+          context,
+          transfer: transfer,
+          accounts: view.accounts,
+        );
+        if (hint == null || !mounted) return;
+        await AssignWechatTransferAccountUseCase(session: widget.session)(
+          transferId: transfer.transferId,
+          accountHint: hint,
+        );
+        _refresh();
+      },
+      onMatch: (notice) async {
+        final candidates = [
+          for (final id in notice.candidateTransferIds)
+            if (transfersById[id] != null) transfersById[id]!,
+        ];
+        final transferId = await showWechatTransferMatchSheet(
+          context,
+          notice: notice,
+          candidates: candidates,
+        );
+        if (transferId == null || !mounted) return;
+        await MatchWechatTransferUseCase(session: widget.session)(
+          sourceRawId: notice.sourceRawId,
+          transferId: transferId,
+        );
+        _refresh();
+      },
+      onIgnore: (sourceRawId) async {
+        await IgnoreWechatTransferUseCase(session: widget.session)(
+          sourceRawId: sourceRawId,
+        );
+        _refresh();
+      },
+      onTxnTap: _openTxnDetail,
     );
     if (mounted) _refresh();
   }
@@ -488,6 +544,10 @@ class _HomePageState extends State<HomePage>
                       count: pending.length,
                       onTap: () => _reviewPending(pending.first),
                     ),
+                  WechatTransferCard(
+                    inbox: view.wechatTransferInbox,
+                    onTap: _openWechatTransfers,
+                  ),
                 ],
               ),
             ),

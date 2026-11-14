@@ -218,11 +218,22 @@ class _TxnsViewState extends State<TxnsView> {
         if (!blockedGroupIds.contains(entry.value.id)) entry.key: entry.value,
     };
 
+    /// 微信转账退款对：原支出与退款到账两条都在当前列表时才折叠。
+    final refundPairs = <String, List<String>>{
+      for (final link in widget.view.wechatTransferInbox.refunds)
+        link.originalTxnId: [link.originalTxnId, link.refundTxnId],
+    };
+
     final months = groupTxnsByMonth(filtered);
     final shownCount = months.fold(
       0,
       (sum, month) =>
-          sum + displayTxnEntries(month.txns, transferGroups).length,
+          sum +
+          displayTxnEntries(
+            month.txns,
+            transferGroups,
+            refundPairs: refundPairs,
+          ).length,
     );
 
     return CustomScrollView(
@@ -288,6 +299,7 @@ class _TxnsViewState extends State<TxnsView> {
                     mergeGroups: mergeGroups,
                     pathGroups: pathGroups,
                     transferGroups: transferGroups,
+                    refundPairs: refundPairs,
                     onTxnTap: widget.onTxnTap,
                     onMergeTap: widget.onMergeTap,
                     onPathTap: widget.onPathTap,

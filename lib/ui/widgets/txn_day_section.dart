@@ -46,6 +46,7 @@ class TxnDaySection extends StatefulWidget {
     this.mergeGroups = const {},
     this.pathGroups = const {},
     this.transferGroups = const {},
+    this.refundPairs = const {},
     this.onTxnTap,
     this.onMergeTap,
     this.onPathTap,
@@ -71,6 +72,9 @@ class TxnDaySection extends StatefulWidget {
 
   /// 每个已配对流水 id → 它所属的转账组；两侧齐全时折叠成一行。
   final Map<String, TransferGroup> transferGroups;
+
+  /// 微信转账退款对：原支出 id → [原支出 id, 退款到账 id]。两条都显示时折叠。
+  final Map<String, List<String>> refundPairs;
 
   /// 点一行流水时交给调用方查看详情；为空时行不可点。
   final void Function(Txn txn)? onTxnTap;
@@ -134,6 +138,7 @@ class _TxnDaySectionState extends State<TxnDaySection> {
                       for (final entry in displayTxnEntries(
                         txns,
                         widget.transferGroups,
+                        refundPairs: widget.refundPairs,
                       ))
                         switch (entry) {
                           TxnSingleEntry(:final txn) => _TxnTile(
@@ -164,6 +169,14 @@ class _TxnDaySectionState extends State<TxnDaySection> {
                               onPathTap: widget.onPathTap,
                               onSetFlow: widget.onSetFlow,
                               onMergeWith: widget.onMergeWith,
+                            ),
+                          TxnRefundEntry(:final original, :final refund) =>
+                            _RefundGroupTile(
+                              original: original,
+                              refund: refund,
+                              accountNames: widget.accountNames,
+                              showAccountName: widget.showAccountName,
+                              onTxnTap: widget.onTxnTap,
                             ),
                         },
                     ],
@@ -293,17 +306,36 @@ final class TxnGroupEntry extends TxnDisplayEntry {
   final List<Txn> members;
 }
 
+/// 微信转账退还/过期：原支出与反向流入折叠成一行，展开仍是两条可点流水。
+final class TxnRefundEntry extends TxnDisplayEntry {
+  const TxnRefundEntry(this.original, this.refund);
+
+  final Txn original;
+  final Txn refund;
+}
+
 /// 把已配对的转账腿收成一组；只有组内所有腿都在当前列表里才折叠，
-/// 跨天或被筛选掉一侧时仍按单条显示。
+/// 跨天或被筛选掉一侧时仍按单条显示。退款对同理：两条都在才折叠。
 List<TxnDisplayEntry> displayTxnEntries(
   List<Txn> txns,
-  Map<String, TransferGroup> transferGroups,
-) {
+  Map<String, TransferGroup> transferGroups, {
+  Map<String, List<String>> refundPairs = const {},
+}) {
   final byId = {for (final txn in txns) txn.id: txn};
   final shown = <String>{};
   final entries = <TxnDisplayEntry>[];
   for (final txn in txns) {
     if (shown.contains(txn.id)) continue;
+    final pair = refundPairs[txn.id];
+    if (pair != null && pair.length == 2) {
+      final original = byId[pair[0]];
+      final refund = byId[pair[1]];
+      if (original != null && refund != null) {
+        shown.addAll(pair);
+        entries.add(TxnRefundEntry(original, refund));
+        continue;
+      }
+    }
     final group = transferGroups[txn.id];
     if (group != null) {
       final members = <Txn>[];
@@ -492,6 +524,118 @@ class _TransferGroupTileState extends State<_TransferGroupTile> {
               onMergeWith: widget.onMergeWith,
             ),
       ],
+    );
+  }
+}
+
+/// 一笔微信转账退还/过期：收起时一行，展开看到原支出与退款到账两条。
+class _RefundGroupTile extends StatefulWidget {
+  const _RefundGroupTile({
+    required this.original,
+    required this.refund,
+    required this.accountNames,
+    required this.showAccountName,
+    this.onTxnTap,
+  });
+
+  final Txn original;
+  final Txn refund;
+  final Map<String, String> accountNames;
+  final bool showAccountName;
+  final void Function(Txn txn)? onTxnTap;
+
+  @override
+  State<_RefundGroupTile> createState() => _RefundGroupTileState();
+}
+
+class _RefundGroupTileState extends State<_RefundGroupTile> {
+  bool _expanded = true;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final accountName = widget.showAccountName
+        ? widget.accountNames[widget.original.accountId]
+        : null;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 2),
+      child: Material(
+        color: colors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(12),
+        child: Column(
+          children: [
+            InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () => setState(() => _expanded = !_expanded),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 9,
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.replay_rounded,
+                      size: 18,
+                      color: colors.error,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '微信转账 · 已退还',
+                            style: theme.textTheme.titleSmall,
+                          ),
+                          Text(
+                            '对方未领取，款项已原路退回',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              fontSize: 11.5,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Text(
+                      '¥${Money(widget.original.amountCents)}',
+                      style: ledgerMoneyStyle(
+                        context,
+                        size: 14,
+                        color: theme.textTheme.bodySmall?.color,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Icon(
+                      _expanded ? Icons.expand_less : Icons.expand_more,
+                      size: 18,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (_expanded)
+              Padding(
+                padding: const EdgeInsets.only(left: 12, right: 4, bottom: 6),
+                child: Column(
+                  children: [
+                    _TxnTile(
+                      txn: widget.original,
+                      accountName: accountName,
+                      onTxnTap: widget.onTxnTap,
+                    ),
+                    _TxnTile(
+                      txn: widget.refund,
+                      accountName: accountName,
+                      onTxnTap: widget.onTxnTap,
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }
