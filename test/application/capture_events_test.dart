@@ -7,6 +7,8 @@ import 'package:flowledger/application/usecases/capture_events.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
+import 'package:flowledger/domain/model/op.dart';
+import 'package:flowledger/domain/model/wechat_transfer.dart';
 import 'package:flowledger/domain/parser/notify.dart';
 import 'package:flowledger/domain/parser/sms.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
@@ -366,5 +368,43 @@ void main() {
     expect(report.received, 0);
     expect(watcher.ackCount, 0);
     expect(session.evidence.raws, isEmpty);
+  });
+
+  test('C-04 采集写入事件 op，skipped 页也有 Parsed', () async {
+    final session = await emptySession();
+    final watcher = FakeWatcher(
+      source: TxnSource.page,
+      parser: parsePaymentPageEvent,
+      events: [
+        CapturedEvent(
+          id: 'e1',
+          kind: CaptureKind.wechatPage,
+          payload: [
+            '转账给 方晶',
+            '1.00',
+            '待对方收款',
+            '零钱',
+            '转账时间',
+            '2026年11月14日 10:05:21',
+          ].join('\n'),
+          occurredAt: t0,
+          meta: const {
+            'package': 'com.tencent.mm',
+            'activity':
+                'com.tencent.mm.plugin.remittance.ui.RemittanceDetailUI',
+          },
+        ),
+      ],
+    );
+    await useCaseWith(session, watcher, RecordingDiagnostics())();
+
+    final events = session.evidence.decisions
+        .whereType<WechatTransferEvent>()
+        .toList();
+    expect(events, hasLength(1));
+    expect(events.single.eventKind, WechatTransferEventKind.initiated);
+    expect(events.single.sourceRawId, 'raw:e1');
+    expect(session.evidence.parsedByRaw['raw:e1']!.drafts, isEmpty);
+    expect(session.view.txns.single.status, TxnStatus.pending);
   });
 }

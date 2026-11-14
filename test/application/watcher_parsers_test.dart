@@ -1,13 +1,19 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/application/capture/watcher_parsers.dart';
 import 'package:flowledger/domain/model/draft.dart';
+import 'package:flowledger/domain/model/wechat_transfer.dart';
+import 'package:flowledger/domain/parser/page_extension.dart';
 import 'package:flowledger/ports/billing_watcher.dart';
 
 final t0 = DateTime(2026, 11, 9, 10, 31);
 
 const _wechatActivity =
     'com.tencent.mm.framework.app.UIPageFragmentActivity';
+const _remittanceActivity =
+    'com.tencent.mm.plugin.remittance.ui.RemittanceDetailUI';
 
 void main() {
   test('页面事件：微信支付页解析出零钱账户与金额', () {
@@ -78,5 +84,109 @@ void main() {
 
     expect(result.drafts, isEmpty);
     expect(result.issues.single.field, '来源');
+  });
+
+  test('C-01 出账页 → 空 drafts + 转账观察', () {
+    final result = parsePaymentPageEvent(
+      CapturedEvent(
+        id: 'e1',
+        kind: CaptureKind.wechatPage,
+        payload: [
+          '转账给 方晶',
+          '1.00',
+          '待对方收款',
+          '零钱',
+          '转账时间',
+          '2026年11月14日 10:05:21',
+          '账单详情',
+        ].join('\n'),
+        occurredAt: t0,
+        meta: const {
+          'package': 'com.tencent.mm',
+          'activity': _remittanceActivity,
+        },
+      ),
+    );
+    expect(result.drafts, isEmpty);
+    expect(result.wechatTransfer!.kind, WechatTransferEventKind.initiated);
+  });
+
+  test('C-02 已退还页 → 0 流水 0 issue，不当收入', () {
+    final result = parsePaymentPageEvent(
+      CapturedEvent(
+        id: 'e2',
+        kind: CaptureKind.wechatPage,
+        payload: ['1.00', '已退还', '零钱'].join('\n'),
+        occurredAt: t0,
+        meta: const {
+          'package': 'com.tencent.mm',
+          'activity': _remittanceActivity,
+        },
+      ),
+    );
+    expect(result.drafts, isEmpty);
+    expect(result.issues, isEmpty);
+    expect(result.wechatTransfer, isNull);
+  });
+
+  test('C-03 已确认的对方转入仍交给 JSON', () {
+    final extension = PageExtension.fromJsonString(
+      File('assets/pages/wechat_transfer_in.json').readAsStringSync(),
+    );
+    final result = parsePaymentPageEvent(
+      CapturedEvent(
+        id: 'e3',
+        kind: CaptureKind.wechatPage,
+        payload: [
+          '你己收款,资全已存入零钱',
+          '1.00',
+          '零钱余額',
+          '转账时间',
+          '2026年11月14日 09:47:46',
+          '收款时间',
+          '2026年11月14日 09:47:54',
+        ].join('\n'),
+        occurredAt: t0,
+        meta: const {
+          'package': 'com.tencent.mm',
+          'activity': _remittanceActivity,
+        },
+      ),
+      extensions: [extension],
+    );
+    expect(result.drafts.single.direction, Direction.inflow);
+    expect(result.wechatTransfer, isNull);
+  });
+
+  test('C-05 无金额、无对方的转账终态通知 → 终态观察，不生成流水', () {
+    final result = parseNotifyEvent(
+      CapturedEvent(
+        id: 'n1',
+        kind: CaptureKind.wechatNotify,
+        payload: '微信转账\n对方已收款',
+        occurredAt: t0,
+        meta: const {},
+      ),
+    );
+    expect(result.drafts, isEmpty);
+    expect(result.issues, isEmpty);
+    expect(result.wechatTransfer!.kind, WechatTransferEventKind.confirmed);
+    expect(result.wechatTransfer!.counterparty, '');
+    expect(result.wechatTransfer!.amountCents, isNull);
+    expect(result.wechatTransfer!.occurredAt, t0);
+  });
+
+  test('C-06 普通微信支付通知仍走原解析器', () {
+    final result = parseNotifyEvent(
+      CapturedEvent(
+        id: 'n2',
+        kind: CaptureKind.wechatNotify,
+        payload: '微信支付\n付款成功 ¥12.00',
+        occurredAt: t0,
+        meta: const {},
+      ),
+    );
+    expect(result.wechatTransfer, isNull);
+    expect(result.drafts.single.direction, Direction.outflow);
   });
 }

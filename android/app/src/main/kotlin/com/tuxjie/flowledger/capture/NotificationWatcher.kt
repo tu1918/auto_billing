@@ -107,8 +107,14 @@ object NotificationWatcher : BillingWatcher {
 
     private fun looksLikePayment(source: String, title: String, body: String): Boolean {
         val text = "$title\n$body"
-        if (!AMOUNT.containsMatchIn(text)) return false
         if (IGNORE.containsMatchIn(text)) return false
+        // 微信转账的终态通知常只有「对方已收款 / 已退还 / 已过期」，不带金额；
+        // 放行范围只认「微信转账 + 终态词」，待收款与转入仍要求金额。
+        if (source == "wechatNotify" &&
+            text.contains("微信转账") &&
+            WECHAT_TRANSFER_TERMINAL.any { text.contains(it) }
+        ) return true
+        if (!AMOUNT.containsMatchIn(text)) return false
         return when (source) {
             "wechatNotify" ->
                 WECHAT_TITLES.any { title.contains(it) } ||
@@ -126,6 +132,9 @@ object NotificationWatcher : BillingWatcher {
 
     /** 标题是官方支付通道时不再要求正文出现 App 名称。 */
     private val WECHAT_TITLES = listOf("微信支付", "微信收款", "微信收款助手")
+
+    /** 微信转账终态：无金额也要放行，交给 Dart 状态机匹配。 */
+    private val WECHAT_TRANSFER_TERMINAL = listOf("已收款", "已退还", "已退回", "已过期")
     private val ALIPAY_TITLES = listOf("交易提醒", "支付宝", "小荷包资金变动提醒")
 
     /** 支付宝通知常用「你有一笔47.40元的支出」，只说「支出」不说「支付」。 */

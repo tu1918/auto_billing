@@ -6,11 +6,23 @@ import '../../domain/parser/page_extension.dart';
 import '../../domain/parser/page_extension_parser.dart';
 import '../../domain/parser/payment_page.dart';
 import '../../domain/parser/sms.dart';
+import '../../domain/parser/wechat_transfer.dart';
+import '../../domain/parser/wechat_transfer_notify.dart';
 import '../../ports/billing_watcher.dart';
 
 /// 每个采集来源的解析函数。按来源绑定解析器，避免在 use case 里按 kind 分支。
-CsvParseResult parseNotifyEvent(CapturedEvent event) =>
-    parseNotify(event.kind, event.payload, recordedAt: event.occurredAt);
+CsvParseResult parseNotifyEvent(CapturedEvent event) {
+  if (event.kind == CaptureKind.wechatNotify) {
+    final observation = parseWechatTransferNotify(
+      event.payload,
+      recordedAt: event.occurredAt,
+    );
+    if (observation != null) {
+      return CsvParseResult(wechatTransfer: observation);
+    }
+  }
+  return parseNotify(event.kind, event.payload, recordedAt: event.occurredAt);
+}
 
 CsvParseResult parseSmsEvent(CapturedEvent event) =>
     parseBankSms(event.payload, recordedAt: event.occurredAt);
@@ -46,10 +58,21 @@ CsvParseResult parsePaymentPageEvent(
     orderId: event.meta['orderId'],
     enrichment: event.meta['enrichment'] == 'true',
   );
-  return parseWithPageExtension(
-        page,
-        extensions,
-        recordedAt: event.occurredAt,
-      ) ??
-      parsePaymentPage(page, recordedAt: event.occurredAt);
+  final transfer = parseWechatTransferPage(
+    page,
+    recordedAt: event.occurredAt,
+  );
+  return switch (transfer) {
+    WechatTransferSkip() => const CsvParseResult(),
+    WechatTransferObserve(:final observation) => CsvParseResult(
+      wechatTransfer: observation,
+    ),
+    NotWechatTransfer() || WechatTransferDelegateIncoming() =>
+      parseWithPageExtension(
+            page,
+            extensions,
+            recordedAt: event.occurredAt,
+          ) ??
+          parsePaymentPage(page, recordedAt: event.occurredAt),
+  };
 }

@@ -128,6 +128,7 @@ final class CaptureEventsUseCase {
           'drafts': parsed.drafts.length,
           'issues': parsed.issues.length,
           'balanceCents': parsed.balanceCents,
+          'wechatTransfer': parsed.wechatTransfer?.kind.name,
           'meta': {
             for (final entry in event.meta.entries)
               if (entry.key != 'hidden') entry.key: entry.value,
@@ -181,6 +182,25 @@ final class CaptureEventsUseCase {
               issues: parsed.issues,
             ),
           );
+          final observation = parsed.wechatTransfer;
+          if (observation != null) {
+            tx.append(
+              (id, now) => WechatTransferEvent(
+                id: id,
+                deviceId: tx.deviceId,
+                recordedAt: now,
+                eventKind: observation.kind,
+                direction: observation.direction,
+                amountCents: observation.amountCents,
+                counterparty: observation.counterparty,
+                occurredAt: observation.occurredAt,
+                accountHint: observation.accountHint,
+                accountInferred: observation.accountInferred,
+                sourceRawId: _rawIdOf(event),
+                parserVersion: item.parserVersion,
+              ),
+            );
+          }
           stored++;
           storedBySource.update(
             item.source,

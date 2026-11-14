@@ -1,4 +1,5 @@
 import '../model/draft.dart';
+import 'wechat_transfer.dart';
 
 final class CsvParseResult {
   const CsvParseResult({
@@ -7,6 +8,7 @@ final class CsvParseResult {
     this.headerColumns = const [],
     this.balanceCents,
     this.verified = false,
+    this.wechatTransfer,
   });
 
   final List<TxnDraft> drafts;
@@ -18,6 +20,9 @@ final class CsvParseResult {
 
   /// 列名是否已与真实导出样本核对过。M1 全部为 false。
   final bool verified;
+
+  /// 微信转账页/通知观察到的生命周期状态。非空时由应用层写成证据 op。
+  final WechatTransferObservation? wechatTransfer;
 }
 
 final class ParseFormatException implements Exception {
