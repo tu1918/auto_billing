@@ -72,12 +72,12 @@ String normalizeWechatOcr(String text) => text
 
 const _expiredWords = ['已过期'];
 const _refundedWords = ['已退还', '已退回'];
-const _confirmedWords = ['已收款'];
+const _confirmedWords = ['已收款', '已被接收'];
 const _waitingWords = ['待你收款', '待收款', '未收款'];
 const _incomingConfirmedWords = ['已收款', '收款时间', '已存入零钱'];
 
 const _timeLabelWords = ['转账时间', '创建时间'];
-const _outgoingWords = ['转账给', '将退还给你', '对方未收款'];
+const _outgoingWords = ['转账给', '将退还给你', '对方未收款', '已被接收'];
 
 /// 待对方收款页会写「待 XX 收款」或「待 XX 确认收款」，XX 是对方昵称。
 final _awaiting = RegExp(r'待\s*([^\s，,。<>＞〉|]+?)\s*(?:确认)?收款');

@@ -302,4 +302,20 @@ void main() {
       isA<WechatTransferSkip>(),
     );
   });
+
+  test('W-16 详情页「已被接收」→ 对方已收款', () {
+    final result = parseWechatTransferPage(
+      page(const [
+        '已被接收',
+        '0.01',
+        '转账时间',
+        '2026年11月14日 22:20:44',
+        '账单详情',
+      ]),
+      recordedAt: t0,
+    );
+    final observation = (result as WechatTransferObserve).observation;
+    expect(observation.kind, WechatTransferEventKind.confirmed);
+    expect(observation.amountCents, 1);
+  });
 }
