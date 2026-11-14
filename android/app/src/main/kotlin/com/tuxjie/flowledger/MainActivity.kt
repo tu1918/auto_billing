@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.FileProvider
+import com.tuxjie.flowledger.capture.CaptureEventsChannel
 import com.tuxjie.flowledger.capture.CaptureLog
 import com.tuxjie.flowledger.capture.CaptureStore
 import com.tuxjie.flowledger.capture.DeviceHealthBridge
@@ -15,6 +16,7 @@ import com.tuxjie.flowledger.capture.SmsWatcher
 import com.tuxjie.flowledger.capture.WatcherRegistry
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
@@ -24,9 +26,16 @@ class MainActivity : FlutterActivity() {
     private var pendingSavePath: String? = null
     private var pendingNotifyResult: MethodChannel.Result? = null
     private var pendingPickResult: MethodChannel.Result? = null
+    private var captureEvents: CaptureEventsChannel? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        val captureEvents = CaptureEventsChannel(this)
+        this.captureEvents = captureEvents
+        EventChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            CAPTURE_EVENTS_CHANNEL,
+        ).setStreamHandler(captureEvents)
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "flowledger/capture",
@@ -153,6 +162,12 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        captureEvents?.detach()
+        captureEvents = null
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     private fun requestNotificationPermission(result: MethodChannel.Result) {
@@ -416,6 +431,7 @@ class MainActivity : FlutterActivity() {
         const val MAX_EXTENSION_CHARS = 64 * 1024
         const val TXN_NOTIFICATION_REQUEST = 1003
         const val DEFAULT_QUEUE = "notify"
+        const val CAPTURE_EVENTS_CHANNEL = "flowledger/capture_events"
         val QUEUES = setOf("notify", "sms", "page")
     }
 }

@@ -1,14 +1,15 @@
 import 'dart:async';
 
 import '../../ports/billing_watcher.dart';
+import '../../ports/capture_signals.dart';
 import '../../ports/device_bridge.dart';
 import '../../ports/diagnostics.dart';
 import '../../ports/txn_notifier.dart';
 import '../usecases/capture_events.dart';
 import 'watcher_registry.dart';
 
-/// 采集轮询器：App 在前台时定时 drain，回到前台时立即补一次。
-/// 所有失败都写诊断日志，不向界面抛异常。
+/// 采集轮询器：事件落盘后由 [signals] 立即唤醒，定时器只作兜底；
+/// 回到前台时界面还会主动补一次。所有失败都写诊断日志，不向界面抛异常。
 final class CaptureRunner {
   CaptureRunner({
     required this.registry,
@@ -16,7 +17,9 @@ final class CaptureRunner {
     required this.diagnostics,
     required this.device,
     this.notifier,
+    this.signals,
     this.interval = const Duration(seconds: 20),
+    this.wakeupDelay = const Duration(milliseconds: 150),
   });
 
   final WatcherRegistry registry;
@@ -26,10 +29,19 @@ final class CaptureRunner {
 
   /// 识别到新增流水时发系统通知；测试与不支持通知的平台可以不传。
   final TxnNotifier? notifier;
+
+  /// 落盘唤醒信号；没有它时只靠 [interval] 轮询。
+  final CaptureSignals? signals;
   final Duration interval;
 
+  /// 一次落盘可能连续发多个信号，先合并再 drain。
+  final Duration wakeupDelay;
+
   Timer? _timer;
+  Timer? _wakeup;
+  StreamSubscription<String>? _signalSub;
   bool _busy = false;
+  bool _repeat = false;
   final _reports = StreamController<CaptureReport>.broadcast();
 
   bool get running => _timer != null;
@@ -41,8 +53,18 @@ final class CaptureRunner {
     if (_timer != null) return;
     diagnostics.log(LogLevel.info, 'capture.runner_started', {
       'intervalSeconds': interval.inSeconds,
+      'signalDriven': signals != null,
     });
     _timer = Timer.periodic(interval, (_) => unawaited(poll()));
+    _signalSub = signals?.pending.listen(
+      _onPending,
+      onError: (Object error, StackTrace stack) {
+        diagnostics.log(LogLevel.error, 'capture.signal_failed', {
+          'error': '$error',
+          'stack': '$stack',
+        });
+      },
+    );
     unawaited(poll());
   }
 
@@ -50,11 +72,26 @@ final class CaptureRunner {
     if (_timer == null) return;
     _timer?.cancel();
     _timer = null;
+    _wakeup?.cancel();
+    _wakeup = null;
+    unawaited(_signalSub?.cancel());
+    _signalSub = null;
+    _repeat = false;
     diagnostics.log(LogLevel.info, 'capture.runner_stopped');
   }
 
+  void _onPending(String queue) {
+    diagnostics.log(LogLevel.debug, 'capture.signalled', {'queue': queue});
+    _wakeup?.cancel();
+    _wakeup = Timer(wakeupDelay, () => unawaited(poll()));
+  }
+
   Future<CaptureReport?> poll() async {
-    if (_busy) return null;
+    if (_busy) {
+      // 正在处理时又落盘：当前轮结束后立即补一轮，不等下一个定时器。
+      _repeat = true;
+      return null;
+    }
     _busy = true;
     try {
       final report = await capture();
@@ -79,6 +116,10 @@ final class CaptureRunner {
       return null;
     } finally {
       _busy = false;
+      if (_repeat && _timer != null) {
+        _repeat = false;
+        unawaited(poll());
+      }
     }
   }
 

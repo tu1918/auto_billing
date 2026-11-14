@@ -25,8 +25,10 @@ import '../domain/parser/notify.dart';
 import '../domain/parser/page_rules.dart';
 import '../domain/parser/sms.dart';
 import '../infra/capture/android_billing_watcher.dart';
+import '../infra/capture/android_capture_signals.dart';
 import '../infra/capture/page_words_channel.dart';
 import '../infra/capture/unsupported_billing_watcher.dart';
+import '../infra/capture/unsupported_capture_signals.dart';
 import '../infra/device/android_device_bridge.dart';
 import '../infra/device/unsupported_device_bridge.dart';
 import '../infra/diag/file_diagnostics.dart';
@@ -168,6 +170,9 @@ Future<BootData> bootstrap() async {
     final TxnNotifier notifier = Platform.isAndroid
         ? AndroidTxnNotifier()
         : const UnsupportedTxnNotifier();
+    final captureSignals = Platform.isAndroid
+        ? AndroidCaptureSignals()
+        : const UnsupportedCaptureSignals();
     final captureRunner = CaptureRunner(
       registry: registry,
       capture: CaptureEventsUseCase(
@@ -178,6 +183,7 @@ Future<BootData> bootstrap() async {
       diagnostics: diagnostics,
       device: device,
       notifier: notifier,
+      signals: captureSignals,
     );
     return BootData(
       session: session,

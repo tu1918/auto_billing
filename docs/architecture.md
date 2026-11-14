@@ -339,21 +339,23 @@ test/
 ## 9. 采集链路
 
 ```
-系统事件 ──Kotlin──▶ 每个来源一个队列（capture/<source>/pending.jsonl）
+系统事件 ──Kotlin──▶ 每个来源一个队列（capture/<source>/pending/<ts>-<id>.json）
+  ──写盘成功──▶ CaptureQueueListener（进程内）──EventChannel──▶ Dart 唤醒
   ──drain──▶ WatchBatch{watcher, events}
   → LedgerSession.run
       → 追加 RawCaptured（原文 + 来源 + recordedAt）
       → 按该来源的解析器解析 → 追加 Parsed（或 Parsed{issues}）
-  → 只 ack 拿到事件的那个来源
+  → 只 ack 拿到事件的那个来源（本轮文件移到 capture/<source>/processed/）
 ```
 
 - **端口是拉取加确认，不是内存流。** `NotificationListenerService` 跑在 App 进程里，Flutter engine 可能没起来；流里的事件一死就没。Kotlin 侧只负责落自己的持久表，Dart 拉取、落 op、确认。进程被杀是安全路径，不是边缘情况。
-- **每个来源独立队列、独立 ack、独立状态。** 通知（`notify`）、短信（`sms`）、支付页面（`page`）各一个 `BillingWatcher`，Kotlin 侧按来源分目录（`capture/notify/`、`capture/sms/`、`capture/page/`）。drain 时把 `pending.jsonl` 原子改名成 `draining.jsonl`，处理中途被杀下一次还能拿到同一批；只 ack 拿到事件的那个来源。一个来源 drain 抛错只影响它自己：其他来源照常入库，失败来源不 ack、下一轮重试。
+- **落盘成功后再唤醒，不监听文件。** 事件写完临时文件并 rename 到 `pending/` 后，`CaptureStore` 通过进程内 `CaptureQueueListener` 发出信号，`EventChannel('flowledger/capture_events')` 把它交给 Dart；`CaptureRunner` 去抖 150ms 后立即 drain，不再等 20 秒。信号不带正文；没有 Dart 订阅方（engine 未起来）时只落盘不发信号，20 秒定时器与回到前台时的 `poll()` 负责补齐。
+- **每个来源独立队列、独立 ack、独立状态。** 通知（`notify`）、短信（`sms`）、支付页面（`page`）各一个 `BillingWatcher`，Kotlin 侧按来源分目录（`capture/notify/`、`capture/sms/`、`capture/page/`）。事件一条一个文件，落在 `pending/`；写盘先写同目录临时文件再 rename，drain 只读完整文件。ack 把本轮 drain 到的文件移到 `processed/`（每来源保留最近 200 条供本机排障），drain 之后新写入的文件不受影响；旧版 `pending.jsonl` / `draining.jsonl` 会在 drain 或查状态时自动迁移，未 ack 的事件继续作为待处理。一个来源 drain 抛错只影响它自己：其他来源照常入库，失败来源不 ack、下一轮重试。
 - **页面采集只读节点文本。** 无障碍事件把页面上的可见文字按行拼成 payload，meta 带 `package`、`activity`、`windowId`、`orderId`、`truncated`、`hidden`、`visitId`、`pageKind`、`enrichment`。不截图、不做 OCR、不读输入框内容（页面上有可编辑控件就直接拒绝）。成功页只停留几秒，所以结果页出现与内容变化都读整页，读不到成功词再短时间重试几次。
 - **页面补充证据不生成流水。** `enrichment=true` 的 Parsed 产出 `enrichmentOnly` 草稿，派生时按 `visitId`、同单号或「金额 + 方向 + 渠道 + 10 分钟窗」找唯一目标，只补订单号、显式时间、更具体的账户/对方/说明；找不到或有歧义就不动。展开后的同一页、从结果页点进的详情页都走这条路。
 - **一轮结束按来源记数。** `CaptureReport.perSource` 给出每个来源本轮 drain 到的事件数（没事件的来源也在，值为 0，用来区分「这个来源没跑」和「跑了但没有事件」）；`capture.watcher_drained` 按来源记 `received` / `stored` / `skipped`。
 - **新增流水提醒。** `CaptureReport.newTxns` 用本轮前后的派生视图差集判断，只有真的多出流水才发一条系统通知；已经入过账、合并进已有流水的事件不提醒。通知只报条数，不带金额、商户与账户，锁屏按 PRIVATE 隐藏正文。Android 13+ 需要 `POST_NOTIFICATIONS`，设置页提供开启与系统设置入口；手动导入与手动补记属前台操作，不提醒。
-- **诊断事件名**：`capture.watcher_drained`、`capture.watcher_failed`（`phase` 为 `drain` 或 `parse`，带来源、错误与堆栈）、`capture.page_rejected`（Kotlin 侧拒绝页面时只记包名 / Activity / 原因 / 节点数）、`keepalive.open_failed`（系统设置入口全部打不开）。解析抛异常时事件仍照常入库并挂 `ParseIssue`，同时记一条 `capture.watcher_failed`。
+- **诊断事件名**：`capture.watcher_drained`、`capture.watcher_failed`（`phase` 为 `drain` 或 `parse`，带来源、错误与堆栈）、`capture.page_rejected`（Kotlin 侧拒绝页面时只记包名 / Activity / 原因 / 节点数）、`keepalive.open_failed`（系统设置入口全部打不开）。唤醒链路另有 `capture.signal_listener_attached` / `capture.signal_listener_detached`（Kotlin）、`capture.signalled` 与 `capture.signal_failed`（Dart）；旧队列迁移记 `capture.legacy_migrated`。解析抛异常时事件仍照常入库并挂 `ParseIssue`，同时记一条 `capture.watcher_failed`。
 - **未解析的 `RawCaptured` 是一等状态。** 它会在派生结果的「待处理」里列出（`PendingKind.unparsedRaw`），不会因为一次后台失败就静默消失；启动时自动重试解析尚未接入（见 §17）。
 - 原始文本原样保存（含空格、引号），因为解析器会升级，而通知不会再发一次；但受 §10 的保留策略约束。
 - 三个来源共用同一套入库与出错策略，区别只在来源、队列与解析器；队列与 ack 是按来源分开的，来源之间没有优先级。
@@ -453,7 +455,7 @@ test/
 1. 打开仓储，`LedgerSession.load()` 重放 `op_log` 并派生视图（§6 的启动校验：快照与证据哈希校验尚未接入，目前每次启动全量重放）。
 2. 装配端口实现：`FileDiagnostics`、`FileStore`、IMAP 收信、`FlutterSecureStore`、`DeviceBridge`（Android 走通道，其他平台用 `UnsupportedDeviceBridge`）。
 3. 注册采集来源：`notify`、`sms`、`page` 各一个 `BillingWatcher`，装进 `WatcherRegistry`，再交给 `CaptureEventsUseCase` 与 `CaptureRunner`。通知监听、短信广播与无障碍服务由系统拉起，通道上的 `start()` / `stop()` 只是显式开关。
-4. 首页出现时 `CaptureRunner.start()` 开始轮询（每 20 秒一次；停留在设置页时从后台切回来会立即补一次）。设置页按来源读 `WatcherStatus`：每个来源一行「已开启 / 未开启」与待写入条数，页面来源的权限就是无障碍服务是否启用。缺权限时那一行给「去开启」，并写清是哪个系统设置，不静默失败。
+4. 首页出现时 `CaptureRunner.start()` 订阅落盘信号并立即补一次 drain；之后每次事件写入 `pending/` 都会唤醒一轮，20 秒定时器只作兜底（停留在设置页时从后台切回来也会立即补一次）。设置页按来源读 `WatcherStatus`：每个来源一行「已开启 / 未开启」与待写入条数，页面来源的权限就是无障碍服务是否启用。缺权限时那一行给「去开启」，并写清是哪个系统设置，不静默失败。
 5. 保活卡另行读 `DeviceHealthStatus`：无障碍与电池优化直接读系统状态；自启动与最近任务锁定只能记用户确认的时间（`openAutoStartSettings` 逐个尝试厂商入口，`keepalive.open_failed` 记录全部失败）。
 6. 尚未接入：原文保留期清理（`RetentionUseCase`）、未解析 `RawCaptured` 的自动重试解析、`Scheduler`（收信 / 漏笔检测 / 提醒）。未解析记录目前以「待处理」显示在派生结果里。
 
