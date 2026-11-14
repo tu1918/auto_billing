@@ -35,7 +35,11 @@ object PageGate {
         if (snapshot.truncated) return REASON_TRUNCATED
         val rules = PageGateWords.current ?: return REASON_NO_WORDS
         val source = rules.sourceOf(snapshot.packageName) ?: return REASON_PACKAGE
-        if (rules.historyActivity?.containsMatchIn(snapshot.activity) == true) {
+        // 适配文件点名的 Activity 是显式声明，优先于历史页正则。
+        // 黑名单与隐私词仍然先拦，扩展无法绕过。
+        if (!source.explicitMatch(snapshot.activity) &&
+            rules.historyActivity?.containsMatchIn(snapshot.activity) == true
+        ) {
             return REASON_ACTIVITY
         }
         if (!matchesActivity(snapshot.activity, source)) {
@@ -63,8 +67,12 @@ object PageGate {
     fun hasResultActions(snapshot: PageSnapshot): Boolean =
         PageFields.hasResultActions(snapshot.lines)
 
-    fun isDetailActivity(activity: String): Boolean =
-        PageGateWords.current?.historyActivity?.containsMatchIn(activity) == true
+    fun isDetailActivity(snapshot: PageSnapshot): Boolean {
+        val rules = PageGateWords.current ?: return false
+        val source = rules.sourceOf(snapshot.packageName)
+        if (source?.explicitMatch(snapshot.activity) == true) return false
+        return rules.historyActivity?.containsMatchIn(snapshot.activity) == true
+    }
 
     /**
      * 详情页只作为补充证据：必须紧跟在一次已接受的结果页之后，
@@ -101,6 +109,7 @@ object PageGate {
     ): Boolean {
         val lower = activity.lowercase()
         if (source.blockedActivityHints.any { lower.contains(it) }) return false
+        if (source.explicitMatch(activity)) return true
         if (activity in source.activities) return true
         if (source.allowAnyActivity) return true
         return source.effectiveHints.any { activity.contains(it) }

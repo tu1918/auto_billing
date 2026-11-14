@@ -17,11 +17,16 @@ final class PageExtensionService {
     required this.store,
     required this.session,
     required this.diagnostics,
+    this.onExtensionsChanged,
   });
 
   final PageExtensionRepository store;
   final LedgerSession session;
   final Diagnostics diagnostics;
+
+  /// 已启用的文件变化时回调：适配文件声明的包名与 Activity 要重新注入传输层。
+  final Future<void> Function(List<PageExtension> extensions)?
+  onExtensionsChanged;
 
   List<PageExtension> _extensions = const [];
   List<String> _errors = const [];
@@ -43,6 +48,7 @@ final class PageExtensionService {
     for (final error in _errors) {
       diagnostics.log(LogLevel.warning, 'page_extension_error', {'error': error});
     }
+    await _notifyChanged();
   }
 
   /// 导入一份适配文件并重放旧页面原文。校验失败时不改任何现有规则。
@@ -55,9 +61,18 @@ final class PageExtensionService {
       {'id': result.id, 'error': result.error},
     );
     if (result.error == null) {
+      // 先放行新页面，再重放旧原文：新导入的扩展可能带来新的包名或 Activity。
+      await _notifyChanged();
       await replay();
     }
     return result;
+  }
+
+  /// 页面适配文件变化后，把新的放行规则推回传输层。
+  Future<void> _notifyChanged() async {
+    final notify = onExtensionsChanged;
+    if (notify == null) return;
+    await notify(_extensions);
   }
 
   BillingEventParser get parser =>

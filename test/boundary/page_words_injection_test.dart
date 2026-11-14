@@ -1,52 +1,124 @@
+import 'dart:io';
+
+import 'package:flowledger/domain/parser/page_extension.dart';
 import 'package:flowledger/domain/parser/page_rules.dart';
 import 'package:flowledger/infra/capture/page_words_channel.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+PageExtension _demo() => PageExtension.fromJsonString('''
+{
+  "schema": 1,
+  "id": "demo.cashier",
+  "name": "示例收银台",
+  "priority": 100,
+  "match": {
+    "package": "com.example.pay",
+    "activityContains": ["ResultActivity"],
+    "anyLineContains": ["支付成功"]
+  },
+  "successWords": ["支付成功"],
+  "account": { "default": "示例余额" },
+  "direction": { "fixed": "outflow" }
+}
+''');
+
+PageExtension _transfer() => PageExtension.fromJsonString(
+  File('assets/pages/alipay_transfer.json').readAsStringSync(),
+);
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('注入给 Kotlin 的规则就是 page_rules.dart 这一份', () async {
-    const channel = MethodChannel('flowledger/capture');
-    MethodCall? seen;
+  const channel = MethodChannel('flowledger/capture');
+  final calls = <Map<Object?, Object?>>[];
+
+  setUpAll(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
-          seen = call;
+          if (call.method == 'injectPageWords') {
+            calls.add((call.arguments as Map).cast<Object?, Object?>());
+          }
           return null;
         });
+  });
 
+  List<Map<Object?, Object?>> sourcesOf(Map<Object?, Object?> args) =>
+      (args['sources'] as List).cast<Map<Object?, Object?>>();
+
+  Map<Object?, Object?> sourceOf(
+    List<Map<Object?, Object?>> sources,
+    String packageName,
+  ) => sources.firstWhere((source) => source['package'] == packageName);
+
+  test('没有适配文件时，注入的就是 page_rules.dart 这一份', () async {
+    calls.clear();
     await const PageWordsChannel(channel: channel).inject();
 
-    expect(seen?.method, 'injectPageWords');
-    final args = seen!.arguments as Map;
+    final args = calls.single;
     expect(args['version'], PageWordsChannel.version);
     expect(args['prompts'], pagePrompts);
     expect(args['privacy'], pagePrivacyWords);
     expect(args['historyActivity'], pageHistoryActivityPattern);
 
-    final sources = (args['sources'] as List).cast<Map>();
+    final sources = sourcesOf(args);
     expect(
       sources.map((source) => source['package']),
       pageSources.map((source) => source.packageName),
     );
     expect(sources.first['hints'], contains('.wallet.'));
-    final alipay = sources.firstWhere(
-      (source) => source['package'] == 'com.eg.android.AlipayGphone',
-    );
+    final alipay = sourceOf(sources, 'com.eg.android.AlipayGphone');
     expect(alipay['blocked'], contains('alipaylogin'));
-    final douyin = sources.firstWhere(
-      (source) => source['package'] == 'com.ss.android.ugc.aweme',
-    );
+    final douyin = sourceOf(sources, 'com.ss.android.ugc.aweme');
     expect(douyin['hints'], contains('BulletContainerActivity'));
     expect(douyin['label'], '抖音支付');
+    expect(sourceOf(sources, 'com.sankuai.meituan')['allowAny'], isTrue);
 
-    // 消费平台先整包放行，只靠提示词 + 数字粗筛；拿到样本后再收窄。
-    final meituan = sources.firstWhere(
-      (source) => source['package'] == 'com.sankuai.meituan',
+    for (final source in sources) {
+      expect(source['explicit'], isEmpty);
+    }
+  });
+
+  test('适配文件声明的包与 Activity 直接进粗筛，不要求在 page_rules 登记', () async {
+    calls.clear();
+    await const PageWordsChannel(channel: channel)
+        .inject(extensions: [_demo()]);
+
+    final args = calls.single;
+    expect(args['prompts'], contains('支付成功'));
+
+    final sources = sourcesOf(args);
+    final demo = sourceOf(sources, 'com.example.pay');
+    expect(demo['label'], '示例收银台');
+    expect(demo['hints'], ['ResultActivity']);
+    expect(demo['explicit'], ['ResultActivity']);
+    expect(demo['allowAny'], isFalse);
+    expect(demo['blocked'], isEmpty);
+  });
+
+  test('已登记包名的适配文件 Activity 并入原来源，并允许绕过历史页正则', () async {
+    calls.clear();
+    await const PageWordsChannel(channel: channel)
+        .inject(extensions: [_transfer()]);
+
+    final sources = sourcesOf(calls.single);
+    final alipay = sourceOf(sources, 'com.eg.android.AlipayGphone');
+    expect(alipay['allowAny'], isFalse);
+    expect(alipay['blocked'], contains('alipaylogin'));
+    expect(
+      alipay['explicit'],
+      containsAll(<String>[
+        'com.alipay.mobile.nebulax.xriver.activity.XRiverActivity',
+        'com.alipay.android.msp.ui.views.MspContainerActivity',
+      ]),
     );
-    expect(meituan['label'], '美团');
-    expect(meituan['allowAny'], isTrue);
-    expect(meituan['hints'], isEmpty);
+    expect(
+      alipay['hints'],
+      containsAll(<String>[
+        'com.alipay.mobile.nebulax.xriver.activity.XRiverActivity',
+        'com.alipay.android.msp.ui.views.MspContainerActivity',
+      ]),
+    );
   });
 
   test('新来源只要登记 package 与 Activity 规则就能匹配', () {
@@ -69,7 +141,10 @@ void main() {
       defaultAccount: '美团余额',
       allowAnyActivity: true,
     );
-    expect(broad.matchesActivity('com.meituan.msc.modules.container.MSCActivity'), isTrue);
+    expect(
+      broad.matchesActivity('com.meituan.msc.modules.container.MSCActivity'),
+      isTrue,
+    );
 
     const blocked = PageSource(
       packageName: 'com.example.pay',

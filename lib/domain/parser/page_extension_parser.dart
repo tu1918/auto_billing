@@ -15,10 +15,18 @@ CsvParseResult? parseWithPageExtension(
 }) {
   if (extensions.isEmpty) return null;
   final source = pageSourceOf(page.packageName);
-  if (source == null) return null;
+  final declaredActivities = <String>[
+    for (final extension in extensions)
+      if (extension.match.packageName == page.packageName)
+        ...extension.match.activityContains,
+  ];
   if (!page.enrichment) {
-    if (_historyActivity.hasMatch(page.activity)) return null;
-    if (!source.matchesActivity(page.activity)) return null;
+    // 适配文件点名的 Activity 优先于历史页正则，与传输层同一套规则；
+    // 包名没在 page_rules.dart 登记时，只文件声明了就能解析。
+    if (!declaredActivities.any(page.activity.contains)) {
+      if (_historyActivity.hasMatch(page.activity)) return null;
+      if (source != null && !source.matchesActivity(page.activity)) return null;
+    }
   }
 
   final lines = [
@@ -72,7 +80,7 @@ CsvParseResult? parseWithPageExtension(
 
   final inflow = _directionOf(lines, extension.direction);
   final method = _paymentMethodOf(lines, extension, allLabels);
-  final accountHint = _accountOf(method, extension, source.channel);
+  final accountHint = _accountOf(method, extension, source?.channel ?? '');
   final explicitTime =
       _explicitTimeOf(lines, extension, recordedAt) ??
       (hiddenLines.isEmpty
@@ -108,7 +116,7 @@ CsvParseResult? parseWithPageExtension(
         timeExplicit: explicitTime != null,
         counterpartyExplicit: counterparty.isNotEmpty,
         layer: extension.layer,
-        channel: extension.channel ?? source.channel,
+        channel: extension.channel ?? source?.channel,
         visitId: page.visitId,
         enrichmentOnly: page.enrichment,
       ),

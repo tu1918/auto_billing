@@ -29,9 +29,14 @@ object PageGateWords {
         val activityHints: List<String>,
         val blockedActivityHints: List<String>,
         val allowAnyActivity: Boolean = false,
+        /** 适配文件点名的 Activity：命中即放行，不受历史页正则限制。 */
+        val explicitActivities: List<String> = emptyList(),
     ) {
         val effectiveHints: List<String>
             get() = activityHints.ifEmpty { listOf(packageName) }
+
+        fun explicitMatch(activity: String): Boolean =
+            explicitActivities.any { activity.contains(it) }
     }
 
     /** 一次注入的全部页面规则。 */
@@ -124,6 +129,7 @@ object PageGateWords {
                         put("hints", JSONArray(source.activityHints))
                         put("blocked", JSONArray(source.blockedActivityHints))
                         put("allowAny", source.allowAnyActivity)
+                        put("explicit", JSONArray(source.explicitActivities))
                     },
                 )
             }
@@ -149,6 +155,7 @@ object PageGateWords {
                         activityHints = item.optJSONArray("hints").strings(),
                         blockedActivityHints = item.optJSONArray("blocked").strings(),
                         allowAnyActivity = item.optBoolean("allowAny", false),
+                        explicitActivities = item.optJSONArray("explicit").strings(),
                     ),
                 )
             }

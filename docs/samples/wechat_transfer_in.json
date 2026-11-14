@@ -1,0 +1,56 @@
+{
+  "schema": 1,
+  "id": "wechat.transfer_in",
+  "name": "微信转账收款",
+  "revision": 1,
+  "priority": 110,
+  "match": {
+    "package": "com.tencent.mm",
+    "activityContains": ["remittance"],
+    "anyLineContains": ["已收款", "收款到账", "收款成功"],
+    "noLineContains": ["对方已收款", "转账给", "已收款？"]
+  },
+  "successWords": ["已收款", "收款到账", "收款成功"],
+  "rejectWords": [],
+  "amount": {
+    "labels": ["收款金额"],
+    "originalLabels": [],
+    "noiseWords": ["红包", "优惠", "立减"]
+  },
+  "direction": {
+    "inflowWhenAny": ["已收款", "收款到账", "收款成功"],
+    "outflowWhenAny": [],
+    "fixed": "outflow"
+  },
+  "account": {
+    "default": "零钱",
+    "methodLabels": ["收款方式", "到账账户"],
+    "knownTokens": ["零钱", "零钱通"],
+    "alipayFunding": false
+  },
+  "counterparty": {
+    "labels": ["付款方", "转账方", "对方"],
+    "inflowLabels": [],
+    "maskedLine": false,
+    "merchantBeforeMethodLabel": false,
+    "merchantBeforeDateTime": false
+  },
+  "description": {
+    "labels": ["转账备注"],
+    "merchantFallback": false,
+    "fallback": "微信转账"
+  },
+  "time": {
+    "labels": ["到账时间", "转账时间", "创建时间"]
+  },
+  "orderId": {
+    "labels": ["转账单号", "交易单号"]
+  },
+  "flow": {
+    "transferWhenAny": []
+  },
+  "output": {
+    "layer": "payment",
+    "channel": "wechat"
+  }
+}

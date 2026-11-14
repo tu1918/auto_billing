@@ -208,7 +208,7 @@ object PageWatcher : BillingWatcher {
 
             val hasRecentVisit =
                 PageClaim.hasActiveVisitForPackage(snapshot.packageName)
-            val detailPage = PageGate.isDetailActivity(snapshot.activity) ||
+            val detailPage = PageGate.isDetailActivity(snapshot) ||
                 (
                     hasRecentVisit &&
                         PageGate.hasDetailTitle(snapshot) &&

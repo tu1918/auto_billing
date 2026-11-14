@@ -8,7 +8,7 @@
 
 ```
 无障碍事件
-  → 包名是否已配置（PageGateWords，来自 page_rules.dart）
+  → 包名是否已配置（PageGateWords：内置来源 ∪ 已启用的适配文件）
   → 读取该窗口的可见文字（PageProbe，最多 600 节点 / 16000 字；单节点子数上限 160）
       + 不可见节点文字（最多 8000 字，只用于补订单号/时间）
   → 粗筛 PageGate：输入控件、截断、历史页、Activity、提示词、数字
@@ -27,6 +27,10 @@
 - **传输层（Kotlin）只回答「这页值不值得读」**，不判断收入、支出、转账、账户。
 - **适配文件/解释器只回答「读到的文字是什么交易」**，不关心 Android 事件机制。
 
+放行规则也来自 Dart 这一份：`page_rules.dart` 的内置来源，加上当前已启用适配文件
+声明的包名、Activity 与成功词。**新页面不需要先在 `page_rules.dart` 登记**，导入
+一份文件就会同时改变粗筛与解析。
+
 页面上的「支付时间 / 交易时间 / 创建时间」是**显式交易时间**；通知没有交易时间，只有到达时间。合并时两边都显式才用 1 秒紧键，否则退回宽窗口。
 
 任何一边越界，都会在改版时出现「Dart 能收、Kotlin 先扔」或反过来的漂移。
@@ -43,8 +47,8 @@
 | 启动加载、导入后重放 | `lib/application/usecases/page_extensions.dart` |
 | 设置页入口 | `lib/ui/widgets/page_extension_card.dart` |
 | 通用解析器（未命中时的兜底） | `lib/domain/parser/payment_page.dart` |
-| 包名、Activity、提示词、隐私词 | `lib/domain/parser/page_rules.dart`（启动时注入 Kotlin） |
-| 注入通道 | `lib/infra/capture/page_words_channel.dart` → `MainActivity` |
+| 内置来源、隐私词、历史页正则 | `lib/domain/parser/page_rules.dart` |
+| 注入通道（内置来源 ∪ 适配文件） | `lib/infra/capture/page_words_channel.dart` → `MainActivity` |
 | 传输层规则消费 | `android/.../capture/PageGate.kt`、`PageWatcher.kt` |
 
 改 Kotlin 里任何一份词表都是错的——那份必须来自 Dart 注入。
@@ -113,8 +117,8 @@
 | `name` | 是 | 设置页显示的名称。 |
 | `revision` | 否 | 作者维护的修订号，默认 1；版本重放按内容指纹算，不依赖它。 |
 | `priority` | 是 | 同一页命中多份时取最大；相同优先级视为冲突。0–10000。 |
-| `match.package` | 是 | 必须已在 `page_rules.dart` 登记，否则传输层不会收这页。 |
-| `match.activityContains` | 否 | Activity 子串；空表示整个包。仍受 `blockedActivityHints` 与历史页正则约束。 |
+| `match.package` | 是 | 未在 `page_rules.dart` 登记也可以：导入或启用后会自动并入传输层放行规则。 |
+| `match.activityContains` | 否 | Activity 子串；空表示整个包。与内置来源一样受 `blockedActivityHints` 约束，但**点名的 Activity 优先于历史页正则**。 |
 | `match.anyLineContains` | 否 | 页面文字里至少出现其中一个词才匹配。 |
 | `match.noLineContains` | 否 | 出现任意一个词就不匹配。 |
 | `successWords` | 是 | 结果页提示词；页面里一个都没有就拒绝。 |
@@ -168,12 +172,12 @@
 
 ## 4. 匹配、优先级与冲突
 
-1. 先过来源与 Activity：包名必须登记，`blockedActivityHints` 命中的页面（如支付宝首页 `AlipayLogin`）不会匹配任何扩展。
-2. 再过历史页正则 `pageHistoryActivityPattern`。
+1. 先过来源与 Activity：包名可以来自内置来源，也可以来自已启用的适配文件；`blockedActivityHints` 命中的页面（如支付宝首页 `AlipayLogin`）不会匹配任何扩展，扩展也不能绕过它。
+2. 再过历史页正则 `pageHistoryActivityPattern`；适配文件在 `activityContains` 里点名的 Activity 不受这条正则限制，因为「这页算哪类结果页」已经由文件声明。
 3. 再按 `match` 条件筛；`anyLineContains` 是「至少一个」，`noLineContains` 是「一个都不能有」。
 4. 命中多份时取 `priority` 最大的；前两名优先级相同则整页报「页面匹配到多个扩展」，不记账。
 
-没写适配的平台先在 `page_rules.dart` 里整包放行（`allowAnyActivity: true`）：只靠传输层的「提示词 + 数字」粗筛收集样本，拿到支付页 Activity 或适配文件后再收窄。常见消费平台（美团、京东、淘宝、拼多多、小红书、饿了么、携程、12306、B 站等）目前处于这个阶段。
+没写适配的平台可以继续在 `page_rules.dart` 里整包放行（`allowAnyActivity: true`）：只靠传输层的「提示词 + 数字」粗筛收集样本。也可以直接把样本写成一份适配文件导入——文件里的包名、Activity 与成功词会同时进入粗筛，不需要先发版。常见消费平台（美团、京东、淘宝、拼多多、小红书、饿了么、携程、12306、B 站等）目前仍处于整包放行阶段。
 
 加载期还会做一次冲突检查：**匹配条件完全相同**的多份扩展，只有在优先级也相同时才整组停用并报错；有明确更高优先级时按高优先级那份解析，导入文件因此可以覆盖内置规则。`id` 与内置文件重复会被拒绝（内置先加载），覆盖请换一个 id。
 
@@ -185,7 +189,7 @@
    - `capture.page_rejected` 的 `reason` 说明传输层拒绝原因（见第 8 节）；
    - 有 `capture.event` 但 `drafts=0`，说明已入队、Dart 拒绝，看同一行的 `issues`。
 4. **写文件**：复制一份内置文件改 `id`、`match`、标签与方向；只加数据，不写正则。
-5. **导入**：设置 → 页面适配 → 导入适配文件，选 JSON。导入成功会立刻重放旧页面原文，不需要重装 App。
+5. **导入**：设置 → 页面适配 → 导入适配文件，选 JSON。导入成功会把文件里的包名、Activity 与成功词重新注入传输层，并立刻重放旧页面原文，不需要重装 App，也不用先改 `page_rules.dart`。
 6. **看结果**：设置页会显示已启用份数与错误；账本里对应流水会被新解析替换。导入失败不会动现有规则。
 7. **加测试**：在 `test/domain/page_extension_test.dart` 追加 X-xx，用真实节点顺序覆盖金额唯一、方向、账户、对方、说明与拒绝场景。内置文件还要在 `test/integration`（真机样本回归）里过一遍。
 
@@ -200,13 +204,13 @@
 - 导入只读用户选中的文件，复制到应用私有目录，不改系统原文件。
 - 未识别页面样本只写本机 `diagnostics/page_samples.jsonl`：最多 20 条，仅收录带金额、支付词、单笔账单特征且不含隐私词的页面；不联网、不自动上传，只有用户主动导出诊断时才随文件带走。
 - 非 Android 平台没有导入入口（`DeviceBridge.pickJsonFile` 返回 `null`）。
-- 扩展不能绕过隐私词与 Activity 黑名单；传输层仍然先拒密码页、首页、聊天页。
+- 扩展不能绕过隐私词与 Activity 黑名单；传输层仍然先拒密码页、首页、聊天页。适配文件能让新包名、新 Activity 进得来，也能让点名的 Activity 跳过历史页正则，但这两条底线不动。
 
 ## 7. 什么时候才改通用解析器
 
-扩展覆盖「已经能收到、但字段读错」的页面。以下情况仍要动代码：
+扩展覆盖「已经能收到、但字段读错」的页面，也覆盖「新包名、新 Activity、新提示词」的页面——这些放行信息随文件一起注入。以下情况仍要动代码：
 
-- 传输层根本不收这类页面（新包名、新 Activity、新提示词）→ 改 `page_rules.dart`。
+- 页面需要整包放行或需要新的隐私词、黑名单（`page_rules.dart` 的全局规则）。
 - 出现现有原语表达不了的页面结构（例如新的金额层级、整页表格）→ 先给解释器加原语，再写进 JSON；不要为单页在解释器里写特例。
 - 非结果页的语义（账单 PDF/CSV）不属于页面适配。
 
@@ -217,10 +221,10 @@
 | 诊断里的现象 | 原因 | 处理 |
 |---|---|---|
 | `page_rejected`，`reason=words_not_injected` | 规则还没注入 | 打开一次 App |
-| `reason=unsupported_package` | 包名没登记 | 在 `page_rules.dart` 加 `PageSource` |
-| `reason=history_activity` | Activity 命中历史页正则 | 正常排除；若误判，收窄正则 |
-| `reason=not_result_activity` | 被 `blockedActivityHints` 排除，或不在 hints 里 | 调 Activity 规则 |
-| `reason=no_success_word` | 传输层提示词未登记 | 页面会进 `pageSamples`；加进 `pagePrompts`，或给该页写适配文件 |
+| `reason=unsupported_package` | 包名既不在 `page_rules.dart`，也没有适配文件声明 | 写一份适配文件导入；或在大范围内置一条 `PageSource` |
+| `reason=history_activity` | Activity 命中历史页正则 | 正常排除；若该页其实是结果页，在适配文件 `activityContains` 里点名这个 Activity |
+| `reason=not_result_activity` | 被 `blockedActivityHints` 排除，或不在 hints 里 | 黑名单不能绕过；放行靠适配文件 `activityContains` |
+| `reason=no_success_word` | 提示词既不在 `pagePrompts`，也不在任何适配文件的 `successWords` | 页面会进 `pageSamples`；写适配文件时把该页的成功词放进 `successWords` |
 | `reason=no_currency` | 整页没有一个数字 | 页面不含金额，通常无需处理 |
 | `reason=editable` / `truncated` | 密码/输入页，或节点超预算（日志里的 `truncatedBy` 指出是 nodes / depth / children / chars） | 列表页正常；单笔支付页被截断就调预算或收窄读取窗口 |
 | `capture.event` 有 payload，但 `drafts=0` | Dart 拒绝 | 看该事件 `issues`：金额不唯一、拒绝词、没有成功提示、Activity 不符合 |
@@ -240,7 +244,7 @@
 | 注入 payload 的字段结构变化 | 加 `PageWordsChannel.version` |
 | 只改日志、文案、注释 | 不用 |
 
-启动时 `PageExtensionService` 先加载文件，再用 `paymentPageParserVersion × 10^12 + revision` 重放旧页面原文；导入成功后也会立即重放一次。旧版本解析结果保留在证据层，折叠时以更高版本为准。
+启动时 `PageExtensionService` 先加载文件，再用 `paymentPageParserVersion × 10^12 + revision` 重放旧页面原文；导入成功后也会立即重放一次。旧版本解析结果保留在证据层，折叠时以更高版本为准。放行规则同样会随文件变化：启动时先注入内置来源，文件加载完成后再注入一次（内置 ∪ 文件），导入成功后重新注入。
 
 ## 10. 内置文件清单
 

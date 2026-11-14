@@ -6,7 +6,7 @@ import 'alipay_payment_method.dart';
 import 'csv_result.dart';
 import 'page_rules.dart';
 
-const paymentPageParserVersion = 9;
+const paymentPageParserVersion = 10;
 
 /// 支付页、密码页、历史账单页都会出现金额，只有结果页才允许记账。
 const _rejectWords = [

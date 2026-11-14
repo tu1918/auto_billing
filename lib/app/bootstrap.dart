@@ -22,6 +22,7 @@ import '../application/usecases/merge_txns.dart';
 import '../core/clock.dart';
 import '../domain/model/ledger_view.dart';
 import '../domain/parser/notify.dart';
+import '../domain/parser/page_extension.dart';
 import '../domain/parser/page_rules.dart';
 import '../domain/parser/sms.dart';
 import '../infra/capture/android_billing_watcher.dart';
@@ -119,6 +120,10 @@ Future<BootData> bootstrap() async {
       ),
       session: session,
       diagnostics: diagnostics,
+      // 适配文件声明的新包名/Activity 也要进传输层，否则页面读不到。
+      onExtensionsChanged: (extensions) async {
+        if (Platform.isAndroid) await _injectPageWords(diagnostics, extensions);
+      },
     );
     await pageExtensions.load();
     // 解析器升级后重放旧事件：新的 Parsed 版本更高，折叠时会替换旧流水。
@@ -213,14 +218,21 @@ Future<BootData> bootstrap() async {
   }
 }
 
-/// 页面提示词只有 Dart 一份，启动时推给 Kotlin 粗筛；注入失败不影响启动，
+/// 页面放行规则只有 Dart 一份，启动时推给 Kotlin 粗筛；注入失败不影响启动，
 /// 只是采集侧会拒收页面，诊断里能查到原因。
-Future<void> _injectPageWords(Diagnostics diagnostics) async {
+///
+/// [extensions] 是当前已启用的页面适配文件，它们声明的包名与 Activity
+/// 会并入粗筛规则；启动时先注入内置规则，加载完文件后再注入一次。
+Future<void> _injectPageWords(
+  Diagnostics diagnostics, [
+  List<PageExtension> extensions = const [],
+]) async {
   try {
-    await const PageWordsChannel().inject();
+    await const PageWordsChannel().inject(extensions: extensions);
     diagnostics.log(LogLevel.info, 'capture.page_words_injected', {
       'version': PageWordsChannel.version,
       'prompts': pagePrompts.length,
+      'extensions': extensions.length,
     });
   } catch (error) {
     diagnostics.log(LogLevel.warning, 'capture.page_words_inject_failed', {

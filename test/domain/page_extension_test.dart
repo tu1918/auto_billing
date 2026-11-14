@@ -5,6 +5,7 @@ import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/page_text.dart';
 import 'package:flowledger/domain/parser/page_extension.dart';
 import 'package:flowledger/domain/parser/page_extension_parser.dart';
+import 'package:flowledger/domain/parser/payment_page.dart';
 
 final t0 = DateTime(2026, 11, 10, 12);
 
@@ -305,5 +306,115 @@ void main() {
     expect(extension.direction.fixed, Direction.outflow);
     expect(extension.layer, PaymentLayer.payment);
     expect(extension.channel, isNull);
+  });
+
+  test('X-13 未登记包名的适配文件自己决定页面是否解析', () {
+    final extension = PageExtension.fromJsonString('''
+{
+  "schema": 1,
+  "id": "demo.cashier",
+  "name": "示例收银台",
+  "priority": 100,
+  "match": {
+    "package": "com.example.pay",
+    "activityContains": ["ResultActivity"],
+    "anyLineContains": ["支付成功"]
+  },
+  "successWords": ["支付成功"],
+  "amount": { "labels": ["实付款"] },
+  "account": { "default": "示例余额" },
+  "counterparty": { "labels": ["收款方"] },
+  "description": { "fallback": "示例支付" },
+  "output": { "channel": "example" }
+}
+''');
+
+    final result = parseWithPageExtension(
+      const PaymentPageText(
+        packageName: 'com.example.pay',
+        activity: 'com.example.pay.ui.ResultActivity',
+        lines: ['支付成功', '实付款 12.00', '收款方 示例商户'],
+      ),
+      [extension],
+      recordedAt: t0,
+    );
+
+    final draft = result!.drafts.single;
+    expect(draft.accountHint, '示例余额');
+    expect(draft.counterparty, '示例商户');
+    expect(draft.direction, Direction.outflow);
+    expect(draft.channel, 'example');
+  });
+
+  test('X-14 适配文件点名的 Activity 优先于历史页正则', () {
+    final extension = PageExtension.fromJsonString('''
+{
+  "schema": 1,
+  "id": "demo.bill_detail",
+  "name": "示例账单详情",
+  "priority": 100,
+  "match": {
+    "package": "com.example.pay",
+    "activityContains": ["BillDetailActivity"],
+    "anyLineContains": ["交易成功"]
+  },
+  "successWords": ["交易成功"],
+  "amount": { "labels": ["交易金额"] },
+  "account": { "default": "示例余额" }
+}
+''');
+
+    final result = parseWithPageExtension(
+      const PaymentPageText(
+        packageName: 'com.example.pay',
+        activity: 'com.example.pay.ui.BillDetailActivity',
+        lines: ['交易成功', '交易金额 8.00'],
+      ),
+      [extension],
+      recordedAt: t0,
+    );
+
+    expect(result!.drafts.single.amountCents, 800);
+  });
+
+  test('X-15 页面仍受适配文件的匹配条件约束', () {
+    final extension = PageExtension.fromJsonString('''
+{
+  "schema": 1,
+  "id": "demo.cashier",
+  "name": "示例收银台",
+  "priority": 100,
+  "match": {
+    "package": "com.example.pay",
+    "activityContains": ["ResultActivity"],
+    "anyLineContains": ["支付成功"]
+  },
+  "successWords": ["支付成功"],
+  "account": { "default": "示例余额" }
+}
+''');
+
+    final result = parseWithPageExtension(
+      const PaymentPageText(
+        packageName: 'com.example.pay',
+        activity: 'com.example.pay.ui.ResultActivity',
+        lines: ['订单列表', '共 3 笔', '实付款 12.00'],
+      ),
+      [extension],
+      recordedAt: t0,
+    );
+
+    expect(result, isNull);
+    expect(
+      parsePaymentPage(
+        const PaymentPageText(
+          packageName: 'com.example.pay',
+          activity: 'com.example.pay.ui.ResultActivity',
+          lines: ['支付成功', '实付款 12.00'],
+        ),
+        recordedAt: t0,
+      ).issues.single.message,
+      contains('不支持的页面来源'),
+    );
   });
 }
