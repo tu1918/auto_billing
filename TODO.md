@@ -21,6 +21,8 @@
     - 「待你收款」页（未领取）不含 `收款时间` 行，正确地不记账。
   - 误字与对策：ML Kit 把「已收款」读成「你己收款」、「资金」读成「资全」、「余额」读成「余額」，所以适配文件（`assets/pages/wechat_transfer_in.json`、`wechat_luckymoney_in.json`）只登记 OCR 后稳定的字面词（`收款时间`、`已存入零钱`），方向直接固定，出账 / 未领取由 `noLineContains` 挡住。
   - **出账页与昵称已补（2026-11-14）**：新增 `assets/pages/wechat_transfer_out.json`，按「转账给」匹配、方向固定支出；适配文件新增 `counterparty.regex`（有捕获组取第一组），从「转账给 XX」「XX的红包」取昵称。正则加载期校验并拒绝嵌套量词，单页匹配共享 50ms 预算。
+  - **微信转账独立状态机（2026-11-14）**：新增 `TxnStatus.pending`（待确认转账已扣款，计入支出与余额）；`.remittance.` 页面先走 `parseWechatTransferPage`，终态通知先走 `parseWechatTransferNotify`；四个证据 op（`wechatTransferEvent` / `Matched` / `AccountAssigned` / `Ignored`）与派生层 `resolveWechatTransfers` 产出待确认、对方已收款、已退还/过期待匹配三个桶；退还/过期生成反向流入并链接原支出，流水页折叠成一行；支出账户缺失时暂不入账，在独立区块补账户；设置页提供显式重放历史转账。
+  - 剩余：月度账单状态证据（本期非目标）、意图页与转账通知文案的真机校准。
   - **空树页直接 OCR（2026-11-14）**：节点数 ≤ 1 且 Activity 在 `ocrActivities` 里时不再按 `no_success_word` 重试 6 次（约 0.7 秒），读完节点树就直接截图识别。
 - 2026-11-14 复测：微信 `RemittanceDetailUI`（转账/收款详情）节点数恒为 1，`uiautomator dump` 也只返回一个 `bounds=[0,0][0,0]` 的根节点——文字完全没进无障碍树，规则与适配文件都无从下手。截图探针确认这类页面可截（非安全窗口），已按此接入设备端 OCR，见上一条；`ScreenProbe` 探针已删除。
 - 已完成：页面事件已接入支付路径模型（页面按支付层入库，与订单、资金腿拼路径）。

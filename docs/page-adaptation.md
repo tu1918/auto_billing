@@ -180,6 +180,16 @@
 - **方向直接写死。** 这类页面的方向在页面上是确定的（收款页 = 入账），`direction.fixed` 比 `inflowWhenAny` 可靠，误字不会把方向读反。
 - **用 `noLineContains` 挡住相邻状态。** 未领取的「待你收款」页没有 `收款时间` 行，出账页有「转账给」；把这些写进 `noLineContains`，就不会把未到账的钱记成收入。
 
+**微信转账页面（2026-11-14 起）不再由适配文件决定状态。** `com.tencent.mm` + Activity 含 `.remittance.` 的页面先经过 `parseWechatTransferPage`：
+
+- 出账页（「转账给」，含「待对方收款 / 已收款 / 已退还 / 已过期」）产出状态事件，由状态机生成待确认支出或退款反向腿；
+- 对方转入的待收款 / 已退还 / 已过期页直接跳过，不生成流水，也不落 `unparsedRaw`；
+- 只有已确认的对方转入委托 `wechat_transfer_in.json`；
+- 转账前确认页（「转账给」+ 金额/付款方式、无转账时间）只记账户与意图，不生成流水；
+- 终态页读不到「转账时间」时跳过，不拿采集时刻冒充匹配键。
+
+`wechat_transfer_out.json` 只保留给未重放的历史 raw；新采集在 JSON 之前就走状态机。微信转账终态通知的 Kotlin 闸门放行「微信转账 + 已收款 / 已退还 / 已退回 / 已过期」，不要求金额；`待收款`、`收到转账`、`收款到账` 不放行到状态机。
+
 ## 4. 匹配、优先级与冲突
 
 1. 先过来源与 Activity：包名可以来自内置来源，也可以来自已启用的适配文件；`blockedActivityHints` 命中的页面（如支付宝首页 `AlipayLogin`）不会匹配任何扩展，扩展也不能绕过它。
@@ -266,5 +276,5 @@
 | `alipay_bill_detail.json` | 支付宝账单详情页 | 收款方全称、商品说明、付款方式；提现/余额充值算资金转移 |
 | `douyin_bill_detail.json` | 抖音账单详情页（`BulletContainerActivity`） | 带符号大金额取实付；商户在金额上一行；「商品订单」下一行当说明；交易单号当外部单号 |
 | `wechat_transfer_in.json` | 微信转账收款详情（`RemittanceDetailUI`，空树页 OCR） | `收款时间` 行才认；方向固定入账；「转账给」「对方已收款」挡出账页 |
-| `wechat_transfer_out.json` | 微信转账付款详情（`remittance.*`，空树页 OCR） | `转账给` 行才认；方向固定支出；`counterparty.regex` 从「转账给 XX」取昵称 |
+| `wechat_transfer_out.json` | 微信转账付款详情（`remittance.*`，空树页 OCR） | 只服务未重放的历史 raw；新采集先走微信转账状态机。`转账给` 行才认；方向固定支出；`counterparty.regex` 从「转账给 XX」取昵称 |
 | `wechat_luckymoney_in.json` | 微信红包详情（`luckymoney.*`，空树页 OCR） | `已存入零钱` 才认；方向固定入账；`counterparty.regex` 从「XX的红包」取昵称；未领取 / 已发出的页不匹配 |
