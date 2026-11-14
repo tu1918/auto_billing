@@ -145,18 +145,44 @@ WechatTransferState resolveWechatTransfers(Iterable<Op> decisions) {
     return null;
   }
 
+  /// 同一笔转账的详情页可能被反复打开，采集会产生多条 raw；身份相同的
+  /// 观察只留最早一条。身份 = 转账时间到秒 + 金额 + 账户 + 对方。
+  _Transfer? sameIdentityPeer(WechatTransferEvent event) {
+    for (final transfer in transfers.values) {
+      if (transfer.timeInferred != event.timeInferred) continue;
+      if (!_sameSecond(transfer.occurredAt, event.occurredAt)) continue;
+      if (_baseCounterparty(transfer.counterparty) !=
+          _baseCounterparty(event.counterparty)) {
+        continue;
+      }
+      final left = transfer.amountCents;
+      final right = event.amountCents;
+      if (left != null && right != null && left != right) continue;
+      final leftAccount = (transfer.accountHint ?? '').trim();
+      final rightAccount = (event.accountHint ?? '').trim();
+      if (leftAccount.isNotEmpty &&
+          rightAccount.isNotEmpty &&
+          leftAccount != rightAccount) {
+        continue;
+      }
+      return transfer;
+    }
+    return null;
+  }
+
   for (final event in events) {
     if (event.eventKind != WechatTransferEventKind.initiated) continue;
-    final existing = inferredPeer(event);
+    final existing = inferredPeer(event) ?? sameIdentityPeer(event);
     if (existing != null) {
       if (existing.timeInferred && !event.timeInferred) {
         existing.occurredAt = event.occurredAt;
         existing.timeInferred = false;
-        existing.amountCents ??= event.amountCents;
-        if (existing.accountMissing && (event.accountHint ?? '').trim().isNotEmpty) {
-          existing.accountHint = event.accountHint;
-          existing.accountInferred = event.accountInferred;
-        }
+      }
+      existing.amountCents ??= event.amountCents;
+      if (existing.accountMissing &&
+          (event.accountHint ?? '').trim().isNotEmpty) {
+        existing.accountHint = event.accountHint;
+        existing.accountInferred = event.accountInferred;
       }
       continue;
     }

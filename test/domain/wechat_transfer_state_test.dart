@@ -53,7 +53,12 @@ void main() {
   test('S-02 同一秒多笔待确认时不自动匹配，事件留在收款桶并带候选', () {
     final state = resolveWechatTransfers([
       event('raw:a', WechatTransferEventKind.initiated, at: t0),
-      event('raw:b', WechatTransferEventKind.initiated, at: t0),
+      event(
+        'raw:b',
+        WechatTransferEventKind.initiated,
+        at: t0,
+        counterparty: '李四',
+      ),
       event(
         'raw:c',
         WechatTransferEventKind.confirmed,
@@ -404,5 +409,29 @@ void main() {
     expect(transfer.timeInferred, isFalse);
     expect(transfer.state, WechatTransferEventKind.confirmed);
     expect(state.received, isEmpty);
+  });
+
+  test('S-16 同一笔详情页被重复观察只留一条', () {
+    final state = resolveWechatTransfers([
+      event(
+        'raw:a',
+        WechatTransferEventKind.initiated,
+        counterparty: '胡子怡',
+        amount: 100,
+        at: t0,
+        account: null,
+      ),
+      event(
+        'raw:b',
+        WechatTransferEventKind.initiated,
+        counterparty: '胡子怡(**怡)',
+        amount: 100,
+        at: t0,
+        account: null,
+        recordedOffsetMinutes: 5,
+      ),
+    ]);
+    expect(state.transfers, hasLength(1));
+    expect(state.transfers.single.transferId, 'raw:a');
   });
 }
