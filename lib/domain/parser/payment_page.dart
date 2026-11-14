@@ -6,7 +6,7 @@ import 'alipay_payment_method.dart';
 import 'csv_result.dart';
 import 'page_rules.dart';
 
-const paymentPageParserVersion = 8;
+const paymentPageParserVersion = 9;
 
 /// 支付页、密码页、历史账单页都会出现金额，只有结果页才允许记账。
 const _rejectWords = [
@@ -526,6 +526,13 @@ CsvParseResult parsePaymentPage(
   // 节点里常把按钮文案和账户挤在一起（「花呗 查看扣款顺序」），
   // 账户只取第一段，避免同一种支付方式被拆成两个账户。
   final methodToken = method?.split(RegExp(r'\s+')).first.trim();
+  // 余额充值页通常不写「交易对方」：入账目标是支付宝余额，付款方式就是资金来源。
+  // 没有显式对方时用付款卡补上，详情才不会只剩「未提供」，也便于与银行卡流水配对。
+  final effectiveCounterparty = counterparty.isNotEmpty
+      ? counterparty
+      : balanceRecharge
+      ? (methodToken ?? '')
+      : '';
   final fallback = source.defaultAccount;
   // 充值的付款方式只是出资来源，入账目标是支付宝余额。
   final accountHint = balanceRecharge
@@ -547,7 +554,7 @@ CsvParseResult parsePaymentPage(
         occurredAt: explicitTime ?? recordedAt,
         amountCents: amountCents,
         direction: inflow ? Direction.inflow : Direction.outflow,
-        counterparty: counterparty,
+        counterparty: effectiveCounterparty,
         description: '${source.label}页面',
         externalId: orderId == null || orderId.isEmpty ? null : orderId,
         status: TxnStatus.ok,
@@ -556,7 +563,7 @@ CsvParseResult parsePaymentPage(
             : FlowHint.none,
         rowIndex: 0,
         timeExplicit: explicitTime != null,
-        counterpartyExplicit: counterparty.isNotEmpty,
+        counterpartyExplicit: effectiveCounterparty.isNotEmpty,
         layer: PaymentLayer.payment,
         channel: source.channel,
         visitId: page.visitId,

@@ -669,6 +669,7 @@ void main() {
     expect(draft.accountHint, '支付宝余额');
     expect(draft.flowHint, FlowHint.transfer);
     expect(flowKindOf(draft), FlowKind.transfer);
+    expect(draft.counterparty, '工商银行储蓄卡(5590)');
   });
 
   test('P-28 充值成功页用「支付方式」标签与全角括号卡号也能识别', () {
@@ -686,6 +687,34 @@ void main() {
     expect(draft.direction, Direction.inflow);
     expect(draft.accountHint, '支付宝余额');
     expect(draft.flowHint, FlowHint.transfer);
+    expect(draft.counterparty, '工商银行储蓄卡（5590）');
+  });
+
+  test('P-28b 充值结果页没有交易对方时，用付款卡补对方账户', () {
+    final result = parsePaymentPage(
+      const PaymentPageText(
+        packageName: 'com.eg.android.AlipayGphone',
+        activity: 'com.alipay.android.msp.ui.views.MspContainerActivity',
+        lines: [
+          '回首页',
+          '回首页',
+          '完成',
+          '充值成功￥1.00',
+          '充值成功',
+          '1.00',
+          '付款方式',
+          '工商银行储蓄卡(5590)',
+        ],
+      ),
+      recordedAt: t0,
+    );
+
+    final draft = result.drafts.single;
+    expect(draft.accountHint, '支付宝余额');
+    expect(draft.direction, Direction.inflow);
+    expect(draft.flowHint, FlowHint.transfer);
+    expect(draft.counterparty, '工商银行储蓄卡(5590)');
+    expect(draft.counterpartyExplicit, isTrue);
   });
 
   test('P-29 未在 page_rules 登记的来源直接拒绝', () {
