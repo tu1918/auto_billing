@@ -167,11 +167,7 @@ void main() {
     expect(find.textContaining('支付宝'), findsOneWidget);
     expect(find.textContaining('当前'), findsOneWidget);
 
-    await tester.ensureVisible(find.text('更多信息'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('更多信息'));
-    await tester.pumpAndSettle();
-
+    expect(find.text('更多信息'), findsOneWidget);
     expect(find.text('账单导入'), findsOneWidget);
     expect(find.text('4200001234'), findsOneWidget);
     expect(find.text('资金腿'), findsWidgets);

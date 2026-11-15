@@ -65,7 +65,6 @@ class _TxnDetailSheet extends StatefulWidget {
 class _TxnDetailSheetState extends State<_TxnDetailSheet> {
   late Txn _txn = widget.txn;
   bool _busy = false;
-  bool _showMore = false;
 
   /// 本次弹层里刚保存的资金转移设置。父视图刷新前，再次打开对话框时
   /// 先用它回填，避免看起来像没保存。
@@ -529,46 +528,20 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
                   ),
               ],
               const Divider(height: 32),
-              InkWell(
-                key: const ValueKey('txn-more-info'),
-                onTap: () => setState(() => _showMore = !_showMore),
-                borderRadius: BorderRadius.circular(6),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    vertical: 4,
-                    horizontal: 2,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        '更多信息',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: colors.primary,
-                        ),
-                      ),
-                      const SizedBox(width: 2),
-                      Icon(
-                        _showMore ? Icons.expand_less : Icons.expand_more,
-                        size: 18,
-                        color: colors.primary,
-                      ),
-                    ],
-                  ),
-                ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                child: Text('更多信息', style: theme.textTheme.bodyMedium),
               ),
-              if (_showMore) ...[
-                const SizedBox(height: 4),
-                if (sourceLabel.isNotEmpty)
-                  _DetailRow(label: '来源', value: sourceLabel),
-                if (externalId.isNotEmpty)
-                  _DetailRow(label: '单号', value: externalId),
-                _DetailRow(label: '层级', value: _layerLabel(_txn.layer)),
-                if (hasChannel)
-                  _DetailRow(label: '渠道', value: _channelLabel(_txn.channel)),
-                if (_txn.rowIndex > 0)
-                  _DetailRow(label: '账单行号', value: '第 ${_txn.rowIndex} 行'),
-              ],
+              const SizedBox(height: 4),
+              if (sourceLabel.isNotEmpty)
+                _DetailRow(label: '来源', value: sourceLabel),
+              if (externalId.isNotEmpty)
+                _DetailRow(label: '单号', value: externalId),
+              _DetailRow(label: '层级', value: _layerLabel(_txn.layer)),
+              if (hasChannel)
+                _DetailRow(label: '渠道', value: _channelLabel(_txn.channel)),
+              if (_txn.rowIndex > 0)
+                _DetailRow(label: '账单行号', value: '第 ${_txn.rowIndex} 行'),
               if (_actions != null) ...[
                 const Divider(height: 40),
                 SizedBox(
