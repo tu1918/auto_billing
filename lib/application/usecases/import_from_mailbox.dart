@@ -1,5 +1,6 @@
 import '../../core/mail_account.dart';
 import '../../domain/model/bill_archive.dart';
+import '../../domain/model/draft.dart';
 import '../../domain/parser/csv_result.dart';
 import '../../domain/parser/registry.dart' as parser;
 import '../../domain/rules/mail_bill.dart';
@@ -119,7 +120,7 @@ final class ImportFromMailboxUseCase {
   /// 自动试解的密码本；不传时退回「必须手填」的老行为。
   final BillPasswords? passwords;
 
-  /// 解析成功后的历史归档；不传时只解析，不留档。
+  /// 解析成功后的导入历史；不传时只解析，不留档。
   final BillArchive? archive;
 
   Future<void> verify(MailboxAccount account) => mailbox.verify(account);
@@ -275,6 +276,8 @@ final class ImportFromMailboxUseCase {
     var newTxns = 0;
     var merged = 0;
     var issues = 0;
+    final newItems = <BillArchiveTxn>[];
+    final mergedItems = <BillArchiveTxn>[];
     String? failure;
 
     for (final file in unpacked) {
@@ -298,6 +301,8 @@ final class ImportFromMailboxUseCase {
         newTxns += report.newTxns;
         merged += report.merged;
         issues += report.issues;
+        newItems.addAll(report.freshDrafts.map(_archiveTxnOf));
+        mergedItems.addAll(report.mergedDrafts.map(_archiveTxnOf));
         if (report.rejected) {
           failure ??= '整批被拒：${report.rejectionReason ?? '超过坏行阈值'}';
         }
@@ -331,7 +336,12 @@ final class ImportFromMailboxUseCase {
         clearMessage: issues == 0,
       ),
     );
-    await _archiveParsed(updated, password: usedPassword);
+    await _archiveParsed(
+      updated,
+      password: usedPassword,
+      newItems: newItems,
+      mergedItems: mergedItems,
+    );
     return BillParseResult(
       bill: updated,
       status: BillParseStatus.parsed,
@@ -495,6 +505,8 @@ final class ImportFromMailboxUseCase {
     InboxBill bill, {
     String? password,
     DateTime? parsedAt,
+    List<BillArchiveTxn> newItems = const [],
+    List<BillArchiveTxn> mergedItems = const [],
   }) async {
     final archive = this.archive;
     if (archive == null) return;
@@ -508,6 +520,8 @@ final class ImportFromMailboxUseCase {
           parsedAt: parsedAt ?? session.now,
           newTxns: bill.newTxns,
           merged: bill.merged,
+          newItems: newItems,
+          mergedItems: mergedItems,
         ),
       );
     } catch (_) {
@@ -545,3 +559,11 @@ final class ImportFromMailboxUseCase {
     }
   }
 }
+
+BillArchiveTxn _archiveTxnOf(TxnDraft draft) => BillArchiveTxn(
+  occurredAt: draft.occurredAt,
+  amountCents: draft.amountCents,
+  direction: draft.direction,
+  counterparty: draft.counterparty,
+  description: draft.description,
+);

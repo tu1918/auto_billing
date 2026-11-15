@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/application/usecases/bill_archive.dart';
 import 'package:flowledger/domain/model/bill_archive.dart';
+import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/parser/registry.dart';
 import 'package:flowledger/infra/store/file_bill_archive_store.dart';
 
@@ -84,5 +85,60 @@ void main() {
     );
     await broken.load();
     expect(broken.entries, isEmpty);
+  });
+
+  test('新增 / 合并明细随归档落盘，旧记录没有明细也能读', () async {
+    final directory = await Directory.systemTemp.createTemp('bill_archive');
+    addTearDown(() => directory.delete(recursive: true));
+
+    final archive = BillArchive(
+      store: FileBillArchiveStore(directory: directory),
+    );
+    await archive.load();
+    await archive.add(
+      BillArchiveEntry(
+        id: 'a',
+        fileName: '微信支付账单.zip',
+        source: BillSource.wechatCsv,
+        parsedAt: DateTime(2026, 11, 5),
+        newTxns: 1,
+        merged: 1,
+        newItems: [
+          BillArchiveTxn(
+            occurredAt: DateTime(2026, 11, 3, 12, 30),
+            amountCents: 1200,
+            direction: Direction.outflow,
+            counterparty: '瑞幸咖啡',
+            description: '拿铁',
+          ),
+        ],
+        mergedItems: [
+          BillArchiveTxn(
+            occurredAt: DateTime(2026, 11, 2, 8, 5),
+            amountCents: 300,
+            direction: Direction.inflow,
+            counterparty: '地铁',
+            description: '',
+          ),
+        ],
+      ),
+    );
+    await archive.add(entry('b', parsedAt: DateTime(2026, 11, 1)));
+
+    final reopened = BillArchive(
+      store: FileBillArchiveStore(directory: directory),
+    );
+    await reopened.load();
+    final loaded = reopened.entries.firstWhere((item) => item.id == 'a');
+    expect(loaded.newItems.single.title, '瑞幸咖啡');
+    expect(loaded.newItems.single.amountCents, 1200);
+    expect(loaded.mergedItems.single.amountCents, 300);
+    expect(loaded.mergedItems.single.direction, Direction.inflow);
+
+    final old = reopened.entries.firstWhere((item) => item.id == 'b');
+    expect(old.newTxns, 3);
+    expect(old.merged, 1);
+    expect(old.newItems, isEmpty);
+    expect(old.mergedItems, isEmpty);
   });
 }

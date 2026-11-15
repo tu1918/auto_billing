@@ -1,7 +1,61 @@
 import '../parser/registry.dart';
+import 'draft.dart';
+
+/// 导入时留下的流水快照：导入历史要能说清新增 / 合并了哪几笔，
+/// 不能依赖这些流水之后是否被改过或删掉。
+final class BillArchiveTxn {
+  const BillArchiveTxn({
+    required this.occurredAt,
+    required this.amountCents,
+    required this.direction,
+    required this.counterparty,
+    required this.description,
+  });
+
+  final DateTime occurredAt;
+  final int amountCents;
+  final Direction direction;
+  final String counterparty;
+  final String description;
+
+  /// 列表里优先显示对方；没有对方信息时退回说明，避免出现空标题。
+  String get title {
+    final party = counterparty.trim();
+    if (party.isNotEmpty) return party;
+    final note = description.trim();
+    return note.isEmpty ? '无对方信息' : note;
+  }
+
+  Map<String, Object?> toJson() => {
+    'occurredAt': occurredAt.toIso8601String(),
+    'amountCents': amountCents,
+    'direction': direction.name,
+    'counterparty': counterparty,
+    'description': description,
+  };
+
+  static BillArchiveTxn? tryFromJson(Object? json) {
+    if (json is! Map) return null;
+    final rawAt = json['occurredAt'];
+    final at = rawAt is String ? DateTime.tryParse(rawAt) : null;
+    final cents = json['amountCents'];
+    final rawDirection = json['direction'];
+    final direction = rawDirection is String
+        ? Direction.values.asNameMap()[rawDirection]
+        : null;
+    if (at == null || cents is! num || direction == null) return null;
+    return BillArchiveTxn(
+      occurredAt: at,
+      amountCents: cents.toInt(),
+      direction: direction,
+      counterparty: json['counterparty'] as String? ?? '',
+      description: json['description'] as String? ?? '',
+    );
+  }
+}
 
 /// 一份解析成功后留档的账单：文件名、来源、当时用的解压码与解析结果。
-/// 只存元数据；原始附件仍由账单收件箱保存。
+/// 只存元数据与流水快照；原始附件仍由账单收件箱保存。
 final class BillArchiveEntry {
   const BillArchiveEntry({
     required this.id,
@@ -11,6 +65,8 @@ final class BillArchiveEntry {
     this.password,
     this.newTxns = 0,
     this.merged = 0,
+    this.newItems = const [],
+    this.mergedItems = const [],
   });
 
   /// 与收件箱账单同 id；同一份账单重复解析时按它覆盖。
@@ -24,6 +80,10 @@ final class BillArchiveEntry {
   final int newTxns;
   final int merged;
 
+  /// 这次导入新增 / 合并的流水明细；旧记录只有笔数，明细为空。
+  final List<BillArchiveTxn> newItems;
+  final List<BillArchiveTxn> mergedItems;
+
   String get sourceLabel => billSourceLabel(source);
 
   BillArchiveEntry copyWith({String? password}) => BillArchiveEntry(
@@ -34,6 +94,8 @@ final class BillArchiveEntry {
     parsedAt: parsedAt,
     newTxns: newTxns,
     merged: merged,
+    newItems: newItems,
+    mergedItems: mergedItems,
   );
 
   Map<String, Object?> toJson() => {
@@ -44,6 +106,10 @@ final class BillArchiveEntry {
     'parsedAt': parsedAt.toIso8601String(),
     'newTxns': newTxns,
     'merged': merged,
+    if (newItems.isNotEmpty)
+      'newItems': [for (final item in newItems) item.toJson()],
+    if (mergedItems.isNotEmpty)
+      'mergedItems': [for (final item in mergedItems) item.toJson()],
   };
 
   static BillArchiveEntry? tryFromJson(Object? json) {
@@ -68,6 +134,12 @@ final class BillArchiveEntry {
       parsedAt: at,
       newTxns: (json['newTxns'] as num?)?.toInt() ?? 0,
       merged: (json['merged'] as num?)?.toInt() ?? 0,
+      newItems: _items(json['newItems']),
+      mergedItems: _items(json['mergedItems']),
     );
   }
+
+  static List<BillArchiveTxn> _items(Object? raw) => raw is List
+      ? [for (final item in raw) ?BillArchiveTxn.tryFromJson(item)]
+      : const [];
 }

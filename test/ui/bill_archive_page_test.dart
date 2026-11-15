@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/application/usecases/bill_archive.dart';
 import 'package:flowledger/domain/model/bill_archive.dart';
+import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/parser/registry.dart';
 import 'package:flowledger/infra/store/file_bill_archive_store.dart';
 import 'package:flowledger/ui/pages/bill_archive_page.dart';
@@ -65,7 +66,7 @@ void main() {
     await tester.tap(find.text('删除'));
     await tester.pumpAndSettle();
 
-    expect(find.text('删除这条归档？'), findsOneWidget);
+    expect(find.text('删除这条导入记录？'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, '删除'));
     await tester.pumpAndSettle();
 
@@ -89,7 +90,78 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(archive.entries, isEmpty);
-    expect(find.text('还没有历史压缩包'), findsOneWidget);
+    expect(find.text('还没有导入历史'), findsOneWidget);
+  });
+
+  testWidgets('点击记录展开新增明细，合并明细默认收起', (tester) async {
+    final archive = await archiveWith([
+      BillArchiveEntry(
+        id: 'a',
+        fileName: '微信支付账单.zip',
+        source: BillSource.wechatCsv,
+        parsedAt: t0,
+        newTxns: 1,
+        merged: 1,
+        newItems: [
+          BillArchiveTxn(
+            occurredAt: DateTime(2026, 11, 3, 12, 30),
+            amountCents: 1200,
+            direction: Direction.outflow,
+            counterparty: '瑞幸咖啡',
+            description: '拿铁',
+          ),
+        ],
+        mergedItems: [
+          BillArchiveTxn(
+            occurredAt: DateTime(2026, 11, 2, 8, 5),
+            amountCents: 300,
+            direction: Direction.outflow,
+            counterparty: '地铁',
+            description: '乘车码',
+          ),
+        ],
+      ),
+    ]);
+
+    await tester.pumpWidget(host(archive));
+    await tester.pumpAndSettle();
+
+    // 未点击时明细完全收起。
+    expect(find.text('瑞幸咖啡'), findsNothing);
+    expect(find.text('地铁'), findsNothing);
+
+    await tester.tap(find.text('微信支付账单.zip'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('新增 1 笔'), findsOneWidget);
+    expect(find.text('瑞幸咖啡'), findsOneWidget);
+    // 合并部分仍然收起。
+    expect(find.text('合并 1 笔'), findsOneWidget);
+    expect(find.text('地铁'), findsNothing);
+
+    await tester.tap(find.text('合并 1 笔'));
+    await tester.pumpAndSettle();
+    expect(find.text('地铁'), findsOneWidget);
+
+    await tester.tap(find.text('合并 1 笔'));
+    await tester.pumpAndSettle();
+    expect(find.text('地铁'), findsNothing);
+  });
+
+  testWidgets('旧记录没有明细时说明只保留了笔数', (tester) async {
+    final archive = await archiveWith([entry('a', '微信支付账单.zip')]);
+
+    await tester.pumpWidget(host(archive));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('微信支付账单.zip'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('只保留了笔数'), findsOneWidget);
+
+    await tester.tap(find.text('合并 1 笔'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('只保留了笔数'), findsNWidgets(2));
   });
 
   testWidgets('没有归档时清空按钮不可用', (tester) async {

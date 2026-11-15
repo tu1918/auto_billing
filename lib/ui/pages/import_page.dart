@@ -43,7 +43,7 @@ final class ImportPage extends StatefulWidget {
   /// 没有悬浮球的平台传 null。
   final PasswordBall? passwordBall;
 
-  /// 解析成功后的历史归档；不传时隐藏入口。
+  /// 解析成功后的导入历史；不传时隐藏入口。
   final BillArchive? archive;
 
   /// 解压码管理入口；不传时隐藏。
@@ -719,7 +719,7 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
 
   Widget _buildInbox(BuildContext context, List<InboxBill> bills) {
     final theme = Theme.of(context);
-    // 已解析的账单已经进历史归档，外面只留还没处理完的。
+    // 已解析的账单已经进导入历史，外面只留还没处理完的。
     final active = [
       for (final bill in bills)
         if (!bill.isParsed) bill,
@@ -791,7 +791,7 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
                         onPressed: _openArchive,
                         icon: const Icon(Icons.inventory_2_outlined, size: 18),
                         label: Text(
-                          '查看历史压缩包'
+                          '查看导入历史'
                           '${archiveCount > 0 ? '（$archiveCount）' : ''}',
                         ),
                       ),

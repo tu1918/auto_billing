@@ -153,6 +153,7 @@ void main() {
     expect(archive.entries.single.fileName, bill.fileName);
     expect(archive.entries.single.password, '123456');
     expect(archive.entries.single.newTxns, 1);
+    expect(archive.entries.single.newItems, hasLength(1));
   });
 
   test('识别到码后试解所有未解析的 zip，不看来源平台', () async {

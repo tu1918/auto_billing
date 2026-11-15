@@ -3,7 +3,7 @@ import '../../ports/bill_password_notifier.dart';
 import 'import_from_mailbox.dart';
 
 /// 识别到新解压码后给用户一条看得懂的结果通知：
-/// 识别到哪几个码、自动导入了哪个压缩包、匹配了哪个历史压缩包。
+/// 识别到哪几个码、自动导入了哪个压缩包、匹配了导入历史里的哪份账单。
 final class BillPasswordFeedback {
   const BillPasswordFeedback({required this.notifier});
 
@@ -32,7 +32,7 @@ final class BillPasswordFeedback {
       }
     }
     if (files.isNotEmpty) {
-      lines.add('已匹配历史压缩包：');
+      lines.add('已匹配导入历史：');
       for (final file in files) {
         lines.add('· $file');
       }

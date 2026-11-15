@@ -219,12 +219,12 @@ void main() {
 
     expect(archive.entries, hasLength(1));
     await tester.scrollUntilVisible(
-      find.textContaining('查看历史压缩包'),
+      find.textContaining('查看导入历史'),
       240,
       scrollable: find.byType(Scrollable).first,
     );
     expect(find.text('全部已归档'), findsOneWidget);
-    expect(find.textContaining('查看历史压缩包（1）'), findsOneWidget);
+    expect(find.textContaining('查看导入历史（1）'), findsOneWidget);
     // 已解析的账单从外面的待解析列表消失，只留在历史归档里。
     expect(find.text('微信支付账单(20261001-20261031).csv'), findsNothing);
 
@@ -241,11 +241,11 @@ void main() {
     expect(find.text('微信支付账单(20261001-20261031).csv'), findsNothing);
 
     await tester.scrollUntilVisible(
-      find.textContaining('查看历史压缩包'),
+      find.textContaining('查看导入历史'),
       240,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.textContaining('查看历史压缩包（1）'), findsOneWidget);
+    expect(find.textContaining('查看导入历史（1）'), findsOneWidget);
   });
 
   testWidgets('已保存的配置直接显示账户与获取按钮', (tester) async {
@@ -463,14 +463,14 @@ void main() {
     expect(archive.entries.single.password, '123456');
 
     await tester.scrollUntilVisible(
-      find.textContaining('查看历史压缩包'),
+      find.textContaining('查看导入历史'),
       240,
       scrollable: find.byType(Scrollable).first,
     );
-    await tester.tap(find.textContaining('查看历史压缩包'));
+    await tester.tap(find.textContaining('查看导入历史'));
     await tester.pumpAndSettle();
 
-    expect(find.text('历史压缩包'), findsOneWidget);
+    expect(find.text('导入历史'), findsOneWidget);
     expect(find.text('微信支付账单(20261001-20261031).zip'), findsOneWidget);
     expect(find.textContaining('解压码 123456'), findsOneWidget);
   });

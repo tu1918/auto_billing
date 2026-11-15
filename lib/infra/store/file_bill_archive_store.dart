@@ -4,7 +4,7 @@ import 'dart:io';
 import '../../domain/model/bill_archive.dart';
 import '../../ports/bill_archive_store.dart';
 
-/// 历史压缩包记录存在应用私有目录 `bill_archives.json`。坏文件按空归档处理：
+/// 导入历史记录存在应用私有目录 `bill_archives.json`。坏文件按空归档处理：
 /// 这只是解析结果的索引，丢了不影响账本。
 final class FileBillArchiveStore implements BillArchiveStore {
   FileBillArchiveStore({required Directory directory})

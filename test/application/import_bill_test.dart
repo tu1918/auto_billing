@@ -160,8 +160,11 @@ void main() {
       rangeEnd: DateTime(2026, 11, 30),
     );
     expect(first.newTxns, 4);
+    expect(first.freshDrafts, hasLength(4));
     expect(second.newTxns, 0);
     expect(second.merged, 4);
+    expect(second.freshDrafts, isEmpty);
+    expect(second.mergedDrafts, hasLength(4));
     expect(session.view.txns, hasLength(4));
   });
 

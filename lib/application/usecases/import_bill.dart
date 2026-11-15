@@ -188,11 +188,12 @@ final class ImportBillUseCase {
           knownExternalIds.contains(dedupeKey(draft))) {
         return true;
       }
-      final times = generatedTransferLegs[weakKey(
-        draft.accountHint,
-        draft.amountCents,
-        draft.direction,
-      )];
+      final times =
+          generatedTransferLegs[weakKey(
+            draft.accountHint,
+            draft.amountCents,
+            draft.direction,
+          )];
       if (times == null) return false;
       return times.any(
         (time) =>
@@ -201,8 +202,16 @@ final class ImportBillUseCase {
       );
     }
 
-    final fresh = parsed.drafts.where((draft) => !alreadyKnown(draft)).toList();
-    final mergedCount = parsed.drafts.length - fresh.length;
+    final fresh = <TxnDraft>[];
+    final mergedDrafts = <TxnDraft>[];
+    for (final draft in parsed.drafts) {
+      if (alreadyKnown(draft)) {
+        mergedDrafts.add(draft);
+      } else {
+        fresh.add(draft);
+      }
+    }
+    final mergedCount = mergedDrafts.length;
 
     final rawId = 'raw:$digest';
 
@@ -270,6 +279,8 @@ final class ImportBillUseCase {
       rejected: false,
       rejectionReason: null,
       formatUnverified: !parsed.verified,
+      freshDrafts: fresh,
+      mergedDrafts: mergedDrafts,
       diagnostics: _bundle(
         text: text,
         source: source,
