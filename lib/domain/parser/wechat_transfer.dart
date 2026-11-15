@@ -2,10 +2,10 @@ import '../../core/money.dart';
 import '../model/draft.dart';
 import '../model/page_text.dart';
 import '../model/wechat_transfer.dart';
+import 'page_rules.dart';
 
 export '../model/wechat_transfer.dart';
 
-const _wechatPackage = 'com.tencent.mm';
 const _remittanceActivity = '.remittance.';
 
 /// 微信转账页面不显示转账单号；身份来自转账时间 + 金额 + 账户 + 对方。
@@ -110,9 +110,7 @@ final _dateTime = RegExp(
   r'(?:\s*(\d{1,2})[:时点](\d{2})(?::(\d{2}))?)?',
 );
 
-final _counterpartyPattern = RegExp(
-  r'转账给\s*[:：]?\s*([^\s，,。<>＞〉|]+)',
-);
+final _counterpartyPattern = RegExp(r'转账给\s*[:：]?\s*([^\s，,。<>＞〉|]+)');
 
 final _bareAmountLine = RegExp(r'^[+]?[¥￥]?\s*([0-9][0-9,]*\.[0-9]{1,2})$');
 
@@ -122,8 +120,7 @@ final _accountBankLine = RegExp(
   r'^[^\s]+(?:储蓄卡|信用卡|银行卡)(?:\([^)]*\)|（[^）]*）)?$',
 );
 
-bool _containsAny(String text, List<String> words) =>
-    words.any(text.contains);
+bool _containsAny(String text, List<String> words) => words.any(text.contains);
 
 String? _valueAfterLabel(List<String> lines, String label) {
   for (var index = 0; index < lines.length; index++) {
@@ -208,9 +205,7 @@ String _inflowAccountOf(List<String> lines) {
   }
   final toChange = lines.any(
     (line) =>
-        line == '零钱通' ||
-        line.startsWith('零钱通 ') ||
-        line.startsWith('零钱通余额'),
+        line == '零钱通' || line.startsWith('零钱通 ') || line.startsWith('零钱通余额'),
   );
   return toChange ? '零钱通' : '零钱';
 }
@@ -288,10 +283,16 @@ WechatTransferPageResult parseWechatTransferPage(
   PaymentPageText page, {
   required DateTime recordedAt,
 }) {
+  final pageKind = page.pageKind;
   final isRemittance = page.activity.contains(_remittanceActivity);
   final isResultHost = page.activity.contains(_wechatResultHost);
-  if (page.packageName != _wechatPackage ||
-      (!isRemittance && !isResultHost)) {
+  final isTransferDetail =
+      pageKind == PageKind.transferDetail ||
+      ((pageKind == null || pageKind == PageKind.detail) && isRemittance);
+  final isResultPage =
+      pageKind == PageKind.result || (pageKind == null && isResultHost);
+  if (pageSourceOf(page.packageName)?.channel != 'wechat' ||
+      (!isTransferDetail && !isResultPage)) {
     return const NotWechatTransfer();
   }
 
@@ -304,7 +305,7 @@ WechatTransferPageResult parseWechatTransferPage(
 
   // 支付成功页（UIPageFragmentActivity）是转账发起成功的唯一即时证据：
   // 页面没有转账时间，先用观察时刻进入待确认桶，详情页到达后再校正。
-  if (!isRemittance && isResultHost) {
+  if (isResultPage && !isTransferDetail) {
     final awaiting = _awaiting.firstMatch(text);
     if (awaiting == null) return const NotWechatTransfer();
     final recipient = awaiting.group(1)!.trim();
@@ -331,8 +332,7 @@ WechatTransferPageResult parseWechatTransferPage(
   // 「你已收款」写的是自己，是对方转入，走下面的 incoming 分支。
   final peerConfirmedMatch = _peerConfirmed.firstMatch(text);
   final peerConfirmed =
-      peerConfirmedMatch != null &&
-      peerConfirmedMatch.group(1)!.trim() != '你';
+      peerConfirmedMatch != null && peerConfirmedMatch.group(1)!.trim() != '你';
 
   final hasOutgoing =
       wanted || peerConfirmed || _containsAny(text, _outgoingWords);
@@ -356,7 +356,10 @@ WechatTransferPageResult parseWechatTransferPage(
   final confirmed = _containsAny(text, _confirmedWords) || peerConfirmed;
   final initiated = wanted;
 
-  if (!expired && !refunded && !confirmed && !initiated &&
+  if (!expired &&
+      !refunded &&
+      !confirmed &&
+      !initiated &&
       _containsAny(text, _waitingWords)) {
     return const WechatTransferSkip();
   }

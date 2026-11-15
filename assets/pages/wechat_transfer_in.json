@@ -6,6 +6,7 @@
   "priority": 110,
   "match": {
     "package": "com.tencent.mm",
+    "sources": ["com.tencent.mm", "ios.wechat"],
     "activityContains": ["remittance"],
     "anyLineContains": ["收款时间"],
     "noLineContains": ["对方已收款", "转账给"]

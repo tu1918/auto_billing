@@ -20,12 +20,21 @@ final class PageExtensionError implements Exception {
 final class PageExtensionMatch {
   const PageExtensionMatch({
     required this.packageName,
+    this.sources = const [],
+    this.pageKinds = const [],
     this.activityContains = const [],
     this.anyLineContains = const [],
     this.noLineContains = const [],
   });
 
   final String packageName;
+
+  /// 来源 key 列表。Android 是包名，iOS 是 `ios.wechat` 这类适配层 key；
+  /// 空表示只匹配 [packageName]。旧文件不带这个字段，行为不变。
+  final List<String> sources;
+
+  /// 只匹配这些页面类型；空表示不限制。页面类型由适配层判定。
+  final List<PageKind> pageKinds;
 
   /// Activity 子串，空表示整个包都匹配。
   final List<String> activityContains;
@@ -37,7 +46,14 @@ final class PageExtensionMatch {
   final List<String> noLineContains;
 
   bool matches(PaymentPageText page, List<String> lines) {
-    if (page.packageName != packageName) return false;
+    final sourceMatch = sources.isEmpty
+        ? page.packageName == packageName
+        : sources.contains(page.packageName) || page.packageName == packageName;
+    if (!sourceMatch) return false;
+    if (pageKinds.isNotEmpty &&
+        (page.pageKind == null || !pageKinds.contains(page.pageKind))) {
+      return false;
+    }
     if (activityContains.isNotEmpty &&
         !activityContains.any(page.activity.contains)) {
       return false;
@@ -53,10 +69,20 @@ final class PageExtensionMatch {
     );
   }
 
-  /// 两份规则是否在描述同一页。只看决定页面身份的字段（包名、Activity
-  /// 与页面文字约束），金额、方向等读法不同仍算同一页；用于导入时提示重复。
+  /// 两份规则是否在描述同一页。只看决定页面身份的字段（来源、页面类型、
+  /// Activity 与页面文字约束），金额、方向等读法不同仍算同一页；
+  /// 用于导入时提示重复。
   bool targetsSamePage(PageExtensionMatch other) {
-    if (packageName != other.packageName) return false;
+    final left = sources.isEmpty ? {packageName} : {...sources, packageName};
+    final right = other.sources.isEmpty
+        ? {other.packageName}
+        : {...other.sources, other.packageName};
+    if (left.intersection(right).isEmpty) return false;
+    if (pageKinds.isNotEmpty &&
+        other.pageKinds.isNotEmpty &&
+        !pageKinds.any(other.pageKinds.contains)) {
+      return false;
+    }
     if (!_intervalsOverlap(activityContains, other.activityContains)) {
       return false;
     }
@@ -90,6 +116,9 @@ final class PageExtensionMatch {
 
   Map<String, Object?> toJson() => {
     'package': packageName,
+    if (sources.isNotEmpty) 'sources': sources,
+    if (pageKinds.isNotEmpty)
+      'pageKinds': [for (final kind in pageKinds) kind.name],
     'activityContains': activityContains,
     'anyLineContains': anyLineContains,
     'noLineContains': noLineContains,
@@ -308,6 +337,8 @@ final class PageExtension {
     _rejectUnknown(matchJson, _matchKeys, 'match');
     final match = PageExtensionMatch(
       packageName: _string(matchJson, 'package'),
+      sources: _strings(matchJson, 'sources'),
+      pageKinds: _pageKinds(matchJson),
       activityContains: _strings(matchJson, 'activityContains'),
       anyLineContains: _strings(matchJson, 'anyLineContains'),
       noLineContains: _strings(matchJson, 'noLineContains'),
@@ -566,6 +597,8 @@ const _topKeys = {
 
 const _matchKeys = {
   'package',
+  'sources',
+  'pageKinds',
   'activityContains',
   'anyLineContains',
   'noLineContains',
@@ -651,6 +684,19 @@ List<String> _strings(Map<String, Object?> json, String key) {
     }
     if (item.length > 64) throw PageExtensionError('$key 里有字符串过长');
     result.add(item);
+  }
+  return result;
+}
+
+List<PageKind> _pageKinds(Map<String, Object?> json) {
+  final names = _strings(json, 'pageKinds');
+  final result = <PageKind>[];
+  for (final name in names) {
+    final kind = PageKind.fromName(name);
+    if (kind == null || kind == PageKind.unknown) {
+      throw PageExtensionError('pageKinds 含未知页面类型：$name');
+    }
+    if (!result.contains(kind)) result.add(kind);
   }
   return result;
 }

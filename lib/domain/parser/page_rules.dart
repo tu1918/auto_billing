@@ -80,6 +80,16 @@ const pagePrompts = [
 /// `parsePaymentPage` 判断，不在传输层拦，避免两边规则漂移。
 const pagePrivacyWords = ['密码', '验证码'];
 
+/// iOS 适配层识别渠道与页面类型用的词；`page_words_ios.json` 只从这里生成。
+const iosChannelKeywords = <String, List<String>>{
+  'wechat': ['微信支付', '零钱', '微信转账', '转账给', '收款时间', '微信红包', '已存入零钱'],
+  'alipay': ['支付宝', '余额宝', '花呗', '小荷包', '交易号', '提现到'],
+  'douyin': ['抖音支付', '抖音'],
+};
+
+const iosTransferDetailWords = ['转账给', '收款时间', '待你收款', '已存入零钱'];
+const iosHistoryWords = ['全部账单'];
+
 /// 用户从结果页点进「账单详情 / 交易详情」时，这些标题说明当前页是
 /// 单笔详情，而不是历史列表；详情页只用来补字段，不单独记账。
 const pageDetailTitles = ['账单详情', '交易详情', '订单详情', '支付详情', '转账详情', '收款详情'];
@@ -235,6 +245,31 @@ const pageSources = [
     label: '大众点评',
     allowAnyActivity: true,
     defaultAccount: '美团余额',
+  ),
+
+  // iOS 的来源 key：没有 Android 包名与 Activity，页面类型由适配层判定后
+  // 随事件传入；这里只提供渠道、默认账户与余额充值规则。
+  PageSource(
+    packageName: 'ios.wechat',
+    channel: 'wechat',
+    label: '微信支付',
+    defaultAccount: '零钱',
+    allowAnyActivity: true,
+  ),
+  PageSource(
+    packageName: 'ios.alipay',
+    channel: 'alipay',
+    label: '支付宝',
+    defaultAccount: '支付宝余额',
+    allowAnyActivity: true,
+    appliesBalanceRecharge: true,
+  ),
+  PageSource(
+    packageName: 'ios.douyin',
+    channel: 'douyin',
+    label: '抖音支付',
+    defaultAccount: '抖音余额',
+    allowAnyActivity: true,
   ),
 ];
 

@@ -7,8 +7,7 @@ import 'package:flowledger/ports/billing_watcher.dart';
 
 final t0 = DateTime(2026, 11, 9, 10, 31);
 
-const _wechatActivity =
-    'com.tencent.mm.framework.app.UIPageFragmentActivity';
+const _wechatActivity = 'com.tencent.mm.framework.app.UIPageFragmentActivity';
 const _remittanceActivity =
     'com.tencent.mm.plugin.remittance.ui.RemittanceDetailUI';
 
@@ -183,5 +182,31 @@ void main() {
     );
     expect(result.wechatTransfer, isNull);
     expect(result.drafts.single.direction, Direction.outflow);
+  });
+
+  test('I-14 iOS 页面事件按 meta.pageKind 进转账状态机', () {
+    final result = parsePaymentPageEvent(
+      CapturedEvent(
+        id: 'ios-page-1',
+        kind: CaptureKind.wechatPage,
+        payload: [
+          '转账给 方晶',
+          '1.00',
+          '待对方收款',
+          '零钱',
+          '转账时间',
+          '2026年11月14日 10:05:21',
+        ].join('\n'),
+        occurredAt: t0,
+        meta: const {
+          'package': 'ios.wechat',
+          'activity': 'ios.shortcut',
+          'pageKind': 'transferDetail',
+        },
+      ),
+    );
+
+    expect(result.drafts, isEmpty);
+    expect(result.wechatTransfer!.kind, WechatTransferEventKind.initiated);
   });
 }

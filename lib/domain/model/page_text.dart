@@ -1,3 +1,18 @@
+/// 页面类型。由系统适配层判定后随事件传入；核心层不再用包名或 Activity
+/// 推断页面类型。`null` 表示旧事件没有携带，解析器按原有规则回退。
+enum PageKind {
+  result,
+  transferDetail,
+  detail,
+  history,
+  unknown;
+
+  static PageKind? fromName(String? name) {
+    if (name == null || name.isEmpty) return null;
+    return values.asNameMap()[name];
+  }
+}
+
 /// 支付结果页被无障碍服务读到的可见文本。
 ///
 /// 只保留页面语义，不带截图、像素或采集通道信息，解析器因此仍是纯 Dart。
@@ -9,10 +24,14 @@ final class PaymentPageText {
     this.hiddenLines = const [],
     this.visitId,
     this.orderId,
+    this.pageKind,
     this.enrichment = false,
   });
 
   /// 页面所属应用包名，用来区分微信与支付宝。
+  ///
+  /// iOS 上是适配层给的来源 key（如 `ios.wechat`），核心只拿它查来源配置，
+  /// 不解释其含义。
   final String packageName;
 
   /// 页面所属 Activity，供采集侧筛选结果页。
@@ -30,6 +49,9 @@ final class PaymentPageText {
 
   /// 采集侧已经读到的订单号（如从页面 URL 解析），解析器优先用页面文本。
   final String? orderId;
+
+  /// 页面类型，由适配层判定。
+  final PageKind? pageKind;
 
   /// 详情页、展开后的同一结果页只补充字段，不生成新流水。
   final bool enrichment;

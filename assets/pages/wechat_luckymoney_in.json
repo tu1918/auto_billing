@@ -6,6 +6,7 @@
   "priority": 120,
   "match": {
     "package": "com.tencent.mm",
+    "sources": ["com.tencent.mm", "ios.wechat"],
     "activityContains": ["luckymoney"],
     "anyLineContains": ["已存入零钱"],
     "noLineContains": ["已发出", "红包金额", "领取红包"]

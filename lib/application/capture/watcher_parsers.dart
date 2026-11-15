@@ -38,7 +38,11 @@ CsvParseResult parsePaymentPageEvent(
       event.kind != CaptureKind.page) {
     return CsvParseResult(
       issues: [
-        ParseIssue(rowIndex: 0, field: '来源', message: '不支持的来源 ${event.kind.name}'),
+        ParseIssue(
+          rowIndex: 0,
+          field: '来源',
+          message: '不支持的来源 ${event.kind.name}',
+        ),
       ],
     );
   }
@@ -56,12 +60,10 @@ CsvParseResult parsePaymentPageEvent(
           ],
     visitId: event.meta['visitId'],
     orderId: event.meta['orderId'],
+    pageKind: PageKind.fromName(event.meta['pageKind']),
     enrichment: event.meta['enrichment'] == 'true',
   );
-  final transfer = parseWechatTransferPage(
-    page,
-    recordedAt: event.occurredAt,
-  );
+  final transfer = parseWechatTransferPage(page, recordedAt: event.occurredAt);
   return switch (transfer) {
     WechatTransferSkip() => const CsvParseResult(),
     WechatTransferIncome(:final draft) => CsvParseResult(drafts: [draft]),
@@ -72,11 +74,7 @@ CsvParseResult parsePaymentPageEvent(
       wechatTransfer: observation,
     ),
     NotWechatTransfer() =>
-      parseWithPageExtension(
-            page,
-            extensions,
-            recordedAt: event.occurredAt,
-          ) ??
+      parseWithPageExtension(page, extensions, recordedAt: event.occurredAt) ??
           parsePaymentPage(page, recordedAt: event.occurredAt),
   };
 }

@@ -303,6 +303,13 @@ object PageWatcher : BillingWatcher {
         ocr: Boolean = false,
     ) {
         val hidden = sanitizeHidden(snapshot.hiddenLines)
+        // 页面类型由传输层判定：Dart 不再用包名/Activity 推断页面类型。
+        val pageKind = when {
+            detail -> "detail"
+            snapshot.activity.contains(".remittance.") ||
+                snapshot.activity.contains(".luckymoney.") -> "transferDetail"
+            else -> "result"
+        }
         enqueue(
             context = service,
             kind = when (snapshot.packageName) {
@@ -321,7 +328,7 @@ object PageWatcher : BillingWatcher {
                 "hidden" to hidden.joinToString("\n").takeIf { it.isNotEmpty() },
                 "hiddenTruncated" to snapshot.hiddenTruncated.toString(),
                 "visitId" to visitId,
-                "pageKind" to if (detail) "detail" else "result",
+                "pageKind" to pageKind,
                 "enrichment" to enrichment.toString(),
                 "ocr" to "true".takeIf { ocr },
             ),

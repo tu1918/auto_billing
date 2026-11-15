@@ -6,6 +6,7 @@
   "priority": 100,
   "match": {
     "package": "com.ss.android.ugc.aweme",
+    "sources": ["com.ss.android.ugc.aweme", "ios.douyin"],
     "activityContains": ["BulletContainerActivity"],
     "anyLineContains": ["支付成功", "付款成功", "交易单号"],
     "noLineContains": []

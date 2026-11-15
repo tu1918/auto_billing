@@ -6,6 +6,7 @@
   "priority": 300,
   "match": {
     "package": "com.eg.android.AlipayGphone",
+    "sources": ["com.eg.android.AlipayGphone", "ios.alipay"],
     "activityContains": [
       "com.alipay.mobile.nebulax.xriver.activity.XRiverActivity",
       "com.alipay.android.msp.ui.views.MspContainerActivity"

@@ -463,14 +463,21 @@ CsvParseResult parsePaymentPage(
   }
   final isAlipay = source.channel == 'alipay';
 
-  // 历史/详情页也会显示金额甚至成功字样，先按 Activity 排除。
+  // 历史/详情页也会显示金额甚至成功字样，先按页面类型排除。
   // 补充证据（用户从结果页点进详情、或展开同一页）例外：它不生成流水，
   // 只把读到的字段贴回对应的那一笔。
   if (!page.enrichment) {
-    if (_historyActivity.hasMatch(page.activity)) {
+    final history =
+        page.pageKind == PageKind.history ||
+        (page.pageKind == null && _historyActivity.hasMatch(page.activity));
+    if (history) {
       return _issue('页面', '不是支付结果页：历史账单页「${page.activity}」');
     }
-    if (!source.matchesActivity(page.activity)) {
+    if (page.pageKind == PageKind.detail) {
+      return _issue('页面', '详情页只作补充证据');
+    }
+    // 旧事件没有 pageKind 时仍按 Activity 判断；iOS 等新来源由适配层判定。
+    if (page.pageKind == null && !source.matchesActivity(page.activity)) {
       return _issue('页面', '不是支付结果页：非结果页 Activity「${page.activity}」');
     }
   }

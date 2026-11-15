@@ -6,6 +6,7 @@
   "priority": 115,
   "match": {
     "package": "com.tencent.mm",
+    "sources": ["com.tencent.mm", "ios.wechat"],
     "activityContains": ["remittance"],
     "anyLineContains": ["转账给"],
     "noLineContains": []
