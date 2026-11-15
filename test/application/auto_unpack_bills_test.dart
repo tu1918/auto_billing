@@ -18,6 +18,7 @@ import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/infra/text/text_decoder.dart';
 import 'package:flowledger/ports/bill_inbox.dart';
 import 'package:flowledger/ports/bill_password_store.dart';
+import 'package:flowledger/ports/bill_unpacker.dart';
 import 'package:flowledger/ports/mailbox.dart';
 
 final t0 = DateTime(2026, 11, 15, 21);
@@ -42,6 +43,21 @@ final class MemoryBillPasswordStore implements BillPasswordStore {
 
   @override
   Future<void> save(BillPasswordBook next) async => book = next;
+}
+
+final class CountingUnpacker implements BillUnpacker {
+  final List<String?> attempts = [];
+  final ZipBillUnpacker _inner = const ZipBillUnpacker();
+
+  @override
+  Future<List<UnpackedBill>> unpack(
+    List<int> bytes, {
+    String? fileName,
+    String? password,
+  }) {
+    attempts.add(password);
+    return _inner.unpack(bytes, fileName: fileName, password: password);
+  }
 }
 
 final class StubMailbox implements MailboxSource {
@@ -342,5 +358,53 @@ void main() {
       ),
       0,
     );
+  });
+
+  test('已经有码的归档不再拿新码重试', () async {
+    final session = newSession();
+    final inbox = MemoryBillInbox();
+    final bill = await saveBill(
+      inbox,
+      bytes: encryptedBill(),
+      fileName: '支付宝交易明细(20261010-20261110).zip',
+      source: BillSource.alipayCsv,
+    );
+    await inbox.update(bill.copyWith(state: BillInboxState.parsed));
+
+    final archive = BillArchive(store: MemoryBillArchiveStore());
+    await archive.load();
+    await archive.add(
+      BillArchiveEntry(
+        id: bill.id,
+        fileName: bill.fileName,
+        source: bill.source,
+        password: 'oldcode',
+        parsedAt: t0,
+      ),
+    );
+
+    final unpacker = CountingUnpacker();
+    final importer = ImportFromMailboxUseCase(
+      mailbox: StubMailbox(),
+      unpacker: unpacker,
+      inbox: inbox,
+      session: session,
+      decode: decodeCsvBytes,
+      passwords: BillPasswords(
+        store: MemoryBillPasswordStore(),
+        clock: FixedClock(),
+      ),
+      archive: archive,
+    );
+
+    expect(
+      await importer.recoverArchivedPasswords(
+        platform: BillPasswordPlatform.alipay,
+        codes: ['123456'],
+      ),
+      0,
+    );
+    expect(unpacker.attempts, isEmpty);
+    expect(archive.entries.single.password, 'oldcode');
   });
 }

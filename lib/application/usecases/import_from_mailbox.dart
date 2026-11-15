@@ -400,6 +400,7 @@ final class ImportFromMailboxUseCase {
 
     var recovered = 0;
     for (final entry in archive.entries) {
+      // 已有码的记录不再重复解压；只有当时没记下密码的才值得试。
       if (entry.password != null) continue;
       if (!entry.fileName.toLowerCase().endsWith('.zip')) continue;
       if (parser.billPasswordPlatformOf(entry.source) != platform) continue;
