@@ -8,10 +8,10 @@ import '../capture/watcher_parsers.dart';
 import '../session/ledger_session.dart';
 import 'replay_parses.dart';
 
-/// 页面适配文件的运行时入口：启动时加载，导入后立即重放旧原文。
+/// 页面适配文件的运行时入口：启动时加载，导入后立即注入新规则。
 ///
-/// 解析器版本把「适配文件内容」也算进去（内容变化 → revision 递增），
-/// 否则新导入的规则只对新页面生效，旧页面仍是旧解析结果。
+/// 导入只影响之后采集的页面，不重放历史原文，避免新规则改写旧流水；
+/// 只有内置适配文件内容变化（随 App 升级）才会推进 revision 并重放。
 final class PageExtensionService {
   PageExtensionService({
     required this.store,
@@ -34,8 +34,7 @@ final class PageExtensionService {
 
   List<PageExtension> get extensions => _extensions;
   List<String> get errors => _errors;
-  int get parserVersion =>
-      paymentPageParserVersion * 1000000000000 + _revision;
+  int get parserVersion => paymentPageParserVersion * 1000000000000 + _revision;
 
   Future<void> load() async {
     final catalog = await store.load();
@@ -46,24 +45,38 @@ final class PageExtensionService {
       'revision': _revision,
     });
     for (final error in _errors) {
-      diagnostics.log(LogLevel.warning, 'page_extension_error', {'error': error});
+      diagnostics.log(LogLevel.warning, 'page_extension_error', {
+        'error': error,
+      });
     }
     await _notifyChanged();
   }
 
-  /// 导入一份适配文件并重放旧页面原文。校验失败时不改任何现有规则。
-  Future<PageExtensionImport> import(String text) async {
-    final result = await store.importText(text);
+  /// 导入一份适配文件。已有规则处理同一页面时返回待确认结果，界面确认后
+  /// 带 [confirmDuplicate] 再调用一次。校验失败时不改任何现有规则。
+  Future<PageExtensionImport> import(
+    String text, {
+    bool confirmDuplicate = false,
+  }) async {
+    final result = await store.importText(
+      text,
+      confirmDuplicate: confirmDuplicate,
+    );
     _apply(result.catalog);
     diagnostics.log(
-      result.error == null ? LogLevel.info : LogLevel.warning,
+      result.error == null && !result.needsConfirmation
+          ? LogLevel.info
+          : LogLevel.warning,
       'page_extension_imported',
-      {'id': result.id, 'error': result.error},
+      {
+        'id': result.id,
+        'error': result.error,
+        'duplicates': result.duplicates.length,
+      },
     );
-    if (result.error == null) {
-      // 先放行新页面，再重放旧原文：新导入的扩展可能带来新的包名或 Activity。
+    if (result.error == null && !result.needsConfirmation) {
+      // 新导入的扩展可能带来新的包名或 Activity，需要重新注入传输层。
       await _notifyChanged();
-      await replay();
     }
     return result;
   }
@@ -78,6 +91,7 @@ final class PageExtensionService {
   BillingEventParser get parser =>
       (event) => parsePaymentPageEvent(event, extensions: _extensions);
 
+  /// 显式重放旧页面原文；导入流程不会自动调用。
   Future<int> replay() async {
     final replayed = await ReplayParsedUseCase(
       session: session,

@@ -43,12 +43,49 @@ final class PageExtensionMatch {
       return false;
     }
     if (anyLineContains.isNotEmpty &&
-        !anyLineContains.any((word) => lines.any((line) => line.contains(word)))) {
+        !anyLineContains.any(
+          (word) => lines.any((line) => line.contains(word)),
+        )) {
       return false;
     }
     return !noLineContains.any(
       (word) => lines.any((line) => line.contains(word)),
     );
+  }
+
+  /// 两份规则是否在描述同一页。只看决定页面身份的字段（包名、Activity
+  /// 与页面文字约束），金额、方向等读法不同仍算同一页；用于导入时提示重复。
+  bool targetsSamePage(PageExtensionMatch other) {
+    if (packageName != other.packageName) return false;
+    if (!_intervalsOverlap(activityContains, other.activityContains)) {
+      return false;
+    }
+    if (_excludes(other)) return false;
+    return _intervalsOverlap(anyLineContains, other.anyLineContains);
+  }
+
+  static bool _intervalsOverlap(List<String> left, List<String> right) {
+    if (left.isEmpty || right.isEmpty) return true;
+    return left.any((a) => right.any((b) => a.contains(b) || b.contains(a)));
+  }
+
+  /// 一方要求出现的词被另一方禁止时，两份规则不可能命中同一页。
+  bool _excludes(PageExtensionMatch other) {
+    for (final word in noLineContains) {
+      if (other.anyLineContains.any(
+        (required) => word.contains(required) || required.contains(word),
+      )) {
+        return true;
+      }
+    }
+    for (final word in other.noLineContains) {
+      if (anyLineContains.any(
+        (required) => word.contains(required) || required.contains(word),
+      )) {
+        return true;
+      }
+    }
+    return false;
   }
 
   Map<String, Object?> toJson() => {
@@ -309,7 +346,8 @@ final class PageExtension {
       defaultAccount: _string(accountJson, 'default'),
       methodLabels: _strings(accountJson, 'methodLabels'),
       knownTokens: _strings(accountJson, 'knownTokens'),
-      alipayFunding: accountJson.containsKey('alipayFunding') &&
+      alipayFunding:
+          accountJson.containsKey('alipayFunding') &&
           _bool(accountJson, 'alipayFunding'),
     );
 
@@ -426,11 +464,25 @@ final class PageExtensionCatalog {
 
 /// 导入一份适配文件的结果；失败时 [catalog] 仍是当前可用的规则。
 final class PageExtensionImport {
-  const PageExtensionImport({required this.catalog, this.id, this.error});
+  const PageExtensionImport({
+    required this.catalog,
+    this.id,
+    this.error,
+    this.warning,
+    this.duplicates = const [],
+  });
 
   final PageExtensionCatalog catalog;
   final String? id;
   final String? error;
+
+  /// 文件已保存，但新规则当前没有生效（例如优先级不够覆盖同页规则）。
+  final String? warning;
+
+  /// 已有规则处理同一页面时的说明；非空表示还要用户确认是否继续导入。
+  final List<String> duplicates;
+
+  bool get needsConfirmation => error == null && duplicates.isNotEmpty;
 }
 
 const _topKeys = {

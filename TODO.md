@@ -161,7 +161,7 @@
 
 ## P6 页面解析扩展（剩余项）
 
-- 目标：新增一种支付结果页时不用重新打包 App，从应用侧导入一份页面扩展即可生效；为将来社区协助维护页面留出机制。MVP 已落地（声明式 JSON、解释器、导入与重放，见 git 历史）。
+- 目标：新增一种支付结果页时不用重新打包 App，从应用侧导入一份页面扩展即可生效；为将来社区协助维护页面留出机制。MVP 已落地（声明式 JSON、解释器与导入，见 git 历史）。
 - 2026-11-13：抖音账单详情已接入内置文件 `douyin_bill_detail.json`，`page_rules.dart` 登记 `com.ss.android.ugc.aweme`（`BulletContainerActivity`）；解释器补了两个原语：单独一行的带符号金额（`-19.88`）和 `counterparty.merchantBeforeAmount`。
 - 2026-11-13：常见消费平台先整包放行收集样本（美团/外卖、京东、淘宝、闲鱼、拼多多、小红书、饿了么、携程、12306、B站、快手、滴滴、大众点评）；导出诊断新增 `pageSamples`，传输层拒绝但形态像单笔账单的页面会带上包名、应用名、Activity、时间与页面原文，用户导出后可直接回传补适配。整包放行用 `PageSource.allowAnyActivity`：空的 `activityHints` 会退化成包名子串匹配，而美团的活动类名是 `com.meituan.*`、包名是 `com.sankuai.meituan`，匹配不上。真机已验证美团订单详情写入样本（`no_success_word`），并把 PageProbe 预算放到 600 节点 / 子节点 160 / 深度 80，日志新增 `truncatedBy`。
 - 2026-11-13：诊断增加「分享诊断」，走 Android 分享面板（`ACTION_SEND` + FileProvider，只暴露 `cache/share`），用户可以直接发微信/邮件；「导出诊断」仍是保存到文件。

@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../../application/usecases/page_extensions.dart';
+import '../../domain/parser/page_extension.dart';
 import '../../ports/device_bridge.dart';
 
 /// 设置里的页面适配入口：默认收起到标题与份数，展开后列出已启用规则，
-/// 并允许导入一份 JSON。导入成功后服务会重放旧页面原文，账本无需重装
-/// App 就能换解析结果。
+/// 并允许导入一份 JSON。新规则只对之后采集的页面生效，不改写历史流水。
 final class PageExtensionCard extends StatefulWidget {
   const PageExtensionCard({
     super.key,
@@ -32,12 +32,18 @@ class _PageExtensionCardState extends State<PageExtensionCard> {
     try {
       final text = await widget.device.pickJsonFile();
       if (text == null) return;
-      final result = await widget.service.import(text);
+      var result = await widget.service.import(text);
       if (!mounted) return;
+      if (result.needsConfirmation) {
+        final confirmed = await _confirmDuplicate(result);
+        if (!mounted || confirmed != true) return;
+        result = await widget.service.import(text, confirmDuplicate: true);
+        if (!mounted) return;
+      }
       if (result.error != null) {
         _message('导入失败：${result.error}');
       } else {
-        _message('已导入 ${result.id}，旧页面已按新规则重放');
+        _message(result.warning ?? '已导入 ${result.id}，仅对之后采集的页面生效');
         widget.onChanged?.call();
       }
     } catch (error) {
@@ -45,6 +51,29 @@ class _PageExtensionCardState extends State<PageExtensionCard> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<bool?> _confirmDuplicate(PageExtensionImport result) {
+    return showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('适配规则重复'),
+        content: Text(
+          '已有规则处理同一页面：\n${result.duplicates.join('\n')}\n\n'
+          '仍要导入 ${result.id ?? '这份文件'} 吗？',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('仍然导入'),
+          ),
+        ],
+      ),
+    );
   }
 
   void _message(String text) {

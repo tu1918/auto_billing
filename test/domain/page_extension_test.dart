@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -113,14 +114,7 @@ void main() {
       const PaymentPageText(
         packageName: 'com.tencent.mm',
         activity: 'com.tencent.mm.plugin.remittance.ui.RemittanceDetailUI',
-        lines: [
-          '转账给 方晶',
-          '1.00',
-          '零钱',
-          '转账时间',
-          '2026年11月14日 10:05:21',
-          '账单详情',
-        ],
+        lines: ['转账给 方晶', '1.00', '零钱', '转账时间', '2026年11月14日 10:05:21', '账单详情'],
       ),
       builtins(),
       recordedAt: t0,
@@ -404,10 +398,11 @@ void main() {
 
   test('X-11 抖音非账单页不命中扩展', () {
     final result = parseWithPageExtension(
-      douyinPage(
-        ['推荐', '关注', '支付成功￥1.00'],
-        activity: 'com.ss.android.ugc.aweme.main.MainActivity',
-      ),
+      douyinPage([
+        '推荐',
+        '关注',
+        '支付成功￥1.00',
+      ], activity: 'com.ss.android.ugc.aweme.main.MainActivity'),
       builtins(),
       recordedAt: t0,
     );
@@ -499,6 +494,22 @@ void main() {
     );
 
     expect(result!.drafts.single.amountCents, 800);
+  });
+
+  test('X-16 重复判断按页面匹配条件，不按 id 或文件名', () {
+    final extensions = builtins();
+    final transferIn = extensions.firstWhere(
+      (item) => item.id == 'wechat.transfer_in',
+    );
+    final transferOut = extensions.firstWhere(
+      (item) => item.id == 'wechat.transfer_out',
+    );
+    final transferInCopy = PageExtension.fromJsonString(
+      jsonEncode(transferIn.toJson()),
+    );
+
+    expect(transferIn.match.targetsSamePage(transferInCopy.match), isTrue);
+    expect(transferIn.match.targetsSamePage(transferOut.match), isFalse);
   });
 
   test('X-15 页面仍受适配文件的匹配条件约束', () {

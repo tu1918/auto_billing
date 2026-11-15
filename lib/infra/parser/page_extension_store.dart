@@ -39,11 +39,15 @@ final class PageExtensionStore implements PageExtensionRepository {
   Future<PageExtensionCatalog> load() async {
     await directory.create(recursive: true);
     final entries = <({String source, String text})>[];
+    final builtinEntries = <({String source, String text})>[];
     final errors = <String>[];
 
     for (final asset in builtinAssets) {
       try {
-        entries.add((source: asset, text: await _bundle.loadString(asset)));
+        final text = await _bundle.loadString(asset);
+        final entry = (source: asset, text: text);
+        entries.add(entry);
+        builtinEntries.add(entry);
       } catch (error) {
         errors.add('$asset：读取失败（$error）');
       }
@@ -69,7 +73,9 @@ final class PageExtensionStore implements PageExtensionRepository {
         final extension = PageExtension.fromJsonString(entry.text);
         final existing = byId[extension.id];
         if (existing != null) {
-          errors.add('${_nameOf(entry.source)}：id ${extension.id} 与 $existing 重复');
+          errors.add(
+            '${_nameOf(entry.source)}：id ${extension.id} 与 $existing 重复',
+          );
           continue;
         }
         byId[extension.id] = _nameOf(entry.source);
@@ -80,7 +86,11 @@ final class PageExtensionStore implements PageExtensionRepository {
     }
 
     final active = _withoutConflicts(parsed, errors);
-    final revision = _revisionFor(entries, errors);
+    final revision = _revisionFor(
+      entries: entries,
+      builtinEntries: builtinEntries,
+      errors: errors,
+    );
     return PageExtensionCatalog(
       extensions: active,
       errors: List.unmodifiable(errors),
@@ -89,38 +99,68 @@ final class PageExtensionStore implements PageExtensionRepository {
   }
 
   /// 导入一份用户选中的 JSON，成功后写入私有目录并重新加载。
+  ///
+  /// 已有规则处理同一页面时先返回 [PageExtensionImport.duplicates]，
+  /// 由界面确认后再带 [confirmDuplicate] 调用一次。
   @override
-  Future<PageExtensionImport> importText(String text) async {
+  Future<PageExtensionImport> importText(
+    String text, {
+    bool confirmDuplicate = false,
+  }) async {
     final PageExtension extension;
     try {
       if (text.length > PageExtension.maxBytes) {
-        return PageExtensionImport(
-          catalog: await load(),
-          error: '文件超过 64KB',
-        );
+        return PageExtensionImport(catalog: await load(), error: '文件超过 64KB');
       }
       extension = PageExtension.fromJsonString(text);
     } on PageExtensionError catch (error) {
+      return PageExtensionImport(catalog: await load(), error: error.message);
+    }
+
+    final current = await load();
+    final duplicates = [
+      for (final existing in current.extensions)
+        if (existing.match.targetsSamePage(extension.match))
+          '${existing.name}（${existing.id}）',
+    ];
+    if (duplicates.isNotEmpty && !confirmDuplicate) {
       return PageExtensionImport(
-        catalog: await load(),
-        error: error.message,
+        catalog: current,
+        id: extension.id,
+        duplicates: List.unmodifiable(duplicates),
       );
     }
 
     await directory.create(recursive: true);
-    final file = File('${directory.path}${Platform.pathSeparator}${extension.id}.json');
+    final file = File(
+      '${directory.path}${Platform.pathSeparator}${extension.id}.json',
+    );
     try {
       file.writeAsStringSync(
         const JsonEncoder.withIndent('  ').convert(extension.toJson()),
       );
     } catch (error) {
-      return PageExtensionImport(
-        catalog: await load(),
-        error: '写入失败：$error',
-      );
+      return PageExtensionImport(catalog: await load(), error: '写入失败：$error');
     }
     final catalog = await load();
-    return PageExtensionImport(catalog: catalog, id: extension.id);
+    final expected = jsonEncode(extension.toJson());
+    final active = catalog.extensions.any(
+      (item) =>
+          item.id == extension.id && jsonEncode(item.toJson()) == expected,
+    );
+    return PageExtensionImport(
+      catalog: catalog,
+      id: extension.id,
+      warning: active ? null : _notActiveReason(catalog, extension.id),
+    );
+  }
+
+  String _notActiveReason(PageExtensionCatalog catalog, String id) {
+    final relevant = catalog.errors
+        .where((error) => error.contains(id) || error.contains('匹配条件重复'))
+        .toList();
+    if (relevant.isEmpty) return '规则已保存，但当前没有启用';
+    return '规则已保存，但当前没有启用：${relevant.join('；')}';
   }
 
   List<File> _importedFiles() {
@@ -173,9 +213,7 @@ final class PageExtensionStore implements PageExtensionRepository {
         active.add(group[0]);
         continue;
       }
-      errors.add(
-        '扩展匹配条件重复，已停用：${group.map((item) => item.id).join('、')}',
-      );
+      errors.add('扩展匹配条件重复，已停用：${group.map((item) => item.id).join('、')}');
     }
     active.sort((a, b) {
       final byPriority = b.priority.compareTo(a.priority);
@@ -184,20 +222,30 @@ final class PageExtensionStore implements PageExtensionRepository {
     return List.unmodifiable(active);
   }
 
-  /// 内容变化才推进版本；用毫秒时间戳保证删掉文件后版本也不会回退。
-  int _revisionFor(List<({String source, String text})> entries, List<String> errors) {
-    final digest = sha256
-        .convert(
-          utf8.encode(
-            [
-              for (final entry in entries) '${entry.source}\n${entry.text}',
-              ...errors,
-            ].join('\n---\n'),
-          ),
-        )
-        .toString();
+  /// 只有内置内容变化才推进版本，让升级 App 后能重放旧原文；导入文件
+  /// 不改变版本，避免导入适配文件时顺手改写历史流水。
+  /// 用毫秒时间戳保证删掉文件后版本也不会回退。
+  int _revisionFor({
+    required List<({String source, String text})> entries,
+    required List<({String source, String text})> builtinEntries,
+    required List<String> errors,
+  }) {
+    final digest = _digest([
+      for (final entry in builtinEntries) '${entry.source}\n${entry.text}',
+    ]);
     final state = _readState();
     if (state?.fingerprint == digest) return state!.revision;
+
+    // 旧版 fingerprint 也包含导入文件与错误。升级后第一次加载若命中旧指纹，
+    // 沿用 revision 并改写成新指纹，避免升级本身触发一次历史重放。
+    final legacyDigest = _digest([
+      for (final entry in entries) '${entry.source}\n${entry.text}',
+      ...errors,
+    ]);
+    if (state?.fingerprint == legacyDigest) {
+      _writeState({'revision': state!.revision, 'fingerprint': digest});
+      return state.revision;
+    }
 
     final now = DateTime.now().millisecondsSinceEpoch;
     final revision = state == null || state.revision < now
@@ -206,6 +254,9 @@ final class PageExtensionStore implements PageExtensionRepository {
     _writeState({'revision': revision, 'fingerprint': digest});
     return revision;
   }
+
+  static String _digest(List<String> parts) =>
+      sha256.convert(utf8.encode(parts.join('\n---\n'))).toString();
 
   ({int revision, String fingerprint})? _readState() {
     final file = File('${directory.path}${Platform.pathSeparator}$_stateFile');
@@ -224,9 +275,8 @@ final class PageExtensionStore implements PageExtensionRepository {
 
   void _writeState(Map<String, Object?> state) {
     try {
-      File(
-        '${directory.path}${Platform.pathSeparator}$_stateFile',
-      ).writeAsStringSync(jsonEncode(state));
+      File('${directory.path}${Platform.pathSeparator}$_stateFile')
+          .writeAsStringSync(jsonEncode(state));
     } catch (_) {
       // 状态写不进去只影响重放，下次再启动还会重新计算。
     }

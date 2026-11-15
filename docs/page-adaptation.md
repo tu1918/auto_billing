@@ -44,7 +44,7 @@
 | 文件 schema、校验 | `lib/domain/parser/page_extension.dart` |
 | 解释器（匹配 + 解析） | `lib/domain/parser/page_extension_parser.dart` |
 | 加载、导入、内容指纹与版本 | `lib/infra/parser/page_extension_store.dart` |
-| 启动加载、导入后重放 | `lib/application/usecases/page_extensions.dart` |
+| 启动加载、导入与注入 | `lib/application/usecases/page_extensions.dart` |
 | 设置页入口 | `lib/ui/widgets/page_extension_card.dart` |
 | 通用解析器（未命中时的兜底） | `lib/domain/parser/payment_page.dart` |
 | 内置来源、隐私词、历史页正则 | `lib/domain/parser/page_rules.dart` |
@@ -200,7 +200,7 @@
 
 没写适配的平台可以继续在 `page_rules.dart` 里整包放行（`allowAnyActivity: true`）：只靠传输层的「提示词 + 数字」粗筛收集样本。也可以直接把样本写成一份适配文件导入——文件里的包名、Activity 与成功词会同时进入粗筛，不需要先发版。常见消费平台（美团、京东、淘宝、拼多多、小红书、饿了么、携程、12306、B 站等）目前仍处于整包放行阶段。
 
-加载期还会做一次冲突检查：**匹配条件完全相同**的多份扩展，只有在优先级也相同时才整组停用并报错；有明确更高优先级时按高优先级那份解析，导入文件因此可以覆盖内置规则。`id` 与内置文件重复会被拒绝（内置先加载），覆盖请换一个 id。
+导入前会按 **`match` 描述的页面**检查重复（包名、Activity 与页面文字约束；不看文件名或 `id`）：已有规则处理同一页时先弹确认框，确认后才写盘。加载期还会做一次冲突检查：**匹配条件完全相同**的多份扩展，只有在优先级也相同时才整组停用并报错；有明确更高优先级时按高优先级那份解析，导入文件因此可以覆盖内置规则。`id` 与内置文件重复会被拒绝（内置先加载），覆盖请换一个 id。
 
 ## 5. 导入与真机验证
 
@@ -210,8 +210,8 @@
    - `capture.page_rejected` 的 `reason` 说明传输层拒绝原因（见第 8 节）；
    - 有 `capture.event` 但 `drafts=0`，说明已入队、Dart 拒绝，看同一行的 `issues`。
 4. **写文件**：复制一份内置文件改 `id`、`match`、标签与方向；优先只加数据，昵称一类后缀文本再用 `counterparty.regex`。
-5. **导入**：设置 → 页面适配 → 导入适配文件，选 JSON。导入成功会把文件里的包名、Activity 与成功词重新注入传输层，并立刻重放旧页面原文，不需要重装 App，也不用先改 `page_rules.dart`。
-6. **看结果**：设置页会显示已启用份数与错误；账本里对应流水会被新解析替换。导入失败不会动现有规则。
+5. **导入**：设置 → 页面适配 → 导入适配文件，选 JSON。导入成功会把文件里的包名、Activity 与成功词重新注入传输层，只对之后采集的页面生效，不需要重装 App，也不用先改 `page_rules.dart`。已有规则处理同一页时会先要求确认。
+6. **看结果**：设置页会显示已启用份数与错误；新规则不会改写历史流水，之后的页面按新规则解析。导入失败不会动现有规则。
 7. **加测试**：在 `test/domain/page_extension_test.dart` 追加 X-xx，用真实节点顺序覆盖金额唯一、方向、账户、对方、说明与拒绝场景。内置文件还要在 `test/integration`（真机样本回归）里过一遍。
 
 内置文件（随包发）的步骤相同，只是把 JSON 放进 `assets/pages/`，并在 `builtinPageExtensionAssets` 与 `pubspec.yaml` 的 assets 里各加一行。内置变更需要重新打包。
@@ -259,13 +259,13 @@
 
 | 改动 | 要动版本吗 |
 |---|---|
-| 导入/修改适配文件 | 不用手写；文件内容变化会让 `revision` 递增 |
+| 导入/修改适配文件 | 不推进版本，也不重放历史，只影响之后采集的页面 |
 | 新增内置适配文件 | 不用手写；打包后内容指纹变化，同样触发重放 |
 | 解释器行为变化（金额、方向、账户规则） | 加 `paymentPageParserVersion` |
 | 注入 payload 的字段结构变化 | 加 `PageWordsChannel.version` |
 | 只改日志、文案、注释 | 不用 |
 
-启动时 `PageExtensionService` 先加载文件，再用 `paymentPageParserVersion × 10^12 + revision` 重放旧页面原文；导入成功后也会立即重放一次。旧版本解析结果保留在证据层，折叠时以更高版本为准。放行规则同样会随文件变化：启动时先注入内置来源，文件加载完成后再注入一次（内置 ∪ 文件），导入成功后重新注入。
+启动时 `PageExtensionService` 先加载文件，再由 bootstrap 用 `paymentPageParserVersion × 10^12 + revision` 重放旧页面原文。`revision` 只跟内置适配文件的内容指纹走，所以导入用户文件不会触发重放；旧版本解析结果保留在证据层，折叠时以更高版本为准。放行规则仍然随文件变化：启动时先注入内置来源，文件加载完成后再注入一次（内置 ∪ 文件），导入成功后重新注入。
 
 ## 10. 内置文件清单
 

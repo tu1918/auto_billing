@@ -5,5 +5,8 @@ import '../domain/parser/page_extension.dart';
 abstract interface class PageExtensionRepository {
   Future<PageExtensionCatalog> load();
 
-  Future<PageExtensionImport> importText(String text);
+  Future<PageExtensionImport> importText(
+    String text, {
+    bool confirmDuplicate = false,
+  });
 }

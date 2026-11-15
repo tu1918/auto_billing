@@ -30,13 +30,18 @@ final class _Repository implements PageExtensionRepository {
   PageExtensionCatalog catalog;
   PageExtensionImport? nextImport;
   int imports = 0;
+  final confirmations = <bool>[];
 
   @override
   Future<PageExtensionCatalog> load() async => catalog;
 
   @override
-  Future<PageExtensionImport> importText(String text) async {
+  Future<PageExtensionImport> importText(
+    String text, {
+    bool confirmDuplicate = false,
+  }) async {
     imports++;
+    confirmations.add(confirmDuplicate);
     return nextImport ?? PageExtensionImport(catalog: catalog);
   }
 }
@@ -125,6 +130,84 @@ void main() {
     await tester.tap(find.text('导入适配文件'));
     await tester.pumpAndSettle();
     expect(find.textContaining('已导入 demo.cashier'), findsOneWidget);
+    expect(changed, 1);
+  });
+
+  testWidgets('导入处理同一页面的文件前先确认，取消则不写盘', (tester) async {
+    final repository = _Repository(
+      PageExtensionCatalog(
+        extensions: [builtinTransfer()],
+        errors: const [],
+        revision: 1,
+      ),
+    );
+    final session = LedgerSession(
+      store: MemoryStore(),
+      clock: _Clock(),
+      idGen: _Ids(),
+      deviceId: 'dev',
+    );
+    await session.load();
+    final service = PageExtensionService(
+      store: repository,
+      session: session,
+      diagnostics: const _SilentDiagnostics(),
+    );
+    await service.load();
+
+    final device = FakeDeviceBridge()..pickedJson = '{"schema":1}';
+    var changed = 0;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PageExtensionCard(
+            service: service,
+            device: device,
+            onChanged: () => changed++,
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('页面适配'));
+    await tester.pumpAndSettle();
+
+    repository.nextImport = PageExtensionImport(
+      catalog: repository.catalog,
+      id: 'demo.other',
+      duplicates: const ['示例收银台（demo.cashier）'],
+    );
+
+    await tester.tap(find.text('导入适配文件'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('适配规则重复'), findsOneWidget);
+    expect(find.textContaining('demo.cashier'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(repository.imports, 1);
+    expect(repository.confirmations, [false]);
+    expect(changed, 0);
+
+    repository.nextImport = PageExtensionImport(
+      catalog: repository.catalog,
+      id: 'demo.other',
+      duplicates: const ['示例收银台（demo.cashier）'],
+    );
+    await tester.tap(find.text('导入适配文件'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('适配规则重复'), findsOneWidget);
+    repository.nextImport = PageExtensionImport(
+      catalog: repository.catalog,
+      id: 'demo.other',
+    );
+    await tester.tap(find.text('仍然导入'));
+    await tester.pumpAndSettle();
+
+    expect(repository.imports, 3);
+    expect(repository.confirmations, [false, false, true]);
+    expect(find.textContaining('已导入 demo.other'), findsOneWidget);
     expect(changed, 1);
   });
 }
