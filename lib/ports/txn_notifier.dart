@@ -16,6 +16,9 @@ abstract interface class TxnNotifier {
 
   Future<bool> notifyNewTxns(int count, {String? txnId});
 
+  /// 识别到流水但支出账户未确定，提醒用户补账户。
+  Future<bool> notifyAccountConfirmation(int count, {String? txnId});
+
   /// 微信转账状态变化：对方已收款，或者已确认但还缺出账账户。
   Future<bool> notifyWechatTransfer({
     required String title,

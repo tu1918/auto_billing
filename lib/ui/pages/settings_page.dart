@@ -6,6 +6,7 @@ import '../../application/session/ledger_session.dart';
 import '../../application/usecases/account_prefs.dart';
 import '../../application/usecases/page_extensions.dart';
 import '../../application/usecases/replay_wechat_transfers.dart';
+import '../../application/usecases/ui_prefs.dart';
 import '../../ports/device_bridge.dart';
 import '../../ports/txn_notifier.dart';
 import '../widgets/app_defaults_card.dart';
@@ -24,6 +25,7 @@ final class SettingsPage extends StatelessWidget {
     required this.device,
     this.capture,
     this.notifier,
+    this.uiPrefs,
     this.pageExtensions,
     this.session,
     this.accountPrefs,
@@ -36,6 +38,7 @@ final class SettingsPage extends StatelessWidget {
   final DeviceBridge device;
   final CaptureRunner? capture;
   final TxnNotifier? notifier;
+  final UiPrefsUseCase? uiPrefs;
   final PageExtensionService? pageExtensions;
   final LedgerSession? session;
   final AccountPrefsUseCase? accountPrefs;
@@ -63,9 +66,9 @@ final class SettingsPage extends StatelessWidget {
                 child: Text('当前平台不支持通知与短信采集。'),
               ),
             ),
-          if (notifier != null) ...[
+          if (notifier != null && uiPrefs != null) ...[
             const SizedBox(height: 12),
-            NewTxnNotificationCard(notifier: notifier!),
+            NewTxnNotificationCard(notifier: notifier!, prefs: uiPrefs!),
           ],
           const SizedBox(height: 12),
           BackgroundKeepAliveCard(bridge: device),

@@ -49,6 +49,16 @@ final class AndroidTxnNotifier implements TxnNotifier {
   }
 
   @override
+  Future<bool> notifyAccountConfirmation(int count, {String? txnId}) async {
+    if (count <= 0) return false;
+    final posted = await _channel.invokeMethod<bool>('notifyAccountConfirm', {
+      'count': count,
+      'txnId': txnId,
+    });
+    return posted ?? false;
+  }
+
+  @override
   Future<bool> notifyWechatTransfer({
     required String title,
     required String body,

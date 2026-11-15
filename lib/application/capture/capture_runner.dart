@@ -1,13 +1,16 @@
 import 'dart:async';
 
 import '../../core/money.dart';
+import '../../domain/model/ledger_view.dart';
 import '../../domain/model/wechat_transfer.dart';
 import '../../ports/billing_watcher.dart';
 import '../../ports/capture_signals.dart';
 import '../../ports/device_bridge.dart';
 import '../../ports/diagnostics.dart';
 import '../../ports/txn_notifier.dart';
+import '../../ports/ui_prefs.dart';
 import '../usecases/capture_events.dart';
+import '../usecases/ui_prefs.dart';
 import 'watcher_registry.dart';
 
 /// 采集轮询器：事件落盘后由 [signals] 立即唤醒，定时器只作兜底；
@@ -19,6 +22,7 @@ final class CaptureRunner {
     required this.diagnostics,
     required this.device,
     this.notifier,
+    this.uiPrefs,
     this.signals,
     this.interval = const Duration(seconds: 20),
     this.wakeupDelay = const Duration(milliseconds: 150),
@@ -31,6 +35,9 @@ final class CaptureRunner {
 
   /// 识别到新增流水时发系统通知；测试与不支持通知的平台可以不传。
   final TxnNotifier? notifier;
+
+  /// 设置页维护的通知类型开关；不传时全部视为开启。
+  final UiPrefsUseCase? uiPrefs;
 
   /// 落盘唤醒信号；没有它时只靠 [interval] 轮询。
   final CaptureSignals? signals;
@@ -129,9 +136,37 @@ final class CaptureRunner {
     }
   }
 
+  bool _notifyEnabled(TxnNotifyType type) =>
+      uiPrefs?.isNotificationEnabled(type) ?? true;
+
   Future<void> _notify(CaptureReport report) async {
     final notifier = this.notifier;
     if (notifier == null) return;
+
+    final unread = _unreadNewTxns(report);
+    if (unread.isNotEmpty && _notifyEnabled(TxnNotifyType.accountConfirm)) {
+      final txnId = unread.first.id;
+      try {
+        final posted = await notifier.notifyAccountConfirmation(
+          unread.length,
+          txnId: txnId,
+        );
+        diagnostics.log(LogLevel.info, 'capture.account_confirm_notified', {
+          'count': unread.length,
+          'txnId': txnId,
+          'posted': posted,
+        });
+      } catch (error, stack) {
+        diagnostics.log(LogLevel.error, 'capture.account_confirm_failed', {
+          'count': unread.length,
+          'txnId': txnId,
+          'error': '$error',
+          'stack': '$stack',
+        });
+      }
+    }
+
+    if (!_notifyEnabled(TxnNotifyType.newTxn)) return;
     final count = report.newTxns;
     final txnId = report.newTxnIds.firstOrNull;
     try {
@@ -151,6 +186,15 @@ final class CaptureRunner {
     }
   }
 
+  List<Txn> _unreadNewTxns(CaptureReport report) {
+    if (report.newTxnIds.isEmpty) return const [];
+    final byId = {for (final txn in capture.session.view.txns) txn.id: txn};
+    return [
+      for (final id in report.newTxnIds)
+        if (byId[id]?.isAccountUnread ?? false) byId[id]!,
+    ];
+  }
+
   Map<String, WechatTransferEventKind> _transferStates() => {
     for (final transfer in capture.session.view.wechatTransferInbox.transfers)
       transfer.transferId: transfer.state,
@@ -163,6 +207,7 @@ final class CaptureRunner {
     Map<String, WechatTransferEventKind> statesBefore,
   ) async {
     if (notifier == null) return;
+    if (!_notifyEnabled(TxnNotifyType.wechatTransfer)) return;
 
     final initiated = _freshTransfers(
       statesBefore,

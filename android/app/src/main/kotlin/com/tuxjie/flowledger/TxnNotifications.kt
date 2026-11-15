@@ -21,8 +21,11 @@ import androidx.core.content.ContextCompat
  */
 object TxnNotifications {
     private const val CHANNEL_ID = "new_txns"
+    private const val TRANSFER_CHANNEL_ID = "wechat_transfer"
+    private const val ACCOUNT_CHANNEL_ID = "account_confirm"
     private const val NOTIFICATION_ID = 2001
     private const val TRANSFER_NOTIFICATION_ID = 2002
+    private const val ACCOUNT_NOTIFICATION_ID = 2003
 
     /** 通知点开时要打开的流水 id。 */
     const val EXTRA_OPEN_TXN = "flowledger.open_txn_id"
@@ -43,7 +46,12 @@ object TxnNotifications {
 
     fun notify(context: Context, count: Int, txnId: String? = null): Boolean {
         if (count <= 0 || !granted(context)) return false
-        ensureChannel(context)
+        ensureChannel(
+            context,
+            CHANNEL_ID,
+            "新流水通知",
+            "识别到新的流水记录时提醒",
+        )
 
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or
@@ -75,10 +83,59 @@ object TxnNotifications {
         }
     }
 
+    /** 识别到流水但支出账户未确定，提醒用户补账户。 */
+    fun notifyAccountConfirmation(
+        context: Context,
+        count: Int,
+        txnId: String? = null,
+    ): Boolean {
+        if (count <= 0 || !granted(context)) return false
+        ensureChannel(
+            context,
+            ACCOUNT_CHANNEL_ID,
+            "支出账户确认通知",
+            "识别到流水但支出账户未确定时提醒",
+        )
+
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP
+            if (!txnId.isNullOrBlank()) putExtra(EXTRA_OPEN_TXN, txnId)
+        }
+        val pending = PendingIntent.getActivity(
+            context,
+            ACCOUNT_NOTIFICATION_ID,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notification = NotificationCompat.Builder(context, ACCOUNT_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_ledger)
+            .setContentTitle("支出账户待确认")
+            .setContentText("有 $count 笔流水的支出账户待确认")
+            .setContentIntent(pending)
+            .setAutoCancel(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .build()
+        return try {
+            NotificationManagerCompat.from(context)
+                .notify(ACCOUNT_NOTIFICATION_ID, notification)
+            true
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
     /** 微信转账状态变化：对方已收款，或已确认但还缺出账账户。 */
     fun notifyTransfer(context: Context, title: String, body: String): Boolean {
         if (!granted(context)) return false
-        ensureChannel(context)
+        ensureChannel(
+            context,
+            TRANSFER_CHANNEL_ID,
+            "微信转账通知",
+            "微信转账发起、收款与缺出账账户时提醒",
+        )
 
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -89,7 +146,7 @@ object TxnNotifications {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+        val notification = NotificationCompat.Builder(context, TRANSFER_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_ledger)
             .setContentTitle(title)
             .setContentText(body)
@@ -125,16 +182,20 @@ object TxnNotifications {
         }
     }
 
-    private fun ensureChannel(context: Context) {
+    private fun ensureChannel(
+        context: Context,
+        id: String,
+        name: String,
+        description: String,
+    ) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
         val channel = NotificationChannel(
-            CHANNEL_ID,
-            "新流水提醒",
+            id,
+            name,
             NotificationManager.IMPORTANCE_DEFAULT,
         ).apply {
-            description = "识别到新的流水记录时提醒"
+            this.description = description
             setShowBadge(false)
             enableVibration(false)
         }

@@ -166,6 +166,13 @@ class MainActivity : FlutterActivity() {
                         val txnId = call.argument<String>("txnId")
                         result.success(TxnNotifications.notify(this, count, txnId))
                     }
+                    "notifyAccountConfirm" -> {
+                        val count = call.argument<Int>("count") ?: 0
+                        val txnId = call.argument<String>("txnId")
+                        result.success(
+                            TxnNotifications.notifyAccountConfirmation(this, count, txnId),
+                        )
+                    }
                     "notifyTransfer" -> {
                         val title = call.argument<String>("title") ?: "微信转账已确认"
                         val body = call.argument<String>("body") ?: ""

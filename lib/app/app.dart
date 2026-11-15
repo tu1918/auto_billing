@@ -73,6 +73,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
             device: data.deviceBridge,
             capture: data.captureRunner,
             notifier: data.notifier,
+            uiPrefs: data.uiPrefs,
             pageExtensions: data.pageExtensions,
             onImport: () => _openImport(context, data),
           );

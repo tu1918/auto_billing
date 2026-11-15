@@ -1,12 +1,20 @@
 import 'package:flutter/material.dart';
 
+import '../../application/usecases/ui_prefs.dart';
 import '../../ports/txn_notifier.dart';
+import '../../ports/ui_prefs.dart';
 
-/// 设置里的「新流水提醒」：说明只报条数、不报金额，并给出开启与系统设置入口。
+/// 设置里的通知卡：默认收起，展开后按通知类型给开关。
+/// 系统通知权限单独处理；类型开关只决定应用要不要发。
 final class NewTxnNotificationCard extends StatefulWidget {
-  const NewTxnNotificationCard({super.key, required this.notifier});
+  const NewTxnNotificationCard({
+    super.key,
+    required this.notifier,
+    required this.prefs,
+  });
 
   final TxnNotifier notifier;
+  final UiPrefsUseCase prefs;
 
   @override
   State<NewTxnNotificationCard> createState() => _NewTxnNotificationCardState();
@@ -71,9 +79,23 @@ class _NewTxnNotificationCardState extends State<NewTxnNotificationCard>
     }
   }
 
+  Future<void> _toggle(TxnNotifyType type, bool enabled) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await widget.prefs.setNotificationEnabled(type, enabled: enabled);
+      if (mounted) setState(() {});
+    } catch (error) {
+      if (mounted) _show('保存通知设置失败：$error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   void _show(String message) {
     ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -82,12 +104,17 @@ class _NewTxnNotificationCardState extends State<NewTxnNotificationCard>
 
     final theme = Theme.of(context);
     final granted = _state == NotifyState.granted;
+    final enabledCount = granted
+        ? TxnNotifyType.values.where(widget.prefs.isNotificationEnabled).length
+        : 0;
+    final allEnabled = granted && enabledCount == TxnNotifyType.values.length;
     final status = _state == null
         ? '检查中…'
-        : granted
+        : allEnabled
         ? '已开启'
-        : '未开启';
-    final statusColor = granted
+        : '${TxnNotifyType.values.length - enabledCount}/'
+              '${TxnNotifyType.values.length} 未开启';
+    final statusColor = allEnabled
         ? theme.colorScheme.primary
         : theme.colorScheme.tertiary;
 
@@ -102,7 +129,7 @@ class _NewTxnNotificationCardState extends State<NewTxnNotificationCard>
               child: Row(
                 children: [
                   Icon(
-                    granted
+                    allEnabled
                         ? Icons.notifications_active_outlined
                         : Icons.notifications_off_outlined,
                     size: 20,
@@ -135,15 +162,30 @@ class _NewTxnNotificationCardState extends State<NewTxnNotificationCard>
           ),
           if (_expanded)
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    '新流水只报条数；转账提醒带对方与金额。',
-                    style: theme.textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 8),
+                  for (final type in TxnNotifyType.values)
+                    SwitchListTile(
+                      key: ValueKey('notify-${type.name}'),
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      value: widget.prefs.isNotificationEnabled(type),
+                      onChanged: _busy ? null : (value) => _toggle(type, value),
+                      title: Text(_labelOf(type)),
+                      subtitle: Text(_descriptionOf(type)),
+                    ),
+                  if (!granted) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      '系统通知未开启，下面的开关暂时不会发出提醒。',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.tertiary,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 4),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
@@ -171,3 +213,15 @@ class _NewTxnNotificationCardState extends State<NewTxnNotificationCard>
     );
   }
 }
+
+String _labelOf(TxnNotifyType type) => switch (type) {
+  TxnNotifyType.accountConfirm => '支出账户确认通知',
+  TxnNotifyType.newTxn => '新流水通知',
+  TxnNotifyType.wechatTransfer => '微信转账通知',
+};
+
+String _descriptionOf(TxnNotifyType type) => switch (type) {
+  TxnNotifyType.accountConfirm => '流水已记下但支出账户未确定时提醒',
+  TxnNotifyType.newTxn => '只报条数，不带金额与商户',
+  TxnNotifyType.wechatTransfer => '转账发起、对方收款或缺出账账户时提醒',
+};

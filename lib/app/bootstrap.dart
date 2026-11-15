@@ -20,6 +20,7 @@ import '../application/usecases/replay_parses.dart';
 import '../application/usecases/mail_settings.dart';
 import '../application/usecases/merge_accounts.dart';
 import '../application/usecases/merge_txns.dart';
+import '../application/usecases/ui_prefs.dart';
 import '../core/clock.dart';
 import '../domain/derivation_config.dart';
 import '../domain/model/ledger_view.dart';
@@ -44,6 +45,7 @@ import '../infra/parser/page_extension_store.dart';
 import '../infra/secure/flutter_secure_store.dart';
 import '../infra/store/account_prefs_store.dart';
 import '../infra/store/file_store.dart';
+import '../infra/store/file_ui_prefs_store.dart';
 import '../infra/text/text_decoder.dart';
 import '../ports/billing_watcher.dart';
 import '../ports/device_bridge.dart';
@@ -70,6 +72,7 @@ final class BootData {
     required this.captureRunner,
     required this.deviceBridge,
     required this.notifier,
+    required this.uiPrefs,
     this.pageExtensions,
   });
 
@@ -90,6 +93,7 @@ final class BootData {
   final CaptureRunner captureRunner;
   final DeviceBridge deviceBridge;
   final TxnNotifier notifier;
+  final UiPrefsUseCase uiPrefs;
   final PageExtensionService? pageExtensions;
 }
 
@@ -111,6 +115,8 @@ Future<BootData> bootstrap() async {
     }
     final store = FileStore(directory: ledgerDirectory);
     final accountPrefsStore = FileAccountPrefsStore(directory: support);
+    final uiPrefs = UiPrefsUseCase(store: FileUiPrefsStore(directory: support));
+    await uiPrefs.loadNotifications();
     final appDefaults = await accountPrefsStore.loadAppDefaults();
     final session = LedgerSession(
       store: store,
@@ -196,6 +202,7 @@ Future<BootData> bootstrap() async {
       diagnostics: diagnostics,
       device: device,
       notifier: notifier,
+      uiPrefs: uiPrefs,
       signals: captureSignals,
     );
     return BootData(
@@ -216,6 +223,7 @@ Future<BootData> bootstrap() async {
       captureRunner: captureRunner,
       deviceBridge: device,
       notifier: notifier,
+      uiPrefs: uiPrefs,
       pageExtensions: pageExtensions,
     );
   } catch (error, stack) {

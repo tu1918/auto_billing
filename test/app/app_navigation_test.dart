@@ -20,6 +20,7 @@ import 'package:flowledger/application/usecases/mail_settings.dart';
 import 'package:flowledger/application/usecases/merge_accounts.dart';
 import 'package:flowledger/application/usecases/merge_txns.dart';
 import 'package:flowledger/application/usecases/edit_txn.dart';
+import 'package:flowledger/application/usecases/ui_prefs.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/core/mail_account.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
@@ -30,6 +31,7 @@ import 'package:flowledger/infra/device/unsupported_device_bridge.dart';
 import 'package:flowledger/infra/mail/memory_bill_inbox.dart';
 import 'package:flowledger/infra/notify/unsupported_txn_notifier.dart';
 import 'package:flowledger/infra/store/account_prefs_store.dart';
+import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/infra/text/text_decoder.dart';
 import 'package:flowledger/ports/bill_unpacker.dart';
@@ -149,6 +151,7 @@ Future<BootData> testBootData() async {
     ),
     deviceBridge: device,
     notifier: const UnsupportedTxnNotifier(),
+    uiPrefs: UiPrefsUseCase(store: MemoryUiPrefsStore()),
   );
 }
 

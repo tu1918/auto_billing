@@ -5,15 +5,19 @@ import 'package:flowledger/application/capture/watcher_parsers.dart';
 import 'package:flowledger/application/capture/watcher_registry.dart';
 import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/capture_events.dart';
+import 'package:flowledger/application/usecases/ui_prefs.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
+import 'package:flowledger/domain/parser/csv_result.dart';
 import 'package:flowledger/domain/parser/notify.dart';
 import 'package:flowledger/infra/device/unsupported_device_bridge.dart';
+import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/ports/billing_watcher.dart';
 import 'package:flowledger/ports/diagnostics.dart';
 import 'package:flowledger/ports/txn_notifier.dart';
+import 'package:flowledger/ports/ui_prefs.dart';
 
 final t0 = DateTime(2026, 11, 9, 10, 30);
 
@@ -55,6 +59,14 @@ final class RecordingNotifier implements TxnNotifier {
   Future<bool> notifyNewTxns(int count, {String? txnId}) async {
     counts.add(count);
     txnIds.add(txnId);
+    return true;
+  }
+
+  final accountConfirmations = <({int count, String? txnId})>[];
+
+  @override
+  Future<bool> notifyAccountConfirmation(int count, {String? txnId}) async {
+    accountConfirmations.add((count: count, txnId: txnId));
     return true;
   }
 
@@ -129,8 +141,9 @@ CapturedEvent notification({String id = 'e1'}) => CapturedEvent(
 Future<CaptureRunner> runnerWith(
   LedgerSession session,
   BillingWatcher watcher,
-  TxnNotifier notifier,
-) async {
+  TxnNotifier notifier, {
+  UiPrefsUseCase? prefs,
+}) async {
   final registry = WatcherRegistry([watcher]);
   return CaptureRunner(
     registry: registry,
@@ -142,8 +155,27 @@ Future<CaptureRunner> runnerWith(
     diagnostics: SilentDiagnostics(),
     device: const UnsupportedDeviceBridge(),
     notifier: notifier,
+    uiPrefs: prefs,
   );
 }
+
+CsvParseResult unreadAccountDraft(CapturedEvent event) => CsvParseResult(
+  drafts: [
+    TxnDraft(
+      accountHint: '招商银行储蓄卡',
+      occurredAt: t0,
+      amountCents: 1200,
+      direction: Direction.outflow,
+      counterparty: '便利店',
+      description: '午饭',
+      externalId: null,
+      status: TxnStatus.ok,
+      flowHint: FlowHint.none,
+      rowIndex: 1,
+      accountInferred: true,
+    ),
+  ],
+);
 
 void main() {
   test('新增流水后发一条通知，重复事件不再提醒', () async {
@@ -294,6 +326,123 @@ void main() {
     expect(notifier.transfers.last.body, contains('胡子怡 ¥0.01 已收款'));
   });
 
+  test('新增流水账户未定时单独发「支出账户确认」通知', () async {
+    final session = LedgerSession(
+      store: MemoryStore(),
+      clock: FixedClock(),
+      idGen: SeqIdGen(),
+      deviceId: 'dev',
+    );
+    await session.load();
+    final notifier = RecordingNotifier();
+    final runner = await runnerWith(
+      session,
+      FakeWatcher(
+        source: TxnSource.page,
+        customParser: unreadAccountDraft,
+        events: [
+          CapturedEvent(
+            id: 'e-unread',
+            kind: CaptureKind.page,
+            payload: '便利店 12.00',
+            occurredAt: t0,
+          ),
+        ],
+      ),
+      notifier,
+    );
+
+    await runner.poll();
+
+    expect(notifier.accountConfirmations, hasLength(1));
+    expect(notifier.accountConfirmations.single.count, 1);
+    expect(notifier.accountConfirmations.single.txnId, isNotNull);
+    expect(notifier.counts, [1]);
+  });
+
+  test('账户确认与新流水可以按类型分别关闭', () async {
+    final session = LedgerSession(
+      store: MemoryStore(),
+      clock: FixedClock(),
+      idGen: SeqIdGen(),
+      deviceId: 'dev',
+    );
+    await session.load();
+    final notifier = RecordingNotifier();
+    final prefs = UiPrefsUseCase(
+      store: MemoryUiPrefsStore(),
+      notifications: const {TxnNotifyType.newTxn},
+    );
+    final runner = await runnerWith(
+      session,
+      FakeWatcher(
+        source: TxnSource.page,
+        customParser: unreadAccountDraft,
+        events: [
+          CapturedEvent(
+            id: 'e-unread',
+            kind: CaptureKind.page,
+            payload: '便利店 12.00',
+            occurredAt: t0,
+          ),
+        ],
+      ),
+      notifier,
+      prefs: prefs,
+    );
+
+    await runner.poll();
+
+    expect(notifier.accountConfirmations, isEmpty);
+    expect(notifier.counts, [1]);
+  });
+
+  test('关闭微信转账类型后不再发转账通知', () async {
+    final session = LedgerSession(
+      store: MemoryStore(),
+      clock: FixedClock(),
+      idGen: SeqIdGen(),
+      deviceId: 'dev',
+    );
+    await session.load();
+    final notifier = RecordingNotifier();
+    final prefs = UiPrefsUseCase(
+      store: MemoryUiPrefsStore(),
+      notifications: const {TxnNotifyType.newTxn},
+    );
+    final runner = await runnerWith(
+      session,
+      FakeWatcher(
+        source: TxnSource.page,
+        customParser: parsePaymentPageEvent,
+        events: [
+          CapturedEvent(
+            id: 'e-pending',
+            kind: CaptureKind.wechatPage,
+            payload: [
+              '待胡子怡收款',
+              '0.01',
+              '转账时间',
+              '2026年11月14日 22:49:25',
+            ].join('\n'),
+            occurredAt: t0,
+            meta: const {
+              'package': 'com.tencent.mm',
+              'activity':
+                  'com.tencent.mm.plugin.remittance.ui.RemittanceDetailUI',
+            },
+          ),
+        ],
+      ),
+      notifier,
+      prefs: prefs,
+    );
+
+    await runner.poll();
+
+    expect(notifier.transfers, isEmpty);
+  });
+
   test('对方收款后发一条转账通知；缺出账账户时明确提示', () async {
     final session = LedgerSession(
       store: MemoryStore(),
@@ -373,6 +522,11 @@ final class _ThrowingNotifier implements TxnNotifier {
 
   @override
   Future<bool> notifyNewTxns(int count, {String? txnId}) async {
+    throw StateError('通知渠道不可用');
+  }
+
+  @override
+  Future<bool> notifyAccountConfirmation(int count, {String? txnId}) async {
     throw StateError('通知渠道不可用');
   }
 
