@@ -228,17 +228,17 @@ void main() {
     expect(find.text('本地数据'), findsOneWidget);
   });
 
-  testWidgets('设置里可以进入解压码管理', (tester) async {
+  testWidgets('导入页的已获取账单下面可以进入解压密码管理', (tester) async {
     usePhoneHeight(tester);
     final data = await testBootData();
     await tester.pumpWidget(FlowLedgerApp(boot: () async => data));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip('设置'));
+    await tester.tap(find.byTooltip('导入账单'));
     await tester.pumpAndSettle();
 
-    expect(find.text('解压码'), findsOneWidget);
-    await tester.tap(find.text('解压码'));
+    expect(find.text('解压密码'), findsOneWidget);
+    await tester.tap(find.text('解压密码'));
     await tester.pumpAndSettle();
 
     expect(find.text('还没有记录到解压码'), findsOneWidget);

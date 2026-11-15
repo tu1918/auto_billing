@@ -90,11 +90,8 @@ final class StubMailbox implements MailboxSource {
   Future<MailboxScan> fetchBillAttachments({
     required MailboxAccount account,
     required DateTime since,
-  }) async => const MailboxScan(
-    attachments: [],
-    mailboxCount: 0,
-    messageCount: 0,
-  );
+  }) async =>
+      const MailboxScan(attachments: [], mailboxCount: 0, messageCount: 0);
 }
 
 ImportFromMailboxUseCase useCaseFor(
@@ -119,11 +116,10 @@ void main() {
     final passwords = BillPasswords(
       store: store,
       clock: FixedClock(),
-      initial: BillPasswordBook.empty().withCodes(
-        BillPasswordPlatform.wechat,
-        ['000000', '123456'],
-        at: t0,
-      ),
+      initial: BillPasswordBook.empty().withCodes(BillPasswordPlatform.wechat, [
+        '000000',
+        '123456',
+      ], at: t0),
     );
 
     final bill = await inboxWithEncryptedBill(inbox);
@@ -143,6 +139,32 @@ void main() {
     );
   });
 
+  test('不区分平台：所有桶里的码都试，按记录时间从新到旧', () async {
+    final session = newSession();
+    final inbox = MemoryBillInbox();
+    final bill = await inboxWithEncryptedBill(inbox);
+    final unpacker = RecordingUnpacker();
+    final passwords = BillPasswords(
+      store: MemoryBillPasswordStore(),
+      clock: FixedClock(),
+      initial: BillPasswordBook.empty()
+          .withCodes(BillPasswordPlatform.wechat, ['123456'], at: t0)
+          .withCodes(BillPasswordPlatform.alipay, [
+            '999999',
+          ], at: t0.add(const Duration(minutes: 1))),
+    );
+
+    final result = await useCaseFor(
+      session,
+      inbox,
+      passwords,
+      unpacker: unpacker,
+    ).parseBill(bill.id);
+
+    expect(result.status, BillParseStatus.parsed);
+    expect(unpacker.attempts, ['999999', '123456']);
+  });
+
   test('绑定过的码排在桶前面先试', () async {
     final session = newSession();
     final inbox = MemoryBillInbox();
@@ -152,11 +174,7 @@ void main() {
       store: MemoryBillPasswordStore(),
       clock: FixedClock(),
       initial: BillPasswordBook.empty()
-          .withCodes(
-            BillPasswordPlatform.wechat,
-            ['000000', '123456'],
-            at: t0,
-          )
+          .withCodes(BillPasswordPlatform.wechat, ['000000', '123456'], at: t0)
           .withBinding(
             'wechatCsv:微信支付账单(20261001-20261031).zip:${bill.sizeBytes}',
             '123456',
@@ -181,11 +199,9 @@ void main() {
     final passwords = BillPasswords(
       store: MemoryBillPasswordStore(),
       clock: FixedClock(),
-      initial: BillPasswordBook.empty().withCodes(
-        BillPasswordPlatform.wechat,
-        ['111111'],
-        at: t0,
-      ),
+      initial: BillPasswordBook.empty().withCodes(BillPasswordPlatform.wechat, [
+        '111111',
+      ], at: t0),
     );
 
     final result = await useCaseFor(
@@ -216,7 +232,7 @@ void main() {
     ).parseBill(bill.id, password: '123456');
 
     expect(result.status, BillParseStatus.parsed);
-    expect(passwords.candidatesFor(BillPasswordPlatform.wechat), ['123456']);
+    expect(passwords.book.codesFor(BillPasswordPlatform.wechat), ['123456']);
   });
 
   test('没有密码本时行为不变：仍然要求手填', () async {

@@ -50,6 +50,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
           prefs: data.uiPrefs,
           passwordBall: data.passwordBall,
           archive: data.billArchive,
+          billPasswords: data.billPasswords,
           capture: data.captureRunner,
         ),
       ),
@@ -111,7 +112,6 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
             themePreference: _theme,
             onThemeChanged: (theme) => setState(() => _theme = theme),
             pageExtensions: data.pageExtensions,
-            billPasswords: data.billPasswords,
             onImport: () => _openImport(context, data),
           );
         },

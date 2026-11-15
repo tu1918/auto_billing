@@ -309,10 +309,7 @@ Future<BootData> bootstrap() async {
           BillArchiveRecoveryReport? matched;
           if (autoUnpack) {
             try {
-              unpack = await mailImport.unpackPending(
-                platform: platform,
-                codes: codes,
-              );
+              unpack = await mailImport.unpackPending(codes: codes);
               diagnostics.log(LogLevel.info, 'capture.bill_auto_unpack', {
                 'platform': platform.name,
                 'attempted': unpack.attempted,
@@ -320,10 +317,7 @@ Future<BootData> bootstrap() async {
                 'failed': unpack.failed,
                 'newTxns': unpack.newTxns,
               });
-              matched = await mailImport.recoverArchivedPasswords(
-                platform: platform,
-                codes: codes,
-              );
+              matched = await mailImport.recoverArchivedPasswords(codes: codes);
               diagnostics.log(LogLevel.info, 'capture.bill_archive_password', {
                 'platform': platform.name,
                 'count': matched.recovered,

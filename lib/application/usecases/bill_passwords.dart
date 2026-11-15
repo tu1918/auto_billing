@@ -76,15 +76,12 @@ final class BillPasswords {
     await store.save(next);
   }
 
-  /// 解压时要依次试的码：绑定过的第一个，然后是该平台桶里最新的。
-  List<String> candidatesFor(
-    BillPasswordPlatform platform, {
-    String? archiveKey,
-  }) {
+  /// 解压时要依次试的码：绑定过的第一个，然后所有桶里的码，最近的在前。
+  List<String> allCandidates({String? archiveKey}) {
     final candidates = <String>[];
     final bound = archiveKey == null ? null : _book.boundCode(archiveKey);
     if (bound != null && bound.isNotEmpty) candidates.add(bound);
-    for (final code in _book.codesFor(platform)) {
+    for (final code in _book.allCodes) {
       if (!candidates.contains(code)) candidates.add(code);
     }
     return candidates;

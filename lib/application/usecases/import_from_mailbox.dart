@@ -1,6 +1,5 @@
 import '../../core/mail_account.dart';
 import '../../domain/model/bill_archive.dart';
-import '../../domain/model/bill_password.dart';
 import '../../domain/parser/csv_result.dart';
 import '../../domain/parser/registry.dart' as parser;
 import '../../domain/rules/mail_bill.dart';
@@ -207,8 +206,7 @@ final class ImportFromMailboxUseCase {
     final archiveKey = _archiveKeyOf(bill);
     final candidates = password != null
         ? <String>[password]
-        : passwords?.candidatesFor(platform, archiveKey: archiveKey) ??
-              const <String>[];
+        : passwords?.allCandidates(archiveKey: archiveKey) ?? const <String>[];
 
     List<UnpackedBill>? unpacked;
     UnpackFailure? unpackFailure;
@@ -341,10 +339,10 @@ final class ImportFromMailboxUseCase {
     );
   }
 
-  /// 识别到新解压码后，直接试解对应应用桶里还没解析的压缩包。
-  /// 只碰同平台、未解析、扩展名是 zip 的账单；成功时 [parseBill] 会顺手绑定码。
+  /// 识别到新解压码后，直接试解还没解析的压缩包。
+  /// 不分平台：码可能和账单来源对不上（例如小荷包的码在支付宝页面识别），
+  /// 所以所有未解析、扩展名是 zip 的账单都试一遍；成功时 [parseBill] 会顺手绑定码。
   Future<BillAutoUnpackReport> unpackPending({
-    required BillPasswordPlatform platform,
     required Iterable<String> codes,
   }) async {
     final usable = [
@@ -362,7 +360,6 @@ final class ImportFromMailboxUseCase {
 
     for (final bill in await inbox.list()) {
       if (bill.state == BillInboxState.parsed) continue;
-      if (parser.billPasswordPlatformOf(bill.source) != platform) continue;
       if (!bill.fileName.toLowerCase().endsWith('.zip')) continue;
 
       attempted++;
@@ -421,8 +418,8 @@ final class ImportFromMailboxUseCase {
   }
 
   /// 用新识别到的码回头匹配已解析、但当时没记下密码的归档。
+  /// 不限平台：码和账单来源可能对不上，所有没记码的 zip 都试。
   Future<BillArchiveRecoveryReport> recoverArchivedPasswords({
-    required BillPasswordPlatform platform,
     required Iterable<String> codes,
   }) async {
     final archive = this.archive;
@@ -438,7 +435,6 @@ final class ImportFromMailboxUseCase {
       // 已有码的记录不再重复解压；只有当时没记下密码的才值得试。
       if (entry.password != null) continue;
       if (!entry.fileName.toLowerCase().endsWith('.zip')) continue;
-      if (parser.billPasswordPlatformOf(entry.source) != platform) continue;
       final bill = await inbox.find(entry.id);
       final bytes = bill == null ? null : await inbox.read(entry.id);
       if (bytes == null || bytes.isEmpty) continue;
@@ -466,18 +462,9 @@ final class ImportFromMailboxUseCase {
     return BillArchiveRecoveryReport(files: List.unmodifiable(recoveredFiles));
   }
 
-  /// 启动时用各平台桶里已有的码补匹配一次旧归档。
-  Future<BillArchiveRecoveryReport> recoverAllArchivedPasswords() async {
-    final files = <String>[];
-    for (final platform in BillPasswordPlatform.values) {
-      final report = await recoverArchivedPasswords(
-        platform: platform,
-        codes: passwords?.candidatesFor(platform) ?? const [],
-      );
-      files.addAll(report.files);
-    }
-    return BillArchiveRecoveryReport(files: List.unmodifiable(files));
-  }
+  /// 启动时用密码本里已有的码补匹配一次旧归档。
+  Future<BillArchiveRecoveryReport> recoverAllArchivedPasswords() =>
+      recoverArchivedPasswords(codes: passwords?.allCandidates() ?? const []);
 
   Future<String?> _recoverPassword(InboxBill bill) async {
     final passwords = this.passwords;
@@ -489,8 +476,7 @@ final class ImportFromMailboxUseCase {
     if (!bill.fileName.toLowerCase().endsWith('.zip')) return null;
     final bytes = await inbox.read(bill.id);
     if (bytes == null || bytes.isEmpty) return null;
-    final platform = parser.billPasswordPlatformOf(bill.source);
-    for (final code in passwords.candidatesFor(platform)) {
+    for (final code in passwords.allCandidates()) {
       try {
         await unpacker.unpack(bytes, fileName: bill.fileName, password: code);
         await passwords.bind(archiveKey: archiveKey, code: code);

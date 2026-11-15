@@ -88,6 +88,19 @@ final class BillPasswordBook {
     for (final item in _sorted(platform)) item.code,
   ];
 
+  /// 不分平台时依次可试的码：最近的在前，同一个码只留一次。
+  List<String> get allCodes {
+    final seen = <String>{};
+    return [
+      for (final item
+          in [...passwords]..sort((a, b) {
+            final byTime = b.capturedAt.compareTo(a.capturedAt);
+            return byTime != 0 ? byTime : a.code.compareTo(b.code);
+          }))
+        if (seen.add(item.code)) item.code,
+    ];
+  }
+
   List<BillPassword> _sorted(BillPasswordPlatform platform) =>
       passwords.where((item) => item.platform == platform).toList()
         ..sort((a, b) {

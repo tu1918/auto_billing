@@ -136,7 +136,7 @@ void main() {
       ),
     ], passwords);
 
-    expect(passwords.candidatesFor(BillPasswordPlatform.alipay), ['123456']);
+    expect(passwords.book.codesFor(BillPasswordPlatform.alipay), ['123456']);
     // 原文照旧入库，不因为识别到码而丢掉这一页。
     expect(report.stored, 1);
   });
@@ -155,8 +155,8 @@ void main() {
       ),
     ], passwords);
 
-    expect(passwords.candidatesFor(BillPasswordPlatform.wechat), ['654321']);
-    expect(passwords.candidatesFor(BillPasswordPlatform.alipay), isEmpty);
+    expect(passwords.book.codesFor(BillPasswordPlatform.wechat), ['654321']);
+    expect(passwords.book.codesFor(BillPasswordPlatform.alipay), isEmpty);
   });
 
   test('普通支付页没有密码关键词时不乱记', () async {
@@ -173,7 +173,7 @@ void main() {
       ),
     ], passwords);
 
-    expect(passwords.candidatesFor(BillPasswordPlatform.wechat), isEmpty);
+    expect(passwords.book.codesFor(BillPasswordPlatform.wechat), isEmpty);
   });
 
   test('手动识别的整页文字只取码，不当成支付页解析', () async {
@@ -190,7 +190,7 @@ void main() {
       ),
     ], passwords);
 
-    expect(passwords.candidatesFor(BillPasswordPlatform.wechat), ['035826']);
+    expect(passwords.book.codesFor(BillPasswordPlatform.wechat), ['035826']);
     // 手动识别的页面只用来取码：不进账本、不留原文，免得污染流水与解析记录。
     expect(report.newTxns, 0);
     expect(report.stored, 0);

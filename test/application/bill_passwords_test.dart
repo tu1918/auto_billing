@@ -42,8 +42,8 @@ void main() {
     await passwords.remember(BillPasswordPlatform.wechat, ['654321']);
 
     expect(store.saveCount, 2);
-    expect(passwords.candidatesFor(BillPasswordPlatform.alipay), ['123456']);
-    expect(passwords.candidatesFor(BillPasswordPlatform.wechat), ['654321']);
+    expect(passwords.book.codesFor(BillPasswordPlatform.alipay), ['123456']);
+    expect(passwords.book.codesFor(BillPasswordPlatform.wechat), ['654321']);
   });
 
   test('没有有效码时不写盘', () async {
@@ -62,13 +62,10 @@ void main() {
 
     await passwords.bind(archiveKey: 'alipay:bill.zip:100', code: '111111');
 
-    expect(
-      passwords.candidatesFor(
-        BillPasswordPlatform.alipay,
-        archiveKey: 'alipay:bill.zip:100',
-      ),
-      ['111111', '222222'],
-    );
+    expect(passwords.allCandidates(archiveKey: 'alipay:bill.zip:100'), [
+      '111111',
+      '222222',
+    ]);
   });
 
   test('绑定过的码不在桶里时也不会漏掉', () async {
@@ -77,13 +74,9 @@ void main() {
 
     await passwords.bind(archiveKey: 'alipay:bill.zip:100', code: '999999');
 
-    expect(
-      passwords.candidatesFor(
-        BillPasswordPlatform.alipay,
-        archiveKey: 'alipay:bill.zip:100',
-      ),
-      ['999999'],
-    );
+    expect(passwords.allCandidates(archiveKey: 'alipay:bill.zip:100'), [
+      '999999',
+    ]);
   });
 
   test('手动添加的码进对应的桶', () async {
@@ -92,7 +85,7 @@ void main() {
 
     await passwords.add(BillPasswordPlatform.jd, '888888');
 
-    expect(passwords.candidatesFor(BillPasswordPlatform.jd), ['888888']);
+    expect(passwords.book.codesFor(BillPasswordPlatform.jd), ['888888']);
     expect(store.book.codesFor(BillPasswordPlatform.jd), ['888888']);
   });
 
@@ -108,7 +101,7 @@ void main() {
       to: '222222',
     );
 
-    expect(passwords.candidatesFor(BillPasswordPlatform.alipay), ['222222']);
+    expect(passwords.book.codesFor(BillPasswordPlatform.alipay), ['222222']);
     expect(store.book.boundCode('alipay:a.zip:1'), '222222');
   });
 
@@ -129,11 +122,9 @@ void main() {
     final passwords = BillPasswords(store: store, clock: FixedClock(t0));
     final requestedAt = t0.subtract(const Duration(days: 7));
 
-    await passwords.remember(
-      BillPasswordPlatform.wechat,
-      ['123456'],
-      requestedAt: requestedAt,
-    );
+    await passwords.remember(BillPasswordPlatform.wechat, [
+      '123456',
+    ], requestedAt: requestedAt);
     await passwords.bind(archiveKey: 'wechat:a.zip:1', code: '123456');
 
     final item = store.book.passwords.single;
@@ -144,16 +135,14 @@ void main() {
 
   test('启动时读回之前存的码', () async {
     final store = MemoryBillPasswordStore()
-      ..book = BillPasswordBook.empty().withCodes(
-        BillPasswordPlatform.alipay,
-        ['123456'],
-        at: t0,
-      );
+      ..book = BillPasswordBook.empty().withCodes(BillPasswordPlatform.alipay, [
+        '123456',
+      ], at: t0);
     final passwords = BillPasswords(store: store, clock: FixedClock(t0));
 
     await passwords.load();
 
-    expect(passwords.candidatesFor(BillPasswordPlatform.alipay), ['123456']);
+    expect(passwords.book.codesFor(BillPasswordPlatform.alipay), ['123456']);
   });
 
   test('文件存放在应用私有目录，读回与写入一致', () async {

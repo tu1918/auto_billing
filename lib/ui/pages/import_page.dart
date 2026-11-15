@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../application/capture/capture_runner.dart';
 import '../../application/usecases/bill_archive.dart';
+import '../../application/usecases/bill_passwords.dart';
 import '../../application/usecases/capture_events.dart';
 import '../../application/usecases/import_from_mailbox.dart';
 import '../../application/usecases/mail_settings.dart';
@@ -15,6 +16,7 @@ import '../../ports/bill_inbox.dart';
 import '../../ports/mailbox.dart';
 import '../../ports/password_ball.dart';
 import 'bill_archive_page.dart';
+import 'password_book_page.dart';
 
 final class ImportPage extends StatefulWidget {
   const ImportPage({
@@ -25,6 +27,7 @@ final class ImportPage extends StatefulWidget {
     this.prefs,
     this.passwordBall,
     this.archive,
+    this.billPasswords,
     this.capture,
   });
 
@@ -42,6 +45,9 @@ final class ImportPage extends StatefulWidget {
 
   /// 解析成功后的历史归档；不传时隐藏入口。
   final BillArchive? archive;
+
+  /// 解压码管理入口；不传时隐藏。
+  final BillPasswords? billPasswords;
 
   /// 回到导入页时先 drain 一次采集，自动解压的结果才能立即看到。
   final CaptureRunner? capture;
@@ -204,6 +210,17 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
     );
     if (!mounted) return;
     await archive.load();
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _openPasswordBook() async {
+    final passwords = widget.billPasswords;
+    if (passwords == null) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => PasswordBookPage(passwords: passwords),
+      ),
+    );
     if (mounted) setState(() {});
   }
 
@@ -422,6 +439,17 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
                     (widget.archive?.entries.isNotEmpty ?? false)) ...[
                   const SizedBox(height: 16),
                   _buildInbox(context, ordered),
+                ],
+                if (widget.billPasswords != null) ...[
+                  const SizedBox(height: 12),
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.key_outlined),
+                      title: const Text('解压密码'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: _openPasswordBook,
+                    ),
+                  ),
                 ],
               ],
             ),

@@ -130,11 +130,12 @@ void main() {
       fileName: '微信支付账单(20261001-20261031).zip',
     );
 
-    final report = await useCaseFor(session, inbox, passwords, archive)
-        .unpackPending(
-          platform: BillPasswordPlatform.wechat,
-          codes: ['000000', '123456'],
-        );
+    final report = await useCaseFor(
+      session,
+      inbox,
+      passwords,
+      archive,
+    ).unpackPending(codes: ['000000', '123456']);
 
     expect(report.attempted, 1);
     expect(report.parsed, 1);
@@ -154,7 +155,7 @@ void main() {
     expect(archive.entries.single.newTxns, 1);
   });
 
-  test('只碰对应平台的包，别的应用桶不动', () async {
+  test('识别到码后试解所有未解析的 zip，不看来源平台', () async {
     final session = newSession();
     final inbox = MemoryBillInbox();
     final passwords = BillPasswords(
@@ -174,11 +175,12 @@ void main() {
       inbox,
       passwords,
       archive,
-    ).unpackPending(platform: BillPasswordPlatform.alipay, codes: ['123456']);
+    ).unpackPending(codes: ['123456']);
 
-    expect(report.attempted, 0);
-    expect((await inbox.find(bill.id))!.state, BillInboxState.pending);
-    expect(archive.entries, isEmpty);
+    expect(report.attempted, 1);
+    expect(report.parsed, 1);
+    expect((await inbox.find(bill.id))!.state, BillInboxState.parsed);
+    expect(archive.entries.single.password, '123456');
   });
 
   test('非 zip 的账单不走自动解压', () async {
@@ -201,7 +203,7 @@ void main() {
       inbox,
       passwords,
       archive,
-    ).unpackPending(platform: BillPasswordPlatform.wechat, codes: ['123456']);
+    ).unpackPending(codes: ['123456']);
 
     expect(report.attempted, 0);
     expect((await inbox.find(bill.id))!.state, BillInboxState.pending);
@@ -227,7 +229,7 @@ void main() {
       inbox,
       passwords,
       archive,
-    ).unpackPending(platform: BillPasswordPlatform.wechat, codes: ['111111']);
+    ).unpackPending(codes: ['111111']);
 
     expect(report.attempted, 1);
     expect(report.parsed, 0);
@@ -305,14 +307,14 @@ void main() {
     expect(await emptyArchive.isInitialized, isTrue);
   });
 
-  test('新码能回头补上旧归档没记录的密码', () async {
+  test('新码能回头补上旧归档没记录的密码（不区分平台）', () async {
     final session = newSession();
     final inbox = MemoryBillInbox();
     final bill = await saveBill(
       inbox,
       bytes: encryptedBill(),
-      fileName: '支付宝交易明细(20261010-20261110).zip',
-      source: BillSource.alipayCsv,
+      fileName: '支付宝小荷包余额收支明细_20261115.zip',
+      source: BillSource.pouchCsv,
     );
     await inbox.update(bill.copyWith(state: BillInboxState.parsed, newTxns: 3));
 
@@ -337,23 +339,19 @@ void main() {
     final importer = useCaseFor(session, inbox, passwords, archive);
 
     final recovery = await importer.recoverArchivedPasswords(
-      platform: BillPasswordPlatform.alipay,
       codes: ['000000', '123456'],
     );
     expect(recovery.recovered, 1);
-    expect(recovery.files, ['支付宝交易明细(20261010-20261110).zip']);
+    expect(recovery.files, ['支付宝小荷包余额收支明细_20261115.zip']);
     expect(archive.entries.single.password, '123456');
     expect(
       passwords.book.boundCode(
-        'alipayCsv:支付宝交易明细(20261010-20261110).zip:${bill.sizeBytes}',
+        'pouchCsv:支付宝小荷包余额收支明细_20261115.zip:${bill.sizeBytes}',
       ),
       '123456',
     );
     // 已经补过的记录不再重复试。
-    final again = await importer.recoverArchivedPasswords(
-      platform: BillPasswordPlatform.alipay,
-      codes: ['123456'],
-    );
+    final again = await importer.recoverArchivedPasswords(codes: ['123456']);
     expect(again.recovered, 0);
     expect(again.files, isEmpty);
   });
@@ -395,10 +393,7 @@ void main() {
       archive: archive,
     );
 
-    final recovery = await importer.recoverArchivedPasswords(
-      platform: BillPasswordPlatform.alipay,
-      codes: ['123456'],
-    );
+    final recovery = await importer.recoverArchivedPasswords(codes: ['123456']);
     expect(recovery.recovered, 0);
     expect(recovery.files, isEmpty);
     expect(unpacker.attempts, isEmpty);
