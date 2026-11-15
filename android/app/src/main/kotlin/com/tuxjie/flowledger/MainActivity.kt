@@ -27,6 +27,8 @@ class MainActivity : FlutterActivity() {
     private var pendingNotifyResult: MethodChannel.Result? = null
     private var pendingPickResult: MethodChannel.Result? = null
     private var captureEvents: CaptureEventsChannel? = null
+    private var notifyChannel: MethodChannel? = null
+    private var pendingOpenTxnId: String? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -149,26 +151,72 @@ class MainActivity : FlutterActivity() {
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "flowledger/notify",
-        ).setMethodCallHandler { call, result ->
-            when (call.method) {
-                "status" -> result.success(TxnNotifications.status(this))
-                "requestPermission" -> requestNotificationPermission(result)
-                "openSettings" -> {
-                    TxnNotifications.openSettings(this)
-                    result.success(null)
+        ).also { notifyChannel ->
+            this.notifyChannel = notifyChannel
+            notifyChannel.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "status" -> result.success(TxnNotifications.status(this))
+                    "requestPermission" -> requestNotificationPermission(result)
+                    "openSettings" -> {
+                        TxnNotifications.openSettings(this)
+                        result.success(null)
+                    }
+                    "notify" -> {
+                        val count = call.argument<Int>("count") ?: 0
+                        val txnId = call.argument<String>("txnId")
+                        result.success(TxnNotifications.notify(this, count, txnId))
+                    }
+                    "notifyTransfer" -> {
+                        val title = call.argument<String>("title") ?: "微信转账已确认"
+                        val body = call.argument<String>("body") ?: ""
+                        result.success(TxnNotifications.notifyTransfer(this, title, body))
+                    }
+                    "pendingTxn" -> {
+                        // 冷启动时通知带来的流水 id；取一次就清空，避免重复打开。
+                        result.success(pendingOpenTxnId)
+                        pendingOpenTxnId = null
+                    }
+                    else -> result.notImplemented()
                 }
-                "notify" -> {
-                    val count = call.argument<Int>("count") ?: 0
-                    result.success(TxnNotifications.notify(this, count))
-                }
-                "notifyTransfer" -> {
-                    val title = call.argument<String>("title") ?: "微信转账已确认"
-                    val body = call.argument<String>("body") ?: ""
-                    result.success(TxnNotifications.notifyTransfer(this, title, body))
-                }
-                else -> result.notImplemented()
             }
         }
+        captureOpenTxn(intent, dispatch = false)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        captureOpenTxn(intent, dispatch = true)
+    }
+
+    /// 通知带的是流水 id；Activity 已在栈里时推给 Dart，冷启动时留给 Dart 主动取。
+    private fun captureOpenTxn(intent: Intent?, dispatch: Boolean) {
+        val txnId = intent?.getStringExtra(TxnNotifications.EXTRA_OPEN_TXN)
+            ?.trim()
+            .orEmpty()
+        if (txnId.isEmpty()) return
+        intent?.removeExtra(TxnNotifications.EXTRA_OPEN_TXN)
+        pendingOpenTxnId = txnId
+        if (!dispatch) return
+        val channel = notifyChannel ?: return
+        // 先清掉 pending，避免热启动时 Dart 从 pending 再打开一次；
+        // 推送失败再放回去，下次进前台仍能取到。
+        pendingOpenTxnId = null
+        channel.invokeMethod("openTxn", txnId, object : MethodChannel.Result {
+            override fun success(result: Any?) {}
+
+            override fun error(
+                errorCode: String,
+                errorMessage: String?,
+                errorDetails: Any?,
+            ) {
+                pendingOpenTxnId = txnId
+            }
+
+            override fun notImplemented() {
+                pendingOpenTxnId = txnId
+            }
+        })
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {

@@ -107,7 +107,7 @@ final class CaptureRunner {
         });
       }
       if (report.newTxns > 0) {
-        await _notify(report.newTxns);
+        await _notify(report);
       }
       if (report.received > 0) {
         await _notifyTransfers(transfersBefore);
@@ -129,18 +129,22 @@ final class CaptureRunner {
     }
   }
 
-  Future<void> _notify(int count) async {
+  Future<void> _notify(CaptureReport report) async {
     final notifier = this.notifier;
     if (notifier == null) return;
+    final count = report.newTxns;
+    final txnId = report.newTxnIds.firstOrNull;
     try {
-      final posted = await notifier.notifyNewTxns(count);
+      final posted = await notifier.notifyNewTxns(count, txnId: txnId);
       diagnostics.log(LogLevel.info, 'capture.notified', {
         'count': count,
+        'txnId': txnId,
         'posted': posted,
       });
     } catch (error, stack) {
       diagnostics.log(LogLevel.error, 'capture.notify_failed', {
         'count': count,
+        'txnId': txnId,
         'error': '$error',
         'stack': '$stack',
       });

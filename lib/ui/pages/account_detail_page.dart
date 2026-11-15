@@ -123,7 +123,9 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
     final accountNames = {
       for (final item in view.accounts) item.id: item.displayName,
     };
-    final txns = view.txns.where((txn) => txn.accountId == account.id).toList();
+    final txns = view.txns
+        .where((txn) => txn.accountId == account.id && !txn.isAccountUnread)
+        .toList();
     final months = groupTxnsByMonth(txns);
     final borrows = view.borrows
         .where(

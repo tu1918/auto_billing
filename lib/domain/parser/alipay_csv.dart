@@ -143,11 +143,12 @@ CsvParseResult parseAlipayCsv(String text) {
     final description = fields[goodsAt];
     final orderId = fields[orderAt];
     final payText = fields[payAt].trim();
+    final funding = payText.isEmpty ? null : alipayFundingAccountOf(payText);
 
     drafts.add(
       TxnDraft(
         // 组合支付用 `&` 连接出资账户与优惠项，只有前者是账户。
-        accountHint: alipayFundingAccountOf(payText) ?? '支付宝余额',
+        accountHint: funding ?? '支付宝余额',
         occurredAt: occurredAt,
         amountCents: amount.cents,
         direction: direction,
@@ -163,6 +164,7 @@ CsvParseResult parseAlipayCsv(String text) {
         rowIndex: rowNumber,
         timeExplicit: true,
         counterpartyExplicit: fields[partyAt].trim().isNotEmpty,
+        accountInferred: funding == null,
         layer: PaymentLayer.payment,
         channel: 'alipay',
       ),

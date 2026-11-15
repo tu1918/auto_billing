@@ -83,6 +83,8 @@ final class Txn {
     this.parentExternalId,
     this.channel,
     this.statFlow,
+    this.accountInferred = false,
+    this.accountLocked = false,
   });
 
   final String id;
@@ -120,6 +122,16 @@ final class Txn {
   /// 收支统计口径。为空时跟随 [flow]。资金转移的两端在派生层分别写成
   /// 支出 / 收入，只决定流水行的正负号与颜色，不计入收入 / 支出合计。
   final FlowKind? statFlow;
+
+  /// 账户是解析器补的兜底，原文没有识别到具体账户。
+  final bool accountInferred;
+
+  /// 用户已经明确确认过账户（手动选择或读过之后落到默认账户）。
+  /// 与 [accountInferred] 一起决定这笔流水是否仍未读。
+  final bool accountLocked;
+
+  /// 没识别到账户、用户还没读过：列表里显示应用默认账户，但不计入余额。
+  bool get isAccountUnread => accountInferred && !accountLocked;
 
   bool get countsAsIncome =>
       isEffective &&
@@ -159,6 +171,8 @@ final class Txn {
     String? parentExternalId,
     String? channel,
     FlowKind? statFlow,
+    bool? accountInferred,
+    bool? accountLocked,
   }) => Txn(
     id: id,
     accountId: accountId ?? this.accountId,
@@ -180,6 +194,8 @@ final class Txn {
     parentExternalId: parentExternalId ?? this.parentExternalId,
     channel: channel ?? this.channel,
     statFlow: statFlow ?? this.statFlow,
+    accountInferred: accountInferred ?? this.accountInferred,
+    accountLocked: accountLocked ?? this.accountLocked,
   );
 }
 

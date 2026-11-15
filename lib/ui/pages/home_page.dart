@@ -82,8 +82,10 @@ class _HomePageState extends State<HomePage>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final TabController _tabs = TabController(length: 2, vsync: this);
   StreamSubscription<CaptureReport>? _captureSub;
+  StreamSubscription<String>? _openTxnSub;
   bool _reloading = false;
   bool _amountsHidden = false;
+  bool _consumingOpenTxn = false;
 
   @override
   void initState() {
@@ -92,6 +94,12 @@ class _HomePageState extends State<HomePage>
     _tabs.addListener(_onTabChanged);
     _captureSub = widget.capture?.reports.listen((_) {
       if (mounted) setState(() {});
+    });
+    _openTxnSub = widget.notifier?.openTxnRequests.listen(
+      (txnId) => unawaited(_openTxnById(txnId)),
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_consumePendingOpenTxn());
     });
     widget.capture?.start();
   }
@@ -103,6 +111,7 @@ class _HomePageState extends State<HomePage>
   @override
   void dispose() {
     _captureSub?.cancel();
+    _openTxnSub?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     widget.capture?.stop();
     _tabs.removeListener(_onTabChanged);
@@ -112,7 +121,10 @@ class _HomePageState extends State<HomePage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) unawaited(_refreshFromSources());
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_refreshFromSources());
+      unawaited(_consumePendingOpenTxn());
+    }
   }
 
   /// 回到账本时把后台写过的 op 读回来，并立即 drain 一次采集队列，
@@ -139,6 +151,7 @@ class _HomePageState extends State<HomePage>
           notifier: widget.notifier,
           device: widget.device,
           session: widget.session,
+          accountPrefs: widget.accountPrefs,
           opCount: widget.session.evidence.seen.length,
           dataDirectory: widget.dataDirectory,
           pageExtensions: widget.pageExtensions,
@@ -264,10 +277,73 @@ class _HomePageState extends State<HomePage>
     }
   }
 
+  /// 通知点开后按 id 找到流水；数据还没读回来时补一次 reload。
+  Future<void> _openTxnById(String txnId) async {
+    if (!mounted) return;
+    var txn = widget.session.view.txns
+        .where((item) => item.id == txnId)
+        .firstOrNull;
+    if (txn == null) {
+      try {
+        await widget.session.reload();
+      } catch (_) {
+        // 找不到时下面统一提示，不把 reload 失败单独抛给界面。
+      }
+      if (!mounted) return;
+      txn = widget.session.view.txns
+          .where((item) => item.id == txnId)
+          .firstOrNull;
+    }
+    if (txn == null) {
+      _showMessage('通知对应的流水已不存在');
+      return;
+    }
+    await _openTxnDetail(txn);
+  }
+
+  /// 冷启动时通知带的流水 id 存在原生侧，进首页后取一次；
+  /// 热启动由 [TxnNotifier.openTxnRequests] 推送。
+  Future<void> _consumePendingOpenTxn() async {
+    if (_consumingOpenTxn) return;
+    final txnId = await widget.notifier?.takePendingTxnId();
+    if (txnId == null || txnId.isEmpty || !mounted) return;
+    _consumingOpenTxn = true;
+    try {
+      await _openTxnById(txnId);
+    } finally {
+      _consumingOpenTxn = false;
+    }
+  }
+
   Future<void> _openTxnDetail(Txn txn) async {
+    var current = txn;
+    if (txn.isAccountUnread) {
+      // 用户打开详情即视为已读：这时才把流水落到应用默认账户。
+      try {
+        await widget.editTxn(txnId: txn.id, accountId: txn.accountId);
+        current =
+            widget.session.view.txns
+                .where((item) => item.id == txn.id)
+                .firstOrNull ??
+            txn;
+        if (mounted) {
+          final name =
+              widget.session.view.accounts
+                  .where((item) => item.id == current.accountId)
+                  .firstOrNull
+                  ?.displayName ??
+              current.accountId;
+          _showMessage('已按默认账户「$name」记入');
+        }
+      } catch (error) {
+        if (mounted) _showMessage('暂未记入默认账户：$error');
+      }
+    }
+    if (!mounted) return;
+
     await showTxnDetailSheet(
       context,
-      txn: txn,
+      txn: current,
       view: widget.session.view,
       actions: (
         setFlow: (flow) => widget.editTxn(txnId: txn.id, flow: flow),

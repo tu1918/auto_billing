@@ -4,7 +4,7 @@ import 'alipay_balance_recharge.dart';
 import 'alipay_payment_method.dart';
 import 'csv_result.dart';
 
-const notifyParserVersion = 5;
+const notifyParserVersion = 6;
 
 /// 通知里的写法比账单随意：全角￥、人民币/RMB，以及「支出47.40元」这类
 /// 动词直接带金额。有货币标记时只认货币金额，没有时才退回裸数字。
@@ -179,13 +179,13 @@ CsvParseResult parseNotify(
   final peer = _peer.firstMatch(text)?.group(1);
   final fallback = kind == CaptureKind.wechatNotify ? '微信零钱' : '支付宝余额';
   // 充值的付款方式只是出资来源，入账目标是支付宝余额。
-  final accountHint = balanceRecharge
-      ? fallback
-      : method == null
-      ? fallback
+  final funding = method == null
+      ? null
       : kind == CaptureKind.alipayNotify
-      ? (alipayFundingAccountOf(method) ?? fallback)
+      ? alipayFundingAccountOf(method)
       : method;
+  final accountHint = balanceRecharge ? fallback : (funding ?? fallback);
+  final accountInferred = !balanceRecharge && funding == null;
   // 余额充值通知通常不写对方：入账目标是支付宝余额，付款卡就是转移的另一端。
   // 补上之后派生层才能补镜像腿并成组，而不是留一条落单的资金转移。
   final counterparty = peer ?? (balanceRecharge ? (method ?? '') : '');
@@ -206,6 +206,7 @@ CsvParseResult parseNotify(
         // 通知不带时间，只有采集时刻；对方字段有原文时才算显式。
         timeExplicit: false,
         counterpartyExplicit: peer != null,
+        accountInferred: accountInferred,
         layer: PaymentLayer.payment,
         channel: kind == CaptureKind.wechatNotify ? 'wechat' : 'alipay',
       ),

@@ -134,6 +134,8 @@ CsvParseResult parseDouyinPdf(String text) {
         rowIndex: record.rowNumber,
         timeExplicit: true,
         counterpartyExplicit: party.trim().isNotEmpty,
+        accountInferred: pay.isEmpty || pay == '退款',
+        channel: 'douyin',
       ),
     );
   }

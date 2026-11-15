@@ -1,13 +1,24 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 
 import '../../ports/txn_notifier.dart';
 
 /// Android 侧的通知：权限、渠道与发送都走平台通道。
+/// 通知点开时原生侧推回 `openTxn`，冷启动则通过 `pendingTxn` 主动取。
 final class AndroidTxnNotifier implements TxnNotifier {
   AndroidTxnNotifier({MethodChannel? channel})
-    : _channel = channel ?? const MethodChannel('flowledger/notify');
+      : _channel = channel ?? const MethodChannel('flowledger/notify') {
+    _channel.setMethodCallHandler((call) async {
+      if (call.method != 'openTxn') return null;
+      final txnId = call.arguments;
+      if (txnId is String && txnId.isNotEmpty) _openTxns.add(txnId);
+      return null;
+    });
+  }
 
   final MethodChannel _channel;
+  final _openTxns = StreamController<String>.broadcast();
 
   @override
   Future<NotifyState> status() async {
@@ -28,10 +39,11 @@ final class AndroidTxnNotifier implements TxnNotifier {
   }
 
   @override
-  Future<bool> notifyNewTxns(int count) async {
+  Future<bool> notifyNewTxns(int count, {String? txnId}) async {
     if (count <= 0) return false;
     final posted = await _channel.invokeMethod<bool>('notify', {
       'count': count,
+      'txnId': txnId,
     });
     return posted ?? false;
   }
@@ -47,4 +59,11 @@ final class AndroidTxnNotifier implements TxnNotifier {
     });
     return posted ?? false;
   }
+
+  @override
+  Stream<String> get openTxnRequests => _openTxns.stream;
+
+  @override
+  Future<String?> takePendingTxnId() =>
+      _channel.invokeMethod<String>('pendingTxn');
 }

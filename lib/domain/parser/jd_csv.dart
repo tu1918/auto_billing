@@ -129,6 +129,7 @@ CsvParseResult parseJdCsv(String text) {
 
     final payText = fields[payAt];
     final pay = payText.isEmpty ? '京东余额' : payText;
+    final payMissing = payText.isEmpty;
     final orderId = fields[orderAt];
 
     if (neutral && description.contains('还款') && !pay.contains('白条')) {
@@ -146,6 +147,7 @@ CsvParseResult parseJdCsv(String text) {
           rowIndex: rowNumber,
           timeExplicit: true,
           counterpartyExplicit: counterparty.trim().isNotEmpty,
+          accountInferred: payMissing,
           layer: PaymentLayer.order,
           channel: 'jd',
         ),
@@ -165,6 +167,7 @@ CsvParseResult parseJdCsv(String text) {
           rowIndex: rowNumber + 1000000,
           timeExplicit: true,
           counterpartyExplicit: counterparty.trim().isNotEmpty,
+          accountInferred: false,
           layer: PaymentLayer.order,
           channel: 'jd',
         ),
@@ -186,6 +189,7 @@ CsvParseResult parseJdCsv(String text) {
         rowIndex: rowNumber,
         timeExplicit: true,
         counterpartyExplicit: counterparty.trim().isNotEmpty,
+        accountInferred: payMissing,
         layer: PaymentLayer.order,
         channel: 'jd',
       ),

@@ -17,6 +17,7 @@ void main() {
     expect(draft.amountCents, 1200);
     expect(draft.direction, Direction.outflow);
     expect(draft.accountHint, '零钱');
+    expect(draft.accountInferred, isFalse);
     expect(draft.counterparty, '便利店');
   });
 
@@ -72,6 +73,7 @@ void main() {
     expect(draft.amountCents, 4740);
     expect(draft.direction, Direction.outflow);
     expect(draft.accountHint, '支付宝余额');
+    expect(draft.accountInferred, isTrue);
   });
 
   test('N-07 支付宝小额支出的 0.10 元也能识别', () {

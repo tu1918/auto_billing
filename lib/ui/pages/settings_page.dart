@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../../application/capture/capture_runner.dart';
 import '../../application/session/ledger_session.dart';
+import '../../application/usecases/account_prefs.dart';
 import '../../application/usecases/page_extensions.dart';
 import '../../application/usecases/replay_wechat_transfers.dart';
 import '../../ports/device_bridge.dart';
 import '../../ports/txn_notifier.dart';
+import '../widgets/app_defaults_card.dart';
 import '../widgets/background_keep_alive_card.dart';
 import '../widgets/capture_status_card.dart';
 import '../widgets/new_txn_notification_card.dart';
@@ -22,6 +24,7 @@ final class SettingsPage extends StatelessWidget {
     this.notifier,
     this.pageExtensions,
     this.session,
+    this.accountPrefs,
     this.onChanged,
   });
 
@@ -32,6 +35,7 @@ final class SettingsPage extends StatelessWidget {
   final TxnNotifier? notifier;
   final PageExtensionService? pageExtensions;
   final LedgerSession? session;
+  final AccountPrefsUseCase? accountPrefs;
   final VoidCallback? onChanged;
 
   @override
@@ -54,6 +58,15 @@ final class SettingsPage extends StatelessWidget {
           if (notifier != null) ...[
             const SizedBox(height: 20),
             NewTxnNotificationCard(notifier: notifier!),
+          ],
+          if (session != null && accountPrefs != null) ...[
+            const SizedBox(height: 20),
+            AppDefaultsCard(
+              session: session!,
+              prefs: accountPrefs!,
+              extensions: pageExtensions?.extensions ?? const [],
+              onChanged: onChanged,
+            ),
           ],
           const SizedBox(height: 20),
           BackgroundKeepAliveCard(bridge: device, startExpanded: true),

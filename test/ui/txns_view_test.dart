@@ -872,18 +872,48 @@ void main() {
     expect(find.text('支付宝小荷包(小猫基金)'), findsWidgets);
   });
 
-  testWidgets('行内菜单不再提供删除入口', (tester) async {
-    await pumpTxns(
-      tester,
-      sampleView(),
-      onSetFlow: (_, _) {},
-      onMergeWith: (_) {},
+  testWidgets('未识别账户的流水在列表里标记未读', (tester) async {
+    final view = LedgerView(
+      accounts: const [
+        Account(
+          id: 'acct:零钱',
+          displayName: '零钱',
+          type: AccountType.wechatWallet,
+          claimed: false,
+          openingBalanceCents: 0,
+          countsAsAsset: false,
+        ),
+      ],
+      txns: [
+        Txn(
+          id: 'txn:r1:0',
+          accountId: 'acct:零钱',
+          occurredAt: DateTime(2026, 11, 6, 9),
+          amountCents: 1200,
+          direction: Direction.outflow,
+          counterparty: '便利店',
+          description: '微信支付通知',
+          externalId: null,
+          status: TxnStatus.ok,
+          flow: FlowKind.expense,
+          sources: const {TxnSource.notify},
+          groupId: null,
+          rawId: 'r1',
+          rowIndex: 0,
+          accountInferred: true,
+        ),
+      ],
+      groups: const [],
+      pending: const [],
+      gaps: const [],
+      borrows: const [],
+      balancesCents: const {'acct:零钱': 0},
+      netInvestedCents: const {},
     );
 
-    await tester.tap(find.byTooltip('更多操作').first);
-    await tester.pumpAndSettle();
+    await pumpTxns(tester, view);
 
-    expect(find.text('删除流水…'), findsNothing);
-    expect(find.text('与其他流水合并…'), findsOneWidget);
+    expect(find.text('未读'), findsOneWidget);
+    expect(find.textContaining('1 笔未读'), findsOneWidget);
   });
 }

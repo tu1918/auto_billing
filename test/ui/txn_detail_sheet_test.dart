@@ -221,14 +221,12 @@ void main() {
       ),
     );
 
+    expect(find.text('账户、收支与对方可点击修改'), findsOneWidget);
+    expect(find.text('点击下拉选择账户'), findsOneWidget);
+
     await tester.tap(find.byKey(const ValueKey('txn-edit-account')));
     await tester.pumpAndSettle();
-    await tester.tap(
-      find.descendant(
-        of: find.byType(SimpleDialog),
-        matching: find.text('招商银行'),
-      ),
-    );
+    await tester.tap(find.text('招商银行'));
     await tester.pumpAndSettle();
 
     expect(accountId, bankAccount.id);

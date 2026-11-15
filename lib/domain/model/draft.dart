@@ -55,6 +55,7 @@ final class TxnDraft {
     required this.rowIndex,
     this.timeExplicit = false,
     this.counterpartyExplicit = false,
+    this.accountInferred = false,
     this.layer = PaymentLayer.leg,
     this.matchTime,
     this.parentExternalId,
@@ -81,6 +82,10 @@ final class TxnDraft {
 
   /// 对方是否来自原文的商户/收款方字段，而不是解析器补的占位。
   final bool counterpartyExplicit;
+
+  /// 账户是解析器补的兜底，原文没有识别到具体账户。这类流水先记为未读，
+  /// 用户读过之后才落到应用默认账户上。
+  final bool accountInferred;
 
   /// 这笔记录在支付路径上的层。旧数据没有这个字段时按资金腿处理。
   final PaymentLayer layer;
@@ -113,6 +118,7 @@ final class TxnDraft {
     'rowIndex': rowIndex,
     'timeExplicit': timeExplicit,
     'counterpartyExplicit': counterpartyExplicit,
+    'accountInferred': accountInferred,
     'layer': layer.name,
     'matchTime': matchTime?.toIso8601String(),
     'parentExternalId': parentExternalId,
@@ -134,6 +140,7 @@ final class TxnDraft {
     rowIndex: json['rowIndex']! as int,
     timeExplicit: json['timeExplicit'] as bool? ?? false,
     counterpartyExplicit: json['counterpartyExplicit'] as bool? ?? false,
+    accountInferred: json['accountInferred'] as bool? ?? false,
     layer: PaymentLayer.values.byName(
       json['layer'] as String? ?? PaymentLayer.leg.name,
     ),

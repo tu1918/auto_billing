@@ -132,6 +132,7 @@ CsvParseResult parseMeituanCsv(String text) {
         rowIndex: rowNumber,
         timeExplicit: true,
         counterpartyExplicit: title.trim().isNotEmpty,
+        accountInferred: payText.isEmpty,
         layer: PaymentLayer.order,
         channel: 'meituan',
         matchTime: created ?? occurredAt,

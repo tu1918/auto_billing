@@ -99,6 +99,7 @@ CsvParseResult parseWechatCsv(String text) {
     final counterparty = fields[partyAt];
     final description = fields[goodsAt];
     final pay = fields[payAt].isEmpty ? '微信零钱' : fields[payAt];
+    final payMissing = fields[payAt].isEmpty;
     final directionText = fields[directionAt];
 
     // 充值/提现/还款/理财申赎在中性交易里只有一条记录，需要拆成转账双腿。
@@ -123,6 +124,7 @@ CsvParseResult parseWechatCsv(String text) {
             rowIndex: rowNumber,
             timeExplicit: true,
             counterpartyExplicit: counterparty.trim().isNotEmpty,
+            accountInferred: payMissing,
             layer: PaymentLayer.payment,
             channel: 'wechat',
           ),
@@ -142,6 +144,7 @@ CsvParseResult parseWechatCsv(String text) {
             rowIndex: rowNumber + 1000000,
             timeExplicit: true,
             counterpartyExplicit: counterparty.trim().isNotEmpty,
+            accountInferred: payMissing,
             layer: PaymentLayer.payment,
             channel: 'wechat',
           ),
@@ -161,6 +164,7 @@ CsvParseResult parseWechatCsv(String text) {
             rowIndex: rowNumber,
             timeExplicit: true,
             counterpartyExplicit: counterparty.trim().isNotEmpty,
+            accountInferred: payMissing,
             layer: PaymentLayer.payment,
             channel: 'wechat',
           ),
@@ -199,6 +203,7 @@ CsvParseResult parseWechatCsv(String text) {
         rowIndex: rowNumber,
         timeExplicit: true,
         counterpartyExplicit: counterparty.trim().isNotEmpty,
+        accountInferred: payMissing,
         layer: PaymentLayer.payment,
         channel: 'wechat',
       ),

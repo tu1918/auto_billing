@@ -6,7 +6,7 @@ import 'alipay_payment_method.dart';
 import 'csv_result.dart';
 import 'page_rules.dart';
 
-const paymentPageParserVersion = 11;
+const paymentPageParserVersion = 12;
 
 /// 支付页、密码页、历史账单页都会出现金额，只有结果页才允许记账。
 const _rejectWords = [
@@ -535,13 +535,13 @@ CsvParseResult parsePaymentPage(
       : '';
   final fallback = source.defaultAccount;
   // 充值的付款方式只是出资来源，入账目标是支付宝余额。
-  final accountHint = balanceRecharge
-      ? fallback
-      : methodToken == null || methodToken.isEmpty
-      ? fallback
+  final funding = methodToken == null || methodToken.isEmpty
+      ? null
       : isAlipay
-      ? (alipayFundingAccountOf(methodToken) ?? fallback)
+      ? alipayFundingAccountOf(methodToken)
       : methodToken;
+  final accountHint = balanceRecharge ? fallback : (funding ?? fallback);
+  final accountInferred = !balanceRecharge && funding == null;
   // 提现到银行卡是户间转移，不是支出。
   final withdrawal = lines.any(
     (line) => line.contains('提现到') || line.contains('提现说明'),
@@ -564,6 +564,7 @@ CsvParseResult parsePaymentPage(
         rowIndex: 0,
         timeExplicit: explicitTime != null,
         counterpartyExplicit: effectiveCounterparty.isNotEmpty,
+        accountInferred: accountInferred,
         layer: PaymentLayer.payment,
         channel: source.channel,
         visitId: page.visitId,

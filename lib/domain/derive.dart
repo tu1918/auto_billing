@@ -76,6 +76,32 @@ TxnPlatform? platformOf(CaptureKind? kind) => switch (kind) {  CaptureKind.csvWe
   null => null,
 };
 
+/// 应用默认账户按渠道记；页面扩展没写渠道时退回包名。
+String? appKeyOf(
+  String? channel,
+  CaptureKind? kind,
+  Map<String, String> meta,
+) {
+  final named = channel?.trim();
+  if (named != null && named.isNotEmpty) return named;
+  final fromKind = switch (kind) {
+    CaptureKind.wechatNotify ||
+    CaptureKind.wechatPage ||
+    CaptureKind.csvWechat => 'wechat',
+    CaptureKind.alipayNotify ||
+    CaptureKind.alipayPage ||
+    CaptureKind.csvAlipay ||
+    CaptureKind.csvPouch => 'alipay',
+    CaptureKind.csvJd => 'jd',
+    CaptureKind.csvMeituan => 'meituan',
+    CaptureKind.csvDouyin => 'douyin',
+    _ => null,
+  };
+  if (fromKind != null) return fromKind;
+  final package = meta['package']?.trim();
+  return package == null || package.isEmpty ? null : package;
+}
+
 FlowKind flowKindOfHint(FlowHint hint, Direction direction) => switch (hint) {
   FlowHint.transfer => FlowKind.transfer,
   FlowHint.yieldIncome => FlowKind.yieldIncome,
@@ -525,9 +551,21 @@ LedgerView derive(
     final source = entry.source;
     final draft = entry.draft;
     {
-      final hint = canonicalAccountHint(draft.accountHint, source: raw?.source);
+      final appKey = appKeyOf(draft.channel, raw?.source, raw?.meta ?? const {});
+      final configured = appKey == null
+          ? null
+          : config.appDefaultAccounts[appKey]?.trim();
+      final useConfigured =
+          draft.accountInferred &&
+          configured != null &&
+          configured.isNotEmpty;
+      final accountId = useConfigured
+          ? resolve(configured)
+          : resolve(accountIdOf(draft.accountHint));
+      final hint = useConfigured
+          ? (claims[accountId]?.name ?? accountId.replaceFirst('acct:', ''))
+          : canonicalAccountHint(draft.accountHint, source: raw?.source);
       final platform = platformOf(raw?.source);
-      final accountId = resolve(accountIdOf(draft.accountHint));
       accounts.putIfAbsent(accountId, () {
         final claim = claims[accountId];
         return Account(
@@ -575,6 +613,7 @@ LedgerView derive(
           matchTime: draft.matchTime,
           parentExternalId: draft.parentExternalId,
           channel: draft.channel,
+          accountInferred: draft.accountInferred,
         ),
       );
     }
@@ -780,6 +819,8 @@ LedgerView derive(
       parentExternalId: txn.parentExternalId,
       channel: txn.channel,
       statFlow: txn.statFlow,
+      accountInferred: txn.accountInferred,
+      accountLocked: lockedAccountId != null || txn.accountLocked,
     );
   }
 
@@ -1380,7 +1421,7 @@ LedgerView derive(
   };
 
   int signedDelta(Iterable<Txn> items) => items
-      .where((txn) => !txn.isClosed)
+      .where((txn) => !txn.isClosed && !txn.isAccountUnread)
       .fold<int>(
         0,
         (sum, txn) =>
@@ -1495,7 +1536,7 @@ LedgerView derive(
     pending: pending,
     borrows: borrows,
     gaps: detectGaps(
-      txns: txns,
+      txns: txns.where((txn) => !txn.isAccountUnread).toList(),
       smsChecks: smsChecks,
       batches: evidence.batches,
     ),

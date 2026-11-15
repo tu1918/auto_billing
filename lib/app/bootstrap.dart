@@ -21,6 +21,7 @@ import '../application/usecases/mail_settings.dart';
 import '../application/usecases/merge_accounts.dart';
 import '../application/usecases/merge_txns.dart';
 import '../core/clock.dart';
+import '../domain/derivation_config.dart';
 import '../domain/model/ledger_view.dart';
 import '../domain/parser/notify.dart';
 import '../domain/parser/page_extension.dart';
@@ -109,11 +110,14 @@ Future<BootData> bootstrap() async {
       await _injectPageWords(diagnostics);
     }
     final store = FileStore(directory: ledgerDirectory);
+    final accountPrefsStore = FileAccountPrefsStore(directory: support);
+    final appDefaults = await accountPrefsStore.loadAppDefaults();
     final session = LedgerSession(
       store: store,
       clock: const SystemClock(),
       idGen: UuidV7IdGen(),
       deviceId: await _deviceId(ledgerDirectory),
+      config: DerivationConfig(appDefaultAccounts: appDefaults),
     );
     await session.load();
     final pageExtensions = PageExtensionService(
@@ -201,9 +205,7 @@ Future<BootData> bootstrap() async {
       mailSettings: mailSettings,
       mailImport: mailImport,
       claimAccount: ClaimAccountUseCase(session: session),
-      accountPrefs: AccountPrefsUseCase(
-        store: FileAccountPrefsStore(directory: support),
-      ),
+      accountPrefs: AccountPrefsUseCase(store: accountPrefsStore),
       mergeAccounts: MergeAccountsUseCase(session: session),
       editTxn: EditTxnUseCase(session: session),
       confirmTxnMerge: ConfirmTxnMergeUseCase(session: session),

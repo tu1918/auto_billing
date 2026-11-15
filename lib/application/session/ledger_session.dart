@@ -48,14 +48,14 @@ final class LedgerSession {
     required this._clock,
     required this._idGen,
     required this._deviceId,
-    this._config = const DerivationConfig(),
-  });
+    DerivationConfig? config,
+  }) : _config = config ?? const DerivationConfig();
 
   final LedgerStore _store;
   final Clock _clock;
   final IdGen _idGen;
   final String _deviceId;
-  final DerivationConfig _config;
+  DerivationConfig _config;
 
   Evidence _evidence = Evidence.empty();
   LedgerView _view = LedgerView.empty();
@@ -68,6 +68,14 @@ final class LedgerSession {
   DerivationConfig get config => _config;
 
   DateTime get now => _clock.now();
+
+  /// 应用默认账户变了之后重跑派生：未读流水要按新的默认账户显示。
+  Future<void> setAppDefaults(Map<String, String> defaults) async {
+    _config = _config.copyWith(
+      appDefaultAccounts: Map<String, String>.unmodifiable(defaults),
+    );
+    await reload();
+  }
 
   Future<void> load() async {
     _evidence = fold(await _store.readAll());

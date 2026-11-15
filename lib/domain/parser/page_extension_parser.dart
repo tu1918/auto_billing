@@ -80,7 +80,8 @@ CsvParseResult? parseWithPageExtension(
 
   final inflow = _directionOf(lines, extension.direction);
   final method = _paymentMethodOf(lines, extension, allLabels);
-  final accountHint = _accountOf(method, extension, source?.channel ?? '');
+  final account = _accountOf(method, extension, source?.channel ?? '');
+  final accountHint = account.hint;
   final explicitTime =
       _explicitTimeOf(lines, extension, recordedAt) ??
       (hiddenLines.isEmpty
@@ -115,6 +116,7 @@ CsvParseResult? parseWithPageExtension(
         rowIndex: 0,
         timeExplicit: explicitTime != null,
         counterpartyExplicit: counterparty.isNotEmpty,
+        accountInferred: account.inferred,
         layer: extension.layer,
         channel: extension.channel ?? source?.channel,
         visitId: page.visitId,
@@ -450,18 +452,23 @@ String? _paymentMethodOf(
   return null;
 }
 
-String _accountOf(
+({String hint, bool inferred}) _accountOf(
   String? method,
   PageExtension extension,
   String channel,
 ) {
   final fallback = extension.account.defaultAccount;
   final token = method?.split(RegExp(r'\s+')).first.trim();
-  if (token == null || token.isEmpty) return fallback;
-  if (extension.account.alipayFunding && channel == 'alipay') {
-    return alipayFundingAccountOf(token) ?? fallback;
+  if (token == null || token.isEmpty) {
+    return (hint: fallback, inferred: true);
   }
-  return token;
+  if (extension.account.alipayFunding && channel == 'alipay') {
+    final funding = alipayFundingAccountOf(token);
+    return funding == null
+        ? (hint: fallback, inferred: true)
+        : (hint: funding, inferred: false);
+  }
+  return (hint: token, inferred: false);
 }
 
 String _counterpartyOf(

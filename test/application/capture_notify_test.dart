@@ -40,6 +40,7 @@ final class SilentDiagnostics implements Diagnostics {
 
 final class RecordingNotifier implements TxnNotifier {
   final counts = <int>[];
+  final txnIds = <String?>[];
 
   @override
   Future<NotifyState> status() async => NotifyState.granted;
@@ -51,10 +52,17 @@ final class RecordingNotifier implements TxnNotifier {
   Future<void> openSettings() async {}
 
   @override
-  Future<bool> notifyNewTxns(int count) async {
+  Future<bool> notifyNewTxns(int count, {String? txnId}) async {
     counts.add(count);
+    txnIds.add(txnId);
     return true;
   }
+
+  @override
+  Stream<String> get openTxnRequests => const Stream.empty();
+
+  @override
+  Future<String?> takePendingTxnId() async => null;
 
   final transfers = <({String title, String body})>[];
 
@@ -156,6 +164,7 @@ void main() {
     final first = await runner.poll();
     expect(first!.newTxns, 1);
     expect(notifier.counts, [1]);
+    expect(notifier.txnIds, ['txn:raw:e1:0']);
 
     final second = await runner.poll();
     expect(second!.newTxns, 0);
@@ -363,9 +372,15 @@ final class _ThrowingNotifier implements TxnNotifier {
   Future<void> openSettings() async {}
 
   @override
-  Future<bool> notifyNewTxns(int count) async {
+  Future<bool> notifyNewTxns(int count, {String? txnId}) async {
     throw StateError('通知渠道不可用');
   }
+
+  @override
+  Stream<String> get openTxnRequests => const Stream.empty();
+
+  @override
+  Future<String?> takePendingTxnId() async => null;
 
   @override
   Future<bool> notifyWechatTransfer({

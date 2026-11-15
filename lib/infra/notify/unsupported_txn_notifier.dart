@@ -14,11 +14,18 @@ final class UnsupportedTxnNotifier implements TxnNotifier {
   Future<void> openSettings() async {}
 
   @override
-  Future<bool> notifyNewTxns(int count) async => false;
+  Future<bool> notifyNewTxns(int count, {String? txnId}) async => false;
 
   @override
   Future<bool> notifyWechatTransfer({
     required String title,
     required String body,
-  }) async => false;
+  }) async =>
+      false;
+
+  @override
+  Stream<String> get openTxnRequests => const Stream.empty();
+
+  @override
+  Future<String?> takePendingTxnId() async => null;
 }

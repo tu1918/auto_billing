@@ -165,6 +165,7 @@ class _TxnsViewState extends State<TxnsView> {
     final expense = filtered
         .where((txn) => txn.countsAsExpense)
         .fold(0, (sum, txn) => sum + txn.amountCents);
+    final unreadCount = filtered.where((txn) => txn.isAccountUnread).length;
 
     final accountNames = {
       for (final account in widget.view.accounts)
@@ -247,6 +248,7 @@ class _TxnsViewState extends State<TxnsView> {
             range: range,
             income: income,
             expense: expense,
+            unreadCount: unreadCount,
           ),
         ),
         SliverToBoxAdapter(child: _quickRangeChips(context)),
@@ -322,6 +324,7 @@ class _TxnsViewState extends State<TxnsView> {
     required DateTimeRange? range,
     required int income,
     required int expense,
+    required int unreadCount,
   }) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 12, 12, 0),
@@ -348,7 +351,8 @@ class _TxnsViewState extends State<TxnsView> {
           Text(
             '$count 笔 · '
             '${_platform == null ? '全部平台' : txnPlatformLabel(_platform!)} · '
-            '${_rangeLabel(range)}',
+            '${_rangeLabel(range)}'
+            '${unreadCount == 0 ? '' : ' · $unreadCount 笔未读'}',
             style: theme.textTheme.bodySmall,
           ),
           if (income > 0 || expense > 0) ...[

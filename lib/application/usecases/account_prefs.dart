@@ -9,6 +9,25 @@ final class AccountPrefsUseCase {
 
   Future<Set<String>> loadIgnored() => store.loadIgnored();
 
+  Future<Map<String, String>> loadAppDefaults() => store.loadAppDefaults();
+
+  /// 设置一个应用（渠道或包名）的默认账户；[accountId] 为空表示恢复内置默认。
+  Future<Map<String, String>> setAppDefault(
+    String appKey,
+    String? accountId,
+  ) async {
+    final key = appKey.trim();
+    if (key.isEmpty) throw ArgumentError('缺少应用');
+    final defaults = {...await store.loadAppDefaults()};
+    if (accountId == null || accountId.trim().isEmpty) {
+      defaults.remove(key);
+    } else {
+      defaults[key] = accountId.trim();
+    }
+    await store.saveAppDefaults(defaults);
+    return defaults;
+  }
+
   Future<Set<String>> setIgnored(
     String accountId, {
     required bool ignored,

@@ -24,6 +24,9 @@ object TxnNotifications {
     private const val NOTIFICATION_ID = 2001
     private const val TRANSFER_NOTIFICATION_ID = 2002
 
+    /** 通知点开时要打开的流水 id。 */
+    const val EXTRA_OPEN_TXN = "flowledger.open_txn_id"
+
     fun status(context: Context): Map<String, Any?> = mapOf(
         "supported" to true,
         "granted" to granted(context),
@@ -38,12 +41,15 @@ object TxnNotifications {
         ) == PackageManager.PERMISSION_GRANTED
     }
 
-    fun notify(context: Context, count: Int): Boolean {
+    fun notify(context: Context, count: Int, txnId: String? = null): Boolean {
         if (count <= 0 || !granted(context)) return false
         ensureChannel(context)
 
         val intent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP
+            if (!txnId.isNullOrBlank()) putExtra(EXTRA_OPEN_TXN, txnId)
         }
         val pending = PendingIntent.getActivity(
             context,

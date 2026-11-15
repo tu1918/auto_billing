@@ -733,6 +733,16 @@ class _TxnTile extends StatelessWidget {
       ],
     );
     final chips = [
+      if (txn.isAccountUnread)
+        Chip(
+          key: ValueKey('txn-unread-${txn.id}'),
+          label: const Text('未读'),
+          avatar: const Icon(Icons.mark_email_unread_outlined, size: 16),
+          labelStyle: theme.textTheme.labelSmall,
+          visualDensity: VisualDensity.compact,
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+        ),
       if (mergeCandidates.isNotEmpty)
         ActionChip(
           label: const Text('疑似同一笔'),

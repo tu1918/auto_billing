@@ -26,7 +26,13 @@ final class FakeNotifier implements TxnNotifier {
   Future<void> openSettings() async => opens++;
 
   @override
-  Future<bool> notifyNewTxns(int count) async => true;
+  Future<bool> notifyNewTxns(int count, {String? txnId}) async => true;
+
+  @override
+  Stream<String> get openTxnRequests => const Stream.empty();
+
+  @override
+  Future<String?> takePendingTxnId() async => null;
 
   @override
   Future<bool> notifyWechatTransfer({

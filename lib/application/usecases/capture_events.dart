@@ -16,6 +16,7 @@ final class CaptureReport {
     this.drafts = 0,
     this.issues = 0,
     this.newTxns = 0,
+    this.newTxnIds = const [],
     this.perSource = const {},
   });
 
@@ -36,6 +37,9 @@ final class CaptureReport {
 
   /// 本轮确实新增的流水条数；合并进已有流水的不算。
   final int newTxns;
+
+  /// 本轮新增流水的 id，按时间从新到旧。通知点开时用第一条。
+  final List<String> newTxnIds;
 
   /// 每个来源本轮 drain 到的事件数。没有事件的来源也在，值为 0，
   /// 这样界面上能区分「这个来源没跑」和「跑了但没有事件」。
@@ -147,6 +151,7 @@ final class CaptureEventsUseCase {
     var drafts = 0;
     var issues = 0;
     var newTxns = 0;
+    var newTxnIds = const <String>[];
     final storedBySource = <TxnSource, int>{};
     if (fresh.isNotEmpty) {
       final beforeIds = {for (final txn in session.view.txns) txn.id};
@@ -212,9 +217,15 @@ final class CaptureEventsUseCase {
           issues += parsed.issues.length;
         }
       });
-      newTxns = session.view.txns
-          .where((txn) => !beforeIds.contains(txn.id))
-          .length;
+      newTxns =
+          session.view.txns.where((txn) => !beforeIds.contains(txn.id)).length;
+      final freshTxns =
+          session.view.txns.where((txn) => !beforeIds.contains(txn.id)).toList()
+            ..sort((a, b) {
+              final byTime = b.occurredAt.compareTo(a.occurredAt);
+              return byTime != 0 ? byTime : b.id.compareTo(a.id);
+            });
+      newTxnIds = [for (final txn in freshTxns) txn.id];
     }
 
     for (final watcher in registry.all) {
@@ -236,6 +247,7 @@ final class CaptureEventsUseCase {
       drafts: drafts,
       issues: issues,
       newTxns: newTxns,
+      newTxnIds: newTxnIds,
       perSource: Map<TxnSource, int>.unmodifiable(perSource),
     );
     diagnostics.log(LogLevel.info, 'capture.applied', {
