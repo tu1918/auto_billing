@@ -95,6 +95,12 @@ void main() {
     );
 
     expect(find.text('页面适配'), findsOneWidget);
+    expect(find.text('1 份'), findsOneWidget);
+    expect(find.textContaining('alipay.transfer'), findsNothing);
+
+    await tester.tap(find.text('页面适配'));
+    await tester.pumpAndSettle();
+
     expect(find.textContaining('alipay.transfer'), findsOneWidget);
     expect(find.textContaining('未知字段'), findsOneWidget);
 

@@ -3,8 +3,9 @@ import 'package:flutter/material.dart';
 import '../../application/usecases/page_extensions.dart';
 import '../../ports/device_bridge.dart';
 
-/// 设置里的页面适配入口：列出已启用规则，并允许导入一份 JSON。
-/// 导入成功后服务会重放旧页面原文，账本无需重装 App 就能换解析结果。
+/// 设置里的页面适配入口：默认收起到标题与份数，展开后列出已启用规则，
+/// 并允许导入一份 JSON。导入成功后服务会重放旧页面原文，账本无需重装
+/// App 就能换解析结果。
 final class PageExtensionCard extends StatefulWidget {
   const PageExtensionCard({
     super.key,
@@ -23,6 +24,7 @@ final class PageExtensionCard extends StatefulWidget {
 
 class _PageExtensionCardState extends State<PageExtensionCard> {
   bool _busy = false;
+  bool _expanded = false;
 
   Future<void> _import() async {
     if (_busy) return;
@@ -54,65 +56,83 @@ class _PageExtensionCardState extends State<PageExtensionCard> {
     final theme = Theme.of(context);
     final service = widget.service;
     return Card(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(
-                  Icons.extension_outlined,
-                  color: theme.colorScheme.primary,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text('页面适配', style: theme.textTheme.titleMedium),
-                ),
-                Text(
-                  '${service.extensions.length} 份',
-                  style: theme.textTheme.labelLarge?.copyWith(
+      child: Column(
+        children: [
+          InkWell(
+            onTap: () => setState(() => _expanded = !_expanded),
+            borderRadius: BorderRadius.circular(12),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.extension_outlined,
+                    size: 20,
+                    color: theme.colorScheme.primary,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text('页面适配', style: theme.textTheme.titleSmall),
+                  ),
+                  Text(
+                    '${service.extensions.length} 份',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Icon(
+                    _expanded ? Icons.expand_less : Icons.expand_more,
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            for (final extension in service.extensions)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  '${extension.name}  ·  ${extension.id}',
-                  style: theme.textTheme.bodySmall,
-                ),
+                  const SizedBox(width: 4),
+                ],
               ),
-            if (service.errors.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              for (final error in service.errors)
-                Text(
-                  error,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.error,
+            ),
+          ),
+          if (_expanded)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final extension in service.extensions)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        '${extension.name}  ·  ${extension.id}',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ),
+                  if (service.errors.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    for (final error in service.errors)
+                      Text(
+                        error,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.error,
+                        ),
+                      ),
+                  ],
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      onPressed: _busy ? null : _import,
+                      icon: _busy
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.file_open_outlined),
+                      label: const Text('导入适配文件'),
+                    ),
                   ),
-                ),
-            ],
-            const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton.icon(
-                onPressed: _busy ? null : _import,
-                icon: _busy
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.file_open_outlined),
-                label: const Text('导入适配文件'),
+                ],
               ),
             ),
-          ],
-        ),
+        ],
       ),
     );
   }
