@@ -2,10 +2,13 @@ package com.tuxjie.flowledger
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlarmManager
+import android.app.PendingIntent
 import android.content.ClipData
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Process
 import androidx.core.content.FileProvider
 import com.tuxjie.flowledger.capture.CaptureEventsChannel
 import com.tuxjie.flowledger.capture.CaptureLog
@@ -143,6 +146,10 @@ class MainActivity : FlutterActivity() {
                 }
                 "confirmRecentTaskLocked" -> {
                     DeviceHealthBridge.confirmRecentTaskLocked(this)
+                    result.success(null)
+                }
+                "restartApp" -> {
+                    restartApp()
                     result.success(null)
                 }
                 else -> result.notImplemented()
@@ -485,6 +492,24 @@ class MainActivity : FlutterActivity() {
             )
             result.error("pick_failed", error.message, null)
         }
+    }
+
+    /// 页面适配文件只在启动时加载。先挂一个延时启动自己的闹钟，再结束进程，
+    /// 这样新进程会重新读取文件并重新注入放行规则。
+    private fun restartApp() {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        }
+        val pending = PendingIntent.getActivity(
+            this,
+            0,
+            intent,
+            PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val alarm = getSystemService(ALARM_SERVICE) as AlarmManager
+        alarm.set(AlarmManager.RTC, System.currentTimeMillis() + 500, pending)
+        finishAffinity()
+        Process.killProcess(Process.myPid())
     }
 
     private companion object {

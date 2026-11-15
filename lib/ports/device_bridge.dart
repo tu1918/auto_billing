@@ -24,6 +24,9 @@ abstract interface class DeviceBridge {
   /// 让用户选一份 JSON 适配文件，返回文件内容；取消或平台不支持时返回 null。
   Future<String?> pickJsonFile();
 
+  /// 重启应用，让页面适配文件重新加载。平台不支持时静默返回。
+  Future<void> restartApp();
+
   /// 读当前设备状态；读不到的字段给默认值，不抛异常。
   Future<DeviceHealthStatus> health();
 

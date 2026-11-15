@@ -18,6 +18,7 @@ final class FakeDeviceBridge implements DeviceBridge {
   String? sharedPath;
   String? pickedJson;
   int healthCount = 0;
+  int restartCount = 0;
   int openAccessibilityCount = 0;
   int openBatteryCount = 0;
   int openAutoStartCount = 0;
@@ -38,6 +39,11 @@ final class FakeDeviceBridge implements DeviceBridge {
 
   @override
   Future<String?> pickJsonFile() async => pickedJson;
+
+  @override
+  Future<void> restartApp() async {
+    restartCount++;
+  }
 
   @override
   Future<DeviceHealthStatus> health() async {

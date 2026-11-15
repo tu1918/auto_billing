@@ -36,6 +36,11 @@ final class AndroidDeviceBridge implements DeviceBridge {
       _captureChannel.invokeMethod<String>('pickFile');
 
   @override
+  Future<void> restartApp() async {
+    await _deviceChannel.invokeMethod<Object?>('restartApp');
+  }
+
+  @override
   Future<DeviceHealthStatus> health() async {
     final raw = await _deviceChannel.invokeMapMethod<String, Object?>('health');
     if (raw == null) return const DeviceHealthStatus();
