@@ -49,47 +49,44 @@ Future<LedgerSession> importedSession({Clock? clock}) async {
   return session;
 }
 
-Widget accountsView(
-  LedgerSession session, {
-  AccountPrefsUseCase? prefs,
-}) => MaterialApp(
-  home: Scaffold(
-    body: AccountsView(
-      session: session,
-      claim: ClaimAccountUseCase(session: session),
-      accountPrefs:
-          prefs ?? AccountPrefsUseCase(store: MemoryAccountPrefsStore()),
-      merge: MergeAccountsUseCase(session: session),
-    ),
-  ),
-);
+Widget accountsView(LedgerSession session, {AccountPrefsUseCase? prefs}) =>
+    MaterialApp(
+      home: Scaffold(
+        body: AccountsView(
+          session: session,
+          claim: ClaimAccountUseCase(session: session),
+          accountPrefs:
+              prefs ?? AccountPrefsUseCase(store: MemoryAccountPrefsStore()),
+          merge: MergeAccountsUseCase(session: session),
+        ),
+      ),
+    );
 
 void main() {
-  testWidgets('注册账户后列表移动到已校准并写回账本', (tester) async {
+  testWidgets('注册在账户详情里完成，注册后移到「我的账户」', (tester) async {
     final session = await importedSession();
     await tester.pumpWidget(accountsView(session));
+    await tester.pumpAndSettle();
 
     expect(find.text('2 个账户'), findsOneWidget);
     expect(find.text('账户资产'), findsOneWidget);
     expect(find.text('2 个未注册账户'), findsOneWidget);
     expect(find.text('未注册账户'), findsOneWidget);
-    expect(find.text('注册'), findsNWidgets(2));
+    expect(find.text('我的账户'), findsNothing);
+    expect(find.text('管理'), findsNothing);
+    expect(find.text('校准'), findsNothing);
+    expect(find.textContaining('校准于'), findsNothing);
 
-    final wechatTile = find.ancestor(
-      of: find.text('零钱'),
-      matching: find.byType(ListTile),
-    );
-    await tester.tap(
-      find.descendant(of: wechatTile, matching: find.text('注册')),
-    );
+    await tester.tap(find.text('零钱'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('当前余额'), findsOneWidget);
+    await tester.tap(find.text('注册并登记余额'));
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextFormField), '100.00');
     await tester.tap(find.widgetWithText(FilledButton, '注册'));
     await tester.pumpAndSettle();
-
-    expect(find.text('已校准'), findsOneWidget);
-    expect(find.textContaining('已更新'), findsOneWidget);
 
     final account = session.view.accounts.firstWhere(
       (item) => item.id == 'acct:零钱',
@@ -97,9 +94,19 @@ void main() {
     expect(account.claimed, isTrue);
     expect(account.openingBalanceCents, 10000);
     expect(session.view.assetsCents, 10000);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    expect(find.text('1 个未注册账户'), findsOneWidget);
+    expect(find.text('我的账户'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('未注册账户')).dy,
+      lessThan(tester.getTopLeft(find.text('我的账户')).dy),
+    );
   });
 
-  testWidgets('暂时忽略的未注册账户从列表和计数里消失', (tester) async {
+  testWidgets('已忽略账户排在页面最下面，可以直接恢复', (tester) async {
     final session = await importedSession();
     final store = MemoryAccountPrefsStore(['acct:零钱']);
     await tester.pumpWidget(
@@ -108,16 +115,30 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('1 个未注册账户'), findsOneWidget);
-    expect(find.text('零钱'), findsNothing);
-    expect(find.text('招商银行储蓄卡(1234)'), findsOneWidget);
-    expect(find.text('已忽略 1 个未注册账户，可在「管理」里恢复'), findsOneWidget);
+    expect(find.text('已忽略账户'), findsOneWidget);
+    expect(find.text('零钱'), findsOneWidget);
+    expect(find.text('恢复'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('未注册账户')).dy,
+      lessThan(tester.getTopLeft(find.text('已忽略账户')).dy),
+    );
+
+    await tester.tap(find.text('恢复'));
+    await tester.pumpAndSettle();
+
+    expect(await store.loadIgnored(), isEmpty);
+    expect(find.text('已忽略账户'), findsNothing);
+    expect(find.text('2 个未注册账户'), findsOneWidget);
   });
 
   testWidgets('金额不合法时留在对话框里提示', (tester) async {
     final session = await importedSession();
     await tester.pumpWidget(accountsView(session));
+    await tester.pumpAndSettle();
 
-    await tester.tap(find.text('注册').first);
+    await tester.tap(find.text('零钱'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('注册并登记余额'));
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextFormField), 'abc');
@@ -129,41 +150,6 @@ void main() {
 
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
-  });
-
-  testWidgets('校准预填当前推算余额，保存后以新基准重算', (tester) async {
-    final clock = MutableClock(DateTime(2026, 11, 5));
-    final session = await importedSession(clock: clock);
-    final claim = ClaimAccountUseCase(session: session);
-    await claim(
-      accountId: 'acct:零钱',
-      name: '微信零钱',
-      type: AccountType.wechatWallet,
-      openingBalanceCents: 10000,
-    );
-
-    // 注册后又有 12.00 支出和 200.00 收入，推算余额 288.00。
-    expect(session.view.balancesCents['acct:零钱'], 28800);
-    clock.value = t0;
-
-    await tester.pumpWidget(accountsView(session));
-
-    final tile = find.ancestor(
-      of: find.text('微信零钱'),
-      matching: find.byType(ListTile),
-    );
-    await tester.tap(find.descendant(of: tile, matching: find.text('校准')));
-    await tester.pumpAndSettle();
-
-    expect(find.text('校准「微信零钱」'), findsOneWidget);
-    expect(find.text('288.00'), findsOneWidget);
-
-    await tester.enterText(find.byType(TextFormField), '200.00');
-    await tester.tap(find.widgetWithText(FilledButton, '保存'));
-    await tester.pumpAndSettle();
-
-    expect(session.view.balancesCents['acct:零钱'], 20000);
-    expect(session.view.assetsCents, 20000);
   });
 
   testWidgets('手动添加只有余额的账户后会计入资产', (tester) async {
@@ -194,6 +180,29 @@ void main() {
     expect(find.text('零钱通'), findsOneWidget);
   });
 
+  testWidgets('账户资产下方显示总负债', (tester) async {
+    final session = LedgerSession(
+      store: MemoryStore(),
+      clock: MutableClock(t0),
+      idGen: SeqIdGen(),
+      deviceId: 'dev',
+    );
+    await session.load();
+    await ClaimAccountUseCase(session: session)(
+      name: '花呗',
+      type: AccountType.huabei,
+      openingBalanceCents: -10000,
+    );
+
+    await tester.pumpWidget(accountsView(session));
+    await tester.pumpAndSettle();
+
+    expect(find.text('账户资产'), findsOneWidget);
+    expect(find.text('¥ 0.00'), findsOneWidget);
+    expect(find.text('总负债 ¥ 100.00'), findsOneWidget);
+    expect(find.text('我的账户'), findsOneWidget);
+  });
+
   testWidgets('360dp 窄屏与长账户名不溢出', (tester) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 3;
@@ -220,11 +229,9 @@ void main() {
     expect(find.text('添加'), findsNothing);
     expect(find.text('合并'), findsNothing);
 
-    await tester.tap(find.text('管理'));
+    await tester.tap(find.byTooltip('管理「零钱」'));
     await tester.pumpAndSettle();
-    expect(find.text('账户管理'), findsOneWidget);
-
-    await tester.tap(find.text('合并'));
+    await tester.tap(find.text('合并到其他账户…'));
     await tester.pumpAndSettle();
     expect(find.text('合并账户'), findsOneWidget);
 
@@ -236,7 +243,10 @@ void main() {
 
     final view = session.view;
     expect(view.accounts, hasLength(1));
-    expect(view.accounts.single.id, 'acct:零钱');
-    expect(view.txns.every((txn) => txn.accountId == 'acct:零钱'), isTrue);
+    expect(view.accounts.single.id, 'acct:招商银行储蓄卡(1234)');
+    expect(
+      view.txns.every((txn) => txn.accountId == 'acct:招商银行储蓄卡(1234)'),
+      isTrue,
+    );
   });
 }

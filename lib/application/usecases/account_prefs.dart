@@ -1,7 +1,7 @@
 import '../../ports/account_prefs.dart';
 
 /// 「暂时忽略」未注册账户：只改本机偏好，不改账本、不影响资产，
-/// 随时可以在账户管理里恢复。
+/// 随时可以在账户页最下面的「已忽略账户」里恢复。
 final class AccountPrefsUseCase {
   const AccountPrefsUseCase({required this.store});
 

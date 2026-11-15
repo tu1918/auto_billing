@@ -355,6 +355,14 @@ final class LedgerView {
       .where((account) => account.countsAsAsset)
       .fold(0, (sum, account) => sum + (balancesCents[account.id] ?? 0));
 
+  /// 已登记的信用卡与花呗欠款合计。正余额（多还了）不算负债。
+  int get liabilitiesCents => accounts
+      .where((account) => account.claimed && account.isLiability)
+      .fold(0, (sum, account) {
+        final balance = balancesCents[account.id] ?? 0;
+        return balance < 0 ? sum - balance : sum;
+      });
+
   /// 还没补回的钱。
   int get borrowedOutstandingCents =>
       borrows.fold(0, (sum, borrow) => sum + borrow.outstandingCents);

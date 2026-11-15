@@ -2,12 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/application/capture/capture_runner.dart';
-import 'package:flowledger/application/capture/watcher_parsers.dart';
 import 'package:flowledger/application/capture/watcher_registry.dart';
 import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/capture_events.dart';
 import 'package:flowledger/core/clock.dart';
-import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/parser/csv_result.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
@@ -165,18 +163,9 @@ void main() {
     expect(find.text('待写入 1 条'), findsOneWidget);
   });
 
-  testWidgets('采集卡显示权限状态，并可以立即采集', (tester) async {
+  testWidgets('采集卡显示权限状态，并可以刷新状态', (tester) async {
     final notify = FakeWatcher(
       source: TxnSource.notify,
-      parser: parseNotifyEvent,
-      events: [
-        CapturedEvent(
-          id: 'e1',
-          kind: CaptureKind.wechatNotify,
-          payload: '微信支付\n支付成功 ¥12.00 收款方: 便利店',
-          occurredAt: t0,
-        ),
-      ],
       watcherStatus: const WatcherStatus(
         source: TxnSource.notify,
         running: true,
@@ -197,11 +186,20 @@ void main() {
     expect(find.text('支付页面记账'), findsOneWidget);
     expect(find.text('去开启'), findsNWidgets(2));
     expect(find.textContaining('1 条待写入'), findsOneWidget);
+    expect(find.text('立即采集'), findsNothing);
+    expect(find.text('刷新状态'), findsOneWidget);
 
-    await tester.tap(find.text('立即采集'));
+    notify.watcherStatus = const WatcherStatus(
+      source: TxnSource.notify,
+      running: true,
+      permissionGranted: true,
+      pending: 2,
+    );
+    await tester.tap(find.text('刷新状态'));
     await tester.pumpAndSettle();
 
-    expect(find.text('已处理 1 条，新增 1 笔流水'), findsOneWidget);
+    expect(find.text('2/3 未开启 · 2 条待写入'), findsOneWidget);
+    expect(find.text('待写入 2 条'), findsOneWidget);
   });
 
   testWidgets('权限入口与诊断导出会调用来源与设备端口', (tester) async {
@@ -307,20 +305,5 @@ void main() {
     expect(find.text('通知自动记账'), findsOneWidget);
     expect(find.text('短信自动记账'), findsOneWidget);
     expect(find.text('支付页面记账'), findsOneWidget);
-  });
-
-  testWidgets('空队列提示没有新的采集记录', (tester) async {
-    final runner = await runnerWith([
-      FakeWatcher(source: TxnSource.notify),
-      FakeWatcher(source: TxnSource.sms),
-    ]);
-
-    await tester.pumpWidget(card(runner));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('立即采集'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('没有新的采集记录'), findsOneWidget);
   });
 }

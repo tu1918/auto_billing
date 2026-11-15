@@ -248,6 +248,36 @@ void main() {
     expect(view.assetsCents, 0);
   });
 
+  test('A-07b 总负债只统计已登记负债账户的欠款', () {
+    final view = derive(
+      evidenceWith(
+        [
+          draft(
+            account: '花呗',
+            amount: 100,
+            direction: Direction.outflow,
+            description: '便利店',
+            at: t0.add(const Duration(days: 1)),
+          ),
+        ],
+        extra: [claim(account: '花呗', type: AccountType.huabei, opening: -1000)],
+      ),
+    );
+
+    expect(view.liabilitiesCents, 1100);
+    expect(view.assetsCents, 0);
+  });
+
+  test('A-07c 负债账户多还的钱不算负债', () {
+    final view = derive(
+      Evidence.empty().apply(
+        claim(account: '信用卡', type: AccountType.creditCard, opening: 500),
+      ),
+    );
+
+    expect(view.liabilitiesCents, 0);
+  });
+
   test('A-08 只有认领、没有流水的账户也会出现在账户列表并计入资产', () {
     final view = derive(
       Evidence.empty().apply(

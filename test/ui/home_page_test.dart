@@ -323,7 +323,8 @@ void main() {
 
     expect(find.text('1 个账户'), findsOneWidget);
     expect(find.text('微信零钱'), findsWidgets);
-    expect(find.text('校准'), findsOneWidget);
+    expect(find.text('我的账户'), findsOneWidget);
+    expect(find.text('校准'), findsNothing);
     expect(find.byIcon(Icons.wechat), findsOneWidget);
   });
 
@@ -712,22 +713,20 @@ void main() {
     expect(find.text('添加账户'), findsOneWidget);
   });
 
-  testWidgets('账户页的「管理」打开统一账户管理', (tester) async {
+  testWidgets('账户页没有管理入口，点账户直接进入详情', (tester) async {
     final session = await sessionWith(sampleOps());
     await pumpHome(tester, session);
 
     await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')));
     await tester.pumpAndSettle();
-    expect(find.text('添加'), findsNothing);
+    expect(find.text('管理'), findsNothing);
     expect(find.text('合并'), findsNothing);
 
-    await tester.tap(find.text('管理'));
+    await tester.tap(find.byType(ListTile).first);
     await tester.pumpAndSettle();
 
-    expect(find.text('账户管理'), findsOneWidget);
-    expect(find.text('1 个账户'), findsOneWidget);
-    expect(find.byTooltip('管理「微信零钱」'), findsOneWidget);
-    expect(find.text('添加账户'), findsOneWidget);
+    expect(find.text('当前余额'), findsOneWidget);
+    expect(find.text('这个账户的流水'), findsOneWidget);
   });
 
   testWidgets('debug 包可以手动重新处理历史流水', (tester) async {

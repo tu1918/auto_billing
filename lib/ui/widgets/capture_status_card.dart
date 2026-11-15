@@ -4,7 +4,7 @@ import '../../application/capture/capture_runner.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../ports/billing_watcher.dart';
 
-/// 采集状态卡：按来源列出权限与待写入数量，并提供立即采集与诊断导出。
+/// 采集状态卡：按来源列出权限与待写入数量，并提供刷新状态与诊断导出。
 /// 默认收起，标题下用「x/y 未开启」或「已开启」概括来源权限。
 final class CaptureStatusCard extends StatefulWidget {
   const CaptureStatusCard({
@@ -42,7 +42,7 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      _poll(announce: false);
+      _poll();
     }
   }
 
@@ -56,25 +56,22 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
     setState(() => _expanded = !_expanded);
   }
 
-  Future<void> _poll({bool announce = true}) async {
+  Future<void> _refreshStatus() async {
     if (_busy) return;
     setState(() => _busy = true);
-    final report = await widget.runner.poll();
+    try {
+      await _refresh();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _poll() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    await widget.runner.poll();
     await _refresh();
-    if (!mounted) return;
-    setState(() => _busy = false);
-    if (!announce) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          report == null
-              ? '采集失败，详情已写入诊断日志'
-              : report.received == 0
-              ? '没有新的采集记录'
-              : '已处理 ${report.received} 条，新增 ${report.drafts} 笔流水',
-        ),
-      ),
-    );
+    if (mounted) setState(() => _busy = false);
   }
 
   Future<void> _exportDiagnostics() async {
@@ -191,21 +188,20 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
                   for (final status
                       in overview?.watchers ?? const <WatcherStatus>[])
                     _sourceRow(status),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      FilledButton.tonalIcon(
-                        onPressed: _busy ? null : _poll,
-                        icon: const Icon(Icons.refresh, size: 18),
-                        label: const Text('立即采集'),
-                      ),
-                      const SizedBox(width: 4),
-                      IconButton(
-                        onPressed: _busy ? null : _refresh,
-                        tooltip: '刷新状态',
-                        icon: const Icon(Icons.sync, size: 18),
-                      ),
-                    ],
+                  const SizedBox(height: 4),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      onPressed: _busy ? null : _refreshStatus,
+                      icon: _busy
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.refresh, size: 18),
+                      label: Text(_busy ? '刷新中…' : '刷新状态'),
+                    ),
                   ),
                 ],
               ),

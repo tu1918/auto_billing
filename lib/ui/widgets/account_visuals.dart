@@ -43,13 +43,11 @@ String accountBalanceText(Account account, int cents) {
   return '¥ ${Money(cents)}';
 }
 
-/// 账户卡片副标题里的状态：校准时间、理财口径与待补回。
+/// 账户卡片副标题里的状态：是否登记、理财口径与待补回。
+/// 校准时间只在账户详情里显示。
 String accountStatusText(Account account, {int pendingCents = 0}) {
   final parts = [
-    if (!account.claimed)
-      '未注册 · 不计入总资产'
-    else
-      '校准于 ${accountDateTimeText(account.openingBalanceAt)}',
+    if (!account.claimed) '未注册',
     if (account.isInvestment) '现金成本口径',
     if (pendingCents > 0)
       '需要补入 ¥ ${Money(pendingCents)}'
@@ -57,13 +55,4 @@ String accountStatusText(Account account, {int pendingCents = 0}) {
       '需要补出 ¥ ${Money(-pendingCents)}',
   ];
   return parts.join(' · ');
-}
-
-String accountDateTimeText(DateTime? date) {
-  if (date == null) return '未知时间';
-  final month = date.month.toString().padLeft(2, '0');
-  final day = date.day.toString().padLeft(2, '0');
-  final hour = date.hour.toString().padLeft(2, '0');
-  final minute = date.minute.toString().padLeft(2, '0');
-  return '${date.year}-$month-$day $hour:$minute';
 }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../core/money.dart';
@@ -46,6 +48,32 @@ class _BalanceDialogState extends State<_BalanceDialog> {
   void dispose() {
     _controller.dispose();
     super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    final money = Money.tryParse(_controller.text);
+    if (money == null) return;
+
+    if (widget.claiming) {
+      Navigator.of(context).pop(money.cents);
+      return;
+    }
+
+    final choice = await showDialog<_CalibrationChoice>(
+      context: context,
+      builder: (_) => const _CalibrationWarningDialog(),
+    );
+    if (!mounted) return;
+
+    switch (choice) {
+      case _CalibrationChoice.reconcile:
+        Navigator.of(context).pop();
+      case _CalibrationChoice.proceed:
+        Navigator.of(context).pop(money.cents);
+      case null:
+        break;
+    }
   }
 
   @override
@@ -106,14 +134,75 @@ class _BalanceDialogState extends State<_BalanceDialog> {
           child: const Text('取消'),
         ),
         FilledButton(
-          onPressed: () {
-            if (!(_formKey.currentState?.validate() ?? false)) return;
-            final money = Money.tryParse(_controller.text);
-            if (money == null) return;
-            Navigator.of(context).pop(money.cents);
-          },
+          onPressed: _submit,
           child: Text(widget.claiming ? '注册' : '保存'),
         ),
+      ],
+    );
+  }
+}
+
+enum _CalibrationChoice { reconcile, proceed }
+
+/// 手动校准前的提醒：账目不平时先对账，改余额前强制停三秒。
+class _CalibrationWarningDialog extends StatefulWidget {
+  const _CalibrationWarningDialog();
+
+  @override
+  State<_CalibrationWarningDialog> createState() =>
+      _CalibrationWarningDialogState();
+}
+
+class _CalibrationWarningDialogState extends State<_CalibrationWarningDialog> {
+  static const _holdSeconds = 3;
+  int _secondsLeft = _holdSeconds;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) return;
+      setState(() {
+        _secondsLeft -= 1;
+        if (_secondsLeft <= 0) timer.cancel();
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  void _reconcile() {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('先核对该账户的流水，确认没有漏记或错记')));
+    Navigator.of(context).pop(_CalibrationChoice.reconcile);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final ready = _secondsLeft <= 0;
+    return AlertDialog(
+      title: const Text('先对账，再改余额'),
+      content: Text(
+        '账目不平时，优先逐笔核对该账户的流水：漏记、错记或重复记账都会让余额对不上。'
+        '不要为了让数字平了就直接改余额；确认流水无误后，再用校准对齐。',
+        style: theme.textTheme.bodyMedium,
+      ),
+      actions: [
+        TextButton(
+          onPressed: ready
+              ? () => Navigator.of(context).pop(_CalibrationChoice.proceed)
+              : null,
+          style: TextButton.styleFrom(foregroundColor: colors.onSurfaceVariant),
+          child: Text(ready ? '仍要更改' : '仍要更改（$_secondsLeft 秒）'),
+        ),
+        FilledButton(onPressed: _reconcile, child: const Text('去对账')),
       ],
     );
   }

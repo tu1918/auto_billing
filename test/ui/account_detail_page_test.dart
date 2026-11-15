@@ -219,7 +219,7 @@ void main() {
     expect(find.text('这个账户还没有流水。'), findsOneWidget);
   });
 
-  testWidgets('在账户视图里可以直接校准余额', (tester) async {
+  testWidgets('校准保存前先提示对账，三秒后才能仍要更改', (tester) async {
     final session = await importedSession();
     final claim = ClaimAccountUseCase(session: session);
     await claim(
@@ -248,7 +248,56 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, '保存'));
     await tester.pumpAndSettle();
 
+    expect(find.text('先对账，再改余额'), findsOneWidget);
+    expect(find.text('去对账'), findsOneWidget);
+    expect(find.text('仍要更改（3 秒）'), findsOneWidget);
+    final weakButton = tester.widget<TextButton>(
+      find.widgetWithText(TextButton, '仍要更改（3 秒）'),
+    );
+    expect(weakButton.onPressed, isNull);
+
+    await tester.pump(const Duration(seconds: 3));
+    expect(find.text('仍要更改'), findsOneWidget);
+
+    await tester.tap(find.text('仍要更改'));
+    await tester.pumpAndSettle();
+
     expect(session.view.balancesCents['acct:零钱'], 15000);
     expect(find.text('¥ 150.00'), findsOneWidget);
+  });
+
+  testWidgets('校准提示里选择去对账不会改余额', (tester) async {
+    final session = await importedSession();
+    final claim = ClaimAccountUseCase(session: session);
+    await claim(
+      accountId: 'acct:零钱',
+      name: '微信零钱',
+      type: AccountType.wechatWallet,
+      openingBalanceCents: 10000,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AccountDetailPage(
+          session: session,
+          claim: claim,
+          accountId: 'acct:零钱',
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('校准余额'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField), '150.00');
+    await tester.tap(find.widgetWithText(FilledButton, '保存'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('去对账'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('先对账，再改余额'), findsNothing);
+    expect(find.text('校准「微信零钱」'), findsNothing);
+    expect(session.view.balancesCents['acct:零钱'], 10000);
+    expect(find.text('先核对该账户的流水，确认没有漏记或错记'), findsOneWidget);
   });
 }
