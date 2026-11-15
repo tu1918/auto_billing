@@ -269,7 +269,8 @@ object PasswordBall {
                 toast("没认出文字")
                 return@callback
             }
-            if (!looksLikePasswordPage(usable)) {
+            val codes = passwordCodes(usable)
+            if (codes.isEmpty()) {
                 recognizing = false
                 toast("没识别到解压密码，请翻到账单消息那一屏再点")
                 return@callback
@@ -284,7 +285,9 @@ object PasswordBall {
             recognizing = false
             completed = true
             render(completed = true)
-            toast("已识别解压码，点击「完成」关闭悬浮球")
+            val preview = codes.take(3).joinToString("、")
+            val suffix = if (codes.size > 3) " 等 ${codes.size} 个" else ""
+            toast("已识别解压码：$preview$suffix，点击「完成」关闭悬浮球")
         }
     }
 
@@ -296,17 +299,21 @@ object PasswordBall {
     }
 
     /** 与 Dart 侧取码口径一致：关键词行或其下一行里出现 4–8 位含数字的码。 */
-    private fun looksLikePasswordPage(lines: List<String>): Boolean {
+    private fun passwordCodes(lines: List<String>): List<String> {
+        val found = mutableListOf<String>()
         for (index in lines.indices) {
             val line = lines[index]
             val previous = if (index == 0) "" else lines[index - 1]
             val qualified = passwordKeywords.any { line.contains(it) } ||
                 passwordKeywords.any { previous.contains(it) }
             if (!qualified) continue
-            val matched = codeToken.findAll(line).any { codeDigit.containsMatchIn(it.value) }
-            if (matched) return true
+            for (match in codeToken.findAll(line)) {
+                val code = match.value
+                if (!codeDigit.containsMatchIn(code)) continue
+                if (!found.contains(code)) found.add(code)
+            }
         }
-        return false
+        return found
     }
 
     private fun render(completed: Boolean) {

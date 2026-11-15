@@ -8,9 +8,9 @@ import '../../ports/account_prefs.dart';
 /// 损坏时按空集合处理。
 final class FileAccountPrefsStore implements AccountPrefsStore {
   FileAccountPrefsStore({required Directory directory})
-      : _file = File(
-          '${directory.path}${Platform.pathSeparator}account_prefs.json',
-        );
+    : _file = File(
+        '${directory.path}${Platform.pathSeparator}account_prefs.json',
+      );
 
   final File _file;
 
@@ -87,8 +87,8 @@ final class MemoryAccountPrefsStore implements AccountPrefsStore {
   MemoryAccountPrefsStore([
     Iterable<String> ignored = const [],
     Map<String, String> appDefaults = const {},
-  ])  : _ignored = {...ignored},
-        _appDefaults = {...appDefaults};
+  ]) : _ignored = {...ignored},
+       _appDefaults = {...appDefaults};
 
   Set<String> _ignored;
   Map<String, String> _appDefaults;

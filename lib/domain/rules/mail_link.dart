@@ -6,8 +6,9 @@ List<Uri> billLinksFromText(String text, {Uri? base}) {
   final normalized = text.replaceAll('&amp;', '&');
   final raw = <String>{};
 
-  for (final match
-      in RegExp(r'''https?://[^\s"'<>\\]+''').allMatches(normalized)) {
+  for (final match in RegExp(
+    r'''https?://[^\s"'<>\\]+''',
+  ).allMatches(normalized)) {
     raw.add(match.group(0)!);
   }
 

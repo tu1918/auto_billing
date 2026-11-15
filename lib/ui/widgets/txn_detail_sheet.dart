@@ -20,11 +20,7 @@ typedef TxnDetailActions = ({
   setTransfer,
   Future<void> Function(String accountId) setAccount,
   Future<void> Function(String counterparty) setCounterparty,
-  Future<void> Function({
-    String? title,
-    int? amountCents,
-    String? description,
-  })
+  Future<void> Function({String? title, int? amountCents, String? description})
   setDetails,
   Future<void> Function() delete,
   void Function()? onChanged,

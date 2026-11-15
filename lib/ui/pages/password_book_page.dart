@@ -36,11 +36,8 @@ class _PasswordBookPageState extends State<PasswordBookPage> {
   Future<void> _edit(BillPassword item) async {
     final code = await showDialog<String>(
       context: context,
-      builder: (_) => _CodeDialog(
-        title: '修改解压码',
-        initial: item.code,
-        withPlatform: false,
-      ),
+      builder: (_) =>
+          _CodeDialog(title: '修改解压码', initial: item.code, withPlatform: false),
     );
     if (code == null || code == item.code) return;
     await _run(
@@ -53,7 +50,9 @@ class _PasswordBookPageState extends State<PasswordBookPage> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('删除这个解压码？'),
-        content: Text('「${item.code}」将从${_platformLabel(item.platform)}的分组里移除。'),
+        content: Text(
+          '「${item.code}」将从${billPasswordPlatformLabel(item.platform)}的分组里移除。',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -73,11 +72,8 @@ class _PasswordBookPageState extends State<PasswordBookPage> {
   Future<void> _add() async {
     final input = await showDialog<_NewCode>(
       context: context,
-      builder: (_) => const _CodeDialog(
-        title: '添加解压码',
-        initial: '',
-        withPlatform: true,
-      ),
+      builder: (_) =>
+          const _CodeDialog(title: '添加解压码', initial: '', withPlatform: true),
     );
     if (input == null) return;
     await _run(() => widget.passwords.add(input.platform, input.code));
@@ -130,7 +126,7 @@ class _PasswordBookPageState extends State<PasswordBookPage> {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(4, 16, 4, 6),
                     child: Text(
-                      _platformLabel(group.platform),
+                      billPasswordPlatformLabel(group.platform),
                       style: theme.textTheme.labelLarge?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
@@ -279,7 +275,7 @@ class _CodeDialogState extends State<_CodeDialog> {
                 for (final platform in BillPasswordPlatform.values)
                   DropdownMenuItem(
                     value: platform,
-                    child: Text(_platformLabel(platform)),
+                    child: Text(billPasswordPlatformLabel(platform)),
                   ),
               ],
               onChanged: (value) {
@@ -305,16 +301,6 @@ class _CodeDialogState extends State<_CodeDialog> {
     );
   }
 }
-
-String _platformLabel(BillPasswordPlatform platform) => switch (platform) {
-  BillPasswordPlatform.alipay => '支付宝',
-  BillPasswordPlatform.wechat => '微信',
-  BillPasswordPlatform.jd => '京东',
-  BillPasswordPlatform.meituan => '美团',
-  BillPasswordPlatform.douyin => '抖音',
-  BillPasswordPlatform.pouch => '小荷包',
-  BillPasswordPlatform.other => '其他',
-};
 
 String _formatTime(DateTime at) {
   String two(int value) => value.toString().padLeft(2, '0');

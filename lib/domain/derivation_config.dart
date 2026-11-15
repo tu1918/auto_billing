@@ -27,13 +27,12 @@ final class DerivationConfig {
     double? autoThreshold,
     double? pendingThreshold,
     Map<String, String>? appDefaultAccounts,
-  }) =>
-      DerivationConfig(
-        mergeWindow: mergeWindow ?? this.mergeWindow,
-        pairWindow: pairWindow ?? this.pairWindow,
-        repayWindow: repayWindow ?? this.repayWindow,
-        autoThreshold: autoThreshold ?? this.autoThreshold,
-        pendingThreshold: pendingThreshold ?? this.pendingThreshold,
-        appDefaultAccounts: appDefaultAccounts ?? this.appDefaultAccounts,
-      );
+  }) => DerivationConfig(
+    mergeWindow: mergeWindow ?? this.mergeWindow,
+    pairWindow: pairWindow ?? this.pairWindow,
+    repayWindow: repayWindow ?? this.repayWindow,
+    autoThreshold: autoThreshold ?? this.autoThreshold,
+    pendingThreshold: pendingThreshold ?? this.pendingThreshold,
+    appDefaultAccounts: appDefaultAccounts ?? this.appDefaultAccounts,
+  );
 }

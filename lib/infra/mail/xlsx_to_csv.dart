@@ -108,9 +108,7 @@ final class XlsxToCsv {
         continue;
       }
       final maxIndex = cells.keys.reduce((a, b) => a > b ? a : b);
-      final fields = [
-        for (var i = 0; i <= maxIndex; i++) cells[i] ?? '',
-      ];
+      final fields = [for (var i = 0; i <= maxIndex; i++) cells[i] ?? ''];
       buffer.writeln(fields.map(_escapeCsv).join(','));
     }
     return buffer.toString();
@@ -158,9 +156,7 @@ final class XlsxToCsv {
 
   static String _formatExcelDate(double serial) {
     final epoch = DateTime(1899, 12, 30);
-    final date = epoch.add(
-      Duration(milliseconds: (serial * 86400000).round()),
-    );
+    final date = epoch.add(Duration(milliseconds: (serial * 86400000).round()));
     String two(int value) => value.toString().padLeft(2, '0');
     return '${date.year}-${two(date.month)}-${two(date.day)} '
         '${two(date.hour)}:${two(date.minute)}:${two(date.second)}';

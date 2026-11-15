@@ -23,10 +23,7 @@ final class MemoryStore implements LedgerStore {
     _ops.addAll(ops);
     _version += ops.length;
     return AppendAccepted(
-      AppendOutcome(
-        version: _version,
-        opIds: ops.map((op) => op.id).toList(),
-      ),
+      AppendOutcome(version: _version, opIds: ops.map((op) => op.id).toList()),
     );
   }
 }

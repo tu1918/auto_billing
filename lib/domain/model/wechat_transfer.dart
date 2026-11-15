@@ -9,10 +9,7 @@ enum WechatTransferEventKind { intent, initiated, confirmed, refunded, expired }
 /// 原支出与退款到账两条流水的关系。退款折叠与详情跳转都从这里来，
 /// 不复用 `TransferGroup`（同账户两条腿会被配对逻辑跳过）。
 final class RefundLink {
-  const RefundLink({
-    required this.originalTxnId,
-    required this.refundTxnId,
-  });
+  const RefundLink({required this.originalTxnId, required this.refundTxnId});
 
   final String originalTxnId;
   final String refundTxnId;

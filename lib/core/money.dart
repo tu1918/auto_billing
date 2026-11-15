@@ -4,8 +4,9 @@ final class Money {
 
   final int cents;
 
-  static final RegExp _pattern =
-      RegExp(r'^(-)?¥?(\d{1,3}(?:,\d{3})*|\d+)(?:\.(\d{1,2}))?$');
+  static final RegExp _pattern = RegExp(
+    r'^(-)?¥?(\d{1,3}(?:,\d{3})*|\d+)(?:\.(\d{1,2}))?$',
+  );
 
   static Money? tryParse(String raw) {
     final match = _pattern.firstMatch(raw.trim());

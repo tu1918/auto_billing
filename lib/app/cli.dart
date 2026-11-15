@@ -8,18 +8,19 @@ import '../domain/rules/reminders.dart';
 import '../infra/store/memory_store.dart';
 import '../infra/text/text_decoder.dart';
 
-const _usage = '用法：\n'
+const _usage =
+    '用法：\n'
     '  ledger import <文件> --source wechat|alipay|pouch|jd|meituan --start yyyy-MM-dd --end yyyy-MM-dd [--first-run] [--diagnostics <文件|->]\n'
     '  ledger summary';
 
 LedgerSession? _session;
 
 LedgerSession get _ledger => _session ??= LedgerSession(
-      store: MemoryStore(),
-      clock: const SystemClock(),
-      idGen: UuidV7IdGen(),
-      deviceId: 'cli',
-    );
+  store: MemoryStore(),
+  clock: const SystemClock(),
+  idGen: UuidV7IdGen(),
+  deviceId: 'cli',
+);
 
 Future<String> runCli(List<String> args) async {
   if (args.isEmpty) return _usage;
@@ -63,17 +64,18 @@ Future<String> _import(List<String> args) async {
   final file = File(path);
   if (!file.existsSync()) return '找不到文件：$path';
 
-  final report = await ImportBillUseCase(
-    session: _ledger,
-    decode: decodeCsvBytes,
-    firstRun: flags['first-run'] == 'true',
-  )(
-    bytes: file.readAsBytesSync(),
-    fileName: file.uri.pathSegments.last,
-    source: source,
-    rangeStart: start,
-    rangeEnd: end,
-  );
+  final report =
+      await ImportBillUseCase(
+        session: _ledger,
+        decode: decodeCsvBytes,
+        firstRun: flags['first-run'] == 'true',
+      )(
+        bytes: file.readAsBytesSync(),
+        fileName: file.uri.pathSegments.last,
+        source: source,
+        rangeStart: start,
+        rangeEnd: end,
+      );
 
   final lines = <String>[
     '批次 ${report.batchId}',
@@ -125,12 +127,13 @@ String _summary() {
 
   final reminders = borrowReminders(view.borrows, _ledger.now);
   final openBorrows = view.borrows.where((borrow) => !borrow.isSettled).length;
-  final overdue =
-      reminders.where((item) => item.kind == BorrowReminderKind.overdue).length;
+  final overdue = reminders
+      .where((item) => item.kind == BorrowReminderKind.overdue)
+      .length;
   final borrowNote = openBorrows == 0
       ? ''
       : '｜待补回 ${Money(view.borrowedOutstandingCents)}'
-          '（$openBorrows 笔，逾期 $overdue 笔）';
+            '（$openBorrows 笔，逾期 $overdue 笔）';
 
   final lines = <String>[
     '$label｜支出 ${Money(view.expenseCents(month))}｜收入 ${Money(view.incomeCents(month))}'
@@ -148,20 +151,24 @@ String _summary() {
       BorrowReminderKind.dueSoon => '还有 ${reminder.days} 天到期',
     };
     final amount = Money(reminder.outstandingCents);
-    lines.add(to == null
-        ? '提醒：$from 需补回 $amount，$when'
-        : '提醒：$to 需归还 $from $amount，$when');
+    lines.add(
+      to == null
+          ? '提醒：$from 需补回 $amount，$when'
+          : '提醒：$to 需归还 $from $amount，$when',
+    );
   }
 
   final positions = view.borrowPositionsCents;
   if (positions.isNotEmpty) {
-    final parts = positions.entries.map((entry) {
-      final name = entry.key.replaceFirst('acct:', '');
-      final amount = entry.value > 0
-          ? '+${Money(entry.value)}'
-          : Money(entry.value);
-      return '$name $amount';
-    }).join('｜');
+    final parts = positions.entries
+        .map((entry) {
+          final name = entry.key.replaceFirst('acct:', '');
+          final amount = entry.value > 0
+              ? '+${Money(entry.value)}'
+              : Money(entry.value);
+          return '$name $amount';
+        })
+        .join('｜');
     lines.add('待补回：$parts');
   }
 

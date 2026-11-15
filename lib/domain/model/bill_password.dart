@@ -4,6 +4,17 @@
 /// （同码去重、超出上限淘汰最旧的），以及「用过的码 ↔ 压缩包」的绑定。
 enum BillPasswordPlatform { alipay, wechat, jd, meituan, douyin, pouch, other }
 
+String billPasswordPlatformLabel(BillPasswordPlatform platform) =>
+    switch (platform) {
+      BillPasswordPlatform.alipay => '支付宝',
+      BillPasswordPlatform.wechat => '微信',
+      BillPasswordPlatform.jd => '京东',
+      BillPasswordPlatform.meituan => '美团',
+      BillPasswordPlatform.douyin => '抖音',
+      BillPasswordPlatform.pouch => '小荷包',
+      BillPasswordPlatform.other => '其他',
+    };
+
 final class BillPassword {
   const BillPassword({
     required this.code,
@@ -155,14 +166,16 @@ final class BillPasswordBook {
     final merged = BillPassword(
       platform: platform,
       code: code,
-      capturedAt: target != null && target.capturedAt.isAfter(existing.capturedAt)
+      capturedAt:
+          target != null && target.capturedAt.isAfter(existing.capturedAt)
           ? target.capturedAt
           : existing.capturedAt,
       requestedAt: target?.requestedAt ?? existing.requestedAt,
     );
     final next = [
       for (final item in passwords)
-        if (item.platform != platform || (item.code != from && item.code != code))
+        if (item.platform != platform ||
+            (item.code != from && item.code != code))
           item,
       merged,
     ];
@@ -216,7 +229,10 @@ final class BillPasswordBook {
       for (final entry in rawBindings.entries) {
         final key = entry.key;
         final value = entry.value;
-        if (key is String && key.isNotEmpty && value is String && value.isNotEmpty) {
+        if (key is String &&
+            key.isNotEmpty &&
+            value is String &&
+            value.isNotEmpty) {
           bindings[key] = value;
         }
       }

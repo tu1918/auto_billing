@@ -42,8 +42,8 @@ String sourcesLabel(Set<TxnSource> sources) {
   ].join('+');
 }
 
-List<TxnSource> _orderedSources(Set<TxnSource> sources) => sources.toList()
-  ..sort((a, b) {
-    final byRank = sourceDisplayRank(b).compareTo(sourceDisplayRank(a));
-    return byRank != 0 ? byRank : a.index.compareTo(b.index);
-  });
+List<TxnSource> _orderedSources(Set<TxnSource> sources) =>
+    sources.toList()..sort((a, b) {
+      final byRank = sourceDisplayRank(b).compareTo(sourceDisplayRank(a));
+      return byRank != 0 ? byRank : a.index.compareTo(b.index);
+    });

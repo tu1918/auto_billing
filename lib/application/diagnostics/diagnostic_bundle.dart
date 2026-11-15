@@ -58,27 +58,26 @@ final class DiagnosticBundle {
   final int samplesOmitted;
 
   Map<String, Object?> toJson() => {
-        'format': format,
-        'generatedAt': generatedAt.toIso8601String(),
-        'batchId': batchId,
-        'source': source,
-        'parserVersion': parserVersion,
-        'fileName': fileName,
-        'fileSha256': fileSha256,
-        'fileBytes': fileBytes,
-        'rows': rows,
-        'badRows': badRows,
-        'rejected': rejected,
-        'rejectionReason': rejectionReason,
-        'formatUnverified': formatUnverified,
-        'missingColumns': missingColumns,
-        'seenColumns': seenColumns,
-        'samples': samples.map((sample) => sample.toJson()).toList(),
-        'samplesOmitted': samplesOmitted,
-      };
+    'format': format,
+    'generatedAt': generatedAt.toIso8601String(),
+    'batchId': batchId,
+    'source': source,
+    'parserVersion': parserVersion,
+    'fileName': fileName,
+    'fileSha256': fileSha256,
+    'fileBytes': fileBytes,
+    'rows': rows,
+    'badRows': badRows,
+    'rejected': rejected,
+    'rejectionReason': rejectionReason,
+    'formatUnverified': formatUnverified,
+    'missingColumns': missingColumns,
+    'seenColumns': seenColumns,
+    'samples': samples.map((sample) => sample.toJson()).toList(),
+    'samplesOmitted': samplesOmitted,
+  };
 
-  String toPrettyJson() =>
-      const JsonEncoder.withIndent('  ').convert(toJson());
+  String toPrettyJson() => const JsonEncoder.withIndent('  ').convert(toJson());
 }
 
 /// 只为「有行没进来」生成诊断包；干净导入返回 null。

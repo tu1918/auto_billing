@@ -30,6 +30,19 @@ final class BillParseResult {
   int get merged => bill?.merged ?? 0;
 }
 
+/// 自动解压成功的一份账单，通知里用它说清楚导入了哪个包。
+final class BillAutoUnpackItem {
+  const BillAutoUnpackItem({
+    required this.fileName,
+    required this.newTxns,
+    required this.merged,
+  });
+
+  final String fileName;
+  final int newTxns;
+  final int merged;
+}
+
 /// 识别到解压码后，在对应应用桶里自动试解的结果。
 final class BillAutoUnpackReport {
   const BillAutoUnpackReport({
@@ -38,6 +51,7 @@ final class BillAutoUnpackReport {
     this.failed = 0,
     this.newTxns = 0,
     this.merged = 0,
+    this.imported = const [],
   });
 
   /// 尝试过的待解析压缩包数。
@@ -46,6 +60,18 @@ final class BillAutoUnpackReport {
   final int failed;
   final int newTxns;
   final int merged;
+
+  /// 成功导入的压缩包与每包的流水数。
+  final List<BillAutoUnpackItem> imported;
+}
+
+/// 新码回头匹配旧归档的结果。
+final class BillArchiveRecoveryReport {
+  const BillArchiveRecoveryReport({this.files = const []});
+
+  final List<String> files;
+
+  int get recovered => files.length;
 }
 
 /// 「获取账单」只负责把邮件附件收进本机收件箱，不解析；
@@ -332,6 +358,7 @@ final class ImportFromMailboxUseCase {
     var failed = 0;
     var newTxns = 0;
     var merged = 0;
+    final imported = <BillAutoUnpackItem>[];
 
     for (final bill in await inbox.list()) {
       if (bill.state == BillInboxState.parsed) continue;
@@ -346,6 +373,13 @@ final class ImportFromMailboxUseCase {
           parsed++;
           newTxns += result.newTxns;
           merged += result.merged;
+          imported.add(
+            BillAutoUnpackItem(
+              fileName: bill.fileName,
+              newTxns: result.newTxns,
+              merged: result.merged,
+            ),
+          );
           done = true;
           break;
         }
@@ -364,6 +398,7 @@ final class ImportFromMailboxUseCase {
       failed: failed,
       newTxns: newTxns,
       merged: merged,
+      imported: List.unmodifiable(imported),
     );
   }
 
@@ -386,19 +421,19 @@ final class ImportFromMailboxUseCase {
   }
 
   /// 用新识别到的码回头匹配已解析、但当时没记下密码的归档。
-  Future<int> recoverArchivedPasswords({
+  Future<BillArchiveRecoveryReport> recoverArchivedPasswords({
     required BillPasswordPlatform platform,
     required Iterable<String> codes,
   }) async {
     final archive = this.archive;
-    if (archive == null) return 0;
+    if (archive == null) return const BillArchiveRecoveryReport();
     final usable = [
       for (final code in codes)
         if (code.trim().isNotEmpty) code.trim(),
     ];
-    if (usable.isEmpty) return 0;
+    if (usable.isEmpty) return const BillArchiveRecoveryReport();
 
-    var recovered = 0;
+    final recoveredFiles = <String>[];
     for (final entry in archive.entries) {
       // 已有码的记录不再重复解压；只有当时没记下密码的才值得试。
       if (entry.password != null) continue;
@@ -419,7 +454,7 @@ final class ImportFromMailboxUseCase {
           if (bill != null) {
             await passwords?.bind(archiveKey: _archiveKeyOf(bill), code: code);
           }
-          recovered++;
+          recoveredFiles.add(entry.fileName);
           break;
         } on UnpackFailure {
           // 换下一个码；包本身坏了会一直失败，保持「未记录」。
@@ -428,19 +463,20 @@ final class ImportFromMailboxUseCase {
         }
       }
     }
-    return recovered;
+    return BillArchiveRecoveryReport(files: List.unmodifiable(recoveredFiles));
   }
 
   /// 启动时用各平台桶里已有的码补匹配一次旧归档。
-  Future<int> recoverAllArchivedPasswords() async {
-    var recovered = 0;
+  Future<BillArchiveRecoveryReport> recoverAllArchivedPasswords() async {
+    final files = <String>[];
     for (final platform in BillPasswordPlatform.values) {
-      recovered += await recoverArchivedPasswords(
+      final report = await recoverArchivedPasswords(
         platform: platform,
         codes: passwords?.candidatesFor(platform) ?? const [],
       );
+      files.addAll(report.files);
     }
-    return recovered;
+    return BillArchiveRecoveryReport(files: List.unmodifiable(files));
   }
 
   Future<String?> _recoverPassword(InboxBill bill) async {

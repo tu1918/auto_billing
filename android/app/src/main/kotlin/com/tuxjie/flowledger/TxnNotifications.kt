@@ -23,9 +23,11 @@ object TxnNotifications {
     private const val CHANNEL_ID = "new_txns"
     private const val TRANSFER_CHANNEL_ID = "wechat_transfer"
     private const val ACCOUNT_CHANNEL_ID = "account_confirm"
+    private const val PASSWORD_CHANNEL_ID = "bill_password"
     private const val NOTIFICATION_ID = 2001
     private const val TRANSFER_NOTIFICATION_ID = 2002
     private const val ACCOUNT_NOTIFICATION_ID = 2003
+    private const val PASSWORD_NOTIFICATION_ID = 2004
 
     /** 通知点开时要打开的流水 id。 */
     const val EXTRA_OPEN_TXN = "flowledger.open_txn_id"
@@ -158,6 +160,49 @@ object TxnNotifications {
             .build()
         return try {
             NotificationManagerCompat.from(context).notify(TRANSFER_NOTIFICATION_ID, notification)
+            true
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
+    /**
+     * 解压码识别结果：识别到哪几个码、自动导入了哪个包、匹配了哪个历史包。
+     * 正文可能包含解压码，锁屏按 PRIVATE 隐藏；完整内容用 BigTextStyle 展开。
+     */
+    fun notifyBillPassword(context: Context, title: String, body: String): Boolean {
+        if (!granted(context)) return false
+        ensureChannel(
+            context,
+            PASSWORD_CHANNEL_ID,
+            "解压码通知",
+            "识别到解压码与自动导入结果时提醒",
+        )
+
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val pending = PendingIntent.getActivity(
+            context,
+            0,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notification = NotificationCompat.Builder(context, PASSWORD_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_ledger)
+            .setContentTitle(title)
+            .setContentText(body.substringBefore('\n'))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setContentIntent(pending)
+            .setAutoCancel(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .build()
+        return try {
+            NotificationManagerCompat.from(context)
+                .notify(PASSWORD_NOTIFICATION_ID, notification)
             true
         } catch (_: SecurityException) {
             false

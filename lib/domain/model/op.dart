@@ -947,6 +947,7 @@ final class WechatTransferIgnored extends Op {
         sourceRawId: json['sourceRawId']! as String,
       );
 }
+
 /// 用户判定这几条流水不是同一次支付：不再自动把它们配成路径。
 final class PathRejected extends Op {
   const PathRejected({

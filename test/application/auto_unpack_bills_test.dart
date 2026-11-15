@@ -336,13 +336,12 @@ void main() {
     );
     final importer = useCaseFor(session, inbox, passwords, archive);
 
-    expect(
-      await importer.recoverArchivedPasswords(
-        platform: BillPasswordPlatform.alipay,
-        codes: ['000000', '123456'],
-      ),
-      1,
+    final recovery = await importer.recoverArchivedPasswords(
+      platform: BillPasswordPlatform.alipay,
+      codes: ['000000', '123456'],
     );
+    expect(recovery.recovered, 1);
+    expect(recovery.files, ['支付宝交易明细(20261010-20261110).zip']);
     expect(archive.entries.single.password, '123456');
     expect(
       passwords.book.boundCode(
@@ -351,13 +350,12 @@ void main() {
       '123456',
     );
     // 已经补过的记录不再重复试。
-    expect(
-      await importer.recoverArchivedPasswords(
-        platform: BillPasswordPlatform.alipay,
-        codes: ['123456'],
-      ),
-      0,
+    final again = await importer.recoverArchivedPasswords(
+      platform: BillPasswordPlatform.alipay,
+      codes: ['123456'],
     );
+    expect(again.recovered, 0);
+    expect(again.files, isEmpty);
   });
 
   test('已经有码的归档不再拿新码重试', () async {
@@ -397,13 +395,12 @@ void main() {
       archive: archive,
     );
 
-    expect(
-      await importer.recoverArchivedPasswords(
-        platform: BillPasswordPlatform.alipay,
-        codes: ['123456'],
-      ),
-      0,
+    final recovery = await importer.recoverArchivedPasswords(
+      platform: BillPasswordPlatform.alipay,
+      codes: ['123456'],
     );
+    expect(recovery.recovered, 0);
+    expect(recovery.files, isEmpty);
     expect(unpacker.attempts, isEmpty);
     expect(archive.entries.single.password, 'oldcode');
   });

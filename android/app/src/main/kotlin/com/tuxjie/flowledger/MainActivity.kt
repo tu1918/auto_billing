@@ -197,6 +197,13 @@ class MainActivity : FlutterActivity() {
                         val body = call.argument<String>("body") ?: ""
                         result.success(TxnNotifications.notifyTransfer(this, title, body))
                     }
+                    "notifyBillPassword" -> {
+                        val title = call.argument<String>("title") ?: "解压码已识别"
+                        val body = call.argument<String>("body") ?: ""
+                        result.success(
+                            TxnNotifications.notifyBillPassword(this, title, body),
+                        )
+                    }
                     "pendingTxn" -> {
                         // 冷启动时通知带来的流水 id；取一次就清空，避免重复打开。
                         result.success(pendingOpenTxnId)

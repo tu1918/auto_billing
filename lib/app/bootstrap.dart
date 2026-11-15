@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
@@ -9,6 +10,7 @@ import '../application/capture/watcher_registry.dart';
 import '../application/session/ledger_session.dart';
 import '../application/usecases/account_prefs.dart';
 import '../application/usecases/bill_archive.dart';
+import '../application/usecases/bill_password_feedback.dart';
 import '../application/usecases/bill_passwords.dart';
 import '../application/usecases/add_txn.dart';
 import '../application/usecases/capture_events.dart';
@@ -43,7 +45,9 @@ import '../infra/diag/file_diagnostics.dart';
 import '../infra/mail/file_bill_inbox.dart';
 import '../infra/mail/imap_mailbox_source.dart';
 import '../infra/mail/zip_bill_unpacker.dart';
+import '../infra/notify/android_bill_password_notifier.dart';
 import '../infra/notify/android_txn_notifier.dart';
+import '../infra/notify/unsupported_bill_password_notifier.dart';
 import '../infra/notify/unsupported_txn_notifier.dart';
 import '../infra/parser/page_extension_store.dart';
 import '../infra/secure/flutter_secure_store.dart';
@@ -53,6 +57,7 @@ import '../infra/store/file_bill_password_store.dart';
 import '../infra/store/file_store.dart';
 import '../infra/store/file_ui_prefs_store.dart';
 import '../infra/text/text_decoder.dart';
+import '../ports/bill_password_notifier.dart';
 import '../ports/billing_watcher.dart';
 import '../ports/device_bridge.dart';
 import '../ports/diagnostics.dart';
@@ -229,13 +234,13 @@ Future<BootData> bootstrap() async {
     // 回填出的旧归档当时没记密码；用桶里已有的码补匹配一次，之后靠新码触发。
     try {
       if (uiPrefs.billArchiveRecoveryVersion < 1) {
-        final recovered = await mailImport.recoverAllArchivedPasswords();
+        final report = await mailImport.recoverAllArchivedPasswords();
         await uiPrefs.setBillArchiveRecoveryVersion(1);
-        if (recovered > 0) {
+        if (report.recovered > 0) {
           diagnostics.log(
             LogLevel.info,
             'mail.bill_archive_password_recovered',
-            {'count': recovered},
+            {'count': report.recovered},
           );
         }
       }
@@ -276,6 +281,10 @@ Future<BootData> bootstrap() async {
     final TxnNotifier notifier = Platform.isAndroid
         ? AndroidTxnNotifier()
         : const UnsupportedTxnNotifier();
+    final BillPasswordNotifier passwordNotifier = Platform.isAndroid
+        ? const AndroidBillPasswordNotifier()
+        : const UnsupportedBillPasswordNotifier();
+    final passwordFeedback = BillPasswordFeedback(notifier: passwordNotifier);
     final captureSignals = Platform.isAndroid
         ? AndroidCaptureSignals()
         : const UnsupportedCaptureSignals();
@@ -287,27 +296,64 @@ Future<BootData> bootstrap() async {
         diagnostics: diagnostics,
         passwords: billPasswords,
         onNewPasswords: (platform, codes) async {
-          // 关闭自动解压时只把码留在桶里，等用户回导入页手动解析。
-          if (!uiPrefs.autoUnpackBills) return;
-          final report = await mailImport.unpackPending(
-            platform: platform,
-            codes: codes,
-          );
-          diagnostics.log(LogLevel.info, 'capture.bill_auto_unpack', {
-            'platform': platform.name,
-            'attempted': report.attempted,
-            'parsed': report.parsed,
-            'failed': report.failed,
-            'newTxns': report.newTxns,
-          });
-          final recovered = await mailImport.recoverArchivedPasswords(
-            platform: platform,
-            codes: codes,
-          );
-          diagnostics.log(LogLevel.info, 'capture.bill_archive_password', {
-            'platform': platform.name,
-            'count': recovered,
-          });
+          final autoUnpack = uiPrefs.autoUnpackBills;
+          BillAutoUnpackReport? unpack;
+          BillArchiveRecoveryReport? matched;
+          if (autoUnpack) {
+            try {
+              unpack = await mailImport.unpackPending(
+                platform: platform,
+                codes: codes,
+              );
+              diagnostics.log(LogLevel.info, 'capture.bill_auto_unpack', {
+                'platform': platform.name,
+                'attempted': unpack.attempted,
+                'parsed': unpack.parsed,
+                'failed': unpack.failed,
+                'newTxns': unpack.newTxns,
+              });
+              matched = await mailImport.recoverArchivedPasswords(
+                platform: platform,
+                codes: codes,
+              );
+              diagnostics.log(LogLevel.info, 'capture.bill_archive_password', {
+                'platform': platform.name,
+                'count': matched.recovered,
+              });
+            } catch (error, stack) {
+              diagnostics.log(
+                LogLevel.error,
+                'capture.bill_password_unpack_failed',
+                {
+                  'platform': platform.name,
+                  'error': '$error',
+                  'stack': '$stack',
+                },
+              );
+            }
+          }
+          // 通知异步发：不阻塞采集，失败只记日志；iOS 换实现不影响这里。
+          unawaited(() async {
+            try {
+              await passwordFeedback.notify(
+                platform: platform,
+                codes: codes,
+                unpack: unpack,
+                matched: matched,
+                autoUnpack: autoUnpack,
+              );
+            } catch (error, stack) {
+              diagnostics.log(
+                LogLevel.error,
+                'capture.bill_password_notify_failed',
+                {
+                  'platform': platform.name,
+                  'error': '$error',
+                  'stack': '$stack',
+                },
+              );
+            }
+          }());
         },
       ),
       diagnostics: diagnostics,

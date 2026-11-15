@@ -2,11 +2,7 @@ import '../model/ledger_view.dart';
 import '../model/op.dart';
 
 /// 一条对账用的银行存款余额快照，以及同刻的推算余额。
-typedef SmsBalanceCheck = ({
-  int smsCents,
-  int derivedCents,
-  DateTime at,
-});
+typedef SmsBalanceCheck = ({int smsCents, int derivedCents, DateTime at});
 
 /// 只报两种能判定的缺口：银行余额对不上，以及账单覆盖区间里整天没有流水。
 List<Gap> detectGaps({

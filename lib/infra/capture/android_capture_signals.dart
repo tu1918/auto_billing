@@ -16,8 +16,7 @@ final class AndroidCaptureSignals implements CaptureSignals {
   final EventChannel _channel;
 
   @override
-  Stream<String> get pending =>
-      _channel.receiveBroadcastStream().map(_queueOf);
+  Stream<String> get pending => _channel.receiveBroadcastStream().map(_queueOf);
 
   String _queueOf(Object? event) {
     if (event is Map) {

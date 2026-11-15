@@ -46,6 +46,7 @@ final class FakeNotifier implements TxnNotifier {
     required String title,
     required String body,
   }) async => true;
+
 }
 
 Future<void> pumpCard(

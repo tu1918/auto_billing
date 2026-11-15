@@ -20,9 +20,7 @@ String extractPdfTableText(List<int> bytes) {
     final headerAt = rows.indexWhere(_isTableHeader);
     if (headerAt < 0) continue;
 
-    final anchors = [
-      for (final run in rows[headerAt]) run.x,
-    ]..sort();
+    final anchors = [for (final run in rows[headerAt]) run.x]..sort();
 
     for (var i = headerAt; i < rows.length; i++) {
       lines.add(_rowText(rows[i], anchors));
@@ -262,9 +260,8 @@ String? _dictValue(String body, String key) {
 int? _refAfter(String body, String key) {
   final at = body.indexOf(key);
   if (at < 0) return null;
-  final match = RegExp(r'(\d+)\s+\d+\s+R').firstMatch(
-    body.substring(at + key.length),
-  );
+  final match = RegExp(r'(\d+)\s+\d+\s+R')
+      .firstMatch(body.substring(at + key.length));
   return match == null ? null : int.parse(match.group(1)!);
 }
 
@@ -278,7 +275,12 @@ List<int> _refsInArray(String body, String key) {
 }
 
 bool _isSpace(int byte) =>
-    byte == 0x00 || byte == 0x09 || byte == 0x0A || byte == 0x0C || byte == 0x0D || byte == 0x20;
+    byte == 0x00 ||
+    byte == 0x09 ||
+    byte == 0x0A ||
+    byte == 0x0C ||
+    byte == 0x0D ||
+    byte == 0x20;
 
 bool _isDelimiter(int byte) =>
     byte == 0x28 ||
@@ -453,7 +455,10 @@ final class _ContentReader {
         return _name();
     }
 
-    if (byte == 0x2B || byte == 0x2D || byte == 0x2E || (byte >= 0x30 && byte <= 0x39)) {
+    if (byte == 0x2B ||
+        byte == 0x2D ||
+        byte == 0x2E ||
+        (byte >= 0x30 && byte <= 0x39)) {
       return _numberToken();
     }
     final token = _operatorToken();
