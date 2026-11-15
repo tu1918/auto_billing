@@ -5,7 +5,7 @@ import '../../domain/model/ledger_view.dart';
 import '../../ports/billing_watcher.dart';
 
 /// 采集状态卡：按来源列出权限与待写入数量，并提供立即采集与诊断导出。
-/// 还有来源没权限时默认展开；所有来源都开启后自动收成一行。
+/// 默认收起，标题下用「x/y 未开启」或「已开启」概括来源权限。
 final class CaptureStatusCard extends StatefulWidget {
   const CaptureStatusCard({
     super.key,
@@ -24,9 +24,7 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
     with WidgetsBindingObserver {
   CaptureOverview? _status;
   bool _busy = false;
-  bool _expanded = false;
-  bool _autoExpanded = false;
-  bool _touched = false;
+  late bool _expanded = widget.startExpanded;
 
   @override
   void initState() {
@@ -51,28 +49,11 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
   Future<void> _refresh() async {
     final status = await widget.runner.status();
     if (!mounted) return;
-    setState(() {
-      _status = status;
-      final allGranted = status.watchers.every(
-        (item) => item.permissionGranted,
-      );
-      if (!_autoExpanded) {
-        _autoExpanded = true;
-        _expanded = widget.startExpanded || !allGranted;
-      } else if (!widget.startExpanded &&
-          allGranted &&
-          _expanded &&
-          !_touched) {
-        _expanded = false;
-      }
-    });
+    setState(() => _status = status);
   }
 
   void _toggle() {
-    setState(() {
-      _touched = true;
-      _expanded = !_expanded;
-    });
+    setState(() => _expanded = !_expanded);
   }
 
   Future<void> _poll({bool announce = true}) async {
@@ -165,7 +146,7 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
                           _summary(overview),
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: overview != null && !allGranted
-                                ? colors.error
+                                ? colors.tertiary
                                 : null,
                           ),
                         ),
@@ -279,10 +260,14 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
 
   String _summary(CaptureOverview? overview) {
     if (overview == null) return '正在读取采集状态';
-    final running = overview.watchers.where((item) => item.running).length;
+    final total = overview.watchers.length;
+    final granted = overview.watchers
+        .where((item) => item.permissionGranted)
+        .length;
     final pending = overview.pending;
-    return '$running/${overview.watchers.length} 已开启'
-        '${pending > 0 ? ' · $pending 条待写入' : ''}';
+    final pendingText = pending > 0 ? ' · $pending 条待写入' : '';
+    if (total > 0 && granted == total) return '已开启$pendingText';
+    return '${total - granted}/$total 未开启$pendingText';
   }
 }
 

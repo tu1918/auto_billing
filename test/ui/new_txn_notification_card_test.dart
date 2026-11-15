@@ -59,8 +59,11 @@ void main() {
 
     expect(find.text('新流水提醒'), findsOneWidget);
     expect(find.text('未开启'), findsOneWidget);
-    expect(find.text('开启通知'), findsOneWidget);
+    expect(find.text('开启通知'), findsNothing);
 
+    await tester.tap(find.text('新流水提醒'));
+    await tester.pumpAndSettle();
+    expect(find.text('开启通知'), findsOneWidget);
     await tester.tap(find.text('开启通知'));
     await tester.pumpAndSettle();
 
@@ -72,6 +75,8 @@ void main() {
   testWidgets('开启失败时提示到系统设置里打开', (tester) async {
     final notifier = FakeNotifier(NotifyState.denied)..grantOnRequest = false;
     await pumpCard(tester, notifier);
+    await tester.tap(find.text('新流水提醒'));
+    await tester.pumpAndSettle();
 
     await tester.tap(find.text('开启通知'));
     await tester.pumpAndSettle();
@@ -85,6 +90,8 @@ void main() {
     await pumpCard(tester, notifier);
 
     expect(find.text('已开启'), findsOneWidget);
+    await tester.tap(find.text('新流水提醒'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('系统设置'));
     await tester.pumpAndSettle();
 

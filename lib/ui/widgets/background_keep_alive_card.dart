@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../../ports/device_bridge.dart';
 
 /// 保活提示卡：无障碍与电池优化可直接读状态，自启动与最近任务锁定只能手动确认。
-/// 无障碍或电池优化没就绪时默认展开；用户从系统设置返回时重新读取状态。
+/// 默认收起，标题下用「x/4 未开启」或「已开启」概括四项状态。
 final class BackgroundKeepAliveCard extends StatefulWidget {
   const BackgroundKeepAliveCard({
     super.key,
@@ -24,9 +24,7 @@ class _BackgroundKeepAliveCardState extends State<BackgroundKeepAliveCard>
   DeviceHealthStatus? _health;
   bool _failed = false;
   bool _busy = false;
-  bool _expanded = false;
-  bool _autoExpanded = false;
-  bool _touched = false;
+  late bool _expanded = widget.startExpanded;
 
   @override
   void initState() {
@@ -60,16 +58,6 @@ class _BackgroundKeepAliveCardState extends State<BackgroundKeepAliveCard>
     setState(() {
       _health = health;
       _failed = failed;
-      final ready =
-          health != null &&
-          health.accessibilityEnabled &&
-          health.batteryOptimizationIgnored;
-      if (!_autoExpanded) {
-        _autoExpanded = true;
-        _expanded = widget.startExpanded || !ready;
-      } else if (!widget.startExpanded && ready && _expanded && !_touched) {
-        _expanded = false;
-      }
     });
   }
 
@@ -101,17 +89,13 @@ class _BackgroundKeepAliveCardState extends State<BackgroundKeepAliveCard>
     final batteryOn = health?.batteryOptimizationIgnored ?? false;
     final autoStartAt = health?.autoStartConfirmedAt;
     final recentTaskAt = health?.recentTaskLockedConfirmedAt;
+    final allReady = _doneCount == 4;
 
     return Card(
       child: Column(
         children: [
           InkWell(
-            onTap: () {
-              setState(() {
-                _touched = true;
-                _expanded = !_expanded;
-              });
-            },
+            onTap: () => setState(() => _expanded = !_expanded),
             borderRadius: BorderRadius.circular(12),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
@@ -129,7 +113,14 @@ class _BackgroundKeepAliveCardState extends State<BackgroundKeepAliveCard>
                       children: [
                         Text('保持自动记账运行', style: theme.textTheme.titleSmall),
                         const SizedBox(height: 2),
-                        Text(_summary, style: theme.textTheme.bodySmall),
+                        Text(
+                          _summary,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: health != null && !allReady
+                                ? colors.tertiary
+                                : null,
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -246,17 +237,24 @@ class _BackgroundKeepAliveCardState extends State<BackgroundKeepAliveCard>
     );
   }
 
-  String get _summary {
-    if (_failed) return '无法读取系统状态，请手动检查';
+  int get _doneCount {
     final health = _health;
-    if (health == null) return '正在读取系统状态';
-    final done = [
+    if (health == null) return 0;
+    return [
       health.accessibilityEnabled,
       health.batteryOptimizationIgnored,
       health.autoStartConfirmedAt != null,
       health.recentTaskLockedConfirmedAt != null,
     ].where((item) => item).length;
-    return '$done/4 项已就绪';
+  }
+
+  String get _summary {
+    if (_failed) return '无法读取系统状态，请手动检查';
+    final health = _health;
+    if (health == null) return '正在读取系统状态';
+    final done = _doneCount;
+    if (done == 4) return '已开启';
+    return '${4 - done}/4 未开启';
   }
 
   String _flagText(bool value, {required String on, required String off}) {

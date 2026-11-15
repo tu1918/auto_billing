@@ -55,7 +55,7 @@ final class SettingsPage extends StatelessWidget {
         children: [
           const _SectionHeader('自动记账'),
           if (capture != null)
-            CaptureStatusCard(runner: capture!, startExpanded: true)
+            CaptureStatusCard(runner: capture!)
           else
             const Card(
               child: Padding(
@@ -68,7 +68,7 @@ final class SettingsPage extends StatelessWidget {
             NewTxnNotificationCard(notifier: notifier!),
           ],
           const SizedBox(height: 12),
-          BackgroundKeepAliveCard(bridge: device, startExpanded: true),
+          BackgroundKeepAliveCard(bridge: device),
           if (session != null && accountPrefs != null) ...[
             const SizedBox(height: 12),
             AppDefaultsCard(

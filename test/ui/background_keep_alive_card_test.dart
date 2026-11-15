@@ -21,7 +21,7 @@ void main() {
         batteryOptimizationIgnored: false,
       ),
     );
-    await tester.pumpWidget(card(bridge));
+    await tester.pumpWidget(card(bridge, startExpanded: true));
     await tester.pumpAndSettle();
 
     expect(find.text('保持自动记账运行'), findsOneWidget);
@@ -75,7 +75,7 @@ void main() {
     expect(bridge.confirmRecentTaskCount, 1);
   });
 
-  testWidgets('无障碍与电池优化都就绪时默认收起', (tester) async {
+  testWidgets('默认收起并显示未开启数量', (tester) async {
     final bridge = FakeDeviceBridge(
       healthValue: const DeviceHealthStatus(
         accessibilityEnabled: true,
@@ -86,6 +86,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('无障碍服务'), findsNothing);
+    expect(find.text('2/4 未开启'), findsOneWidget);
 
     await tester.tap(find.text('保持自动记账运行'));
     await tester.pumpAndSettle();
@@ -99,7 +100,7 @@ void main() {
       healthError: PlatformException(code: 'health_failed'),
       openError: PlatformException(code: 'no_settings'),
     );
-    await tester.pumpWidget(card(bridge));
+    await tester.pumpWidget(card(bridge, startExpanded: true));
     await tester.pumpAndSettle();
 
     expect(find.text('未能读取'), findsNWidgets(2));

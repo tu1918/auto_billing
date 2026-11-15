@@ -16,6 +16,7 @@ class _NewTxnNotificationCardState extends State<NewTxnNotificationCard>
     with WidgetsBindingObserver {
   NotifyState? _state;
   bool _busy = false;
+  bool _expanded = false;
 
   @override
   void initState() {
@@ -88,58 +89,84 @@ class _NewTxnNotificationCardState extends State<NewTxnNotificationCard>
         : '未开启';
     final statusColor = granted
         ? theme.colorScheme.primary
-        : theme.colorScheme.onSurfaceVariant;
+        : theme.colorScheme.tertiary;
 
     return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(
-                  granted
-                      ? Icons.notifications_active_outlined
-                      : Icons.notifications_off_outlined,
-                  size: 20,
-                  color: statusColor,
-                ),
-                const SizedBox(width: 8),
-                Text('新流水提醒', style: theme.textTheme.titleMedium),
-                const SizedBox(width: 8),
-                Text(
-                  status,
-                  style: theme.textTheme.labelMedium?.copyWith(
+      child: Column(
+        children: [
+          InkWell(
+            onTap: () => setState(() => _expanded = !_expanded),
+            borderRadius: BorderRadius.circular(12),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+              child: Row(
+                children: [
+                  Icon(
+                    granted
+                        ? Icons.notifications_active_outlined
+                        : Icons.notifications_off_outlined,
+                    size: 20,
                     color: statusColor,
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text('新流水只报条数；转账提醒带对方与金额。', style: theme.textTheme.bodySmall),
-            const SizedBox(height: 8),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                if (!granted)
-                  TextButton.icon(
-                    onPressed: _busy ? null : _enable,
-                    icon: const Icon(
-                      Icons.notifications_active_outlined,
-                      size: 18,
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('新流水提醒', style: theme.textTheme.titleSmall),
+                        const SizedBox(height: 2),
+                        Text(
+                          status,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: statusColor,
+                          ),
+                        ),
+                      ],
                     ),
-                    label: const Text('开启通知'),
                   ),
-                TextButton.icon(
-                  onPressed: _busy ? null : _openSettings,
-                  icon: const Icon(Icons.settings_outlined, size: 18),
-                  label: const Text('系统设置'),
-                ),
-              ],
+                  Icon(
+                    _expanded ? Icons.expand_less : Icons.expand_more,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 4),
+                ],
+              ),
             ),
-          ],
-        ),
+          ),
+          if (_expanded)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '新流水只报条数；转账提醒带对方与金额。',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      if (!granted)
+                        TextButton.icon(
+                          onPressed: _busy ? null : _enable,
+                          icon: const Icon(
+                            Icons.notifications_active_outlined,
+                            size: 18,
+                          ),
+                          label: const Text('开启通知'),
+                        ),
+                      TextButton.icon(
+                        onPressed: _busy ? null : _openSettings,
+                        icon: const Icon(Icons.settings_outlined, size: 18),
+                        label: const Text('系统设置'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+        ],
       ),
     );
   }

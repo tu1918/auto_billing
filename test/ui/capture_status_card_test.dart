@@ -160,7 +160,7 @@ void main() {
     expect(find.text('通知自动记账'), findsOneWidget);
     expect(find.text('短信自动记账'), findsOneWidget);
     expect(find.text('支付页面记账'), findsOneWidget);
-    expect(find.text('1/3 已开启 · 1 条待写入'), findsOneWidget);
+    expect(find.text('2/3 未开启 · 1 条待写入'), findsOneWidget);
     expect(find.textContaining('1 条待写入'), findsOneWidget);
     expect(find.text('待写入 1 条'), findsOneWidget);
   });
@@ -237,7 +237,7 @@ void main() {
     expect(device.sharedPath, '/tmp/diagnostics.json');
   });
 
-  testWidgets('没有任何来源运行时默认展开', (tester) async {
+  testWidgets('默认收起，点标题后展开来源', (tester) async {
     final runner = await runnerWith([
       FakeWatcher(source: TxnSource.notify),
       FakeWatcher(source: TxnSource.sms),
@@ -250,13 +250,19 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(find.text('2/2 未开启'), findsOneWidget);
+    expect(find.text('通知自动记账'), findsNothing);
+
+    await tester.tap(find.text('自动记账采集'));
+    await tester.pumpAndSettle();
+
     expect(find.text('通知自动记账'), findsOneWidget);
     expect(find.text('短信自动记账'), findsOneWidget);
     expect(rowAction(TxnSource.notify, '去开启'), findsOneWidget);
     expect(rowAction(TxnSource.sms, '去开启'), findsOneWidget);
   });
 
-  testWidgets('权限齐全后自动收起，仍可手动展开', (tester) async {
+  testWidgets('权限齐全后显示已开启，仍可手动展开', (tester) async {
     final runner = await runnerWith([
       FakeWatcher(
         source: TxnSource.notify,
@@ -291,7 +297,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('3/3 已开启'), findsOneWidget);
+    expect(find.text('已开启'), findsOneWidget);
     expect(find.text('通知自动记账'), findsNothing);
     expect(find.text('开启'), findsNothing);
 
