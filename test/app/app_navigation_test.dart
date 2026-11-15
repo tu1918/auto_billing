@@ -189,6 +189,6 @@ void main() {
 
     await tester.drag(find.byType(ListView), const Offset(0, -400));
     await tester.pumpAndSettle();
-    expect(find.text('数据与诊断'), findsOneWidget);
+    expect(find.text('本地数据'), findsOneWidget);
   });
 }

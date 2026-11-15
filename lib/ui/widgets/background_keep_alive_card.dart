@@ -148,13 +148,6 @@ class _BackgroundKeepAliveCardState extends State<BackgroundKeepAliveCard>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    '微信 / 支付宝的支付页面只在你停留的几秒内可读。系统或厂商清理后台后，'
-                    '页面识别会停止。请把本应用加入无障碍、电池优化与自启动白名单；'
-                    '最近任务锁定无法自动检测，需要你手动确认。',
-                    style: theme.textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 12),
                   _row(
                     icon: _statusIcon(
                       _failed || health == null,
@@ -211,15 +204,16 @@ class _BackgroundKeepAliveCardState extends State<BackgroundKeepAliveCard>
                             : () => _run(widget.bridge.openAutoStartSettings),
                         child: const Text('去管理'),
                       ),
-                      TextButton(
-                        onPressed: _busy
-                            ? null
-                            : () => _run(
-                                widget.bridge.confirmAutoStart,
-                                refresh: true,
-                              ),
-                        child: const Text('我已设置'),
-                      ),
+                      if (autoStartAt == null)
+                        TextButton(
+                          onPressed: _busy
+                              ? null
+                              : () => _run(
+                                  widget.bridge.confirmAutoStart,
+                                  refresh: true,
+                                ),
+                          child: const Text('我已设置'),
+                        ),
                     ],
                   ),
                   _row(
@@ -232,15 +226,16 @@ class _BackgroundKeepAliveCardState extends State<BackgroundKeepAliveCard>
                     title: '最近任务锁定',
                     value: _confirmedText(recentTaskAt),
                     actions: [
-                      TextButton(
-                        onPressed: _busy
-                            ? null
-                            : () => _run(
-                                widget.bridge.confirmRecentTaskLocked,
-                                refresh: true,
-                              ),
-                        child: const Text('我已锁定'),
-                      ),
+                      if (recentTaskAt == null)
+                        TextButton(
+                          onPressed: _busy
+                              ? null
+                              : () => _run(
+                                  widget.bridge.confirmRecentTaskLocked,
+                                  refresh: true,
+                                ),
+                          child: const Text('我已锁定'),
+                        ),
                     ],
                   ),
                 ],
@@ -270,8 +265,7 @@ class _BackgroundKeepAliveCardState extends State<BackgroundKeepAliveCard>
     return value ? on : off;
   }
 
-  String _confirmedText(DateTime? value) =>
-      value == null ? '未确认' : '上次确认：${_localTime(value)}';
+  String _confirmedText(DateTime? value) => value == null ? '未确认' : '已确认';
 
   IconData _statusIcon(bool unknown, bool on) => unknown
       ? Icons.help_outline
@@ -316,11 +310,4 @@ class _BackgroundKeepAliveCardState extends State<BackgroundKeepAliveCard>
       ),
     );
   }
-}
-
-String _localTime(DateTime value) {
-  final local = value.toLocal();
-  String two(int part) => part.toString().padLeft(2, '0');
-  return '${local.year}-${two(local.month)}-${two(local.day)} '
-      '${two(local.hour)}:${two(local.minute)}';
 }

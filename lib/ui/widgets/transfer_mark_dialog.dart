@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/money.dart';
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
+import '../theme/ledger_theme.dart';
 
 /// 把已有流水标成资金转移时用户填写的内容。
 final class TransferMarkInput {
@@ -159,6 +160,7 @@ class _TransferMarkDialogState extends State<_TransferMarkDialog> {
                 DropdownButtonFormField<String>(
                   initialValue: _fromId,
                   isExpanded: true,
+                  menuMaxHeight: accountMenuMaxHeight,
                   decoration: const InputDecoration(labelText: '转出账户'),
                   items: [
                     for (final account in _accounts)
@@ -181,6 +183,7 @@ class _TransferMarkDialogState extends State<_TransferMarkDialog> {
                 DropdownButtonFormField<String>(
                   initialValue: _toId,
                   isExpanded: true,
+                  menuMaxHeight: accountMenuMaxHeight,
                   decoration: const InputDecoration(labelText: '转入账户'),
                   items: [
                     for (final account in _accounts)

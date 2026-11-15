@@ -463,11 +463,11 @@ test/
 1. 打开仓储，`LedgerSession.load()` 重放 `op_log` 并派生视图（§6 的启动校验：快照与证据哈希校验尚未接入，目前每次启动全量重放）。
 2. 装配端口实现：`FileDiagnostics`、`FileStore`、IMAP 收信、`FlutterSecureStore`、`DeviceBridge`（Android 走通道，其他平台用 `UnsupportedDeviceBridge`）。
 3. 注册采集来源：`notify`、`sms`、`page` 各一个 `BillingWatcher`，装进 `WatcherRegistry`，再交给 `CaptureEventsUseCase` 与 `CaptureRunner`。通知监听、短信广播与无障碍服务由系统拉起，通道上的 `start()` / `stop()` 只是显式开关。
-4. 首页出现时 `CaptureRunner.start()` 订阅落盘信号并立即补一次 drain；之后每次事件写入 `pending/` 都会唤醒一轮，20 秒定时器只作兜底（停留在设置页时从后台切回来也会立即补一次）。设置页按来源读 `WatcherStatus`：每个来源一行「已开启 / 未开启」与待写入条数，页面来源的权限就是无障碍服务是否启用。缺权限时那一行给「去开启」，并写清是哪个系统设置，不静默失败。
+4. 首页出现时 `CaptureRunner.start()` 订阅落盘信号并立即补一次 drain；之后每次事件写入 `pending/` 都会唤醒一轮，20 秒定时器只作兜底（停留在设置页时从后台切回来也会立即补一次）。设置页按来源读 `WatcherStatus`：每个来源一行，已开启只显示状态图标，缺权限时给「去开启」并写清是哪个系统设置，同时显示待写入条数；页面来源的权限就是无障碍服务是否启用，不静默失败。
 5. 保活卡另行读 `DeviceHealthStatus`：无障碍与电池优化直接读系统状态；自启动与最近任务锁定只能记用户确认的时间（`openAutoStartSettings` 逐个尝试厂商入口，`keepalive.open_failed` 记录全部失败）。
 6. 尚未接入：原文保留期清理（`RetentionUseCase`）、未解析 `RawCaptured` 的自动重试解析、`Scheduler`（收信 / 漏笔检测 / 提醒）。未解析记录目前以「待处理」显示在派生结果里。
 
-调试包（`kDebugMode`）在首页提供「重新处理流水」：重新读全部 op、重新 fold 与 derive，规则调整后不必重启就能让历史流水按新规则重算。
+调试包（`kDebugMode`）在首页提供「重新处理流水」：重新读全部 op、重新 fold 与 derive，规则调整后不必重启就能让历史流水按新规则重算。设置页的「重新解析历史微信转账」与「本地数据」同样只在 debug 包显示，release 包只保留自动记账、页面适配与一句隐私说明。
 
 ## 18. 评审关注点
 

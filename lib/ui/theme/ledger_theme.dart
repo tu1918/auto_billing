@@ -10,6 +10,9 @@ abstract final class LedgerColors {
   static const amber = Color(0xFF9A681C);
 }
 
+/// 账户下拉最多显示约 6 项，超出后菜单内部滚动。
+const double accountMenuMaxHeight = 320;
+
 ThemeData buildLedgerTheme([Brightness brightness = Brightness.light]) {
   final dark = brightness == Brightness.dark;
   final colors = ColorScheme(

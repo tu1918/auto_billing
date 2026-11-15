@@ -9,8 +9,7 @@ final class NewTxnNotificationCard extends StatefulWidget {
   final TxnNotifier notifier;
 
   @override
-  State<NewTxnNotificationCard> createState() =>
-      _NewTxnNotificationCardState();
+  State<NewTxnNotificationCard> createState() => _NewTxnNotificationCardState();
 }
 
 class _NewTxnNotificationCardState extends State<NewTxnNotificationCard>
@@ -72,9 +71,8 @@ class _NewTxnNotificationCardState extends State<NewTxnNotificationCard>
   }
 
   void _show(String message) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -119,18 +117,7 @@ class _NewTxnNotificationCardState extends State<NewTxnNotificationCard>
               ],
             ),
             const SizedBox(height: 8),
-            Text(
-              '识别到新的流水记录、或者微信转账被对方收款时发一条系统通知。'
-              '新流水只显示条数；转账提醒带对方与金额，缺出账账户时会写出来。',
-              style: theme.textTheme.bodySmall,
-            ),
-            const SizedBox(height: 4),
-            Text(
-              '手动导入账单、手动补记不会提醒；Android 13 起需要系统通知权限。',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
+            Text('新流水只报条数；转账提醒带对方与金额。', style: theme.textTheme.bodySmall),
             const SizedBox(height: 8),
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
@@ -138,7 +125,10 @@ class _NewTxnNotificationCardState extends State<NewTxnNotificationCard>
                 if (!granted)
                   TextButton.icon(
                     onPressed: _busy ? null : _enable,
-                    icon: const Icon(Icons.notifications_active_outlined, size: 18),
+                    icon: const Icon(
+                      Icons.notifications_active_outlined,
+                      size: 18,
+                    ),
                     label: const Text('开启通知'),
                   ),
                 TextButton.icon(

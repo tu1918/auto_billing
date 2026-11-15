@@ -160,7 +160,7 @@ void main() {
     expect(find.text('通知自动记账'), findsOneWidget);
     expect(find.text('短信自动记账'), findsOneWidget);
     expect(find.text('支付页面记账'), findsOneWidget);
-    expect(find.text('1/3 个来源已开启 · 1 条待写入'), findsOneWidget);
+    expect(find.text('1/3 已开启 · 1 条待写入'), findsOneWidget);
     expect(find.textContaining('1 条待写入'), findsOneWidget);
     expect(find.text('待写入 1 条'), findsOneWidget);
   });
@@ -195,8 +195,7 @@ void main() {
     expect(find.text('通知自动记账'), findsOneWidget);
     expect(find.text('短信自动记账'), findsOneWidget);
     expect(find.text('支付页面记账'), findsOneWidget);
-    expect(find.text('已开启'), findsOneWidget);
-    expect(find.text('未开启'), findsNWidgets(2));
+    expect(find.text('去开启'), findsNWidgets(2));
     expect(find.textContaining('1 条待写入'), findsOneWidget);
 
     await tester.tap(find.text('立即采集'));
@@ -223,12 +222,16 @@ void main() {
     expect(sms.permissionCount, 1);
     expect(page.permissionCount, 1);
 
+    await tester.tap(find.byTooltip('诊断'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('导出诊断'));
     await tester.pumpAndSettle();
 
     expect(device.savedPath, '/tmp/diagnostics.json');
     expect(find.text('诊断日志已导出'), findsOneWidget);
 
+    await tester.tap(find.byTooltip('诊断'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('分享诊断'));
     await tester.pumpAndSettle();
     expect(device.sharedPath, '/tmp/diagnostics.json');
@@ -288,7 +291,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('3/3 个来源已开启 · 0 条待写入'), findsOneWidget);
+    expect(find.text('3/3 已开启'), findsOneWidget);
     expect(find.text('通知自动记账'), findsNothing);
     expect(find.text('开启'), findsNothing);
 

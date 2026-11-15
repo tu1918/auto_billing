@@ -61,7 +61,10 @@ class _PageExtensionCardState extends State<PageExtensionCard> {
           children: [
             Row(
               children: [
-                Icon(Icons.extension_outlined, color: theme.colorScheme.primary),
+                Icon(
+                  Icons.extension_outlined,
+                  color: theme.colorScheme.primary,
+                ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text('页面适配', style: theme.textTheme.titleMedium),
@@ -75,12 +78,6 @@ class _PageExtensionCardState extends State<PageExtensionCard> {
               ],
             ),
             const SizedBox(height: 6),
-            Text(
-              '支付结果页先按适配文件解析；没有命中的页面仍用通用规则。',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
             for (final extension in service.extensions)
               Padding(
                 padding: const EdgeInsets.only(top: 8),

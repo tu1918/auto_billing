@@ -13,14 +13,6 @@ Widget card(DeviceBridge bridge, {bool startExpanded = false}) => MaterialApp(
   ),
 );
 
-/// 期望值用同一套本地时间规则算出来，避免测试跟随机器时区漂移。
-String localText(DateTime value) {
-  final local = value.toLocal();
-  String two(int part) => part.toString().padLeft(2, '0');
-  return '${local.year}-${two(local.month)}-${two(local.day)} '
-      '${two(local.hour)}:${two(local.minute)}';
-}
-
 void main() {
   testWidgets('W-11 保活卡显示无障碍与电池优化状态', (tester) async {
     final bridge = FakeDeviceBridge(
@@ -43,15 +35,13 @@ void main() {
     expect(bridge.openBatteryCount, 1);
   });
 
-  testWidgets('W-12 自启动与最近任务显示上次确认', (tester) async {
-    final autoStartAt = DateTime.utc(2026, 11, 9, 2, 30);
-    final recentTaskAt = DateTime.utc(2026, 11, 8, 23, 5);
+  testWidgets('W-12 自启动与最近任务确认后只显示已确认', (tester) async {
     final bridge = FakeDeviceBridge(
       healthValue: DeviceHealthStatus(
         accessibilityEnabled: true,
         batteryOptimizationIgnored: true,
-        autoStartConfirmedAt: autoStartAt,
-        recentTaskLockedConfirmedAt: recentTaskAt,
+        autoStartConfirmedAt: DateTime.utc(2026, 11, 9, 2, 30),
+        recentTaskLockedConfirmedAt: DateTime.utc(2026, 11, 8, 23, 5),
       ),
     );
     await tester.pumpWidget(card(bridge, startExpanded: true));
@@ -59,8 +49,22 @@ void main() {
 
     expect(find.text('自启动 / 后台管理'), findsOneWidget);
     expect(find.text('最近任务锁定'), findsOneWidget);
-    expect(find.text('上次确认：${localText(autoStartAt)}'), findsOneWidget);
-    expect(find.text('上次确认：${localText(recentTaskAt)}'), findsOneWidget);
+    expect(find.text('已确认'), findsNWidgets(2));
+    expect(find.text('我已设置'), findsNothing);
+    expect(find.text('我已锁定'), findsNothing);
+  });
+
+  testWidgets('自启动与最近任务可手动确认', (tester) async {
+    final bridge = FakeDeviceBridge(
+      healthValue: const DeviceHealthStatus(
+        accessibilityEnabled: true,
+        batteryOptimizationIgnored: true,
+      ),
+    );
+    await tester.pumpWidget(card(bridge, startExpanded: true));
+    await tester.pumpAndSettle();
+
+    expect(find.text('未确认'), findsNWidgets(2));
 
     await tester.tap(find.text('我已设置'));
     await tester.pumpAndSettle();
@@ -145,6 +149,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('自启动 / 后台管理'), findsOneWidget);
-    expect(find.text('我已锁定'), findsOneWidget);
+    expect(find.text('已确认'), findsNWidgets(2));
   });
 }

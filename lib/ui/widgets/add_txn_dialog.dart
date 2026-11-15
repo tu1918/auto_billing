@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/money.dart';
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
+import '../theme/ledger_theme.dart';
 
 /// 手动补记时可选附带的一笔自己账户之间的资金转移。
 final class ManualTransferInput {
@@ -345,6 +346,7 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
                         DropdownButtonFormField<String>(
                           initialValue: _transferFromId,
                           isExpanded: true,
+                          menuMaxHeight: accountMenuMaxHeight,
                           decoration: const InputDecoration(labelText: '转出账户'),
                           items: [
                             for (final account in _accounts)
@@ -368,6 +370,7 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
                         DropdownButtonFormField<String>(
                           initialValue: _transferToId,
                           isExpanded: true,
+                          menuMaxHeight: accountMenuMaxHeight,
                           decoration: const InputDecoration(labelText: '转入账户'),
                           items: [
                             for (final account in _accounts)
@@ -403,6 +406,7 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
                         DropdownButtonFormField<String>(
                           initialValue: _accountId,
                           isExpanded: true,
+                          menuMaxHeight: accountMenuMaxHeight,
                           decoration: const InputDecoration(labelText: '账户'),
                           items: [
                             for (final account in _accounts)

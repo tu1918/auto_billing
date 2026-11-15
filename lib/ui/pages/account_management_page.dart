@@ -6,6 +6,7 @@ import '../../application/usecases/claim_account.dart';
 import '../../application/usecases/merge_accounts.dart';
 import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
+import '../theme/ledger_theme.dart';
 import '../widgets/account_visuals.dart';
 import '../widgets/add_account_dialog.dart';
 import '../widgets/balance_dialog.dart';
@@ -220,10 +221,7 @@ class _AccountManagementPageState extends State<AccountManagementPage> {
             _EmptyAccountsCard(onAdd: _addAccount)
           else ...[
             if (visible.isNotEmpty) ...[
-              const _SectionHeader(
-                title: '未注册账户',
-                caption: '登记此刻的真实余额后才计入总资产',
-              ),
+              const _SectionHeader(title: '未注册账户', caption: '登记此刻的真实余额后才计入总资产'),
               const SizedBox(height: 8),
               for (final account in visible)
                 _accountTile(account, accountCount: accounts.length),
@@ -509,6 +507,7 @@ class _AccountDropdown extends StatelessWidget {
         child: DropdownButton<String>(
           value: value,
           isExpanded: true,
+          menuMaxHeight: accountMenuMaxHeight,
           items: [
             for (final account in accounts)
               DropdownMenuItem(

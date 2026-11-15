@@ -258,8 +258,8 @@ void main() {
 
     expect(find.text('流水详情'), findsOneWidget);
     expect(find.text('微信零钱'), findsWidgets);
-    expect(find.text('2026-11-06 09:00:00'), findsOneWidget);
-    expect(find.text('单号'), findsOneWidget);
+    expect(find.text('2026-11-06 09:00'), findsOneWidget);
+    expect(find.text('更多信息'), findsOneWidget);
   });
 
   testWidgets('空账本显示总资产与流水空状态', (tester) async {
@@ -303,8 +303,10 @@ void main() {
     await tester.tap(find.byTooltip('设置'));
     await tester.pumpAndSettle();
     expect(find.text('设置'), findsOneWidget);
-    expect(find.text('数据与诊断'), findsOneWidget);
     expect(find.text('当前平台不支持通知与短信采集。'), findsOneWidget);
+    await tester.drag(find.byType(ListView), const Offset(0, -400));
+    await tester.pumpAndSettle();
+    expect(find.text('本地数据'), findsOneWidget);
     expect(find.text('op 记录 0 条'), findsOneWidget);
     expect(
       find.text('/data/user/0/com.tuxjie.flowledger/files/ledger'),
@@ -789,9 +791,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('txn-edit-flow')));
     await tester.pumpAndSettle();
 
-    await tester.tap(
-      find.descendant(of: find.byType(SimpleDialog), matching: find.text('支出')),
-    );
+    await tester.tap(find.widgetWithText(ListTile, '支出'));
     await tester.pumpAndSettle();
 
     expect(session.view.txns.single.flow, FlowKind.expense);

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../application/capture/capture_runner.dart';
@@ -13,7 +14,8 @@ import '../widgets/capture_status_card.dart';
 import '../widgets/new_txn_notification_card.dart';
 import '../widgets/page_extension_card.dart';
 
-/// 设置：自动记账采集、新流水提醒、保活提示与本地数据信息。
+/// 设置：按「自动记账 / 高级 / 本地数据」分组。
+/// 维护与诊断入口只在 debug 包出现，release 包不展示给普通用户。
 final class SettingsPage extends StatelessWidget {
   const SettingsPage({
     super.key,
@@ -26,6 +28,7 @@ final class SettingsPage extends StatelessWidget {
     this.session,
     this.accountPrefs,
     this.onChanged,
+    this.showMaintenance = kDebugMode,
   });
 
   final int opCount;
@@ -37,15 +40,20 @@ final class SettingsPage extends StatelessWidget {
   final LedgerSession? session;
   final AccountPrefsUseCase? accountPrefs;
   final VoidCallback? onChanged;
+  final bool showMaintenance;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final showAdvanced =
+        pageExtensions != null || (showMaintenance && session != null);
+
     return Scaffold(
       appBar: AppBar(title: const Text('设置')),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 40),
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
         children: [
+          const _SectionHeader('自动记账'),
           if (capture != null)
             CaptureStatusCard(runner: capture!, startExpanded: true)
           else
@@ -56,11 +64,13 @@ final class SettingsPage extends StatelessWidget {
               ),
             ),
           if (notifier != null) ...[
-            const SizedBox(height: 20),
+            const SizedBox(height: 12),
             NewTxnNotificationCard(notifier: notifier!),
           ],
+          const SizedBox(height: 12),
+          BackgroundKeepAliveCard(bridge: device, startExpanded: true),
           if (session != null && accountPrefs != null) ...[
-            const SizedBox(height: 20),
+            const SizedBox(height: 12),
             AppDefaultsCard(
               session: session!,
               prefs: accountPrefs!,
@@ -68,53 +78,81 @@ final class SettingsPage extends StatelessWidget {
               onChanged: onChanged,
             ),
           ],
-          const SizedBox(height: 20),
-          BackgroundKeepAliveCard(bridge: device, startExpanded: true),
-          if (pageExtensions != null) ...[
-            const SizedBox(height: 20),
-            PageExtensionCard(
-              service: pageExtensions!,
-              device: device,
-              onChanged: onChanged,
-            ),
+          if (showAdvanced) ...[
+            const _SectionHeader('高级'),
+            if (pageExtensions != null)
+              PageExtensionCard(
+                service: pageExtensions!,
+                device: device,
+                onChanged: onChanged,
+              ),
+            if (showMaintenance && session != null) ...[
+              const SizedBox(height: 12),
+              _WechatTransferReplayCard(
+                session: session!,
+                onChanged: onChanged,
+              ),
+            ],
           ],
-          if (session != null) ...[
-            const SizedBox(height: 20),
-            _WechatTransferReplayCard(
-              session: session!,
-              onChanged: onChanged,
-            ),
+          if (showMaintenance) ...[
+            const _SectionHeader('本地数据'),
+            _LocalDataCard(opCount: opCount, dataDirectory: dataDirectory),
           ],
-          const SizedBox(height: 20),
-          Text('数据与诊断', style: theme.textTheme.titleLarge),
-          const SizedBox(height: 8),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('op 记录 $opCount 条', style: theme.textTheme.bodyMedium),
-                  const SizedBox(height: 8),
-                  Text('数据目录', style: theme.textTheme.labelLarge),
-                  SelectableText(
-                    dataDirectory,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      fontFamily: 'monospace',
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    '账本、采集原文与日志都只存在本机。',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
+          const SizedBox(height: 24),
+          Text('账本、采集原文与日志只存在本机。', style: theme.textTheme.bodySmall),
+        ],
+      ),
+    );
+  }
+}
+
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader(this.title);
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
+      child: Text(
+        title,
+        style: theme.textTheme.labelLarge?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      ),
+    );
+  }
+}
+
+/// 本机存储的技术信息，只在 debug 包用于排查。
+class _LocalDataCard extends StatelessWidget {
+  const _LocalDataCard({required this.opCount, required this.dataDirectory});
+
+  final int opCount;
+  final String dataDirectory;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('op 记录 $opCount 条', style: theme.textTheme.bodyMedium),
+            const SizedBox(height: 8),
+            Text('数据目录', style: theme.textTheme.labelLarge),
+            SelectableText(
+              dataDirectory,
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontFamily: 'monospace',
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -141,11 +179,8 @@ class _WechatTransferReplayCardState extends State<_WechatTransferReplayCard> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('重新解析历史微信转账'),
-        content: const Text(
-          '历史转出可能变成「未确认出账账户」，暂时离开流水；'
-          '可在微信转账区块补上账户后重新入账。',
-        ),
+        title: const Text('重新解析历史微信转账？'),
+        content: const Text('历史转出可能暂时离开流水，补上出账账户后会重新入账。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -153,7 +188,7 @@ class _WechatTransferReplayCardState extends State<_WechatTransferReplayCard> {
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('开始'),
+            child: const Text('重新解析'),
           ),
         ],
       ),
@@ -167,14 +202,12 @@ class _WechatTransferReplayCardState extends State<_WechatTransferReplayCard> {
       )();
       if (!mounted) return;
       widget.onChanged?.call();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('已重放 $count 条历史微信转账')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('已重新解析 $count 条')));
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('重放失败：$error')),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('重新解析失败：$error')));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -190,16 +223,13 @@ class _WechatTransferReplayCardState extends State<_WechatTransferReplayCard> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('微信转账', style: theme.textTheme.labelLarge),
+            Text('历史微信转账', style: theme.textTheme.labelLarge),
             const SizedBox(height: 6),
-            Text(
-              '用状态机重新解析历史微信转账页面。默认关闭，历史转出可能需要补账户。',
-              style: theme.textTheme.bodySmall,
-            ),
+            Text('旧记录按新规则重算。', style: theme.textTheme.bodySmall),
             const SizedBox(height: 12),
             FilledButton.tonal(
               onPressed: _busy ? null : _run,
-              child: Text(_busy ? '正在重放…' : '用状态机重新解析历史微信转账'),
+              child: Text(_busy ? '正在解析…' : '重新解析'),
             ),
           ],
         ),

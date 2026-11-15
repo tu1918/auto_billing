@@ -159,19 +159,24 @@ void main() {
     expect(find.text('便利店'), findsWidgets);
     expect(find.text('-¥ 12.00'), findsWidgets);
     expect(find.text('微信零钱'), findsWidgets);
-    expect(find.text('2026-11-09 12:05:00'), findsOneWidget);
-    expect(find.text('支出 · 正常'), findsOneWidget);
+    expect(find.text('2026-11-09 12:05'), findsOneWidget);
+    expect(find.text('支出'), findsOneWidget);
+    expect(find.text('同一次支付'), findsOneWidget);
+    expect(find.text('齐全'), findsOneWidget);
+    expect(find.textContaining('美团外卖'), findsOneWidget);
+    expect(find.textContaining('支付宝'), findsOneWidget);
+    expect(find.textContaining('当前'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('更多信息'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('更多信息'));
+    await tester.pumpAndSettle();
+
     expect(find.text('账单导入'), findsOneWidget);
     expect(find.text('4200001234'), findsOneWidget);
     expect(find.text('资金腿'), findsWidgets);
     expect(find.text('微信'), findsWidgets);
     expect(find.text('第 7 行'), findsOneWidget);
-
-    expect(find.text('同一次支付'), findsOneWidget);
-    expect(find.text('订单、支付、资金腿齐全'), findsOneWidget);
-    expect(find.textContaining('美团外卖'), findsOneWidget);
-    expect(find.textContaining('支付宝'), findsOneWidget);
-    expect(find.textContaining('当前'), findsOneWidget);
   });
 
   testWidgets('没有关联路径时不显示同一次支付', (tester) async {
@@ -221,8 +226,10 @@ void main() {
       ),
     );
 
-    expect(find.text('账户、收支与对方可点击修改'), findsOneWidget);
-    expect(find.text('点击下拉选择账户'), findsOneWidget);
+    expect(find.text('账户、收支与对方可点击修改'), findsNothing);
+    expect(find.text('点击下拉选择账户'), findsNothing);
+    expect(find.byKey(const ValueKey('txn-edit-flow')), findsOneWidget);
+    expect(find.byKey(const ValueKey('txn-edit-counterparty')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('txn-edit-account')));
     await tester.pumpAndSettle();
@@ -234,9 +241,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('txn-edit-flow')));
     await tester.pumpAndSettle();
-    await tester.tap(
-      find.descendant(of: find.byType(SimpleDialog), matching: find.text('收入')),
-    );
+    await tester.tap(find.text('收入'));
     await tester.pumpAndSettle();
 
     expect(flow, FlowKind.income);
@@ -290,12 +295,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('txn-edit-flow')));
     await tester.pumpAndSettle();
-    await tester.tap(
-      find.descendant(
-        of: find.byType(SimpleDialog),
-        matching: find.text('资金转移'),
-      ),
-    );
+    await tester.tap(find.text('资金转移'));
     await tester.pumpAndSettle();
 
     expect(find.text('改为资金转移'), findsOneWidget);

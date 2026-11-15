@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../core/money.dart';
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/payment_path.dart';
@@ -66,6 +65,7 @@ class _TxnDetailSheet extends StatefulWidget {
 class _TxnDetailSheetState extends State<_TxnDetailSheet> {
   late Txn _txn = widget.txn;
   bool _busy = false;
+  bool _showMore = false;
 
   /// 本次弹层里刚保存的资金转移设置。父视图刷新前，再次打开对话框时
   /// 先用它回填，避免看起来像没保存。
@@ -103,6 +103,70 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _pickAccount() async {
+    if (_actions == null || _busy) return;
+    final accounts = widget.view.accounts.toList()
+      ..sort((a, b) => a.displayName.compareTo(b.displayName));
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        final theme = Theme.of(sheetContext);
+        return SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.6,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+                  child: Text('修改账户', style: theme.textTheme.titleMedium),
+                ),
+                Flexible(
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      for (final item in accounts)
+                        ListTile(
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                          ),
+                          title: Text(item.displayName),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (!item.claimed)
+                                Text(
+                                  '未注册',
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              if (item.id == _txn.accountId) ...[
+                                const SizedBox(width: 8),
+                                const Icon(Icons.check, size: 20),
+                              ],
+                            ],
+                          ),
+                          onTap: () => Navigator.of(sheetContext).pop(item.id),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (picked == null || picked == _txn.accountId) return;
+    await _setAccount(picked);
   }
 
   Future<void> _markTransfer() async {
@@ -165,7 +229,7 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
       if (!mounted) return;
       setState(() => _txn = _txn.copyWith(accountId: accountId));
       actions.onChanged?.call();
-      _message('已改为「${account?.displayName ?? accountId}」');
+      _message('账户已改为「${account?.displayName ?? accountId}」');
     } catch (error) {
       if (mounted) _message('修改账户失败：$error');
     } finally {
@@ -183,7 +247,7 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
       if (!mounted) return;
       setState(() => _txn = _txn.copyWith(counterparty: text));
       actions.onChanged?.call();
-      _message(text.isEmpty ? '已清空对方' : '已把对方改为「$text」');
+      _message(text.isEmpty ? '已清空对方' : '对方已改为「$text」');
     } catch (error) {
       if (mounted) _message('编辑对方失败：$error');
     } finally {
@@ -194,24 +258,37 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
   Future<void> _pickFlow() async {
     if (_actions == null) return;
     final current = _manualFlowOf(_txn.flow);
-    final picked = await showDialog<FlowKind>(
+    final picked = await showModalBottomSheet<FlowKind>(
       context: context,
-      builder: (context) => SimpleDialog(
-        title: const Text('修改收支状态'),
-        children: [
-          for (final flow in const [
-            FlowKind.expense,
-            FlowKind.income,
-            FlowKind.excluded,
-            FlowKind.transfer,
-          ])
-            ListTile(
-              title: Text(_flowLabel(flow)),
-              trailing: current == flow ? const Icon(Icons.check) : null,
-              onTap: () => Navigator.of(context).pop(flow),
-            ),
-        ],
-      ),
+      showDragHandle: true,
+      builder: (context) {
+        final theme = Theme.of(context);
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+                child: Text('修改收支', style: theme.textTheme.titleMedium),
+              ),
+              for (final flow in const [
+                FlowKind.expense,
+                FlowKind.income,
+                FlowKind.excluded,
+                FlowKind.transfer,
+              ])
+                ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+                  title: Text(_flowLabel(flow)),
+                  trailing: current == flow ? const Icon(Icons.check) : null,
+                  onTap: () => Navigator.of(context).pop(flow),
+                ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        );
+      },
     );
     if (picked == FlowKind.transfer) {
       await _markTransfer();
@@ -224,10 +301,12 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
     if (_actions == null) return;
     final accounts = widget.view.accounts.toList()
       ..sort((a, b) => a.displayName.compareTo(b.displayName));
-    final picked = await showDialog<String>(
+    final picked = await showModalBottomSheet<String>(
       context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
       builder: (context) =>
-          _CounterpartyDialog(initial: _txn.counterparty, accounts: accounts),
+          _CounterpartySheet(initial: _txn.counterparty, accounts: accounts),
     );
     if (picked != null) await _setCounterparty(picked);
   }
@@ -240,8 +319,8 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
       builder: (context) => AlertDialog(
         title: const Text('删除这笔流水？'),
         content: Text(
-          '${_titleOf(_txn)} · ¥ ${Money(_txn.amountCents)}\n'
-          '删除后本机账本不再显示，导入的账单原件不受影响。',
+          '${_titleOf(_txn)} · ${txnAmountText(_txn)}\n'
+          '删除后不可恢复，原账单不受影响。',
         ),
         actions: [
           TextButton(
@@ -250,6 +329,10 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+              foregroundColor: Theme.of(context).colorScheme.onError,
+            ),
             child: const Text('删除'),
           ),
         ],
@@ -277,8 +360,6 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
         .where((item) => item.id == _txn.accountId)
         .firstOrNull;
     final accountName = account?.displayName ?? _txn.accountId;
-    final accountOptions = widget.view.accounts.toList()
-      ..sort((a, b) => a.displayName.compareTo(b.displayName));
     final path = widget.view.paths
         .where((item) => item.txnIds.contains(_txn.id))
         .firstOrNull;
@@ -299,6 +380,9 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
         : txnsById[isOriginalLeg
               ? refundLink.refundTxnId
               : refundLink.originalTxnId];
+    final sourceLabel = fullSourcesLabel(_txn.sources);
+    final externalId = _txn.externalId?.trim() ?? '';
+    final hasChannel = _txn.channel?.trim().isNotEmpty ?? false;
 
     return SafeArea(
       child: ConstrainedBox(
@@ -314,24 +398,13 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
               Row(
                 children: [
                   Text('流水详情', style: theme.textTheme.labelLarge),
-                  if (_actions != null) ...[
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        '账户、收支与对方可点击修改',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colors.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                  ],
                   const Spacer(),
-                  if (!_txn.isEffective)
+                  if (_txn.status != TxnStatus.ok)
                     _StatusPill(
-                      label: _txn.isRefunded ? '已退款' : '已关闭',
-                      color: colors.error,
+                      label: _statusLabel(_txn.status),
+                      color: _txn.status == TxnStatus.pending
+                          ? colors.tertiary
+                          : colors.error,
                     ),
                 ],
               ),
@@ -365,72 +438,63 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
               ),
               const SizedBox(height: 4),
               Text(
-                '${_txnFlowLabel(_txn)} · ${_statusLabel(_txn.status)}',
+                _dateTimeText(_txn.occurredAt),
                 style: theme.textTheme.bodySmall,
               ),
+              if (_txn.isAccountUnread) ...[
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Icon(Icons.info_outline, size: 14, color: colors.tertiary),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        '账户未识别，暂按默认账户显示',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.tertiary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
               const Divider(height: 32),
-              _DetailRow(label: '时间', value: _dateTimeText(_txn.occurredAt)),
-              _EditableAccountRow(
-                value: accountName,
-                hint: _txn.isAccountUnread
-                    ? '账户未识别，先按默认账户显示；点击下拉选择'
-                    : '点击下拉选择账户',
-                accounts: accountOptions,
-                selectedId: _txn.accountId,
-                onSelected: _actions == null ? null : _setAccount,
+              IgnorePointer(
+                ignoring: _busy,
+                child: Column(
+                  children: [
+                    _EditableDetailRow(
+                      label: '账户',
+                      value: accountName,
+                      onTap: _actions == null ? null : _pickAccount,
+                      editKey: const ValueKey('txn-edit-account'),
+                    ),
+                    _EditableDetailRow(
+                      label: '收支',
+                      value: _txnFlowLabel(_txn),
+                      onTap: _actions == null ? null : _pickFlow,
+                      editKey: const ValueKey('txn-edit-flow'),
+                    ),
+                    if (_actions != null || _txn.counterparty.trim().isNotEmpty)
+                      _EditableDetailRow(
+                        label: '对方',
+                        value: _txn.counterparty.trim().isEmpty
+                            ? '添加对方'
+                            : _txn.counterparty,
+                        onTap: _actions == null ? null : _editCounterparty,
+                        editKey: const ValueKey('txn-edit-counterparty'),
+                      ),
+                    if (_txn.description.trim().isNotEmpty)
+                      _DetailRow(label: '说明', value: _txn.description),
+                  ],
+                ),
               ),
-              _EditableDetailRow(
-                label: '收支',
-                value: _txnFlowLabel(_txn),
-                hint: '点击修改收支口径',
-                onTap: _actions == null ? null : _pickFlow,
-                editKey: const ValueKey('txn-edit-flow'),
-              ),
-              _DetailRow(label: '状态', value: _statusLabel(_txn.status)),
-              _EditableDetailRow(
-                label: '对方',
-                value: _txn.counterparty.trim().isEmpty
-                    ? '未提供'
-                    : _txn.counterparty,
-                hint: '点击修改对方',
-                onTap: _actions == null ? null : _editCounterparty,
-                editKey: const ValueKey('txn-edit-counterparty'),
-              ),
-              _DetailRow(
-                label: '说明',
-                value: _txn.description.trim().isEmpty
-                    ? '未提供'
-                    : _txn.description,
-              ),
-              const Divider(height: 32),
-              _DetailRow(
-                label: '来源',
-                value: fullSourcesLabel(_txn.sources).isEmpty
-                    ? '未提供'
-                    : fullSourcesLabel(_txn.sources),
-              ),
-              _DetailRow(
-                label: '平台',
-                value: platforms.isEmpty
-                    ? '未提供'
-                    : platforms.map(txnPlatformLabel).join('、'),
-              ),
-              _DetailRow(
-                label: '单号',
-                value: _txn.externalId?.trim().isNotEmpty ?? false
-                    ? _txn.externalId!
-                    : '未提供',
-              ),
-              _DetailRow(label: '层级', value: _layerLabel(_txn.layer)),
-              _DetailRow(label: '渠道', value: _channelLabel(_txn.channel)),
               if (linkedTxn != null)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('关联流水'),
                   subtitle: Text(isOriginalLeg ? '退款到账' : '原支出'),
-                  trailing: widget.onOpenTxn == null
-                      ? null
-                      : const Text('查看'),
+                  trailing: widget.onOpenTxn == null ? null : const Text('查看'),
                   onTap: widget.onOpenTxn == null
                       ? null
                       : () {
@@ -439,8 +503,6 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
                           widget.onOpenTxn!(target);
                         },
                 ),
-              if (_txn.rowIndex > 0)
-                _DetailRow(label: '账单行号', value: '第 ${_txn.rowIndex} 行'),
               if (path != null && pathTxns.length > 1) ...[
                 const Divider(height: 32),
                 Text('同一次支付', style: theme.textTheme.titleSmall),
@@ -457,7 +519,55 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
                         .where((item) => item.id == member.accountId)
                         .firstOrNull,
                     isCurrent: member.id == _txn.id,
+                    onTap: widget.onOpenTxn == null || member.id == _txn.id
+                        ? null
+                        : () {
+                            final open = widget.onOpenTxn;
+                            Navigator.of(context).pop();
+                            open!(member);
+                          },
                   ),
+              ],
+              const Divider(height: 32),
+              InkWell(
+                key: const ValueKey('txn-more-info'),
+                onTap: () => setState(() => _showMore = !_showMore),
+                borderRadius: BorderRadius.circular(6),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 4,
+                    horizontal: 2,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '更多信息',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: colors.primary,
+                        ),
+                      ),
+                      const SizedBox(width: 2),
+                      Icon(
+                        _showMore ? Icons.expand_less : Icons.expand_more,
+                        size: 18,
+                        color: colors.primary,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (_showMore) ...[
+                const SizedBox(height: 4),
+                if (sourceLabel.isNotEmpty)
+                  _DetailRow(label: '来源', value: sourceLabel),
+                if (externalId.isNotEmpty)
+                  _DetailRow(label: '单号', value: externalId),
+                _DetailRow(label: '层级', value: _layerLabel(_txn.layer)),
+                if (hasChannel)
+                  _DetailRow(label: '渠道', value: _channelLabel(_txn.channel)),
+                if (_txn.rowIndex > 0)
+                  _DetailRow(label: '账单行号', value: '第 ${_txn.rowIndex} 行'),
               ],
               if (_actions != null) ...[
                 const Divider(height: 40),
@@ -471,13 +581,6 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
                     style: OutlinedButton.styleFrom(
                       foregroundColor: colors.error,
                     ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  '删除只影响本机账本，导入的账单原件不受影响。',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.onSurfaceVariant,
                   ),
                 ),
               ],
@@ -525,99 +628,34 @@ class _EditableDetailRow extends StatelessWidget {
     required this.value,
     required this.onTap,
     required this.editKey,
-    this.hint,
   });
 
   final String label;
   final String value;
   final VoidCallback? onTap;
   final Key editKey;
-  final String? hint;
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      key: editKey,
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(6),
-      child: _EditableRowBody(
-        label: label,
-        value: value,
-        hint: hint,
-        enabled: onTap != null,
-        trailing: onTap == null
-            ? null
-            : Icon(
-                Icons.edit_outlined,
-                size: 16,
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-      ),
-    );
-  }
-}
-
-/// 账户行用下拉菜单选账户，菜单贴着字段展开，不再弹居中的对话框。
-class _EditableAccountRow extends StatelessWidget {
-  const _EditableAccountRow({
-    required this.value,
-    required this.hint,
-    required this.accounts,
-    required this.selectedId,
-    required this.onSelected,
-  });
-
-  final String value;
-  final String hint;
-  final List<Account> accounts;
-  final String selectedId;
-  final Future<void> Function(String accountId)? onSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final select = onSelected;
-    final body = _EditableRowBody(
-      label: '账户',
-      value: value,
-      hint: hint,
-      enabled: select != null,
-      trailing: select == null
-          ? null
-          : Icon(Icons.arrow_drop_down, size: 20, color: colors.primary),
-    );
-    if (select == null) return body;
-
-    return PopupMenuButton<String>(
-      key: const ValueKey('txn-edit-account'),
-      tooltip: '修改账户',
-      onSelected: select,
-      itemBuilder: (context) => [
-        for (final account in accounts)
-          PopupMenuItem(
-            value: account.id,
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 24,
-                  child: account.id == selectedId
-                      ? const Icon(Icons.check, size: 18)
-                      : null,
+    return Semantics(
+      button: onTap != null,
+      child: InkWell(
+        key: editKey,
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(6),
+        child: _EditableRowBody(
+          label: label,
+          value: value,
+          enabled: onTap != null,
+          trailing: onTap == null
+              ? null
+              : Icon(
+                  Icons.edit_outlined,
+                  size: 16,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
-                Expanded(child: Text(account.displayName)),
-                if (!account.claimed)
-                  Text(
-                    '未注册',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: colors.onSurfaceVariant,
-                    ),
-                  ),
-              ],
-            ),
-          ),
-      ],
-      child: body,
+        ),
+      ),
     );
   }
 }
@@ -626,14 +664,12 @@ class _EditableRowBody extends StatelessWidget {
   const _EditableRowBody({
     required this.label,
     required this.value,
-    required this.hint,
     required this.enabled,
     required this.trailing,
   });
 
   final String label;
   final String value;
-  final String? hint;
   final bool enabled;
   final Widget? trailing;
 
@@ -656,50 +692,34 @@ class _EditableRowBody extends StatelessWidget {
             ),
           ),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  value,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: enabled ? colors.primary : null,
-                    decoration: enabled ? TextDecoration.underline : null,
-                    decorationStyle: TextDecorationStyle.dotted,
-                    decorationColor: colors.primary.withValues(alpha: 0.45),
-                  ),
-                ),
-                if (hint != null)
-                  Text(
-                    hint!,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      fontSize: 10.5,
-                      color: colors.onSurfaceVariant,
-                    ),
-                  ),
-              ],
+            child: Text(
+              value,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: enabled ? colors.primary : null,
+                decoration: enabled ? TextDecoration.underline : null,
+                decorationStyle: TextDecorationStyle.dotted,
+                decorationColor: colors.primary.withValues(alpha: 0.45),
+              ),
             ),
           ),
-          if (trailing != null) ...[
-            const SizedBox(width: 4),
-            trailing!,
-          ],
+          if (trailing != null) ...[const SizedBox(width: 4), trailing!],
         ],
       ),
     );
   }
 }
 
-class _CounterpartyDialog extends StatefulWidget {
-  const _CounterpartyDialog({required this.initial, required this.accounts});
+class _CounterpartySheet extends StatefulWidget {
+  const _CounterpartySheet({required this.initial, required this.accounts});
 
   final String initial;
   final List<Account> accounts;
 
   @override
-  State<_CounterpartyDialog> createState() => _CounterpartyDialogState();
+  State<_CounterpartySheet> createState() => _CounterpartySheetState();
 }
 
-class _CounterpartyDialogState extends State<_CounterpartyDialog> {
+class _CounterpartySheetState extends State<_CounterpartySheet> {
   late final TextEditingController _controller = TextEditingController(
     text: widget.initial,
   );
@@ -710,57 +730,76 @@ class _CounterpartyDialogState extends State<_CounterpartyDialog> {
     super.dispose();
   }
 
+  void _pick(Account account) {
+    setState(() {
+      _controller.text = account.displayName;
+      _controller.selection = TextSelection.collapsed(
+        offset: _controller.text.length,
+      );
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return AlertDialog(
-      title: const Text('编辑对方'),
-      scrollable: true,
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          TextField(
-            controller: _controller,
-            autofocus: true,
-            decoration: const InputDecoration(
-              labelText: '对方',
-              hintText: '输入商户、姓名或备注',
-            ),
-          ),
-          if (widget.accounts.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            Text('或选择一个账户', style: theme.textTheme.bodySmall),
-            const SizedBox(height: 4),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: [
-                for (final account in widget.accounts)
-                  ActionChip(
-                    label: Text(account.displayName),
-                    onPressed: () => setState(() {
-                      _controller.text = account.displayName;
-                      _controller.selection = TextSelection.collapsed(
-                        offset: _controller.text.length,
+    final insets = MediaQuery.viewInsetsOf(context);
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.only(bottom: insets.bottom),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('对方', style: theme.textTheme.titleMedium),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _controller,
+                autofocus: true,
+                decoration: const InputDecoration(hintText: '输入商户、姓名或备注'),
+              ),
+              if (widget.accounts.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                Text('或从账户选择', style: theme.textTheme.bodySmall),
+                const SizedBox(height: 8),
+                SizedBox(
+                  height: 44,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: widget.accounts.length,
+                    separatorBuilder: (context, index) =>
+                        const SizedBox(width: 8),
+                    itemBuilder: (context, index) {
+                      final account = widget.accounts[index];
+                      return ActionChip(
+                        label: Text(account.displayName),
+                        onPressed: () => _pick(account),
                       );
-                    }),
+                    },
                   ),
+                ),
               ],
-            ),
-          ],
-        ],
+              const SizedBox(height: 16),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('取消'),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed: () =>
+                        Navigator.of(context).pop(_controller.text),
+                    child: const Text('保存'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(_controller.text),
-          child: const Text('保存'),
-        ),
-      ],
     );
   }
 }
@@ -770,17 +809,19 @@ class _RelatedTxnRow extends StatelessWidget {
     required this.txn,
     required this.account,
     required this.isCurrent,
+    this.onTap,
   });
 
   final Txn txn;
   final Account? account;
   final bool isCurrent;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    return Padding(
+    final row = Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
         children: [
@@ -810,7 +851,20 @@ class _RelatedTxnRow extends StatelessWidget {
               color: txnAmountColor(txn, colors),
             ),
           ),
+          if (onTap != null) ...[
+            const SizedBox(width: 2),
+            Icon(Icons.chevron_right, size: 16, color: colors.onSurfaceVariant),
+          ],
         ],
+      ),
+    );
+    if (onTap == null) return row;
+    return Semantics(
+      button: true,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(6),
+        child: row,
       ),
     );
   }
@@ -936,7 +990,7 @@ String _channelLabel(String? channel) {
 }
 
 String _pathStateLabel(PathState state) => switch (state) {
-  PathState.complete => '订单、支付、资金腿齐全',
+  PathState.complete => '齐全',
   PathState.missingOrder => '缺平台订单',
   PathState.missingPayment => '缺支付记录',
   PathState.missingLeg => '缺资金扣款',
@@ -946,5 +1000,5 @@ String _pathStateLabel(PathState state) => switch (state) {
 String _dateTimeText(DateTime at) {
   String two(int value) => value.toString().padLeft(2, '0');
   return '${at.year}-${two(at.month)}-${two(at.day)} '
-      '${two(at.hour)}:${two(at.minute)}:${two(at.second)}';
+      '${two(at.hour)}:${two(at.minute)}';
 }

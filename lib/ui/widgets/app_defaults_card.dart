@@ -5,6 +5,7 @@ import '../../application/usecases/account_prefs.dart';
 import '../../domain/app_defaults.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/parser/page_extension.dart';
+import '../theme/ledger_theme.dart';
 
 /// 设置里的「按应用设置默认账户」：没识别到账户的流水先按这里的账户显示，
 /// 用户读过之后才落账户锁并计入余额。
@@ -84,10 +85,7 @@ class _AppDefaultsCardState extends State<AppDefaultsCard> {
       child: ExpansionTile(
         leading: const Icon(Icons.apps_outlined),
         title: const Text('按应用设置默认账户'),
-        subtitle: Text(
-          '没识别到账户的流水先按这里显示，读过后才计入对应账户。',
-          style: theme.textTheme.bodySmall,
-        ),
+        subtitle: Text('未识别账户的流水先记到这里。', style: theme.textTheme.bodySmall),
         childrenPadding: const EdgeInsets.only(bottom: 8),
         children: [
           if (_busy) const LinearProgressIndicator(minHeight: 2),
@@ -104,6 +102,11 @@ class _AppDefaultsCardState extends State<AppDefaultsCard> {
                 key: ValueKey('app-default-${entry.key}'),
                 tooltip: '选择默认账户',
                 enabled: !_busy,
+                constraints: const BoxConstraints(
+                  minWidth: 200,
+                  maxWidth: 320,
+                  maxHeight: accountMenuMaxHeight,
+                ),
                 onSelected: (value) =>
                     _setDefault(entry, value.isEmpty ? null : value),
                 itemBuilder: (context) => [

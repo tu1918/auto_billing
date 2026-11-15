@@ -163,21 +163,35 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
                         const SizedBox(height: 2),
                         Text(
                           _summary(overview),
-                          style: theme.textTheme.bodySmall,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: overview != null && !allGranted
+                                ? colors.error
+                                : null,
+                          ),
                         ),
                       ],
                     ),
                   ),
-                  if (!_expanded && !allGranted)
-                    TextButton(
-                      onPressed: () {
-                        setState(() {
-                          _touched = true;
-                          _expanded = true;
-                        });
-                      },
-                      child: const Text('开启'),
+                  PopupMenuButton<String>(
+                    tooltip: '诊断',
+                    enabled: !_busy,
+                    icon: Icon(
+                      Icons.more_vert,
+                      size: 20,
+                      color: colors.onSurfaceVariant,
                     ),
+                    onSelected: (value) {
+                      if (value == 'export') {
+                        _exportDiagnostics();
+                      } else {
+                        _shareDiagnostics();
+                      }
+                    },
+                    itemBuilder: (context) => const [
+                      PopupMenuItem(value: 'export', child: Text('导出诊断')),
+                      PopupMenuItem(value: 'share', child: Text('分享诊断')),
+                    ],
+                  ),
                   Icon(
                     _expanded ? Icons.expand_less : Icons.expand_more,
                     color: colors.onSurfaceVariant,
@@ -193,48 +207,24 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    '微信 / 支付宝的支付通知、银行短信与支付页面会先落到本机采集队列，'
-                    '再解析成流水。解析失败的原文也会保留，方便回查格式。',
-                    style: theme.textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 12),
                   for (final status
                       in overview?.watchers ?? const <WatcherStatus>[])
                     _sourceRow(status),
                   const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
+                  Row(
                     children: [
                       FilledButton.tonalIcon(
                         onPressed: _busy ? null : _poll,
                         icon: const Icon(Icons.refresh, size: 18),
                         label: const Text('立即采集'),
                       ),
-                      TextButton.icon(
+                      const SizedBox(width: 4),
+                      IconButton(
                         onPressed: _busy ? null : _refresh,
+                        tooltip: '刷新状态',
                         icon: const Icon(Icons.sync, size: 18),
-                        label: const Text('刷新状态'),
-                      ),
-                      TextButton.icon(
-                        onPressed: _busy ? null : _exportDiagnostics,
-                        icon: const Icon(Icons.save_alt, size: 18),
-                        label: const Text('导出诊断'),
-                      ),
-                      TextButton.icon(
-                        onPressed: _busy ? null : _shareDiagnostics,
-                        icon: const Icon(Icons.ios_share, size: 18),
-                        label: const Text('分享诊断'),
                       ),
                     ],
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '采集日志只存在本机；「导出诊断」交给你保存，「分享诊断」直接发给其他应用。',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: colors.onSurfaceVariant,
-                    ),
                   ),
                 ],
               ),
@@ -261,20 +251,11 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
           ),
           const SizedBox(width: 8),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  _labelOf(status.source),
-                  style: theme.textTheme.bodyMedium,
-                ),
-                Text(
-                  granted ? '已开启' : '未开启',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: granted ? colors.primary : colors.error,
-                  ),
-                ),
-              ],
+            child: Text(
+              _labelOf(status.source),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodyMedium,
             ),
           ),
           if (status.pending > 0)
@@ -284,11 +265,13 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
                 color: colors.onSurfaceVariant,
               ),
             ),
-          if (!granted && watcher != null)
+          if (!granted && watcher != null) ...[
+            const SizedBox(width: 4),
             TextButton(
               onPressed: () => watcher.requestPermission(),
               child: const Text('去开启'),
             ),
+          ],
         ],
       ),
     );
@@ -297,8 +280,9 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
   String _summary(CaptureOverview? overview) {
     if (overview == null) return '正在读取采集状态';
     final running = overview.watchers.where((item) => item.running).length;
-    return '$running/${overview.watchers.length} 个来源已开启 · '
-        '${overview.pending} 条待写入';
+    final pending = overview.pending;
+    return '$running/${overview.watchers.length} 已开启'
+        '${pending > 0 ? ' · $pending 条待写入' : ''}';
   }
 }
 
