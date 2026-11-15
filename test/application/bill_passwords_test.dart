@@ -86,6 +86,62 @@ void main() {
     );
   });
 
+  test('手动添加的码进对应的桶', () async {
+    final store = MemoryBillPasswordStore();
+    final passwords = BillPasswords(store: store, clock: FixedClock(t0));
+
+    await passwords.add(BillPasswordPlatform.jd, '888888');
+
+    expect(passwords.candidatesFor(BillPasswordPlatform.jd), ['888888']);
+    expect(store.book.codesFor(BillPasswordPlatform.jd), ['888888']);
+  });
+
+  test('手动改码会落盘并同步绑定', () async {
+    final store = MemoryBillPasswordStore();
+    final passwords = BillPasswords(store: store, clock: FixedClock(t0));
+    await passwords.remember(BillPasswordPlatform.alipay, ['111111']);
+    await passwords.bind(archiveKey: 'alipay:a.zip:1', code: '111111');
+
+    await passwords.rename(
+      BillPasswordPlatform.alipay,
+      from: '111111',
+      to: '222222',
+    );
+
+    expect(passwords.candidatesFor(BillPasswordPlatform.alipay), ['222222']);
+    expect(store.book.boundCode('alipay:a.zip:1'), '222222');
+  });
+
+  test('手动删码只动桶，不影响其他平台', () async {
+    final store = MemoryBillPasswordStore();
+    final passwords = BillPasswords(store: store, clock: FixedClock(t0));
+    await passwords.remember(BillPasswordPlatform.alipay, ['111111']);
+    await passwords.remember(BillPasswordPlatform.wechat, ['111111']);
+
+    await passwords.remove(BillPasswordPlatform.alipay, '111111');
+
+    expect(store.book.codesFor(BillPasswordPlatform.alipay), isEmpty);
+    expect(store.book.codesFor(BillPasswordPlatform.wechat), ['111111']);
+  });
+
+  test('记码时一并保存申请时间，已使用的码能被认出来', () async {
+    final store = MemoryBillPasswordStore();
+    final passwords = BillPasswords(store: store, clock: FixedClock(t0));
+    final requestedAt = t0.subtract(const Duration(days: 7));
+
+    await passwords.remember(
+      BillPasswordPlatform.wechat,
+      ['123456'],
+      requestedAt: requestedAt,
+    );
+    await passwords.bind(archiveKey: 'wechat:a.zip:1', code: '123456');
+
+    final item = store.book.passwords.single;
+    expect(item.requestedAt, requestedAt);
+    expect(passwords.isUsed('123456'), isTrue);
+    expect(passwords.isUsed('999999'), isFalse);
+  });
+
   test('启动时读回之前存的码', () async {
     final store = MemoryBillPasswordStore()
       ..book = BillPasswordBook.empty().withCodes(

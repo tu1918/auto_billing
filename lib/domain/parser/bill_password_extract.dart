@@ -13,6 +13,33 @@ final _digit = RegExp(r'\d');
 
 bool _hasKeyword(String line) => _keywords.any(line.contains);
 
+final _dateTime = RegExp(
+  r'(\d{4})\s*[年/-]\s*(\d{1,2})\s*[月/-]\s*(\d{1,2})\s*日?\s*'
+  r'(\d{1,2}):(\d{2})(?::(\d{2}))?',
+);
+
+/// 页面上的「申请时间」：OCR 可能把「申请」读错，所以只看带「时间」的行里的
+/// 完整日期时间，取第一条（卡片列表里最新的那张在最上面）。
+DateTime? extractRequestedAt(List<String> lines) {
+  for (final raw in lines) {
+    final line = raw.trim();
+    if (!line.contains('时间')) continue;
+    final match = _dateTime.firstMatch(line);
+    if (match == null) continue;
+    final year = int.parse(match.group(1)!);
+    final month = int.parse(match.group(2)!);
+    final day = int.parse(match.group(3)!);
+    final hour = int.parse(match.group(4)!);
+    final minute = int.parse(match.group(5)!);
+    final second = match.group(6) == null ? 0 : int.parse(match.group(6)!);
+    if (month < 1 || month > 12) continue;
+    if (day < 1 || day > 31) continue;
+    if (hour > 23 || minute > 59 || second > 59) continue;
+    return DateTime(year, month, day, hour, minute, second);
+  }
+  return null;
+}
+
 List<String> extractBillPasswords(List<String> lines) {
   final found = <String>[];
   for (var i = 0; i < lines.length; i++) {

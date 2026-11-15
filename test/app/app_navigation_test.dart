@@ -10,6 +10,7 @@ import 'package:flowledger/application/capture/watcher_parsers.dart';
 import 'package:flowledger/application/capture/watcher_registry.dart';
 import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/account_prefs.dart';
+import 'package:flowledger/application/usecases/bill_passwords.dart';
 import 'package:flowledger/application/usecases/add_txn.dart';
 import 'package:flowledger/application/usecases/capture_events.dart';
 import 'package:flowledger/application/usecases/claim_account.dart';
@@ -23,11 +24,13 @@ import 'package:flowledger/application/usecases/edit_txn.dart';
 import 'package:flowledger/application/usecases/ui_prefs.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/core/mail_account.dart';
+import 'package:flowledger/domain/model/bill_password.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/parser/notify.dart';
 import 'package:flowledger/domain/parser/sms.dart';
 import 'package:flowledger/infra/capture/unsupported_billing_watcher.dart';
 import 'package:flowledger/infra/device/unsupported_device_bridge.dart';
+import 'package:flowledger/ports/bill_password_store.dart';
 import 'package:flowledger/infra/mail/memory_bill_inbox.dart';
 import 'package:flowledger/infra/notify/unsupported_txn_notifier.dart';
 import 'package:flowledger/infra/store/account_prefs_store.dart';
@@ -95,6 +98,16 @@ final class FakeUnpacker implements BillUnpacker {
   }) async => const [];
 }
 
+final class MemoryBillPasswordStore implements BillPasswordStore {
+  BillPasswordBook book = BillPasswordBook.empty();
+
+  @override
+  Future<BillPasswordBook> load() async => book;
+
+  @override
+  Future<void> save(BillPasswordBook next) async => book = next;
+}
+
 Future<BootData> testBootData() async {
   final session = LedgerSession(
     store: MemoryStore(),
@@ -152,6 +165,10 @@ Future<BootData> testBootData() async {
     deviceBridge: device,
     notifier: const UnsupportedTxnNotifier(),
     uiPrefs: UiPrefsUseCase(store: MemoryUiPrefsStore()),
+    billPasswords: BillPasswords(
+      store: MemoryBillPasswordStore(),
+      clock: FixedClock(),
+    ),
   );
 }
 
@@ -206,5 +223,22 @@ void main() {
     await tester.drag(find.byType(ListView), const Offset(0, -400));
     await tester.pumpAndSettle();
     expect(find.text('本地数据'), findsOneWidget);
+  });
+
+  testWidgets('设置里可以进入解压码管理', (tester) async {
+    usePhoneHeight(tester);
+    final data = await testBootData();
+    await tester.pumpWidget(FlowLedgerApp(boot: () async => data));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('设置'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('解压码'), findsOneWidget);
+    await tester.tap(find.text('解压码'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('还没有记录到解压码'), findsOneWidget);
+    expect(find.text('添加'), findsOneWidget);
   });
 }

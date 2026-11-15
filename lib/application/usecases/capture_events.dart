@@ -94,10 +94,17 @@ final class CaptureEventsUseCase {
     if (book == null) return;
     final platform = _platformOf(event);
     if (platform == null) return;
-    final codes = extractBillPasswords(event.payload.split('\n'));
+    final lines = event.payload.split('\n');
+    final codes = extractBillPasswords(lines);
     if (codes.isEmpty) return;
     try {
-      await book.remember(platform, codes, at: event.occurredAt);
+      await book.remember(
+        platform,
+        codes,
+        at: event.occurredAt,
+        // 页面上写了申请时间就用它，界面显示比「读到的时间」更贴近事实。
+        requestedAt: extractRequestedAt(lines),
+      );
       // 只记数量，不把码本身写进日志。
       diagnostics.log(LogLevel.info, 'capture.bill_password', {
         'platform': platform.name,

@@ -105,6 +105,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
             themePreference: _theme,
             onThemeChanged: (theme) => setState(() => _theme = theme),
             pageExtensions: data.pageExtensions,
+            billPasswords: data.billPasswords,
             onImport: () => _openImport(context, data),
           );
         },

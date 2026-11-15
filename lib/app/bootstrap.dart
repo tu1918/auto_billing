@@ -76,6 +76,7 @@ final class BootData {
     required this.deviceBridge,
     required this.notifier,
     required this.uiPrefs,
+    required this.billPasswords,
     this.pageExtensions,
   });
 
@@ -97,6 +98,7 @@ final class BootData {
   final DeviceBridge deviceBridge;
   final TxnNotifier notifier;
   final UiPrefsUseCase uiPrefs;
+  final BillPasswords billPasswords;
   final PageExtensionService? pageExtensions;
 }
 
@@ -248,6 +250,7 @@ Future<BootData> bootstrap() async {
       deviceBridge: device,
       notifier: notifier,
       uiPrefs: uiPrefs,
+      billPasswords: billPasswords,
       pageExtensions: pageExtensions,
     );
   } catch (error, stack) {

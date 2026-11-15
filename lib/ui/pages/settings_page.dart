@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../application/capture/capture_runner.dart';
 import '../../application/session/ledger_session.dart';
 import '../../application/usecases/account_prefs.dart';
+import '../../application/usecases/bill_passwords.dart';
 import '../../application/usecases/page_extensions.dart';
 import '../../application/usecases/replay_wechat_transfers.dart';
 import '../../application/usecases/ui_prefs.dart';
@@ -16,6 +17,7 @@ import '../widgets/capture_status_card.dart';
 import '../widgets/new_txn_notification_card.dart';
 import '../widgets/page_extension_card.dart';
 import 'ios_onboarding_page.dart';
+import 'password_book_page.dart';
 
 /// 设置：按「自动记账 / 高级 / 本地数据」分组。
 /// 维护与诊断入口只在 debug 包出现，release 包不展示给普通用户。
@@ -33,6 +35,7 @@ final class SettingsPage extends StatelessWidget {
     this.pageExtensions,
     this.session,
     this.accountPrefs,
+    this.billPasswords,
     this.onChanged,
     this.showMaintenance = kDebugMode,
   });
@@ -48,6 +51,7 @@ final class SettingsPage extends StatelessWidget {
   final PageExtensionService? pageExtensions;
   final LedgerSession? session;
   final AccountPrefsUseCase? accountPrefs;
+  final BillPasswords? billPasswords;
   final VoidCallback? onChanged;
   final bool showMaintenance;
 
@@ -116,6 +120,22 @@ final class SettingsPage extends StatelessWidget {
           if (notifier != null && uiPrefs != null) ...[
             const SizedBox(height: 12),
             NewTxnNotificationCard(notifier: notifier!, prefs: uiPrefs!),
+          ],
+          if (billPasswords != null) ...[
+            const SizedBox(height: 12),
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.key_outlined),
+                title: const Text('解压码'),
+                subtitle: const Text('按应用分别记录，导入账单时自动试解'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => PasswordBookPage(passwords: billPasswords!),
+                  ),
+                ),
+              ),
+            ),
           ],
           const SizedBox(height: 12),
           if (defaultTargetPlatform != TargetPlatform.iOS)

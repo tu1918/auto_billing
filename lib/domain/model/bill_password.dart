@@ -9,16 +9,27 @@ final class BillPassword {
     required this.code,
     required this.platform,
     required this.capturedAt,
+    this.requestedAt,
   });
 
   final String code;
   final BillPasswordPlatform platform;
+
+  /// 读到这个码的时间。
   final DateTime capturedAt;
+
+  /// 页面 / 通知里写的「申请时间」；没读到或没识别出来时为空，
+  /// 界面上退回显示 [capturedAt]。
+  final DateTime? requestedAt;
+
+  /// 申请时间优先，读不到时退回记录时间。
+  DateTime get shownAt => requestedAt ?? capturedAt;
 
   Map<String, Object?> toJson() => {
     'code': code,
     'platform': platform.name,
     'capturedAt': capturedAt.toIso8601String(),
+    if (requestedAt != null) 'requestedAt': requestedAt!.toIso8601String(),
   };
 
   static BillPassword? tryFromJson(Object? json) {
@@ -32,7 +43,13 @@ final class BillPassword {
     if (at == null) return null;
     final kind = BillPasswordPlatform.values.asNameMap()[platform];
     if (kind == null) return null;
-    return BillPassword(code: code, platform: kind, capturedAt: at);
+    final requested = json['requestedAt'];
+    return BillPassword(
+      code: code,
+      platform: kind,
+      capturedAt: at,
+      requestedAt: requested is String ? DateTime.tryParse(requested) : null,
+    );
   }
 }
 
@@ -73,6 +90,7 @@ final class BillPasswordBook {
     BillPasswordPlatform platform,
     Iterable<String> codes, {
     required DateTime at,
+    DateTime? requestedAt,
   }) {
     final next = [...passwords];
     for (final raw in codes) {
@@ -82,7 +100,12 @@ final class BillPasswordBook {
         (item) => item.platform == platform && item.code == code,
       );
       next.add(
-        BillPassword(platform: platform, code: code, capturedAt: at),
+        BillPassword(
+          platform: platform,
+          code: code,
+          capturedAt: at,
+          requestedAt: requestedAt,
+        ),
       );
     }
 
@@ -107,6 +130,62 @@ final class BillPasswordBook {
     });
 
   String? boundCode(String archiveKey) => bindings[archiveKey];
+
+  /// 这个码有没有打开过压缩包；界面上用来标「已使用」。
+  bool isUsed(String code) => bindings.containsValue(code);
+
+  /// 手改时用：同一个码改名，绑定表里指向它的记录一起改。
+  /// 目标码已经在桶里时合并成一条，保留较新的时间。
+  BillPasswordBook rename(
+    BillPasswordPlatform platform, {
+    required String from,
+    required String to,
+  }) {
+    final code = to.trim();
+    if (code.length < 4 || code == from) return this;
+    final existing = passwords
+        .where((item) => item.platform == platform && item.code == from)
+        .firstOrNull;
+    if (existing == null) return this;
+
+    // 目标码已经在桶里时合并成一条，取较新的记录时间。
+    final target = passwords
+        .where((item) => item.platform == platform && item.code == code)
+        .firstOrNull;
+    final merged = BillPassword(
+      platform: platform,
+      code: code,
+      capturedAt: target != null && target.capturedAt.isAfter(existing.capturedAt)
+          ? target.capturedAt
+          : existing.capturedAt,
+      requestedAt: target?.requestedAt ?? existing.requestedAt,
+    );
+    final next = [
+      for (final item in passwords)
+        if (item.platform != platform || (item.code != from && item.code != code))
+          item,
+      merged,
+    ];
+    return BillPasswordBook(
+      passwords: next,
+      bindings: {
+        for (final entry in bindings.entries)
+          entry.key: entry.value == from ? code : entry.value,
+      },
+      maxPerPlatform: maxPerPlatform,
+    );
+  }
+
+  /// 手删时用：只从该平台的桶里移除，绑定保留（那个码确实打开过包）。
+  BillPasswordBook remove(BillPasswordPlatform platform, String code) =>
+      BillPasswordBook(
+        passwords: [
+          for (final item in passwords)
+            if (item.platform != platform || item.code != code) item,
+        ],
+        bindings: bindings,
+        maxPerPlatform: maxPerPlatform,
+      );
 
   BillPasswordBook withBinding(String archiveKey, String code) =>
       BillPasswordBook(

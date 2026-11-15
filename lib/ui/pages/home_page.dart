@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../application/capture/capture_runner.dart';
 import '../../application/session/ledger_session.dart';
 import '../../application/usecases/account_prefs.dart';
+import '../../application/usecases/bill_passwords.dart';
 import '../../application/usecases/add_txn.dart';
 import '../../application/usecases/capture_events.dart';
 import '../../application/usecases/claim_account.dart';
@@ -59,6 +60,7 @@ final class HomePage extends StatefulWidget {
     this.onThemeChanged,
     this.pageExtensions,
     this.onImport,
+    this.billPasswords,
   });
 
   final LedgerSession session;
@@ -82,6 +84,7 @@ final class HomePage extends StatefulWidget {
   final ValueChanged<ThemePreference>? onThemeChanged;
   final PageExtensionService? pageExtensions;
   final VoidCallback? onImport;
+  final BillPasswords? billPasswords;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -167,6 +170,7 @@ class _HomePageState extends State<HomePage>
           opCount: widget.session.evidence.seen.length,
           dataDirectory: widget.dataDirectory,
           pageExtensions: widget.pageExtensions,
+          billPasswords: widget.billPasswords,
           onChanged: _refresh,
         ),
       ),

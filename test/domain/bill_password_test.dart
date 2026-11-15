@@ -45,6 +45,47 @@ void main() {
     });
   });
 
+  group('申请时间提取', () {
+    test('从「申请时间 2026年11月8日 16:48:11」取到时间', () {
+      expect(
+        extractRequestedAt(['账单流水文件发送成功', '申请时间 2026年11月8日 16:48:11']),
+        DateTime(2026, 11, 8, 16, 48, 11),
+      );
+    });
+
+    test('OCR 把「申请」读错也照样按日期取', () {
+      expect(
+        extractRequestedAt(['申诗时间 2026年11月8日16:48:11']),
+        DateTime(2026, 11, 8, 16, 48, 11),
+      );
+    });
+
+    test('支持横杠与斜杠日期', () {
+      expect(
+        extractRequestedAt(['申请时间 2026-11-08 16:48']),
+        DateTime(2026, 11, 8, 16, 48),
+      );
+      expect(
+        extractRequestedAt(['申请时间 2026/11/08 09:05']),
+        DateTime(2026, 11, 8, 9, 5),
+      );
+    });
+
+    test('多张卡片时取最上面那张的时间', () {
+      expect(
+        extractRequestedAt([
+          '申请时间 2026年11月8日 16:48:11',
+          '关闭时间 2026-11-08 19:40:21',
+        ]),
+        DateTime(2026, 11, 8, 16, 48, 11),
+      );
+    });
+
+    test('没有日期时返回 null', () {
+      expect(extractRequestedAt(['解压密码 035826']), isNull);
+    });
+  });
+
   group('密码本', () {
     test('同一个码再读到只更新时间，不重复入桶', () {
       final book = BillPasswordBook.empty()
@@ -106,15 +147,75 @@ void main() {
       expect(book.bindings.length, 1);
     });
 
-    test('JSON 往返保留码、平台、时间与绑定', () {
+    test('同一个码改名后绑定跟着改', () {
       final book = BillPasswordBook.empty()
           .withCodes(BillPasswordPlatform.wechat, ['123456'], at: t0)
+          .withBinding('wechat:a.zip:1', '123456')
+          .rename(BillPasswordPlatform.wechat, from: '123456', to: '654321');
+
+      expect(book.codesFor(BillPasswordPlatform.wechat), ['654321']);
+      expect(book.boundCode('wechat:a.zip:1'), '654321');
+    });
+
+    test('改名不会撞上已有的码', () {
+      final book = BillPasswordBook.empty()
+          .withCodes(BillPasswordPlatform.alipay, ['111111'], at: t0)
+          .withCodes(BillPasswordPlatform.alipay, ['222222'], at: t0)
+          .rename(BillPasswordPlatform.alipay, from: '111111', to: '222222');
+
+      expect(book.codesFor(BillPasswordPlatform.alipay), ['222222']);
+    });
+
+    test('删除只影响该平台的桶，绑定保留', () {
+      final book = BillPasswordBook.empty()
+          .withCodes(BillPasswordPlatform.alipay, ['111111'], at: t0)
+          .withCodes(BillPasswordPlatform.wechat, ['111111'], at: t0)
+          .withBinding('alipay:a.zip:1', '111111')
+          .remove(BillPasswordPlatform.alipay, '111111');
+
+      expect(book.codesFor(BillPasswordPlatform.alipay), isEmpty);
+      expect(book.codesFor(BillPasswordPlatform.wechat), ['111111']);
+      expect(book.boundCode('alipay:a.zip:1'), '111111');
+    });
+
+    test('被绑定过的码算已使用', () {
+      final book = BillPasswordBook.empty()
+          .withCodes(BillPasswordPlatform.alipay, ['111111', '222222'], at: t0)
+          .withBinding('alipay:a.zip:1', '111111');
+
+      expect(book.isUsed('111111'), isTrue);
+      expect(book.isUsed('222222'), isFalse);
+    });
+
+    test('申请时间单独保存，记录时间不受影响', () {
+      final book = BillPasswordBook.empty().withCodes(
+        BillPasswordPlatform.wechat,
+        ['123456'],
+        at: t0,
+        requestedAt: t0.subtract(const Duration(days: 7)),
+      );
+
+      final item = book.passwords.single;
+      expect(item.capturedAt, t0);
+      expect(item.requestedAt, t0.subtract(const Duration(days: 7)));
+    });
+
+    test('JSON 往返保留码、平台、时间与绑定', () {
+      final requestedAt = t0.subtract(const Duration(days: 3));
+      final book = BillPasswordBook.empty()
+          .withCodes(
+            BillPasswordPlatform.wechat,
+            ['123456'],
+            at: t0,
+            requestedAt: requestedAt,
+          )
           .withBinding('wechat:b.zip:10', '123456');
 
       final restored = BillPasswordBook.fromJson(book.toJson());
 
       expect(restored.codesFor(BillPasswordPlatform.wechat), ['123456']);
       expect(restored.passwords.single.capturedAt, t0);
+      expect(restored.passwords.single.requestedAt, requestedAt);
       expect(restored.boundCode('wechat:b.zip:10'), '123456');
     });
 

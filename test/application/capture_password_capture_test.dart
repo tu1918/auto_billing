@@ -197,6 +197,26 @@ void main() {
     expect(report.stored, 0);
   });
 
+  test('识别到的申请时间跟着码一起存下来', () async {
+    final passwords = BillPasswords(
+      store: MemoryBillPasswordStore(),
+      clock: FixedClock(),
+    );
+
+    await runCapture([
+      pageEvent(
+        kind: CaptureKind.wechatPage,
+        lines: ['账单流水文件发送成功', '申请时间 2026年11月8日 16:48:11', '解压密码 035826'],
+        meta: {'package': 'com.tencent.mm', 'passwordPage': 'true'},
+      ),
+    ], passwords);
+
+    expect(
+      passwords.book.passwords.single.requestedAt,
+      DateTime(2026, 11, 8, 16, 48, 11),
+    );
+  });
+
   test('密码本为空时采集流程照常', () async {
     final report = await runCapture([
       pageEvent(kind: CaptureKind.page, lines: ['解压密码：123456']),

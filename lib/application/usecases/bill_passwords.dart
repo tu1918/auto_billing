@@ -25,6 +25,7 @@ final class BillPasswords {
     BillPasswordPlatform platform,
     Iterable<String> codes, {
     DateTime? at,
+    DateTime? requestedAt,
   }) async {
     final cleaned = [
       for (final code in codes)
@@ -36,11 +37,36 @@ final class BillPasswords {
       platform,
       cleaned,
       at: at ?? clock.now(),
+      requestedAt: requestedAt,
     );
     _book = next;
     await store.save(next);
     return next;
   }
+
+  /// 手填的码：不知道申请时间，只记记录时间。
+  Future<BillPasswordBook> add(BillPasswordPlatform platform, String code) =>
+      remember(platform, [code]);
+
+  Future<void> rename(
+    BillPasswordPlatform platform, {
+    required String from,
+    required String to,
+  }) async {
+    final next = _book.rename(platform, from: from, to: to);
+    if (identical(next, _book)) return;
+    _book = next;
+    await store.save(next);
+  }
+
+  Future<void> remove(BillPasswordPlatform platform, String code) async {
+    final next = _book.remove(platform, code);
+    _book = next;
+    await store.save(next);
+  }
+
+  /// 这个码有没有打开过压缩包；界面上用来标「已使用」。
+  bool isUsed(String code) => _book.isUsed(code);
 
   /// 记下「这个码打开了这个包」，下次同一个包先试它。
   Future<void> bind({required String archiveKey, required String code}) async {
