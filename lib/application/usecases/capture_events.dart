@@ -1,12 +1,15 @@
 import '../../core/money.dart';
+import '../../domain/model/bill_password.dart';
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/op.dart';
+import '../../domain/parser/bill_password_extract.dart';
 import '../../domain/parser/csv_result.dart';
 import '../../ports/billing_watcher.dart';
 import '../../ports/diagnostics.dart';
 import '../capture/watcher_registry.dart';
 import '../session/ledger_session.dart';
+import 'bill_passwords.dart';
 
 final class CaptureReport {
   const CaptureReport({
@@ -61,11 +64,53 @@ final class CaptureEventsUseCase {
     required this.session,
     required this.registry,
     required this.diagnostics,
+    this.passwords,
   });
 
   final LedgerSession session;
   final WatcherRegistry registry;
   final Diagnostics diagnostics;
+
+  /// 页面 / 通知里读到的解压码进这个密码本；不传时只采集流水。
+  final BillPasswords? passwords;
+
+  /// 平台的码只在自己平台里试：页面看包名，通知看来源。
+  BillPasswordPlatform? _platformOf(CapturedEvent event) =>
+      switch (event.kind) {
+        CaptureKind.alipayPage || CaptureKind.alipayNotify =>
+          BillPasswordPlatform.alipay,
+        CaptureKind.wechatPage || CaptureKind.wechatNotify =>
+          BillPasswordPlatform.wechat,
+        CaptureKind.page => switch (event.meta['package']) {
+          'com.eg.android.AlipayGphone' => BillPasswordPlatform.alipay,
+          'com.tencent.mm' => BillPasswordPlatform.wechat,
+          _ => null,
+        },
+        _ => null,
+      };
+
+  Future<void> _rememberPasswords(CapturedEvent event) async {
+    final book = passwords;
+    if (book == null) return;
+    final platform = _platformOf(event);
+    if (platform == null) return;
+    final codes = extractBillPasswords(event.payload.split('\n'));
+    if (codes.isEmpty) return;
+    try {
+      await book.remember(platform, codes, at: event.occurredAt);
+      // 只记数量，不把码本身写进日志。
+      diagnostics.log(LogLevel.info, 'capture.bill_password', {
+        'platform': platform.name,
+        'count': codes.length,
+      });
+    } catch (error, stack) {
+      diagnostics.log(LogLevel.error, 'capture.bill_password_failed', {
+        'platform': platform.name,
+        'error': '$error',
+        'stack': '$stack',
+      });
+    }
+  }
 
   Future<CaptureReport> call() async {
     final batches = await registry.drainAll();
@@ -105,10 +150,12 @@ final class CaptureEventsUseCase {
           continue;
         }
 
+        // 页面/通知里如果带了解压码，先记进对应平台的桶；不影响下面的流水解析。
+        await _rememberPasswords(event);
+
         CsvParseResult parsed;
         try {
-          parsed = batch.watcher.parser(event);
-        } catch (error, stack) {
+          parsed = batch.watcher.parser(event);        } catch (error, stack) {
           diagnostics.log(LogLevel.error, 'capture.watcher_failed', {
             'source': source.name,
             'phase': 'parse',

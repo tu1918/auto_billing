@@ -6,6 +6,7 @@ import '../../ports/bill_inbox.dart';
 import '../../ports/bill_unpacker.dart';
 import '../../ports/mailbox.dart';
 import '../session/ledger_session.dart';
+import 'bill_passwords.dart';
 import 'import_bill.dart';
 
 enum BillParseStatus { parsed, needsPassword, failed }
@@ -59,6 +60,7 @@ final class ImportFromMailboxUseCase {
     required this.inbox,
     required this.session,
     required this.decode,
+    this.passwords,
   });
 
   final MailboxSource mailbox;
@@ -66,6 +68,9 @@ final class ImportFromMailboxUseCase {
   final BillInbox inbox;
   final LedgerSession session;
   final String Function(List<int> bytes) decode;
+
+  /// 自动试解的密码本；不传时退回「必须手填」的老行为。
+  final BillPasswords? passwords;
 
   Future<void> verify(MailboxAccount account) => mailbox.verify(account);
 
@@ -147,21 +152,53 @@ final class ImportFromMailboxUseCase {
       );
     }
 
-    List<UnpackedBill> unpacked;
-    try {
-      unpacked = await unpacker.unpack(
-        bytes,
-        fileName: bill.fileName,
-        password: password,
-      );
-    } on UnpackFailure catch (error) {
+    final platform = parser.billPasswordPlatformOf(bill.source);
+    final archiveKey = _archiveKeyOf(bill);
+    final candidates = password != null
+        ? <String>[password]
+        : passwords?.candidatesFor(platform, archiveKey: archiveKey) ??
+              const <String>[];
+
+    List<UnpackedBill>? unpacked;
+    UnpackFailure? unpackFailure;
+    Object? unpackError;
+    for (final candidate in candidates.isEmpty
+        ? const <String?>[null]
+        : candidates) {
+      try {
+        unpacked = await unpacker.unpack(
+          bytes,
+          fileName: bill.fileName,
+          password: candidate,
+        );
+        if (candidate != null && candidate.isNotEmpty) {
+          // 试出来的码绑到这份包上，下次直接命中；手填的码也进桶。
+          await passwords?.bind(archiveKey: archiveKey, code: candidate);
+          await passwords?.remember(platform, [candidate]);
+        }
+        break;
+      } on UnpackFailure catch (error) {
+        unpackFailure = error;
+        // 包本身坏了，换码也没用。
+        if (error.kind == UnpackFailureKind.corrupt) break;
+      } catch (error) {
+        unpackError = error;
+        break;
+      }
+    }
+
+    if (unpacked == null) {
+      final failure = unpackFailure;
       final needsPassword =
-          error.kind == UnpackFailureKind.passwordRequired ||
-          error.kind == UnpackFailureKind.wrongPassword;
+          failure?.kind == UnpackFailureKind.passwordRequired ||
+          failure?.kind == UnpackFailureKind.wrongPassword;
+      final message =
+          failure?.message ??
+          (unpackError != null ? '解压失败：$unpackError' : '解压失败');
       final updated = await _saveState(
         bill.copyWith(
           state: needsPassword ? BillInboxState.pending : BillInboxState.failed,
-          message: error.message,
+          message: message,
         ),
       );
       return BillParseResult(
@@ -169,16 +206,7 @@ final class ImportFromMailboxUseCase {
         status: needsPassword
             ? BillParseStatus.needsPassword
             : BillParseStatus.failed,
-        message: error.message,
-      );
-    } catch (error) {
-      final updated = await _saveState(
-        bill.copyWith(state: BillInboxState.failed, message: '解压失败：$error'),
-      );
-      return BillParseResult(
-        bill: updated,
-        status: BillParseStatus.failed,
-        message: updated.message,
+        message: message,
       );
     }
 
@@ -259,6 +287,10 @@ final class ImportFromMailboxUseCase {
       message: updated.message,
     );
   }
+
+  /// 绑定键：平台 + 文件名 + 体积。包被重新导出（体积变了）就不会误用旧码。
+  String _archiveKeyOf(InboxBill bill) =>
+      '${bill.source.name}:${bill.fileName}:${bill.sizeBytes}';
 
   Future<InboxBill> _saveState(InboxBill bill) async {
     await inbox.update(bill);

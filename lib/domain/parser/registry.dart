@@ -1,3 +1,4 @@
+import '../model/bill_password.dart';
 import '../model/draft.dart';
 import 'alipay_csv.dart' as alipay;
 import 'csv_result.dart';
@@ -42,3 +43,14 @@ String billSourceLabel(BillSource source) => switch (source) {
   BillSource.meituanCsv => '美团',
   BillSource.douyinPdf => '抖音',
 };
+
+/// 账单来源对应的解压码桶：平台的码只在自己平台里试。
+BillPasswordPlatform billPasswordPlatformOf(BillSource source) =>
+    switch (source) {
+      BillSource.wechatCsv => BillPasswordPlatform.wechat,
+      BillSource.alipayCsv => BillPasswordPlatform.alipay,
+      BillSource.pouchCsv => BillPasswordPlatform.pouch,
+      BillSource.jdCsv => BillPasswordPlatform.jd,
+      BillSource.meituanCsv => BillPasswordPlatform.meituan,
+      BillSource.douyinPdf => BillPasswordPlatform.douyin,
+    };

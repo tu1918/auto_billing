@@ -8,6 +8,7 @@ import '../application/capture/watcher_parsers.dart';
 import '../application/capture/watcher_registry.dart';
 import '../application/session/ledger_session.dart';
 import '../application/usecases/account_prefs.dart';
+import '../application/usecases/bill_passwords.dart';
 import '../application/usecases/add_txn.dart';
 import '../application/usecases/capture_events.dart';
 import '../application/usecases/claim_account.dart';
@@ -45,6 +46,7 @@ import '../infra/notify/unsupported_txn_notifier.dart';
 import '../infra/parser/page_extension_store.dart';
 import '../infra/secure/flutter_secure_store.dart';
 import '../infra/store/account_prefs_store.dart';
+import '../infra/store/file_bill_password_store.dart';
 import '../infra/store/file_store.dart';
 import '../infra/store/file_ui_prefs_store.dart';
 import '../infra/text/text_decoder.dart';
@@ -118,6 +120,11 @@ Future<BootData> bootstrap() async {
     final accountPrefsStore = FileAccountPrefsStore(directory: support);
     final uiPrefs = UiPrefsUseCase(store: FileUiPrefsStore(directory: support));
     await uiPrefs.load();
+    final billPasswords = BillPasswords(
+      store: FileBillPasswordStore(directory: support),
+      clock: const SystemClock(),
+    );
+    await billPasswords.load();
     final appDefaults = await accountPrefsStore.loadAppDefaults();
     final session = LedgerSession(
       store: store,
@@ -173,6 +180,7 @@ Future<BootData> bootstrap() async {
       ),
       session: session,
       decode: decodeCsvBytes,
+      passwords: billPasswords,
     );
     final iosCaptureRoot = Directory(
       '${support.path}${Platform.pathSeparator}capture',
@@ -213,6 +221,7 @@ Future<BootData> bootstrap() async {
         session: session,
         registry: registry,
         diagnostics: diagnostics,
+        passwords: billPasswords,
       ),
       diagnostics: diagnostics,
       device: device,

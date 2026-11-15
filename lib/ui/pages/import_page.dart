@@ -158,6 +158,10 @@ class _ImportPageState extends State<ImportPage> {
   }
 
   Future<void> _askPassword(InboxBill bill) async {
+    // 先用手上已有的码试一次：之前读到的解压码能命中时就不用再让用户输。
+    final auto = await _parse(bill);
+    if (!mounted || auto?.status == BillParseStatus.parsed) return;
+
     final value = await showDialog<String>(
       context: context,
       builder: (_) => _PasswordDialog(title: '${bill.sourceLabel}账单解压密码'),
@@ -166,7 +170,7 @@ class _ImportPageState extends State<ImportPage> {
     await _parse(bill, password: value.isEmpty ? null : value);
   }
 
-  Future<void> _parse(InboxBill bill, {String? password}) async {
+  Future<BillParseResult?> _parse(InboxBill bill, {String? password}) async {
     setState(() {
       _parsingId = bill.id;
       _error = null;
@@ -176,7 +180,7 @@ class _ImportPageState extends State<ImportPage> {
         bill.id,
         password: password,
       );
-      if (!mounted) return;
+      if (!mounted) return null;
       final updated = result.bill;
       setState(() {
         _parsingId = null;
@@ -190,7 +194,7 @@ class _ImportPageState extends State<ImportPage> {
           _error = result.message;
         }
       });
-      if (!mounted) return;
+      if (!mounted) return null;
       final message = switch (result.status) {
         BillParseStatus.parsed =>
           '${bill.sourceLabel}账单已解析：新增 ${result.newTxns} 笔，合并 ${result.merged} 笔',
@@ -199,12 +203,14 @@ class _ImportPageState extends State<ImportPage> {
       };
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(message)));
+      return result;
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted) return null;
       setState(() {
         _parsingId = null;
         _error = '解析账单失败：$error';
       });
+      return null;
     }
   }
 
@@ -619,7 +625,7 @@ class _InboxTile extends StatelessWidget {
           ? null
           : TextButton(
               onPressed: onPassword,
-              child: Text(bill.state == BillInboxState.failed ? '重试' : '输入解压码'),
+              child: Text(bill.state == BillInboxState.failed ? '重试' : '解析'),
             ),
     );
   }

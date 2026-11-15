@@ -5,14 +5,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/application/session/ledger_session.dart';
+import 'package:flowledger/application/usecases/bill_passwords.dart';
 import 'package:flowledger/application/usecases/import_from_mailbox.dart';
 import 'package:flowledger/application/usecases/mail_settings.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/core/mail_account.dart';
 import 'package:flowledger/infra/mail/memory_bill_inbox.dart';
 import 'package:flowledger/infra/mail/zip_bill_unpacker.dart';
+import 'package:flowledger/domain/model/bill_password.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/infra/text/text_decoder.dart';
+import 'package:flowledger/ports/bill_password_store.dart';
 import 'package:flowledger/ports/mailbox.dart';
 import 'package:flowledger/ports/secure_store.dart';
 import 'package:flowledger/ui/pages/import_page.dart';
@@ -67,7 +70,20 @@ final class FakeMailbox implements MailboxSource {
   );
 }
 
-({ImportPage page, MemorySecureStore store}) buildPage({FakeMailbox? mailbox}) {
+final class MemoryBillPasswordStore implements BillPasswordStore {
+  BillPasswordBook book = BillPasswordBook.empty();
+
+  @override
+  Future<BillPasswordBook> load() async => book;
+
+  @override
+  Future<void> save(BillPasswordBook next) async => book = next;
+}
+
+({ImportPage page, MemorySecureStore store}) buildPage({
+  FakeMailbox? mailbox,
+  BillPasswords? passwords,
+}) {
   final store = MemorySecureStore();
   final settings = MailSettingsUseCase(store: store);
   final session = LedgerSession(
@@ -82,12 +98,31 @@ final class FakeMailbox implements MailboxSource {
     inbox: MemoryBillInbox(),
     session: session,
     decode: decodeCsvBytes,
+    passwords: passwords,
   );
   return (
     page: ImportPage(settings: settings, importer: importer, now: () => t0),
     store: store,
   );
 }
+
+MailAttachment encryptedZip() => MailAttachment(
+  messageId: 'm2',
+  subject: '微信支付账单',
+  receivedAt: t0,
+  fileName: '微信支付账单(20261001-20261031).zip',
+  bytes: File('test/fixtures/bill_encrypted.zip').readAsBytesSync(),
+);
+
+BillPasswords knownPasswords() => BillPasswords(
+  store: MemoryBillPasswordStore(),
+  clock: FixedClock(),
+  initial: BillPasswordBook.empty().withCodes(
+    BillPasswordPlatform.wechat,
+    ['123456'],
+    at: t0,
+  ),
+);
 
 MailAttachment wechatCsv() => MailAttachment(
   messageId: 'm1',
@@ -142,11 +177,9 @@ void main() {
 
     expect(find.text('微信支付账单(20261001-20261031).csv'), findsOneWidget);
     expect(find.text('微信 · 刚刚\n待解析'), findsOneWidget);
-    expect(find.text('输入解压码'), findsOneWidget);
+    expect(find.text('解析'), findsOneWidget);
 
-    await tester.tap(find.text('输入解压码'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, '解析'));
+    await tester.tap(find.text('解析'));
     await tester.pumpAndSettle();
 
     expect(find.textContaining('已解析 · 新增 4 笔'), findsOneWidget);
@@ -200,5 +233,57 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('邮箱登录失败'), findsOneWidget);
+  });
+
+  testWidgets('读到的解压码能命中时，不再要求用户输入', (tester) async {
+    final built = buildPage(
+      mailbox: FakeMailbox(attachments: [encryptedZip()]),
+      passwords: knownPasswords(),
+    );
+    built.store.values[mailSettingsKey] = jsonEncode(
+      const MailSettings(
+        account: MailboxAccount(
+          providerId: 'qq',
+          host: 'imap.qq.com',
+          username: 'me@qq.com',
+          password: 'auth-code',
+        ),
+      ).toJson(),
+    );
+
+    await tester.pumpWidget(MaterialApp(home: built.page));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('获取账单'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('解析'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('微信账单解压密码'), findsNothing);
+    expect(find.textContaining('账单已解析'), findsOneWidget);
+  });
+
+  testWidgets('没有可用的码时仍然弹出输入框', (tester) async {
+    final built = buildPage(mailbox: FakeMailbox(attachments: [encryptedZip()]));
+    built.store.values[mailSettingsKey] = jsonEncode(
+      const MailSettings(
+        account: MailboxAccount(
+          providerId: 'qq',
+          host: 'imap.qq.com',
+          username: 'me@qq.com',
+          password: 'auth-code',
+        ),
+      ).toJson(),
+    );
+
+    await tester.pumpWidget(MaterialApp(home: built.page));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('获取账单'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('解析'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('微信账单解压密码'), findsOneWidget);
   });
 }
