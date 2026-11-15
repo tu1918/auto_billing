@@ -10,6 +10,7 @@ import 'package:flowledger/application/capture/watcher_parsers.dart';
 import 'package:flowledger/application/capture/watcher_registry.dart';
 import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/account_prefs.dart';
+import 'package:flowledger/application/usecases/bill_archive.dart';
 import 'package:flowledger/application/usecases/bill_passwords.dart';
 import 'package:flowledger/application/usecases/add_txn.dart';
 import 'package:flowledger/application/usecases/capture_events.dart';
@@ -34,6 +35,7 @@ import 'package:flowledger/ports/bill_password_store.dart';
 import 'package:flowledger/infra/mail/memory_bill_inbox.dart';
 import 'package:flowledger/infra/notify/unsupported_txn_notifier.dart';
 import 'package:flowledger/infra/store/account_prefs_store.dart';
+import 'package:flowledger/infra/store/file_bill_archive_store.dart';
 import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/infra/text/text_decoder.dart';
@@ -169,6 +171,7 @@ Future<BootData> testBootData() async {
       store: MemoryBillPasswordStore(),
       clock: FixedClock(),
     ),
+    billArchive: BillArchive(store: MemoryBillArchiveStore()),
   );
 }
 

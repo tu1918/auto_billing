@@ -13,12 +13,18 @@ final class UiPrefsUseCase {
   Set<TxnNotifyType> _notifications;
   ThemePreference _theme;
   DateTime? _iosOnboardingCompletedAt;
+  bool _autoRecognizePasswords = true;
+  bool _autoUnpackBills = true;
 
   Set<TxnNotifyType> get notifications => {..._notifications};
 
   ThemePreference get theme => _theme;
 
   bool get iosOnboardingCompleted => _iosOnboardingCompletedAt != null;
+
+  bool get autoRecognizePasswords => _autoRecognizePasswords;
+
+  bool get autoUnpackBills => _autoUnpackBills;
 
   bool isNotificationEnabled(TxnNotifyType type) =>
       _notifications.contains(type);
@@ -27,6 +33,8 @@ final class UiPrefsUseCase {
     _notifications = {...await store.loadNotificationTypes()};
     _theme = await store.loadTheme();
     _iosOnboardingCompletedAt = await store.loadIosOnboardingCompletedAt();
+    _autoRecognizePasswords = await store.loadAutoRecognizePasswords();
+    _autoUnpackBills = await store.loadAutoUnpackBills();
   }
 
   Future<void> completeIosOnboarding({DateTime? at}) async {
@@ -56,5 +64,15 @@ final class UiPrefsUseCase {
     }
     await store.saveNotificationTypes(next);
     _notifications = next;
+  }
+
+  Future<void> setAutoRecognizePasswords(bool enabled) async {
+    await store.saveAutoRecognizePasswords(enabled);
+    _autoRecognizePasswords = enabled;
+  }
+
+  Future<void> setAutoUnpackBills(bool enabled) async {
+    await store.saveAutoUnpackBills(enabled);
+    _autoUnpackBills = enabled;
   }
 }

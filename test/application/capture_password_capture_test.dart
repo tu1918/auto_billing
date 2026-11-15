@@ -56,7 +56,8 @@ final class FakeWatcher implements BillingWatcher {
   final List<CapturedEvent> events;
 
   @override
-  BillingEventParser get parser => (_) => const CsvParseResult();
+  BillingEventParser get parser =>
+      (_) => const CsvParseResult();
 
   @override
   int get parserVersion => 1;
@@ -90,8 +91,9 @@ LedgerSession newSession() => LedgerSession(
 
 Future<CaptureReport> runCapture(
   List<CapturedEvent> events,
-  BillPasswords passwords,
-) async {
+  BillPasswords passwords, {
+  NewBillPasswords? onNewPasswords,
+}) async {
   final session = newSession();
   await session.load();
   final registry = WatcherRegistry([
@@ -102,6 +104,7 @@ Future<CaptureReport> runCapture(
     registry: registry,
     diagnostics: SilentDiagnostics(),
     passwords: passwords,
+    onNewPasswords: onNewPasswords,
   )();
 }
 
@@ -109,8 +112,9 @@ CapturedEvent pageEvent({
   required CaptureKind kind,
   required List<String> lines,
   Map<String, String> meta = const {},
+  String id = 'e1',
 }) => CapturedEvent(
-  id: 'e1',
+  id: id,
   kind: kind,
   payload: lines.join('\n'),
   occurredAt: t0,
@@ -181,12 +185,7 @@ void main() {
     final report = await runCapture([
       pageEvent(
         kind: CaptureKind.wechatPage,
-        lines: [
-          '微信支付',
-          '付款成功',
-          '¥ 12.00',
-          '解压密码 035826',
-        ],
+        lines: ['微信支付', '付款成功', '¥ 12.00', '解压密码 035826'],
         meta: {'package': 'com.tencent.mm', 'passwordPage': 'true'},
       ),
     ], passwords);
@@ -215,6 +214,43 @@ void main() {
       passwords.book.passwords.single.requestedAt,
       DateTime(2026, 11, 8, 16, 48, 11),
     );
+  });
+
+  test('只有新码触发自动解压回调，重复码不重复触发', () async {
+    final passwords = BillPasswords(
+      store: MemoryBillPasswordStore(),
+      clock: FixedClock(),
+    );
+    final calls = <String>[];
+
+    await runCapture(
+      [
+        pageEvent(
+          id: 'e1',
+          kind: CaptureKind.wechatPage,
+          lines: ['解压密码 035826'],
+          meta: {'package': 'com.tencent.mm', 'passwordPage': 'true'},
+        ),
+        pageEvent(
+          id: 'e2',
+          kind: CaptureKind.wechatPage,
+          lines: ['解压密码 035826'],
+          meta: {'package': 'com.tencent.mm', 'passwordPage': 'true'},
+        ),
+        pageEvent(
+          id: 'e3',
+          kind: CaptureKind.wechatPage,
+          lines: ['解压密码 123456'],
+          meta: {'package': 'com.tencent.mm', 'passwordPage': 'true'},
+        ),
+      ],
+      passwords,
+      onNewPasswords: (platform, codes) async {
+        calls.add('${platform.name}:${codes.join(',')}');
+      },
+    );
+
+    expect(calls, ['wechat:035826', 'wechat:123456']);
   });
 
   test('密码本为空时采集流程照常', () async {

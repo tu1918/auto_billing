@@ -29,4 +29,14 @@ abstract interface class UiPrefsStore {
   Future<DateTime?> loadIosOnboardingCompletedAt();
 
   Future<void> saveIosOnboardingCompletedAt(DateTime at);
+
+  /// 是否在微信 / 支付宝里显示解压码悬浮球；未配置过时开启。
+  Future<bool> loadAutoRecognizePasswords();
+
+  Future<void> saveAutoRecognizePasswords(bool enabled);
+
+  /// 识别到解压码后是否直接试解对应应用的压缩包；未配置过时开启。
+  Future<bool> loadAutoUnpackBills();
+
+  Future<void> saveAutoUnpackBills(bool enabled);
 }

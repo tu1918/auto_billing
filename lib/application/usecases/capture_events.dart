@@ -59,12 +59,19 @@ typedef _FreshCapture = ({
 
 /// 把各来源的采集队列写进账本。每个事件都保留原文，
 /// 解析失败也不丢，问题以 ParseIssue 的形式挂在同一条 raw 上。
+/// 采到新解压码后的回调；由组合根决定是否自动解压对应应用的压缩包。
+typedef NewBillPasswords = Future<void> Function(
+  BillPasswordPlatform platform,
+  List<String> codes,
+);
+
 final class CaptureEventsUseCase {
   const CaptureEventsUseCase({
     required this.session,
     required this.registry,
     required this.diagnostics,
     this.passwords,
+    this.onNewPasswords,
   });
 
   final LedgerSession session;
@@ -74,13 +81,16 @@ final class CaptureEventsUseCase {
   /// 页面 / 通知里读到的解压码进这个密码本；不传时只采集流水。
   final BillPasswords? passwords;
 
+  /// 新码入桶后触发；关闭自动解压时不传或在回调里判断。
+  final NewBillPasswords? onNewPasswords;
+
   /// 平台的码只在自己平台里试：页面看包名，通知看来源。
   BillPasswordPlatform? _platformOf(CapturedEvent event) =>
       switch (event.kind) {
-        CaptureKind.alipayPage || CaptureKind.alipayNotify =>
-          BillPasswordPlatform.alipay,
-        CaptureKind.wechatPage || CaptureKind.wechatNotify =>
-          BillPasswordPlatform.wechat,
+        CaptureKind.alipayPage ||
+        CaptureKind.alipayNotify => BillPasswordPlatform.alipay,
+        CaptureKind.wechatPage ||
+        CaptureKind.wechatNotify => BillPasswordPlatform.wechat,
         CaptureKind.page => switch (event.meta['package']) {
           'com.eg.android.AlipayGphone' => BillPasswordPlatform.alipay,
           'com.tencent.mm' => BillPasswordPlatform.wechat,
@@ -97,6 +107,7 @@ final class CaptureEventsUseCase {
     final lines = event.payload.split('\n');
     final codes = extractBillPasswords(lines);
     if (codes.isEmpty) return;
+    final known = book.book.codesFor(platform).toSet();
     try {
       await book.remember(
         platform,
@@ -112,6 +123,23 @@ final class CaptureEventsUseCase {
       });
     } catch (error, stack) {
       diagnostics.log(LogLevel.error, 'capture.bill_password_failed', {
+        'platform': platform.name,
+        'error': '$error',
+        'stack': '$stack',
+      });
+      return;
+    }
+
+    final fresh = [
+      for (final code in codes)
+        if (!known.contains(code)) code,
+    ];
+    if (fresh.isEmpty) return;
+    try {
+      await onNewPasswords?.call(platform, fresh);
+    } catch (error, stack) {
+      // 自动解压失败不能影响已经记下的码。
+      diagnostics.log(LogLevel.error, 'capture.bill_password_unpack_failed', {
         'platform': platform.name,
         'error': '$error',
         'stack': '$stack',
@@ -165,7 +193,8 @@ final class CaptureEventsUseCase {
 
         CsvParseResult parsed;
         try {
-          parsed = batch.watcher.parser(event);        } catch (error, stack) {
+          parsed = batch.watcher.parser(event);
+        } catch (error, stack) {
           diagnostics.log(LogLevel.error, 'capture.watcher_failed', {
             'source': source.name,
             'phase': 'parse',
@@ -274,8 +303,9 @@ final class CaptureEventsUseCase {
           issues += parsed.issues.length;
         }
       });
-      newTxns =
-          session.view.txns.where((txn) => !beforeIds.contains(txn.id)).length;
+      newTxns = session.view.txns
+          .where((txn) => !beforeIds.contains(txn.id))
+          .length;
       final freshTxns =
           session.view.txns.where((txn) => !beforeIds.contains(txn.id)).toList()
             ..sort((a, b) {

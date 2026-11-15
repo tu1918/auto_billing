@@ -8,6 +8,7 @@ import '../application/capture/watcher_parsers.dart';
 import '../application/capture/watcher_registry.dart';
 import '../application/session/ledger_session.dart';
 import '../application/usecases/account_prefs.dart';
+import '../application/usecases/bill_archive.dart';
 import '../application/usecases/bill_passwords.dart';
 import '../application/usecases/add_txn.dart';
 import '../application/usecases/capture_events.dart';
@@ -31,6 +32,7 @@ import '../domain/parser/page_rules.dart';
 import '../domain/parser/sms.dart';
 import '../infra/capture/android_billing_watcher.dart';
 import '../infra/capture/android_capture_signals.dart';
+import '../infra/capture/android_password_ball.dart';
 import '../infra/capture/ios_file_billing_watcher.dart';
 import '../infra/capture/page_words_channel.dart';
 import '../infra/capture/unsupported_billing_watcher.dart';
@@ -46,6 +48,7 @@ import '../infra/notify/unsupported_txn_notifier.dart';
 import '../infra/parser/page_extension_store.dart';
 import '../infra/secure/flutter_secure_store.dart';
 import '../infra/store/account_prefs_store.dart';
+import '../infra/store/file_bill_archive_store.dart';
 import '../infra/store/file_bill_password_store.dart';
 import '../infra/store/file_store.dart';
 import '../infra/store/file_ui_prefs_store.dart';
@@ -53,6 +56,7 @@ import '../infra/text/text_decoder.dart';
 import '../ports/billing_watcher.dart';
 import '../ports/device_bridge.dart';
 import '../ports/diagnostics.dart';
+import '../ports/password_ball.dart';
 import '../ports/txn_notifier.dart';
 
 /// 启动时装配好的依赖。界面只读取这里暴露的数据。
@@ -77,6 +81,8 @@ final class BootData {
     required this.notifier,
     required this.uiPrefs,
     required this.billPasswords,
+    required this.billArchive,
+    this.passwordBall,
     this.pageExtensions,
   });
 
@@ -99,6 +105,8 @@ final class BootData {
   final TxnNotifier notifier;
   final UiPrefsUseCase uiPrefs;
   final BillPasswords billPasswords;
+  final BillArchive billArchive;
+  final PasswordBall? passwordBall;
   final PageExtensionService? pageExtensions;
 }
 
@@ -122,11 +130,27 @@ Future<BootData> bootstrap() async {
     final accountPrefsStore = FileAccountPrefsStore(directory: support);
     final uiPrefs = UiPrefsUseCase(store: FileUiPrefsStore(directory: support));
     await uiPrefs.load();
+    final passwordBall = Platform.isAndroid
+        ? const AndroidPasswordBall()
+        : null;
+    if (passwordBall != null) {
+      try {
+        await passwordBall.setEnabled(uiPrefs.autoRecognizePasswords);
+      } catch (error) {
+        diagnostics.log(LogLevel.warning, 'capture.password_ball_sync_failed', {
+          'error': '$error',
+        });
+      }
+    }
     final billPasswords = BillPasswords(
       store: FileBillPasswordStore(directory: support),
       clock: const SystemClock(),
     );
     await billPasswords.load();
+    final billArchive = BillArchive(
+      store: FileBillArchiveStore(directory: support),
+    );
+    await billArchive.load();
     final appDefaults = await accountPrefsStore.loadAppDefaults();
     final session = LedgerSession(
       store: store,
@@ -183,6 +207,7 @@ Future<BootData> bootstrap() async {
       session: session,
       decode: decodeCsvBytes,
       passwords: billPasswords,
+      archive: billArchive,
     );
     final iosCaptureRoot = Directory(
       '${support.path}${Platform.pathSeparator}capture',
@@ -224,6 +249,21 @@ Future<BootData> bootstrap() async {
         registry: registry,
         diagnostics: diagnostics,
         passwords: billPasswords,
+        onNewPasswords: (platform, codes) async {
+          // 关闭自动解压时只把码留在桶里，等用户回导入页手动解析。
+          if (!uiPrefs.autoUnpackBills) return;
+          final report = await mailImport.unpackPending(
+            platform: platform,
+            codes: codes,
+          );
+          diagnostics.log(LogLevel.info, 'capture.bill_auto_unpack', {
+            'platform': platform.name,
+            'attempted': report.attempted,
+            'parsed': report.parsed,
+            'failed': report.failed,
+            'newTxns': report.newTxns,
+          });
+        },
       ),
       diagnostics: diagnostics,
       device: device,
@@ -251,6 +291,8 @@ Future<BootData> bootstrap() async {
       notifier: notifier,
       uiPrefs: uiPrefs,
       billPasswords: billPasswords,
+      billArchive: billArchive,
+      passwordBall: passwordBall,
       pageExtensions: pageExtensions,
     );
   } catch (error, stack) {

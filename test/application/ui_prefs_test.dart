@@ -4,6 +4,22 @@ import 'package:flowledger/application/usecases/ui_prefs.dart';
 import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 
 void main() {
+  test('解压密码两个开关默认开启，关闭后新实例读回', () async {
+    final store = MemoryUiPrefsStore();
+    final prefs = UiPrefsUseCase(store: store);
+    await prefs.load();
+    expect(prefs.autoRecognizePasswords, isTrue);
+    expect(prefs.autoUnpackBills, isTrue);
+
+    await prefs.setAutoRecognizePasswords(false);
+    await prefs.setAutoUnpackBills(false);
+
+    final reopened = UiPrefsUseCase(store: store);
+    await reopened.load();
+    expect(reopened.autoRecognizePasswords, isFalse);
+    expect(reopened.autoUnpackBills, isFalse);
+  });
+
   test('I-13 iOS 引导完成标记写入后新实例可读', () async {
     final store = MemoryUiPrefsStore();
     final prefs = UiPrefsUseCase(store: store);

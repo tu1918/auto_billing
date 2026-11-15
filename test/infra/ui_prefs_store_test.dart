@@ -13,13 +13,19 @@ void main() {
     final store = FileUiPrefsStore(directory: directory);
     expect(await store.loadNotificationTypes(), TxnNotifyType.values.toSet());
     expect(await store.loadTheme(), ThemePreference.system);
+    expect(await store.loadAutoRecognizePasswords(), isTrue);
+    expect(await store.loadAutoUnpackBills(), isTrue);
 
     await store.saveNotificationTypes({TxnNotifyType.newTxn});
     await store.saveTheme(ThemePreference.dark);
+    await store.saveAutoRecognizePasswords(false);
+    await store.saveAutoUnpackBills(false);
 
     final reopened = FileUiPrefsStore(directory: directory);
     expect(await reopened.loadNotificationTypes(), {TxnNotifyType.newTxn});
     expect(await reopened.loadTheme(), ThemePreference.dark);
+    expect(await reopened.loadAutoRecognizePasswords(), isFalse);
+    expect(await reopened.loadAutoUnpackBills(), isFalse);
   });
 
   test('偏好文件损坏时回到默认全开与跟随系统', () async {
@@ -32,6 +38,8 @@ void main() {
     final store = FileUiPrefsStore(directory: directory);
     expect(await store.loadNotificationTypes(), TxnNotifyType.values.toSet());
     expect(await store.loadTheme(), ThemePreference.system);
+    expect(await store.loadAutoRecognizePasswords(), isTrue);
+    expect(await store.loadAutoUnpackBills(), isTrue);
   });
 
   test('iOS 引导完成时间落盘后能被新实例读回', () async {

@@ -15,6 +15,7 @@ import com.tuxjie.flowledger.capture.CaptureLog
 import com.tuxjie.flowledger.capture.CaptureStore
 import com.tuxjie.flowledger.capture.DeviceHealthBridge
 import com.tuxjie.flowledger.capture.PageGateWords
+import com.tuxjie.flowledger.capture.PasswordBall
 import com.tuxjie.flowledger.capture.SmsWatcher
 import com.tuxjie.flowledger.capture.WatcherRegistry
 import io.flutter.embedding.android.FlutterActivity
@@ -120,6 +121,17 @@ class MainActivity : FlutterActivity() {
                         mapOf("queue" to queue),
                     )
                     WatcherRegistry.byId(queue)?.stop(this)
+                    result.success(null)
+                }
+                "setPasswordBall" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: true
+                    PasswordBall.setEnabled(this, enabled)
+                    CaptureLog.log(
+                        this,
+                        "info",
+                        "capture.password_ball_switch",
+                        mapOf("enabled" to enabled),
+                    )
                     result.success(null)
                 }
                 "saveFile" -> saveFile(call.argument<String>("path"), result)

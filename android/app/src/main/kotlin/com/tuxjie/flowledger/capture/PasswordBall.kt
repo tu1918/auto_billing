@@ -31,12 +31,43 @@ import kotlin.math.roundToInt
 object PasswordBall {
     /** 与 PageOcr 保持一致：低于这个版本没有可用的截图 OCR。 */
     private const val OCR_MIN_SDK = 34
+    private const val PREFS = "flowledger_password_ball"
+    private const val KEY_ENABLED = "enabled"
     private val packages = setOf(WECHAT_PACKAGE, ALIPAY_PACKAGE)
 
     private var service: AccessibilityService? = null
     private var manager: WindowManager? = null
     private var ball: TextView? = null
     private var shown = false
+
+    /** 开关可能由 Flutter 写、服务自己读；同一进程里直接读这个值。 */
+    @Volatile
+    private var enabled = true
+
+    /** 识别成功后的「完成」态：再点一下才收起，避免用户没看到结果球就没了。 */
+    private var completed = false
+    private var recognizing = false
+
+    /** 服务连上时读回落盘的开关；Flutter 没起过也要和上次一致。 */
+    fun load(context: Context) {
+        enabled = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_ENABLED, true)
+    }
+
+    fun setEnabled(context: Context, value: Boolean) {
+        enabled = value
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_ENABLED, value)
+            .apply()
+        if (!value) {
+            hide()
+            return
+        }
+        // 已经停在支付应用里时立即出现，不必等下一次窗口切换。
+        val service = this.service ?: return
+        if (activePackage(service) in packages) show(service) else hide()
+    }
 
     /**
      * 只在切换窗口时判断显隐：内容变化事件来自系统 UI、输入法等各处，
@@ -45,6 +76,10 @@ object PasswordBall {
     fun onWindowEvent(service: AccessibilityService, event: AccessibilityEvent) {
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         this.service = service
+        if (!enabled) {
+            hide()
+            return
+        }
         // 加自己的悬浮窗也会触发一次「窗口切换」，事件包名是本应用；
         // 所以按「当前活动窗口属于谁」判断，而不是按事件来自谁。
         val packageName = activePackage(service) ?: event.packageName?.toString()
@@ -76,7 +111,7 @@ object PasswordBall {
 
     fun show(service: AccessibilityService) {
         this.service = service
-        if (shown || Build.VERSION.SDK_INT < OCR_MIN_SDK) return
+        if (shown || !enabled || Build.VERSION.SDK_INT < OCR_MIN_SDK) return
 
         val density = service.resources.displayMetrics.density
         val size = (52 * density).roundToInt()
@@ -91,6 +126,8 @@ object PasswordBall {
             }
             alpha = 0.92f
         }
+        completed = false
+        recognizing = false
         val params = WindowManager.LayoutParams(
             size,
             size,
@@ -137,7 +174,14 @@ object PasswordBall {
                 }
 
                 MotionEvent.ACTION_UP -> {
-                    if (!dragging) recognize()
+                    if (!dragging) {
+                        if (completed) {
+                            hide()
+                            toast("已关闭悬浮球")
+                        } else if (!recognizing) {
+                            recognize()
+                        }
+                    }
                     true
                 }
 
@@ -167,6 +211,8 @@ object PasswordBall {
         val view = ball ?: return
         ball = null
         shown = false
+        completed = false
+        recognizing = false
         try {
             manager?.removeView(view)
         } catch (_: Exception) {
@@ -197,6 +243,8 @@ object PasswordBall {
             return
         }
 
+        if (recognizing) return
+        recognizing = true
         toast("正在识别…")
         CaptureLog.log(service, "info", "capture.password_ball_tap", mapOf("package" to packageName))
         PageOcr.recognize(service, window.id, "password-ball", retry = false) callback@{
@@ -204,6 +252,7 @@ object PasswordBall {
                 error,
             ->
             if (error != null) {
+                recognizing = false
                 toast("识别失败：$error")
                 return@callback
             }
@@ -216,7 +265,13 @@ object PasswordBall {
                 .take(200)
                 .toList()
             if (usable.isEmpty()) {
+                recognizing = false
                 toast("没认出文字")
+                return@callback
+            }
+            if (!looksLikePasswordPage(usable)) {
+                recognizing = false
+                toast("没识别到解压密码，请翻到账单消息那一屏再点")
                 return@callback
             }
             PageWatcher.enqueuePasswordPage(service, packageName, usable)
@@ -226,20 +281,47 @@ object PasswordBall {
                 "capture.password_ball_done",
                 mapOf("package" to packageName, "lines" to usable.size),
             )
-            toast("已记录这一页，回到账本会用它试解")
+            recognizing = false
+            completed = true
+            render(completed = true)
+            toast("已识别解压码，点击「完成」关闭悬浮球")
         }
     }
 
     /** 「密码」是隐私词，但解压码行本身就需要它，只对这种形态放行。 */
     private fun keepLine(line: String, privacy: List<String>): Boolean {
         if (privacy.none { line.contains(it) }) return true
-        val looksLikeCode = line.contains("解压") ||
-            line.contains("提取码") ||
-            line.contains("口令")
-        return looksLikeCode && codeToken.containsMatchIn(line)
+        return passwordKeywords.any { line.contains(it) } ||
+            codeToken.containsMatchIn(line)
     }
 
+    /** 与 Dart 侧取码口径一致：关键词行或其下一行里出现 4–8 位含数字的码。 */
+    private fun looksLikePasswordPage(lines: List<String>): Boolean {
+        for (index in lines.indices) {
+            val line = lines[index]
+            val previous = if (index == 0) "" else lines[index - 1]
+            val qualified = passwordKeywords.any { line.contains(it) } ||
+                passwordKeywords.any { previous.contains(it) }
+            if (!qualified) continue
+            val matched = codeToken.findAll(line).any { codeDigit.containsMatchIn(it.value) }
+            if (matched) return true
+        }
+        return false
+    }
+
+    private fun render(completed: Boolean) {
+        val view = ball ?: return
+        view.text = if (completed) "完成" else "码"
+        view.textSize = if (completed) 14f else 17f
+        view.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(if (completed) 0xCC1B5E20.toInt() else 0xCC212121.toInt())
+        }
+    }
+
+    private val passwordKeywords = listOf("解压密码", "解压码", "密码", "口令", "提取码")
     private val codeToken = Regex("(?<![0-9A-Za-z])[A-Za-z0-9]{4,8}(?![0-9A-Za-z])")
+    private val codeDigit = Regex("[0-9]")
 
     private fun toast(message: String) {
         Handler(Looper.getMainLooper()).post {

@@ -1,4 +1,6 @@
 import '../../core/mail_account.dart';
+import '../../domain/model/bill_archive.dart';
+import '../../domain/model/bill_password.dart';
 import '../../domain/parser/csv_result.dart';
 import '../../domain/parser/registry.dart' as parser;
 import '../../domain/rules/mail_bill.dart';
@@ -6,6 +8,7 @@ import '../../ports/bill_inbox.dart';
 import '../../ports/bill_unpacker.dart';
 import '../../ports/mailbox.dart';
 import '../session/ledger_session.dart';
+import 'bill_archive.dart';
 import 'bill_passwords.dart';
 import 'import_bill.dart';
 
@@ -25,6 +28,24 @@ final class BillParseResult {
   int get newTxns => bill?.newTxns ?? 0;
 
   int get merged => bill?.merged ?? 0;
+}
+
+/// 识别到解压码后，在对应应用桶里自动试解的结果。
+final class BillAutoUnpackReport {
+  const BillAutoUnpackReport({
+    this.attempted = 0,
+    this.parsed = 0,
+    this.failed = 0,
+    this.newTxns = 0,
+    this.merged = 0,
+  });
+
+  /// 尝试过的待解析压缩包数。
+  final int attempted;
+  final int parsed;
+  final int failed;
+  final int newTxns;
+  final int merged;
 }
 
 /// 「获取账单」只负责把邮件附件收进本机收件箱，不解析；
@@ -61,6 +82,7 @@ final class ImportFromMailboxUseCase {
     required this.session,
     required this.decode,
     this.passwords,
+    this.archive,
   });
 
   final MailboxSource mailbox;
@@ -71,6 +93,9 @@ final class ImportFromMailboxUseCase {
 
   /// 自动试解的密码本；不传时退回「必须手填」的老行为。
   final BillPasswords? passwords;
+
+  /// 解析成功后的历史归档；不传时只解析，不留档。
+  final BillArchive? archive;
 
   Future<void> verify(MailboxAccount account) => mailbox.verify(account);
 
@@ -162,15 +187,16 @@ final class ImportFromMailboxUseCase {
     List<UnpackedBill>? unpacked;
     UnpackFailure? unpackFailure;
     Object? unpackError;
-    for (final candidate in candidates.isEmpty
-        ? const <String?>[null]
-        : candidates) {
+    String? usedPassword;
+    for (final candidate
+        in candidates.isEmpty ? const <String?>[null] : candidates) {
       try {
         unpacked = await unpacker.unpack(
           bytes,
           fileName: bill.fileName,
           password: candidate,
         );
+        usedPassword = candidate;
         if (candidate != null && candidate.isNotEmpty) {
           // 试出来的码绑到这份包上，下次直接命中；手填的码也进桶。
           await passwords?.bind(archiveKey: archiveKey, code: candidate);
@@ -281,11 +307,85 @@ final class ImportFromMailboxUseCase {
         clearMessage: issues == 0,
       ),
     );
+    await _archiveParsed(updated, password: usedPassword);
     return BillParseResult(
       bill: updated,
       status: BillParseStatus.parsed,
       message: updated.message,
     );
+  }
+
+  /// 识别到新解压码后，直接试解对应应用桶里还没解析的压缩包。
+  /// 只碰同平台、未解析、扩展名是 zip 的账单；成功时 [parseBill] 会顺手绑定码。
+  Future<BillAutoUnpackReport> unpackPending({
+    required BillPasswordPlatform platform,
+    required Iterable<String> codes,
+  }) async {
+    final usable = [
+      for (final code in codes)
+        if (code.trim().isNotEmpty) code.trim(),
+    ];
+    if (usable.isEmpty) return const BillAutoUnpackReport();
+
+    var attempted = 0;
+    var parsed = 0;
+    var failed = 0;
+    var newTxns = 0;
+    var merged = 0;
+
+    for (final bill in await inbox.list()) {
+      if (bill.state == BillInboxState.parsed) continue;
+      if (parser.billPasswordPlatformOf(bill.source) != platform) continue;
+      if (!bill.fileName.toLowerCase().endsWith('.zip')) continue;
+
+      attempted++;
+      var done = false;
+      for (final code in usable) {
+        final result = await parseBill(bill.id, password: code);
+        if (result.status == BillParseStatus.parsed) {
+          parsed++;
+          newTxns += result.newTxns;
+          merged += result.merged;
+          done = true;
+          break;
+        }
+        if (result.status == BillParseStatus.failed) {
+          failed++;
+          done = true;
+          break;
+        }
+      }
+      if (!done) failed++;
+    }
+
+    return BillAutoUnpackReport(
+      attempted: attempted,
+      parsed: parsed,
+      failed: failed,
+      newTxns: newTxns,
+      merged: merged,
+    );
+  }
+
+  /// 归档只是解析结果的历史索引，写失败不回滚已完成的导入。
+  Future<void> _archiveParsed(InboxBill bill, {String? password}) async {
+    final archive = this.archive;
+    if (archive == null) return;
+    try {
+      await archive.add(
+        BillArchiveEntry(
+          id: bill.id,
+          fileName: bill.fileName,
+          source: bill.source,
+          password: password == null || password.isEmpty ? null : password,
+          parsedAt: session.now,
+          newTxns: bill.newTxns,
+          merged: bill.merged,
+        ),
+      );
+    } catch (_) {
+      // 归档落盘失败不影响账本；下次解析成功会再写一次。
+    }
   }
 
   /// 绑定键：平台 + 文件名 + 体积。包被重新导出（体积变了）就不会误用旧码。

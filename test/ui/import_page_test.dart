@@ -5,18 +5,23 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/application/session/ledger_session.dart';
+import 'package:flowledger/application/usecases/bill_archive.dart';
 import 'package:flowledger/application/usecases/bill_passwords.dart';
 import 'package:flowledger/application/usecases/import_from_mailbox.dart';
 import 'package:flowledger/application/usecases/mail_settings.dart';
+import 'package:flowledger/application/usecases/ui_prefs.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/core/mail_account.dart';
 import 'package:flowledger/infra/mail/memory_bill_inbox.dart';
 import 'package:flowledger/infra/mail/zip_bill_unpacker.dart';
 import 'package:flowledger/domain/model/bill_password.dart';
+import 'package:flowledger/infra/store/file_bill_archive_store.dart';
+import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/infra/text/text_decoder.dart';
 import 'package:flowledger/ports/bill_password_store.dart';
 import 'package:flowledger/ports/mailbox.dart';
+import 'package:flowledger/ports/password_ball.dart';
 import 'package:flowledger/ports/secure_store.dart';
 import 'package:flowledger/ui/pages/import_page.dart';
 
@@ -80,9 +85,19 @@ final class MemoryBillPasswordStore implements BillPasswordStore {
   Future<void> save(BillPasswordBook next) async => book = next;
 }
 
+final class FakePasswordBall implements PasswordBall {
+  final List<bool> calls = [];
+
+  @override
+  Future<void> setEnabled(bool enabled) async => calls.add(enabled);
+}
+
 ({ImportPage page, MemorySecureStore store}) buildPage({
   FakeMailbox? mailbox,
   BillPasswords? passwords,
+  UiPrefsUseCase? prefs,
+  PasswordBall? passwordBall,
+  BillArchive? archive,
 }) {
   final store = MemorySecureStore();
   final settings = MailSettingsUseCase(store: store);
@@ -99,9 +114,17 @@ final class MemoryBillPasswordStore implements BillPasswordStore {
     session: session,
     decode: decodeCsvBytes,
     passwords: passwords,
+    archive: archive,
   );
   return (
-    page: ImportPage(settings: settings, importer: importer, now: () => t0),
+    page: ImportPage(
+      settings: settings,
+      importer: importer,
+      now: () => t0,
+      prefs: prefs,
+      passwordBall: passwordBall,
+      archive: archive,
+    ),
     store: store,
   );
 }
@@ -117,11 +140,9 @@ MailAttachment encryptedZip() => MailAttachment(
 BillPasswords knownPasswords() => BillPasswords(
   store: MemoryBillPasswordStore(),
   clock: FixedClock(),
-  initial: BillPasswordBook.empty().withCodes(
-    BillPasswordPlatform.wechat,
-    ['123456'],
-    at: t0,
-  ),
+  initial: BillPasswordBook.empty().withCodes(BillPasswordPlatform.wechat, [
+    '123456',
+  ], at: t0),
 );
 
 MailAttachment wechatCsv() => MailAttachment(
@@ -179,11 +200,24 @@ void main() {
     expect(find.text('微信 · 刚刚\n待解析'), findsOneWidget);
     expect(find.text('解析'), findsOneWidget);
 
+    await tester.ensureVisible(find.text('解析'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('解析'));
     await tester.pumpAndSettle();
 
+    await tester.scrollUntilVisible(
+      find.textContaining('已解析 · 新增 4 笔'),
+      240,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.textContaining('已解析 · 新增 4 笔'), findsOneWidget);
 
+    await tester.scrollUntilVisible(
+      find.text('获取账单'),
+      -240,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.text('获取账单'));
     await tester.pumpAndSettle();
 
@@ -256,6 +290,8 @@ void main() {
     await tester.tap(find.text('获取账单'));
     await tester.pumpAndSettle();
 
+    await tester.ensureVisible(find.text('解析'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('解析'));
     await tester.pumpAndSettle();
 
@@ -264,7 +300,9 @@ void main() {
   });
 
   testWidgets('没有可用的码时仍然弹出输入框', (tester) async {
-    final built = buildPage(mailbox: FakeMailbox(attachments: [encryptedZip()]));
+    final built = buildPage(
+      mailbox: FakeMailbox(attachments: [encryptedZip()]),
+    );
     built.store.values[mailSettingsKey] = jsonEncode(
       const MailSettings(
         account: MailboxAccount(
@@ -281,9 +319,117 @@ void main() {
     await tester.tap(find.text('获取账单'));
     await tester.pumpAndSettle();
 
+    await tester.ensureVisible(find.text('解析'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('解析'));
     await tester.pumpAndSettle();
 
     expect(find.text('微信账单解压密码'), findsOneWidget);
+  });
+
+  testWidgets('解压密码开关默认开启，切换后保存并同步悬浮球', (tester) async {
+    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
+    await prefs.load();
+    final ball = FakePasswordBall();
+    final built = buildPage(prefs: prefs, passwordBall: ball);
+
+    await tester.pumpWidget(MaterialApp(home: built.page));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('自动识别解压密码'));
+    await tester.pumpAndSettle();
+    expect(find.text('自动解压'), findsOneWidget);
+
+    await tester.tap(find.text('自动识别解压密码'));
+    await tester.pumpAndSettle();
+    expect(prefs.autoRecognizePasswords, isFalse);
+    expect(ball.calls, [false]);
+
+    await tester.ensureVisible(find.text('自动解压'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('自动解压'));
+    await tester.pumpAndSettle();
+    expect(prefs.autoUnpackBills, isFalse);
+  });
+
+  testWidgets('已获取的账单可以收起和展开', (tester) async {
+    final built = buildPage(mailbox: FakeMailbox(attachments: [wechatCsv()]));
+    built.store.values[mailSettingsKey] = jsonEncode(
+      const MailSettings(
+        account: MailboxAccount(
+          providerId: 'qq',
+          host: 'imap.qq.com',
+          username: 'me@qq.com',
+          password: 'auth-code',
+        ),
+      ).toJson(),
+    );
+
+    await tester.pumpWidget(MaterialApp(home: built.page));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('获取账单'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('已获取的账单'),
+      240,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.text('已获取的账单'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('还有 1 份待解析'), findsOneWidget);
+
+    await tester.tap(find.text('已获取的账单'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('还有 1 份待解析'), findsNothing);
+
+    await tester.tap(find.text('已获取的账单'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('还有 1 份待解析'), findsOneWidget);
+  });
+
+  testWidgets('解析后压缩包与解压码一起归档，从底部入口可查看', (tester) async {
+    final archive = BillArchive(store: MemoryBillArchiveStore());
+    await archive.load();
+    final built = buildPage(
+      mailbox: FakeMailbox(attachments: [encryptedZip()]),
+      passwords: knownPasswords(),
+      archive: archive,
+    );
+    built.store.values[mailSettingsKey] = jsonEncode(
+      const MailSettings(
+        account: MailboxAccount(
+          providerId: 'qq',
+          host: 'imap.qq.com',
+          username: 'me@qq.com',
+          password: 'auth-code',
+        ),
+      ).toJson(),
+    );
+
+    await tester.pumpWidget(MaterialApp(home: built.page));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('获取账单'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('解析'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('解析'));
+    await tester.pumpAndSettle();
+
+    expect(archive.entries, hasLength(1));
+    expect(archive.entries.single.password, '123456');
+
+    await tester.scrollUntilVisible(
+      find.textContaining('查看历史压缩包'),
+      240,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.textContaining('查看历史压缩包'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('历史压缩包'), findsOneWidget);
+    expect(find.text('微信支付账单(20261001-20261031).zip'), findsOneWidget);
+    expect(find.textContaining('解压码 123456'), findsOneWidget);
   });
 }

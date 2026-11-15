@@ -63,6 +63,33 @@ final class FileUiPrefsStore implements UiPrefsStore {
     await _write(raw);
   }
 
+  @override
+  Future<bool> loadAutoRecognizePasswords() async =>
+      _readBool('autoRecognizePasswords');
+
+  @override
+  Future<void> saveAutoRecognizePasswords(bool enabled) async {
+    final raw = await _read();
+    raw['autoRecognizePasswords'] = enabled;
+    await _write(raw);
+  }
+
+  @override
+  Future<bool> loadAutoUnpackBills() async => _readBool('autoUnpackBills');
+
+  @override
+  Future<void> saveAutoUnpackBills(bool enabled) async {
+    final raw = await _read();
+    raw['autoUnpackBills'] = enabled;
+    await _write(raw);
+  }
+
+  Future<bool> _readBool(String key) async {
+    final raw = await _read();
+    final value = raw[key];
+    return value is bool ? value : true;
+  }
+
   Future<Map<String, Object?>> _read() async {
     if (!await _file.exists()) return {};
     try {
@@ -99,6 +126,9 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
   ThemePreference _theme;
   DateTime? _iosOnboardingCompletedAt;
 
+  bool autoRecognizePasswords = true;
+  bool autoUnpackBills = true;
+
   @override
   Future<Set<TxnNotifyType>> loadNotificationTypes() async => {..._enabled};
 
@@ -120,4 +150,18 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
   @override
   Future<void> saveIosOnboardingCompletedAt(DateTime at) async =>
       _iosOnboardingCompletedAt = at;
+
+  @override
+  Future<bool> loadAutoRecognizePasswords() async => autoRecognizePasswords;
+
+  @override
+  Future<void> saveAutoRecognizePasswords(bool enabled) async =>
+      autoRecognizePasswords = enabled;
+
+  @override
+  Future<bool> loadAutoUnpackBills() async => autoUnpackBills;
+
+  @override
+  Future<void> saveAutoUnpackBills(bool enabled) async =>
+      autoUnpackBills = enabled;
 }

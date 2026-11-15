@@ -1,11 +1,20 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../../application/capture/capture_runner.dart';
+import '../../application/usecases/bill_archive.dart';
+import '../../application/usecases/capture_events.dart';
 import '../../application/usecases/import_from_mailbox.dart';
 import '../../application/usecases/mail_settings.dart';
+import '../../application/usecases/ui_prefs.dart';
 import '../../core/mail_account.dart';
 import '../../core/mail_provider.dart';
 import '../../ports/bill_inbox.dart';
 import '../../ports/mailbox.dart';
+import '../../ports/password_ball.dart';
+import 'bill_archive_page.dart';
 
 final class ImportPage extends StatefulWidget {
   const ImportPage({
@@ -13,6 +22,10 @@ final class ImportPage extends StatefulWidget {
     required this.settings,
     required this.importer,
     this.now = DateTime.now,
+    this.prefs,
+    this.passwordBall,
+    this.archive,
+    this.capture,
   });
 
   final MailSettingsUseCase settings;
@@ -21,11 +34,23 @@ final class ImportPage extends StatefulWidget {
   /// 由组合根注入，保证「几分钟前」在测试里可复现。
   final DateTime Function() now;
 
+  /// 解压密码相关开关；不传时用默认值，只影响当前页面。
+  final UiPrefsUseCase? prefs;
+
+  /// 没有悬浮球的平台传 null。
+  final PasswordBall? passwordBall;
+
+  /// 解析成功后的历史归档；不传时隐藏入口。
+  final BillArchive? archive;
+
+  /// 回到导入页时先 drain 一次采集，自动解压的结果才能立即看到。
+  final CaptureRunner? capture;
+
   @override
   State<ImportPage> createState() => _ImportPageState();
 }
 
-class _ImportPageState extends State<ImportPage> {
+class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
   final _email = TextEditingController();
   final _password = TextEditingController();
   final _host = TextEditingController();
@@ -38,21 +63,38 @@ class _ImportPageState extends State<ImportPage> {
   bool _loading = true;
   bool _editing = false;
   bool _busy = false;
+  bool _inboxExpanded = true;
+  bool _autoRecognize = true;
+  bool _autoUnpack = true;
   String? _parsingId;
   String? _error;
+  StreamSubscription<CaptureReport>? _captureSub;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _autoRecognize = widget.prefs?.autoRecognizePasswords ?? _autoRecognize;
+    _autoUnpack = widget.prefs?.autoUnpackBills ?? _autoUnpack;
+    _captureSub = widget.capture?.reports.listen((_) {
+      unawaited(_refreshBills());
+    });
     _load();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _captureSub?.cancel();
     _email.dispose();
     _password.dispose();
     _host.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(_refreshAfterResume());
   }
 
   Future<void> _load() async {
@@ -69,6 +111,7 @@ class _ImportPageState extends State<ImportPage> {
     } catch (failure) {
       error = '读取已获取的账单失败：$failure';
     }
+    await widget.archive?.load();
     if (!mounted) return;
     if (settings != null) _fillForm(settings);
     setState(() {
@@ -77,7 +120,77 @@ class _ImportPageState extends State<ImportPage> {
       _editing = settings == null;
       _loading = false;
       _error = error;
+      _autoRecognize = widget.prefs?.autoRecognizePasswords ?? _autoRecognize;
+      _autoUnpack = widget.prefs?.autoUnpackBills ?? _autoUnpack;
     });
+  }
+
+  /// 在微信 / 支付宝里识别完密码后回到导入页：先补一轮采集，
+  /// 再读回账单状态与归档，自动解压的结果不必等下一次轮询。
+  Future<void> _refreshAfterResume() async {
+    try {
+      await widget.capture?.poll();
+    } catch (_) {
+      // 采集失败由采集状态卡与诊断日志负责，这里只刷新已有数据。
+    }
+    await widget.archive?.load();
+    await _refreshBills();
+  }
+
+  Future<void> _refreshBills() async {
+    try {
+      final bills = await widget.importer.listBills();
+      if (!mounted) return;
+      setState(() => _bills = bills);
+    } catch (_) {
+      // 列表读失败时保留上一份；页面上的错误卡负责已有错误的提示。
+    }
+  }
+
+  Future<void> _setAutoRecognize(bool value) async {
+    final previous = _autoRecognize;
+    setState(() => _autoRecognize = value);
+    try {
+      await widget.prefs?.setAutoRecognizePasswords(value);
+      await widget.passwordBall?.setEnabled(value);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _autoRecognize = previous);
+      try {
+        await widget.passwordBall?.setEnabled(previous);
+      } catch (_) {
+        // 回滚失败也只能等下一次启动同步；先把界面恢复成旧值。
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('保存开关失败：$error')));
+    }
+  }
+
+  Future<void> _setAutoUnpack(bool value) async {
+    final previous = _autoUnpack;
+    setState(() => _autoUnpack = value);
+    try {
+      await widget.prefs?.setAutoUnpackBills(value);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _autoUnpack = previous);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('保存开关失败：$error')));
+    }
+  }
+
+  Future<void> _openArchive() async {
+    final archive = widget.archive;
+    if (archive == null) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => BillArchivePage(archive: archive),
+      ),
+    );
+    if (!mounted) return;
+    await archive.load();
+    if (mounted) setState(() {});
   }
 
   void _fillForm(MailSettings settings) {
@@ -180,6 +293,9 @@ class _ImportPageState extends State<ImportPage> {
         bill.id,
         password: password,
       );
+      if (result.status == BillParseStatus.parsed) {
+        await widget.archive?.load();
+      }
       if (!mounted) return null;
       final updated = result.bill;
       setState(() {
@@ -282,6 +398,8 @@ class _ImportPageState extends State<ImportPage> {
                   _buildForm(context)
                 else
                   _buildConfigured(context),
+                const SizedBox(height: 12),
+                _buildPasswordSettings(context),
                 if (_report != null) ...[
                   const SizedBox(height: 16),
                   _buildFetchReport(context, _report!),
@@ -371,8 +489,8 @@ class _ImportPageState extends State<ImportPage> {
             ),
             const SizedBox(height: 8),
             Text(
-              '解压密码不在这里保存：每次导出都会生成新密码，'
-              '「获取账单」之后逐份填写。',
+              '解压密码不在这里保存：在微信 / 支付宝用「码」悬浮球识别，'
+              '或解析时手动填写。',
               style: theme.textTheme.bodySmall,
             ),
             const SizedBox(height: 16),
@@ -445,11 +563,35 @@ class _ImportPageState extends State<ImportPage> {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
             child: Text(
-              '只收取账单，不自动解析；收取后逐份填解压码。',
+              '只收取账单；识别到解压码后自动解析，也可以逐份手动解析。',
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ),
           if (_busy) const LinearProgressIndicator(),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPasswordSettings(BuildContext context) {
+    return Card(
+      child: Column(
+        children: [
+          if (defaultTargetPlatform == TargetPlatform.android)
+            SwitchListTile(
+              value: _autoRecognize,
+              onChanged: _setAutoRecognize,
+              secondary: const Icon(Icons.touch_app_outlined),
+              title: const Text('自动识别解压密码'),
+              subtitle: const Text('在微信 / 支付宝显示「码」悬浮球，点一下识别当前页'),
+            ),
+          SwitchListTile(
+            value: _autoUnpack,
+            onChanged: _setAutoUnpack,
+            secondary: const Icon(Icons.auto_awesome_outlined),
+            title: const Text('自动解压'),
+            subtitle: const Text('识别到密码后直接解压对应应用的压缩包；关闭时只记进解压码桶'),
+          ),
         ],
       ),
     );
@@ -500,7 +642,7 @@ class _ImportPageState extends State<ImportPage> {
               Text(
                 report.fetched == 0
                     ? '这次没有新账单；已获取过的文件不会重复收取。'
-                    : '新账单已保存在本机。加密的压缩包需要逐份填写解压码才能解析。',
+                    : '新账单已保存在本机。识别到解压码后会自动解析，也可以逐份手动解析。',
                 style: theme.textTheme.bodyMedium,
               ),
             if (report.folders.isNotEmpty) ...[
@@ -535,33 +677,79 @@ class _ImportPageState extends State<ImportPage> {
   Widget _buildInbox(BuildContext context, List<InboxBill> bills) {
     final theme = Theme.of(context);
     final pending = bills.where((bill) => bill.isPending).length;
+    final archiveCount = widget.archive?.entries.length ?? 0;
     return Card(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('已获取的账单', style: theme.textTheme.titleMedium),
-            const SizedBox(height: 4),
-            Text(
-              pending == 0
-                  ? '解析过的文件会保留，下次获取时不会重复收取。'
-                  : '还有 $pending 份待解析。填一份解压码就解析一份，'
-                        '解析过的文件会保留，下次不会重复获取。',
-              style: theme.textTheme.bodySmall,
-            ),
-            const SizedBox(height: 4),
-            for (final bill in bills)
-              _InboxTile(
-                bill: bill,
-                now: widget.now(),
-                parsing: _parsingId == bill.id,
-                onPassword: _busy || _parsingId != null
-                    ? null
-                    : () => _askPassword(bill),
+      child: Column(
+        children: [
+          InkWell(
+            onTap: () => setState(() => _inboxExpanded = !_inboxExpanded),
+            borderRadius: BorderRadius.circular(12),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('已获取的账单', style: theme.textTheme.titleMedium),
+                        const SizedBox(height: 2),
+                        Text(
+                          pending == 0
+                              ? '${bills.length} 份 · 全部已解析'
+                              : '${bills.length} 份 · 待解析 $pending 份',
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    _inboxExpanded ? Icons.expand_less : Icons.expand_more,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 4),
+                ],
               ),
-          ],
-        ),
+            ),
+          ),
+          if (_inboxExpanded)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    pending == 0
+                        ? '解析过的压缩包与解压码已归档。'
+                        : '还有 $pending 份待解析；解析后压缩包与解压码一起归档。',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 4),
+                  for (final bill in bills)
+                    _InboxTile(
+                      bill: bill,
+                      now: widget.now(),
+                      parsing: _parsingId == bill.id,
+                      onPassword: _busy || _parsingId != null
+                          ? null
+                          : () => _askPassword(bill),
+                    ),
+                  if (widget.archive != null)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: _openArchive,
+                        icon: const Icon(Icons.inventory_2_outlined, size: 18),
+                        label: Text(
+                          '查看历史压缩包'
+                          '${archiveCount > 0 ? '（$archiveCount）' : ''}',
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+        ],
       ),
     );
   }

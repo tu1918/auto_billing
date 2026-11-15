@@ -44,8 +44,14 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
   Future<void> _openImport(BuildContext context, BootData data) async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) =>
-            ImportPage(settings: data.mailSettings, importer: data.mailImport),
+        builder: (_) => ImportPage(
+          settings: data.mailSettings,
+          importer: data.mailImport,
+          prefs: data.uiPrefs,
+          passwordBall: data.passwordBall,
+          archive: data.billArchive,
+          capture: data.captureRunner,
+        ),
       ),
     );
     if (mounted) setState(() {});
