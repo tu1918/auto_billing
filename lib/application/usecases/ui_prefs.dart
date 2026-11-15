@@ -9,14 +9,16 @@ final class UiPrefsUseCase {
     ThemePreference? theme,
   }) : _notifications = {...(notifications ?? TxnNotifyType.values)},
        _theme = theme ?? ThemePreference.system;
-
   final UiPrefsStore store;
   Set<TxnNotifyType> _notifications;
   ThemePreference _theme;
+  DateTime? _iosOnboardingCompletedAt;
 
   Set<TxnNotifyType> get notifications => {..._notifications};
 
   ThemePreference get theme => _theme;
+
+  bool get iosOnboardingCompleted => _iosOnboardingCompletedAt != null;
 
   bool isNotificationEnabled(TxnNotifyType type) =>
       _notifications.contains(type);
@@ -24,6 +26,13 @@ final class UiPrefsUseCase {
   Future<void> load() async {
     _notifications = {...await store.loadNotificationTypes()};
     _theme = await store.loadTheme();
+    _iosOnboardingCompletedAt = await store.loadIosOnboardingCompletedAt();
+  }
+
+  Future<void> completeIosOnboarding({DateTime? at}) async {
+    final completedAt = (at ?? DateTime.now()).toUtc();
+    await store.saveIosOnboardingCompletedAt(completedAt);
+    _iosOnboardingCompletedAt = completedAt;
   }
 
   Future<void> loadNotifications() async {

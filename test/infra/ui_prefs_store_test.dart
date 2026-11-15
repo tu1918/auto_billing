@@ -33,4 +33,26 @@ void main() {
     expect(await store.loadNotificationTypes(), TxnNotifyType.values.toSet());
     expect(await store.loadTheme(), ThemePreference.system);
   });
+
+  test('iOS 引导完成时间落盘后能被新实例读回', () async {
+    final directory = await Directory.systemTemp.createTemp('ui_prefs');
+    addTearDown(() => directory.delete(recursive: true));
+
+    final store = FileUiPrefsStore(directory: directory);
+    expect(await store.loadIosOnboardingCompletedAt(), isNull);
+
+    final completedAt = DateTime.utc(2026, 11, 15, 6, 30);
+    await store.saveIosOnboardingCompletedAt(completedAt);
+
+    final reopened = FileUiPrefsStore(directory: directory);
+    expect(await reopened.loadIosOnboardingCompletedAt(), completedAt);
+
+    // 保存其它偏好不能把引导完成标记冲掉。
+    await reopened.saveTheme(ThemePreference.dark);
+    expect(
+      await FileUiPrefsStore(directory: directory)
+          .loadIosOnboardingCompletedAt(),
+      completedAt,
+    );
+  });
 }

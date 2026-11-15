@@ -24,4 +24,9 @@ abstract interface class UiPrefsStore {
   Future<ThemePreference> loadTheme();
 
   Future<void> saveTheme(ThemePreference theme);
+
+  /// iOS 采集引导的完成时间；null 表示还没走过引导。
+  Future<DateTime?> loadIosOnboardingCompletedAt();
+
+  Future<void> saveIosOnboardingCompletedAt(DateTime at);
 }

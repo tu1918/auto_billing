@@ -215,6 +215,7 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final granted = status.permissionGranted;
+    final unsupported = status.setupHint == SetupHint.none;
     final watcher = widget.runner.registry.bySource(status.source);
     return Padding(
       key: ValueKey('capture-source-${status.source.name}'),
@@ -222,9 +223,17 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
       child: Row(
         children: [
           Icon(
-            granted ? Icons.check_circle_outline : Icons.error_outline,
+            unsupported
+                ? Icons.remove_circle_outline
+                : granted
+                ? Icons.check_circle_outline
+                : Icons.error_outline,
             size: 18,
-            color: granted ? colors.primary : colors.error,
+            color: unsupported
+                ? colors.onSurfaceVariant
+                : granted
+                ? colors.primary
+                : colors.error,
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -242,7 +251,32 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
                 color: colors.onSurfaceVariant,
               ),
             ),
-          if (!granted && watcher != null) ...[
+          if (status.lastEventAt != null) ...[
+            const SizedBox(width: 6),
+            Text(
+              '最近 ${_shortTime(status.lastEventAt!)}',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+          ] else if (unsupported) ...[
+            const SizedBox(width: 6),
+            Text(
+              '不支持',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+          ] else if (status.setupHint != null) ...[
+            const SizedBox(width: 6),
+            Text(
+              '未收到事件',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+          ],
+          if (!granted && !unsupported && watcher != null) ...[
             const SizedBox(width: 4),
             TextButton(
               onPressed: () => watcher.requestPermission(),
@@ -257,14 +291,32 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
   String _summary(CaptureOverview? overview) {
     if (overview == null) return '正在读取采集状态';
     final total = overview.watchers.length;
+    final pending = overview.pending;
+    final pendingText = pending > 0 ? ' · $pending 条待写入' : '';
+    if (overview.watchers.any((item) => item.setupHint != null)) {
+      final supported = overview.watchers
+          .where((item) => item.setupHint != SetupHint.none)
+          .length;
+      final received = overview.watchers
+          .where((item) => item.lastEventAt != null)
+          .length;
+      if (supported == 0) return '当前平台没有可用的采集渠道$pendingText';
+      if (received == 0) return '还没有收到事件$pendingText';
+      return '已收到 $received/$supported 个渠道$pendingText';
+    }
     final granted = overview.watchers
         .where((item) => item.permissionGranted)
         .length;
-    final pending = overview.pending;
-    final pendingText = pending > 0 ? ' · $pending 条待写入' : '';
     if (total > 0 && granted == total) return '已开启$pendingText';
     return '${total - granted}/$total 未开启$pendingText';
   }
+}
+
+String _shortTime(DateTime time) {
+  final local = time.toLocal();
+  String two(int value) => value.toString().padLeft(2, '0');
+  return '${two(local.month)}-${two(local.day)} '
+      '${two(local.hour)}:${two(local.minute)}';
 }
 
 String _labelOf(TxnSource source) => switch (source) {

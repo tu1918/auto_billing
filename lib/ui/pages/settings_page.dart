@@ -15,6 +15,7 @@ import '../widgets/background_keep_alive_card.dart';
 import '../widgets/capture_status_card.dart';
 import '../widgets/new_txn_notification_card.dart';
 import '../widgets/page_extension_card.dart';
+import 'ios_onboarding_page.dart';
 
 /// 设置：按「自动记账 / 高级 / 本地数据」分组。
 /// 维护与诊断入口只在 debug 包出现，release 包不展示给普通用户。
@@ -50,10 +51,7 @@ final class SettingsPage extends StatelessWidget {
   final VoidCallback? onChanged;
   final bool showMaintenance;
 
-  Future<bool> _changeTheme(
-    BuildContext context,
-    ThemePreference theme,
-  ) async {
+  Future<bool> _changeTheme(BuildContext context, ThemePreference theme) async {
     final previous = themePreference;
     onThemeChanged?.call(theme);
     try {
@@ -95,12 +93,33 @@ final class SettingsPage extends StatelessWidget {
                 child: Text('当前平台不支持通知与短信采集。'),
               ),
             ),
+          if (defaultTargetPlatform == TargetPlatform.iOS) ...[
+            const SizedBox(height: 12),
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.phone_iphone_outlined),
+                title: const Text('iOS 采集设置'),
+                subtitle: const Text('截图、银行短信与来源提示的引导'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => IosOnboardingPage(
+                      onDone: () async {
+                        if (context.mounted) Navigator.of(context).pop();
+                      },
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
           if (notifier != null && uiPrefs != null) ...[
             const SizedBox(height: 12),
             NewTxnNotificationCard(notifier: notifier!, prefs: uiPrefs!),
           ],
           const SizedBox(height: 12),
-          BackgroundKeepAliveCard(bridge: device),
+          if (defaultTargetPlatform != TargetPlatform.iOS)
+            BackgroundKeepAliveCard(bridge: device),
           if (session != null && accountPrefs != null) ...[
             const SizedBox(height: 12),
             AppDefaultsCard(

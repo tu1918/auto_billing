@@ -30,6 +30,7 @@ import '../domain/parser/page_rules.dart';
 import '../domain/parser/sms.dart';
 import '../infra/capture/android_billing_watcher.dart';
 import '../infra/capture/android_capture_signals.dart';
+import '../infra/capture/ios_file_billing_watcher.dart';
 import '../infra/capture/page_words_channel.dart';
 import '../infra/capture/unsupported_billing_watcher.dart';
 import '../infra/capture/unsupported_capture_signals.dart';
@@ -173,14 +174,28 @@ Future<BootData> bootstrap() async {
       session: session,
       decode: decodeCsvBytes,
     );
+    final iosCaptureRoot = Directory(
+      '${support.path}${Platform.pathSeparator}capture',
+    );
     final registry = WatcherRegistry([
-      _watcherFor(TxnSource.notify, notifyParserVersion, parseNotifyEvent),
-      _watcherFor(TxnSource.sms, smsParserVersion, parseSmsEvent),
+      _watcherFor(
+        TxnSource.notify,
+        notifyParserVersion,
+        parseNotifyEvent,
+        iosCaptureRoot: iosCaptureRoot,
+      ),
+      _watcherFor(
+        TxnSource.sms,
+        smsParserVersion,
+        parseSmsEvent,
+        iosCaptureRoot: iosCaptureRoot,
+      ),
       _watcherFor(
         TxnSource.page,
         pageExtensions.parserVersion,
         pageExtensions.parser,
         liveParserVersion: () => pageExtensions.parserVersion,
+        iosCaptureRoot: iosCaptureRoot,
       ),
     ], diagnostics: diagnostics);
     final DeviceBridge device = Platform.isAndroid
@@ -258,24 +273,38 @@ Future<void> _injectPageWords(
   }
 }
 
-/// 每个来源的采集实现：Android 走通道，其他平台显式不可用。
+/// 每个来源的采集实现：Android 走通道，iOS 读快捷指令写的文件队列，
+/// 通知在 iOS 没有替代通道，显式不可用。
 BillingWatcher _watcherFor(
   TxnSource source,
   int parserVersion,
   BillingEventParser parser, {
   int Function()? liveParserVersion,
-}) => Platform.isAndroid
-    ? AndroidBillingWatcher(
-        source: source,
-        parserVersion: parserVersion,
-        parser: parser,
-        liveParserVersion: liveParserVersion,
-      )
-    : UnsupportedBillingWatcher(
-        source: source,
-        parserVersion: parserVersion,
-        parser: parser,
-      );
+  Directory? iosCaptureRoot,
+}) {
+  if (Platform.isAndroid) {
+    return AndroidBillingWatcher(
+      source: source,
+      parserVersion: parserVersion,
+      parser: parser,
+      liveParserVersion: liveParserVersion,
+    );
+  }
+  if (Platform.isIOS && source != TxnSource.notify && iosCaptureRoot != null) {
+    return IosFileBillingWatcher(
+      source: source,
+      parserVersion: parserVersion,
+      parser: parser,
+      root: iosCaptureRoot,
+      liveParserVersion: liveParserVersion,
+    );
+  }
+  return UnsupportedBillingWatcher(
+    source: source,
+    parserVersion: parserVersion,
+    parser: parser,
+  );
+}
 
 /// 每次安装生成一次，落盘后随数据目录一起走。
 Future<String> _deviceId(Directory directory) async {

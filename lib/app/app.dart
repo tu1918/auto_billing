@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
@@ -5,6 +6,7 @@ import '../ports/ui_prefs.dart';
 import '../ui/pages/boot_error_page.dart';
 import '../ui/pages/home_page.dart';
 import '../ui/pages/import_page.dart';
+import '../ui/pages/ios_onboarding_page.dart';
 import '../ui/theme/ledger_theme.dart';
 import 'bootstrap.dart';
 
@@ -21,6 +23,7 @@ final class FlowLedgerApp extends StatefulWidget {
 class _FlowLedgerAppState extends State<FlowLedgerApp> {
   late Future<BootData> _boot = _load();
   ThemePreference _theme = ThemePreference.system;
+  bool _iosOnboardingDone = false;
 
   Future<BootData> _load() async {
     final data = await (widget.boot ?? bootstrap)();
@@ -71,6 +74,18 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
             return BootErrorPage(message: '$error', onRetry: _retry);
           }
           final data = snapshot.requireData;
+          final needsIosOnboarding =
+              defaultTargetPlatform == TargetPlatform.iOS &&
+              !data.uiPrefs.iosOnboardingCompleted &&
+              !_iosOnboardingDone;
+          if (needsIosOnboarding) {
+            return IosOnboardingPage(
+              onDone: () async {
+                await data.uiPrefs.completeIosOnboarding();
+                if (mounted) setState(() => _iosOnboardingDone = true);
+              },
+            );
+          }
           return HomePage(
             session: data.session,
             claim: data.claimAccount,

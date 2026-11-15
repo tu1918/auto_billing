@@ -48,6 +48,21 @@ final class FileUiPrefsStore implements UiPrefsStore {
     await _write(raw);
   }
 
+  @override
+  Future<DateTime?> loadIosOnboardingCompletedAt() async {
+    final raw = await _read();
+    final value = raw['iosOnboardingCompletedAt'];
+    if (value is! String) return null;
+    return DateTime.tryParse(value);
+  }
+
+  @override
+  Future<void> saveIosOnboardingCompletedAt(DateTime at) async {
+    final raw = await _read();
+    raw['iosOnboardingCompletedAt'] = at.toIso8601String();
+    await _write(raw);
+  }
+
   Future<Map<String, Object?>> _read() async {
     if (!await _file.exists()) return {};
     try {
@@ -77,10 +92,12 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
   MemoryUiPrefsStore([
     Set<TxnNotifyType>? enabled,
     this._theme = ThemePreference.system,
+    this._iosOnboardingCompletedAt,
   ]) : _enabled = {...(enabled ?? TxnNotifyType.values)};
 
   Set<TxnNotifyType> _enabled;
   ThemePreference _theme;
+  DateTime? _iosOnboardingCompletedAt;
 
   @override
   Future<Set<TxnNotifyType>> loadNotificationTypes() async => {..._enabled};
@@ -95,4 +112,12 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
 
   @override
   Future<void> saveTheme(ThemePreference theme) async => _theme = theme;
+
+  @override
+  Future<DateTime?> loadIosOnboardingCompletedAt() async =>
+      _iosOnboardingCompletedAt;
+
+  @override
+  Future<void> saveIosOnboardingCompletedAt(DateTime at) async =>
+      _iosOnboardingCompletedAt = at;
 }

@@ -1,0 +1,21 @@
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:flowledger/application/usecases/ui_prefs.dart';
+import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
+
+void main() {
+  test('I-13 iOS 引导完成标记写入后新实例可读', () async {
+    final store = MemoryUiPrefsStore();
+    final prefs = UiPrefsUseCase(store: store);
+    await prefs.load();
+    expect(prefs.iosOnboardingCompleted, isFalse);
+
+    final completedAt = DateTime.utc(2026, 11, 15, 6, 30);
+    await prefs.completeIosOnboarding(at: completedAt);
+    expect(prefs.iosOnboardingCompleted, isTrue);
+
+    final reopened = UiPrefsUseCase(store: store);
+    await reopened.load();
+    expect(reopened.iosOnboardingCompleted, isTrue);
+  });
+}

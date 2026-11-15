@@ -405,7 +405,7 @@ test/
 |---|---|
 | 新数据源（云闪付、券商对账单） | 新 `BillingWatcher` 实现 + 新解析器 + 注册；不改 `CaptureEventsUseCase` |
 | 新账单格式变体 | 新解析器（规则写代码里），fixture 补齐 |
-| iOS 端 | 新 UI + `BillingWatcher` 桩（`UnsupportedBillingWatcher`，`status()` 返回不支持）+ 组合根换实现 |
+| iOS 端 | 新 UI + `BillingWatcher` 桩（`UnsupportedBillingWatcher`，`status()` 返回不支持）+ 组合根换实现；数据来源与用户引导的细化方案见 `docs/ios-adaptation-plan.md` |
 | 小程序端 | 新 UI + `RemoteVault` 换成 HTTP 实现（服务端只存密文） |
 | 新同步方式 | 新 `RemoteVault` 实现 |
 

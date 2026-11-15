@@ -23,6 +23,7 @@ final class UnsupportedBillingWatcher implements BillingWatcher {
     source: source,
     running: false,
     permissionGranted: false,
+    setupHint: SetupHint.none,
   );
 
   @override

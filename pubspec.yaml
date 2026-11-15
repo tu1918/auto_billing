@@ -69,6 +69,8 @@ flutter:
   # 内置的页面适配文件；导入的文件在应用私有目录，不在这里。
   assets:
     - assets/pages/
+    # iOS 适配层（Swift）读取的词表，由 tool/gen_ios_page_words.dart 生成。
+    - assets/ios/
 
   # To add assets to your application, add an assets section, like this:
   # assets:

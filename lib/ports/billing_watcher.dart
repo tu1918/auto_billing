@@ -23,6 +23,10 @@ final class CapturedEvent {
   final Map<String, String> meta;
 }
 
+/// 界面上的渠道引导类型。iOS 用「最近一次事件时间」判断渠道是否真的在工作；
+/// `none` 表示这个来源在当前平台没有替代通道（如 iOS 的通知）。
+enum SetupHint { screenshot, sms, hint, none }
+
 /// 单个采集来源当前的状态。各来源并列，没有优先级。
 final class WatcherStatus {
   const WatcherStatus({
@@ -31,6 +35,8 @@ final class WatcherStatus {
     required this.permissionGranted,
     this.pending = 0,
     this.lastError,
+    this.lastEventAt,
+    this.setupHint,
   });
 
   final TxnSource source;
@@ -40,6 +46,13 @@ final class WatcherStatus {
   /// 尚未写入账本的事件数。
   final int pending;
   final String? lastError;
+
+  /// 该渠道最近一次收到事件的时间。iOS 用它代替「服务是否开启」，
+  /// 因为快捷指令自动化是否配置无法查询。Android 为 null。
+  final DateTime? lastEventAt;
+
+  /// 渠道引导类型；null 表示沿用 Android 原有的权限展示。
+  final SetupHint? setupHint;
 }
 
 typedef BillingEventParser = CsvParseResult Function(CapturedEvent event);
