@@ -1,0 +1,36 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
+import 'package:flowledger/ports/ui_prefs.dart';
+
+void main() {
+  test('通知类型与主题落盘后能被新实例读回', () async {
+    final directory = await Directory.systemTemp.createTemp('ui_prefs');
+    addTearDown(() => directory.delete(recursive: true));
+
+    final store = FileUiPrefsStore(directory: directory);
+    expect(await store.loadNotificationTypes(), TxnNotifyType.values.toSet());
+    expect(await store.loadTheme(), ThemePreference.system);
+
+    await store.saveNotificationTypes({TxnNotifyType.newTxn});
+    await store.saveTheme(ThemePreference.dark);
+
+    final reopened = FileUiPrefsStore(directory: directory);
+    expect(await reopened.loadNotificationTypes(), {TxnNotifyType.newTxn});
+    expect(await reopened.loadTheme(), ThemePreference.dark);
+  });
+
+  test('偏好文件损坏时回到默认全开与跟随系统', () async {
+    final directory = await Directory.systemTemp.createTemp('ui_prefs');
+    addTearDown(() => directory.delete(recursive: true));
+
+    await File('${directory.path}${Platform.pathSeparator}ui_prefs.json')
+        .writeAsString('{not json');
+
+    final store = FileUiPrefsStore(directory: directory);
+    expect(await store.loadNotificationTypes(), TxnNotifyType.values.toSet());
+    expect(await store.loadTheme(), ThemePreference.system);
+  });
+}

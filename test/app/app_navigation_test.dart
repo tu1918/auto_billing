@@ -187,8 +187,21 @@ void main() {
     await tester.tap(find.byTooltip('设置'));
     await tester.pumpAndSettle();
     expect(find.text('设置'), findsOneWidget);
+    expect(find.text('外观'), findsOneWidget);
+    expect(find.text('跟随系统'), findsOneWidget);
     expect(find.text('自动记账采集'), findsOneWidget);
     expect(find.text('保持自动记账运行'), findsOneWidget);
+    expect(
+      tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
+      ThemeMode.system,
+    );
+
+    await tester.tap(find.text('暗夜模式'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
+      ThemeMode.dark,
+    );
 
     await tester.drag(find.byType(ListView), const Offset(0, -400));
     await tester.pumpAndSettle();

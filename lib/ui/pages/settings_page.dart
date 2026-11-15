@@ -9,6 +9,7 @@ import '../../application/usecases/replay_wechat_transfers.dart';
 import '../../application/usecases/ui_prefs.dart';
 import '../../ports/device_bridge.dart';
 import '../../ports/txn_notifier.dart';
+import '../../ports/ui_prefs.dart';
 import '../widgets/app_defaults_card.dart';
 import '../widgets/background_keep_alive_card.dart';
 import '../widgets/capture_status_card.dart';
@@ -26,6 +27,8 @@ final class SettingsPage extends StatelessWidget {
     this.capture,
     this.notifier,
     this.uiPrefs,
+    this.themePreference = ThemePreference.system,
+    this.onThemeChanged,
     this.pageExtensions,
     this.session,
     this.accountPrefs,
@@ -39,11 +42,32 @@ final class SettingsPage extends StatelessWidget {
   final CaptureRunner? capture;
   final TxnNotifier? notifier;
   final UiPrefsUseCase? uiPrefs;
+  final ThemePreference themePreference;
+  final ValueChanged<ThemePreference>? onThemeChanged;
   final PageExtensionService? pageExtensions;
   final LedgerSession? session;
   final AccountPrefsUseCase? accountPrefs;
   final VoidCallback? onChanged;
   final bool showMaintenance;
+
+  Future<bool> _changeTheme(
+    BuildContext context,
+    ThemePreference theme,
+  ) async {
+    final previous = themePreference;
+    onThemeChanged?.call(theme);
+    try {
+      await uiPrefs?.setTheme(theme);
+      return true;
+    } catch (error) {
+      onThemeChanged?.call(previous);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('保存主题失败：$error')));
+      }
+      return false;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -56,6 +80,11 @@ final class SettingsPage extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
         children: [
+          const _SectionHeader('外观'),
+          _ThemeCard(
+            value: themePreference,
+            onChanged: (value) => _changeTheme(context, value),
+          ),
           const _SectionHeader('自动记账'),
           if (capture != null)
             CaptureStatusCard(runner: capture!)
@@ -104,6 +133,75 @@ final class SettingsPage extends StatelessWidget {
           const SizedBox(height: 24),
           Text('账本、采集原文与日志只存在本机。', style: theme.textTheme.bodySmall),
         ],
+      ),
+    );
+  }
+}
+
+class _ThemeCard extends StatefulWidget {
+  const _ThemeCard({required this.value, required this.onChanged});
+
+  final ThemePreference value;
+  final Future<bool> Function(ThemePreference) onChanged;
+
+  @override
+  State<_ThemeCard> createState() => _ThemeCardState();
+}
+
+class _ThemeCardState extends State<_ThemeCard> {
+  late ThemePreference _value = widget.value;
+  bool _saving = false;
+
+  @override
+  void didUpdateWidget(covariant _ThemeCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_saving && widget.value != oldWidget.value) _value = widget.value;
+  }
+
+  Future<void> _select(ThemePreference theme) async {
+    if (_saving || theme == _value) return;
+    final previous = _value;
+    setState(() {
+      _saving = true;
+      _value = theme;
+    });
+    final saved = await widget.onChanged(theme);
+    if (!mounted) return;
+    setState(() {
+      _saving = false;
+      if (!saved) _value = previous;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('主题', style: theme.textTheme.titleSmall),
+            const SizedBox(height: 12),
+            SegmentedButton<ThemePreference>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(
+                  value: ThemePreference.system,
+                  label: Text('跟随系统'),
+                ),
+                ButtonSegment(
+                  value: ThemePreference.light,
+                  label: Text('白昼模式'),
+                ),
+                ButtonSegment(value: ThemePreference.dark, label: Text('暗夜模式')),
+              ],
+              selected: {_value},
+              onSelectionChanged: (selection) => _select(selection.first),
+            ),
+          ],
+        ),
       ),
     );
   }

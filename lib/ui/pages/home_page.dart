@@ -21,6 +21,7 @@ import '../../domain/model/ledger_view.dart';
 import '../../domain/model/wechat_transfer.dart';
 import '../../ports/device_bridge.dart';
 import '../../ports/txn_notifier.dart';
+import '../../ports/ui_prefs.dart';
 import '../theme/ledger_theme.dart';
 import '../widgets/accounts_view.dart';
 import '../widgets/add_txn_dialog.dart';
@@ -53,6 +54,8 @@ final class HomePage extends StatefulWidget {
     this.capture,
     this.notifier,
     this.uiPrefs,
+    this.themePreference = ThemePreference.system,
+    this.onThemeChanged,
     this.pageExtensions,
     this.onImport,
   });
@@ -74,6 +77,8 @@ final class HomePage extends StatefulWidget {
   final CaptureRunner? capture;
   final TxnNotifier? notifier;
   final UiPrefsUseCase? uiPrefs;
+  final ThemePreference themePreference;
+  final ValueChanged<ThemePreference>? onThemeChanged;
   final PageExtensionService? pageExtensions;
   final VoidCallback? onImport;
 
@@ -153,6 +158,8 @@ class _HomePageState extends State<HomePage>
           capture: widget.capture,
           notifier: widget.notifier,
           uiPrefs: widget.uiPrefs,
+          themePreference: widget.themePreference,
+          onThemeChanged: widget.onThemeChanged,
           device: widget.device,
           session: widget.session,
           accountPrefs: widget.accountPrefs,

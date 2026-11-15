@@ -1,3 +1,6 @@
+/// 界面主题：跟随系统、白昼或暗夜。
+enum ThemePreference { system, light, dark }
+
 /// 可单独开关的系统通知类型。
 enum TxnNotifyType {
   /// 识别到流水但支出账户还没确定。
@@ -16,4 +19,9 @@ abstract interface class UiPrefsStore {
   Future<Set<TxnNotifyType>> loadNotificationTypes();
 
   Future<void> saveNotificationTypes(Set<TxnNotifyType> enabled);
+
+  /// 未配置过时跟随系统。
+  Future<ThemePreference> loadTheme();
+
+  Future<void> saveTheme(ThemePreference theme);
 }

@@ -33,6 +33,21 @@ final class FileUiPrefsStore implements UiPrefsStore {
     await _write(raw);
   }
 
+  @override
+  Future<ThemePreference> loadTheme() async {
+    final raw = await _read();
+    final name = raw['theme'];
+    if (name is! String) return ThemePreference.system;
+    return ThemePreference.values.asNameMap()[name] ?? ThemePreference.system;
+  }
+
+  @override
+  Future<void> saveTheme(ThemePreference theme) async {
+    final raw = await _read();
+    raw['theme'] = theme.name;
+    await _write(raw);
+  }
+
   Future<Map<String, Object?>> _read() async {
     if (!await _file.exists()) return {};
     try {
@@ -59,10 +74,13 @@ final class FileUiPrefsStore implements UiPrefsStore {
 
 /// 测试与无持久化场景用的内存实现。
 final class MemoryUiPrefsStore implements UiPrefsStore {
-  MemoryUiPrefsStore([Set<TxnNotifyType>? enabled])
-    : _enabled = {...(enabled ?? TxnNotifyType.values)};
+  MemoryUiPrefsStore([
+    Set<TxnNotifyType>? enabled,
+    this._theme = ThemePreference.system,
+  ]) : _enabled = {...(enabled ?? TxnNotifyType.values)};
 
   Set<TxnNotifyType> _enabled;
+  ThemePreference _theme;
 
   @override
   Future<Set<TxnNotifyType>> loadNotificationTypes() async => {..._enabled};
@@ -71,4 +89,10 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
   Future<void> saveNotificationTypes(Set<TxnNotifyType> enabled) async {
     _enabled = {...enabled};
   }
+
+  @override
+  Future<ThemePreference> loadTheme() async => _theme;
+
+  @override
+  Future<void> saveTheme(ThemePreference theme) async => _theme = theme;
 }

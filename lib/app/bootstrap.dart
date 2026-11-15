@@ -116,7 +116,7 @@ Future<BootData> bootstrap() async {
     final store = FileStore(directory: ledgerDirectory);
     final accountPrefsStore = FileAccountPrefsStore(directory: support);
     final uiPrefs = UiPrefsUseCase(store: FileUiPrefsStore(directory: support));
-    await uiPrefs.loadNotifications();
+    await uiPrefs.load();
     final appDefaults = await accountPrefsStore.loadAppDefaults();
     final session = LedgerSession(
       store: store,

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
+import '../ports/ui_prefs.dart';
 import '../ui/pages/boot_error_page.dart';
 import '../ui/pages/home_page.dart';
 import '../ui/pages/import_page.dart';
@@ -19,8 +20,19 @@ final class FlowLedgerApp extends StatefulWidget {
 
 class _FlowLedgerAppState extends State<FlowLedgerApp> {
   late Future<BootData> _boot = _load();
+  ThemePreference _theme = ThemePreference.system;
 
-  Future<BootData> _load() => (widget.boot ?? bootstrap)();
+  Future<BootData> _load() async {
+    final data = await (widget.boot ?? bootstrap)();
+    if (mounted) setState(() => _theme = data.uiPrefs.theme);
+    return data;
+  }
+
+  ThemeMode get _themeMode => switch (_theme) {
+    ThemePreference.system => ThemeMode.system,
+    ThemePreference.light => ThemeMode.light,
+    ThemePreference.dark => ThemeMode.dark,
+  };
 
   void _retry() {
     setState(() => _boot = _load());
@@ -45,6 +57,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
       supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
       theme: buildLedgerTheme(),
       darkTheme: buildLedgerTheme(Brightness.dark),
+      themeMode: _themeMode,
       home: FutureBuilder<BootData>(
         future: _boot,
         builder: (context, snapshot) {
@@ -74,6 +87,8 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
             capture: data.captureRunner,
             notifier: data.notifier,
             uiPrefs: data.uiPrefs,
+            themePreference: _theme,
+            onThemeChanged: (theme) => setState(() => _theme = theme),
             pageExtensions: data.pageExtensions,
             onImport: () => _openImport(context, data),
           );
