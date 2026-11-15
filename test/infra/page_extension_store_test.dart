@@ -2,8 +2,23 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flowledger/domain/parser/page_extension.dart';
 import 'package:flowledger/infra/parser/page_extension_store.dart';
+
+final class _MemoryBundle extends CachingAssetBundle {
+  _MemoryBundle(this.assets);
+
+  final Map<String, String> assets;
+
+  @override
+  Future<ByteData> load(String key) async {
+    final text = assets[key];
+    if (text == null) throw StateError('missing asset $key');
+    return ByteData.sublistView(Uint8List.fromList(utf8.encode(text)));
+  }
+}
 
 Map<String, Object?> extensionJson({
   required String id,
@@ -84,7 +99,8 @@ void main() {
 
     final catalog = await store.load();
     expect(catalog.extensions.single.id, 'demo.ok');
-    expect(catalog.errors.single, contains('broken.json'));
+    expect(catalog.errors.single, contains('导入的适配文件'));
+    expect(catalog.errors.single, contains('JSON'));
   });
 
   test('S-03 导入非法 JSON 不写盘', () async {
@@ -96,7 +112,7 @@ void main() {
     expect(written, isEmpty);
   });
 
-  test('S-04 id 重复时只保留一份并报错', () async {
+  test('S-04 同 id 的文件都标为未启用并报错', () async {
     final text = jsonEncode(extensionJson(id: 'demo.dup'));
     File('${directory.path}${Platform.pathSeparator}a.json')
         .writeAsStringSync(text);
@@ -104,8 +120,12 @@ void main() {
         .writeAsStringSync(text);
 
     final catalog = await store.load();
-    expect(catalog.extensions, hasLength(1));
-    expect(catalog.errors.single, contains('重复'));
+    expect(catalog.extensions, isEmpty);
+    expect(catalog.entries, hasLength(2));
+    expect(catalog.errors, hasLength(2));
+    for (final error in catalog.errors) {
+      expect(error, contains('同一个 id'));
+    }
   });
 
   test('S-05 匹配条件完全相同的扩展整组停用', () async {
@@ -159,7 +179,7 @@ void main() {
       jsonEncode(extensionJson(id: 'demo.second')),
     );
     expect(pending.needsConfirmation, isTrue);
-    expect(pending.duplicates.single, contains('demo.first'));
+    expect(pending.duplicates.single, contains('示例页面'));
     expect(
       File('${directory.path}${Platform.pathSeparator}demo.second.json')
           .existsSync(),
@@ -201,7 +221,7 @@ void main() {
       jsonEncode(extensionJson(id: 'demo.second', activity: '.charge.')),
     );
     expect(samePage.needsConfirmation, isTrue);
-    expect(samePage.duplicates.single, contains('demo.first'));
+    expect(samePage.duplicates.single, contains('示例页面'));
   });
 
   test('S-10 旧版指纹迁移不推进重放版本', () async {
@@ -226,5 +246,149 @@ void main() {
     ) as Map<String, Object?>;
     expect(migrated['revision'], 42);
     expect(migrated['fingerprint'], isNot(legacyFingerprint));
+  });
+
+  test('S-11 导入 id 与内置规则重复时拒绝写盘', () async {
+    final bundle = _MemoryBundle({
+      'builtin.json': jsonEncode(
+        extensionJson(id: 'demo.builtin', name: '内置规则'),
+      ),
+    });
+    final builtinStore = PageExtensionStore(
+      directory: directory,
+      bundle: bundle,
+      builtinAssets: const ['builtin.json'],
+    );
+    await builtinStore.load();
+
+    final result = await builtinStore.importText(
+      jsonEncode(extensionJson(id: 'demo.builtin')),
+    );
+
+    expect(result.error, contains('内置规则'));
+    expect(result.requiresRestart, isFalse);
+    expect(
+      File(
+        '${directory.path}${Platform.pathSeparator}demo.builtin.json',
+      ).existsSync(),
+      isFalse,
+    );
+    final after = await builtinStore.load();
+    expect(after.errors, isEmpty);
+    expect(
+      after.entries.where(
+        (entry) => entry.origin == PageExtensionOrigin.imported,
+      ),
+      isEmpty,
+    );
+  });
+
+  test('S-12 内置规则可停用，管理列表仍保留', () async {
+    final bundle = _MemoryBundle({
+      'builtin.json': jsonEncode(
+        extensionJson(id: 'demo.builtin', name: '内置规则'),
+      ),
+    });
+    final builtinStore = PageExtensionStore(
+      directory: directory,
+      bundle: bundle,
+      builtinAssets: const ['builtin.json'],
+    );
+
+    final before = await builtinStore.load();
+    expect(before.extensions.single.id, 'demo.builtin');
+    expect(before.entries.single.origin, PageExtensionOrigin.builtin);
+
+    final disabled = await builtinStore.setBuiltinEnabled('demo.builtin', false);
+    expect(disabled.extensions, isEmpty);
+    expect(disabled.entries.single.label, '内置规则');
+    expect(disabled.entries.single.enabled, isFalse);
+    expect(disabled.errors, isEmpty);
+
+    final reloaded = await builtinStore.load();
+    expect(reloaded.extensions, isEmpty);
+    expect(reloaded.entries.single.enabled, isFalse);
+
+    final enabled = await builtinStore.setBuiltinEnabled('demo.builtin', true);
+    expect(enabled.extensions.single.id, 'demo.builtin');
+  });
+
+  test('S-13 导入文件可编辑改名，也可删除', () async {
+    final imported = await store.importText(
+      jsonEncode(extensionJson(id: 'demo.cashier')),
+    );
+    final entry = imported.catalog.entries.single;
+    expect(entry.editable, isTrue);
+
+    final updated = await store.updateImported(
+      entry.source,
+      jsonEncode(extensionJson(id: 'demo.rename', name: '改名规则')),
+    );
+    expect(updated.error, isNull);
+    expect(
+      File(
+        '${directory.path}${Platform.pathSeparator}demo.cashier.json',
+      ).existsSync(),
+      isFalse,
+    );
+    expect(
+      File(
+        '${directory.path}${Platform.pathSeparator}demo.rename.json',
+      ).existsSync(),
+      isTrue,
+    );
+    expect(updated.catalog.entries.single.label, '改名规则');
+
+    final deleted = await store.deleteImported(
+      updated.catalog.entries.single.source,
+    );
+    expect(deleted.entries, isEmpty);
+    expect(deleted.extensions, isEmpty);
+  });
+
+  test('S-14 编辑校验失败不覆盖原文件', () async {
+    final imported = await store.importText(
+      jsonEncode(extensionJson(id: 'demo.cashier')),
+    );
+    final before = File(imported.catalog.entries.single.source).readAsStringSync();
+
+    final updated = await store.updateImported(
+      imported.catalog.entries.single.source,
+      '{"schema":1}',
+    );
+
+    expect(updated.error, isNotNull);
+    expect(
+      File(imported.catalog.entries.single.source).readAsStringSync(),
+      before,
+    );
+  });
+
+  test('S-15 同 id 的导入文件出现在管理列表，删除后错误消失', () async {
+    final bundle = _MemoryBundle({
+      'builtin.json': jsonEncode(
+        extensionJson(id: 'demo.builtin', name: '内置规则'),
+      ),
+    });
+    final builtinStore = PageExtensionStore(
+      directory: directory,
+      bundle: bundle,
+      builtinAssets: const ['builtin.json'],
+    );
+    File('${directory.path}${Platform.pathSeparator}duplicate.json')
+        .writeAsStringSync(jsonEncode(extensionJson(id: 'demo.builtin')));
+
+    final catalog = await builtinStore.load();
+    expect(catalog.errors, isNotEmpty);
+    expect(catalog.entries, hasLength(2));
+    final duplicate = catalog.entries.singleWhere(
+      (entry) => entry.origin == PageExtensionOrigin.imported,
+    );
+    expect(duplicate.error, isNotNull);
+
+    final deleted = await builtinStore.deleteImported(duplicate.source);
+    expect(deleted.errors, isEmpty);
+    expect(deleted.entries, hasLength(1));
+    expect(deleted.extensions.single.id, 'demo.builtin');
   });
 }

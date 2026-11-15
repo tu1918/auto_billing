@@ -447,15 +447,70 @@ final class PageExtension {
   };
 }
 
+/// 页面适配的来源。内置文件随包发，导入文件落在应用私有目录，两者在
+/// 管理页里操作方式不同：内置只能启停，导入可以编辑和删除。
+enum PageExtensionOrigin { builtin, imported }
+
+/// 管理页需要的一份文件视图。[source] 是内部定位标识（资源路径或私有
+/// 目录里的文件路径），只用于回传操作，不展示给用户。
+final class PageExtensionEntry {
+  const PageExtensionEntry({
+    required this.source,
+    required this.origin,
+    required this.label,
+    required this.text,
+    this.enabled = true,
+    this.active = false,
+    this.extension,
+    this.error,
+    this.note,
+  });
+
+  final String source;
+  final PageExtensionOrigin origin;
+
+  /// 界面展示名：校验通过时用文件里的 `name`，否则用兜底名称。
+  final String label;
+
+  /// 原始 JSON，供编辑页回填；内置文件不提供编辑。
+  final String text;
+
+  /// 内置文件的启停状态；导入文件校验失败时为 false。
+  final bool enabled;
+
+  /// 是否参与当前解析。导入或启停后通常要重启才会变成 true。
+  final bool active;
+
+  final PageExtension? extension;
+
+  /// 硬错误：文件读不了、JSON 不合法、id 冲突或同优先级冲突。
+  final String? error;
+
+  /// 未生效但不是错误，例如被更高优先级覆盖或用户主动停用。
+  final String? note;
+
+  String? get id => extension?.id;
+
+  bool get editable => origin == PageExtensionOrigin.imported;
+
+  bool get switchable => origin == PageExtensionOrigin.builtin;
+}
+
 /// 一次加载的结果。坏文件只影响自己，不会让其它扩展或通用解析失效。
 final class PageExtensionCatalog {
   const PageExtensionCatalog({
     required this.extensions,
     required this.errors,
     required this.revision,
+    this.entries = const [],
   });
 
+  /// 当前生效的规则。
   final List<PageExtension> extensions;
+
+  /// 所有内置与导入文件的管理视图，包括未生效与校验失败的。
+  final List<PageExtensionEntry> entries;
+
   final List<String> errors;
 
   /// 内容指纹变化时递增，用于让旧原文重新解析。
@@ -470,6 +525,7 @@ final class PageExtensionImport {
     this.error,
     this.warning,
     this.duplicates = const [],
+    this.requiresRestart = false,
   });
 
   final PageExtensionCatalog catalog;
@@ -481,6 +537,9 @@ final class PageExtensionImport {
 
   /// 已有规则处理同一页面时的说明；非空表示还要用户确认是否继续导入。
   final List<String> duplicates;
+
+  /// 是否已经写盘、需要重启应用才会加载新规则。
+  final bool requiresRestart;
 
   bool get needsConfirmation => error == null && duplicates.isNotEmpty;
 }

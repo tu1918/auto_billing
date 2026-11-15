@@ -44,6 +44,19 @@ final class _Repository implements PageExtensionRepository {
     confirmations.add(confirmDuplicate);
     return nextImport ?? PageExtensionImport(catalog: catalog);
   }
+
+  @override
+  Future<PageExtensionImport> updateImported(String source, String text) async =>
+      nextImport ?? PageExtensionImport(catalog: catalog);
+
+  @override
+  Future<PageExtensionCatalog> deleteImported(String source) async => catalog;
+
+  @override
+  Future<PageExtensionCatalog> setBuiltinEnabled(
+    String id,
+    bool enabled,
+  ) async => catalog;
 }
 
 PageExtension builtinTransfer() => PageExtension.fromJsonString(

@@ -188,7 +188,7 @@ abstract interface class LedgerQueries {
   - 短信：只放行看起来像银行通知的短信；其他短信只记脱敏发送方与长度，不保存正文。
   - 支付页面：见下。
 - **页面采集的传输层过滤**（`PageGate`）。Kotlin 可以按下列条件粗筛页面，但**不判断这笔是收入、支出还是转账，也不判断账户**——那是 Dart 的 `parsePaymentPage` 的事：
-  - 规则不写在 Kotlin：包名、Activity 白名单/黑名单、提示词、隐私词来自 Dart；内置来源在 `lib/domain/parser/page_rules.dart`，已启用页面适配文件声明的包名、Activity 与成功词也一并合并进来，App 启动时通过 `flowledger/capture` 注入并落盘，导入文件后重新注入。粗筛只读注入结果，不再维护第二份词表。
+  - 规则不写在 Kotlin：包名、Activity 白名单/黑名单、提示词、隐私词来自 Dart；内置来源在 `lib/domain/parser/page_rules.dart`，已启用页面适配文件声明的包名、Activity 与成功词也一并合并进来，App 启动时通过 `flowledger/capture` 注入并落盘。导入、编辑、删除或启停适配文件后不热替换，重启应用时重新加载再注入。粗筛只读注入结果，不再维护第二份词表。
   - 包名由内置 `pageSources` 或适配文件配置：每个来源给 Activity 精确名或子串提示，配了阻塞片段的先排除（微信结果页白名单；支付宝首页、消息、聊天）。新增来源可以登记 package 与规则，也可以直接导入一份适配文件。
   - Activity 命中 `detail` / `orderinfo` / `billhistory` / `transactionrecord` 的历史页默认拒绝；适配文件在 `activityContains` 里点名的 Activity 例外。其余详情页只有紧跟在一个已接受的结果页之后（5 分钟内、同一来源），才作为**补充证据**放行：页面必须露出订单号，或同时露出时间与付款方式，且不能是「全部账单」列表页。补充证据只补字段，不单独生成流水。
   - 同一窗口的内容变化归到一次页面停留（visit）：页面文字不变不进队；订单号、时间、付款方式等字段真的多出来时（例如用户点了「展开」），再入队一次带 `enrichment=true` 的补充事件。详情页也借用最近一次停留的 `visitId`。

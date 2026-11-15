@@ -9,4 +9,12 @@ abstract interface class PageExtensionRepository {
     String text, {
     bool confirmDuplicate = false,
   });
+
+  /// 编辑一份已导入的文件。校验失败时不覆盖原文件；id 变化时同步改名。
+  Future<PageExtensionImport> updateImported(String source, String text);
+
+  Future<PageExtensionCatalog> deleteImported(String source);
+
+  /// 内置文件只允许启停，状态落在私有目录，重启后生效。
+  Future<PageExtensionCatalog> setBuiltinEnabled(String id, bool enabled);
 }

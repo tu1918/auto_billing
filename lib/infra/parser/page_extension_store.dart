@@ -34,94 +34,175 @@ final class PageExtensionStore implements PageExtensionRepository {
   final List<String> builtinAssets;
 
   static const _stateFile = 'state.json';
+  static const _settingsFile = 'settings.json';
 
   @override
   Future<PageExtensionCatalog> load() async {
     await directory.create(recursive: true);
-    final entries = <({String source, String text})>[];
-    final builtinEntries = <({String source, String text})>[];
-    final errors = <String>[];
 
-    for (final asset in builtinAssets) {
+    final builtinSources = <_RawSource>[];
+    for (var i = 0; i < builtinAssets.length; i++) {
+      final asset = builtinAssets[i];
+      final fallback = '内置页面适配 ${i + 1}';
       try {
         final text = await _bundle.loadString(asset);
-        final entry = (source: asset, text: text);
-        entries.add(entry);
-        builtinEntries.add(entry);
-      } catch (error) {
-        errors.add('$asset：读取失败（$error）');
+        builtinSources.add(
+          _RawSource(
+            source: asset,
+            origin: PageExtensionOrigin.builtin,
+            label: fallback,
+            text: text,
+          ),
+        );
+      } catch (_) {
+        builtinSources.add(
+          _RawSource(
+            source: asset,
+            origin: PageExtensionOrigin.builtin,
+            label: fallback,
+            readError: '读取失败',
+          ),
+        );
       }
     }
-    for (final file in _importedFiles()) {
-      final name = file.uri.pathSegments.last;
+
+    final importedFiles = _importedFiles();
+    final importedSources = <_RawSource>[];
+    for (var i = 0; i < importedFiles.length; i++) {
+      final file = importedFiles[i];
+      final fallback = '导入的适配文件 ${i + 1}';
       try {
         final text = file.readAsStringSync();
         if (text.length > PageExtension.maxBytes) {
-          errors.add('$name：文件超过 64KB');
-          continue;
-        }
-        entries.add((source: file.path, text: text));
-      } catch (error) {
-        errors.add('$name：读取失败（$error）');
-      }
-    }
-
-    final parsed = <PageExtension>[];
-    final byId = <String, String>{};
-    for (final entry in entries) {
-      try {
-        final extension = PageExtension.fromJsonString(entry.text);
-        final existing = byId[extension.id];
-        if (existing != null) {
-          errors.add(
-            '${_nameOf(entry.source)}：id ${extension.id} 与 $existing 重复',
+          importedSources.add(
+            _RawSource(
+              source: file.path,
+              origin: PageExtensionOrigin.imported,
+              label: fallback,
+              readError: '文件超过 64KB',
+            ),
           );
-          continue;
+        } else {
+          importedSources.add(
+            _RawSource(
+              source: file.path,
+              origin: PageExtensionOrigin.imported,
+              label: fallback,
+              text: text,
+            ),
+          );
         }
-        byId[extension.id] = _nameOf(entry.source);
-        parsed.add(extension);
-      } on PageExtensionError catch (error) {
-        errors.add('${_nameOf(entry.source)}：${error.message}');
+      } catch (_) {
+        importedSources.add(
+          _RawSource(
+            source: file.path,
+            origin: PageExtensionOrigin.imported,
+            label: fallback,
+            readError: '读取失败',
+          ),
+        );
       }
     }
 
-    final active = _withoutConflicts(parsed, errors);
+    final entries = <_MutableEntry>[
+      for (final source in builtinSources) _parseSource(source),
+      for (final source in importedSources) _parseSource(source),
+    ];
+
+    _markDuplicateIds(entries);
+
+    final disabled = _readSettings().disabledBuiltins;
+    for (final entry in entries) {
+      final extension = entry.extension;
+      if (entry.origin != PageExtensionOrigin.builtin ||
+          extension == null ||
+          entry.error != null) {
+        continue;
+      }
+      entry.enabled = !disabled.contains(extension.id);
+      if (!entry.enabled) entry.note = '已停用';
+    }
+
+    final errors = <String>[
+      for (final entry in entries)
+        if (entry.error != null) '${entry.label}：${entry.error}',
+    ];
+    _resolveConflicts(entries, errors);
+
+    final active = [
+      for (final entry in entries)
+        if (entry.active) entry.extension!,
+    ]..sort(_byPriority);
+
     final revision = _revisionFor(
-      entries: entries,
-      builtinEntries: builtinEntries,
+      entries: [
+        for (final source in [...builtinSources, ...importedSources])
+          if (source.text != null) (source: source.source, text: source.text!),
+      ],
+      builtinEntries: [
+        for (final source in builtinSources)
+          if (source.text != null) (source: source.source, text: source.text!),
+      ],
       errors: errors,
     );
+
     return PageExtensionCatalog(
-      extensions: active,
+      extensions: List.unmodifiable(active),
+      entries: List.unmodifiable([for (final entry in entries) entry.freeze()]),
       errors: List.unmodifiable(errors),
       revision: revision,
     );
   }
 
-  /// 导入一份用户选中的 JSON，成功后写入私有目录并重新加载。
+  /// 导入一份用户选中的 JSON，成功后写入私有目录。
   ///
-  /// 已有规则处理同一页面时先返回 [PageExtensionImport.duplicates]，
-  /// 由界面确认后再带 [confirmDuplicate] 调用一次。
+  /// id 已被内置规则占用时直接拒绝，不写盘，避免留下每次加载都报错的
+  /// 孤儿文件；同 id 的导入文件视为更新，覆盖原文件。
   @override
   Future<PageExtensionImport> importText(
     String text, {
     bool confirmDuplicate = false,
   }) async {
-    final PageExtension extension;
-    try {
-      if (text.length > PageExtension.maxBytes) {
-        return PageExtensionImport(catalog: await load(), error: '文件超过 64KB');
-      }
-      extension = PageExtension.fromJsonString(text);
-    } on PageExtensionError catch (error) {
-      return PageExtensionImport(catalog: await load(), error: error.message);
+    final parsed = _parseText(text);
+    final extension = parsed.extension;
+    if (extension == null) {
+      return PageExtensionImport(catalog: await load(), error: parsed.error);
     }
 
     final current = await load();
+    final target = _fileForId(extension.id);
+    final idConflict = _idConflict(
+      current,
+      extension.id,
+      ignoreSource: target.path,
+    );
+    if (idConflict != null) {
+      return PageExtensionImport(
+        catalog: current,
+        id: extension.id,
+        error: idConflict,
+      );
+    }
+
+    final sameId = current.entries.where(
+      (entry) =>
+          entry.origin == PageExtensionOrigin.imported &&
+          entry.extension?.id == extension.id,
+    );
+    if (sameId.any((entry) => !_sameFile(entry.source, target.path))) {
+      return PageExtensionImport(
+        catalog: current,
+        id: extension.id,
+        error: '已有一份同 id 的导入文件，请先在管理里删除',
+      );
+    }
+
     final duplicates = [
-      for (final existing in current.extensions)
-        if (existing.match.targetsSamePage(extension.match))
-          '${existing.name}（${existing.id}）',
+      for (final entry in current.entries)
+        if (entry.extension != null &&
+            entry.extension!.id != extension.id &&
+            entry.extension!.match.targetsSamePage(extension.match))
+          entry.label,
     ];
     if (duplicates.isNotEmpty && !confirmDuplicate) {
       return PageExtensionImport(
@@ -131,36 +212,239 @@ final class PageExtensionStore implements PageExtensionRepository {
       );
     }
 
-    await directory.create(recursive: true);
-    final file = File(
-      '${directory.path}${Platform.pathSeparator}${extension.id}.json',
-    );
     try {
-      file.writeAsStringSync(
+      target.writeAsStringSync(
         const JsonEncoder.withIndent('  ').convert(extension.toJson()),
       );
-    } catch (error) {
-      return PageExtensionImport(catalog: await load(), error: '写入失败：$error');
+    } catch (_) {
+      return PageExtensionImport(catalog: await load(), error: '写入失败');
     }
-    final catalog = await load();
-    final expected = jsonEncode(extension.toJson());
-    final active = catalog.extensions.any(
-      (item) =>
-          item.id == extension.id && jsonEncode(item.toJson()) == expected,
+    return _savedResult(target);
+  }
+
+  @override
+  Future<PageExtensionImport> updateImported(String source, String text) async {
+    final file = _importedFile(source);
+    if (file == null || !file.existsSync()) {
+      return PageExtensionImport(catalog: await load(), error: '这份导入文件已经不存在');
+    }
+
+    final parsed = _parseText(text);
+    final extension = parsed.extension;
+    if (extension == null) {
+      return PageExtensionImport(catalog: await load(), error: parsed.error);
+    }
+
+    final current = await load();
+    final idConflict = _idConflict(
+      current,
+      extension.id,
+      ignoreSource: file.path,
     );
+    if (idConflict != null) {
+      return PageExtensionImport(
+        catalog: current,
+        id: extension.id,
+        error: idConflict,
+      );
+    }
+
+    final target = _fileForId(extension.id);
+    if (target.existsSync() && !_sameFile(target.path, file.path)) {
+      return PageExtensionImport(
+        catalog: current,
+        id: extension.id,
+        error: 'id 对应的文件已存在，请先在管理里处理',
+      );
+    }
+
+    try {
+      target.writeAsStringSync(
+        const JsonEncoder.withIndent('  ').convert(extension.toJson()),
+      );
+      if (!_sameFile(file.path, target.path)) file.deleteSync();
+    } catch (_) {
+      return PageExtensionImport(catalog: await load(), error: '写入失败');
+    }
+    return _savedResult(target);
+  }
+
+  @override
+  Future<PageExtensionCatalog> deleteImported(String source) async {
+    final file = _importedFile(source);
+    if (file != null && file.existsSync()) file.deleteSync();
+    return load();
+  }
+
+  @override
+  Future<PageExtensionCatalog> setBuiltinEnabled(String id, bool enabled) async {
+    final disabled = {..._readSettings().disabledBuiltins};
+    if (enabled) {
+      disabled.remove(id);
+    } else {
+      disabled.add(id);
+    }
+    if (!_writeSettings(disabled)) {
+      throw StateError('保存启停状态失败');
+    }
+    return load();
+  }
+
+  Future<PageExtensionImport> _savedResult(File file) async {
+    final catalog = await load();
+    PageExtensionEntry? saved;
+    for (final entry in catalog.entries) {
+      if (_sameFile(entry.source, file.path)) {
+        saved = entry;
+        break;
+      }
+    }
     return PageExtensionImport(
       catalog: catalog,
-      id: extension.id,
-      warning: active ? null : _notActiveReason(catalog, extension.id),
+      id: saved?.id,
+      warning: saved != null && !saved.active
+          ? '已保存，但重启后不会生效：${saved.error ?? saved.note ?? '存在冲突'}'
+          : null,
+      requiresRestart: saved != null,
     );
   }
 
-  String _notActiveReason(PageExtensionCatalog catalog, String id) {
-    final relevant = catalog.errors
-        .where((error) => error.contains(id) || error.contains('匹配条件重复'))
-        .toList();
-    if (relevant.isEmpty) return '规则已保存，但当前没有启用';
-    return '规则已保存，但当前没有启用：${relevant.join('；')}';
+  String? _idConflict(
+    PageExtensionCatalog catalog,
+    String id, {
+    String? ignoreSource,
+  }) {
+    for (final entry in catalog.entries) {
+      final extension = entry.extension;
+      if (extension == null || extension.id != id) continue;
+      if (ignoreSource != null && _sameFile(entry.source, ignoreSource)) {
+        continue;
+      }
+      if (entry.origin == PageExtensionOrigin.builtin) {
+        return 'id 已被内置规则使用，请修改 JSON 里的 id';
+      }
+      return 'id 已被另一份导入文件使用';
+    }
+    return null;
+  }
+
+  _MutableEntry _parseSource(_RawSource source) {
+    final entry = _MutableEntry(
+      source: source.source,
+      origin: source.origin,
+      label: source.label,
+      text: source.text ?? '',
+    );
+    final text = source.text;
+    if (text == null) {
+      entry.error = source.readError ?? '读取失败';
+      entry.enabled = false;
+      return entry;
+    }
+    try {
+      final extension = PageExtension.fromJsonString(text);
+      entry.extension = extension;
+      entry.label = extension.name;
+    } on PageExtensionError catch (error) {
+      entry.error = error.message;
+      entry.enabled = false;
+    }
+    return entry;
+  }
+
+  ({PageExtension? extension, String? error}) _parseText(String text) {
+    if (text.length > PageExtension.maxBytes) {
+      return (extension: null, error: '文件超过 64KB');
+    }
+    try {
+      return (extension: PageExtension.fromJsonString(text), error: null);
+    } on PageExtensionError catch (error) {
+      return (extension: null, error: error.message);
+    }
+  }
+
+  /// 同一 id 只能有一份规则。内置规则优先；导入文件与内置 id 冲突时
+  /// 只标记导入文件，不挤掉内置规则。
+  void _markDuplicateIds(List<_MutableEntry> entries) {
+    final groups = <String, List<_MutableEntry>>{};
+    for (final entry in entries) {
+      final extension = entry.extension;
+      if (extension == null) continue;
+      groups.putIfAbsent(extension.id, () => []).add(entry);
+    }
+    for (final group in groups.values) {
+      if (group.length < 2) continue;
+      final builtins = group
+          .where((entry) => entry.origin == PageExtensionOrigin.builtin)
+          .toList();
+      if (builtins.isNotEmpty) {
+        for (final entry in group) {
+          if (entry.origin == PageExtensionOrigin.imported) {
+            entry.error = '与内置规则使用同一个 id，未启用';
+            entry.enabled = false;
+          }
+        }
+        for (var i = 1; i < builtins.length; i++) {
+          builtins[i].error = '与其它内置规则使用同一个 id，未启用';
+          builtins[i].enabled = false;
+        }
+      } else {
+        for (final entry in group) {
+          entry.error = '与另一份导入文件使用同一个 id，未启用';
+          entry.enabled = false;
+        }
+      }
+    }
+  }
+
+  void _resolveConflicts(List<_MutableEntry> entries, List<String> errors) {
+    final groups = <String, List<_MutableEntry>>{};
+    for (final entry in entries) {
+      final extension = entry.extension;
+      if (extension == null || entry.error != null || !entry.enabled) continue;
+      groups.putIfAbsent(_matchKey(extension), () => []).add(entry);
+    }
+    for (final group in groups.values) {
+      if (group.length == 1) {
+        group.single.active = true;
+        continue;
+      }
+      group.sort((a, b) {
+        final byPriority = b.extension!.priority.compareTo(
+          a.extension!.priority,
+        );
+        return byPriority != 0
+            ? byPriority
+            : a.extension!.id.compareTo(b.extension!.id);
+      });
+      if (group[0].extension!.priority > group[1].extension!.priority) {
+        group[0].active = true;
+        for (final entry in group.skip(1)) {
+          entry.note = '被更高优先级的「${group[0].label}」覆盖，未启用';
+        }
+        continue;
+      }
+      final names = group.map((entry) => entry.label).join('、');
+      errors.add('匹配条件重复，已停用：$names');
+      for (final entry in group) {
+        entry.error = '匹配条件重复且优先级相同，未启用';
+      }
+    }
+  }
+
+  static String _matchKey(PageExtension extension) {
+    final match = extension.match;
+    return [
+      match.packageName,
+      ...match.activityContains,
+      ...match.anyLineContains,
+      ...match.noLineContains,
+    ].join('|');
+  }
+
+  static int _byPriority(PageExtension a, PageExtension b) {
+    final byPriority = b.priority.compareTo(a.priority);
+    return byPriority != 0 ? byPriority : a.id.compareTo(b.id);
   }
 
   List<File> _importedFiles() {
@@ -168,58 +452,37 @@ final class PageExtensionStore implements PageExtensionRepository {
     final files = <File>[];
     for (final entity in directory.listSync()) {
       if (entity is! File) continue;
-      if (!entity.path.endsWith('.json')) continue;
-      if (entity.path.endsWith(_stateFile)) continue;
+      final name = _nameOf(entity.path);
+      if (!name.endsWith('.json')) continue;
+      if (name == _stateFile || name == _settingsFile) continue;
       files.add(entity);
     }
     files.sort((a, b) => a.path.compareTo(b.path));
     return files;
   }
 
+  File? _importedFile(String source) {
+    final file = File(source).absolute;
+    final root = directory.absolute.path;
+    final prefix = root.endsWith(Platform.pathSeparator)
+        ? root
+        : '$root${Platform.pathSeparator}';
+    if (!file.path.startsWith(prefix)) return null;
+    final name = _nameOf(file.path);
+    if (!name.endsWith('.json')) return null;
+    if (name == _stateFile || name == _settingsFile) return null;
+    return file;
+  }
+
+  File _fileForId(String id) =>
+      File('${directory.path}${Platform.pathSeparator}$id.json');
+
+  static bool _sameFile(String a, String b) =>
+      File(a).absolute.path == File(b).absolute.path;
+
   static String _nameOf(String source) {
     final index = source.lastIndexOf(Platform.pathSeparator);
     return index < 0 ? source : source.substring(index + 1);
-  }
-
-  /// 两份扩展匹配同一页时无法判断该用哪份，整组停用并报出来。
-  List<PageExtension> _withoutConflicts(
-    List<PageExtension> parsed,
-    List<String> errors,
-  ) {
-    final groups = <String, List<PageExtension>>{};
-    for (final extension in parsed) {
-      final match = extension.match;
-      final key = [
-        match.packageName,
-        ...match.activityContains,
-        ...match.anyLineContains,
-        ...match.noLineContains,
-      ].join('|');
-      groups.putIfAbsent(key, () => []).add(extension);
-    }
-    final active = <PageExtension>[];
-    for (final group in groups.values) {
-      if (group.length == 1) {
-        active.add(group.single);
-        continue;
-      }
-      group.sort((a, b) {
-        final byPriority = b.priority.compareTo(a.priority);
-        return byPriority != 0 ? byPriority : a.id.compareTo(b.id);
-      });
-      // 同一页有明确更高优先级时按它解析，方便用导入文件覆盖内置规则；
-      // 优先级相同才说明无法判断，整组停用。
-      if (group[0].priority > group[1].priority) {
-        active.add(group[0]);
-        continue;
-      }
-      errors.add('扩展匹配条件重复，已停用：${group.map((item) => item.id).join('、')}');
-    }
-    active.sort((a, b) {
-      final byPriority = b.priority.compareTo(a.priority);
-      return byPriority != 0 ? byPriority : a.id.compareTo(b.id);
-    });
-    return List.unmodifiable(active);
   }
 
   /// 只有内置内容变化才推进版本，让升级 App 后能重放旧原文；导入文件
@@ -281,4 +544,87 @@ final class PageExtensionStore implements PageExtensionRepository {
       // 状态写不进去只影响重放，下次再启动还会重新计算。
     }
   }
+
+  ({Set<String> disabledBuiltins}) _readSettings() {
+    final file = File(
+      '${directory.path}${Platform.pathSeparator}$_settingsFile',
+    );
+    if (!file.existsSync()) return (disabledBuiltins: <String>{});
+    try {
+      final json = jsonDecode(file.readAsStringSync());
+      if (json is! Map) return (disabledBuiltins: <String>{});
+      final raw = json['disabledBuiltins'];
+      if (raw is! List) return (disabledBuiltins: <String>{});
+      return (
+        disabledBuiltins: {
+          for (final item in raw)
+            if (item is String) item,
+        },
+      );
+    } catch (_) {
+      return (disabledBuiltins: <String>{});
+    }
+  }
+
+  bool _writeSettings(Set<String> disabledBuiltins) {
+    try {
+      File('${directory.path}${Platform.pathSeparator}$_settingsFile')
+          .writeAsStringSync(
+            jsonEncode({
+              'disabledBuiltins': disabledBuiltins.toList()..sort(),
+            }),
+          );
+      return true;
+    } catch (_) {
+      // 写不进去只影响启停，由调用方报给界面。
+      return false;
+    }
+  }
+}
+
+final class _RawSource {
+  const _RawSource({
+    required this.source,
+    required this.origin,
+    required this.label,
+    this.text,
+    this.readError,
+  });
+
+  final String source;
+  final PageExtensionOrigin origin;
+  final String label;
+  final String? text;
+  final String? readError;
+}
+
+final class _MutableEntry {
+  _MutableEntry({
+    required this.source,
+    required this.origin,
+    required this.label,
+    required this.text,
+  });
+
+  final String source;
+  final PageExtensionOrigin origin;
+  String label;
+  final String text;
+  bool enabled = true;
+  bool active = false;
+  PageExtension? extension;
+  String? error;
+  String? note;
+
+  PageExtensionEntry freeze() => PageExtensionEntry(
+    source: source,
+    origin: origin,
+    label: label,
+    text: text,
+    enabled: enabled,
+    active: active,
+    extension: extension,
+    error: error,
+    note: note,
+  );
 }
