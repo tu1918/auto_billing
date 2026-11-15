@@ -204,4 +204,26 @@ void main() {
     expect(draft.flowHint, FlowHint.none);
     expect(flowKindOf(draft), FlowKind.expense);
   });
+
+  test('N-16 支付宝卡包的红包失效提醒不是支出', () {
+    for (final text in ['支付宝卡包\n你有淘宝闪购20元红包今晚失效', '支付宝\n3元话费券即将过期，点击使用']) {
+      final result = parseNotify(
+        CaptureKind.alipayNotify,
+        text,
+        recordedAt: recordedAt,
+      );
+      expect(result.drafts, isEmpty, reason: text);
+      expect(result.issues.single.message, contains('不是支付通知'));
+    }
+  });
+
+  test('N-17 标题像支付入口的营销提醒也不记账', () {
+    final result = parseNotify(
+      CaptureKind.wechatNotify,
+      '微信支付\n你有3元优惠券即将过期，点击领取',
+      recordedAt: recordedAt,
+    );
+    expect(result.drafts, isEmpty);
+    expect(result.issues.single.message, contains('不是支付通知'));
+  });
 }

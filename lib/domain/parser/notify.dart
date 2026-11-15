@@ -4,7 +4,7 @@ import 'alipay_balance_recharge.dart';
 import 'alipay_payment_method.dart';
 import 'csv_result.dart';
 
-const notifyParserVersion = 4;
+const notifyParserVersion = 5;
 
 /// 通知里的写法比账单随意：全角￥、人民币/RMB，以及「支出47.40元」这类
 /// 动词直接带金额。有货币标记时只认货币金额，没有时才退回裸数字。
@@ -47,6 +47,10 @@ const _ignoreWords = [
 ];
 
 const _refundWords = ['退款', '退回', '返还'];
+
+/// 券、红包、积分提醒也会带金额（「20元红包今晚失效」「3元券即将过期」），
+/// 但没有收付款动作；不能因为标题像支付入口就记成一笔流水。
+const _promotionWords = ['红包', '券', '立减金', '卡包', '积分'];
 
 const _inflowWords = [
   '收款到账',
@@ -98,11 +102,13 @@ String? _amountText(String text) {
 
 String _titleOf(String text) => text.split(' ').first;
 
+/// 标题必须整体是已知入口，或入口名后面带分隔的空格；
+/// 「支付宝卡包」这类营销频道不是支付通知。
 bool _titleIsPayment(CaptureKind kind, String title) {
   final words = kind == CaptureKind.wechatNotify
       ? _wechatTitles
       : _alipayTitles;
-  return words.any(title.contains);
+  return words.any((word) => title == word || title.startsWith('$word '));
 }
 
 CsvParseResult parseNotify(
@@ -143,16 +149,24 @@ CsvParseResult parseNotify(
   final actionText = text.replaceAll(_peer, ' ').replaceAll(_payMethod, ' ');
   final isRefund = _refundWords.any(actionText.contains);
   final balanceRecharge =
-      kind == CaptureKind.alipayNotify &&
-      isAlipayBalanceRecharge(actionText);
+      kind == CaptureKind.alipayNotify && isAlipayBalanceRecharge(actionText);
   final isInflow = balanceRecharge || _inflowWords.any(actionText.contains);
   final isOutflow = _outflowWords.any(actionText.contains);
   final titleSaysPayment = _titleIsPayment(kind, _titleOf(text));
+  final isPromotion = _promotionWords.any(actionText.contains);
 
-  if (!isRefund && !isInflow && !isOutflow && !titleSaysPayment) {
+  // 营销提醒即使标题像支付入口，只要没有收付款动作就不算一笔流水。
+  if (!isRefund &&
+      !isInflow &&
+      !isOutflow &&
+      (isPromotion || !titleSaysPayment)) {
     return CsvParseResult(
       issues: [
-        ParseIssue(rowIndex: 0, field: '收/支', message: '未识别的通知文本「$text」'),
+        ParseIssue(
+          rowIndex: 0,
+          field: '收/支',
+          message: isPromotion ? '不是支付通知：营销提醒「$text」' : '未识别的通知文本「$text」',
+        ),
       ],
     );
   }
