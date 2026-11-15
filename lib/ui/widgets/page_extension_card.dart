@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../../application/usecases/page_extensions.dart';
-import '../../domain/parser/page_extension.dart';
 import '../../ports/device_bridge.dart';
+import '../pages/page_extension_manage_page.dart';
 
-/// 设置里的页面适配入口：默认收起到标题与份数，展开后列出已启用规则，
-/// 并允许导入一份 JSON。新规则只对之后采集的页面生效，不改写历史流水。
+/// 设置里的页面适配入口：默认收起到标题与份数，展开后列出规则名称，
+/// 右下角进入管理页。列表只显示规则名，不把内部 id 或文件名当作标题。
 final class PageExtensionCard extends StatefulWidget {
   const PageExtensionCard({
     super.key,
@@ -23,45 +23,28 @@ final class PageExtensionCard extends StatefulWidget {
 }
 
 class _PageExtensionCardState extends State<PageExtensionCard> {
-  bool _busy = false;
   bool _expanded = false;
 
-  Future<void> _import() async {
-    if (_busy) return;
-    setState(() => _busy = true);
-    try {
-      final text = await widget.device.pickJsonFile();
-      if (text == null) return;
-      var result = await widget.service.import(text);
-      if (!mounted) return;
-      if (result.needsConfirmation) {
-        final confirmed = await _confirmDuplicate(result);
-        if (!mounted || confirmed != true) return;
-        result = await widget.service.import(text, confirmDuplicate: true);
-        if (!mounted) return;
-      }
-      if (result.error != null) {
-        _message('导入失败：${result.error}');
-      } else {
-        _message(result.warning ?? '已导入 ${result.id}，仅对之后采集的页面生效');
-        widget.onChanged?.call();
-      }
-    } catch (error) {
-      if (mounted) _message('导入失败：$error');
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+  Future<void> _manage() async {
+    final changed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => PageExtensionManagePage(
+          service: widget.service,
+          device: widget.device,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    setState(() {});
+    if (changed == true) widget.onChanged?.call();
   }
 
-  Future<bool?> _confirmDuplicate(PageExtensionImport result) {
-    return showDialog<bool>(
+  Future<void> _restart() async {
+    final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('适配规则重复'),
-        content: Text(
-          '已有规则处理同一页面：\n${result.duplicates.join('\n')}\n\n'
-          '仍要导入 ${result.id ?? '这份文件'} 吗？',
-        ),
+        title: const Text('重启应用？'),
+        content: const Text('重启后会重新加载页面适配文件，当前页面会关闭。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -69,15 +52,23 @@ class _PageExtensionCardState extends State<PageExtensionCard> {
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('仍然导入'),
+            child: const Text('重启'),
           ),
         ],
       ),
     );
+    if (confirmed != true || !mounted) return;
+    try {
+      await widget.device.restartApp();
+    } catch (error) {
+      if (mounted) _message('重启失败：$error');
+    }
   }
 
   void _message(String text) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text)));
   }
 
   @override
@@ -104,7 +95,7 @@ class _PageExtensionCardState extends State<PageExtensionCard> {
                     child: Text('页面适配', style: theme.textTheme.titleSmall),
                   ),
                   Text(
-                    '${service.extensions.length} 份',
+                    '${service.entries.length} 份',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
@@ -125,12 +116,38 @@ class _PageExtensionCardState extends State<PageExtensionCard> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  for (final extension in service.extensions)
+                  for (final entry in service.entries)
                     Padding(
                       padding: const EdgeInsets.only(top: 8),
-                      child: Text(
-                        '${extension.name}  ·  ${extension.id}',
-                        style: theme.textTheme.bodySmall,
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              entry.label,
+                              style: theme.textTheme.bodySmall,
+                            ),
+                          ),
+                          if (entry.error != null)
+                            Icon(
+                              Icons.error_outline,
+                              size: 16,
+                              color: theme.colorScheme.error,
+                            )
+                          else if (!entry.enabled)
+                            Text(
+                              '已停用',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            )
+                          else if (!entry.active)
+                            Text(
+                              '未生效',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                        ],
                       ),
                     ),
                   if (service.errors.isNotEmpty) ...[
@@ -144,19 +161,21 @@ class _PageExtensionCardState extends State<PageExtensionCard> {
                       ),
                   ],
                   const SizedBox(height: 8),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton.icon(
-                      onPressed: _busy ? null : _import,
-                      icon: _busy
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.file_open_outlined),
-                      label: const Text('导入适配文件'),
-                    ),
+                  Row(
+                    children: [
+                      if (service.needsRestart)
+                        FilledButton.icon(
+                          onPressed: _restart,
+                          icon: const Icon(Icons.restart_alt, size: 18),
+                          label: const Text('重启应用'),
+                        ),
+                      const Spacer(),
+                      TextButton.icon(
+                        onPressed: _manage,
+                        icon: const Icon(Icons.tune, size: 18),
+                        label: const Text('管理'),
+                      ),
+                    ],
                   ),
                 ],
               ),
