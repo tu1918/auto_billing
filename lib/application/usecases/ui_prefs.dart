@@ -15,6 +15,7 @@ final class UiPrefsUseCase {
   DateTime? _iosOnboardingCompletedAt;
   bool _autoRecognizePasswords = true;
   bool _autoUnpackBills = true;
+  int _billArchiveRecoveryVersion = 0;
 
   Set<TxnNotifyType> get notifications => {..._notifications};
 
@@ -26,6 +27,8 @@ final class UiPrefsUseCase {
 
   bool get autoUnpackBills => _autoUnpackBills;
 
+  int get billArchiveRecoveryVersion => _billArchiveRecoveryVersion;
+
   bool isNotificationEnabled(TxnNotifyType type) =>
       _notifications.contains(type);
 
@@ -35,6 +38,7 @@ final class UiPrefsUseCase {
     _iosOnboardingCompletedAt = await store.loadIosOnboardingCompletedAt();
     _autoRecognizePasswords = await store.loadAutoRecognizePasswords();
     _autoUnpackBills = await store.loadAutoUnpackBills();
+    _billArchiveRecoveryVersion = await store.loadBillArchiveRecoveryVersion();
   }
 
   Future<void> completeIosOnboarding({DateTime? at}) async {
@@ -74,5 +78,10 @@ final class UiPrefsUseCase {
   Future<void> setAutoUnpackBills(bool enabled) async {
     await store.saveAutoUnpackBills(enabled);
     _autoUnpackBills = enabled;
+  }
+
+  Future<void> setBillArchiveRecoveryVersion(int version) async {
+    await store.saveBillArchiveRecoveryVersion(version);
+    _billArchiveRecoveryVersion = version;
   }
 }

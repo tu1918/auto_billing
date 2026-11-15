@@ -26,6 +26,16 @@ final class BillArchiveEntry {
 
   String get sourceLabel => billSourceLabel(source);
 
+  BillArchiveEntry copyWith({String? password}) => BillArchiveEntry(
+    id: id,
+    fileName: fileName,
+    source: source,
+    password: password ?? this.password,
+    parsedAt: parsedAt,
+    newTxns: newTxns,
+    merged: merged,
+  );
+
   Map<String, Object?> toJson() => {
     'id': id,
     'fileName': fileName,

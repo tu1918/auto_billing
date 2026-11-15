@@ -8,6 +8,7 @@ import 'package:flowledger/application/usecases/bill_passwords.dart';
 import 'package:flowledger/application/usecases/import_from_mailbox.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/core/mail_account.dart';
+import 'package:flowledger/domain/model/bill_archive.dart';
 import 'package:flowledger/domain/model/bill_password.dart';
 import 'package:flowledger/domain/parser/registry.dart';
 import 'package:flowledger/infra/mail/memory_bill_inbox.dart';
@@ -282,9 +283,64 @@ void main() {
     await archive.markInitialized();
     expect(await archive.isInitialized, isTrue);
 
-    final cleared = BillArchive(store: MemoryBillArchiveStore());
-    await cleared.load();
-    await cleared.markInitialized();
-    expect(await cleared.isInitialized, isTrue);
+    final emptyArchive = BillArchive(store: MemoryBillArchiveStore());
+    await emptyArchive.load();
+    await emptyArchive.markInitialized();
+    expect(await emptyArchive.isInitialized, isTrue);
+  });
+
+  test('新码能回头补上旧归档没记录的密码', () async {
+    final session = newSession();
+    final inbox = MemoryBillInbox();
+    final bill = await saveBill(
+      inbox,
+      bytes: encryptedBill(),
+      fileName: '支付宝交易明细(20261010-20261110).zip',
+      source: BillSource.alipayCsv,
+    );
+    await inbox.update(bill.copyWith(state: BillInboxState.parsed, newTxns: 3));
+
+    final archive = BillArchive(store: MemoryBillArchiveStore());
+    await archive.load();
+    await archive.add(
+      BillArchiveEntry(
+        id: bill.id,
+        fileName: bill.fileName,
+        source: bill.source,
+        parsedAt: t0,
+        newTxns: 3,
+      ),
+    );
+    final passwords = BillPasswords(
+      store: MemoryBillPasswordStore(),
+      clock: FixedClock(),
+      initial: BillPasswordBook.empty().withCodes(BillPasswordPlatform.alipay, [
+        '123456',
+      ], at: t0),
+    );
+    final importer = useCaseFor(session, inbox, passwords, archive);
+
+    expect(
+      await importer.recoverArchivedPasswords(
+        platform: BillPasswordPlatform.alipay,
+        codes: ['000000', '123456'],
+      ),
+      1,
+    );
+    expect(archive.entries.single.password, '123456');
+    expect(
+      passwords.book.boundCode(
+        'alipayCsv:支付宝交易明细(20261010-20261110).zip:${bill.sizeBytes}',
+      ),
+      '123456',
+    );
+    // 已经补过的记录不再重复试。
+    expect(
+      await importer.recoverArchivedPasswords(
+        platform: BillPasswordPlatform.alipay,
+        codes: ['123456'],
+      ),
+      0,
+    );
   });
 }

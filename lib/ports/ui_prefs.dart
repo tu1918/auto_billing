@@ -39,4 +39,9 @@ abstract interface class UiPrefsStore {
   Future<bool> loadAutoUnpackBills();
 
   Future<void> saveAutoUnpackBills(bool enabled);
+
+  /// 旧归档密码补匹配的一次性迁移版本；未配置过时为 0。
+  Future<int> loadBillArchiveRecoveryVersion();
+
+  Future<void> saveBillArchiveRecoveryVersion(int version);
 }

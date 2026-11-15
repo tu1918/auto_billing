@@ -13,11 +13,14 @@ void main() {
 
     await prefs.setAutoRecognizePasswords(false);
     await prefs.setAutoUnpackBills(false);
+    expect(prefs.billArchiveRecoveryVersion, 0);
+    await prefs.setBillArchiveRecoveryVersion(1);
 
     final reopened = UiPrefsUseCase(store: store);
     await reopened.load();
     expect(reopened.autoRecognizePasswords, isFalse);
     expect(reopened.autoUnpackBills, isFalse);
+    expect(reopened.billArchiveRecoveryVersion, 1);
   });
 
   test('I-13 iOS 引导完成标记写入后新实例可读', () async {

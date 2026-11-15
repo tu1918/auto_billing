@@ -84,6 +84,20 @@ final class FileUiPrefsStore implements UiPrefsStore {
     await _write(raw);
   }
 
+  @override
+  Future<int> loadBillArchiveRecoveryVersion() async {
+    final raw = await _read();
+    final value = raw['billArchiveRecoveryVersion'];
+    return value is int ? value : 0;
+  }
+
+  @override
+  Future<void> saveBillArchiveRecoveryVersion(int version) async {
+    final raw = await _read();
+    raw['billArchiveRecoveryVersion'] = version;
+    await _write(raw);
+  }
+
   Future<bool> _readBool(String key) async {
     final raw = await _read();
     final value = raw[key];
@@ -128,6 +142,7 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
 
   bool autoRecognizePasswords = true;
   bool autoUnpackBills = true;
+  int billArchiveRecoveryVersion = 0;
 
   @override
   Future<Set<TxnNotifyType>> loadNotificationTypes() async => {..._enabled};
@@ -164,4 +179,12 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
   @override
   Future<void> saveAutoUnpackBills(bool enabled) async =>
       autoUnpackBills = enabled;
+
+  @override
+  Future<int> loadBillArchiveRecoveryVersion() async =>
+      billArchiveRecoveryVersion;
+
+  @override
+  Future<void> saveBillArchiveRecoveryVersion(int version) async =>
+      billArchiveRecoveryVersion = version;
 }

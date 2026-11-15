@@ -385,6 +385,63 @@ final class ImportFromMailboxUseCase {
     return added;
   }
 
+  /// 用新识别到的码回头匹配已解析、但当时没记下密码的归档。
+  Future<int> recoverArchivedPasswords({
+    required BillPasswordPlatform platform,
+    required Iterable<String> codes,
+  }) async {
+    final archive = this.archive;
+    if (archive == null) return 0;
+    final usable = [
+      for (final code in codes)
+        if (code.trim().isNotEmpty) code.trim(),
+    ];
+    if (usable.isEmpty) return 0;
+
+    var recovered = 0;
+    for (final entry in archive.entries) {
+      if (entry.password != null) continue;
+      if (!entry.fileName.toLowerCase().endsWith('.zip')) continue;
+      if (parser.billPasswordPlatformOf(entry.source) != platform) continue;
+      final bill = await inbox.find(entry.id);
+      final bytes = bill == null ? null : await inbox.read(entry.id);
+      if (bytes == null || bytes.isEmpty) continue;
+
+      for (final code in usable) {
+        try {
+          await unpacker.unpack(
+            bytes,
+            fileName: entry.fileName,
+            password: code,
+          );
+          await archive.setPassword(entry.id, code);
+          if (bill != null) {
+            await passwords?.bind(archiveKey: _archiveKeyOf(bill), code: code);
+          }
+          recovered++;
+          break;
+        } on UnpackFailure {
+          // 换下一个码；包本身坏了会一直失败，保持「未记录」。
+        } catch (_) {
+          break;
+        }
+      }
+    }
+    return recovered;
+  }
+
+  /// 启动时用各平台桶里已有的码补匹配一次旧归档。
+  Future<int> recoverAllArchivedPasswords() async {
+    var recovered = 0;
+    for (final platform in BillPasswordPlatform.values) {
+      recovered += await recoverArchivedPasswords(
+        platform: platform,
+        codes: passwords?.candidatesFor(platform) ?? const [],
+      );
+    }
+    return recovered;
+  }
+
   Future<String?> _recoverPassword(InboxBill bill) async {
     final passwords = this.passwords;
     if (passwords == null) return null;

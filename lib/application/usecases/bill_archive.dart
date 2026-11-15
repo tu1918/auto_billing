@@ -29,6 +29,15 @@ final class BillArchive {
     await _save(_sorted(next));
   }
 
+  /// 新识别到的码成功打开旧归档时，把码补进这条记录。
+  Future<void> setPassword(String id, String password) async {
+    final index = _entries.indexWhere((entry) => entry.id == id);
+    if (index < 0 || _entries[index].password == password) return;
+    final next = [..._entries];
+    next[index] = next[index].copyWith(password: password);
+    await _save(_sorted(next));
+  }
+
   Future<void> remove(String id) async {
     if (_entries.every((item) => item.id != id)) return;
     await _save([

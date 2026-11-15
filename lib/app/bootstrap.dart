@@ -226,6 +226,26 @@ Future<BootData> bootstrap() async {
         'error': '$error',
       });
     }
+    // 回填出的旧归档当时没记密码；用桶里已有的码补匹配一次，之后靠新码触发。
+    try {
+      if (uiPrefs.billArchiveRecoveryVersion < 1) {
+        final recovered = await mailImport.recoverAllArchivedPasswords();
+        await uiPrefs.setBillArchiveRecoveryVersion(1);
+        if (recovered > 0) {
+          diagnostics.log(
+            LogLevel.info,
+            'mail.bill_archive_password_recovered',
+            {'count': recovered},
+          );
+        }
+      }
+    } catch (error) {
+      diagnostics.log(
+        LogLevel.warning,
+        'mail.bill_archive_password_recovery_failed',
+        {'error': '$error'},
+      );
+    }
     final iosCaptureRoot = Directory(
       '${support.path}${Platform.pathSeparator}capture',
     );
@@ -279,6 +299,14 @@ Future<BootData> bootstrap() async {
             'parsed': report.parsed,
             'failed': report.failed,
             'newTxns': report.newTxns,
+          });
+          final recovered = await mailImport.recoverArchivedPasswords(
+            platform: platform,
+            codes: codes,
+          );
+          diagnostics.log(LogLevel.info, 'capture.bill_archive_password', {
+            'platform': platform.name,
+            'count': recovered,
           });
         },
       ),
