@@ -49,6 +49,8 @@ object PasswordBall {
     private var completed = false
     private var recognizing = false
 
+    private val main = Handler(Looper.getMainLooper())
+
     /** 服务连上时读回落盘的开关；Flutter 没起过也要和上次一致。 */
     fun load(context: Context) {
         enabled = isEnabled(context)
@@ -147,19 +149,27 @@ object PasswordBall {
 
         var downX = 0f
         var downY = 0f
-        var downAt = 0L
         var startX = 0
         var startY = 0
         var dragging = false
+        var longPressed = false
+        // 到点就关，不等抬手；提前抬手或开始拖动会取消。
+        val longPress = Runnable {
+            if (longPressed || dragging || ball !== view) return@Runnable
+            longPressed = true
+            setEnabled(service, false)
+            toast("已关闭悬浮球，可在导入账单里重新开启")
+        }
         view.setOnTouchListener { _, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     downX = event.rawX
                     downY = event.rawY
-                    downAt = System.currentTimeMillis()
                     startX = params.x
                     startY = params.y
                     dragging = false
+                    longPressed = false
+                    view.postDelayed(longPress, LONG_PRESS_MS)
                     true
                 }
 
@@ -168,6 +178,7 @@ object PasswordBall {
                     val dy = event.rawY - downY
                     if (abs(dx) > 8 || abs(dy) > 8) dragging = true
                     if (dragging) {
+                        view.removeCallbacks(longPress)
                         // gravity 带 END：x 变大是往左，所以横向取反。
                         params.x = startX - dx.roundToInt()
                         params.y = startY + dy.roundToInt()
@@ -180,20 +191,22 @@ object PasswordBall {
                 }
 
                 MotionEvent.ACTION_UP -> {
-                    val longPressed =
-                        !dragging && System.currentTimeMillis() - downAt >= LONG_PRESS_MS
-                    when {
-                        longPressed -> {
-                            setEnabled(service, false)
-                            toast("已关闭悬浮球，可在导入账单里重新开启")
+                    view.removeCallbacks(longPress)
+                    if (!longPressed) {
+                        when {
+                            dragging -> Unit
+                            completed -> {
+                                hide()
+                                toast("已关闭悬浮球")
+                            }
+                            !recognizing -> recognize()
                         }
-                        dragging -> Unit
-                        completed -> {
-                            hide()
-                            toast("已关闭悬浮球")
-                        }
-                        !recognizing -> recognize()
                     }
+                    true
+                }
+
+                MotionEvent.ACTION_CANCEL -> {
+                    view.removeCallbacks(longPress)
                     true
                 }
 
@@ -259,48 +272,56 @@ object PasswordBall {
         recognizing = true
         toast("正在识别…")
         CaptureLog.log(service, "info", "capture.password_ball_tap", mapOf("package" to packageName))
-        PageOcr.recognize(service, window.id, "password-ball", retry = false) callback@{
-                lines,
-                error,
-            ->
-            if (error != null) {
-                recognizing = false
-                toast("识别失败：$error")
-                return@callback
-            }
-            val privacy = PageGateWords.current?.privacy ?: emptyList()
-            val usable = lines.asSequence()
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
-                .filter { keepLine(it, privacy) }
-                .distinct()
-                .take(200)
-                .toList()
-            if (usable.isEmpty()) {
-                recognizing = false
-                toast("没认出文字")
-                return@callback
-            }
-            val codes = passwordCodes(usable)
-            if (codes.isEmpty()) {
-                recognizing = false
-                toast("没识别到解压密码，请翻到账单消息那一屏再点")
-                return@callback
-            }
-            PageWatcher.enqueuePasswordPage(service, packageName, usable)
-            CaptureLog.log(
-                service,
-                "info",
-                "capture.password_ball_done",
-                mapOf("package" to packageName, "lines" to usable.size),
-            )
-            recognizing = false
-            completed = true
-            render(completed = true)
-            val preview = codes.take(3).joinToString("、")
-            val suffix = if (codes.size > 3) " 等 ${codes.size} 个" else ""
-            toast("已识别解压码：$preview$suffix，点击「完成」关闭悬浮球")
+        PageOcr.recognize(service, window.id, "password-ball", retry = false) { lines, error ->
+            // OCR 回调在识别线程上；悬浮球和其中的 TextView 只能由主线程改，
+            // 在识别线程里 setText 会抛 CalledFromWrongThreadException 打死整进程。
+            main.post { onRecognized(packageName, lines, error) }
         }
+    }
+
+    private fun onRecognized(packageName: String, lines: List<String>, error: String?) {
+        val service = service
+        if (service == null) {
+            recognizing = false
+            return
+        }
+        if (error != null) {
+            recognizing = false
+            toast("识别失败：$error")
+            return
+        }
+        val privacy = PageGateWords.current?.privacy ?: emptyList()
+        val usable = lines.asSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .filter { keepLine(it, privacy) }
+            .distinct()
+            .take(200)
+            .toList()
+        if (usable.isEmpty()) {
+            recognizing = false
+            toast("没认出文字")
+            return
+        }
+        val codes = passwordCodes(usable)
+        if (codes.isEmpty()) {
+            recognizing = false
+            toast("没识别到解压密码，请翻到账单消息那一屏再点")
+            return
+        }
+        PageWatcher.enqueuePasswordPage(service, packageName, usable)
+        CaptureLog.log(
+            service,
+            "info",
+            "capture.password_ball_done",
+            mapOf("package" to packageName, "lines" to usable.size),
+        )
+        recognizing = false
+        completed = true
+        render(completed = true)
+        val preview = codes.take(3).joinToString("、")
+        val suffix = if (codes.size > 3) " 等 ${codes.size} 个" else ""
+        toast("已识别解压码：$preview$suffix，点击「完成」关闭悬浮球")
     }
 
     /** 「密码」是隐私词，但解压码行本身就需要它，只对这种形态放行。 */
@@ -343,8 +364,9 @@ object PasswordBall {
     private val codeDigit = Regex("[0-9]")
 
     private fun toast(message: String) {
-        Handler(Looper.getMainLooper()).post {
-            Toast.makeText(service, message, Toast.LENGTH_SHORT).show()
+        val context = service ?: return
+        main.post {
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
         }
     }
 }
