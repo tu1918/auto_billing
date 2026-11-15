@@ -17,6 +17,7 @@ final class TxnsView extends StatefulWidget {
     this.header,
     this.footer,
     this.onTxnTap,
+    this.onTransferTap,
     this.onSetFlow,
     this.onMergeTap,
     this.onMergeWith,
@@ -38,6 +39,9 @@ final class TxnsView extends StatefulWidget {
 
   /// 点一行流水时交给调用方查看详情；为空时行不可点。
   final void Function(Txn txn)? onTxnTap;
+
+  /// 点一笔已配对的资金转移时，把整组交给调用方查看双方；为空时行不可点。
+  final void Function(TransferGroup group, List<Txn> members)? onTransferTap;
 
   /// 行内「修改状态」菜单选中后回调；为空时不显示菜单。
   final void Function(Txn txn, FlowKind flow)? onSetFlow;
@@ -303,6 +307,7 @@ class _TxnsViewState extends State<TxnsView> {
                     transferGroups: transferGroups,
                     refundPairs: refundPairs,
                     onTxnTap: widget.onTxnTap,
+                    onTransferTap: widget.onTransferTap,
                     onMergeTap: widget.onMergeTap,
                     onPathTap: widget.onPathTap,
                     onSetFlow: widget.onSetFlow,

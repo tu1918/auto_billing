@@ -48,6 +48,7 @@ class TxnDaySection extends StatefulWidget {
     this.transferGroups = const {},
     this.refundPairs = const {},
     this.onTxnTap,
+    this.onTransferTap,
     this.onMergeTap,
     this.onPathTap,
     this.onSetFlow,
@@ -71,6 +72,7 @@ class TxnDaySection extends StatefulWidget {
   final Map<String, List<List<String>>> pathGroups;
 
   /// 每个已配对流水 id → 它所属的转账组；两侧齐全时折叠成一行。
+  /// 点这一行打开详情看双方，不在列表里展开第二条流水。
   final Map<String, TransferGroup> transferGroups;
 
   /// 微信转账退款对：原支出 id → [原支出 id, 退款到账 id]。两条都显示时折叠。
@@ -78,6 +80,9 @@ class TxnDaySection extends StatefulWidget {
 
   /// 点一行流水时交给调用方查看详情；为空时行不可点。
   final void Function(Txn txn)? onTxnTap;
+
+  /// 点一笔资金转移时把整组交给调用方查看详情；为空时行不可点。
+  final void Function(TransferGroup group, List<Txn> members)? onTransferTap;
 
   /// 点「疑似同一笔」时把整组候选交给调用方。
   final void Function(List<Txn> candidates)? onMergeTap;
@@ -161,14 +166,7 @@ class _TxnDaySectionState extends State<TxnDaySection> {
                               group: group,
                               members: members,
                               accountNames: widget.accountNames,
-                              showAccountName: widget.showAccountName,
-                              mergeGroups: widget.mergeGroups,
-                              pathGroups: widget.pathGroups,
-                              onTxnTap: widget.onTxnTap,
-                              onMergeTap: widget.onMergeTap,
-                              onPathTap: widget.onPathTap,
-                              onSetFlow: widget.onSetFlow,
-                              onMergeWith: widget.onMergeWith,
+                              onTransferTap: widget.onTransferTap,
                             ),
                           TxnRefundEntry(:final original, :final refund) =>
                             _RefundGroupTile(
@@ -363,74 +361,52 @@ List<TxnDisplayEntry> displayTxnEntries(
   return entries;
 }
 
-/// 一笔资金转移的两条腿：收起时只显示「账户 A → 账户 B」与金额。
-class _TransferGroupTile extends StatefulWidget {
+/// 按「转出端 → 中间腿 → 转入端」排列，列表标题与详情里的路径共用一个方向。
+List<Txn> orderTransferMembers(TransferGroup group, List<Txn> members) {
+  final fromId = group.fromAccountId;
+  final toId = group.toAccountId;
+  int rank(Txn txn) {
+    if (txn.accountId == fromId && txn.direction == Direction.outflow) {
+      return 0;
+    }
+    if (txn.accountId == toId && txn.direction == Direction.inflow) {
+      return 2;
+    }
+    return 1;
+  }
+
+  return [...members]..sort((a, b) {
+    final byRank = rank(a).compareTo(rank(b));
+    return byRank != 0 ? byRank : a.occurredAt.compareTo(b.occurredAt);
+  });
+}
+
+/// 一笔资金转移在列表里只占一行：显示「账户 A → 账户 B」与金额，
+/// 点开详情看双方，避免两条腿被读成两笔可分别修改的流水。
+class _TransferGroupTile extends StatelessWidget {
   const _TransferGroupTile({
     required this.group,
     required this.members,
     required this.accountNames,
-    required this.showAccountName,
-    this.mergeGroups = const {},
-    this.pathGroups = const {},
-    this.onTxnTap,
-    this.onMergeTap,
-    this.onPathTap,
-    this.onSetFlow,
-    this.onMergeWith,
+    this.onTransferTap,
   });
 
   final TransferGroup group;
   final List<Txn> members;
   final Map<String, String> accountNames;
-  final bool showAccountName;
-  final Map<String, List<Txn>> mergeGroups;
-  final Map<String, List<List<String>>> pathGroups;
-  final void Function(Txn txn)? onTxnTap;
-  final void Function(List<Txn> candidates)? onMergeTap;
-  final void Function(List<List<String>> candidatePaths)? onPathTap;
-  final void Function(Txn txn, FlowKind flow)? onSetFlow;
-  final void Function(Txn txn)? onMergeWith;
-
-  @override
-  State<_TransferGroupTile> createState() => _TransferGroupTileState();
-}
-
-class _TransferGroupTileState extends State<_TransferGroupTile> {
-  bool _expanded = false;
+  final void Function(TransferGroup group, List<Txn> members)? onTransferTap;
 
   String _nameOf(Txn txn) =>
-      widget.accountNames[txn.accountId] ??
-      txn.accountId.replaceFirst('acct:', '');
+      accountNames[txn.accountId] ?? txn.accountId.replaceFirst('acct:', '');
 
   String? _nameOfId(String? accountId) => accountId == null
       ? null
-      : widget.accountNames[accountId] ?? accountId.replaceFirst('acct:', '');
-
-  /// 展开时按「转出端 → 中间腿 → 转入端」排列，与折叠行标题的方向一致。
-  List<Txn> get _orderedMembers {
-    final fromId = widget.group.fromAccountId;
-    final toId = widget.group.toAccountId;
-    int rank(Txn txn) {
-      if (txn.accountId == fromId && txn.direction == Direction.outflow) {
-        return 0;
-      }
-      if (txn.accountId == toId && txn.direction == Direction.inflow) {
-        return 2;
-      }
-      return 1;
-    }
-
-    return [...widget.members]..sort((a, b) {
-      final byRank = rank(a).compareTo(rank(b));
-      return byRank != 0 ? byRank : a.occurredAt.compareTo(b.occurredAt);
-    });
-  }
+      : accountNames[accountId] ?? accountId.replaceFirst('acct:', '');
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final members = widget.members;
     final out = members
         .where((txn) => txn.direction == Direction.outflow)
         .firstOrNull;
@@ -438,95 +414,70 @@ class _TransferGroupTileState extends State<_TransferGroupTile> {
         .where((txn) => txn.direction == Direction.inflow)
         .firstOrNull;
     final from =
-        _nameOfId(widget.group.fromAccountId) ??
-        (out == null ? null : _nameOf(out));
+        _nameOfId(group.fromAccountId) ?? (out == null ? null : _nameOf(out));
     final to =
-        _nameOfId(widget.group.toAccountId) ??
+        _nameOfId(group.toAccountId) ??
         (incoming == null ? null : _nameOf(incoming));
     final title = from != null && to != null ? '$from → $to' : '资金转移';
     final amount = (out ?? members.first).amountCents;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Container(
-          margin: const EdgeInsets.fromLTRB(16, 0, 8, 2),
-          decoration: const BoxDecoration(
-            border: Border(
-              left: BorderSide(color: LedgerColors.jade, width: 1.5),
-            ),
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 0, 8, 2),
+      decoration: const BoxDecoration(
+        border: Border(left: BorderSide(color: LedgerColors.jade, width: 1.5)),
+      ),
+      child: ListTile(
+        key: ObjectKey(group.id),
+        onTap: onTransferTap == null
+            ? null
+            : () => onTransferTap!(group, members),
+        dense: true,
+        visualDensity: VisualDensity.compact,
+        minVerticalPadding: 6,
+        contentPadding: const EdgeInsets.only(left: 10, right: 6),
+        horizontalTitleGap: 10,
+        minLeadingWidth: 34,
+        leading: Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            color: colors.surfaceContainerHigh,
+            borderRadius: BorderRadius.circular(10),
           ),
-          child: ListTile(
-            key: ObjectKey(widget.group.id),
-            onTap: () => setState(() => _expanded = !_expanded),
-            dense: true,
-            visualDensity: VisualDensity.compact,
-            minVerticalPadding: 6,
-            contentPadding: const EdgeInsets.only(left: 10, right: 6),
-            horizontalTitleGap: 10,
-            minLeadingWidth: 34,
-            leading: Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                color: colors.surfaceContainerHigh,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(
-                Icons.swap_horiz,
-                size: 18,
-                color: colors.onSurfaceVariant,
-              ),
-            ),
-            title: Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
-            ),
-            subtitle: Text(
-              '资金转移',
-              maxLines: 1,
-              style: theme.textTheme.bodySmall?.copyWith(fontSize: 11.5),
-            ),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  '¥ ${Money(amount)}',
-                  style: ledgerMoneyStyle(
-                    context,
-                    size: 15,
-                    color: colors.onSurfaceVariant,
-                    weight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(width: 2),
-                Icon(
-                  _expanded ? Icons.expand_less : Icons.expand_more,
-                  size: 18,
-                  color: colors.onSurfaceVariant,
-                ),
-              ],
-            ),
+          child: Icon(
+            Icons.swap_horiz,
+            size: 18,
+            color: colors.onSurfaceVariant,
           ),
         ),
-        if (_expanded)
-          for (final member in _orderedMembers)
-            _TxnTile(
-              txn: member,
-              accountName: widget.showAccountName
-                  ? widget.accountNames[member.accountId]
-                  : null,
-              mergeCandidates: widget.mergeGroups[member.id] ?? const [],
-              pathCandidates: widget.pathGroups[member.id] ?? const [],
-              onTxnTap: widget.onTxnTap,
-              onMergeTap: widget.onMergeTap,
-              onPathTap: widget.onPathTap,
-              onSetFlow: widget.onSetFlow,
-              onMergeWith: widget.onMergeWith,
+        title: Text(
+          title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+        ),
+        subtitle: Text(
+          '资金转移',
+          maxLines: 1,
+          style: theme.textTheme.bodySmall?.copyWith(fontSize: 11.5),
+        ),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '¥ ${Money(amount)}',
+              style: ledgerMoneyStyle(
+                context,
+                size: 15,
+                color: colors.onSurfaceVariant,
+                weight: FontWeight.w600,
+              ),
             ),
-      ],
+            const SizedBox(width: 2),
+            Icon(Icons.chevron_right, size: 18, color: colors.onSurfaceVariant),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -173,6 +173,19 @@ List<Op> twoAccountOps() => [
   ),
 ];
 
+List<Op> transferOps() => [
+  TransferAdded(
+    id: 't1',
+    deviceId: 'dev',
+    recordedAt: t0,
+    fromAccountHint: '招商银行储蓄卡',
+    toAccountHint: '零钱',
+    amountCents: 50000,
+    occurredAt: DateTime(2026, 11, 9, 10),
+    needsRepay: false,
+  ),
+];
+
 List<Op> duplicateOps({int count = 2}) => [
   Parsed(
     id: 'p1',
@@ -749,6 +762,32 @@ void main() {
     expect(session.view.borrowPositionsCents['acct:招商银行储蓄卡'], 20000);
     expect(session.view.borrowPositionsCents['acct:零钱'], -20000);
     expect(find.text('已改为资金转移，需要补回'), findsOneWidget);
+  });
+
+  testWidgets('点资金转移行在详情里显示双方，删除时两侧一起移除', (tester) async {
+    final session = await sessionWith(transferOps());
+    await pumpHome(tester, session);
+
+    await scrollHomeTo(tester, find.text('招商银行储蓄卡 → 零钱'));
+    expect(find.text('转出'), findsNothing);
+
+    await tester.tap(find.text('招商银行储蓄卡 → 零钱'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('双方记录'), findsOneWidget);
+    expect(find.text('转出'), findsOneWidget);
+    expect(find.text('转入'), findsOneWidget);
+    expect(find.text('-¥ 500.00'), findsOneWidget);
+    expect(find.text('+¥ 500.00'), findsOneWidget);
+    expect(find.text('编辑'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('transfer-delete')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '删除'));
+    await tester.pumpAndSettle();
+
+    expect(session.view.txns, isEmpty);
+    expect(find.text('已删除这笔资金转移'), findsOneWidget);
   });
 
   testWidgets('账户页保留记一笔并提供独立添加账户入口', (tester) async {

@@ -315,6 +315,7 @@ Future<void> pumpTxns(
   WidgetTester tester,
   LedgerView view, {
   void Function(Txn txn)? onTxnTap,
+  void Function(TransferGroup group, List<Txn> members)? onTransferTap,
   void Function(Txn txn, FlowKind flow)? onSetFlow,
   void Function(List<Txn> candidates)? onMergeTap,
   void Function(Txn txn)? onMergeWith,
@@ -329,6 +330,7 @@ Future<void> pumpTxns(
           view: view,
           now: now,
           onTxnTap: onTxnTap,
+          onTransferTap: onTransferTap,
           onSetFlow: onSetFlow,
           onMergeTap: onMergeTap,
           onMergeWith: onMergeWith,
@@ -434,9 +436,7 @@ void main() {
     expect(find.text('收 ¥ 200.00'), findsOneWidget);
     expect(find.text('支 ¥ 100.50'), findsOneWidget);
 
-    await tester.tap(
-      find.byKey(const ValueKey('txn-month-header-2026-11')),
-    );
+    await tester.tap(find.byKey(const ValueKey('txn-month-header-2026-11')));
     await tester.pumpAndSettle();
 
     expect(find.text('超市'), findsNothing);
@@ -444,9 +444,7 @@ void main() {
     expect(find.text('2 天 · 3 笔'), findsOneWidget);
     expect(find.text('旧账单'), findsOneWidget);
 
-    await tester.tap(
-      find.byKey(const ValueKey('txn-month-header-2026-11')),
-    );
+    await tester.tap(find.byKey(const ValueKey('txn-month-header-2026-11')));
     await tester.pumpAndSettle();
 
     expect(find.text('超市'), findsOneWidget);
@@ -456,16 +454,12 @@ void main() {
     await pumpTxns(tester, sampleView());
 
     expect(find.text('超市'), findsOneWidget);
-    await tester.tap(
-      find.byKey(const ValueKey('txn-day-header-2026-11-5')),
-    );
+    await tester.tap(find.byKey(const ValueKey('txn-day-header-2026-11-5')));
     await tester.pumpAndSettle();
     expect(find.text('超市'), findsNothing);
     expect(find.text('便利店'), findsNothing);
 
-    await tester.tap(
-      find.byKey(const ValueKey('txn-day-header-2026-11-5')),
-    );
+    await tester.tap(find.byKey(const ValueKey('txn-day-header-2026-11-5')));
     await tester.pumpAndSettle();
     expect(find.text('超市'), findsOneWidget);
   });
@@ -790,48 +784,41 @@ void main() {
     expect(find.text('转入'), findsNothing);
   });
 
-  testWidgets('点转账组展开后显示两条腿', (tester) async {
-    await pumpTxns(tester, transferGroupView());
+  testWidgets('点转账组打开详情，不在列表里展开第二条流水', (tester) async {
+    TransferGroup? pickedGroup;
+    List<Txn>? pickedMembers;
+    await pumpTxns(
+      tester,
+      transferGroupView(),
+      onTransferTap: (group, members) {
+        pickedGroup = group;
+        pickedMembers = members;
+      },
+    );
 
     await tester.tap(find.text('零钱 → 支付宝余额'));
     await tester.pumpAndSettle();
 
-    expect(find.text('支付宝余额'), findsOneWidget);
-    expect(find.text('零钱'), findsOneWidget);
-    expect(find.textContaining('转出到余额'), findsOneWidget);
-    expect(find.textContaining('转入'), findsOneWidget);
+    expect(pickedGroup, isNotNull);
+    expect(pickedMembers, hasLength(2));
+    expect(find.textContaining('转出到余额'), findsNothing);
+    expect(find.textContaining('转入'), findsNothing);
   });
 
-  testWidgets('资金转移在两端分别显示支出与收入', (tester) async {
+  testWidgets('资金转移在列表里只显示一笔金额，不计当日收支', (tester) async {
     await pumpTxns(tester, transferGroupView());
 
-    // 行内有正负号，但当日收支合计不计资金转移。
     expect(find.text('收入 ¥ 50.00'), findsNothing);
     expect(find.text('支出 ¥ 50.00'), findsNothing);
     expect(find.text('无收支，仅转账、理财或校准'), findsOneWidget);
-
-    await tester.tap(find.text('零钱 → 支付宝余额'));
-    await tester.pumpAndSettle();
-
-    // 每行以这笔流水自己的账户为标题，符号才不会被读成对方的收支。
-    expect(find.textContaining('转给 支付宝余额'), findsOneWidget);
-    expect(find.textContaining('来自 零钱'), findsOneWidget);
-    expect(find.text('-¥ 50.00'), findsOneWidget);
-    expect(find.text('+¥ 50.00'), findsOneWidget);
-    expect(find.textContaining('资金转移（支出）'), findsOneWidget);
-    expect(find.textContaining('资金转移（收入）'), findsOneWidget);
-    // 转出端排在转入端前面，与折叠行「零钱 → 支付宝余额」一致。
-    expect(
-      tester.getTopLeft(find.text('零钱')).dy,
-      lessThan(tester.getTopLeft(find.text('支付宝余额')).dy),
-    );
+    expect(find.text('¥ 50.00'), findsOneWidget);
+    expect(find.text('-¥ 50.00'), findsNothing);
+    expect(find.text('+¥ 50.00'), findsNothing);
   });
 
   testWidgets('账户详情里资金转移计入这个账户自己的当日收支', (tester) async {
     final view = transferGroupView();
-    final txns = view.txns
-        .where((txn) => txn.accountId == 'acct:零钱')
-        .toList();
+    final txns = view.txns.where((txn) => txn.accountId == 'acct:零钱').toList();
 
     await tester.pumpWidget(
       MaterialApp(
@@ -852,12 +839,17 @@ void main() {
     expect(find.text('-¥ 50.00'), findsOneWidget);
   });
 
-  testWidgets('过路转账折叠成一组，标题显示真正的两端，展开保留四条腿', (tester) async {
+  testWidgets('过路转账折叠成一组，详情能拿到四条腿', (tester) async {
     final view = chainedTransferView();
     expect(view.groups, hasLength(1));
     expect(view.groups.single.txnIds, hasLength(4));
 
-    await pumpTxns(tester, view);
+    List<Txn>? pickedMembers;
+    await pumpTxns(
+      tester,
+      view,
+      onTransferTap: (group, members) => pickedMembers = members,
+    );
 
     expect(find.text('支付宝小荷包(生活费) → 支付宝小荷包(小猫基金)'), findsOneWidget);
     expect(find.text('1 笔 · 全部平台 · 全部时间'), findsOneWidget);
@@ -865,11 +857,10 @@ void main() {
     await tester.tap(find.text('支付宝小荷包(生活费) → 支付宝小荷包(小猫基金)'));
     await tester.pumpAndSettle();
 
-    // 经过支付宝余额的两条腿作为路径证据仍然显示。
-    expect(find.textContaining('支付宝小荷包-转出'), findsOneWidget);
-    expect(find.textContaining('支付宝小荷包-转入'), findsOneWidget);
-    expect(find.text('支付宝小荷包(生活费)'), findsWidgets);
-    expect(find.text('支付宝小荷包(小猫基金)'), findsWidgets);
+    expect(pickedMembers, hasLength(4));
+    // 中间腿作为路径证据只在详情里显示，不再铺进列表。
+    expect(find.textContaining('支付宝小荷包-转出'), findsNothing);
+    expect(find.textContaining('支付宝小荷包-转入'), findsNothing);
   });
 
   testWidgets('未识别账户的流水在列表里标记未读', (tester) async {

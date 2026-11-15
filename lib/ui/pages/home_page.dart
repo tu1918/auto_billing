@@ -30,6 +30,7 @@ import '../widgets/manual_merge_sheet.dart';
 import '../widgets/merge_candidate_sheet.dart';
 import '../widgets/page_capture_alert_card.dart';
 import '../widgets/payment_path_sheet.dart';
+import '../widgets/transfer_detail_sheet.dart';
 import '../widgets/transfer_mark_dialog.dart';
 import '../widgets/txn_detail_sheet.dart';
 import '../widgets/txns_view.dart';
@@ -390,6 +391,28 @@ class _HomePageState extends State<HomePage>
     if (mounted) _refresh();
   }
 
+  /// 一笔资金转移在列表里只有一行，双方都在详情里；删除时两侧一起移除。
+  Future<void> _openTransferDetail(
+    TransferGroup group,
+    List<Txn> members,
+  ) async {
+    await showTransferDetailSheet(
+      context,
+      group: group,
+      members: members,
+      view: widget.session.view,
+      actions: (
+        delete: () async {
+          for (final member in members) {
+            await widget.deleteTxn(member.id);
+          }
+        },
+        onChanged: _refresh,
+      ),
+    );
+    if (mounted) _refresh();
+  }
+
   Future<void> _openWechatTransfers() async {
     final view = widget.session.view;
     final inbox = view.wechatTransferInbox;
@@ -633,6 +656,7 @@ class _HomePageState extends State<HomePage>
             view: view,
             now: widget.session.now,
             onTxnTap: _openTxnDetail,
+            onTransferTap: _openTransferDetail,
             onSetFlow: _setFlow,
             onMergeTap: _resolveMerge,
             onMergeWith: _mergeWith,
