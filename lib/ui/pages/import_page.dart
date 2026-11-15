@@ -404,7 +404,8 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
                   const SizedBox(height: 16),
                   _buildFetchReport(context, _report!),
                 ],
-                if (ordered.isNotEmpty) ...[
+                if (ordered.isNotEmpty ||
+                    (widget.archive?.entries.isNotEmpty ?? false)) ...[
                   const SizedBox(height: 16),
                   _buildInbox(context, ordered),
                 ],
@@ -676,7 +677,18 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
 
   Widget _buildInbox(BuildContext context, List<InboxBill> bills) {
     final theme = Theme.of(context);
-    final pending = bills.where((bill) => bill.isPending).length;
+    // 已解析的账单已经进历史归档，外面只留还没处理完的。
+    final active = [
+      for (final bill in bills)
+        if (!bill.isParsed) bill,
+    ];
+    final pending = active.where((bill) => bill.isPending).length;
+    final summary = active.isEmpty
+        ? '全部已归档'
+        : pending == active.length
+        ? '待解析 ${active.length} 份'
+        : '待处理 ${active.length} 份';
+    final pendingLabel = pending == active.length ? '待解析' : '待处理';
     final archiveCount = widget.archive?.entries.length ?? 0;
     return Card(
       child: Column(
@@ -694,12 +706,7 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
                       children: [
                         Text('已获取的账单', style: theme.textTheme.titleMedium),
                         const SizedBox(height: 2),
-                        Text(
-                          pending == 0
-                              ? '${bills.length} 份 · 全部已解析'
-                              : '${bills.length} 份 · 待解析 $pending 份',
-                          style: theme.textTheme.bodySmall,
-                        ),
+                        Text(summary, style: theme.textTheme.bodySmall),
                       ],
                     ),
                   ),
@@ -719,13 +726,14 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    pending == 0
-                        ? '解析过的压缩包与解压码已归档。'
-                        : '还有 $pending 份待解析；解析后压缩包与解压码一起归档。',
+                    active.isEmpty
+                        ? '没有待解析的账单，已归档的记录在下面。'
+                        : '还有 ${active.length} 份$pendingLabel；'
+                              '解析后压缩包与解压码一起归档。',
                     style: theme.textTheme.bodySmall,
                   ),
                   const SizedBox(height: 4),
-                  for (final bill in bills)
+                  for (final bill in active)
                     _InboxTile(
                       bill: bill,
                       now: widget.now(),

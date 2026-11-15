@@ -38,6 +38,8 @@ final class InboxBill {
 
   bool get isPending => state == BillInboxState.pending;
 
+  bool get isParsed => state == BillInboxState.parsed;
+
   InboxBill copyWith({
     BillInboxState? state,
     int? newTxns,

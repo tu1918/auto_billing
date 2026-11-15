@@ -177,8 +177,13 @@ void main() {
     expect(find.textContaining('没有找到最近'), findsOneWidget);
   });
 
-  testWidgets('获取账单后逐份解析，解析过的文件保留且不重复获取', (tester) async {
-    final built = buildPage(mailbox: FakeMailbox(attachments: [wechatCsv()]));
+  testWidgets('获取账单后逐份解析，解析过的不再显示在待解析列表', (tester) async {
+    final archive = BillArchive(store: MemoryBillArchiveStore());
+    await archive.load();
+    final built = buildPage(
+      mailbox: FakeMailbox(attachments: [wechatCsv()]),
+      archive: archive,
+    );
     built.store.values[mailSettingsKey] = jsonEncode(
       const MailSettings(
         account: MailboxAccount(
@@ -205,12 +210,16 @@ void main() {
     await tester.tap(find.text('解析'));
     await tester.pumpAndSettle();
 
+    expect(archive.entries, hasLength(1));
     await tester.scrollUntilVisible(
-      find.textContaining('已解析 · 新增 4 笔'),
+      find.textContaining('查看历史压缩包'),
       240,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.textContaining('已解析 · 新增 4 笔'), findsOneWidget);
+    expect(find.text('全部已归档'), findsOneWidget);
+    expect(find.textContaining('查看历史压缩包（1）'), findsOneWidget);
+    // 已解析的账单从外面的待解析列表消失，只留在历史归档里。
+    expect(find.text('微信支付账单(20261001-20261031).csv'), findsNothing);
 
     await tester.scrollUntilVisible(
       find.text('获取账单'),
@@ -222,7 +231,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('这次没有新账单'), findsOneWidget);
-    expect(find.text('微信支付账单(20261001-20261031).csv'), findsOneWidget);
+    expect(find.text('微信支付账单(20261001-20261031).csv'), findsNothing);
+
+    await tester.scrollUntilVisible(
+      find.textContaining('查看历史压缩包'),
+      240,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.textContaining('查看历史压缩包（1）'), findsOneWidget);
   });
 
   testWidgets('已保存的配置直接显示账户与获取按钮', (tester) async {
