@@ -13,4 +13,8 @@ final class AndroidPasswordBall implements PasswordBall {
   @override
   Future<void> setEnabled(bool enabled) =>
       _channel.invokeMethod<void>('setPasswordBall', {'enabled': enabled});
+
+  @override
+  Future<bool?> isEnabled() =>
+      _channel.invokeMethod<bool>('passwordBallEnabled');
 }

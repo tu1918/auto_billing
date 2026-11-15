@@ -140,7 +140,15 @@ Future<BootData> bootstrap() async {
         : null;
     if (passwordBall != null) {
       try {
-        await passwordBall.setEnabled(uiPrefs.autoRecognizePasswords);
+        final native = await passwordBall.isEnabled();
+        if (native == false && uiPrefs.autoRecognizePasswords) {
+          // 长按关闭过悬浮球：以原生侧为准，避免下次启动又把球打开。
+          await uiPrefs.setAutoRecognizePasswords(false);
+        } else if (uiPrefs.autoRecognizePasswords) {
+          await passwordBall.setEnabled(true);
+        } else {
+          await passwordBall.setEnabled(false);
+        }
       } catch (error) {
         diagnostics.log(LogLevel.warning, 'capture.password_ball_sync_failed', {
           'error': '$error',

@@ -87,9 +87,16 @@ final class MemoryBillPasswordStore implements BillPasswordStore {
 
 final class FakePasswordBall implements PasswordBall {
   final List<bool> calls = [];
+  bool enabled = true;
 
   @override
-  Future<void> setEnabled(bool enabled) async => calls.add(enabled);
+  Future<void> setEnabled(bool enabled) async {
+    this.enabled = enabled;
+    calls.add(enabled);
+  }
+
+  @override
+  Future<bool?> isEnabled() async => enabled;
 }
 
 ({ImportPage page, MemorySecureStore store}) buildPage({
@@ -360,12 +367,31 @@ void main() {
     await tester.pumpAndSettle();
     expect(prefs.autoRecognizePasswords, isFalse);
     expect(ball.calls, [false]);
+    expect(ball.enabled, isFalse);
 
     await tester.ensureVisible(find.text('自动解压'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('自动解压'));
     await tester.pumpAndSettle();
     expect(prefs.autoUnpackBills, isFalse);
+  });
+
+  testWidgets('长按关闭悬浮球后，导入页开关同步为关闭', (tester) async {
+    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
+    await prefs.load();
+    final ball = FakePasswordBall()..enabled = false;
+    final built = buildPage(prefs: prefs, passwordBall: ball);
+
+    await tester.pumpWidget(MaterialApp(home: built.page));
+    await tester.pumpAndSettle();
+
+    expect(prefs.autoRecognizePasswords, isFalse);
+    await tester.ensureVisible(find.text('自动识别解压密码'));
+    await tester.pumpAndSettle();
+    final tile = tester
+        .widgetList<SwitchListTile>(find.byType(SwitchListTile))
+        .first;
+    expect(tile.value, isFalse);
   });
 
   testWidgets('已获取的账单可以收起和展开', (tester) async {

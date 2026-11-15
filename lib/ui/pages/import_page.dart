@@ -112,6 +112,19 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
       error = '读取已获取的账单失败：$failure';
     }
     await widget.archive?.load();
+    bool? nativeBall;
+    try {
+      nativeBall = await widget.passwordBall?.isEnabled();
+    } catch (_) {
+      // 读不到原生开关时沿用偏好文件里的值。
+    }
+    if (nativeBall != null) {
+      try {
+        await widget.prefs?.setAutoRecognizePasswords(nativeBall);
+      } catch (_) {
+        // 偏好落盘失败时仍按原生侧显示开关，下一次操作会再试。
+      }
+    }
     if (!mounted) return;
     if (settings != null) _fillForm(settings);
     setState(() {
@@ -120,7 +133,8 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
       _editing = settings == null;
       _loading = false;
       _error = error;
-      _autoRecognize = widget.prefs?.autoRecognizePasswords ?? _autoRecognize;
+      _autoRecognize =
+          nativeBall ?? widget.prefs?.autoRecognizePasswords ?? _autoRecognize;
       _autoUnpack = widget.prefs?.autoUnpackBills ?? _autoUnpack;
     });
   }
@@ -584,7 +598,7 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
               onChanged: _setAutoRecognize,
               secondary: const Icon(Icons.touch_app_outlined),
               title: const Text('自动识别解压密码'),
-              subtitle: const Text('在微信 / 支付宝显示「码」悬浮球，点一下识别，长按 2 秒关闭'),
+              subtitle: const Text('在微信 / 支付宝显示「码」悬浮球，点一下识别，长按 1 秒关闭'),
             ),
           SwitchListTile(
             value: _autoUnpack,

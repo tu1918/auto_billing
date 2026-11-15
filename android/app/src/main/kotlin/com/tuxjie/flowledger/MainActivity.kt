@@ -134,6 +134,7 @@ class MainActivity : FlutterActivity() {
                     )
                     result.success(null)
                 }
+                "passwordBallEnabled" -> result.success(PasswordBall.isEnabled(this))
                 "saveFile" -> saveFile(call.argument<String>("path"), result)
                 "shareFile" -> shareFile(call.argument<String>("path"), result)
                 "pickFile" -> pickFile(result)

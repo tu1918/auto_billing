@@ -33,7 +33,7 @@ object PasswordBall {
     private const val OCR_MIN_SDK = 34
     private const val PREFS = "flowledger_password_ball"
     private const val KEY_ENABLED = "enabled"
-    private const val LONG_PRESS_MS = 2000L
+    private const val LONG_PRESS_MS = 1000L
     private val packages = setOf(WECHAT_PACKAGE, ALIPAY_PACKAGE)
 
     private var service: AccessibilityService? = null
@@ -49,18 +49,17 @@ object PasswordBall {
     private var completed = false
     private var recognizing = false
 
-    /** 长按关掉后，本次停留不再出现；离开支付应用或重新开启开关时复位。 */
-    private var dismissed = false
-
     /** 服务连上时读回落盘的开关；Flutter 没起过也要和上次一致。 */
     fun load(context: Context) {
-        enabled = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getBoolean(KEY_ENABLED, true)
+        enabled = isEnabled(context)
     }
+
+    fun isEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_ENABLED, true)
 
     fun setEnabled(context: Context, value: Boolean) {
         enabled = value
-        dismissed = false
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_ENABLED, value)
@@ -88,12 +87,7 @@ object PasswordBall {
         // 加自己的悬浮窗也会触发一次「窗口切换」，事件包名是本应用；
         // 所以按「当前活动窗口属于谁」判断，而不是按事件来自谁。
         val packageName = activePackage(service) ?: event.packageName?.toString()
-        if (packageName in packages) {
-            show(service)
-        } else {
-            dismissed = false
-            hide()
-        }
+        if (packageName in packages) show(service) else hide()
     }
 
     private fun activePackage(service: AccessibilityService): String? {
@@ -121,7 +115,7 @@ object PasswordBall {
 
     fun show(service: AccessibilityService) {
         this.service = service
-        if (shown || !enabled || dismissed || Build.VERSION.SDK_INT < OCR_MIN_SDK) return
+        if (shown || !enabled || Build.VERSION.SDK_INT < OCR_MIN_SDK) return
 
         val density = service.resources.displayMetrics.density
         val size = (52 * density).roundToInt()
@@ -190,9 +184,8 @@ object PasswordBall {
                         !dragging && System.currentTimeMillis() - downAt >= LONG_PRESS_MS
                     when {
                         longPressed -> {
-                            dismissed = true
-                            hide()
-                            toast("已关闭悬浮球")
+                            setEnabled(service, false)
+                            toast("已关闭悬浮球，可在导入账单里重新开启")
                         }
                         dragging -> Unit
                         completed -> {
