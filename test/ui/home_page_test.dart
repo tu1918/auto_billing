@@ -788,6 +788,8 @@ void main() {
     await scrollHomeTo(tester, find.text('张三'));
     await tester.tap(find.text('张三'));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('txn-edit-toggle')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('txn-edit-flow')));
     await tester.pumpAndSettle();
 
