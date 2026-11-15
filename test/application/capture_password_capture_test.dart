@@ -172,6 +172,31 @@ void main() {
     expect(passwords.candidatesFor(BillPasswordPlatform.wechat), isEmpty);
   });
 
+  test('手动识别的整页文字只取码，不当成支付页解析', () async {
+    final passwords = BillPasswords(
+      store: MemoryBillPasswordStore(),
+      clock: FixedClock(),
+    );
+
+    final report = await runCapture([
+      pageEvent(
+        kind: CaptureKind.wechatPage,
+        lines: [
+          '微信支付',
+          '付款成功',
+          '¥ 12.00',
+          '解压密码 035826',
+        ],
+        meta: {'package': 'com.tencent.mm', 'passwordPage': 'true'},
+      ),
+    ], passwords);
+
+    expect(passwords.candidatesFor(BillPasswordPlatform.wechat), ['035826']);
+    // 手动识别的页面只用来取码：不进账本、不留原文，免得污染流水与解析记录。
+    expect(report.newTxns, 0);
+    expect(report.stored, 0);
+  });
+
   test('密码本为空时采集流程照常', () async {
     final report = await runCapture([
       pageEvent(kind: CaptureKind.page, lines: ['解压密码：123456']),

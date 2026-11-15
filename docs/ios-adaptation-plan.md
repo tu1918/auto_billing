@@ -22,6 +22,7 @@
 | 页面采集 | `AccessibilityService` 读节点树 | 快捷指令「截屏」→ `RecordPaymentScreenshotIntent`；或相册/分享导入 | 用户主动截屏；只有一帧；没有 Activity/窗口/隐藏节点 |
 | 页面粗筛 | `PageGate.kt`（包名/Activity/成功词/数字） | Swift 侧内容粗筛（隐私词/成功词/数字/行数上限） | 没有包名，只能按内容；规则从 Dart 生成，避免第二份词表 |
 | 页面补充证据 | 详情页 5 分钟窗口 | 同一订单号/金额在短窗口内出现两次 → 第二次标 enrichment | 由截图时间与内容判断 |
+| 解压码读取 | 无障碍悬浮球 `PasswordBall.kt`：点一下截当前窗口 + 设备端 OCR | 快捷指令「截屏」→ App Intent → Vision OCR，绑定轻点背面 | 同为手动触发；都写 `passwordPage` 事件，Dart 侧统一取码、不进流水 |
 | 队列与 ack | `CaptureStore` 按来源分目录 | 同一套文件队列，Swift 写入，Dart drain/ack | 目录结构可完全复用 |
 | 落盘唤醒 | `CaptureQueueListener` + EventChannel | App 在前台时由 Intent 发信号；挂起时回前台补 drain | 后台不保证实时；Intent 执行本身即时 |
 | 保活/权限 | 无障碍、电池优化、自启动、任务锁定 | **无**。改为「渠道是否收到过事件」 | 设置页不再出现保活卡 |

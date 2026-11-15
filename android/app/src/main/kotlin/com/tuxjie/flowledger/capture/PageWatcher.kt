@@ -173,6 +173,24 @@ object PageWatcher : BillingWatcher {
         )
     }
 
+    /**
+     * 手动识别（悬浮球 / 快捷指令）送来的整页文字：只用来取解压码，
+     * 带 `passwordPage=true`，Dart 侧取完码不写流水。
+     */
+    fun enqueuePasswordPage(context: Context, packageName: String, lines: List<String>) {
+        enqueue(
+            context = context,
+            kind = when (packageName) {
+                WECHAT_PACKAGE -> "wechatPage"
+                ALIPAY_PACKAGE -> "alipayPage"
+                else -> "page"
+            },
+            payload = lines.joinToString("\n"),
+            occurredAtMs = System.currentTimeMillis(),
+            meta = mapOf("package" to packageName, "passwordPage" to "true"),
+        )
+    }
+
     private fun requestCheck(service: AccessibilityService, windowId: Int) {
         if (windowId < 0) return
         target = Target(service, windowId)

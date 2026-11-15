@@ -152,6 +152,9 @@ final class CaptureEventsUseCase {
 
         // 页面/通知里如果带了解压码，先记进对应平台的桶；不影响下面的流水解析。
         await _rememberPasswords(event);
+        // 手动识别（悬浮球 / 快捷指令）送来的是整页文字，只用来取码，
+        // 不当成支付页解析，也不写进账本。
+        if (event.meta['passwordPage'] == 'true') continue;
 
         CsvParseResult parsed;
         try {

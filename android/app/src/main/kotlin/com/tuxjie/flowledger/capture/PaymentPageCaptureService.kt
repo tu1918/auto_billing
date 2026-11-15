@@ -30,6 +30,8 @@ class PaymentPageCaptureService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val incoming = event ?: return
+        // 悬浮球只在微信 / 支付宝前台出现，其他 App 里自动收起。
+        PasswordBall.onWindowEvent(this, incoming)
         try {
             WatcherRegistry.page.onEvent(this, incoming)
         } catch (error: Exception) {
@@ -57,6 +59,7 @@ class PaymentPageCaptureService : AccessibilityService() {
     }
 
     private fun disconnected() {
+        PasswordBall.detach()
         if (!connected) return
         connected = false
         WatcherRegistry.page.stop(this)
