@@ -33,15 +33,25 @@ final class FileBillArchiveStore implements BillArchiveStore {
       jsonEncode([for (final entry in entries) entry.toJson()]),
     );
   }
+
+  @override
+  Future<bool> exists() => _file.exists();
 }
 
 /// 测试与降级场景用的内存实现，语义与文件实现一致。
 final class MemoryBillArchiveStore implements BillArchiveStore {
   List<BillArchiveEntry> entries = const [];
+  bool initialized = false;
 
   @override
   Future<List<BillArchiveEntry>> load() async => entries;
 
   @override
-  Future<void> save(List<BillArchiveEntry> next) async => entries = next;
+  Future<void> save(List<BillArchiveEntry> next) async {
+    entries = next;
+    initialized = true;
+  }
+
+  @override
+  Future<bool> exists() async => initialized;
 }

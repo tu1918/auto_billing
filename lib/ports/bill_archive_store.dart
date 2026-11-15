@@ -5,4 +5,7 @@ abstract interface class BillArchiveStore {
   Future<List<BillArchiveEntry>> load();
 
   Future<void> save(List<BillArchiveEntry> entries);
+
+  /// 归档文件是否已经建立过；用于只做一次旧账单一回填。
+  Future<bool> exists();
 }

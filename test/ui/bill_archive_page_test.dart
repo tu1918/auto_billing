@@ -37,6 +37,7 @@ void main() {
     final archive = await archiveWith([
       entry('a', '微信支付账单.zip', password: '123456'),
       entry('b', '支付宝账单.csv'),
+      entry('c', '旧微信账单.zip'),
     ]);
 
     await tester.pumpWidget(host(archive));
@@ -46,7 +47,8 @@ void main() {
     expect(find.textContaining('解压码 123456'), findsOneWidget);
     expect(find.text('支付宝账单.csv'), findsOneWidget);
     expect(find.textContaining('无需解压码'), findsOneWidget);
-    expect(find.textContaining('新增 4 笔 · 合并 1 笔'), findsNWidgets(2));
+    expect(find.textContaining('解压码未记录'), findsOneWidget);
+    expect(find.textContaining('新增 4 笔 · 合并 1 笔'), findsNWidgets(3));
   });
 
   testWidgets('单条删除只移除这条记录', (tester) async {

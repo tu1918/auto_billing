@@ -172,7 +172,9 @@ class _ArchiveTile extends StatelessWidget {
     final theme = Theme.of(context);
     final detail = [
       '${entry.sourceLabel} · ${_formatTime(entry.parsedAt)}',
-      entry.password == null ? '无需解压码' : '解压码 ${entry.password}',
+      entry.password == null
+          ? (entry.fileName.toLowerCase().endsWith('.zip') ? '解压码未记录' : '无需解压码')
+          : '解压码 ${entry.password}',
       '新增 ${entry.newTxns} 笔 · 合并 ${entry.merged} 笔',
     ].join('\n');
 

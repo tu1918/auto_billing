@@ -209,6 +209,23 @@ Future<BootData> bootstrap() async {
       passwords: billPasswords,
       archive: billArchive,
     );
+    // 旧版本解析过的账单没有归档：只在归档文件第一次建立时补一次，
+    // 之后用户清空归档不会在下次启动时被重新填回来。
+    try {
+      if (!await billArchive.isInitialized) {
+        final backfilled = await mailImport.backfillArchive();
+        await billArchive.markInitialized();
+        if (backfilled > 0) {
+          diagnostics.log(LogLevel.info, 'mail.bill_archive_backfilled', {
+            'count': backfilled,
+          });
+        }
+      }
+    } catch (error) {
+      diagnostics.log(LogLevel.warning, 'mail.bill_archive_backfill_failed', {
+        'error': '$error',
+      });
+    }
     final iosCaptureRoot = Directory(
       '${support.path}${Platform.pathSeparator}capture',
     );

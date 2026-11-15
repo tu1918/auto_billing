@@ -367,8 +367,55 @@ final class ImportFromMailboxUseCase {
     );
   }
 
+  /// 旧版本解析过的账单没有归档记录：启动时补一次。
+  /// 密码优先取绑定，其次拿该平台桶里的码实际试开；都失败时按「未记录」归档。
+  Future<int> backfillArchive() async {
+    final archive = this.archive;
+    if (archive == null) return 0;
+    final known = {for (final entry in archive.entries) entry.id};
+    var added = 0;
+    for (final bill in await inbox.list()) {
+      if (bill.state != BillInboxState.parsed) continue;
+      if (known.contains(bill.id)) continue;
+      known.add(bill.id);
+      final password = await _recoverPassword(bill);
+      await _archiveParsed(bill, password: password, parsedAt: bill.fetchedAt);
+      added++;
+    }
+    return added;
+  }
+
+  Future<String?> _recoverPassword(InboxBill bill) async {
+    final passwords = this.passwords;
+    if (passwords == null) return null;
+    final archiveKey = _archiveKeyOf(bill);
+    final bound = passwords.book.boundCode(archiveKey);
+    if (bound != null && bound.isNotEmpty) return bound;
+    // 非压缩包不会用到密码；zip 才值得拿桶里的码逐个试开。
+    if (!bill.fileName.toLowerCase().endsWith('.zip')) return null;
+    final bytes = await inbox.read(bill.id);
+    if (bytes == null || bytes.isEmpty) return null;
+    final platform = parser.billPasswordPlatformOf(bill.source);
+    for (final code in passwords.candidatesFor(platform)) {
+      try {
+        await unpacker.unpack(bytes, fileName: bill.fileName, password: code);
+        await passwords.bind(archiveKey: archiveKey, code: code);
+        return code;
+      } on UnpackFailure {
+        // 换下一个码；包本身坏了会一直失败，最终按未记录归档。
+      } catch (_) {
+        return null;
+      }
+    }
+    return null;
+  }
+
   /// 归档只是解析结果的历史索引，写失败不回滚已完成的导入。
-  Future<void> _archiveParsed(InboxBill bill, {String? password}) async {
+  Future<void> _archiveParsed(
+    InboxBill bill, {
+    String? password,
+    DateTime? parsedAt,
+  }) async {
     final archive = this.archive;
     if (archive == null) return;
     try {
@@ -378,7 +425,7 @@ final class ImportFromMailboxUseCase {
           fileName: bill.fileName,
           source: bill.source,
           password: password == null || password.isEmpty ? null : password,
-          parsedAt: session.now,
+          parsedAt: parsedAt ?? session.now,
           newTxns: bill.newTxns,
           merged: bill.merged,
         ),

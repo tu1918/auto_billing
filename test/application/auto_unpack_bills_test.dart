@@ -85,9 +85,9 @@ List<int> encryptedBill() =>
 ImportFromMailboxUseCase useCaseFor(
   LedgerSession session,
   MemoryBillInbox inbox,
-  BillPasswords passwords,
-  BillArchive archive,
-) => ImportFromMailboxUseCase(
+  BillPasswords passwords, [
+  BillArchive? archive,
+]) => ImportFromMailboxUseCase(
   mailbox: StubMailbox(),
   unpacker: const ZipBillUnpacker(),
   inbox: inbox,
@@ -217,5 +217,74 @@ void main() {
     expect(report.failed, 1);
     expect((await inbox.find(bill.id))!.state, BillInboxState.pending);
     expect(archive.entries, isEmpty);
+  });
+
+  test('旧版本已解析账单一次性回填，能试出的密码一起带上', () async {
+    final session = newSession();
+    final inbox = MemoryBillInbox();
+    final encrypted = await saveBill(
+      inbox,
+      bytes: encryptedBill(),
+      fileName: '微信支付账单(20261001-20261031).zip',
+    );
+    final plain = await saveBill(
+      inbox,
+      bytes: const [1, 2, 3],
+      fileName: '支付宝交易明细(20261001-20261031).csv',
+      source: BillSource.alipayCsv,
+    );
+    await inbox.update(
+      plain.copyWith(state: BillInboxState.parsed, newTxns: 2, merged: 1),
+    );
+
+    // 模拟旧版本：解析成功时还没有归档，也没有「码 → 包」绑定。
+    await useCaseFor(
+      session,
+      inbox,
+      BillPasswords(store: MemoryBillPasswordStore(), clock: FixedClock()),
+    ).parseBill(encrypted.id, password: '123456');
+
+    final passwords = BillPasswords(
+      store: MemoryBillPasswordStore(),
+      clock: FixedClock(),
+      initial: BillPasswordBook.empty().withCodes(BillPasswordPlatform.wechat, [
+        '123456',
+      ], at: t0),
+    );
+    final archive = BillArchive(store: MemoryBillArchiveStore());
+    await archive.load();
+    final importer = useCaseFor(session, inbox, passwords, archive);
+
+    expect(await archive.isInitialized, isFalse);
+    expect(await importer.backfillArchive(), 2);
+
+    final zipEntry = archive.entries.firstWhere(
+      (item) => item.fileName.endsWith('.zip'),
+    );
+    expect(zipEntry.password, '123456');
+    expect(zipEntry.newTxns, 1);
+    final csvEntry = archive.entries.firstWhere(
+      (item) => item.fileName.endsWith('.csv'),
+    );
+    expect(csvEntry.password, isNull);
+    expect(csvEntry.newTxns, 2);
+    expect(csvEntry.merged, 1);
+    expect(
+      passwords.book.boundCode(
+        'wechatCsv:微信支付账单(20261001-20261031).zip:${encrypted.sizeBytes}',
+      ),
+      '123456',
+    );
+
+    // 已经回填过的账单不会再写一遍。
+    expect(await importer.backfillArchive(), 0);
+
+    await archive.markInitialized();
+    expect(await archive.isInitialized, isTrue);
+
+    final cleared = BillArchive(store: MemoryBillArchiveStore());
+    await cleared.load();
+    await cleared.markInitialized();
+    expect(await cleared.isInitialized, isTrue);
   });
 }

@@ -14,6 +14,12 @@ final class BillArchive {
     _entries = _sorted(await store.load());
   }
 
+  /// 归档文件还没建立过：用于判断要不要做一次性旧数据回填。
+  Future<bool> get isInitialized => store.exists();
+
+  /// 回填结束（包括没有旧账单）后落一次盘，之后不再重复回填。
+  Future<void> markInitialized() => store.save(_entries);
+
   Future<void> add(BillArchiveEntry entry) async {
     final next = [
       for (final item in _entries)
