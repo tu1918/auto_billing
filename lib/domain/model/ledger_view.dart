@@ -146,7 +146,8 @@ final class Txn {
   bool get isAccountUnread => accountInferred && !accountLocked;
 
   bool get countsAsIncome =>
-      isEffective && (flow == FlowKind.income || flow == FlowKind.yieldIncome);
+      isEffective &&
+      (flow == FlowKind.income || flow == FlowKind.yieldIncome);
 
   bool get countsAsExpense => isEffective && flow == FlowKind.expense;
 

@@ -61,8 +61,7 @@ typedef _DraftEntry = ({
   int parserVersion,
 });
 
-TxnPlatform? platformOf(CaptureKind? kind) => switch (kind) {
-  CaptureKind.csvWechat || CaptureKind.wechatNotify => TxnPlatform.wechat,
+TxnPlatform? platformOf(CaptureKind? kind) => switch (kind) {  CaptureKind.csvWechat || CaptureKind.wechatNotify => TxnPlatform.wechat,
   CaptureKind.csvAlipay ||
   CaptureKind.csvPouch ||
   CaptureKind.alipayNotify => TxnPlatform.alipay,
@@ -78,7 +77,11 @@ TxnPlatform? platformOf(CaptureKind? kind) => switch (kind) {
 };
 
 /// 应用默认账户按渠道记；页面扩展没写渠道时退回包名。
-String? appKeyOf(String? channel, CaptureKind? kind, Map<String, String> meta) {
+String? appKeyOf(
+  String? channel,
+  CaptureKind? kind,
+  Map<String, String> meta,
+) {
   final named = channel?.trim();
   if (named != null && named.isNotEmpty) return named;
   final fromKind = switch (kind) {
@@ -211,7 +214,8 @@ TransferGroup _groupOf(List<String> ids, List<Txn> txns) {
 
 const _enrichmentWindow = Duration(minutes: 10);
 
-bool _isDefaultPageAccount(String hint) => hint == '零钱' || hint == '支付宝余额';
+bool _isDefaultPageAccount(String hint) =>
+    hint == '零钱' || hint == '支付宝余额';
 
 bool _isTemplateDescription(String description) =>
     description == '支付页面' || description.endsWith('页面');
@@ -242,7 +246,10 @@ bool _weakEnrichmentMatch(TxnDraft base, TxnDraft enrichment) {
 
 /// 补充证据只找唯一的目标：同一 visit、同一单号，或金额/方向/渠道/时间窗
 /// 都唯一对得上的那一笔。找不到或有歧义就不动，绝不猜。
-int? _enrichmentTargetIndex(List<_DraftEntry> bases, TxnDraft enrichment) {
+int? _enrichmentTargetIndex(
+  List<_DraftEntry> bases,
+  TxnDraft enrichment,
+) {
   final visitId = enrichment.visitId;
   if (visitId != null && visitId.isNotEmpty) {
     final sameVisit = [
@@ -500,30 +507,29 @@ LedgerView derive(
     for (final entry in evidence.parsedByRaw.entries)
       if (!transferEventRaws.contains(entry.key))
         for (final draft in entry.value.drafts)
-          (
-            rawId: entry.key,
-            raw: evidence.raws[entry.key],
-            draft: draft,
-            source: evidence.raws[entry.key] == null
-                ? TxnSource.csv
-                : sourceOf(evidence.raws[entry.key]!.source),
-            parserVersion: entry.value.parserVersion,
-          ),
+        (
+          rawId: entry.key,
+          raw: evidence.raws[entry.key],
+          draft: draft,
+          source: evidence.raws[entry.key] == null
+              ? TxnSource.csv
+              : sourceOf(evidence.raws[entry.key]!.source),
+          parserVersion: entry.value.parserVersion,
+        ),
   ];
-  final enrichments =
-      [
-        for (final item in parsedEntries)
-          if (item.draft.enrichmentOnly) item,
-      ]..sort((left, right) {
-        final leftAt = left.raw?.recordedAt ?? left.draft.occurredAt;
-        final rightAt = right.raw?.recordedAt ?? right.draft.occurredAt;
-        final byTime = leftAt.compareTo(rightAt);
-        if (byTime != 0) return byTime;
-        final byRaw = left.rawId.compareTo(right.rawId);
-        return byRaw != 0
-            ? byRaw
-            : left.draft.rowIndex.compareTo(right.draft.rowIndex);
-      });
+  final enrichments = [
+    for (final item in parsedEntries)
+      if (item.draft.enrichmentOnly) item,
+  ]..sort((left, right) {
+    final leftAt = left.raw?.recordedAt ?? left.draft.occurredAt;
+    final rightAt = right.raw?.recordedAt ?? right.draft.occurredAt;
+    final byTime = leftAt.compareTo(rightAt);
+    if (byTime != 0) return byTime;
+    final byRaw = left.rawId.compareTo(right.rawId);
+    return byRaw != 0
+        ? byRaw
+        : left.draft.rowIndex.compareTo(right.draft.rowIndex);
+  });
   final baseEntries = [
     for (final item in parsedEntries)
       if (!item.draft.enrichmentOnly) item,
@@ -545,16 +551,14 @@ LedgerView derive(
     final source = entry.source;
     final draft = entry.draft;
     {
-      final appKey = appKeyOf(
-        draft.channel,
-        raw?.source,
-        raw?.meta ?? const {},
-      );
+      final appKey = appKeyOf(draft.channel, raw?.source, raw?.meta ?? const {});
       final configured = appKey == null
           ? null
           : config.appDefaultAccounts[appKey]?.trim();
       final useConfigured =
-          draft.accountInferred && configured != null && configured.isNotEmpty;
+          draft.accountInferred &&
+          configured != null &&
+          configured.isNotEmpty;
       final accountId = useConfigured
           ? resolve(configured)
           : resolve(accountIdOf(draft.accountHint));
@@ -662,8 +666,8 @@ LedgerView derive(
 
   TxnStatus transferStatusOf(WechatTransferEventKind state) => switch (state) {
     WechatTransferEventKind.initiated => TxnStatus.pending,
-    WechatTransferEventKind.confirmed ||
-    WechatTransferEventKind.intent => TxnStatus.ok,
+    WechatTransferEventKind.confirmed || WechatTransferEventKind.intent =>
+      TxnStatus.ok,
     WechatTransferEventKind.refunded ||
     WechatTransferEventKind.expired => TxnStatus.refunded,
   };

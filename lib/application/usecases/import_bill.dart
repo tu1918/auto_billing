@@ -188,12 +188,11 @@ final class ImportBillUseCase {
           knownExternalIds.contains(dedupeKey(draft))) {
         return true;
       }
-      final times =
-          generatedTransferLegs[weakKey(
-            draft.accountHint,
-            draft.amountCents,
-            draft.direction,
-          )];
+      final times = generatedTransferLegs[weakKey(
+        draft.accountHint,
+        draft.amountCents,
+        draft.direction,
+      )];
       if (times == null) return false;
       return times.any(
         (time) =>

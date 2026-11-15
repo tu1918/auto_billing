@@ -53,10 +53,12 @@ final class ImapMailboxSource implements MailboxSource {
       }
 
       if (mailboxCount == 0) {
-        final reason = folders.isEmpty
-            ? '没有可选文件夹'
-            : (folders.first.error ?? '未知原因');
-        throw MailFailure(MailFailureKind.protocol, '无法打开任何邮件文件夹：$reason');
+        final reason =
+            folders.isEmpty ? '没有可选文件夹' : (folders.first.error ?? '未知原因');
+        throw MailFailure(
+          MailFailureKind.protocol,
+          '无法打开任何邮件文件夹：$reason',
+        );
       }
 
       return MailboxScan(
@@ -125,7 +127,10 @@ final class ImapMailboxSource implements MailboxSource {
           : sorted;
 
       final headers = await client
-          .fetchMessages(MessageSequence.fromIds(recent), 'BODY.PEEK[HEADER]')
+          .fetchMessages(
+            MessageSequence.fromIds(recent),
+            'BODY.PEEK[HEADER]',
+          )
           .timeout(timeout);
       final messageCount = headers.messages.length;
       final candidates = headers.messages
@@ -156,7 +161,10 @@ final class ImapMailboxSource implements MailboxSource {
       }
 
       final full = await client
-          .fetchMessages(MessageSequence.fromIds(candidateIds), 'BODY.PEEK[]')
+          .fetchMessages(
+            MessageSequence.fromIds(candidateIds),
+            'BODY.PEEK[]',
+          )
           .timeout(timeout);
 
       final attachments = <MailAttachment>[];
@@ -206,8 +214,7 @@ final class ImapMailboxSource implements MailboxSource {
     MimeMessage message,
     String path,
   ) async {
-    final body =
-        '${message.decodeTextPlainPart() ?? ''}\n'
+    final body = '${message.decodeTextPlainPart() ?? ''}\n'
         '${message.decodeTextHtmlPart() ?? ''}';
     final links = billLinksFromText(body);
     if (links.isEmpty) return null;
@@ -324,7 +331,10 @@ final class ImapMailboxSource implements MailboxSource {
       return true;
     }
     try {
-      final text = utf8.decode(bytes.take(512).toList(), allowMalformed: true);
+      final text = utf8.decode(
+        bytes.take(512).toList(),
+        allowMalformed: true,
+      );
       return text.contains('交易时间') ||
           text.contains('微信支付账单') ||
           text.contains('支付宝') ||
@@ -337,9 +347,10 @@ final class ImapMailboxSource implements MailboxSource {
 
   bool _looksLikeHtml(List<int> bytes) {
     try {
-      final text = utf8
-          .decode(bytes.take(512).toList(), allowMalformed: true)
-          .toLowerCase();
+      final text = utf8.decode(
+        bytes.take(512).toList(),
+        allowMalformed: true,
+      ).toLowerCase();
       return text.contains('<html') ||
           text.contains('<!doctype html') ||
           text.contains('<body');
@@ -374,8 +385,7 @@ final class ImapMailboxSource implements MailboxSource {
   String _candidateLabel(MimeMessage message) {
     final subject = message.decodeSubject() ?? '(无主题)';
     if (billAttachmentsOf(message).isNotEmpty) return subject;
-    final text =
-        '${message.decodeTextPlainPart() ?? ''} '
+    final text = '${message.decodeTextPlainPart() ?? ''} '
         '${message.decodeTextHtmlPart() ?? ''}';
     final match = RegExp(r'https?://[^\s"<>]+').firstMatch(text);
     if (match == null) return subject;
@@ -434,15 +444,17 @@ final class ImapMailboxSource implements MailboxSource {
   Future<ImapClient> _open(MailboxAccount account) async {
     final client = ImapClient(isLogEnabled: false);
     try {
-      await client.connectToServer(account.host, account.port, isSecure: true);
+      await client.connectToServer(
+        account.host,
+        account.port,
+        isSecure: true,
+      );
       await client.login(account.username, account.password).timeout(timeout);
       // 163/126 要求客户端上报 IMAP ID，否则可能被判定为不安全登录。
       if (client.serverInfo.supportsId) {
         try {
           await client
-              .id(
-                clientId: const Id(name: 'flowledger', version: '1.0.0'),
-              )
+              .id(clientId: const Id(name: 'flowledger', version: '1.0.0'))
               .timeout(timeout);
         } catch (_) {
           // ID 只是兼容性增强，失败不阻断登录。
@@ -471,7 +483,10 @@ final class ImapMailboxSource implements MailboxSource {
   MailFailure _map(Object error, String stage) {
     if (error is MailFailure) return error;
     if (error is TimeoutException) {
-      return const MailFailure(MailFailureKind.connection, '连接邮箱超时，请检查网络后重试');
+      return const MailFailure(
+        MailFailureKind.connection,
+        '连接邮箱超时，请检查网络后重试',
+      );
     }
     if (error is HandshakeException) {
       return const MailFailure(
@@ -486,8 +501,8 @@ final class ImapMailboxSource implements MailboxSource {
       );
     }
     if (error is ImapException) {
-      final text = '${error.message ?? ''} ${error.details ?? ''}'
-          .toLowerCase();
+      final text =
+          '${error.message ?? ''} ${error.details ?? ''}'.toLowerCase();
       if (text.contains('auth') ||
           text.contains('login') ||
           text.contains('credential') ||
@@ -509,11 +524,11 @@ final class ImapMailboxSource implements MailboxSource {
   }
 
   String _stageName(String stage) => switch (stage) {
-    '连接' => '登录',
-    '搜索邮件' => '搜索',
-    '收取邮件' => '收取',
-    _ => stage,
-  };
+        '连接' => '登录',
+        '搜索邮件' => '搜索',
+        '收取邮件' => '收取',
+        _ => stage,
+      };
 
   String _imapDate(DateTime date) {
     const months = [
@@ -564,8 +579,7 @@ final class _MailboxScanResult {
 List<MailAttachment> billAttachmentsOf(MimeMessage message) {
   final subject = message.decodeSubject() ?? '';
   final receivedAt = message.decodeDate() ?? DateTime.now();
-  final messageId =
-      message.uid?.toString() ??
+  final messageId = message.uid?.toString() ??
       message.sequenceId?.toString() ??
       message.getHeaderValue('message-id') ??
       '$receivedAt/$subject';

@@ -8,7 +8,7 @@ import '../../ports/txn_notifier.dart';
 /// 通知点开时原生侧推回 `openTxn`，冷启动则通过 `pendingTxn` 主动取。
 final class AndroidTxnNotifier implements TxnNotifier {
   AndroidTxnNotifier({MethodChannel? channel})
-    : _channel = channel ?? const MethodChannel('flowledger/notify') {
+      : _channel = channel ?? const MethodChannel('flowledger/notify') {
     _channel.setMethodCallHandler((call) async {
       if (call.method != 'openTxn') return null;
       final txnId = call.arguments;

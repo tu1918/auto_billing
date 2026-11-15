@@ -11,12 +11,12 @@ final class Evidence {
   });
 
   factory Evidence.empty() => const Evidence(
-    raws: {},
-    parsedByRaw: {},
-    decisions: [],
-    batches: [],
-    seen: {},
-  );
+        raws: {},
+        parsedByRaw: {},
+        decisions: [],
+        batches: [],
+        seen: {},
+      );
 
   final Map<String, RawCaptured> raws;
 
@@ -81,12 +81,11 @@ final class Evidence {
   }
 
   Map<String, Object?> toJson() => {
-    'raws': raws.map((key, value) => MapEntry(key, value.toJson())),
-    'parsedByRaw': parsedByRaw.map(
-      (key, value) => MapEntry(key, value.toJson()),
-    ),
-    'decisions': decisions.map((op) => op.toJson()).toList(),
-    'batches': batches.map((op) => op.toJson()).toList(),
-    'seen': seen.toList(),
-  };
+        'raws': raws.map((key, value) => MapEntry(key, value.toJson())),
+        'parsedByRaw':
+            parsedByRaw.map((key, value) => MapEntry(key, value.toJson())),
+        'decisions': decisions.map((op) => op.toJson()).toList(),
+        'batches': batches.map((op) => op.toJson()).toList(),
+        'seen': seen.toList(),
+      };
 }

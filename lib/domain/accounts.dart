@@ -82,9 +82,7 @@ String canonicalAccountHint(String hint, {CaptureKind? source}) {
 /// 不动——它们的账户身份已经落在账本里了。
 ///
 /// 借记卡与储蓄卡是同一类卡的两种叫法，尾号相同时按储蓄卡归一。
-final _cardSuffix = RegExp(
-  r'^(.*?)[\s\u3000]*[(（][\s\u3000]*(\d{3,4})[\s\u3000]*[)）]$',
-);
+final _cardSuffix = RegExp(r'^(.*?)[\s\u3000]*[(（][\s\u3000]*(\d{3,4})[\s\u3000]*[)）]$');
 
 String _normalizeCardSuffix(String text) {
   final match = _cardSuffix.firstMatch(text);

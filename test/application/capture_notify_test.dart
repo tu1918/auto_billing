@@ -86,7 +86,6 @@ final class RecordingNotifier implements TxnNotifier {
     transfers.add((title: title, body: body));
     return true;
   }
-
 }
 
 /// 每次 drain 都返回同一批事件；重复入库由 raw id 幂等拦住。
@@ -544,5 +543,4 @@ final class _ThrowingNotifier implements TxnNotifier {
   }) async {
     throw StateError('通知渠道不可用');
   }
-
 }

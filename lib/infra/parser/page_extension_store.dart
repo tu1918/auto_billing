@@ -277,10 +277,7 @@ final class PageExtensionStore implements PageExtensionRepository {
   }
 
   @override
-  Future<PageExtensionCatalog> setBuiltinEnabled(
-    String id,
-    bool enabled,
-  ) async {
+  Future<PageExtensionCatalog> setBuiltinEnabled(String id, bool enabled) async {
     final disabled = {..._readSettings().disabledBuiltins};
     if (enabled) {
       disabled.remove(id);
@@ -573,7 +570,9 @@ final class PageExtensionStore implements PageExtensionRepository {
     try {
       File('${directory.path}${Platform.pathSeparator}$_settingsFile')
           .writeAsStringSync(
-            jsonEncode({'disabledBuiltins': disabledBuiltins.toList()..sort()}),
+            jsonEncode({
+              'disabledBuiltins': disabledBuiltins.toList()..sort(),
+            }),
           );
       return true;
     } catch (_) {

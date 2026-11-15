@@ -25,20 +25,20 @@ final class MailboxAccount {
   MailProviderPreset get provider => mailProviderById(providerId);
 
   Map<String, Object?> toJson() => {
-    'providerId': providerId,
-    'host': host,
-    'port': port,
-    'username': username,
-    'password': password,
-  };
+        'providerId': providerId,
+        'host': host,
+        'port': port,
+        'username': username,
+        'password': password,
+      };
 
   static MailboxAccount fromJson(Map<String, Object?> json) => MailboxAccount(
-    providerId: json['providerId'] as String? ?? 'custom',
-    host: json['host'] as String? ?? '',
-    port: json['port'] as int? ?? 993,
-    username: json['username'] as String? ?? '',
-    password: json['password'] as String? ?? '',
-  );
+        providerId: json['providerId'] as String? ?? 'custom',
+        host: json['host'] as String? ?? '',
+        port: json['port'] as int? ?? 993,
+        username: json['username'] as String? ?? '',
+        password: json['password'] as String? ?? '',
+      );
 }
 
 /// 邮箱导入的完整配置：账号 + 扫描窗口。
@@ -59,16 +59,15 @@ final class MailSettings {
       );
 
   Map<String, Object?> toJson() => {
-    'account': account.toJson(),
-    'rangeDays': rangeDays,
-  };
+        'account': account.toJson(),
+        'rangeDays': rangeDays,
+      };
 
   static MailSettings fromJson(Map<String, Object?> json) => MailSettings(
-    account: MailboxAccount.fromJson(
-      (json['account'] as Map<Object?, Object?>? ?? const {}).map(
-        (key, value) => MapEntry(key! as String, value),
-      ),
-    ),
-    rangeDays: json['rangeDays'] as int? ?? 90,
-  );
+        account: MailboxAccount.fromJson(
+          (json['account'] as Map<Object?, Object?>? ?? const {})
+              .map((key, value) => MapEntry(key! as String, value)),
+        ),
+        rangeDays: json['rangeDays'] as int? ?? 90,
+      );
 }

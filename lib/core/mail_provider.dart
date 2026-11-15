@@ -62,8 +62,7 @@ const mailProviderPresets = <MailProviderPreset>[
   ),
 ];
 
-MailProviderPreset mailProviderById(String id) =>
-    mailProviderPresets.firstWhere(
+MailProviderPreset mailProviderById(String id) => mailProviderPresets.firstWhere(
       (preset) => preset.id == id,
       orElse: () => mailProviderPresets.last,
     );

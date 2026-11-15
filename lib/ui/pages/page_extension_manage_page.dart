@@ -93,8 +93,10 @@ class _PageExtensionManagePageState extends State<PageExtensionManagePage> {
   Future<void> _edit(PageExtensionEntry entry) async {
     final saved = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
-        builder: (_) =>
-            _PageExtensionEditorPage(service: widget.service, entry: entry),
+        builder: (_) => _PageExtensionEditorPage(
+          service: widget.service,
+          entry: entry,
+        ),
       ),
     );
     if (!mounted || saved != true) return;
@@ -209,7 +211,10 @@ class _PageExtensionManagePageState extends State<PageExtensionManagePage> {
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(16),
-                child: Text('还没有导入的页面适配文件。', style: theme.textTheme.bodyMedium),
+                child: Text(
+                  '还没有导入的页面适配文件。',
+                  style: theme.textTheme.bodyMedium,
+                ),
               ),
             )
           else
@@ -270,7 +275,10 @@ class _PageExtensionManagePageState extends State<PageExtensionManagePage> {
 }
 
 final class _PageExtensionEditorPage extends StatefulWidget {
-  const _PageExtensionEditorPage({required this.service, required this.entry});
+  const _PageExtensionEditorPage({
+    required this.service,
+    required this.entry,
+  });
 
   final PageExtensionService service;
   final PageExtensionEntry entry;
@@ -391,7 +399,10 @@ class _PageExtensionEditorPageState extends State<_PageExtensionEditorPage> {
               ),
             ),
             const SizedBox(height: 8),
-            Text('保存前会校验 JSON；通过后重启应用生效。', style: theme.textTheme.bodySmall),
+            Text(
+              '保存前会校验 JSON；通过后重启应用生效。',
+              style: theme.textTheme.bodySmall,
+            ),
           ],
         ),
       ),

@@ -55,17 +55,13 @@ CsvParseResult parseBankSms(String payload, {required DateTime recordedAt}) {
 
   final timeMatch = _dateTime.firstMatch(payload);
   final balanceMatch = _balance.firstMatch(payload);
-  final occurredAt = timeMatch == null
-      ? recordedAt
-      : _inferTime(recordedAt, timeMatch);
+  final occurredAt = timeMatch == null ? recordedAt : _inferTime(recordedAt, timeMatch);
 
   final withoutBalance = balanceMatch == null
       ? payload
       : payload.replaceFirst(balanceMatch.group(0)!, '');
   final amountMatch = _amount.firstMatch(withoutBalance);
-  final amount = amountMatch == null
-      ? null
-      : Money.tryParse(amountMatch.group(1)!);
+  final amount = amountMatch == null ? null : Money.tryParse(amountMatch.group(1)!);
 
   if (amount == null) {
     return const CsvParseResult();
@@ -89,9 +85,7 @@ CsvParseResult parseBankSms(String payload, {required DateTime recordedAt}) {
         accountHint: accountHint,
         occurredAt: occurredAt,
         amountCents: amount.abs().cents,
-        direction: isInflow && !isOutflow
-            ? Direction.inflow
-            : Direction.outflow,
+        direction: isInflow && !isOutflow ? Direction.inflow : Direction.outflow,
         counterparty: '',
         description: '银行短信',
         externalId: null,

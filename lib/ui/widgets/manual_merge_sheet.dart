@@ -22,13 +22,18 @@ Future<Txn?> showTxnPickerSheet(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (context) =>
-        _TxnPickerSheet(candidates: sorted, accountNames: accountNames),
+    builder: (context) => _TxnPickerSheet(
+      candidates: sorted,
+      accountNames: accountNames,
+    ),
   );
 }
 
 class _TxnPickerSheet extends StatefulWidget {
-  const _TxnPickerSheet({required this.candidates, required this.accountNames});
+  const _TxnPickerSheet({
+    required this.candidates,
+    required this.accountNames,
+  });
 
   final List<Txn> candidates;
   final Map<String, String> accountNames;
@@ -129,11 +134,10 @@ Future<String?> showManualMergeConfirm(
   required Txn second,
   required Map<String, String> accountNames,
 }) {
-  final sorted = [first, second]
-    ..sort((a, b) {
-      final byTime = a.occurredAt.compareTo(b.occurredAt);
-      return byTime != 0 ? byTime : a.id.compareTo(b.id);
-    });
+  final sorted = [first, second]..sort((a, b) {
+    final byTime = a.occurredAt.compareTo(b.occurredAt);
+    return byTime != 0 ? byTime : a.id.compareTo(b.id);
+  });
 
   return showDialog<String>(
     context: context,
@@ -235,7 +239,11 @@ class _TxnChoiceRow extends StatelessWidget {
     return ListTile(
       key: ValueKey('merge-pick-${txn.id}'),
       contentPadding: EdgeInsets.zero,
-      title: Text(_titleOf(txn), maxLines: 1, overflow: TextOverflow.ellipsis),
+      title: Text(
+        _titleOf(txn),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
       subtitle: Text(
         _detailOf(txn, accountName),
         style: theme.textTheme.bodySmall,

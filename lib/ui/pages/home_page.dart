@@ -437,7 +437,8 @@ class _HomePageState extends State<HomePage>
           candidates: candidates,
           available: [
             for (final transfer in inbox.transfers)
-              if (transfer.state == WechatTransferEventKind.initiated) transfer,
+              if (transfer.state == WechatTransferEventKind.initiated)
+                transfer,
           ],
         );
         if (transferId == null || !mounted) return;
@@ -657,8 +658,9 @@ class _HomePageState extends State<HomePage>
                   if (widget.capture != null)
                     PageCaptureAlertCard(
                       runner: widget.capture!,
-                      onEnable: () =>
-                          unawaited(widget.device.openAccessibilitySettings()),
+                      onEnable: () => unawaited(
+                        widget.device.openAccessibilitySettings(),
+                      ),
                     ),
                   if (pending.isNotEmpty)
                     _PendingCard(
