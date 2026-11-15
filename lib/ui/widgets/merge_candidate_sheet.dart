@@ -320,9 +320,8 @@ class _PlainCandidateRow extends StatelessWidget {
 }
 
 String _titleOf(Txn txn) {
-  if (txn.counterparty.trim().isNotEmpty) return txn.counterparty.trim();
-  if (txn.description.trim().isNotEmpty) return txn.description.trim();
-  return '无对方信息';
+  final title = txn.displayTitle;
+  return title.isEmpty ? '无对方信息' : title;
 }
 
 String _detailOf(Txn txn, String? accountName) {

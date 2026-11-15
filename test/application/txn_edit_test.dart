@@ -574,6 +574,36 @@ void main() {
     );
   });
 
+  test('A-11b 改标题、金额与说明写字段锁并立即生效', () async {
+    final session = await sessionWith(twoAccountOps());
+    final txn = session.view.txns.first;
+
+    await EditTxnUseCase(session: session)(
+      txnId: txn.id,
+      title: '街角咖啡',
+      amountCents: 8880,
+      description: '和朋友',
+    );
+
+    final locks = session.evidence.decisions.whereType<FieldLocked>().toList();
+    expect(locks.map((lock) => lock.field), ['title', 'amountCents', 'description']);
+    final changed = session.view.txns.firstWhere((item) => item.id == txn.id);
+    expect(changed.displayTitle, '街角咖啡');
+    expect(changed.amountCents, 8880);
+    expect(changed.description, '和朋友');
+    expect(session.view.balancesCents[txn.accountId], -8880);
+  });
+
+  test('A-11c 编辑金额必须大于 0', () async {
+    final session = await sessionWith(twoAccountOps());
+    final txn = session.view.txns.first;
+
+    await expectLater(
+      EditTxnUseCase(session: session)(txnId: txn.id, amountCents: 0),
+      throwsArgumentError,
+    );
+  });
+
   test('A-12 未知账户不能写入', () async {
     final session = await sessionWith(twoAccountOps());
     final txn = session.view.txns.first;

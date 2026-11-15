@@ -784,6 +784,10 @@ LedgerView derive(
       final String id => resolve(id),
       _ => null,
     };
+    final lockedAmountCents = switch (patch['amountCents']) {
+      final int cents => cents,
+      _ => txn.amountCents,
+    };
     final accountId = lockedAccountId ?? txn.accountId;
     if (accountId != txn.accountId) {
       accounts.putIfAbsent(
@@ -802,10 +806,11 @@ LedgerView derive(
       id: txn.id,
       accountId: accountId,
       occurredAt: txn.occurredAt,
-      amountCents: txn.amountCents,
+      amountCents: lockedAmountCents,
       direction: direction,
       counterparty: patch['counterparty'] as String? ?? txn.counterparty,
       description: patch['description'] as String? ?? txn.description,
+      title: patch['title'] as String? ?? txn.title,
       externalId: txn.externalId,
       status: txn.status,
       flow: lockedFlow ?? txn.flow,

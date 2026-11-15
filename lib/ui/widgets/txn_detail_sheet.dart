@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/money.dart';
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/payment_path.dart';
@@ -19,6 +20,12 @@ typedef TxnDetailActions = ({
   setTransfer,
   Future<void> Function(String accountId) setAccount,
   Future<void> Function(String counterparty) setCounterparty,
+  Future<void> Function({
+    String? title,
+    int? amountCents,
+    String? description,
+  })
+  setDetails,
   Future<void> Function() delete,
   void Function()? onChanged,
 });
@@ -65,6 +72,73 @@ class _TxnDetailSheet extends StatefulWidget {
 class _TxnDetailSheetState extends State<_TxnDetailSheet> {
   late Txn _txn = widget.txn;
   bool _busy = false;
+  bool _editing = false;
+  late final TextEditingController _titleController = TextEditingController(
+    text: _txn.displayTitle,
+  );
+  late final TextEditingController _amountController = TextEditingController(
+    text: Money(_txn.amountCents).toString(),
+  );
+  late final TextEditingController _descriptionController =
+      TextEditingController(text: _txn.description);
+
+  @override
+  void dispose() {
+    _titleController.dispose();
+    _amountController.dispose();
+    _descriptionController.dispose();
+    super.dispose();
+  }
+
+  void _startEditing() {
+    _titleController.text = _txn.displayTitle;
+    _amountController.text = Money(_txn.amountCents).toString();
+    _descriptionController.text = _txn.description;
+    setState(() => _editing = true);
+  }
+
+  Future<void> _saveEdits() async {
+    final actions = _actions;
+    if (actions == null || _busy) return;
+    final title = _titleController.text.trim();
+    final amount = Money.tryParse(_amountController.text);
+    if (amount == null || amount.cents <= 0) {
+      _message('金额需要大于 0');
+      return;
+    }
+    final description = _descriptionController.text.trim();
+    final titleChanged = title != _txn.displayTitle;
+    final amountChanged = amount.cents != _txn.amountCents;
+    final descriptionChanged = description != _txn.description;
+    if (!titleChanged && !amountChanged && !descriptionChanged) {
+      setState(() => _editing = false);
+      return;
+    }
+
+    setState(() => _busy = true);
+    try {
+      await actions.setDetails(
+        title: titleChanged ? title : null,
+        amountCents: amountChanged ? amount.cents : null,
+        description: descriptionChanged ? description : null,
+      );
+      if (!mounted) return;
+      setState(() {
+        _txn = _txn.copyWith(
+          title: titleChanged ? title : null,
+          amountCents: amountChanged ? amount.cents : null,
+          description: descriptionChanged ? description : null,
+        );
+        _editing = false;
+      });
+      actions.onChanged?.call();
+      _message('已保存修改');
+    } catch (error) {
+      if (mounted) _message('保存修改失败：$error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
   /// 本次弹层里刚保存的资金转移设置。父视图刷新前，再次打开对话框时
   /// 先用它回填，避免看起来像没保存。
@@ -405,6 +479,18 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
                           ? colors.tertiary
                           : colors.error,
                     ),
+                  if (_actions != null) ...[
+                    const SizedBox(width: 4),
+                    TextButton(
+                      key: const ValueKey('txn-edit-toggle'),
+                      onPressed: _busy
+                          ? null
+                          : _editing
+                          ? _saveEdits
+                          : _startEditing,
+                      child: Text(_editing ? '完成' : '编辑'),
+                    ),
+                  ],
                 ],
               ),
               if (_busy) ...[
@@ -425,16 +511,47 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
                   ],
                 ),
               const SizedBox(height: 8),
-              Text(_titleOf(_txn), style: theme.textTheme.titleLarge),
+              if (_editing)
+                TextField(
+                  key: const ValueKey('txn-edit-title'),
+                  controller: _titleController,
+                  style: theme.textTheme.titleLarge,
+                  textInputAction: TextInputAction.next,
+                  decoration: const InputDecoration(
+                    labelText: '标题',
+                    hintText: '这笔流水的标题',
+                  ),
+                )
+              else
+                Text(_titleOf(_txn), style: theme.textTheme.titleLarge),
               const SizedBox(height: 8),
-              Text(
-                txnAmountText(_txn),
-                style: ledgerMoneyStyle(
-                  context,
-                  size: 34,
-                  color: txnAmountColor(_txn, colors),
+              if (_editing)
+                TextField(
+                  key: const ValueKey('txn-edit-amount'),
+                  controller: _amountController,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  style: ledgerMoneyStyle(
+                    context,
+                    size: 34,
+                    color: txnAmountColor(_txn, colors),
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: '金额（元）',
+                    hintText: '例如 12.50',
+                    prefixText: '¥ ',
+                  ),
+                )
+              else
+                Text(
+                  txnAmountText(_txn),
+                  style: ledgerMoneyStyle(
+                    context,
+                    size: 34,
+                    color: txnAmountColor(_txn, colors),
+                  ),
                 ),
-              ),
               const SizedBox(height: 4),
               Text(
                 _dateTimeText(_txn.occurredAt),
@@ -465,25 +582,39 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
                     _EditableDetailRow(
                       label: '账户',
                       value: accountName,
-                      onTap: _actions == null ? null : _pickAccount,
+                      onTap: _editing ? _pickAccount : null,
                       editKey: const ValueKey('txn-edit-account'),
                     ),
                     _EditableDetailRow(
                       label: '收支',
                       value: _txnFlowLabel(_txn),
-                      onTap: _actions == null ? null : _pickFlow,
+                      onTap: _editing ? _pickFlow : null,
                       editKey: const ValueKey('txn-edit-flow'),
                     ),
-                    if (_actions != null || _txn.counterparty.trim().isNotEmpty)
+                    if (_editing || _txn.counterparty.trim().isNotEmpty)
                       _EditableDetailRow(
                         label: '对方',
                         value: _txn.counterparty.trim().isEmpty
                             ? '添加对方'
                             : _txn.counterparty,
-                        onTap: _actions == null ? null : _editCounterparty,
+                        onTap: _editing ? _editCounterparty : null,
                         editKey: const ValueKey('txn-edit-counterparty'),
                       ),
-                    if (_txn.description.trim().isNotEmpty)
+                    if (_editing)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: TextField(
+                          key: const ValueKey('txn-edit-description'),
+                          controller: _descriptionController,
+                          minLines: 1,
+                          maxLines: 3,
+                          decoration: const InputDecoration(
+                            labelText: '说明',
+                            hintText: '可选',
+                          ),
+                        ),
+                      )
+                    else if (_txn.description.trim().isNotEmpty)
                       _DetailRow(label: '说明', value: _txn.description),
                   ],
                 ),
@@ -893,9 +1024,8 @@ class _StatusPill extends StatelessWidget {
 }
 
 String _titleOf(Txn txn) {
-  if (txn.counterparty.trim().isNotEmpty) return txn.counterparty.trim();
-  if (txn.description.trim().isNotEmpty) return txn.description.trim();
-  return '无对方信息';
+  final title = txn.displayTitle;
+  return title.isEmpty ? '无对方信息' : title;
 }
 
 FlowKind? _manualFlowOf(FlowKind flow) => switch (flow) {

@@ -363,6 +363,13 @@ class _HomePageState extends State<HomePage>
             widget.editTxn(txnId: txn.id, accountId: accountId),
         setCounterparty: (counterparty) =>
             widget.editTxn(txnId: txn.id, counterparty: counterparty),
+        setDetails: ({String? title, int? amountCents, String? description}) =>
+            widget.editTxn(
+              txnId: txn.id,
+              title: title,
+              amountCents: amountCents,
+              description: description,
+            ),
         delete: () => widget.deleteTxn(txn.id),
         onChanged: _refresh,
       ),

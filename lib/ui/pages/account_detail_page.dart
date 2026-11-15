@@ -98,6 +98,13 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
         setAccount: (accountId) => edit(txnId: txn.id, accountId: accountId),
         setCounterparty: (counterparty) =>
             edit(txnId: txn.id, counterparty: counterparty),
+        setDetails: ({String? title, int? amountCents, String? description}) =>
+            edit(
+              txnId: txn.id,
+              title: title,
+              amountCents: amountCents,
+              description: description,
+            ),
         delete: () => delete(txn.id),
         onChanged: () {
           if (mounted) setState(() {});

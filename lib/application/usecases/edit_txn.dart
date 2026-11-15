@@ -33,6 +33,9 @@ final class EditTxnUseCase {
     FlowKind? flow,
     String? accountId,
     String? counterparty,
+    String? title,
+    int? amountCents,
+    String? description,
     String? transferFromAccountId,
     String? transferToAccountId,
     bool? transferNeedsRepay,
@@ -42,6 +45,9 @@ final class EditTxnUseCase {
     if (flow == null &&
         accountId == null &&
         counterparty == null &&
+        title == null &&
+        amountCents == null &&
+        description == null &&
         transferFromAccountId == null &&
         transferToAccountId == null &&
         transferNeedsRepay == null) {
@@ -49,6 +55,9 @@ final class EditTxnUseCase {
     }
     if (flow != null && !editableFlows.contains(flow)) {
       throw ArgumentError('状态只能是支出、收入、不计入或资金转移');
+    }
+    if (amountCents != null && amountCents <= 0) {
+      throw ArgumentError('金额需要大于 0');
     }
 
     final account = accountId?.trim();
@@ -84,6 +93,9 @@ final class EditTxnUseCase {
     }
 
     final party = counterparty?.trim();
+    final lockedTitle = title?.trim();
+    final lockedDescription = description?.trim();
+    final lockedAmount = amountCents;
     final lockedFlow = flow;
     final lockedAccount = account;
     final lockedParty = party;
@@ -111,6 +123,9 @@ final class EditTxnUseCase {
       if (lockedFlow != null) lock('flow', lockedFlow.name);
       if (lockedAccount != null) lock('accountId', lockedAccount);
       if (lockedParty != null) lock('counterparty', lockedParty);
+      if (lockedTitle != null) lock('title', lockedTitle);
+      if (lockedAmount != null) lock('amountCents', lockedAmount);
+      if (lockedDescription != null) lock('description', lockedDescription);
       if (markedTransfer) {
         tx.append(
           (opId, now) => TxnTransferMarked(

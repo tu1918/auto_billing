@@ -669,12 +669,11 @@ class _TxnTile extends StatelessWidget {
     /// 混合列表里，资金转移端点腿的金额符号属于这笔流水自己的账户。
     /// 用账户名当标题、把对方写进副标题，避免读成「对方账户的收入 / 支出」。
     final subject = txn.statFlow == null ? null : accountName?.trim();
+    final displayTitle = txn.displayTitle;
     final title = subject != null && subject.isNotEmpty
         ? subject
-        : counterparty.isNotEmpty
-        ? counterparty
-        : description.isNotEmpty
-        ? description
+        : displayTitle.isNotEmpty
+        ? displayTitle
         : '无对方信息';
 
     final flow = _flowLabel(txn);

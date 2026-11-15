@@ -70,6 +70,7 @@ final class Txn {
     required this.direction,
     required this.counterparty,
     required this.description,
+    this.title = '',
     required this.externalId,
     required this.status,
     required this.flow,
@@ -94,9 +95,20 @@ final class Txn {
   final Direction direction;
   final String counterparty;
   final String description;
+
+  /// 用户自定义的显示标题；为空时按对方、说明依次回退。
+  final String title;
   final String? externalId;
   final TxnStatus status;
   final FlowKind flow;
+
+  String get displayTitle {
+    final custom = title.trim();
+    if (custom.isNotEmpty) return custom;
+    final party = counterparty.trim();
+    if (party.isNotEmpty) return party;
+    return description.trim();
+  }
 
   /// 这笔流水由哪些来源共同证明。
   final Set<TxnSource> sources;
@@ -160,9 +172,12 @@ final class Txn {
 
   Txn copyWith({
     String? accountId,
+    int? amountCents,
     FlowKind? flow,
     Direction? direction,
     String? counterparty,
+    String? description,
+    String? title,
     String? groupId,
     Set<TxnSource>? sources,
     Set<TxnPlatform>? platforms,
@@ -177,10 +192,11 @@ final class Txn {
     id: id,
     accountId: accountId ?? this.accountId,
     occurredAt: occurredAt,
-    amountCents: amountCents,
+    amountCents: amountCents ?? this.amountCents,
     direction: direction ?? this.direction,
     counterparty: counterparty ?? this.counterparty,
-    description: description,
+    description: description ?? this.description,
+    title: title ?? this.title,
     externalId: externalId,
     status: status,
     flow: flow ?? this.flow,

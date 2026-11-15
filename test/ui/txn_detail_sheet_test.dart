@@ -217,6 +217,8 @@ void main() {
         }) async {},
         setAccount: (value) async => accountId = value,
         setCounterparty: (value) async => counterparty = value,
+        setDetails:
+            ({String? title, int? amountCents, String? description}) async {},
         delete: () async {},
         onChanged: null,
       ),
@@ -226,6 +228,9 @@ void main() {
     expect(find.text('点击下拉选择账户'), findsNothing);
     expect(find.byKey(const ValueKey('txn-edit-flow')), findsOneWidget);
     expect(find.byKey(const ValueKey('txn-edit-counterparty')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('txn-edit-toggle')));
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const ValueKey('txn-edit-account')));
     await tester.pumpAndSettle();
@@ -245,7 +250,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('txn-edit-counterparty')));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), '街角咖啡');
+    await tester.enterText(find.byType(TextField).last, '街角咖啡');
     await tester.tap(find.widgetWithText(FilledButton, '保存'));
     await tester.pumpAndSettle();
 
@@ -284,11 +289,15 @@ void main() {
             },
         setAccount: (_) async {},
         setCounterparty: (_) async {},
+        setDetails:
+            ({String? title, int? amountCents, String? description}) async {},
         delete: () async {},
         onChanged: null,
       ),
     );
 
+    await tester.tap(find.byKey(const ValueKey('txn-edit-toggle')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('txn-edit-flow')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('资金转移'));
@@ -332,11 +341,15 @@ void main() {
         }) async {},
         setAccount: (_) async {},
         setCounterparty: (value) async => counterparty = value,
+        setDetails:
+            ({String? title, int? amountCents, String? description}) async {},
         delete: () async {},
         onChanged: null,
       ),
     );
 
+    await tester.tap(find.byKey(const ValueKey('txn-edit-toggle')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('txn-edit-counterparty')));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(ActionChip, '招商银行'));
@@ -345,6 +358,74 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(counterparty, '招商银行');
+  });
+
+  testWidgets('详情默认只读，点编辑后可以改标题、金额与说明', (tester) async {
+    String? savedTitle;
+    int? savedAmountCents;
+    String? savedDescription;
+    final leg = txn(
+      id: 'leg',
+      counterparty: '便利店',
+      description: '午饭',
+      amountCents: 1200,
+      flow: FlowKind.expense,
+      layer: PaymentLayer.leg,
+    );
+
+    await pumpSheet(
+      tester,
+      txn: leg,
+      view: viewWith([leg]),
+      actions: (
+        setFlow: (_) async {},
+        setTransfer:
+            ({
+              String? fromAccountId,
+              String? toAccountId,
+              required bool needsRepay,
+            }) async {},
+        setAccount: (_) async {},
+        setCounterparty: (_) async {},
+        setDetails:
+            ({String? title, int? amountCents, String? description}) async {
+              savedTitle = title;
+              savedAmountCents = amountCents;
+              savedDescription = description;
+            },
+        delete: () async {},
+        onChanged: null,
+      ),
+    );
+
+    expect(find.byKey(const ValueKey('txn-edit-title')), findsNothing);
+    expect(find.byKey(const ValueKey('txn-edit-amount')), findsNothing);
+    expect(find.byKey(const ValueKey('txn-edit-description')), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('txn-edit-toggle')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const ValueKey('txn-edit-title')),
+      '街角咖啡',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('txn-edit-amount')),
+      '88.80',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('txn-edit-description')),
+      '和朋友',
+    );
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
+
+    expect(savedTitle, '街角咖啡');
+    expect(savedAmountCents, 8880);
+    expect(savedDescription, '和朋友');
+    expect(find.text('街角咖啡'), findsWidgets);
+    expect(find.text('-¥ 88.80'), findsWidgets);
+    expect(find.text('和朋友'), findsWidgets);
   });
 
   testWidgets('删除入口在详情最底部，确认后关闭弹层', (tester) async {
@@ -371,6 +452,8 @@ void main() {
         }) async {},
         setAccount: (_) async {},
         setCounterparty: (_) async {},
+        setDetails:
+            ({String? title, int? amountCents, String? description}) async {},
         delete: () async => deleted = true,
         onChanged: null,
       ),
