@@ -584,7 +584,7 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
               onChanged: _setAutoRecognize,
               secondary: const Icon(Icons.touch_app_outlined),
               title: const Text('自动识别解压密码'),
-              subtitle: const Text('在微信 / 支付宝显示「码」悬浮球，点一下识别当前页'),
+              subtitle: const Text('在微信 / 支付宝显示「码」悬浮球，点一下识别，长按 2 秒关闭'),
             ),
           SwitchListTile(
             value: _autoUnpack,

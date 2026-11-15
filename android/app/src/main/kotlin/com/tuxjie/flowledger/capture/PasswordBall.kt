@@ -33,6 +33,7 @@ object PasswordBall {
     private const val OCR_MIN_SDK = 34
     private const val PREFS = "flowledger_password_ball"
     private const val KEY_ENABLED = "enabled"
+    private const val LONG_PRESS_MS = 2000L
     private val packages = setOf(WECHAT_PACKAGE, ALIPAY_PACKAGE)
 
     private var service: AccessibilityService? = null
@@ -48,6 +49,9 @@ object PasswordBall {
     private var completed = false
     private var recognizing = false
 
+    /** 长按关掉后，本次停留不再出现；离开支付应用或重新开启开关时复位。 */
+    private var dismissed = false
+
     /** 服务连上时读回落盘的开关；Flutter 没起过也要和上次一致。 */
     fun load(context: Context) {
         enabled = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -56,6 +60,7 @@ object PasswordBall {
 
     fun setEnabled(context: Context, value: Boolean) {
         enabled = value
+        dismissed = false
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_ENABLED, value)
@@ -83,7 +88,12 @@ object PasswordBall {
         // 加自己的悬浮窗也会触发一次「窗口切换」，事件包名是本应用；
         // 所以按「当前活动窗口属于谁」判断，而不是按事件来自谁。
         val packageName = activePackage(service) ?: event.packageName?.toString()
-        if (packageName in packages) show(service) else hide()
+        if (packageName in packages) {
+            show(service)
+        } else {
+            dismissed = false
+            hide()
+        }
     }
 
     private fun activePackage(service: AccessibilityService): String? {
@@ -111,7 +121,7 @@ object PasswordBall {
 
     fun show(service: AccessibilityService) {
         this.service = service
-        if (shown || !enabled || Build.VERSION.SDK_INT < OCR_MIN_SDK) return
+        if (shown || !enabled || dismissed || Build.VERSION.SDK_INT < OCR_MIN_SDK) return
 
         val density = service.resources.displayMetrics.density
         val size = (52 * density).roundToInt()
@@ -143,6 +153,7 @@ object PasswordBall {
 
         var downX = 0f
         var downY = 0f
+        var downAt = 0L
         var startX = 0
         var startY = 0
         var dragging = false
@@ -151,6 +162,7 @@ object PasswordBall {
                 MotionEvent.ACTION_DOWN -> {
                     downX = event.rawX
                     downY = event.rawY
+                    downAt = System.currentTimeMillis()
                     startX = params.x
                     startY = params.y
                     dragging = false
@@ -174,13 +186,20 @@ object PasswordBall {
                 }
 
                 MotionEvent.ACTION_UP -> {
-                    if (!dragging) {
-                        if (completed) {
+                    val longPressed =
+                        !dragging && System.currentTimeMillis() - downAt >= LONG_PRESS_MS
+                    when {
+                        longPressed -> {
+                            dismissed = true
                             hide()
                             toast("已关闭悬浮球")
-                        } else if (!recognizing) {
-                            recognize()
                         }
+                        dragging -> Unit
+                        completed -> {
+                            hide()
+                            toast("已关闭悬浮球")
+                        }
+                        !recognizing -> recognize()
                     }
                     true
                 }
