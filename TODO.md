@@ -26,7 +26,7 @@
   - **空树页直接 OCR（2026-11-14）**：节点数 ≤ 1 且 Activity 在 `ocrActivities` 里时不再按 `no_success_word` 重试 6 次（约 0.7 秒），读完节点树就直接截图识别。
 - 2026-11-14 复测：微信 `RemittanceDetailUI`（转账/收款详情）节点数恒为 1，`uiautomator dump` 也只返回一个 `bounds=[0,0][0,0]` 的根节点——文字完全没进无障碍树，规则与适配文件都无从下手。截图探针确认这类页面可截（非安全窗口），已按此接入设备端 OCR，见上一条；`ScreenProbe` 探针已删除。
 - 已完成：页面事件已接入支付路径模型（页面按支付层入库，与订单、资金腿拼路径）。
-- 待办：微信成功页空树兼容入口（先在本机做 A/B 验证，不要把 `SelectToSpeakService` 类名技巧带进正式包）；iQOO / Android 16 实机验收清单尚未执行。
+- 2026-11-15：验收改为随做随验（开发过程中同步在真机上验证），不再单列「iQOO / Android 16 实机验收清单」；空树页已由 OCR 路径覆盖，`SelectToSpeakService` 类名技巧不再需要，也不进正式包。
 
 ## P1.2 识别成功发事件，不同步发通知（待做）
 
@@ -69,12 +69,24 @@
   - 跨日跨月选择在切换筛选、折叠后是否保留；「全选」是否受当前时间 / 平台筛选限制（默认受限）。
   - 删除是否需要二次确认，以及删除后与路径、微信转账反向腿的联动。
 
-## P1.7 重装后页面识别需重新开启（新增，2026-11-15）
+## P1.7 页面识别授权失效检测（新增，2026-11-15）
 
-- 现状：`adb install -r` / 覆盖安装会清掉无障碍授权，Android 不允许 App 自行开启无障碍服务；每次装完都要手动进「设置 → 无障碍 → 流水账本页面识别」重新打开，`tool/install_android.sh` 装完只启动 App，不校验状态。
-- 开发侧：`tool/install_android.sh` 安装后用 `adb shell settings put secure enabled_accessibility_services com.tuxjie.flowledger/com.tuxjie.flowledger.capture.PaymentPageCaptureService` 与 `accessibility_enabled 1` 自动恢复，并打印 `DeviceBridge.health()` 等价的实际状态；是否只在 debug 生效待定。
-- 用户侧：`BackgroundKeepAliveCard` 已能读 `accessibilityEnabled`（`lib/ui/widgets/background_keep_alive_card.dart`），但只在设置页；启动或回前台检测到未开启时给出明确提示与一键跳转系统无障碍页，并在文案里说明「重装 / 升级后需重新授权」是系统行为。
+- 现状：Android 不允许 App 自行开启无障碍服务，授权只能由用户在系统设置里给；`tool/install_android.sh` 装完只启动 App，不校验状态。
+- **2026-11-15 实测（Honor Magic4 Pro / Android 15，release 包 + debug 证书，`pm install -r` 覆盖安装同一签名）**：安装后 `accessibility_enabled` 仍为 1，服务被系统重新绑定（`dumpsys accessibility` 的 Bound services 里有本服务）。**同签名的覆盖安装不会掉授权**，与 debug / release 无关。
+- 会掉授权的三条路径（同一次实测中逐条确认）：
+  - 签名变化：debug 与 release 互装会直接 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`，只能整包重装，授权与数据一起丢。
+  - `am force-stop`：会把 `enabled_accessibility_services` 与 `accessibility_enabled` 一起清空（Honor 上确认）。
+  - ROM 侧杀进程：Honor 的 PermissionHelper（权限变更）与 PowerGenie（休眠清理）会杀 App；被杀后服务可能停在「列表里还在、实际没绑定」的状态，此时页面采集已经停了。
+- 结论：要修的不是「装完重开授权」，而是「检测服务是否真的在跑」。`DeviceHealthBridge.accessibilityEnabled` 只看设置值（`android/app/src/main/kotlin/com/tuxjie/flowledger/capture/DeviceHealthBridge.kt:96`），在「enabled 但未绑定」时会报 true；真正的运行时真相是 `PageWatcher.status` 的 `running`（`PaymentPageCaptureService.connected`）。
+- 开发侧：`tool/install_android.sh` 安装后按 `am force-stop` → `settings put secure` 两条 → 启动 App 的顺序自动恢复，并打印绑定状态而不是只打印设置值；签名变化的情况无法自动恢复，只提示。
+- 用户侧：启动或回前台时用「设置值 + 是否绑定」双条件判断，未就绪给出提示与一键跳转系统无障碍页；文案说明「系统可能因更新 / 系统清理关闭本服务」，而不是笼统的「重装后需重新授权」。
 - 待定：用户在系统设置里主动关闭时的提醒频率（避免反复打扰）；与 P2 新人引导的权限步骤如何复用同一入口。
+- 2026-11-15 已做：
+  - 新增 `lib/ui/widgets/page_capture_alert_card.dart`：只读页面来源自己的 `permissionGranted` / `running`，未就绪时在首页资产卡下面给一行提示（「页面识别已关闭，自动记账不会生效」/「页面识别未在运行，自动记账已暂停」）+「开启」跳系统无障碍页；右上角「稍后处理」关掉后本次会话不再出现，下次启动重新检查。启动、回前台各查一次。
+  - 首页接入 `HomePage`（只在有采集轮询器时显示，桌面与 iOS 不出现）；测试 `test/ui/page_capture_alert_card_test.dart` 7 条 + `home_page_test.dart` 1 条。
+  - `tool/install_android.sh` 增加 `restore_accessibility` / `report_accessibility`，真机验证过「已绑定」与「未就绪」两种输出。
+- 剩余：`BackgroundKeepAliveCard` 的设置页文案还按「重新授权」写（`lib/ui/widgets/background_keep_alive_card.dart`），随 P1.8 一起改；提醒频率目前是「每次启动一次 + 可关闭」，是否需要按天限流未定。
+- 注：`AGENTS.md` 里「覆盖安装会清掉无障碍授权」与本次实测不符，按上面三条原因改写；vivo 侧未复测。
 
 ## P1.8 收敛界面说明文本（新增，2026-11-15）
 
@@ -117,6 +129,11 @@
 ## P2.5 从平台成功通知/服务消息中解析解压码
 
 - 目标：账单导出成功后，支付宝/微信/美团/京东发送的通知里带解压码，自动提取并写入对应平台的密码列表。
+- **2026-11-15 口径（已定）**：
+  - 解压码按应用分桶，不做「码 ↔ 具体账单文件」的精确对应。一次导出可能同时产生多个码（支付宝每个小荷包各自导出），全写进该应用的桶里。
+  - 解压时只在该应用自己的桶里依次试，试到能开为止；单个桶预计不超过十几个，试错成本可接受。
+  - 用过的码与压缩包绑定：某个码成功打开某个包后，把「码 ↔ 包（路径 + 体积 + 修改时间）」记下来，下次打开同一个包先试绑定过的码，不再从头试；包被替换（体积 / 时间变了）或绑定失效时回落到分桶试错，成功后重新绑定。
+  - 采集侧因此不需要区分「这次读到的是哪份账单的码」，只需要保证同一个码不重复入桶、桶有上限（超出按最旧淘汰）。
 - 当前阻碍：`NotificationCaptureService.looksLikePayment()` 只放行「含金额 + 支付关键词」的通知，解压码通知会被**传输层直接丢弃**，需要新增一类 `billPassword` 通知白名单（仍只保存命中解压码/账单关键词的正文）。
 - **2026-11-08 实机结论（iQOO V2536A / Android 16 / 支付宝 12.12.50）**：
   - 支付宝账单导出成功的系统通知正文只有「你申请的账单明细文件发送成功」，**不含解压码**；20:21、20:24 两次导出均如此。

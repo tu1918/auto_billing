@@ -51,12 +51,15 @@ $ADB connect 192.168.0.107:41485
     --in app-release.apk --out app-release-debugsigned.apk
   ```
 - 大包用 `adb push` 到 `/data/local/tmp/` 再 `pm install -r`，比 `adb install` 流式传输快很多。
-- 覆盖安装会清掉无障碍授权。装完用以下命令恢复页面识别：
+- 覆盖安装（同签名）**不会**掉无障碍授权，会掉的是 `am force-stop`、签名变化（debug ↔ release 互装）、以及 ROM 清理进程。`tool/install_android.sh` 会在装完按「force-stop → 写回两条 settings → 启动」自动恢复，并打印服务是否真的绑定。
+- 手动恢复（脚本不可用时）要先停再写，否则可能停在「设置里有、实际没绑定」：
   ```bash
   $ADB -s <IP>:<端口> shell \
-    "settings put secure enabled_accessibility_services com.tuxjie.flowledger/com.tuxjie.flowledger.capture.PaymentPageCaptureService; \
+    "am force-stop com.tuxjie.flowledger; \
+     settings put secure enabled_accessibility_services com.tuxjie.flowledger/com.tuxjie.flowledger.capture.PaymentPageCaptureService; \
      settings put secure accessibility_enabled 1"
   ```
+  校验看 `dumpsys accessibility` 的 `Bound services` 里有没有 `PaymentPageCaptureService`，只看设置值不够。
 
 Flutter 不在默认 `PATH` 里，用绝对路径 `/home/tutu/flutter/bin/flutter`。
 

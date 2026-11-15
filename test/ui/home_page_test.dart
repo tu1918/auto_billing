@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:flowledger/application/capture/capture_runner.dart';
+import 'package:flowledger/application/capture/watcher_registry.dart';
 import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/account_prefs.dart';
+import 'package:flowledger/application/usecases/capture_events.dart';
 import 'package:flowledger/application/usecases/add_txn.dart';
 import 'package:flowledger/application/usecases/claim_account.dart';
 import 'package:flowledger/application/usecases/delete_txn.dart';
@@ -14,8 +17,11 @@ import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
+import 'package:flowledger/domain/parser/csv_result.dart';
 import 'package:flowledger/infra/store/account_prefs_store.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
+import 'package:flowledger/ports/billing_watcher.dart';
+import 'package:flowledger/ports/diagnostics.dart';
 import 'package:flowledger/ui/pages/home_page.dart';
 
 import 'fake_device_bridge.dart';
@@ -46,6 +52,78 @@ Future<LedgerSession> sessionWith(List<Op> ops) async {
   );
   await session.load();
   return session;
+}
+
+final class _SilentDiagnostics implements Diagnostics {
+  @override
+  void log(LogLevel level, String event, [Map<String, Object?>? fields]) {}
+
+  @override
+  Future<FileRef> exportBundle({Map<String, Object?>? payload}) async =>
+      const FileRef('/tmp/diagnostics.json');
+}
+
+/// 只关心页面来源是否就绪：首页提示卡的判定全部来自这个状态。
+final class _PageWatcher implements BillingWatcher {
+  _PageWatcher({required this.watcherStatus});
+
+  WatcherStatus watcherStatus;
+
+  static CsvParseResult _noDrafts(CapturedEvent event) =>
+      const CsvParseResult();
+
+  @override
+  TxnSource get source => TxnSource.page;
+
+  @override
+  BillingEventParser get parser => _noDrafts;
+
+  @override
+  int get parserVersion => 1;
+
+  @override
+  Future<WatcherStatus> status() async => watcherStatus;
+
+  @override
+  Future<List<CapturedEvent>> drain() async => const [];
+
+  @override
+  Future<void> ack() async {}
+
+  @override
+  Future<void> start() async {}
+
+  @override
+  Future<void> stop() async {}
+
+  @override
+  Future<void> requestPermission() async {}
+}
+
+CaptureRunner pageRunner(
+  LedgerSession session, {
+  required bool permissionGranted,
+  required bool running,
+}) {
+  final registry = WatcherRegistry([
+    _PageWatcher(
+      watcherStatus: WatcherStatus(
+        source: TxnSource.page,
+        running: running,
+        permissionGranted: permissionGranted,
+      ),
+    ),
+  ]);
+  return CaptureRunner(
+    registry: registry,
+    capture: CaptureEventsUseCase(
+      session: session,
+      registry: registry,
+      diagnostics: _SilentDiagnostics(),
+    ),
+    diagnostics: _SilentDiagnostics(),
+    device: FakeDeviceBridge(),
+  );
 }
 
 List<Op> sampleOps() => [
@@ -204,6 +282,7 @@ Future<void> pumpHome(
   WidgetTester tester,
   LedgerSession session, {
   VoidCallback? onImport,
+  CaptureRunner? capture,
 }) async {
   // 默认的 800×600 太矮，手机上会看不到首页第一天的流水。
   usePhoneHeight(tester);
@@ -223,6 +302,7 @@ Future<void> pumpHome(
         dataDirectory: '/data/user/0/com.tuxjie.flowledger/files/ledger',
         device: FakeDeviceBridge(),
         onImport: onImport,
+        capture: capture,
       ),
     ),
   );
@@ -823,5 +903,18 @@ void main() {
     expect(session.view.txns, isEmpty);
     expect(find.text('张三'), findsNothing);
     expect(find.text('已删除'), findsOneWidget);
+  });
+
+  testWidgets('页面识别关闭时首页直接给出提示与开启入口', (tester) async {
+    final session = await sessionWith(sampleOps());
+    await pumpHome(
+      tester,
+      session,
+      capture: pageRunner(session, permissionGranted: false, running: false),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('页面识别已关闭，自动记账不会生效'), findsOneWidget);
+    expect(find.text('开启'), findsOneWidget);
   });
 }

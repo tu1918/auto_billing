@@ -21,6 +21,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 PACKAGE="com.tuxjie.flowledger"
+ACCESSIBILITY_SERVICE="$PACKAGE/$PACKAGE.capture.PaymentPageCaptureService"
 APK="build/app/outputs/flutter-apk/app-debug.apk"
 
 FLUTTER="${FLUTTER:-flutter}"
@@ -157,6 +158,32 @@ install_with_wsl_adb() {
   "$adb" install --no-streaming -r -d "$APK"
 }
 
+# 覆盖安装本身不会掉授权；会掉的是 force-stop（本脚本与部分 ROM 都会做）和
+# 系统清理。先停干净再写回，否则服务可能停在「列表里有、实际没绑定」。
+restore_accessibility() {
+  echo "==> 恢复页面识别授权"
+  "$adb" shell am force-stop "$PACKAGE" >/dev/null 2>&1 || true
+  "$adb" shell settings put secure enabled_accessibility_services \
+    "$ACCESSIBILITY_SERVICE" >/dev/null 2>&1 || true
+  "$adb" shell settings put secure accessibility_enabled 1 >/dev/null 2>&1 || true
+}
+
+# 授权只是设置值：服务是否真的连上要看 Bound services。
+report_accessibility() {
+  local granted bound
+  granted="$("$adb" shell settings get secure accessibility_enabled 2>/dev/null |
+    tr -d '\r')"
+  bound="$("$adb" shell dumpsys accessibility 2>/dev/null | tr -d '\r' |
+    sed -n '/Bound services/,/Enabled services/p' |
+    grep -c 'PaymentPageCaptureService' || true)"
+  if [ "$granted" = "1" ] && [ "${bound:-0}" -gt 0 ]; then
+    echo "==> 页面识别：已开启并绑定"
+  else
+    echo "==> 页面识别未就绪（授权=${granted:-?}，绑定=${bound:-0}）；" \
+      "在系统「无障碍」里重新打开一次" >&2
+  fi
+}
+
 adb=""
 if [ "${USE_WSL_ADB:-}" = "1" ]; then
   adb="$(find_wsl_adb || true)"
@@ -180,8 +207,12 @@ else
   install_with_windows_adb "$adb"
 fi
 
+restore_accessibility
+
 echo "==> 启动 $PACKAGE"
 "$adb" shell monkey -p "$PACKAGE" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || true
+sleep 2
 "$adb" shell dumpsys package "$PACKAGE" 2>/dev/null |
   grep -E 'versionCode|lastUpdateTime' | head -2 || true
+report_accessibility
 echo "==> 安装完成"

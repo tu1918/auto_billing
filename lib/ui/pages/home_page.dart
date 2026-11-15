@@ -28,6 +28,7 @@ import '../widgets/add_txn_dialog.dart';
 import '../widgets/ledger_money_text.dart';
 import '../widgets/manual_merge_sheet.dart';
 import '../widgets/merge_candidate_sheet.dart';
+import '../widgets/page_capture_alert_card.dart';
 import '../widgets/payment_path_sheet.dart';
 import '../widgets/transfer_mark_dialog.dart';
 import '../widgets/txn_detail_sheet.dart';
@@ -650,6 +651,13 @@ class _HomePageState extends State<HomePage>
                     onToggleObscured: () =>
                         setState(() => _amountsHidden = !_amountsHidden),
                   ),
+                  if (widget.capture != null)
+                    PageCaptureAlertCard(
+                      runner: widget.capture!,
+                      onEnable: () => unawaited(
+                        widget.device.openAccessibilitySettings(),
+                      ),
+                    ),
                   if (pending.isNotEmpty)
                     _PendingCard(
                       count: pending.length,
