@@ -764,30 +764,72 @@ void main() {
     expect(find.text('已改为资金转移，需要补回'), findsOneWidget);
   });
 
-  testWidgets('点资金转移行在详情里显示双方，删除时两侧一起移除', (tester) async {
+  testWidgets('点资金转移行打开普通详情，标题可切换视角', (tester) async {
     final session = await sessionWith(transferOps());
     await pumpHome(tester, session);
 
     await scrollHomeTo(tester, find.text('招商银行储蓄卡 → 零钱'));
-    expect(find.text('转出'), findsNothing);
-
     await tester.tap(find.text('招商银行储蓄卡 → 零钱'));
     await tester.pumpAndSettle();
 
-    expect(find.text('双方记录'), findsOneWidget);
-    expect(find.text('转出'), findsOneWidget);
-    expect(find.text('转入'), findsOneWidget);
+    expect(find.text('资金转移详情'), findsOneWidget);
+    // 标题是两个账户的页签，正文里不再重复双方列表。
+    expect(
+      find.byKey(const ValueKey('transfer-tab-acct:招商银行储蓄卡')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('transfer-tab-acct:零钱')), findsOneWidget);
+    expect(find.text('资金转移双方'), findsNothing);
     expect(find.text('-¥ 500.00'), findsOneWidget);
-    expect(find.text('+¥ 500.00'), findsOneWidget);
-    expect(find.text('编辑'), findsNothing);
+    expect(find.text('+¥ 500.00'), findsNothing);
+    // 和普通流水详情一样有编辑入口和收支切换。
+    expect(find.byKey(const ValueKey('txn-edit-toggle')), findsOneWidget);
+    expect(find.byKey(const ValueKey('txn-edit-flow')), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('transfer-delete')));
+    await tester.tap(find.byKey(const ValueKey('transfer-tab-acct:零钱')));
     await tester.pumpAndSettle();
+    expect(find.text('+¥ 500.00'), findsOneWidget);
+    expect(find.text('-¥ 500.00'), findsNothing);
+    expect(find.text('资金转移（收入）'), findsOneWidget);
+
+    // 切到转入侧后删除，仍然是整笔一起移除。
+    await tester.tap(find.byKey(const ValueKey('txn-delete')));
+    await tester.pumpAndSettle();
+    expect(find.text('删除这笔资金转移？'), findsOneWidget);
+
     await tester.tap(find.widgetWithText(FilledButton, '删除'));
     await tester.pumpAndSettle();
 
     expect(session.view.txns, isEmpty);
-    expect(find.text('已删除这笔资金转移'), findsOneWidget);
+    expect(find.text('已删除'), findsOneWidget);
+  });
+
+  testWidgets('资金转移的收支可以切换成支出，并拆回普通流水', (tester) async {
+    final session = await sessionWith(transferOps());
+    await pumpHome(tester, session);
+
+    await scrollHomeTo(tester, find.text('招商银行储蓄卡 → 零钱'));
+    await tester.tap(find.text('招商银行储蓄卡 → 零钱'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('txn-edit-toggle')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('txn-edit-flow')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('支出'));
+    await tester.pumpAndSettle();
+
+    final out = session.view.txns.firstWhere(
+      (txn) => txn.id == 'transfer:t1:out',
+    );
+    expect(out.flow, FlowKind.expense);
+    // 这一侧已不再是资金转移，视角页签收起，标题回到普通流水详情。
+    expect(find.text('流水详情'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('transfer-tab-acct:招商银行储蓄卡')),
+      findsNothing,
+    );
+    expect(find.text('已改为支出'), findsOneWidget);
   });
 
   testWidgets('账户页保留记一笔并提供独立添加账户入口', (tester) async {

@@ -22,7 +22,9 @@ Txn txn({
   required int amountCents,
   required FlowKind flow,
   required PaymentLayer layer,
+  String? accountId,
   Direction direction = Direction.outflow,
+  FlowKind? statFlow,
   String? externalId,
   String? channel,
   Set<TxnSource> sources = const {TxnSource.csv},
@@ -31,7 +33,7 @@ Txn txn({
   int rowIndex = 0,
 }) => Txn(
   id: id,
-  accountId: account.id,
+  accountId: accountId ?? account.id,
   occurredAt: occurredAt ?? DateTime(2026, 11, 9, 12),
   amountCents: amountCents,
   direction: direction,
@@ -47,6 +49,7 @@ Txn txn({
   platforms: platforms,
   layer: layer,
   channel: channel,
+  statFlow: statFlow,
 );
 
 const bankAccount = Account(
@@ -74,11 +77,32 @@ LedgerView viewWith(
   paths: [?path],
 );
 
+TxnDetailActions noopActions({
+  Future<void> Function(FlowKind flow)? setFlow,
+  Future<void> Function()? delete,
+}) => (
+  setFlow: setFlow ?? (_) async {},
+  setTransfer: ({
+    String? fromAccountId,
+    String? toAccountId,
+    required bool needsRepay,
+  }) async {},
+  setAccount: (_) async {},
+  setCounterparty: (_) async {},
+  setDetails: ({String? title, int? amountCents, String? description}) async {},
+  delete: delete ?? () async {},
+  onChanged: null,
+);
+
 Future<void> pumpSheet(
   WidgetTester tester, {
   required Txn txn,
   required LedgerView view,
   TxnDetailActions? actions,
+  TxnDetailActions Function(Txn txn)? actionsFor,
+  TransferGroup? transferGroup,
+  List<Txn> transferMembers = const [],
+  void Function(Txn txn)? onOpenTxn,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
@@ -90,7 +114,11 @@ Future<void> pumpSheet(
                 context,
                 txn: txn,
                 view: view,
+                transferGroup: transferGroup,
+                transferMembers: transferMembers,
                 actions: actions,
+                actionsFor: actionsFor,
+                onOpenTxn: onOpenTxn,
               ),
               child: const Text('打开详情'),
             ),
@@ -217,8 +245,11 @@ void main() {
         }) async {},
         setAccount: (value) async => accountId = value,
         setCounterparty: (value) async => counterparty = value,
-        setDetails:
-            ({String? title, int? amountCents, String? description}) async {},
+        setDetails: ({
+          String? title,
+          int? amountCents,
+          String? description,
+        }) async {},
         delete: () async {},
         onChanged: null,
       ),
@@ -289,8 +320,11 @@ void main() {
             },
         setAccount: (_) async {},
         setCounterparty: (_) async {},
-        setDetails:
-            ({String? title, int? amountCents, String? description}) async {},
+        setDetails: ({
+          String? title,
+          int? amountCents,
+          String? description,
+        }) async {},
         delete: () async {},
         onChanged: null,
       ),
@@ -341,8 +375,11 @@ void main() {
         }) async {},
         setAccount: (_) async {},
         setCounterparty: (value) async => counterparty = value,
-        setDetails:
-            ({String? title, int? amountCents, String? description}) async {},
+        setDetails: ({
+          String? title,
+          int? amountCents,
+          String? description,
+        }) async {},
         delete: () async {},
         onChanged: null,
       ),
@@ -379,12 +416,11 @@ void main() {
       view: viewWith([leg]),
       actions: (
         setFlow: (_) async {},
-        setTransfer:
-            ({
-              String? fromAccountId,
-              String? toAccountId,
-              required bool needsRepay,
-            }) async {},
+        setTransfer: ({
+          String? fromAccountId,
+          String? toAccountId,
+          required bool needsRepay,
+        }) async {},
         setAccount: (_) async {},
         setCounterparty: (_) async {},
         setDetails:
@@ -452,8 +488,11 @@ void main() {
         }) async {},
         setAccount: (_) async {},
         setCounterparty: (_) async {},
-        setDetails:
-            ({String? title, int? amountCents, String? description}) async {},
+        setDetails: ({
+          String? title,
+          int? amountCents,
+          String? description,
+        }) async {},
         delete: () async => deleted = true,
         onChanged: null,
       ),
@@ -472,5 +511,183 @@ void main() {
 
     expect(deleted, isTrue);
     expect(find.text('流水详情'), findsNothing);
+  });
+
+  testWidgets('资金转移详情用标题切换账户视角', (tester) async {
+    final out = txn(
+      id: 'out',
+      accountId: bankAccount.id,
+      counterparty: '微信零钱',
+      description: '资金转移',
+      amountCents: 50000,
+      flow: FlowKind.transfer,
+      statFlow: FlowKind.expense,
+      layer: PaymentLayer.leg,
+      sources: const {TxnSource.manual},
+      platforms: const {TxnPlatform.manual},
+      occurredAt: DateTime(2026, 11, 9, 9, 4),
+    );
+    final incoming = txn(
+      id: 'in',
+      counterparty: '招商银行',
+      description: '资金转移',
+      amountCents: 50000,
+      flow: FlowKind.transfer,
+      statFlow: FlowKind.income,
+      direction: Direction.inflow,
+      layer: PaymentLayer.leg,
+      sources: const {TxnSource.manual},
+      platforms: const {TxnPlatform.manual},
+      occurredAt: DateTime(2026, 11, 9, 9, 4),
+    );
+    const group = TransferGroup(
+      id: 'g',
+      txnIds: ['out', 'in'],
+      confidence: 1,
+      fromAccountId: 'acct:银行卡',
+      toAccountId: 'acct:零钱',
+    );
+
+    await pumpSheet(
+      tester,
+      txn: out,
+      view: viewWith([out, incoming], accounts: const [account, bankAccount]),
+      actionsFor: (_) => noopActions(),
+      transferGroup: group,
+      transferMembers: [out, incoming],
+    );
+
+    expect(find.text('资金转移详情'), findsOneWidget);
+    // 标题是账户 A → 账户 B 的页签，正文里不再重复双方列表。
+    expect(find.byKey(const ValueKey('transfer-tab-acct:银行卡')), findsOneWidget);
+    expect(find.byKey(const ValueKey('transfer-tab-acct:零钱')), findsOneWidget);
+    expect(find.text('资金转移双方'), findsNothing);
+    expect(find.text('-¥ 500.00'), findsOneWidget);
+    expect(find.text('+¥ 500.00'), findsNothing);
+    expect(find.text('资金转移（支出）'), findsOneWidget);
+    expect(find.byKey(const ValueKey('txn-edit-toggle')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('transfer-tab-acct:零钱')));
+    await tester.pumpAndSettle();
+
+    // 仍在同一张详情里，金额与收支换成了转入侧视角。
+    expect(find.text('资金转移详情'), findsOneWidget);
+    expect(find.text('+¥ 500.00'), findsOneWidget);
+    expect(find.text('-¥ 500.00'), findsNothing);
+    expect(find.text('资金转移（收入）'), findsOneWidget);
+  });
+
+  testWidgets('资金转移改成支出后收起双方区块', (tester) async {
+    final out = txn(
+      id: 'out',
+      accountId: bankAccount.id,
+      counterparty: '微信零钱',
+      description: '资金转移',
+      amountCents: 50000,
+      flow: FlowKind.transfer,
+      statFlow: FlowKind.expense,
+      layer: PaymentLayer.leg,
+      sources: const {TxnSource.manual},
+      platforms: const {TxnPlatform.manual},
+    );
+    final incoming = txn(
+      id: 'in',
+      counterparty: '招商银行',
+      description: '资金转移',
+      amountCents: 50000,
+      flow: FlowKind.transfer,
+      statFlow: FlowKind.income,
+      direction: Direction.inflow,
+      layer: PaymentLayer.leg,
+      sources: const {TxnSource.manual},
+      platforms: const {TxnPlatform.manual},
+    );
+    const group = TransferGroup(
+      id: 'g',
+      txnIds: ['out', 'in'],
+      confidence: 1,
+      fromAccountId: 'acct:银行卡',
+      toAccountId: 'acct:零钱',
+    );
+    FlowKind? changed;
+
+    await pumpSheet(
+      tester,
+      txn: out,
+      view: viewWith([out, incoming], accounts: const [account, bankAccount]),
+      actions: noopActions(setFlow: (flow) async => changed = flow),
+      transferGroup: group,
+      transferMembers: [out, incoming],
+    );
+
+    await tester.tap(find.byKey(const ValueKey('txn-edit-toggle')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('txn-edit-flow')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('支出'));
+    await tester.pumpAndSettle();
+
+    expect(changed, FlowKind.expense);
+    expect(find.text('流水详情'), findsOneWidget);
+    expect(find.byKey(const ValueKey('transfer-tab-acct:银行卡')), findsNothing);
+    expect(find.text('已改为支出'), findsOneWidget);
+  });
+
+  testWidgets('转账详情的删除入口提示两侧一起移除', (tester) async {
+    final out = txn(
+      id: 'out',
+      accountId: bankAccount.id,
+      counterparty: '微信零钱',
+      description: '资金转移',
+      amountCents: 50000,
+      flow: FlowKind.transfer,
+      statFlow: FlowKind.expense,
+      layer: PaymentLayer.leg,
+      sources: const {TxnSource.manual},
+      platforms: const {TxnPlatform.manual},
+    );
+    final incoming = txn(
+      id: 'in',
+      counterparty: '招商银行',
+      description: '资金转移',
+      amountCents: 50000,
+      flow: FlowKind.transfer,
+      statFlow: FlowKind.income,
+      direction: Direction.inflow,
+      layer: PaymentLayer.leg,
+      sources: const {TxnSource.manual},
+      platforms: const {TxnPlatform.manual},
+    );
+    const group = TransferGroup(
+      id: 'g',
+      txnIds: ['out', 'in'],
+      confidence: 1,
+      fromAccountId: 'acct:银行卡',
+      toAccountId: 'acct:零钱',
+    );
+    var deleted = false;
+
+    await pumpSheet(
+      tester,
+      txn: out,
+      view: viewWith([out, incoming], accounts: const [account, bankAccount]),
+      actions: noopActions(delete: () async => deleted = true),
+      transferGroup: group,
+      transferMembers: [out, incoming],
+    );
+
+    // 删除按钮固定在底部，不随内容滚走。
+    final deleteButton = find.byKey(const ValueKey('txn-delete'));
+    await tester.tap(deleteButton);
+    await tester.pumpAndSettle();
+
+    expect(find.text('删除这笔资金转移？'), findsOneWidget);
+    expect(find.text('转出与转入两侧会一起删除，原账单不受影响。'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(FilledButton, '删除'));
+    await tester.pumpAndSettle();
+
+    expect(deleted, isTrue);
+    expect(find.text('资金转移详情'), findsNothing);
   });
 }

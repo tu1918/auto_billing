@@ -76,42 +76,77 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
 
   Future<void> _openTxnDetail(Txn txn) async {
     final edit = EditTxnUseCase(session: widget.session);
-    final delete = DeleteTxnUseCase(session: widget.session);
+    final view = widget.session.view;
+    final txnsById = {for (final item in view.txns) item.id: item};
+    final group = view.groups
+        .where(
+          (item) =>
+              item.txnIds.contains(txn.id) &&
+              item.txnIds.every(
+                (id) => txnsById[id]?.flow == FlowKind.transfer,
+              ),
+        )
+        .firstOrNull;
+    final members = group == null
+        ? const <Txn>[]
+        : [for (final id in group.txnIds) ?txnsById[id]];
+
     await showTxnDetailSheet(
       context,
       txn: txn,
-      view: widget.session.view,
-      actions: (
-        setFlow: (flow) => edit(txnId: txn.id, flow: flow),
+      view: view,
+      transferGroup: group,
+      transferMembers: members,
+      actionsFor: (target) => (
+        setFlow: (flow) => edit(txnId: target.id, flow: flow),
         setTransfer:
             ({
               String? fromAccountId,
               String? toAccountId,
               required bool needsRepay,
             }) => edit(
-              txnId: txn.id,
+              txnId: target.id,
               flow: FlowKind.transfer,
               transferFromAccountId: fromAccountId,
               transferToAccountId: toAccountId,
               transferNeedsRepay: needsRepay,
             ),
-        setAccount: (accountId) => edit(txnId: txn.id, accountId: accountId),
+        setAccount: (accountId) => edit(txnId: target.id, accountId: accountId),
         setCounterparty: (counterparty) =>
-            edit(txnId: txn.id, counterparty: counterparty),
+            edit(txnId: target.id, counterparty: counterparty),
         setDetails: ({String? title, int? amountCents, String? description}) =>
             edit(
-              txnId: txn.id,
+              txnId: target.id,
               title: title,
               amountCents: amountCents,
               description: description,
             ),
-        delete: () => delete(txn.id),
+        delete: () => _deleteTxnOrTransfer(target),
         onChanged: () {
           if (mounted) setState(() {});
         },
       ),
     );
     if (mounted) setState(() {});
+  }
+
+  /// 删除资金转移时两侧一起移除；已经拆开的流水只删自己。
+  Future<void> _deleteTxnOrTransfer(Txn txn) async {
+    final view = widget.session.view;
+    final txnsById = {for (final item in view.txns) item.id: item};
+    final group = view.groups
+        .where(
+          (item) =>
+              item.txnIds.contains(txn.id) &&
+              item.txnIds.every(
+                (id) => txnsById[id]?.flow == FlowKind.transfer,
+              ),
+        )
+        .firstOrNull;
+    final delete = DeleteTxnUseCase(session: widget.session);
+    for (final id in (group?.txnIds ?? [txn.id]).toSet()) {
+      await delete(id);
+    }
   }
 
   @override

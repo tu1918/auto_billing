@@ -17,7 +17,6 @@ final class TxnsView extends StatefulWidget {
     this.header,
     this.footer,
     this.onTxnTap,
-    this.onTransferTap,
     this.onSetFlow,
     this.onMergeTap,
     this.onMergeWith,
@@ -39,9 +38,6 @@ final class TxnsView extends StatefulWidget {
 
   /// 点一行流水时交给调用方查看详情；为空时行不可点。
   final void Function(Txn txn)? onTxnTap;
-
-  /// 点一笔已配对的资金转移时，把整组交给调用方查看双方；为空时行不可点。
-  final void Function(TransferGroup group, List<Txn> members)? onTransferTap;
 
   /// 行内「修改状态」菜单选中后回调；为空时不显示菜单。
   final void Function(Txn txn, FlowKind flow)? onSetFlow;
@@ -207,6 +203,12 @@ class _TxnsViewState extends State<TxnsView> {
     /// 避免把「疑似同一笔」「路径待确认」藏起来。
     final rawGroupByTxn = <String, TransferGroup>{};
     for (final group in widget.view.groups) {
+      // 用户把某一侧的收支改掉后，这组已经不是资金转移，
+      // 拆回独立流水显示，避免另一侧还挂着「资金转移」。
+      final stillTransfer = group.txnIds.every(
+        (id) => txnsById[id]?.flow == FlowKind.transfer,
+      );
+      if (!stillTransfer) continue;
       for (final id in group.txnIds) {
         rawGroupByTxn[id] = group;
       }
@@ -307,7 +309,6 @@ class _TxnsViewState extends State<TxnsView> {
                     transferGroups: transferGroups,
                     refundPairs: refundPairs,
                     onTxnTap: widget.onTxnTap,
-                    onTransferTap: widget.onTransferTap,
                     onMergeTap: widget.onMergeTap,
                     onPathTap: widget.onPathTap,
                     onSetFlow: widget.onSetFlow,

@@ -315,7 +315,6 @@ Future<void> pumpTxns(
   WidgetTester tester,
   LedgerView view, {
   void Function(Txn txn)? onTxnTap,
-  void Function(TransferGroup group, List<Txn> members)? onTransferTap,
   void Function(Txn txn, FlowKind flow)? onSetFlow,
   void Function(List<Txn> candidates)? onMergeTap,
   void Function(Txn txn)? onMergeWith,
@@ -330,7 +329,6 @@ Future<void> pumpTxns(
           view: view,
           now: now,
           onTxnTap: onTxnTap,
-          onTransferTap: onTransferTap,
           onSetFlow: onSetFlow,
           onMergeTap: onMergeTap,
           onMergeWith: onMergeWith,
@@ -784,25 +782,48 @@ void main() {
     expect(find.text('转入'), findsNothing);
   });
 
-  testWidgets('点转账组打开详情，不在列表里展开第二条流水', (tester) async {
-    TransferGroup? pickedGroup;
-    List<Txn>? pickedMembers;
+  testWidgets('点转账组打开转出侧详情，不在列表里展开第二条流水', (tester) async {
+    Txn? picked;
     await pumpTxns(
       tester,
       transferGroupView(),
-      onTransferTap: (group, members) {
-        pickedGroup = group;
-        pickedMembers = members;
-      },
+      onTxnTap: (txn) => picked = txn,
     );
 
     await tester.tap(find.text('零钱 → 支付宝余额'));
     await tester.pumpAndSettle();
 
-    expect(pickedGroup, isNotNull);
-    expect(pickedMembers, hasLength(2));
+    expect(picked, isNotNull);
+    // 详情拿转出侧作锚点，双方由详情自己补齐。
+    expect(picked!.accountId, 'acct:零钱');
+    expect(picked!.direction, Direction.outflow);
     expect(find.textContaining('转出到余额'), findsNothing);
     expect(find.textContaining('转入'), findsNothing);
+  });
+
+  testWidgets('转账行也有三点菜单，修改状态作用于转出侧', (tester) async {
+    Txn? picked;
+    FlowKind? pickedFlow;
+    await pumpTxns(
+      tester,
+      transferGroupView(),
+      onSetFlow: (txn, flow) {
+        picked = txn;
+        pickedFlow = flow;
+      },
+    );
+
+    expect(find.byTooltip('更多操作'), findsOneWidget);
+    await tester.tap(find.byTooltip('更多操作'));
+    await tester.pumpAndSettle();
+    expect(find.text('修改状态'), findsOneWidget);
+
+    await tester.tap(find.text('支出'));
+    await tester.pumpAndSettle();
+
+    expect(picked!.accountId, 'acct:零钱');
+    expect(picked!.direction, Direction.outflow);
+    expect(pickedFlow, FlowKind.expense);
   });
 
   testWidgets('资金转移在列表里只显示一笔金额，不计当日收支', (tester) async {
@@ -839,17 +860,13 @@ void main() {
     expect(find.text('-¥ 50.00'), findsOneWidget);
   });
 
-  testWidgets('过路转账折叠成一组，详情能拿到四条腿', (tester) async {
+  testWidgets('过路转账折叠成一组，点开的是转出侧', (tester) async {
     final view = chainedTransferView();
     expect(view.groups, hasLength(1));
     expect(view.groups.single.txnIds, hasLength(4));
 
-    List<Txn>? pickedMembers;
-    await pumpTxns(
-      tester,
-      view,
-      onTransferTap: (group, members) => pickedMembers = members,
-    );
+    Txn? picked;
+    await pumpTxns(tester, view, onTxnTap: (txn) => picked = txn);
 
     expect(find.text('支付宝小荷包(生活费) → 支付宝小荷包(小猫基金)'), findsOneWidget);
     expect(find.text('1 笔 · 全部平台 · 全部时间'), findsOneWidget);
@@ -857,7 +874,9 @@ void main() {
     await tester.tap(find.text('支付宝小荷包(生活费) → 支付宝小荷包(小猫基金)'));
     await tester.pumpAndSettle();
 
-    expect(pickedMembers, hasLength(4));
+    expect(picked, isNotNull);
+    expect(picked!.accountId, 'acct:支付宝小荷包(生活费)');
+    expect(picked!.direction, Direction.outflow);
     // 中间腿作为路径证据只在详情里显示，不再铺进列表。
     expect(find.textContaining('支付宝小荷包-转出'), findsNothing);
     expect(find.textContaining('支付宝小荷包-转入'), findsNothing);

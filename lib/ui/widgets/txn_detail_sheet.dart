@@ -10,6 +10,8 @@ import 'transfer_mark_dialog.dart';
 import 'txn_day_section.dart';
 
 /// 详情弹层里的写操作。调用方已经绑定好当前流水。
+typedef _TransferPerspective = ({String accountId, String name, Txn txn});
+
 typedef TxnDetailActions = ({
   Future<void> Function(FlowKind flow) setFlow,
   Future<void> Function({
@@ -20,11 +22,7 @@ typedef TxnDetailActions = ({
   setTransfer,
   Future<void> Function(String accountId) setAccount,
   Future<void> Function(String counterparty) setCounterparty,
-  Future<void> Function({
-    String? title,
-    int? amountCents,
-    String? description,
-  })
+  Future<void> Function({String? title, int? amountCents, String? description})
   setDetails,
   Future<void> Function() delete,
   void Function()? onChanged,
@@ -36,7 +34,10 @@ Future<void> showTxnDetailSheet(
   BuildContext context, {
   required Txn txn,
   required LedgerView view,
+  TransferGroup? transferGroup,
+  List<Txn> transferMembers = const [],
   TxnDetailActions? actions,
+  TxnDetailActions Function(Txn txn)? actionsFor,
   void Function(Txn txn)? onOpenTxn,
 }) {
   return showModalBottomSheet<void>(
@@ -46,7 +47,10 @@ Future<void> showTxnDetailSheet(
     builder: (context) => _TxnDetailSheet(
       txn: txn,
       view: view,
+      transferGroup: transferGroup,
+      transferMembers: transferMembers,
       actions: actions,
+      actionsFor: actionsFor,
       onOpenTxn: onOpenTxn,
     ),
   );
@@ -56,13 +60,23 @@ class _TxnDetailSheet extends StatefulWidget {
   const _TxnDetailSheet({
     required this.txn,
     required this.view,
+    this.transferGroup,
+    this.transferMembers = const [],
     this.actions,
+    this.actionsFor,
     this.onOpenTxn,
   });
 
   final Txn txn;
   final LedgerView view;
+
+  /// 这笔流水属于一笔已配对的资金转移时，把整组一起展示。
+  final TransferGroup? transferGroup;
+  final List<Txn> transferMembers;
   final TxnDetailActions? actions;
+
+  /// 按当前视角流水绑定写操作；切换转账的另一侧后仍然改这一侧。
+  final TxnDetailActions Function(Txn txn)? actionsFor;
   final void Function(Txn txn)? onOpenTxn;
 
   @override
@@ -73,6 +87,10 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
   late Txn _txn = widget.txn;
   bool _busy = false;
   bool _editing = false;
+
+  /// 用户把这一侧的收支从「资金转移」改成支出 / 收入 / 不计入后，
+  /// 这条流水已经不属于原来的转账组，双方区块也随之收起。
+  bool _leftTransfer = false;
   late final TextEditingController _titleController = TextEditingController(
     text: _txn.displayTitle,
   );
@@ -144,7 +162,19 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
   /// 先用它回填，避免看起来像没保存。
   TransferMarkInput? _lastTransfer;
 
-  TxnDetailActions? get _actions => widget.actions;
+  TxnDetailActions? get _actions =>
+      widget.actionsFor?.call(_txn) ?? widget.actions;
+
+  /// 资金转移的标题就是视角切换：点另一个账户，整张详情切到那一侧。
+  void _selectPerspective(Txn txn) {
+    if (txn.id == _txn.id || _busy) return;
+    setState(() {
+      _txn = txn;
+      _editing = false;
+      _leftTransfer = false;
+      _lastTransfer = null;
+    });
+  }
 
   void _message(String text) {
     ScaffoldMessenger.of(context)
@@ -160,6 +190,9 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
       await actions.setFlow(flow);
       if (!mounted) return;
       setState(() {
+        _leftTransfer =
+            _leftTransfer ||
+            (_txn.flow == FlowKind.transfer && flow != FlowKind.transfer);
         _txn = _txn.copyWith(
           flow: flow,
           direction: switch (flow) {
@@ -387,13 +420,16 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
   Future<void> _delete() async {
     final actions = _actions;
     if (actions == null || _busy) return;
+    final isTransfer = widget.transferMembers.length > 1 && !_leftTransfer;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('删除这笔流水？'),
+        title: Text(isTransfer ? '删除这笔资金转移？' : '删除这笔流水？'),
         content: Text(
-          '${_titleOf(_txn)} · ${txnAmountText(_txn)}\n'
-          '删除后不可恢复，原账单不受影响。',
+          isTransfer
+              ? '转出与转入两侧会一起删除，原账单不受影响。'
+              : '${_titleOf(_txn)} · ${txnAmountText(_txn)}\n'
+                    '删除后不可恢复，原账单不受影响。',
         ),
         actions: [
           TextButton(
@@ -456,240 +492,298 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
     final sourceLabel = fullSourcesLabel(_txn.sources);
     final externalId = _txn.externalId?.trim() ?? '';
     final hasChannel = _txn.channel?.trim().isNotEmpty ?? false;
+    final isTransfer = widget.transferMembers.length > 1 && !_leftTransfer;
+    final transferMembers = widget.transferGroup == null
+        ? widget.transferMembers
+        : orderTransferMembers(widget.transferGroup!, widget.transferMembers);
+    final perspectives = <_TransferPerspective>[];
+    if (isTransfer) {
+      final seen = <String>{};
+      for (final member in transferMembers) {
+        if (!seen.add(member.accountId)) continue;
+        final name =
+            widget.view.accounts
+                .where((item) => item.id == member.accountId)
+                .firstOrNull
+                ?.displayName ??
+            member.accountId.replaceFirst('acct:', '');
+        perspectives.add((
+          accountId: member.accountId,
+          name: name,
+          txn: member,
+        ));
+      }
+    }
 
     return SafeArea(
       child: ConstrainedBox(
         constraints: BoxConstraints(
           maxHeight: MediaQuery.sizeOf(context).height * 0.85,
         ),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('流水详情', style: theme.textTheme.labelLarge),
-                  const Spacer(),
-                  if (_txn.status != TxnStatus.ok)
-                    _StatusPill(
-                      label: _statusLabel(_txn.status),
-                      color: _txn.status == TxnStatus.pending
-                          ? colors.tertiary
-                          : colors.error,
-                    ),
-                  if (_actions != null) ...[
-                    const SizedBox(width: 4),
-                    TextButton(
-                      key: const ValueKey('txn-edit-toggle'),
-                      onPressed: _busy
-                          ? null
-                          : _editing
-                          ? _saveEdits
-                          : _startEditing,
-                      child: Text(_editing ? '完成' : '编辑'),
-                    ),
+                  Row(
+                    children: [
+                      Text(
+                        isTransfer ? '资金转移详情' : '流水详情',
+                        style: theme.textTheme.labelLarge,
+                      ),
+                      const Spacer(),
+                      if (_txn.status != TxnStatus.ok)
+                        _StatusPill(
+                          label: _statusLabel(_txn.status),
+                          color: _txn.status == TxnStatus.pending
+                              ? colors.tertiary
+                              : colors.error,
+                        ),
+                      if (_actions != null) ...[
+                        const SizedBox(width: 4),
+                        TextButton(
+                          key: const ValueKey('txn-edit-toggle'),
+                          onPressed: _busy
+                              ? null
+                              : _editing
+                              ? _saveEdits
+                              : _startEditing,
+                          child: Text(_editing ? '完成' : '编辑'),
+                        ),
+                      ],
+                    ],
+                  ),
+                  if (_busy) ...[
+                    const SizedBox(height: 8),
+                    const LinearProgressIndicator(),
                   ],
                 ],
               ),
-              if (_busy) ...[
-                const SizedBox(height: 8),
-                const LinearProgressIndicator(),
-              ],
-              const SizedBox(height: 12),
-              if (platforms.isNotEmpty)
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  children: [
-                    for (final platform in platforms)
-                      _PlatformPill(
-                        label: txnPlatformLabel(platform),
-                        color: txnPlatformColor(platform, colors),
-                      ),
-                  ],
-                ),
-              const SizedBox(height: 8),
-              if (_editing)
-                TextField(
-                  key: const ValueKey('txn-edit-title'),
-                  controller: _titleController,
-                  style: theme.textTheme.titleLarge,
-                  textInputAction: TextInputAction.next,
-                  decoration: const InputDecoration(
-                    labelText: '标题',
-                    hintText: '这笔流水的标题',
-                  ),
-                )
-              else
-                Text(_titleOf(_txn), style: theme.textTheme.titleLarge),
-              const SizedBox(height: 8),
-              if (_editing)
-                TextField(
-                  key: const ValueKey('txn-edit-amount'),
-                  controller: _amountController,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  style: ledgerMoneyStyle(
-                    context,
-                    size: 34,
-                    color: txnAmountColor(_txn, colors),
-                  ),
-                  decoration: const InputDecoration(
-                    labelText: '金额（元）',
-                    hintText: '例如 12.50',
-                    prefixText: '¥ ',
-                  ),
-                )
-              else
-                Text(
-                  txnAmountText(_txn),
-                  style: ledgerMoneyStyle(
-                    context,
-                    size: 34,
-                    color: txnAmountColor(_txn, colors),
-                  ),
-                ),
-              const SizedBox(height: 4),
-              Text(
-                _dateTimeText(_txn.occurredAt),
-                style: theme.textTheme.bodySmall,
-              ),
-              if (_txn.isAccountUnread) ...[
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Icon(Icons.info_outline, size: 14, color: colors.tertiary),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        '账户未识别，暂按默认账户显示',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colors.tertiary,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-              const Divider(height: 32),
-              IgnorePointer(
-                ignoring: _busy,
+            ),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
                 child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _EditableDetailRow(
-                      label: '账户',
-                      value: accountName,
-                      onTap: _editing ? _pickAccount : null,
-                      editKey: const ValueKey('txn-edit-account'),
-                    ),
-                    _EditableDetailRow(
-                      label: '收支',
-                      value: _txnFlowLabel(_txn),
-                      onTap: _editing ? _pickFlow : null,
-                      editKey: const ValueKey('txn-edit-flow'),
-                    ),
-                    if (_editing || _txn.counterparty.trim().isNotEmpty)
-                      _EditableDetailRow(
-                        label: '对方',
-                        value: _txn.counterparty.trim().isEmpty
-                            ? '添加对方'
-                            : _txn.counterparty,
-                        onTap: _editing ? _editCounterparty : null,
-                        editKey: const ValueKey('txn-edit-counterparty'),
+                    if (platforms.isNotEmpty)
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          for (final platform in platforms)
+                            _PlatformPill(
+                              label: txnPlatformLabel(platform),
+                              color: txnPlatformColor(platform, colors),
+                            ),
+                        ],
                       ),
+                    const SizedBox(height: 8),
                     if (_editing)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 6),
-                        child: TextField(
-                          key: const ValueKey('txn-edit-description'),
-                          controller: _descriptionController,
-                          minLines: 1,
-                          maxLines: 3,
-                          decoration: const InputDecoration(
-                            labelText: '说明',
-                            hintText: '可选',
-                          ),
+                      TextField(
+                        key: const ValueKey('txn-edit-title'),
+                        controller: _titleController,
+                        style: theme.textTheme.titleLarge,
+                        textInputAction: TextInputAction.next,
+                        decoration: const InputDecoration(
+                          labelText: '标题',
+                          hintText: '这笔流水的标题',
                         ),
                       )
-                    else if (_txn.description.trim().isNotEmpty)
-                      _DetailRow(label: '说明', value: _txn.description),
+                    else if (perspectives.isNotEmpty)
+                      _TransferTitleTabs(
+                        perspectives: perspectives,
+                        currentAccountId: _txn.accountId,
+                        enabled: !_busy,
+                        onSelect: _selectPerspective,
+                      )
+                    else
+                      Text(_titleOf(_txn), style: theme.textTheme.titleLarge),
+                    const SizedBox(height: 8),
+                    if (_editing)
+                      TextField(
+                        key: const ValueKey('txn-edit-amount'),
+                        controller: _amountController,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        style: ledgerMoneyStyle(
+                          context,
+                          size: 34,
+                          color: txnAmountColor(_txn, colors),
+                        ),
+                        decoration: const InputDecoration(
+                          labelText: '金额（元）',
+                          hintText: '例如 12.50',
+                          prefixText: '¥ ',
+                        ),
+                      )
+                    else
+                      Text(
+                        txnAmountText(_txn),
+                        style: ledgerMoneyStyle(
+                          context,
+                          size: 34,
+                          color: txnAmountColor(_txn, colors),
+                        ),
+                      ),
+                    const SizedBox(height: 4),
+                    Text(
+                      _dateTimeText(_txn.occurredAt),
+                      style: theme.textTheme.bodySmall,
+                    ),
+                    if (_txn.isAccountUnread) ...[
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.info_outline,
+                            size: 14,
+                            color: colors.tertiary,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              '账户未识别，暂按默认账户显示',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colors.tertiary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                    const Divider(height: 32),
+                    IgnorePointer(
+                      ignoring: _busy,
+                      child: Column(
+                        children: [
+                          _EditableDetailRow(
+                            label: '账户',
+                            value: accountName,
+                            onTap: _editing ? _pickAccount : null,
+                            editKey: const ValueKey('txn-edit-account'),
+                          ),
+                          _EditableDetailRow(
+                            label: '收支',
+                            value: _txnFlowLabel(_txn),
+                            onTap: _editing ? _pickFlow : null,
+                            editKey: const ValueKey('txn-edit-flow'),
+                          ),
+                          if (_editing || _txn.counterparty.trim().isNotEmpty)
+                            _EditableDetailRow(
+                              label: '对方',
+                              value: _txn.counterparty.trim().isEmpty
+                                  ? '添加对方'
+                                  : _txn.counterparty,
+                              onTap: _editing ? _editCounterparty : null,
+                              editKey: const ValueKey('txn-edit-counterparty'),
+                            ),
+                          if (_editing)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 6),
+                              child: TextField(
+                                key: const ValueKey('txn-edit-description'),
+                                controller: _descriptionController,
+                                minLines: 1,
+                                maxLines: 3,
+                                decoration: const InputDecoration(
+                                  labelText: '说明',
+                                  hintText: '可选',
+                                ),
+                              ),
+                            )
+                          else if (_txn.description.trim().isNotEmpty)
+                            _DetailRow(label: '说明', value: _txn.description),
+                        ],
+                      ),
+                    ),
+                    if (linkedTxn != null)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('关联流水'),
+                        subtitle: Text(isOriginalLeg ? '退款到账' : '原支出'),
+                        trailing: widget.onOpenTxn == null
+                            ? null
+                            : const Text('查看'),
+                        onTap: widget.onOpenTxn == null
+                            ? null
+                            : () {
+                                final target = linkedTxn;
+                                Navigator.of(context).pop();
+                                widget.onOpenTxn!(target);
+                              },
+                      ),
+                    if (path != null && pathTxns.length > 1) ...[
+                      const Divider(height: 32),
+                      Text('同一次支付', style: theme.textTheme.titleSmall),
+                      const SizedBox(height: 4),
+                      Text(
+                        _pathStateLabel(path.state),
+                        style: theme.textTheme.bodySmall,
+                      ),
+                      const SizedBox(height: 8),
+                      for (final member in pathTxns)
+                        _RelatedTxnRow(
+                          txn: member.id == _txn.id ? _txn : member,
+                          account: widget.view.accounts
+                              .where((item) => item.id == member.accountId)
+                              .firstOrNull,
+                          isCurrent: member.id == _txn.id,
+                          onTap:
+                              widget.onOpenTxn == null || member.id == _txn.id
+                              ? null
+                              : () {
+                                  final open = widget.onOpenTxn;
+                                  Navigator.of(context).pop();
+                                  open!(member);
+                                },
+                        ),
+                    ],
+                    const Divider(height: 32),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                      child: Text('更多信息', style: theme.textTheme.bodyMedium),
+                    ),
+                    const SizedBox(height: 4),
+                    if (sourceLabel.isNotEmpty)
+                      _DetailRow(label: '来源', value: sourceLabel),
+                    if (externalId.isNotEmpty)
+                      _DetailRow(label: '单号', value: externalId),
+
+                    if (hasChannel)
+                      _DetailRow(
+                        label: '渠道',
+                        value: _channelLabel(_txn.channel),
+                      ),
+                    if (_txn.rowIndex > 0)
+                      _DetailRow(label: '账单行号', value: '第 ${_txn.rowIndex} 行'),
                   ],
                 ),
               ),
-              if (linkedTxn != null)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('关联流水'),
-                  subtitle: Text(isOriginalLeg ? '退款到账' : '原支出'),
-                  trailing: widget.onOpenTxn == null ? null : const Text('查看'),
-                  onTap: widget.onOpenTxn == null
-                      ? null
-                      : () {
-                          final target = linkedTxn;
-                          Navigator.of(context).pop();
-                          widget.onOpenTxn!(target);
-                        },
+            ),
+            if (_actions != null)
+              Container(
+                width: double.infinity,
+                decoration: BoxDecoration(
+                  border: Border(top: BorderSide(color: colors.outlineVariant)),
                 ),
-              if (path != null && pathTxns.length > 1) ...[
-                const Divider(height: 32),
-                Text('同一次支付', style: theme.textTheme.titleSmall),
-                const SizedBox(height: 4),
-                Text(
-                  _pathStateLabel(path.state),
-                  style: theme.textTheme.bodySmall,
-                ),
-                const SizedBox(height: 8),
-                for (final member in pathTxns)
-                  _RelatedTxnRow(
-                    txn: member.id == _txn.id ? _txn : member,
-                    account: widget.view.accounts
-                        .where((item) => item.id == member.accountId)
-                        .firstOrNull,
-                    isCurrent: member.id == _txn.id,
-                    onTap: widget.onOpenTxn == null || member.id == _txn.id
-                        ? null
-                        : () {
-                            final open = widget.onOpenTxn;
-                            Navigator.of(context).pop();
-                            open!(member);
-                          },
+                padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
+                child: OutlinedButton.icon(
+                  key: const ValueKey('txn-delete'),
+                  onPressed: _busy ? null : _delete,
+                  icon: const Icon(Icons.delete_outline),
+                  label: Text(isTransfer ? '删除这笔资金转移' : '删除这笔流水'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: colors.error,
                   ),
-              ],
-              const Divider(height: 32),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 2),
-                child: Text('更多信息', style: theme.textTheme.bodyMedium),
+                ),
               ),
-              const SizedBox(height: 4),
-              if (sourceLabel.isNotEmpty)
-                _DetailRow(label: '来源', value: sourceLabel),
-              if (externalId.isNotEmpty)
-                _DetailRow(label: '单号', value: externalId),
-              _DetailRow(label: '层级', value: _layerLabel(_txn.layer)),
-              if (hasChannel)
-                _DetailRow(label: '渠道', value: _channelLabel(_txn.channel)),
-              if (_txn.rowIndex > 0)
-                _DetailRow(label: '账单行号', value: '第 ${_txn.rowIndex} 行'),
-              if (_actions != null) ...[
-                const Divider(height: 40),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    key: const ValueKey('txn-delete'),
-                    onPressed: _busy ? null : _delete,
-                    icon: const Icon(Icons.delete_outline),
-                    label: const Text('删除这笔流水'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: colors.error,
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
+          ],
         ),
       ),
     );
@@ -901,6 +995,78 @@ class _CounterpartySheetState extends State<_CounterpartySheet> {
                 ],
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 资金转移的标题：账户 A → 账户 B 像两个页签，当前视角用主色和底线强调。
+class _TransferTitleTabs extends StatelessWidget {
+  const _TransferTitleTabs({
+    required this.perspectives,
+    required this.currentAccountId,
+    required this.enabled,
+    required this.onSelect,
+  });
+
+  final List<_TransferPerspective> perspectives;
+  final String currentAccountId;
+  final bool enabled;
+  final void Function(Txn txn) onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 6,
+      runSpacing: 4,
+      children: [
+        for (var i = 0; i < perspectives.length; i++) ...[
+          if (i > 0)
+            Icon(Icons.arrow_forward, size: 18, color: colors.onSurfaceVariant),
+          _tab(context, perspectives[i]),
+        ],
+      ],
+    );
+  }
+
+  Widget _tab(BuildContext context, _TransferPerspective perspective) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final active = perspective.accountId == currentAccountId;
+    return Semantics(
+      button: true,
+      selected: active,
+      child: InkWell(
+        key: ValueKey('transfer-tab-${perspective.accountId}'),
+        onTap: !enabled || active ? null : () => onSelect(perspective.txn),
+        borderRadius: BorderRadius.circular(4),
+        child: Container(
+          padding: const EdgeInsets.only(bottom: 2),
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(
+                color: active ? colors.primary : Colors.transparent,
+                width: 2,
+              ),
+            ),
+          ),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: MediaQuery.sizeOf(context).width * 0.4,
+            ),
+            child: Text(
+              perspective.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleLarge?.copyWith(
+                color: active ? colors.primary : colors.onSurfaceVariant,
+                fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+              ),
+            ),
           ),
         ),
       ),

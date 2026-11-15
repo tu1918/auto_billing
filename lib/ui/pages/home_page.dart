@@ -30,7 +30,6 @@ import '../widgets/manual_merge_sheet.dart';
 import '../widgets/merge_candidate_sheet.dart';
 import '../widgets/page_capture_alert_card.dart';
 import '../widgets/payment_path_sheet.dart';
-import '../widgets/transfer_detail_sheet.dart';
 import '../widgets/transfer_mark_dialog.dart';
 import '../widgets/txn_detail_sheet.dart';
 import '../widgets/txns_view.dart';
@@ -354,36 +353,55 @@ class _HomePageState extends State<HomePage>
     }
     if (!mounted) return;
 
+    final view = widget.session.view;
+    final txnsById = {for (final item in view.txns) item.id: item};
+    // 只有两侧都还是「资金转移」时才把整组带进详情。某一侧被改成
+    // 支出 / 收入后，这组已经拆开，按普通流水显示。
+    final group = view.groups
+        .where(
+          (item) =>
+              item.txnIds.contains(current.id) &&
+              item.txnIds.every(
+                (id) => txnsById[id]?.flow == FlowKind.transfer,
+              ),
+        )
+        .firstOrNull;
+    final members = group == null
+        ? const <Txn>[]
+        : [for (final id in group.txnIds) ?txnsById[id]];
+
     await showTxnDetailSheet(
       context,
       txn: current,
-      view: widget.session.view,
-      actions: (
-        setFlow: (flow) => widget.editTxn(txnId: txn.id, flow: flow),
+      view: view,
+      transferGroup: group,
+      transferMembers: members,
+      actionsFor: (target) => (
+        setFlow: (flow) => widget.editTxn(txnId: target.id, flow: flow),
         setTransfer:
             ({
               String? fromAccountId,
               String? toAccountId,
               required bool needsRepay,
             }) => widget.editTxn(
-              txnId: txn.id,
+              txnId: target.id,
               flow: FlowKind.transfer,
               transferFromAccountId: fromAccountId,
               transferToAccountId: toAccountId,
               transferNeedsRepay: needsRepay,
             ),
         setAccount: (accountId) =>
-            widget.editTxn(txnId: txn.id, accountId: accountId),
+            widget.editTxn(txnId: target.id, accountId: accountId),
         setCounterparty: (counterparty) =>
-            widget.editTxn(txnId: txn.id, counterparty: counterparty),
+            widget.editTxn(txnId: target.id, counterparty: counterparty),
         setDetails: ({String? title, int? amountCents, String? description}) =>
             widget.editTxn(
-              txnId: txn.id,
+              txnId: target.id,
               title: title,
               amountCents: amountCents,
               description: description,
             ),
-        delete: () => widget.deleteTxn(txn.id),
+        delete: () => _deleteTxnOrTransfer(target),
         onChanged: _refresh,
       ),
       onOpenTxn: _openTxnDetail,
@@ -391,26 +409,22 @@ class _HomePageState extends State<HomePage>
     if (mounted) _refresh();
   }
 
-  /// 一笔资金转移在列表里只有一行，双方都在详情里；删除时两侧一起移除。
-  Future<void> _openTransferDetail(
-    TransferGroup group,
-    List<Txn> members,
-  ) async {
-    await showTransferDetailSheet(
-      context,
-      group: group,
-      members: members,
-      view: widget.session.view,
-      actions: (
-        delete: () async {
-          for (final member in members) {
-            await widget.deleteTxn(member.id);
-          }
-        },
-        onChanged: _refresh,
-      ),
-    );
-    if (mounted) _refresh();
+  /// 删除资金转移时两侧一起移除；已经拆开的流水只删自己。
+  Future<void> _deleteTxnOrTransfer(Txn txn) async {
+    final view = widget.session.view;
+    final txnsById = {for (final item in view.txns) item.id: item};
+    final group = view.groups
+        .where(
+          (item) =>
+              item.txnIds.contains(txn.id) &&
+              item.txnIds.every(
+                (id) => txnsById[id]?.flow == FlowKind.transfer,
+              ),
+        )
+        .firstOrNull;
+    for (final id in (group?.txnIds ?? [txn.id]).toSet()) {
+      await widget.deleteTxn(id);
+    }
   }
 
   Future<void> _openWechatTransfers() async {
@@ -656,7 +670,6 @@ class _HomePageState extends State<HomePage>
             view: view,
             now: widget.session.now,
             onTxnTap: _openTxnDetail,
-            onTransferTap: _openTransferDetail,
             onSetFlow: _setFlow,
             onMergeTap: _resolveMerge,
             onMergeWith: _mergeWith,

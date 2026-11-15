@@ -48,7 +48,6 @@ class TxnDaySection extends StatefulWidget {
     this.transferGroups = const {},
     this.refundPairs = const {},
     this.onTxnTap,
-    this.onTransferTap,
     this.onMergeTap,
     this.onPathTap,
     this.onSetFlow,
@@ -79,10 +78,8 @@ class TxnDaySection extends StatefulWidget {
   final Map<String, List<String>> refundPairs;
 
   /// 点一行流水时交给调用方查看详情；为空时行不可点。
+  /// 资金转移行整行可点，交给调用方打开转出侧的详情（详情里显示双方）。
   final void Function(Txn txn)? onTxnTap;
-
-  /// 点一笔资金转移时把整组交给调用方查看详情；为空时行不可点。
-  final void Function(TransferGroup group, List<Txn> members)? onTransferTap;
 
   /// 点「疑似同一笔」时把整组候选交给调用方。
   final void Function(List<Txn> candidates)? onMergeTap;
@@ -166,7 +163,9 @@ class _TxnDaySectionState extends State<TxnDaySection> {
                               group: group,
                               members: members,
                               accountNames: widget.accountNames,
-                              onTransferTap: widget.onTransferTap,
+                              onTxnTap: widget.onTxnTap,
+                              onSetFlow: widget.onSetFlow,
+                              onMergeWith: widget.onMergeWith,
                             ),
                           TxnRefundEntry(:final original, :final refund) =>
                             _RefundGroupTile(
@@ -388,13 +387,17 @@ class _TransferGroupTile extends StatelessWidget {
     required this.group,
     required this.members,
     required this.accountNames,
-    this.onTransferTap,
+    this.onTxnTap,
+    this.onSetFlow,
+    this.onMergeWith,
   });
 
   final TransferGroup group;
   final List<Txn> members;
   final Map<String, String> accountNames;
-  final void Function(TransferGroup group, List<Txn> members)? onTransferTap;
+  final void Function(Txn txn)? onTxnTap;
+  final void Function(Txn txn, FlowKind flow)? onSetFlow;
+  final void Function(Txn txn)? onMergeWith;
 
   String _nameOf(Txn txn) =>
       accountNames[txn.accountId] ?? txn.accountId.replaceFirst('acct:', '');
@@ -420,6 +423,7 @@ class _TransferGroupTile extends StatelessWidget {
         (incoming == null ? null : _nameOf(incoming));
     final title = from != null && to != null ? '$from → $to' : '资金转移';
     final amount = (out ?? members.first).amountCents;
+    final anchor = orderTransferMembers(group, members).first;
 
     return Container(
       margin: const EdgeInsets.fromLTRB(16, 0, 8, 2),
@@ -428,9 +432,7 @@ class _TransferGroupTile extends StatelessWidget {
       ),
       child: ListTile(
         key: ObjectKey(group.id),
-        onTap: onTransferTap == null
-            ? null
-            : () => onTransferTap!(group, members),
+        onTap: onTxnTap == null ? null : () => onTxnTap!(anchor),
         dense: true,
         visualDensity: VisualDensity.compact,
         minVerticalPadding: 6,
@@ -473,8 +475,12 @@ class _TransferGroupTile extends StatelessWidget {
                 weight: FontWeight.w600,
               ),
             ),
-            const SizedBox(width: 2),
-            Icon(Icons.chevron_right, size: 18, color: colors.onSurfaceVariant),
+            if (onSetFlow != null || onMergeWith != null)
+              _TxnRowMenu(
+                txn: anchor,
+                onSetFlow: onSetFlow,
+                onMergeWith: onMergeWith,
+              ),
           ],
         ),
       ),
@@ -778,14 +784,29 @@ class _TxnTile extends StatelessWidget {
                         : TextDecoration.lineThrough,
                   ),
             ),
-            if (onSetFlow != null || onMergeWith != null) _rowMenu(txn),
+            if (onSetFlow != null || onMergeWith != null)
+              _TxnRowMenu(
+                txn: txn,
+                onSetFlow: onSetFlow,
+                onMergeWith: onMergeWith,
+              ),
           ],
         ),
       ),
     );
   }
+}
 
-  Widget _rowMenu(Txn txn) {
+/// 行尾的三点菜单。普通流水与资金转移行共用，资金转移以转出侧为操作对象。
+class _TxnRowMenu extends StatelessWidget {
+  const _TxnRowMenu({required this.txn, this.onSetFlow, this.onMergeWith});
+
+  final Txn txn;
+  final void Function(Txn txn, FlowKind flow)? onSetFlow;
+  final void Function(Txn txn)? onMergeWith;
+
+  @override
+  Widget build(BuildContext context) {
     final current = _manualFlowOf(txn);
     PopupMenuItem<_TxnRowAction> flowItem(FlowKind flow, _TxnRowAction action) {
       final selected = current == flow;
