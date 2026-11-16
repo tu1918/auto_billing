@@ -11,6 +11,7 @@ import '../theme/ledger_theme.dart';
 import 'account_visuals.dart';
 import 'add_account_dialog.dart';
 import 'ledger_money_text.dart';
+import 'ledger_glass_card.dart';
 
 enum _AccountAction { merge, ignore }
 
@@ -220,7 +221,7 @@ class _AccountsViewState extends State<AccountsView> {
     final hasMenu = accountCount >= 2 || !account.claimed;
     final theme = Theme.of(context);
 
-    return Card(
+    return LedgerGlassCard(
       margin: const EdgeInsets.only(bottom: 10),
       child: ListTile(
         onTap: () => _openDetail(account),
@@ -230,7 +231,7 @@ class _AccountsViewState extends State<AccountsView> {
           height: 42,
           decoration: BoxDecoration(
             color: theme.colorScheme.primaryContainer,
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: context.ledgerShapes.circular(14),
           ),
           child: Icon(
             accountIconOf(account.type),
@@ -300,7 +301,7 @@ class _AccountsViewState extends State<AccountsView> {
 
   Widget _ignoredTile(Account account) {
     final theme = Theme.of(context);
-    return Card(
+    return LedgerGlassCard(
       margin: const EdgeInsets.only(bottom: 10),
       child: ListTile(
         onTap: () => _openDetail(account),
@@ -310,7 +311,7 @@ class _AccountsViewState extends State<AccountsView> {
           height: 42,
           decoration: BoxDecoration(
             color: theme.colorScheme.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: context.ledgerShapes.circular(14),
           ),
           child: Icon(
             accountIconOf(account.type),
@@ -350,7 +351,7 @@ class _AccountOverview extends StatelessWidget {
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: colors.primaryContainer,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: context.ledgerShapes.cardRadius,
       ),
       child: Row(
         children: [
@@ -398,7 +399,7 @@ class _EmptyAccountsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
+    return LedgerGlassCard(
       child: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(
@@ -583,7 +584,7 @@ class _ErrorCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return Card(
+    return LedgerGlassCard(
       color: colors.errorContainer,
       child: Padding(
         padding: const EdgeInsets.all(12),

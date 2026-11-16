@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../theme/ledger_theme.dart';
+
 /// iOS 采集引导。iOS 没有通知/无障碍采集，用户必须手动建快捷指令；
 /// 这里把「能做什么、要配什么、怎么验证」讲清楚，所有步骤都可跳过。
 ///
@@ -117,7 +119,7 @@ class _IosOnboardingPageState extends State<IosOnboardingPage> {
               ),
               const SizedBox(height: 8),
               ClipRRect(
-                borderRadius: BorderRadius.circular(2),
+                borderRadius: context.ledgerShapes.circular(2),
                 child: LinearProgressIndicator(value: progress, minHeight: 4),
               ),
               const SizedBox(height: 24),

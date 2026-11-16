@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../application/usecases/bill_passwords.dart';
 import '../../domain/model/bill_password.dart';
+import '../theme/ledger_theme.dart';
+import '../widgets/ledger_glass_card.dart';
 
 /// 解压码管理：按应用分桶列出读到过的码，显示申请时间与是否用过，
 /// 支持手改、删除与手动补充。
@@ -132,7 +134,7 @@ class _PasswordBookPageState extends State<PasswordBookPage> {
                       ),
                     ),
                   ),
-                  Card(
+                  LedgerGlassCard(
                     margin: EdgeInsets.zero,
                     child: Column(
                       children: [
@@ -187,7 +189,7 @@ class _CodeTile extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
               decoration: BoxDecoration(
                 color: colors.secondaryContainer,
-                borderRadius: BorderRadius.circular(999),
+                borderRadius: context.ledgerShapes.circular(999),
               ),
               child: Text(
                 '已使用',

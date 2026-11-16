@@ -57,7 +57,37 @@
     "buttonRadius": 12,
     "cardRadius": 20,
     "dialogRadius": 24,
-    "sheetRadius": 28
+    "sheetRadius": 28,
+    "inputRadius": 12,
+    "tileRadius": 16,
+    "chipRadius": 12,
+    "navigationRadius": 28,
+    "snackbarRadius": 14,
+    "fabRadius": 28,
+    "panelRadius": 24,
+    "smallRadius": 6,
+    "scale": 1.0
+  },
+  "typography": {
+    "fontFamily": "Noto Sans SC",
+    "fontFamilyFallback": ["sans-serif"],
+    "titleWeight": 600,
+    "bodyWeight": 400,
+    "labelWeight": 600
+  },
+  "effects": {
+    "surfaceOpacity": 1.0,
+    "blurSigma": 0.0,
+    "shadowOpacity": 0.0,
+    "shadowBlur": 0.0,
+    "shadowOffsetY": 0.0
+  },
+  "brand": {
+    "wechat": "#07C160",
+    "alipay": "#1677FF",
+    "jd": "#E1251B",
+    "meituan": "#FFB300",
+    "douyin": "#161823"
   },
   "textScale": 1.0
 }
@@ -72,9 +102,28 @@
 | `version` | 1~100000 |
 | `author` / `license` | 可省略，最长 64 字符 |
 | `light` / `dark` | 至少提供一套；缺失的另一套回退内置调色板 |
-| 颜色 | 只接受 `#RRGGBB`，不接受 3 位、颜色名或 alpha |
+| 调色板颜色 | 只接受 `#RRGGBB`，不接受 3 位、颜色名或 alpha |
+| 调色板角色 | `seed` 必填；其余角色可选，覆盖 `ColorScheme` 同名字段 |
 | `shape.*Radius` | 0~48 |
+| `shape.scale` | 0.5~2.0，乘到所有圆角上 |
+| `typography.*Weight` | 100~900 的整百数 |
+| `typography.fontFamily` | 可省略，最长 64 字符 |
+| `typography.fontFamilyFallback` | 最多 4 项，每项 1~64 字符 |
+| `effects.surfaceOpacity` | 0.2~1.0 |
+| `effects.blurSigma` / `shadowBlur` | 0~40 |
+| `effects.shadowOpacity` | 0~1 |
+| `effects.shadowOffsetY` | -20~20 |
+| `brand.*` | 微信 / 支付宝 / 京东 / 美团 / 抖音的 `#RRGGBB` 覆盖，可省略 |
 | `textScale` | 0.85~1.3 |
+
+可选调色板角色：`primary`、`onPrimary`、`primaryContainer`、`onPrimaryContainer`、`secondary`、`onSecondary`、`secondaryContainer`、`onSecondaryContainer`、`tertiary`、`onTertiary`、`tertiaryContainer`、`onTertiaryContainer`、`error`、`onError`、`errorContainer`、`onErrorContainer`、`surface`、`onSurface`、`onSurfaceVariant`、`surfaceDim`、`surfaceBright`、`surfaceContainerLowest`、`surfaceContainerLow`、`surfaceContainer`、`surfaceContainerHigh`、`surfaceContainerHighest`、`outline`、`outlineVariant`、`inverseSurface`、`onInverseSurface`、`inversePrimary`、`shadow`、`scrim`。
+
+效果说明：
+
+- `surfaceOpacity` 让卡片、对话框、输入框、AppBar、bottom sheet 变成半透明。
+- `blurSigma > 0` 时，首页资产卡和底栏托盘使用 `BackdropFilter` 做毛玻璃；普通 `Card` 不强制加模糊，避免一次性替换所有卡片。
+- `shadowOpacity` / `shadowBlur` / `shadowOffsetY` 作用于毛玻璃表面；卡片同时使用 Material elevation 近似阴影。
+- 默认值都是“关闭”，因此不传 token 时外观与当前像素一致。
 
 默认外观（不选任何主题包）继续由 `buildLedgerTheme()` 的代码配色提供，保证与当前像素一致。主题包只做覆盖：以 `seed` 生成完整 `ColorScheme`，再用 `surface` / `onSurface` / `tertiary` / `error` 覆盖。
 

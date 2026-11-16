@@ -4,6 +4,7 @@ import '../../application/usecases/page_extensions.dart';
 import '../../ports/device_bridge.dart';
 import '../pages/page_extension_manage_page.dart';
 import '../theme/ledger_theme.dart';
+import 'ledger_glass_card.dart';
 
 /// 设置里的页面适配入口：默认收起到标题与份数，展开后列出规则名称，
 /// 右下角进入管理页。列表只显示规则名，不把内部 id 或文件名当作标题。
@@ -76,12 +77,12 @@ class _PageExtensionCardState extends State<PageExtensionCard> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final service = widget.service;
-    return Card(
+    return LedgerGlassCard(
       child: Column(
         children: [
           InkWell(
             onTap: () => setState(() => _expanded = !_expanded),
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: context.ledgerShapes.chipRadius,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
               child: Row(

@@ -46,18 +46,14 @@ void main() {
       throwsA(isA<ThemeTokensError>()),
     );
     expect(
-      () => parseThemeTokens(
-        '{"schema":1,"id":"up","name":"x","version":1}',
-      ),
+      () => parseThemeTokens('{"schema":1,"id":"up","name":"x","version":1}'),
       throwsA(isA<ThemeTokensError>()),
     );
   });
 
   test('至少提供一套明暗调色板', () {
     expect(
-      () => parseThemeTokens(
-        '{"schema":1,"id":"bad","name":"x","version":1}',
-      ),
+      () => parseThemeTokens('{"schema":1,"id":"bad","name":"x","version":1}'),
       throwsA(isA<ThemeTokensError>()),
     );
   });
@@ -68,5 +64,173 @@ void main() {
     expect(again.id, tokens.id);
     expect(again.light!.seed, tokens.light!.seed);
     expect(again.shape.sheetRadius, tokens.shape.sheetRadius);
+  });
+
+  test('调色板可以覆盖常用 ColorScheme 角色', () {
+    const roles = '''
+{
+  "schema": 1,
+  "id": "roles",
+  "name": "角色",
+  "version": 1,
+  "light": {
+    "seed": "#123E35",
+    "surface": "#F4F6F2",
+    "onSurface": "#17231F",
+    "onSurfaceVariant": "#58665F",
+    "outline": "#7A8981",
+    "surfaceContainerHighest": "#D7E1D9",
+    "primary": "#123E35",
+    "onPrimary": "#FFFFFF"
+  }
+}
+''';
+    final tokens = parseThemeTokens(roles);
+    expect(tokens.light!.onSurfaceVariant, 0xFF58665F);
+    expect(tokens.light!.outline, 0xFF7A8981);
+    expect(tokens.light!.surfaceContainerHighest, 0xFFD7E1D9);
+    expect(tokens.light!.onPrimary, 0xFFFFFFFF);
+    final again = parseThemeTokens(jsonEncode(themeTokensToJson(tokens)));
+    expect(again.light!.outline, 0xFF7A8981);
+    expect(again.light!.onPrimary, 0xFFFFFFFF);
+  });
+
+  test('调色板里的未知字段整份拒绝', () {
+    expect(
+      () => parseThemeTokens(
+        '{"schema":1,"id":"x","name":"x","version":1,'
+        '"light":{"seed":"#123E35","foo":"#FFFFFF"}}',
+      ),
+      throwsA(isA<ThemeTokensError>()),
+    );
+  });
+
+  test('扩展形状、字体与效果 token 可以解析并往返', () {
+    const extended = '''
+{
+  "schema": 1,
+  "id": "ext",
+  "name": "扩展",
+  "version": 1,
+  "light": {"seed": "#123E35"},
+  "shape": {
+    "buttonRadius": 10,
+    "cardRadius": 18,
+    "dialogRadius": 22,
+    "sheetRadius": 26,
+    "inputRadius": 11,
+    "tileRadius": 15,
+    "chipRadius": 9,
+    "navigationRadius": 30,
+    "snackbarRadius": 13,
+    "fabRadius": 26,
+    "panelRadius": 23,
+    "smallRadius": 5,
+    "scale": 1.2
+  },
+  "typography": {
+    "fontFamily": "Noto Sans SC",
+    "fontFamilyFallback": ["sans-serif", "system-ui"],
+    "displayWeight": 700,
+    "headlineWeight": 700,
+    "titleWeight": 600,
+    "bodyWeight": 400,
+    "labelWeight": 500
+  },
+  "effects": {
+    "surfaceOpacity": 0.82,
+    "blurSigma": 18,
+    "shadowOpacity": 0.2,
+    "shadowBlur": 24,
+    "shadowOffsetY": 8
+  }
+}
+''';
+    final tokens = parseThemeTokens(extended);
+    expect(tokens.shape.inputRadius, 11);
+    expect(tokens.shape.scale, 1.2);
+    expect(tokens.typography!.fontFamily, 'Noto Sans SC');
+    expect(tokens.typography!.fontFamilyFallback, ['sans-serif', 'system-ui']);
+    expect(tokens.typography!.titleWeight, 600);
+    expect(tokens.effects!.surfaceOpacity, 0.82);
+    expect(tokens.effects!.blurSigma, 18);
+
+    final again = parseThemeTokens(jsonEncode(themeTokensToJson(tokens)));
+    expect(again.shape.tileRadius, 15);
+    expect(again.typography!.labelWeight, 500);
+    expect(again.effects!.shadowOffsetY, 8);
+  });
+
+  test('字体、效果与形状越界整份拒绝', () {
+    const extended = '''
+{
+  "schema": 1,
+  "id": "ext",
+  "name": "扩展",
+  "version": 1,
+  "light": {"seed": "#123E35"},
+  "shape": {"scale": 1.2},
+  "typography": {"titleWeight": 600},
+  "effects": {"blurSigma": 18}
+}
+''';
+    expect(
+      () => parseThemeTokens(
+        extended.replaceFirst('"blurSigma": 18', '"blurSigma": 100'),
+      ),
+      throwsA(isA<ThemeTokensError>()),
+    );
+    expect(
+      () => parseThemeTokens(
+        extended.replaceFirst('"titleWeight": 600', '"titleWeight": 450'),
+      ),
+      throwsA(isA<ThemeTokensError>()),
+    );
+    expect(
+      () =>
+          parseThemeTokens(extended.replaceFirst('"scale": 1.2', '"scale": 3')),
+      throwsA(isA<ThemeTokensError>()),
+    );
+    expect(
+      () => parseThemeTokens(
+        extended.replaceFirst(
+          '"typography": {"titleWeight": 600}',
+          '"typography": {"unknown": 1}',
+        ),
+      ),
+      throwsA(isA<ThemeTokensError>()),
+    );
+  });
+
+  test('品牌色可以覆盖并往返', () {
+    const brand = '''
+{
+  "schema": 1,
+  "id": "brand",
+  "name": "品牌",
+  "version": 1,
+  "light": {"seed": "#123E35"},
+  "brand": {"wechat": "#00AA00", "douyin": "#000000"}
+}
+''';
+    final tokens = parseThemeTokens(brand);
+    expect(tokens.brand!.wechat, 0xFF00AA00);
+    expect(tokens.brand!.douyin, 0xFF000000);
+    expect(tokens.brand!.alipay, isNull);
+
+    final again = parseThemeTokens(jsonEncode(themeTokensToJson(tokens)));
+    expect(again.brand!.wechat, 0xFF00AA00);
+    expect(again.brand!.douyin, 0xFF000000);
+  });
+
+  test('品牌色未知字段整份拒绝', () {
+    expect(
+      () => parseThemeTokens(
+        '{"schema":1,"id":"x","name":"x","version":1,'
+        '"light":{"seed":"#123E35"},'
+        '"brand":{"wechat":"#00AA00","unknown":"#000000"}}',
+      ),
+      throwsA(isA<ThemeTokensError>()),
+    );
   });
 }

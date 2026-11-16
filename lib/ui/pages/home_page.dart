@@ -24,6 +24,7 @@ import '../../ports/ui_prefs.dart';
 import '../ledger_reveal.dart';
 import '../widgets/accounts_view.dart';
 import '../widgets/add_txn_dialog.dart';
+import '../widgets/ledger_glass_surface.dart';
 import '../widgets/ledger_money_text.dart';
 import '../widgets/manual_merge_sheet.dart';
 import '../widgets/merge_candidate_sheet.dart';
@@ -35,6 +36,7 @@ import '../widgets/txns_view.dart';
 import '../widgets/wechat_transfer_sheet.dart';
 import 'report_page.dart';
 import 'settings_page.dart';
+import '../theme/ledger_theme.dart';
 
 /// 首页：流水、账户、报表与设置通过底部页签或左右滑动切换，中间始终用于记一笔。
 final class HomePage extends StatefulWidget {
@@ -647,7 +649,7 @@ class _HomePageState extends State<HomePage>
               height: 38,
               decoration: BoxDecoration(
                 color: colors.primary,
-                borderRadius: BorderRadius.circular(13),
+                borderRadius: context.ledgerShapes.circular(13),
               ),
               child: Icon(
                 Icons.menu_book_rounded,
@@ -739,13 +741,11 @@ class _HomePageState extends State<HomePage>
         padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
         color: Colors.transparent,
         elevation: 0,
-        child: Container(
+        child: LedgerGlassSurface(
+          color: colors.surfaceContainerLowest,
+          radius: context.ledgerShapes.navigation,
           padding: const EdgeInsets.all(5),
-          decoration: BoxDecoration(
-            color: colors.surfaceContainerLowest,
-            borderRadius: BorderRadius.circular(28),
-            border: Border.all(color: colors.outlineVariant),
-          ),
+          border: Border.all(color: colors.outlineVariant),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -832,13 +832,13 @@ class _TrayTab extends StatelessWidget {
       selected: selected,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: context.ledgerShapes.circular(22),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 180),
           curve: Curves.easeOut,
           decoration: BoxDecoration(
             color: selected ? colors.primary : Colors.transparent,
-            borderRadius: BorderRadius.circular(22),
+            borderRadius: context.ledgerShapes.circular(22),
           ),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -848,7 +848,7 @@ class _TrayTab extends StatelessWidget {
               Text(
                 label,
                 style: TextStyle(
-                  fontSize: 11,
+                  fontSize: context.ledgerType(11),
                   fontWeight: FontWeight.w600,
                   color: foreground,
                 ),
@@ -899,12 +899,10 @@ class _AssetsCard extends StatelessWidget {
         .fold(0, (sum, txn) => sum + txn.amountCents);
     final colors = theme.colorScheme;
     final muted = colors.onPrimary.withValues(alpha: 0.72);
-    return Container(
+    return LedgerGlassSurface(
+      color: colors.primary,
+      radius: context.ledgerShapes.panel,
       padding: const EdgeInsets.fromLTRB(24, 20, 16, 20),
-      decoration: BoxDecoration(
-        color: colors.primary,
-        borderRadius: BorderRadius.circular(24),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1021,10 +1019,10 @@ class _PendingCard extends StatelessWidget {
       padding: const EdgeInsets.only(top: 12),
       child: Material(
         color: colors.tertiaryContainer,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: context.ledgerShapes.tileRadius,
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: context.ledgerShapes.tileRadius,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             child: Row(

@@ -80,7 +80,7 @@ class TxnMonthHeader extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final metaStyle = theme.textTheme.labelSmall?.copyWith(
-      fontSize: 10.5,
+      fontSize: context.ledgerType(10.5),
       height: 1.35,
       letterSpacing: 0.3,
       color: colors.onSurfaceVariant,

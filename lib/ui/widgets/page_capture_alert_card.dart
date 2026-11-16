@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../application/capture/capture_runner.dart';
 import '../../domain/model/ledger_view.dart';
+import '../theme/ledger_theme.dart';
 
 /// 页面识别没就绪时的首页提示。
 ///
@@ -83,7 +84,7 @@ class _PageCaptureAlertCardState extends State<PageCaptureAlertCard>
       padding: const EdgeInsets.only(top: 12),
       child: Material(
         color: colors.errorContainer,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: context.ledgerShapes.tileRadius,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
           child: Row(

@@ -578,7 +578,11 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
                           for (final platform in platforms)
                             _PlatformPill(
                               label: txnPlatformLabel(platform),
-                              color: txnPlatformColor(platform, colors),
+                              color: txnPlatformColor(
+                                platform,
+                                colors,
+                                context.ledgerBrands,
+                              ),
                             ),
                         ],
                       ),
@@ -840,7 +844,7 @@ class _EditableDetailRow extends StatelessWidget {
       child: InkWell(
         key: editKey,
         onTap: onTap,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: context.ledgerShapes.smallRadius,
         child: _EditableRowBody(
           label: label,
           value: value,
@@ -1043,7 +1047,7 @@ class _TransferTitleTabs extends StatelessWidget {
       child: InkWell(
         key: ValueKey('transfer-tab-${perspective.accountId}'),
         onTap: !enabled || active ? null : () => onSelect(perspective.txn),
-        borderRadius: BorderRadius.circular(4),
+        borderRadius: context.ledgerShapes.circular(4),
         child: Container(
           padding: const EdgeInsets.only(bottom: 2),
           decoration: BoxDecoration(
@@ -1133,7 +1137,7 @@ class _RelatedTxnRow extends StatelessWidget {
       button: true,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: context.ledgerShapes.smallRadius,
         child: row,
       ),
     );
@@ -1153,7 +1157,7 @@ class _PlatformPill extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(4),
+        borderRadius: context.ledgerShapes.circular(4),
       ),
       child: Text(
         label,
@@ -1179,7 +1183,7 @@ class _StatusPill extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(4),
+        borderRadius: context.ledgerShapes.circular(4),
       ),
       child: Text(
         label,

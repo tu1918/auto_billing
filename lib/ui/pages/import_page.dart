@@ -19,6 +19,8 @@ import '../ledger_reveal.dart';
 import '../widgets/mail_account_sheet.dart';
 import 'bill_archive_page.dart';
 import 'password_book_page.dart';
+import '../theme/ledger_theme.dart';
+import '../widgets/ledger_glass_card.dart';
 
 final class ImportPage extends StatefulWidget {
   const ImportPage({
@@ -466,7 +468,7 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
                 ],
                 if (widget.billPasswords != null) ...[
                   const SizedBox(height: 12),
-                  Card(
+                  LedgerGlassCard(
                     child: ListTile(
                       leading: const Icon(Icons.key_outlined),
                       title: const Text('解压密码'),
@@ -483,7 +485,7 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
   Widget _buildForm(BuildContext context) {
     final theme = Theme.of(context);
     final provider = mailProviderById(_providerId);
-    return Card(
+    return LedgerGlassCard(
       child: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(
@@ -567,7 +569,7 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
     final settings = _saved;
     if (settings == null) return const SizedBox.shrink();
     final provider = settings.account.provider;
-    return Card(
+    return LedgerGlassCard(
       child: Column(
         children: [
           ListTile(
@@ -609,7 +611,7 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
   }
 
   Widget _buildPasswordSettings(BuildContext context) {
-    return Card(
+    return LedgerGlassCard(
       child: ListTile(
         leading: const Icon(Icons.touch_app_outlined),
         title: const Text('自动识别解压密码'),
@@ -631,7 +633,7 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
 
   Widget _buildFetchReport(BuildContext context, BillFetchReport report) {
     final theme = Theme.of(context);
-    return Card(
+    return LedgerGlassCard(
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -720,12 +722,12 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
         ? '待解析 ${active.length} 份'
         : '待处理 ${active.length} 份';
     final archiveCount = widget.archive?.entries.length ?? 0;
-    return Card(
+    return LedgerGlassCard(
       child: Column(
         children: [
           InkWell(
             onTap: () => setState(() => _inboxExpanded = !_inboxExpanded),
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: context.ledgerShapes.chipRadius,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
               child: Row(
@@ -878,7 +880,7 @@ class _Chip extends StatelessWidget {
     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
     decoration: BoxDecoration(
       color: Theme.of(context).colorScheme.surfaceContainerHighest,
-      borderRadius: BorderRadius.circular(999),
+      borderRadius: context.ledgerShapes.circular(999),
     ),
     child: Text(label, style: Theme.of(context).textTheme.labelMedium),
   );
@@ -916,9 +918,9 @@ class _PasswordDialogState extends State<_PasswordDialog> {
           decoration: const InputDecoration(labelText: '解压密码'),
         ),
         const SizedBox(height: 8),
-        const Text(
+        Text(
           '每次导出的密码可能不同。没有密码的账单可以直接解析。',
-          style: TextStyle(fontSize: 12),
+          style: TextStyle(fontSize: context.ledgerType(12)),
         ),
       ],
     ),
@@ -943,7 +945,7 @@ class _ErrorCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return Card(
+    return LedgerGlassCard(
       color: colors.errorContainer,
       child: Padding(
         padding: const EdgeInsets.all(12),

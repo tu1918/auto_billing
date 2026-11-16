@@ -4,6 +4,7 @@ import '../../application/capture/capture_runner.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../ports/billing_watcher.dart';
 import '../theme/ledger_theme.dart';
+import 'ledger_glass_card.dart';
 
 /// 采集状态卡：按来源列出权限与待写入数量，并提供刷新状态与诊断导出。
 /// 默认收起，标题下用「x/y 未开启」或「已开启」概括来源权限。
@@ -122,12 +123,12 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
         overview != null &&
         overview.watchers.every((item) => item.permissionGranted);
 
-    return Card(
+    return LedgerGlassCard(
       child: Column(
         children: [
           InkWell(
             onTap: _toggle,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: context.ledgerShapes.chipRadius,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
               child: Row(

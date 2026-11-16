@@ -225,7 +225,7 @@ class _DayHeader extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final totalStyle = theme.textTheme.labelSmall?.copyWith(
-      fontSize: 11.5,
+      fontSize: context.ledgerType(11.5),
       color: colors.onSurfaceVariant,
       fontWeight: FontWeight.w600,
       fontFeatures: const [FontFeature.tabularFigures()],
@@ -242,7 +242,7 @@ class _DayHeader extends StatelessWidget {
             Text(
               _weekdayLabel(day),
               style: theme.textTheme.labelMedium?.copyWith(
-                fontSize: 12.5,
+                fontSize: context.ledgerType(12.5),
                 fontWeight: FontWeight.w600,
                 letterSpacing: 0.2,
                 color: colors.onSurface,
@@ -289,7 +289,7 @@ class _DayStamp extends StatelessWidget {
           color: colors.primary.withValues(alpha: 0.45),
           width: 1.2,
         ),
-        borderRadius: BorderRadius.circular(9),
+        borderRadius: context.ledgerShapes.circular(9),
       ),
       child: Text(
         '${day.day}',
@@ -469,7 +469,7 @@ class _TransferGroupTile extends StatelessWidget {
           height: 34,
           decoration: BoxDecoration(
             color: colors.surfaceContainerHigh,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: context.ledgerShapes.circular(10),
           ),
           child: Icon(
             Icons.swap_horiz,
@@ -481,12 +481,17 @@ class _TransferGroupTile extends StatelessWidget {
           title,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+          style: TextStyle(
+            fontSize: context.ledgerType(14),
+            fontWeight: FontWeight.w500,
+          ),
         ),
         subtitle: Text(
           '资金转移',
           maxLines: 1,
-          style: theme.textTheme.bodySmall?.copyWith(fontSize: 11.5),
+          style: theme.textTheme.bodySmall?.copyWith(
+            fontSize: context.ledgerType(11.5),
+          ),
         ),
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
@@ -547,11 +552,11 @@ class _RefundGroupTileState extends State<_RefundGroupTile> {
       padding: const EdgeInsets.only(bottom: 2),
       child: Material(
         color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: context.ledgerShapes.chipRadius,
         child: Column(
           children: [
             InkWell(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: context.ledgerShapes.chipRadius,
               onTap: () => setState(() => _expanded = !_expanded),
               child: Padding(
                 padding: const EdgeInsets.symmetric(
@@ -570,7 +575,7 @@ class _RefundGroupTileState extends State<_RefundGroupTile> {
                           Text(
                             '对方未领取，款项已原路退回',
                             style: theme.textTheme.bodySmall?.copyWith(
-                              fontSize: 11.5,
+                              fontSize: context.ledgerType(11.5),
                             ),
                           ),
                         ],
@@ -695,7 +700,9 @@ class _TxnTile extends StatelessWidget {
       details.join(' · '),
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: theme.textTheme.bodySmall?.copyWith(fontSize: 11.5),
+      style: theme.textTheme.bodySmall?.copyWith(
+        fontSize: context.ledgerType(11.5),
+      ),
     );
     final fullSources = fullSourcesLabel(txn.sources);
     if (fullSources.isNotEmpty) {
@@ -707,8 +714,12 @@ class _TxnTile extends StatelessWidget {
           Text(
             platformLabel,
             style: theme.textTheme.labelSmall?.copyWith(
-              fontSize: 10.5,
-              color: txnPlatformColor(platforms.first, colors),
+              fontSize: context.ledgerType(10.5),
+              color: txnPlatformColor(
+                platforms.first,
+                colors,
+                context.ledgerBrands,
+              ),
               fontWeight: FontWeight.w600,
             ),
           ),
@@ -784,7 +795,7 @@ class _TxnTile extends StatelessWidget {
           height: 34,
           decoration: BoxDecoration(
             color: colors.surfaceContainerHigh,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: context.ledgerShapes.circular(10),
           ),
           child: Icon(
             _iconOf(txn),
@@ -797,9 +808,9 @@ class _TxnTile extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
-            fontSize: 14,
+            fontSize: context.ledgerType(14),
             fontWeight: FontWeight.w500,
-            color: txn.isEffective ? colors.onSurface : Colors.grey,
+            color: txn.isEffective ? colors.onSurface : colors.onSurfaceVariant,
           ),
         ),
         subtitle: subtitle,
@@ -996,16 +1007,19 @@ String txnPlatformLabel(TxnPlatform platform) => switch (platform) {
   TxnPlatform.manual => '手动',
 };
 
-Color txnPlatformColor(TxnPlatform platform, ColorScheme colors) =>
-    switch (platform) {
-      TxnPlatform.wechat => const Color(0xFF07C160),
-      TxnPlatform.alipay => const Color(0xFF1677FF),
-      TxnPlatform.jd => const Color(0xFFE1251B),
-      TxnPlatform.meituan => const Color(0xFFFFB300),
-      TxnPlatform.douyin => const Color(0xFF161823),
-      TxnPlatform.bank => colors.onSurfaceVariant,
-      TxnPlatform.manual => colors.tertiary,
-    };
+Color txnPlatformColor(
+  TxnPlatform platform,
+  ColorScheme colors,
+  LedgerBrandColors brands,
+) => switch (platform) {
+  TxnPlatform.wechat => brands.wechat,
+  TxnPlatform.alipay => brands.alipay,
+  TxnPlatform.jd => brands.jd,
+  TxnPlatform.meituan => brands.meituan,
+  TxnPlatform.douyin => brands.douyin,
+  TxnPlatform.bank => colors.onSurfaceVariant,
+  TxnPlatform.manual => colors.tertiary,
+};
 
 String? _flowLabel(Txn txn) => switch (txn.flow) {
   FlowKind.transfer => switch (txn.statFlow) {

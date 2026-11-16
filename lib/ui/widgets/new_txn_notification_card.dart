@@ -4,6 +4,7 @@ import '../../application/usecases/ui_prefs.dart';
 import '../../ports/txn_notifier.dart';
 import '../../ports/ui_prefs.dart';
 import '../theme/ledger_theme.dart';
+import 'ledger_glass_card.dart';
 
 /// 设置里的通知卡：默认收起，展开后按通知类型给开关。
 /// 系统通知权限单独处理；类型开关只决定应用要不要发。
@@ -119,12 +120,12 @@ class _NewTxnNotificationCardState extends State<NewTxnNotificationCard>
         ? theme.colorScheme.primary
         : theme.colorScheme.tertiary;
 
-    return Card(
+    return LedgerGlassCard(
       child: Column(
         children: [
           InkWell(
             onTap: () => setState(() => _expanded = !_expanded),
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: context.ledgerShapes.chipRadius,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
               child: Row(

@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import '../../application/usecases/page_extensions.dart';
 import '../../domain/parser/page_extension.dart';
 import '../../ports/device_bridge.dart';
+import '../theme/ledger_theme.dart';
+import '../widgets/ledger_glass_card.dart';
 
 /// 页面适配管理：内置规则只能启停，导入文件可以编辑、删除。
 /// 所有改动只落盘，重启应用后才会替换当前生效的规则。
@@ -196,7 +198,7 @@ class _PageExtensionManagePageState extends State<PageExtensionManagePage> {
           ),
           const _SectionHeader('内置页面'),
           for (final entry in builtins)
-            Card(
+            LedgerGlassCard(
               child: SwitchListTile(
                 value: entry.enabled,
                 onChanged: _busy || entry.id == null
@@ -208,7 +210,7 @@ class _PageExtensionManagePageState extends State<PageExtensionManagePage> {
             ),
           const _SectionHeader('导入的页面'),
           if (imported.isEmpty)
-            Card(
+            LedgerGlassCard(
               child: Padding(
                 padding: const EdgeInsets.all(16),
                 child: Text(
@@ -219,7 +221,7 @@ class _PageExtensionManagePageState extends State<PageExtensionManagePage> {
             )
           else
             for (final entry in imported)
-              Card(
+              LedgerGlassCard(
                 child: ListTile(
                   title: Text(entry.label),
                   subtitle: Text(_statusOf(entry)),
@@ -368,7 +370,7 @@ class _PageExtensionEditorPageState extends State<_PageExtensionEditorPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (_error != null) ...[
-              Card(
+              LedgerGlassCard(
                 color: theme.colorScheme.errorContainer,
                 child: Padding(
                   padding: const EdgeInsets.all(12),
@@ -387,7 +389,10 @@ class _PageExtensionEditorPageState extends State<_PageExtensionEditorPage> {
                 maxLines: null,
                 minLines: null,
                 keyboardType: TextInputType.multiline,
-                style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                style: TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: context.ledgerType(12),
+                ),
                 decoration: const InputDecoration(
                   border: OutlineInputBorder(),
                   alignLabelWithHint: true,

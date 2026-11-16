@@ -6,6 +6,7 @@ import '../../domain/app_defaults.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/parser/page_extension.dart';
 import '../theme/ledger_theme.dart';
+import 'ledger_glass_card.dart';
 
 /// 设置里的「按应用设置默认账户」：没识别到账户的流水先按这里的账户显示，
 /// 用户读过之后才落账户锁并计入余额。
@@ -80,7 +81,7 @@ class _AppDefaultsCardState extends State<AppDefaultsCard> {
       ..sort((a, b) => a.displayName.compareTo(b.displayName));
     final accountById = {for (final account in accounts) account.id: account};
 
-    return Card(
+    return LedgerGlassCard(
       clipBehavior: Clip.antiAlias,
       child: ExpansionTile(
         leading: const Icon(Icons.apps_outlined),

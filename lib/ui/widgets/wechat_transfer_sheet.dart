@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/wechat_transfer.dart';
+import '../theme/ledger_theme.dart';
 
 String _two(int value) => value.toString().padLeft(2, '0');
 
@@ -49,10 +50,10 @@ final class WechatTransferCard extends StatelessWidget {
       padding: const EdgeInsets.only(top: 12),
       child: Material(
         color: colors.secondaryContainer,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: context.ledgerShapes.tileRadius,
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: context.ledgerShapes.tileRadius,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             child: Row(

@@ -21,6 +21,9 @@ final class ThemeTokens {
     this.light,
     this.dark,
     this.shape = const ThemeShape(),
+    this.typography,
+    this.effects,
+    this.brand,
     this.textScale = 1.0,
   });
 
@@ -36,23 +39,84 @@ final class ThemeTokens {
   final ThemePalette? light;
   final ThemePalette? dark;
   final ThemeShape shape;
+  final ThemeTypography? typography;
+  final ThemeEffects? effects;
+  final ThemeBrandColors? brand;
   final double textScale;
 }
 
 final class ThemePalette {
   const ThemePalette({
     required this.seed,
+    this.primary,
+    this.onPrimary,
+    this.primaryContainer,
+    this.onPrimaryContainer,
+    this.secondary,
+    this.onSecondary,
+    this.secondaryContainer,
+    this.onSecondaryContainer,
+    this.tertiary,
+    this.onTertiary,
+    this.tertiaryContainer,
+    this.onTertiaryContainer,
+    this.error,
+    this.onError,
+    this.errorContainer,
+    this.onErrorContainer,
     this.surface,
     this.onSurface,
-    this.tertiary,
-    this.error,
+    this.onSurfaceVariant,
+    this.surfaceDim,
+    this.surfaceBright,
+    this.surfaceContainerLowest,
+    this.surfaceContainerLow,
+    this.surfaceContainer,
+    this.surfaceContainerHigh,
+    this.surfaceContainerHighest,
+    this.outline,
+    this.outlineVariant,
+    this.inverseSurface,
+    this.onInverseSurface,
+    this.inversePrimary,
+    this.shadow,
+    this.scrim,
   });
 
   final int seed;
+  final int? primary;
+  final int? onPrimary;
+  final int? primaryContainer;
+  final int? onPrimaryContainer;
+  final int? secondary;
+  final int? onSecondary;
+  final int? secondaryContainer;
+  final int? onSecondaryContainer;
+  final int? tertiary;
+  final int? onTertiary;
+  final int? tertiaryContainer;
+  final int? onTertiaryContainer;
+  final int? error;
+  final int? onError;
+  final int? errorContainer;
+  final int? onErrorContainer;
   final int? surface;
   final int? onSurface;
-  final int? tertiary;
-  final int? error;
+  final int? onSurfaceVariant;
+  final int? surfaceDim;
+  final int? surfaceBright;
+  final int? surfaceContainerLowest;
+  final int? surfaceContainerLow;
+  final int? surfaceContainer;
+  final int? surfaceContainerHigh;
+  final int? surfaceContainerHighest;
+  final int? outline;
+  final int? outlineVariant;
+  final int? inverseSurface;
+  final int? onInverseSurface;
+  final int? inversePrimary;
+  final int? shadow;
+  final int? scrim;
 }
 
 final class ThemeShape {
@@ -61,12 +125,85 @@ final class ThemeShape {
     this.cardRadius = 20,
     this.dialogRadius = 24,
     this.sheetRadius = 28,
+    this.inputRadius = 12,
+    this.tileRadius = 16,
+    this.chipRadius = 12,
+    this.navigationRadius = 28,
+    this.snackbarRadius = 14,
+    this.fabRadius = 28,
+    this.panelRadius = 24,
+    this.smallRadius = 6,
+    this.scale = 1.0,
   });
 
   final double buttonRadius;
   final double cardRadius;
   final double dialogRadius;
   final double sheetRadius;
+  final double inputRadius;
+  final double tileRadius;
+  final double chipRadius;
+  final double navigationRadius;
+  final double snackbarRadius;
+  final double fabRadius;
+  final double panelRadius;
+  final double smallRadius;
+  final double scale;
+}
+
+/// 字体家族、回退链与分类字重。字号统一由 [ThemeTokens.textScale] 缩放。
+final class ThemeTypography {
+  const ThemeTypography({
+    this.fontFamily,
+    this.fontFamilyFallback = const [],
+    this.displayWeight,
+    this.headlineWeight,
+    this.titleWeight,
+    this.bodyWeight,
+    this.labelWeight,
+  });
+
+  final String? fontFamily;
+  final List<String> fontFamilyFallback;
+  final int? displayWeight;
+  final int? headlineWeight;
+  final int? titleWeight;
+  final int? bodyWeight;
+  final int? labelWeight;
+}
+
+/// 平台品牌色覆盖；缺省时使用内置识别色。
+final class ThemeBrandColors {
+  const ThemeBrandColors({
+    this.wechat,
+    this.alipay,
+    this.jd,
+    this.meituan,
+    this.douyin,
+  });
+
+  final int? wechat;
+  final int? alipay;
+  final int? jd;
+  final int? meituan;
+  final int? douyin;
+}
+
+/// 表面效果：透明度、毛玻璃模糊与阴影。
+final class ThemeEffects {
+  const ThemeEffects({
+    this.surfaceOpacity = 1.0,
+    this.blurSigma = 0.0,
+    this.shadowOpacity = 0.0,
+    this.shadowBlur = 0.0,
+    this.shadowOffsetY = 0.0,
+  });
+
+  final double surfaceOpacity;
+  final double blurSigma;
+  final double shadowOpacity;
+  final double shadowBlur;
+  final double shadowOffsetY;
 }
 
 const _tokenFields = {
@@ -79,15 +216,79 @@ const _tokenFields = {
   'light',
   'dark',
   'shape',
+  'typography',
+  'effects',
+  'brand',
   'textScale',
 };
-const _paletteFields = {'seed', 'surface', 'onSurface', 'tertiary', 'error'};
+const _paletteFields = {
+  'seed',
+  'primary',
+  'onPrimary',
+  'primaryContainer',
+  'onPrimaryContainer',
+  'secondary',
+  'onSecondary',
+  'secondaryContainer',
+  'onSecondaryContainer',
+  'tertiary',
+  'onTertiary',
+  'tertiaryContainer',
+  'onTertiaryContainer',
+  'error',
+  'onError',
+  'errorContainer',
+  'onErrorContainer',
+  'surface',
+  'onSurface',
+  'onSurfaceVariant',
+  'surfaceDim',
+  'surfaceBright',
+  'surfaceContainerLowest',
+  'surfaceContainerLow',
+  'surfaceContainer',
+  'surfaceContainerHigh',
+  'surfaceContainerHighest',
+  'outline',
+  'outlineVariant',
+  'inverseSurface',
+  'onInverseSurface',
+  'inversePrimary',
+  'shadow',
+  'scrim',
+};
 const _shapeFields = {
   'buttonRadius',
   'cardRadius',
   'dialogRadius',
   'sheetRadius',
+  'inputRadius',
+  'tileRadius',
+  'chipRadius',
+  'navigationRadius',
+  'snackbarRadius',
+  'fabRadius',
+  'panelRadius',
+  'smallRadius',
+  'scale',
 };
+const _typographyFields = {
+  'fontFamily',
+  'fontFamilyFallback',
+  'displayWeight',
+  'headlineWeight',
+  'titleWeight',
+  'bodyWeight',
+  'labelWeight',
+};
+const _effectsFields = {
+  'surfaceOpacity',
+  'blurSigma',
+  'shadowOpacity',
+  'shadowBlur',
+  'shadowOffsetY',
+};
+const _brandFields = {'wechat', 'alipay', 'jd', 'meituan', 'douyin'};
 
 final _idPattern = RegExp(r'^[a-z0-9][a-z0-9._-]{0,63}$');
 final _colorPattern = RegExp(r'^#[0-9a-fA-F]{6}$');
@@ -139,6 +340,9 @@ ThemeTokens parseThemeTokens(String source) {
     light: light,
     dark: dark,
     shape: _parseShape(map['shape']),
+    typography: _parseTypography(map['typography']),
+    effects: _parseEffects(map['effects']),
+    brand: _parseBrand(map['brand']),
     textScale: _parseTextScale(map['textScale']),
   );
 }
@@ -157,16 +361,109 @@ Map<String, Object?> themeTokensToJson(ThemeTokens tokens) => {
     'cardRadius': tokens.shape.cardRadius,
     'dialogRadius': tokens.shape.dialogRadius,
     'sheetRadius': tokens.shape.sheetRadius,
+    'inputRadius': tokens.shape.inputRadius,
+    'tileRadius': tokens.shape.tileRadius,
+    'chipRadius': tokens.shape.chipRadius,
+    'navigationRadius': tokens.shape.navigationRadius,
+    'snackbarRadius': tokens.shape.snackbarRadius,
+    'fabRadius': tokens.shape.fabRadius,
+    'panelRadius': tokens.shape.panelRadius,
+    'smallRadius': tokens.shape.smallRadius,
+    'scale': tokens.shape.scale,
   },
+  if (tokens.typography != null)
+    'typography': _typographyToJson(tokens.typography!),
+  if (tokens.effects != null) 'effects': _effectsToJson(tokens.effects!),
+  if (tokens.brand != null) 'brand': _brandToJson(tokens.brand!),
   'textScale': tokens.textScale,
+};
+
+Map<String, Object?> _typographyToJson(ThemeTypography typography) => {
+  if (typography.fontFamily != null) 'fontFamily': typography.fontFamily,
+  if (typography.fontFamilyFallback.isNotEmpty)
+    'fontFamilyFallback': typography.fontFamilyFallback,
+  if (typography.displayWeight != null)
+    'displayWeight': typography.displayWeight,
+  if (typography.headlineWeight != null)
+    'headlineWeight': typography.headlineWeight,
+  if (typography.titleWeight != null) 'titleWeight': typography.titleWeight,
+  if (typography.bodyWeight != null) 'bodyWeight': typography.bodyWeight,
+  if (typography.labelWeight != null) 'labelWeight': typography.labelWeight,
+};
+
+Map<String, Object?> _effectsToJson(ThemeEffects effects) => {
+  if (effects.surfaceOpacity != 1.0) 'surfaceOpacity': effects.surfaceOpacity,
+  if (effects.blurSigma != 0.0) 'blurSigma': effects.blurSigma,
+  if (effects.shadowOpacity != 0.0) 'shadowOpacity': effects.shadowOpacity,
+  if (effects.shadowBlur != 0.0) 'shadowBlur': effects.shadowBlur,
+  if (effects.shadowOffsetY != 0.0) 'shadowOffsetY': effects.shadowOffsetY,
+};
+
+Map<String, Object?> _brandToJson(ThemeBrandColors brand) => {
+  if (brand.wechat != null) 'wechat': _colorToJson(brand.wechat!),
+  if (brand.alipay != null) 'alipay': _colorToJson(brand.alipay!),
+  if (brand.jd != null) 'jd': _colorToJson(brand.jd!),
+  if (brand.meituan != null) 'meituan': _colorToJson(brand.meituan!),
+  if (brand.douyin != null) 'douyin': _colorToJson(brand.douyin!),
 };
 
 Map<String, Object?> _paletteToJson(ThemePalette palette) => {
   'seed': _colorToJson(palette.seed),
+  if (palette.primary != null) 'primary': _colorToJson(palette.primary!),
+  if (palette.onPrimary != null) 'onPrimary': _colorToJson(palette.onPrimary!),
+  if (palette.primaryContainer != null)
+    'primaryContainer': _colorToJson(palette.primaryContainer!),
+  if (palette.onPrimaryContainer != null)
+    'onPrimaryContainer': _colorToJson(palette.onPrimaryContainer!),
+  if (palette.secondary != null) 'secondary': _colorToJson(palette.secondary!),
+  if (palette.onSecondary != null)
+    'onSecondary': _colorToJson(palette.onSecondary!),
+  if (palette.secondaryContainer != null)
+    'secondaryContainer': _colorToJson(palette.secondaryContainer!),
+  if (palette.onSecondaryContainer != null)
+    'onSecondaryContainer': _colorToJson(palette.onSecondaryContainer!),
+  if (palette.tertiary != null) 'tertiary': _colorToJson(palette.tertiary!),
+  if (palette.onTertiary != null)
+    'onTertiary': _colorToJson(palette.onTertiary!),
+  if (palette.tertiaryContainer != null)
+    'tertiaryContainer': _colorToJson(palette.tertiaryContainer!),
+  if (palette.onTertiaryContainer != null)
+    'onTertiaryContainer': _colorToJson(palette.onTertiaryContainer!),
+  if (palette.error != null) 'error': _colorToJson(palette.error!),
+  if (palette.onError != null) 'onError': _colorToJson(palette.onError!),
+  if (palette.errorContainer != null)
+    'errorContainer': _colorToJson(palette.errorContainer!),
+  if (palette.onErrorContainer != null)
+    'onErrorContainer': _colorToJson(palette.onErrorContainer!),
   if (palette.surface != null) 'surface': _colorToJson(palette.surface!),
   if (palette.onSurface != null) 'onSurface': _colorToJson(palette.onSurface!),
-  if (palette.tertiary != null) 'tertiary': _colorToJson(palette.tertiary!),
-  if (palette.error != null) 'error': _colorToJson(palette.error!),
+  if (palette.onSurfaceVariant != null)
+    'onSurfaceVariant': _colorToJson(palette.onSurfaceVariant!),
+  if (palette.surfaceDim != null)
+    'surfaceDim': _colorToJson(palette.surfaceDim!),
+  if (palette.surfaceBright != null)
+    'surfaceBright': _colorToJson(palette.surfaceBright!),
+  if (palette.surfaceContainerLowest != null)
+    'surfaceContainerLowest': _colorToJson(palette.surfaceContainerLowest!),
+  if (palette.surfaceContainerLow != null)
+    'surfaceContainerLow': _colorToJson(palette.surfaceContainerLow!),
+  if (palette.surfaceContainer != null)
+    'surfaceContainer': _colorToJson(palette.surfaceContainer!),
+  if (palette.surfaceContainerHigh != null)
+    'surfaceContainerHigh': _colorToJson(palette.surfaceContainerHigh!),
+  if (palette.surfaceContainerHighest != null)
+    'surfaceContainerHighest': _colorToJson(palette.surfaceContainerHighest!),
+  if (palette.outline != null) 'outline': _colorToJson(palette.outline!),
+  if (palette.outlineVariant != null)
+    'outlineVariant': _colorToJson(palette.outlineVariant!),
+  if (palette.inverseSurface != null)
+    'inverseSurface': _colorToJson(palette.inverseSurface!),
+  if (palette.onInverseSurface != null)
+    'onInverseSurface': _colorToJson(palette.onInverseSurface!),
+  if (palette.inversePrimary != null)
+    'inversePrimary': _colorToJson(palette.inversePrimary!),
+  if (palette.shadow != null) 'shadow': _colorToJson(palette.shadow!),
+  if (palette.scrim != null) 'scrim': _colorToJson(palette.scrim!),
 };
 
 String _colorToJson(int color) {
@@ -184,10 +481,60 @@ ThemePalette? _parsePalette(Object? value, String where) {
   }
   return ThemePalette(
     seed: _parseColor(seed, '$where.seed'),
+    primary: _optionalColor(map, 'primary', where),
+    onPrimary: _optionalColor(map, 'onPrimary', where),
+    primaryContainer: _optionalColor(map, 'primaryContainer', where),
+    onPrimaryContainer: _optionalColor(map, 'onPrimaryContainer', where),
+    secondary: _optionalColor(map, 'secondary', where),
+    onSecondary: _optionalColor(map, 'onSecondary', where),
+    secondaryContainer: _optionalColor(map, 'secondaryContainer', where),
+    onSecondaryContainer: _optionalColor(map, 'onSecondaryContainer', where),
+    tertiary: _optionalColor(map, 'tertiary', where),
+    onTertiary: _optionalColor(map, 'onTertiary', where),
+    tertiaryContainer: _optionalColor(map, 'tertiaryContainer', where),
+    onTertiaryContainer: _optionalColor(map, 'onTertiaryContainer', where),
+    error: _optionalColor(map, 'error', where),
+    onError: _optionalColor(map, 'onError', where),
+    errorContainer: _optionalColor(map, 'errorContainer', where),
+    onErrorContainer: _optionalColor(map, 'onErrorContainer', where),
     surface: _optionalColor(map, 'surface', where),
     onSurface: _optionalColor(map, 'onSurface', where),
-    tertiary: _optionalColor(map, 'tertiary', where),
-    error: _optionalColor(map, 'error', where),
+    onSurfaceVariant: _optionalColor(map, 'onSurfaceVariant', where),
+    surfaceDim: _optionalColor(map, 'surfaceDim', where),
+    surfaceBright: _optionalColor(map, 'surfaceBright', where),
+    surfaceContainerLowest: _optionalColor(
+      map,
+      'surfaceContainerLowest',
+      where,
+    ),
+    surfaceContainerLow: _optionalColor(map, 'surfaceContainerLow', where),
+    surfaceContainer: _optionalColor(map, 'surfaceContainer', where),
+    surfaceContainerHigh: _optionalColor(map, 'surfaceContainerHigh', where),
+    surfaceContainerHighest: _optionalColor(
+      map,
+      'surfaceContainerHighest',
+      where,
+    ),
+    outline: _optionalColor(map, 'outline', where),
+    outlineVariant: _optionalColor(map, 'outlineVariant', where),
+    inverseSurface: _optionalColor(map, 'inverseSurface', where),
+    onInverseSurface: _optionalColor(map, 'onInverseSurface', where),
+    inversePrimary: _optionalColor(map, 'inversePrimary', where),
+    shadow: _optionalColor(map, 'shadow', where),
+    scrim: _optionalColor(map, 'scrim', where),
+  );
+}
+
+ThemeBrandColors? _parseBrand(Object? value) {
+  if (value == null) return null;
+  final map = _expectMap(value, 'brand');
+  _rejectUnknown(map, _brandFields, 'brand');
+  return ThemeBrandColors(
+    wechat: _optionalColor(map, 'wechat', 'brand'),
+    alipay: _optionalColor(map, 'alipay', 'brand'),
+    jd: _optionalColor(map, 'jd', 'brand'),
+    meituan: _optionalColor(map, 'meituan', 'brand'),
+    douyin: _optionalColor(map, 'douyin', 'brand'),
   );
 }
 
@@ -208,11 +555,106 @@ ThemeShape _parseShape(Object? value) {
     return radius;
   }
 
+  final scale = map['scale'];
+  if (scale != null && scale is! num) {
+    throw const ThemeTokensError('shape.scale 必须是数字');
+  }
+  final scaleValue = (scale as num?)?.toDouble() ?? 1.0;
+  if (scaleValue < 0.5 || scaleValue > 2.0) {
+    throw const ThemeTokensError('shape.scale 必须在 0.5~2.0 之间');
+  }
+
   return ThemeShape(
     buttonRadius: radius('buttonRadius', 12),
     cardRadius: radius('cardRadius', 20),
     dialogRadius: radius('dialogRadius', 24),
     sheetRadius: radius('sheetRadius', 28),
+    inputRadius: radius('inputRadius', 12),
+    tileRadius: radius('tileRadius', 16),
+    chipRadius: radius('chipRadius', 12),
+    navigationRadius: radius('navigationRadius', 28),
+    snackbarRadius: radius('snackbarRadius', 14),
+    fabRadius: radius('fabRadius', 28),
+    panelRadius: radius('panelRadius', 24),
+    smallRadius: radius('smallRadius', 6),
+    scale: scaleValue,
+  );
+}
+
+ThemeTypography? _parseTypography(Object? value) {
+  if (value == null) return null;
+  final map = _expectMap(value, 'typography');
+  _rejectUnknown(map, _typographyFields, 'typography');
+
+  final fontFamily = _optionalText(map, 'fontFamily');
+  final fallbackValue = map['fontFamilyFallback'];
+  final fallback = <String>[];
+  if (fallbackValue != null) {
+    if (fallbackValue is! List || fallbackValue.length > 4) {
+      throw const ThemeTokensError(
+        'typography.fontFamilyFallback 必须是最多 4 项的数组',
+      );
+    }
+    for (final item in fallbackValue) {
+      if (item is! String) {
+        throw const ThemeTokensError(
+          'typography.fontFamilyFallback 每一项都必须是字符串',
+        );
+      }
+      final trimmed = item.trim();
+      if (trimmed.isEmpty || trimmed.length > 64) {
+        throw const ThemeTokensError(
+          'typography.fontFamilyFallback 每项长度必须是 1~64',
+        );
+      }
+      fallback.add(trimmed);
+    }
+  }
+
+  int? weight(String key) {
+    final value = map[key];
+    if (value == null) return null;
+    if (value is! int || value < 100 || value > 900 || value % 100 != 0) {
+      throw ThemeTokensError('typography.$key 必须是 100~900 的整百数');
+    }
+    return value;
+  }
+
+  return ThemeTypography(
+    fontFamily: fontFamily,
+    fontFamilyFallback: List.unmodifiable(fallback),
+    displayWeight: weight('displayWeight'),
+    headlineWeight: weight('headlineWeight'),
+    titleWeight: weight('titleWeight'),
+    bodyWeight: weight('bodyWeight'),
+    labelWeight: weight('labelWeight'),
+  );
+}
+
+ThemeEffects? _parseEffects(Object? value) {
+  if (value == null) return null;
+  final map = _expectMap(value, 'effects');
+  _rejectUnknown(map, _effectsFields, 'effects');
+
+  double effect(String key, double fallback, double min, double max) {
+    final value = map[key];
+    if (value == null) return fallback;
+    if (value is! num) {
+      throw ThemeTokensError('effects.$key 必须是数字');
+    }
+    final number = value.toDouble();
+    if (number < min || number > max) {
+      throw ThemeTokensError('effects.$key 必须在 $min~$max 之间');
+    }
+    return number;
+  }
+
+  return ThemeEffects(
+    surfaceOpacity: effect('surfaceOpacity', 1.0, 0.2, 1.0),
+    blurSigma: effect('blurSigma', 0.0, 0.0, 40.0),
+    shadowOpacity: effect('shadowOpacity', 0.0, 0.0, 1.0),
+    shadowBlur: effect('shadowBlur', 0.0, 0.0, 40.0),
+    shadowOffsetY: effect('shadowOffsetY', 0.0, -20.0, 20.0),
   );
 }
 

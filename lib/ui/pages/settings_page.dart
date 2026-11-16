@@ -17,6 +17,7 @@ import '../widgets/capture_status_card.dart';
 import '../widgets/new_txn_notification_card.dart';
 import '../widgets/page_extension_card.dart';
 import 'ios_onboarding_page.dart';
+import '../widgets/ledger_glass_card.dart';
 
 /// 设置：按「自动记账 / 高级 / 本地数据」分组。
 /// 维护与诊断入口只在 debug 包出现，release 包不展示给普通用户。
@@ -92,7 +93,7 @@ final class SettingsPage extends StatelessWidget {
         children: [
           if (onImport != null) ...[
             const _SectionHeader('账单'),
-            Card(
+            LedgerGlassCard(
               child: ListTile(
                 leading: const Icon(Icons.file_download_outlined),
                 title: Text('账单导入', style: theme.settingsCardTitle),
@@ -111,7 +112,7 @@ final class SettingsPage extends StatelessWidget {
           if (capture != null)
             CaptureStatusCard(runner: capture!)
           else
-            Card(
+            LedgerGlassCard(
               child: Padding(
                 padding: const EdgeInsets.all(16),
                 child: Text('当前平台不支持通知与短信采集。', style: theme.settingsCaption),
@@ -119,7 +120,7 @@ final class SettingsPage extends StatelessWidget {
             ),
           if (defaultTargetPlatform == TargetPlatform.iOS) ...[
             const SizedBox(height: 12),
-            Card(
+            LedgerGlassCard(
               child: ListTile(
                 leading: const Icon(Icons.phone_iphone_outlined),
                 title: Text('iOS 采集设置', style: theme.settingsCardTitle),
@@ -172,7 +173,7 @@ final class SettingsPage extends StatelessWidget {
           if (showMaintenance) ...[
             const _SectionHeader('本地数据'),
             if (onReload != null)
-              Card(
+              LedgerGlassCard(
                 child: ListTile(
                   leading: const Icon(Icons.refresh),
                   title: Text('重新处理流水', style: theme.settingsCardTitle),
@@ -236,7 +237,7 @@ class _ThemeCardState extends State<_ThemeCard> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Card(
+    return LedgerGlassCard(
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -292,7 +293,7 @@ class _LocalDataCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Card(
+    return LedgerGlassCard(
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -371,7 +372,7 @@ class _WechatTransferReplayCardState extends State<_WechatTransferReplayCard> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Card(
+    return LedgerGlassCard(
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(

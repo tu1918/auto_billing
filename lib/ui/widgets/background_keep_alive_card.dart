@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../ports/device_bridge.dart';
 import '../theme/ledger_theme.dart';
+import 'ledger_glass_card.dart';
 
 /// 保活提示卡：无障碍与电池优化可直接读状态，自启动与最近任务锁定只能手动确认。
 /// 默认收起，标题下用「x/4 未开启」或「已开启」概括四项状态。
@@ -92,12 +93,12 @@ class _BackgroundKeepAliveCardState extends State<BackgroundKeepAliveCard>
     final recentTaskAt = health?.recentTaskLockedConfirmedAt;
     final allReady = _doneCount == 4;
 
-    return Card(
+    return LedgerGlassCard(
       child: Column(
         children: [
           InkWell(
             onTap: () => setState(() => _expanded = !_expanded),
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: context.ledgerShapes.chipRadius,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
               child: Row(

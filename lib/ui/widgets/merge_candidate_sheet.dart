@@ -4,6 +4,7 @@ import '../../core/money.dart';
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
 import 'source_badge.dart';
+import '../theme/ledger_theme.dart';
 
 /// 用户对「疑似同一笔」的处理结果。合并时带上明确选择保留的流水 id。
 final class MergeCandidateChoice {
@@ -263,7 +264,7 @@ class _MergeStateBadge extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
         color: background,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: context.ledgerShapes.smallRadius,
       ),
       child: Text(
         keep

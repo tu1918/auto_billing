@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../domain/theme/theme_tokens.dart';
+import 'brand_colors.dart';
 
 abstract final class LedgerColors {
   static const paper = Color(0xFFF4F6F2);
@@ -22,14 +23,14 @@ ThemeData buildLedgerTheme([
 ]) {
   final dark = brightness == Brightness.dark;
   final textScale = tokens?.textScale ?? 1.0;
-  final typography = _scaleTypography(
+  final materialTypography = _scaleTypography(
     Typography.material2021(platform: defaultTargetPlatform),
     textScale,
   );
   final base = ThemeData(
     useMaterial3: true,
     brightness: brightness,
-    typography: typography,
+    typography: materialTypography,
   );
   final palette = dark ? tokens?.dark : tokens?.light;
   final colors = palette == null
@@ -96,67 +97,76 @@ ThemeData buildLedgerTheme([
           inversePrimary: dark ? LedgerColors.green : const Color(0xFF9BD4BD),
           surfaceTint: Colors.transparent,
         )
-      : ColorScheme.fromSeed(
-          seedColor: Color(palette.seed),
-          brightness: brightness,
-        ).copyWith(
-          surface: palette.surface == null ? null : Color(palette.surface!),
-          onSurface: palette.onSurface == null
-              ? null
-              : Color(palette.onSurface!),
-          tertiary: palette.tertiary == null ? null : Color(palette.tertiary!),
-          error: palette.error == null ? null : Color(palette.error!),
-          surfaceTint: Colors.transparent,
-        );
+      : _schemeFromPalette(palette, brightness);
   final themeShape = tokens?.shape ?? const ThemeShape();
+  final shapes = LedgerShapes.from(themeShape);
+  final effects = LedgerEffects.from(tokens?.effects ?? const ThemeEffects());
+  final tokenTypography = tokens?.typography;
+  final appliedText = base.textTheme.apply(
+    fontFamily: tokenTypography?.fontFamily,
+    fontFamilyFallback:
+        tokenTypography == null || tokenTypography.fontFamilyFallback.isEmpty
+        ? null
+        : tokenTypography.fontFamilyFallback,
+    bodyColor: colors.onSurface,
+    displayColor: colors.onSurface,
+  );
+  final styledText = appliedText.copyWith(
+    headlineMedium: appliedText.headlineMedium?.copyWith(
+      fontSize: 34,
+      height: 1.12,
+      fontWeight: FontWeight.w700,
+      letterSpacing: -1,
+    ),
+    headlineSmall: appliedText.headlineSmall?.copyWith(
+      fontWeight: FontWeight.w700,
+      letterSpacing: -0.5,
+    ),
+    titleLarge: appliedText.titleLarge?.copyWith(
+      fontSize: 21,
+      fontWeight: FontWeight.w700,
+      letterSpacing: -0.3,
+    ),
+    titleMedium: appliedText.titleMedium?.copyWith(
+      fontSize: 16,
+      fontWeight: FontWeight.w600,
+    ),
+    titleSmall: appliedText.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+    bodyMedium: appliedText.bodyMedium?.copyWith(height: 1.45),
+    bodySmall: appliedText.bodySmall?.copyWith(
+      height: 1.4,
+      color: colors.onSurfaceVariant,
+    ),
+    labelLarge: appliedText.labelLarge?.copyWith(
+      fontWeight: FontWeight.w600,
+      letterSpacing: 0.1,
+    ),
+  );
   final text = _scaleTextTheme(
-    base.textTheme
-        .apply(bodyColor: colors.onSurface, displayColor: colors.onSurface)
-        .copyWith(
-          headlineMedium: base.textTheme.headlineMedium?.copyWith(
-            fontSize: 34,
-            height: 1.12,
-            fontWeight: FontWeight.w700,
-            letterSpacing: -1,
-          ),
-          headlineSmall: base.textTheme.headlineSmall?.copyWith(
-            fontWeight: FontWeight.w700,
-            letterSpacing: -0.5,
-          ),
-          titleLarge: base.textTheme.titleLarge?.copyWith(
-            fontSize: 21,
-            fontWeight: FontWeight.w700,
-            letterSpacing: -0.3,
-          ),
-          titleMedium: base.textTheme.titleMedium?.copyWith(
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
-          ),
-          titleSmall: base.textTheme.titleSmall?.copyWith(
-            fontWeight: FontWeight.w600,
-          ),
-          bodyMedium: base.textTheme.bodyMedium?.copyWith(height: 1.45),
-          bodySmall: base.textTheme.bodySmall?.copyWith(
-            height: 1.4,
-            color: colors.onSurfaceVariant,
-          ),
-          labelLarge: base.textTheme.labelLarge?.copyWith(
-            fontWeight: FontWeight.w600,
-            letterSpacing: 0.1,
-          ),
-        ),
+    _applyTypographyWeights(styledText, tokenTypography),
     textScale,
   );
-  final radius = BorderRadius.circular(themeShape.buttonRadius);
+  final radius = BorderRadius.circular(shapes.button);
   final inputBorder = OutlineInputBorder(
-    borderRadius: radius,
+    borderRadius: BorderRadius.circular(shapes.input),
     borderSide: BorderSide.none,
   );
 
   return ThemeData(
     useMaterial3: true,
     brightness: brightness,
-    typography: typography,
+    typography: materialTypography,
+    fontFamily: tokenTypography?.fontFamily,
+    fontFamilyFallback:
+        tokenTypography == null || tokenTypography.fontFamilyFallback.isEmpty
+        ? const ['sans-serif']
+        : tokenTypography.fontFamilyFallback,
+    extensions: [
+      shapes,
+      effects,
+      LedgerTypeScale(scale: textScale),
+      LedgerBrandColors.from(tokens?.brand),
+    ],
     colorScheme: colors,
     scaffoldBackgroundColor: colors.surface,
     textTheme: text,
@@ -165,18 +175,21 @@ ThemeData buildLedgerTheme([
       elevation: 0,
       scrolledUnderElevation: 0,
       centerTitle: false,
-      backgroundColor: colors.surface,
+      backgroundColor: effects.surface(colors.surface),
       foregroundColor: colors.onSurface,
       titleTextStyle: text.titleLarge,
       surfaceTintColor: Colors.transparent,
     ),
     cardTheme: CardThemeData(
-      elevation: 0,
+      elevation: effects.hasShadow ? 2 : 0,
+      shadowColor: colors.shadow.withValues(alpha: effects.shadowOpacity),
       margin: EdgeInsets.zero,
-      color: dark ? colors.surfaceContainerLow : colors.surfaceContainerLowest,
+      color: effects.surface(
+        dark ? colors.surfaceContainerLow : colors.surfaceContainerLowest,
+      ),
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(themeShape.cardRadius),
+        borderRadius: BorderRadius.circular(shapes.card),
       ),
       clipBehavior: Clip.antiAlias,
     ),
@@ -186,11 +199,15 @@ ThemeData buildLedgerTheme([
       textColor: colors.onSurface,
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       minVerticalPadding: 12,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(shapes.tile),
+      ),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: dark ? colors.surfaceContainer : Colors.white,
+      fillColor: effects.surface(
+        dark ? colors.surfaceContainer : colors.surfaceContainerLowest,
+      ),
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
       labelStyle: TextStyle(color: colors.onSurfaceVariant),
       hintStyle: TextStyle(
@@ -237,14 +254,18 @@ ThemeData buildLedgerTheme([
       foregroundColor: colors.onPrimary,
       elevation: 3,
       highlightElevation: 5,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(shapes.fab),
+      ),
     ),
     chipTheme: base.chipTheme.copyWith(
       backgroundColor: Colors.transparent,
       selectedColor: colors.primaryContainer,
       checkmarkColor: colors.primary,
       side: BorderSide(color: colors.outlineVariant),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(shapes.chip),
+      ),
       labelStyle: text.labelMedium,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
     ),
@@ -257,24 +278,28 @@ ThemeData buildLedgerTheme([
       unselectedLabelStyle: text.labelLarge,
     ),
     dialogTheme: DialogThemeData(
-      backgroundColor: dark ? colors.surfaceContainerLow : Colors.white,
+      backgroundColor: effects.surface(
+        dark ? colors.surfaceContainerLow : colors.surfaceContainerLowest,
+      ),
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(themeShape.dialogRadius),
+        borderRadius: BorderRadius.circular(shapes.dialog),
       ),
       titleTextStyle: text.titleLarge,
       contentTextStyle: text.bodyMedium,
       actionsPadding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
     ),
     bottomSheetTheme: BottomSheetThemeData(
-      backgroundColor: dark ? colors.surfaceContainerLow : colors.surface,
+      backgroundColor: effects.surface(
+        dark ? colors.surfaceContainerLow : colors.surface,
+      ),
       surfaceTintColor: Colors.transparent,
-      modalBackgroundColor: dark ? colors.surfaceContainerLow : colors.surface,
+      modalBackgroundColor: effects.surface(
+        dark ? colors.surfaceContainerLow : colors.surface,
+      ),
       showDragHandle: true,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(themeShape.sheetRadius),
-        ),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(shapes.sheet)),
       ),
     ),
     snackBarTheme: SnackBarThemeData(
@@ -283,7 +308,9 @@ ThemeData buildLedgerTheme([
       contentTextStyle: text.bodyMedium?.copyWith(
         color: colors.onInverseSurface,
       ),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(shapes.snackbar),
+      ),
       insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
     ),
     progressIndicatorTheme: ProgressIndicatorThemeData(
@@ -302,7 +329,75 @@ ThemeData buildLedgerTheme([
             : colors.surfaceContainerHighest;
       }),
     ),
-    fontFamilyFallback: const ['sans-serif'],
+  );
+}
+
+ColorScheme _schemeFromPalette(ThemePalette palette, Brightness brightness) {
+  Color? color(int? value) => value == null ? null : Color(value);
+  return ColorScheme.fromSeed(
+    seedColor: Color(palette.seed),
+    brightness: brightness,
+  ).copyWith(
+    primary: color(palette.primary),
+    onPrimary: color(palette.onPrimary),
+    primaryContainer: color(palette.primaryContainer),
+    onPrimaryContainer: color(palette.onPrimaryContainer),
+    secondary: color(palette.secondary),
+    onSecondary: color(palette.onSecondary),
+    secondaryContainer: color(palette.secondaryContainer),
+    onSecondaryContainer: color(palette.onSecondaryContainer),
+    tertiary: color(palette.tertiary),
+    onTertiary: color(palette.onTertiary),
+    tertiaryContainer: color(palette.tertiaryContainer),
+    onTertiaryContainer: color(palette.onTertiaryContainer),
+    error: color(palette.error),
+    onError: color(palette.onError),
+    errorContainer: color(palette.errorContainer),
+    onErrorContainer: color(palette.onErrorContainer),
+    surface: color(palette.surface),
+    onSurface: color(palette.onSurface),
+    onSurfaceVariant: color(palette.onSurfaceVariant),
+    surfaceDim: color(palette.surfaceDim),
+    surfaceBright: color(palette.surfaceBright),
+    surfaceContainerLowest: color(palette.surfaceContainerLowest),
+    surfaceContainerLow: color(palette.surfaceContainerLow),
+    surfaceContainer: color(palette.surfaceContainer),
+    surfaceContainerHigh: color(palette.surfaceContainerHigh),
+    surfaceContainerHighest: color(palette.surfaceContainerHighest),
+    outline: color(palette.outline),
+    outlineVariant: color(palette.outlineVariant),
+    inverseSurface: color(palette.inverseSurface),
+    onInverseSurface: color(palette.onInverseSurface),
+    inversePrimary: color(palette.inversePrimary),
+    shadow: color(palette.shadow),
+    scrim: color(palette.scrim),
+    surfaceTint: Colors.transparent,
+  );
+}
+
+TextTheme _applyTypographyWeights(TextTheme text, ThemeTypography? typography) {
+  if (typography == null) return text;
+  TextStyle? weight(TextStyle? style, int? value) {
+    if (style == null || value == null) return style;
+    return style.copyWith(fontWeight: FontWeight.values[value ~/ 100 - 1]);
+  }
+
+  return text.copyWith(
+    displayLarge: weight(text.displayLarge, typography.displayWeight),
+    displayMedium: weight(text.displayMedium, typography.displayWeight),
+    displaySmall: weight(text.displaySmall, typography.displayWeight),
+    headlineLarge: weight(text.headlineLarge, typography.headlineWeight),
+    headlineMedium: weight(text.headlineMedium, typography.headlineWeight),
+    headlineSmall: weight(text.headlineSmall, typography.headlineWeight),
+    titleLarge: weight(text.titleLarge, typography.titleWeight),
+    titleMedium: weight(text.titleMedium, typography.titleWeight),
+    titleSmall: weight(text.titleSmall, typography.titleWeight),
+    bodyLarge: weight(text.bodyLarge, typography.bodyWeight),
+    bodyMedium: weight(text.bodyMedium, typography.bodyWeight),
+    bodySmall: weight(text.bodySmall, typography.bodyWeight),
+    labelLarge: weight(text.labelLarge, typography.labelWeight),
+    labelMedium: weight(text.labelMedium, typography.labelWeight),
+    labelSmall: weight(text.labelSmall, typography.labelWeight),
   );
 }
 
@@ -341,6 +436,291 @@ TextTheme _scaleTextTheme(TextTheme text, double factor) {
   );
 }
 
+/// 圆角 token 的运行时视图。数值已经乘过全局 `scale`。
+@immutable
+final class LedgerShapes extends ThemeExtension<LedgerShapes> {
+  const LedgerShapes({
+    required this.scale,
+    required this.button,
+    required this.card,
+    required this.dialog,
+    required this.sheet,
+    required this.input,
+    required this.tile,
+    required this.chip,
+    required this.navigation,
+    required this.snackbar,
+    required this.fab,
+    required this.panel,
+    required this.small,
+  });
+
+  const LedgerShapes.fallback()
+    : scale = 1,
+      button = 12,
+      card = 20,
+      dialog = 24,
+      sheet = 28,
+      input = 12,
+      tile = 16,
+      chip = 12,
+      navigation = 28,
+      snackbar = 14,
+      fab = 28,
+      panel = 24,
+      small = 6;
+
+  factory LedgerShapes.from(ThemeShape shape) {
+    final scale = shape.scale;
+    return LedgerShapes(
+      scale: scale,
+      button: shape.buttonRadius * scale,
+      card: shape.cardRadius * scale,
+      dialog: shape.dialogRadius * scale,
+      sheet: shape.sheetRadius * scale,
+      input: shape.inputRadius * scale,
+      tile: shape.tileRadius * scale,
+      chip: shape.chipRadius * scale,
+      navigation: shape.navigationRadius * scale,
+      snackbar: shape.snackbarRadius * scale,
+      fab: shape.fabRadius * scale,
+      panel: shape.panelRadius * scale,
+      small: shape.smallRadius * scale,
+    );
+  }
+
+  final double scale;
+  final double button;
+  final double card;
+  final double dialog;
+  final double sheet;
+  final double input;
+  final double tile;
+  final double chip;
+  final double navigation;
+  final double snackbar;
+  final double fab;
+  final double panel;
+  final double small;
+
+  BorderRadius circular(double base) => BorderRadius.circular(base * scale);
+
+  BorderRadius get buttonRadius => BorderRadius.circular(button);
+
+  BorderRadius get cardRadius => BorderRadius.circular(card);
+
+  BorderRadius get dialogRadius => BorderRadius.circular(dialog);
+
+  BorderRadius get sheetRadius =>
+      BorderRadius.vertical(top: Radius.circular(sheet));
+
+  BorderRadius get inputRadius => BorderRadius.circular(input);
+
+  BorderRadius get tileRadius => BorderRadius.circular(tile);
+
+  BorderRadius get chipRadius => BorderRadius.circular(chip);
+
+  BorderRadius get navigationRadius => BorderRadius.circular(navigation);
+
+  BorderRadius get snackbarRadius => BorderRadius.circular(snackbar);
+
+  BorderRadius get fabRadius => BorderRadius.circular(fab);
+
+  BorderRadius get panelRadius => BorderRadius.circular(panel);
+
+  BorderRadius get smallRadius => BorderRadius.circular(small);
+
+  @override
+  LedgerShapes copyWith({
+    double? scale,
+    double? button,
+    double? card,
+    double? dialog,
+    double? sheet,
+    double? input,
+    double? tile,
+    double? chip,
+    double? navigation,
+    double? snackbar,
+    double? fab,
+    double? panel,
+    double? small,
+  }) => LedgerShapes(
+    scale: scale ?? this.scale,
+    button: button ?? this.button,
+    card: card ?? this.card,
+    dialog: dialog ?? this.dialog,
+    sheet: sheet ?? this.sheet,
+    input: input ?? this.input,
+    tile: tile ?? this.tile,
+    chip: chip ?? this.chip,
+    navigation: navigation ?? this.navigation,
+    snackbar: snackbar ?? this.snackbar,
+    fab: fab ?? this.fab,
+    panel: panel ?? this.panel,
+    small: small ?? this.small,
+  );
+
+  @override
+  LedgerShapes lerp(covariant LedgerShapes? other, double t) =>
+      t < 0.5 || other == null ? this : other;
+}
+
+/// 透明度、阴影与毛玻璃参数。
+@immutable
+final class LedgerEffects extends ThemeExtension<LedgerEffects> {
+  const LedgerEffects({
+    this.surfaceOpacity = 1,
+    this.blurSigma = 0,
+    this.shadowOpacity = 0,
+    this.shadowBlur = 0,
+    this.shadowOffsetY = 0,
+  });
+
+  const LedgerEffects.fallback() : this();
+
+  factory LedgerEffects.from(ThemeEffects effects) => LedgerEffects(
+    surfaceOpacity: effects.surfaceOpacity,
+    blurSigma: effects.blurSigma,
+    shadowOpacity: effects.shadowOpacity,
+    shadowBlur: effects.shadowBlur,
+    shadowOffsetY: effects.shadowOffsetY,
+  );
+
+  @override
+  LedgerEffects copyWith({
+    double? surfaceOpacity,
+    double? blurSigma,
+    double? shadowOpacity,
+    double? shadowBlur,
+    double? shadowOffsetY,
+  }) => LedgerEffects(
+    surfaceOpacity: surfaceOpacity ?? this.surfaceOpacity,
+    blurSigma: blurSigma ?? this.blurSigma,
+    shadowOpacity: shadowOpacity ?? this.shadowOpacity,
+    shadowBlur: shadowBlur ?? this.shadowBlur,
+    shadowOffsetY: shadowOffsetY ?? this.shadowOffsetY,
+  );
+
+  @override
+  LedgerEffects lerp(covariant LedgerEffects? other, double t) =>
+      t < 0.5 || other == null ? this : other;
+
+  final double surfaceOpacity;
+  final double blurSigma;
+  final double shadowOpacity;
+  final double shadowBlur;
+  final double shadowOffsetY;
+
+  bool get hasBlur => blurSigma > 0;
+
+  bool get hasShadow => shadowOpacity > 0 && shadowBlur > 0;
+
+  Color surface(Color color) => surfaceOpacity >= 1
+      ? color
+      : color.withValues(alpha: color.a * surfaceOpacity);
+
+  List<BoxShadow> shadows(Color color) => hasShadow
+      ? [
+          BoxShadow(
+            color: color.withValues(alpha: shadowOpacity),
+            blurRadius: shadowBlur,
+            offset: Offset(0, shadowOffsetY),
+          ),
+        ]
+      : const [];
+}
+
+/// 固定字号的运行时缩放系数；只在 UI 明确写死数值时使用。
+@immutable
+final class LedgerTypeScale extends ThemeExtension<LedgerTypeScale> {
+  const LedgerTypeScale({this.scale = 1});
+
+  final double scale;
+
+  double call(double size) => size * scale;
+
+  @override
+  LedgerTypeScale copyWith({double? scale}) =>
+      LedgerTypeScale(scale: scale ?? this.scale);
+
+  @override
+  LedgerTypeScale lerp(covariant LedgerTypeScale? other, double t) =>
+      t < 0.5 || other == null ? this : other;
+}
+
+/// 平台品牌色。缺省时使用内置识别色，主题包可以逐项覆盖。
+@immutable
+final class LedgerBrandColors extends ThemeExtension<LedgerBrandColors> {
+  const LedgerBrandColors({
+    required this.wechat,
+    required this.alipay,
+    required this.jd,
+    required this.meituan,
+    required this.douyin,
+  });
+
+  const LedgerBrandColors.fallback()
+    : wechat = BrandColors.wechat,
+      alipay = BrandColors.alipay,
+      jd = BrandColors.jd,
+      meituan = BrandColors.meituan,
+      douyin = BrandColors.douyin;
+
+  factory LedgerBrandColors.from(ThemeBrandColors? brand) {
+    Color pick(int? value, Color fallback) =>
+        value == null ? fallback : Color(value);
+    return LedgerBrandColors(
+      wechat: pick(brand?.wechat, BrandColors.wechat),
+      alipay: pick(brand?.alipay, BrandColors.alipay),
+      jd: pick(brand?.jd, BrandColors.jd),
+      meituan: pick(brand?.meituan, BrandColors.meituan),
+      douyin: pick(brand?.douyin, BrandColors.douyin),
+    );
+  }
+
+  final Color wechat;
+  final Color alipay;
+  final Color jd;
+  final Color meituan;
+  final Color douyin;
+
+  @override
+  LedgerBrandColors copyWith({
+    Color? wechat,
+    Color? alipay,
+    Color? jd,
+    Color? meituan,
+    Color? douyin,
+  }) => LedgerBrandColors(
+    wechat: wechat ?? this.wechat,
+    alipay: alipay ?? this.alipay,
+    jd: jd ?? this.jd,
+    meituan: meituan ?? this.meituan,
+    douyin: douyin ?? this.douyin,
+  );
+
+  @override
+  LedgerBrandColors lerp(covariant LedgerBrandColors? other, double t) =>
+      t < 0.5 || other == null ? this : other;
+}
+
+extension LedgerThemeContext on BuildContext {
+  LedgerShapes get ledgerShapes =>
+      Theme.of(this).extension<LedgerShapes>() ?? const LedgerShapes.fallback();
+
+  LedgerEffects get ledgerEffects =>
+      Theme.of(this).extension<LedgerEffects>() ??
+      const LedgerEffects.fallback();
+
+  LedgerBrandColors get ledgerBrands =>
+      Theme.of(this).extension<LedgerBrandColors>() ??
+      const LedgerBrandColors.fallback();
+
+  double ledgerType(double size) =>
+      Theme.of(this).extension<LedgerTypeScale>()?.call(size) ?? size;
+}
+
 /// 设置页统一的排版角色：分组标题 / 卡片标题 / 条目标题 / 说明。
 /// 卡片里的字号、字重与说明颜色都从这里取，不再临时 `copyWith(fontSize:)`。
 extension SettingsTypography on ThemeData {
@@ -363,7 +743,7 @@ TextStyle ledgerMoneyStyle(
 }) {
   final style = Theme.of(context).textTheme.headlineMedium;
   return (style ?? const TextStyle()).copyWith(
-    fontSize: size,
+    fontSize: size == null ? null : context.ledgerType(size),
     color: color,
     fontWeight: weight,
     fontFeatures: const [FontFeature.tabularFigures()],

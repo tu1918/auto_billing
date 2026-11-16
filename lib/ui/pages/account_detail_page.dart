@@ -12,6 +12,7 @@ import '../widgets/balance_dialog.dart';
 import '../widgets/txn_day_section.dart';
 import '../widgets/txn_detail_sheet.dart';
 import '../widgets/txn_month_section.dart';
+import '../widgets/ledger_glass_card.dart';
 
 /// 账户视图：余额与校准时间、待补回、理财口径，以及这个账户的流水。
 final class AccountDetailPage extends StatefulWidget {
@@ -243,7 +244,7 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
                 if (txns.isEmpty)
                   const Padding(
                     padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
-                    child: Card(
+                    child: LedgerGlassCard(
                       child: Padding(
                         padding: EdgeInsets.all(16),
                         child: Text('这个账户还没有流水。'),
@@ -323,7 +324,7 @@ class _BalanceCard extends StatelessWidget {
               : '余额 ¥ ${Money(balanceCents)}'
         : '¥ ${Money(balanceCents)}';
 
-    return Card(
+    return LedgerGlassCard(
       color: colors.primary,
       child: Padding(
         padding: const EdgeInsets.all(24),
@@ -424,7 +425,7 @@ class _BorrowCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    return Card(
+    return LedgerGlassCard(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
         child: Column(
@@ -508,7 +509,7 @@ class _ErrorCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return Card(
+    return LedgerGlassCard(
       color: colors.errorContainer,
       child: Padding(
         padding: const EdgeInsets.all(12),

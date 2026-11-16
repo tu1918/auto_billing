@@ -7,6 +7,8 @@ import '../../domain/model/bill_archive.dart';
 import '../../domain/model/draft.dart';
 import '../ledger_reveal.dart';
 import '../widgets/source_badge.dart';
+import '../theme/ledger_theme.dart';
+import '../widgets/ledger_glass_card.dart';
 
 /// 导入历史：解析成功的账单带着当时的解压码与流水明细留档。
 /// 删除 / 清空只动归档记录，原始附件与已导入流水不受影响。
@@ -151,7 +153,7 @@ class _BillArchivePageState extends State<BillArchivePage> {
           : ListView(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
               children: [
-                Card(
+                LedgerGlassCard(
                   margin: EdgeInsets.zero,
                   child: Column(
                     children: [
@@ -433,7 +435,9 @@ class _ArchiveTxnRow extends StatelessWidget {
                   detail,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(fontSize: 11.5),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontSize: context.ledgerType(11.5),
+                  ),
                 ),
                 if (kept != null)
                   Text(
@@ -441,7 +445,7 @@ class _ArchiveTxnRow extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodySmall?.copyWith(
-                      fontSize: 11.5,
+                      fontSize: context.ledgerType(11.5),
                       color: colors.primary,
                     ),
                   ),
