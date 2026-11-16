@@ -29,6 +29,7 @@ final class TxnsView extends StatefulWidget {
     this.onAddTxn,
     this.onImport,
     this.onOpenReceivables,
+    this.onOpenPayables,
     this.reveal,
     this.onRevealDismiss,
   });
@@ -64,6 +65,9 @@ final class TxnsView extends StatefulWidget {
 
   /// 点「待收」时打开待收列表。
   final VoidCallback? onOpenReceivables;
+
+  /// 点「待还」时打开待还列表。
+  final VoidCallback? onOpenPayables;
 
   /// 导入历史「去对账」：定位到这批流水所在的最新一天并临时高亮。
   final LedgerReveal? reveal;
@@ -605,7 +609,9 @@ class _TxnsViewState extends State<TxnsView> {
           if (income > 0 ||
               expense > 0 ||
               (widget.view.receivablesCents > 0 &&
-                  widget.onOpenReceivables != null)) ...[
+                  widget.onOpenReceivables != null) ||
+              (widget.view.liabilitiesCents > 0 &&
+                  widget.onOpenPayables != null)) ...[
             const SizedBox(height: 6),
             Wrap(
               spacing: 8,
@@ -632,6 +638,16 @@ class _TxnsViewState extends State<TxnsView> {
                     visualDensity: VisualDensity.compact,
                     materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     onPressed: widget.onOpenReceivables,
+                  ),
+                if (widget.view.liabilitiesCents > 0 &&
+                    widget.onOpenPayables != null)
+                  ActionChip(
+                    key: const ValueKey('txn-open-payables'),
+                    label: Text('待还 ¥ ${Money(widget.view.liabilitiesCents)}'),
+                    labelStyle: theme.textTheme.labelSmall,
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    onPressed: widget.onOpenPayables,
                   ),
               ],
             ),

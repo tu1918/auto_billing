@@ -7,7 +7,7 @@ import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
-import 'package:flowledger/ui/pages/receivables_page.dart';
+import 'package:flowledger/ui/pages/open_items_page.dart';
 
 final t0 = DateTime(2026, 11, 10, 12);
 
@@ -74,9 +74,7 @@ void main() {
       externalParty: '乙公司',
     );
 
-    await tester.pumpWidget(
-      MaterialApp(home: ReceivablesPage(session: session)),
-    );
+    await tester.pumpWidget(MaterialApp(home: OpenItemsPage(session: session)));
     await tester.pumpAndSettle();
 
     expect(find.text('待收合计'), findsOneWidget);
@@ -106,9 +104,7 @@ void main() {
       externalParty: '甲公司',
     );
 
-    await tester.pumpWidget(
-      MaterialApp(home: ReceivablesPage(session: session)),
-    );
+    await tester.pumpWidget(MaterialApp(home: OpenItemsPage(session: session)));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(ValueKey('receivable-select-$borrowId')));
@@ -122,5 +118,90 @@ void main() {
 
     expect(session.view.borrows.single.cancelled, isTrue);
     expect(find.text('没有待收款项'), findsOneWidget);
+  });
+
+  testWidgets('往来页展示信贷负债与账户间待归还', (tester) async {
+    final session = await sessionWithExpenses([5000]);
+    await session.run((tx) async {
+      tx.append(
+        (opId, now) => AccountClaimed(
+          id: opId,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          accountId: 'acct:信用卡',
+          name: '招行信用卡',
+          type: AccountType.creditCard,
+          openingBalanceCents: 0,
+        ),
+      );
+      tx.append(
+        (opId, now) => AccountClaimed(
+          id: opId,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          accountId: 'acct:银行卡',
+          name: '银行卡',
+          type: AccountType.bankCard,
+          openingBalanceCents: 100000,
+        ),
+      );
+      tx.append(
+        (opId, now) => Parsed(
+          id: opId,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          rawId: 'raw-card',
+          parserVersion: 1,
+          drafts: [
+            TxnDraft(
+              accountHint: '信用卡',
+              occurredAt: DateTime(2026, 11, 11, 12),
+              amountCents: 8000,
+              direction: Direction.outflow,
+              counterparty: '某商场',
+              description: '购物',
+              externalId: null,
+              status: TxnStatus.ok,
+              flowHint: FlowHint.none,
+              rowIndex: 1,
+            ),
+          ],
+          issues: const [],
+        ),
+      );
+      tx.append(
+        (opId, now) => Borrowed(
+          id: opId,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          fromAccountId: 'acct:零钱',
+          toAccountId: 'acct:银行卡',
+          amountCents: 3000,
+          dueAt: DateTime(2026, 12, 1),
+          reason: '临时周转',
+        ),
+      );
+    });
+
+    final card = session.view.accounts
+        .where((account) => account.id == 'acct:信用卡')
+        .firstOrNull;
+    expect(card, isNotNull);
+    expect(card!.claimed, isTrue);
+    expect(card.isLiability, isTrue);
+    expect(session.view.balancesCents['acct:信用卡'], -8000);
+
+    await tester.pumpWidget(MaterialApp(home: OpenItemsPage(session: session)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('待还'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('待还合计'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('payable-account-acct:信用卡')),
+      findsOneWidget,
+    );
+    expect(find.text('¥ 80.00'), findsWidgets);
+    expect(find.textContaining('内部待归还'), findsOneWidget);
   });
 }

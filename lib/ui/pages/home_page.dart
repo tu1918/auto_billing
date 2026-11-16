@@ -36,7 +36,8 @@ import '../widgets/transfer_mark_dialog.dart';
 import '../widgets/txn_detail_sheet.dart';
 import '../widgets/txns_view.dart';
 import '../widgets/wechat_transfer_sheet.dart';
-import 'receivables_page.dart';
+import 'account_detail_page.dart';
+import 'open_items_page.dart';
 import 'report_page.dart';
 import 'settings_page.dart';
 import '../theme/ledger_theme.dart';
@@ -364,16 +365,31 @@ class _HomePageState extends State<HomePage>
     }
   }
 
-  void _openReceivables() {
+  void _openItems({int initialTab = 0}) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => ReceivablesPage(
+        builder: (_) => OpenItemsPage(
           session: widget.session,
           onOpenBorrow: _openBorrow,
+          onOpenAccount: _openAccount,
           onChanged: _refresh,
+          initialTab: initialTab,
         ),
       ),
     );
+  }
+
+  Future<void> _openAccount(Account account) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => AccountDetailPage(
+          session: widget.session,
+          claim: widget.claim,
+          accountId: account.id,
+        ),
+      ),
+    );
+    _refresh();
   }
 
   Future<void> _openBorrow(Borrow borrow) async {
@@ -741,7 +757,8 @@ class _HomePageState extends State<HomePage>
             onPathTap: _resolvePath,
             onAddTxn: _addTxn,
             onImport: widget.onImport,
-            onOpenReceivables: _openReceivables,
+            onOpenReceivables: _openItems,
+            onOpenPayables: () => _openItems(initialTab: 1),
             header: Padding(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
               child: Column(
@@ -752,7 +769,8 @@ class _HomePageState extends State<HomePage>
                     obscured: _amountsHidden,
                     onToggleObscured: () =>
                         setState(() => _amountsHidden = !_amountsHidden),
-                    onOpenReceivables: _openReceivables,
+                    onOpenReceivables: _openItems,
+                    onOpenPayables: () => _openItems(initialTab: 1),
                   ),
                   if (widget.capture != null)
                     PageCaptureAlertCard(
@@ -942,6 +960,7 @@ class _AssetsCard extends StatelessWidget {
     required this.obscured,
     required this.onToggleObscured,
     required this.onOpenReceivables,
+    required this.onOpenPayables,
   });
 
   final LedgerView view;
@@ -949,6 +968,7 @@ class _AssetsCard extends StatelessWidget {
   final bool obscured;
   final VoidCallback onToggleObscured;
   final VoidCallback onOpenReceivables;
+  final VoidCallback onOpenPayables;
 
   @override
   Widget build(BuildContext context) {
@@ -1004,27 +1024,20 @@ class _AssetsCard extends StatelessWidget {
             color: colors.onPrimary,
           ),
           if (view.receivablesCents > 0)
-            InkWell(
+            _AssetsLink(
+              text: obscured
+                  ? '待收 · 未计入总资产'
+                  : '待收 ¥ ${Money(view.receivablesCents)}（未计入总资产）',
+              color: muted,
               onTap: onOpenReceivables,
-              borderRadius: context.ledgerShapes.circular(8),
-              child: Padding(
-                padding: const EdgeInsets.only(top: 6, bottom: 2),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        obscured
-                            ? '待收 · 未计入总资产'
-                            : '待收 ¥ ${Money(view.receivablesCents)}（未计入总资产）',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: muted,
-                        ),
-                      ),
-                    ),
-                    Icon(Icons.chevron_right, size: 16, color: muted),
-                  ],
-                ),
-              ),
+            ),
+          if (view.liabilitiesCents > 0)
+            _AssetsLink(
+              text: obscured
+                  ? '待还 · 不计入总资产'
+                  : '待还 ¥ ${Money(view.liabilitiesCents)}（不计入总资产）',
+              color: muted,
+              onTap: onOpenPayables,
             ),
           const SizedBox(height: 8),
           Padding(
@@ -1136,6 +1149,41 @@ class _PendingCard extends StatelessWidget {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AssetsLink extends StatelessWidget {
+  const _AssetsLink({
+    required this.text,
+    required this.color,
+    required this.onTap,
+  });
+
+  final String text;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return InkWell(
+      onTap: onTap,
+      borderRadius: context.ledgerShapes.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.only(top: 6, bottom: 2),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                text,
+                style: theme.textTheme.bodySmall?.copyWith(color: color),
+              ),
+            ),
+            Icon(Icons.chevron_right, size: 16, color: color),
+          ],
         ),
       ),
     );
