@@ -254,7 +254,7 @@ class _CategoriesPageState extends State<CategoriesPage>
         Text(
           kind == CategoryKind.expense
               ? '支出大类与小类。旧流水没有类目时显示「未分类」。'
-              : '收入大类与小类。报销到账属于垫付结算，不算收入。',
+              : '收入大类与小类。垫付收回不算收入。',
           style: Theme.of(context).textTheme.bodySmall,
         ),
         const SizedBox(height: 12),

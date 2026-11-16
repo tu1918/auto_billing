@@ -38,8 +38,8 @@ enum AdvanceKind { reimbursement, internalTransfer, loan, other }
 
 enum AdvanceClaimStatus { none, pending }
 
-/// 垫付在流水里扮演的角色。原始支出、结算到账、核销各一条。
-enum AdvanceRole { none, origin, settlement, writeOff }
+/// 垫付在流水里扮演的角色。原始支出与收回各一条。
+enum AdvanceRole { none, origin, settlement }
 
 enum AdvanceState {
   claimable,
@@ -116,6 +116,7 @@ final class Txn {
     this.advanceRole = AdvanceRole.none,
     this.advanceKind,
     this.advanceState,
+    this.personalExpenseCents = 0,
     this.affectsBalance = true,
   });
 
@@ -185,13 +186,17 @@ final class Txn {
   final String? categoryPath;
   final CategorySource categorySource;
 
-  /// 垫付 / 应收：原始支出、结算到账与核销各挂同一个 advanceId。
+  /// 垫付 / 应收：原始支出与收回各挂同一个 advanceId。
   final String? advanceId;
   final AdvanceRole advanceRole;
   final AdvanceKind? advanceKind;
   final AdvanceState? advanceState;
 
-  /// 核销流水只影响统计，不影响余额。
+  /// 原始支出里最终由自己承担的金额。垫付期间为 0；结束垫付后只记
+  /// 未收回的部分，仍按原支出月份计入消费。
+  final int personalExpenseCents;
+
+  /// 关闭的流水不影响余额；垫付原始支出本身仍照常动余额。
   final bool affectsBalance;
 
   bool get countsAsIncome =>
@@ -199,10 +204,12 @@ final class Txn {
       advanceRole != AdvanceRole.settlement &&
       (flow == FlowKind.income || flow == FlowKind.yieldIncome);
 
+  /// 这笔流水里算作个人消费的金额。普通流水就是整笔金额。
+  int get countedExpenseCents =>
+      advanceRole == AdvanceRole.origin ? personalExpenseCents : amountCents;
+
   bool get countsAsExpense =>
-      isEffective &&
-      advanceRole != AdvanceRole.origin &&
-      flow == FlowKind.expense;
+      isEffective && flow == FlowKind.expense && countedExpenseCents > 0;
 
   bool countsAsIncomeUnder(StatsBasis basis) => switch (basis) {
     StatsBasis.economic => countsAsIncome,
@@ -218,13 +225,23 @@ final class Txn {
       isEffective && affectsBalance && flow == FlowKind.expense,
   };
 
+  int countedIncomeCentsUnder(StatsBasis basis) =>
+      countsAsIncomeUnder(basis) ? amountCents : 0;
+
+  int countedExpenseCentsUnder(StatsBasis basis) => switch (basis) {
+    StatsBasis.economic => countsAsExpense ? countedExpenseCents : 0,
+    StatsBasis.cashFlow =>
+      isEffective && affectsBalance && flow == FlowKind.expense
+          ? amountCents
+          : 0,
+  };
+
   /// 账户视图里的收支：资金转移的端点腿按方向算作这个账户的收入 / 支出。
   /// 账本合计（[LedgerView.incomeCents] / [LedgerView.expenseCents]）不计
   /// 资金转移，避免自己的钱在账户间挪动时把收支撑大；串联经过的中间腿
   /// 只是路径证据，也不计入。
   ///
-  /// 账户视图按现金流：垫付原始支出算这个账户的支出，报销到账算收入；
-  /// 核销不改余额，因此两边都不算。
+  /// 账户视图按现金流：垫付原始支出算这个账户的支出，收回算收入。
   bool get countsAsAccountIncome =>
       isEffective &&
       affectsBalance &&
@@ -274,6 +291,7 @@ final class Txn {
     AdvanceRole? advanceRole,
     AdvanceKind? advanceKind,
     AdvanceState? advanceState,
+    int? personalExpenseCents,
     bool? affectsBalance,
   }) => Txn(
     id: id,
@@ -307,6 +325,7 @@ final class Txn {
     advanceRole: advanceRole ?? this.advanceRole,
     advanceKind: advanceKind ?? this.advanceKind,
     advanceState: advanceState ?? this.advanceState,
+    personalExpenseCents: personalExpenseCents ?? this.personalExpenseCents,
     affectsBalance: affectsBalance ?? this.affectsBalance,
   );
 }
@@ -391,7 +410,7 @@ final class Borrow {
   final String? externalParty;
   final AdvanceClaimStatus claimStatus;
 
-  /// 核销掉的未结金额。核销不改余额，只在统计里算支出。
+  /// 结束垫付时不再收回、转为自己承担的金额。不改余额。
   final int writtenOffCents;
 
   /// 已关联到真实到账流水的 id。
@@ -408,6 +427,14 @@ final class Borrow {
   bool get isSettled => outstandingCents == 0;
 
   bool get isReimbursement => advanceKind == AdvanceKind.reimbursement;
+
+  /// 不再等收回、最终由自己承担的部分。取消垫付时是整笔未收回金额；
+  /// 结束垫付时是剩余未结部分。
+  int get personalCents {
+    final left = amountCents - repaidCents - writtenOffCents;
+    if (cancelled) return left < 0 ? writtenOffCents : writtenOffCents + left;
+    return writtenOffCents;
+  }
 
   AdvanceState get state {
     if (cancelled && repaidCents == 0 && writtenOffCents == 0) {
@@ -539,12 +566,8 @@ final class LedgerView {
 
   int incomeCents(DateTime month, {StatsBasis basis = StatsBasis.economic}) =>
       txns
-          .where(
-            (txn) =>
-                txn.countsAsIncomeUnder(basis) &&
-                _inMonth(txn.occurredAt, month),
-          )
-          .fold(0, (sum, txn) => sum + txn.amountCents);
+          .where((txn) => _inMonth(txn.occurredAt, month))
+          .fold(0, (sum, txn) => sum + txn.countedIncomeCentsUnder(basis));
 
   /// 收入里由理财产生的那部分。
   int yieldCents(DateTime month) => txns
@@ -558,10 +581,6 @@ final class LedgerView {
 
   int expenseCents(DateTime month, {StatsBasis basis = StatsBasis.economic}) =>
       txns
-          .where(
-            (txn) =>
-                txn.countsAsExpenseUnder(basis) &&
-                _inMonth(txn.occurredAt, month),
-          )
-          .fold(0, (sum, txn) => sum + txn.amountCents);
+          .where((txn) => _inMonth(txn.occurredAt, month))
+          .fold(0, (sum, txn) => sum + txn.countedExpenseCentsUnder(basis));
 }

@@ -144,15 +144,9 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
                   dueAt: dueAt,
                   reason: reason,
                 ),
-        markClaimed: (borrowId) => advances.markClaimed(borrowId),
         settle: ({required borrowId, required amountCents, txnId}) => advances
             .settle(borrowId: borrowId, amountCents: amountCents, txnId: txnId),
-        writeOff: ({required borrowId, required amountCents, categoryId}) =>
-            advances.writeOff(
-              borrowId: borrowId,
-              amountCents: amountCents,
-              categoryId: categoryId,
-            ),
+        close: (borrowId) => advances.close(borrowId),
         cancel: (borrowId) => advances.cancel(borrowId),
       ),
     );

@@ -75,7 +75,6 @@ class _TxnsViewState extends State<TxnsView> {
   TxnRangePreset _preset = TxnRangePreset.all;
   DateTimeRange? _custom;
   TxnPlatform? _platform;
-  StatsBasis _basis = StatsBasis.economic;
   static const _uncategorized = '__uncategorized__';
   String? _categoryId;
   AdvanceState? _advanceState;
@@ -361,12 +360,14 @@ class _TxnsViewState extends State<TxnsView> {
         )
         .toList();
 
-    final income = filtered
-        .where((txn) => txn.countsAsIncomeUnder(_basis))
-        .fold(0, (sum, txn) => sum + txn.amountCents);
-    final expense = filtered
-        .where((txn) => txn.countsAsExpenseUnder(_basis))
-        .fold(0, (sum, txn) => sum + txn.amountCents);
+    final income = filtered.fold<int>(
+      0,
+      (sum, txn) => sum + txn.countedIncomeCentsUnder(StatsBasis.economic),
+    );
+    final expense = filtered.fold<int>(
+      0,
+      (sum, txn) => sum + txn.countedExpenseCentsUnder(StatsBasis.economic),
+    );
     final unreadCount = filtered.where((txn) => txn.isAccountUnread).length;
 
     final accountNames = {
@@ -456,7 +457,7 @@ class _TxnsViewState extends State<TxnsView> {
         key: isRevealDay ? _revealDayKey : ValueKey(entry.day),
         day: entry.day,
         txns: entry.txns,
-        basis: _basis,
+        basis: StatsBasis.economic,
         accountNames: accountNames,
         mergeGroups: mergeGroups,
         pathGroups: pathGroups,
@@ -486,7 +487,6 @@ class _TxnsViewState extends State<TxnsView> {
               income: income,
               expense: expense,
               unreadCount: unreadCount,
-              basis: _basis,
             ),
           ),
           SliverToBoxAdapter(child: _quickRangeChips(context)),
@@ -518,7 +518,7 @@ class _TxnsViewState extends State<TxnsView> {
                       'txn-month-header-${month.month.year}-${month.month.month}',
                     ),
                     month: month.month,
-                    totals: txnTotals(month.txns, basis: _basis),
+                    totals: txnTotals(month.txns),
                     dayCount: month.days.length,
                     txnCount: displayTxnEntries(
                       month.txns,
@@ -561,7 +561,6 @@ class _TxnsViewState extends State<TxnsView> {
     required int income,
     required int expense,
     required int unreadCount,
-    required StatsBasis basis,
   }) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 12, 12, 0),
@@ -574,7 +573,7 @@ class _TxnsViewState extends State<TxnsView> {
               const Spacer(),
               IconButton(
                 key: const ValueKey('txn-more-filters'),
-                tooltip: '统计口径：${statsBasisLabel(basis)}',
+                tooltip: '更多筛选',
                 visualDensity: VisualDensity.compact,
                 onPressed: _openMoreFilters,
                 icon: const Icon(Icons.calculate_outlined, size: 18),
@@ -664,28 +663,6 @@ class _TxnsViewState extends State<TxnsView> {
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
                 children: [
                   Text(
-                    '统计口径',
-                    style: Theme.of(sheetContext).textTheme.labelLarge,
-                  ),
-                  const SizedBox(height: 6),
-                  SegmentedButton<StatsBasis>(
-                    segments: const [
-                      ButtonSegment(
-                        value: StatsBasis.economic,
-                        label: Text('经济实质'),
-                      ),
-                      ButtonSegment(
-                        value: StatsBasis.cashFlow,
-                        label: Text('现金流'),
-                      ),
-                    ],
-                    selected: {_basis},
-                    showSelectedIcon: false,
-                    onSelectionChanged: (value) =>
-                        update(() => _basis = value.first),
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
                     '按类目查看',
                     style: Theme.of(sheetContext).textTheme.labelLarge,
                   ),
@@ -733,7 +710,6 @@ class _TxnsViewState extends State<TxnsView> {
                       ),
                       for (final state in const [
                         AdvanceState.claimable,
-                        AdvanceState.pending,
                         AdvanceState.partiallySettled,
                         AdvanceState.settled,
                         AdvanceState.writtenOff,

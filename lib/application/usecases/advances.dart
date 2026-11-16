@@ -1,4 +1,3 @@
-import '../../domain/model/category.dart';
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/op.dart';
@@ -63,26 +62,7 @@ final class AdvanceUseCase {
     return created;
   }
 
-  Future<void> markClaimed(String borrowId) async {
-    final borrow = _require(borrowId);
-    if (borrow.advanceKind != AdvanceKind.reimbursement) {
-      throw ArgumentError('只有报销垫付需要标记待报销');
-    }
-    if (borrow.isSettled) throw ArgumentError('这笔垫付已经结清');
-    if (borrow.claimStatus == AdvanceClaimStatus.pending) return;
-    await session.run((tx) async {
-      tx.append(
-        (opId, now) => BorrowClaimed(
-          id: opId,
-          deviceId: tx.deviceId,
-          recordedAt: now,
-          borrowId: borrowId,
-        ),
-      );
-    });
-  }
-
-  /// 记录一笔结算。`txnId` 为空时由派生层补一条「报销到账」流水。
+  /// 记录一笔收回。`txnId` 为空时由派生层补一条「收回」流水。
   Future<void> settle({
     required String borrowId,
     required int amountCents,
@@ -130,32 +110,29 @@ final class AdvanceUseCase {
     });
   }
 
-  /// 核销未结部分：不改余额，只在核销月份计一笔支出。
-  Future<void> writeOff({
-    required String borrowId,
-    required int amountCents,
-    String? categoryId,
-  }) async {
+  /// 结束垫付：剩下的不再等收回，未收回部分按原支出计为个人消费。
+  /// 不新增流水，也不改账户余额。
+  Future<void> close(String borrowId) async {
     final borrow = _require(borrowId);
     if (borrow.toAccountId != null) {
-      throw ArgumentError('内部垫付请用资金转移补回，不能核销为支出');
+      throw ArgumentError('内部垫付请用资金转移补回，不能按个人支出结束');
     }
-    if (borrow.isSettled) throw ArgumentError('这笔垫付已经结清');
-    if (amountCents <= 0) throw ArgumentError('核销金额需要大于 0');
-    if (amountCents > borrow.outstandingCents) {
-      throw ArgumentError('核销金额不能超过未结金额');
+    if (borrow.isSettled || borrow.cancelled) return;
+    final remaining = borrow.outstandingCents;
+    if (remaining <= 0) return;
+    if (borrow.repaidCents == 0) {
+      await session.run((tx) async {
+        tx.append(
+          (opId, now) => BorrowCancelled(
+            id: opId,
+            deviceId: tx.deviceId,
+            recordedAt: now,
+            borrowId: borrowId,
+          ),
+        );
+      });
+      return;
     }
-    final category = categoryId?.trim();
-    if (category != null && category.isNotEmpty) {
-      final node = session.view.categories.byId(category);
-      if (node == null || session.view.categories.isArchived(category)) {
-        throw ArgumentError('类目不存在或已停用');
-      }
-      if (node.kind != CategoryKind.expense) {
-        throw ArgumentError('核销垫付只能选支出类目');
-      }
-    }
-
     await session.run((tx) async {
       tx.append(
         (opId, now) => BorrowWrittenOff(
@@ -163,8 +140,8 @@ final class AdvanceUseCase {
           deviceId: tx.deviceId,
           recordedAt: now,
           borrowId: borrowId,
-          amountCents: amountCents,
-          categoryId: category == null || category.isEmpty ? null : category,
+          amountCents: remaining,
+          categoryId: null,
           occurredAt: now,
         ),
       );
@@ -175,7 +152,7 @@ final class AdvanceUseCase {
     final borrow = _require(borrowId);
     if (borrow.cancelled) return;
     if (borrow.repaidCents > 0 || borrow.writtenOffCents > 0) {
-      throw ArgumentError('已经有结算或核销，不能取消');
+      throw ArgumentError('已经有收回或结束记录，不能取消');
     }
     await session.run((tx) async {
       tx.append(

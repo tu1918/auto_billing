@@ -1472,7 +1472,7 @@ LedgerView derive(
 
   final advanceIssues = <PendingItem>[];
 
-  /// 外部垫付：原始支出挂 advanceId，结算与核销补流水。
+  /// 外部垫付：原始支出挂 advanceId，收回时补一条入账流水。
   /// 内部垫付（资金流转需补回）沿用 Borrow / BorrowRepaid，不补资金腿。
   for (final borrow in borrows) {
     if (borrow.toAccountId != null) continue;
@@ -1500,6 +1500,7 @@ LedgerView derive(
           advanceRole: AdvanceRole.origin,
           advanceKind: borrow.advanceKind,
           advanceState: borrow.state,
+          personalExpenseCents: borrow.personalCents,
         );
       }
     }
@@ -1539,7 +1540,7 @@ LedgerView derive(
           amountCents: event.amountCents,
           direction: Direction.inflow,
           counterparty: borrow.externalParty ?? '',
-          description: '报销到账',
+          description: '收回垫付',
           externalId: null,
           status: TxnStatus.ok,
           flow: FlowKind.income,
@@ -1555,53 +1556,6 @@ LedgerView derive(
         ),
       );
     }
-  }
-
-  for (final op in writtenOffBorrows) {
-    final borrow = borrows
-        .where(
-          (item) =>
-              item.id == op.borrowId &&
-              item.toAccountId == null &&
-              !(item.cancelled &&
-                  item.repaidCents == 0 &&
-                  item.writtenOffCents == 0),
-        )
-        .firstOrNull;
-    if (borrow == null) continue;
-    final categoryId =
-        op.categoryId != null && categoryTree.byId(op.categoryId) != null
-        ? op.categoryId
-        : null;
-    txns.add(
-      Txn(
-        id: 'advanceWriteOff:${op.id}',
-        accountId: borrow.fromAccountId,
-        occurredAt: op.occurredAt ?? op.recordedAt,
-        amountCents: op.amountCents,
-        direction: Direction.outflow,
-        counterparty: borrow.externalParty ?? '',
-        description: '核销垫付',
-        externalId: null,
-        status: TxnStatus.ok,
-        flow: FlowKind.expense,
-        sources: const {TxnSource.manual},
-        platforms: const {TxnPlatform.manual},
-        groupId: null,
-        rawId: '',
-        rowIndex: 0,
-        advanceId: borrow.id,
-        advanceRole: AdvanceRole.writeOff,
-        advanceKind: borrow.advanceKind,
-        advanceState: borrow.state,
-        affectsBalance: false,
-        categoryId: categoryId,
-        categoryPath: categoryTree.pathOf(categoryId),
-        categorySource: categoryId == null
-            ? CategorySource.none
-            : CategorySource.user,
-      ),
-    );
   }
 
   /// 类目：用户锁 > 商户记忆 > 账单分类 > 关键词。用户锁不写进 Txn 之前，
@@ -1636,10 +1590,6 @@ LedgerView derive(
       );
       continue;
     }
-    if (txn.advanceRole == AdvanceRole.writeOff &&
-        txn.categorySource == CategorySource.user) {
-      continue;
-    }
     final match = autoCategoryOf(txn, categoryTree, merchantRules);
     if (match == null) continue;
     final id = match.id;
@@ -1657,13 +1607,7 @@ LedgerView derive(
   });
 
   final pathMatch = matchPaths(
-    txns
-        .where(
-          (txn) =>
-              txn.advanceRole != AdvanceRole.settlement &&
-              txn.advanceRole != AdvanceRole.writeOff,
-        )
-        .toList(),
+    txns.where((txn) => txn.advanceRole != AdvanceRole.settlement).toList(),
     config,
     rejectedTxnIds: rejectedPathIds,
     confirmedPaths: confirmedPaths,

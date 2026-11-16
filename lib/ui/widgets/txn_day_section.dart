@@ -121,20 +121,22 @@ class _TxnDaySectionState extends State<TxnDaySection> {
   @override
   Widget build(BuildContext context) {
     final txns = widget.txns;
-    final income = txns
-        .where(
-          (txn) => widget.includeTransfersInTotals
-              ? txn.countsAsAccountIncome
-              : txn.countsAsIncomeUnder(widget.basis),
-        )
-        .fold(0, (sum, txn) => sum + txn.amountCents);
-    final expense = txns
-        .where(
-          (txn) => widget.includeTransfersInTotals
-              ? txn.countsAsAccountExpense
-              : txn.countsAsExpenseUnder(widget.basis),
-        )
-        .fold(0, (sum, txn) => sum + txn.amountCents);
+    final income = txns.fold<int>(
+      0,
+      (sum, txn) =>
+          sum +
+          (widget.includeTransfersInTotals
+              ? (txn.countsAsAccountIncome ? txn.amountCents : 0)
+              : txn.countedIncomeCentsUnder(widget.basis)),
+    );
+    final expense = txns.fold<int>(
+      0,
+      (sum, txn) =>
+          sum +
+          (widget.includeTransfersInTotals
+              ? (txn.countsAsAccountExpense ? txn.amountCents : 0)
+              : txn.countedExpenseCentsUnder(widget.basis)),
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -751,15 +753,17 @@ class _TxnTile extends StatelessWidget {
           key: ValueKey('txn-advance-${txn.id}'),
           label: Text(
             txn.advanceRole == AdvanceRole.origin
-                ? '${advanceRoleLabel(txn.advanceRole, txn.advanceKind)} · '
-                      '${advanceStateLabel(txn.advanceKind, txn.advanceState)}'
+                ? [
+                    '${advanceRoleLabel(txn.advanceRole, txn.advanceKind)} · '
+                        '${advanceStateLabel(txn.advanceKind, txn.advanceState)}',
+                    if (txn.personalExpenseCents > 0)
+                      '个人承担 ¥ ${Money(txn.personalExpenseCents)}',
+                  ].join(' · ')
                 : advanceRoleLabel(txn.advanceRole, txn.advanceKind),
           ),
           avatar: Icon(
             txn.advanceRole == AdvanceRole.settlement
                 ? Icons.assignment_turned_in_outlined
-                : txn.advanceRole == AdvanceRole.writeOff
-                ? Icons.receipt_long_outlined
                 : Icons.request_quote_outlined,
             size: 16,
           ),

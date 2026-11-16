@@ -19,17 +19,16 @@ TxnTotals txnTotals(
   var income = 0;
   var expense = 0;
   for (final txn in txns) {
-    final isIncome = includeTransfers
-        ? txn.countsAsAccountIncome
-        : txn.countsAsIncomeUnder(basis);
-    final isExpense = includeTransfers
-        ? txn.countsAsAccountExpense
-        : txn.countsAsExpenseUnder(basis);
-    if (isIncome) {
-      income += txn.amountCents;
-    } else if (isExpense) {
-      expense += txn.amountCents;
+    if (includeTransfers) {
+      if (txn.countsAsAccountIncome) {
+        income += txn.amountCents;
+      } else if (txn.countsAsAccountExpense) {
+        expense += txn.amountCents;
+      }
+      continue;
     }
+    income += txn.countedIncomeCentsUnder(basis);
+    expense += txn.countedExpenseCentsUnder(basis);
   }
   return (income: income, expense: expense);
 }

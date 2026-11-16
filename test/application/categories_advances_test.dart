@@ -119,7 +119,7 @@ void main() {
     );
   });
 
-  test('ADV-01 从界面标记可报销、待报销、结算与取消', () async {
+  test('ADV-01 从界面标记垫付、收回与结束', () async {
     final session = await sessionWithExpense(10000);
     final advances = AdvanceUseCase(session: session);
 
@@ -134,9 +134,6 @@ void main() {
       session.view.expenseCents(DateTime(2026, 11), basis: StatsBasis.economic),
       0,
     );
-
-    await advances.markClaimed(borrowId);
-    expect(session.view.borrows.single.state, AdvanceState.pending);
 
     await advances.settle(borrowId: borrowId, amountCents: 6000);
     expect(session.view.borrows.single.state, AdvanceState.partiallySettled);
@@ -163,7 +160,7 @@ void main() {
     );
   });
 
-  test('ADV-03 核销后状态与支出口径', () async {
+  test('ADV-03 结束垫付后剩余金额计入个人支出', () async {
     final session = await sessionWithExpense(10000);
     final advances = AdvanceUseCase(session: session);
     final borrowId = await advances.markReimbursable(
@@ -171,20 +168,41 @@ void main() {
       externalParty: '示例公司',
     );
 
-    await advances.writeOff(
-      borrowId: borrowId,
-      amountCents: 10000,
-      categoryId: 'cat:expense.food',
-    );
+    await advances.settle(borrowId: borrowId, amountCents: 6000);
+    await advances.close(borrowId);
+
     expect(session.view.borrows.single.state, AdvanceState.writtenOff);
+    expect(session.view.borrows.single.personalCents, 4000);
+    expect(
+      session.view.expenseCents(DateTime(2026, 11), basis: StatsBasis.economic),
+      4000,
+    );
+    expect(session.view.balancesCents['acct:零钱'], -4000);
+    expect(
+      session.view.txns.where((txn) => txn.advanceRole == AdvanceRole.origin),
+      hasLength(1),
+    );
+  });
+
+  test('ADV-04 没收回就结束垫付会恢复成普通支出', () async {
+    final session = await sessionWithExpense(10000);
+    final advances = AdvanceUseCase(session: session);
+    final borrowId = await advances.markReimbursable(
+      txnId: 'txn:raw-expense:1',
+      externalParty: '示例公司',
+    );
+
+    await advances.close(borrowId);
+
+    expect(session.view.borrows.single.state, AdvanceState.cancelled);
+    expect(session.view.txns.single.advanceRole, AdvanceRole.none);
     expect(
       session.view.expenseCents(DateTime(2026, 11), basis: StatsBasis.economic),
       10000,
     );
-    expect(session.view.balancesCents['acct:零钱'], -10000);
   });
 
-  test('ADV-04 非支出流水不能标记为可报销', () async {
+  test('ADV-05 非支出流水不能标记为可报销', () async {
     final session = LedgerSession(
       store: MemoryStore(),
       clock: FixedClock(),

@@ -117,15 +117,9 @@ class _HomePageState extends State<HomePage>
               dueAt: dueAt,
               reason: reason,
             ),
-    markClaimed: (borrowId) => _advances.markClaimed(borrowId),
     settle: ({required borrowId, required amountCents, txnId}) => _advances
         .settle(borrowId: borrowId, amountCents: amountCents, txnId: txnId),
-    writeOff: ({required borrowId, required amountCents, categoryId}) =>
-        _advances.writeOff(
-          borrowId: borrowId,
-          amountCents: amountCents,
-          categoryId: categoryId,
-        ),
+    close: (borrowId) => _advances.close(borrowId),
     cancel: (borrowId) => _advances.cancel(borrowId),
   );
 
@@ -930,12 +924,14 @@ class _AssetsCard extends StatelessWidget {
           txn.occurredAt.year == now.year &&
           txn.occurredAt.month == now.month,
     );
-    final income = monthTxns
-        .where((txn) => txn.countsAsIncome)
-        .fold(0, (sum, txn) => sum + txn.amountCents);
-    final expense = monthTxns
-        .where((txn) => txn.countsAsExpense)
-        .fold(0, (sum, txn) => sum + txn.amountCents);
+    final income = monthTxns.fold<int>(
+      0,
+      (sum, txn) => sum + txn.countedIncomeCentsUnder(StatsBasis.economic),
+    );
+    final expense = monthTxns.fold<int>(
+      0,
+      (sum, txn) => sum + txn.countedExpenseCentsUnder(StatsBasis.economic),
+    );
     final colors = theme.colorScheme;
     final muted = colors.onPrimary.withValues(alpha: 0.72);
     return LedgerGlassSurface(

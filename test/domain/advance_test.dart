@@ -2,7 +2,6 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/domain/derive.dart';
 import 'package:flowledger/domain/fold.dart';
-import 'package:flowledger/domain/model/category.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
@@ -129,7 +128,7 @@ void main() {
     expect(view.expenseCents(month, basis: StatsBasis.cashFlow), 10000);
   });
 
-  test('A-03 部分报销：结算不计收入，未结金额减少', () {
+  test('A-03 部分收回：收回不计收入，未结金额减少', () {
     final view = derive(
       fold([
         parsed('r1', [
@@ -158,7 +157,7 @@ void main() {
     expect(view.balancesCents['acct:零钱'], -4000);
   });
 
-  test('A-04 全部报销：状态结清，经济实质收支都为零', () {
+  test('A-04 全部收回：状态结清，经济实质收支都为零', () {
     final view = derive(
       fold([
         parsed('r1', [
@@ -184,7 +183,7 @@ void main() {
     expect(view.balancesCents['acct:零钱'], 0);
   });
 
-  test('A-05 核销未结部分计入支出但不改余额', () {
+  test('A-05 部分收回后结束垫付：未收回部分按原月份计个人支出，不新增流水', () {
     final view = derive(
       fold([
         parsed('r1', [
@@ -195,13 +194,13 @@ void main() {
           ),
         ]),
         reimbursable(),
+        repaid(amount: 6000),
         BorrowWrittenOff(
-          id: 'writeoff',
+          id: 'close',
           deviceId: 'dev',
           recordedAt: now,
           borrowId: 'adv',
-          amountCents: 10000,
-          categoryId: 'cat:expense.food',
+          amountCents: 4000,
           occurredAt: DateTime(2026, 12, 3, 12),
         ),
       ]),
@@ -210,20 +209,26 @@ void main() {
     expect(view.borrows.single.state, AdvanceState.writtenOff);
     expect(view.borrows.single.outstandingCents, 0);
     expect(view.receivablesCents, 0);
-    expect(view.expenseCents(DateTime(2026, 11)), 0);
-    expect(view.expenseCents(DateTime(2026, 12)), 10000);
+    expect(view.expenseCents(DateTime(2026, 11)), 4000);
+    expect(view.expenseCents(DateTime(2026, 12)), 0);
     expect(view.expenseCents(month, basis: StatsBasis.cashFlow), 10000);
-    expect(view.incomeCents(DateTime(2026, 12)), 0);
-    expect(view.balancesCents['acct:零钱'], -10000);
-    final writeOff = view.txns.singleWhere(
-      (txn) => txn.advanceRole == AdvanceRole.writeOff,
+    expect(view.incomeCents(month), 0);
+    expect(view.incomeCents(month, basis: StatsBasis.cashFlow), 6000);
+    expect(view.balancesCents['acct:零钱'], -4000);
+
+    final origin = view.txns.singleWhere(
+      (txn) => txn.advanceRole == AdvanceRole.origin,
     );
-    expect(writeOff.affectsBalance, isFalse);
-    expect(writeOff.categoryId, 'cat:expense.food');
-    expect(writeOff.categorySource, CategorySource.user);
+    expect(origin.personalExpenseCents, 4000);
+    expect(origin.amountCents, 10000);
+    expect(view.txns, hasLength(2));
+    expect(
+      view.txns.where((txn) => txn.advanceRole == AdvanceRole.settlement),
+      hasLength(1),
+    );
   });
 
-  test('A-06 取消垫付后原始支出恢复为普通支出', () {
+  test('A-06 取消内部补回要求后资金流转恢复为普通转移', () {
     final view = derive(
       fold([
         parsed('r1', [
@@ -250,7 +255,7 @@ void main() {
     expect(view.receivablesCents, 0);
   });
 
-  test('A-07 关联真实到账流水时不重复生成虚拟结算', () {
+  test('A-07 关联真实收回流水时不重复生成虚拟流水', () {
     final view = derive(
       fold([
         parsed('r1', [

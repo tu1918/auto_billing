@@ -1149,7 +1149,7 @@ final class BorrowClaimed extends Op {
   );
 }
 
-/// 用户把未结清的垫付核销为个人支出。派生层补一条不改余额的支出流水。
+/// 用户结束垫付，把未收回部分转为个人支出。
 final class BorrowWrittenOff extends Op {
   const BorrowWrittenOff({
     required super.id,
@@ -1165,7 +1165,7 @@ final class BorrowWrittenOff extends Op {
   final int amountCents;
   final String? categoryId;
 
-  /// 核销计入的月份；缺省用 op 记录时间。
+  /// 结束操作的发生时间；个人支出仍按原支出月份统计。
   final DateTime? occurredAt;
 
   @override
@@ -1193,7 +1193,7 @@ final class BorrowWrittenOff extends Op {
       );
 }
 
-/// 用户撤销垫付标记。只允许在没有任何结算 / 核销时生效。
+/// 用户撤销内部垫付的补回要求。
 final class BorrowCancelled extends Op {
   const BorrowCancelled({
     required super.id,

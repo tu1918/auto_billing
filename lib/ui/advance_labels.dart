@@ -18,37 +18,20 @@ String advanceKindLabel(AdvanceKind kind) => switch (kind) {
 
 String advanceStateLabel(AdvanceKind? kind, AdvanceState? state) {
   if (state == null) return '';
-  if (kind == AdvanceKind.internalTransfer || kind == AdvanceKind.loan) {
-    return switch (state) {
-      AdvanceState.claimable => kind == AdvanceKind.loan ? '待收回' : '待补回',
-      AdvanceState.pending => kind == AdvanceKind.loan ? '待收回' : '待补回',
-      AdvanceState.partiallySettled =>
-        kind == AdvanceKind.loan ? '部分收回' : '部分补回',
-      AdvanceState.settled => kind == AdvanceKind.loan ? '已收回' : '已补回',
-      AdvanceState.writtenOff => '已核销',
-      AdvanceState.cancelled => '已取消',
-    };
-  }
+  final internal = kind == AdvanceKind.internalTransfer;
   return switch (state) {
-    AdvanceState.claimable => '可报销',
-    AdvanceState.pending => '待报销',
-    AdvanceState.partiallySettled => '部分报销',
-    AdvanceState.settled => '已报销',
-    AdvanceState.writtenOff => '已核销',
-    AdvanceState.cancelled => '已取消',
+    AdvanceState.claimable || AdvanceState.pending => internal ? '待补回' : '待收回',
+    AdvanceState.partiallySettled => internal ? '部分补回' : '部分收回',
+    AdvanceState.settled => internal ? '已补回' : '已收回',
+    AdvanceState.writtenOff => '已结束',
+    AdvanceState.cancelled => internal ? '已取消' : '已结束',
   };
 }
 
 String advanceRoleLabel(AdvanceRole role, AdvanceKind? kind) => switch (role) {
   AdvanceRole.none => '',
   AdvanceRole.origin => kind == AdvanceKind.loan ? '借出' : '垫付',
-  AdvanceRole.settlement => '报销到账',
-  AdvanceRole.writeOff => '核销垫付',
-};
-
-String statsBasisLabel(StatsBasis basis) => switch (basis) {
-  StatsBasis.economic => '经济实质',
-  StatsBasis.cashFlow => '现金流',
+  AdvanceRole.settlement => kind == AdvanceKind.internalTransfer ? '补回' : '收回',
 };
 
 String categoryKindLabel(CategoryKind kind) => switch (kind) {

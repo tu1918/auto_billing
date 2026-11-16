@@ -1007,7 +1007,7 @@ void main() {
     expect(dismissed, isTrue);
   });
 
-  testWidgets('垫付流水可在经济实质与现金流口径之间切换', (tester) async {
+  testWidgets('垫付流水按经济实质统计，不再提供口径切换', (tester) async {
     final view = derive(
       fold([
         Parsed(
@@ -1049,13 +1049,9 @@ void main() {
     await expandFilters(tester);
     expect(find.text('支出 ¥ 100.00'), findsNothing);
 
-    await tester.tap(find.text('更多筛选'));
+    await tester.tap(find.byKey(const ValueKey('txn-more-filters')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('现金流'));
-    await tester.pumpAndSettle();
-    await tester.tapAt(const Offset(10, 50));
-    await tester.pumpAndSettle();
-
-    expect(find.text('支出 ¥ 100.00'), findsNWidgets(2));
+    expect(find.text('统计口径'), findsNothing);
+    expect(find.text('现金流'), findsNothing);
   });
 }

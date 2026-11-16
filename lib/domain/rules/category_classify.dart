@@ -661,7 +661,6 @@ String merchantCategoryKey(Txn txn) {
 CategoryKind? categoryKindOfTxn(Txn txn) {
   switch (txn.advanceRole) {
     case AdvanceRole.settlement:
-    case AdvanceRole.writeOff:
       return null;
     case AdvanceRole.none:
     case AdvanceRole.origin:

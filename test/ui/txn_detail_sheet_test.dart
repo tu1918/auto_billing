@@ -759,8 +759,8 @@ void main() {
     expect(saved, 'cat:expense.food');
   });
 
-  testWidgets('垫付原始流水显示状态并可标记待报销', (tester) async {
-    String? claimed;
+  testWidgets('垫付原始流水显示状态并可结束垫付', (tester) async {
+    String? closed;
     final leg = txn(
       id: 'leg',
       counterparty: '某酒店',
@@ -799,23 +799,21 @@ void main() {
           dueAt,
           reason,
         }) async {},
-        markClaimed: (borrowId) async => claimed = borrowId,
         settle: ({required borrowId, required amountCents, txnId}) async {},
-        writeOff: ({
-          required borrowId,
-          required amountCents,
-          categoryId,
-        }) async {},
+        close: (borrowId) async => closed = borrowId,
         cancel: (_) async {},
       ),
     );
 
-    expect(find.text('可报销'), findsOneWidget);
-    await tester.ensureVisible(find.byKey(const ValueKey('advance-claim')));
+    expect(find.text('待收回'), findsOneWidget);
+    expect(find.text('记收回'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const ValueKey('advance-close')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('advance-claim')));
+    await tester.tap(find.byKey(const ValueKey('advance-close')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '结束垫付'));
     await tester.pumpAndSettle();
 
-    expect(claimed, 'adv');
+    expect(closed, 'adv');
   });
 }
