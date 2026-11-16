@@ -39,29 +39,17 @@ void main() {
     expect(body, contains('历史支付宝账单.zip'));
   });
 
-  test('自动解压关闭时只说明进了哪个桶', () async {
+  test('没有可导入或匹配的包时说明进了哪个桶', () async {
     final notifier = RecordingBillPasswordNotifier();
 
-    await BillPasswordFeedback(notifier: notifier).notify(
-      platform: BillPasswordPlatform.wechat,
-      codes: ['035826'],
-      autoUnpack: false,
-    );
+    await BillPasswordFeedback(notifier: notifier)
+        .notify(platform: BillPasswordPlatform.wechat, codes: ['035826']);
 
     final body = notifier.notices.single.body;
     expect(notifier.notices.single.title, '识别到 1 个解压码');
     expect(body, contains('035826'));
-    expect(body, contains('自动解压已关闭'));
     expect(body, contains('微信解压码桶'));
-  });
-
-  test('没有可导入或匹配的包时说明原因', () async {
-    final notifier = RecordingBillPasswordNotifier();
-
-    await BillPasswordFeedback(notifier: notifier)
-        .notify(platform: BillPasswordPlatform.alipay, codes: ['AB12CD']);
-
-    expect(notifier.notices.single.body, contains('暂无可导入或匹配的压缩包'));
+    expect(body, contains('暂无可导入或匹配的压缩包'));
   });
 
   test('通知实现失败时照常返回 false', () async {

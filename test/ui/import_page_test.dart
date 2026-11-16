@@ -19,6 +19,8 @@ import 'package:flowledger/infra/store/file_bill_archive_store.dart';
 import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/infra/text/text_decoder.dart';
+import 'package:flowledger/domain/parser/registry.dart';
+import 'package:flowledger/ports/bill_inbox.dart';
 import 'package:flowledger/ports/bill_password_store.dart';
 import 'package:flowledger/ports/mailbox.dart';
 import 'package:flowledger/ports/password_ball.dart';
@@ -105,6 +107,7 @@ final class FakePasswordBall implements PasswordBall {
   UiPrefsUseCase? prefs,
   PasswordBall? passwordBall,
   BillArchive? archive,
+  MemoryBillInbox? inbox,
 }) {
   final store = MemorySecureStore();
   final settings = MailSettingsUseCase(store: store);
@@ -117,7 +120,7 @@ final class FakePasswordBall implements PasswordBall {
   final importer = ImportFromMailboxUseCase(
     mailbox: mailbox ?? FakeMailbox(),
     unpacker: const ZipBillUnpacker(),
-    inbox: MemoryBillInbox(),
+    inbox: inbox ?? MemoryBillInbox(),
     session: session,
     decode: decodeCsvBytes,
     passwords: passwords,
@@ -266,9 +269,120 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('me@qq.com'), findsOneWidget);
-    expect(find.textContaining('最近 30 天'), findsOneWidget);
+    // 旧配置的 30 天不在新选项里，读回时回落到 7 天。
+    expect(find.textContaining('最近 7 天'), findsOneWidget);
     expect(find.text('获取账单'), findsOneWidget);
     expect(find.text('测试连接并保存'), findsNothing);
+  });
+
+  testWidgets('点修改从底部托盘编辑配置：显示授权码、范围和清空入口', (tester) async {
+    final built = buildPage();
+    built.store.values[mailSettingsKey] = jsonEncode(
+      const MailSettings(
+        account: MailboxAccount(
+          providerId: 'qq',
+          host: 'imap.qq.com',
+          username: 'me@qq.com',
+          password: 'auth-code',
+        ),
+        rangeDays: 7,
+      ).toJson(),
+    );
+
+    await tester.pumpWidget(MaterialApp(home: built.page));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('修改'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('邮箱配置'), findsOneWidget);
+    expect(find.text('清空配置'), findsOneWidget);
+
+    final passwordField = find.widgetWithText(TextField, '授权码 / 应用专用密码');
+    expect(tester.widget<TextField>(passwordField).obscureText, isTrue);
+    await tester.tap(find.byIcon(Icons.visibility_outlined));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(passwordField).obscureText, isFalse);
+
+    await tester.tap(find.text('自定义'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField), '15');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+
+    final stored = jsonDecode(
+      built.store.values[mailSettingsKey]!,
+    ) as Map<String, Object?>;
+    expect(stored['rangeDays'], 15);
+    expect(stored['rangeCustom'], isTrue);
+    expect(find.textContaining('最近 15 天'), findsOneWidget);
+  });
+
+  testWidgets('托盘里可以清空邮箱配置', (tester) async {
+    final built = buildPage();
+    built.store.values[mailSettingsKey] = jsonEncode(
+      const MailSettings(
+        account: MailboxAccount(
+          providerId: 'qq',
+          host: 'imap.qq.com',
+          username: 'me@qq.com',
+          password: 'auth-code',
+        ),
+      ).toJson(),
+    );
+
+    await tester.pumpWidget(MaterialApp(home: built.page));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('修改'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('清空配置'));
+    await tester.pumpAndSettle();
+    expect(find.text('清空邮箱配置'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, '清空'));
+    await tester.pumpAndSettle();
+
+    expect(built.store.values[mailSettingsKey], isNull);
+    expect(find.text('测试连接并保存'), findsOneWidget);
+  });
+
+  testWidgets('没有待处理账单时默认收起', (tester) async {
+    final inbox = MemoryBillInbox();
+    await inbox.save(
+      attachment: wechatCsv(),
+      source: BillSource.wechatCsv,
+      fetchedAt: t0,
+    );
+    final bill = (await inbox.list()).single;
+    await inbox.update(bill.copyWith(state: BillInboxState.parsed));
+
+    final built = buildPage(inbox: inbox);
+    built.store.values[mailSettingsKey] = jsonEncode(
+      const MailSettings(
+        account: MailboxAccount(
+          providerId: 'qq',
+          host: 'imap.qq.com',
+          username: 'me@qq.com',
+          password: 'auth-code',
+        ),
+      ).toJson(),
+    );
+
+    await tester.pumpWidget(MaterialApp(home: built.page));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('未处理的账单'),
+      240,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('全部已归档'), findsOneWidget);
+    expect(find.byIcon(Icons.expand_more), findsOneWidget);
+
+    await tester.tap(find.text('未处理的账单'));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.expand_less), findsOneWidget);
   });
 
   testWidgets('登录失败时把原因放在界面上', (tester) async {
@@ -292,7 +406,7 @@ void main() {
     expect(find.textContaining('邮箱登录失败'), findsOneWidget);
   });
 
-  testWidgets('读到的解压码能命中时，不再要求用户输入', (tester) async {
+  testWidgets('密码桶里的码在获取时自动试解，不再要求用户输入', (tester) async {
     final built = buildPage(
       mailbox: FakeMailbox(attachments: [encryptedZip()]),
       passwords: knownPasswords(),
@@ -313,13 +427,10 @@ void main() {
     await tester.tap(find.text('获取账单'));
     await tester.pumpAndSettle();
 
-    await tester.ensureVisible(find.text('解析'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('解析'));
-    await tester.pumpAndSettle();
-
     expect(find.text('微信账单解压密码'), findsNothing);
-    expect(find.textContaining('账单已解析'), findsOneWidget);
+    expect(find.text('解析'), findsNothing);
+    // 解析成功的账单不再留在待处理列表里。
+    expect(find.text('微信支付账单(20261001-20261031).zip'), findsNothing);
   });
 
   testWidgets('没有可用的码时仍然弹出输入框', (tester) async {
@@ -361,19 +472,33 @@ void main() {
 
     await tester.ensureVisible(find.text('自动识别解压密码'));
     await tester.pumpAndSettle();
-    expect(find.text('自动解压'), findsOneWidget);
+    expect(find.text('自动解压'), findsNothing);
+    expect(find.byIcon(Icons.help_outline), findsOneWidget);
 
     await tester.tap(find.text('自动识别解压密码'));
     await tester.pumpAndSettle();
     expect(prefs.autoRecognizePasswords, isFalse);
     expect(ball.calls, [false]);
     expect(ball.enabled, isFalse);
+  });
 
-    await tester.ensureVisible(find.text('自动解压'));
+  testWidgets('帮助入口说明悬浮球的用法', (tester) async {
+    final built = buildPage();
+
+    await tester.pumpWidget(MaterialApp(home: built.page));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('自动解压'));
+
+    await tester.ensureVisible(find.byIcon(Icons.help_outline));
     await tester.pumpAndSettle();
-    expect(prefs.autoUnpackBills, isFalse);
+    await tester.tap(find.byIcon(Icons.help_outline));
+    await tester.pumpAndSettle();
+
+    expect(find.text('自动识别解压密码'), findsWidgets);
+    expect(find.textContaining('长按悬浮球 1 秒'), findsOneWidget);
+
+    await tester.tap(find.text('知道了'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('长按悬浮球 1 秒'), findsNothing);
   });
 
   testWidgets('长按关闭悬浮球后，导入页开关同步为关闭', (tester) async {
@@ -388,13 +513,11 @@ void main() {
     expect(prefs.autoRecognizePasswords, isFalse);
     await tester.ensureVisible(find.text('自动识别解压密码'));
     await tester.pumpAndSettle();
-    final tile = tester
-        .widgetList<SwitchListTile>(find.byType(SwitchListTile))
-        .first;
-    expect(tile.value, isFalse);
+    final toggle = tester.widget<Switch>(find.byType(Switch));
+    expect(toggle.value, isFalse);
   });
 
-  testWidgets('已获取的账单可以收起和展开', (tester) async {
+  testWidgets('未处理的账单可以收起和展开', (tester) async {
     final built = buildPage(mailbox: FakeMailbox(attachments: [wechatCsv()]));
     built.store.values[mailSettingsKey] = jsonEncode(
       const MailSettings(
@@ -413,21 +536,23 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.scrollUntilVisible(
-      find.text('已获取的账单'),
+      find.text('未处理的账单'),
       240,
       scrollable: find.byType(Scrollable).first,
     );
-    await tester.ensureVisible(find.text('已获取的账单'));
+    await tester.ensureVisible(find.text('未处理的账单'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('还有 1 份待解析'), findsOneWidget);
+    // 获取结果里有一个同名 chip，收件箱标题下还有一行摘要。
+    expect(find.text('待解析 1 份'), findsWidgets);
+    expect(find.text('微信支付账单(20261001-20261031).csv'), findsOneWidget);
 
-    await tester.tap(find.text('已获取的账单'));
+    await tester.tap(find.text('未处理的账单'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('还有 1 份待解析'), findsNothing);
+    expect(find.text('微信支付账单(20261001-20261031).csv'), findsNothing);
 
-    await tester.tap(find.text('已获取的账单'));
+    await tester.tap(find.text('未处理的账单'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('还有 1 份待解析'), findsOneWidget);
+    expect(find.text('微信支付账单(20261001-20261031).csv'), findsOneWidget);
   });
 
   testWidgets('解析后压缩包与解压码一起归档，从底部入口可查看', (tester) async {
@@ -454,13 +579,18 @@ void main() {
     await tester.tap(find.text('获取账单'));
     await tester.pumpAndSettle();
 
-    await tester.ensureVisible(find.text('解析'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('解析'));
-    await tester.pumpAndSettle();
-
+    // 获取时已经用密码桶里的码试解开，直接归档。
     expect(archive.entries, hasLength(1));
     expect(archive.entries.single.password, '123456');
+
+    await tester.scrollUntilVisible(
+      find.text('未处理的账单'),
+      240,
+      scrollable: find.byType(Scrollable).first,
+    );
+    // 没有待处理时默认收起，展开后看导入历史。
+    await tester.tap(find.text('未处理的账单'));
+    await tester.pumpAndSettle();
 
     await tester.scrollUntilVisible(
       find.textContaining('查看导入历史'),

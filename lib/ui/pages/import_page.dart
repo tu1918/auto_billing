@@ -15,6 +15,7 @@ import '../../core/mail_provider.dart';
 import '../../ports/bill_inbox.dart';
 import '../../ports/mailbox.dart';
 import '../../ports/password_ball.dart';
+import '../widgets/mail_account_sheet.dart';
 import 'bill_archive_page.dart';
 import 'password_book_page.dart';
 
@@ -65,13 +66,12 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
   BillFetchReport? _report;
   List<InboxBill> _bills = const [];
   String _providerId = mailProviderPresets.first.id;
-  int _rangeDays = 90;
+  int _rangeDays = MailSettings.defaultRangeDays;
+  bool _rangeCustom = false;
   bool _loading = true;
-  bool _editing = false;
   bool _busy = false;
   bool _inboxExpanded = true;
   bool _autoRecognize = true;
-  bool _autoUnpack = true;
   String? _parsingId;
   String? _error;
   StreamSubscription<CaptureReport>? _captureSub;
@@ -81,7 +81,6 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _autoRecognize = widget.prefs?.autoRecognizePasswords ?? _autoRecognize;
-    _autoUnpack = widget.prefs?.autoUnpackBills ?? _autoUnpack;
     _captureSub = widget.capture?.reports.listen((_) {
       unawaited(_refreshBills());
     });
@@ -136,12 +135,11 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
     setState(() {
       _saved = settings;
       _bills = bills;
-      _editing = settings == null;
+      _inboxExpanded = bills.any((bill) => !bill.isParsed);
       _loading = false;
       _error = error;
       _autoRecognize =
           nativeBall ?? widget.prefs?.autoRecognizePasswords ?? _autoRecognize;
-      _autoUnpack = widget.prefs?.autoUnpackBills ?? _autoUnpack;
     });
   }
 
@@ -187,19 +185,6 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _setAutoUnpack(bool value) async {
-    final previous = _autoUnpack;
-    setState(() => _autoUnpack = value);
-    try {
-      await widget.prefs?.setAutoUnpackBills(value);
-    } catch (error) {
-      if (!mounted) return;
-      setState(() => _autoUnpack = previous);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('保存开关失败：$error')));
-    }
-  }
-
   Future<void> _openArchive() async {
     final archive = widget.archive;
     if (archive == null) return;
@@ -230,9 +215,24 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
     _host.text = account.host;
     _email.text = account.username;
     _password.text = account.password;
-    _rangeDays = MailSettings.allowedRangeDays.contains(settings.rangeDays)
-        ? settings.rangeDays
-        : 90;
+    _rangeDays = settings.rangeDays;
+    _rangeCustom = settings.rangeCustom || !settings.isPresetRange;
+  }
+
+  void _setPresetRange(int days) {
+    setState(() {
+      _rangeDays = days;
+      _rangeCustom = false;
+    });
+  }
+
+  void _selectCustomRange() {
+    setState(() => _rangeCustom = true);
+  }
+
+  void _setCustomRange(int days) {
+    if (!_rangeCustom) return;
+    setState(() => _rangeDays = days.clamp(1, MailSettings.maxRangeDays));
   }
 
   Future<void> _saveAndVerify() async {
@@ -254,12 +254,15 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
     });
     try {
       await widget.importer.verify(account);
-      final settings = MailSettings(account: account, rangeDays: _rangeDays);
+      final settings = MailSettings(
+        account: account,
+        rangeDays: _rangeDays.clamp(1, MailSettings.maxRangeDays),
+        rangeCustom: _rangeCustom,
+      );
       await widget.settings.save(settings);
       if (!mounted) return;
       setState(() {
         _saved = settings;
-        _editing = false;
         _report = null;
       });
       ScaffoldMessenger.of(context)
@@ -291,6 +294,10 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
       setState(() {
         _report = report;
         _bills = report.bills;
+        // 有新文件时才重新决定展开状态；重复获取不动用户当前的折叠。
+        if (report.fetched > 0) {
+          _inboxExpanded = report.bills.any((bill) => !bill.isParsed);
+        }
       });
     } on MailFailure catch (error) {
       if (mounted) setState(() => _error = error.message);
@@ -361,49 +368,57 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _clear() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('清除邮箱配置'),
-        content: const Text('会删除本机保存的邮箱授权码；已获取的账单与流水不受影响。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('清除'),
-          ),
-        ],
-      ),
+  Future<void> _openAccountSheet() async {
+    final current = _saved;
+    if (current == null) return;
+    final result = await showMailAccountSheet(
+      context,
+      initial: current,
+      verify: widget.importer.verify,
+      save: widget.settings.save,
+      clear: widget.settings.clear,
     );
-    if (confirmed != true) return;
-    try {
-      await widget.settings.clear();
-    } catch (error) {
-      if (mounted) setState(() => _error = '清除配置失败：$error');
+    if (!mounted || result == null) return;
+
+    if (result.cleared) {
+      _email.clear();
+      _password.clear();
+      _host.clear();
+      setState(() {
+        _saved = null;
+        _report = null;
+        _error = null;
+      });
       return;
     }
-    if (!mounted) return;
-    _email.clear();
-    _password.clear();
-    _host.clear();
+
+    final saved = result.settings;
+    if (saved == null) return;
+    _fillForm(saved);
     setState(() {
-      _saved = null;
-      _editing = true;
+      _saved = saved;
       _report = null;
-      _error = null;
     });
   }
 
-  void _cancelEdit() {
-    final settings = _saved;
-    if (settings == null) return;
-    _fillForm(settings);
-    setState(() => _editing = false);
-  }
+  Future<void> _showAutoRecognizeHelp() => showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('自动识别解压密码'),
+      content: const Text(
+        '开启后，微信 / 支付宝里会显示一个「码」悬浮球。\n\n'
+        '账单需要解压时，点一下悬浮球识别页面上的解压码；'
+        '长按悬浮球 1 秒可关闭。\n\n'
+        '解压码只用于在本机解压账单。',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('知道了'),
+        ),
+      ],
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -425,12 +440,14 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
                   _ErrorCard(message: _error!),
                   const SizedBox(height: 12),
                 ],
-                if (_editing)
+                if (_saved == null)
                   _buildForm(context)
                 else
                   _buildConfigured(context),
-                const SizedBox(height: 12),
-                _buildPasswordSettings(context),
+                if (defaultTargetPlatform == TargetPlatform.android) ...[
+                  const SizedBox(height: 12),
+                  _buildPasswordSettings(context),
+                ],
                 if (_report != null) ...[
                   const SizedBox(height: 16),
                   _buildFetchReport(context, _report!),
@@ -467,10 +484,7 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
           children: [
             Text('邮箱配置', style: theme.textTheme.titleLarge),
             const SizedBox(height: 4),
-            Text(
-              '只直连你填写的邮箱服务器，不经过任何第三方。授权码只保存在系统加密存储里。',
-              style: theme.textTheme.bodySmall,
-            ),
+            Text('授权码不经过任何第三方，无泄露风险。', style: theme.textTheme.bodySmall),
             const SizedBox(height: 16),
             DropdownButtonFormField<String>(
               initialValue: _providerId,
@@ -516,43 +530,21 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
             ),
             const SizedBox(height: 8),
             Text(provider.setupHint, style: theme.textTheme.bodySmall),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<int>(
-              initialValue: _rangeDays,
-              decoration: const InputDecoration(labelText: '收取范围'),
-              items: [
-                for (final days in MailSettings.allowedRangeDays)
-                  DropdownMenuItem(value: days, child: Text('最近 $days 天')),
-              ],
-              onChanged: _busy
-                  ? null
-                  : (value) {
-                      if (value != null) setState(() => _rangeDays = value);
-                    },
-            ),
+            const SizedBox(height: 16),
+            Text('收取范围', style: theme.textTheme.labelLarge),
             const SizedBox(height: 8),
-            Text(
-              '解压密码不在这里保存：在微信 / 支付宝用「码」悬浮球识别，'
-              '或解析时手动填写。',
-              style: theme.textTheme.bodySmall,
+            MailRangeField(
+              days: _rangeDays,
+              custom: _rangeCustom,
+              enabled: !_busy,
+              onPreset: _setPresetRange,
+              onCustom: _selectCustomRange,
+              onCustomDays: _setCustomRange,
             ),
             const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: FilledButton(
-                    onPressed: _busy ? null : _saveAndVerify,
-                    child: Text(_busy ? '正在连接…' : '测试连接并保存'),
-                  ),
-                ),
-                if (_saved != null) ...[
-                  const SizedBox(width: 8),
-                  TextButton(
-                    onPressed: _busy ? null : _cancelEdit,
-                    child: const Text('取消'),
-                  ),
-                ],
-              ],
+            FilledButton(
+              onPressed: _busy ? null : _saveAndVerify,
+              child: Text(_busy ? '正在连接…' : '测试连接并保存'),
             ),
             if (_busy) ...[
               const SizedBox(height: 12),
@@ -590,15 +582,8 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
                 ),
                 const SizedBox(width: 8),
                 OutlinedButton(
-                  onPressed: _busy
-                      ? null
-                      : () => setState(() => _editing = true),
+                  onPressed: _busy ? null : _openAccountSheet,
                   child: const Text('修改'),
-                ),
-                IconButton(
-                  onPressed: _busy ? null : _clear,
-                  tooltip: '清除配置',
-                  icon: const Icon(Icons.delete_outline),
                 ),
               ],
             ),
@@ -606,7 +591,7 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
             child: Text(
-              '只收取账单；识别到解压码后自动解析，也可以逐份手动解析。',
+              '只收取账单；有解压码时自动试解，剩余的可逐份手动解析。',
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ),
@@ -618,24 +603,21 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
 
   Widget _buildPasswordSettings(BuildContext context) {
     return Card(
-      child: Column(
-        children: [
-          if (defaultTargetPlatform == TargetPlatform.android)
-            SwitchListTile(
-              value: _autoRecognize,
-              onChanged: _setAutoRecognize,
-              secondary: const Icon(Icons.touch_app_outlined),
-              title: const Text('自动识别解压密码'),
-              subtitle: const Text('在微信 / 支付宝显示「码」悬浮球，点一下识别，长按 1 秒关闭'),
+      child: ListTile(
+        leading: const Icon(Icons.touch_app_outlined),
+        title: const Text('自动识别解压密码'),
+        onTap: () => _setAutoRecognize(!_autoRecognize),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(
+              tooltip: '这是什么',
+              onPressed: _showAutoRecognizeHelp,
+              icon: const Icon(Icons.help_outline),
             ),
-          SwitchListTile(
-            value: _autoUnpack,
-            onChanged: _setAutoUnpack,
-            secondary: const Icon(Icons.auto_awesome_outlined),
-            title: const Text('自动解压'),
-            subtitle: const Text('识别到密码后直接解压对应应用的压缩包；关闭时只记进解压码桶'),
-          ),
-        ],
+            Switch(value: _autoRecognize, onChanged: _setAutoRecognize),
+          ],
+        ),
       ),
     );
   }
@@ -675,7 +657,7 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
               Text(
                 report.messageCount == 0
                     ? '扫描了 ${report.mailboxCount} 个邮件文件夹，没有找到最近 '
-                          '${_saved?.rangeDays ?? 90} 天的账单候选邮件。'
+                          '${_saved?.rangeDays ?? MailSettings.defaultRangeDays} 天的账单候选邮件。'
                           '请确认账单邮件已发送到 ${_saved?.account.username ?? '配置的邮箱'}。'
                     : '扫描了 ${report.mailboxCount} 个文件夹、${report.messageCount} 封候选邮件，'
                           '但没有识别到微信/支付宝/京东/美团/抖音的账单附件。',
@@ -685,7 +667,7 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
               Text(
                 report.fetched == 0
                     ? '这次没有新账单；已获取过的文件不会重复收取。'
-                    : '新账单已保存在本机。识别到解压码后会自动解析，也可以逐份手动解析。',
+                    : '新账单已保存在本机；压缩包会先用已有解压码试解，其余可逐份手动解析。',
                 style: theme.textTheme.bodyMedium,
               ),
             if (report.folders.isNotEmpty) ...[
@@ -730,7 +712,6 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
         : pending == active.length
         ? '待解析 ${active.length} 份'
         : '待处理 ${active.length} 份';
-    final pendingLabel = pending == active.length ? '待解析' : '待处理';
     final archiveCount = widget.archive?.entries.length ?? 0;
     return Card(
       child: Column(
@@ -742,11 +723,17 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
               padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
               child: Row(
                 children: [
+                  Icon(
+                    Icons.inbox_outlined,
+                    size: 20,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('已获取的账单', style: theme.textTheme.titleMedium),
+                        Text('未处理的账单', style: theme.textTheme.titleMedium),
                         const SizedBox(height: 2),
                         Text(summary, style: theme.textTheme.bodySmall),
                       ],
@@ -767,13 +754,6 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    active.isEmpty
-                        ? '没有待解析的账单，已归档的记录在下面。'
-                        : '还有 ${active.length} 份$pendingLabel；'
-                              '解析后压缩包与解压码一起归档。',
-                    style: theme.textTheme.bodySmall,
-                  ),
                   const SizedBox(height: 4),
                   for (final bill in active)
                     _InboxTile(

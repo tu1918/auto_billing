@@ -3,14 +3,17 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/application/session/ledger_session.dart';
+import 'package:flowledger/application/usecases/bill_passwords.dart';
 import 'package:flowledger/application/usecases/import_from_mailbox.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/core/mail_account.dart';
+import 'package:flowledger/domain/model/bill_password.dart';
 import 'package:flowledger/infra/mail/memory_bill_inbox.dart';
 import 'package:flowledger/infra/mail/zip_bill_unpacker.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/infra/text/text_decoder.dart';
 import 'package:flowledger/ports/bill_inbox.dart';
+import 'package:flowledger/ports/bill_password_store.dart';
 import 'package:flowledger/ports/mailbox.dart';
 
 final t0 = DateTime(2026, 11, 5, 12);
@@ -25,6 +28,16 @@ final class SeqIdGen implements IdGen {
 
   @override
   String newId() => 'id-${_next++}';
+}
+
+final class MemoryBillPasswordStore implements BillPasswordStore {
+  BillPasswordBook book = BillPasswordBook.empty();
+
+  @override
+  Future<BillPasswordBook> load() async => book;
+
+  @override
+  Future<void> save(BillPasswordBook next) async => book = next;
 }
 
 final class FakeMailbox implements MailboxSource {
@@ -88,6 +101,14 @@ MailAttachment wechatCsv() => MailAttachment(
   bytes: File('test/fixtures/wechat_sample.csv').readAsBytesSync(),
 );
 
+MailAttachment wechatZip() => MailAttachment(
+  messageId: 'm2',
+  subject: '微信支付账单',
+  receivedAt: t0,
+  fileName: '微信支付账单(20261001-20261031).zip',
+  bytes: File('test/fixtures/bill_encrypted.zip').readAsBytesSync(),
+);
+
 void main() {
   test('获取账单只入库不解析，再次获取不重复收取', () async {
     final session = newSession();
@@ -104,6 +125,59 @@ void main() {
     expect(second.fetched, 0);
     expect(second.existing, 1);
     expect(second.bills, hasLength(1));
+    expect(session.view.txns, isEmpty);
+  });
+
+  test('新到的压缩包先用密码桶里的码试解，成功即导入', () async {
+    final session = newSession();
+    final inbox = MemoryBillInbox();
+    final useCase = ImportFromMailboxUseCase(
+      mailbox: FakeMailbox([wechatZip()]),
+      unpacker: const ZipBillUnpacker(),
+      inbox: inbox,
+      session: session,
+      decode: decodeCsvBytes,
+      passwords: BillPasswords(
+        store: MemoryBillPasswordStore(),
+        clock: FixedClock(),
+        initial: BillPasswordBook.empty().withCodes(
+          BillPasswordPlatform.wechat,
+          ['123456'],
+          at: t0,
+        ),
+      ),
+    );
+
+    final report = await useCase.fetchBills(account: account(), rangeDays: 1);
+
+    expect(report.fetched, 1);
+    expect(report.bills.single.state, BillInboxState.parsed);
+    expect(session.view.txns, hasLength(1));
+  });
+
+  test('密码桶里没有能解开的码时，压缩包留在待解析', () async {
+    final session = newSession();
+    final inbox = MemoryBillInbox();
+    final useCase = ImportFromMailboxUseCase(
+      mailbox: FakeMailbox([wechatZip()]),
+      unpacker: const ZipBillUnpacker(),
+      inbox: inbox,
+      session: session,
+      decode: decodeCsvBytes,
+      passwords: BillPasswords(
+        store: MemoryBillPasswordStore(),
+        clock: FixedClock(),
+        initial: BillPasswordBook.empty().withCodes(
+          BillPasswordPlatform.wechat,
+          ['111111'],
+          at: t0,
+        ),
+      ),
+    );
+
+    final report = await useCase.fetchBills(account: account(), rangeDays: 1);
+
+    expect(report.bills.single.state, BillInboxState.pending);
     expect(session.view.txns, isEmpty);
   });
 

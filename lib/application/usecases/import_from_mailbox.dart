@@ -74,8 +74,8 @@ final class BillArchiveRecoveryReport {
   int get recovered => files.length;
 }
 
-/// 「获取账单」只负责把邮件附件收进本机收件箱，不解析；
-/// 解析由用户逐份填解压码触发，已经解析过的文件保留、下次不再重复获取。
+/// 「获取账单」把邮件附件收进本机收件箱；新到的压缩包先按密码桶试解，
+/// 剩下的由用户逐份填解压码触发。已经解析过的文件保留、下次不再重复获取。
 final class BillFetchReport {
   const BillFetchReport({
     required this.bills,
@@ -141,6 +141,7 @@ final class ImportFromMailboxUseCase {
     var fetched = 0;
     var existing = 0;
     var skipped = 0;
+    final fresh = <InboxBill>[];
 
     for (final attachment in scan.attachments) {
       final key = '${attachment.messageId}/${attachment.fileName}';
@@ -159,11 +160,30 @@ final class ImportFromMailboxUseCase {
         messageId: attachment.messageId,
         fileName: attachment.fileName,
       );
-      await inbox.save(attachment: attachment, source: source, fetchedAt: now);
+      final bill = await inbox.save(
+        attachment: attachment,
+        source: source,
+        fetchedAt: now,
+      );
       if (already) {
         existing++;
       } else {
         fetched++;
+        fresh.add(bill);
+      }
+    }
+
+    // 新到的压缩包先拿密码桶里的码逐个试开，成功即导入；
+    // 失败留在待处理列表，等用户手动识别新码后再试。
+    if (passwords != null) {
+      for (final bill in fresh) {
+        if (!bill.fileName.toLowerCase().endsWith('.zip')) continue;
+        if (bill.state != BillInboxState.pending) continue;
+        try {
+          await parseBill(bill.id);
+        } catch (_) {
+          // 自动试解失败不影响已经收取的账单，仍可在列表里手动处理。
+        }
       }
     }
 

@@ -35,11 +35,6 @@ abstract interface class UiPrefsStore {
 
   Future<void> saveAutoRecognizePasswords(bool enabled);
 
-  /// 识别到解压码后是否直接试解对应应用的压缩包；未配置过时开启。
-  Future<bool> loadAutoUnpackBills();
-
-  Future<void> saveAutoUnpackBills(bool enabled);
-
   /// 旧归档密码补匹配的一次性迁移版本；未配置过时为 0。
   Future<int> loadBillArchiveRecoveryVersion();
 

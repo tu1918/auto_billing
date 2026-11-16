@@ -75,16 +75,6 @@ final class FileUiPrefsStore implements UiPrefsStore {
   }
 
   @override
-  Future<bool> loadAutoUnpackBills() async => _readBool('autoUnpackBills');
-
-  @override
-  Future<void> saveAutoUnpackBills(bool enabled) async {
-    final raw = await _read();
-    raw['autoUnpackBills'] = enabled;
-    await _write(raw);
-  }
-
-  @override
   Future<int> loadBillArchiveRecoveryVersion() async {
     final raw = await _read();
     final value = raw['billArchiveRecoveryVersion'];
@@ -141,7 +131,6 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
   DateTime? _iosOnboardingCompletedAt;
 
   bool autoRecognizePasswords = true;
-  bool autoUnpackBills = true;
   int billArchiveRecoveryVersion = 0;
 
   @override
@@ -172,13 +161,6 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
   @override
   Future<void> saveAutoRecognizePasswords(bool enabled) async =>
       autoRecognizePasswords = enabled;
-
-  @override
-  Future<bool> loadAutoUnpackBills() async => autoUnpackBills;
-
-  @override
-  Future<void> saveAutoUnpackBills(bool enabled) async =>
-      autoUnpackBills = enabled;
 
   @override
   Future<int> loadBillArchiveRecoveryVersion() async =>

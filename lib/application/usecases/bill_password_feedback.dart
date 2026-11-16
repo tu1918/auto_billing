@@ -14,7 +14,6 @@ final class BillPasswordFeedback {
     required List<String> codes,
     BillAutoUnpackReport? unpack,
     BillArchiveRecoveryReport? matched,
-    bool autoUnpack = true,
   }) {
     if (codes.isEmpty) return Future.value(false);
 
@@ -39,9 +38,7 @@ final class BillPasswordFeedback {
     }
     if (imported.isEmpty && files.isEmpty) {
       final label = billPasswordPlatformLabel(platform);
-      lines.add(
-        autoUnpack ? '已记入$label解压码桶；暂无可导入或匹配的压缩包' : '自动解压已关闭，码已记入$label解压码桶',
-      );
+      lines.add('已记入$label解压码桶；暂无可导入或匹配的压缩包');
     }
 
     final title = codes.length == 1 ? '识别到 1 个解压码' : '识别到 ${codes.length} 个解压码';

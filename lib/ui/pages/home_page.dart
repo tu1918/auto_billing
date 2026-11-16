@@ -899,10 +899,6 @@ class _AssetsCard extends StatelessWidget {
             color: Colors.white,
           ),
           const SizedBox(height: 8),
-          Text(
-            '已校准资产 · 数据仅保存在本机',
-            style: theme.textTheme.bodySmall?.copyWith(color: muted),
-          ),
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 18),
             child: Divider(color: Colors.white.withValues(alpha: 0.18)),

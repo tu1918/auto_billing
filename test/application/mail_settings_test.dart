@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/application/usecases/mail_settings.dart';
@@ -28,7 +30,8 @@ void main() {
         username: 'me@qq.com',
         password: 'auth-code',
       ),
-      rangeDays: 180,
+      rangeDays: 15,
+      rangeCustom: true,
     );
 
     await useCase.save(settings);
@@ -37,10 +40,49 @@ void main() {
     expect(loaded, isNotNull);
     expect(loaded!.account.username, 'me@qq.com');
     expect(loaded.account.password, 'auth-code');
-    expect(loaded.rangeDays, 180);
+    expect(loaded.rangeDays, 15);
+    expect(loaded.rangeCustom, isTrue);
 
     await useCase.clear();
     expect(await useCase.load(), isNull);
+  });
+
+  test('旧配置的收取范围不在新选项里时回落到 7 天', () async {
+    final store = MemorySecureStore();
+    store.values[mailSettingsKey] = jsonEncode({
+      'account': {
+        'providerId': 'qq',
+        'host': 'imap.qq.com',
+        'port': 993,
+        'username': 'me@qq.com',
+        'password': 'auth-code',
+      },
+      'rangeDays': 90,
+    });
+
+    final loaded = await MailSettingsUseCase(store: store).load();
+
+    expect(loaded, isNotNull);
+    expect(loaded!.rangeDays, MailSettings.fallbackRangeDays);
+    expect(loaded.rangeCustom, isFalse);
+  });
+
+  test('未配置过范围时默认只看最近 1 天', () async {
+    final store = MemorySecureStore();
+    store.values[mailSettingsKey] = jsonEncode({
+      'account': {
+        'providerId': 'qq',
+        'host': 'imap.qq.com',
+        'port': 993,
+        'username': 'me@qq.com',
+        'password': 'auth-code',
+      },
+    });
+
+    final loaded = await MailSettingsUseCase(store: store).load();
+
+    expect(loaded!.rangeDays, MailSettings.defaultRangeDays);
+    expect(loaded.rangeCustom, isFalse);
   });
 
   test('坏掉的配置当成未配置，不让界面崩', () async {

@@ -304,35 +304,32 @@ Future<BootData> bootstrap() async {
         diagnostics: diagnostics,
         passwords: billPasswords,
         onNewPasswords: (platform, codes) async {
-          final autoUnpack = uiPrefs.autoUnpackBills;
           BillAutoUnpackReport? unpack;
           BillArchiveRecoveryReport? matched;
-          if (autoUnpack) {
-            try {
-              unpack = await mailImport.unpackPending(codes: codes);
-              diagnostics.log(LogLevel.info, 'capture.bill_auto_unpack', {
+          try {
+            unpack = await mailImport.unpackPending(codes: codes);
+            diagnostics.log(LogLevel.info, 'capture.bill_auto_unpack', {
+              'platform': platform.name,
+              'attempted': unpack.attempted,
+              'parsed': unpack.parsed,
+              'failed': unpack.failed,
+              'newTxns': unpack.newTxns,
+            });
+            matched = await mailImport.recoverArchivedPasswords(codes: codes);
+            diagnostics.log(LogLevel.info, 'capture.bill_archive_password', {
+              'platform': platform.name,
+              'count': matched.recovered,
+            });
+          } catch (error, stack) {
+            diagnostics.log(
+              LogLevel.error,
+              'capture.bill_password_unpack_failed',
+              {
                 'platform': platform.name,
-                'attempted': unpack.attempted,
-                'parsed': unpack.parsed,
-                'failed': unpack.failed,
-                'newTxns': unpack.newTxns,
-              });
-              matched = await mailImport.recoverArchivedPasswords(codes: codes);
-              diagnostics.log(LogLevel.info, 'capture.bill_archive_password', {
-                'platform': platform.name,
-                'count': matched.recovered,
-              });
-            } catch (error, stack) {
-              diagnostics.log(
-                LogLevel.error,
-                'capture.bill_password_unpack_failed',
-                {
-                  'platform': platform.name,
-                  'error': '$error',
-                  'stack': '$stack',
-                },
-              );
-            }
+                'error': '$error',
+                'stack': '$stack',
+              },
+            );
           }
           // 通知异步发：不阻塞采集，失败只记日志；iOS 换实现不影响这里。
           unawaited(() async {
@@ -342,7 +339,6 @@ Future<BootData> bootstrap() async {
                 codes: codes,
                 unpack: unpack,
                 matched: matched,
-                autoUnpack: autoUnpack,
               );
             } catch (error, stack) {
               diagnostics.log(

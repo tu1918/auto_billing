@@ -4,22 +4,19 @@ import 'package:flowledger/application/usecases/ui_prefs.dart';
 import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 
 void main() {
-  test('解压密码两个开关默认开启，关闭后新实例读回', () async {
+  test('识别解压码开关默认开启，关闭后新实例读回', () async {
     final store = MemoryUiPrefsStore();
     final prefs = UiPrefsUseCase(store: store);
     await prefs.load();
     expect(prefs.autoRecognizePasswords, isTrue);
-    expect(prefs.autoUnpackBills, isTrue);
 
     await prefs.setAutoRecognizePasswords(false);
-    await prefs.setAutoUnpackBills(false);
     expect(prefs.billArchiveRecoveryVersion, 0);
     await prefs.setBillArchiveRecoveryVersion(1);
 
     final reopened = UiPrefsUseCase(store: store);
     await reopened.load();
     expect(reopened.autoRecognizePasswords, isFalse);
-    expect(reopened.autoUnpackBills, isFalse);
     expect(reopened.billArchiveRecoveryVersion, 1);
   });
 

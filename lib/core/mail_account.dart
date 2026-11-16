@@ -45,29 +45,63 @@ final class MailboxAccount {
 /// 解压密码不再按来源长期记住——每次导出都会生成新密码，
 /// 由用户在「获取账单」之后逐份填写。
 final class MailSettings {
-  const MailSettings({required this.account, this.rangeDays = 90});
+  const MailSettings({
+    required this.account,
+    this.rangeDays = defaultRangeDays,
+    this.rangeCustom = false,
+  });
 
-  static const allowedRangeDays = <int>[30, 90, 180, 365];
+  /// 常规导入只看最近一两天；补历史时再选跨周或自定义天数。
+  static const presetRangeDays = <int>[1, 7];
+  static const defaultRangeDays = 1;
+  static const fallbackRangeDays = 7;
+  static const maxRangeDays = 365;
+
+  /// 旧版本只有这几个固定档位；读回时不再对应新选项，统一回落到 7 天。
+  static const _legacyRangeDays = <int>[30, 90, 180, 365];
 
   final MailboxAccount account;
   final int rangeDays;
+  final bool rangeCustom;
 
-  MailSettings copyWith({MailboxAccount? account, int? rangeDays}) =>
-      MailSettings(
-        account: account ?? this.account,
-        rangeDays: rangeDays ?? this.rangeDays,
-      );
+  bool get isPresetRange => presetRangeDays.contains(rangeDays);
+
+  MailSettings copyWith({
+    MailboxAccount? account,
+    int? rangeDays,
+    bool? rangeCustom,
+  }) => MailSettings(
+    account: account ?? this.account,
+    rangeDays: rangeDays ?? this.rangeDays,
+    rangeCustom: rangeCustom ?? this.rangeCustom,
+  );
 
   Map<String, Object?> toJson() => {
-        'account': account.toJson(),
-        'rangeDays': rangeDays,
-      };
+    'account': account.toJson(),
+    'rangeDays': rangeDays,
+    if (rangeCustom) 'rangeCustom': true,
+  };
 
-  static MailSettings fromJson(Map<String, Object?> json) => MailSettings(
-        account: MailboxAccount.fromJson(
-          (json['account'] as Map<Object?, Object?>? ?? const {})
-              .map((key, value) => MapEntry(key! as String, value)),
+  static MailSettings fromJson(Map<String, Object?> json) {
+    final rawCustom = json['rangeCustom'];
+    var rangeDays = json['rangeDays'] as int? ?? defaultRangeDays;
+    var rangeCustom = rawCustom is bool
+        ? rawCustom
+        : !presetRangeDays.contains(rangeDays);
+    if (rawCustom == null && _legacyRangeDays.contains(rangeDays)) {
+      rangeDays = fallbackRangeDays;
+      rangeCustom = false;
+    }
+    if (rangeDays < 1) rangeDays = defaultRangeDays;
+    if (rangeDays > maxRangeDays) rangeDays = maxRangeDays;
+    return MailSettings(
+      account: MailboxAccount.fromJson(
+        (json['account'] as Map<Object?, Object?>? ?? const {}).map(
+          (key, value) => MapEntry(key! as String, value),
         ),
-        rangeDays: json['rangeDays'] as int? ?? 90,
-      );
+      ),
+      rangeDays: rangeDays,
+      rangeCustom: rangeCustom,
+    );
+  }
 }

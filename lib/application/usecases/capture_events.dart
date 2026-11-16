@@ -59,7 +59,7 @@ typedef _FreshCapture = ({
 
 /// 把各来源的采集队列写进账本。每个事件都保留原文，
 /// 解析失败也不丢，问题以 ParseIssue 的形式挂在同一条 raw 上。
-/// 采到新解压码后的回调；由组合根决定是否自动解压对应应用的压缩包。
+/// 采到新解压码后的回调；由组合根决定怎么拿新码回头试解压缩包。
 typedef NewBillPasswords = Future<void> Function(
   BillPasswordPlatform platform,
   List<String> codes,
@@ -81,7 +81,7 @@ final class CaptureEventsUseCase {
   /// 页面 / 通知里读到的解压码进这个密码本；不传时只采集流水。
   final BillPasswords? passwords;
 
-  /// 新码入桶后触发；关闭自动解压时不传或在回调里判断。
+  /// 新码入桶后触发；不需要回头试解时可以不传。
   final NewBillPasswords? onNewPasswords;
 
   /// 平台的码只在自己平台里试：页面看包名，通知看来源。

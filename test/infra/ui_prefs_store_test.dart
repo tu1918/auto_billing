@@ -14,20 +14,17 @@ void main() {
     expect(await store.loadNotificationTypes(), TxnNotifyType.values.toSet());
     expect(await store.loadTheme(), ThemePreference.system);
     expect(await store.loadAutoRecognizePasswords(), isTrue);
-    expect(await store.loadAutoUnpackBills(), isTrue);
     expect(await store.loadBillArchiveRecoveryVersion(), 0);
 
     await store.saveNotificationTypes({TxnNotifyType.newTxn});
     await store.saveTheme(ThemePreference.dark);
     await store.saveAutoRecognizePasswords(false);
-    await store.saveAutoUnpackBills(false);
     await store.saveBillArchiveRecoveryVersion(1);
 
     final reopened = FileUiPrefsStore(directory: directory);
     expect(await reopened.loadNotificationTypes(), {TxnNotifyType.newTxn});
     expect(await reopened.loadTheme(), ThemePreference.dark);
     expect(await reopened.loadAutoRecognizePasswords(), isFalse);
-    expect(await reopened.loadAutoUnpackBills(), isFalse);
     expect(await reopened.loadBillArchiveRecoveryVersion(), 1);
   });
 
@@ -42,7 +39,6 @@ void main() {
     expect(await store.loadNotificationTypes(), TxnNotifyType.values.toSet());
     expect(await store.loadTheme(), ThemePreference.system);
     expect(await store.loadAutoRecognizePasswords(), isTrue);
-    expect(await store.loadAutoUnpackBills(), isTrue);
     expect(await store.loadBillArchiveRecoveryVersion(), 0);
   });
 
