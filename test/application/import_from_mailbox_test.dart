@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/application/session/ledger_session.dart';
+import 'package:flowledger/application/usecases/bill_archive.dart';
 import 'package:flowledger/application/usecases/bill_passwords.dart';
 import 'package:flowledger/application/usecases/import_from_mailbox.dart';
 import 'package:flowledger/core/clock.dart';
@@ -10,6 +11,7 @@ import 'package:flowledger/core/mail_account.dart';
 import 'package:flowledger/domain/model/bill_password.dart';
 import 'package:flowledger/infra/mail/memory_bill_inbox.dart';
 import 'package:flowledger/infra/mail/zip_bill_unpacker.dart';
+import 'package:flowledger/infra/store/file_bill_archive_store.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/infra/text/text_decoder.dart';
 import 'package:flowledger/ports/bill_inbox.dart';
@@ -110,7 +112,7 @@ MailAttachment wechatZip() => MailAttachment(
 );
 
 void main() {
-  test('获取账单只入库不解析，再次获取不重复收取', () async {
+  test('获取账单会直接导入新文件，再次获取不重复收取', () async {
     final session = newSession();
     final inbox = MemoryBillInbox();
     final useCase = useCaseFor(FakeMailbox([wechatCsv()]), session, inbox);
@@ -118,14 +120,50 @@ void main() {
     final first = await useCase.fetchBills(account: account(), rangeDays: 90);
     expect(first.fetched, 1);
     expect(first.existing, 0);
-    expect(first.bills.single.state, BillInboxState.pending);
-    expect(session.view.txns, isEmpty);
+    expect(first.bills.single.state, BillInboxState.parsed);
+    final imported = session.view.txns.length;
+    expect(imported, greaterThan(0));
 
     final second = await useCase.fetchBills(account: account(), rangeDays: 90);
     expect(second.fetched, 0);
     expect(second.existing, 1);
     expect(second.bills, hasLength(1));
-    expect(session.view.txns, isEmpty);
+    expect(session.view.txns, hasLength(imported));
+  });
+
+  test('普通 CSV 不用密码桶里的码，归档也不带密码', () async {
+    final session = newSession();
+    final inbox = MemoryBillInbox();
+    final archive = BillArchive(store: MemoryBillArchiveStore());
+    await archive.load();
+    final passwords = BillPasswords(
+      store: MemoryBillPasswordStore(),
+      clock: FixedClock(),
+      initial: BillPasswordBook.empty().withCodes(BillPasswordPlatform.wechat, [
+        '123456',
+      ], at: t0),
+    );
+    final useCase = ImportFromMailboxUseCase(
+      mailbox: FakeMailbox([wechatCsv()]),
+      unpacker: const ZipBillUnpacker(),
+      inbox: inbox,
+      session: session,
+      decode: decodeCsvBytes,
+      passwords: passwords,
+      archive: archive,
+    );
+
+    final report = await useCase.fetchBills(account: account(), rangeDays: 1);
+    final bill = report.bills.single;
+
+    expect(bill.state, BillInboxState.parsed);
+    expect(
+      passwords.book.boundCode(
+        '${bill.source.name}:${bill.fileName}:${bill.sizeBytes}',
+      ),
+      isNull,
+    );
+    expect(archive.entries.single.password, isNull);
   });
 
   test('新到的压缩包先用密码桶里的码试解，成功即导入', () async {
@@ -255,7 +293,7 @@ void main() {
     expect(report.skipped, 1);
     expect(report.bills, hasLength(1));
     expect(report.bills.single.sourceLabel, '微信');
-    expect(session.view.txns, isEmpty);
+    expect(session.view.txns, isNotEmpty);
   });
 
   test('登录失败按 MailFailure 返回给界面', () async {

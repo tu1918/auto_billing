@@ -187,7 +187,7 @@ void main() {
     expect(find.textContaining('没有找到最近'), findsOneWidget);
   });
 
-  testWidgets('获取账单后逐份解析，解析过的不再显示在待解析列表', (tester) async {
+  testWidgets('获取的新账单直接导入并归档', (tester) async {
     final archive = BillArchive(store: MemoryBillArchiveStore());
     await archive.load();
     final built = buildPage(
@@ -211,25 +211,19 @@ void main() {
     await tester.tap(find.text('获取账单'));
     await tester.pumpAndSettle();
 
-    expect(find.text('微信支付账单(20261001-20261031).csv'), findsOneWidget);
-    expect(find.text('微信 · 刚刚\n待解析'), findsOneWidget);
-    expect(find.text('解析'), findsOneWidget);
-
-    await tester.ensureVisible(find.text('解析'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('解析'));
-    await tester.pumpAndSettle();
-
+    // 不需要密码的 CSV 在获取时直接导入并归档。
     expect(archive.entries, hasLength(1));
+    expect(find.text('解析'), findsNothing);
+
     await tester.scrollUntilVisible(
-      find.textContaining('查看导入历史'),
+      find.text('未处理的账单'),
       240,
       scrollable: find.byType(Scrollable).first,
     );
+    await tester.tap(find.text('未处理的账单'));
+    await tester.pumpAndSettle();
     expect(find.text('全部已归档'), findsOneWidget);
     expect(find.textContaining('查看导入历史（1）'), findsOneWidget);
-    // 已解析的账单从外面的待解析列表消失，只留在历史归档里。
-    expect(find.text('微信支付账单(20261001-20261031).csv'), findsNothing);
 
     await tester.scrollUntilVisible(
       find.text('获取账单'),
@@ -241,13 +235,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('这次没有新账单'), findsOneWidget);
-    expect(find.text('微信支付账单(20261001-20261031).csv'), findsNothing);
-
-    await tester.scrollUntilVisible(
-      find.textContaining('查看导入历史'),
-      240,
-      scrollable: find.byType(Scrollable).first,
-    );
+    expect(archive.entries, hasLength(1));
     expect(find.textContaining('查看导入历史（1）'), findsOneWidget);
   });
 
@@ -518,7 +506,10 @@ void main() {
   });
 
   testWidgets('未处理的账单可以收起和展开', (tester) async {
-    final built = buildPage(mailbox: FakeMailbox(attachments: [wechatCsv()]));
+    // 没有密码的压缩包会留在待处理里，用来验证收件箱的收起与展开。
+    final built = buildPage(
+      mailbox: FakeMailbox(attachments: [encryptedZip()]),
+    );
     built.store.values[mailSettingsKey] = jsonEncode(
       const MailSettings(
         account: MailboxAccount(
@@ -544,15 +535,15 @@ void main() {
     await tester.pumpAndSettle();
     // 获取结果里有一个同名 chip，收件箱标题下还有一行摘要。
     expect(find.text('待解析 1 份'), findsWidgets);
-    expect(find.text('微信支付账单(20261001-20261031).csv'), findsOneWidget);
+    expect(find.text('微信支付账单(20261001-20261031).zip'), findsOneWidget);
 
     await tester.tap(find.text('未处理的账单'));
     await tester.pumpAndSettle();
-    expect(find.text('微信支付账单(20261001-20261031).csv'), findsNothing);
+    expect(find.text('微信支付账单(20261001-20261031).zip'), findsNothing);
 
     await tester.tap(find.text('未处理的账单'));
     await tester.pumpAndSettle();
-    expect(find.text('微信支付账单(20261001-20261031).csv'), findsOneWidget);
+    expect(find.text('微信支付账单(20261001-20261031).zip'), findsOneWidget);
   });
 
   testWidgets('解析后压缩包与解压码一起归档，从底部入口可查看', (tester) async {

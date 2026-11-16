@@ -591,7 +591,7 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
             child: Text(
-              '只收取账单；有解压码时自动试解，剩余的可逐份手动解析。',
+              '新账单会自动导入；压缩包先用已有解压码试解，失败的可逐份手动解析。',
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ),
@@ -667,7 +667,7 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
               Text(
                 report.fetched == 0
                     ? '这次没有新账单；已获取过的文件不会重复收取。'
-                    : '新账单已保存在本机；压缩包会先用已有解压码试解，其余可逐份手动解析。',
+                    : '新账单已自动导入；需要密码的压缩包会先用已有解压码试解，其余可逐份手动解析。',
                 style: theme.textTheme.bodyMedium,
               ),
             if (report.folders.isNotEmpty) ...[

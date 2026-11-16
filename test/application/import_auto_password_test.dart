@@ -162,7 +162,8 @@ void main() {
     ).parseBill(bill.id);
 
     expect(result.status, BillParseStatus.parsed);
-    expect(unpacker.attempts, ['999999', '123456']);
+    // 先不给密码试一次，再按记录时间从新到旧。
+    expect(unpacker.attempts, [null, '999999', '123456']);
   });
 
   test('绑定过的码排在桶前面先试', () async {
@@ -188,7 +189,7 @@ void main() {
       unpacker: unpacker,
     ).parseBill(bill.id);
 
-    expect(unpacker.attempts, ['123456']);
+    expect(unpacker.attempts, [null, '123456']);
   });
 
   test('桶里的码都不对时提示需要密码，且把所有候选都试过', () async {
@@ -212,7 +213,7 @@ void main() {
     ).parseBill(bill.id);
 
     expect(result.status, BillParseStatus.needsPassword);
-    expect(unpacker.attempts, ['111111']);
+    expect(unpacker.attempts, [null, '111111']);
     expect(session.view.txns, isEmpty);
   });
 

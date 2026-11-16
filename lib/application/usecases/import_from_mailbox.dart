@@ -74,8 +74,9 @@ final class BillArchiveRecoveryReport {
   int get recovered => files.length;
 }
 
-/// 「获取账单」把邮件附件收进本机收件箱；新到的压缩包先按密码桶试解，
-/// 剩下的由用户逐份填解压码触发。已经解析过的文件保留、下次不再重复获取。
+/// 「获取账单」把邮件附件收进本机收件箱并直接试解：CSV / PDF 不需要密码，
+/// 压缩包按密码桶逐个试码；失败留在待处理列表，由用户手动识别后再试。
+/// 已经解析过的文件保留、下次不再重复获取。
 final class BillFetchReport {
   const BillFetchReport({
     required this.bills,
@@ -173,17 +174,14 @@ final class ImportFromMailboxUseCase {
       }
     }
 
-    // 新到的压缩包先拿密码桶里的码逐个试开，成功即导入；
+    // 新到的账单直接试解：CSV / PDF 不需要密码，压缩包按密码桶逐个试码。
     // 失败留在待处理列表，等用户手动识别新码后再试。
-    if (passwords != null) {
-      for (final bill in fresh) {
-        if (!bill.fileName.toLowerCase().endsWith('.zip')) continue;
-        if (bill.state != BillInboxState.pending) continue;
-        try {
-          await parseBill(bill.id);
-        } catch (_) {
-          // 自动试解失败不影响已经收取的账单，仍可在列表里手动处理。
-        }
+    for (final bill in fresh) {
+      if (bill.state != BillInboxState.pending) continue;
+      try {
+        await parseBill(bill.id);
+      } catch (_) {
+        // 自动试解失败不影响已经收取的账单，仍可在列表里手动处理。
       }
     }
 
@@ -225,16 +223,19 @@ final class ImportFromMailboxUseCase {
 
     final platform = parser.billPasswordPlatformOf(bill.source);
     final archiveKey = _archiveKeyOf(bill);
-    final candidates = password != null
-        ? <String>[password]
-        : passwords?.allCandidates(archiveKey: archiveKey) ?? const <String>[];
+    // 先不给密码试一次：CSV / PDF 和未加密的包会直接成功，不会误把桶里的码
+    // 绑到这单上。手填密码时只试这一个，避免拿无关的码反复试开。
+    final candidates = <String?>[
+      if (password != null) password else null,
+      if (password == null)
+        ...?passwords?.allCandidates(archiveKey: archiveKey),
+    ];
 
     List<UnpackedBill>? unpacked;
     UnpackFailure? unpackFailure;
     Object? unpackError;
     String? usedPassword;
-    for (final candidate
-        in candidates.isEmpty ? const <String?>[null] : candidates) {
+    for (final candidate in candidates) {
       try {
         unpacked = await unpacker.unpack(
           bytes,
