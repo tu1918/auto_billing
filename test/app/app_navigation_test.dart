@@ -180,14 +180,14 @@ Future<BootData> testBootData() async {
 }
 
 void main() {
-  testWidgets('首页是导入与设置，左右视图可切换', (tester) async {
+  testWidgets('首页顶栏不放按钮，导入与设置收进底栏页签', (tester) async {
     usePhoneHeight(tester);
     final data = await testBootData();
     await tester.pumpWidget(FlowLedgerApp(boot: () async => data));
     await tester.pumpAndSettle();
 
-    expect(find.byTooltip('导入账单'), findsOneWidget);
-    expect(find.byTooltip('设置'), findsOneWidget);
+    expect(find.byTooltip('导入账单'), findsNothing);
+    expect(find.byTooltip('设置'), findsNothing);
     expect(find.byTooltip('账户与余额'), findsNothing);
     expect(find.byTooltip('流水'), findsNothing);
     expect(find.text('还没有流水'), findsOneWidget);
@@ -196,21 +196,9 @@ void main() {
     expect(app.theme?.colorScheme.primary, const Color(0xFF123E35));
     expect(app.theme?.scaffoldBackgroundColor, const Color(0xFFF4F6F2));
 
-    await tester.tap(find.byTooltip('导入账单'));
+    await tester.tap(find.byKey(const ValueKey('tray-tab-settings')));
     await tester.pumpAndSettle();
-    expect(find.text('导入账单'), findsOneWidget);
-    expect(find.text('邮箱配置'), findsOneWidget);
-
-    await tester.tap(find.byType(BackButton));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')));
-    await tester.pumpAndSettle();
-    expect(find.text('还没有账户'), findsOneWidget);
-
-    await tester.tap(find.byTooltip('设置'));
-    await tester.pumpAndSettle();
-    expect(find.text('设置'), findsOneWidget);
+    expect(find.text('设置'), findsWidgets);
     expect(find.text('外观'), findsOneWidget);
     expect(find.text('跟随系统'), findsOneWidget);
     expect(find.text('自动记账采集'), findsOneWidget);
@@ -220,6 +208,14 @@ void main() {
       ThemeMode.system,
     );
 
+    await tester.tap(find.text('账单导入'));
+    await tester.pumpAndSettle();
+    expect(find.text('导入账单'), findsOneWidget);
+    expect(find.text('邮箱配置'), findsOneWidget);
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+
     await tester.tap(find.text('暗夜模式'));
     await tester.pumpAndSettle();
     expect(
@@ -227,9 +223,16 @@ void main() {
       ThemeMode.dark,
     );
 
-    await tester.drag(find.byType(ListView), const Offset(0, -400));
+    await tester.drag(
+      find.byKey(const ValueKey('settings-list')),
+      const Offset(0, -600),
+    );
     await tester.pumpAndSettle();
     expect(find.text('本地数据'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')));
+    await tester.pumpAndSettle();
+    expect(find.text('还没有账户'), findsOneWidget);
   });
 
   testWidgets('导入页的已获取账单下面可以进入解压密码管理', (tester) async {
@@ -238,7 +241,9 @@ void main() {
     await tester.pumpWidget(FlowLedgerApp(boot: () async => data));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip('导入账单'));
+    await tester.tap(find.byKey(const ValueKey('tray-tab-settings')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('账单导入'));
     await tester.pumpAndSettle();
 
     expect(find.text('解压密码'), findsOneWidget);
@@ -302,7 +307,9 @@ void main() {
     await tester.pumpWidget(FlowLedgerApp(boot: () async => data));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip('导入账单'));
+    await tester.tap(find.byKey(const ValueKey('tray-tab-settings')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('账单导入'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('未处理的账单'));
     await tester.tap(find.text('未处理的账单'));

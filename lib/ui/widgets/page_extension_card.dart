@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../application/usecases/page_extensions.dart';
 import '../../ports/device_bridge.dart';
 import '../pages/page_extension_manage_page.dart';
+import '../theme/ledger_theme.dart';
 
 /// 设置里的页面适配入口：默认收起到标题与份数，展开后列出规则名称，
 /// 右下角进入管理页。列表只显示规则名，不把内部 id 或文件名当作标题。
@@ -91,14 +92,10 @@ class _PageExtensionCardState extends State<PageExtensionCard> {
                     color: theme.colorScheme.primary,
                   ),
                   const SizedBox(width: 8),
-                  Expanded(
-                    child: Text('页面适配', style: theme.textTheme.titleSmall),
-                  ),
+                  Expanded(child: Text('页面适配', style: theme.settingsCardTitle)),
                   Text(
                     '${service.entries.length} 份',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
+                    style: theme.settingsCaption,
                   ),
                   const SizedBox(width: 8),
                   Icon(
@@ -124,7 +121,7 @@ class _PageExtensionCardState extends State<PageExtensionCard> {
                           Expanded(
                             child: Text(
                               entry.label,
-                              style: theme.textTheme.bodySmall,
+                              style: theme.settingsItemTitle,
                             ),
                           ),
                           if (entry.error != null)
@@ -134,19 +131,9 @@ class _PageExtensionCardState extends State<PageExtensionCard> {
                               color: theme.colorScheme.error,
                             )
                           else if (!entry.enabled)
-                            Text(
-                              '已停用',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant,
-                              ),
-                            )
+                            Text('已停用', style: theme.settingsCaption)
                           else if (!entry.active)
-                            Text(
-                              '未生效',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant,
-                              ),
-                            ),
+                            Text('未生效', style: theme.settingsCaption),
                         ],
                       ),
                     ),
@@ -155,7 +142,7 @@ class _PageExtensionCardState extends State<PageExtensionCard> {
                     for (final error in service.errors)
                       Text(
                         error,
-                        style: theme.textTheme.bodySmall?.copyWith(
+                        style: theme.settingsCaption?.copyWith(
                           color: theme.colorScheme.error,
                         ),
                       ),

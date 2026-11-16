@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../application/capture/capture_runner.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../ports/billing_watcher.dart';
+import '../theme/ledger_theme.dart';
 
 /// 采集状态卡：按来源列出权限与待写入数量，并提供刷新状态与诊断导出。
 /// 默认收起，标题下用「x/y 未开启」或「已开启」概括来源权限。
@@ -137,14 +138,14 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('自动记账采集', style: theme.textTheme.titleSmall),
+                        Text('自动记账采集', style: theme.settingsCardTitle),
                         const SizedBox(height: 2),
                         Text(
                           _summary(overview),
-                          style: theme.textTheme.bodySmall?.copyWith(
+                          style: theme.settingsCaption?.copyWith(
                             color: overview != null && !allGranted
                                 ? colors.tertiary
-                                : null,
+                                : colors.onSurfaceVariant,
                           ),
                         ),
                       ],
@@ -241,40 +242,23 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
               _labelOf(status.source),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodyMedium,
+              style: theme.settingsItemTitle,
             ),
           ),
           if (status.pending > 0)
-            Text(
-              '待写入 ${status.pending} 条',
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: colors.onSurfaceVariant,
-              ),
-            ),
+            Text('待写入 ${status.pending} 条', style: theme.settingsCaption),
           if (status.lastEventAt != null) ...[
             const SizedBox(width: 6),
             Text(
               '最近 ${_shortTime(status.lastEventAt!)}',
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: colors.onSurfaceVariant,
-              ),
+              style: theme.settingsCaption,
             ),
           ] else if (unsupported) ...[
             const SizedBox(width: 6),
-            Text(
-              '不支持',
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: colors.onSurfaceVariant,
-              ),
-            ),
+            Text('不支持', style: theme.settingsCaption),
           ] else if (status.setupHint != null) ...[
             const SizedBox(width: 6),
-            Text(
-              '未收到事件',
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: colors.onSurfaceVariant,
-              ),
-            ),
+            Text('未收到事件', style: theme.settingsCaption),
           ],
           if (!granted && !unsupported && watcher != null) ...[
             const SizedBox(width: 4),

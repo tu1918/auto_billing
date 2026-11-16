@@ -254,6 +254,20 @@ ThemeData buildLedgerTheme([Brightness brightness = Brightness.light]) {
   );
 }
 
+/// 设置页统一的排版角色：分组标题 / 卡片标题 / 条目标题 / 说明。
+/// 卡片里的字号、字重与说明颜色都从这里取，不再临时 `copyWith(fontSize:)`。
+extension SettingsTypography on ThemeData {
+  TextStyle? get settingsSection =>
+      textTheme.labelMedium?.copyWith(color: colorScheme.onSurfaceVariant);
+
+  TextStyle? get settingsCardTitle => textTheme.titleSmall;
+
+  TextStyle? get settingsItemTitle => textTheme.bodyMedium;
+
+  TextStyle? get settingsCaption =>
+      textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant);
+}
+
 TextStyle ledgerMoneyStyle(
   BuildContext context, {
   double? size,

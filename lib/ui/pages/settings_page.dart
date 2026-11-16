@@ -10,6 +10,7 @@ import '../../application/usecases/ui_prefs.dart';
 import '../../ports/device_bridge.dart';
 import '../../ports/txn_notifier.dart';
 import '../../ports/ui_prefs.dart';
+import '../theme/ledger_theme.dart';
 import '../widgets/app_defaults_card.dart';
 import '../widgets/background_keep_alive_card.dart';
 import '../widgets/capture_status_card.dart';
@@ -34,6 +35,10 @@ final class SettingsPage extends StatelessWidget {
     this.session,
     this.accountPrefs,
     this.onChanged,
+    this.onImport,
+    this.onReload,
+    this.reloading = false,
+    this.showAppBar = true,
     this.showMaintenance = kDebugMode,
   });
 
@@ -49,6 +54,12 @@ final class SettingsPage extends StatelessWidget {
   final LedgerSession? session;
   final AccountPrefsUseCase? accountPrefs;
   final VoidCallback? onChanged;
+  final VoidCallback? onImport;
+  final VoidCallback? onReload;
+  final bool reloading;
+
+  /// 作为首页页签嵌入时不重复画 AppBar。
+  final bool showAppBar;
   final bool showMaintenance;
 
   Future<bool> _changeTheme(BuildContext context, ThemePreference theme) async {
@@ -74,10 +85,23 @@ final class SettingsPage extends StatelessWidget {
         pageExtensions != null || (showMaintenance && session != null);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('设置')),
+      appBar: showAppBar ? AppBar(title: const Text('设置')) : null,
       body: ListView(
+        key: const ValueKey('settings-list'),
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
         children: [
+          if (onImport != null) ...[
+            const _SectionHeader('账单'),
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.file_download_outlined),
+                title: Text('账单导入', style: theme.settingsCardTitle),
+                subtitle: Text('微信、支付宝、京东与美团账单', style: theme.settingsCaption),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: onImport,
+              ),
+            ),
+          ],
           const _SectionHeader('外观'),
           _ThemeCard(
             value: themePreference,
@@ -87,10 +111,10 @@ final class SettingsPage extends StatelessWidget {
           if (capture != null)
             CaptureStatusCard(runner: capture!)
           else
-            const Card(
+            Card(
               child: Padding(
-                padding: EdgeInsets.all(16),
-                child: Text('当前平台不支持通知与短信采集。'),
+                padding: const EdgeInsets.all(16),
+                child: Text('当前平台不支持通知与短信采集。', style: theme.settingsCaption),
               ),
             ),
           if (defaultTargetPlatform == TargetPlatform.iOS) ...[
@@ -98,8 +122,8 @@ final class SettingsPage extends StatelessWidget {
             Card(
               child: ListTile(
                 leading: const Icon(Icons.phone_iphone_outlined),
-                title: const Text('iOS 采集设置'),
-                subtitle: const Text('截图、银行短信与来源提示的引导'),
+                title: Text('iOS 采集设置', style: theme.settingsCardTitle),
+                subtitle: Text('截图、银行短信与来源提示的引导', style: theme.settingsCaption),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
@@ -147,10 +171,27 @@ final class SettingsPage extends StatelessWidget {
           ],
           if (showMaintenance) ...[
             const _SectionHeader('本地数据'),
+            if (onReload != null)
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.refresh),
+                  title: Text('重新处理流水', style: theme.settingsCardTitle),
+                  subtitle: Text('按当前规则重算全部历史流水', style: theme.settingsCaption),
+                  trailing: reloading
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : null,
+                  onTap: reloading ? null : onReload,
+                ),
+              ),
+            if (onReload != null) const SizedBox(height: 12),
             _LocalDataCard(opCount: opCount, dataDirectory: dataDirectory),
           ],
           const SizedBox(height: 24),
-          Text('账本、采集原文与日志只存在本机。', style: theme.textTheme.bodySmall),
+          Text('账本、采集原文与日志只存在本机。', style: theme.settingsCaption),
         ],
       ),
     );
@@ -201,7 +242,7 @@ class _ThemeCardState extends State<_ThemeCard> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('主题', style: theme.textTheme.titleSmall),
+            Text('主题', style: theme.settingsCardTitle),
             const SizedBox(height: 12),
             SegmentedButton<ThemePreference>(
               showSelectedIcon: false,
@@ -236,12 +277,7 @@ class _SectionHeader extends StatelessWidget {
     final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
-      child: Text(
-        title,
-        style: theme.textTheme.labelLarge?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
-        ),
-      ),
+      child: Text(title, style: theme.settingsSection),
     );
   }
 }
@@ -262,14 +298,12 @@ class _LocalDataCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('op 记录 $opCount 条', style: theme.textTheme.bodyMedium),
+            Text('op 记录 $opCount 条', style: theme.settingsItemTitle),
             const SizedBox(height: 8),
-            Text('数据目录', style: theme.textTheme.labelLarge),
+            Text('数据目录', style: theme.settingsItemTitle),
             SelectableText(
               dataDirectory,
-              style: theme.textTheme.bodySmall?.copyWith(
-                fontFamily: 'monospace',
-              ),
+              style: theme.settingsCaption?.copyWith(fontFamily: 'monospace'),
             ),
           ],
         ),
@@ -343,9 +377,9 @@ class _WechatTransferReplayCardState extends State<_WechatTransferReplayCard> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('历史微信转账', style: theme.textTheme.labelLarge),
+            Text('历史微信转账', style: theme.settingsCardTitle),
             const SizedBox(height: 6),
-            Text('旧记录按新规则重算。', style: theme.textTheme.bodySmall),
+            Text('旧记录按新规则重算。', style: theme.settingsCaption),
             const SizedBox(height: 12),
             FilledButton.tonal(
               onPressed: _busy ? null : _run,

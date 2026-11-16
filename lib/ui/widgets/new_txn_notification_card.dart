@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../application/usecases/ui_prefs.dart';
 import '../../ports/txn_notifier.dart';
 import '../../ports/ui_prefs.dart';
+import '../theme/ledger_theme.dart';
 
 /// 设置里的通知卡：默认收起，展开后按通知类型给开关。
 /// 系统通知权限单独处理；类型开关只决定应用要不要发。
@@ -140,11 +141,11 @@ class _NewTxnNotificationCardState extends State<NewTxnNotificationCard>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('新流水提醒', style: theme.textTheme.titleSmall),
+                        Text('新流水提醒', style: theme.settingsCardTitle),
                         const SizedBox(height: 2),
                         Text(
                           status,
-                          style: theme.textTheme.bodySmall?.copyWith(
+                          style: theme.settingsCaption?.copyWith(
                             color: statusColor,
                           ),
                         ),
@@ -173,14 +174,20 @@ class _NewTxnNotificationCardState extends State<NewTxnNotificationCard>
                       dense: true,
                       value: widget.prefs.isNotificationEnabled(type),
                       onChanged: _busy ? null : (value) => _toggle(type, value),
-                      title: Text(_labelOf(type)),
-                      subtitle: Text(_descriptionOf(type)),
+                      title: Text(
+                        _labelOf(type),
+                        style: theme.settingsItemTitle,
+                      ),
+                      subtitle: Text(
+                        _descriptionOf(type),
+                        style: theme.settingsCaption,
+                      ),
                     ),
                   if (!granted) ...[
                     const SizedBox(height: 4),
                     Text(
                       '系统通知未开启，下面的开关暂时不会发出提醒。',
-                      style: theme.textTheme.bodySmall?.copyWith(
+                      style: theme.settingsCaption?.copyWith(
                         color: theme.colorScheme.tertiary,
                       ),
                     ),

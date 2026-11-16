@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../application/capture/capture_runner.dart';
@@ -35,9 +34,10 @@ import '../widgets/transfer_mark_dialog.dart';
 import '../widgets/txn_detail_sheet.dart';
 import '../widgets/txns_view.dart';
 import '../widgets/wechat_transfer_sheet.dart';
+import 'report_page.dart';
 import 'settings_page.dart';
 
-/// 首页：流水与账户通过底部页签或左右滑动切换，中间始终用于记一笔。
+/// 首页：流水、账户、报表与设置通过底部页签或左右滑动切换，中间始终用于记一笔。
 final class HomePage extends StatefulWidget {
   const HomePage({
     super.key,
@@ -94,7 +94,7 @@ final class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-  late final TabController _tabs = TabController(length: 2, vsync: this);
+  late final TabController _tabs = TabController(length: 4, vsync: this);
   StreamSubscription<CaptureReport>? _captureSub;
   StreamSubscription<String>? _openTxnSub;
   bool _reloading = false;
@@ -186,28 +186,6 @@ class _HomePageState extends State<HomePage>
   }
 
   void _refresh() {
-    if (mounted) setState(() {});
-  }
-
-  Future<void> _openSettings() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => SettingsPage(
-          capture: widget.capture,
-          notifier: widget.notifier,
-          uiPrefs: widget.uiPrefs,
-          themePreference: widget.themePreference,
-          onThemeChanged: widget.onThemeChanged,
-          device: widget.device,
-          session: widget.session,
-          accountPrefs: widget.accountPrefs,
-          opCount: widget.session.evidence.seen.length,
-          dataDirectory: widget.dataDirectory,
-          pageExtensions: widget.pageExtensions,
-          onChanged: _refresh,
-        ),
-      ),
-    );
     if (mounted) setState(() {});
   }
 
@@ -329,6 +307,7 @@ class _HomePageState extends State<HomePage>
   /// 通知点开后按 id 找到流水；数据还没读回来时补一次 reload。
   Future<void> _openTxnById(String txnId) async {
     if (!mounted) return;
+    _tabs.animateTo(0);
     var txn = widget.session.view.txns
         .where((item) => item.id == txnId)
         .firstOrNull;
@@ -641,6 +620,13 @@ class _HomePageState extends State<HomePage>
     }
   }
 
+  String get _tabTitle => switch (_tabs.index) {
+    1 => '账户',
+    2 => '报表',
+    3 => '设置',
+    _ => '流水账本',
+  };
+
   @override
   Widget build(BuildContext context) {
     final view = widget.session.view;
@@ -671,35 +657,9 @@ class _HomePageState extends State<HomePage>
               ),
             ),
             const SizedBox(width: 12),
-            const Text('流水账本'),
+            Text(_tabTitle),
           ],
         ),
-        actions: [
-          if (kDebugMode)
-            IconButton(
-              onPressed: _reloading ? null : _reload,
-              tooltip: '重新处理流水',
-              icon: _reloading
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.refresh),
-            ),
-          if (widget.onImport != null)
-            IconButton(
-              onPressed: widget.onImport,
-              tooltip: '导入账单',
-              icon: const Icon(Icons.file_download_outlined),
-            ),
-          IconButton(
-            onPressed: _openSettings,
-            tooltip: '设置',
-            icon: const Icon(Icons.settings_outlined),
-          ),
-          const SizedBox(width: 8),
-        ],
       ),
       body: TabBarView(
         controller: _tabs,
@@ -754,6 +714,25 @@ class _HomePageState extends State<HomePage>
             onChanged: _refresh,
             onImport: widget.onImport,
           ),
+          const ReportPage(),
+          SettingsPage(
+            capture: widget.capture,
+            notifier: widget.notifier,
+            uiPrefs: widget.uiPrefs,
+            themePreference: widget.themePreference,
+            onThemeChanged: widget.onThemeChanged,
+            device: widget.device,
+            session: widget.session,
+            accountPrefs: widget.accountPrefs,
+            opCount: widget.session.evidence.seen.length,
+            dataDirectory: widget.dataDirectory,
+            pageExtensions: widget.pageExtensions,
+            onChanged: _refresh,
+            onImport: widget.onImport,
+            onReload: _reload,
+            reloading: _reloading,
+            showAppBar: false,
+          ),
         ],
       ),
       bottomNavigationBar: BottomAppBar(
@@ -780,6 +759,15 @@ class _HomePageState extends State<HomePage>
                   onTap: () => _tabs.animateTo(0),
                 ),
               ),
+              Expanded(
+                child: _TrayTab(
+                  key: const ValueKey('tray-tab-accounts'),
+                  selected: _tabs.index == 1,
+                  icon: Icons.account_balance_wallet_outlined,
+                  label: '账户',
+                  onTap: () => _tabs.animateTo(1),
+                ),
+              ),
               Center(
                 child: IconButton.filled(
                   onPressed: _addTxn,
@@ -797,11 +785,20 @@ class _HomePageState extends State<HomePage>
               ),
               Expanded(
                 child: _TrayTab(
-                  key: const ValueKey('tray-tab-accounts'),
-                  selected: _tabs.index == 1,
-                  icon: Icons.account_balance_wallet_outlined,
-                  label: '账户',
-                  onTap: () => _tabs.animateTo(1),
+                  key: const ValueKey('tray-tab-reports'),
+                  selected: _tabs.index == 2,
+                  icon: Icons.insights_outlined,
+                  label: '报表',
+                  onTap: () => _tabs.animateTo(2),
+                ),
+              ),
+              Expanded(
+                child: _TrayTab(
+                  key: const ValueKey('tray-tab-settings'),
+                  selected: _tabs.index == 3,
+                  icon: Icons.settings_outlined,
+                  label: '设置',
+                  onTap: () => _tabs.animateTo(3),
                 ),
               ),
             ],

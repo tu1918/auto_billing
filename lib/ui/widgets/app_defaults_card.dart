@@ -84,19 +84,20 @@ class _AppDefaultsCardState extends State<AppDefaultsCard> {
       clipBehavior: Clip.antiAlias,
       child: ExpansionTile(
         leading: const Icon(Icons.apps_outlined),
-        title: const Text('按应用设置默认账户'),
-        subtitle: Text('未识别账户的流水先记到这里。', style: theme.textTheme.bodySmall),
+        title: Text('按应用设置默认账户', style: theme.settingsCardTitle),
+        subtitle: Text('未识别账户的流水先记到这里。', style: theme.settingsCaption),
         childrenPadding: const EdgeInsets.only(bottom: 8),
         children: [
           if (_busy) const LinearProgressIndicator(minHeight: 2),
           for (final entry in entries)
             ListTile(
               dense: true,
-              title: Text(entry.label),
+              title: Text(entry.label, style: theme.settingsItemTitle),
               subtitle: Text(
                 entry.packages.join(' · '),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
+                style: theme.settingsCaption,
               ),
               trailing: PopupMenuButton<String>(
                 key: ValueKey('app-default-${entry.key}'),
@@ -127,12 +128,7 @@ class _AppDefaultsCardState extends State<AppDefaultsCard> {
                           ),
                           Expanded(child: Text(account.displayName)),
                           if (!account.claimed)
-                            Text(
-                              '未注册',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant,
-                              ),
-                            ),
+                            Text('未注册', style: theme.settingsCaption),
                         ],
                       ),
                     ),
@@ -142,7 +138,7 @@ class _AppDefaultsCardState extends State<AppDefaultsCard> {
                   children: [
                     Text(
                       _accountLabelOf(entry, _defaults[entry.key], accountById),
-                      style: theme.textTheme.bodyMedium,
+                      style: theme.settingsItemTitle,
                     ),
                     const SizedBox(width: 2),
                     const Icon(Icons.arrow_drop_down, size: 20),

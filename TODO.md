@@ -31,32 +31,6 @@
 - 同时处理：页面没识别到账户（默认账户兜底）时不能当强条件；支付优惠造成的 0.01–0.02 差额；跨天账单；同额多候选取哪一条。
 - 回归用例：页面 + 导入同额不同单号 → 一组、只计一次；两条真实同额支付 → 不合并。
 
-## P1 设置与导航（前面做）
-
-### P1.1 设置页字体统一
-
-现状：同一层级混用 `titleSmall` / `labelLarge` / `ListTile` 默认样式。分组标题用 `labelLarge`（`lib/ui/pages/settings_page.dart:229`），卡片标题多数 `titleSmall`，但「历史微信转账」用 `labelLarge`（`settings_page.dart:346`）；卡片内部条目又各自用 `bodyMedium` / `labelSmall`。`_SectionHeader` 与卡片标题字重接近，层级不清。
-
-待做：
-
-- 定一套设置页排版角色：分组标题 / 卡片标题 / 条目标题 / 说明，各自固定 textTheme 角色，不在卡片里临时 `copyWith(fontSize:)`。
-- 统一设置页所有卡片：`CaptureStatusCard`、`BackgroundKeepAliveCard`、`NewTxnNotificationCard`、`AppDefaultsCard`、`PageExtensionCard`、`_ThemeCard`、`_WechatTransferReplayCard`、`_LocalDataCard`。
-- 说明文字统一 `bodySmall` + `onSurfaceVariant`，最多一行；与 P4.6 的文案收敛一起验收。
-- 中文字体 fallback 已在 `lib/ui/theme/ledger_theme.dart` 统一，不新增字体文件。
-
-### P1.2 顶栏按钮收进设置，底栏改为四页签
-
-现状：首页 AppBar 三个按钮——重新处理流水（仅 debug）、导入账单、设置（`lib/ui/pages/home_page.dart:639`）；底栏只有「流水 / 账户」+ 中间「记一笔」。
-
-目标：底栏改为「流水、账户、报表、设置」；顶栏不再放导入、设置与调试按钮，内容放进设置页。
-
-待做：
-
-- 设置页新增「账单导入」入口（指向现有 `ImportPage`）与「重新处理流水」（debug）；release 包只保留需要的两项。
-- 四页签下「记一笔」的位置重新定：底栏中间按钮、FAB 或流水页内入口，保持单手可达。
-- 报表页先给空态占位，P2 落地后替换。
-- 导航状态与左右滑动沿用现有 `_tabs`，通知深链仍落到流水页。
-
 ## P1.5 收支类型（前面做，报表前置）
 
 目标：收支按「大类 / 小类」区分，支持自动归类与手动修正；报销状态单独定义。

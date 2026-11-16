@@ -383,31 +383,67 @@ void main() {
     expect(find.text('¥ 300.00'), findsOneWidget);
   });
 
-  testWidgets('右上角是导入与设置，点击都会回调或打开设置', (tester) async {
+  testWidgets('顶栏不再放导入、设置与调试按钮，入口收进设置页', (tester) async {
     var tapped = false;
     final session = await sessionWith(const []);
     await pumpHome(tester, session, onImport: () => tapped = true);
 
-    expect(find.byTooltip('导入账单'), findsOneWidget);
-    expect(find.byTooltip('设置'), findsOneWidget);
-    expect(find.byTooltip('账户与余额'), findsNothing);
-    expect(find.byTooltip('流水'), findsNothing);
+    expect(find.byTooltip('导入账单'), findsNothing);
+    expect(find.byTooltip('设置'), findsNothing);
+    expect(find.byTooltip('重新处理流水'), findsNothing);
 
-    await tester.tap(find.byTooltip('导入账单'));
+    await tester.tap(find.byKey(const ValueKey('tray-tab-settings')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('设置'), findsWidgets);
+    expect(find.text('账单导入'), findsOneWidget);
+    await tester.tap(find.text('账单导入'));
     expect(tapped, isTrue);
 
-    await tester.tap(find.byTooltip('设置'));
-    await tester.pumpAndSettle();
-    expect(find.text('设置'), findsOneWidget);
-    expect(find.text('当前平台不支持通知与短信采集。'), findsOneWidget);
-    await tester.drag(find.byType(ListView), const Offset(0, -400));
+    await tester.drag(
+      find.byKey(const ValueKey('settings-list')),
+      const Offset(0, -600),
+    );
     await tester.pumpAndSettle();
     expect(find.text('本地数据'), findsOneWidget);
     expect(find.text('op 记录 0 条'), findsOneWidget);
+    expect(find.text('重新处理流水'), findsOneWidget);
     expect(
       find.text('/data/user/0/com.tuxjie.flowledger/files/ledger'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('底栏提供流水、账户、报表、设置四个页签', (tester) async {
+    final session = await sessionWith(sampleOps());
+    await pumpHome(tester, session);
+
+    expect(find.byKey(const ValueKey('tray-tab-txns')), findsOneWidget);
+    expect(find.byKey(const ValueKey('tray-tab-accounts')), findsOneWidget);
+    expect(find.byKey(const ValueKey('tray-tab-reports')), findsOneWidget);
+    expect(find.byKey(const ValueKey('tray-tab-settings')), findsOneWidget);
+    expect(find.text('流水'), findsOneWidget);
+    expect(find.text('账户'), findsOneWidget);
+    expect(find.text('报表'), findsOneWidget);
+    expect(find.text('设置'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('tray-tab-reports')));
+    await tester.pumpAndSettle();
+    expect(find.text('报表还在准备中'), findsOneWidget);
+  });
+
+  testWidgets('窄屏下四个页签与中间记一笔不溢出', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final session = await sessionWith(sampleOps());
+    await pumpHome(tester, session);
+
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const ValueKey('tray-tab-settings')), findsOneWidget);
+    expect(find.byTooltip('记一笔'), findsOneWidget);
   });
 
   testWidgets('点账户页签显示账户视图与默认图标', (tester) async {
@@ -904,7 +940,6 @@ void main() {
     await session.load();
     await pumpHome(tester, session);
 
-    expect(find.byTooltip('重新处理流水'), findsOneWidget);
     expect(find.text('晚饭'), findsNothing);
 
     await store.append([
@@ -936,12 +971,18 @@ void main() {
     expect(find.text('晚饭'), findsNothing);
     expect(session.view.txns, isEmpty);
 
-    await tester.tap(find.byTooltip('重新处理流水'));
+    await tester.tap(find.byKey(const ValueKey('tray-tab-settings')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('重新处理流水'));
+    await tester.tap(find.text('重新处理流水'));
     await tester.pumpAndSettle();
 
     expect(session.view.txns, hasLength(1));
-    expect(find.text('晚饭'), findsOneWidget);
     expect(find.text('已重新处理 1 笔流水'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('tray-tab-txns')));
+    await tester.pumpAndSettle();
+    expect(find.text('晚饭'), findsOneWidget);
   });
 
   testWidgets('详情里可以修改收支状态', (tester) async {
