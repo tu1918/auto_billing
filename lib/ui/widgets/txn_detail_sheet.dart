@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../../core/money.dart';
+import '../../domain/model/category.dart';
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/payment_path.dart';
+import '../advance_labels.dart';
 import '../theme/ledger_theme.dart';
+import 'category_picker_sheet.dart';
 import 'source_badge.dart';
 import 'transfer_mark_dialog.dart';
 import 'txn_day_section.dart';
@@ -24,9 +27,43 @@ typedef TxnDetailActions = ({
   Future<void> Function(String counterparty) setCounterparty,
   Future<void> Function({String? title, int? amountCents, String? description})
   setDetails,
+  Future<void> Function(String? categoryId) setCategory,
   Future<void> Function() delete,
   void Function()? onChanged,
 });
+
+/// 垫付动作。调用方把 usecase 绑到这里，详情弹层只负责收集参数。
+final class AdvanceActions {
+  const AdvanceActions({
+    required this.markReimbursable,
+    required this.markClaimed,
+    required this.settle,
+    required this.writeOff,
+    required this.cancel,
+  });
+
+  final Future<void> Function({
+    required String txnId,
+    required String externalParty,
+    DateTime? dueAt,
+    String? reason,
+  })
+  markReimbursable;
+  final Future<void> Function(String borrowId) markClaimed;
+  final Future<void> Function({
+    required String borrowId,
+    required int amountCents,
+    String? txnId,
+  })
+  settle;
+  final Future<void> Function({
+    required String borrowId,
+    required int amountCents,
+    String? categoryId,
+  })
+  writeOff;
+  final Future<void> Function(String borrowId) cancel;
+}
 
 /// 一笔流水的全部可见信息，以及它在同一次支付里的其他记录。
 /// 传入 [actions] 时账户、收支、对方可改，底部出现删除入口。
@@ -38,6 +75,7 @@ Future<void> showTxnDetailSheet(
   List<Txn> transferMembers = const [],
   TxnDetailActions? actions,
   TxnDetailActions Function(Txn txn)? actionsFor,
+  AdvanceActions? advanceActions,
   void Function(Txn txn)? onOpenTxn,
 }) {
   return showModalBottomSheet<void>(
@@ -51,6 +89,7 @@ Future<void> showTxnDetailSheet(
       transferMembers: transferMembers,
       actions: actions,
       actionsFor: actionsFor,
+      advanceActions: advanceActions,
       onOpenTxn: onOpenTxn,
     ),
   );
@@ -64,6 +103,7 @@ class _TxnDetailSheet extends StatefulWidget {
     this.transferMembers = const [],
     this.actions,
     this.actionsFor,
+    this.advanceActions,
     this.onOpenTxn,
   });
 
@@ -77,6 +117,7 @@ class _TxnDetailSheet extends StatefulWidget {
 
   /// 按当前视角流水绑定写操作；切换转账的另一侧后仍然改这一侧。
   final TxnDetailActions Function(Txn txn)? actionsFor;
+  final AdvanceActions? advanceActions;
   final void Function(Txn txn)? onOpenTxn;
 
   @override
@@ -403,6 +444,386 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
     }
   }
 
+  Future<void> _pickCategory() async {
+    final actions = _actions;
+    if (actions == null || _busy) return;
+    final kind = switch (_txn.flow) {
+      FlowKind.income || FlowKind.yieldIncome => CategoryKind.income,
+      _ => CategoryKind.expense,
+    };
+    final choice = await showCategoryPicker(
+      context,
+      tree: widget.view.categories,
+      kind: kind,
+      selectedId: _txn.categoryId,
+    );
+    if (choice == null || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await actions.setCategory(choice.clear ? null : choice.id);
+      if (!mounted) return;
+      final path = widget.view.categories.pathOf(choice.id);
+      setState(() {
+        _txn = _txn.copyWith(
+          categoryId: choice.clear ? null : choice.id,
+          clearCategory: choice.clear,
+          categoryPath: path,
+          categorySource: CategorySource.user,
+        );
+      });
+      actions.onChanged?.call();
+      _message(choice.clear ? '已设为未分类' : '类目已改为「$path」');
+    } catch (error) {
+      if (mounted) _message('修改类目失败：$error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Borrow? get _advance {
+    final id = _txn.advanceId;
+    if (id == null || id.isEmpty) return null;
+    return widget.view.borrows.where((borrow) => borrow.id == id).firstOrNull;
+  }
+
+  String _categoryLabel() {
+    final path = widget.view.categories.pathOf(_txn.categoryId);
+    if (path == null) return '未分类';
+    return widget.view.categories.isArchived(_txn.categoryId)
+        ? '$path（已停用）'
+        : path;
+  }
+
+  Future<void> _markReimbursable() async {
+    final actions = widget.advanceActions;
+    final txnActions = _actions;
+    if (actions == null || _busy) return;
+    final party = TextEditingController();
+    final reason = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('标记为可报销垫付'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: party,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: '报销对象',
+                hintText: '公司 / 保险 / 项目名称',
+              ),
+            ),
+            TextField(
+              controller: reason,
+              decoration: const InputDecoration(
+                labelText: '备注',
+                hintText: '可选',
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '垫付期间不计消费支出；到账后也不计收入；未报部分核销时才计支出。',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('标记'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await actions.markReimbursable(
+        txnId: _txn.id,
+        externalParty: party.text.trim(),
+        reason: reason.text.trim(),
+      );
+      txnActions?.onChanged?.call();
+      if (!mounted) return;
+      _message('已标记为可报销垫付');
+      Navigator.of(context).pop();
+    } catch (error) {
+      if (mounted) _message('标记垫付失败：$error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _markClaimed() async {
+    final actions = widget.advanceActions;
+    final advance = _advance;
+    if (actions == null || advance == null || _busy) return;
+    setState(() => _busy = true);
+    try {
+      await actions.markClaimed(advance.id);
+      _actions?.onChanged?.call();
+      if (!mounted) return;
+      _message('已标记为待报销');
+      Navigator.of(context).pop();
+    } catch (error) {
+      if (mounted) _message('标记待报销失败：$error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _settleAdvance() async {
+    final actions = widget.advanceActions;
+    final advance = _advance;
+    if (actions == null || advance == null || _busy) return;
+    final amount = TextEditingController(
+      text: Money(advance.outstandingCents).toString(),
+    );
+    String? linkedId;
+    final inflowCandidates =
+        widget.view.txns
+            .where(
+              (txn) =>
+                  txn.direction == Direction.inflow &&
+                  txn.advanceId == null &&
+                  txn.amountCents <= advance.outstandingCents,
+            )
+            .toList()
+          ..sort((a, b) => b.occurredAt.compareTo(a.occurredAt));
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: const Text('报销到账'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: amount,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(
+                  labelText: '到账金额（元）',
+                  prefixText: '¥ ',
+                ),
+              ),
+              if (inflowCandidates.isNotEmpty)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('关联已有入账'),
+                  subtitle: Text(
+                    linkedId == null ? '未关联，将补一条「报销到账」流水' : '已选一笔入账',
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () async {
+                    final picked = await showModalBottomSheet<String>(
+                      context: dialogContext,
+                      showDragHandle: true,
+                      builder: (sheetContext) => SafeArea(
+                        child: ListView(
+                          shrinkWrap: true,
+                          children: [
+                            ListTile(
+                              title: const Text('不关联，补虚拟到账流水'),
+                              onTap: () => Navigator.of(sheetContext).pop(''),
+                            ),
+                            for (final txn in inflowCandidates.take(20))
+                              ListTile(
+                                title: Text(txn.displayTitle),
+                                subtitle: Text(
+                                  '${_dateTimeText(txn.occurredAt)} · ¥ ${Money(txn.amountCents)}',
+                                ),
+                                onTap: () =>
+                                    Navigator.of(sheetContext).pop(txn.id),
+                              ),
+                          ],
+                        ),
+                      ),
+                    );
+                    if (picked == null) return;
+                    setDialogState(() {
+                      linkedId = picked.isEmpty ? null : picked;
+                      if (linkedId != null) {
+                        final txn = inflowCandidates.firstWhere(
+                          (item) => item.id == linkedId,
+                        );
+                        amount.text = Money(txn.amountCents).toString();
+                      }
+                    });
+                  },
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('确认'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final cents = Money.tryParse(amount.text)?.cents;
+    if (cents == null || cents <= 0) {
+      _message('到账金额需要大于 0');
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await actions.settle(
+        borrowId: advance.id,
+        amountCents: cents,
+        txnId: linkedId,
+      );
+      _actions?.onChanged?.call();
+      if (!mounted) return;
+      _message('已记录报销到账');
+      Navigator.of(context).pop();
+    } catch (error) {
+      if (mounted) _message('记录到账失败：$error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _writeOffAdvance() async {
+    final actions = widget.advanceActions;
+    final advance = _advance;
+    if (actions == null || advance == null || _busy) return;
+    final amount = TextEditingController(
+      text: Money(advance.outstandingCents).toString(),
+    );
+    String? categoryId = _txn.categoryId;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: const Text('核销未报部分'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: amount,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(
+                  labelText: '核销金额（元）',
+                  prefixText: '¥ ',
+                ),
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('计入类目'),
+                subtitle: Text(
+                  widget.view.categories.pathOf(categoryId) ?? '未分类',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () async {
+                  final choice = await showCategoryPicker(
+                    dialogContext,
+                    tree: widget.view.categories,
+                    kind: CategoryKind.expense,
+                    selectedId: categoryId,
+                  );
+                  if (choice == null) return;
+                  setDialogState(
+                    () => categoryId = choice.clear ? null : choice.id,
+                  );
+                },
+              ),
+              Text(
+                '核销不改账户余额，只在核销月份计一笔支出。',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('核销'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final cents = Money.tryParse(amount.text)?.cents;
+    if (cents == null || cents <= 0) {
+      _message('核销金额需要大于 0');
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await actions.writeOff(
+        borrowId: advance.id,
+        amountCents: cents,
+        categoryId: categoryId,
+      );
+      _actions?.onChanged?.call();
+      if (!mounted) return;
+      _message('已核销垫付');
+      Navigator.of(context).pop();
+    } catch (error) {
+      if (mounted) _message('核销失败：$error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _cancelAdvance() async {
+    final actions = widget.advanceActions;
+    final advance = _advance;
+    if (actions == null || advance == null || _busy) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('取消垫付标记？'),
+        content: const Text('原始支出会恢复为普通支出，按原月份计入。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('保留'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('取消垫付'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await actions.cancel(advance.id);
+      _actions?.onChanged?.call();
+      if (!mounted) return;
+      _message('已取消垫付标记');
+      Navigator.of(context).pop();
+    } catch (error) {
+      if (mounted) _message('取消垫付失败：$error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _editCounterparty() async {
     if (_actions == null) return;
     final accounts = widget.view.accounts.toList()
@@ -458,6 +879,131 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
     } catch (error) {
       if (mounted) _message('删除失败：$error');
     }
+  }
+
+  Widget _advanceSection(BuildContext context, ThemeData theme) {
+    final advance = _advance!;
+    final colors = theme.colorScheme;
+    final external = advance.toAccountId == null;
+    final origin = widget.view.txns
+        .where(
+          (txn) =>
+              txn.advanceId == advance.id &&
+              txn.advanceRole == AdvanceRole.origin,
+        )
+        .firstOrNull;
+    final canAct = widget.advanceActions != null && !_busy;
+    final canClaim =
+        canAct &&
+        external &&
+        advance.advanceKind == AdvanceKind.reimbursement &&
+        advance.claimStatus != AdvanceClaimStatus.pending &&
+        !advance.isSettled;
+    final canSettle =
+        canAct &&
+        external &&
+        advance.advanceKind == AdvanceKind.reimbursement &&
+        !advance.isSettled;
+    final canWriteOff = canAct && external && !advance.isSettled;
+    final canCancel =
+        canAct && advance.repaidCents == 0 && advance.writtenOffCents == 0;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Divider(height: 28),
+        Row(
+          children: [
+            Text(
+              advanceKindLabel(advance.advanceKind),
+              style: theme.textTheme.titleSmall,
+            ),
+            const SizedBox(width: 8),
+            Chip(
+              label: Text(
+                advanceStateLabel(advance.advanceKind, advance.state),
+              ),
+              labelStyle: theme.textTheme.labelSmall,
+              visualDensity: VisualDensity.compact,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            const Spacer(),
+            Text(
+              '未结 ¥ ${Money(advance.outstandingCents)}',
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: advance.outstandingCents > 0
+                    ? colors.tertiary
+                    : colors.onSurfaceVariant,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(
+          [
+            '垫付 ¥ ${Money(advance.amountCents)}',
+            if (advance.repaidCents > 0) '已结 ¥ ${Money(advance.repaidCents)}',
+            if (advance.writtenOffCents > 0)
+              '核销 ¥ ${Money(advance.writtenOffCents)}',
+            if (advance.externalParty?.trim().isNotEmpty ?? false)
+              '对象 ${advance.externalParty!.trim()}',
+            if (advance.dueAt != null) '约定 ${_dateTimeText(advance.dueAt!)}',
+          ].join(' · '),
+          style: theme.textTheme.bodySmall,
+        ),
+        if (canClaim || canSettle || canWriteOff || canCancel) ...[
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              if (canClaim)
+                OutlinedButton(
+                  key: const ValueKey('advance-claim'),
+                  onPressed: _markClaimed,
+                  child: const Text('标记待报销'),
+                ),
+              if (canSettle)
+                FilledButton.tonal(
+                  key: const ValueKey('advance-settle'),
+                  onPressed: _settleAdvance,
+                  child: const Text('报销到账'),
+                ),
+              if (canWriteOff)
+                OutlinedButton(
+                  key: const ValueKey('advance-write-off'),
+                  onPressed: _writeOffAdvance,
+                  child: const Text('核销未结'),
+                ),
+              if (canCancel)
+                TextButton(
+                  key: const ValueKey('advance-cancel'),
+                  onPressed: _cancelAdvance,
+                  child: const Text('取消垫付'),
+                ),
+            ],
+          ),
+        ] else if (!external) ...[
+          const SizedBox(height: 4),
+          Text('内部垫付在账户页用资金转移补回。', style: theme.textTheme.bodySmall),
+        ],
+        if (origin != null &&
+            origin.id != _txn.id &&
+            widget.onOpenTxn != null) ...[
+          const SizedBox(height: 4),
+          TextButton.icon(
+            onPressed: () {
+              final open = widget.onOpenTxn;
+              Navigator.of(context).pop();
+              open!(origin);
+            },
+            icon: const Icon(Icons.link, size: 16),
+            label: const Text('查看原始支出'),
+          ),
+        ],
+      ],
+    );
   }
 
   @override
@@ -678,6 +1224,26 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
                             onTap: _editing ? _pickFlow : null,
                             editKey: const ValueKey('txn-edit-flow'),
                           ),
+                          if (_txn.flow == FlowKind.expense ||
+                              _txn.advanceRole != AdvanceRole.none)
+                            _EditableDetailRow(
+                              label: '账单类型',
+                              value: _advanceTypeLabel(_txn),
+                              onTap:
+                                  _txn.advanceId == null &&
+                                      _txn.flow == FlowKind.expense &&
+                                      widget.advanceActions != null &&
+                                      !_busy
+                                  ? _markReimbursable
+                                  : null,
+                              editKey: const ValueKey('txn-edit-advance'),
+                            ),
+                          _EditableDetailRow(
+                            label: '类目',
+                            value: _categoryLabel(),
+                            onTap: _editing ? _pickCategory : null,
+                            editKey: const ValueKey('txn-edit-category'),
+                          ),
                           if (_editing || _txn.counterparty.trim().isNotEmpty)
                             _EditableDetailRow(
                               label: '对方',
@@ -706,6 +1272,7 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
                         ],
                       ),
                     ),
+                    if (_advance != null) _advanceSection(context, theme),
                     if (linkedTxn != null)
                       ListTile(
                         contentPadding: EdgeInsets.zero,
@@ -756,6 +1323,16 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
                     const SizedBox(height: 4),
                     if (sourceLabel.isNotEmpty)
                       _DetailRow(label: '来源', value: sourceLabel),
+                    if ((_txn.billCategoryHint?.trim() ?? '').isNotEmpty)
+                      _DetailRow(
+                        label: '账单分类',
+                        value: _txn.billCategoryHint!.trim(),
+                      ),
+                    if (_txn.categorySource != CategorySource.none)
+                      _DetailRow(
+                        label: '归类来源',
+                        value: categorySourceLabel(_txn.categorySource),
+                      ),
                     if (externalId.isNotEmpty)
                       _DetailRow(label: '单号', value: externalId),
 
@@ -770,7 +1347,9 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
                 ),
               ),
             ),
-            if (_actions != null)
+            if (_actions != null &&
+                _txn.advanceRole != AdvanceRole.settlement &&
+                _txn.advanceRole != AdvanceRole.writeOff)
               Container(
                 width: double.infinity,
                 decoration: BoxDecoration(
@@ -1225,6 +1804,17 @@ String _txnFlowLabel(Txn txn) => switch (txn.flow) {
   },
   _ => _flowLabel(txn.flow),
 };
+
+String _advanceTypeLabel(Txn txn) {
+  final kind = txn.advanceKind ?? AdvanceKind.reimbursement;
+  return switch (txn.advanceRole) {
+    AdvanceRole.origin =>
+      '${advanceKindLabel(kind)} · ${advanceStateLabel(kind, txn.advanceState)}',
+    AdvanceRole.settlement => '报销到账',
+    AdvanceRole.writeOff => '核销垫付',
+    AdvanceRole.none => '普通支出',
+  };
+}
 
 String _statusLabel(TxnStatus status) => switch (status) {
   TxnStatus.ok => '正常',

@@ -11,16 +11,20 @@ typedef TxnTotals = ({int income, int expense});
 
 /// 有效流水的收入与支出合计。资金转移只在行内显示正负号，不计入账本
 /// 合计；[includeTransfers] 为 true 时按方向计入账户自己的收支合计。
-TxnTotals txnTotals(Iterable<Txn> txns, {bool includeTransfers = false}) {
+TxnTotals txnTotals(
+  Iterable<Txn> txns, {
+  bool includeTransfers = false,
+  StatsBasis basis = StatsBasis.economic,
+}) {
   var income = 0;
   var expense = 0;
   for (final txn in txns) {
     final isIncome = includeTransfers
         ? txn.countsAsAccountIncome
-        : txn.countsAsIncome;
+        : txn.countsAsIncomeUnder(basis);
     final isExpense = includeTransfers
         ? txn.countsAsAccountExpense
-        : txn.countsAsExpense;
+        : txn.countsAsExpenseUnder(basis);
     if (isIncome) {
       income += txn.amountCents;
     } else if (isExpense) {

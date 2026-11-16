@@ -1,3 +1,4 @@
+import '../../domain/model/category.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/op.dart';
 import '../session/ledger_session.dart';
@@ -39,6 +40,8 @@ final class EditTxnUseCase {
     String? transferFromAccountId,
     String? transferToAccountId,
     bool? transferNeedsRepay,
+    String? categoryId,
+    bool clearCategory = false,
   }) async {
     final id = txnId.trim();
     if (id.isEmpty) throw ArgumentError('缺少流水');
@@ -50,7 +53,9 @@ final class EditTxnUseCase {
         description == null &&
         transferFromAccountId == null &&
         transferToAccountId == null &&
-        transferNeedsRepay == null) {
+        transferNeedsRepay == null &&
+        categoryId == null &&
+        !clearCategory) {
       throw ArgumentError('没有要修改的字段');
     }
     if (flow != null && !editableFlows.contains(flow)) {
@@ -102,6 +107,44 @@ final class EditTxnUseCase {
     final lockedFrom = from;
     final lockedTo = to;
     final lockedNeedsRepay = transferNeedsRepay ?? false;
+    final rawCategory = categoryId?.trim();
+    final lockedCategory =
+        clearCategory || (rawCategory != null && rawCategory.isEmpty)
+        ? ''
+        : rawCategory;
+
+    final existing = session.view.txns
+        .where((item) => item.id == id)
+        .firstOrNull;
+    if (lockedCategory != null && lockedCategory.isNotEmpty) {
+      final node = session.view.categories.byId(lockedCategory);
+      if (node == null || session.view.categories.isArchived(lockedCategory)) {
+        throw ArgumentError('类目不存在或已停用');
+      }
+      final expectedFlow = flow ?? existing?.flow;
+      final expectedKind = switch (expectedFlow) {
+        FlowKind.expense => CategoryKind.expense,
+        FlowKind.income || FlowKind.yieldIncome => CategoryKind.income,
+        _ => null,
+      };
+      if (expectedKind != null && node.kind != expectedKind) {
+        throw ArgumentError('类目类型与收支方向不一致');
+      }
+    }
+    if (flow != null &&
+        existing != null &&
+        existing.advanceRole != AdvanceRole.none &&
+        flow != existing.flow) {
+      throw ArgumentError('垫付流水请先结算或取消，再修改收支');
+    }
+    if (existing != null && existing.advanceRole != AdvanceRole.none) {
+      if (amountCents != null && amountCents != existing.amountCents) {
+        throw ArgumentError('垫付流水请先取消垫付，再修改金额');
+      }
+      if (accountId != null && accountId != existing.accountId) {
+        throw ArgumentError('垫付流水请先取消垫付，再修改账户');
+      }
+    }
     final markedTransfer =
         lockedFlow == FlowKind.transfer &&
         (hasTransferAccounts || transferNeedsRepay != null);
@@ -122,6 +165,7 @@ final class EditTxnUseCase {
 
       if (lockedFlow != null) lock('flow', lockedFlow.name);
       if (lockedAccount != null) lock('accountId', lockedAccount);
+      if (lockedCategory != null) lock('categoryId', lockedCategory);
       if (lockedParty != null) lock('counterparty', lockedParty);
       if (lockedTitle != null) lock('title', lockedTitle);
       if (lockedAmount != null) lock('amountCents', lockedAmount);

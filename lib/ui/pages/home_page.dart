@@ -6,6 +6,7 @@ import '../../application/capture/capture_runner.dart';
 import '../../application/session/ledger_session.dart';
 import '../../application/usecases/account_prefs.dart';
 import '../../application/usecases/add_txn.dart';
+import '../../application/usecases/advances.dart';
 import '../../application/usecases/capture_events.dart';
 import '../../application/usecases/claim_account.dart';
 import '../../application/usecases/delete_txn.dart';
@@ -16,6 +17,7 @@ import '../../application/usecases/merge_txns.dart';
 import '../../application/usecases/page_extensions.dart';
 import '../../application/usecases/ui_prefs.dart';
 import '../../application/usecases/wechat_transfers.dart';
+import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/wechat_transfer.dart';
 import '../../ports/device_bridge.dart';
@@ -103,6 +105,29 @@ class _HomePageState extends State<HomePage>
   bool _consumingOpenTxn = false;
   LedgerReveal? _reveal;
   Timer? _revealTimer;
+
+  AdvanceUseCase get _advances => AdvanceUseCase(session: widget.session);
+
+  AdvanceActions get _advanceActions => AdvanceActions(
+    markReimbursable:
+        ({required txnId, required externalParty, dueAt, reason}) =>
+            _advances.markReimbursable(
+              txnId: txnId,
+              externalParty: externalParty,
+              dueAt: dueAt,
+              reason: reason,
+            ),
+    markClaimed: (borrowId) => _advances.markClaimed(borrowId),
+    settle: ({required borrowId, required amountCents, txnId}) => _advances
+        .settle(borrowId: borrowId, amountCents: amountCents, txnId: txnId),
+    writeOff: ({required borrowId, required amountCents, categoryId}) =>
+        _advances.writeOff(
+          borrowId: borrowId,
+          amountCents: amountCents,
+          categoryId: categoryId,
+        ),
+    cancel: (borrowId) => _advances.cancel(borrowId),
+  );
 
   /// 高亮保留一段时间，够用户扫一眼；之后自动恢复平铺列表。
   static const _revealDuration = Duration(seconds: 15);
@@ -419,9 +444,15 @@ class _HomePageState extends State<HomePage>
               amountCents: amountCents,
               description: description,
             ),
+        setCategory: (categoryId) => widget.editTxn(
+          txnId: target.id,
+          categoryId: categoryId,
+          clearCategory: categoryId == null,
+        ),
         delete: () => _deleteTxnOrTransfer(target),
         onChanged: _refresh,
       ),
+      advanceActions: _advanceActions,
       onOpenTxn: _openTxnDetail,
     );
     if (mounted) _refresh();
@@ -530,6 +561,13 @@ class _HomePageState extends State<HomePage>
           return;
         }
         await _resolvePath(item.candidatePaths);
+      case PendingKind.advanceIssue:
+        final txnId = item.txnId;
+        if (txnId == null) {
+          _showMessage(item.message);
+          return;
+        }
+        await _openTxnById(txnId);
       default:
         return;
     }
@@ -636,7 +674,8 @@ class _HomePageState extends State<HomePage>
         .where(
           (item) =>
               item.kind == PendingKind.mergeCandidate ||
-              item.kind == PendingKind.pathCandidate,
+              item.kind == PendingKind.pathCandidate ||
+              item.kind == PendingKind.advanceIssue,
         )
         .toList();
     return Scaffold(
@@ -933,6 +972,16 @@ class _AssetsCard extends StatelessWidget {
             size: 38,
             color: colors.onPrimary,
           ),
+          if (view.receivablesCents > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                obscured
+                    ? '另有垫付应收 · 未计入总资产'
+                    : '另有垫付应收 ¥ ${Money(view.receivablesCents)}（未计入总资产）',
+                style: theme.textTheme.bodySmall?.copyWith(color: muted),
+              ),
+            ),
           const SizedBox(height: 8),
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 18),

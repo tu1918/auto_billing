@@ -24,6 +24,7 @@ void main() {
     expect(paid.direction, Direction.outflow);
     expect(paid.counterparty, '睿朗宠物医院（马群店）');
     expect(paid.externalId, 'MT001');
+    expect(paid.categoryHint, '支付');
   });
 
   test('M-02 退款是收入行，银行卡支付方式保留原样', () {

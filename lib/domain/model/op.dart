@@ -1,3 +1,4 @@
+import 'category.dart';
 import 'draft.dart';
 import 'ledger_view.dart';
 import 'wechat_transfer.dart';
@@ -29,6 +30,12 @@ enum OpKind {
   wechatTransferMatched,
   wechatTransferAccountAssigned,
   wechatTransferIgnored,
+  categoryAdded,
+  categoryRenamed,
+  categoryArchived,
+  borrowClaimed,
+  borrowWrittenOff,
+  borrowCancelled,
 }
 
 /// 证据层的一步。只追加，不可修改。
@@ -88,6 +95,12 @@ sealed class Op {
       OpKind.wechatTransferAccountAssigned =>
         WechatTransferAccountAssigned.fromJson(json),
       OpKind.wechatTransferIgnored => WechatTransferIgnored.fromJson(json),
+      OpKind.categoryAdded => CategoryAdded.fromJson(json),
+      OpKind.categoryRenamed => CategoryRenamed.fromJson(json),
+      OpKind.categoryArchived => CategoryArchived.fromJson(json),
+      OpKind.borrowClaimed => BorrowClaimed.fromJson(json),
+      OpKind.borrowWrittenOff => BorrowWrittenOff.fromJson(json),
+      OpKind.borrowCancelled => BorrowCancelled.fromJson(json),
     };
   }
 }
@@ -407,6 +420,10 @@ final class Borrowed extends Op {
     required this.amountCents,
     required this.dueAt,
     required this.reason,
+    this.advanceKind = AdvanceKind.internalTransfer,
+    this.originTxnId,
+    this.externalParty,
+    this.claimStatus = AdvanceClaimStatus.none,
   });
 
   /// 钱从哪个资金位置挪出来：这一侧记「待收回」。
@@ -420,6 +437,18 @@ final class Borrowed extends Op {
   final DateTime dueAt;
   final String reason;
 
+  /// 外部报销 / 内部需补回 / 借出。旧数据没有这个字段时按内部垫付处理。
+  final AdvanceKind advanceKind;
+
+  /// 被标记为垫付的那笔支出。外部报销用它挂回原始流水。
+  final String? originTxnId;
+
+  /// 外部对手方（公司、保险、个人）。`toAccountId == null` 时使用。
+  final String? externalParty;
+
+  /// 报销申请状态；内部垫付恒为 none。
+  final AdvanceClaimStatus claimStatus;
+
   @override
   OpKind get kind => OpKind.borrowed;
 
@@ -430,6 +459,10 @@ final class Borrowed extends Op {
     'amountCents': amountCents,
     'dueAt': dueAt.toIso8601String(),
     'reason': reason,
+    'advanceKind': advanceKind.name,
+    'originTxnId': originTxnId,
+    'externalParty': externalParty,
+    'claimStatus': claimStatus.name,
   };
 
   factory Borrowed.fromJson(Map<String, Object?> json) => Borrowed(
@@ -441,6 +474,14 @@ final class Borrowed extends Op {
     amountCents: json['amountCents']! as int,
     dueAt: _time(json, 'dueAt'),
     reason: json['reason']! as String,
+    advanceKind:
+        AdvanceKind.values.asNameMap()[json['advanceKind']] ??
+        AdvanceKind.internalTransfer,
+    originTxnId: json['originTxnId'] as String?,
+    externalParty: json['externalParty'] as String?,
+    claimStatus:
+        AdvanceClaimStatus.values.asNameMap()[json['claimStatus']] ??
+        AdvanceClaimStatus.none,
   );
 }
 
@@ -451,11 +492,19 @@ final class BorrowRepaid extends Op {
     required super.recordedAt,
     required this.borrowId,
     required this.amountCents,
+    this.txnId,
+    this.settledAt,
   });
 
   /// 指向 `Borrowed` 的 op id。允许分次补回。
   final String borrowId;
   final int amountCents;
+
+  /// 关联的真实到账流水。为空时派生层补一条虚拟结算流水。
+  final String? txnId;
+
+  /// 到账时间；旧数据用 op 记录时间。
+  final DateTime? settledAt;
 
   @override
   OpKind get kind => OpKind.borrowRepaid;
@@ -464,6 +513,8 @@ final class BorrowRepaid extends Op {
   Map<String, Object?> fields() => {
     'borrowId': borrowId,
     'amountCents': amountCents,
+    'txnId': txnId,
+    'settledAt': settledAt?.toIso8601String(),
   };
 
   factory BorrowRepaid.fromJson(Map<String, Object?> json) => BorrowRepaid(
@@ -472,6 +523,8 @@ final class BorrowRepaid extends Op {
     recordedAt: _time(json, 'recordedAt'),
     borrowId: json['borrowId']! as String,
     amountCents: json['amountCents']! as int,
+    txnId: json['txnId'] as String?,
+    settledAt: json['settledAt'] == null ? null : _time(json, 'settledAt'),
   );
 }
 
@@ -947,6 +1000,7 @@ final class WechatTransferIgnored extends Op {
         sourceRawId: json['sourceRawId']! as String,
       );
 }
+
 /// 用户判定这几条流水不是同一次支付：不再自动把它们配成路径。
 final class PathRejected extends Op {
   const PathRejected({
@@ -970,4 +1024,197 @@ final class PathRejected extends Op {
     recordedAt: _time(json, 'recordedAt'),
     txnIds: _strings(json['txnIds']),
   );
+}
+
+/// 用户新增一个类目。`categoryId` 用 op id，跨设备重放时保持不变。
+final class CategoryAdded extends Op {
+  const CategoryAdded({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.categoryId,
+    required this.name,
+    required this.parentId,
+    required this.categoryKind,
+  });
+
+  final String categoryId;
+  final String name;
+  final String? parentId;
+  final CategoryKind categoryKind;
+
+  @override
+  OpKind get kind => OpKind.categoryAdded;
+
+  @override
+  Map<String, Object?> fields() => {
+    'categoryId': categoryId,
+    'name': name,
+    'parentId': parentId,
+    'categoryKind': categoryKind.name,
+  };
+
+  factory CategoryAdded.fromJson(Map<String, Object?> json) => CategoryAdded(
+    id: json['id']! as String,
+    deviceId: json['deviceId']! as String,
+    recordedAt: _time(json, 'recordedAt'),
+    categoryId: json['categoryId']! as String,
+    name: json['name']! as String,
+    parentId: json['parentId'] as String?,
+    categoryKind: CategoryKind.values.byName(json['categoryKind']! as String),
+  );
+}
+
+final class CategoryRenamed extends Op {
+  const CategoryRenamed({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.categoryId,
+    required this.name,
+  });
+
+  final String categoryId;
+  final String name;
+
+  @override
+  OpKind get kind => OpKind.categoryRenamed;
+
+  @override
+  Map<String, Object?> fields() => {'categoryId': categoryId, 'name': name};
+
+  factory CategoryRenamed.fromJson(Map<String, Object?> json) =>
+      CategoryRenamed(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        categoryId: json['categoryId']! as String,
+        name: json['name']! as String,
+      );
+}
+
+final class CategoryArchived extends Op {
+  const CategoryArchived({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.categoryId,
+    required this.archived,
+  });
+
+  final String categoryId;
+  final bool archived;
+
+  @override
+  OpKind get kind => OpKind.categoryArchived;
+
+  @override
+  Map<String, Object?> fields() => {
+    'categoryId': categoryId,
+    'archived': archived,
+  };
+
+  factory CategoryArchived.fromJson(Map<String, Object?> json) =>
+      CategoryArchived(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        categoryId: json['categoryId']! as String,
+        archived: json['archived'] as bool? ?? true,
+      );
+}
+
+/// 用户把垫付标记为「待报销」。内部垫付不使用。
+final class BorrowClaimed extends Op {
+  const BorrowClaimed({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.borrowId,
+  });
+
+  final String borrowId;
+
+  @override
+  OpKind get kind => OpKind.borrowClaimed;
+
+  @override
+  Map<String, Object?> fields() => {'borrowId': borrowId};
+
+  factory BorrowClaimed.fromJson(Map<String, Object?> json) => BorrowClaimed(
+    id: json['id']! as String,
+    deviceId: json['deviceId']! as String,
+    recordedAt: _time(json, 'recordedAt'),
+    borrowId: json['borrowId']! as String,
+  );
+}
+
+/// 用户把未结清的垫付核销为个人支出。派生层补一条不改余额的支出流水。
+final class BorrowWrittenOff extends Op {
+  const BorrowWrittenOff({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.borrowId,
+    required this.amountCents,
+    this.categoryId,
+    this.occurredAt,
+  });
+
+  final String borrowId;
+  final int amountCents;
+  final String? categoryId;
+
+  /// 核销计入的月份；缺省用 op 记录时间。
+  final DateTime? occurredAt;
+
+  @override
+  OpKind get kind => OpKind.borrowWrittenOff;
+
+  @override
+  Map<String, Object?> fields() => {
+    'borrowId': borrowId,
+    'amountCents': amountCents,
+    'categoryId': categoryId,
+    'occurredAt': occurredAt?.toIso8601String(),
+  };
+
+  factory BorrowWrittenOff.fromJson(Map<String, Object?> json) =>
+      BorrowWrittenOff(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        borrowId: json['borrowId']! as String,
+        amountCents: json['amountCents']! as int,
+        categoryId: json['categoryId'] as String?,
+        occurredAt: json['occurredAt'] == null
+            ? null
+            : _time(json, 'occurredAt'),
+      );
+}
+
+/// 用户撤销垫付标记。只允许在没有任何结算 / 核销时生效。
+final class BorrowCancelled extends Op {
+  const BorrowCancelled({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.borrowId,
+  });
+
+  final String borrowId;
+
+  @override
+  OpKind get kind => OpKind.borrowCancelled;
+
+  @override
+  Map<String, Object?> fields() => {'borrowId': borrowId};
+
+  factory BorrowCancelled.fromJson(Map<String, Object?> json) =>
+      BorrowCancelled(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        borrowId: json['borrowId']! as String,
+      );
 }

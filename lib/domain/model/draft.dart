@@ -62,6 +62,7 @@ final class TxnDraft {
     this.channel,
     this.visitId,
     this.enrichmentOnly = false,
+    this.categoryHint,
   });
 
   final String accountHint;
@@ -105,6 +106,10 @@ final class TxnDraft {
   /// 这条记录只补充字段，不生成自己的流水。
   final bool enrichmentOnly;
 
+  /// 账单原文里的分类：支付宝「交易分类」、微信「交易类型」等。
+  /// 只用于展示与自动归类，不反推收支方向。
+  final String? categoryHint;
+
   Map<String, Object?> toJson() => {
     'accountHint': accountHint,
     'occurredAt': occurredAt.toIso8601String(),
@@ -125,6 +130,7 @@ final class TxnDraft {
     'channel': channel,
     'visitId': visitId,
     'enrichmentOnly': enrichmentOnly,
+    'categoryHint': categoryHint,
   };
 
   static TxnDraft fromJson(Map<String, Object?> json) => TxnDraft(
@@ -151,6 +157,7 @@ final class TxnDraft {
     channel: json['channel'] as String?,
     visitId: json['visitId'] as String?,
     enrichmentOnly: json['enrichmentOnly'] as bool? ?? false,
+    categoryHint: json['categoryHint'] as String?,
   );
 }
 

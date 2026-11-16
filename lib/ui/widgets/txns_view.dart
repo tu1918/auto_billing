@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../core/money.dart';
+import '../../domain/model/category.dart';
 import '../../domain/model/ledger_view.dart';
+import '../advance_labels.dart';
 import '../ledger_reveal.dart';
 import 'txn_day_section.dart';
 import 'txn_month_section.dart';
@@ -73,6 +75,10 @@ class _TxnsViewState extends State<TxnsView> {
   TxnRangePreset _preset = TxnRangePreset.all;
   DateTimeRange? _custom;
   TxnPlatform? _platform;
+  StatsBasis _basis = StatsBasis.economic;
+  static const _uncategorized = '__uncategorized__';
+  String? _categoryId;
+  AdvanceState? _advanceState;
   bool _filtersExpanded = false;
   final Set<DateTime> _collapsedMonths = {};
   final ScrollController _scroll = ScrollController();
@@ -126,9 +132,8 @@ class _TxnsViewState extends State<TxnsView> {
     final found = [for (final id in request.txnIds) ?byId[id]];
     if (found.isEmpty) {
       widget.onRevealDismiss?.call();
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        const SnackBar(content: Text('这批流水已不在账本里')),
-      );
+      ScaffoldMessenger.maybeOf(context)
+          ?.showSnackBar(const SnackBar(content: Text('这批流水已不在账本里')));
       return;
     }
     final days = found.map((txn) {
@@ -141,6 +146,8 @@ class _TxnsViewState extends State<TxnsView> {
       _preset = TxnRangePreset.all;
       _custom = null;
       _platform = null;
+      _categoryId = null;
+      _advanceState = null;
       _collapsedMonths.remove(DateTime(day.year, day.month));
       _highlightIds = {for (final txn in found) txn.id};
       _revealDay = day;
@@ -233,7 +240,10 @@ class _TxnsViewState extends State<TxnsView> {
       a.year == b.year && a.month == b.month && a.day == b.day;
 
   int get _activeFilterCount =>
-      (_preset == TxnRangePreset.all ? 0 : 1) + (_platform == null ? 0 : 1);
+      (_preset == TxnRangePreset.all ? 0 : 1) +
+      (_platform == null ? 0 : 1) +
+      (_categoryId == null ? 0 : 1) +
+      (_advanceState == null ? 0 : 1);
 
   DateTimeRange? get _range {
     final now = widget.now;
@@ -312,10 +322,39 @@ class _TxnsViewState extends State<TxnsView> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final range = _range;
+
+    bool categoryMatches(Txn txn) {
+      final selected = _categoryId;
+      if (selected == null) return true;
+      if (selected == _uncategorized) {
+        return txn.categoryId == null &&
+            (txn.flow == FlowKind.expense ||
+                txn.flow == FlowKind.income ||
+                txn.flow == FlowKind.yieldIncome);
+      }
+      if (txn.categoryId == selected) return true;
+      var node = widget.view.categories.byId(txn.categoryId);
+      final seen = <String>{};
+      while (node != null) {
+        if (node.parentId == selected) return true;
+        final parentId = node.parentId;
+        if (parentId == null || !seen.add(node.id)) break;
+        node = widget.view.categories.byId(parentId);
+      }
+      return false;
+    }
+
+    bool advanceMatches(Txn txn) =>
+        _advanceState == null ||
+        (txn.advanceRole != AdvanceRole.none &&
+            txn.advanceState == _advanceState);
+
     final filtered = widget.view.txns
         .where(
           (txn) =>
               (_platform == null || txn.platforms.contains(_platform)) &&
+              categoryMatches(txn) &&
+              advanceMatches(txn) &&
               (range == null ||
                   (!txn.occurredAt.isBefore(range.start) &&
                       !txn.occurredAt.isAfter(range.end))),
@@ -323,10 +362,10 @@ class _TxnsViewState extends State<TxnsView> {
         .toList();
 
     final income = filtered
-        .where((txn) => txn.countsAsIncome)
+        .where((txn) => txn.countsAsIncomeUnder(_basis))
         .fold(0, (sum, txn) => sum + txn.amountCents);
     final expense = filtered
-        .where((txn) => txn.countsAsExpense)
+        .where((txn) => txn.countsAsExpenseUnder(_basis))
         .fold(0, (sum, txn) => sum + txn.amountCents);
     final unreadCount = filtered.where((txn) => txn.isAccountUnread).length;
 
@@ -417,6 +456,7 @@ class _TxnsViewState extends State<TxnsView> {
         key: isRevealDay ? _revealDayKey : ValueKey(entry.day),
         day: entry.day,
         txns: entry.txns,
+        basis: _basis,
         accountNames: accountNames,
         mergeGroups: mergeGroups,
         pathGroups: pathGroups,
@@ -446,6 +486,7 @@ class _TxnsViewState extends State<TxnsView> {
               income: income,
               expense: expense,
               unreadCount: unreadCount,
+              basis: _basis,
             ),
           ),
           SliverToBoxAdapter(child: _quickRangeChips(context)),
@@ -461,6 +502,8 @@ class _TxnsViewState extends State<TxnsView> {
                   _preset = TxnRangePreset.all;
                   _custom = null;
                   _platform = null;
+                  _categoryId = null;
+                  _advanceState = null;
                 }),
               ),
             )
@@ -475,7 +518,7 @@ class _TxnsViewState extends State<TxnsView> {
                       'txn-month-header-${month.month.year}-${month.month.month}',
                     ),
                     month: month.month,
-                    totals: txnTotals(month.txns),
+                    totals: txnTotals(month.txns, basis: _basis),
                     dayCount: month.days.length,
                     txnCount: displayTxnEntries(
                       month.txns,
@@ -518,6 +561,7 @@ class _TxnsViewState extends State<TxnsView> {
     required int income,
     required int expense,
     required int unreadCount,
+    required StatsBasis basis,
   }) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 12, 12, 0),
@@ -528,6 +572,13 @@ class _TxnsViewState extends State<TxnsView> {
             children: [
               Text('流水明细', style: theme.textTheme.titleLarge),
               const Spacer(),
+              IconButton(
+                key: const ValueKey('txn-more-filters'),
+                tooltip: '统计口径：${statsBasisLabel(basis)}',
+                visualDensity: VisualDensity.compact,
+                onPressed: _openMoreFilters,
+                icon: const Icon(Icons.calculate_outlined, size: 18),
+              ),
               TextButton.icon(
                 onPressed: () =>
                     setState(() => _filtersExpanded = !_filtersExpanded),
@@ -587,17 +638,151 @@ class _TxnsViewState extends State<TxnsView> {
     );
   }
 
+  Future<void> _openMoreFilters() async {
+    final tree = widget.view.categories;
+    final roots = [
+      ...tree.rootsOf(CategoryKind.expense),
+      ...tree.rootsOf(CategoryKind.income),
+    ];
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, setSheetState) {
+          void update(VoidCallback fn) {
+            setSheetState(fn);
+            if (mounted) setState(fn);
+          }
+
+          return SafeArea(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.75,
+              ),
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+                children: [
+                  Text(
+                    '统计口径',
+                    style: Theme.of(sheetContext).textTheme.labelLarge,
+                  ),
+                  const SizedBox(height: 6),
+                  SegmentedButton<StatsBasis>(
+                    segments: const [
+                      ButtonSegment(
+                        value: StatsBasis.economic,
+                        label: Text('经济实质'),
+                      ),
+                      ButtonSegment(
+                        value: StatsBasis.cashFlow,
+                        label: Text('现金流'),
+                      ),
+                    ],
+                    selected: {_basis},
+                    showSelectedIcon: false,
+                    onSelectionChanged: (value) =>
+                        update(() => _basis = value.first),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    '按类目查看',
+                    style: Theme.of(sheetContext).textTheme.labelLarge,
+                  ),
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      ChoiceChip(
+                        label: const Text('全部类目'),
+                        selected: _categoryId == null,
+                        onSelected: (_) => update(() => _categoryId = null),
+                      ),
+                      ChoiceChip(
+                        label: const Text('未分类'),
+                        selected: _categoryId == _uncategorized,
+                        onSelected: (_) =>
+                            update(() => _categoryId = _uncategorized),
+                      ),
+                      for (final root in roots)
+                        ChoiceChip(
+                          label: Text(
+                            '${categoryKindLabel(root.kind)} · ${root.name}',
+                          ),
+                          selected: _categoryId == root.id,
+                          onSelected: (_) =>
+                              update(() => _categoryId = root.id),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    '按垫付状态',
+                    style: Theme.of(sheetContext).textTheme.labelLarge,
+                  ),
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      ChoiceChip(
+                        label: const Text('全部'),
+                        selected: _advanceState == null,
+                        onSelected: (_) => update(() => _advanceState = null),
+                      ),
+                      for (final state in const [
+                        AdvanceState.claimable,
+                        AdvanceState.pending,
+                        AdvanceState.partiallySettled,
+                        AdvanceState.settled,
+                        AdvanceState.writtenOff,
+                      ])
+                        ChoiceChip(
+                          label: Text(
+                            advanceStateLabel(AdvanceKind.reimbursement, state),
+                          ),
+                          selected: _advanceState == state,
+                          onSelected: (_) =>
+                              update(() => _advanceState = state),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 20),
+                  FilledButton.tonal(
+                    onPressed: () => Navigator.of(sheetContext).pop(),
+                    child: const Text('完成'),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   Widget _filterChips(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
-          child: Text('按平台查看', style: Theme.of(context).textTheme.labelLarge),
+          padding: const EdgeInsets.fromLTRB(20, 0, 12, 0),
+          child: Row(
+            children: [
+              Text('按平台查看', style: Theme.of(context).textTheme.labelLarge),
+              const Spacer(),
+              TextButton(
+                key: const ValueKey('txn-more-filter-sheet'),
+                onPressed: _openMoreFilters,
+                child: const Text('更多筛选'),
+              ),
+            ],
+          ),
         ),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
           child: Row(
             children: [
               ChoiceChip(

@@ -56,6 +56,7 @@ CsvParseResult parseJdCsv(String text) {
   final statusAt = indexOf('交易状态');
   final directionAt = indexOf('收/支');
   final orderAt = indexOf('交易订单号');
+  final categoryAt = indexOf('交易分类');
 
   final drafts = <TxnDraft>[];
   final issues = <ParseIssue>[];
@@ -131,6 +132,7 @@ CsvParseResult parseJdCsv(String text) {
     final pay = payText.isEmpty ? '京东余额' : payText;
     final payMissing = payText.isEmpty;
     final orderId = fields[orderAt];
+    final categoryHint = categoryAt < 0 ? null : fields[categoryAt].trim();
 
     if (neutral && description.contains('还款') && !pay.contains('白条')) {
       drafts.add(
@@ -150,6 +152,7 @@ CsvParseResult parseJdCsv(String text) {
           accountInferred: payMissing,
           layer: PaymentLayer.order,
           channel: 'jd',
+          categoryHint: categoryHint,
         ),
       );
       drafts.add(
@@ -170,6 +173,7 @@ CsvParseResult parseJdCsv(String text) {
           accountInferred: false,
           layer: PaymentLayer.order,
           channel: 'jd',
+          categoryHint: categoryHint,
         ),
       );
       continue;
@@ -192,6 +196,7 @@ CsvParseResult parseJdCsv(String text) {
         accountInferred: payMissing,
         layer: PaymentLayer.order,
         channel: 'jd',
+        categoryHint: categoryHint,
       ),
     );
   }

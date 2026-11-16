@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/money.dart';
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
+import '../advance_labels.dart';
 import '../theme/ledger_theme.dart';
 import 'source_badge.dart';
 
@@ -43,6 +44,7 @@ class TxnDaySection extends StatefulWidget {
     required this.accountNames,
     this.showAccountName = true,
     this.includeTransfersInTotals = false,
+    this.basis = StatsBasis.economic,
     this.mergeGroups = const {},
     this.pathGroups = const {},
     this.transferGroups = const {},
@@ -64,6 +66,9 @@ class TxnDaySection extends StatefulWidget {
 
   /// 账户详情页里资金转移计入这个账户自己的收支合计；账本合计不计。
   final bool includeTransfersInTotals;
+
+  /// 账本合计的统计口径；账户详情固定按现金流，不受这个字段影响。
+  final StatsBasis basis;
 
   /// 每个候选流水 id → 整组候选（含自己）。空表示没有疑似同一笔。
   final Map<String, List<Txn>> mergeGroups;
@@ -120,14 +125,14 @@ class _TxnDaySectionState extends State<TxnDaySection> {
         .where(
           (txn) => widget.includeTransfersInTotals
               ? txn.countsAsAccountIncome
-              : txn.countsAsIncome,
+              : txn.countsAsIncomeUnder(widget.basis),
         )
         .fold(0, (sum, txn) => sum + txn.amountCents);
     final expense = txns
         .where(
           (txn) => widget.includeTransfersInTotals
               ? txn.countsAsAccountExpense
-              : txn.countsAsExpense,
+              : txn.countsAsExpenseUnder(widget.basis),
         )
         .fold(0, (sum, txn) => sum + txn.amountCents);
 
@@ -684,6 +689,8 @@ class _TxnTile extends StatelessWidget {
           description != '资金转移')
         description,
       ?flow,
+      if (txn.categoryPath != null && txn.categoryPath!.isNotEmpty)
+        txn.categoryPath!,
       if (sources.isNotEmpty) sources,
       if (txn.status == TxnStatus.pending) '待对方确认',
       if (txn.isRefunded) '已退款',
@@ -734,6 +741,28 @@ class _TxnTile extends StatelessWidget {
           key: ValueKey('txn-unread-${txn.id}'),
           label: const Text('未读'),
           avatar: const Icon(Icons.mark_email_unread_outlined, size: 16),
+          labelStyle: theme.textTheme.labelSmall,
+          visualDensity: VisualDensity.compact,
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+        ),
+      if (txn.advanceRole != AdvanceRole.none)
+        Chip(
+          key: ValueKey('txn-advance-${txn.id}'),
+          label: Text(
+            txn.advanceRole == AdvanceRole.origin
+                ? '${advanceRoleLabel(txn.advanceRole, txn.advanceKind)} · '
+                      '${advanceStateLabel(txn.advanceKind, txn.advanceState)}'
+                : advanceRoleLabel(txn.advanceRole, txn.advanceKind),
+          ),
+          avatar: Icon(
+            txn.advanceRole == AdvanceRole.settlement
+                ? Icons.assignment_turned_in_outlined
+                : txn.advanceRole == AdvanceRole.writeOff
+                ? Icons.receipt_long_outlined
+                : Icons.request_quote_outlined,
+            size: 16,
+          ),
           labelStyle: theme.textTheme.labelSmall,
           visualDensity: VisualDensity.compact,
           materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,

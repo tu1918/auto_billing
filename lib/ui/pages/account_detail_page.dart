@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../../application/session/ledger_session.dart';
 import '../../application/usecases/claim_account.dart';
+import '../../application/usecases/advances.dart';
 import '../../application/usecases/delete_txn.dart';
 import '../../application/usecases/edit_txn.dart';
 import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
+import '../advance_labels.dart';
 import '../theme/ledger_theme.dart';
 import '../widgets/account_visuals.dart';
 import '../widgets/balance_dialog.dart';
@@ -77,6 +79,7 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
 
   Future<void> _openTxnDetail(Txn txn) async {
     final edit = EditTxnUseCase(session: widget.session);
+    final advances = AdvanceUseCase(session: widget.session);
     final view = widget.session.view;
     final txnsById = {for (final item in view.txns) item.id: item};
     final group = view.groups
@@ -122,13 +125,78 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
               amountCents: amountCents,
               description: description,
             ),
+        setCategory: (categoryId) => edit(
+          txnId: target.id,
+          categoryId: categoryId,
+          clearCategory: categoryId == null,
+        ),
         delete: () => _deleteTxnOrTransfer(target),
         onChanged: () {
           if (mounted) setState(() {});
         },
       ),
+      advanceActions: AdvanceActions(
+        markReimbursable:
+            ({required txnId, required externalParty, dueAt, reason}) =>
+                advances.markReimbursable(
+                  txnId: txnId,
+                  externalParty: externalParty,
+                  dueAt: dueAt,
+                  reason: reason,
+                ),
+        markClaimed: (borrowId) => advances.markClaimed(borrowId),
+        settle: ({required borrowId, required amountCents, txnId}) => advances
+            .settle(borrowId: borrowId, amountCents: amountCents, txnId: txnId),
+        writeOff: ({required borrowId, required amountCents, categoryId}) =>
+            advances.writeOff(
+              borrowId: borrowId,
+              amountCents: amountCents,
+              categoryId: categoryId,
+            ),
+        cancel: (borrowId) => advances.cancel(borrowId),
+      ),
     );
     if (mounted) setState(() {});
+  }
+
+  Future<void> _openAdvance(Borrow borrow) async {
+    final view = widget.session.view;
+    final origin =
+        view.txns
+            .where(
+              (txn) =>
+                  txn.advanceId == borrow.id &&
+                  txn.advanceRole == AdvanceRole.origin,
+            )
+            .firstOrNull ??
+        view.txns.where((txn) => txn.id == borrow.originTxnId).firstOrNull;
+    if (origin != null) {
+      await _openTxnDetail(origin);
+      return;
+    }
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(advanceKindLabel(borrow.advanceKind)),
+        content: Text(
+          [
+            advanceStateLabel(borrow.advanceKind, borrow.state),
+            '垫付 ¥ ${Money(borrow.amountCents)}',
+            '未结 ¥ ${Money(borrow.outstandingCents)}',
+            if (borrow.externalParty?.trim().isNotEmpty ?? false)
+              '对象 ${borrow.externalParty!.trim()}',
+            if (borrow.reason.trim().isNotEmpty) borrow.reason,
+          ].join('\n'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('知道了'),
+          ),
+        ],
+      ),
+    );
   }
 
   /// 删除资金转移时两侧一起移除；已经拆开的流水只删自己。
@@ -223,6 +291,7 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
                       pendingInCents: pendingIn,
                       pendingOutCents: pendingOut,
                       accountNames: accountNames,
+                      onTap: _openAdvance,
                     ),
                   ),
                 Padding(
@@ -413,6 +482,7 @@ class _BorrowCard extends StatelessWidget {
     required this.pendingInCents,
     required this.pendingOutCents,
     required this.accountNames,
+    required this.onTap,
   });
 
   final Account account;
@@ -420,6 +490,7 @@ class _BorrowCard extends StatelessWidget {
   final int pendingInCents;
   final int pendingOutCents;
   final Map<String, String> accountNames;
+  final void Function(Borrow borrow) onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -431,7 +502,7 @@ class _BorrowCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('待补回', style: theme.textTheme.titleMedium),
+            Text('垫付与应收', style: theme.textTheme.titleMedium),
             const SizedBox(height: 4),
             if (pendingInCents > 0)
               Text(
@@ -460,20 +531,31 @@ class _BorrowCard extends StatelessWidget {
     final isOut = borrow.fromAccountId == account.id;
     final otherId = isOut ? borrow.toAccountId : borrow.fromAccountId;
     final other = otherId == null ? null : accountNames[otherId];
-    final title = isOut ? '借给「${other ?? '外部'}」' : '欠「${other ?? '其他账户'}」';
+    final party = borrow.externalParty?.trim();
+    final title = borrow.isReimbursement
+        ? '垫付给「${party?.isNotEmpty == true ? party : '外部'}」'
+        : isOut
+        ? '借给「${other ?? party ?? '外部'}」'
+        : '欠「${other ?? '其他账户'}」';
     final details = [
+      advanceStateLabel(borrow.advanceKind, borrow.state),
       if (borrow.dueAt != null) '到期 ${_dateText(borrow.dueAt!)}',
       if (borrow.reason.trim().isNotEmpty) borrow.reason,
     ];
     return ListTile(
       contentPadding: EdgeInsets.zero,
       leading: Icon(
-        isOut ? Icons.call_made : Icons.call_received,
+        borrow.isReimbursement
+            ? Icons.request_quote_outlined
+            : isOut
+            ? Icons.call_made
+            : Icons.call_received,
         color: isOut ? Theme.of(context).colorScheme.primary : null,
       ),
       title: Text(title),
       subtitle: Text(details.join(' · ')),
       trailing: Text('¥ ${Money(borrow.outstandingCents)}'),
+      onTap: () => onTap(borrow),
     );
   }
 }

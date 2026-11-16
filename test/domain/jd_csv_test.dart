@@ -21,6 +21,7 @@ void main() {
     expect(repayment.amountCents, 2277);
     expect(repayment.description, '白条主动还款');
     expect(repayment.externalId, 'JD001');
+    expect(repayment.categoryHint, '白条');
 
     final debt = result.drafts[1];
     expect(debt.accountHint, '京东白条');
@@ -33,6 +34,7 @@ void main() {
     expect(whiteBar.direction, Direction.outflow);
     expect(whiteBar.amountCents, 2277);
     expect(whiteBar.description, '钠基矿石猫砂2kg');
+    expect(whiteBar.categoryHint, '其他网购');
   });
 
   test('J-02 表头缺失时显式报格式错误', () {

@@ -49,6 +49,7 @@ void main() {
 
     // 小荷包里的真实消费：钱确实花了，按支出入账。
     expect(drafts[0].flowHint, FlowHint.none);
+    expect(drafts[0].categoryHint, '餐饮美食');
     expect(drafts[0].direction, Direction.outflow);
     expect(drafts[0].accountHint, '支付宝小荷包(恋爱基金)');
     // 小荷包转出、花呗还款、提现、余额宝转入、一卡通充值都是内部流转。

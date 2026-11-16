@@ -90,7 +90,7 @@ void main() {
     expect(find.text('¥ 100.00'), findsOneWidget);
     expect(find.textContaining('校准于 2026-12-01 12:00'), findsOneWidget);
 
-    expect(find.text('待补回'), findsOneWidget);
+    expect(find.text('垫付与应收'), findsOneWidget);
     expect(find.text('需要补入 ¥ 300.00'), findsOneWidget);
     expect(find.text('借给「小荷包」'), findsOneWidget);
     expect(find.textContaining('到期 2026-12-31'), findsOneWidget);

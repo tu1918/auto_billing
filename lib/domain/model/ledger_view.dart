@@ -1,3 +1,4 @@
+import 'category.dart';
 import 'draft.dart';
 import 'payment_path.dart';
 import 'wechat_transfer.dart';
@@ -29,7 +30,28 @@ enum PendingKind {
   unparsedRaw,
   mergeCandidate,
   pathCandidate,
+  advanceIssue,
 }
+
+/// 垫付 / 应收的类型。外部报销和内部需补回的资金流转共用一套生命周期。
+enum AdvanceKind { reimbursement, internalTransfer, loan, other }
+
+enum AdvanceClaimStatus { none, pending }
+
+/// 垫付在流水里扮演的角色。原始支出、结算到账、核销各一条。
+enum AdvanceRole { none, origin, settlement, writeOff }
+
+enum AdvanceState {
+  claimable,
+  pending,
+  partiallySettled,
+  settled,
+  writtenOff,
+  cancelled,
+}
+
+/// 统计口径。默认经济实质；现金流视图下垫付 / 结算按实际进出计入。
+enum StatsBasis { economic, cashFlow }
 
 enum GapKind { noData, balanceMismatch }
 
@@ -86,6 +108,15 @@ final class Txn {
     this.statFlow,
     this.accountInferred = false,
     this.accountLocked = false,
+    this.billCategoryHint,
+    this.categoryId,
+    this.categoryPath,
+    this.categorySource = CategorySource.none,
+    this.advanceId,
+    this.advanceRole = AdvanceRole.none,
+    this.advanceKind,
+    this.advanceState,
+    this.affectsBalance = true,
   });
 
   final String id;
@@ -145,21 +176,66 @@ final class Txn {
   /// 没识别到账户、用户还没读过：列表里显示应用默认账户，但不计入余额。
   bool get isAccountUnread => accountInferred && !accountLocked;
 
+  /// 账单原文里的分类（支付宝交易分类 / 微信交易类型等），只用于展示与
+  /// 自动归类，不反推账单类型。
+  final String? billCategoryHint;
+  final String? categoryId;
+
+  /// 派生时算好的类目路径；类目改名后重算，UI 不用再查树。
+  final String? categoryPath;
+  final CategorySource categorySource;
+
+  /// 垫付 / 应收：原始支出、结算到账与核销各挂同一个 advanceId。
+  final String? advanceId;
+  final AdvanceRole advanceRole;
+  final AdvanceKind? advanceKind;
+  final AdvanceState? advanceState;
+
+  /// 核销流水只影响统计，不影响余额。
+  final bool affectsBalance;
+
   bool get countsAsIncome =>
       isEffective &&
+      advanceRole != AdvanceRole.settlement &&
       (flow == FlowKind.income || flow == FlowKind.yieldIncome);
 
-  bool get countsAsExpense => isEffective && flow == FlowKind.expense;
+  bool get countsAsExpense =>
+      isEffective &&
+      advanceRole != AdvanceRole.origin &&
+      flow == FlowKind.expense;
+
+  bool countsAsIncomeUnder(StatsBasis basis) => switch (basis) {
+    StatsBasis.economic => countsAsIncome,
+    StatsBasis.cashFlow =>
+      isEffective &&
+          affectsBalance &&
+          (flow == FlowKind.income || flow == FlowKind.yieldIncome),
+  };
+
+  bool countsAsExpenseUnder(StatsBasis basis) => switch (basis) {
+    StatsBasis.economic => countsAsExpense,
+    StatsBasis.cashFlow =>
+      isEffective && affectsBalance && flow == FlowKind.expense,
+  };
 
   /// 账户视图里的收支：资金转移的端点腿按方向算作这个账户的收入 / 支出。
   /// 账本合计（[LedgerView.incomeCents] / [LedgerView.expenseCents]）不计
   /// 资金转移，避免自己的钱在账户间挪动时把收支撑大；串联经过的中间腿
   /// 只是路径证据，也不计入。
+  ///
+  /// 账户视图按现金流：垫付原始支出算这个账户的支出，报销到账算收入；
+  /// 核销不改余额，因此两边都不算。
   bool get countsAsAccountIncome =>
-      countsAsIncome || (isEffective && statFlow == FlowKind.income);
+      isEffective &&
+      affectsBalance &&
+      (flow == FlowKind.income ||
+          flow == FlowKind.yieldIncome ||
+          statFlow == FlowKind.income);
 
   bool get countsAsAccountExpense =>
-      countsAsExpense || (isEffective && statFlow == FlowKind.expense);
+      isEffective &&
+      affectsBalance &&
+      (flow == FlowKind.expense || statFlow == FlowKind.expense);
 
   DateTime get effectiveMatchTime => matchTime ?? occurredAt;
 
@@ -188,6 +264,17 @@ final class Txn {
     FlowKind? statFlow,
     bool? accountInferred,
     bool? accountLocked,
+    String? billCategoryHint,
+    String? categoryId,
+    bool clearCategory = false,
+    String? categoryPath,
+    CategorySource? categorySource,
+    String? advanceId,
+    bool clearAdvance = false,
+    AdvanceRole? advanceRole,
+    AdvanceKind? advanceKind,
+    AdvanceState? advanceState,
+    bool? affectsBalance,
   }) => Txn(
     id: id,
     accountId: accountId ?? this.accountId,
@@ -212,6 +299,15 @@ final class Txn {
     statFlow: statFlow ?? this.statFlow,
     accountInferred: accountInferred ?? this.accountInferred,
     accountLocked: accountLocked ?? this.accountLocked,
+    billCategoryHint: billCategoryHint ?? this.billCategoryHint,
+    categoryId: clearCategory ? null : (categoryId ?? this.categoryId),
+    categoryPath: clearCategory ? null : (categoryPath ?? this.categoryPath),
+    categorySource: categorySource ?? this.categorySource,
+    advanceId: clearAdvance ? null : (advanceId ?? this.advanceId),
+    advanceRole: advanceRole ?? this.advanceRole,
+    advanceKind: advanceKind ?? this.advanceKind,
+    advanceState: advanceState ?? this.advanceState,
+    affectsBalance: affectsBalance ?? this.affectsBalance,
   );
 }
 
@@ -266,6 +362,13 @@ final class Borrow {
     required this.dueAt,
     required this.reason,
     required this.repaidCents,
+    this.advanceKind = AdvanceKind.internalTransfer,
+    this.originTxnId,
+    this.externalParty,
+    this.claimStatus = AdvanceClaimStatus.none,
+    this.writtenOffCents = 0,
+    this.settlementTxnIds = const [],
+    this.cancelled = false,
   });
 
   final String id;
@@ -279,12 +382,47 @@ final class Borrow {
   final String reason;
   final int repaidCents;
 
+  final AdvanceKind advanceKind;
+
+  /// 被标记为垫付的原始支出；手动借出 / 内部转移可能为空。
+  final String? originTxnId;
+
+  /// 外部公司 / 保险 / 个人。`toAccountId == null` 时展示。
+  final String? externalParty;
+  final AdvanceClaimStatus claimStatus;
+
+  /// 核销掉的未结金额。核销不改余额，只在统计里算支出。
+  final int writtenOffCents;
+
+  /// 已关联到真实到账流水的 id。
+  final List<String> settlementTxnIds;
+
+  final bool cancelled;
+
   int get outstandingCents {
-    final left = amountCents - repaidCents;
+    if (cancelled && repaidCents == 0 && writtenOffCents == 0) return 0;
+    final left = amountCents - repaidCents - writtenOffCents;
     return left < 0 ? 0 : left;
   }
 
   bool get isSettled => outstandingCents == 0;
+
+  bool get isReimbursement => advanceKind == AdvanceKind.reimbursement;
+
+  AdvanceState get state {
+    if (cancelled && repaidCents == 0 && writtenOffCents == 0) {
+      return AdvanceState.cancelled;
+    }
+    if (outstandingCents == 0) {
+      if (repaidCents >= amountCents) return AdvanceState.settled;
+      return AdvanceState.writtenOff;
+    }
+    if (repaidCents > 0 || writtenOffCents > 0) {
+      return AdvanceState.partiallySettled;
+    }
+    if (claimStatus == AdvanceClaimStatus.pending) return AdvanceState.pending;
+    return AdvanceState.claimable;
+  }
 }
 
 final class Gap {
@@ -311,6 +449,7 @@ final class LedgerView {
     required this.borrows,
     required this.balancesCents,
     required this.netInvestedCents,
+    this.categories = CategoryTree.empty,
     this.paths = const [],
     this.wechatTransferInbox = const WechatTransferState.empty(),
   });
@@ -332,8 +471,14 @@ final class LedgerView {
   final List<PendingItem> pending;
   final List<Gap> gaps;
 
-  /// 临时挪用留下的欠条，按到期时间排序。
+  /// 内置类目 + 用户类目 op 的合成树。
+  final CategoryTree categories;
+
+  /// 临时挪用留下的欠条，按到期时间排序。外部报销与内部需补回共用。
   final List<Borrow> borrows;
+
+  /// 统一的「垫付 / 应收」视图；`borrows` 保留旧名。
+  List<Borrow> get advances => borrows;
 
   /// 订单 / 支付单 / 资金腿拼出的支付路径，按时间排序。
   final List<PaymentPath> paths;
@@ -367,6 +512,12 @@ final class LedgerView {
   int get borrowedOutstandingCents =>
       borrows.fold(0, (sum, borrow) => sum + borrow.outstandingCents);
 
+  /// 外部垫付的未结金额，算作应收；内部应收与应付在总资产里相互抵消，
+  /// 不重复计入。
+  int get receivablesCents => borrows
+      .where((borrow) => borrow.toAccountId == null)
+      .fold(0, (sum, borrow) => sum + borrow.outstandingCents);
+
   /// 每个资金位置的待补回金额：正数是被挪走、待收回；负数是占用了别的钱、待归还。
   /// 同一笔欠条两侧一正一负，合计为零。
   Map<String, int> get borrowPositionsCents {
@@ -386,9 +537,14 @@ final class LedgerView {
   bool _inMonth(DateTime at, DateTime month) =>
       at.year == month.year && at.month == month.month;
 
-  int incomeCents(DateTime month) => txns
-      .where((txn) => txn.countsAsIncome && _inMonth(txn.occurredAt, month))
-      .fold(0, (sum, txn) => sum + txn.amountCents);
+  int incomeCents(DateTime month, {StatsBasis basis = StatsBasis.economic}) =>
+      txns
+          .where(
+            (txn) =>
+                txn.countsAsIncomeUnder(basis) &&
+                _inMonth(txn.occurredAt, month),
+          )
+          .fold(0, (sum, txn) => sum + txn.amountCents);
 
   /// 收入里由理财产生的那部分。
   int yieldCents(DateTime month) => txns
@@ -400,7 +556,12 @@ final class LedgerView {
       )
       .fold(0, (sum, txn) => sum + txn.amountCents);
 
-  int expenseCents(DateTime month) => txns
-      .where((txn) => txn.countsAsExpense && _inMonth(txn.occurredAt, month))
-      .fold(0, (sum, txn) => sum + txn.amountCents);
+  int expenseCents(DateTime month, {StatsBasis basis = StatsBasis.economic}) =>
+      txns
+          .where(
+            (txn) =>
+                txn.countsAsExpenseUnder(basis) &&
+                _inMonth(txn.occurredAt, month),
+          )
+          .fold(0, (sum, txn) => sum + txn.amountCents);
 }

@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flowledger/domain/model/category.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
@@ -189,12 +190,69 @@ List<Op> allOps() => [
     recordedAt: t,
     sourceRawId: 'raw:orphan',
   ),
+  Borrowed(
+    id: 'v',
+    deviceId: 'dev',
+    recordedAt: t,
+    fromAccountId: 'acct:零钱',
+    toAccountId: null,
+    amountCents: 10000,
+    dueAt: DateTime(2026, 12, 5),
+    reason: '差旅报销',
+    advanceKind: AdvanceKind.reimbursement,
+    originTxnId: 'txn:a:14',
+    externalParty: '示例公司',
+    claimStatus: AdvanceClaimStatus.pending,
+  ),
+  BorrowRepaid(
+    id: 'w',
+    deviceId: 'dev',
+    recordedAt: t,
+    borrowId: 'v',
+    amountCents: 5000,
+    txnId: 'txn:b:1',
+    settledAt: t,
+  ),
+  BorrowClaimed(id: 'x', deviceId: 'dev', recordedAt: t, borrowId: 'v'),
+  BorrowWrittenOff(
+    id: 'y',
+    deviceId: 'dev',
+    recordedAt: t,
+    borrowId: 'v',
+    amountCents: 2000,
+    categoryId: 'cat:expense.food',
+    occurredAt: t,
+  ),
+  BorrowCancelled(id: 'z', deviceId: 'dev', recordedAt: t, borrowId: 'v'),
+  CategoryAdded(
+    id: 'c1',
+    deviceId: 'dev',
+    recordedAt: t,
+    categoryId: 'c1',
+    name: '宠物',
+    parentId: 'cat:expense.shopping',
+    categoryKind: CategoryKind.expense,
+  ),
+  CategoryRenamed(
+    id: 'c2',
+    deviceId: 'dev',
+    recordedAt: t,
+    categoryId: 'c1',
+    name: '宠物用品',
+  ),
+  CategoryArchived(
+    id: 'c3',
+    deviceId: 'dev',
+    recordedAt: t,
+    categoryId: 'c1',
+    archived: true,
+  ),
 ];
 
 void main() {
-  test('O-01 二十一种 op 都能 JSON 往返', () {
+  test('O-01 二十九种 op 都能 JSON 往返', () {
     final ops = allOps();
-    expect(ops, hasLength(21));
+    expect(ops, hasLength(29));
     for (final op in ops) {
       expect(
         Op.fromJson(op.toJson()).toJson(),
@@ -312,5 +370,33 @@ void main() {
     expect(roundTrip.matchTime, DateTime(2026, 11, 5, 11, 59));
     expect(roundTrip.parentExternalId, 'order-1');
     expect(roundTrip.channel, 'alipay');
+    expect(roundTrip.categoryHint, isNull);
+  });
+
+  test('P-10 旧 Borrowed / BorrowRepaid JSON 缺垫付字段时用默认值', () {
+    final borrowed = Borrowed.fromJson(const {
+      'id': 'b1',
+      'deviceId': 'dev',
+      'recordedAt': '2026-11-05T12:00:00.000',
+      'fromAccountId': 'acct:零钱',
+      'toAccountId': null,
+      'amountCents': 10000,
+      'dueAt': '2026-12-05T12:00:00.000',
+      'reason': '临时挪用',
+    });
+    expect(borrowed.advanceKind, AdvanceKind.internalTransfer);
+    expect(borrowed.claimStatus, AdvanceClaimStatus.none);
+    expect(borrowed.originTxnId, isNull);
+    expect(borrowed.externalParty, isNull);
+
+    final repaid = BorrowRepaid.fromJson(const {
+      'id': 'r1',
+      'deviceId': 'dev',
+      'recordedAt': '2026-11-06T12:00:00.000',
+      'borrowId': 'b1',
+      'amountCents': 5000,
+    });
+    expect(repaid.txnId, isNull);
+    expect(repaid.settledAt, isNull);
   });
 }

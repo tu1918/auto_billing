@@ -1006,4 +1006,56 @@ void main() {
     await tester.pumpAndSettle();
     expect(dismissed, isTrue);
   });
+
+  testWidgets('垫付流水可在经济实质与现金流口径之间切换', (tester) async {
+    final view = derive(
+      fold([
+        Parsed(
+          id: 'p1',
+          deviceId: 'dev',
+          recordedAt: now,
+          rawId: 'r1',
+          parserVersion: 1,
+          drafts: [
+            draft(
+              at: DateTime(2026, 11, 6, 9),
+              amount: 10000,
+              direction: Direction.outflow,
+              account: '零钱',
+              row: 1,
+              counterparty: '某酒店',
+              description: '差旅住宿',
+            ),
+          ],
+          issues: const [],
+        ),
+        Borrowed(
+          id: 'adv',
+          deviceId: 'dev',
+          recordedAt: now,
+          fromAccountId: 'acct:零钱',
+          toAccountId: null,
+          amountCents: 10000,
+          dueAt: DateTime(2026, 12, 6),
+          reason: '差旅报销',
+          advanceKind: AdvanceKind.reimbursement,
+          originTxnId: 'txn:r1:1',
+          externalParty: '示例公司',
+        ),
+      ]),
+    );
+
+    await pumpTxns(tester, view);
+    await expandFilters(tester);
+    expect(find.text('支出 ¥ 100.00'), findsNothing);
+
+    await tester.tap(find.text('更多筛选'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('现金流'));
+    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(10, 50));
+    await tester.pumpAndSettle();
+
+    expect(find.text('支出 ¥ 100.00'), findsNWidgets(2));
+  });
 }

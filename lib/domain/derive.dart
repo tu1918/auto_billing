@@ -1,12 +1,14 @@
 import '../core/money.dart';
 import 'accounts.dart';
 import 'derivation_config.dart';
+import 'model/category.dart';
 import 'model/draft.dart';
 import 'model/evidence.dart';
 import 'model/ledger_view.dart';
 import 'model/op.dart';
 import 'model/wechat_transfer.dart';
 import 'parser/registry.dart' show alipayParserVersion;
+import 'rules/category_classify.dart';
 import 'rules/classify.dart';
 import 'rules/dedupe.dart';
 import 'rules/gap.dart';
@@ -65,7 +67,8 @@ typedef _DraftEntry = ({
   int parserVersion,
 });
 
-TxnPlatform? platformOf(CaptureKind? kind) => switch (kind) {  CaptureKind.csvWechat || CaptureKind.wechatNotify => TxnPlatform.wechat,
+TxnPlatform? platformOf(CaptureKind? kind) => switch (kind) {
+  CaptureKind.csvWechat || CaptureKind.wechatNotify => TxnPlatform.wechat,
   CaptureKind.csvAlipay ||
   CaptureKind.csvPouch ||
   CaptureKind.alipayNotify => TxnPlatform.alipay,
@@ -81,11 +84,7 @@ TxnPlatform? platformOf(CaptureKind? kind) => switch (kind) {  CaptureKind.csvWe
 };
 
 /// 应用默认账户按渠道记；页面扩展没写渠道时退回包名。
-String? appKeyOf(
-  String? channel,
-  CaptureKind? kind,
-  Map<String, String> meta,
-) {
+String? appKeyOf(String? channel, CaptureKind? kind, Map<String, String> meta) {
   final named = channel?.trim();
   if (named != null && named.isNotEmpty) return named;
   final fromKind = switch (kind) {
@@ -218,8 +217,7 @@ TransferGroup _groupOf(List<String> ids, List<Txn> txns) {
 
 const _enrichmentWindow = Duration(minutes: 10);
 
-bool _isDefaultPageAccount(String hint) =>
-    hint == '零钱' || hint == '支付宝余额';
+bool _isDefaultPageAccount(String hint) => hint == '零钱' || hint == '支付宝余额';
 
 bool _isTemplateDescription(String description) =>
     description == '支付页面' || description.endsWith('页面');
@@ -250,10 +248,7 @@ bool _weakEnrichmentMatch(TxnDraft base, TxnDraft enrichment) {
 
 /// 补充证据只找唯一的目标：同一 visit、同一单号，或金额/方向/渠道/时间窗
 /// 都唯一对得上的那一笔。找不到或有歧义就不动，绝不猜。
-int? _enrichmentTargetIndex(
-  List<_DraftEntry> bases,
-  TxnDraft enrichment,
-) {
+int? _enrichmentTargetIndex(List<_DraftEntry> bases, TxnDraft enrichment) {
   final visitId = enrichment.visitId;
   if (visitId != null && visitId.isNotEmpty) {
     final sameVisit = [
@@ -332,6 +327,7 @@ TxnDraft _applyEnrichment(TxnDraft base, TxnDraft enrichment) {
     parentExternalId: base.parentExternalId ?? enrichment.parentExternalId,
     channel: base.channel ?? enrichment.channel,
     visitId: base.visitId ?? enrichment.visitId,
+    categoryHint: base.categoryHint ?? enrichment.categoryHint,
   );
 }
 
@@ -354,6 +350,9 @@ LedgerView derive(
   final mergeDecisions = <MergeDecision>[];
   final confirmedPaths = <PathLinked>[];
   final rejectedPathIds = <String>{};
+  final claimedBorrowIds = <String>{};
+  final writtenOffBorrows = <BorrowWrittenOff>[];
+  final cancelledBorrowIds = <String>{};
   final transferEventRaws = <String>{
     for (final decision in evidence.decisions)
       if (decision is WechatTransferEvent) decision.sourceRawId,
@@ -401,6 +400,12 @@ LedgerView derive(
         confirmedPaths.add(decision);
       case PathRejected():
         rejectedPathIds.addAll(decision.txnIds);
+      case BorrowClaimed():
+        claimedBorrowIds.add(decision.borrowId);
+      case BorrowWrittenOff():
+        writtenOffBorrows.add(decision);
+      case BorrowCancelled():
+        cancelledBorrowIds.add(decision.borrowId);
       default:
         break;
     }
@@ -444,9 +449,28 @@ LedgerView derive(
   }
 
   final repaidById = <String, int>{};
+  final repayEventsById = <String, List<BorrowRepaid>>{};
   for (final op in repayOps) {
     repaidById[op.borrowId] = (repaidById[op.borrowId] ?? 0) + op.amountCents;
+    repayEventsById.putIfAbsent(op.borrowId, () => []).add(op);
   }
+
+  final writtenOffById = <String, int>{};
+  for (final op in writtenOffBorrows) {
+    writtenOffById[op.borrowId] =
+        (writtenOffById[op.borrowId] ?? 0) + op.amountCents;
+  }
+
+  final settlementTxnIdsById = <String, List<String>>{};
+  for (final entry in repayEventsById.entries) {
+    final ids = [
+      for (final op in entry.value)
+        if (op.txnId != null && op.txnId!.isNotEmpty) op.txnId!,
+    ];
+    if (ids.isNotEmpty) settlementTxnIdsById[entry.key] = ids;
+  }
+
+  final categoryTree = categoryTreeOf(evidence.decisions);
 
   /// 一笔资金转移是一条逻辑记录：删掉任意一侧，两侧一起消失。
   bool transferDeleted(TransferAdded op) =>
@@ -476,6 +500,17 @@ LedgerView derive(
         dueAt: op.dueAt,
         reason: op.reason,
         repaidCents: repaidById[op.id] ?? 0,
+        advanceKind: op.advanceKind,
+        originTxnId: op.originTxnId,
+        externalParty: op.externalParty,
+        claimStatus:
+            claimedBorrowIds.contains(op.id) ||
+                op.claimStatus == AdvanceClaimStatus.pending
+            ? AdvanceClaimStatus.pending
+            : AdvanceClaimStatus.none,
+        writtenOffCents: writtenOffById[op.id] ?? 0,
+        settlementTxnIds: settlementTxnIdsById[op.id] ?? const [],
+        cancelled: cancelledBorrowIds.contains(op.id),
       ),
 
     /// 资金转移勾选「需要补回」后，转出侧待补入、转入侧待补出。
@@ -495,6 +530,12 @@ LedgerView derive(
           dueAt: null,
           reason: '资金转移',
           repaidCents: repaidById['transfer:${op.id}'] ?? 0,
+          advanceKind: AdvanceKind.internalTransfer,
+          originTxnId: 'transfer:${op.id}:out',
+          writtenOffCents: writtenOffById['transfer:${op.id}'] ?? 0,
+          settlementTxnIds:
+              settlementTxnIdsById['transfer:${op.id}'] ?? const [],
+          cancelled: cancelledBorrowIds.contains('transfer:${op.id}'),
         ),
   ]..sort(compareBorrows);
 
@@ -511,29 +552,30 @@ LedgerView derive(
     for (final entry in evidence.parsedByRaw.entries)
       if (!transferEventRaws.contains(entry.key))
         for (final draft in entry.value.drafts)
-        (
-          rawId: entry.key,
-          raw: evidence.raws[entry.key],
-          draft: draft,
-          source: evidence.raws[entry.key] == null
-              ? TxnSource.csv
-              : sourceOf(evidence.raws[entry.key]!.source),
-          parserVersion: entry.value.parserVersion,
-        ),
+          (
+            rawId: entry.key,
+            raw: evidence.raws[entry.key],
+            draft: draft,
+            source: evidence.raws[entry.key] == null
+                ? TxnSource.csv
+                : sourceOf(evidence.raws[entry.key]!.source),
+            parserVersion: entry.value.parserVersion,
+          ),
   ];
-  final enrichments = [
-    for (final item in parsedEntries)
-      if (item.draft.enrichmentOnly) item,
-  ]..sort((left, right) {
-    final leftAt = left.raw?.recordedAt ?? left.draft.occurredAt;
-    final rightAt = right.raw?.recordedAt ?? right.draft.occurredAt;
-    final byTime = leftAt.compareTo(rightAt);
-    if (byTime != 0) return byTime;
-    final byRaw = left.rawId.compareTo(right.rawId);
-    return byRaw != 0
-        ? byRaw
-        : left.draft.rowIndex.compareTo(right.draft.rowIndex);
-  });
+  final enrichments =
+      [
+        for (final item in parsedEntries)
+          if (item.draft.enrichmentOnly) item,
+      ]..sort((left, right) {
+        final leftAt = left.raw?.recordedAt ?? left.draft.occurredAt;
+        final rightAt = right.raw?.recordedAt ?? right.draft.occurredAt;
+        final byTime = leftAt.compareTo(rightAt);
+        if (byTime != 0) return byTime;
+        final byRaw = left.rawId.compareTo(right.rawId);
+        return byRaw != 0
+            ? byRaw
+            : left.draft.rowIndex.compareTo(right.draft.rowIndex);
+      });
   final baseEntries = [
     for (final item in parsedEntries)
       if (!item.draft.enrichmentOnly) item,
@@ -555,14 +597,16 @@ LedgerView derive(
     final source = entry.source;
     final draft = entry.draft;
     {
-      final appKey = appKeyOf(draft.channel, raw?.source, raw?.meta ?? const {});
+      final appKey = appKeyOf(
+        draft.channel,
+        raw?.source,
+        raw?.meta ?? const {},
+      );
       final configured = appKey == null
           ? null
           : config.appDefaultAccounts[appKey]?.trim();
       final useConfigured =
-          draft.accountInferred &&
-          configured != null &&
-          configured.isNotEmpty;
+          draft.accountInferred && configured != null && configured.isNotEmpty;
       final accountId = useConfigured
           ? resolve(configured)
           : resolve(accountIdOf(draft.accountHint));
@@ -618,6 +662,7 @@ LedgerView derive(
           parentExternalId: draft.parentExternalId,
           channel: draft.channel,
           accountInferred: draft.accountInferred,
+          billCategoryHint: draft.categoryHint,
         ),
       );
     }
@@ -670,8 +715,8 @@ LedgerView derive(
 
   TxnStatus transferStatusOf(WechatTransferEventKind state) => switch (state) {
     WechatTransferEventKind.initiated => TxnStatus.pending,
-    WechatTransferEventKind.confirmed || WechatTransferEventKind.intent =>
-      TxnStatus.ok,
+    WechatTransferEventKind.confirmed ||
+    WechatTransferEventKind.intent => TxnStatus.ok,
     WechatTransferEventKind.refunded ||
     WechatTransferEventKind.expired => TxnStatus.refunded,
   };
@@ -830,6 +875,15 @@ LedgerView derive(
       statFlow: txn.statFlow,
       accountInferred: txn.accountInferred,
       accountLocked: lockedAccountId != null || txn.accountLocked,
+      billCategoryHint: txn.billCategoryHint,
+      categoryId: txn.categoryId,
+      categoryPath: txn.categoryPath,
+      categorySource: txn.categorySource,
+      advanceId: txn.advanceId,
+      advanceRole: txn.advanceRole,
+      advanceKind: txn.advanceKind,
+      advanceState: txn.advanceState,
+      affectsBalance: txn.affectsBalance,
     );
   }
 
@@ -1172,6 +1226,11 @@ LedgerView derive(
         dueAt: null,
         reason: '资金转移',
         repaidCents: repaidById[borrowId] ?? 0,
+        advanceKind: AdvanceKind.internalTransfer,
+        originTxnId: entry.key,
+        writtenOffCents: writtenOffById[borrowId] ?? 0,
+        settlementTxnIds: settlementTxnIdsById[borrowId] ?? const [],
+        cancelled: cancelledBorrowIds.contains(borrowId),
       ),
     );
   }
@@ -1411,13 +1470,200 @@ LedgerView derive(
     );
   }
 
+  final advanceIssues = <PendingItem>[];
+
+  /// 外部垫付：原始支出挂 advanceId，结算与核销补流水。
+  /// 内部垫付（资金流转需补回）沿用 Borrow / BorrowRepaid，不补资金腿。
+  for (final borrow in borrows) {
+    if (borrow.toAccountId != null) continue;
+    final effectiveCancelled =
+        borrow.cancelled &&
+        borrow.repaidCents == 0 &&
+        borrow.writtenOffCents == 0;
+
+    final originId = borrow.originTxnId;
+    if (!effectiveCancelled && originId != null && originId.isNotEmpty) {
+      final targetId = survivorId(originId);
+      final index = txns.indexWhere((txn) => txn.id == targetId);
+      if (index < 0) {
+        advanceIssues.add(
+          PendingItem(
+            kind: PendingKind.advanceIssue,
+            txnId: null,
+            message: '垫付「${borrow.externalParty ?? borrow.reason}」的原始支出已不存在',
+          ),
+        );
+      } else if (txns[index].flow == FlowKind.expense &&
+          txns[index].direction == Direction.outflow) {
+        txns[index] = txns[index].copyWith(
+          advanceId: borrow.id,
+          advanceRole: AdvanceRole.origin,
+          advanceKind: borrow.advanceKind,
+          advanceState: borrow.state,
+        );
+      }
+    }
+
+    for (final event in repayEventsById[borrow.id] ?? const <BorrowRepaid>[]) {
+      if (effectiveCancelled) continue;
+      final settledAt = event.settledAt ?? event.recordedAt;
+      final linkedId = event.txnId;
+      if (linkedId != null && linkedId.isNotEmpty) {
+        final targetId = survivorId(linkedId);
+        final index = txns.indexWhere((txn) => txn.id == targetId);
+        if (index >= 0 &&
+            txns[index].direction == Direction.inflow &&
+            txns[index].advanceId == null) {
+          txns[index] = txns[index].copyWith(
+            advanceId: borrow.id,
+            advanceRole: AdvanceRole.settlement,
+            advanceKind: borrow.advanceKind,
+            advanceState: borrow.state,
+          );
+        } else {
+          advanceIssues.add(
+            PendingItem(
+              kind: PendingKind.advanceIssue,
+              txnId: index >= 0 ? txns[index].id : null,
+              message: '垫付结算关联的流水对不上，未自动改统计',
+            ),
+          );
+        }
+        continue;
+      }
+      txns.add(
+        Txn(
+          id: 'advanceSettle:${event.id}',
+          accountId: borrow.fromAccountId,
+          occurredAt: settledAt,
+          amountCents: event.amountCents,
+          direction: Direction.inflow,
+          counterparty: borrow.externalParty ?? '',
+          description: '报销到账',
+          externalId: null,
+          status: TxnStatus.ok,
+          flow: FlowKind.income,
+          sources: const {TxnSource.manual},
+          platforms: const {TxnPlatform.manual},
+          groupId: null,
+          rawId: '',
+          rowIndex: 0,
+          advanceId: borrow.id,
+          advanceRole: AdvanceRole.settlement,
+          advanceKind: borrow.advanceKind,
+          advanceState: borrow.state,
+        ),
+      );
+    }
+  }
+
+  for (final op in writtenOffBorrows) {
+    final borrow = borrows
+        .where(
+          (item) =>
+              item.id == op.borrowId &&
+              item.toAccountId == null &&
+              !(item.cancelled &&
+                  item.repaidCents == 0 &&
+                  item.writtenOffCents == 0),
+        )
+        .firstOrNull;
+    if (borrow == null) continue;
+    final categoryId =
+        op.categoryId != null && categoryTree.byId(op.categoryId) != null
+        ? op.categoryId
+        : null;
+    txns.add(
+      Txn(
+        id: 'advanceWriteOff:${op.id}',
+        accountId: borrow.fromAccountId,
+        occurredAt: op.occurredAt ?? op.recordedAt,
+        amountCents: op.amountCents,
+        direction: Direction.outflow,
+        counterparty: borrow.externalParty ?? '',
+        description: '核销垫付',
+        externalId: null,
+        status: TxnStatus.ok,
+        flow: FlowKind.expense,
+        sources: const {TxnSource.manual},
+        platforms: const {TxnPlatform.manual},
+        groupId: null,
+        rawId: '',
+        rowIndex: 0,
+        advanceId: borrow.id,
+        advanceRole: AdvanceRole.writeOff,
+        advanceKind: borrow.advanceKind,
+        advanceState: borrow.state,
+        affectsBalance: false,
+        categoryId: categoryId,
+        categoryPath: categoryTree.pathOf(categoryId),
+        categorySource: categoryId == null
+            ? CategorySource.none
+            : CategorySource.user,
+      ),
+    );
+  }
+
+  /// 类目：用户锁 > 商户记忆 > 账单分类 > 关键词。用户锁不写进 Txn 之前，
+  /// 先从字段锁里取出来；商户记忆只从用户改过的流水学习。
+  final categoryLocks = <String, String>{};
+  for (final lock in fieldLocks) {
+    if (lock.field != 'categoryId') continue;
+    final value = lock.value;
+    if (value is! String) continue;
+    categoryLocks[survivorId(lock.txnId)] = value;
+  }
+
+  final merchantRules = <String, String?>{};
+  for (final entry in categoryLocks.entries) {
+    final txn = txns.where((item) => item.id == entry.key).firstOrNull;
+    if (txn == null) continue;
+    final key = merchantCategoryKey(txn);
+    if (key.isEmpty) continue;
+    merchantRules[key] = entry.value.isEmpty ? null : entry.value;
+  }
+
+  for (var i = 0; i < txns.length; i++) {
+    final txn = txns[i];
+    final locked = categoryLocks[txn.id];
+    if (locked != null) {
+      final id = locked.isEmpty ? null : locked;
+      txns[i] = txn.copyWith(
+        categoryId: id,
+        clearCategory: id == null,
+        categoryPath: categoryTree.pathOf(id),
+        categorySource: CategorySource.user,
+      );
+      continue;
+    }
+    if (txn.advanceRole == AdvanceRole.writeOff &&
+        txn.categorySource == CategorySource.user) {
+      continue;
+    }
+    final match = autoCategoryOf(txn, categoryTree, merchantRules);
+    if (match == null) continue;
+    final id = match.id;
+    txns[i] = txn.copyWith(
+      categoryId: id,
+      clearCategory: id == null,
+      categoryPath: categoryTree.pathOf(id),
+      categorySource: match.source,
+    );
+  }
+
   txns.sort((a, b) {
     final byTime = a.occurredAt.compareTo(b.occurredAt);
     return byTime != 0 ? byTime : a.id.compareTo(b.id);
   });
 
   final pathMatch = matchPaths(
-    txns,
+    txns
+        .where(
+          (txn) =>
+              txn.advanceRole != AdvanceRole.settlement &&
+              txn.advanceRole != AdvanceRole.writeOff,
+        )
+        .toList(),
     config,
     rejectedTxnIds: rejectedPathIds,
     confirmedPaths: confirmedPaths,
@@ -1430,7 +1676,9 @@ LedgerView derive(
   };
 
   int signedDelta(Iterable<Txn> items) => items
-      .where((txn) => !txn.isClosed && !txn.isAccountUnread)
+      .where(
+        (txn) => !txn.isClosed && !txn.isAccountUnread && txn.affectsBalance,
+      )
       .fold<int>(
         0,
         (sum, txn) =>
@@ -1533,6 +1781,7 @@ LedgerView derive(
       (item) => !rejectedId.contains(item.txnId) && hasLiveCandidates(item),
     ),
     ...pathMatch.pending.where(hasLiveCandidates),
+    ...advanceIssues.where(hasLiveCandidates),
   ];
 
   final accountList = accounts.values.toList()
@@ -1551,6 +1800,7 @@ LedgerView derive(
     ),
     balancesCents: balances,
     netInvestedCents: netInvested,
+    categories: categoryTree,
     paths: pathMatch.paths,
     wechatTransferInbox: wechatTransfers,
   );

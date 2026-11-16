@@ -20,6 +20,7 @@ void main() {
     expect(draft.accountHint, '零钱');
     expect(draft.counterparty, '某某便利店');
     expect(draft.externalId, '4200001234567890');
+    expect(draft.categoryHint, '商户消费');
     expect(draft.direction, Direction.outflow);
     expect(draft.rowIndex, 14);
     expect(draft.occurredAt, DateTime(2026, 11, 5, 12));

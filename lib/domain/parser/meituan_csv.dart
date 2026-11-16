@@ -136,6 +136,7 @@ CsvParseResult parseMeituanCsv(String text) {
         layer: PaymentLayer.order,
         channel: 'meituan',
         matchTime: created ?? occurredAt,
+        categoryHint: fields[typeAt].trim(),
       ),
     );
   }

@@ -356,6 +356,9 @@ Txn _mergeManualGroup(List<Txn> members, String? keepTxnId) {
     channel: survivor.channel,
     accountInferred: members.every((member) => member.accountInferred),
     accountLocked: members.any((member) => member.accountLocked),
+    billCategoryHint:
+        survivor.billCategoryHint ??
+        _firstNonNull(members.map((member) => member.billCategoryHint)),
   );
 }
 
@@ -465,6 +468,9 @@ Txn _mergeGroup(List<Txn> members, Map<String, DraftProvenance> provenance) {
     channel: survivor.channel,
     accountInferred: members.every((member) => member.accountInferred),
     accountLocked: members.any((member) => member.accountLocked),
+    billCategoryHint:
+        survivor.billCategoryHint ??
+        _firstNonNull(members.map((member) => member.billCategoryHint)),
   );
 }
 

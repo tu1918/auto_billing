@@ -1,0 +1,315 @@
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:flowledger/domain/derive.dart';
+import 'package:flowledger/domain/fold.dart';
+import 'package:flowledger/domain/model/category.dart';
+import 'package:flowledger/domain/model/draft.dart';
+import 'package:flowledger/domain/model/ledger_view.dart';
+import 'package:flowledger/domain/model/op.dart';
+
+final now = DateTime(2026, 11, 10, 12);
+final month = DateTime(2026, 11);
+
+TxnDraft draft({
+  required DateTime at,
+  required int amount,
+  Direction direction = Direction.outflow,
+  String account = '零钱',
+  String counterparty = '',
+  String description = '',
+  int row = 1,
+}) => TxnDraft(
+  accountHint: account,
+  occurredAt: at,
+  amountCents: amount,
+  direction: direction,
+  counterparty: counterparty,
+  description: description,
+  externalId: null,
+  status: TxnStatus.ok,
+  flowHint: FlowHint.none,
+  rowIndex: row,
+);
+
+Parsed parsed(String rawId, List<TxnDraft> drafts) => Parsed(
+  id: 'p-$rawId',
+  deviceId: 'dev',
+  recordedAt: now,
+  rawId: rawId,
+  parserVersion: 1,
+  drafts: drafts,
+  issues: const [],
+);
+
+Borrowed reimbursable({
+  String id = 'adv',
+  int amount = 10000,
+  String from = 'acct:零钱',
+  String? origin = 'txn:r1:1',
+}) => Borrowed(
+  id: id,
+  deviceId: 'dev',
+  recordedAt: now,
+  fromAccountId: from,
+  toAccountId: null,
+  amountCents: amount,
+  dueAt: DateTime(2026, 12, 10),
+  reason: '差旅报销',
+  advanceKind: AdvanceKind.reimbursement,
+  originTxnId: origin,
+  externalParty: '示例公司',
+);
+
+BorrowRepaid repaid({
+  String id = 'repay',
+  String borrowId = 'adv',
+  int amount = 6000,
+  String? txnId,
+  DateTime? at,
+}) => BorrowRepaid(
+  id: id,
+  deviceId: 'dev',
+  recordedAt: at ?? DateTime(2026, 11, 20, 12),
+  borrowId: borrowId,
+  amountCents: amount,
+  txnId: txnId,
+  settledAt: at ?? DateTime(2026, 11, 20, 12),
+);
+
+void main() {
+  test('A-01 报销垫付原始支出不计消费支出，但账户余额照减', () {
+    final view = derive(
+      fold([
+        parsed('r1', [
+          draft(
+            at: DateTime(2026, 11, 9, 12),
+            amount: 10000,
+            counterparty: '某酒店',
+            description: '差旅住宿',
+          ),
+        ]),
+        reimbursable(),
+      ]),
+    );
+
+    final origin = view.txns.single;
+    expect(origin.advanceId, 'adv');
+    expect(origin.advanceRole, AdvanceRole.origin);
+    expect(origin.advanceState, AdvanceState.claimable);
+    expect(origin.categoryPath, isNotNull);
+    expect(view.expenseCents(month), 0);
+    expect(view.expenseCents(month, basis: StatsBasis.cashFlow), 10000);
+    expect(view.balancesCents['acct:零钱'], -10000);
+    expect(view.receivablesCents, 10000);
+    expect(view.borrows.single.state, AdvanceState.claimable);
+  });
+
+  test('A-02 标记待报销只是状态变化，不影响统计', () {
+    final view = derive(
+      fold([
+        parsed('r1', [
+          draft(
+            at: DateTime(2026, 11, 9, 12),
+            amount: 10000,
+            description: '差旅住宿',
+          ),
+        ]),
+        reimbursable(),
+        BorrowClaimed(
+          id: 'claim',
+          deviceId: 'dev',
+          recordedAt: now,
+          borrowId: 'adv',
+        ),
+      ]),
+    );
+
+    expect(view.borrows.single.state, AdvanceState.pending);
+    expect(view.expenseCents(month), 0);
+    expect(view.expenseCents(month, basis: StatsBasis.cashFlow), 10000);
+  });
+
+  test('A-03 部分报销：结算不计收入，未结金额减少', () {
+    final view = derive(
+      fold([
+        parsed('r1', [
+          draft(
+            at: DateTime(2026, 11, 9, 12),
+            amount: 10000,
+            description: '差旅住宿',
+          ),
+        ]),
+        reimbursable(),
+        repaid(amount: 6000),
+      ]),
+    );
+
+    expect(view.borrows.single.state, AdvanceState.partiallySettled);
+    expect(view.borrows.single.outstandingCents, 4000);
+    expect(view.receivablesCents, 4000);
+    expect(view.txns, hasLength(2));
+    final settlement = view.txns.singleWhere(
+      (txn) => txn.advanceRole == AdvanceRole.settlement,
+    );
+    expect(settlement.flow, FlowKind.income);
+    expect(settlement.amountCents, 6000);
+    expect(view.incomeCents(month), 0);
+    expect(view.incomeCents(month, basis: StatsBasis.cashFlow), 6000);
+    expect(view.balancesCents['acct:零钱'], -4000);
+  });
+
+  test('A-04 全部报销：状态结清，经济实质收支都为零', () {
+    final view = derive(
+      fold([
+        parsed('r1', [
+          draft(
+            at: DateTime(2026, 11, 9, 12),
+            amount: 10000,
+            description: '差旅住宿',
+          ),
+        ]),
+        reimbursable(),
+        repaid(id: 'repay-1', amount: 6000),
+        repaid(id: 'repay-2', amount: 4000, at: DateTime(2026, 11, 25, 12)),
+      ]),
+    );
+
+    expect(view.borrows.single.state, AdvanceState.settled);
+    expect(view.borrows.single.outstandingCents, 0);
+    expect(view.receivablesCents, 0);
+    expect(view.incomeCents(month), 0);
+    expect(view.expenseCents(month), 0);
+    expect(view.incomeCents(month, basis: StatsBasis.cashFlow), 10000);
+    expect(view.expenseCents(month, basis: StatsBasis.cashFlow), 10000);
+    expect(view.balancesCents['acct:零钱'], 0);
+  });
+
+  test('A-05 核销未结部分计入支出但不改余额', () {
+    final view = derive(
+      fold([
+        parsed('r1', [
+          draft(
+            at: DateTime(2026, 11, 9, 12),
+            amount: 10000,
+            description: '差旅住宿',
+          ),
+        ]),
+        reimbursable(),
+        BorrowWrittenOff(
+          id: 'writeoff',
+          deviceId: 'dev',
+          recordedAt: now,
+          borrowId: 'adv',
+          amountCents: 10000,
+          categoryId: 'cat:expense.food',
+          occurredAt: DateTime(2026, 12, 3, 12),
+        ),
+      ]),
+    );
+
+    expect(view.borrows.single.state, AdvanceState.writtenOff);
+    expect(view.borrows.single.outstandingCents, 0);
+    expect(view.receivablesCents, 0);
+    expect(view.expenseCents(DateTime(2026, 11)), 0);
+    expect(view.expenseCents(DateTime(2026, 12)), 10000);
+    expect(view.expenseCents(month, basis: StatsBasis.cashFlow), 10000);
+    expect(view.incomeCents(DateTime(2026, 12)), 0);
+    expect(view.balancesCents['acct:零钱'], -10000);
+    final writeOff = view.txns.singleWhere(
+      (txn) => txn.advanceRole == AdvanceRole.writeOff,
+    );
+    expect(writeOff.affectsBalance, isFalse);
+    expect(writeOff.categoryId, 'cat:expense.food');
+    expect(writeOff.categorySource, CategorySource.user);
+  });
+
+  test('A-06 取消垫付后原始支出恢复为普通支出', () {
+    final view = derive(
+      fold([
+        parsed('r1', [
+          draft(
+            at: DateTime(2026, 11, 9, 12),
+            amount: 10000,
+            description: '差旅住宿',
+          ),
+        ]),
+        reimbursable(),
+        BorrowCancelled(
+          id: 'cancel',
+          deviceId: 'dev',
+          recordedAt: now,
+          borrowId: 'adv',
+        ),
+      ]),
+    );
+
+    expect(view.borrows.single.state, AdvanceState.cancelled);
+    expect(view.borrows.single.outstandingCents, 0);
+    expect(view.txns.single.advanceRole, AdvanceRole.none);
+    expect(view.expenseCents(month), 10000);
+    expect(view.receivablesCents, 0);
+  });
+
+  test('A-07 关联真实到账流水时不重复生成虚拟结算', () {
+    final view = derive(
+      fold([
+        parsed('r1', [
+          draft(
+            at: DateTime(2026, 11, 9, 12),
+            amount: 10000,
+            description: '差旅住宿',
+          ),
+          draft(
+            at: DateTime(2026, 11, 20, 12),
+            amount: 6000,
+            direction: Direction.inflow,
+            counterparty: '示例公司',
+            description: '报销到账',
+            row: 2,
+          ),
+        ]),
+        reimbursable(),
+        repaid(amount: 6000, txnId: 'txn:r1:2'),
+      ]),
+    );
+
+    expect(view.txns, hasLength(2));
+    final settlement = view.txns.singleWhere(
+      (txn) => txn.advanceRole == AdvanceRole.settlement,
+    );
+    expect(settlement.id, 'txn:r1:2');
+    expect(view.incomeCents(month), 0);
+    expect(view.incomeCents(month, basis: StatsBasis.cashFlow), 6000);
+    expect(view.balancesCents['acct:零钱'], -4000);
+  });
+
+  test('A-08 内部需补回的资金流转仍不计收支，补回后结清', () {
+    final view = derive(
+      fold([
+        Borrowed(
+          id: 'internal',
+          deviceId: 'dev',
+          recordedAt: now,
+          fromAccountId: 'acct:零钱',
+          toAccountId: 'acct:银行卡',
+          amountCents: 20000,
+          dueAt: DateTime(2026, 12, 10),
+          reason: '临时周转',
+        ),
+        BorrowRepaid(
+          id: 'internal-repay',
+          deviceId: 'dev',
+          recordedAt: DateTime(2026, 11, 20),
+          borrowId: 'internal',
+          amountCents: 20000,
+        ),
+      ]),
+    );
+
+    expect(view.borrows.single.advanceKind, AdvanceKind.internalTransfer);
+    expect(view.borrows.single.state, AdvanceState.settled);
+    expect(view.incomeCents(month), 0);
+    expect(view.expenseCents(month), 0);
+    expect(view.borrowPositionsCents, isEmpty);
+  });
+}

@@ -127,6 +127,7 @@ CsvParseResult parseWechatCsv(String text) {
             accountInferred: payMissing,
             layer: PaymentLayer.payment,
             channel: 'wechat',
+            categoryHint: fields[typeAt].trim(),
           ),
         );
         drafts.add(
@@ -147,6 +148,7 @@ CsvParseResult parseWechatCsv(String text) {
             accountInferred: payMissing,
             layer: PaymentLayer.payment,
             channel: 'wechat',
+            categoryHint: fields[typeAt].trim(),
           ),
         );
       } else {
@@ -167,6 +169,7 @@ CsvParseResult parseWechatCsv(String text) {
             accountInferred: payMissing,
             layer: PaymentLayer.payment,
             channel: 'wechat',
+            categoryHint: fields[typeAt].trim(),
           ),
         );
       }
@@ -206,6 +209,7 @@ CsvParseResult parseWechatCsv(String text) {
         accountInferred: payMissing,
         layer: PaymentLayer.payment,
         channel: 'wechat',
+        categoryHint: fields[typeAt].trim(),
       ),
     );
   }

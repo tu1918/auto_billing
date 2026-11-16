@@ -167,6 +167,7 @@ CsvParseResult parseAlipayCsv(String text) {
         accountInferred: funding == null,
         layer: PaymentLayer.payment,
         channel: 'alipay',
+        categoryHint: fields[categoryAt].trim(),
       ),
     );
   }

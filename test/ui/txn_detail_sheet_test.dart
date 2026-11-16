@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:flowledger/domain/model/category.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/payment_path.dart';
+import 'package:flowledger/domain/rules/category_classify.dart';
 import 'package:flowledger/ui/widgets/txn_detail_sheet.dart';
 
 const account = Account(
@@ -31,6 +33,13 @@ Txn txn({
   Set<TxnPlatform> platforms = const {TxnPlatform.wechat},
   DateTime? occurredAt,
   int rowIndex = 0,
+  String? categoryId,
+  String? categoryPath,
+  CategorySource categorySource = CategorySource.none,
+  String? advanceId,
+  AdvanceRole advanceRole = AdvanceRole.none,
+  AdvanceKind? advanceKind,
+  AdvanceState? advanceState,
 }) => Txn(
   id: id,
   accountId: accountId ?? account.id,
@@ -50,6 +59,13 @@ Txn txn({
   layer: layer,
   channel: channel,
   statFlow: statFlow,
+  categoryId: categoryId,
+  categoryPath: categoryPath,
+  categorySource: categorySource,
+  advanceId: advanceId,
+  advanceRole: advanceRole,
+  advanceKind: advanceKind,
+  advanceState: advanceState,
 );
 
 const bankAccount = Account(
@@ -65,21 +81,25 @@ LedgerView viewWith(
   List<Txn> txns, {
   PaymentPath? path,
   List<Account> accounts = const [account],
+  List<Borrow> borrows = const [],
+  CategoryTree categories = CategoryTree.empty,
 }) => LedgerView(
   accounts: accounts,
   txns: txns,
   groups: const [],
   pending: const [],
   gaps: const [],
-  borrows: const [],
+  borrows: borrows,
   balancesCents: {for (final item in accounts) item.id: 0},
   netInvestedCents: const {},
+  categories: categories,
   paths: [?path],
 );
 
 TxnDetailActions noopActions({
   Future<void> Function(FlowKind flow)? setFlow,
   Future<void> Function()? delete,
+  Future<void> Function(String? categoryId)? setCategory,
 }) => (
   setFlow: setFlow ?? (_) async {},
   setTransfer: ({
@@ -89,6 +109,7 @@ TxnDetailActions noopActions({
   }) async {},
   setAccount: (_) async {},
   setCounterparty: (_) async {},
+  setCategory: setCategory ?? (_) async {},
   setDetails: ({String? title, int? amountCents, String? description}) async {},
   delete: delete ?? () async {},
   onChanged: null,
@@ -102,6 +123,7 @@ Future<void> pumpSheet(
   TxnDetailActions Function(Txn txn)? actionsFor,
   TransferGroup? transferGroup,
   List<Txn> transferMembers = const [],
+  AdvanceActions? advanceActions,
   void Function(Txn txn)? onOpenTxn,
 }) async {
   await tester.pumpWidget(
@@ -118,6 +140,7 @@ Future<void> pumpSheet(
                 transferMembers: transferMembers,
                 actions: actions,
                 actionsFor: actionsFor,
+                advanceActions: advanceActions,
                 onOpenTxn: onOpenTxn,
               ),
               child: const Text('打开详情'),
@@ -245,6 +268,7 @@ void main() {
         }) async {},
         setAccount: (value) async => accountId = value,
         setCounterparty: (value) async => counterparty = value,
+        setCategory: (_) async {},
         setDetails: ({
           String? title,
           int? amountCents,
@@ -320,6 +344,7 @@ void main() {
             },
         setAccount: (_) async {},
         setCounterparty: (_) async {},
+        setCategory: (_) async {},
         setDetails: ({
           String? title,
           int? amountCents,
@@ -375,6 +400,7 @@ void main() {
         }) async {},
         setAccount: (_) async {},
         setCounterparty: (value) async => counterparty = value,
+        setCategory: (_) async {},
         setDetails: ({
           String? title,
           int? amountCents,
@@ -386,6 +412,10 @@ void main() {
     );
 
     await tester.tap(find.byKey(const ValueKey('txn-edit-toggle')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('txn-edit-counterparty')),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('txn-edit-counterparty')));
     await tester.pumpAndSettle();
@@ -423,6 +453,7 @@ void main() {
         }) async {},
         setAccount: (_) async {},
         setCounterparty: (_) async {},
+        setCategory: (_) async {},
         setDetails:
             ({String? title, int? amountCents, String? description}) async {
               savedTitle = title;
@@ -488,6 +519,7 @@ void main() {
         }) async {},
         setAccount: (_) async {},
         setCounterparty: (_) async {},
+        setCategory: (_) async {},
         setDetails: ({
           String? title,
           int? amountCents,
@@ -689,5 +721,101 @@ void main() {
 
     expect(deleted, isTrue);
     expect(find.text('资金转移详情'), findsNothing);
+  });
+
+  testWidgets('详情里可以修改类目', (tester) async {
+    String? saved;
+    final leg = txn(
+      id: 'leg',
+      counterparty: '某餐厅',
+      description: '午饭',
+      amountCents: 1200,
+      flow: FlowKind.expense,
+      layer: PaymentLayer.leg,
+    );
+
+    await pumpSheet(
+      tester,
+      txn: leg,
+      view: viewWith([
+        leg,
+      ], categories: const CategoryTree(nodes: builtInCategories)),
+      actions: noopActions(
+        setCategory: (categoryId) async => saved = categoryId,
+      ),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('txn-edit-toggle')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('txn-edit-category')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('txn-edit-category')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('餐饮'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('整个餐饮'));
+    await tester.pumpAndSettle();
+
+    expect(saved, 'cat:expense.food');
+  });
+
+  testWidgets('垫付原始流水显示状态并可标记待报销', (tester) async {
+    String? claimed;
+    final leg = txn(
+      id: 'leg',
+      counterparty: '某酒店',
+      description: '差旅住宿',
+      amountCents: 1200,
+      flow: FlowKind.expense,
+      layer: PaymentLayer.leg,
+      advanceId: 'adv',
+      advanceRole: AdvanceRole.origin,
+      advanceKind: AdvanceKind.reimbursement,
+      advanceState: AdvanceState.claimable,
+    );
+    final borrow = Borrow(
+      id: 'adv',
+      fromAccountId: account.id,
+      toAccountId: null,
+      amountCents: 1200,
+      borrowedAt: DateTime(2026, 11, 9, 12),
+      dueAt: DateTime(2026, 12, 9),
+      reason: '差旅',
+      repaidCents: 0,
+      advanceKind: AdvanceKind.reimbursement,
+      originTxnId: leg.id,
+      externalParty: '示例公司',
+    );
+
+    await pumpSheet(
+      tester,
+      txn: leg,
+      view: viewWith([leg], borrows: [borrow]),
+      actions: noopActions(),
+      advanceActions: AdvanceActions(
+        markReimbursable: ({
+          required txnId,
+          required externalParty,
+          dueAt,
+          reason,
+        }) async {},
+        markClaimed: (borrowId) async => claimed = borrowId,
+        settle: ({required borrowId, required amountCents, txnId}) async {},
+        writeOff: ({
+          required borrowId,
+          required amountCents,
+          categoryId,
+        }) async {},
+        cancel: (_) async {},
+      ),
+    );
+
+    expect(find.text('可报销'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const ValueKey('advance-claim')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('advance-claim')));
+    await tester.pumpAndSettle();
+
+    expect(claimed, 'adv');
   });
 }

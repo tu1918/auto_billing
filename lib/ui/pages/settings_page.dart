@@ -17,6 +17,7 @@ import '../widgets/capture_status_card.dart';
 import '../widgets/new_txn_notification_card.dart';
 import '../widgets/page_extension_card.dart';
 import 'ios_onboarding_page.dart';
+import 'categories_page.dart';
 import '../widgets/ledger_glass_card.dart';
 
 /// 设置：按「自动记账 / 高级 / 本地数据」分组。
@@ -100,6 +101,24 @@ final class SettingsPage extends StatelessWidget {
                 subtitle: Text('微信、支付宝、京东与美团账单', style: theme.settingsCaption),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: onImport,
+              ),
+            ),
+          ],
+          if (session != null) ...[
+            const _SectionHeader('账本'),
+            LedgerGlassCard(
+              child: ListTile(
+                key: const ValueKey('settings-categories'),
+                leading: const Icon(Icons.category_outlined),
+                title: Text('收支类型', style: theme.settingsCardTitle),
+                subtitle: Text('大类、小类、自动归类与垫付应收', style: theme.settingsCaption),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        CategoriesPage(session: session!, onChanged: onChanged),
+                  ),
+                ),
               ),
             ),
           ],

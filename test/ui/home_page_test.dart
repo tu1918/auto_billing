@@ -973,7 +973,11 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('tray-tab-settings')));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('重新处理流水'));
+    await tester.scrollUntilVisible(
+      find.text('重新处理流水'),
+      300,
+      scrollable: find.byType(Scrollable).last,
+    );
     await tester.tap(find.text('重新处理流水'));
     await tester.pumpAndSettle();
 
