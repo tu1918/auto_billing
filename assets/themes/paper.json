@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "id": "paper",
+  "name": "纸白",
+  "version": 1,
+  "author": "flowledger",
+  "license": "CC-BY-NC-4.0",
+  "light": {
+    "seed": "#123E35",
+    "surface": "#F4F6F2",
+    "onSurface": "#17231F",
+    "tertiary": "#9A681C",
+    "error": "#B6543E"
+  },
+  "shape": {
+    "buttonRadius": 12,
+    "cardRadius": 20,
+    "dialogRadius": 24,
+    "sheetRadius": 28
+  },
+  "textScale": 1.0
+}

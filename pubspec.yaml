@@ -69,6 +69,8 @@ flutter:
   # 内置的页面适配文件；导入的文件在应用私有目录，不在这里。
   assets:
     - assets/pages/
+    # 内置主题包；导入的主题在应用私有目录，不在这里。
+    - assets/themes/
     # iOS 适配层（Swift）读取的词表，由 tool/gen_ios_page_words.dart 生成。
     - assets/ios/
 

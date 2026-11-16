@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "id": "night",
+  "name": "夜墨",
+  "version": 1,
+  "author": "flowledger",
+  "license": "CC-BY-NC-4.0",
+  "dark": {
+    "seed": "#9BD4BD",
+    "surface": "#111915",
+    "onSurface": "#E2E9E4",
+    "tertiary": "#E0B97E",
+    "error": "#FFB4A5"
+  },
+  "shape": {
+    "buttonRadius": 12,
+    "cardRadius": 20,
+    "dialogRadius": 24,
+    "sheetRadius": 28
+  },
+  "textScale": 1.0
+}
