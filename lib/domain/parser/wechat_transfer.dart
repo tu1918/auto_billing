@@ -72,6 +72,10 @@ final class WechatTransferIssue extends WechatTransferPageResult {
 /// 设备端 OCR 的常见误字。只在这里归一化一次，状态词按归一化后的文本判断。
 String normalizeWechatOcr(String text) => text
     .replaceAll('\u00a0', ' ')
+    // 交易详情页的常见误字：商戶 / 储蓋卡。
+    .replaceAll('商戶', '商户')
+    .replaceAll('储蓋卡', '储蓄卡')
+    .replaceAll('储盖卡', '储蓄卡')
     .replaceAll('你己收款', '你已收款')
     .replaceAll('己收款', '已收款')
     .replaceAll('己退还', '已退还')

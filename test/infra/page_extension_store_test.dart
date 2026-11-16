@@ -165,7 +165,7 @@ void main() {
     TestWidgetsFlutterBinding.ensureInitialized();
     final catalog = await PageExtensionStore(directory: directory).load();
 
-    expect(catalog.extensions, hasLength(8));
+    expect(catalog.extensions, hasLength(9));
     expect(catalog.errors, isEmpty);
   });
 

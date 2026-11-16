@@ -1,0 +1,60 @@
+{
+  "schema": 1,
+  "id": "wechat.appbrand_bill_detail",
+  "name": "微信小程序交易详情",
+  "revision": 1,
+  "priority": 100,
+  "match": {
+    "package": "com.tencent.mm",
+    "sources": ["com.tencent.mm"],
+    "activityContains": ["AppBrandPluginUI"],
+    "anyLineContains": ["交易单号", "商户全称"],
+    "noLineContains": [],
+    "ocrActivityContains": ["AppBrandPluginUI"]
+  },
+  "successWords": ["支付成功"],
+  "rejectWords": ["退款成功", "已全额退款", "已退款"],
+  "amount": {
+    "labels": [],
+    "originalLabels": ["订单金额"],
+    "noiseWords": ["优惠", "立减", "红包", "积分"],
+    "successLine": true
+  },
+  "direction": {
+    "inflowWhenAny": [],
+    "outflowWhenAny": [],
+    "fixed": "outflow"
+  },
+  "account": {
+    "default": "零钱",
+    "methodLabels": ["支付方式", "付款方式"],
+    "knownTokens": ["零钱", "零钱通", "工商银行储蓄卡", "招商银行储蓄卡"],
+    "alipayFunding": false
+  },
+  "counterparty": {
+    "labels": ["商户全称", "商户名称", "收款方"],
+    "inflowLabels": [],
+    "maskedLine": false,
+    "merchantBeforeMethodLabel": false,
+    "merchantBeforeDateTime": false,
+    "merchantBeforeAmount": false
+  },
+  "description": {
+    "labels": ["商品"],
+    "merchantFallback": true,
+    "fallback": "微信支付"
+  },
+  "time": {
+    "labels": ["支付时间"]
+  },
+  "orderId": {
+    "labels": ["交易单号"]
+  },
+  "flow": {
+    "transferWhenAny": []
+  },
+  "output": {
+    "layer": "payment",
+    "channel": "wechat"
+  }
+}

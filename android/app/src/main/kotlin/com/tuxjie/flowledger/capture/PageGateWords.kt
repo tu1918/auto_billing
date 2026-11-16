@@ -33,6 +33,8 @@ object PageGateWords {
         val explicitActivities: List<String> = emptyList(),
         /** 无障碍读不到文字、需要截图 OCR 的 Activity 片段（微信转账/红包）。 */
         val ocrActivities: List<String> = emptyList(),
+        /** 适配文件声明的 OCR Activity：识别结果还要过成功词粗筛才入队。 */
+        val gatedOcrActivities: List<String> = emptyList(),
     ) {
         val effectiveHints: List<String>
             get() = activityHints.ifEmpty { listOf(packageName) }
@@ -42,6 +44,9 @@ object PageGateWords {
 
         fun ocrMatch(activity: String): Boolean =
             ocrActivities.any { activity.contains(it) }
+
+        fun gatedOcrMatch(activity: String): Boolean =
+            gatedOcrActivities.any { activity.contains(it) }
     }
 
     /** 一次注入的全部页面规则。 */
@@ -136,6 +141,7 @@ object PageGateWords {
                         put("allowAny", source.allowAnyActivity)
                         put("explicit", JSONArray(source.explicitActivities))
                         put("ocr", JSONArray(source.ocrActivities))
+                        put("ocrGated", JSONArray(source.gatedOcrActivities))
                     },
                 )
             }
@@ -163,6 +169,7 @@ object PageGateWords {
                         allowAnyActivity = item.optBoolean("allowAny", false),
                         explicitActivities = item.optJSONArray("explicit").strings(),
                         ocrActivities = item.optJSONArray("ocr").strings(),
+                        gatedOcrActivities = item.optJSONArray("ocrGated").strings(),
                     ),
                 )
             }

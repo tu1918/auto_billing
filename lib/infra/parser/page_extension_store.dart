@@ -18,6 +18,7 @@ const builtinPageExtensionAssets = [
   'assets/pages/wechat_transfer_in.json',
   'assets/pages/wechat_transfer_out.json',
   'assets/pages/wechat_luckymoney_in.json',
+  'assets/pages/wechat_appbrand_bill_detail.json',
 ];
 
 /// 页面适配文件仓库：内置只看主包资源，导入的文件落在应用私有目录。

@@ -48,10 +48,16 @@ CsvParseResult parsePaymentPageEvent(
   }
 
   final hidden = event.meta['hidden'];
+  final packageName = event.meta['package'] ?? '';
+  final lines = event.payload.split('\n');
   final page = PaymentPageText(
-    packageName: event.meta['package'] ?? '',
+    packageName: packageName,
     activity: event.meta['activity'] ?? '',
-    lines: event.payload.split('\n'),
+    // OCR 误字在进入解析前统一归一（己/已、商戶、储蓋卡），
+    // 否则标签匹配不上会退到位置兜底，把页头文字当成对方。
+    lines: event.meta['ocr'] == 'true' && packageName == 'com.tencent.mm'
+        ? [for (final line in lines) normalizeWechatOcr(line)]
+        : lines,
     hiddenLines: hidden == null || hidden.isEmpty
         ? const []
         : [

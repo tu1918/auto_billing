@@ -48,6 +48,7 @@ void main() {
       'wechat.transfer_in',
       'wechat.transfer_out',
       'wechat.luckymoney_in',
+      'wechat.appbrand_bill_detail',
     });
   });
 
@@ -510,6 +511,105 @@ void main() {
 
     expect(transferIn.match.targetsSamePage(transferInCopy.match), isTrue);
     expect(transferIn.match.targetsSamePage(transferOut.match), isFalse);
+  });
+
+  test('X-17 真机 OCR 小程序交易详情：整行标签值在同一行', () {
+    // 美团小程序的微信支付详情页：无障碍树只有 1 个节点，这段来自截图 OCR。
+    final result = parseWithPageExtension(
+      const PaymentPageText(
+        packageName: 'com.tencent.mm',
+        activity: 'com.tencent.mm.plugin.appbrand.ui.AppBrandPluginUI',
+        lines: [
+          '服务',
+          '交易详情',
+          '-79.00',
+          '美团',
+          '当前状态 支付成功',
+          '支付时间 2026年11月16日 20:40:38',
+          '商品 Meituan-毛茸茸·宠动园',
+          '商户全称 南京市江宁区宠宠宠物店（个体工商户）',
+          '收单机构 北京钱袋宝支付技术有限公司',
+          '支付方式 工商银行储蓄卡(5590)',
+          '交易单号 4500000515202611166586307577',
+          '商户单号 0461368606988525304007503',
+          '交易服务',
+        ],
+      ),
+      builtins(),
+      recordedAt: t0,
+    );
+
+    final draft = result!.drafts.single;
+    expect(draft.amountCents, 7900);
+    expect(draft.direction, Direction.outflow);
+    expect(draft.accountHint, '工商银行储蓄卡(5590)');
+    expect(draft.counterparty, '南京市江宁区宠宠宠物店（个体工商户）');
+    expect(draft.description, 'Meituan-毛茸茸·宠动园');
+    expect(draft.occurredAt, DateTime(2026, 11, 16, 20, 40, 38));
+    expect(draft.externalId, '4500000515202611166586307577');
+    expect(draft.flowHint, FlowHint.none);
+  });
+
+  test('X-18 真机 OCR 小程序交易详情：标签与值被拆成两行', () {
+    final result = parseWithPageExtension(
+      const PaymentPageText(
+        packageName: 'com.tencent.mm',
+        activity: 'com.tencent.mm.plugin.appbrand.ui.AppBrandPluginUI',
+        lines: [
+          '服务',
+          '交易详情',
+          '-79.00',
+          '美团',
+          '当前状态',
+          '支付成功',
+          '支付时间',
+          '2026年11月16日 20:40:38',
+          '商品',
+          'Meituan-毛茸茸·宠动园',
+          '商户全称',
+          '南京市江宁区宠宠宠物店',
+          '（个体工商户）',
+          '收单机构',
+          '北京钱袋宝支付技术有限公司',
+          '支付方式',
+          '工商银行储蓄卡(5590)',
+          '交易单号',
+          '4500000515202611166586307577',
+          '商户单号',
+          '0461368606988525304007503',
+        ],
+      ),
+      builtins(),
+      recordedAt: t0,
+    );
+
+    final draft = result!.drafts.single;
+    expect(draft.amountCents, 7900);
+    expect(draft.accountHint, '工商银行储蓄卡(5590)');
+    expect(draft.counterparty, '南京市江宁区宠宠宠物店');
+    expect(draft.externalId, '4500000515202611166586307577');
+  });
+
+  test('X-19 适配文件可以声明 OCR Activity，并随 JSON 往返', () {
+    final extension = PageExtension.fromJsonString('''
+{
+  "schema": 1,
+  "id": "demo.ocr",
+  "name": "示例 OCR 页",
+  "priority": 100,
+  "match": {
+    "package": "com.example.pay",
+    "activityContains": ["ResultActivity"],
+    "ocrActivityContains": ["BlankTreeActivity"]
+  },
+  "successWords": ["支付成功"],
+  "account": { "default": "示例余额" }
+}
+''');
+
+    expect(extension.match.ocrActivityContains, ['BlankTreeActivity']);
+    final copy = PageExtension.fromJsonString(jsonEncode(extension.toJson()));
+    expect(copy.match.ocrActivityContains, ['BlankTreeActivity']);
   });
 
   test('X-15 页面仍受适配文件的匹配条件约束', () {

@@ -57,6 +57,8 @@
 
 ### Task 1: 规则包声明 OCR 触发 Activity
 
+**状态：** 2026-11-16 已落地（`match.ocrActivityContains` + `ocrGated`）。`_sourcesOf` 仍保持私有，注入行为由 `test/boundary/page_words_injection_test.dart` 覆盖，不再公开成 `buildPageWordsSources`。
+
 **Files:**
 - Modify: `lib/domain/parser/page_extension.dart:20-97, 307-314, 567-572`
 - Modify: `lib/infra/capture/page_words_channel.dart:14, 42-84`
@@ -132,13 +134,15 @@ test('新包可以在适配文件里声明 OCR Activity', () async {
   await const PageWordsChannel(channel: channel).inject(extensions: [extension]);
 
   final demo = sourceOf(sourcesOf(calls.single), 'com.example.pay');
-  expect(demo['ocr'], ['.receipt.']);
+  expect(demo['ocr'], isEmpty);
+  expect(demo['ocrGated'], ['.receipt.']);
 });
 
-test('已登记包的 OCR 列表取内置与扩展的并集', () {
+test('已登记包的 OCR 声明进 ocrGated，内置无条件 OCR 保留', () {
   final sources = buildPageWordsSources([_wechatOcr()]);
   final wechat = sourceOf(sources, 'com.tencent.mm');
-  expect(wechat['ocr'], containsAll(['.remittance.', '.luckymoney.', '.newpage.']));
+  expect(wechat['ocr'], containsAll(['.remittance.', '.luckymoney.']));
+  expect(wechat['ocrGated'], contains('.newpage.'));
 });
 ```
 
@@ -160,19 +164,18 @@ Expected: FAIL，`ocrActivityContains` 未定义或被当作未知字段拒绝�
 
 `page_words_channel.dart`：
 
-- `_sourcesOf` 改名为公开的 `buildPageWordsSources`，`inject` 调用它。
-- 统计 `declaredOcr[packageName]`，与 `source.ocrActivityHints` 取并集：
+- 统计 `declaredOcr[packageName]`，注入到单独的 `ocrGated` 列表，不并入 `ocr`：
 
 ```dart
-'ocr': {
-  ...source.ocrActivityHints,
-  ...?declaredOcr[source.packageName],
-}.toList(),
+'ocr': source.ocrActivityHints,
+'ocrGated': declaredOcr[source.packageName]?.toList() ?? const <String>[],
 ```
 
-- 扩展独有包：`'ocr': declaredOcr[entry.key]?.toList() ?? const <String>[]`。
+- 扩展独有包：`'ocr': const <String>[]`，`'ocrGated': declaredOcr[entry.key]?.toList() ?? const <String>[]`。
+- 声明的 OCR Activity 同时并入 `hints` 与 `explicit`：识别结果要过粗筛，Activity 放行不能比解析条件更窄。
 - `version` 改为 9。
 - 保留 `page_rules.dart` 的内置 OCR 列表作为兜底，不删。
+- Kotlin 侧 `gatedOcrMatch` 命中的 OCR 结果先过 `PageGate.rejectReason`（成功词 + 数字）再入队。
 
 - [ ] **Step 5: 运行测试与边界检查**
 

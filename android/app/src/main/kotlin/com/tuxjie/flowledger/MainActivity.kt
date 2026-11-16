@@ -74,6 +74,7 @@ class MainActivity : FlutterActivity() {
                             allowAnyActivity = raw["allowAny"] as? Boolean ?: false,
                             explicitActivities = raw.strings("explicit"),
                             ocrActivities = raw.strings("ocr"),
+                            gatedOcrActivities = raw.strings("ocrGated"),
                         )
                     }
                     PageGateWords.update(

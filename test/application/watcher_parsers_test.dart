@@ -1,8 +1,11 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/application/capture/watcher_parsers.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/wechat_transfer.dart';
+import 'package:flowledger/domain/parser/page_extension.dart';
 import 'package:flowledger/ports/billing_watcher.dart';
 
 final t0 = DateTime(2026, 11, 9, 10, 31);
@@ -208,5 +211,64 @@ void main() {
 
     expect(result.drafts, isEmpty);
     expect(result.wechatTransfer!.kind, WechatTransferEventKind.initiated);
+  });
+
+  test('真机 OCR 小程序交易详情：商戶/储蓋卡误字归一后按标签取字段', () {
+    final extension = PageExtension.fromJsonString(
+      File('assets/pages/wechat_appbrand_bill_detail.json').readAsStringSync(),
+    );
+    final result = parsePaymentPageEvent(
+      CapturedEvent(
+        id: 'page-appbrand-1',
+        kind: CaptureKind.wechatPage,
+        payload: [
+          '♡喜欢',
+          '美团美团',
+          '等985万+人喜欢',
+          'の小程序',
+          '特价处卖团购>',
+          '交易详情',
+          '服务',
+          '-79.00',
+          '姜团',
+          '支付成功',
+          '当前状态',
+          '支付时间',
+          '2026年11月16日20:40:38',
+          '商品',
+          'Meituan-毛茸茸·宠动园',
+          '商戶全称',
+          '南京市江宁区宠窝宠物店(个体工商',
+          '户)',
+          '|收单机构',
+          '北京钱袋宝支付技术有限公司',
+          '支付方式',
+          '工商银行储蓋卡(5590)',
+          '交易单号',
+          '4500000515202611166586307577',
+          '商戶单号',
+          '0461368606988525304007503',
+          '交易服务',
+        ].join('\n'),
+        occurredAt: t0,
+        meta: const {
+          'package': 'com.tencent.mm',
+          'activity': 'com.tencent.mm.plugin.appbrand.ui.AppBrandPluginUI',
+          'pageKind': 'result',
+          'ocr': 'true',
+        },
+      ),
+      extensions: [extension],
+    );
+
+    expect(result.issues, isEmpty);
+    final draft = result.drafts.single;
+    expect(draft.amountCents, 7900);
+    expect(draft.direction, Direction.outflow);
+    expect(draft.accountHint, '工商银行储蓄卡(5590)');
+    expect(draft.counterparty, '南京市江宁区宠窝宠物店(个体工商');
+    expect(draft.description, 'Meituan-毛茸茸·宠动园');
+    expect(draft.occurredAt, DateTime(2026, 11, 16, 20, 40, 38));
+    expect(draft.externalId, '4500000515202611166586307577');
   });
 }

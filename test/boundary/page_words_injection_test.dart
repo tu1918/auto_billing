@@ -27,6 +27,22 @@ PageExtension _transfer() => PageExtension.fromJsonString(
   File('assets/pages/alipay_transfer.json').readAsStringSync(),
 );
 
+PageExtension _blankTree() => PageExtension.fromJsonString('''
+{
+  "schema": 1,
+  "id": "demo.ocr",
+  "name": "示例 OCR 页",
+  "priority": 100,
+  "match": {
+    "package": "com.example.pay",
+    "activityContains": ["ResultActivity"],
+    "ocrActivityContains": ["BlankTreeActivity"]
+  },
+  "successWords": ["支付成功"],
+  "account": { "default": "示例余额" }
+}
+''');
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -119,6 +135,53 @@ void main() {
         'com.alipay.android.msp.ui.views.MspContainerActivity',
       ]),
     );
+  });
+
+  test('适配文件声明的 OCR Activity 进 ocrGated，不是无条件 OCR', () async {
+    calls.clear();
+    await const PageWordsChannel(channel: channel)
+        .inject(extensions: [_blankTree()]);
+
+    final demo = sourceOf(sourcesOf(calls.single), 'com.example.pay');
+    expect(demo['ocr'], isEmpty);
+    expect(demo['ocrGated'], ['BlankTreeActivity']);
+    // OCR 结果要过粗筛，Activity 放行不能比解析条件更窄。
+    expect(
+      demo['hints'],
+      containsAll(<String>['ResultActivity', 'BlankTreeActivity']),
+    );
+    expect(
+      demo['explicit'],
+      containsAll(<String>['ResultActivity', 'BlankTreeActivity']),
+    );
+  });
+
+  test('已登记包的 OCR 声明只加门控列表，内置无条件 OCR 保留', () async {
+    calls.clear();
+    final extension = PageExtension.fromJsonString('''
+{
+  "schema": 1,
+  "id": "wechat.demo_blank_tree",
+  "name": "微信空树页",
+  "priority": 100,
+  "match": {
+    "package": "com.tencent.mm",
+    "activityContains": ["BlankTreeActivity"],
+    "ocrActivityContains": ["BlankTreeActivity"]
+  },
+  "successWords": ["支付成功"],
+  "account": { "default": "零钱" }
+}
+''');
+    await const PageWordsChannel(channel: channel)
+        .inject(extensions: [extension]);
+
+    final wechat = sourceOf(sourcesOf(calls.single), 'com.tencent.mm');
+    expect(
+      wechat['ocr'],
+      containsAll(<String>['.remittance.', '.luckymoney.']),
+    );
+    expect(wechat['ocrGated'], ['BlankTreeActivity']);
   });
 
   test('新来源只要登记 package 与 Activity 规则就能匹配', () {

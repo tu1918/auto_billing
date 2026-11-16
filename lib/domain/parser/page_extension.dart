@@ -25,6 +25,7 @@ final class PageExtensionMatch {
     this.activityContains = const [],
     this.anyLineContains = const [],
     this.noLineContains = const [],
+    this.ocrActivityContains = const [],
   });
 
   final String packageName;
@@ -44,6 +45,10 @@ final class PageExtensionMatch {
 
   /// 页面文字里出现任意一个词就不匹配。
   final List<String> noLineContains;
+
+  /// 无障碍读不到文字的页面：对这些 Activity 截图 OCR。识别出的文字仍要
+  /// 过传输层粗筛（成功词 + 数字）才入队，避免把容器的其它页面写进账本。
+  final List<String> ocrActivityContains;
 
   bool matches(PaymentPageText page, List<String> lines) {
     final sourceMatch = sources.isEmpty
@@ -122,6 +127,8 @@ final class PageExtensionMatch {
     'activityContains': activityContains,
     'anyLineContains': anyLineContains,
     'noLineContains': noLineContains,
+    if (ocrActivityContains.isNotEmpty)
+      'ocrActivityContains': ocrActivityContains,
   };
 }
 
@@ -342,6 +349,7 @@ final class PageExtension {
       activityContains: _strings(matchJson, 'activityContains'),
       anyLineContains: _strings(matchJson, 'anyLineContains'),
       noLineContains: _strings(matchJson, 'noLineContains'),
+      ocrActivityContains: _strings(matchJson, 'ocrActivityContains'),
     );
 
     final successWords = _strings(json, 'successWords');
@@ -602,6 +610,7 @@ const _matchKeys = {
   'activityContains',
   'anyLineContains',
   'noLineContains',
+  'ocrActivityContains',
 };
 
 const _amountKeys = {'labels', 'originalLabels', 'noiseWords', 'successLine'};

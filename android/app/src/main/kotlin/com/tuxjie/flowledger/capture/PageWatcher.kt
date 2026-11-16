@@ -407,7 +407,11 @@ object PageWatcher : BillingWatcher {
             isWechat &&
                 snapshot.activity.contains("UIPageFragmentActivity") &&
                 now - lastWechatRemittanceAt <= WECHAT_RESULT_WINDOW_MS
-        if (!source.ocrMatch(snapshot.activity) && !transferResult) return false
+        // 适配文件声明的 OCR Activity（如小程序容器）：识别结果还要过粗筛。
+        val gated = source.gatedOcrMatch(snapshot.activity)
+        if (!source.ocrMatch(snapshot.activity) && !gated && !transferResult) {
+            return false
+        }
         PageOcr.recognize(
             service,
             snapshot.windowId,
@@ -420,6 +424,7 @@ object PageWatcher : BillingWatcher {
                 lines,
                 error,
                 attempt,
+                gated,
             )
         }
         return true
@@ -431,6 +436,7 @@ object PageWatcher : BillingWatcher {
         rawLines: List<String>,
         error: String?,
         attempt: Int,
+        gated: Boolean,
     ) {
         val activity = snapshot.activity
         if (error != null) {
@@ -488,6 +494,33 @@ object PageWatcher : BillingWatcher {
             windowId = snapshot.windowId,
             nodes = lines.size,
         )
+        // 适配文件声明的 OCR 页要像普通结果页一样先过粗筛：页面上没有成功词
+        // 就不入队，避免把同一容器里的其它页面文字写进账本。
+        if (gated) {
+            val reason = PageGate.rejectReason(ocrSnapshot)
+            if (reason != null) {
+                CaptureLog.log(
+                    service,
+                    "info",
+                    "capture.page_ocr",
+                    mapOf(
+                        "activity" to activity,
+                        "ok" to true,
+                        "used" to false,
+                        "gated" to reason,
+                        "lines" to lines.size,
+                        "attempt" to attempt,
+                    ),
+                )
+                if (attempt < MAX_OCR_RETRIES) {
+                    Handler(Looper.getMainLooper()).postDelayed(
+                        { requestOcr(service, snapshot, attempt + 1) },
+                        OCR_RETRY_DELAY_MS,
+                    )
+                }
+                return
+            }
+        }
         val claim = PageClaim.claim(ocrSnapshot)
         if (claim.kind != ClaimKind.NEW) {
             CaptureLog.log(

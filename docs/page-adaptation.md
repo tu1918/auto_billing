@@ -122,6 +122,7 @@
 | `match.activityContains` | 否 | Activity 子串；空表示整个包。与内置来源一样受 `blockedActivityHints` 约束，但**点名的 Activity 优先于历史页正则**。 |
 | `match.anyLineContains` | 否 | 页面文字里至少出现其中一个词才匹配。 |
 | `match.noLineContains` | 否 | 出现任意一个词就不匹配。 |
+| `match.ocrActivityContains` | 否 | 无障碍树为空的页面：对这些 Activity 截图 OCR。识别的文字仍要过传输层粗筛（成功词 + 数字）才入队；点名的 Activity 同时自动并入放行规则。 |
 | `successWords` | 是 | 结果页提示词；页面里一个都没有就拒绝。 |
 | `rejectWords` | 否 | 额外拒绝词；解释器还会始终应用内置业务拒绝词与隐私词。 |
 | `amount.labels` | 否 | 实付金额标签。 |
@@ -175,7 +176,13 @@
 
 ### 3.5 空树页与 OCR 文本
 
-微信转账详情（`RemittanceDetailUI`）、红包详情（`luckymoney.*`）的文字不进无障碍树，由 Kotlin 侧截图 + ML Kit 中文识别后按行送进来。节点数 ≤1 且 Activity 在 Dart 注入的 `ocrActivities` 里时直接截图，不再先按 `no_success_word` 重试 6 次。适配这类页面要注意三点：
+微信转账详情（`RemittanceDetailUI`）、红包详情（`luckymoney.*`）的文字不进无障碍树，由 Kotlin 侧截图 + ML Kit 中文识别后按行送进来。节点数 ≤1 且 Activity 在 Dart 注入的 `ocrActivities` 里时直接截图，不再先按 `no_success_word` 重试 6 次。
+
+内置来源用 `page_rules.dart` 的 `ocrActivityHints` 登记无条件 OCR；适配文件用 `match.ocrActivityContains` 声明受门控的 OCR——识别文字必须命中成功词（含文件里的 `successWords`）并带数字才入队。微信小程序容器（`AppBrandPluginUI`）就属于这一类：所有小程序共用这个 Activity，所以只能靠成功词把非支付页挡在外面，别把它写进 `ocrActivityHints`。
+
+微信 OCR 文本在进入解析前会过 `normalizeWechatOcr`（`lib/domain/parser/wechat_transfer.dart`），已覆盖「己/已」「商戶/商户」「储蓋卡、储盖卡/储蓄卡」等实测误字；新增误字映射加在这个函数里，别写进 JSON。
+
+适配这类页面要注意三点：
 
 - **只登记识别后稳定的字面词。** 实测「已收款」被读成「你己收款」、「资金」读成「资全」、「余额」读成「余額」，所以别把「已收款」当匹配词，改用页面结构里更稳的一行，例如收款页的 `收款时间`、红包页的 `已存入零钱`。
 - **方向直接写死。** 这类页面的方向在页面上是确定的（收款页 = 入账），`direction.fixed` 比 `inflowWhenAny` 可靠，误字不会把方向读反。
@@ -223,6 +230,7 @@
 - `schema` 必须为 1；未知字段、未知枚举、空 `successWords`、非法 `id` 整份拒绝。
 - 字符串 ≤ 64 字（`name` 等 ≤ 128），数组 ≤ 64 项。
 - 文件里**没有脚本、没有网络与文件路径**；只有 `counterparty.regex` 允许写正则，加载期校验语法并拒绝嵌套量词（`(a+)+`），解析时单页共享 50ms 预算；其余仍是字面量、行首、金额与标签匹配。
+- `match.ocrActivityContains` 是截屏能力声明：只对点名的 Activity 生效，识别结果先过成功词 + 数字粗筛，不入队的文字不落盘。文件本身无法回传或读取账本数据。
 - 导入只读用户选中的文件，复制到应用私有目录，不改系统原文件；编辑与删除只作用于应用私有目录里的副本。
 - 内置规则的启停状态保存在同一目录的 `settings.json`，只记录停用的内置 id。
 - 管理页的导入、编辑、删除与启停都只写盘，重启应用后才重新加载并注入；校验失败的文件不会覆盖原文件。
@@ -282,3 +290,4 @@
 | `wechat_transfer_in.json` | 微信转账收款详情（`RemittanceDetailUI`，空树页 OCR） | 只服务未重放的历史 raw 与页面放行；新采集由微信转账线直接出收入（流水时间取较晚的收款时间）。`收款时间` 行才认；方向固定入账；「转账给」「对方已收款」挡出账页 |
 | `wechat_transfer_out.json` | 微信转账付款详情（`remittance.*`，空树页 OCR） | 只服务未重放的历史 raw；新采集先走微信转账状态机。`转账给` 行才认；方向固定支出；`counterparty.regex` 从「转账给 XX」取昵称 |
 | `wechat_luckymoney_in.json` | 微信红包详情（`luckymoney.*`，空树页 OCR） | `已存入零钱` 才认；方向固定入账；`counterparty.regex` 从「XX的红包」取昵称；未领取 / 已发出的页不匹配 |
+| `wechat_appbrand_bill_detail.json` | 微信小程序里的微信支付交易详情（`AppBrandPluginUI`，空树页 OCR） | `ocrActivityContains` 受门控：要求「支付成功」+ 数字；大金额单独一行取实付；「商户全称」「商品」「支付方式」「支付时间」「交易单号」按标签取值；方向固定支出 |
