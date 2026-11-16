@@ -1,4 +1,7 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+
+import '../../domain/theme/theme_tokens.dart';
 
 abstract final class LedgerColors {
   static const paper = Color(0xFFF4F6F2);
@@ -13,92 +16,138 @@ abstract final class LedgerColors {
 /// 账户下拉最多显示约 6 项，超出后菜单内部滚动。
 const double accountMenuMaxHeight = 320;
 
-ThemeData buildLedgerTheme([Brightness brightness = Brightness.light]) {
+ThemeData buildLedgerTheme([
+  Brightness brightness = Brightness.light,
+  ThemeTokens? tokens,
+]) {
   final dark = brightness == Brightness.dark;
-  final colors = ColorScheme(
-    brightness: brightness,
-    primary: dark ? const Color(0xFF9BD4BD) : LedgerColors.green,
-    onPrimary: dark ? const Color(0xFF082C24) : Colors.white,
-    primaryContainer: dark ? const Color(0xFF254C41) : LedgerColors.mist,
-    onPrimaryContainer: dark ? const Color(0xFFE0F2E8) : LedgerColors.green,
-    secondary: dark ? const Color(0xFFB5CCBF) : const Color(0xFF49675D),
-    onSecondary: dark ? const Color(0xFF17231F) : Colors.white,
-    secondaryContainer: dark
-        ? const Color(0xFF34483F)
-        : const Color(0xFFDDE7E0),
-    onSecondaryContainer: dark
-        ? const Color(0xFFE3ECE6)
-        : const Color(0xFF243D33),
-    tertiary: dark ? const Color(0xFFE0B97E) : LedgerColors.amber,
-    onTertiary: dark ? const Color(0xFF36270E) : Colors.white,
-    tertiaryContainer: dark ? const Color(0xFF514124) : const Color(0xFFF4E8D1),
-    onTertiaryContainer: dark
-        ? const Color(0xFFFFE9C4)
-        : const Color(0xFF5A3D10),
-    error: dark ? const Color(0xFFFFB4A5) : LedgerColors.clay,
-    onError: dark ? const Color(0xFF46150D) : Colors.white,
-    errorContainer: dark ? const Color(0xFF612D24) : const Color(0xFFF7DED6),
-    onErrorContainer: dark ? const Color(0xFFFFDAD3) : const Color(0xFF5B2117),
-    surface: dark ? const Color(0xFF111915) : LedgerColors.paper,
-    onSurface: dark ? const Color(0xFFE2E9E4) : LedgerColors.ink,
-    surfaceDim: dark ? const Color(0xFF0C120F) : const Color(0xFFE7ECE7),
-    surfaceBright: dark ? const Color(0xFF2A3530) : Colors.white,
-    surfaceContainerLowest: dark ? const Color(0xFF0D1410) : Colors.white,
-    surfaceContainerLow: dark
-        ? const Color(0xFF18211D)
-        : const Color(0xFFEDF1EC),
-    surfaceContainer: dark ? const Color(0xFF1C2722) : const Color(0xFFE8EEE8),
-    surfaceContainerHigh: dark ? const Color(0xFF26332D) : LedgerColors.mist,
-    surfaceContainerHighest: dark
-        ? const Color(0xFF313E37)
-        : const Color(0xFFD7E1D9),
-    onSurfaceVariant: dark ? const Color(0xFFB4C2B9) : const Color(0xFF58665F),
-    outline: dark ? const Color(0xFF7E8F85) : const Color(0xFF7A8981),
-    outlineVariant: dark ? const Color(0xFF3C4B43) : const Color(0xFFCFD9D1),
-    shadow: Colors.black,
-    scrim: Colors.black,
-    inverseSurface: dark ? LedgerColors.paper : const Color(0xFF26322C),
-    onInverseSurface: dark ? LedgerColors.ink : const Color(0xFFF2F6F2),
-    inversePrimary: dark ? LedgerColors.green : const Color(0xFF9BD4BD),
-    surfaceTint: Colors.transparent,
+  final textScale = tokens?.textScale ?? 1.0;
+  final typography = _scaleTypography(
+    Typography.material2021(platform: defaultTargetPlatform),
+    textScale,
   );
-  final base = ThemeData(useMaterial3: true, brightness: brightness);
-  final text = base.textTheme
-      .apply(bodyColor: colors.onSurface, displayColor: colors.onSurface)
-      .copyWith(
-        headlineMedium: base.textTheme.headlineMedium?.copyWith(
-          fontSize: 34,
-          height: 1.12,
-          fontWeight: FontWeight.w700,
-          letterSpacing: -1,
+  final base = ThemeData(
+    useMaterial3: true,
+    brightness: brightness,
+    typography: typography,
+  );
+  final palette = dark ? tokens?.dark : tokens?.light;
+  final colors = palette == null
+      ? ColorScheme(
+          brightness: brightness,
+          primary: dark ? const Color(0xFF9BD4BD) : LedgerColors.green,
+          onPrimary: dark ? const Color(0xFF082C24) : Colors.white,
+          primaryContainer: dark ? const Color(0xFF254C41) : LedgerColors.mist,
+          onPrimaryContainer: dark
+              ? const Color(0xFFE0F2E8)
+              : LedgerColors.green,
+          secondary: dark ? const Color(0xFFB5CCBF) : const Color(0xFF49675D),
+          onSecondary: dark ? const Color(0xFF17231F) : Colors.white,
+          secondaryContainer: dark
+              ? const Color(0xFF34483F)
+              : const Color(0xFFDDE7E0),
+          onSecondaryContainer: dark
+              ? const Color(0xFFE3ECE6)
+              : const Color(0xFF243D33),
+          tertiary: dark ? const Color(0xFFE0B97E) : LedgerColors.amber,
+          onTertiary: dark ? const Color(0xFF36270E) : Colors.white,
+          tertiaryContainer: dark
+              ? const Color(0xFF514124)
+              : const Color(0xFFF4E8D1),
+          onTertiaryContainer: dark
+              ? const Color(0xFFFFE9C4)
+              : const Color(0xFF5A3D10),
+          error: dark ? const Color(0xFFFFB4A5) : LedgerColors.clay,
+          onError: dark ? const Color(0xFF46150D) : Colors.white,
+          errorContainer: dark
+              ? const Color(0xFF612D24)
+              : const Color(0xFFF7DED6),
+          onErrorContainer: dark
+              ? const Color(0xFFFFDAD3)
+              : const Color(0xFF5B2117),
+          surface: dark ? const Color(0xFF111915) : LedgerColors.paper,
+          onSurface: dark ? const Color(0xFFE2E9E4) : LedgerColors.ink,
+          surfaceDim: dark ? const Color(0xFF0C120F) : const Color(0xFFE7ECE7),
+          surfaceBright: dark ? const Color(0xFF2A3530) : Colors.white,
+          surfaceContainerLowest: dark ? const Color(0xFF0D1410) : Colors.white,
+          surfaceContainerLow: dark
+              ? const Color(0xFF18211D)
+              : const Color(0xFFEDF1EC),
+          surfaceContainer: dark
+              ? const Color(0xFF1C2722)
+              : const Color(0xFFE8EEE8),
+          surfaceContainerHigh: dark
+              ? const Color(0xFF26332D)
+              : LedgerColors.mist,
+          surfaceContainerHighest: dark
+              ? const Color(0xFF313E37)
+              : const Color(0xFFD7E1D9),
+          onSurfaceVariant: dark
+              ? const Color(0xFFB4C2B9)
+              : const Color(0xFF58665F),
+          outline: dark ? const Color(0xFF7E8F85) : const Color(0xFF7A8981),
+          outlineVariant: dark
+              ? const Color(0xFF3C4B43)
+              : const Color(0xFFCFD9D1),
+          shadow: Colors.black,
+          scrim: Colors.black,
+          inverseSurface: dark ? LedgerColors.paper : const Color(0xFF26322C),
+          onInverseSurface: dark ? LedgerColors.ink : const Color(0xFFF2F6F2),
+          inversePrimary: dark ? LedgerColors.green : const Color(0xFF9BD4BD),
+          surfaceTint: Colors.transparent,
+        )
+      : ColorScheme.fromSeed(
+          seedColor: Color(palette.seed),
+          brightness: brightness,
+        ).copyWith(
+          surface: palette.surface == null ? null : Color(palette.surface!),
+          onSurface: palette.onSurface == null
+              ? null
+              : Color(palette.onSurface!),
+          tertiary: palette.tertiary == null ? null : Color(palette.tertiary!),
+          error: palette.error == null ? null : Color(palette.error!),
+          surfaceTint: Colors.transparent,
+        );
+  final themeShape = tokens?.shape ?? const ThemeShape();
+  final text = _scaleTextTheme(
+    base.textTheme
+        .apply(bodyColor: colors.onSurface, displayColor: colors.onSurface)
+        .copyWith(
+          headlineMedium: base.textTheme.headlineMedium?.copyWith(
+            fontSize: 34,
+            height: 1.12,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -1,
+          ),
+          headlineSmall: base.textTheme.headlineSmall?.copyWith(
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.5,
+          ),
+          titleLarge: base.textTheme.titleLarge?.copyWith(
+            fontSize: 21,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.3,
+          ),
+          titleMedium: base.textTheme.titleMedium?.copyWith(
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+          ),
+          titleSmall: base.textTheme.titleSmall?.copyWith(
+            fontWeight: FontWeight.w600,
+          ),
+          bodyMedium: base.textTheme.bodyMedium?.copyWith(height: 1.45),
+          bodySmall: base.textTheme.bodySmall?.copyWith(
+            height: 1.4,
+            color: colors.onSurfaceVariant,
+          ),
+          labelLarge: base.textTheme.labelLarge?.copyWith(
+            fontWeight: FontWeight.w600,
+            letterSpacing: 0.1,
+          ),
         ),
-        headlineSmall: base.textTheme.headlineSmall?.copyWith(
-          fontWeight: FontWeight.w700,
-          letterSpacing: -0.5,
-        ),
-        titleLarge: base.textTheme.titleLarge?.copyWith(
-          fontSize: 21,
-          fontWeight: FontWeight.w700,
-          letterSpacing: -0.3,
-        ),
-        titleMedium: base.textTheme.titleMedium?.copyWith(
-          fontSize: 16,
-          fontWeight: FontWeight.w600,
-        ),
-        titleSmall: base.textTheme.titleSmall?.copyWith(
-          fontWeight: FontWeight.w600,
-        ),
-        bodyMedium: base.textTheme.bodyMedium?.copyWith(height: 1.45),
-        bodySmall: base.textTheme.bodySmall?.copyWith(
-          height: 1.4,
-          color: colors.onSurfaceVariant,
-        ),
-        labelLarge: base.textTheme.labelLarge?.copyWith(
-          fontWeight: FontWeight.w600,
-          letterSpacing: 0.1,
-        ),
-      );
-  final radius = BorderRadius.circular(12);
+    textScale,
+  );
+  final radius = BorderRadius.circular(themeShape.buttonRadius);
   final inputBorder = OutlineInputBorder(
     borderRadius: radius,
     borderSide: BorderSide.none,
@@ -107,10 +156,9 @@ ThemeData buildLedgerTheme([Brightness brightness = Brightness.light]) {
   return ThemeData(
     useMaterial3: true,
     brightness: brightness,
+    typography: typography,
     colorScheme: colors,
-    scaffoldBackgroundColor: dark
-        ? const Color(0xFF111915)
-        : LedgerColors.paper,
+    scaffoldBackgroundColor: colors.surface,
     textTheme: text,
     splashFactory: InkSparkle.splashFactory,
     appBarTheme: AppBarTheme(
@@ -125,9 +173,11 @@ ThemeData buildLedgerTheme([Brightness brightness = Brightness.light]) {
     cardTheme: CardThemeData(
       elevation: 0,
       margin: EdgeInsets.zero,
-      color: dark ? colors.surfaceContainerLow : Colors.white,
+      color: dark ? colors.surfaceContainerLow : colors.surfaceContainerLowest,
       surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(themeShape.cardRadius),
+      ),
       clipBehavior: Clip.antiAlias,
     ),
     dividerTheme: DividerThemeData(color: colors.outlineVariant, thickness: 1),
@@ -209,20 +259,22 @@ ThemeData buildLedgerTheme([Brightness brightness = Brightness.light]) {
     dialogTheme: DialogThemeData(
       backgroundColor: dark ? colors.surfaceContainerLow : Colors.white,
       surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(themeShape.dialogRadius),
+      ),
       titleTextStyle: text.titleLarge,
       contentTextStyle: text.bodyMedium,
       actionsPadding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
     ),
     bottomSheetTheme: BottomSheetThemeData(
-      backgroundColor: dark ? colors.surfaceContainerLow : LedgerColors.paper,
+      backgroundColor: dark ? colors.surfaceContainerLow : colors.surface,
       surfaceTintColor: Colors.transparent,
-      modalBackgroundColor: dark
-          ? colors.surfaceContainerLow
-          : LedgerColors.paper,
+      modalBackgroundColor: dark ? colors.surfaceContainerLow : colors.surface,
       showDragHandle: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(themeShape.sheetRadius),
+        ),
       ),
     ),
     snackBarTheme: SnackBarThemeData(
@@ -251,6 +303,41 @@ ThemeData buildLedgerTheme([Brightness brightness = Brightness.light]) {
       }),
     ),
     fontFamilyFallback: const ['sans-serif'],
+  );
+}
+
+Typography _scaleTypography(Typography typography, double factor) {
+  if (factor == 1) return typography;
+  return typography.copyWith(
+    englishLike: _scaleTextTheme(typography.englishLike, factor),
+    dense: _scaleTextTheme(typography.dense, factor),
+    tall: _scaleTextTheme(typography.tall, factor),
+  );
+}
+
+TextTheme _scaleTextTheme(TextTheme text, double factor) {
+  if (factor == 1) return text;
+  TextStyle? scaled(TextStyle? style) {
+    if (style == null || style.fontSize == null) return style;
+    return style.copyWith(fontSize: style.fontSize! * factor);
+  }
+
+  return text.copyWith(
+    displayLarge: scaled(text.displayLarge),
+    displayMedium: scaled(text.displayMedium),
+    displaySmall: scaled(text.displaySmall),
+    headlineLarge: scaled(text.headlineLarge),
+    headlineMedium: scaled(text.headlineMedium),
+    headlineSmall: scaled(text.headlineSmall),
+    titleLarge: scaled(text.titleLarge),
+    titleMedium: scaled(text.titleMedium),
+    titleSmall: scaled(text.titleSmall),
+    bodyLarge: scaled(text.bodyLarge),
+    bodyMedium: scaled(text.bodyMedium),
+    bodySmall: scaled(text.bodySmall),
+    labelLarge: scaled(text.labelLarge),
+    labelMedium: scaled(text.labelMedium),
+    labelSmall: scaled(text.labelSmall),
   );
 }
 

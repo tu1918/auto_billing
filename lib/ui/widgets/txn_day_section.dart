@@ -446,14 +446,17 @@ class _TransferGroupTile extends StatelessWidget {
 
     return Container(
       margin: const EdgeInsets.fromLTRB(16, 0, 8, 2),
-      decoration: const BoxDecoration(
-        border: Border(left: BorderSide(color: LedgerColors.jade, width: 1.5)),
+      decoration: BoxDecoration(
+        border: Border(
+          left: BorderSide(
+            color: colors.primary.withValues(alpha: 0.45),
+            width: 1.5,
+          ),
+        ),
       ),
       child: ListTile(
         key: ObjectKey(group.id),
-        tileColor: highlighted
-            ? colors.primary.withValues(alpha: 0.09)
-            : null,
+        tileColor: highlighted ? colors.primary.withValues(alpha: 0.09) : null,
         onTap: onTxnTap == null ? null : () => onTxnTap!(anchor),
         dense: true,
         visualDensity: VisualDensity.compact,
@@ -759,14 +762,17 @@ class _TxnTile extends StatelessWidget {
     return Container(
       key: highlighted ? ValueKey('txn-reveal-${txn.id}') : null,
       margin: const EdgeInsets.fromLTRB(16, 0, 8, 2),
-      decoration: const BoxDecoration(
-        border: Border(left: BorderSide(color: LedgerColors.jade, width: 1.5)),
+      decoration: BoxDecoration(
+        border: Border(
+          left: BorderSide(
+            color: colors.primary.withValues(alpha: 0.45),
+            width: 1.5,
+          ),
+        ),
       ),
       child: ListTile(
         onTap: onTxnTap == null ? null : () => onTxnTap!(txn),
-        tileColor: highlighted
-            ? colors.primary.withValues(alpha: 0.09)
-            : null,
+        tileColor: highlighted ? colors.primary.withValues(alpha: 0.09) : null,
         dense: true,
         visualDensity: VisualDensity.compact,
         minVerticalPadding: 6,

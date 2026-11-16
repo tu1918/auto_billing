@@ -22,7 +22,6 @@ import '../../ports/device_bridge.dart';
 import '../../ports/txn_notifier.dart';
 import '../../ports/ui_prefs.dart';
 import '../ledger_reveal.dart';
-import '../theme/ledger_theme.dart';
 import '../widgets/accounts_view.dart';
 import '../widgets/add_txn_dialog.dart';
 import '../widgets/ledger_money_text.dart';
@@ -898,11 +897,12 @@ class _AssetsCard extends StatelessWidget {
     final expense = monthTxns
         .where((txn) => txn.countsAsExpense)
         .fold(0, (sum, txn) => sum + txn.amountCents);
-    final muted = Colors.white.withValues(alpha: 0.72);
+    final colors = theme.colorScheme;
+    final muted = colors.onPrimary.withValues(alpha: 0.72);
     return Container(
       padding: const EdgeInsets.fromLTRB(24, 20, 16, 20),
       decoration: BoxDecoration(
-        color: LedgerColors.green,
+        color: colors.primary,
         borderRadius: BorderRadius.circular(24),
       ),
       child: Column(
@@ -933,12 +933,12 @@ class _AssetsCard extends StatelessWidget {
             view.assetsCents,
             obscured: obscured,
             size: 38,
-            color: Colors.white,
+            color: colors.onPrimary,
           ),
           const SizedBox(height: 8),
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 18),
-            child: Divider(color: Colors.white.withValues(alpha: 0.18)),
+            child: Divider(color: colors.onPrimary.withValues(alpha: 0.18)),
           ),
           Row(
             children: [
@@ -952,7 +952,7 @@ class _AssetsCard extends StatelessWidget {
               Container(
                 width: 1,
                 height: 42,
-                color: Colors.white.withValues(alpha: 0.18),
+                color: colors.onPrimary.withValues(alpha: 0.18),
               ),
               const SizedBox(width: 20),
               Expanded(
@@ -984,13 +984,14 @@ class _MonthAmount extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           label,
           style: theme.textTheme.labelMedium?.copyWith(
-            color: Colors.white.withValues(alpha: 0.68),
+            color: colors.onPrimary.withValues(alpha: 0.68),
           ),
         ),
         const SizedBox(height: 5),
@@ -998,7 +999,7 @@ class _MonthAmount extends StatelessWidget {
           cents,
           obscured: obscured,
           size: 18,
-          color: Colors.white,
+          color: colors.onPrimary,
           weight: FontWeight.w600,
         ),
       ],
