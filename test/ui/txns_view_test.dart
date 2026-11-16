@@ -6,6 +6,7 @@ import 'package:flowledger/domain/fold.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
+import 'package:flowledger/ui/ledger_reveal.dart';
 import 'package:flowledger/ui/widgets/source_badge.dart';
 import 'package:flowledger/ui/widgets/txn_day_section.dart';
 import 'package:flowledger/ui/widgets/txns_view.dart';
@@ -311,6 +312,37 @@ LedgerView pathCandidateView() => derive(
   ]),
 );
 
+/// 18 个月里每月一笔，用来验证「滚到目标日」确实发生了滚动。
+LedgerView revealView() {
+  final drafts = <TxnDraft>[];
+  for (var i = 0; i < 18; i++) {
+    final month = DateTime(2025, 6 + i);
+    drafts.add(
+      draft(
+        at: DateTime(month.year, month.month, 15, 10),
+        amount: 1000 + i,
+        direction: Direction.outflow,
+        account: '零钱',
+        row: i + 1,
+        counterparty: '商户${i + 1}',
+      ),
+    );
+  }
+  return derive(
+    fold([
+      Parsed(
+        id: 'p1',
+        deviceId: 'dev',
+        recordedAt: now,
+        rawId: 'r1',
+        parserVersion: 1,
+        drafts: drafts,
+        issues: const [],
+      ),
+    ]),
+  );
+}
+
 Future<void> pumpTxns(
   WidgetTester tester,
   LedgerView view, {
@@ -321,6 +353,8 @@ Future<void> pumpTxns(
   void Function(List<List<String>> candidatePaths)? onPathTap,
   VoidCallback? onAddTxn,
   VoidCallback? onImport,
+  LedgerReveal? reveal,
+  VoidCallback? onRevealDismiss,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
@@ -335,6 +369,8 @@ Future<void> pumpTxns(
           onPathTap: onPathTap,
           onAddTxn: onAddTxn,
           onImport: onImport,
+          reveal: reveal,
+          onRevealDismiss: onRevealDismiss,
         ),
       ),
     ),
@@ -925,5 +961,49 @@ void main() {
 
     expect(find.text('未读'), findsOneWidget);
     expect(find.textContaining('1 笔未读'), findsOneWidget);
+  });
+
+  testWidgets('去对账清掉筛选、滚到目标日并临时高亮', (tester) async {
+    final view = revealView();
+    final target = view.txns.reduce(
+      (a, b) => a.occurredAt.isBefore(b.occurredAt) ? a : b,
+    );
+    expect(target.occurredAt, DateTime(2025, 6, 15, 10));
+    var dismissed = false;
+
+    await pumpTxns(tester, view, onRevealDismiss: () => dismissed = true);
+    await tester.tap(find.text('本月'));
+    await tester.pumpAndSettle();
+    final dayHeader = find.byKey(const ValueKey('txn-day-header-2025-6-15'));
+    expect(dayHeader, findsNothing);
+
+    await pumpTxns(
+      tester,
+      view,
+      reveal: LedgerReveal(txnIds: {target.id}),
+      onRevealDismiss: () => dismissed = true,
+    );
+    await tester.pumpAndSettle();
+
+    // 时间筛选被清掉（否则目标日不会出现），目标日进入视口。
+    expect(dayHeader, findsOneWidget);
+    final dy = tester.getTopLeft(dayHeader).dy;
+    expect(dy, greaterThanOrEqualTo(0));
+    expect(dy, lessThan(600));
+
+    // 目标行加了一层高亮底色。
+    final highlighted = find.byKey(ValueKey('txn-reveal-${target.id}'));
+    expect(highlighted, findsOneWidget);
+    final tile = tester.widget<ListTile>(
+      find.descendant(of: highlighted, matching: find.byType(ListTile)),
+    );
+    expect(tile.tileColor, isNotNull);
+
+    // 自上而下的定位不算用户操作，不应提前清掉高亮。
+    expect(dismissed, isFalse);
+
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -200));
+    await tester.pumpAndSettle();
+    expect(dismissed, isTrue);
   });
 }

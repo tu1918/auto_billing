@@ -1,6 +1,6 @@
 import 'package:crypto/crypto.dart';
 
-import '../../domain/derive.dart' show canonicalAccountHint;
+import '../../domain/derive.dart' show canonicalAccountHint, sourceOf, txnIdOf;
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/op.dart';
@@ -16,6 +16,17 @@ export '../diagnostics/diagnostic_bundle.dart' show DiagnosticBundle;
 /// 坏行超过阈值就整批不写：宁可少一份账，也不能让一份错账污染账本。
 const _dailyBadRatioLimit = 0.2;
 const _firstRunBadRowLimit = 20;
+
+/// 账本里已存在的那条流水：用于说明这次跳过了哪一行、保留的是哪一笔。
+typedef _KeptRef = ({String txnId, Set<TxnSource> sources, String title});
+
+/// 标记资金转移后生成的对侧镜像腿，按弱键兜底去重时需要带上 id 与来源。
+typedef _TransferLeg = ({
+  DateTime at,
+  String txnId,
+  Set<TxnSource> sources,
+  String title,
+});
 
 final class ImportBillUseCase {
   ImportBillUseCase({
@@ -40,6 +51,7 @@ final class ImportBillUseCase {
   }) async {
     final digest = sha256.convert(bytes).toString();
     final batchId = 'batch:${source.name}:$digest';
+    final rawId = 'raw:$digest';
 
     String text;
     try {
@@ -152,16 +164,29 @@ final class ImportBillUseCase {
         ? txn.accountId.substring('acct:'.length)
         : txn.accountId;
 
-    final knownExternalIds = <String>{
-      for (final parsedRaw in _session.evidence.parsedByRaw.values)
-        for (final draft in parsedRaw.drafts)
-          if (draft.externalId != null) dedupeKey(draft),
-      for (final txn in _session.view.txns)
-        if (txn.id.startsWith('transferMark:') &&
-            txn.externalId != null &&
-            txn.externalId!.isNotEmpty)
-          '${txn.externalId}\u0000${canonicalAccountHint(txnAccountHint(txn))}',
-    };
+    /// 账本里已存在的那条流水：用于说明这次跳过了哪一行、保留的是哪一笔。
+    final knownByKey = <String, _KeptRef>{};
+    for (final parsedRaw in _session.evidence.parsedByRaw.entries) {
+      final raw = _session.evidence.raws[parsedRaw.key];
+      final sources = {raw == null ? TxnSource.csv : sourceOf(raw.source)};
+      for (final draft in parsedRaw.value.drafts) {
+        if (draft.externalId == null) continue;
+        knownByKey[dedupeKey(draft)] = (
+          txnId: txnIdOf(parsedRaw.key, draft.rowIndex),
+          sources: sources,
+          title: _titleOf(draft.counterparty, draft.description),
+        );
+      }
+    }
+    for (final txn in _session.view.txns) {
+      if (!txn.id.startsWith('transferMark:') ||
+          txn.externalId == null ||
+          txn.externalId!.isEmpty) {
+        continue;
+      }
+      knownByKey['${txn.externalId}\u0000${canonicalAccountHint(txnAccountHint(txn))}'] =
+          (txnId: txn.id, sources: txn.sources, title: txn.displayTitle);
+    }
 
     /// 对侧账单可能用另一个交易号记录同一笔转账，单号对不上时按
     /// 账户、金额、方向与时间窗兜底。只针对标记资金转移生成的镜像腿，
@@ -169,51 +194,68 @@ final class ImportBillUseCase {
     String weakKey(String hint, int amountCents, Direction direction) =>
         '${canonicalAccountHint(hint)}\u0000$amountCents\u0000${direction.name}';
 
-    final generatedTransferLegs = <String, List<DateTime>>{};
+    final generatedTransferLegs = <String, List<_TransferLeg>>{};
     for (final txn in _session.view.txns) {
       if (!txn.id.startsWith('transferMark:') ||
           txn.flow != FlowKind.transfer) {
         continue;
       }
+      final leg = (
+        at: txn.occurredAt,
+        txnId: txn.id,
+        sources: txn.sources,
+        title: txn.displayTitle,
+      );
       generatedTransferLegs
           .putIfAbsent(
             weakKey(txnAccountHint(txn), txn.amountCents, txn.direction),
             () => [],
           )
-          .add(txn.occurredAt);
+          .add(leg);
     }
 
-    bool alreadyKnown(TxnDraft draft) {
-      if (draft.externalId != null &&
-          knownExternalIds.contains(dedupeKey(draft))) {
-        return true;
+    _KeptRef? keptOf(TxnDraft draft) {
+      if (draft.externalId != null) {
+        final ref = knownByKey[dedupeKey(draft)];
+        if (ref != null) return ref;
       }
-      final times =
+      final legs =
           generatedTransferLegs[weakKey(
             draft.accountHint,
             draft.amountCents,
             draft.direction,
           )];
-      if (times == null) return false;
-      return times.any(
-        (time) =>
-            time.difference(draft.occurredAt).abs() <=
-            _session.config.mergeWindow,
-      );
+      if (legs == null) return null;
+      for (final leg in legs) {
+        if (leg.at.difference(draft.occurredAt).abs() <=
+            _session.config.mergeWindow) {
+          return (txnId: leg.txnId, sources: leg.sources, title: leg.title);
+        }
+      }
+      return null;
     }
 
-    final fresh = <TxnDraft>[];
-    final mergedDrafts = <TxnDraft>[];
+    final freshRows = <ImportReportRow>[];
+    final mergedRows = <ImportReportRow>[];
     for (final draft in parsed.drafts) {
-      if (alreadyKnown(draft)) {
-        mergedDrafts.add(draft);
+      final kept = keptOf(draft);
+      if (kept == null) {
+        freshRows.add(
+          ImportReportRow(draft: draft, txnId: txnIdOf(rawId, draft.rowIndex)),
+        );
       } else {
-        fresh.add(draft);
+        mergedRows.add(
+          ImportReportRow(
+            draft: draft,
+            txnId: kept.txnId,
+            keptSources: kept.sources,
+            keptTitle: kept.title,
+          ),
+        );
       }
     }
-    final mergedCount = mergedDrafts.length;
-
-    final rawId = 'raw:$digest';
+    final fresh = [for (final row in freshRows) row.draft];
+    final mergedCount = mergedRows.length;
 
     await _session.run((tx) async {
       if (fresh.isNotEmpty) {
@@ -279,8 +321,8 @@ final class ImportBillUseCase {
       rejected: false,
       rejectionReason: null,
       formatUnverified: !parsed.verified,
-      freshDrafts: fresh,
-      mergedDrafts: mergedDrafts,
+      freshRows: freshRows,
+      mergedRows: mergedRows,
       diagnostics: _bundle(
         text: text,
         source: source,
@@ -372,4 +414,11 @@ final class ImportBillUseCase {
       diagnostics: diagnostics,
     );
   }
+}
+
+/// 账本列表里的标题口径：对方优先，没有对方时退回说明。
+String _titleOf(String counterparty, String description) {
+  final party = counterparty.trim();
+  if (party.isNotEmpty) return party;
+  return description.trim();
 }

@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flowledger/application/usecases/bill_archive.dart';
 import 'package:flowledger/domain/model/bill_archive.dart';
 import 'package:flowledger/domain/model/draft.dart';
+import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/parser/registry.dart';
 import 'package:flowledger/infra/store/file_bill_archive_store.dart';
 
@@ -110,6 +111,7 @@ void main() {
             direction: Direction.outflow,
             counterparty: '瑞幸咖啡',
             description: '拿铁',
+            txnId: 'txn:raw:a:1',
           ),
         ],
         mergedItems: [
@@ -119,6 +121,9 @@ void main() {
             direction: Direction.inflow,
             counterparty: '地铁',
             description: '',
+            txnId: 'txn:raw:a:2',
+            keptSources: const {TxnSource.page},
+            keptTitle: '地铁出行',
           ),
         ],
       ),
@@ -132,8 +137,12 @@ void main() {
     final loaded = reopened.entries.firstWhere((item) => item.id == 'a');
     expect(loaded.newItems.single.title, '瑞幸咖啡');
     expect(loaded.newItems.single.amountCents, 1200);
+    expect(loaded.newItems.single.txnId, 'txn:raw:a:1');
     expect(loaded.mergedItems.single.amountCents, 300);
     expect(loaded.mergedItems.single.direction, Direction.inflow);
+    expect(loaded.mergedItems.single.txnId, 'txn:raw:a:2');
+    expect(loaded.mergedItems.single.keptSources, {TxnSource.page});
+    expect(loaded.mergedItems.single.keptTitle, '地铁出行');
 
     final old = reopened.entries.firstWhere((item) => item.id == 'b');
     expect(old.newTxns, 3);

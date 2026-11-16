@@ -1,6 +1,5 @@
 import '../../core/mail_account.dart';
 import '../../domain/model/bill_archive.dart';
-import '../../domain/model/draft.dart';
 import '../../domain/parser/csv_result.dart';
 import '../../domain/parser/registry.dart' as parser;
 import '../../domain/rules/mail_bill.dart';
@@ -8,6 +7,7 @@ import '../../ports/bill_inbox.dart';
 import '../../ports/bill_unpacker.dart';
 import '../../ports/mailbox.dart';
 import '../session/ledger_session.dart';
+import '../views/import_report.dart';
 import 'bill_archive.dart';
 import 'bill_passwords.dart';
 import 'import_bill.dart';
@@ -322,8 +322,8 @@ final class ImportFromMailboxUseCase {
         newTxns += report.newTxns;
         merged += report.merged;
         issues += report.issues;
-        newItems.addAll(report.freshDrafts.map(_archiveTxnOf));
-        mergedItems.addAll(report.mergedDrafts.map(_archiveTxnOf));
+        newItems.addAll(report.freshRows.map(_archiveTxnOf));
+        mergedItems.addAll(report.mergedRows.map(_archiveTxnOf));
         if (report.rejected) {
           failure ??= '整批被拒：${report.rejectionReason ?? '超过坏行阈值'}';
         }
@@ -581,10 +581,16 @@ final class ImportFromMailboxUseCase {
   }
 }
 
-BillArchiveTxn _archiveTxnOf(TxnDraft draft) => BillArchiveTxn(
-  occurredAt: draft.occurredAt,
-  amountCents: draft.amountCents,
-  direction: draft.direction,
-  counterparty: draft.counterparty,
-  description: draft.description,
-);
+BillArchiveTxn _archiveTxnOf(ImportReportRow row) {
+  final draft = row.draft;
+  return BillArchiveTxn(
+    occurredAt: draft.occurredAt,
+    amountCents: draft.amountCents,
+    direction: draft.direction,
+    counterparty: draft.counterparty,
+    description: draft.description,
+    txnId: row.txnId,
+    keptSources: row.keptSources,
+    keptTitle: row.keptTitle,
+  );
+}

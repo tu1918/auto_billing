@@ -5,6 +5,8 @@ import '../../application/usecases/bill_archive.dart';
 import '../../core/money.dart';
 import '../../domain/model/bill_archive.dart';
 import '../../domain/model/draft.dart';
+import '../ledger_reveal.dart';
+import '../widgets/source_badge.dart';
 
 /// 导入历史：解析成功的账单带着当时的解压码与流水明细留档。
 /// 删除 / 清空只动归档记录，原始附件与已导入流水不受影响。
@@ -102,6 +104,12 @@ class _BillArchivePageState extends State<BillArchivePage> {
         .showSnackBar(SnackBar(content: Text(message)));
   }
 
+  /// 把本批流水带回首页：关闭导入链路，让流水页定位到那一天并高亮。
+  void _reveal(Set<String> txnIds) {
+    if (txnIds.isEmpty) return;
+    Navigator.of(context).pop(LedgerReveal(txnIds: txnIds));
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -160,6 +168,7 @@ class _BillArchivePageState extends State<BillArchivePage> {
                               ? null
                               : () => _copyPassword(entry),
                           onDelete: () => _delete(entry),
+                          onReveal: _reveal,
                         ),
                     ],
                   ),
@@ -182,6 +191,7 @@ class _ArchiveTile extends StatelessWidget {
     required this.onToggle,
     required this.onCopy,
     required this.onDelete,
+    required this.onReveal,
   });
 
   final BillArchiveEntry entry;
@@ -189,6 +199,7 @@ class _ArchiveTile extends StatelessWidget {
   final VoidCallback onToggle;
   final VoidCallback? onCopy;
   final VoidCallback onDelete;
+  final void Function(Set<String> txnIds) onReveal;
 
   @override
   Widget build(BuildContext context) {
@@ -240,21 +251,23 @@ class _ArchiveTile extends StatelessWidget {
             ],
           ),
         ),
-        if (expanded) _ArchiveDetail(entry: entry),
+        if (expanded) _ArchiveDetail(entry: entry, onReveal: onReveal),
       ],
     );
   }
 }
 
 class _ArchiveDetail extends StatelessWidget {
-  const _ArchiveDetail({required this.entry});
+  const _ArchiveDetail({required this.entry, required this.onReveal});
 
   final BillArchiveEntry entry;
+  final void Function(Set<String> txnIds) onReveal;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final hasAnything = entry.newTxns > 0 || entry.merged > 0;
+    final newIds = {for (final txn in entry.newItems) ?txn.txnId};
     return Padding(
       padding: const EdgeInsets.fromLTRB(56, 0, 16, 12),
       child: Column(
@@ -263,14 +276,33 @@ class _ArchiveDetail extends StatelessWidget {
           if (!hasAnything)
             Text('这次没有新增或合并流水。', style: theme.textTheme.bodySmall)
           else ...[
+            if (newIds.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: TextButton.icon(
+                  onPressed: () => onReveal(newIds),
+                  icon: const Icon(Icons.pin_drop_outlined, size: 18),
+                  label: Text('去流水页对账 ${newIds.length} 笔'),
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                ),
+              ),
             _SectionLabel('新增 ${entry.newTxns} 笔'),
             if (entry.newItems.isEmpty)
               Text('这条旧记录只保留了笔数，没有明细。', style: theme.textTheme.bodySmall)
             else
-              for (final txn in entry.newItems) _ArchiveTxnRow(txn: txn),
+              for (final txn in entry.newItems)
+                _ArchiveTxnRow(
+                  txn: txn,
+                  onLocate: txn.txnId == null
+                      ? null
+                      : () => onReveal({txn.txnId!}),
+                ),
             if (entry.merged > 0) ...[
               const SizedBox(height: 8),
-              _MergedSection(entry: entry),
+              _MergedSection(entry: entry, onReveal: onReveal),
             ],
           ],
         ],
@@ -301,9 +333,10 @@ class _SectionLabel extends StatelessWidget {
 
 /// 合并的流水默认收起：多数时候用户只关心这次新增了什么。
 class _MergedSection extends StatefulWidget {
-  const _MergedSection({required this.entry});
+  const _MergedSection({required this.entry, required this.onReveal});
 
   final BillArchiveEntry entry;
+  final void Function(Set<String> txnIds) onReveal;
 
   @override
   State<_MergedSection> createState() => _MergedSectionState();
@@ -345,16 +378,29 @@ class _MergedSectionState extends State<_MergedSection> {
           if (entry.mergedItems.isEmpty)
             Text('这条旧记录只保留了笔数，没有明细。', style: theme.textTheme.bodySmall)
           else
-            for (final txn in entry.mergedItems) _ArchiveTxnRow(txn: txn),
+            for (final txn in entry.mergedItems)
+              _ArchiveTxnRow(
+                txn: txn,
+                merged: true,
+                onLocate: txn.txnId == null
+                    ? null
+                    : () => widget.onReveal({txn.txnId!}),
+              ),
       ],
     );
   }
 }
 
 class _ArchiveTxnRow extends StatelessWidget {
-  const _ArchiveTxnRow({required this.txn});
+  const _ArchiveTxnRow({required this.txn, this.merged = false, this.onLocate});
 
   final BillArchiveTxn txn;
+
+  /// 这一行是这次没有新建、账本里已有的一笔。
+  final bool merged;
+
+  /// 账本里还能找到这条流水时，带到流水页定位。
+  final VoidCallback? onLocate;
 
   @override
   Widget build(BuildContext context) {
@@ -367,6 +413,7 @@ class _ArchiveTxnRow extends StatelessWidget {
       if (description.isNotEmpty && description != title) description,
     ].join(' · ');
     final inflow = txn.direction == Direction.inflow;
+    final kept = merged && txn.txnId != null ? _keptLabel(txn) : null;
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
@@ -388,6 +435,16 @@ class _ArchiveTxnRow extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodySmall?.copyWith(fontSize: 11.5),
                 ),
+                if (kept != null)
+                  Text(
+                    '已存在：$kept',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontSize: 11.5,
+                      color: colors.primary,
+                    ),
+                  ),
               ],
             ),
           ),
@@ -398,10 +455,28 @@ class _ArchiveTxnRow extends StatelessWidget {
               color: inflow ? colors.primary : null,
             ),
           ),
+          if (onLocate != null)
+            IconButton(
+              onPressed: onLocate,
+              tooltip: '在流水页定位',
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+              icon: const Icon(Icons.my_location, size: 17),
+            ),
         ],
       ),
     );
   }
+}
+
+/// 合并行说明保留的是哪一笔、它来自哪里。
+String _keptLabel(BillArchiveTxn txn) {
+  final title = txn.keptTitle.trim();
+  final sources = fullSourcesLabel(txn.keptSources);
+  if (title.isEmpty && sources.isEmpty) return '账本里已有的那条';
+  if (title.isEmpty) return sources;
+  return sources.isEmpty ? title : '$title（$sources）';
 }
 
 String _formatTime(DateTime at) {

@@ -1,5 +1,6 @@
 import '../parser/registry.dart';
 import 'draft.dart';
+import 'ledger_view.dart';
 
 /// 导入时留下的流水快照：导入历史要能说清新增 / 合并了哪几笔，
 /// 不能依赖这些流水之后是否被改过或删掉。
@@ -10,6 +11,9 @@ final class BillArchiveTxn {
     required this.direction,
     required this.counterparty,
     required this.description,
+    this.txnId,
+    this.keptSources = const {},
+    this.keptTitle = '',
   });
 
   final DateTime occurredAt;
@@ -17,6 +21,16 @@ final class BillArchiveTxn {
   final Direction direction;
   final String counterparty;
   final String description;
+
+  /// 新增行：账本里对应的流水 id；合并行：账本里保留的那条流水 id。
+  /// 旧记录没有这个字段，只能看明细，不能回跳到流水页。
+  final String? txnId;
+
+  /// 合并行：保留那条的来源；新增行与旧记录为空。
+  final Set<TxnSource> keptSources;
+
+  /// 合并行：保留那条的标题；新增行与旧记录为空。
+  final String keptTitle;
 
   /// 列表里优先显示对方；没有对方信息时退回说明，避免出现空标题。
   String get title {
@@ -32,6 +46,10 @@ final class BillArchiveTxn {
     'direction': direction.name,
     'counterparty': counterparty,
     'description': description,
+    if (txnId != null) 'txnId': txnId,
+    if (keptSources.isNotEmpty)
+      'keptSources': [for (final source in keptSources) source.name],
+    if (keptTitle.isNotEmpty) 'keptTitle': keptTitle,
   };
 
   static BillArchiveTxn? tryFromJson(Object? json) {
@@ -44,12 +62,22 @@ final class BillArchiveTxn {
         ? Direction.values.asNameMap()[rawDirection]
         : null;
     if (at == null || cents is! num || direction == null) return null;
+    final txnId = json['txnId'];
+    final rawKeptSources = json['keptSources'];
     return BillArchiveTxn(
       occurredAt: at,
       amountCents: cents.toInt(),
       direction: direction,
       counterparty: json['counterparty'] as String? ?? '',
       description: json['description'] as String? ?? '',
+      txnId: txnId is String && txnId.isNotEmpty ? txnId : null,
+      keptSources: rawKeptSources is List
+          ? {
+              for (final name in rawKeptSources)
+                if (name is String) ?TxnSource.values.asNameMap()[name],
+            }
+          : const {},
+      keptTitle: json['keptTitle'] as String? ?? '',
     );
   }
 }

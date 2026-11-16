@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
+import '../ledger_reveal.dart';
 import 'txn_day_section.dart';
 import 'txn_month_section.dart';
 
@@ -23,6 +26,8 @@ final class TxnsView extends StatefulWidget {
     this.onPathTap,
     this.onAddTxn,
     this.onImport,
+    this.reveal,
+    this.onRevealDismiss,
   });
 
   final LedgerView view;
@@ -54,6 +59,12 @@ final class TxnsView extends StatefulWidget {
   final VoidCallback? onAddTxn;
   final VoidCallback? onImport;
 
+  /// 导入历史「去对账」：定位到这批流水所在的最新一天并临时高亮。
+  final LedgerReveal? reveal;
+
+  /// 高亮结束（超时、手动滚动或筛选）时通知调用方清掉请求。
+  final VoidCallback? onRevealDismiss;
+
   @override
   State<TxnsView> createState() => _TxnsViewState();
 }
@@ -64,12 +75,162 @@ class _TxnsViewState extends State<TxnsView> {
   TxnPlatform? _platform;
   bool _filtersExpanded = false;
   final Set<DateTime> _collapsedMonths = {};
+  final ScrollController _scroll = ScrollController();
+
+  /// 去对账的目标日与高亮 id；目标日挂在 GlobalKey 上，方便滚到那里。
+  DateTime? _revealDay;
+  GlobalKey? _revealDayKey;
+  Set<String> _highlightIds = const {};
+  bool _revealScrolling = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final reveal = widget.reveal;
+    if (reveal != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _applyReveal(reveal));
+    }
+  }
+
+  @override
+  void didUpdateWidget(TxnsView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (identical(widget.reveal, oldWidget.reveal)) return;
+    final reveal = widget.reveal;
+    if (reveal == null) {
+      _revealDay = null;
+      _revealDayKey = null;
+      _highlightIds = const {};
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _applyReveal(reveal));
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
 
   void _toggleMonth(DateTime month) {
+    _dismissReveal();
     setState(() {
       if (!_collapsedMonths.remove(month)) _collapsedMonths.add(month);
     });
   }
+
+  /// 清掉筛选状态，落到这批流水最新的一天，并安排滚动。
+  void _applyReveal(LedgerReveal request) {
+    if (!mounted) return;
+    final byId = {for (final txn in widget.view.txns) txn.id: txn};
+    final found = [for (final id in request.txnIds) ?byId[id]];
+    if (found.isEmpty) {
+      widget.onRevealDismiss?.call();
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(content: Text('这批流水已不在账本里')),
+      );
+      return;
+    }
+    final days = found.map((txn) {
+      final at = txn.occurredAt;
+      return DateTime(at.year, at.month, at.day);
+    });
+    final day = days.reduce((a, b) => a.isAfter(b) ? a : b);
+    setState(() {
+      // 会挡住这批流水的筛选全部清掉。
+      _preset = TxnRangePreset.all;
+      _custom = null;
+      _platform = null;
+      _collapsedMonths.remove(DateTime(day.year, day.month));
+      _highlightIds = {for (final txn in found) txn.id};
+      _revealDay = day;
+      _revealDayKey = GlobalKey();
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_scrollToReveal());
+    });
+  }
+
+  /// 目标日在当前视口里的内容偏移；日期还没量出尺寸时返回 null。
+  double? _revealTargetOffset(GlobalKey key) {
+    if (!_scroll.hasClients) return null;
+    final position = _scroll.position;
+    if (!position.hasContentDimensions) return null;
+    final targetContext = key.currentContext;
+    if (targetContext == null || !targetContext.mounted) return null;
+    final targetBox = targetContext.findRenderObject();
+    final originBox = context.findRenderObject();
+    if (targetBox is! RenderBox ||
+        !targetBox.attached ||
+        !targetBox.hasSize ||
+        originBox is! RenderBox ||
+        !originBox.attached) {
+      return null;
+    }
+    final offsetInViewport = targetBox
+        .localToGlobal(Offset.zero, ancestor: originBox)
+        .dy;
+    // 月份标题是 pinned 的，把日期头留在标题下面。
+    return (position.pixels +
+            offsetInViewport -
+            txnMonthHeaderExtent(targetContext))
+        .clamp(position.minScrollExtent, position.maxScrollExtent);
+  }
+
+  /// 定位期间整份列表是非懒构建，目标日的尺寸与位置都是准的；
+  /// 日期还没量出尺寸时先翻一屏，不依赖视口对未布局月份的高度估算。
+  Future<void> _scrollToReveal({int retry = 0}) async {
+    final key = _revealDayKey;
+    if (key == null || !mounted) return;
+    if (!_scroll.hasClients) {
+      // 从别的页签切回来时，滚动视图可能还没挂上；等下一帧再试。
+      if (retry < 20) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          unawaited(_scrollToReveal(retry: retry + 1));
+        });
+      }
+      return;
+    }
+    _revealScrolling = true;
+    try {
+      for (var attempt = 0; attempt < 20; attempt++) {
+        if (!mounted || !_scroll.hasClients) return;
+        final next = _revealTargetOffset(key);
+        if (next != null) {
+          if ((next - _scroll.offset).abs() < 1) return;
+          await _scroll.animateTo(
+            next,
+            duration: const Duration(milliseconds: 260),
+            curve: Curves.easeOut,
+          );
+          return;
+        }
+
+        final position = _scroll.position;
+        if (!position.hasContentDimensions) return;
+        final step = (position.pixels + position.viewportDimension * 0.85)
+            .clamp(position.minScrollExtent, position.maxScrollExtent);
+        if ((step - position.pixels).abs() < 1) return;
+        _scroll.jumpTo(step);
+        await WidgetsBinding.instance.endOfFrame;
+      }
+    } finally {
+      _revealScrolling = false;
+    }
+  }
+
+  void _dismissReveal() {
+    if (_highlightIds.isEmpty) return;
+    widget.onRevealDismiss?.call();
+  }
+
+  bool _onUserScroll(UserScrollNotification notification) {
+    if (!_revealScrolling) _dismissReveal();
+    return false;
+  }
+
+  static bool _sameDay(DateTime a, DateTime b) =>
+      a.year == b.year && a.month == b.month && a.day == b.day;
 
   int get _activeFilterCount =>
       (_preset == TxnRangePreset.all ? 0 : 1) + (_platform == null ? 0 : 1);
@@ -102,6 +263,7 @@ class _TxnsViewState extends State<TxnsView> {
 
   Future<void> _selectPreset(TxnRangePreset preset) async {
     if (preset != TxnRangePreset.custom) {
+      _dismissReveal();
       setState(() => _preset = preset);
       return;
     }
@@ -124,6 +286,7 @@ class _TxnsViewState extends State<TxnsView> {
     );
     if (picked == null || !mounted) return;
 
+    _dismissReveal();
     setState(() {
       _custom = DateTimeRange(
         start: DateTime(
@@ -243,83 +406,107 @@ class _TxnsViewState extends State<TxnsView> {
           ).length,
     );
 
-    return CustomScrollView(
-      slivers: [
-        if (widget.header != null) SliverToBoxAdapter(child: widget.header),
-        SliverToBoxAdapter(
-          child: _filterSummary(
-            context,
-            theme,
-            count: shownCount,
-            range: range,
-            income: income,
-            expense: expense,
-            unreadCount: unreadCount,
-          ),
-        ),
-        SliverToBoxAdapter(child: _quickRangeChips(context)),
-        if (_filtersExpanded) SliverToBoxAdapter(child: _filterChips(context)),
-        if (months.isEmpty)
+    /// 定位期间改成非懒构建：懒列表没量过的月份只能按估算高度算偏移，
+    /// 会落不到目标日。定位结束后换回懒列表，布局高度完全一致。
+    final revealEager = _revealDay != null;
+
+    Widget daySection(TxnDay entry) {
+      final isRevealDay =
+          _revealDay != null && _sameDay(entry.day, _revealDay!);
+      return TxnDaySection(
+        key: isRevealDay ? _revealDayKey : ValueKey(entry.day),
+        day: entry.day,
+        txns: entry.txns,
+        accountNames: accountNames,
+        mergeGroups: mergeGroups,
+        pathGroups: pathGroups,
+        transferGroups: transferGroups,
+        refundPairs: refundPairs,
+        highlightIds: _highlightIds,
+        onTxnTap: widget.onTxnTap,
+        onMergeTap: widget.onMergeTap,
+        onPathTap: widget.onPathTap,
+        onSetFlow: widget.onSetFlow,
+        onMergeWith: widget.onMergeWith,
+      );
+    }
+
+    return NotificationListener<UserScrollNotification>(
+      onNotification: _onUserScroll,
+      child: CustomScrollView(
+        controller: _scroll,
+        slivers: [
+          if (widget.header != null) SliverToBoxAdapter(child: widget.header),
           SliverToBoxAdapter(
-            child: _EmptyTxns(
-              hasAny: widget.view.txns.isNotEmpty,
-              onAddTxn: widget.onAddTxn,
-              onImport: widget.onImport,
-              onShowAll: () => setState(() {
-                _preset = TxnRangePreset.all;
-                _custom = null;
-                _platform = null;
-              }),
+            child: _filterSummary(
+              context,
+              theme,
+              count: shownCount,
+              range: range,
+              income: income,
+              expense: expense,
+              unreadCount: unreadCount,
             ),
-          )
-        else
-          for (final month in months) ...[
-            SliverPersistentHeader(
-              pinned: true,
-              delegate: TxnMonthHeaderDelegate(
-                extent: txnMonthHeaderExtent(context),
-                child: TxnMonthHeader(
-                  key: ValueKey(
-                    'txn-month-header-${month.month.year}-${month.month.month}',
+          ),
+          SliverToBoxAdapter(child: _quickRangeChips(context)),
+          if (_filtersExpanded)
+            SliverToBoxAdapter(child: _filterChips(context)),
+          if (months.isEmpty)
+            SliverToBoxAdapter(
+              child: _EmptyTxns(
+                hasAny: widget.view.txns.isNotEmpty,
+                onAddTxn: widget.onAddTxn,
+                onImport: widget.onImport,
+                onShowAll: () => setState(() {
+                  _preset = TxnRangePreset.all;
+                  _custom = null;
+                  _platform = null;
+                }),
+              ),
+            )
+          else
+            for (final month in months) ...[
+              SliverPersistentHeader(
+                pinned: true,
+                delegate: TxnMonthHeaderDelegate(
+                  extent: txnMonthHeaderExtent(context),
+                  child: TxnMonthHeader(
+                    key: ValueKey(
+                      'txn-month-header-${month.month.year}-${month.month.month}',
+                    ),
+                    month: month.month,
+                    totals: txnTotals(month.txns),
+                    dayCount: month.days.length,
+                    txnCount: displayTxnEntries(
+                      month.txns,
+                      transferGroups,
+                    ).length,
+                    expanded: !_collapsedMonths.contains(month.month),
+                    onTap: () => _toggleMonth(month.month),
                   ),
-                  month: month.month,
-                  totals: txnTotals(month.txns),
-                  dayCount: month.days.length,
-                  txnCount: displayTxnEntries(
-                    month.txns,
-                    transferGroups,
-                  ).length,
-                  expanded: !_collapsedMonths.contains(month.month),
-                  onTap: () => _toggleMonth(month.month),
                 ),
               ),
-            ),
-            if (!_collapsedMonths.contains(month.month))
-              SliverList.builder(
-                itemCount: month.days.length,
-                itemBuilder: (context, index) {
-                  final entry = month.days[index];
-                  return TxnDaySection(
-                    key: ValueKey(entry.day),
-                    day: entry.day,
-                    txns: entry.txns,
-                    accountNames: accountNames,
-                    mergeGroups: mergeGroups,
-                    pathGroups: pathGroups,
-                    transferGroups: transferGroups,
-                    refundPairs: refundPairs,
-                    onTxnTap: widget.onTxnTap,
-                    onMergeTap: widget.onMergeTap,
-                    onPathTap: widget.onPathTap,
-                    onSetFlow: widget.onSetFlow,
-                    onMergeWith: widget.onMergeWith,
-                  );
-                },
-              ),
-          ],
-        if (widget.footer != null) SliverToBoxAdapter(child: widget.footer),
-        const SliverToBoxAdapter(child: SizedBox(height: 24)),
-      ],
+              if (!_collapsedMonths.contains(month.month))
+                if (revealEager)
+                  SliverToBoxAdapter(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final entry in month.days) daySection(entry),
+                      ],
+                    ),
+                  )
+                else
+                  SliverList.builder(
+                    itemCount: month.days.length,
+                    itemBuilder: (context, index) =>
+                        daySection(month.days[index]),
+                  ),
+            ],
+          if (widget.footer != null) SliverToBoxAdapter(child: widget.footer),
+          const SliverToBoxAdapter(child: SizedBox(height: 24)),
+        ],
+      ),
     );
   }
 
@@ -416,7 +603,10 @@ class _TxnsViewState extends State<TxnsView> {
               ChoiceChip(
                 label: const Text('全部平台'),
                 selected: _platform == null,
-                onSelected: (_) => setState(() => _platform = null),
+                onSelected: (_) {
+                  _dismissReveal();
+                  setState(() => _platform = null);
+                },
               ),
               for (final platform in TxnPlatform.values)
                 Padding(
@@ -424,7 +614,10 @@ class _TxnsViewState extends State<TxnsView> {
                   child: ChoiceChip(
                     label: Text(txnPlatformLabel(platform)),
                     selected: _platform == platform,
-                    onSelected: (_) => setState(() => _platform = platform),
+                    onSelected: (_) {
+                      _dismissReveal();
+                      setState(() => _platform = platform);
+                    },
                   ),
                 ),
             ],

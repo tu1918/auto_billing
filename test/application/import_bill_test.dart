@@ -160,11 +160,19 @@ void main() {
       rangeEnd: DateTime(2026, 11, 30),
     );
     expect(first.newTxns, 4);
-    expect(first.freshDrafts, hasLength(4));
+    expect(first.freshRows, hasLength(4));
+    // 新增行带的 id 必须能在账本里找到，导入历史才能跳回流水页对账。
+    final ids = {for (final txn in session.view.txns) txn.id};
+    expect({for (final row in first.freshRows) row.txnId}, ids);
     expect(second.newTxns, 0);
     expect(second.merged, 4);
-    expect(second.freshDrafts, isEmpty);
-    expect(second.mergedDrafts, hasLength(4));
+    expect(second.freshRows, isEmpty);
+    expect(second.mergedRows, hasLength(4));
+    expect({for (final row in second.mergedRows) row.txnId}, ids);
+    expect(
+      second.mergedRows.every((row) => row.keptSources.isNotEmpty),
+      isTrue,
+    );
     expect(session.view.txns, hasLength(4));
   });
 

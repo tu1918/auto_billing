@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import '../ports/ui_prefs.dart';
+import '../ui/ledger_reveal.dart';
 import '../ui/pages/boot_error_page.dart';
 import '../ui/pages/home_page.dart';
 import '../ui/pages/import_page.dart';
@@ -24,6 +25,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
   late Future<BootData> _boot = _load();
   ThemePreference _theme = ThemePreference.system;
   bool _iosOnboardingDone = false;
+  LedgerReveal? _reveal;
 
   Future<BootData> _load() async {
     final data = await (widget.boot ?? bootstrap)();
@@ -42,8 +44,8 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
   }
 
   Future<void> _openImport(BuildContext context, BootData data) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
+    final reveal = await Navigator.of(context).push<LedgerReveal>(
+      MaterialPageRoute<LedgerReveal>(
         builder: (_) => ImportPage(
           settings: data.mailSettings,
           importer: data.mailImport,
@@ -55,7 +57,8 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
         ),
       ),
     );
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() => _reveal = reveal);
   }
 
   @override
@@ -112,6 +115,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
             themePreference: _theme,
             onThemeChanged: (theme) => setState(() => _theme = theme),
             pageExtensions: data.pageExtensions,
+            reveal: _reveal,
             onImport: () => _openImport(context, data),
           );
         },

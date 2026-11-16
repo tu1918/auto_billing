@@ -15,6 +15,7 @@ import '../../core/mail_provider.dart';
 import '../../ports/bill_inbox.dart';
 import '../../ports/mailbox.dart';
 import '../../ports/password_ball.dart';
+import '../ledger_reveal.dart';
 import '../widgets/mail_account_sheet.dart';
 import 'bill_archive_page.dart';
 import 'password_book_page.dart';
@@ -188,14 +189,20 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
   Future<void> _openArchive() async {
     final archive = widget.archive;
     if (archive == null) return;
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
+    final reveal = await Navigator.of(context).push<LedgerReveal>(
+      MaterialPageRoute<LedgerReveal>(
         builder: (_) => BillArchivePage(archive: archive),
       ),
     );
     if (!mounted) return;
     await archive.load();
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    if (reveal != null) {
+      // 导入历史要求去流水页对账：把导入页一起关掉，结果交给首页。
+      Navigator.of(context).pop(reveal);
+      return;
+    }
+    setState(() {});
   }
 
   Future<void> _openPasswordBook() async {

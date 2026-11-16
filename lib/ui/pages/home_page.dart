@@ -22,6 +22,7 @@ import '../../domain/model/wechat_transfer.dart';
 import '../../ports/device_bridge.dart';
 import '../../ports/txn_notifier.dart';
 import '../../ports/ui_prefs.dart';
+import '../ledger_reveal.dart';
 import '../theme/ledger_theme.dart';
 import '../widgets/accounts_view.dart';
 import '../widgets/add_txn_dialog.dart';
@@ -59,6 +60,7 @@ final class HomePage extends StatefulWidget {
     this.onThemeChanged,
     this.pageExtensions,
     this.onImport,
+    this.reveal,
   });
 
   final LedgerSession session;
@@ -83,6 +85,9 @@ final class HomePage extends StatefulWidget {
   final PageExtensionService? pageExtensions;
   final VoidCallback? onImport;
 
+  /// 导入历史「去对账」带回来的定位请求；只处理新实例。
+  final LedgerReveal? reveal;
+
   @override
   State<HomePage> createState() => _HomePageState();
 }
@@ -95,6 +100,11 @@ class _HomePageState extends State<HomePage>
   bool _reloading = false;
   bool _amountsHidden = false;
   bool _consumingOpenTxn = false;
+  LedgerReveal? _reveal;
+  Timer? _revealTimer;
+
+  /// 高亮保留一段时间，够用户扫一眼；之后自动恢复平铺列表。
+  static const _revealDuration = Duration(seconds: 15);
 
   @override
   void initState() {
@@ -114,11 +124,38 @@ class _HomePageState extends State<HomePage>
   }
 
   void _onTabChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    // 用户自己切到别的页签就结束高亮；去对账时的 animateTo(0) 不会误伤。
+    if (_reveal != null && _tabs.index != 0) _clearReveal();
+    setState(() {});
+  }
+
+  @override
+  void didUpdateWidget(HomePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final request = widget.reveal;
+    if (request != null && !identical(request, oldWidget.reveal)) {
+      _startReveal(request);
+    }
+  }
+
+  void _startReveal(LedgerReveal request) {
+    if (request.txnIds.isEmpty) return;
+    _tabs.animateTo(0);
+    _revealTimer?.cancel();
+    _revealTimer = Timer(_revealDuration, _clearReveal);
+    setState(() => _reveal = request);
+  }
+
+  void _clearReveal() {
+    _revealTimer?.cancel();
+    _revealTimer = null;
+    if (mounted && _reveal != null) setState(() => _reveal = null);
   }
 
   @override
   void dispose() {
+    _revealTimer?.cancel();
     _captureSub?.cancel();
     _openTxnSub?.cancel();
     WidgetsBinding.instance.removeObserver(this);
@@ -328,6 +365,7 @@ class _HomePageState extends State<HomePage>
   }
 
   Future<void> _openTxnDetail(Txn txn) async {
+    _clearReveal();
     var current = txn;
     if (txn.isAccountUnread) {
       // 用户打开详情即视为已读：这时才把流水落到应用默认账户。
@@ -669,6 +707,8 @@ class _HomePageState extends State<HomePage>
           TxnsView(
             view: view,
             now: widget.session.now,
+            reveal: _reveal,
+            onRevealDismiss: _clearReveal,
             onTxnTap: _openTxnDetail,
             onSetFlow: _setFlow,
             onMergeTap: _resolveMerge,

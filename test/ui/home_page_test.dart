@@ -22,6 +22,7 @@ import 'package:flowledger/infra/store/account_prefs_store.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/ports/billing_watcher.dart';
 import 'package:flowledger/ports/diagnostics.dart';
+import 'package:flowledger/ui/ledger_reveal.dart';
 import 'package:flowledger/ui/pages/home_page.dart';
 
 import 'fake_device_bridge.dart';
@@ -296,6 +297,7 @@ Future<void> pumpHome(
   LedgerSession session, {
   VoidCallback? onImport,
   CaptureRunner? capture,
+  LedgerReveal? reveal,
 }) async {
   // 默认的 800×600 太矮，手机上会看不到首页第一天的流水。
   usePhoneHeight(tester);
@@ -316,6 +318,7 @@ Future<void> pumpHome(
         device: FakeDeviceBridge(),
         onImport: onImport,
         capture: capture,
+        reveal: reveal,
       ),
     ),
   );
@@ -997,5 +1000,29 @@ void main() {
 
     expect(find.text('页面识别已关闭，自动记账不会生效'), findsOneWidget);
     expect(find.text('开启'), findsOneWidget);
+  });
+
+  testWidgets('导入对账请求切回流水页并高亮这批流水', (tester) async {
+    final session = await sessionWith(sampleOps());
+    await pumpHome(tester, session);
+
+    await tester.tap(find.text('账户'));
+    await tester.pumpAndSettle();
+    expect(find.text('总资产'), findsNothing);
+
+    await pumpHome(
+      tester,
+      session,
+      reveal: const LedgerReveal(txnIds: {'txn:r1:1'}),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('总资产'), findsOneWidget);
+    expect(find.byKey(const ValueKey('txn-reveal-txn:r1:1')), findsOneWidget);
+
+    // 等自动取消高亮的计时器走完，避免测试结束时报 pending timer。
+    await tester.pump(const Duration(seconds: 16));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('txn-reveal-txn:r1:1')), findsNothing);
   });
 }

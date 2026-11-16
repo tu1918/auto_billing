@@ -32,6 +32,10 @@ const _assetTypes = {
   AccountType.douyinWallet,
 };
 
+/// 派生流水 id 的唯一口径：原始证据 id + 行号。
+/// 导入时算出的 id 必须与这里一致，导入历史才能回指账本里的同一笔。
+String txnIdOf(String rawId, int rowIndex) => 'txn:$rawId:$rowIndex';
+
 TxnSource sourceOf(CaptureKind kind) => switch (kind) {
   CaptureKind.csvWechat || CaptureKind.csvAlipay => TxnSource.csv,
   CaptureKind.csvPouch => TxnSource.pouch,
@@ -578,7 +582,7 @@ LedgerView derive(
           countsAsAsset: claim != null && _assetTypes.contains(claim.type),
         );
       });
-      final txnId = 'txn:${entry.rawId}:${draft.rowIndex}';
+      final txnId = txnIdOf(entry.rawId, draft.rowIndex);
       provenance[txnId] = DraftProvenance(
         timeExplicit: draft.timeExplicit,
         counterpartyExplicit: draft.counterpartyExplicit,

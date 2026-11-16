@@ -25,9 +25,13 @@ import 'package:flowledger/application/usecases/edit_txn.dart';
 import 'package:flowledger/application/usecases/ui_prefs.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/core/mail_account.dart';
+import 'package:flowledger/domain/model/bill_archive.dart';
 import 'package:flowledger/domain/model/bill_password.dart';
+import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
+import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/domain/parser/notify.dart';
+import 'package:flowledger/domain/parser/registry.dart' show BillSource;
 import 'package:flowledger/domain/parser/sms.dart';
 import 'package:flowledger/infra/capture/unsupported_billing_watcher.dart';
 import 'package:flowledger/infra/device/unsupported_device_bridge.dart';
@@ -243,5 +247,83 @@ void main() {
 
     expect(find.text('还没有记录到解压码'), findsOneWidget);
     expect(find.text('添加'), findsOneWidget);
+  });
+
+  testWidgets('导入历史去对账关掉导入链路并落到流水页高亮', (tester) async {
+    usePhoneHeight(tester);
+    final data = await testBootData();
+    await data.session.run((tx) async {
+      tx.append(
+        (id, now) => Parsed(
+          id: id,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          rawId: 'r1',
+          parserVersion: 1,
+          drafts: [
+            TxnDraft(
+              accountHint: '零钱',
+              occurredAt: DateTime(2026, 11, 6, 9),
+              amountCents: 1200,
+              direction: Direction.outflow,
+              counterparty: '便利店',
+              description: '午饭',
+              externalId: 'E1',
+              status: TxnStatus.ok,
+              flowHint: FlowHint.none,
+              rowIndex: 1,
+            ),
+          ],
+          issues: const [],
+        ),
+      );
+    });
+    await data.billArchive.load();
+    await data.billArchive.add(
+      BillArchiveEntry(
+        id: 'b1',
+        fileName: '微信支付账单.csv',
+        source: BillSource.wechatCsv,
+        parsedAt: DateTime(2026, 11, 8),
+        newTxns: 1,
+        newItems: [
+          BillArchiveTxn(
+            occurredAt: DateTime(2026, 11, 6, 9),
+            amountCents: 1200,
+            direction: Direction.outflow,
+            counterparty: '便利店',
+            description: '午饭',
+            txnId: 'txn:r1:1',
+          ),
+        ],
+      ),
+    );
+
+    await tester.pumpWidget(FlowLedgerApp(boot: () async => data));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('导入账单'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('未处理的账单'));
+    await tester.tap(find.text('未处理的账单'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('查看导入历史（1）'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('查看导入历史（1）'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('微信支付账单.csv'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('去流水页对账 1 笔'));
+    await tester.pumpAndSettle();
+
+    // 导入页与导入历史一起关闭，直接回到流水页并高亮这一笔。
+    expect(find.text('邮箱配置'), findsNothing);
+    expect(find.text('总资产'), findsOneWidget);
+    expect(find.byKey(const ValueKey('txn-reveal-txn:r1:1')), findsOneWidget);
+
+    // 等高亮计时器结束，避免测试结束时报 pending timer。
+    await tester.pump(const Duration(seconds: 16));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('txn-reveal-txn:r1:1')), findsNothing);
   });
 }

@@ -47,6 +47,7 @@ class TxnDaySection extends StatefulWidget {
     this.pathGroups = const {},
     this.transferGroups = const {},
     this.refundPairs = const {},
+    this.highlightIds = const {},
     this.onTxnTap,
     this.onMergeTap,
     this.onPathTap,
@@ -77,6 +78,9 @@ class TxnDaySection extends StatefulWidget {
   /// 微信转账退款对：原支出 id → [原支出 id, 退款到账 id]。两条都显示时折叠。
   final Map<String, List<String>> refundPairs;
 
+  /// 导入对账时临时高亮的流水 id；退出对账后为空。
+  final Set<String> highlightIds;
+
   /// 点一行流水时交给调用方查看详情；为空时行不可点。
   /// 资金转移行整行可点，交给调用方打开转出侧的详情（详情里显示双方）。
   final void Function(Txn txn)? onTxnTap;
@@ -99,6 +103,15 @@ class TxnDaySection extends StatefulWidget {
 
 class _TxnDaySectionState extends State<TxnDaySection> {
   bool _expanded = true;
+
+  @override
+  void didUpdateWidget(TxnDaySection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // 去对账落到这一天时强制展开，否则高亮会被折叠藏起来。
+    if (widget.highlightIds.isNotEmpty && oldWidget.highlightIds.isEmpty) {
+      _expanded = true;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -148,6 +161,7 @@ class _TxnDaySectionState extends State<TxnDaySection> {
                             accountName: widget.showAccountName
                                 ? widget.accountNames[txn.accountId]
                                 : null,
+                            highlighted: widget.highlightIds.contains(txn.id),
                             mergeCandidates:
                                 widget.mergeGroups[txn.id] ?? const [],
                             pathCandidates:
@@ -163,6 +177,9 @@ class _TxnDaySectionState extends State<TxnDaySection> {
                               group: group,
                               members: members,
                               accountNames: widget.accountNames,
+                              highlighted: group.txnIds.any(
+                                widget.highlightIds.contains,
+                              ),
                               onTxnTap: widget.onTxnTap,
                               onSetFlow: widget.onSetFlow,
                               onMergeWith: widget.onMergeWith,
@@ -387,6 +404,7 @@ class _TransferGroupTile extends StatelessWidget {
     required this.group,
     required this.members,
     required this.accountNames,
+    this.highlighted = false,
     this.onTxnTap,
     this.onSetFlow,
     this.onMergeWith,
@@ -395,6 +413,7 @@ class _TransferGroupTile extends StatelessWidget {
   final TransferGroup group;
   final List<Txn> members;
   final Map<String, String> accountNames;
+  final bool highlighted;
   final void Function(Txn txn)? onTxnTap;
   final void Function(Txn txn, FlowKind flow)? onSetFlow;
   final void Function(Txn txn)? onMergeWith;
@@ -432,6 +451,9 @@ class _TransferGroupTile extends StatelessWidget {
       ),
       child: ListTile(
         key: ObjectKey(group.id),
+        tileColor: highlighted
+            ? colors.primary.withValues(alpha: 0.09)
+            : null,
         onTap: onTxnTap == null ? null : () => onTxnTap!(anchor),
         dense: true,
         visualDensity: VisualDensity.compact,
@@ -597,6 +619,7 @@ class _TxnTile extends StatelessWidget {
   const _TxnTile({
     required this.txn,
     required this.accountName,
+    this.highlighted = false,
     this.mergeCandidates = const [],
     this.pathCandidates = const [],
     this.onTxnTap,
@@ -608,6 +631,9 @@ class _TxnTile extends StatelessWidget {
 
   final Txn txn;
   final String? accountName;
+
+  /// 导入对账时临时高亮这一行。
+  final bool highlighted;
   final List<Txn> mergeCandidates;
   final List<List<String>> pathCandidates;
   final void Function(Txn txn)? onTxnTap;
@@ -731,12 +757,16 @@ class _TxnTile extends StatelessWidget {
             ],
           );
     return Container(
+      key: highlighted ? ValueKey('txn-reveal-${txn.id}') : null,
       margin: const EdgeInsets.fromLTRB(16, 0, 8, 2),
       decoration: const BoxDecoration(
         border: Border(left: BorderSide(color: LedgerColors.jade, width: 1.5)),
       ),
       child: ListTile(
         onTap: onTxnTap == null ? null : () => onTxnTap!(txn),
+        tileColor: highlighted
+            ? colors.primary.withValues(alpha: 0.09)
+            : null,
         dense: true,
         visualDensity: VisualDensity.compact,
         minVerticalPadding: 6,
