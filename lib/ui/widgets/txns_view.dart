@@ -28,6 +28,7 @@ final class TxnsView extends StatefulWidget {
     this.onPathTap,
     this.onAddTxn,
     this.onImport,
+    this.onOpenReceivables,
     this.reveal,
     this.onRevealDismiss,
   });
@@ -60,6 +61,9 @@ final class TxnsView extends StatefulWidget {
 
   final VoidCallback? onAddTxn;
   final VoidCallback? onImport;
+
+  /// 点「待收」时打开待收列表。
+  final VoidCallback? onOpenReceivables;
 
   /// 导入历史「去对账」：定位到这批流水所在的最新一天并临时高亮。
   final LedgerReveal? reveal;
@@ -598,17 +602,38 @@ class _TxnsViewState extends State<TxnsView> {
             '${unreadCount == 0 ? '' : ' · $unreadCount 笔未读'}',
             style: theme.textTheme.bodySmall,
           ),
-          if (income > 0 || expense > 0) ...[
+          if (income > 0 ||
+              expense > 0 ||
+              (widget.view.receivablesCents > 0 &&
+                  widget.onOpenReceivables != null)) ...[
             const SizedBox(height: 6),
-            Text(
-              [
-                if (income > 0) '收入 ¥ ${Money(income)}',
-                if (expense > 0) '支出 ¥ ${Money(expense)}',
-              ].join(' · '),
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (income > 0 || expense > 0)
+                  Text(
+                    [
+                      if (income > 0) '收入 ¥ ${Money(income)}',
+                      if (expense > 0) '支出 ¥ ${Money(expense)}',
+                    ].join(' · '),
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                if (widget.view.receivablesCents > 0 &&
+                    widget.onOpenReceivables != null)
+                  ActionChip(
+                    key: const ValueKey('txn-open-receivables'),
+                    label: Text('待收 ¥ ${Money(widget.view.receivablesCents)}'),
+                    labelStyle: theme.textTheme.labelSmall,
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    onPressed: widget.onOpenReceivables,
+                  ),
+              ],
             ),
           ],
         ],

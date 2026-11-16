@@ -36,6 +36,7 @@ import '../widgets/transfer_mark_dialog.dart';
 import '../widgets/txn_detail_sheet.dart';
 import '../widgets/txns_view.dart';
 import '../widgets/wechat_transfer_sheet.dart';
+import 'receivables_page.dart';
 import 'report_page.dart';
 import 'settings_page.dart';
 import '../theme/ledger_theme.dart';
@@ -361,6 +362,36 @@ class _HomePageState extends State<HomePage>
     } finally {
       _consumingOpenTxn = false;
     }
+  }
+
+  void _openReceivables() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ReceivablesPage(
+          session: widget.session,
+          onOpenBorrow: _openBorrow,
+          onChanged: _refresh,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openBorrow(Borrow borrow) async {
+    final view = widget.session.view;
+    final origin =
+        view.txns
+            .where(
+              (txn) =>
+                  txn.advanceId == borrow.id &&
+                  txn.advanceRole == AdvanceRole.origin,
+            )
+            .firstOrNull ??
+        view.txns.where((txn) => txn.id == borrow.originTxnId).firstOrNull;
+    if (origin == null) {
+      _showMessage('这笔往来没有可打开的原始流水');
+      return;
+    }
+    await _openTxnDetail(origin);
   }
 
   Future<void> _openTxnDetail(Txn txn) async {
@@ -710,6 +741,7 @@ class _HomePageState extends State<HomePage>
             onPathTap: _resolvePath,
             onAddTxn: _addTxn,
             onImport: widget.onImport,
+            onOpenReceivables: _openReceivables,
             header: Padding(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
               child: Column(
@@ -720,6 +752,7 @@ class _HomePageState extends State<HomePage>
                     obscured: _amountsHidden,
                     onToggleObscured: () =>
                         setState(() => _amountsHidden = !_amountsHidden),
+                    onOpenReceivables: _openReceivables,
                   ),
                   if (widget.capture != null)
                     PageCaptureAlertCard(
@@ -908,12 +941,14 @@ class _AssetsCard extends StatelessWidget {
     required this.now,
     required this.obscured,
     required this.onToggleObscured,
+    required this.onOpenReceivables,
   });
 
   final LedgerView view;
   final DateTime now;
   final bool obscured;
   final VoidCallback onToggleObscured;
+  final VoidCallback onOpenReceivables;
 
   @override
   Widget build(BuildContext context) {
@@ -969,13 +1004,26 @@ class _AssetsCard extends StatelessWidget {
             color: colors.onPrimary,
           ),
           if (view.receivablesCents > 0)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text(
-                obscured
-                    ? '另有垫付应收 · 未计入总资产'
-                    : '另有垫付应收 ¥ ${Money(view.receivablesCents)}（未计入总资产）',
-                style: theme.textTheme.bodySmall?.copyWith(color: muted),
+            InkWell(
+              onTap: onOpenReceivables,
+              borderRadius: context.ledgerShapes.circular(8),
+              child: Padding(
+                padding: const EdgeInsets.only(top: 6, bottom: 2),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        obscured
+                            ? '待收 · 未计入总资产'
+                            : '待收 ¥ ${Money(view.receivablesCents)}（未计入总资产）',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: muted,
+                        ),
+                      ),
+                    ),
+                    Icon(Icons.chevron_right, size: 16, color: muted),
+                  ],
+                ),
               ),
             ),
           const SizedBox(height: 8),

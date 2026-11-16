@@ -202,7 +202,39 @@ void main() {
     );
   });
 
-  test('ADV-05 非支出流水不能标记为可报销', () async {
+  test('ADV-05 批量收回按每笔未收金额结清', () async {
+    final session = await sessionWithExpense(10000);
+    final advances = AdvanceUseCase(session: session);
+    final borrowId = await advances.markReimbursable(
+      txnId: 'txn:raw-expense:1',
+      externalParty: '示例公司',
+    );
+    await advances.settle(borrowId: borrowId, amountCents: 3000);
+
+    expect(await advances.settleAll([borrowId]), 1);
+    expect(session.view.borrows.single.state, AdvanceState.settled);
+    expect(session.view.borrows.single.outstandingCents, 0);
+  });
+
+  test('ADV-06 批量结束把剩余未收部分计为个人支出', () async {
+    final session = await sessionWithExpense(10000);
+    final advances = AdvanceUseCase(session: session);
+    final borrowId = await advances.markReimbursable(
+      txnId: 'txn:raw-expense:1',
+      externalParty: '示例公司',
+    );
+    await advances.settle(borrowId: borrowId, amountCents: 3000);
+
+    expect(await advances.closeAll([borrowId]), 1);
+    expect(session.view.borrows.single.state, AdvanceState.writtenOff);
+    expect(session.view.borrows.single.personalCents, 7000);
+    expect(
+      session.view.expenseCents(DateTime(2026, 11), basis: StatsBasis.economic),
+      7000,
+    );
+  });
+
+  test('ADV-07 非支出流水不能标记为可报销', () async {
     final session = LedgerSession(
       store: MemoryStore(),
       clock: FixedClock(),

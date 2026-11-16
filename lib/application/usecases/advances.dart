@@ -69,7 +69,7 @@ final class AdvanceUseCase {
     String? txnId,
   }) async {
     final borrow = _require(borrowId);
-    if (borrow.advanceKind != AdvanceKind.reimbursement) {
+    if (borrow.toAccountId != null) {
       throw ArgumentError('内部垫付请用补回资金转移结清');
     }
     if (borrow.isSettled) throw ArgumentError('这笔垫付已经结清');
@@ -146,6 +146,74 @@ final class AdvanceUseCase {
         ),
       );
     });
+  }
+
+  /// 批量按每笔未收金额记收回，只处理对外往来。
+  Future<int> settleAll(Iterable<String> borrowIds) async {
+    final targets = _externalPending(borrowIds);
+    if (targets.isEmpty) return 0;
+    await session.run((tx) async {
+      for (final borrow in targets) {
+        tx.append(
+          (opId, now) => BorrowRepaid(
+            id: opId,
+            deviceId: tx.deviceId,
+            recordedAt: now,
+            borrowId: borrow.id,
+            amountCents: borrow.outstandingCents,
+            settledAt: now,
+          ),
+        );
+      }
+    });
+    return targets.length;
+  }
+
+  /// 批量结束对外往来：没收回的直接撤销，部分收回的剩余转个人支出。
+  Future<int> closeAll(Iterable<String> borrowIds) async {
+    final targets = _externalPending(borrowIds);
+    if (targets.isEmpty) return 0;
+    await session.run((tx) async {
+      for (final borrow in targets) {
+        if (borrow.repaidCents == 0) {
+          tx.append(
+            (opId, now) => BorrowCancelled(
+              id: opId,
+              deviceId: tx.deviceId,
+              recordedAt: now,
+              borrowId: borrow.id,
+            ),
+          );
+          continue;
+        }
+        tx.append(
+          (opId, now) => BorrowWrittenOff(
+            id: opId,
+            deviceId: tx.deviceId,
+            recordedAt: now,
+            borrowId: borrow.id,
+            amountCents: borrow.outstandingCents,
+            categoryId: null,
+            occurredAt: now,
+          ),
+        );
+      }
+    });
+    return targets.length;
+  }
+
+  List<Borrow> _externalPending(Iterable<String> borrowIds) {
+    final ids = borrowIds.toSet();
+    return session.view.borrows
+        .where(
+          (borrow) =>
+              ids.contains(borrow.id) &&
+              borrow.toAccountId == null &&
+              !borrow.isSettled &&
+              !borrow.cancelled &&
+              borrow.outstandingCents > 0,
+        )
+        .toList();
   }
 
   Future<void> cancel(String borrowId) async {
