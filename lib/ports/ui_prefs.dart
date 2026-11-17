@@ -30,7 +30,7 @@ abstract interface class UiPrefsStore {
 
   Future<void> saveIosOnboardingCompletedAt(DateTime at);
 
-  /// 是否在微信 / 支付宝里显示解压码悬浮球；未配置过时开启。
+  /// 是否显示解压码悬浮球；未配置过时开启。
   Future<bool> loadAutoRecognizePasswords();
 
   Future<void> saveAutoRecognizePasswords(bool enabled);

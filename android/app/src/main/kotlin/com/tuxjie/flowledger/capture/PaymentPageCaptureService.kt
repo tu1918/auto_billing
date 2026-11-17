@@ -16,6 +16,8 @@ class PaymentPageCaptureService : AccessibilityService() {
         // 服务可能比 Flutter 引擎先起来，词表与悬浮球开关都从落盘副本读回。
         PageGateWords.load(this)
         PasswordBall.load(this)
+        // 开关开着就立即显示，不必等用户切一次窗口。
+        PasswordBall.show(this)
         val info = serviceInfo ?: return
         info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
             AccessibilityEvent.TYPE_WINDOWS_CHANGED or
@@ -31,7 +33,7 @@ class PaymentPageCaptureService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val incoming = event ?: return
-        // 悬浮球只在微信 / 支付宝前台出现，其他 App 里自动收起。
+        // 悬浮球开关开着就常驻所有界面，与当前前台是谁无关。
         PasswordBall.onWindowEvent(this, incoming)
         try {
             WatcherRegistry.page.onEvent(this, incoming)

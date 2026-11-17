@@ -415,8 +415,8 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
     builder: (context) => AlertDialog(
       title: const Text('自动识别解压密码'),
       content: const Text(
-        '开启后，微信 / 支付宝里会显示一个「码」悬浮球。\n\n'
-        '账单需要解压时，点一下悬浮球识别页面上的解压码；'
+        '开启后，任何界面都会显示一个「码」悬浮球。\n\n'
+        '账单需要解压时，在微信 / 支付宝里点一下悬浮球识别页面上的解压码；'
         '长按悬浮球 1 秒可关闭。\n\n'
         '解压码只用于在本机解压账单。',
       ),

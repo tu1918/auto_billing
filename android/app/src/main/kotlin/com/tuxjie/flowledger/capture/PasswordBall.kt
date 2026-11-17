@@ -19,7 +19,10 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * 解压码悬浮球：只在支付类 App 前台出现，用户点一下才截图识别当前页。
+ * 解压码悬浮球：开启后常驻在所有界面上，用户点一下才截图识别当前页。
+ *
+ * 不按前台应用显隐：球在微信 / 支付宝之外收起时，用户无法判断开关到底有没有
+ * 生效，所以只要开关开着就一直显示；识别仍只对支付类 App 生效。
  *
  * 微信支付的账单消息混在公众号聊天里，条数与位置都不固定，自动截图无法
  * 判断用户有没有翻到那一屏（旁边还有支付成功、自动续费等干扰卡片），
@@ -70,13 +73,13 @@ object PasswordBall {
             hide()
             return
         }
-        // 已经停在支付应用里时立即出现，不必等下一次窗口切换。
+        // 开关打开时立即出现，不必等下一次窗口切换。
         val service = this.service ?: return
-        if (activePackage(service) in packages) show(service) else hide()
+        show(service)
     }
 
     /**
-     * 只在切换窗口时判断显隐：内容变化事件来自系统 UI、输入法等各处，
+     * 只在切换窗口时检查一次显隐：内容变化事件来自系统 UI、输入法等各处，
      * 跟着它们走会让悬浮球被反复拆装。
      */
     fun onWindowEvent(service: AccessibilityService, event: AccessibilityEvent) {
@@ -86,28 +89,8 @@ object PasswordBall {
             hide()
             return
         }
-        // 加自己的悬浮窗也会触发一次「窗口切换」，事件包名是本应用；
-        // 所以按「当前活动窗口属于谁」判断，而不是按事件来自谁。
-        val packageName = activePackage(service) ?: event.packageName?.toString()
-        if (packageName in packages) show(service) else hide()
-    }
-
-    private fun activePackage(service: AccessibilityService): String? {
-        val window = try {
-            service.windows.firstOrNull { it.isActive }
-        } catch (_: Exception) {
-            null
-        } ?: return null
-        val root = try {
-            window.root
-        } catch (_: Exception) {
-            null
-        } ?: return null
-        return try {
-            root.packageName?.toString()
-        } finally {
-            root.recycle()
-        }
+        // 所有窗口都显示；show() 自己会去重，切应用不会拆装悬浮球。
+        show(service)
     }
 
     fun detach() {
@@ -264,7 +247,7 @@ object PasswordBall {
             root?.recycle()
         }
         if (packageName !in packages) {
-            toast("当前页面不是支付应用")
+            toast("当前页面不是微信 / 支付宝，识别不了解压码")
             return
         }
 
