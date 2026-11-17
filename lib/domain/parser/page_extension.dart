@@ -284,6 +284,7 @@ final class PageExtension {
     required this.transferWhenAny,
     required this.layer,
     this.channel,
+    this.appName,
   });
 
   static const schemaVersion = 1;
@@ -308,6 +309,9 @@ final class PageExtension {
   final List<String> transferWhenAny;
   final PaymentLayer layer;
   final String? channel;
+
+  /// 导入文件声明的应用名，只用于管理页分组；内置文件用 page_rules 的 label。
+  final String? appName;
 
   static PageExtension fromJsonString(String source) {
     final Object? decoded;
@@ -447,6 +451,9 @@ final class PageExtension {
     return PageExtension(
       id: id,
       name: _string(json, 'name'),
+      appName: json.containsKey('appName')
+          ? _string(json, 'appName')
+          : null,
       revision: revision,
       priority: priority,
       match: match,
@@ -469,6 +476,7 @@ final class PageExtension {
     'schema': schemaVersion,
     'id': id,
     'name': name,
+    if (appName != null) 'appName': appName,
     'revision': revision,
     'priority': priority,
     'match': match.toJson(),
@@ -587,6 +595,7 @@ const _topKeys = {
   'schema',
   'id',
   'name',
+  'appName',
   'revision',
   'priority',
   'match',
