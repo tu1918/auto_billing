@@ -459,7 +459,7 @@ Txn _mergeGroup(List<Txn> members, Map<String, DraftProvenance> provenance) {
         ? explicitCounterparties.first
         : _firstNonEmpty(members.map((member) => member.counterparty)),
     description: _mergedDescription(members, provenance),
-    externalId: _firstNonNull(members.map((member) => member.externalId)),
+    externalId: _mergedExternalId(members),
     status: mergeStatusOf(members.map((member) => member.status)),
     flow: survivor.flow,
     sources: <TxnSource>{for (final member in members) ...member.sources},
@@ -483,6 +483,23 @@ Txn _mergeGroup(List<Txn> members, Map<String, DraftProvenance> provenance) {
 
 String _firstNonEmpty(Iterable<String> values) =>
     values.firstWhere((value) => value.isNotEmpty, orElse: () => '');
+
+/// 账单来源的单号才能回查原始账单；页面 / 通知的单号只是入口。
+const _billSources = {
+  TxnSource.csv,
+  TxnSource.pouch,
+  TxnSource.marketplace,
+};
+
+/// 合并后优先保留账单单号；没有账单来源时才退回第一个非空单号。
+String? _mergedExternalId(List<Txn> members) {
+  for (final member in members) {
+    if (!member.sources.any(_billSources.contains)) continue;
+    final id = member.externalId;
+    if (id != null && id.isNotEmpty) return id;
+  }
+  return _firstNonNull(members.map((member) => member.externalId));
+}
 
 /// 账单原文的描述比通知模板更具体；显式描述都为空时才退回其他来源。
 String _mergedDescription(

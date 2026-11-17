@@ -228,4 +228,59 @@ void main() {
     expect(result.drafts, isEmpty);
     expect(result.issues.single.message, contains('不是支付通知'));
   });
+
+  test('N-18 会员已续费是支出，对方取服务号标题', () {
+    final result = parseNotify(
+      CaptureKind.wechatNotify,
+      '腾讯视频\n已续费 ￥15.0',
+      recordedAt: recordedAt,
+    );
+
+    final draft = result.drafts.single;
+    expect(draft.amountCents, 1500);
+    expect(draft.direction, Direction.outflow);
+    expect(draft.counterparty, '腾讯视频');
+    expect(draft.accountHint, '微信零钱');
+    expect(draft.accountInferred, isTrue);
+  });
+
+  test('N-19 续费提醒、即将续费与续费失败都不是已发生流水', () {
+    for (final text in [
+      '续费提醒\n腾讯视频 15.00元',
+      '微信支付\n即将续费 ￥15.0',
+      '微信支付\n续费失败 ￥15.0',
+    ]) {
+      final result = parseNotify(
+        CaptureKind.wechatNotify,
+        text,
+        recordedAt: recordedAt,
+      );
+      expect(result.drafts, isEmpty, reason: text);
+      expect(result.issues.single.message, contains('不是支付通知'));
+    }
+  });
+
+  test('N-20 标题是通用通道名时从正文取续费服务名', () {
+    final result = parseNotify(
+      CaptureKind.wechatNotify,
+      '微信支付\n腾讯视频会员已续费 15.00元',
+      recordedAt: recordedAt,
+    );
+
+    final draft = result.drafts.single;
+    expect(draft.direction, Direction.outflow);
+    expect(draft.amountCents, 1500);
+    expect(draft.counterparty, '腾讯视频');
+  });
+
+  test('N-21 标题写着续费提醒但正文已续费时仍记账', () {
+    final result = parseNotify(
+      CaptureKind.wechatNotify,
+      '续费提醒\n腾讯视频已续费 ￥15.0',
+      recordedAt: recordedAt,
+    );
+
+    expect(result.drafts.single.direction, Direction.outflow);
+    expect(result.drafts.single.amountCents, 1500);
+  });
 }

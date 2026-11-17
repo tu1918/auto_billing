@@ -4,7 +4,7 @@ import 'alipay_balance_recharge.dart';
 import 'alipay_payment_method.dart';
 import 'csv_result.dart';
 
-const notifyParserVersion = 6;
+const notifyParserVersion = 7;
 
 /// 通知里的写法比账单随意：全角￥、人民币/RMB，以及「支出47.40元」这类
 /// 动词直接带金额。有货币标记时只认货币金额，没有时才退回裸数字。
@@ -14,7 +14,7 @@ final _currencyAmount = RegExp(
   caseSensitive: false,
 );
 final _semanticAmount = RegExp(
-  r'(?:金额|消费|支付|支出|收入|转入|转出|扣款|付款|收款|入账|提现|退款|转账)'
+  r'(?:金额|消费|支付|支出|收入|转入|转出|扣款|付款|收款|入账|提现|退款|转账|续费)'
   r'[^0-9¥]{0,8}¥?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)',
 );
 final _payMethod = RegExp(
@@ -65,6 +65,11 @@ const _inflowWords = [
   '收款',
 ];
 
+/// 会员自动续费只在「已续费 / 续费成功」时算已发生；单独的「续费提醒」
+/// 「即将续费」「续费失败」不是流水。
+const _renewalDoneWords = ['已续费', '续费成功', '自动续费成功'];
+const _renewalReminderWords = ['即将续费', '待续费', '续费失败', '续费提醒'];
+
 /// 不写裸「支付」：微信支付、支付宝的标题里一直有这两个字。
 const _outflowWords = [
   '支出',
@@ -80,6 +85,7 @@ const _outflowWords = [
   '转给',
   '买单',
   '代扣',
+  '续费',
 ];
 
 /// 通知标题本身就是支付通知的固定入口，正文可以不写方向。
@@ -111,6 +117,47 @@ bool _titleIsPayment(CaptureKind kind, String title) {
   return words.any((word) => title == word || title.startsWith('$word '));
 }
 
+/// 续费通知的标题常常就是服务号 / 商户名（腾讯视频、网易云音乐），
+/// 但「微信支付」「支付宝」这类通道标题不能当对方。
+const _genericNotifyTitles = [
+  '微信支付',
+  '微信收款',
+  '微信收款助手',
+  '微信团队',
+  '微信',
+  '支付宝',
+  '交易提醒',
+  '小荷包资金变动提醒',
+  '服务通知',
+  '服务消息',
+  '续费提醒',
+  '续费通知',
+  '自动续费',
+  '扣费提醒',
+];
+
+String? _cleanServiceName(String? raw) {
+  if (raw == null) return null;
+  final name = raw
+      .replaceFirst(RegExp(r'^(您的|你的|您|你)'), '')
+      .replaceAll(RegExp(r'^[【\[（(]|[】\]）)]$'), '')
+      .trim();
+  if (name.length < 2) return null;
+  if (_genericNotifyTitles.any(name.contains)) return null;
+  return name;
+}
+
+/// 对方优先取通知标题；标题是通用通道名时，回退到正文里
+/// 「腾讯视频会员已续费」这类服务名。
+String? _renewalCounterparty(String text) {
+  final title = _cleanServiceName(_titleOf(text));
+  if (title != null) return title;
+  final service = RegExp(
+    r'([^\s，,。;；:：]{2,24}?)(?:会员)?(?:已续费|续费成功|自动续费成功|自动续费)',
+  ).firstMatch(text)?.group(1);
+  return _cleanServiceName(service);
+}
+
 CsvParseResult parseNotify(
   CaptureKind kind,
   String payload, {
@@ -125,6 +172,7 @@ CsvParseResult parseNotify(
   }
 
   final text = _normalize(payload);
+  final renewalDone = _renewalDoneWords.any(text.contains);
   for (final word in _ignoreWords) {
     if (text.contains(word)) {
       return CsvParseResult(
@@ -132,6 +180,19 @@ CsvParseResult parseNotify(
           ParseIssue(rowIndex: 0, field: '通知', message: '不是支付通知：出现「$word」'),
         ],
       );
+    }
+  }
+  // 通知标题可能就叫「续费提醒」，正文却写「已续费 ￥15.0」；明确写出
+  // 已发生的续费动作时不按提醒处理。
+  if (!renewalDone) {
+    for (final word in _renewalReminderWords) {
+      if (text.contains(word)) {
+        return CsvParseResult(
+          issues: [
+            ParseIssue(rowIndex: 0, field: '通知', message: '不是支付通知：出现「$word」'),
+          ],
+        );
+      }
     }
   }
 
@@ -177,6 +238,10 @@ CsvParseResult parseNotify(
 
   final method = _payMethod.firstMatch(text)?.group(1);
   final peer = _peer.firstMatch(text)?.group(1);
+  final renewalPeer =
+      direction == Direction.outflow && text.contains('续费')
+      ? _renewalCounterparty(text)
+      : null;
   final fallback = kind == CaptureKind.wechatNotify ? '微信零钱' : '支付宝余额';
   // 充值的付款方式只是出资来源，入账目标是支付宝余额。
   final funding = method == null
@@ -188,7 +253,8 @@ CsvParseResult parseNotify(
   final accountInferred = !balanceRecharge && funding == null;
   // 余额充值通知通常不写对方：入账目标是支付宝余额，付款卡就是转移的另一端。
   // 补上之后派生层才能补镜像腿并成组，而不是留一条落单的资金转移。
-  final counterparty = peer ?? (balanceRecharge ? (method ?? '') : '');
+  final counterparty = peer ??
+      (balanceRecharge ? (method ?? '') : (renewalPeer ?? ''));
 
   return CsvParseResult(
     drafts: [

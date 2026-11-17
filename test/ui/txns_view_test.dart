@@ -355,6 +355,7 @@ Future<void> pumpTxns(
   VoidCallback? onImport,
   LedgerReveal? reveal,
   VoidCallback? onRevealDismiss,
+  StatsBasis basis = StatsBasis.economic,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
@@ -362,6 +363,7 @@ Future<void> pumpTxns(
         body: TxnsView(
           view: view,
           now: now,
+          basis: basis,
           onTxnTap: onTxnTap,
           onSetFlow: onSetFlow,
           onMergeTap: onMergeTap,
@@ -1007,7 +1009,7 @@ void main() {
     expect(dismissed, isTrue);
   });
 
-  testWidgets('垫付流水按经济实质统计，不再提供口径切换', (tester) async {
+  testWidgets('垫付流水默认按经济实质统计，切换口径后按现金流计入', (tester) async {
     final view = derive(
       fold([
         Parsed(
@@ -1049,9 +1051,13 @@ void main() {
     await expandFilters(tester);
     expect(find.text('支出 ¥ 100.00'), findsNothing);
 
+    // 切换入口在设置页；流水页只读口径，不重复放切换控件。
     await tester.tap(find.byKey(const ValueKey('txn-more-filters')));
     await tester.pumpAndSettle();
     expect(find.text('统计口径'), findsNothing);
     expect(find.text('现金流'), findsNothing);
+
+    await pumpTxns(tester, view, basis: StatsBasis.cashFlow);
+    expect(find.text('支出 ¥ 100.00'), findsWidgets);
   });
 }

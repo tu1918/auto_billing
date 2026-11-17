@@ -247,12 +247,34 @@ List<Op> allOps() => [
     categoryId: 'c1',
     archived: true,
   ),
+  PartyAdded(
+    id: 'p1',
+    deviceId: 'dev',
+    recordedAt: t,
+    partyId: 'p1',
+    name: '示例公司',
+    note: '报销',
+  ),
+  PartyRenamed(
+    id: 'p2',
+    deviceId: 'dev',
+    recordedAt: t,
+    partyId: 'p1',
+    name: '示例集团',
+  ),
+  PartyArchived(
+    id: 'p3',
+    deviceId: 'dev',
+    recordedAt: t,
+    partyId: 'p1',
+    archived: true,
+  ),
 ];
 
 void main() {
-  test('O-01 二十九种 op 都能 JSON 往返', () {
+  test('O-01 三十二种 op 都能 JSON 往返', () {
     final ops = allOps();
-    expect(ops, hasLength(29));
+    expect(ops, hasLength(32));
     for (final op in ops) {
       expect(
         Op.fromJson(op.toJson()).toJson(),

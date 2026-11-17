@@ -36,6 +36,9 @@ enum OpKind {
   borrowClaimed,
   borrowWrittenOff,
   borrowCancelled,
+  partyAdded,
+  partyRenamed,
+  partyArchived,
 }
 
 /// 证据层的一步。只追加，不可修改。
@@ -101,6 +104,9 @@ sealed class Op {
       OpKind.borrowClaimed => BorrowClaimed.fromJson(json),
       OpKind.borrowWrittenOff => BorrowWrittenOff.fromJson(json),
       OpKind.borrowCancelled => BorrowCancelled.fromJson(json),
+      OpKind.partyAdded => PartyAdded.fromJson(json),
+      OpKind.partyRenamed => PartyRenamed.fromJson(json),
+      OpKind.partyArchived => PartyArchived.fromJson(json),
     };
   }
 }
@@ -1217,4 +1223,106 @@ final class BorrowCancelled extends Op {
         recordedAt: _time(json, 'recordedAt'),
         borrowId: json['borrowId']! as String,
       );
+}
+
+/// 新增一个可复用的待收对象（公司、保险、个人）。
+final class PartyAdded extends Op {
+  const PartyAdded({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.partyId,
+    required this.name,
+    this.note = '',
+  });
+
+  final String partyId;
+  final String name;
+  final String note;
+
+  @override
+  OpKind get kind => OpKind.partyAdded;
+
+  @override
+  Map<String, Object?> fields() => {
+    'partyId': partyId,
+    'name': name,
+    'note': note,
+  };
+
+  factory PartyAdded.fromJson(Map<String, Object?> json) => PartyAdded(
+    id: json['id']! as String,
+    deviceId: json['deviceId']! as String,
+    recordedAt: _time(json, 'recordedAt'),
+    partyId: json['partyId']! as String,
+    name: json['name']! as String,
+    note: json['note'] as String? ?? '',
+  );
+}
+
+final class PartyRenamed extends Op {
+  const PartyRenamed({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.partyId,
+    required this.name,
+    this.note,
+  });
+
+  final String partyId;
+  final String name;
+
+  /// 为空时保留原备注。
+  final String? note;
+
+  @override
+  OpKind get kind => OpKind.partyRenamed;
+
+  @override
+  Map<String, Object?> fields() => {
+    'partyId': partyId,
+    'name': name,
+    'note': note,
+  };
+
+  factory PartyRenamed.fromJson(Map<String, Object?> json) => PartyRenamed(
+    id: json['id']! as String,
+    deviceId: json['deviceId']! as String,
+    recordedAt: _time(json, 'recordedAt'),
+    partyId: json['partyId']! as String,
+    name: json['name']! as String,
+    note: json['note'] as String?,
+  );
+}
+
+/// 停用只是从选择器隐藏，历史垫付仍按原名称展示。
+final class PartyArchived extends Op {
+  const PartyArchived({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.partyId,
+    required this.archived,
+  });
+
+  final String partyId;
+  final bool archived;
+
+  @override
+  OpKind get kind => OpKind.partyArchived;
+
+  @override
+  Map<String, Object?> fields() => {
+    'partyId': partyId,
+    'archived': archived,
+  };
+
+  factory PartyArchived.fromJson(Map<String, Object?> json) => PartyArchived(
+    id: json['id']! as String,
+    deviceId: json['deviceId']! as String,
+    recordedAt: _time(json, 'recordedAt'),
+    partyId: json['partyId']! as String,
+    archived: json['archived'] as bool? ?? true,
+  );
 }

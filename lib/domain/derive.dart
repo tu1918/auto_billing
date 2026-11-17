@@ -16,6 +16,7 @@ import 'rules/gap.dart';
 import 'rules/own_account.dart';
 import 'rules/pairing.dart';
 import 'rules/path_matching.dart';
+import 'rules/receivable_parties.dart';
 import 'rules/transfer_chain.dart';
 import 'rules/wechat_transfer_state.dart';
 
@@ -472,6 +473,7 @@ LedgerView derive(
   }
 
   final categoryTree = categoryTreeOf(evidence.decisions);
+  final partyBook = partyBookOf(evidence.decisions);
 
   /// 一笔资金转移是一条逻辑记录：删掉任意一侧，两侧一起消失。
   bool transferDeleted(TransferAdded op) =>
@@ -1769,6 +1771,7 @@ LedgerView derive(
     balancesCents: balances,
     netInvestedCents: netInvested,
     categories: categoryTree,
+    parties: partyBook,
     paths: pathMatch.paths,
     wechatTransferInbox: wechatTransfers,
     refundLinks: refundLinks,

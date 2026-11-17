@@ -122,7 +122,10 @@ object NotificationWatcher : BillingWatcher {
 
     private fun looksLikePayment(source: String, title: String, body: String): Boolean {
         val text = "$title\n$body"
-        if (IGNORE.containsMatchIn(text)) return false
+        // 「续费提醒」常同时出现「已续费」；只有明确写出已续费 / 续费成功时
+        // 才把提醒类词当成已发生，否则整条丢掉。
+        val renewed = RENEWAL_DONE.any { text.contains(it) }
+        if (!renewed && IGNORE.containsMatchIn(text)) return false
         // 微信转账的终态通知常只有「对方已收款 / 已退还 / 已过期」，不带金额；
         // 放行范围只认「微信转账 + 终态词」，待收款与转入仍要求金额。
         if (source == "wechatNotify" &&
@@ -167,7 +170,12 @@ object NotificationWatcher : BillingWatcher {
         "收入",
         "支出",
         "消费",
+        // 会员自动续费：标题常常是服务号名称（腾讯视频等），只有正文写「已续费」。
+        "续费",
     )
+
+    /** 明确已经发生的续费动作，用来豁免「续费提醒」类忽略词。 */
+    private val RENEWAL_DONE = listOf("已续费", "续费成功", "自动续费成功")
 
     /**
      * 被拒通知的脱敏预览：金额数字串换成 #，其余原样但截断。
@@ -190,6 +198,7 @@ object NotificationWatcher : BillingWatcher {
         "到账",
         "微信支付",
         "微信零钱",
+        "续费",
         "支出",
         "付款",
         "元",
@@ -197,7 +206,10 @@ object NotificationWatcher : BillingWatcher {
     )
 
     /** 待支付、失败与验证码不是已经发生的流水。 */
-    private val IGNORE = Regex("待支付|未支付|还未支付|支付失败|付款失败|扣款失败|交易关闭|验证码")
+    private val IGNORE = Regex(
+        "待支付|未支付|还未支付|支付失败|付款失败|扣款失败|交易关闭|验证码|" +
+            "即将续费|待续费|续费失败|续费提醒",
+    )
 
     private val AMOUNT = Regex(
         """[¥￥]\s*\d|(?:人民币|RMB|CNY)\s*\d|\d+(?:\.\d{1,2})?\s*[元块圆]""",

@@ -7,6 +7,7 @@ import '../../application/usecases/account_prefs.dart';
 import '../../application/usecases/page_extensions.dart';
 import '../../application/usecases/replay_wechat_transfers.dart';
 import '../../application/usecases/ui_prefs.dart';
+import '../../domain/model/ledger_view.dart';
 import '../../ports/device_bridge.dart';
 import '../../ports/txn_notifier.dart';
 import '../../ports/ui_prefs.dart';
@@ -18,6 +19,7 @@ import '../widgets/new_txn_notification_card.dart';
 import '../widgets/page_extension_card.dart';
 import 'ios_onboarding_page.dart';
 import 'categories_page.dart';
+import 'receivable_parties_page.dart';
 import '../widgets/ledger_glass_card.dart';
 
 /// 设置：按「自动记账 / 高级 / 本地数据」分组。
@@ -33,6 +35,8 @@ final class SettingsPage extends StatelessWidget {
     this.uiPrefs,
     this.themePreference = ThemePreference.system,
     this.onThemeChanged,
+    this.statsBasis = StatsBasis.economic,
+    this.onStatsBasisChanged,
     this.pageExtensions,
     this.session,
     this.accountPrefs,
@@ -52,6 +56,8 @@ final class SettingsPage extends StatelessWidget {
   final UiPrefsUseCase? uiPrefs;
   final ThemePreference themePreference;
   final ValueChanged<ThemePreference>? onThemeChanged;
+  final StatsBasis statsBasis;
+  final ValueChanged<StatsBasis>? onStatsBasisChanged;
   final PageExtensionService? pageExtensions;
   final LedgerSession? session;
   final AccountPrefsUseCase? accountPrefs;
@@ -75,6 +81,22 @@ final class SettingsPage extends StatelessWidget {
       if (context.mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text('保存主题失败：$error')));
+      }
+      return false;
+    }
+  }
+
+  Future<bool> _changeStatsBasis(BuildContext context, StatsBasis basis) async {
+    final previous = statsBasis;
+    onStatsBasisChanged?.call(basis);
+    try {
+      await uiPrefs?.setStatsBasis(basis);
+      return true;
+    } catch (error) {
+      onStatsBasisChanged?.call(previous);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('保存统计口径失败：$error')));
       }
       return false;
     }
@@ -117,6 +139,29 @@ final class SettingsPage extends StatelessWidget {
                   MaterialPageRoute<void>(
                     builder: (_) =>
                         CategoriesPage(session: session!, onChanged: onChanged),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            _StatsBasisCard(
+              value: statsBasis,
+              onChanged: (value) => _changeStatsBasis(context, value),
+            ),
+            const SizedBox(height: 12),
+            LedgerGlassCard(
+              child: ListTile(
+                key: const ValueKey('settings-receivable-parties'),
+                leading: const Icon(Icons.badge_outlined),
+                title: Text('待收对象', style: theme.settingsCardTitle),
+                subtitle: Text('报销垫付时可选的对象', style: theme.settingsCaption),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => ReceivablePartiesPage(
+                      session: session!,
+                      onChanged: onChanged,
+                    ),
                   ),
                 ),
               ),
@@ -279,6 +324,81 @@ class _ThemeCardState extends State<_ThemeCard> {
               ],
               selected: {_value},
               onSelectionChanged: (selection) => _select(selection.first),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _StatsBasisCard extends StatefulWidget {
+  const _StatsBasisCard({required this.value, required this.onChanged});
+
+  final StatsBasis value;
+  final Future<bool> Function(StatsBasis) onChanged;
+
+  @override
+  State<_StatsBasisCard> createState() => _StatsBasisCardState();
+}
+
+class _StatsBasisCardState extends State<_StatsBasisCard> {
+  late StatsBasis _value = widget.value;
+  bool _saving = false;
+
+  @override
+  void didUpdateWidget(covariant _StatsBasisCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_saving && widget.value != oldWidget.value) _value = widget.value;
+  }
+
+  Future<void> _select(StatsBasis basis) async {
+    if (_saving || basis == _value) return;
+    final previous = _value;
+    setState(() {
+      _saving = true;
+      _value = basis;
+    });
+    final saved = await widget.onChanged(basis);
+    if (!mounted) return;
+    setState(() {
+      _saving = false;
+      if (!saved) _value = previous;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return LedgerGlassCard(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('统计口径', style: theme.settingsCardTitle),
+            const SizedBox(height: 12),
+            SegmentedButton<StatsBasis>(
+              key: const ValueKey('settings-stats-basis'),
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(
+                  value: StatsBasis.economic,
+                  label: Text('经济实质'),
+                ),
+                ButtonSegment(
+                  value: StatsBasis.cashFlow,
+                  label: Text('现金流'),
+                ),
+              ],
+              selected: {_value},
+              onSelectionChanged: (selection) => _select(selection.first),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              '经济实质：垫付的原始支出与收回都不计收支，只把未收回部分算作个人支出。'
+              '现金流：按实际进出计入。账户详情始终按现金流。',
+              style: theme.settingsCaption,
             ),
           ],
         ),

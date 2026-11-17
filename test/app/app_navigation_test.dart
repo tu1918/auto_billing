@@ -217,7 +217,17 @@ void main() {
     expect(find.text('外观'), findsOneWidget);
     expect(find.text('跟随系统'), findsOneWidget);
     expect(find.text('自动记账采集'), findsOneWidget);
+    await tester.drag(
+      find.byKey(const ValueKey('settings-list')),
+      const Offset(0, -320),
+    );
+    await tester.pumpAndSettle();
     expect(find.text('保持自动记账运行'), findsOneWidget);
+    await tester.drag(
+      find.byKey(const ValueKey('settings-list')),
+      const Offset(0, 320),
+    );
+    await tester.pumpAndSettle();
     expect(
       tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
       ThemeMode.system,

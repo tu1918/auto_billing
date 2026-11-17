@@ -1,6 +1,7 @@
 import 'category.dart';
 import 'draft.dart';
 import 'payment_path.dart';
+import 'receivable_party.dart';
 import 'wechat_transfer.dart';
 
 enum TxnSource { csv, sms, notify, manual, pouch, marketplace, page }
@@ -477,6 +478,7 @@ final class LedgerView {
     required this.balancesCents,
     required this.netInvestedCents,
     this.categories = CategoryTree.empty,
+    this.parties = PartyBook.empty,
     this.paths = const [],
     this.wechatTransferInbox = const WechatTransferState.empty(),
     this.refundLinks = const [],
@@ -501,6 +503,9 @@ final class LedgerView {
 
   /// 内置类目 + 用户类目 op 的合成树。
   final CategoryTree categories;
+
+  /// 可复用的待收对象；垫付本身仍按名称字符串保存。
+  final PartyBook parties;
 
   /// 临时挪用留下的欠条，按到期时间排序。外部报销与内部需补回共用。
   final List<Borrow> borrows;

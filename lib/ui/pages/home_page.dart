@@ -15,6 +15,7 @@ import '../../application/usecases/link_paths.dart';
 import '../../application/usecases/merge_accounts.dart';
 import '../../application/usecases/merge_txns.dart';
 import '../../application/usecases/page_extensions.dart';
+import '../../application/usecases/parties.dart';
 import '../../application/usecases/ui_prefs.dart';
 import '../../application/usecases/wechat_transfers.dart';
 import '../../core/money.dart';
@@ -63,6 +64,8 @@ final class HomePage extends StatefulWidget {
     this.uiPrefs,
     this.themePreference = ThemePreference.system,
     this.onThemeChanged,
+    this.statsBasis = StatsBasis.economic,
+    this.onStatsBasisChanged,
     this.pageExtensions,
     this.onImport,
     this.reveal,
@@ -87,6 +90,8 @@ final class HomePage extends StatefulWidget {
   final UiPrefsUseCase? uiPrefs;
   final ThemePreference themePreference;
   final ValueChanged<ThemePreference>? onThemeChanged;
+  final StatsBasis statsBasis;
+  final ValueChanged<StatsBasis>? onStatsBasisChanged;
   final PageExtensionService? pageExtensions;
   final VoidCallback? onImport;
 
@@ -123,6 +128,7 @@ class _HomePageState extends State<HomePage>
         .settle(borrowId: borrowId, amountCents: amountCents, txnId: txnId),
     close: (borrowId) => _advances.close(borrowId),
     cancel: (borrowId) => _advances.cancel(borrowId),
+    createParty: (name) => PartyUseCase(session: widget.session).add(name),
   );
 
   /// 高亮保留一段时间，够用户扫一眼；之后自动恢复平铺列表。
@@ -748,6 +754,7 @@ class _HomePageState extends State<HomePage>
           TxnsView(
             view: view,
             now: widget.session.now,
+            basis: widget.statsBasis,
             reveal: _reveal,
             onRevealDismiss: _clearReveal,
             onTxnTap: _openTxnDetail,
@@ -766,6 +773,7 @@ class _HomePageState extends State<HomePage>
                   _AssetsCard(
                     view: view,
                     now: widget.session.now,
+                    basis: widget.statsBasis,
                     obscured: _amountsHidden,
                     onToggleObscured: () =>
                         setState(() => _amountsHidden = !_amountsHidden),
@@ -806,6 +814,8 @@ class _HomePageState extends State<HomePage>
             uiPrefs: widget.uiPrefs,
             themePreference: widget.themePreference,
             onThemeChanged: widget.onThemeChanged,
+            statsBasis: widget.statsBasis,
+            onStatsBasisChanged: widget.onStatsBasisChanged,
             device: widget.device,
             session: widget.session,
             accountPrefs: widget.accountPrefs,
@@ -957,6 +967,7 @@ class _AssetsCard extends StatelessWidget {
   const _AssetsCard({
     required this.view,
     required this.now,
+    required this.basis,
     required this.obscured,
     required this.onToggleObscured,
     required this.onOpenReceivables,
@@ -965,6 +976,7 @@ class _AssetsCard extends StatelessWidget {
 
   final LedgerView view;
   final DateTime now;
+  final StatsBasis basis;
   final bool obscured;
   final VoidCallback onToggleObscured;
   final VoidCallback onOpenReceivables;
@@ -981,11 +993,11 @@ class _AssetsCard extends StatelessWidget {
     );
     final income = monthTxns.fold<int>(
       0,
-      (sum, txn) => sum + txn.countedIncomeCentsUnder(StatsBasis.economic),
+      (sum, txn) => sum + txn.countedIncomeCentsUnder(basis),
     );
     final expense = monthTxns.fold<int>(
       0,
-      (sum, txn) => sum + txn.countedExpenseCentsUnder(StatsBasis.economic),
+      (sum, txn) => sum + txn.countedExpenseCentsUnder(basis),
     );
     final colors = theme.colorScheme;
     final muted = colors.onPrimary.withValues(alpha: 0.72);

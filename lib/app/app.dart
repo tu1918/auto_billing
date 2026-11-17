@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
+import '../domain/model/ledger_view.dart';
 import '../ports/ui_prefs.dart';
 import '../ui/ledger_reveal.dart';
 import '../ui/pages/android_permission_page.dart';
@@ -25,13 +26,19 @@ final class FlowLedgerApp extends StatefulWidget {
 class _FlowLedgerAppState extends State<FlowLedgerApp> {
   late Future<BootData> _boot = _load();
   ThemePreference _theme = ThemePreference.system;
+  StatsBasis _statsBasis = StatsBasis.economic;
   bool _iosOnboardingDone = false;
   bool _androidPermissionDone = false;
   LedgerReveal? _reveal;
 
   Future<BootData> _load() async {
     final data = await (widget.boot ?? bootstrap)();
-    if (mounted) setState(() => _theme = data.uiPrefs.theme);
+    if (mounted) {
+      setState(() {
+        _theme = data.uiPrefs.theme;
+        _statsBasis = data.uiPrefs.statsBasis;
+      });
+    }
     return data;
   }
 
@@ -131,6 +138,9 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
             uiPrefs: data.uiPrefs,
             themePreference: _theme,
             onThemeChanged: (theme) => setState(() => _theme = theme),
+            statsBasis: _statsBasis,
+            onStatsBasisChanged: (basis) =>
+                setState(() => _statsBasis = basis),
             pageExtensions: data.pageExtensions,
             reveal: _reveal,
             onImport: () => _openImport(context, data),

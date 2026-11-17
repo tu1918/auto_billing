@@ -19,6 +19,7 @@ final class TxnsView extends StatefulWidget {
     super.key,
     required this.view,
     required this.now,
+    this.basis = StatsBasis.economic,
     this.header,
     this.footer,
     this.onTxnTap,
@@ -38,6 +39,9 @@ final class TxnsView extends StatefulWidget {
 
   /// 由组合根注入，保证「本月 / 近 90 天」在测试里可复现。
   final DateTime now;
+
+  /// 账本合计口径；账户详情页自己的合计不受影响。
+  final StatsBasis basis;
 
   /// 列表顶部的固定内容，例如首页的总资产卡片。
   final Widget? header;
@@ -370,11 +374,11 @@ class _TxnsViewState extends State<TxnsView> {
 
     final income = filtered.fold<int>(
       0,
-      (sum, txn) => sum + txn.countedIncomeCentsUnder(StatsBasis.economic),
+      (sum, txn) => sum + txn.countedIncomeCentsUnder(widget.basis),
     );
     final expense = filtered.fold<int>(
       0,
-      (sum, txn) => sum + txn.countedExpenseCentsUnder(StatsBasis.economic),
+      (sum, txn) => sum + txn.countedExpenseCentsUnder(widget.basis),
     );
     final unreadCount = filtered.where((txn) => txn.isAccountUnread).length;
 
@@ -468,7 +472,7 @@ class _TxnsViewState extends State<TxnsView> {
         key: isRevealDay ? _revealDayKey : ValueKey(entry.day),
         day: entry.day,
         txns: entry.txns,
-        basis: StatsBasis.economic,
+        basis: widget.basis,
         accountNames: accountNames,
         mergeGroups: mergeGroups,
         pathGroups: pathGroups,
@@ -529,7 +533,7 @@ class _TxnsViewState extends State<TxnsView> {
                       'txn-month-header-${month.month.year}-${month.month.month}',
                     ),
                     month: month.month,
-                    totals: txnTotals(month.txns),
+                    totals: txnTotals(month.txns, basis: widget.basis),
                     dayCount: month.days.length,
                     txnCount: displayTxnEntries(
                       month.txns,

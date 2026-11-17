@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/application/usecases/ui_prefs.dart';
+import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 
 void main() {
@@ -33,5 +34,19 @@ void main() {
     final reopened = UiPrefsUseCase(store: store);
     await reopened.load();
     expect(reopened.iosOnboardingCompleted, isTrue);
+  });
+
+  test('统计口径默认经济实质，切换后新实例读回', () async {
+    final store = MemoryUiPrefsStore();
+    final prefs = UiPrefsUseCase(store: store);
+    await prefs.load();
+    expect(prefs.statsBasis, StatsBasis.economic);
+
+    await prefs.setStatsBasis(StatsBasis.cashFlow);
+    expect(prefs.statsBasis, StatsBasis.cashFlow);
+
+    final reopened = UiPrefsUseCase(store: store);
+    await reopened.load();
+    expect(reopened.statsBasis, StatsBasis.cashFlow);
   });
 }

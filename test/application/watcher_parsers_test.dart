@@ -187,6 +187,36 @@ void main() {
     expect(result.drafts.single.direction, Direction.outflow);
   });
 
+  test('C-07 已续费通知进入流水，提醒类通知不产出', () {
+    final renewed = parseNotifyEvent(
+      CapturedEvent(
+        id: 'n3',
+        kind: CaptureKind.wechatNotify,
+        payload: '腾讯视频\n已续费 ￥15.0',
+        occurredAt: t0,
+        meta: const {},
+      ),
+    );
+    expect(renewed.issues, isEmpty);
+    final draft = renewed.drafts.single;
+    expect(draft.amountCents, 1500);
+    expect(draft.direction, Direction.outflow);
+    expect(draft.counterparty, '腾讯视频');
+    expect(draft.accountInferred, isTrue);
+
+    final reminder = parseNotifyEvent(
+      CapturedEvent(
+        id: 'n4',
+        kind: CaptureKind.wechatNotify,
+        payload: '即将续费 ￥15.0',
+        occurredAt: t0,
+        meta: const {},
+      ),
+    );
+    expect(reminder.drafts, isEmpty);
+    expect(reminder.issues, isNotEmpty);
+  });
+
   test('I-14 iOS 页面事件按 meta.pageKind 进转账状态机', () {
     final result = parsePaymentPageEvent(
       CapturedEvent(

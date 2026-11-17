@@ -1,3 +1,5 @@
+import '../domain/model/ledger_view.dart';
+
 /// 界面主题：跟随系统、白昼或暗夜。
 enum ThemePreference { system, light, dark }
 
@@ -24,6 +26,11 @@ abstract interface class UiPrefsStore {
   Future<ThemePreference> loadTheme();
 
   Future<void> saveTheme(ThemePreference theme);
+
+  /// 账本合计口径；未配置过时为经济实质。
+  Future<StatsBasis> loadStatsBasis();
+
+  Future<void> saveStatsBasis(StatsBasis basis);
 
   /// iOS 采集引导的完成时间；null 表示还没走过引导。
   Future<DateTime?> loadIosOnboardingCompletedAt();

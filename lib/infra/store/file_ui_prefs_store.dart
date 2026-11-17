@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import '../../domain/model/ledger_view.dart';
 import '../../ports/ui_prefs.dart';
 
 /// 界面偏好存成应用私有目录下的小 JSON：
@@ -45,6 +46,21 @@ final class FileUiPrefsStore implements UiPrefsStore {
   Future<void> saveTheme(ThemePreference theme) async {
     final raw = await _read();
     raw['theme'] = theme.name;
+    await _write(raw);
+  }
+
+  @override
+  Future<StatsBasis> loadStatsBasis() async {
+    final raw = await _read();
+    final name = raw['statsBasis'];
+    if (name is! String) return StatsBasis.economic;
+    return StatsBasis.values.asNameMap()[name] ?? StatsBasis.economic;
+  }
+
+  @override
+  Future<void> saveStatsBasis(StatsBasis basis) async {
+    final raw = await _read();
+    raw['statsBasis'] = basis.name;
     await _write(raw);
   }
 
@@ -162,6 +178,14 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
 
   @override
   Future<void> saveTheme(ThemePreference theme) async => _theme = theme;
+
+  StatsBasis statsBasis = StatsBasis.economic;
+
+  @override
+  Future<StatsBasis> loadStatsBasis() async => statsBasis;
+
+  @override
+  Future<void> saveStatsBasis(StatsBasis basis) async => statsBasis = basis;
 
   @override
   Future<DateTime?> loadIosOnboardingCompletedAt() async =>

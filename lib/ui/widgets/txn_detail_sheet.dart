@@ -8,6 +8,7 @@ import '../../domain/model/payment_path.dart';
 import '../advance_labels.dart';
 import '../theme/ledger_theme.dart';
 import 'category_picker_sheet.dart';
+import 'party_picker.dart';
 import 'source_badge.dart';
 import 'transfer_mark_dialog.dart';
 import 'txn_day_section.dart';
@@ -39,6 +40,7 @@ final class AdvanceActions {
     required this.settle,
     required this.close,
     required this.cancel,
+    this.createParty,
   });
 
   final Future<void> Function({
@@ -56,6 +58,9 @@ final class AdvanceActions {
   settle;
   final Future<void> Function(String borrowId) close;
   final Future<void> Function(String borrowId) cancel;
+
+  /// 选择器里临时新建的对象，先存成可复用名称再标记垫付。
+  final Future<void> Function(String name)? createParty;
 }
 
 /// 一笔流水的全部可见信息，以及它在同一次支付里的其他记录。
@@ -491,7 +496,8 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
     final actions = widget.advanceActions;
     final txnActions = _actions;
     if (actions == null || _busy) return;
-    final party = TextEditingController();
+    final selection = await showPartyPicker(context, view: widget.view);
+    if (selection == null || !mounted) return;
     final reason = TextEditingController();
     final confirmed = await showDialog<bool>(
       context: context,
@@ -500,13 +506,11 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            TextField(
-              controller: party,
-              autofocus: true,
-              decoration: const InputDecoration(
-                labelText: '报销对象',
-                hintText: '公司 / 保险 / 项目名称',
-              ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.badge_outlined),
+              title: const Text('报销对象'),
+              subtitle: Text(selection.name),
             ),
             TextField(
               controller: reason,
@@ -537,9 +541,12 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
     if (confirmed != true || !mounted) return;
     setState(() => _busy = true);
     try {
+      if (selection.isNew) {
+        await actions.createParty?.call(selection.name);
+      }
       await actions.markReimbursable(
         txnId: _txn.id,
-        externalParty: party.text.trim(),
+        externalParty: selection.name,
         reason: reason.text.trim(),
       );
       txnActions?.onChanged?.call();

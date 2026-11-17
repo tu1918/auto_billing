@@ -19,6 +19,7 @@ Txn txn({
   Set<TxnPlatform> platforms = const {},
   String? rawId,
   bool accountInferred = false,
+  String? channel,
 }) => Txn(
   id: id,
   accountId: 'acct:$account',
@@ -36,6 +37,7 @@ Txn txn({
   rawId: rawId ?? 'raw:$id',
   rowIndex: 0,
   accountInferred: accountInferred,
+  channel: channel,
 );
 
 void main() {
@@ -132,6 +134,94 @@ void main() {
     ]);
     expect(outcome.txns, hasLength(1));
     expect(outcome.txns.single.sources, {TxnSource.page, TxnSource.notify});
+    expect(outcome.pending, isEmpty);
+  });
+
+  test('U-20b 页面与账单同额不同单号只算一笔，保留账单单号', () {
+    final outcome = mergeTxns([
+      txn(
+        id: 'p1',
+        amount: 1200,
+        at: t0,
+        source: TxnSource.page,
+        externalId: 'ORDER-1',
+        platforms: {TxnPlatform.wechat},
+        channel: 'wechat',
+        counterparty: '便利店',
+        description: '微信支付页面',
+      ),
+      txn(
+        id: 'c1',
+        amount: 1200,
+        at: t0.add(const Duration(minutes: 2)),
+        source: TxnSource.csv,
+        externalId: 'TXN-1',
+        platforms: {TxnPlatform.wechat},
+        channel: 'wechat',
+        counterparty: '便利店',
+        description: '便利店',
+      ),
+    ], provenance: const {
+      'c1': DraftProvenance(descriptionExplicit: true),
+    });
+
+    expect(outcome.txns, hasLength(1));
+    final merged = outcome.txns.single;
+    expect(merged.sources, {TxnSource.page, TxnSource.csv});
+    expect(merged.externalId, 'TXN-1');
+    expect(merged.description, '便利店');
+    expect(outcome.pending, isEmpty);
+  });
+
+  test('U-20c 两条真实同额页面支付各有单号，不合并', () {
+    final outcome = mergeTxns([
+      txn(
+        id: 'p1',
+        amount: 1200,
+        at: t0,
+        source: TxnSource.page,
+        externalId: 'ORDER-1',
+        platforms: {TxnPlatform.wechat},
+        channel: 'wechat',
+      ),
+      txn(
+        id: 'p2',
+        amount: 1200,
+        at: t0.add(const Duration(minutes: 2)),
+        source: TxnSource.page,
+        externalId: 'ORDER-2',
+        platforms: {TxnPlatform.wechat},
+        channel: 'wechat',
+      ),
+    ]);
+
+    expect(outcome.txns, hasLength(2));
+    expect(outcome.pending, isEmpty);
+  });
+
+  test('U-20d 页面与账单平台或渠道不一致时不合并', () {
+    final outcome = mergeTxns([
+      txn(
+        id: 'p1',
+        amount: 1200,
+        at: t0,
+        source: TxnSource.page,
+        externalId: 'ORDER-1',
+        platforms: {TxnPlatform.wechat},
+        channel: 'wechat',
+      ),
+      txn(
+        id: 'c1',
+        amount: 1200,
+        at: t0.add(const Duration(minutes: 2)),
+        source: TxnSource.csv,
+        externalId: 'TXN-1',
+        platforms: {TxnPlatform.alipay},
+        channel: 'alipay',
+      ),
+    ]);
+
+    expect(outcome.txns, hasLength(2));
     expect(outcome.pending, isEmpty);
   });
 

@@ -147,6 +147,13 @@ bool _isBillDetailPair(Txn txn, _Bucket bucket) {
     for (final left in txn.sources) {
       for (final right in member.sources) {
         if (_isBillDetailSources(left, right)) return true;
+        // 页面 / 通知与账单是同一笔支付的两份记录时，单号天然不同；
+        // 平台或渠道对不上就说明不是同一次支付。
+        if (_isCaptureBillSources(left, right) &&
+            _platformsOverlap(txn, member) &&
+            _channelsCompatible(txn, member)) {
+          return true;
+        }
       }
     }
   }
@@ -161,6 +168,30 @@ bool _isBillDetailSources(TxnSource left, TxnSource right) =>
     (right == TxnSource.csv && left == TxnSource.pouch) ||
     (left == TxnSource.csv && right == TxnSource.marketplace) ||
     (right == TxnSource.csv && left == TxnSource.marketplace);
+
+/// 页面 / 通知与账单之间的跨单号组合。页面与通知之间也会互相补证据。
+bool _isCaptureBillSources(TxnSource left, TxnSource right) =>
+    (_isCaptureSource(left) && right == TxnSource.csv) ||
+    (left == TxnSource.csv && _isCaptureSource(right)) ||
+    (left == TxnSource.page && right == TxnSource.notify) ||
+    (left == TxnSource.notify && right == TxnSource.page);
+
+bool _isCaptureSource(TxnSource source) =>
+    source == TxnSource.page || source == TxnSource.notify;
+
+/// 至少一边没标平台时无法判断，放行；两边都标了就必须有交集。
+bool _platformsOverlap(Txn left, Txn right) {
+  if (left.platforms.isEmpty || right.platforms.isEmpty) return true;
+  return left.platforms.any(right.platforms.contains);
+}
+
+/// 渠道只在两边都写清楚时比较：微信页面与微信账单必须是同一渠道。
+bool _channelsCompatible(Txn left, Txn right) {
+  final a = left.channel?.trim() ?? '';
+  final b = right.channel?.trim() ?? '';
+  if (a.isEmpty || b.isEmpty) return true;
+  return a == b;
+}
 
 /// 同一单号的成员必须账户、金额、方向一致；不一致说明证据互相矛盾。
 bool _hasKeyConflict(List<Txn> members) {

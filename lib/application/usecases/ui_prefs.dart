@@ -1,3 +1,4 @@
+import '../../domain/model/ledger_view.dart';
 import '../../ports/ui_prefs.dart';
 
 /// 界面偏好：通知类型开关在内存里保留一份，采集轮询与设置页共用同一实例，
@@ -12,6 +13,7 @@ final class UiPrefsUseCase {
   final UiPrefsStore store;
   Set<TxnNotifyType> _notifications;
   ThemePreference _theme;
+  StatsBasis _statsBasis = StatsBasis.economic;
   DateTime? _iosOnboardingCompletedAt;
   DateTime? _androidPermissionSetupCompletedAt;
   bool _autoRecognizePasswords = true;
@@ -20,6 +22,8 @@ final class UiPrefsUseCase {
   Set<TxnNotifyType> get notifications => {..._notifications};
 
   ThemePreference get theme => _theme;
+
+  StatsBasis get statsBasis => _statsBasis;
 
   bool get iosOnboardingCompleted => _iosOnboardingCompletedAt != null;
 
@@ -36,6 +40,7 @@ final class UiPrefsUseCase {
   Future<void> load() async {
     _notifications = {...await store.loadNotificationTypes()};
     _theme = await store.loadTheme();
+    _statsBasis = await store.loadStatsBasis();
     _iosOnboardingCompletedAt = await store.loadIosOnboardingCompletedAt();
     _androidPermissionSetupCompletedAt =
         await store.loadAndroidPermissionSetupCompletedAt();
@@ -62,6 +67,11 @@ final class UiPrefsUseCase {
   Future<void> setTheme(ThemePreference theme) async {
     await store.saveTheme(theme);
     _theme = theme;
+  }
+
+  Future<void> setStatsBasis(StatsBasis basis) async {
+    await store.saveStatsBasis(basis);
+    _statsBasis = basis;
   }
 
   Future<void> setNotificationEnabled(
