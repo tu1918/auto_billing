@@ -114,7 +114,7 @@ final class MemoryBillPasswordStore implements BillPasswordStore {
   Future<void> save(BillPasswordBook next) async => book = next;
 }
 
-Future<BootData> testBootData() async {
+Future<BootData> testBootData({bool permissionSetupComplete = true}) async {
   final session = LedgerSession(
     store: MemoryStore(),
     clock: FixedClock(),
@@ -136,6 +136,9 @@ Future<BootData> testBootData() async {
       parser: parseSmsEvent,
     ),
   ]);
+  // 这是首页导航测试，不进入首次启动的权限引导。
+  final uiPrefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
+  if (permissionSetupComplete) await uiPrefs.completeAndroidPermissionSetup();
   return BootData(
     session: session,
     dataDirectory: Directory('/tmp/ledger'),
@@ -170,7 +173,7 @@ Future<BootData> testBootData() async {
     ),
     deviceBridge: device,
     notifier: const UnsupportedTxnNotifier(),
-    uiPrefs: UiPrefsUseCase(store: MemoryUiPrefsStore()),
+    uiPrefs: uiPrefs,
     billPasswords: BillPasswords(
       store: MemoryBillPasswordStore(),
       clock: FixedClock(),
@@ -180,6 +183,18 @@ Future<BootData> testBootData() async {
 }
 
 void main() {
+  testWidgets('未完成权限引导时先进入权限页', (tester) async {
+    usePhoneHeight(tester);
+    final data = await testBootData(permissionSetupComplete: false);
+    await tester.pumpWidget(FlowLedgerApp(boot: () async => data));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+
+    expect(find.text('开启自动记账'), findsOneWidget);
+    expect(find.text('短信权限'), findsOneWidget);
+    expect(find.byKey(const ValueKey('tray-tab-settings')), findsNothing);
+  });
+
   testWidgets('首页顶栏不放按钮，导入与设置收进底栏页签', (tester) async {
     usePhoneHeight(tester);
     final data = await testBootData();

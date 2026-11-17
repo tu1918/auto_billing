@@ -63,4 +63,28 @@ void main() {
       completedAt,
     );
   });
+
+  test('Android 权限引导完成时间落盘后能被新实例读回', () async {
+    final directory = await Directory.systemTemp.createTemp('ui_prefs');
+    addTearDown(() => directory.delete(recursive: true));
+
+    final store = FileUiPrefsStore(directory: directory);
+    expect(await store.loadAndroidPermissionSetupCompletedAt(), isNull);
+
+    final completedAt = DateTime.utc(2026, 11, 17, 2, 10);
+    await store.saveAndroidPermissionSetupCompletedAt(completedAt);
+
+    final reopened = FileUiPrefsStore(directory: directory);
+    expect(
+      await reopened.loadAndroidPermissionSetupCompletedAt(),
+      completedAt,
+    );
+
+    await reopened.saveTheme(ThemePreference.light);
+    expect(
+      await FileUiPrefsStore(directory: directory)
+          .loadAndroidPermissionSetupCompletedAt(),
+      completedAt,
+    );
+  });
 }

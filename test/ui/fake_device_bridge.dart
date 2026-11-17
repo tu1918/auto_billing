@@ -21,6 +21,7 @@ final class FakeDeviceBridge implements DeviceBridge {
   int restartCount = 0;
   int openAccessibilityCount = 0;
   int openBatteryCount = 0;
+  int requestBatteryCount = 0;
   int openAutoStartCount = 0;
   int confirmAutoStartCount = 0;
   int confirmRecentTaskCount = 0;
@@ -62,6 +63,18 @@ final class FakeDeviceBridge implements DeviceBridge {
   Future<void> openBatteryOptimizationSettings() async {
     openBatteryCount++;
     if (openError != null) throw openError!;
+  }
+
+  @override
+  Future<void> requestBatteryOptimizationExemption() async {
+    requestBatteryCount++;
+    if (openError != null) throw openError!;
+    healthValue = DeviceHealthStatus(
+      accessibilityEnabled: healthValue.accessibilityEnabled,
+      batteryOptimizationIgnored: true,
+      autoStartConfirmedAt: healthValue.autoStartConfirmedAt,
+      recentTaskLockedConfirmedAt: healthValue.recentTaskLockedConfirmedAt,
+    );
   }
 
   @override

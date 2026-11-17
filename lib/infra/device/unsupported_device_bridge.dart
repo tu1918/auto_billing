@@ -26,6 +26,9 @@ final class UnsupportedDeviceBridge implements DeviceBridge {
   Future<void> openBatteryOptimizationSettings() async {}
 
   @override
+  Future<void> requestBatteryOptimizationExemption() async {}
+
+  @override
   Future<void> openAutoStartSettings() async {}
 
   @override

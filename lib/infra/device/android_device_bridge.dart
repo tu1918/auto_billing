@@ -63,6 +63,10 @@ final class AndroidDeviceBridge implements DeviceBridge {
       _invoke('openBatteryOptimizationSettings');
 
   @override
+  Future<void> requestBatteryOptimizationExemption() =>
+      _invoke('requestBatteryOptimizationExemption');
+
+  @override
   Future<void> openAutoStartSettings() => _invoke('openAutoStartSettings');
 
   @override

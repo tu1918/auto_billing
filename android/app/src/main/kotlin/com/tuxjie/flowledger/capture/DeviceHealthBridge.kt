@@ -78,6 +78,21 @@ object DeviceHealthBridge {
             ),
         )
 
+    /** 直接弹出系统的电池优化豁免框；厂商不支持该入口时退回电池优化列表。 */
+    fun requestBatteryOptimizationExemption(context: Context): Boolean {
+        if (batteryOptimizationIgnored(context)) return true
+        return openFirst(
+            context,
+            "battery_optimization_request",
+            listOf(
+                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+                    .setData(Uri.fromParts("package", context.packageName, null)),
+                Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+                Intent(Settings.ACTION_SETTINGS),
+            ),
+        )
+    }
+
     fun openAutoStartSettings(context: Context): Boolean =
         openFirst(
             context,

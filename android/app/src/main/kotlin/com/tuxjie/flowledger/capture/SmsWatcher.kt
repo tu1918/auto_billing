@@ -23,6 +23,8 @@ object SmsWatcher : BillingWatcher {
         )
     }
 
+    fun isGranted(context: Context): Boolean = permissionGranted(context)
+
     override fun requestPermission(context: Context) {
         if (permissionGranted(context)) {
             CaptureLog.log(context, "info", "capture.sms_permission_already")

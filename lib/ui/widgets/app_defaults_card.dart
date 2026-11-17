@@ -31,6 +31,7 @@ final class AppDefaultsCard extends StatefulWidget {
 class _AppDefaultsCardState extends State<AppDefaultsCard> {
   Map<String, String> _defaults = const {};
   bool _busy = false;
+  bool _expanded = false;
 
   @override
   void initState() {
@@ -76,6 +77,7 @@ class _AppDefaultsCardState extends State<AppDefaultsCard> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final entries = appDefaultEntries(widget.extensions);
     final accounts = widget.session.view.accounts.toList()
       ..sort((a, b) => a.displayName.compareTo(b.displayName));
@@ -83,72 +85,137 @@ class _AppDefaultsCardState extends State<AppDefaultsCard> {
 
     return LedgerGlassCard(
       clipBehavior: Clip.antiAlias,
-      child: ExpansionTile(
-        leading: const Icon(Icons.apps_outlined),
-        title: Text('按应用设置默认账户', style: theme.settingsCardTitle),
-        subtitle: Text('未识别账户的流水先记到这里。', style: theme.settingsCaption),
-        childrenPadding: const EdgeInsets.only(bottom: 8),
+      child: Column(
         children: [
-          if (_busy) const LinearProgressIndicator(minHeight: 2),
-          for (final entry in entries)
-            ListTile(
-              dense: true,
-              title: Text(entry.label, style: theme.settingsItemTitle),
-              subtitle: Text(
-                entry.packages.join(' · '),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.settingsCaption,
-              ),
-              trailing: PopupMenuButton<String>(
-                key: ValueKey('app-default-${entry.key}'),
-                tooltip: '选择默认账户',
-                enabled: !_busy,
-                constraints: const BoxConstraints(
-                  minWidth: 200,
-                  maxWidth: 320,
-                  maxHeight: accountMenuMaxHeight,
-                ),
-                onSelected: (value) =>
-                    _setDefault(entry, value.isEmpty ? null : value),
-                itemBuilder: (context) => [
-                  PopupMenuItem(
-                    value: '',
-                    child: Text('使用内置默认（${entry.builtinAccount}）'),
+          InkWell(
+            onTap: () => setState(() => _expanded = !_expanded),
+            borderRadius: context.ledgerShapes.chipRadius,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+              child: Row(
+                children: [
+                  Icon(Icons.apps_outlined, size: 20, color: colors.primary),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '按应用设置默认账户',
+                          style: theme.settingsCardTitle,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '未识别账户的流水先记到这里。',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.settingsCaption,
+                        ),
+                      ],
+                    ),
                   ),
-                  for (final account in accounts)
-                    PopupMenuItem(
-                      value: account.id,
-                      child: Row(
-                        children: [
-                          SizedBox(
-                            width: 24,
-                            child: _defaults[entry.key] == account.id
-                                ? const Icon(Icons.check, size: 18)
-                                : null,
+                  Icon(
+                    _expanded ? Icons.expand_less : Icons.expand_more,
+                    color: colors.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 4),
+                ],
+              ),
+            ),
+          ),
+          if (_expanded)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Column(
+                children: [
+                  if (_busy) const LinearProgressIndicator(minHeight: 2),
+                  for (final entry in entries)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      title: Text(entry.label, style: theme.settingsItemTitle),
+                      subtitle: Text(
+                        entry.packages.join(' · '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.settingsCaption,
+                      ),
+                      trailing: PopupMenuButton<String>(
+                        key: ValueKey('app-default-${entry.key}'),
+                        tooltip: '选择默认账户',
+                        enabled: !_busy,
+                        constraints: const BoxConstraints(
+                          minWidth: 200,
+                          maxWidth: 320,
+                          maxHeight: accountMenuMaxHeight,
+                        ),
+                        onSelected: (value) =>
+                            _setDefault(entry, value.isEmpty ? null : value),
+                        itemBuilder: (context) => [
+                          PopupMenuItem(
+                            value: '',
+                            child: _accountMenuItem(
+                              theme,
+                              selected: !_defaults.containsKey(entry.key),
+                              label: '使用内置默认（${entry.builtinAccount}）',
+                            ),
                           ),
-                          Expanded(child: Text(account.displayName)),
-                          if (!account.claimed)
-                            Text('未注册', style: theme.settingsCaption),
+                          for (final account in accounts)
+                            PopupMenuItem(
+                              value: account.id,
+                              child: _accountMenuItem(
+                                theme,
+                                selected: _defaults[entry.key] == account.id,
+                                label: account.displayName,
+                                trailing: account.claimed
+                                    ? null
+                                    : Text(
+                                        '未注册',
+                                        style: theme.settingsCaption,
+                                      ),
+                              ),
+                            ),
                         ],
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              _accountLabelOf(
+                                entry,
+                                _defaults[entry.key],
+                                accountById,
+                              ),
+                              style: theme.settingsItemTitle,
+                            ),
+                            const SizedBox(width: 2),
+                            const Icon(Icons.arrow_drop_down, size: 20),
+                          ],
+                        ),
                       ),
                     ),
                 ],
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      _accountLabelOf(entry, _defaults[entry.key], accountById),
-                      style: theme.settingsItemTitle,
-                    ),
-                    const SizedBox(width: 2),
-                    const Icon(Icons.arrow_drop_down, size: 20),
-                  ],
-                ),
               ),
             ),
         ],
       ),
+    );
+  }
+
+  Widget _accountMenuItem(
+    ThemeData theme, {
+    required bool selected,
+    required String label,
+    Widget? trailing,
+  }) {
+    return Row(
+      children: [
+        SizedBox(
+          width: 24,
+          child: selected ? const Icon(Icons.check, size: 18) : null,
+        ),
+        Expanded(child: Text(label)),
+        ?trailing,
+      ],
     );
   }
 }

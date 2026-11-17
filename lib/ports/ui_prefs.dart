@@ -30,6 +30,11 @@ abstract interface class UiPrefsStore {
 
   Future<void> saveIosOnboardingCompletedAt(DateTime at);
 
+  /// Android 权限引导的完成时间；null 表示还没走过引导。
+  Future<DateTime?> loadAndroidPermissionSetupCompletedAt();
+
+  Future<void> saveAndroidPermissionSetupCompletedAt(DateTime at);
+
   /// 是否显示解压码悬浮球；未配置过时开启。
   Future<bool> loadAutoRecognizePasswords();
 

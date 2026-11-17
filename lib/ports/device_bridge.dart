@@ -35,6 +35,9 @@ abstract interface class DeviceBridge {
 
   Future<void> openBatteryOptimizationSettings();
 
+  /// 直接弹出系统的电池优化豁免确认框；已豁免或平台不支持时静默返回。
+  Future<void> requestBatteryOptimizationExemption();
+
   Future<void> openAutoStartSettings();
 
   /// 自启动 / 最近任务锁定没有可查询的系统状态，记下用户确认的时间。

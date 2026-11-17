@@ -4,6 +4,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 import '../ports/ui_prefs.dart';
 import '../ui/ledger_reveal.dart';
+import '../ui/pages/android_permission_page.dart';
 import '../ui/pages/boot_error_page.dart';
 import '../ui/pages/home_page.dart';
 import '../ui/pages/import_page.dart';
@@ -25,6 +26,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
   late Future<BootData> _boot = _load();
   ThemePreference _theme = ThemePreference.system;
   bool _iosOnboardingDone = false;
+  bool _androidPermissionDone = false;
   LedgerReveal? _reveal;
 
   Future<BootData> _load() async {
@@ -93,6 +95,21 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
               onDone: () async {
                 await data.uiPrefs.completeIosOnboarding();
                 if (mounted) setState(() => _iosOnboardingDone = true);
+              },
+            );
+          }
+          final needsAndroidPermissions =
+              defaultTargetPlatform == TargetPlatform.android &&
+              !data.uiPrefs.androidPermissionSetupCompleted &&
+              !_androidPermissionDone;
+          if (needsAndroidPermissions) {
+            return AndroidPermissionPage(
+              capture: data.captureRunner,
+              notifier: data.notifier,
+              device: data.deviceBridge,
+              onDone: () async {
+                await data.uiPrefs.completeAndroidPermissionSetup();
+                if (mounted) setState(() => _androidPermissionDone = true);
               },
             );
           }

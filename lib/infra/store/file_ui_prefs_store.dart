@@ -64,6 +64,21 @@ final class FileUiPrefsStore implements UiPrefsStore {
   }
 
   @override
+  Future<DateTime?> loadAndroidPermissionSetupCompletedAt() async {
+    final raw = await _read();
+    final value = raw['androidPermissionSetupCompletedAt'];
+    if (value is! String) return null;
+    return DateTime.tryParse(value);
+  }
+
+  @override
+  Future<void> saveAndroidPermissionSetupCompletedAt(DateTime at) async {
+    final raw = await _read();
+    raw['androidPermissionSetupCompletedAt'] = at.toIso8601String();
+    await _write(raw);
+  }
+
+  @override
   Future<bool> loadAutoRecognizePasswords() async =>
       _readBool('autoRecognizePasswords');
 
@@ -132,6 +147,7 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
 
   bool autoRecognizePasswords = true;
   int billArchiveRecoveryVersion = 0;
+  DateTime? androidPermissionSetupCompletedAt;
 
   @override
   Future<Set<TxnNotifyType>> loadNotificationTypes() async => {..._enabled};
@@ -154,6 +170,14 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
   @override
   Future<void> saveIosOnboardingCompletedAt(DateTime at) async =>
       _iosOnboardingCompletedAt = at;
+
+  @override
+  Future<DateTime?> loadAndroidPermissionSetupCompletedAt() async =>
+      androidPermissionSetupCompletedAt;
+
+  @override
+  Future<void> saveAndroidPermissionSetupCompletedAt(DateTime at) async =>
+      androidPermissionSetupCompletedAt = at;
 
   @override
   Future<bool> loadAutoRecognizePasswords() async => autoRecognizePasswords;

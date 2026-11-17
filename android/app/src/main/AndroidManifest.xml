@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.RECEIVE_SMS"/>
     <!-- 识别到新流水时发本地通知；Android 13+ 由用户授权。 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- 首次启动时直接弹系统的电池优化豁免框，避免用户自己翻设置。 -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
     <application
         android:label="flowledger"
         android:name="${applicationName}"

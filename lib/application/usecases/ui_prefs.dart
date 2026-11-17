@@ -13,6 +13,7 @@ final class UiPrefsUseCase {
   Set<TxnNotifyType> _notifications;
   ThemePreference _theme;
   DateTime? _iosOnboardingCompletedAt;
+  DateTime? _androidPermissionSetupCompletedAt;
   bool _autoRecognizePasswords = true;
   int _billArchiveRecoveryVersion = 0;
 
@@ -21,6 +22,9 @@ final class UiPrefsUseCase {
   ThemePreference get theme => _theme;
 
   bool get iosOnboardingCompleted => _iosOnboardingCompletedAt != null;
+
+  bool get androidPermissionSetupCompleted =>
+      _androidPermissionSetupCompletedAt != null;
 
   bool get autoRecognizePasswords => _autoRecognizePasswords;
 
@@ -33,6 +37,8 @@ final class UiPrefsUseCase {
     _notifications = {...await store.loadNotificationTypes()};
     _theme = await store.loadTheme();
     _iosOnboardingCompletedAt = await store.loadIosOnboardingCompletedAt();
+    _androidPermissionSetupCompletedAt =
+        await store.loadAndroidPermissionSetupCompletedAt();
     _autoRecognizePasswords = await store.loadAutoRecognizePasswords();
     _billArchiveRecoveryVersion = await store.loadBillArchiveRecoveryVersion();
   }
@@ -41,6 +47,12 @@ final class UiPrefsUseCase {
     final completedAt = (at ?? DateTime.now()).toUtc();
     await store.saveIosOnboardingCompletedAt(completedAt);
     _iosOnboardingCompletedAt = completedAt;
+  }
+
+  Future<void> completeAndroidPermissionSetup({DateTime? at}) async {
+    final completedAt = (at ?? DateTime.now()).toUtc();
+    await store.saveAndroidPermissionSetupCompletedAt(completedAt);
+    _androidPermissionSetupCompletedAt = completedAt;
   }
 
   Future<void> loadNotifications() async {

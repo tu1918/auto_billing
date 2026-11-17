@@ -30,6 +30,7 @@ class MainActivity : FlutterActivity() {
     private var pendingSavePath: String? = null
     private var pendingNotifyResult: MethodChannel.Result? = null
     private var pendingPickResult: MethodChannel.Result? = null
+    private val pendingSmsResults = mutableListOf<MethodChannel.Result>()
     private var captureEvents: CaptureEventsChannel? = null
     private var notifyChannel: MethodChannel? = null
     private var pendingOpenTxnId: String? = null
@@ -99,8 +100,13 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "requestPermission" -> {
-                    WatcherRegistry.byId(queueOf(call))?.requestPermission(this)
-                    result.success(null)
+                    val queue = queueOf(call)
+                    if (queue == SmsWatcher.id) {
+                        requestSmsPermission(result)
+                    } else {
+                        WatcherRegistry.byId(queue)?.requestPermission(this)
+                        result.success(null)
+                    }
                 }
                 "start" -> {
                     val queue = queueOf(call)
@@ -157,6 +163,10 @@ class MainActivity : FlutterActivity() {
                     result.success(DeviceHealthBridge.openAccessibilitySettings(this))
                 "openBatteryOptimizationSettings" ->
                     result.success(DeviceHealthBridge.openBatteryOptimizationSettings(this))
+                "requestBatteryOptimizationExemption" ->
+                    result.success(
+                        DeviceHealthBridge.requestBatteryOptimizationExemption(this),
+                    )
                 "openAutoStartSettings" ->
                     result.success(DeviceHealthBridge.openAutoStartSettings(this))
                 "confirmAutoStart" -> {
@@ -265,6 +275,15 @@ class MainActivity : FlutterActivity() {
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
+    private fun requestSmsPermission(result: MethodChannel.Result) {
+        if (SmsWatcher.isGranted(this)) {
+            result.success(null)
+            return
+        }
+        pendingSmsResults.add(result)
+        SmsWatcher.requestPermission(this)
+    }
+
     private fun requestNotificationPermission(result: MethodChannel.Result) {
         if (TxnNotifications.granted(this)) {
             result.success(true)
@@ -321,6 +340,9 @@ class MainActivity : FlutterActivity() {
             "capture.sms_permission_result",
             mapOf("granted" to granted),
         )
+        // 首次启动的权限引导会等这个结果再继续下一项。
+        pendingSmsResults.forEach { it.success(null) }
+        pendingSmsResults.clear()
     }
 
     private fun Map<String, Any?>.strings(key: String): List<String> =

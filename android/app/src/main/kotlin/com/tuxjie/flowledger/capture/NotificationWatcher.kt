@@ -3,6 +3,7 @@ package com.tuxjie.flowledger.capture
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.provider.Settings
 
 /**
@@ -23,23 +24,37 @@ object NotificationWatcher : BillingWatcher {
     }
 
     override fun requestPermission(context: Context) {
-        val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        try {
-            context.startActivity(intent)
-        } catch (error: Exception) {
-            CaptureLog.log(
-                context,
-                "error",
-                "capture.open_notification_settings_failed",
-                mapOf("error" to error.message),
-            )
+        val component = ComponentName(
+            context,
+            NotificationCaptureService::class.java,
+        ).flattenToString()
+        val candidates = buildList {
+            // Android 11+ 可以直接打开本应用的「通知使用权」详情页。
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                add(
+                    Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                        .putExtra(
+                            Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+                            component,
+                        ),
+                )
+            }
+            add(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            add(Intent(Settings.ACTION_SETTINGS))
+        }
+        for (candidate in candidates) {
             try {
                 context.startActivity(
-                    Intent(Settings.ACTION_SETTINGS)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    Intent(candidate).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
-            } catch (_: Exception) {
+                return
+            } catch (error: Exception) {
+                CaptureLog.log(
+                    context,
+                    "warning",
+                    "capture.open_notification_settings_failed",
+                    mapOf("error" to error.message),
+                )
             }
         }
     }
