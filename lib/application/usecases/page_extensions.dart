@@ -1,11 +1,13 @@
 import '../../domain/model/ledger_view.dart';
 import '../../domain/parser/page_extension.dart';
+import '../../domain/parser/page_recognition.dart';
 import '../../domain/parser/payment_page.dart';
 import '../../ports/page_extensions.dart';
 import '../../ports/billing_watcher.dart';
 import '../../ports/diagnostics.dart';
 import '../capture/watcher_parsers.dart';
 import '../session/ledger_session.dart';
+import '../views/page_recognition.dart';
 import 'replay_parses.dart';
 
 /// 页面适配文件的运行时入口：启动时加载并注入，管理页的改动只落盘，
@@ -25,13 +27,19 @@ final class PageExtensionService {
   final LedgerSession session;
   final Diagnostics diagnostics;
 
-  /// 已启用的文件变化时回调：适配文件声明的包名与 Activity 要重新注入传输层。
-  final Future<void> Function(List<PageExtension> extensions)?
+  /// 页面有效规则变化时回调：包名、Activity 与停用集合要重新注入传输层。
+  final Future<void> Function(
+    List<PageExtension> extensions,
+    Set<String> disabledTree,
+    Set<String> disabledOcr,
+  )?
   onExtensionsChanged;
 
   List<PageExtension> _extensions = const [];
   List<PageExtensionEntry> _entries = const [];
   List<String> _errors = const [];
+  Set<String> _disabledTree = const {};
+  Set<String> _disabledOcr = const {};
   int _revision = 1;
   bool _needsRestart = false;
 
@@ -42,6 +50,17 @@ final class PageExtensionService {
   List<PageExtensionEntry> get entries => _entries;
 
   List<String> get errors => _errors;
+
+  Set<String> get disabledTree => _disabledTree;
+
+  Set<String> get disabledOcr => _disabledOcr;
+
+  /// 管理页按方式与应用分组的只读视图。
+  PageRecognitionView get recognition => buildPageRecognition(
+    entries: _entries,
+    disabledTree: _disabledTree,
+    disabledOcr: _disabledOcr,
+  );
 
   /// 有已保存但尚未加载的改动时，界面显示「重启应用」。
   bool get needsRestart => _needsRestart;
@@ -116,26 +135,61 @@ final class PageExtensionService {
     });
   }
 
-  /// 启停一份内置规则；重启后生效。
-  Future<void> setBuiltinEnabled(String id, bool enabled) async {
-    final catalog = await store.setBuiltinEnabled(id, enabled);
+  /// 按识别方式批量启停页面；重启后生效。
+  Future<void> setPagesEnabled({
+    required PageMethod method,
+    required Iterable<String> keys,
+    required bool enabled,
+  }) async {
+    final list = [...keys];
+    final catalog = await store.setPagesEnabled(
+      method: method,
+      keys: list,
+      enabled: enabled,
+    );
     _observe(catalog);
     _needsRestart = true;
     diagnostics.log(LogLevel.info, 'page_extension_toggled', {
-      'id': id,
+      'method': method.name,
+      'count': list.length,
       'enabled': enabled,
     });
   }
 
-  /// 页面适配文件变化后，把新的放行规则推回传输层。
+  /// 页面适配文件变化后，把新的放行规则与停用集合推回传输层。
   Future<void> _notifyChanged() async {
     final notify = onExtensionsChanged;
     if (notify == null) return;
-    await notify(_extensions);
+    await notify(_validExtensions, _disabledTree, _disabledOcr);
   }
 
-  BillingEventParser get parser =>
-      (event) => parsePaymentPageEvent(event, extensions: _extensions);
+  List<PageExtension> get _validExtensions => [
+    for (final entry in _entries)
+      if (entry.extension != null && entry.error == null) entry.extension!,
+  ];
+
+  List<PageExtension> get _disabledExtensions => [
+    for (final entry in _entries)
+      if (entry.extension != null && entry.error == null && _entryDisabled(entry))
+        entry.extension!,
+  ];
+
+  bool _entryDisabled(PageExtensionEntry entry) {
+    final extension = entry.extension!;
+    final disabled = pageMethodOf(extension) == PageMethod.ocr
+        ? _disabledOcr
+        : _disabledTree;
+    return disabled.contains(pageKeyOf(extension));
+  }
+
+  BillingEventParser get parser => (event) => parsePaymentPageEvent(
+    event,
+    extensions: _extensions,
+    disabledExtensions: _disabledExtensions,
+    packageTreeDisabled: _disabledTree.contains(
+      packagePageKey(event.meta['package'] ?? ''),
+    ),
+  );
 
   /// 显式重放旧页面原文；导入流程不会自动调用。
   Future<int> replay() async {
@@ -156,6 +210,8 @@ final class PageExtensionService {
     _extensions = catalog.extensions;
     _entries = _entriesOf(catalog);
     _errors = catalog.errors;
+    _disabledTree = catalog.disabledTree;
+    _disabledOcr = catalog.disabledOcr;
     _revision = catalog.revision;
   }
 
@@ -163,6 +219,8 @@ final class PageExtensionService {
   void _observe(PageExtensionCatalog catalog) {
     _entries = _entriesOf(catalog);
     _errors = catalog.errors;
+    _disabledTree = catalog.disabledTree;
+    _disabledOcr = catalog.disabledOcr;
   }
 
   List<PageExtensionEntry> _entriesOf(PageExtensionCatalog catalog) {
@@ -176,6 +234,8 @@ final class PageExtensionService {
           text: '',
           active: true,
           extension: extension,
+          packageName: extension.match.packageName,
+          method: pageMethodOf(extension),
         ),
     ];
   }

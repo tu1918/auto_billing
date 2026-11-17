@@ -195,9 +195,16 @@ Future<BootData> bootstrap() async {
       ),
       session: session,
       diagnostics: diagnostics,
-      // 适配文件声明的新包名/Activity 也要进传输层，否则页面读不到。
-      onExtensionsChanged: (extensions) async {
-        if (Platform.isAndroid) await _injectPageWords(diagnostics, extensions);
+      // 适配文件声明的新包名/Activity 与停用集合也要进传输层，否则页面读不到。
+      onExtensionsChanged: (extensions, disabledTree, disabledOcr) async {
+        if (Platform.isAndroid) {
+          await _injectPageWords(
+            diagnostics,
+            extensions: extensions,
+            disabledTree: disabledTree,
+            disabledOcr: disabledOcr,
+          );
+        }
       },
     );
     await pageExtensions.load();
@@ -414,18 +421,27 @@ Future<BootData> bootstrap() async {
 /// 页面放行规则只有 Dart 一份，启动时推给 Kotlin 粗筛；注入失败不影响启动，
 /// 只是采集侧会拒收页面，诊断里能查到原因。
 ///
-/// [extensions] 是当前已启用的页面适配文件，它们声明的包名与 Activity
-/// 会并入粗筛规则；启动时先注入内置规则，加载完文件后再注入一次。
+/// [extensions] 是全部有效页面（含被停用的），两个集合说明哪些页面在
+/// 页面文字识别 / 截图识别下被关掉；启动时先注入内置规则，加载完文件后
+/// 再注入一次。
 Future<void> _injectPageWords(
-  Diagnostics diagnostics, [
+  Diagnostics diagnostics, {
   List<PageExtension> extensions = const [],
-]) async {
+  Set<String> disabledTree = const {},
+  Set<String> disabledOcr = const {},
+}) async {
   try {
-    await const PageWordsChannel().inject(extensions: extensions);
+    await const PageWordsChannel().inject(
+      extensions: extensions,
+      disabledTree: disabledTree,
+      disabledOcr: disabledOcr,
+    );
     diagnostics.log(LogLevel.info, 'capture.page_words_injected', {
       'version': PageWordsChannel.version,
       'prompts': pagePrompts.length,
       'extensions': extensions.length,
+      'disabledTree': disabledTree.length,
+      'disabledOcr': disabledOcr.length,
     });
   } catch (error) {
     diagnostics.log(LogLevel.warning, 'capture.page_words_inject_failed', {

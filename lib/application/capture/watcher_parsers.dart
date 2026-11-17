@@ -4,6 +4,7 @@ import '../../domain/parser/csv_result.dart';
 import '../../domain/parser/notify.dart';
 import '../../domain/parser/page_extension.dart';
 import '../../domain/parser/page_extension_parser.dart';
+import '../../domain/parser/page_recognition.dart';
 import '../../domain/parser/payment_page.dart';
 import '../../domain/parser/sms.dart';
 import '../../domain/parser/wechat_transfer.dart';
@@ -32,6 +33,8 @@ CsvParseResult parseSmsEvent(CapturedEvent event) =>
 CsvParseResult parsePaymentPageEvent(
   CapturedEvent event, {
   List<PageExtension> extensions = const [],
+  List<PageExtension> disabledExtensions = const [],
+  bool packageTreeDisabled = false,
 }) {
   if (event.kind != CaptureKind.wechatPage &&
       event.kind != CaptureKind.alipayPage &&
@@ -69,18 +72,38 @@ CsvParseResult parsePaymentPageEvent(
     pageKind: PageKind.fromName(event.meta['pageKind']),
     enrichment: event.meta['enrichment'] == 'true',
   );
-  final transfer = parseWechatTransferPage(page, recordedAt: event.occurredAt);
-  return switch (transfer) {
-    WechatTransferSkip() => const CsvParseResult(),
-    WechatTransferIncome(:final draft) => CsvParseResult(drafts: [draft]),
-    WechatTransferIssue(:final field, :final message) => CsvParseResult(
-      issues: [ParseIssue(rowIndex: 0, field: field, message: message)],
-    ),
-    WechatTransferObserve(:final observation) => CsvParseResult(
-      wechatTransfer: observation,
-    ),
-    NotWechatTransfer() =>
-      parseWithPageExtension(page, extensions, recordedAt: event.occurredAt) ??
-          parsePaymentPage(page, recordedAt: event.occurredAt),
-  };
+  // 转账组被停用时不能再跑状态机，否则页面关了仍会生成待确认转账。
+  final transferDisabled = disabledExtensions.any(
+    (extension) => wechatTransferPageIds.contains(extension.id),
+  );
+  final transfer = transferDisabled
+      ? const NotWechatTransfer()
+      : parseWechatTransferPage(page, recordedAt: event.occurredAt);
+  switch (transfer) {
+    case WechatTransferSkip():
+      return const CsvParseResult();
+    case WechatTransferIncome(:final draft):
+      return CsvParseResult(drafts: [draft]);
+    case WechatTransferIssue(:final field, :final message):
+      return CsvParseResult(
+        issues: [ParseIssue(rowIndex: 0, field: field, message: message)],
+      );
+    case WechatTransferObserve(:final observation):
+      return CsvParseResult(wechatTransfer: observation);
+    case NotWechatTransfer():
+      final matched = parseWithPageExtension(
+        page,
+        extensions,
+        recordedAt: event.occurredAt,
+      );
+      if (matched != null) return matched;
+      // 启用的规则都没命中，但这一页属于被停用的规则：不记账。
+      if (disabledExtensions.any(
+        (extension) => extensionMatchesPage(extension, page, lines),
+      )) {
+        return const CsvParseResult();
+      }
+      if (packageTreeDisabled) return const CsvParseResult();
+      return parsePaymentPage(page, recordedAt: event.occurredAt);
+  }
 }
