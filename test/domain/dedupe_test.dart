@@ -687,4 +687,66 @@ void main() {
       containsAll(<String>['acct:工商银行储蓄卡(5590)', 'acct:支付宝余额']),
     );
   });
+
+  test('U-42 微信转账收款页与账单相差几秒仍合并', () {
+    final outcome = mergeTxns(
+      [
+        txn(
+          id: 'page-1',
+          amount: 100,
+          direction: Direction.inflow,
+          at: t0,
+          source: TxnSource.page,
+          description: '微信转账',
+        ),
+        txn(
+          id: 'csv-1',
+          amount: 100,
+          direction: Direction.inflow,
+          at: t0.add(const Duration(seconds: 8)),
+          source: TxnSource.csv,
+          description: '转账备注:微信转账',
+          externalId: '1000050001202611140323898665041',
+        ),
+      ],
+      provenance: const {
+        'page-1': DraftProvenance(timeExplicit: true),
+        'csv-1': DraftProvenance(timeExplicit: true),
+      },
+    );
+
+    expect(outcome.txns, hasLength(1));
+    expect(
+      outcome.txns.single.sources,
+      {TxnSource.page, TxnSource.csv},
+    );
+  });
+
+  test('U-43 普通支付页与账单相差几秒仍视为两笔', () {
+    final outcome = mergeTxns(
+      [
+        txn(
+          id: 'page-1',
+          amount: 100,
+          at: t0,
+          source: TxnSource.page,
+          description: '外卖',
+        ),
+        txn(
+          id: 'csv-1',
+          amount: 100,
+          at: t0.add(const Duration(seconds: 8)),
+          source: TxnSource.csv,
+          description: '外卖',
+          externalId: 'WX-1',
+        ),
+      ],
+      provenance: const {
+        'page-1': DraftProvenance(timeExplicit: true),
+        'csv-1': DraftProvenance(timeExplicit: true),
+      },
+    );
+
+    expect(outcome.txns, hasLength(2));
+  });
 }

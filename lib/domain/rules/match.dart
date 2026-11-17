@@ -1,3 +1,4 @@
+import '../model/draft.dart';
 import '../model/ledger_view.dart';
 
 final class TxnGroup {
@@ -104,7 +105,9 @@ _Bucket? _firstMatch(
     if (txn.direction != anchor.direction) continue;
     final delta = txn.occurredAt.difference(anchor.occurredAt).abs();
     final anchorExplicit = explicitTimeIds.contains(anchor.id);
-    if (txnExplicit && anchorExplicit) {
+    final receiptPage =
+        _isTransferReceiptPage(txn) || _isTransferReceiptPage(anchor);
+    if (txnExplicit && anchorExplicit && !receiptPage) {
       if (delta > _explicitTimeTolerance) continue;
     } else if (delta > window) {
       continue;
@@ -116,6 +119,13 @@ _Bucket? _firstMatch(
   }
   return null;
 }
+
+/// 微信转账收款页写的是「转账时间」，账单记的是「收款时间」，两者相差几秒
+/// 是正常的；这条页面不参与 1 秒紧键，仍按合并窗匹配。
+bool _isTransferReceiptPage(Txn txn) =>
+    txn.sources.contains(TxnSource.page) &&
+    txn.direction == Direction.inflow &&
+    txn.description.trim() == '微信转账';
 
 /// 推断出来的账户只是临时占位：通知没写支付方式、页面没读到扣款账户时会
 /// 先落在默认账户上。它不能挡住合并，但显式账户之间仍必须一致，避免把
