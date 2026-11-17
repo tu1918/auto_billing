@@ -11,6 +11,7 @@ import '../advance_labels.dart';
 import '../theme/ledger_theme.dart';
 import '../widgets/account_visuals.dart';
 import '../widgets/balance_dialog.dart';
+import '../widgets/ledger_empty_state.dart';
 import '../widgets/txn_day_section.dart';
 import '../widgets/txn_detail_sheet.dart';
 import '../widgets/txn_month_section.dart';
@@ -308,9 +309,12 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
                   const Padding(
                     padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
                     child: LedgerGlassCard(
-                      child: Padding(
-                        padding: EdgeInsets.all(16),
-                        child: Text('这个账户还没有流水。'),
+                      child: LedgerEmptyState(
+                        compact: true,
+                        icon: Icons.receipt_long_outlined,
+                        title: '这个账户还没有流水。',
+                        message: '导入账单或手动记一笔后会出现在这里。',
+                        padding: EdgeInsets.all(20),
                       ),
                     ),
                   ),

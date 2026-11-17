@@ -7,6 +7,7 @@ import '../../domain/model/category.dart';
 import '../../domain/model/ledger_view.dart';
 import '../advance_labels.dart';
 import '../ledger_reveal.dart';
+import 'ledger_empty_state.dart';
 import 'txn_day_section.dart';
 import 'txn_month_section.dart';
 
@@ -871,59 +872,32 @@ class _EmptyTxns extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.all(32),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            Icons.receipt_long_outlined,
-            size: 48,
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-          const SizedBox(height: 16),
-          Text(
-            hasAny ? '没有符合条件的流水' : '还没有流水',
-            style: theme.textTheme.titleMedium,
-          ),
-          const SizedBox(height: 8),
-          Text(
-            hasAny ? '换一个时间范围或平台试试。' : '先在首页导入微信、支付宝、京东或美团账单。',
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodyMedium,
-          ),
-          if (hasAny) ...[
-            const SizedBox(height: 12),
-            FilledButton.tonalIcon(
-              onPressed: onShowAll,
-              icon: const Icon(Icons.filter_alt_off_outlined),
-              label: const Text('清除筛选'),
-            ),
-          ] else ...[
-            const SizedBox(height: 20),
-            Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              alignment: WrapAlignment.center,
-              children: [
-                if (onImport != null)
-                  FilledButton.icon(
-                    onPressed: onImport,
-                    icon: const Icon(Icons.file_download_outlined),
-                    label: const Text('导入账单'),
-                  ),
-                if (onAddTxn != null)
-                  OutlinedButton.icon(
-                    onPressed: onAddTxn,
-                    icon: const Icon(Icons.edit_outlined),
-                    label: const Text('手动记一笔'),
-                  ),
-              ],
-            ),
-          ],
-        ],
-      ),
+    return LedgerEmptyState(
+      icon: Icons.receipt_long_outlined,
+      title: hasAny ? '没有符合条件的流水' : '还没有流水',
+      message: hasAny ? '换一个时间范围或平台试试。' : '先在首页导入微信、支付宝、京东或美团账单。',
+      actions: hasAny
+          ? [
+              FilledButton.tonalIcon(
+                onPressed: onShowAll,
+                icon: const Icon(Icons.filter_alt_off_outlined),
+                label: const Text('清除筛选'),
+              ),
+            ]
+          : [
+              if (onImport != null)
+                FilledButton.icon(
+                  onPressed: onImport,
+                  icon: const Icon(Icons.file_download_outlined),
+                  label: const Text('导入账单'),
+                ),
+              if (onAddTxn != null)
+                OutlinedButton.icon(
+                  onPressed: onAddTxn,
+                  icon: const Icon(Icons.edit_outlined),
+                  label: const Text('手动记一笔'),
+                ),
+            ],
     );
   }
 }

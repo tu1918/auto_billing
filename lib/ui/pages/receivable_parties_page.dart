@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../application/session/ledger_session.dart';
 import '../../application/usecases/parties.dart';
 import '../../domain/model/receivable_party.dart';
+import '../widgets/ledger_empty_state.dart';
 
 /// 待收对象维护：标记报销垫付时从这里选，也允许临时新建。
 final class ReceivablePartiesPage extends StatefulWidget {
@@ -80,10 +81,9 @@ class _ReceivablePartiesPageState extends State<ReceivablePartiesPage> {
             child: const Text('取消'),
           ),
           FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop((
-              name: name.text.trim(),
-              note: noteController.text.trim(),
-            )),
+            onPressed: () => Navigator.of(
+              dialogContext,
+            ).pop((name: name.text.trim(), note: noteController.text.trim())),
             child: const Text('保存'),
           ),
         ],
@@ -124,10 +124,7 @@ class _ReceivablePartiesPageState extends State<ReceivablePartiesPage> {
 
   Future<void> _toggleArchived(ReceivableParty party) async {
     await _run(
-      () => _parties.setArchived(
-        partyId: party.id,
-        archived: !party.archived,
-      ),
+      () => _parties.setArchived(partyId: party.id, archived: !party.archived),
       party.archived ? '已恢复「${party.name}」' : '已停用「${party.name}」',
     );
   }
@@ -165,12 +162,12 @@ class _ReceivablePartiesPageState extends State<ReceivablePartiesPage> {
             ),
           ),
           if (sorted.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 24),
-              child: Text(
-                '还没有待收对象，点右上角新增，或在标记垫付时临时新建。',
-                style: theme.textTheme.bodySmall,
-              ),
+            const LedgerEmptyState(
+              compact: true,
+              icon: Icons.badge_outlined,
+              title: '还没有待收对象',
+              message: '点右上角新增，或在标记垫付时临时新建。',
+              padding: EdgeInsets.symmetric(vertical: 32),
             )
           else
             for (final party in sorted)
@@ -194,10 +191,7 @@ class _ReceivablePartiesPageState extends State<ReceivablePartiesPage> {
                       if (action == 'archive') _toggleArchived(party);
                     },
                     itemBuilder: (_) => [
-                      const PopupMenuItem(
-                        value: 'rename',
-                        child: Text('重命名'),
-                      ),
+                      const PopupMenuItem(value: 'rename', child: Text('重命名')),
                       PopupMenuItem(
                         value: 'archive',
                         child: Text(party.archived ? '恢复' : '停用'),
