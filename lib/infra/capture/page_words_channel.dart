@@ -106,7 +106,12 @@ List<Map<String, Object?>> _sourcesOf(
     final gated = gatedOcr[packageName]?.toList() ?? const <String>[];
     final blocked = {
       ...source.blockedActivityHints,
-      ..._blockedActivities(packageExtensions, disabledTree, disabledOcr),
+      ..._blockedActivities(
+        source,
+        packageExtensions,
+        disabledTree,
+        disabledOcr,
+      ),
     }.toList();
     final hasTree = activities.isNotEmpty || hints.isNotEmpty || allowAny;
     if (!hasTree && ocr.isEmpty && gated.isEmpty) continue;
@@ -132,6 +137,7 @@ List<Map<String, Object?>> _sourcesOf(
       'activities': const <String>[],
       'hints': entry.value.toList(),
       'blocked': _blockedActivities(
+        null,
         packageExtensions,
         disabledTree,
         disabledOcr,
@@ -189,24 +195,44 @@ bool _ocrHintEnabled(
   );
 }
 
-/// 停用页的独有 Activity 在传输层直接挡住；共享 Activity 留给 Dart 按页
-/// 跳过，避免把仍启用的页面一起封死。
+/// 停用页的独有 Activity 在传输层直接挡住；被内置来源或其它启用页覆盖的
+/// Activity 留给 Dart 按页跳过，避免把仍启用的页面一起封死。
 Set<String> _blockedActivities(
+  PageSource? source,
   List<PageExtension> packageExtensions,
   Set<String> disabledTree,
   Set<String> disabledOcr,
 ) {
-  final enabledActivities = <String>{
+  final rowSource =
+      source != null && !disabledTree.contains(packagePageKey(source.packageName))
+      ? source
+      : null;
+  if (rowSource != null && rowSource.allowAnyActivity) return <String>{};
+
+  final coverage = <String>{
+    if (rowSource != null) ...[
+      ...rowSource.activities,
+      ...rowSource.activityHints,
+    ],
     for (final extension in packageExtensions)
       if (!_isDisabled(extension, disabledTree, disabledOcr)) ...[
         ...extension.match.activityContains,
         ...extension.match.ocrActivityContains,
       ],
   };
+
+  bool covered(String activity) {
+    final lower = activity.toLowerCase();
+    return coverage.any((hint) {
+      final candidate = hint.toLowerCase();
+      return lower.contains(candidate) || candidate.contains(lower);
+    });
+  }
+
   return {
     for (final extension in packageExtensions)
       if (_isDisabled(extension, disabledTree, disabledOcr))
         for (final activity in extension.match.activityContains)
-          if (!enabledActivities.contains(activity)) activity.toLowerCase(),
+          if (!covered(activity)) activity.toLowerCase(),
   };
 }

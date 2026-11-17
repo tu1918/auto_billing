@@ -441,4 +441,164 @@ void main() {
     expect(service.parser(event('打车')).drafts, isEmpty);
     expect(service.parser(event('买咖啡')).drafts, hasLength(1));
   });
+
+  test('停用规则不跨包命中，其它包的页面仍走通用解析', () async {
+    final other = PageExtension.fromJsonString('''
+{
+  "schema": 1,
+  "id": "demo.other",
+  "name": "其它包",
+  "priority": 100,
+  "match": { "package": "com.other.pay" },
+  "successWords": ["支付成功"],
+  "account": { "default": "示例余额" }
+}
+''');
+    final repository = _Repository(
+      PageExtensionCatalog(
+        extensions: const [],
+        entries: [
+          PageExtensionEntry(
+            source: 'demo.other',
+            origin: PageExtensionOrigin.imported,
+            label: '其它包',
+            text: '',
+            enabled: false,
+            active: false,
+            extension: other,
+            packageName: 'com.other.pay',
+            method: PageMethod.tree,
+          ),
+        ],
+        errors: const [],
+        revision: 1,
+        disabledTree: {'demo.other'},
+      ),
+    );
+    final service = await _serviceFor(repository);
+    final result = service.parser(
+      CapturedEvent(
+        id: 'p3',
+        kind: CaptureKind.page,
+        payload: ['支付成功', '¥ 12.00'].join('\n'),
+        occurredAt: DateTime(2026, 11, 14, 12),
+        meta: const {
+          'package': 'com.sankuai.meituan',
+          'activity': 'com.sankuai.meituan.MainActivity',
+        },
+      ),
+    );
+    expect(result.drafts, hasLength(1));
+  });
+
+  test('停用 OCR 页按归一后的文字命中，不落通用解析', () async {
+    final ocr = PageExtension.fromJsonString('''
+{
+  "schema": 1,
+  "id": "demo.ocr",
+  "name": "示例 OCR",
+  "priority": 100,
+  "match": {
+    "package": "com.tencent.mm",
+    "activityContains": ["BlankTreeActivity"],
+    "ocrActivityContains": ["BlankTreeActivity"],
+    "anyLineContains": ["商户全称"]
+  },
+  "successWords": ["支付成功"],
+  "account": { "default": "零钱" }
+}
+''');
+    final repository = _Repository(
+      PageExtensionCatalog(
+        extensions: const [],
+        entries: [
+          PageExtensionEntry(
+            source: 'demo.ocr',
+            origin: PageExtensionOrigin.imported,
+            label: '示例 OCR',
+            text: '',
+            enabled: false,
+            active: false,
+            extension: ocr,
+            packageName: 'com.tencent.mm',
+            method: PageMethod.ocr,
+          ),
+        ],
+        errors: const [],
+        revision: 1,
+        disabledOcr: {'demo.ocr'},
+      ),
+    );
+    final service = await _serviceFor(repository);
+    final result = service.parser(
+      CapturedEvent(
+        id: 'p5',
+        kind: CaptureKind.wechatPage,
+        payload: ['支付成功', '商戶全称 便利店', '¥ 12.00'].join('\n'),
+        occurredAt: DateTime(2026, 11, 14, 12),
+        meta: const {
+          'package': 'com.tencent.mm',
+          'activity': 'com.tencent.mm.plugin.BlankTreeActivity',
+          'ocr': 'true',
+        },
+      ),
+    );
+    expect(result.drafts, isEmpty);
+    expect(result.issues, isEmpty);
+  });
+
+  test('启停只更新视图，解析在重启前仍用旧规则', () async {
+    final extension = _extension('demo.a');
+    final disabledCatalog = PageExtensionCatalog(
+      extensions: const [],
+      entries: [
+        PageExtensionEntry(
+          source: 'demo.a',
+          origin: PageExtensionOrigin.builtin,
+          label: extension.name,
+          text: '',
+          enabled: false,
+          active: false,
+          extension: extension,
+          packageName: extension.match.packageName,
+          method: PageMethod.tree,
+        ),
+      ],
+      errors: const [],
+      revision: 2,
+      disabledTree: {'demo.a'},
+    );
+    final repository = _Repository(disabledCatalog);
+    final service = await _serviceFor(repository);
+    CapturedEvent event() => CapturedEvent(
+      id: 'p4',
+      kind: CaptureKind.page,
+      payload: ['支付成功', '¥ 12.00'].join('\n'),
+      occurredAt: DateTime(2026, 11, 14, 12),
+      meta: const {
+        'package': 'com.example.pay',
+        'activity': 'com.example.pay.ResultActivity',
+      },
+    );
+    expect(service.parser(event()).drafts, isEmpty);
+    expect(service.parser(event()).issues, isEmpty);
+
+    repository.catalog = _catalog([extension], revision: 2);
+    await service.setPagesEnabled(
+      method: PageMethod.tree,
+      keys: ['demo.a'],
+      enabled: true,
+    );
+    expect(
+      service.recognition.tree.apps
+          .singleWhere((app) => app.packageName == 'com.example.pay')
+          .pages
+          .single
+          .enabled,
+      isTrue,
+    );
+    final beforeRestart = service.parser(event());
+    expect(beforeRestart.drafts, isEmpty, reason: '重启前仍用旧规则');
+    expect(beforeRestart.issues, isEmpty);
+  });
 }

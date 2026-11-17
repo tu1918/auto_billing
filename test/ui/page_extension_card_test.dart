@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flowledger/application/session/ledger_session.dart';
@@ -119,6 +120,23 @@ PageExtensionEntry _importedEntry({bool active = true}) {
     origin: PageExtensionOrigin.imported,
     label: extension.name,
     text: jsonEncode(extension.toJson()),
+    active: active,
+    extension: extension,
+    packageName: extension.match.packageName,
+    method: pageMethodOf(extension),
+  );
+}
+
+PageExtensionEntry _withdrawEntry({bool active = true}) {
+  final extension = PageExtension.fromJsonString(
+    File('assets/pages/alipay_withdraw.json').readAsStringSync(),
+  );
+  return PageExtensionEntry(
+    source: 'assets/pages/alipay_withdraw.json',
+    origin: PageExtensionOrigin.builtin,
+    label: extension.name,
+    text: '',
+    enabled: active,
     active: active,
     extension: extension,
     packageName: extension.match.packageName,
@@ -322,6 +340,71 @@ void main() {
       contains(packagePageKey('com.eg.android.AlipayGphone')),
     );
     expect(find.text('重启应用'), findsOneWidget);
+  });
+
+  testWidgets('部分页面开启时应用开关显示为开，关闭会停用全部', (tester) async {
+    final repository = _Repository(
+      _catalog(
+        entries: [_builtinEntry(), _withdrawEntry(active: false)],
+        disabledTree: {'alipay.withdraw'},
+      ),
+    );
+    final service = await _serviceFor(repository, (_) {});
+    final prefs = await _prefs();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PageExtensionCard(
+            service: service,
+            device: FakeDeviceBridge(),
+            prefs: prefs,
+          ),
+        ),
+      ),
+    );
+    await _openManage(tester);
+    await _expandSection(tester, 'tree');
+    await _expandApp(tester, 'com.eg.android.AlipayGphone');
+
+    final switchFinder = find.byKey(
+      const ValueKey('page-app-tree-com.eg.android.AlipayGphone'),
+    );
+    expect(tester.widget<Switch>(switchFinder).value, isTrue);
+
+    await tester.tap(switchFinder);
+    await tester.pumpAndSettle();
+
+    expect(repository.toggles.single.enabled, isFalse);
+    expect(repository.toggles.single.keys, contains('alipay.transfer'));
+    expect(repository.toggles.single.keys, contains('alipay.withdraw'));
+  });
+
+  testWidgets('iOS 不显示 Android 的两个总开关', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    try {
+      final repository = _Repository(_catalog(entries: [_builtinEntry()]));
+      final service = await _serviceFor(repository, (_) {});
+      final prefs = await _prefs();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PageExtensionCard(
+              service: service,
+              device: FakeDeviceBridge(),
+              prefs: prefs,
+            ),
+          ),
+        ),
+      );
+      await _openManage(tester);
+
+      expect(find.byKey(const ValueKey('page-read-switch')), findsNothing);
+      expect(find.byKey(const ValueKey('page-ocr-switch')), findsNothing);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
   });
 
   testWidgets('页面开关只传该页的键，停用后显示状态', (tester) async {

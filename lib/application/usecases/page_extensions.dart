@@ -37,9 +37,12 @@ final class PageExtensionService {
 
   List<PageExtension> _extensions = const [];
   List<PageExtensionEntry> _entries = const [];
+  List<PageExtensionEntry> _appliedEntries = const [];
   List<String> _errors = const [];
   Set<String> _disabledTree = const {};
   Set<String> _disabledOcr = const {};
+  Set<String> _appliedDisabledTree = const {};
+  Set<String> _appliedDisabledOcr = const {};
   int _revision = 1;
   bool _needsRestart = false;
 
@@ -169,16 +172,24 @@ final class PageExtensionService {
   ];
 
   List<PageExtension> get _disabledExtensions => [
-    for (final entry in _entries)
-      if (entry.extension != null && entry.error == null && _entryDisabled(entry))
+    for (final entry in _appliedEntries)
+      if (entry.extension != null &&
+          entry.error == null &&
+          _entryDisabled(
+            entry,
+            tree: _appliedDisabledTree,
+            ocr: _appliedDisabledOcr,
+          ))
         entry.extension!,
   ];
 
-  bool _entryDisabled(PageExtensionEntry entry) {
+  bool _entryDisabled(
+    PageExtensionEntry entry, {
+    required Set<String> tree,
+    required Set<String> ocr,
+  }) {
     final extension = entry.extension!;
-    final disabled = pageMethodOf(extension) == PageMethod.ocr
-        ? _disabledOcr
-        : _disabledTree;
+    final disabled = pageMethodOf(extension) == PageMethod.ocr ? ocr : tree;
     return disabled.contains(pageKeyOf(extension));
   }
 
@@ -186,7 +197,7 @@ final class PageExtensionService {
     event,
     extensions: _extensions,
     disabledExtensions: _disabledExtensions,
-    packageTreeDisabled: _disabledTree.contains(
+    packageTreeDisabled: _appliedDisabledTree.contains(
       packagePageKey(event.meta['package'] ?? ''),
     ),
   );
@@ -209,9 +220,12 @@ final class PageExtensionService {
   void _apply(PageExtensionCatalog catalog) {
     _extensions = catalog.extensions;
     _entries = _entriesOf(catalog);
+    _appliedEntries = _entries;
     _errors = catalog.errors;
     _disabledTree = catalog.disabledTree;
     _disabledOcr = catalog.disabledOcr;
+    _appliedDisabledTree = catalog.disabledTree;
+    _appliedDisabledOcr = catalog.disabledOcr;
     _revision = catalog.revision;
   }
 

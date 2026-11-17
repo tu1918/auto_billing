@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../application/usecases/page_extensions.dart';
@@ -312,6 +313,8 @@ class _PageExtensionManagePageState extends State<PageExtensionManagePage> {
     final theme = Theme.of(context);
     final prefs = widget.prefs;
     final isTree = method == PageMethod.tree;
+    final showSwitch =
+        prefs != null && defaultTargetPlatform == TargetPlatform.android;
     final enabled = isTree
         ? (prefs?.pageReadEnabled ?? true)
         : (prefs?.pageOcrEnabled ?? true);
@@ -342,7 +345,7 @@ class _PageExtensionManagePageState extends State<PageExtensionManagePage> {
                 ],
               ),
             ),
-            if (prefs != null)
+            if (showSwitch)
               Switch(
                 key: ValueKey(
                   isTree ? 'page-read-switch' : 'page-ocr-switch',
@@ -390,7 +393,7 @@ class _PageExtensionManagePageState extends State<PageExtensionManagePage> {
           ),
           Switch(
             key: ValueKey('page-app-${method.name}-${app.packageName}'),
-            value: app.allEnabled,
+            value: app.enabledCount > 0,
             onChanged: _busy
                 ? null
                 : (value) => _setPages(

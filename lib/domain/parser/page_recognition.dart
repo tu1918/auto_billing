@@ -45,6 +45,15 @@ bool extensionMatchesPage(
   List<String> lines,
 ) {
   final match = extension.match;
+  final sourceMatch = match.sources.isEmpty
+      ? page.packageName == match.packageName
+      : match.sources.contains(page.packageName) ||
+            page.packageName == match.packageName;
+  if (!sourceMatch) return false;
+  if (match.pageKinds.isNotEmpty &&
+      (page.pageKind == null || !match.pageKinds.contains(page.pageKind))) {
+    return false;
+  }
   final activities = [...match.activityContains, ...match.ocrActivityContains];
   if (activities.isNotEmpty && !activities.any(page.activity.contains)) {
     return false;

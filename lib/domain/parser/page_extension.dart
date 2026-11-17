@@ -598,7 +598,7 @@ final class PageExtensionImport {
   final String? id;
   final String? error;
 
-  /// 文件已保存，但新规则当前没有生效（例如优先级不够覆盖同页规则）。
+  /// 文件已保存；可能包含未生效说明，或包名未登记时按包名显示的提示。
   final String? warning;
 
   /// 已有规则处理同一页面时的说明；非空表示还要用户确认是否继续导入。

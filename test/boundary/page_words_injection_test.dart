@@ -332,7 +332,21 @@ void main() {
     );
   });
 
-  test('微信转账与红包都停用后不再注入内置 OCR 片段', () async {
+  test('停用内置页面时，内置来源自己的提示词算共享 Activity', () async {
+  calls.clear();
+  final douyin = PageExtension.fromJsonString(
+    File('assets/pages/douyin_bill_detail.json').readAsStringSync(),
+  );
+  await const PageWordsChannel(channel: channel).inject(
+    extensions: [douyin],
+    disabledTree: {'douyin.bill_detail'},
+  );
+  final source = sourceOf(sourcesOf(calls.single), 'com.ss.android.ugc.aweme');
+  expect(source['blocked'], isNot(contains('bulletcontaineractivity')));
+  expect(source['hints'], contains('BulletContainerActivity'));
+});
+
+test('微信转账与红包都停用后不再注入内置 OCR 片段', () async {
     calls.clear();
     await const PageWordsChannel(channel: channel).inject(
       disabledOcr: {wechatTransferGroupKey, 'wechat.luckymoney_in'},

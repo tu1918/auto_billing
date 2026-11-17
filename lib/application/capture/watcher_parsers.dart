@@ -99,7 +99,7 @@ CsvParseResult parsePaymentPageEvent(
       if (matched != null) return matched;
       // 启用的规则都没命中，但这一页属于被停用的规则：不记账。
       if (disabledExtensions.any(
-        (extension) => extensionMatchesPage(extension, page, lines),
+        (extension) => extensionMatchesPage(extension, page, page.lines),
       )) {
         return const CsvParseResult();
       }
