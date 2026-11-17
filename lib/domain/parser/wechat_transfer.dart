@@ -300,9 +300,11 @@ WechatTransferPageResult parseWechatTransferPage(
   final pageKind = page.pageKind;
   final isRemittance = page.activity.contains(_remittanceActivity);
   final isResultHost = page.activity.contains(_wechatResultHost);
+  // 适配层可能把转账详情页也判成 result；`.remittance.` 的页面始终按转账
+  // 页处理，否则收款页会被当成支付成功页拒掉，历史 raw 也就没法重放。
   final isTransferDetail =
       pageKind == PageKind.transferDetail ||
-      ((pageKind == null || pageKind == PageKind.detail) && isRemittance);
+      (isRemittance && pageKind != PageKind.history);
   final isResultPage =
       pageKind == PageKind.result || (pageKind == null && isResultHost);
   if (pageSourceOf(page.packageName)?.channel != 'wechat' ||

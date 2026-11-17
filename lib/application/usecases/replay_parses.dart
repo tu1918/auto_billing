@@ -25,16 +25,29 @@ final class ReplayParsedUseCase {
   final Map<TxnSource, ReplaySpec> parsers;
 
   Future<int> call() async {
-    final stale = <({RawCaptured raw, ReplaySpec spec})>[];
+    final touched = _touchedTxnIds(session.evidence.decisions);
+    final stale = <({RawCaptured raw, ReplaySpec spec, CsvParseResult? parsed})>[];
     for (final raw in session.evidence.raws.values) {
-      // 微信转账 raw 由状态机与显式重放用例负责；页面重放会把它写成
-      // 0 drafts，覆盖旧 JSON 转出 draft，让历史支出凭空消失。
-      if (_wechatTransferRaw(raw)) continue;
       final spec = parsers[sourceOf(raw.source)];
       if (spec == null) continue;
       final parsed = session.evidence.parsedByRaw[raw.id];
       if (parsed != null && parsed.parserVersion >= spec.version) continue;
-      stale.add((raw: raw, spec: spec));
+      if (_wechatTransferRaw(raw)) {
+        // 出账页由状态机负责，页面重放只会得到 0 drafts，覆盖旧 JSON 转出
+        // draft 会让历史支出凭空消失；收款页能直接产出收入草稿，这类必须
+        // 重放，否则修复前的转账时间会一直冻在账本里。
+        //
+        // 只补「用采集时刻占位」且用户没动过的页面：已经读到显式时间的
+        // 页面重放会改变分组，让旧的删除 / 合并决定落到别的流水上。
+        if (_hasExplicitTime(parsed) || _isTouched(touched, raw, parsed)) {
+          continue;
+        }
+        final result = _parse(spec, raw);
+        if (result.drafts.isEmpty) continue;
+        stale.add((raw: raw, spec: spec, parsed: result));
+      } else {
+        stale.add((raw: raw, spec: spec, parsed: null));
+      }
     }
     if (stale.isEmpty) return 0;
     stale.sort((a, b) => a.raw.id.compareTo(b.raw.id));
@@ -42,7 +55,7 @@ final class ReplayParsedUseCase {
     await session.run((tx) async {
       for (final item in stale) {
         final raw = item.raw;
-        final result = _parse(item.spec, raw);
+        final result = item.parsed ?? _parse(item.spec, raw);
         tx.append(
           (id, now) => Parsed(
             id: id,
@@ -64,6 +77,41 @@ final class ReplayParsedUseCase {
       raw.source == CaptureKind.wechatPage &&
       raw.meta['package'] == 'com.tencent.mm' &&
       (raw.meta['activity'] ?? '').contains('.remittance.');
+
+  bool _hasExplicitTime(Parsed? parsed) =>
+      parsed != null && parsed.drafts.any((draft) => draft.timeExplicit);
+
+  bool _isTouched(Set<String> touched, RawCaptured raw, Parsed? parsed) {
+    if (parsed == null) return false;
+    return parsed.drafts.any(
+      (draft) => touched.contains(txnIdOf(raw.id, draft.rowIndex)),
+    );
+  }
+
+  /// 用户动过的流水（删除、改字段、合并、标记、关联路径）不能靠重放改变
+  /// 分组，否则原来的决定会落到别的流水上。
+  Set<String> _touchedTxnIds(List<Op> decisions) {
+    final ids = <String>{};
+    for (final decision in decisions) {
+      switch (decision) {
+        case TxnDeleted(:final txnId) ||
+            FieldLocked(:final txnId) ||
+            TxnTransferMarked(:final txnId):
+          ids.add(txnId);
+        case TxnMergeConfirmed(:final txnIds) ||
+            TxnMergeRejected(:final txnIds) ||
+            PathRejected(:final txnIds):
+          ids.addAll(txnIds);
+        case PathLinked(:final orderTxnId, :final paymentTxnId, :final legTxnId):
+          for (final id in [orderTxnId, paymentTxnId, legTxnId]) {
+            if (id != null) ids.add(id);
+          }
+        default:
+          break;
+      }
+    }
+    return ids;
+  }
 
   CsvParseResult _parse(ReplaySpec spec, RawCaptured raw) {
     try {

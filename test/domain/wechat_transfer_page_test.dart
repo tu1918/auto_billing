@@ -83,6 +83,30 @@ void main() {
     expect(draft.timeExplicit, isTrue);
   });
 
+  test('W-02d 适配层把收款页判成 result 时仍按收款页出收入', () {
+    final result = parseWechatTransferPage(
+      PaymentPageText(
+        packageName: 'com.tencent.mm',
+        activity: _activity,
+        pageKind: PageKind.result,
+        lines: const [
+          '你己收款,资全已存入零钱',
+          '1.00',
+          '零钱余額',
+          '转账时间',
+          '2026年11月14日 09:47:46',
+          '收款时间',
+          '2026年11月14日 09:47:54',
+          '账单详情',
+        ],
+      ),
+      recordedAt: t0,
+    );
+    final draft = (result as WechatTransferIncome).draft;
+    expect(draft.direction, Direction.inflow);
+    expect(draft.occurredAt, DateTime(2026, 11, 14, 9, 47, 54));
+  });
+
   test('W-02c 只读到转账时间：用它，不拿采集时刻冒充', () {
     final result = parseWechatTransferPage(
       page(const [

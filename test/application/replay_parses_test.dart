@@ -270,4 +270,118 @@ void main() {
     expect(session.view.txns.single.id, 'txn:raw:transfer:0');
     expect(session.evidence.parsedByRaw['raw:transfer']!.drafts, hasLength(1));
   });
+
+  test('RP-08 微信转账收款页按当前解析器重放，时间改成收款时间', () async {
+    final session = await sessionWith([
+      RawCaptured(
+        id: 'raw:receipt',
+        deviceId: 'dev',
+        recordedAt: DateTime(2026, 11, 14, 11, 14, 31),
+        source: CaptureKind.wechatPage,
+        payload: [
+          '你己收款,资全已存入零钱',
+          '1.00',
+          '零钱余額',
+          '转账时间',
+          '2026年11月14日 09:47:46',
+          '收款时间',
+          '2026年11月14日 09:47:54',
+          '账单详情',
+        ].join('\n'),
+        occurredAt: DateTime(2026, 11, 14, 11, 14, 31),
+        meta: const {
+          'package': 'com.tencent.mm',
+          'activity':
+              'com.tencent.mm.plugin.remittance.ui.RemittanceDetailUI',
+          'pageKind': 'result',
+          'ocr': 'true',
+        },
+      ),
+      Parsed(
+        id: 'parsed:receipt',
+        deviceId: 'dev',
+        recordedAt: DateTime(2026, 11, 14, 11, 17),
+        rawId: 'raw:receipt',
+        parserVersion: 1,
+        drafts: [
+          TxnDraft(
+            accountHint: '零钱',
+            occurredAt: DateTime(2026, 11, 14, 11, 14, 31),
+            amountCents: 100,
+            direction: Direction.inflow,
+            counterparty: '',
+            description: '微信转账',
+            externalId: null,
+            status: TxnStatus.ok,
+            flowHint: FlowHint.none,
+            rowIndex: 0,
+          ),
+        ],
+        issues: const [],
+      ),
+    ]);
+
+    expect(await replayUseCase(session)(), 1);
+    final parsed = session.evidence.parsedByRaw['raw:receipt']!;
+    expect(parsed.drafts, hasLength(1));
+    expect(parsed.drafts.single.occurredAt, DateTime(2026, 11, 14, 9, 47, 54));
+  });
+
+  test('RP-09 已读到显式时间的收款页不自动重排，避免改变历史分组', () async {
+    final session = await sessionWith([
+      RawCaptured(
+        id: 'raw:receipt2',
+        deviceId: 'dev',
+        recordedAt: DateTime(2026, 11, 14, 11, 14, 31),
+        source: CaptureKind.wechatPage,
+        payload: [
+          '你己收款,资全已存入零钱',
+          '1.00',
+          '零钱余額',
+          '转账时间',
+          '2026年11月14日 09:47:46',
+          '收款时间',
+          '2026年11月14日 09:47:54',
+          '账单详情',
+        ].join('\n'),
+        occurredAt: DateTime(2026, 11, 14, 11, 14, 31),
+        meta: const {
+          'package': 'com.tencent.mm',
+          'activity':
+              'com.tencent.mm.plugin.remittance.ui.RemittanceDetailUI',
+          'pageKind': 'result',
+          'ocr': 'true',
+        },
+      ),
+      Parsed(
+        id: 'parsed:receipt2',
+        deviceId: 'dev',
+        recordedAt: DateTime(2026, 11, 14, 11, 17),
+        rawId: 'raw:receipt2',
+        parserVersion: 1,
+        drafts: [
+          TxnDraft(
+            accountHint: '零钱',
+            occurredAt: DateTime(2026, 11, 14, 9, 47, 46),
+            amountCents: 100,
+            direction: Direction.inflow,
+            counterparty: '',
+            description: '微信转账',
+            externalId: null,
+            status: TxnStatus.ok,
+            flowHint: FlowHint.none,
+            rowIndex: 0,
+            timeExplicit: true,
+          ),
+        ],
+        issues: const [],
+      ),
+    ]);
+
+    expect(await replayUseCase(session)(), 0);
+    expect(
+      session.evidence.parsedByRaw['raw:receipt2']!.drafts.single.occurredAt,
+      DateTime(2026, 11, 14, 9, 47, 46),
+    );
+  });
 }
