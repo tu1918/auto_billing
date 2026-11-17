@@ -514,6 +514,8 @@ final class PageExtensionEntry {
     this.extension,
     this.error,
     this.note,
+    this.packageName = '',
+    this.method,
   });
 
   final String source;
@@ -539,6 +541,12 @@ final class PageExtensionEntry {
   /// 未生效但不是错误，例如被更高优先级覆盖或用户主动停用。
   final String? note;
 
+  /// 所属应用包名；校验失败的文件为空。
+  final String packageName;
+
+  /// 这一页实际使用的识别方式；校验失败的文件为空。
+  final PageMethod? method;
+
   String? get id => extension?.id;
 
   bool get editable => origin == PageExtensionOrigin.imported;
@@ -553,6 +561,8 @@ final class PageExtensionCatalog {
     required this.errors,
     required this.revision,
     this.entries = const [],
+    this.disabledTree = const {},
+    this.disabledOcr = const {},
   });
 
   /// 当前生效的规则。
@@ -565,6 +575,12 @@ final class PageExtensionCatalog {
 
   /// 内容指纹变化时递增，用于让旧原文重新解析。
   final int revision;
+
+  /// 页面文字识别被停用的页面键。
+  final Set<String> disabledTree;
+
+  /// 截图识别被停用的页面键。
+  final Set<String> disabledOcr;
 }
 
 /// 导入一份适配文件的结果；失败时 [catalog] 仍是当前可用的规则。

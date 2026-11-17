@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flowledger/domain/parser/page_extension.dart';
+import 'package:flowledger/domain/parser/page_recognition.dart';
 import 'package:flowledger/infra/parser/page_extension_store.dart';
 
 final class _MemoryBundle extends CachingAssetBundle {
@@ -191,7 +192,8 @@ void main() {
       confirmDuplicate: true,
     );
     expect(confirmed.error, isNull);
-    expect(confirmed.warning, isNull);
+    expect(confirmed.warning, contains('appName'));
+    expect(confirmed.warning, isNot(contains('不会生效')));
     expect(
       confirmed.catalog.extensions.single.id,
       'demo.second',
@@ -299,17 +301,27 @@ void main() {
     expect(before.extensions.single.id, 'demo.builtin');
     expect(before.entries.single.origin, PageExtensionOrigin.builtin);
 
-    final disabled = await builtinStore.setBuiltinEnabled('demo.builtin', false);
+    final disabled = await builtinStore.setPagesEnabled(
+      method: PageMethod.tree,
+      keys: ['demo.builtin'],
+      enabled: false,
+    );
     expect(disabled.extensions, isEmpty);
     expect(disabled.entries.single.label, '内置规则');
     expect(disabled.entries.single.enabled, isFalse);
+    expect(disabled.disabledTree, contains('demo.builtin'));
+    expect(disabled.disabledOcr, isEmpty);
     expect(disabled.errors, isEmpty);
 
     final reloaded = await builtinStore.load();
     expect(reloaded.extensions, isEmpty);
     expect(reloaded.entries.single.enabled, isFalse);
 
-    final enabled = await builtinStore.setBuiltinEnabled('demo.builtin', true);
+    final enabled = await builtinStore.setPagesEnabled(
+      method: PageMethod.tree,
+      keys: ['demo.builtin'],
+      enabled: true,
+    );
     expect(enabled.extensions.single.id, 'demo.builtin');
   });
 
@@ -390,5 +402,76 @@ void main() {
     expect(deleted.errors, isEmpty);
     expect(deleted.entries, hasLength(1));
     expect(deleted.extensions.single.id, 'demo.builtin');
+  });
+
+  test('S-16 旧 disabledBuiltins 迁移成两种方式都停用', () async {
+    File('${directory.path}${Platform.pathSeparator}settings.json')
+        .writeAsStringSync(
+          '{"disabledBuiltins":["demo.builtin","wechat.transfer_out"]}',
+        );
+    final bundle = _MemoryBundle({
+      'builtin.json': jsonEncode(extensionJson(id: 'demo.builtin')),
+    });
+    final builtinStore = PageExtensionStore(
+      directory: directory,
+      bundle: bundle,
+      builtinAssets: const ['builtin.json'],
+    );
+    final catalog = await builtinStore.load();
+    expect(catalog.extensions, isEmpty);
+    expect(catalog.disabledTree, contains('demo.builtin'));
+    expect(catalog.disabledOcr, contains('demo.builtin'));
+    expect(catalog.disabledTree, contains(wechatTransferGroupKey));
+    expect(catalog.disabledOcr, contains(wechatTransferGroupKey));
+  });
+
+  test('S-17 OCR 页停用写入 disabledOcr，不影响页面文字', () async {
+    final result = await store.importText(
+      jsonEncode({
+        ...extensionJson(id: 'demo.ocr'),
+        'match': {
+          'package': 'com.example.pay',
+          'activityContains': ['ResultActivity'],
+          'ocrActivityContains': ['BlankTreeActivity'],
+        },
+      }),
+    );
+    expect(result.catalog.extensions, hasLength(1));
+
+    final disabled = await store.setPagesEnabled(
+      method: PageMethod.ocr,
+      keys: ['demo.ocr'],
+      enabled: false,
+    );
+    expect(disabled.disabledOcr, contains('demo.ocr'));
+    expect(disabled.disabledTree, isEmpty);
+    expect(disabled.extensions, isEmpty);
+
+    final reloaded = await store.load();
+    expect(reloaded.entries.single.enabled, isFalse);
+    expect(reloaded.entries.single.method, PageMethod.ocr);
+  });
+
+  test('S-18 导入或编辑后重新启用停用的导入页', () async {
+    await store.importText(jsonEncode(extensionJson(id: 'demo.cashier')));
+    await store.setPagesEnabled(
+      method: PageMethod.tree,
+      keys: ['demo.cashier'],
+      enabled: false,
+    );
+    expect((await store.load()).extensions, isEmpty);
+
+    final again = await store.importText(
+      jsonEncode(extensionJson(id: 'demo.cashier')),
+    );
+    expect(again.catalog.disabledTree, isNot(contains('demo.cashier')));
+    expect(again.catalog.extensions, hasLength(1));
+  });
+
+  test('S-19 导入未登记包且没写 appName 时提示按包名显示', () async {
+    final result = await store.importText(
+      jsonEncode(extensionJson(id: 'demo.noapp')),
+    );
+    expect(result.warning, contains('appName'));
   });
 }
