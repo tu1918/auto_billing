@@ -978,6 +978,12 @@ void main() {
       300,
       scrollable: find.byType(Scrollable).last,
     );
+    await tester.ensureVisible(find.text('重新处理流水'));
+    await tester.drag(
+      find.byKey(const ValueKey('settings-list')),
+      const Offset(0, -160),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.text('重新处理流水'));
     await tester.pumpAndSettle();
 

@@ -119,7 +119,7 @@ final class SettingsPage extends StatelessWidget {
       appBar: showAppBar ? AppBar(title: const Text('设置')) : null,
       body: ListView(
         key: const ValueKey('settings-list'),
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
+        padding: EdgeInsets.fromLTRB(20, 8, 20, showAppBar ? 40 : 112),
         children: [
           const _SectionHeader('外观'),
           _ThemeCard(
@@ -381,6 +381,19 @@ class _StatsBasisCardState extends State<_StatsBasisCard> {
     if (!_saving && widget.value != oldWidget.value) _value = widget.value;
   }
 
+  String get _formula => switch (_value) {
+    StatsBasis.economic =>
+      '支出 = 消费支出 + 结束垫付的未收回\n'
+          '收入 = 收入类流水\n'
+          '收回垫付 = 0 收入\n'
+          '账户详情 = 现金流',
+    StatsBasis.cashFlow =>
+      '支出 = Σ 账户实际流出\n'
+          '收入 = Σ 账户实际流入\n'
+          '收回垫付 = 收入\n'
+          '账户详情 = 现金流',
+  };
+
   Future<void> _select(StatsBasis basis) async {
     if (_saving || basis == _value) return;
     final previous = _value;
@@ -411,23 +424,28 @@ class _StatsBasisCardState extends State<_StatsBasisCard> {
               key: const ValueKey('settings-stats-basis'),
               showSelectedIcon: false,
               segments: const [
-                ButtonSegment(
-                  value: StatsBasis.economic,
-                  label: Text('经济实质'),
-                ),
-                ButtonSegment(
-                  value: StatsBasis.cashFlow,
-                  label: Text('现金流'),
-                ),
+                ButtonSegment(value: StatsBasis.economic, label: Text('经济实质')),
+                ButtonSegment(value: StatsBasis.cashFlow, label: Text('现金流')),
               ],
               selected: {_value},
               onSelectionChanged: (selection) => _select(selection.first),
             ),
             const SizedBox(height: 10),
-            Text(
-              '经济实质：垫付的原始支出与收回都不计收支，只把未收回部分算作个人支出。'
-              '现金流：按实际进出计入。账户详情始终按现金流。',
-              style: theme.settingsCaption,
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerHighest,
+                borderRadius: context.ledgerShapes.circular(10),
+              ),
+              child: Text(
+                _formula,
+                style: theme.settingsCaption?.copyWith(
+                  color: theme.colorScheme.onSurface,
+                  fontFamily: 'monospace',
+                  height: 1.7,
+                ),
+              ),
             ),
           ],
         ),
@@ -831,13 +849,19 @@ class _PrivacyCardState extends State<_PrivacyCard> {
             key: const ValueKey('settings-export-ledger'),
             leading: const Icon(Icons.save_alt),
             title: Text('导出账本数据', style: theme.settingsCardTitle),
-            subtitle: Text('完整 op_log；含采集原文，请妥善保存', style: theme.settingsCaption),
+            subtitle: Text(
+              '完整 op_log；含采集原文，请妥善保存',
+              style: theme.settingsCaption,
+            ),
             onTap: widget.localData == null || _busy ? null : _export,
           ),
           const Divider(height: 1),
           ListTile(
             key: const ValueKey('settings-erase-data'),
-            leading: Icon(Icons.delete_forever_outlined, color: theme.colorScheme.error),
+            leading: Icon(
+              Icons.delete_forever_outlined,
+              color: theme.colorScheme.error,
+            ),
             title: Text('清除本机全部数据', style: theme.settingsCardTitle),
             subtitle: Text('账本、采集、账单、诊断、凭据与偏好', style: theme.settingsCaption),
             onTap: widget.localData == null || _busy ? null : _erase,
