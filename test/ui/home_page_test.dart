@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -689,6 +690,134 @@ void main() {
     expect(find.text('-¥ 12.50'), findsOneWidget);
   });
 
+  testWidgets('记一笔第一次打开聚焦金额，重开不再抢焦点', (tester) async {
+    final session = await sessionWith(const []);
+    await pumpHome(tester, session);
+
+    final amountField = find.widgetWithText(TextFormField, '金额（元）');
+    final amountEditable = find.descendant(
+      of: amountField,
+      matching: find.byType(EditableText),
+    );
+
+    await tester.tap(find.byTooltip('记一笔'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<EditableText>(amountEditable).focusNode.hasFocus,
+      isTrue,
+    );
+
+    await tester.tap(find.byTooltip('关闭'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('记一笔'));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widget<EditableText>(amountEditable).focusNode.hasFocus,
+      isFalse,
+    );
+    final accountField = find.widgetWithText(TextFormField, '账户');
+    final accountEditable = find.descendant(
+      of: accountField,
+      matching: find.byType(EditableText),
+    );
+    expect(
+      tester.widget<EditableText>(accountEditable).focusNode.hasFocus,
+      isFalse,
+    );
+
+    await tester.tap(amountField);
+    await tester.pump();
+    expect(
+      tester.widget<EditableText>(amountEditable).focusNode.hasFocus,
+      isTrue,
+    );
+  });
+
+  testWidgets('记一笔可以直接选二级类目', (tester) async {
+    final session = await sessionWith(const []);
+    await pumpHome(tester, session);
+
+    await tester.tap(find.byTooltip('记一笔'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, '金额（元）'),
+      '25.00',
+    );
+
+    await tester.ensureVisible(find.text('餐饮'));
+    await tester.tap(find.text('餐饮'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('午餐'));
+    await tester.tap(find.text('午餐'));
+    await tester.pumpAndSettle();
+
+    final submit = find.widgetWithText(FilledButton, '保存流水');
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+
+    final txn = session.view.txns.single;
+    expect(txn.categoryId, 'cat:expense.food.lunch');
+    expect(txn.categoryPath, '餐饮 / 午餐');
+  });
+
+  testWidgets('记一笔的类目网格在窄屏下不溢出', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final session = await sessionWith(twoAccountOps());
+    await pumpHome(tester, session);
+
+    await tester.tap(find.byTooltip('记一笔'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('餐饮'));
+    await tester.tap(find.text('餐饮'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('午餐'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('记一笔可以直接记成待收垫付', (tester) async {
+    final session = await sessionWith(const []);
+    await pumpHome(tester, session);
+
+    await tester.tap(find.byTooltip('记一笔'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, '金额（元）'),
+      '100.00',
+    );
+
+    await tester.ensureVisible(find.text('待收（垫付）'));
+    await tester.tap(find.text('待收（垫付）'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, '搜索或新建待收对象'), '示例公司');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('party-create')));
+    await tester.pumpAndSettle();
+
+    final submit = find.widgetWithText(FilledButton, '保存流水');
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+
+    final txn = session.view.txns.single;
+    final borrow = session.view.borrows.single;
+    expect(txn.advanceRole, AdvanceRole.origin);
+    expect(borrow.externalParty, '示例公司');
+    expect(borrow.isReimbursement, isTrue);
+    expect(borrow.outstandingCents, 10000);
+    expect(
+      session.view.parties.selectable.any((party) => party.name == '示例公司'),
+      isTrue,
+    );
+    expect(find.text('已保存流水，并记为待收「示例公司」'), findsOneWidget);
+  });
+
   testWidgets('添加流水里的长账户名下拉在手机宽度内不溢出', (tester) async {
     tester.view.physicalSize = const Size(1080, 2358);
     tester.view.devicePixelRatio = 3;
@@ -715,9 +844,41 @@ void main() {
     await tester.tap(find.byTooltip('记一笔'));
     await tester.pumpAndSettle();
 
-    expect(find.text('2026-11-05'), findsOneWidget);
+    expect(find.text('今天'), findsOneWidget);
     expect(find.text('12:00'), findsOneWidget);
     expect(find.text('更多选项'), findsNothing);
+  });
+
+  testWidgets('记一笔用滚轴选择时间', (tester) async {
+    final session = await sessionWith(const []);
+    await pumpHome(tester, session);
+
+    await tester.tap(find.byTooltip('记一笔'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ActionChip, '12:00'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('选择流水时间'), findsOneWidget);
+    expect(find.byType(CupertinoDatePicker), findsOneWidget);
+
+    await tester.tap(find.text('取消').last);
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('记一笔用滚轴选择日期', (tester) async {
+    final session = await sessionWith(const []);
+    await pumpHome(tester, session);
+
+    await tester.tap(find.byTooltip('记一笔'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ActionChip, '今天'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('选择流水日期'), findsOneWidget);
+    expect(find.byType(CupertinoPicker), findsNWidgets(3));
+
+    await tester.tap(find.text('取消').last);
+    await tester.pumpAndSettle();
   });
 
   testWidgets('记一笔把资金转移与支出收入不计入并列', (tester) async {

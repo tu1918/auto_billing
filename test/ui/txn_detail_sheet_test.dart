@@ -753,10 +753,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('餐饮'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('整个餐饮'));
+    await tester.tap(find.text('午餐'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '确定'));
     await tester.pumpAndSettle();
 
-    expect(saved, 'cat:expense.food');
+    expect(saved, 'cat:expense.food.lunch');
   });
 
   testWidgets('垫付原始流水显示状态并可结束垫付', (tester) async {

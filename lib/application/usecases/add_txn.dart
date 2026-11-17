@@ -1,3 +1,4 @@
+import '../../domain/model/category.dart';
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/op.dart';
@@ -13,7 +14,8 @@ final class AddTxnUseCase {
 
   final LedgerSession session;
 
-  Future<void> call({
+  /// 返回新建的手动流水 id；只记资金转移时返回 null。
+  Future<String?> call({
     required String accountHint,
     required int amountCents,
     required FlowKind flow,
@@ -21,6 +23,7 @@ final class AddTxnUseCase {
     required DateTime occurredAt,
     String counterparty = '',
     String description = '',
+    String? categoryId,
     String? transferFromAccountHint,
     String? transferToAccountHint,
     int? transferAmountCents,
@@ -32,6 +35,23 @@ final class AddTxnUseCase {
     if (flow != FlowKind.transfer &&
         !EditTxnUseCase.manualFlows.contains(flow)) {
       throw ArgumentError('状态只能是支出、收入、不计入或资金转移');
+    }
+
+    final category = categoryId?.trim();
+    final hasCategory = category != null && category.isNotEmpty;
+    if (flow == FlowKind.transfer) {
+      if (hasCategory) throw ArgumentError('资金转移不能设置类目');
+    } else if (hasCategory) {
+      final node = session.view.categories.byId(category);
+      if (node == null || session.view.categories.isArchived(category)) {
+        throw ArgumentError('类目不存在或已停用');
+      }
+      final expectedKind = flow == FlowKind.income
+          ? CategoryKind.income
+          : CategoryKind.expense;
+      if (node.kind != expectedKind) {
+        throw ArgumentError('类目类型与收支方向不一致');
+      }
     }
 
     final fromHint = transferFromAccountHint?.trim();
@@ -70,7 +90,7 @@ final class AddTxnUseCase {
           ),
         );
       });
-      return;
+      return null;
     }
 
     final resolvedDirection = switch (flow) {
@@ -79,9 +99,11 @@ final class AddTxnUseCase {
       _ => direction,
     };
 
+    String? createdId;
     await session.run((tx) async {
-      tx.append(
-        (id, now) => TxnAdded(
+      tx.append((id, now) {
+        createdId = id;
+        return TxnAdded(
           id: id,
           deviceId: tx.deviceId,
           recordedAt: now,
@@ -92,8 +114,9 @@ final class AddTxnUseCase {
           flow: flow,
           counterparty: counterparty.trim(),
           description: description.trim(),
-        ),
-      );
+          categoryId: hasCategory ? category : null,
+        );
+      });
 
       if (fromHint != null && toHint != null && transferAmount != null) {
         tx.append(
@@ -110,5 +133,6 @@ final class AddTxnUseCase {
         );
       }
     });
+    return createdId;
   }
 }

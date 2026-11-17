@@ -5,6 +5,7 @@ import 'package:flowledger/application/usecases/add_txn.dart';
 import 'package:flowledger/application/usecases/merge_txns.dart';
 import 'package:flowledger/application/usecases/edit_txn.dart';
 import 'package:flowledger/core/clock.dart';
+import 'package:flowledger/domain/model/category.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
@@ -277,7 +278,7 @@ void main() {
   test('A-06 手动添加流水写入证据并计入视图', () async {
     final session = await sessionWith(const []);
 
-    await AddTxnUseCase(session: session)(
+    final createdId = await AddTxnUseCase(session: session)(
       accountHint: '现金',
       amountCents: 2550,
       flow: FlowKind.expense,
@@ -289,8 +290,47 @@ void main() {
     final added = session.evidence.decisions.whereType<TxnAdded>().single;
     expect(added.accountHint, '现金');
     expect(added.direction, Direction.outflow);
+    expect(session.view.txns.single.id, 'manual:$createdId');
     expect(session.view.txns.single.description, '晚饭');
     expect(session.view.expenseCents(DateTime(2026, 11)), 2550);
+  });
+
+  test('A-06b 手动添加流水可以带类目并按用户归类落库', () async {
+    final session = await sessionWith(const []);
+
+    await AddTxnUseCase(session: session)(
+      accountHint: '现金',
+      amountCents: 2550,
+      flow: FlowKind.expense,
+      direction: Direction.outflow,
+      occurredAt: DateTime(2026, 11, 9, 18),
+      description: '午饭',
+      categoryId: 'cat:expense.food.lunch',
+    );
+
+    final added = session.evidence.decisions.whereType<TxnAdded>().single;
+    expect(added.categoryId, 'cat:expense.food.lunch');
+    final txn = session.view.txns.single;
+    expect(txn.categoryId, 'cat:expense.food.lunch');
+    expect(txn.categoryPath, '餐饮 / 午餐');
+    expect(txn.categorySource, CategorySource.user);
+  });
+
+  test('A-06c 手动流水的类目类型必须与收支一致', () async {
+    final session = await sessionWith(const []);
+
+    await expectLater(
+      AddTxnUseCase(session: session)(
+        accountHint: '现金',
+        amountCents: 1000,
+        flow: FlowKind.expense,
+        direction: Direction.outflow,
+        occurredAt: t0,
+        categoryId: 'cat:income.salary',
+      ),
+      throwsArgumentError,
+    );
+    expect(session.view.txns, isEmpty);
   });
 
   test('A-07 收入方向由状态决定，不计入保留手选方向', () async {
@@ -586,7 +626,11 @@ void main() {
     );
 
     final locks = session.evidence.decisions.whereType<FieldLocked>().toList();
-    expect(locks.map((lock) => lock.field), ['title', 'amountCents', 'description']);
+    expect(locks.map((lock) => lock.field), [
+      'title',
+      'amountCents',
+      'description',
+    ]);
     final changed = session.view.txns.firstWhere((item) => item.id == txn.id);
     expect(changed.displayTitle, '街角咖啡');
     expect(changed.amountCents, 8880);

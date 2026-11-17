@@ -115,6 +115,7 @@ class _HomePageState extends State<HomePage>
   StreamSubscription<CaptureReport>? _captureSub;
   StreamSubscription<String>? _openTxnSub;
   bool _reloading = false;
+  bool _addTxnOpened = false;
   bool _amountsHidden = false;
   bool _pageAlertDismissed = false;
   bool _consumingOpenTxn = false;
@@ -660,38 +661,65 @@ class _HomePageState extends State<HomePage>
   }
 
   Future<void> _addTxn() async {
+    final autoFocusAmount = !_addTxnOpened;
+    _addTxnOpened = true;
     final input = await showAddTxnDialog(
       context,
-      accounts: widget.session.view.accounts,
+      view: widget.session.view,
       now: widget.session.now,
+      autoFocusAmount: autoFocusAmount,
     );
     if (input == null || !mounted) return;
 
+    String? createdId;
     try {
-      await widget.addTxn(
+      createdId = await widget.addTxn(
         accountHint: input.accountHint,
         amountCents: input.amountCents,
         flow: input.flow,
         direction: input.direction,
         occurredAt: input.occurredAt,
         description: input.description,
+        categoryId: input.categoryId,
         transferFromAccountHint: input.transfer?.fromAccountHint,
         transferToAccountHint: input.transfer?.toAccountHint,
         transferAmountCents: input.transfer?.amountCents,
         transferNeedsRepay: input.transfer?.needsRepay ?? false,
       );
-      if (!mounted) return;
-      _showMessage(
-        input.flow == FlowKind.transfer
-            ? '已保存资金转移'
-            : input.transfer == null
-            ? '已保存流水'
-            : '已保存流水与资金转移',
-      );
-      _refresh();
     } catch (error) {
       if (mounted) _showMessage('添加流水失败：$error');
+      return;
     }
+    if (!mounted) return;
+
+    final party = input.reimbursableParty;
+    if (party != null && createdId != null) {
+      try {
+        if (input.reimbursablePartyIsNew) {
+          await PartyUseCase(session: widget.session).add(party);
+        }
+        await _advances.markReimbursable(
+          txnId: 'manual:$createdId',
+          externalParty: party,
+        );
+      } catch (error) {
+        if (mounted) _showMessage('流水已保存，但记为待收失败：$error');
+        _refresh();
+        return;
+      }
+      if (!mounted) return;
+    }
+
+    _showMessage(
+      party != null
+          ? '已保存流水，并记为待收「$party」'
+          : input.flow == FlowKind.transfer
+          ? '已保存资金转移'
+          : input.transfer == null
+          ? '已保存流水'
+          : '已保存流水与资金转移',
+    );
+    _refresh();
   }
 
   void _showMessage(String message) {

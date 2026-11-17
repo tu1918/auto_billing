@@ -183,6 +183,58 @@ void main() {
     expect(find.text('零钱通'), findsOneWidget);
   });
 
+  testWidgets('添加账户可以按图标选择类型并填负数余额', (tester) async {
+    final session = LedgerSession(
+      store: MemoryStore(),
+      clock: MutableClock(t0),
+      idGen: SeqIdGen(),
+      deviceId: 'dev',
+    );
+    await session.load();
+
+    await tester.pumpWidget(accountsView(session));
+
+    await tester.tap(find.text('添加账户'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextFormField).at(0), '花呗');
+    await tester.tap(find.widgetWithText(ChoiceChip, '花呗'));
+    await tester.pumpAndSettle();
+    expect(find.text('欠款填负数，例如 -1234.56'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextFormField).at(1), '-100.00');
+    await tester.tap(find.widgetWithText(FilledButton, '添加'));
+    await tester.pumpAndSettle();
+
+    final account = session.view.accounts.single;
+    expect(account.id, 'acct:花呗');
+    expect(account.type, AccountType.huabei);
+    expect(session.view.balancesCents['acct:花呗'], -10000);
+  });
+
+  testWidgets('添加账户的类型图标在窄屏下不溢出', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final session = LedgerSession(
+      store: MemoryStore(),
+      clock: MutableClock(t0),
+      idGen: SeqIdGen(),
+      deviceId: 'dev',
+    );
+    await session.load();
+
+    await tester.pumpWidget(accountsView(session));
+    await tester.tap(find.text('添加账户'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('账户类型'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, '花呗'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('账户资产下方显示总负债', (tester) async {
     final session = LedgerSession(
       store: MemoryStore(),

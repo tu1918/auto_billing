@@ -1,0 +1,281 @@
+import 'package:flutter/material.dart';
+
+import '../../domain/model/category.dart';
+import '../category_visuals.dart';
+import '../theme/ledger_theme.dart';
+
+/// 类目图标网格：大类平铺，点选后成为当前类目；带下级的大类再点一次
+/// 或首次点选时展开二级图标，二级类目就在同一块区域里继续选。
+class CategoryGrid extends StatefulWidget {
+  const CategoryGrid({
+    super.key,
+    required this.tree,
+    required this.kind,
+    required this.selectedId,
+    required this.onSelected,
+    this.includeUnclassified = true,
+  });
+
+  final CategoryTree tree;
+  final CategoryKind kind;
+  final String? selectedId;
+  final ValueChanged<String?> onSelected;
+
+  /// 第一格是否提供「未分类」。编辑已归类流水时用来清除类目。
+  final bool includeUnclassified;
+
+  @override
+  State<CategoryGrid> createState() => _CategoryGridState();
+}
+
+class _CategoryGridState extends State<CategoryGrid> {
+  static const _columns = 5;
+  static const _gap = 4.0;
+
+  String? _expandedRootId;
+  String? _lastSelectedId;
+
+  @override
+  void initState() {
+    super.initState();
+    _lastSelectedId = widget.selectedId;
+    _expandedRootId = _rootIdOf(widget.selectedId);
+  }
+
+  @override
+  void didUpdateWidget(CategoryGrid oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.selectedId == _lastSelectedId) return;
+    _lastSelectedId = widget.selectedId;
+    final rootId = _rootIdOf(widget.selectedId);
+    if (rootId != null) _expandedRootId = rootId;
+  }
+
+  String? _rootIdOf(String? id) {
+    var node = widget.tree.byId(id);
+    final seen = <String>{};
+    while (node != null) {
+      if (node.parentId == null) return node.id;
+      if (!seen.add(node.id)) return null;
+      node = widget.tree.byId(node.parentId);
+    }
+    return null;
+  }
+
+  void _select(String? id) => widget.onSelected(id);
+
+  void _tapRoot(Category root) {
+    final children = widget.tree.childrenOf(root.id);
+    if (children.isEmpty) {
+      setState(() => _expandedRootId = null);
+      _select(root.id);
+      return;
+    }
+    final active = _rootIdOf(widget.selectedId) == root.id;
+    if (active && _expandedRootId == root.id) {
+      setState(() => _expandedRootId = null);
+      return;
+    }
+    _select(root.id);
+    setState(() => _expandedRootId = root.id);
+  }
+
+  Widget _tile({
+    required String label,
+    required IconData icon,
+    required bool selected,
+    required bool expandable,
+    required bool expanded,
+    required VoidCallback onTap,
+  }) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final foreground = selected
+        ? colors.onPrimaryContainer
+        : colors.onSurfaceVariant;
+
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: context.ledgerShapes.chipRadius,
+        child: Ink(
+          decoration: BoxDecoration(
+            color: selected ? colors.primaryContainer : Colors.transparent,
+            border: selected
+                ? Border.all(color: colors.primary, width: 1)
+                : null,
+            borderRadius: context.ledgerShapes.chipRadius,
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Icon(icon, size: 20, color: foreground),
+                  if (expandable)
+                    Positioned(
+                      right: -8,
+                      bottom: -2,
+                      child: Icon(
+                        expanded ? Icons.arrow_drop_up : Icons.arrow_drop_down,
+                        size: 13,
+                        color: foreground,
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 5),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: foreground,
+                  fontWeight: selected ? FontWeight.w600 : null,
+                  height: 1.1,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _row(List<Widget> tiles, double tileWidth) {
+    return Row(
+      children: [
+        for (var i = 0; i < _columns; i++) ...[
+          SizedBox(
+            width: tileWidth,
+            child: i < tiles.length ? tiles[i] : const SizedBox.shrink(),
+          ),
+          if (i != _columns - 1) const SizedBox(width: _gap),
+        ],
+      ],
+    );
+  }
+
+  List<List<Category?>> _rootRows(List<Category> roots) {
+    final items = <Category?>[if (widget.includeUnclassified) null, ...roots];
+    return [
+      for (var start = 0; start < items.length; start += _columns)
+        items.sublist(
+          start,
+          start + _columns > items.length ? items.length : start + _columns,
+        ),
+    ];
+  }
+
+  Widget _rootTile(Category? root) {
+    if (root == null) {
+      return _tile(
+        label: '未分类',
+        icon: Icons.remove_circle_outline,
+        selected: widget.selectedId == null,
+        expandable: false,
+        expanded: false,
+        onTap: () => _select(null),
+      );
+    }
+    return _tile(
+      label: root.name,
+      icon: categoryIconOf(root),
+      selected: _rootIdOf(widget.selectedId) == root.id,
+      expandable: widget.tree.childrenOf(root.id).isNotEmpty,
+      expanded: _expandedRootId == root.id,
+      onTap: () => _tapRoot(root),
+    );
+  }
+
+  Widget _subPanel(Category root) {
+    final colors = Theme.of(context).colorScheme;
+    final children = widget.tree.childrenOf(root.id);
+    if (children.isEmpty) return const SizedBox.shrink();
+
+    final tiles = [
+      for (final child in children)
+        _tile(
+          label: child.name,
+          icon: categoryIconOf(child),
+          selected: widget.selectedId == child.id,
+          expandable: false,
+          expanded: false,
+          onTap: () => _select(child.id),
+        ),
+    ];
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Material(
+        color: colors.surfaceContainerHigh,
+        borderRadius: context.ledgerShapes.tileRadius,
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final childWidth =
+                  (constraints.maxWidth - _gap * (_columns - 1)) / _columns;
+              return Column(
+                children: [
+                  for (var start = 0; start < tiles.length; start += _columns)
+                    _row(
+                      tiles.sublist(
+                        start,
+                        start + _columns > tiles.length
+                            ? tiles.length
+                            : start + _columns,
+                      ),
+                      childWidth,
+                    ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final roots = widget.tree.rootsOf(widget.kind);
+    if (roots.isEmpty && !widget.includeUnclassified) {
+      return const SizedBox.shrink();
+    }
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final tileWidth =
+            (constraints.maxWidth - _gap * (_columns - 1)) / _columns;
+        final rows = _rootRows(roots);
+        final expandedRoot = roots
+            .where((root) => root.id == _expandedRootId)
+            .firstOrNull;
+
+        return AnimatedSize(
+          duration: const Duration(milliseconds: 160),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final row in rows) ...[
+                _row([for (final root in row) _rootTile(root)], tileWidth),
+                if (expandedRoot != null &&
+                    row.any((root) => root?.id == expandedRoot.id))
+                  _subPanel(expandedRoot),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+}

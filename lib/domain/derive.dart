@@ -1564,6 +1564,13 @@ LedgerView derive(
   /// 类目：用户锁 > 商户记忆 > 账单分类 > 关键词。用户锁不写进 Txn 之前，
   /// 先从字段锁里取出来；商户记忆只从用户改过的流水学习。
   final categoryLocks = <String, String>{};
+  // 手动记账时选的类目就是一次用户归类，和后续在详情里改类目一样写进
+  // 同一套「用户锁」，自动归类不会再覆盖。
+  for (final manual in manualTxns) {
+    final categoryId = manual.categoryId;
+    if (categoryId == null || categoryId.isEmpty) continue;
+    categoryLocks['manual:${manual.id}'] = categoryId;
+  }
   for (final lock in fieldLocks) {
     if (lock.field != 'categoryId') continue;
     final value = lock.value;

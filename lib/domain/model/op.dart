@@ -606,6 +606,7 @@ final class TxnAdded extends Op {
     required this.flow,
     required this.counterparty,
     required this.description,
+    this.categoryId,
   });
 
   final String accountHint;
@@ -620,6 +621,9 @@ final class TxnAdded extends Op {
   final String counterparty;
   final String description;
 
+  /// 手动记账时选的类目；为空表示未分类，后续仍可被自动归类。
+  final String? categoryId;
+
   @override
   OpKind get kind => OpKind.txnAdded;
 
@@ -632,6 +636,7 @@ final class TxnAdded extends Op {
     'flow': flow.name,
     'counterparty': counterparty,
     'description': description,
+    if (categoryId != null) 'categoryId': categoryId,
   };
 
   factory TxnAdded.fromJson(Map<String, Object?> json) => TxnAdded(
@@ -645,6 +650,7 @@ final class TxnAdded extends Op {
     flow: FlowKind.values.byName(json['flow']! as String),
     counterparty: json['counterparty']! as String,
     description: json['description']! as String,
+    categoryId: json['categoryId'] as String?,
   );
 }
 

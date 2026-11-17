@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../domain/model/category.dart';
 import '../advance_labels.dart';
+import '../theme/ledger_theme.dart';
+import 'category_grid.dart';
 
 typedef CategoryChoice = ({String? id, bool clear});
 
@@ -37,16 +39,25 @@ class _CategoryPickerSheet extends StatefulWidget {
 }
 
 class _CategoryPickerSheetState extends State<_CategoryPickerSheet> {
-  late CategoryKind _kind = widget.kind;
+  late String? _pendingId = widget.selectedId;
 
-  void _choose(String? id) {
-    Navigator.of(context).pop((id: id, clear: id == null));
+  bool get _canConfirm =>
+      _pendingId == null || widget.tree.isSelectable(_pendingId);
+
+  String get _pendingLabel {
+    final path = widget.tree.pathOf(_pendingId);
+    if (path == null) return '未分类';
+    return widget.tree.isArchived(_pendingId) ? '$path（已停用）' : path;
+  }
+
+  void _confirm() {
+    Navigator.of(context).pop((id: _pendingId, clear: _pendingId == null));
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final roots = widget.tree.rootsOf(_kind);
+    final colors = theme.colorScheme;
     final current = widget.tree.byId(widget.selectedId);
     final archivedCurrent =
         current != null && widget.tree.isArchived(current.id) ? current : null;
@@ -54,7 +65,7 @@ class _CategoryPickerSheetState extends State<_CategoryPickerSheet> {
     return SafeArea(
       child: ConstrainedBox(
         constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.72,
+          maxHeight: MediaQuery.sizeOf(context).height * 0.78,
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -65,71 +76,80 @@ class _CategoryPickerSheetState extends State<_CategoryPickerSheet> {
               child: Row(
                 children: [
                   Text('选择类目', style: theme.textTheme.titleMedium),
-                  const Spacer(),
-                  SegmentedButton<CategoryKind>(
-                    segments: [
-                      ButtonSegment(
-                        value: CategoryKind.expense,
-                        label: Text(categoryKindLabel(CategoryKind.expense)),
-                      ),
-                      ButtonSegment(
-                        value: CategoryKind.income,
-                        label: Text(categoryKindLabel(CategoryKind.income)),
-                      ),
-                    ],
-                    selected: {_kind},
-                    showSelectedIcon: false,
-                    onSelectionChanged: (value) =>
-                        setState(() => _kind = value.first),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: colors.surfaceContainerHigh,
+                      borderRadius: context.ledgerShapes.chipRadius,
+                    ),
+                    child: Text(
+                      '${categoryKindLabel(widget.kind)}类目',
+                      style: theme.textTheme.labelSmall,
+                    ),
                   ),
                 ],
               ),
             ),
             Flexible(
-              child: ListView(
-                padding: const EdgeInsets.only(bottom: 24),
-                children: [
-                  ListTile(
-                    leading: const Icon(Icons.remove_circle_outline),
-                    title: const Text('未分类'),
-                    trailing: widget.selectedId == null
-                        ? const Icon(Icons.check)
-                        : null,
-                    onTap: () => _choose(null),
-                  ),
-                  if (archivedCurrent != null)
-                    ListTile(
-                      leading: const Icon(Icons.inventory_2_outlined),
-                      title: Text(
-                        '${widget.tree.pathOf(archivedCurrent.id)}（已停用）',
-                      ),
-                      trailing: const Icon(Icons.check),
-                      onTap: () => _choose(archivedCurrent.id),
-                    ),
-                  for (final root in roots)
-                    ExpansionTile(
-                      key: ValueKey('category-root-${root.id}'),
-                      title: Text(root.name),
-                      children: [
-                        ListTile(
-                          contentPadding: const EdgeInsets.only(left: 32),
-                          title: Text('整个${root.name}'),
-                          trailing: widget.selectedId == root.id
-                              ? const Icon(Icons.check)
-                              : null,
-                          onTap: () => _choose(root.id),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (archivedCurrent != null) ...[
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: colors.errorContainer,
+                          borderRadius: context.ledgerShapes.chipRadius,
                         ),
-                        for (final child in widget.tree.childrenOf(root.id))
-                          ListTile(
-                            contentPadding: const EdgeInsets.only(left: 40),
-                            title: Text(child.name),
-                            trailing: widget.selectedId == child.id
-                                ? const Icon(Icons.check)
-                                : null,
-                            onTap: () => _choose(child.id),
+                        child: Text(
+                          '原类目「${widget.tree.pathOf(archivedCurrent.id)}」'
+                          '已停用，请选择新类目或设为未分类。',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.onErrorContainer,
                           ),
-                      ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    CategoryGrid(
+                      tree: widget.tree,
+                      kind: widget.kind,
+                      selectedId: _pendingId,
+                      onSelected: (id) => setState(() => _pendingId = id),
                     ),
+                    const SizedBox(height: 12),
+                    Text(
+                      '已选：$_pendingLabel',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Container(
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: colors.outlineVariant)),
+              ),
+              padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
+              child: Row(
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('取消'),
+                  ),
+                  const Spacer(),
+                  FilledButton(
+                    onPressed: _canConfirm ? _confirm : null,
+                    child: const Text('确定'),
+                  ),
                 ],
               ),
             ),
