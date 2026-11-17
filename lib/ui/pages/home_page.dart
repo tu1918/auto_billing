@@ -116,6 +116,7 @@ class _HomePageState extends State<HomePage>
   StreamSubscription<String>? _openTxnSub;
   bool _reloading = false;
   bool _amountsHidden = false;
+  bool _pageAlertDismissed = false;
   bool _consumingOpenTxn = false;
   LedgerReveal? _reveal;
   Timer? _revealTimer;
@@ -795,6 +796,9 @@ class _HomePageState extends State<HomePage>
                       onEnable: () =>
                           unawaited(widget.device.openAccessibilitySettings()),
                       onOpenSettings: () => _tabs.animateTo(3),
+                      dismissed: _pageAlertDismissed,
+                      onDismiss: () =>
+                          setState(() => _pageAlertDismissed = true),
                     ),
                   if (pending.isNotEmpty)
                     _PendingCard(

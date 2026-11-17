@@ -78,6 +78,7 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
   bool _inboxExpanded = true;
   bool _autoRecognize = true;
   bool _ballSupported = true;
+  bool _ballHintDismissed = false;
   WatcherStatus? _pageStatus;
   String? _parsingId;
   String? _error;
@@ -163,10 +164,12 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
     if (runner == null) return;
     final overview = await runner.status();
     if (!mounted) return;
+    final page = overview.watchers
+        .where((item) => item.source == TxnSource.page)
+        .firstOrNull;
     setState(() {
-      _pageStatus = overview.watchers
-          .where((item) => item.source == TxnSource.page)
-          .firstOrNull;
+      _pageStatus = page;
+      if (page?.running == true) _ballHintDismissed = false;
     });
   }
 
@@ -214,7 +217,10 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
 
   Future<void> _setAutoRecognize(bool value) async {
     final previous = _autoRecognize;
-    setState(() => _autoRecognize = value);
+    setState(() {
+      _autoRecognize = value;
+      if (value) _ballHintDismissed = false;
+    });
     try {
       await widget.prefs?.setAutoRecognizePasswords(value);
       final issue = await widget.passwordBall?.setEnabled(value);
@@ -725,7 +731,7 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
               ],
             ),
           ),
-          if (hint != null)
+          if (hint != null && !_ballHintDismissed)
             InkWell(
               onTap: blocked ? () => unawaited(_openAccessibility()) : null,
               child: Padding(
@@ -744,6 +750,23 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.error,
                         ),
+                      ),
+                    ),
+                    IconButton(
+                      key: const ValueKey('ball-hint-dismiss'),
+                      onPressed: () =>
+                          setState(() => _ballHintDismissed = true),
+                      tooltip: '本次不再提示',
+                      visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 28,
+                        minHeight: 28,
+                      ),
+                      icon: Icon(
+                        Icons.close,
+                        size: 16,
+                        color: theme.colorScheme.onSurfaceVariant,
                       ),
                     ),
                   ],

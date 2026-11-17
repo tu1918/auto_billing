@@ -203,11 +203,15 @@ void main() {
     await tester.pumpWidget(FlowLedgerApp(boot: () async => data));
     await tester.pump(const Duration(milliseconds: 500));
 
-    expect(find.text('先说明数据怎么用'), findsOneWidget);
+    expect(find.text('数据用途及存储说明'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('privacy-decline-button')),
+      300,
+    );
     await tester.tap(find.byKey(const ValueKey('privacy-decline-button')));
     await tester.pumpAndSettle();
 
-    expect(find.text('先说明数据怎么用'), findsNothing);
+    expect(find.text('数据用途及存储说明'), findsNothing);
     expect(find.byKey(const ValueKey('tray-tab-settings')), findsOneWidget);
   });
 

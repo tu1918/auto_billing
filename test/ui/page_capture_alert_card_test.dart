@@ -174,6 +174,52 @@ void main() {
     expect(find.text('页面识别已关闭，自动记账不会生效'), findsNothing);
   });
 
+  testWidgets('关闭后交给上层记住，不随重建重新出现', (tester) async {
+    final runner = await runnerWith([
+      pageWatcher(permissionGranted: false, running: false),
+    ]);
+    var dismissed = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PageCaptureAlertCard(
+            runner: runner,
+            onEnable: () {},
+            onDismiss: () => dismissed++,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('页面识别已关闭，自动记账不会生效'), findsOneWidget);
+    await tester.tap(find.byTooltip('稍后处理'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('页面识别已关闭，自动记账不会生效'), findsNothing);
+    expect(dismissed, 1);
+  });
+
+  testWidgets('上层标记关闭后直接不显示', (tester) async {
+    final runner = await runnerWith([
+      pageWatcher(permissionGranted: false, running: false),
+    ]);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PageCaptureAlertCard(
+            runner: runner,
+            onEnable: () {},
+            dismissed: true,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('页面识别已关闭，自动记账不会生效'), findsNothing);
+  });
+
   testWidgets('点击开启调用系统无障碍页', (tester) async {
     var opened = 0;
     final runner = await runnerWith([

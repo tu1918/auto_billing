@@ -124,8 +124,44 @@ const List<({String title, String body})> privacyPolicySections = [
 ];
 
 /// 隐私政策全文页，从首次同意页与设置页进入。
-final class PrivacyPolicyPage extends StatelessWidget {
-  const PrivacyPolicyPage({super.key});
+///
+/// 首次同意时必须打开并滑动到文末，[requireReadToEnd] 为 true 时底部按钮
+/// 在到达文末前不可用；从设置页查看时不强制。
+final class PrivacyPolicyPage extends StatefulWidget {
+  const PrivacyPolicyPage({super.key, this.requireReadToEnd = false});
+
+  final bool requireReadToEnd;
+
+  @override
+  State<PrivacyPolicyPage> createState() => _PrivacyPolicyPageState();
+}
+
+class _PrivacyPolicyPageState extends State<PrivacyPolicyPage> {
+  final _controller = ScrollController();
+  bool _reachedEnd = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.requireReadToEnd) return;
+    _controller.addListener(_checkEnd);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _checkEnd();
+    });
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _checkEnd() {
+    if (!_controller.hasClients || _reachedEnd) return;
+    if (_controller.position.extentAfter <= 24) {
+      setState(() => _reachedEnd = true);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -133,7 +169,13 @@ final class PrivacyPolicyPage extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('隐私政策')),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(24, 8, 24, 40),
+        controller: _controller,
+        padding: EdgeInsets.fromLTRB(
+          24,
+          8,
+          24,
+          widget.requireReadToEnd ? 24 : 40,
+        ),
         children: [
           Text(
             '生效日期：2026-11-17',
@@ -146,8 +188,29 @@ final class PrivacyPolicyPage extends StatelessWidget {
             SelectableText(section.body, style: theme.settingsCaption),
             const SizedBox(height: 18),
           ],
+          if (widget.requireReadToEnd) ...[
+            const SizedBox(height: 4),
+            Text(
+              '— 已到文末 —',
+              textAlign: TextAlign.center,
+              style: theme.settingsCaption,
+            ),
+          ],
         ],
       ),
+      bottomNavigationBar: widget.requireReadToEnd
+          ? SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                child: FilledButton(
+                  onPressed: _reachedEnd
+                      ? () => Navigator.of(context).pop(true)
+                      : null,
+                  child: Text(_reachedEnd ? '我已阅读到底' : '请滑动到文末'),
+                ),
+              ),
+            )
+          : null,
     );
   }
 }

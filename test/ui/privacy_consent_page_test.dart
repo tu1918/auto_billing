@@ -44,6 +44,33 @@ void main() {
       find.byKey(const ValueKey('privacy-accept-button')),
     );
     expect(button.onPressed, isNull);
+    expect(
+      tester
+          .widget<CheckboxListTile>(
+            find.byKey(const ValueKey('privacy-read-checkbox')),
+          )
+          .onChanged,
+      isNull,
+    );
+
+    await tester.tap(find.text('《隐私政策》'));
+    await tester.pumpAndSettle();
+    expect(find.text('请滑动到文末'), findsOneWidget);
+
+    await tester.drag(find.byType(ListView), const Offset(0, -20000));
+    await tester.pumpAndSettle();
+    expect(find.text('我已阅读到底'), findsOneWidget);
+    await tester.tap(find.text('我已阅读到底'));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester
+          .widget<CheckboxListTile>(
+            find.byKey(const ValueKey('privacy-read-checkbox')),
+          )
+          .onChanged,
+      isNotNull,
+    );
 
     await tester.tap(find.byKey(const ValueKey('privacy-read-checkbox')));
     await tester.pumpAndSettle();

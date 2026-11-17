@@ -19,6 +19,8 @@ final class PageCaptureAlertCard extends StatefulWidget {
     required this.onEnable,
     this.prefs,
     this.onOpenSettings,
+    this.dismissed = false,
+    this.onDismiss,
   });
 
   final CaptureRunner runner;
@@ -29,6 +31,10 @@ final class PageCaptureAlertCard extends StatefulWidget {
   /// 页面文字读取与截图识别开关；不传时按已开启处理。
   final UiPrefsUseCase? prefs;
   final VoidCallback? onOpenSettings;
+
+  /// 由上层保存的“本次会话不再提示”，切页签或重建后仍然生效。
+  final bool dismissed;
+  final VoidCallback? onDismiss;
 
   @override
   State<PageCaptureAlertCard> createState() => _PageCaptureAlertCardState();
@@ -82,7 +88,9 @@ class _PageCaptureAlertCardState extends State<PageCaptureAlertCard>
 
   @override
   Widget build(BuildContext context) {
-    if (_kind == _AlertKind.none || _dismissed) return const SizedBox.shrink();
+    if (_kind == _AlertKind.none || _dismissed || widget.dismissed) {
+      return const SizedBox.shrink();
+    }
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final message = switch (_kind) {
@@ -122,7 +130,10 @@ class _PageCaptureAlertCardState extends State<PageCaptureAlertCard>
                 ),
               ),
               IconButton(
-                onPressed: () => setState(() => _dismissed = true),
+                onPressed: () {
+                  setState(() => _dismissed = true);
+                  widget.onDismiss?.call();
+                },
                 tooltip: '稍后处理',
                 visualDensity: VisualDensity.compact,
                 icon: Icon(Icons.close, size: 18, color: foreground),
