@@ -50,7 +50,12 @@ $ADB connect 192.168.0.107:41485
     --key-pass pass:android --ks-key-alias androiddebugkey \
     --in app-release.apk --out app-release-debugsigned.apk
   ```
-- 大包用 `adb push` 到 `/data/local/tmp/` 再 `pm install -r`，比 `adb install` 流式传输快很多。
+- 大包用 `adb push` 到 `/data/local/tmp/` 再 `pm install -r`，比 `adb install` 流式传输快很多。**但无线 adb 连接累计约 16MB 后会断开**（报 `failed to read copy response: EOF`，随后端口被关闭）；大包改走下面的 Tailscale 下载。
+- 无线调试端口在锁屏 / 空闲后会关闭。连续操作时保持屏幕常亮，或先执行：
+  ```bash
+  $ADB -s <IP>:<端口> shell "input keyevent KEYCODE_WAKEUP; \
+    settings put system screen_off_timeout 2147483647"
+  ```
 - 覆盖安装（同签名）**不会**掉无障碍授权，会掉的是 `am force-stop`、签名变化（debug ↔ release 互装）、以及 ROM 清理进程。`tool/install_android.sh` 会在装完按「force-stop → 写回两条 settings → 启动」自动恢复，并打印服务是否真的绑定。
 - 手动恢复（脚本不可用时）要先停再写，否则可能停在「设置里有、实际没绑定」：
   ```bash
@@ -60,6 +65,35 @@ $ADB connect 192.168.0.107:41485
      settings put secure accessibility_enabled 1"
   ```
   校验看 `dumpsys accessibility` 的 `Bound services` 里有没有 `PaymentPageCaptureService`，只看设置值不够。
+
+### 远程安装大 APK（Tailscale）
+
+手机和 Windows 都在同一个 tailnet、但 Windows 侧没有 USB 时，大 APK 不要走无线 adb（见上面的 16MB 断连），改用手机浏览器从电脑下载：
+
+1. 在 WSL 里起 HTTP 服务（Windows 的 `localhost` 默认会转发到 WSL）：
+   ```bash
+   cd <apk 所在目录>
+   python3 -m http.server 8000 --bind 0.0.0.0
+   ```
+2. 用 Windows 侧的 tailscale 把本机端口暴露到 tailnet：
+   ```bash
+   TS='/mnt/c/Program Files/Tailscale/tailscale.exe'
+   "$TS" serve --bg --tcp=8000 tcp://127.0.0.1:8000
+   "$TS" serve status
+   ```
+   后端必须写 `127.0.0.1`，不要写 WSL 的 `172.x` 地址：Serve 会接受配置但不转发数据。
+3. 查 Windows 的 Tailscale IP：
+   ```bash
+   "$TS" ip -4
+   ```
+4. 手机浏览器打开 `http://<Windows Tailscale IP>:8000/<文件名>`；也可以用 `tailscale status` 里的 MagicDNS 主机名 + `:8000`。
+5. 用完关闭：
+   ```bash
+   "$TS" serve --tcp=8000 off
+   ```
+   并停掉第 1 步的 Python 进程。
+
+Windows 防火墙默认不放行 8000 端口，直接访问 `http://<IP>:8000` 会失败；Tailscale Serve 走 tailnet 内部转发，不需要额外开防火墙端口。
 
 Flutter 不在默认 `PATH` 里，用绝对路径 `/home/tutu/flutter/bin/flutter`。
 
