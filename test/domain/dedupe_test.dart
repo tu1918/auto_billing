@@ -18,6 +18,7 @@ Txn txn({
   TxnStatus status = TxnStatus.ok,
   Set<TxnPlatform> platforms = const {},
   String? rawId,
+  bool accountInferred = false,
 }) => Txn(
   id: id,
   accountId: 'acct:$account',
@@ -34,6 +35,7 @@ Txn txn({
   groupId: null,
   rawId: rawId ?? 'raw:$id',
   rowIndex: 0,
+  accountInferred: accountInferred,
 );
 
 void main() {
@@ -621,6 +623,68 @@ void main() {
     expect(
       outcome.pending.where((item) => item.kind == PendingKind.mergeCandidate),
       hasLength(1),
+    );
+  });
+
+  test('U-40 推断账户的通知并入显式账户的账单，账户取账单', () {
+    final outcome = mergeTxns([
+      txn(
+        id: 'n1',
+        account: '零钱',
+        accountInferred: true,
+        amount: 1300,
+        at: t0.add(const Duration(seconds: 1)),
+        source: TxnSource.notify,
+      ),
+      txn(
+        id: 'c1',
+        account: '工商银行储蓄卡(5590)',
+        amount: 1300,
+        at: t0.add(const Duration(seconds: 2)),
+        source: TxnSource.csv,
+        externalId: '4200003241202611170899186788',
+      ),
+    ]);
+
+    expect(outcome.txns, hasLength(1));
+    final merged = outcome.txns.single;
+    expect(merged.accountId, 'acct:工商银行储蓄卡(5590)');
+    expect(merged.accountInferred, isFalse);
+    expect(merged.sources, {TxnSource.notify, TxnSource.csv});
+  });
+
+  test('U-41 显式账户不同的账单不并入同一组', () {
+    final outcome = mergeTxns([
+      txn(
+        id: 'n1',
+        account: '零钱',
+        accountInferred: true,
+        amount: 1300,
+        at: t0,
+        source: TxnSource.notify,
+      ),
+      txn(
+        id: 'c1',
+        account: '工商银行储蓄卡(5590)',
+        amount: 1300,
+        at: t0.add(const Duration(seconds: 1)),
+        source: TxnSource.csv,
+        externalId: 'A1',
+      ),
+      txn(
+        id: 'c2',
+        account: '支付宝余额',
+        amount: 1300,
+        at: t0.add(const Duration(seconds: 2)),
+        source: TxnSource.csv,
+        externalId: 'A2',
+      ),
+    ]);
+
+    expect(outcome.txns, hasLength(2));
+    expect(
+      outcome.txns.map((item) => item.accountId),
+      containsAll(<String>['acct:工商银行储蓄卡(5590)', 'acct:支付宝余额']),
     );
   });
 }

@@ -430,6 +430,13 @@ bool _hasCounterpartyConflict(
 Txn _mergeGroup(List<Txn> members, Map<String, DraftProvenance> provenance) {
   final survivor = members.first;
 
+  /// 推断账户（通知、页面没读到扣款账户时的默认值）不覆盖账单给出的显式
+  /// 账户；两边都没有显式账户时才保留 survivor 的推断值。
+  final accountOwner = members.firstWhere(
+    (member) => !member.accountInferred,
+    orElse: () => survivor,
+  );
+
   final explicitTimes = [
     for (final member in members)
       if (provenance[member.id]?.timeExplicit ?? false) member,
@@ -443,7 +450,7 @@ Txn _mergeGroup(List<Txn> members, Map<String, DraftProvenance> provenance) {
 
   return Txn(
     id: survivor.id,
-    accountId: survivor.accountId,
+    accountId: accountOwner.accountId,
     occurredAt:
         (explicitTimes.isEmpty ? members : explicitTimes).first.occurredAt,
     amountCents: survivor.amountCents,

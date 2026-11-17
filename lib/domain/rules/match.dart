@@ -99,7 +99,7 @@ _Bucket? _firstMatch(
   final txnExplicit = explicitTimeIds.contains(txn.id);
   for (final bucket in buckets) {
     final anchor = bucket.anchor;
-    if (txn.accountId != anchor.accountId) continue;
+    if (!_accountCompatible(txn, bucket)) continue;
     if (txn.amountCents != anchor.amountCents) continue;
     if (txn.direction != anchor.direction) continue;
     final delta = txn.occurredAt.difference(anchor.occurredAt).abs();
@@ -115,6 +115,19 @@ _Bucket? _firstMatch(
     return bucket;
   }
   return null;
+}
+
+/// 推断出来的账户只是临时占位：通知没写支付方式、页面没读到扣款账户时会
+/// 先落在默认账户上。它不能挡住合并，但显式账户之间仍必须一致，避免把
+/// 同一时刻不同卡的两笔同额消费并成一组。账单给出显式账户后，合并结果
+/// 以显式账户为准（见 [mergeTxns]）。
+bool _accountCompatible(Txn txn, _Bucket bucket) {
+  if (txn.accountInferred) return true;
+  for (final member in bucket.members) {
+    if (member.accountInferred) continue;
+    if (member.accountId != txn.accountId) return false;
+  }
+  return true;
 }
 
 /// 账单与它的明细用不同单号记录同一笔，只有这一组来源可以跨单号合并。
