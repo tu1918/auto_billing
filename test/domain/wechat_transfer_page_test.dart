@@ -85,11 +85,11 @@ void main() {
 
   test('W-02d 适配层把收款页判成 result 时仍按收款页出收入', () {
     final result = parseWechatTransferPage(
-      PaymentPageText(
+      const PaymentPageText(
         packageName: 'com.tencent.mm',
         activity: _activity,
         pageKind: PageKind.result,
-        lines: const [
+        lines: [
           '你己收款,资全已存入零钱',
           '1.00',
           '零钱余額',
