@@ -37,7 +37,13 @@ object PasswordBall {
     private const val PREFS = "flowledger_password_ball"
     private const val KEY_ENABLED = "enabled"
     private const val LONG_PRESS_MS = 1000L
+    private const val REASON_SERVICE_NOT_RUNNING = "service_not_running"
+    private const val REASON_UNSUPPORTED_SDK = "unsupported_sdk"
+    private const val REASON_ADD_FAILED = "add_failed"
     private val packages = setOf(WECHAT_PACKAGE, ALIPAY_PACKAGE)
+
+    /** Android 14 起才有 takeScreenshot，低版本既没有悬浮球也没有 OCR。 */
+    fun isSupported(): Boolean = Build.VERSION.SDK_INT >= OCR_MIN_SDK
 
     private var service: AccessibilityService? = null
     private var manager: WindowManager? = null
@@ -52,6 +58,9 @@ object PasswordBall {
     private var completed = false
     private var recognizing = false
 
+    /** 系统不支持时每次窗口切换都会走到这里，只记第一条，免得刷满日志。 */
+    private var unsupportedLogged = false
+
     private val main = Handler(Looper.getMainLooper())
 
     /** 服务连上时读回落盘的开关；Flutter 没起过也要和上次一致。 */
@@ -63,7 +72,12 @@ object PasswordBall {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getBoolean(KEY_ENABLED, true)
 
-    fun setEnabled(context: Context, value: Boolean) {
+    /**
+     * 落盘开关并尽力让悬浮球跟着变。打开失败时返回原因，界面据此给出提示：
+     * 服务没绑定、系统版本过低、悬浮窗被系统拒绝，这三种在用户侧看起来
+     * 都是「开关开了但没球」。
+     */
+    fun setEnabled(context: Context, value: Boolean): Map<String, Any?> {
         enabled = value
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
@@ -71,11 +85,33 @@ object PasswordBall {
             .apply()
         if (!value) {
             hide()
-            return
+            return mapOf("enabled" to false)
         }
-        // 开关打开时立即出现，不必等下一次窗口切换。
-        val service = this.service ?: return
-        show(service)
+        val service = this.service ?: run {
+            CaptureLog.log(context, "warning", "capture.password_ball_no_service")
+            return mapOf(
+                "enabled" to true,
+                "shown" to false,
+                "reason" to REASON_SERVICE_NOT_RUNNING,
+            )
+        }
+        if (!isSupported()) {
+            logUnsupported(service)
+            return mapOf(
+                "enabled" to true,
+                "shown" to false,
+                "reason" to REASON_UNSUPPORTED_SDK,
+            )
+        }
+        return if (show(service)) {
+            mapOf("enabled" to true, "shown" to true)
+        } else {
+            mapOf(
+                "enabled" to true,
+                "shown" to false,
+                "reason" to REASON_ADD_FAILED,
+            )
+        }
     }
 
     /**
@@ -98,12 +134,23 @@ object PasswordBall {
         service = null
     }
 
-    fun show(service: AccessibilityService) {
+    /** 返回悬浮球当前是否显示在屏幕上；本次添加成功或本来就在都算 true。 */
+    fun show(service: AccessibilityService): Boolean {
         this.service = service
-        if (shown || !enabled || Build.VERSION.SDK_INT < OCR_MIN_SDK) return
+        if (shown) return true
+        if (!enabled) return false
+        if (!isSupported()) {
+            logUnsupported(service)
+            return false
+        }
 
         val density = service.resources.displayMetrics.density
         val size = (52 * density).roundToInt()
+        // 拖动不能把球拖出屏幕；gravity 是 TOP|END，x/y 从右上角算。
+        val maxX = (service.resources.displayMetrics.widthPixels - size)
+            .coerceAtLeast(0)
+        val maxY = (service.resources.displayMetrics.heightPixels - size)
+            .coerceAtLeast(0)
         val view = TextView(service).apply {
             text = "码"
             setTextColor(Color.WHITE)
@@ -141,6 +188,7 @@ object PasswordBall {
             if (longPressed || dragging || ball !== view) return@Runnable
             longPressed = true
             setEnabled(service, false)
+            CaptureLog.log(service, "info", "capture.password_ball_long_press")
             toast("已关闭悬浮球，可在导入账单里重新开启")
         }
         view.setOnTouchListener { _, event ->
@@ -163,8 +211,8 @@ object PasswordBall {
                     if (dragging) {
                         view.removeCallbacks(longPress)
                         // gravity 带 END：x 变大是往左，所以横向取反。
-                        params.x = startX - dx.roundToInt()
-                        params.y = startY + dy.roundToInt()
+                        params.x = (startX - dx.roundToInt()).coerceIn(0, maxX)
+                        params.y = (startY + dy.roundToInt()).coerceIn(0, maxY)
                         try {
                             manager?.updateViewLayout(view, params)
                         } catch (_: Exception) {
@@ -198,7 +246,7 @@ object PasswordBall {
         }
 
         val windowManager =
-            service.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return
+            service.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return false
         try {
             windowManager.addView(view, params)
         } catch (error: Exception) {
@@ -208,11 +256,29 @@ object PasswordBall {
                 "capture.password_ball_failed",
                 mapOf("error" to error.message),
             )
-            return
+            return false
         }
         manager = windowManager
         ball = view
         shown = true
+        CaptureLog.log(
+            service,
+            "info",
+            "capture.password_ball_shown",
+            mapOf("sdk" to Build.VERSION.SDK_INT),
+        )
+        return true
+    }
+
+    private fun logUnsupported(service: AccessibilityService) {
+        if (unsupportedLogged) return
+        unsupportedLogged = true
+        CaptureLog.log(
+            service,
+            "warning",
+            "capture.password_ball_unsupported",
+            mapOf("sdk" to Build.VERSION.SDK_INT, "required" to OCR_MIN_SDK),
+        )
     }
 
     fun hide() {

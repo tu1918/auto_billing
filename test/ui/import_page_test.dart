@@ -90,15 +90,21 @@ final class MemoryBillPasswordStore implements BillPasswordStore {
 final class FakePasswordBall implements PasswordBall {
   final List<bool> calls = [];
   bool enabled = true;
+  bool supported = true;
+  PasswordBallIssue? issue;
 
   @override
-  Future<void> setEnabled(bool enabled) async {
+  Future<PasswordBallIssue?> setEnabled(bool enabled) async {
     this.enabled = enabled;
     calls.add(enabled);
+    return enabled ? issue : null;
   }
 
   @override
   Future<bool?> isEnabled() async => enabled;
+
+  @override
+  Future<bool> isSupported() async => supported;
 }
 
 ({ImportPage page, MemorySecureStore store}) buildPage({
@@ -489,6 +495,44 @@ void main() {
     expect(find.textContaining('长按悬浮球 1 秒'), findsNothing);
   });
 
+  testWidgets('打开悬浮球但无障碍服务未运行时给出提示', (tester) async {
+    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
+    await prefs.load();
+    final ball = FakePasswordBall()
+      ..enabled = false
+      ..issue = PasswordBallIssue.serviceNotRunning;
+    final built = buildPage(prefs: prefs, passwordBall: ball);
+
+    await tester.pumpWidget(MaterialApp(home: built.page));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('自动识别解压密码'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('自动识别解压密码'));
+    await tester.pumpAndSettle();
+
+    expect(ball.calls, [true]);
+    expect(find.textContaining('无障碍服务未运行'), findsOneWidget);
+    expect(find.text('去开启'), findsOneWidget);
+  });
+
+  testWidgets('系统版本不支持时禁用开关并说明原因', (tester) async {
+    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
+    await prefs.load();
+    final ball = FakePasswordBall()..supported = false;
+    final built = buildPage(prefs: prefs, passwordBall: ball);
+
+    await tester.pumpWidget(MaterialApp(home: built.page));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('自动识别解压密码'));
+    await tester.pumpAndSettle();
+    final toggle = tester.widget<Switch>(find.byType(Switch));
+    expect(toggle.value, isFalse);
+    expect(toggle.onChanged, isNull);
+    expect(find.textContaining('低于 Android 14'), findsOneWidget);
+  });
+
   testWidgets('长按关闭悬浮球后，导入页开关同步为关闭', (tester) async {
     final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
     await prefs.load();
@@ -503,6 +547,34 @@ void main() {
     await tester.pumpAndSettle();
     final toggle = tester.widget<Switch>(find.byType(Switch));
     expect(toggle.value, isFalse);
+  });
+
+  testWidgets('在别处长按关闭后，回到前台重新读原生开关', (tester) async {
+    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
+    await prefs.load();
+    final ball = FakePasswordBall();
+    final built = buildPage(prefs: prefs, passwordBall: ball);
+
+    await tester.pumpWidget(MaterialApp(home: built.page));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+
+    // 用户在微信里长按关掉球，再切回 App。
+    ball.enabled = false;
+    for (final state in const [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await tester.pumpAndSettle();
+
+    expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+    expect(prefs.autoRecognizePasswords, isFalse);
   });
 
   testWidgets('未处理的账单可以收起和展开', (tester) async {

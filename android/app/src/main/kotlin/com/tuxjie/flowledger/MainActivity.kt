@@ -126,16 +126,21 @@ class MainActivity : FlutterActivity() {
                 }
                 "setPasswordBall" -> {
                     val enabled = call.argument<Boolean>("enabled") ?: true
-                    PasswordBall.setEnabled(this, enabled)
+                    val status = PasswordBall.setEnabled(this, enabled)
                     CaptureLog.log(
                         this,
                         "info",
                         "capture.password_ball_switch",
-                        mapOf("enabled" to enabled),
+                        mapOf(
+                            "enabled" to enabled,
+                            "shown" to status["shown"],
+                            "reason" to status["reason"],
+                        ),
                     )
-                    result.success(null)
+                    result.success(status)
                 }
                 "passwordBallEnabled" -> result.success(PasswordBall.isEnabled(this))
+                "passwordBallSupported" -> result.success(PasswordBall.isSupported())
                 "saveFile" -> saveFile(call.argument<String>("path"), result)
                 "shareFile" -> shareFile(call.argument<String>("path"), result)
                 "pickFile" -> pickFile(result)

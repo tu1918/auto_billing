@@ -12,7 +12,9 @@ import '../../application/usecases/mail_settings.dart';
 import '../../application/usecases/ui_prefs.dart';
 import '../../core/mail_account.dart';
 import '../../core/mail_provider.dart';
+import '../../domain/model/ledger_view.dart';
 import '../../ports/bill_inbox.dart';
+import '../../ports/billing_watcher.dart';
 import '../../ports/mailbox.dart';
 import '../../ports/password_ball.dart';
 import '../ledger_reveal.dart';
@@ -75,6 +77,8 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
   bool _busy = false;
   bool _inboxExpanded = true;
   bool _autoRecognize = true;
+  bool _ballSupported = true;
+  WatcherStatus? _pageStatus;
   String? _parsingId;
   String? _error;
   StreamSubscription<CaptureReport>? _captureSub;
@@ -133,6 +137,12 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
         // 偏好落盘失败时仍按原生侧显示开关，下一次操作会再试。
       }
     }
+    try {
+      final supported = await widget.passwordBall?.isSupported();
+      if (supported != null) _ballSupported = supported;
+    } catch (_) {
+      // 读不到能力时按支持处理，开关保持可用。
+    }
     if (!mounted) return;
     if (settings != null) _fillForm(settings);
     setState(() {
@@ -144,6 +154,38 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
       _autoRecognize =
           nativeBall ?? widget.prefs?.autoRecognizePasswords ?? _autoRecognize;
     });
+    unawaited(_refreshCaptureStatus());
+  }
+
+  /// 悬浮球能不能出现取决于服务是否真的连上；开关本身看不出来。
+  Future<void> _refreshCaptureStatus() async {
+    final runner = widget.capture;
+    if (runner == null) return;
+    final overview = await runner.status();
+    if (!mounted) return;
+    setState(() {
+      _pageStatus = overview.watchers
+          .where((item) => item.source == TxnSource.page)
+          .firstOrNull;
+    });
+  }
+
+  /// 长按悬浮球会直接改原生开关，回到前台时要把界面上的开关拉回来。
+  Future<void> _syncAutoRecognize() async {
+    bool? native;
+    try {
+      native = await widget.passwordBall?.isEnabled();
+    } catch (_) {
+      return;
+    }
+    if (native == null) return;
+    try {
+      await widget.prefs?.setAutoRecognizePasswords(native);
+    } catch (_) {
+      // 偏好落盘失败时仍按原生侧显示。
+    }
+    if (!mounted || native == _autoRecognize) return;
+    setState(() => _autoRecognize = native!);
   }
 
   /// 在微信 / 支付宝里识别完密码后回到导入页：先补一轮采集，
@@ -156,6 +198,8 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
     }
     await widget.archive?.load();
     await _refreshBills();
+    await _syncAutoRecognize();
+    await _refreshCaptureStatus();
   }
 
   Future<void> _refreshBills() async {
@@ -173,7 +217,12 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
     setState(() => _autoRecognize = value);
     try {
       await widget.prefs?.setAutoRecognizePasswords(value);
-      await widget.passwordBall?.setEnabled(value);
+      final issue = await widget.passwordBall?.setEnabled(value);
+      if (issue != null) {
+        if (!mounted) return;
+        _showBallIssue(issue);
+      }
+      unawaited(_refreshCaptureStatus());
     } catch (error) {
       if (!mounted) return;
       setState(() => _autoRecognize = previous);
@@ -185,6 +234,35 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text('保存开关失败：$error')));
+    }
+  }
+
+  void _showBallIssue(PasswordBallIssue issue) {
+    final message = switch (issue) {
+      PasswordBallIssue.serviceNotRunning => '悬浮球没出现：无障碍服务未运行',
+      PasswordBallIssue.unsupportedSdk => '悬浮球不可用：系统需要 Android 14 及以上',
+      PasswordBallIssue.addFailed => '悬浮球没出现：系统拒绝了悬浮窗',
+    };
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        action: issue == PasswordBallIssue.serviceNotRunning
+            ? SnackBarAction(
+                label: '去开启',
+                onPressed: () => unawaited(_openAccessibility()),
+              )
+            : null,
+      ),
+    );
+  }
+
+  Future<void> _openAccessibility() async {
+    try {
+      await widget.capture?.registry
+          .bySource(TxnSource.page)
+          ?.requestPermission();
+    } catch (_) {
+      // 打不开系统设置时不影响页面。
     }
   }
 
@@ -418,6 +496,7 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
         '开启后，任何界面都会显示一个「码」悬浮球。\n\n'
         '账单需要解压时，在微信 / 支付宝里点一下悬浮球识别页面上的解压码；'
         '长按悬浮球 1 秒可关闭。\n\n'
+        '悬浮球需要 Android 14 及以上；系统版本过低时开关不可用。\n\n'
         '解压码只用于在本机解压账单。',
       ),
       actions: [
@@ -611,22 +690,67 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
   }
 
   Widget _buildPasswordSettings(BuildContext context) {
+    final theme = Theme.of(context);
+    final page = _pageStatus;
+    final blocked = _autoRecognize && page != null && !page.running;
+    final hint = !_ballSupported
+        ? '当前系统低于 Android 14，悬浮球不可用'
+        : blocked
+        ? (page.permissionGranted
+              ? '悬浮球未显示：无障碍服务未运行，点此去开启'
+              : '悬浮球未显示：需要开启无障碍服务，点此去开启')
+        : null;
     return LedgerGlassCard(
-      child: ListTile(
-        leading: const Icon(Icons.touch_app_outlined),
-        title: const Text('自动识别解压密码'),
-        onTap: () => _setAutoRecognize(!_autoRecognize),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            IconButton(
-              tooltip: '这是什么',
-              onPressed: _showAutoRecognizeHelp,
-              icon: const Icon(Icons.help_outline),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ListTile(
+            leading: const Icon(Icons.touch_app_outlined),
+            title: const Text('自动识别解压密码'),
+            onTap: _ballSupported
+                ? () => _setAutoRecognize(!_autoRecognize)
+                : null,
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  tooltip: '这是什么',
+                  onPressed: _showAutoRecognizeHelp,
+                  icon: const Icon(Icons.help_outline),
+                ),
+                Switch(
+                  value: _ballSupported && _autoRecognize,
+                  onChanged: _ballSupported ? _setAutoRecognize : null,
+                ),
+              ],
             ),
-            Switch(value: _autoRecognize, onChanged: _setAutoRecognize),
-          ],
-        ),
+          ),
+          if (hint != null)
+            InkWell(
+              onTap: blocked ? () => unawaited(_openAccessibility()) : null,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.warning_amber_rounded,
+                      size: 16,
+                      color: theme.colorScheme.error,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        hint,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.error,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
