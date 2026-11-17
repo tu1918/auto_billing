@@ -498,6 +498,9 @@ final class PageExtension {
 /// 管理页里操作方式不同：内置只能启停，导入可以编辑和删除。
 enum PageExtensionOrigin { builtin, imported }
 
+/// 页面实际使用的识别方式：读无障碍节点，或空树页截图 OCR。
+enum PageMethod { tree, ocr }
+
 /// 管理页需要的一份文件视图。[source] 是内部定位标识（资源路径或私有
 /// 目录里的文件路径），只用于回传操作，不展示给用户。
 final class PageExtensionEntry {
