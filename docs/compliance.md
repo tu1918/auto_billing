@@ -97,7 +97,7 @@ Google Play 对 `AccessibilityService` 的用途限制很窄（主要允许辅�
 - `lib/ui/pages/privacy_policy_page.dart`：简体中文全文，含处理清单、敏感信息必要性、权限、保存期限、第三方组件、权利、投诉渠道与版本。
 - `lib/ui/pages/privacy_consent_page.dart`：首次启动先过同意页；两个独立勾选（隐私政策 + 敏感个人信息单独同意），都勾选才能继续；拒绝进入仅手动记账。
 - `lib/domain/model/privacy.dart`：`privacyPolicyVersion` 与 `PrivacyConsent`；政策版本变化后旧同意失效，重新征求同意。
-- `lib/application/usecases/ui_prefs.dart`、`lib/infra/store/file_ui_prefs_store.dart`：同意、拒绝、撤回、页面开关落盘。
+- `lib/application/usecases/ui_prefs.dart`、`lib/infra/store/file_ui_prefs_store.dart`：同意、拒绝、撤回、页面开关落盘；「设置 → 高级 → 无障碍识别管理」里的按应用/页面停用状态落在页面适配私有目录的 `settings.json`。
 
 ### 4.2 原生侧同意门禁
 
@@ -105,11 +105,12 @@ Google Play 对 `AccessibilityService` 的用途限制很窄（主要允许辅�
 - 通知服务、短信接收、无障碍服务、悬浮球在读取内容前检查；未同意直接丢弃。
 - `CaptureStore.enqueue` 再兜一层，未同意不落盘。
 - 页面节点读取与截图 OCR 分别检查 `pageRead`、`pageOcr`；关闭后原生侧不再读节点/调用截图。
+- 按应用/页面停用由 Dart 注入前裁剪来源与 Activity、解析时按页面文字跳过；停用页的独有 Activity 直接进 `blocked`，原生侧不再读。
 
 ### 4.3 权限引导
 
 - `lib/ui/pages/android_permission_page.dart`：进入页面只读状态，**不自动拉起系统权限框**；每项显示用途与“不开的后果”，用户点“开启”才请求；可“仅手动记账，稍后再开”。
-- 无障碍授权后出现“页面识别范围”：读节点默认关闭，截图 OCR 默认关闭且依赖读节点。
+- 无障碍授权后出现“页面识别范围”：读节点默认关闭，截图 OCR 默认关闭且依赖读节点。之后可在「设置 → 高级 → 无障碍识别管理」按应用或页面进一步停用。
 
 ### 4.4 日志与导出
 
