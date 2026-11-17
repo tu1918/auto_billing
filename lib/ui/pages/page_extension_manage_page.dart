@@ -3,22 +3,26 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 
 import '../../application/usecases/page_extensions.dart';
+import '../../application/usecases/ui_prefs.dart';
+import '../../application/views/page_recognition.dart';
 import '../../domain/parser/page_extension.dart';
 import '../../ports/device_bridge.dart';
 import '../theme/ledger_theme.dart';
 import '../widgets/ledger_glass_card.dart';
 
-/// 页面适配管理：内置规则只能启停，导入文件可以编辑、删除。
-/// 所有改动只落盘，重启应用后才会替换当前生效的规则。
+/// 无障碍识别管理：按页面文字 / 截图识别两个区块，按应用聚合页面，
+/// 可以停用整个应用、单页或整种识别方式。改动只落盘，重启后生效。
 final class PageExtensionManagePage extends StatefulWidget {
   const PageExtensionManagePage({
     super.key,
     required this.service,
     required this.device,
+    this.prefs,
   });
 
   final PageExtensionService service;
   final DeviceBridge device;
+  final UiPrefsUseCase? prefs;
 
   @override
   State<PageExtensionManagePage> createState() =>
@@ -28,7 +32,41 @@ final class PageExtensionManagePage extends StatefulWidget {
 class _PageExtensionManagePageState extends State<PageExtensionManagePage> {
   bool _busy = false;
 
-  List<PageExtensionEntry> get _entries => widget.service.entries;
+  List<PageExtensionEntry> get _errorEntries => [
+    for (final entry in widget.service.entries)
+      if (entry.error != null) entry,
+  ];
+
+  Future<void> _setPages(PageMethod method, Iterable<String> keys, bool enabled) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await widget.service.setPagesEnabled(
+        method: method,
+        keys: keys,
+        enabled: enabled,
+      );
+      if (mounted) setState(() {});
+    } catch (error) {
+      if (mounted) _message('保存失败：$error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _setRead(bool value) async {
+    final prefs = widget.prefs;
+    if (prefs == null) return;
+    await prefs.setPageReadEnabled(value);
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _setOcr(bool value) async {
+    final prefs = widget.prefs;
+    if (prefs == null) return;
+    await prefs.setPageOcrEnabled(value);
+    if (mounted) setState(() {});
+  }
 
   Future<void> _import() async {
     if (_busy) return;
@@ -77,19 +115,6 @@ class _PageExtensionManagePageState extends State<PageExtensionManagePage> {
         ],
       ),
     );
-  }
-
-  Future<void> _toggle(PageExtensionEntry entry, bool enabled) async {
-    final id = entry.id;
-    if (id == null || _busy) return;
-    setState(() => _busy = true);
-    try {
-      await widget.service.setBuiltinEnabled(id, enabled);
-    } catch (error) {
-      if (mounted) _message('保存失败：$error');
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
   }
 
   Future<void> _edit(PageExtensionEntry entry) async {
@@ -141,7 +166,7 @@ class _PageExtensionManagePageState extends State<PageExtensionManagePage> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('重启应用？'),
-        content: const Text('重启后会重新加载页面适配文件，当前页面会关闭。'),
+        content: const Text('重启后会重新加载识别规则，当前页面会关闭。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -162,12 +187,30 @@ class _PageExtensionManagePageState extends State<PageExtensionManagePage> {
     }
   }
 
-  String _statusOf(PageExtensionEntry entry) {
-    final status =
-        entry.error ??
-        entry.note ??
-        (entry.enabled ? (entry.active ? '已启用' : '未生效') : '已停用');
-    return widget.service.needsRestart ? '$status · 重启后生效' : status;
+  void _showHelp() {
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('说明'),
+        content: const SingleChildScrollView(
+          child: Text(
+            '页面文字识别：读取支付结果页的无障碍节点文字。\n'
+            '截图识别：无障碍树为空时截当前窗口并在本机识别，图片不保存。\n\n'
+            '两个总开关关闭后，本应用不读取任何页面；按应用或按页面关闭'
+            '只影响对应范围。\n'
+            '应用与页面来自内置规则和导入的适配文件；导入文件用 appName '
+            '显示所属应用。\n'
+            '改动保存后，重启应用生效；关闭不会改动已记入的流水。',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('知道了'),
+          ),
+        ],
+      ),
+    );
   }
 
   void _message(String text) {
@@ -179,69 +222,59 @@ class _PageExtensionManagePageState extends State<PageExtensionManagePage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final builtins = _entries
-        .where((entry) => entry.origin == PageExtensionOrigin.builtin)
-        .toList();
-    final imported = _entries
-        .where((entry) => entry.origin == PageExtensionOrigin.imported)
-        .toList();
+    final recognition = widget.service.recognition;
+    final errors = _errorEntries;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('页面适配管理')),
+      appBar: AppBar(
+        title: const Text('无障碍识别管理'),
+        actions: [
+          IconButton(
+            tooltip: '说明',
+            onPressed: _showHelp,
+            icon: const Icon(Icons.help_outline),
+          ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
         children: [
-          Text(
-            '内置页面只能启用或停用；导入的文件可以编辑和删除。'
-            '所有改动保存后，重启应用才会生效。',
-            style: theme.textTheme.bodySmall,
-          ),
-          const _SectionHeader('内置页面'),
-          for (final entry in builtins)
-            LedgerGlassCard(
-              child: SwitchListTile(
-                value: entry.enabled,
-                onChanged: _busy || entry.id == null
-                    ? null
-                    : (value) => _toggle(entry, value),
-                title: Text(entry.label),
-                subtitle: Text(_statusOf(entry)),
+          if (_busy) const LinearProgressIndicator(minHeight: 2),
+          _section(PageMethod.tree, recognition.tree),
+          const SizedBox(height: 12),
+          _section(PageMethod.ocr, recognition.ocr),
+          if (errors.isNotEmpty) ...[
+            const SizedBox(height: 20),
+            Text(
+              '无法读取的文件',
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
-          const _SectionHeader('导入的页面'),
-          if (imported.isEmpty)
+            const SizedBox(height: 8),
             LedgerGlassCard(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text(
-                  '还没有导入的页面适配文件。',
-                  style: theme.textTheme.bodyMedium,
-                ),
-              ),
-            )
-          else
-            for (final entry in imported)
-              LedgerGlassCard(
-                child: ListTile(
-                  title: Text(entry.label),
-                  subtitle: Text(_statusOf(entry)),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        tooltip: '编辑',
-                        onPressed: _busy ? null : () => _edit(entry),
-                        icon: const Icon(Icons.edit_outlined),
+              child: Column(
+                children: [
+                  for (final entry in errors)
+                    ListTile(
+                      dense: true,
+                      title: Text(entry.label),
+                      subtitle: Text(
+                        entry.error!,
+                        style: TextStyle(color: theme.colorScheme.error),
                       ),
-                      IconButton(
-                        tooltip: '删除',
-                        onPressed: _busy ? null : () => _delete(entry),
-                        icon: const Icon(Icons.delete_outline),
-                      ),
-                    ],
-                  ),
-                ),
+                      trailing: entry.editable
+                          ? IconButton(
+                              tooltip: '删除',
+                              onPressed: _busy ? null : () => _delete(entry),
+                              icon: const Icon(Icons.delete_outline),
+                            )
+                          : null,
+                    ),
+                ],
               ),
+            ),
+          ],
           const SizedBox(height: 16),
           OutlinedButton.icon(
             onPressed: _busy ? null : _import,
@@ -272,6 +305,147 @@ class _PageExtensionManagePageState extends State<PageExtensionManagePage> {
               ),
             )
           : null,
+    );
+  }
+
+  Widget _section(PageMethod method, PageRecognitionSection section) {
+    final theme = Theme.of(context);
+    final prefs = widget.prefs;
+    final isTree = method == PageMethod.tree;
+    final enabled = isTree
+        ? (prefs?.pageReadEnabled ?? true)
+        : (prefs?.pageOcrEnabled ?? true);
+    final subtitle = isTree
+        ? '读取无障碍节点文字'
+        : prefs != null && !prefs.pageReadEnabled
+        ? '先开启页面文字识别'
+        : '空树页截图，本机识别，图片不保存';
+
+    return LedgerGlassCard(
+      clipBehavior: Clip.antiAlias,
+      child: ExpansionTile(
+        key: ValueKey('page-section-${method.name}'),
+        initiallyExpanded: false,
+        tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        childrenPadding: EdgeInsets.zero,
+        title: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    isTree ? '页面文字识别' : '截图识别',
+                    style: theme.settingsCardTitle,
+                  ),
+                  Text(subtitle, style: theme.settingsCaption),
+                ],
+              ),
+            ),
+            if (prefs != null)
+              Switch(
+                key: ValueKey(
+                  isTree ? 'page-read-switch' : 'page-ocr-switch',
+                ),
+                value: enabled,
+                onChanged: isTree
+                    ? _setRead
+                    : (prefs.pageReadEnabled ? _setOcr : null),
+              ),
+          ],
+        ),
+        children: [
+          if (section.isEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  '还没有可识别的应用',
+                  style: theme.settingsCaption,
+                ),
+              ),
+            )
+          else
+            for (final app in section.apps) _appTile(method, app),
+        ],
+      ),
+    );
+  }
+
+  Widget _appTile(PageMethod method, PageRecognitionApp app) {
+    final theme = Theme.of(context);
+    return ExpansionTile(
+      key: ValueKey('page-app-tile-${method.name}-${app.packageName}'),
+      tilePadding: const EdgeInsets.only(left: 16, right: 8),
+      childrenPadding: const EdgeInsets.only(left: 8, right: 8, bottom: 4),
+      title: Row(
+        children: [
+          Expanded(
+            child: Text(app.label, style: theme.settingsItemTitle),
+          ),
+          Text(
+            '${app.enabledCount}/${app.pages.length} 页',
+            style: theme.settingsCaption,
+          ),
+          Switch(
+            key: ValueKey('page-app-${method.name}-${app.packageName}'),
+            value: app.allEnabled,
+            onChanged: _busy
+                ? null
+                : (value) => _setPages(
+                    method,
+                    app.pages.map((page) => page.key),
+                    value,
+                  ),
+          ),
+        ],
+      ),
+      children: [
+        for (final page in app.pages) _pageTile(method, page),
+      ],
+    );
+  }
+
+  Widget _pageTile(PageMethod method, PageRecognitionPage page) {
+    final theme = Theme.of(context);
+    final entry = page.entry;
+    return ListTile(
+      key: ValueKey('page-row-${method.name}-${page.key}'),
+      contentPadding: const EdgeInsets.only(left: 16, right: 8),
+      dense: true,
+      title: Text(page.label, style: theme.settingsItemTitle),
+      subtitle: page.status.isEmpty
+          ? null
+          : Text(page.status, style: theme.settingsCaption),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (entry != null && entry.editable)
+            PopupMenuButton<String>(
+              tooltip: '更多',
+              enabled: !_busy,
+              onSelected: (value) {
+                if (value == 'edit') {
+                  _edit(entry);
+                } else {
+                  _delete(entry);
+                }
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'edit', child: Text('编辑')),
+                PopupMenuItem(value: 'delete', child: Text('删除')),
+              ],
+            ),
+          Switch(
+            key: ValueKey('page-switch-${method.name}-${page.key}'),
+            value: page.enabled,
+            onChanged: _busy
+                ? null
+                : (value) => _setPages(method, [page.key], value),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -409,26 +583,6 @@ class _PageExtensionEditorPageState extends State<_PageExtensionEditorPage> {
               style: theme.textTheme.bodySmall,
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-final class _SectionHeader extends StatelessWidget {
-  const _SectionHeader(this.title);
-
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 20, 4, 8),
-      child: Text(
-        title,
-        style: theme.textTheme.labelLarge?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
         ),
       ),
     );

@@ -5,8 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/page_extensions.dart';
+import 'package:flowledger/application/usecases/ui_prefs.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/domain/parser/page_extension.dart';
+import 'package:flowledger/domain/parser/page_recognition.dart';
+import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/ports/diagnostics.dart';
 import 'package:flowledger/ports/page_extensions.dart';
@@ -35,7 +38,8 @@ final class _Repository implements PageExtensionRepository {
   final confirmations = <bool>[];
   final updates = <({String source, String text})>[];
   final deleted = <String>[];
-  final toggles = <({String id, bool enabled})>[];
+  final toggles =
+      <({PageMethod method, List<String> keys, bool enabled})>[];
 
   @override
   Future<PageExtensionCatalog> load() async => catalog;
@@ -63,11 +67,12 @@ final class _Repository implements PageExtensionRepository {
   }
 
   @override
-  Future<PageExtensionCatalog> setBuiltinEnabled(
-    String id,
-    bool enabled,
-  ) async {
-    toggles.add((id: id, enabled: enabled));
+  Future<PageExtensionCatalog> setPagesEnabled({
+    required PageMethod method,
+    required Iterable<String> keys,
+    required bool enabled,
+  }) async {
+    toggles.add((method: method, keys: [...keys], enabled: enabled));
     return nextCatalog ?? catalog;
   }
 }
@@ -75,6 +80,22 @@ final class _Repository implements PageExtensionRepository {
 PageExtension builtinTransfer() => PageExtension.fromJsonString(
   File('assets/pages/alipay_transfer.json').readAsStringSync(),
 );
+
+PageExtension importedExtension() => PageExtension.fromJsonString('''
+{
+  "schema": 1,
+  "id": "demo.imported",
+  "name": "示例导入规则",
+  "appName": "示例应用",
+  "priority": 120,
+  "match": {
+    "package": "com.example.pay",
+    "activityContains": ["ResultActivity"]
+  },
+  "successWords": ["支付成功"],
+  "account": { "default": "示例余额" }
+}
+''');
 
 PageExtensionEntry _builtinEntry({bool enabled = true, bool active = true}) {
   final extension = builtinTransfer();
@@ -86,18 +107,22 @@ PageExtensionEntry _builtinEntry({bool enabled = true, bool active = true}) {
     enabled: enabled,
     active: active,
     extension: extension,
+    packageName: extension.match.packageName,
+    method: pageMethodOf(extension),
   );
 }
 
 PageExtensionEntry _importedEntry({bool active = true}) {
-  final extension = builtinTransfer();
+  final extension = importedExtension();
   return PageExtensionEntry(
-    source: '/tmp/demo.json',
+    source: '/tmp/demo.imported.json',
     origin: PageExtensionOrigin.imported,
-    label: '示例导入规则',
+    label: extension.name,
     text: jsonEncode(extension.toJson()),
     active: active,
     extension: extension,
+    packageName: extension.match.packageName,
+    method: pageMethodOf(extension),
   );
 }
 
@@ -105,11 +130,15 @@ PageExtensionCatalog _catalog({
   List<PageExtension>? extensions,
   List<PageExtensionEntry> entries = const [],
   List<String> errors = const [],
+  Set<String> disabledTree = const {},
+  Set<String> disabledOcr = const {},
 }) => PageExtensionCatalog(
-  extensions: extensions ?? [builtinTransfer()],
+  extensions: extensions ?? const [],
   entries: entries,
   errors: errors,
   revision: 1,
+  disabledTree: disabledTree,
+  disabledOcr: disabledOcr,
 );
 
 final class _SilentDiagnostics implements Diagnostics {
@@ -138,7 +167,7 @@ Future<PageExtensionService> _serviceFor(
     store: repository,
     session: session,
     diagnostics: const _SilentDiagnostics(),
-    onExtensionsChanged: (extensions) async {
+    onExtensionsChanged: (extensions, _, _) async {
       onInjected([...extensions]);
     },
   );
@@ -146,15 +175,34 @@ Future<PageExtensionService> _serviceFor(
   return service;
 }
 
+Future<UiPrefsUseCase> _prefs() async {
+  final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
+  await prefs.load();
+  return prefs;
+}
+
 Future<void> _openManage(WidgetTester tester) async {
-  await tester.tap(find.text('页面适配'));
+  await tester.tap(find.text('无障碍识别管理'));
   await tester.pumpAndSettle();
-  await tester.tap(find.text('管理'));
+}
+
+Future<void> _expandSection(WidgetTester tester, String method) async {
+  await tester.tap(find.byKey(ValueKey('page-section-$method')));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _expandApp(WidgetTester tester, String packageName) async {
+  final finder = find.byKey(
+    ValueKey('page-app-tile-tree-$packageName'),
+  );
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.tap(finder);
   await tester.pumpAndSettle();
 }
 
 void main() {
-  testWidgets('列表只显示规则名，右下角进入管理', (tester) async {
+  testWidgets('入口显示无障碍识别管理并进入管理页', (tester) async {
     final repository = _Repository(
       _catalog(
         entries: [_builtinEntry()],
@@ -162,76 +210,162 @@ void main() {
       ),
     );
     final service = await _serviceFor(repository, (_) {});
-    final device = FakeDeviceBridge();
+    final prefs = await _prefs();
 
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: PageExtensionCard(service: service, device: device),
+          body: PageExtensionCard(
+            service: service,
+            device: FakeDeviceBridge(),
+            prefs: prefs,
+          ),
         ),
       ),
     );
 
-    expect(find.text('页面适配'), findsOneWidget);
-    expect(find.text('1 份'), findsOneWidget);
-    expect(find.textContaining('alipay.transfer'), findsNothing);
+    expect(find.text('无障碍识别管理'), findsOneWidget);
+    expect(find.text('按应用管理页面文字与截图识别'), findsOneWidget);
+    expect(find.text('页面适配'), findsNothing);
 
-    await tester.tap(find.text('页面适配'));
-    await tester.pumpAndSettle();
+    await _openManage(tester);
 
-    expect(find.text('支付宝转账成功页'), findsOneWidget);
-    expect(find.textContaining('alipay.transfer'), findsNothing);
-    expect(find.text('管理'), findsOneWidget);
-    expect(find.textContaining('不是有效的 JSON'), findsOneWidget);
-
-    await tester.tap(find.text('管理'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('页面适配管理'), findsOneWidget);
-    expect(find.text('内置页面'), findsOneWidget);
-    expect(find.text('导入的页面'), findsOneWidget);
-    expect(find.byType(SwitchListTile), findsOneWidget);
+    expect(find.text('无障碍识别管理'), findsOneWidget);
+    expect(find.text('页面文字识别'), findsOneWidget);
+    expect(find.text('截图识别'), findsOneWidget);
+    expect(find.byKey(const ValueKey('page-read-switch')), findsOneWidget);
+    expect(find.byKey(const ValueKey('page-ocr-switch')), findsOneWidget);
     expect(find.text('导入适配文件'), findsOneWidget);
+    await _expandSection(tester, 'tree');
+    expect(
+      find.byKey(const ValueKey('page-app-tree-com.eg.android.AlipayGphone')),
+      findsOneWidget,
+    );
   });
 
-  testWidgets('内置开关保存后显示重启按钮', (tester) async {
+  testWidgets('管理页总开关与说明', (tester) async {
     final repository = _Repository(_catalog(entries: [_builtinEntry()]));
     final service = await _serviceFor(repository, (_) {});
-    final device = FakeDeviceBridge();
-    repository.nextCatalog = _catalog(
-      extensions: const [],
-      entries: [_builtinEntry(enabled: false, active: false)],
-    );
+    final prefs = await _prefs();
 
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: PageExtensionCard(service: service, device: device),
+          body: PageExtensionCard(
+            service: service,
+            device: FakeDeviceBridge(),
+            prefs: prefs,
+          ),
         ),
       ),
     );
     await _openManage(tester);
 
-    await tester.tap(find.byType(Switch));
-    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<Switch>(find.byKey(const ValueKey('page-ocr-switch')))
+          .onChanged,
+      isNull,
+      reason: '读页面文字关闭时截图识别不可开启',
+    );
 
-    expect(repository.toggles.single, (id: 'alipay.transfer', enabled: false));
-    expect(find.text('已停用 · 重启后生效'), findsOneWidget);
-    expect(find.text('重启应用'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('page-read-switch')));
+    await tester.pumpAndSettle();
+    expect(prefs.pageReadEnabled, isTrue);
+    expect(
+      tester
+          .widget<Switch>(find.byKey(const ValueKey('page-ocr-switch')))
+          .onChanged,
+      isNotNull,
+    );
 
-    await tester.tap(find.text('重启应用'));
+    await tester.tap(find.byTooltip('说明'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('重启'));
-    await tester.pumpAndSettle();
-    expect(device.restartCount, 1);
+    expect(find.textContaining('两个总开关关闭后'), findsOneWidget);
   });
 
-  testWidgets('导入文件可编辑并保存，校验通过后出现重启按钮', (tester) async {
+  testWidgets('应用批量开关按页面键保存并提示重启', (tester) async {
+    final repository = _Repository(_catalog(entries: [_builtinEntry()]));
+    final service = await _serviceFor(repository, (_) {});
+    final prefs = await _prefs();
+    repository.nextCatalog = _catalog(
+      entries: [_builtinEntry(enabled: false, active: false)],
+      disabledTree: {
+        'alipay.transfer',
+        packagePageKey('com.eg.android.AlipayGphone'),
+      },
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PageExtensionCard(
+            service: service,
+            device: FakeDeviceBridge(),
+            prefs: prefs,
+          ),
+        ),
+      ),
+    );
+    await _openManage(tester);
+    await _expandSection(tester, 'tree');
+
+    await tester.tap(
+      find.byKey(const ValueKey('page-app-tree-com.eg.android.AlipayGphone')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(repository.toggles.single.method, PageMethod.tree);
+    expect(repository.toggles.single.keys, contains('alipay.transfer'));
+    expect(
+      repository.toggles.single.keys,
+      contains(packagePageKey('com.eg.android.AlipayGphone')),
+    );
+    expect(find.text('重启应用'), findsOneWidget);
+  });
+
+  testWidgets('页面开关只传该页的键，停用后显示状态', (tester) async {
+    final repository = _Repository(_catalog(entries: [_builtinEntry()]));
+    final service = await _serviceFor(repository, (_) {});
+    final prefs = await _prefs();
+    repository.nextCatalog = _catalog(
+      entries: [_builtinEntry(enabled: false, active: false)],
+      disabledTree: {'alipay.transfer'},
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PageExtensionCard(
+            service: service,
+            device: FakeDeviceBridge(),
+            prefs: prefs,
+          ),
+        ),
+      ),
+    );
+    await _openManage(tester);
+    await _expandSection(tester, 'tree');
+    await _expandApp(tester, 'com.eg.android.AlipayGphone');
+
+    await tester.tap(
+      find.byKey(const ValueKey('page-switch-tree-alipay.transfer')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(repository.toggles.single.method, PageMethod.tree);
+    expect(repository.toggles.single.keys, ['alipay.transfer']);
+    expect(repository.toggles.single.enabled, isFalse);
+    expect(find.text('已停用'), findsOneWidget);
+    expect(find.text('重启应用'), findsOneWidget);
+  });
+
+  testWidgets('导入文件可编辑并保存', (tester) async {
     final repository = _Repository(
       _catalog(entries: [_builtinEntry(), _importedEntry()]),
     );
     final service = await _serviceFor(repository, (_) {});
-    final device = FakeDeviceBridge();
+    final prefs = await _prefs();
     repository.nextImport = PageExtensionImport(
       catalog: repository.catalog,
       requiresRestart: true,
@@ -240,28 +374,69 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: PageExtensionCard(service: service, device: device),
+          body: PageExtensionCard(
+            service: service,
+            device: FakeDeviceBridge(),
+            prefs: prefs,
+          ),
         ),
       ),
     );
     await _openManage(tester);
+    await _expandSection(tester, 'tree');
+    await _expandApp(tester, 'com.example.pay');
 
     expect(find.text('示例导入规则'), findsOneWidget);
-    expect(find.byTooltip('编辑'), findsOneWidget);
-    expect(find.byTooltip('删除'), findsOneWidget);
-
-    await tester.tap(find.byTooltip('编辑'));
+    await tester.ensureVisible(find.byTooltip('更多'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('更多'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('编辑'));
     await tester.pumpAndSettle();
     expect(find.text('编辑「示例导入规则」'), findsOneWidget);
 
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
 
-    expect(repository.updates.single.source, '/tmp/demo.json');
+    expect(repository.updates.single.source, '/tmp/demo.imported.json');
     expect(find.text('重启应用'), findsOneWidget);
   });
 
-  testWidgets('导入文件删除后错误消失并出现重启按钮', (tester) async {
+  testWidgets('导入文件删除后出现重启按钮', (tester) async {
+    final repository = _Repository(_catalog(entries: [_importedEntry()]));
+    final service = await _serviceFor(repository, (_) {});
+    final prefs = await _prefs();
+    repository.nextCatalog = _catalog();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PageExtensionCard(
+            service: service,
+            device: FakeDeviceBridge(),
+            prefs: prefs,
+          ),
+        ),
+      ),
+    );
+    await _openManage(tester);
+    await _expandSection(tester, 'tree');
+    await _expandApp(tester, 'com.example.pay');
+
+    await tester.ensureVisible(find.byTooltip('更多'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('更多'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '删除'));
+    await tester.pumpAndSettle();
+
+    expect(repository.deleted.single, '/tmp/demo.imported.json');
+    expect(find.text('重启应用'), findsOneWidget);
+  });
+
+  testWidgets('无法读取的文件可删除', (tester) async {
     final repository = _Repository(
       _catalog(
         entries: [
@@ -278,13 +453,17 @@ void main() {
       ),
     );
     final service = await _serviceFor(repository, (_) {});
-    final device = FakeDeviceBridge();
+    final prefs = await _prefs();
     repository.nextCatalog = _catalog(entries: [_builtinEntry()]);
 
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: PageExtensionCard(service: service, device: device),
+          body: PageExtensionCard(
+            service: service,
+            device: FakeDeviceBridge(),
+            prefs: prefs,
+          ),
         ),
       ),
     );
@@ -293,7 +472,7 @@ void main() {
     expect(find.textContaining('与内置规则使用同一个 id'), findsOneWidget);
     await tester.tap(find.byTooltip('删除'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('删除'));
+    await tester.tap(find.widgetWithText(FilledButton, '删除'));
     await tester.pumpAndSettle();
 
     expect(repository.deleted.single, '/tmp/duplicate.json');
@@ -301,9 +480,10 @@ void main() {
     expect(find.text('重启应用'), findsOneWidget);
   });
 
-  testWidgets('管理页导入成功后显示重启按钮', (tester) async {
+  testWidgets('管理页可导入适配文件', (tester) async {
     final repository = _Repository(_catalog(entries: [_builtinEntry()]));
     final service = await _serviceFor(repository, (_) {});
+    final prefs = await _prefs();
     final device = FakeDeviceBridge()..pickedJson = '{"schema":1}';
     repository.nextImport = PageExtensionImport(
       catalog: _catalog(entries: [_builtinEntry(), _importedEntry()]),
@@ -313,7 +493,11 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: PageExtensionCard(service: service, device: device),
+          body: PageExtensionCard(
+            service: service,
+            device: device,
+            prefs: prefs,
+          ),
         ),
       ),
     );

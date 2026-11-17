@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/page_extensions.dart';
-import 'package:flowledger/application/views/page_recognition.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/op.dart';
@@ -147,7 +146,7 @@ void main() {
       store: repository,
       session: session,
       diagnostics: const _SilentDiagnostics(),
-      onExtensionsChanged: (extensions, _, __) async {
+      onExtensionsChanged: (extensions, _, _) async {
         injected.add([for (final extension in extensions) extension.id]);
       },
     );
@@ -205,7 +204,7 @@ void main() {
       store: repository,
       session: session,
       diagnostics: const _SilentDiagnostics(),
-      onExtensionsChanged: (extensions, _, __) async {
+      onExtensionsChanged: (extensions, _, _) async {
         injected.add([for (final extension in extensions) extension.id]);
       },
     );
