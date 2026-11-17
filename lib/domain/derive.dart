@@ -6,6 +6,7 @@ import 'model/draft.dart';
 import 'model/evidence.dart';
 import 'model/ledger_view.dart';
 import 'model/op.dart';
+import 'model/payment_path.dart';
 import 'model/wechat_transfer.dart';
 import 'parser/registry.dart' show alipayParserVersion;
 import 'rules/category_classify.dart';
@@ -1613,6 +1614,15 @@ LedgerView derive(
     confirmedPaths: confirmedPaths,
   );
 
+  /// 路径把同一次支付的订单与支付渠道读成两条；同账户、同额、同向时
+  /// 只留钱真正动过的那一层，避免零钱被扣两次。
+  final folded = _foldPathDuplicates(txns, pathMatch.paths, corrections);
+  if (folded.length != txns.length) {
+    txns
+      ..clear()
+      ..addAll(folded);
+  }
+
   const investedFlows = {
     FlowKind.transfer,
     FlowKind.investmentIn,
@@ -1804,4 +1814,60 @@ List<RefundLink> _refundLinksOf(List<Txn> txns) {
     );
   }
   return links;
+}
+
+/// 支付路径里同账户、同额、同向的两层是同一次支付被读了两遍：保留最深的
+/// 一层（资金腿 > 支付单 > 订单），来源与平台取并集。用户改过字段的流水
+/// 不参与折叠，避免丢掉明确的账户或收支口径。
+List<Txn> _foldPathDuplicates(
+  List<Txn> txns,
+  List<PaymentPath> paths,
+  Map<String, Map<String, Object?>> corrections,
+) {
+  final byId = {for (final txn in txns) txn.id: txn};
+  final removed = <String>{};
+  final merged = <String, Txn>{};
+
+  int depthOf(Txn txn) => switch (txn.layer) {
+    PaymentLayer.order => 0,
+    PaymentLayer.payment => 1,
+    PaymentLayer.leg => 2,
+  };
+
+  for (final path in paths) {
+    final members = [
+      for (final id in path.txnIds)
+        if (byId[id] != null) byId[id]!,
+    ];
+    if (members.length < 2) continue;
+    members.sort((a, b) => depthOf(a).compareTo(depthOf(b)));
+    final survivor = members.last;
+    final duplicates = <Txn>[];
+    for (final member in members) {
+      if (member.id == survivor.id) continue;
+      if (member.accountId != survivor.accountId) continue;
+      if (member.amountCents != survivor.amountCents) continue;
+      if (member.direction != survivor.direction) continue;
+      if (corrections.containsKey(member.id)) continue;
+      duplicates.add(member);
+    }
+    if (duplicates.isEmpty) continue;
+    for (final duplicate in duplicates) {
+      removed.add(duplicate.id);
+    }
+    merged[survivor.id] = survivor.copyWith(
+      sources: {
+        for (final member in [survivor, ...duplicates]) ...member.sources,
+      },
+      platforms: {
+        for (final member in [survivor, ...duplicates]) ...member.platforms,
+      },
+    );
+  }
+
+  if (removed.isEmpty) return txns;
+  return [
+    for (final txn in txns)
+      if (!removed.contains(txn.id)) merged[txn.id] ?? txn,
+  ];
 }

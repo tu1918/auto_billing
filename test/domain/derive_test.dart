@@ -18,6 +18,7 @@ TxnDraft draft({
   int row = 0,
   String? externalId,
   TxnStatus status = TxnStatus.ok,
+  PaymentLayer layer = PaymentLayer.leg,
 }) =>
     TxnDraft(
       accountHint: account,
@@ -30,6 +31,7 @@ TxnDraft draft({
       status: status,
       flowHint: hint,
       rowIndex: row,
+      layer: layer,
     );
 
 Evidence evidenceWith(List<TxnDraft> drafts) => fold([
@@ -414,5 +416,44 @@ void main() {
     expect(view.refundLinks, hasLength(1));
     final refund = view.txns.firstWhere((txn) => txn.id == 'txn:r1:1');
     expect(refund.direction, Direction.inflow);
+  });
+
+  test('D-14 支付路径把同账户同额同向的订单与支付合回一笔', () {
+    final view = derive(
+      fold([
+        captured('raw:jd', CaptureKind.csvJd, t),
+        parsed(
+          'p:jd',
+          'raw:jd',
+          draft(
+            amount: 2616,
+            description: '京东平台商户',
+            externalId: 'JD1',
+            layer: PaymentLayer.order,
+            row: 0,
+          ),
+        ),
+        captured('raw:wx', CaptureKind.csvWechat, t),
+        parsed(
+          'p:wx',
+          'raw:wx',
+          draft(
+            amount: 2616,
+            description: '京东',
+            externalId: 'WX1',
+            layer: PaymentLayer.payment,
+            row: 0,
+          ),
+        ),
+      ]),
+    );
+
+    expect(view.paths, hasLength(1));
+    expect(view.txns, hasLength(1));
+    expect(
+      view.txns.single.sources,
+      {TxnSource.marketplace, TxnSource.csv},
+    );
+    expect(view.txns.single.accountId, 'acct:零钱');
   });
 }

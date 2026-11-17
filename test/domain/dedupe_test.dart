@@ -434,7 +434,7 @@ void main() {
     expect(outcome.pending, isEmpty);
   });
 
-  test('U-32 不同单号的京东明细与微信账单不合并', () {
+  test('U-32 不同单号的京东订单与微信账单按弱键合并', () {
     final outcome = mergeTxns([
       txn(
         id: 'jd-1',
@@ -451,8 +451,34 @@ void main() {
         externalId: 'WX-1',
       ),
     ]);
-    expect(outcome.txns, hasLength(2));
+    expect(outcome.txns, hasLength(1));
+    expect(
+      outcome.txns.single.sources,
+      {TxnSource.marketplace, TxnSource.csv},
+    );
     expect(outcome.pending, isEmpty);
+  });
+
+  test('U-32b 京东订单与不同账户的微信账单不合并', () {
+    final outcome = mergeTxns([
+      txn(
+        id: 'jd-1',
+        account: '京东白条',
+        amount: 1200,
+        at: t0,
+        source: TxnSource.marketplace,
+        externalId: 'JD-1',
+      ),
+      txn(
+        id: 'csv-1',
+        account: '零钱',
+        amount: 1200,
+        at: t0.add(const Duration(minutes: 1)),
+        source: TxnSource.csv,
+        externalId: 'WX-1',
+      ),
+    ]);
+    expect(outcome.txns, hasLength(2));
   });
 
   test('U-33 合并描述优先取账单原文', () {

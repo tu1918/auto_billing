@@ -26,8 +26,9 @@ int _byTimeThenId(Txn a, Txn b) {
 /// 弱键：同账户、同金额、同方向，且与组内锚点（最早一条）的时间差
 /// 不超过 [window]。无单号的流水可以并进任意组。
 /// 单号只在同一份账单里可比：支付宝主账单与它的小荷包明细会用不同
-/// 单号记录同一笔，只有这两组来源允许跨单号按弱键合并；其他来源组合
-/// 单号不同就各自成组（例如京东订单号与微信账单交易号）。
+/// 单号记录同一笔，京东/美团订单与微信/支付宝账单也会用不同单号记录
+/// 同一次付款；只有这些来源组合允许跨单号按弱键合并，其他组合单号不同
+/// 就各自成组。
 ///
 /// 同一个非空单号在组内出现两次、且账户金额方向都一致，就是同一笔付了
 /// 一次却被读了两遍（结果页被重复读取、无障碍服务重绑后重新上报），
@@ -140,7 +141,7 @@ bool _accountCompatible(Txn txn, _Bucket bucket) {
   return true;
 }
 
-/// 账单与它的明细用不同单号记录同一笔，只有这一组来源可以跨单号合并。
+/// 账单与它的明细用不同单号记录同一笔，只有这些来源组合可以跨单号合并。
 bool _isBillDetailPair(Txn txn, _Bucket bucket) {
   for (final member in bucket.members) {
     for (final left in txn.sources) {
@@ -152,9 +153,14 @@ bool _isBillDetailPair(Txn txn, _Bucket bucket) {
   return false;
 }
 
+/// 两边用不同单号记录同一笔钱的来源组合：账单 + 小荷包明细（一笔钱的两侧），
+/// 平台订单 + 支付渠道账单（订单与付款）。只有这些组合允许跨单号合并，且
+/// 仍要同账户、同额、同向、在合并窗内。
 bool _isBillDetailSources(TxnSource left, TxnSource right) =>
     (left == TxnSource.csv && right == TxnSource.pouch) ||
-    (right == TxnSource.csv && left == TxnSource.pouch);
+    (right == TxnSource.csv && left == TxnSource.pouch) ||
+    (left == TxnSource.csv && right == TxnSource.marketplace) ||
+    (right == TxnSource.csv && left == TxnSource.marketplace);
 
 /// 同一单号的成员必须账户、金额、方向一致；不一致说明证据互相矛盾。
 bool _hasKeyConflict(List<Txn> members) {
