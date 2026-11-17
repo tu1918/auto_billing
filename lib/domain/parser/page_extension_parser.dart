@@ -50,8 +50,17 @@ CsvParseResult? parseWithPageExtension(
   }
   final extension = matched.first;
 
+  // 微信支付账单详情页的左上角入口写着「全部账单」；本页带交易单号时
+  // 那只是返回入口，不能按历史账单列表页拒掉。
+  final hasOrderIdLabel = extension.orderIdLabels.any(
+    (label) => lines.any((line) => line.contains(label)),
+  );
   final reject = _rejectWordOf(
-    [...extension.rejectWords, ..._safetyRejectWords],
+    [
+      ...extension.rejectWords,
+      for (final word in _safetyRejectWords)
+        if (!(word == '全部账单' && hasOrderIdLabel)) word,
+    ],
     lines,
     enrichment: page.enrichment,
   );

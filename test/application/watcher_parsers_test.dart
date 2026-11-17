@@ -271,4 +271,110 @@ void main() {
     expect(draft.occurredAt, DateTime(2026, 11, 16, 20, 40, 38));
     expect(draft.externalId, '4500000515202611166586307577');
   });
+
+  test('页面事件：微信支付 H5 交易详情页（MMWebViewUI）OCR 误字也能入账', () {
+    final extensions = [
+      for (final file in Directory('assets/pages').listSync().whereType<File>())
+        PageExtension.fromJsonString(file.readAsStringSync()),
+    ];
+
+    final result = parsePaymentPageEvent(
+      CapturedEvent(
+        id: 'page-h5',
+        kind: CaptureKind.wechatPage,
+        payload: [
+          '交易详情',
+          '-8.00',
+          '美团',
+          '当前状态',
+          '支付成功',
+          '支付时闻',
+          '2026年11月17日 08:12:30',
+          '商品 早餐',
+          '商戶金称',
+          '某某早餐店',
+          '收单机构 财付通',
+          '支付万式',
+          '工商銀行储著卡(5590)',
+          '交易单号',
+          '4500000515202611171234567890',
+        ].join('\n'),
+        occurredAt: DateTime(2026, 11, 17, 9, 30),
+        meta: const {
+          'package': 'com.tencent.mm',
+          'activity': 'com.tencent.mm.plugin.webview.ui.tools.MMWebViewUI',
+          'ocr': 'true',
+        },
+      ),
+      extensions: extensions,
+    );
+
+    expect(result.issues, isEmpty);
+    final draft = result.drafts.single;
+    expect(draft.amountCents, 800);
+    expect(draft.direction, Direction.outflow);
+    expect(draft.accountHint, '工商银行储蓄卡(5590)');
+    expect(draft.counterparty, '某某早餐店');
+    expect(draft.occurredAt, DateTime(2026, 11, 17, 8, 12, 30));
+    expect(draft.externalId, '4500000515202611171234567890');
+  });
+
+  test('页面事件：微信支付账单详情（真实 OCR 原文，含「全部账单」入口）', () {
+    final extensions = [
+      for (final file in Directory('assets/pages').listSync().whereType<File>())
+        PageExtension.fromJsonString(file.readAsStringSync()),
+    ];
+
+    final result = parsePaymentPageEvent(
+      CapturedEvent(
+        id: 'page-h5-real',
+        kind: CaptureKind.wechatPage,
+        payload: [
+          'X',
+          '全部账单',
+          '南京麒麟创智生活服务有限公司',
+          '-8.00',
+          '当前状态',
+          '支付成功',
+          '支付时间',
+          '2026年11月17日 08:19:50',
+          '公共脹务平台餐厅',
+          '商品',
+          '商戶全祢',
+          '收单机构',
+          '拉卡拉支付股份有限公司',
+          '支付方式',
+          '工商銀行儲蓄卡(5590)',
+          '支付说明',
+          '优先支付方式零钱余颜不足,已自动更',
+          '换支付方式完成支付',
+          '交易单号',
+          '4200003235202611178826097450',
+          '商戶单号',
+          '可在支持的商户扫码退款',
+          '7895086888590064',
+          '账单服务',
+          'B发起群收款',
+          '对订单有疑惑',
+        ].join('\n'),
+        occurredAt: DateTime(2026, 11, 17, 11, 3),
+        meta: const {
+          'package': 'com.tencent.mm',
+          'activity': 'com.tencent.mm.plugin.webview.ui.tools.MMWebViewUI',
+          'orderId': '4200003235202611178826097450',
+          'ocr': 'true',
+        },
+      ),
+      extensions: extensions,
+    );
+
+    expect(result.issues, isEmpty);
+    final draft = result.drafts.single;
+    expect(draft.amountCents, 800);
+    expect(draft.direction, Direction.outflow);
+    expect(draft.accountHint, '工商银行储蓄卡(5590)');
+    expect(draft.counterparty, '南京麒麟创智生活服务有限公司');
+    expect(draft.occurredAt, DateTime(2026, 11, 17, 8, 19, 50));
+    expect(draft.externalId, '4200003235202611178826097450');
+  });
 }

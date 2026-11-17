@@ -49,6 +49,7 @@ void main() {
       'wechat.transfer_out',
       'wechat.luckymoney_in',
       'wechat.appbrand_bill_detail',
+      'wechat.wallet_bill_detail',
     });
   });
 

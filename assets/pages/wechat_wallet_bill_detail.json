@@ -1,0 +1,73 @@
+{
+  "schema": 1,
+  "id": "wechat.wallet_bill_detail",
+  "name": "微信支付交易详情（H5）",
+  "revision": 1,
+  "priority": 100,
+  "match": {
+    "package": "com.tencent.mm",
+    "sources": ["com.tencent.mm"],
+    "activityContains": ["MMWebViewUI"],
+    "anyLineContains": ["交易单号", "商户全称", "商户名称", "交易详情"],
+    "noLineContains": [],
+    "ocrActivityContains": ["MMWebViewUI"]
+  },
+  "successWords": ["支付成功", "交易成功", "已支付"],
+  "rejectWords": ["退款成功", "已全额退款", "已退款", "支付失败", "待支付"],
+  "amount": {
+    "labels": [],
+    "originalLabels": ["订单金额"],
+    "noiseWords": ["优惠", "立减", "红包", "积分", "收单机构"],
+    "successLine": true
+  },
+  "direction": {
+    "inflowWhenAny": ["收款到账", "已收款", "收入"],
+    "outflowWhenAny": ["支出"],
+    "fixed": "outflow"
+  },
+  "account": {
+    "default": "零钱",
+    "methodLabels": ["支付方式", "付款方式", "扣款方式"],
+    "knownTokens": [
+      "零钱",
+      "零钱通",
+      "工商银行储蓄卡",
+      "招商银行储蓄卡",
+      "兴业银行储蓄卡",
+      "浙江农商联合银行储蓄卡",
+      "建设银行储蓄卡",
+      "农业银行储蓄卡",
+      "中国银行储蓄卡",
+      "交通银行储蓄卡",
+      "邮储银行储蓄卡",
+      "江苏银行储蓄卡"
+    ],
+    "alipayFunding": false
+  },
+  "counterparty": {
+    "labels": ["商户全称", "商户名称", "收款方"],
+    "inflowLabels": [],
+    "maskedLine": false,
+    "merchantBeforeMethodLabel": false,
+    "merchantBeforeDateTime": false,
+    "merchantBeforeAmount": true
+  },
+  "description": {
+    "labels": ["商品", "商品说明"],
+    "merchantFallback": true,
+    "fallback": "微信支付"
+  },
+  "time": {
+    "labels": ["支付时间", "付款时间", "交易时间"]
+  },
+  "orderId": {
+    "labels": ["交易单号"]
+  },
+  "flow": {
+    "transferWhenAny": []
+  },
+  "output": {
+    "layer": "payment",
+    "channel": "wechat"
+  }
+}
