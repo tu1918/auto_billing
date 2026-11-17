@@ -112,6 +112,8 @@ final class SettingsPage extends StatelessWidget {
     final theme = Theme.of(context);
     final showAdvanced =
         pageExtensions != null || (showMaintenance && session != null);
+    // 未同意隐私政策时，不展示任何尚未开启的采集/保活权限，避免诱导授权。
+    final showCapturePermissions = uiPrefs?.privacyAccepted ?? true;
 
     return Scaffold(
       appBar: showAppBar ? AppBar(title: const Text('设置')) : null,
@@ -119,6 +121,11 @@ final class SettingsPage extends StatelessWidget {
         key: const ValueKey('settings-list'),
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
         children: [
+          const _SectionHeader('外观'),
+          _ThemeCard(
+            value: themePreference,
+            onChanged: (value) => _changeTheme(context, value),
+          ),
           if (onImport != null) ...[
             const _SectionHeader('账单'),
             LedgerGlassCard(
@@ -172,11 +179,6 @@ final class SettingsPage extends StatelessWidget {
               ),
             ),
           ],
-          const _SectionHeader('外观'),
-          _ThemeCard(
-            value: themePreference,
-            onChanged: (value) => _changeTheme(context, value),
-          ),
           const _SectionHeader('自动记账'),
           if (capture != null) ...[
             if (uiPrefs != null && !uiPrefs!.privacyAccepted)
@@ -220,14 +222,18 @@ final class SettingsPage extends StatelessWidget {
               ),
             ),
           ],
-          if (notifier != null && uiPrefs != null) ...[
+          if (showCapturePermissions) ...[
+            if (notifier != null && uiPrefs != null) ...[
+              const SizedBox(height: 12),
+              NewTxnNotificationCard(notifier: notifier!, prefs: uiPrefs!),
+            ],
             const SizedBox(height: 12),
-            NewTxnNotificationCard(notifier: notifier!, prefs: uiPrefs!),
+            if (defaultTargetPlatform != TargetPlatform.iOS)
+              BackgroundKeepAliveCard(bridge: device),
           ],
-          const SizedBox(height: 12),
-          if (defaultTargetPlatform != TargetPlatform.iOS)
-            BackgroundKeepAliveCard(bridge: device),
-          if (session != null && accountPrefs != null) ...[
+          if (showCapturePermissions &&
+              session != null &&
+              accountPrefs != null) ...[
             const SizedBox(height: 12),
             AppDefaultsCard(
               session: session!,

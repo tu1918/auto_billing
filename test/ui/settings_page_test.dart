@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:flowledger/application/usecases/ui_prefs.dart';
+import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 import 'package:flowledger/ports/ui_prefs.dart';
 import 'package:flowledger/ui/pages/settings_page.dart';
 import 'package:flowledger/ui/theme/ledger_theme.dart';
@@ -14,6 +16,7 @@ Widget settings({
   VoidCallback? onImport,
   VoidCallback? onReload,
   bool reloading = false,
+  UiPrefsUseCase? prefs,
 }) => MaterialApp(
   theme: buildLedgerTheme(),
   home: SettingsPage(
@@ -26,10 +29,22 @@ Widget settings({
     onReload: onReload,
     reloading: reloading,
     showMaintenance: showMaintenance,
+    uiPrefs: prefs,
   ),
 );
 
 void main() {
+  testWidgets('未同意隐私政策时不展示未开启的采集权限', (tester) async {
+    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore(consented: false));
+    await prefs.load();
+    await tester.pumpWidget(settings(showMaintenance: false, prefs: prefs));
+    await tester.pumpAndSettle();
+
+    expect(find.text('新流水提醒'), findsNothing);
+    expect(find.text('保持自动记账运行'), findsNothing);
+    expect(find.text('按应用设置默认账户'), findsNothing);
+  });
+
   testWidgets('release 形态不显示维护与诊断区块', (tester) async {
     await tester.pumpWidget(settings(showMaintenance: false));
     await tester.pumpAndSettle();
