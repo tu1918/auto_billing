@@ -22,7 +22,6 @@ import 'ios_onboarding_page.dart';
 import 'categories_page.dart';
 import 'privacy_consent_page.dart';
 import 'privacy_policy_page.dart';
-import 'receivable_parties_page.dart';
 import '../widgets/ledger_glass_card.dart';
 
 /// 设置：按「自动记账 / 高级 / 本地数据」分组。
@@ -159,24 +158,6 @@ final class SettingsPage extends StatelessWidget {
             _StatsBasisCard(
               value: statsBasis,
               onChanged: (value) => _changeStatsBasis(context, value),
-            ),
-            const SizedBox(height: 12),
-            LedgerGlassCard(
-              child: ListTile(
-                key: const ValueKey('settings-receivable-parties'),
-                leading: const Icon(Icons.badge_outlined),
-                title: Text('待收对象', style: theme.settingsCardTitle),
-                subtitle: Text('报销垫付时可选的对象', style: theme.settingsCaption),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => ReceivablePartiesPage(
-                      session: session!,
-                      onChanged: onChanged,
-                    ),
-                  ),
-                ),
-              ),
             ),
           ],
           const _SectionHeader('自动记账'),

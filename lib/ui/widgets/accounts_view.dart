@@ -7,9 +7,12 @@ import '../../application/usecases/merge_accounts.dart';
 import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
 import '../pages/account_detail_page.dart';
+import '../pages/open_items_page.dart';
+import '../pages/receivable_parties_page.dart';
 import '../theme/ledger_theme.dart';
 import 'account_visuals.dart';
 import 'add_account_dialog.dart';
+import 'ledger_empty_state.dart';
 import 'ledger_money_text.dart';
 import 'ledger_glass_card.dart';
 
@@ -148,6 +151,32 @@ class _AccountsViewState extends State<AccountsView> {
     if (mounted) _refresh();
   }
 
+  Future<void> _openItems({int initialTab = 0}) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => OpenItemsPage(
+          session: widget.session,
+          initialTab: initialTab,
+          onOpenAccount: _openDetail,
+          onChanged: _refresh,
+        ),
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _openParties() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ReceivablePartiesPage(
+          session: widget.session,
+          onChanged: widget.onChanged,
+        ),
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -157,9 +186,21 @@ class _AccountsViewState extends State<AccountsView> {
         .where((account) => !account.claimed && !_ignored.contains(account.id))
         .toList();
     final claimed = accounts.where((account) => account.claimed).toList();
+    final mine = claimed.where((account) => !account.isLiability).toList();
+    final payables = claimed.where((account) => account.isLiability).toList();
     final ignored = accounts
         .where((account) => !account.claimed && _ignored.contains(account.id))
         .toList();
+    final parties = _partyBalances(view);
+    final internalPending = view.borrows
+        .where(
+          (borrow) =>
+              borrow.toAccountId != null &&
+              !borrow.isSettled &&
+              !borrow.cancelled &&
+              borrow.outstandingCents > 0,
+        )
+        .fold(0, (sum, borrow) => sum + borrow.outstandingCents);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 112),
@@ -184,7 +225,24 @@ class _AccountsViewState extends State<AccountsView> {
           ),
         const SizedBox(height: 20),
         if (accounts.isEmpty)
-          _EmptyAccountsCard(onAdd: _addAccount, onImport: widget.onImport)
+          LedgerEmptyState(
+            icon: Icons.account_balance_wallet_outlined,
+            title: '还没有账户',
+            message: '先导入账单，或手动添加一个只有余额的账户。',
+            actions: [
+              if (widget.onImport != null)
+                FilledButton.icon(
+                  onPressed: widget.onImport,
+                  icon: const Icon(Icons.file_download_outlined),
+                  label: const Text('导入账单'),
+                ),
+              OutlinedButton.icon(
+                onPressed: _addAccount,
+                icon: const Icon(Icons.add),
+                label: const Text('添加账户'),
+              ),
+            ],
+          )
         else ...[
           if (unregistered.isNotEmpty) ...[
             const _SectionHeader(title: '未注册账户', caption: '登记当前余额后才计入总资产'),
@@ -192,22 +250,149 @@ class _AccountsViewState extends State<AccountsView> {
             for (final account in unregistered)
               _accountTile(account, accountCount: accounts.length),
           ],
-          if (claimed.isNotEmpty) ...[
+          if (mine.isNotEmpty) ...[
             if (unregistered.isNotEmpty) const SizedBox(height: 16),
             const _SectionHeader(title: '我的账户'),
             const SizedBox(height: 8),
-            for (final account in claimed)
+            for (final account in mine)
               _accountTile(account, accountCount: accounts.length),
           ],
+          if (view.parties.parties.isNotEmpty ||
+              parties.isNotEmpty ||
+              internalPending > 0) ...[
+            const SizedBox(height: 16),
+            _SectionHeader(
+              title: '待收',
+              caption: '对外垫付 / 借出，未计入总资产',
+              action: TextButton(
+                key: const ValueKey('accounts-manage-parties'),
+                onPressed: _openParties,
+                child: const Text('管理对象'),
+              ),
+            ),
+            const SizedBox(height: 8),
+            for (final party in parties) _partyTile(party),
+            if (internalPending > 0)
+              _pendingTransferTile(
+                title: '账户间待补回',
+                caption: '合并看净资产时相互抵消',
+                cents: internalPending,
+                initialTab: 0,
+              ),
+          ],
+          if (payables.isNotEmpty || internalPending > 0) ...[
+            const SizedBox(height: 16),
+            const _SectionHeader(title: '待还', caption: '欠款与账户间待归还'),
+            const SizedBox(height: 8),
+            for (final account in payables)
+              _accountTile(account, accountCount: accounts.length),
+            if (internalPending > 0)
+              _pendingTransferTile(
+                title: '账户间待归还',
+                caption: '与待收成对，不计入净资产',
+                cents: internalPending,
+                initialTab: 1,
+              ),
+          ],
           if (ignored.isNotEmpty) ...[
-            if (unregistered.isNotEmpty || claimed.isNotEmpty)
-              const SizedBox(height: 16),
+            const SizedBox(height: 16),
             const _SectionHeader(title: '已忽略账户', caption: '不影响账本，可以随时恢复'),
             const SizedBox(height: 8),
             for (final account in ignored) _ignoredTile(account),
           ],
         ],
       ],
+    );
+  }
+
+  List<_PartyBalance> _partyBalances(LedgerView view) {
+    final byName = <String, _PartyBalance>{
+      for (final party in view.parties.selectable)
+        party.name: _PartyBalance(name: party.name, cents: 0, count: 0),
+    };
+    for (final borrow in view.borrows) {
+      if (borrow.toAccountId != null ||
+          borrow.isSettled ||
+          borrow.cancelled ||
+          borrow.outstandingCents <= 0) {
+        continue;
+      }
+      final raw = borrow.externalParty?.trim() ?? '';
+      final name = raw.isEmpty ? '外部' : raw;
+      final current = byName[name];
+      byName[name] = _PartyBalance(
+        name: name,
+        cents: (current?.cents ?? 0) + borrow.outstandingCents,
+        count: (current?.count ?? 0) + 1,
+      );
+    }
+    final list = byName.values.toList()
+      ..sort((a, b) {
+        final byAmount = b.cents.compareTo(a.cents);
+        return byAmount != 0 ? byAmount : a.name.compareTo(b.name);
+      });
+    return list;
+  }
+
+  Widget _partyTile(_PartyBalance party) {
+    final theme = Theme.of(context);
+    return LedgerGlassCard(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: ListTile(
+        onTap: () => _openItems(),
+        contentPadding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+        leading: Container(
+          width: 42,
+          height: 42,
+          decoration: BoxDecoration(
+            color: theme.colorScheme.tertiaryContainer,
+            borderRadius: context.ledgerShapes.circular(14),
+          ),
+          child: Icon(
+            Icons.badge_outlined,
+            color: theme.colorScheme.onTertiaryContainer,
+          ),
+        ),
+        title: Text(party.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+        subtitle: Text(
+          party.count == 0 ? '暂无待收' : '${party.count} 笔待收 · 未计入总资产',
+          style: theme.textTheme.bodySmall,
+        ),
+        trailing: Text(
+          '¥ ${Money(party.cents)}',
+          style: theme.textTheme.labelLarge?.copyWith(
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _pendingTransferTile({
+    required String title,
+    required String caption,
+    required int cents,
+    required int initialTab,
+  }) {
+    final theme = Theme.of(context);
+    return LedgerGlassCard(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: ListTile(
+        onTap: () => _openItems(initialTab: initialTab),
+        contentPadding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+        leading: Icon(
+          Icons.swap_horiz,
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+        title: Text(title),
+        subtitle: Text(caption, style: theme.textTheme.bodySmall),
+        trailing: Text(
+          '¥ ${Money(cents)}',
+          style: theme.textTheme.labelLarge?.copyWith(
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      ),
     );
   }
 
@@ -391,48 +576,6 @@ class _AccountOverview extends StatelessWidget {
   }
 }
 
-class _EmptyAccountsCard extends StatelessWidget {
-  const _EmptyAccountsCard({required this.onAdd, this.onImport});
-
-  final VoidCallback onAdd;
-  final VoidCallback? onImport;
-
-  @override
-  Widget build(BuildContext context) {
-    return LedgerGlassCard(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('还没有账户'),
-            const SizedBox(height: 8),
-            const Text('先导入账单，或手动添加一个只有余额的账户。'),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                if (onImport != null)
-                  FilledButton.icon(
-                    onPressed: onImport,
-                    icon: const Icon(Icons.file_download_outlined),
-                    label: const Text('导入账单'),
-                  ),
-                FilledButton.tonalIcon(
-                  onPressed: onAdd,
-                  icon: const Icon(Icons.add),
-                  label: const Text('添加账户'),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _MergeAccountsDialog extends StatefulWidget {
   const _MergeAccountsDialog({required this.accounts, this.initialFromId});
 
@@ -555,25 +698,46 @@ class _AccountDropdown extends StatelessWidget {
 }
 
 class _SectionHeader extends StatelessWidget {
-  const _SectionHeader({required this.title, this.caption});
+  const _SectionHeader({required this.title, this.caption, this.action});
 
   final String title;
   final String? caption;
+  final Widget? action;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Column(
+    return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(title, style: theme.textTheme.titleMedium),
-        if (caption != null) ...[
-          const SizedBox(height: 2),
-          Text(caption!, style: theme.textTheme.bodySmall),
-        ],
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: theme.textTheme.titleMedium),
+              if (caption != null) ...[
+                const SizedBox(height: 2),
+                Text(caption!, style: theme.textTheme.bodySmall),
+              ],
+            ],
+          ),
+        ),
+        ?action,
       ],
     );
   }
+}
+
+final class _PartyBalance {
+  const _PartyBalance({
+    required this.name,
+    required this.cents,
+    required this.count,
+  });
+
+  final String name;
+  final int cents;
+  final int count;
 }
 
 class _ErrorCard extends StatelessWidget {

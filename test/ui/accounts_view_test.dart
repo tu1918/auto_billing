@@ -5,11 +5,14 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/account_prefs.dart';
+import 'package:flowledger/application/usecases/advances.dart';
 import 'package:flowledger/application/usecases/claim_account.dart';
 import 'package:flowledger/application/usecases/import_bill.dart';
 import 'package:flowledger/application/usecases/merge_accounts.dart';
+import 'package:flowledger/application/usecases/parties.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/domain/model/draft.dart';
+import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/infra/store/account_prefs_store.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/infra/text/text_decoder.dart';
@@ -163,7 +166,7 @@ void main() {
 
     await tester.pumpWidget(accountsView(session));
 
-    await tester.tap(find.widgetWithText(FilledButton, '添加账户'));
+    await tester.tap(find.text('添加账户'));
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextFormField).at(0), '零钱通');
@@ -200,7 +203,9 @@ void main() {
     expect(find.text('账户资产'), findsOneWidget);
     expect(find.text('¥ 0.00'), findsOneWidget);
     expect(find.text('总负债 ¥ 100.00'), findsOneWidget);
-    expect(find.text('我的账户'), findsOneWidget);
+    expect(find.text('我的账户'), findsNothing);
+    expect(find.text('待还'), findsOneWidget);
+    expect(find.text('负债 ¥ 100.00'), findsOneWidget);
   });
 
   testWidgets('360dp 窄屏与长账户名不溢出', (tester) async {
@@ -219,6 +224,29 @@ void main() {
 
     expect(find.text('账户资产'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('外部垫付按对象汇总到「待收」，对象在账户页管理', (tester) async {
+    final session = await importedSession();
+    final expense = session.view.txns.firstWhere(
+      (txn) => txn.flow == FlowKind.expense && txn.amountCents > 0,
+    );
+    await PartyUseCase(session: session).add('示例公司');
+    await AdvanceUseCase(session: session)
+        .markReimbursable(txnId: expense.id, externalParty: '示例公司');
+
+    await tester.pumpWidget(accountsView(session));
+    await tester.pumpAndSettle();
+
+    expect(find.text('待收'), findsOneWidget);
+    expect(find.text('示例公司'), findsOneWidget);
+    expect(find.text('1 笔待收 · 未计入总资产'), findsOneWidget);
+    expect(find.text('待还'), findsNothing);
+
+    await tester.tap(find.text('管理对象'));
+    await tester.pumpAndSettle();
+    expect(find.text('待收对象'), findsOneWidget);
+    expect(find.text('示例公司'), findsOneWidget);
   });
 
   testWidgets('两个账户可以合并成一个逻辑账户', (tester) async {
