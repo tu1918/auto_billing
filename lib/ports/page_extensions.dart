@@ -15,6 +15,11 @@ abstract interface class PageExtensionRepository {
 
   Future<PageExtensionCatalog> deleteImported(String source);
 
-  /// 内置文件只允许启停，状态落在私有目录，重启后生效。
-  Future<PageExtensionCatalog> setBuiltinEnabled(String id, bool enabled);
+  /// 按识别方式批量启停页面；内置与导入文件都走这里，状态落在私有目录，
+  /// 重启后生效。
+  Future<PageExtensionCatalog> setPagesEnabled({
+    required PageMethod method,
+    required Iterable<String> keys,
+    required bool enabled,
+  });
 }

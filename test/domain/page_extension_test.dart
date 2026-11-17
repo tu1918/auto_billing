@@ -653,4 +653,58 @@ void main() {
       contains('不支持的页面来源'),
     );
   });
+
+  test('X-40 appName 可选，写入展示名并 round-trip', () {
+    final withName = PageExtension.fromJsonString('''
+{
+  "schema": 1,
+  "id": "demo.app",
+  "name": "示例页面",
+  "appName": "示例应用",
+  "priority": 100,
+  "match": { "package": "com.example.pay" },
+  "successWords": ["支付成功"],
+  "account": { "default": "示例余额" }
+}
+''');
+    expect(withName.appName, '示例应用');
+    expect(withName.toJson()['appName'], '示例应用');
+
+    final without = PageExtension.fromJsonString('''
+{
+  "schema": 1,
+  "id": "demo.noapp",
+  "name": "无应用名",
+  "priority": 100,
+  "match": { "package": "com.example.pay" },
+  "successWords": ["支付成功"],
+  "account": { "default": "示例余额" }
+}
+''');
+    expect(without.appName, isNull);
+    expect(without.toJson().containsKey('appName'), isFalse);
+  });
+
+  test('X-41 appName 不是字符串或过长时整份拒绝', () {
+    String json(String appName) => '''
+{
+  "schema": 1,
+  "id": "demo.bad",
+  "name": "坏应用名",
+  "appName": $appName,
+  "priority": 100,
+  "match": { "package": "com.example.pay" },
+  "successWords": ["支付成功"],
+  "account": { "default": "示例余额" }
+}
+''';
+    expect(
+      () => PageExtension.fromJsonString(json('123')),
+      throwsA(isA<PageExtensionError>()),
+    );
+    expect(
+      () => PageExtension.fromJsonString(json('"${'长' * 129}"')),
+      throwsA(isA<PageExtensionError>()),
+    );
+  });
 }

@@ -284,6 +284,7 @@ final class PageExtension {
     required this.transferWhenAny,
     required this.layer,
     this.channel,
+    this.appName,
   });
 
   static const schemaVersion = 1;
@@ -308,6 +309,9 @@ final class PageExtension {
   final List<String> transferWhenAny;
   final PaymentLayer layer;
   final String? channel;
+
+  /// 导入文件声明的应用名，只用于管理页分组；内置文件用 page_rules 的 label。
+  final String? appName;
 
   static PageExtension fromJsonString(String source) {
     final Object? decoded;
@@ -447,6 +451,9 @@ final class PageExtension {
     return PageExtension(
       id: id,
       name: _string(json, 'name'),
+      appName: json.containsKey('appName')
+          ? _string(json, 'appName')
+          : null,
       revision: revision,
       priority: priority,
       match: match,
@@ -469,6 +476,7 @@ final class PageExtension {
     'schema': schemaVersion,
     'id': id,
     'name': name,
+    if (appName != null) 'appName': appName,
     'revision': revision,
     'priority': priority,
     'match': match.toJson(),
@@ -490,6 +498,9 @@ final class PageExtension {
 /// 管理页里操作方式不同：内置只能启停，导入可以编辑和删除。
 enum PageExtensionOrigin { builtin, imported }
 
+/// 页面实际使用的识别方式：读无障碍节点，或空树页截图 OCR。
+enum PageMethod { tree, ocr }
+
 /// 管理页需要的一份文件视图。[source] 是内部定位标识（资源路径或私有
 /// 目录里的文件路径），只用于回传操作，不展示给用户。
 final class PageExtensionEntry {
@@ -503,6 +514,8 @@ final class PageExtensionEntry {
     this.extension,
     this.error,
     this.note,
+    this.packageName = '',
+    this.method,
   });
 
   final String source;
@@ -528,6 +541,12 @@ final class PageExtensionEntry {
   /// 未生效但不是错误，例如被更高优先级覆盖或用户主动停用。
   final String? note;
 
+  /// 所属应用包名；校验失败的文件为空。
+  final String packageName;
+
+  /// 这一页实际使用的识别方式；校验失败的文件为空。
+  final PageMethod? method;
+
   String? get id => extension?.id;
 
   bool get editable => origin == PageExtensionOrigin.imported;
@@ -542,6 +561,8 @@ final class PageExtensionCatalog {
     required this.errors,
     required this.revision,
     this.entries = const [],
+    this.disabledTree = const {},
+    this.disabledOcr = const {},
   });
 
   /// 当前生效的规则。
@@ -554,6 +575,12 @@ final class PageExtensionCatalog {
 
   /// 内容指纹变化时递增，用于让旧原文重新解析。
   final int revision;
+
+  /// 页面文字识别被停用的页面键。
+  final Set<String> disabledTree;
+
+  /// 截图识别被停用的页面键。
+  final Set<String> disabledOcr;
 }
 
 /// 导入一份适配文件的结果；失败时 [catalog] 仍是当前可用的规则。
@@ -571,7 +598,7 @@ final class PageExtensionImport {
   final String? id;
   final String? error;
 
-  /// 文件已保存，但新规则当前没有生效（例如优先级不够覆盖同页规则）。
+  /// 文件已保存；可能包含未生效说明，或包名未登记时按包名显示的提示。
   final String? warning;
 
   /// 已有规则处理同一页面时的说明；非空表示还要用户确认是否继续导入。
@@ -587,6 +614,7 @@ const _topKeys = {
   'schema',
   'id',
   'name',
+  'appName',
   'revision',
   'priority',
   'match',

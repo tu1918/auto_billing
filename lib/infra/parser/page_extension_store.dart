@@ -5,6 +5,8 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 
 import '../../domain/parser/page_extension.dart';
+import '../../domain/parser/page_recognition.dart';
+import '../../domain/parser/page_rules.dart';
 import '../../ports/page_extensions.dart';
 
 /// 主包自带的内置适配文件。资源路径同时是打包清单，新增内置页面时
@@ -113,15 +115,16 @@ final class PageExtensionStore implements PageExtensionRepository {
 
     _markDuplicateIds(entries);
 
-    final disabled = _readSettings().disabledBuiltins;
+    final settings = _readSettings();
     for (final entry in entries) {
       final extension = entry.extension;
-      if (entry.origin != PageExtensionOrigin.builtin ||
-          extension == null ||
-          entry.error != null) {
-        continue;
-      }
-      entry.enabled = !disabled.contains(extension.id);
+      if (extension == null || entry.error != null) continue;
+      entry.packageName = extension.match.packageName;
+      entry.method = pageMethodOf(extension);
+      final disabled = entry.method == PageMethod.ocr
+          ? settings.disabledOcr
+          : settings.disabledTree;
+      entry.enabled = !disabled.contains(pageKeyOf(extension));
       if (!entry.enabled) entry.note = '已停用';
     }
 
@@ -153,6 +156,8 @@ final class PageExtensionStore implements PageExtensionRepository {
       entries: List.unmodifiable([for (final entry in entries) entry.freeze()]),
       errors: List.unmodifiable(errors),
       revision: revision,
+      disabledTree: Set.unmodifiable(settings.disabledTree),
+      disabledOcr: Set.unmodifiable(settings.disabledOcr),
     );
   }
 
@@ -279,36 +284,71 @@ final class PageExtensionStore implements PageExtensionRepository {
   }
 
   @override
-  Future<PageExtensionCatalog> setBuiltinEnabled(String id, bool enabled) async {
-    final disabled = {..._readSettings().disabledBuiltins};
+  Future<PageExtensionCatalog> setPagesEnabled({
+    required PageMethod method,
+    required Iterable<String> keys,
+    required bool enabled,
+  }) async {
+    final settings = _readSettings();
+    final tree = {...settings.disabledTree};
+    final ocr = {...settings.disabledOcr};
+    final target = method == PageMethod.ocr ? ocr : tree;
     if (enabled) {
-      disabled.remove(id);
+      target.removeAll(keys);
     } else {
-      disabled.add(id);
+      target.addAll(keys);
     }
-    if (!_writeSettings(disabled)) {
+    if (!_writeSettings(tree, ocr)) {
       throw StateError('保存启停状态失败');
     }
     return load();
   }
 
   Future<PageExtensionImport> _savedResult(File file) async {
-    final catalog = await load();
-    PageExtensionEntry? saved;
-    for (final entry in catalog.entries) {
-      if (_sameFile(entry.source, file.path)) {
-        saved = entry;
-        break;
+    var catalog = await load();
+    var saved = _entryOf(catalog, file);
+    final extension = saved?.extension;
+    if (extension != null) {
+      final method = pageMethodOf(extension);
+      final key = pageKeyOf(extension);
+      final settings = _readSettings();
+      final disabled = method == PageMethod.ocr
+          ? settings.disabledOcr
+          : settings.disabledTree;
+      if (disabled.contains(key)) {
+        catalog = await setPagesEnabled(
+          method: method,
+          keys: [key],
+          enabled: true,
+        );
+        saved = _entryOf(catalog, file);
       }
+    }
+    final warnings = <String>[];
+    if (saved != null && !saved.active) {
+      warnings.add(
+        '已保存，但重启后不会生效：${saved.error ?? saved.note ?? '存在冲突'}',
+      );
+    }
+    final savedExtension = saved?.extension;
+    if (savedExtension != null &&
+        savedExtension.appName == null &&
+        pageSourceOf(savedExtension.match.packageName) == null) {
+      warnings.add('未声明 appName，将按包名显示');
     }
     return PageExtensionImport(
       catalog: catalog,
       id: saved?.id,
-      warning: saved != null && !saved.active
-          ? '已保存，但重启后不会生效：${saved.error ?? saved.note ?? '存在冲突'}'
-          : null,
+      warning: warnings.isEmpty ? null : warnings.join('；'),
       requiresRestart: saved != null,
     );
+  }
+
+  PageExtensionEntry? _entryOf(PageExtensionCatalog catalog, File file) {
+    for (final entry in catalog.entries) {
+      if (_sameFile(entry.source, file.path)) return entry;
+    }
+    return null;
   }
 
   String? _idConflict(
@@ -547,33 +587,47 @@ final class PageExtensionStore implements PageExtensionRepository {
     }
   }
 
-  ({Set<String> disabledBuiltins}) _readSettings() {
+  ({Set<String> disabledTree, Set<String> disabledOcr}) _readSettings() {
     final file = File(
       '${directory.path}${Platform.pathSeparator}$_settingsFile',
     );
-    if (!file.existsSync()) return (disabledBuiltins: <String>{});
+    const empty = (disabledTree: <String>{}, disabledOcr: <String>{});
+    if (!file.existsSync()) return empty;
     try {
       final json = jsonDecode(file.readAsStringSync());
-      if (json is! Map) return (disabledBuiltins: <String>{});
-      final raw = json['disabledBuiltins'];
-      if (raw is! List) return (disabledBuiltins: <String>{});
-      return (
-        disabledBuiltins: {
-          for (final item in raw)
-            if (item is String) item,
-        },
-      );
+      if (json is! Map) return empty;
+      final tree = _stringSet(json['disabledTree']);
+      final ocr = _stringSet(json['disabledOcr']);
+      if (json.containsKey('disabledTree') || json.containsKey('disabledOcr')) {
+        return (disabledTree: tree, disabledOcr: ocr);
+      }
+      // 旧版只有 disabledBuiltins：同时停用两种方式，并把转账页展开成组键。
+      final legacy = _stringSet(json['disabledBuiltins']);
+      if (legacy.contains('wechat.transfer_in') ||
+          legacy.contains('wechat.transfer_out')) {
+        legacy.add(wechatTransferGroupKey);
+      }
+      return (disabledTree: legacy, disabledOcr: {...legacy});
     } catch (_) {
-      return (disabledBuiltins: <String>{});
+      return empty;
     }
   }
 
-  bool _writeSettings(Set<String> disabledBuiltins) {
+  static Set<String> _stringSet(Object? raw) {
+    if (raw is! List) return <String>{};
+    return {
+      for (final item in raw)
+        if (item is String) item,
+    };
+  }
+
+  bool _writeSettings(Set<String> disabledTree, Set<String> disabledOcr) {
     try {
       File('${directory.path}${Platform.pathSeparator}$_settingsFile')
           .writeAsStringSync(
             jsonEncode({
-              'disabledBuiltins': disabledBuiltins.toList()..sort(),
+              'disabledTree': disabledTree.toList()..sort(),
+              'disabledOcr': disabledOcr.toList()..sort(),
             }),
           );
       return true;
@@ -614,6 +668,8 @@ final class _MutableEntry {
   final String text;
   bool enabled = true;
   bool active = false;
+  String packageName = '';
+  PageMethod? method;
   PageExtension? extension;
   String? error;
   String? note;
@@ -628,5 +684,7 @@ final class _MutableEntry {
     extension: extension,
     error: error,
     note: note,
+    packageName: packageName,
+    method: method,
   );
 }

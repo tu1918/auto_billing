@@ -189,11 +189,6 @@ final class SettingsPage extends StatelessWidget {
               )
             else ...[
               CaptureStatusCard(runner: capture!),
-              if (uiPrefs != null &&
-                  defaultTargetPlatform == TargetPlatform.android) ...[
-                const SizedBox(height: 12),
-                _PageCaptureSwitchesCard(prefs: uiPrefs!),
-              ],
             ],
           ] else
             LedgerGlassCard(
@@ -248,6 +243,7 @@ final class SettingsPage extends StatelessWidget {
               PageExtensionCard(
                 service: pageExtensions!,
                 device: device,
+                prefs: uiPrefs,
                 onChanged: onChanged,
               ),
             if (showMaintenance && session != null) ...[
@@ -614,73 +610,6 @@ class _ConsentCtaCard extends StatelessWidget {
             FilledButton.tonal(
               onPressed: () => _open(context),
               child: const Text('阅读并同意'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _PageCaptureSwitchesCard extends StatefulWidget {
-  const _PageCaptureSwitchesCard({required this.prefs});
-
-  final UiPrefsUseCase prefs;
-
-  @override
-  State<_PageCaptureSwitchesCard> createState() =>
-      _PageCaptureSwitchesCardState();
-}
-
-class _PageCaptureSwitchesCardState extends State<_PageCaptureSwitchesCard> {
-  Future<void> _setRead(bool value) async {
-    await widget.prefs.setPageReadEnabled(value);
-    if (mounted) setState(() {});
-  }
-
-  Future<void> _setOcr(bool value) async {
-    await widget.prefs.setPageOcrEnabled(value);
-    if (mounted) setState(() {});
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final read = widget.prefs.pageReadEnabled;
-    final ocr = widget.prefs.pageOcrEnabled;
-    return LedgerGlassCard(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('页面识别', style: theme.settingsCardTitle),
-            const SizedBox(height: 4),
-            Text(
-              '无障碍服务开启后，下面两项仍默认关闭；分别授权后才读取页面。',
-              style: theme.settingsCaption,
-            ),
-            SwitchListTile(
-              key: const ValueKey('settings-page-read-switch'),
-              contentPadding: EdgeInsets.zero,
-              dense: true,
-              value: read,
-              onChanged: _setRead,
-              title: const Text('读取支付结果页文字'),
-              subtitle: const Text('只读支付结果页，不读输入框、聊天页与历史列表。'),
-            ),
-            SwitchListTile(
-              key: const ValueKey('settings-page-ocr-switch'),
-              contentPadding: EdgeInsets.zero,
-              dense: true,
-              value: ocr,
-              onChanged: read ? _setOcr : null,
-              title: const Text('空树页截图识别'),
-              subtitle: Text(
-                read
-                    ? '只对已登记的空树页截屏并在本机识别，图片不保存。'
-                    : '先开启“读取支付结果页文字”。',
-              ),
             ),
           ],
         ),
