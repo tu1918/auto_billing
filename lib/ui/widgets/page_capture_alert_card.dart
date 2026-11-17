@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../application/capture/capture_runner.dart';
+import '../../application/usecases/ui_prefs.dart';
 import '../../domain/model/ledger_view.dart';
 import '../theme/ledger_theme.dart';
 
@@ -16,6 +17,8 @@ final class PageCaptureAlertCard extends StatefulWidget {
     super.key,
     required this.runner,
     required this.onEnable,
+    this.prefs,
+    this.onOpenSettings,
   });
 
   final CaptureRunner runner;
@@ -23,11 +26,15 @@ final class PageCaptureAlertCard extends StatefulWidget {
   /// 打开系统无障碍页，由用户自己把服务打开。
   final VoidCallback onEnable;
 
+  /// 页面文字读取与截图识别开关；不传时按已开启处理。
+  final UiPrefsUseCase? prefs;
+  final VoidCallback? onOpenSettings;
+
   @override
   State<PageCaptureAlertCard> createState() => _PageCaptureAlertCardState();
 }
 
-enum _AlertKind { none, permissionMissing, notRunning }
+enum _AlertKind { none, permissionMissing, pageReadOff, notRunning }
 
 class _PageCaptureAlertCardState extends State<PageCaptureAlertCard>
     with WidgetsBindingObserver {
@@ -64,6 +71,8 @@ class _PageCaptureAlertCardState extends State<PageCaptureAlertCard>
         ? _AlertKind.none
         : !page.permissionGranted
         ? _AlertKind.permissionMissing
+        : !(widget.prefs?.pageReadEnabled ?? true)
+        ? _AlertKind.pageReadOff
         : page.running
         ? _AlertKind.none
         : _AlertKind.notRunning;
@@ -76,9 +85,13 @@ class _PageCaptureAlertCardState extends State<PageCaptureAlertCard>
     if (_kind == _AlertKind.none || _dismissed) return const SizedBox.shrink();
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final message = _kind == _AlertKind.permissionMissing
-        ? '页面识别已关闭，自动记账不会生效'
-        : '页面识别未在运行，自动记账已暂停';
+    final message = switch (_kind) {
+      _AlertKind.permissionMissing => '页面识别已关闭，自动记账不会生效',
+      _AlertKind.pageReadOff => '页面文字读取已关闭，自动记账不会生效',
+      _AlertKind.notRunning => '页面识别未在运行，自动记账已暂停',
+      _AlertKind.none => '',
+    };
+    final action = _kind == _AlertKind.pageReadOff ? widget.onOpenSettings : widget.onEnable;
     final foreground = colors.onErrorContainer;
     return Padding(
       padding: const EdgeInsets.only(top: 12),
@@ -102,9 +115,11 @@ class _PageCaptureAlertCardState extends State<PageCaptureAlertCard>
                 ),
               ),
               TextButton(
-                onPressed: widget.onEnable,
+                onPressed: action,
                 style: TextButton.styleFrom(foregroundColor: foreground),
-                child: const Text('开启'),
+                child: Text(
+                  _kind == _AlertKind.pageReadOff ? '去设置' : '开启',
+                ),
               ),
               IconButton(
                 onPressed: () => setState(() => _dismissed = true),

@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/application/usecases/ui_prefs.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
+import 'package:flowledger/domain/model/privacy.dart';
 import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 
 void main() {
@@ -48,5 +49,78 @@ void main() {
     final reopened = UiPrefsUseCase(store: store);
     await reopened.load();
     expect(reopened.statsBasis, StatsBasis.cashFlow);
+  });
+
+  test('隐私同意默认未取得，接受后版本匹配才有效', () async {
+    final store = MemoryUiPrefsStore(consented: false);
+    final prefs = UiPrefsUseCase(store: store);
+    await prefs.load();
+
+    expect(prefs.privacyAccepted, isFalse);
+    expect(prefs.privacyDeclined, isFalse);
+    expect(prefs.privacyDecided, isFalse);
+    expect(prefs.pageReadEnabled, isFalse);
+
+    await prefs.acceptPrivacy(at: DateTime.utc(2026, 11, 17, 8));
+    expect(prefs.privacyAccepted, isTrue);
+    expect(prefs.privacyConsent?.policyVersion, privacyPolicyVersion);
+
+    final reopened = UiPrefsUseCase(store: store);
+    await reopened.load();
+    expect(reopened.privacyAccepted, isTrue);
+  });
+
+  test('拒绝后不再弹窗，撤回同意会关掉页面能力', () async {
+    final store = MemoryUiPrefsStore(consented: false);
+    final prefs = UiPrefsUseCase(store: store);
+    await prefs.load();
+    await prefs.acceptPrivacy();
+    await prefs.setPageReadEnabled(true);
+    await prefs.setPageOcrEnabled(true);
+    expect(prefs.pageReadEnabled, isTrue);
+    expect(prefs.pageOcrEnabled, isTrue);
+
+    await prefs.revokePrivacy();
+    expect(prefs.privacyAccepted, isFalse);
+    expect(prefs.privacyDeclined, isTrue);
+    expect(prefs.pageReadEnabled, isFalse);
+    expect(prefs.pageOcrEnabled, isFalse);
+
+    final reopened = UiPrefsUseCase(store: store);
+    await reopened.load();
+    expect(reopened.privacyDecided, isTrue);
+    expect(reopened.privacyAccepted, isFalse);
+  });
+
+  test('政策版本更新后旧同意失效，需要重新同意', () async {
+    final store = MemoryUiPrefsStore();
+    final oldPrefs = UiPrefsUseCase(store: store);
+    await oldPrefs.load();
+    expect(oldPrefs.privacyAccepted, isTrue);
+
+    final next = UiPrefsUseCase(store: store, policyVersion: '2027-01-01');
+    await next.load();
+    expect(next.privacyAccepted, isFalse);
+    expect(next.privacyDecided, isFalse);
+    expect(next.pageReadEnabled, isFalse);
+  });
+
+  test('截图 OCR 依赖页面文字读取', () async {
+    final prefs = UiPrefsUseCase(
+      store: MemoryUiPrefsStore(consented: false),
+    );
+    await prefs.load();
+    await prefs.acceptPrivacy();
+
+    await prefs.setPageOcrEnabled(true);
+    expect(prefs.pageOcrEnabled, isFalse);
+
+    await prefs.setPageReadEnabled(true);
+    await prefs.setPageOcrEnabled(true);
+    expect(prefs.pageOcrEnabled, isTrue);
+
+    await prefs.setPageReadEnabled(false);
+    expect(prefs.pageReadEnabled, isFalse);
+    expect(prefs.pageOcrEnabled, isFalse);
   });
 }

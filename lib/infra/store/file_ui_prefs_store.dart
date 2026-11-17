@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../../domain/model/ledger_view.dart';
+import '../../domain/model/privacy.dart';
 import '../../ports/ui_prefs.dart';
 
 /// 界面偏好存成应用私有目录下的小 JSON：
@@ -96,7 +97,7 @@ final class FileUiPrefsStore implements UiPrefsStore {
 
   @override
   Future<bool> loadAutoRecognizePasswords() async =>
-      _readBool('autoRecognizePasswords');
+      _readBool('autoRecognizePasswords', true);
 
   @override
   Future<void> saveAutoRecognizePasswords(bool enabled) async {
@@ -119,10 +120,83 @@ final class FileUiPrefsStore implements UiPrefsStore {
     await _write(raw);
   }
 
-  Future<bool> _readBool(String key) async {
+  @override
+  Future<PrivacyConsent?> loadPrivacyConsent() async {
+    final raw = await _read();
+    final value = raw['privacyConsent'];
+    if (value is! Map) return null;
+    final version = value['version'];
+    final acceptedAt = DateTime.tryParse('${value['acceptedAt'] ?? ''}');
+    final sensitiveAt = DateTime.tryParse(
+      '${value['sensitiveAcceptedAt'] ?? ''}',
+    );
+    if (version is! String || acceptedAt == null || sensitiveAt == null) {
+      return null;
+    }
+    return PrivacyConsent(
+      policyVersion: version,
+      acceptedAt: acceptedAt,
+      sensitiveAcceptedAt: sensitiveAt,
+    );
+  }
+
+  @override
+  Future<void> savePrivacyConsent(PrivacyConsent? consent) async {
+    final raw = await _read();
+    if (consent == null) {
+      raw.remove('privacyConsent');
+    } else {
+      raw['privacyConsent'] = {
+        'version': consent.policyVersion,
+        'acceptedAt': consent.acceptedAt.toIso8601String(),
+        'sensitiveAcceptedAt': consent.sensitiveAcceptedAt.toIso8601String(),
+      };
+    }
+    await _write(raw);
+  }
+
+  @override
+  Future<String?> loadPrivacyDeclinedVersion() async {
+    final raw = await _read();
+    final value = raw['privacyDeclinedVersion'];
+    return value is String ? value : null;
+  }
+
+  @override
+  Future<void> savePrivacyDeclinedVersion(String? version) async {
+    final raw = await _read();
+    if (version == null) {
+      raw.remove('privacyDeclinedVersion');
+    } else {
+      raw['privacyDeclinedVersion'] = version;
+    }
+    await _write(raw);
+  }
+
+  @override
+  Future<bool> loadPageReadEnabled() async => _readBool('pageReadEnabled', false);
+
+  @override
+  Future<void> savePageReadEnabled(bool enabled) async {
+    final raw = await _read();
+    raw['pageReadEnabled'] = enabled;
+    await _write(raw);
+  }
+
+  @override
+  Future<bool> loadPageOcrEnabled() async => _readBool('pageOcrEnabled', false);
+
+  @override
+  Future<void> savePageOcrEnabled(bool enabled) async {
+    final raw = await _read();
+    raw['pageOcrEnabled'] = enabled;
+    await _write(raw);
+  }
+
+  Future<bool> _readBool(String key, bool fallback) async {
     final raw = await _read();
     final value = raw[key];
-    return value is bool ? value : true;
+    return value is bool ? value : fallback;
   }
 
   Future<Map<String, Object?>> _read() async {
@@ -150,16 +224,35 @@ final class FileUiPrefsStore implements UiPrefsStore {
 }
 
 /// 测试与无持久化场景用的内存实现。
+///
+/// 默认视为已同意隐私政策，避免所有界面测试都要先过同意页；测试同意流程时
+/// 传 `consented: false`。
 final class MemoryUiPrefsStore implements UiPrefsStore {
-  MemoryUiPrefsStore([
+  MemoryUiPrefsStore({
     Set<TxnNotifyType>? enabled,
     this._theme = ThemePreference.system,
     this._iosOnboardingCompletedAt,
-  ]) : _enabled = {...(enabled ?? TxnNotifyType.values)};
+    bool consented = true,
+    this._pageReadEnabled = false,
+    this._pageOcrEnabled = false,
+    PrivacyConsent? privacyConsent,
+  }) : _enabled = {...(enabled ?? TxnNotifyType.values)},
+       _privacyConsent = consented
+           ? (privacyConsent ??
+                 PrivacyConsent(
+                   policyVersion: privacyPolicyVersion,
+                   acceptedAt: DateTime.utc(2026, 11, 17),
+                   sensitiveAcceptedAt: DateTime.utc(2026, 11, 17),
+                 ))
+           : null;
 
   Set<TxnNotifyType> _enabled;
   ThemePreference _theme;
   DateTime? _iosOnboardingCompletedAt;
+  PrivacyConsent? _privacyConsent;
+  String? _privacyDeclinedVersion;
+  bool _pageReadEnabled;
+  bool _pageOcrEnabled;
 
   bool autoRecognizePasswords = true;
   int billArchiveRecoveryVersion = 0;
@@ -217,4 +310,32 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
   @override
   Future<void> saveBillArchiveRecoveryVersion(int version) async =>
       billArchiveRecoveryVersion = version;
+
+  @override
+  Future<PrivacyConsent?> loadPrivacyConsent() async => _privacyConsent;
+
+  @override
+  Future<void> savePrivacyConsent(PrivacyConsent? consent) async =>
+      _privacyConsent = consent;
+
+  @override
+  Future<String?> loadPrivacyDeclinedVersion() async => _privacyDeclinedVersion;
+
+  @override
+  Future<void> savePrivacyDeclinedVersion(String? version) async =>
+      _privacyDeclinedVersion = version;
+
+  @override
+  Future<bool> loadPageReadEnabled() async => _pageReadEnabled;
+
+  @override
+  Future<void> savePageReadEnabled(bool enabled) async =>
+      _pageReadEnabled = enabled;
+
+  @override
+  Future<bool> loadPageOcrEnabled() async => _pageOcrEnabled;
+
+  @override
+  Future<void> savePageOcrEnabled(bool enabled) async =>
+      _pageOcrEnabled = enabled;
 }

@@ -1,4 +1,6 @@
 import '../../domain/model/ledger_view.dart';
+import '../../domain/model/privacy.dart';
+import '../../ports/privacy_marker.dart';
 import '../../ports/ui_prefs.dart';
 
 /// 界面偏好：通知类型开关在内存里保留一份，采集轮询与设置页共用同一实例，
@@ -6,11 +8,20 @@ import '../../ports/ui_prefs.dart';
 final class UiPrefsUseCase {
   UiPrefsUseCase({
     required this.store,
+    this.privacyMarker,
+    this.policyVersion = privacyPolicyVersion,
     Set<TxnNotifyType>? notifications,
     ThemePreference? theme,
   }) : _notifications = {...(notifications ?? TxnNotifyType.values)},
        _theme = theme ?? ThemePreference.system;
   final UiPrefsStore store;
+
+  /// 原生侧读取的同意与页面能力标记；测试可以不传。
+  final PrivacyMarker? privacyMarker;
+
+  /// 当前应用内置的隐私政策版本，用于判断旧同意是否仍然有效。
+  final String policyVersion;
+
   Set<TxnNotifyType> _notifications;
   ThemePreference _theme;
   StatsBasis _statsBasis = StatsBasis.economic;
@@ -18,6 +29,10 @@ final class UiPrefsUseCase {
   DateTime? _androidPermissionSetupCompletedAt;
   bool _autoRecognizePasswords = true;
   int _billArchiveRecoveryVersion = 0;
+  PrivacyConsent? _privacyConsent;
+  String? _privacyDeclinedVersion;
+  bool _pageReadEnabled = false;
+  bool _pageOcrEnabled = false;
 
   Set<TxnNotifyType> get notifications => {..._notifications};
 
@@ -34,6 +49,22 @@ final class UiPrefsUseCase {
 
   int get billArchiveRecoveryVersion => _billArchiveRecoveryVersion;
 
+  PrivacyConsent? get privacyConsent => _privacyConsent;
+
+  /// 当前版本是否已经取得一般同意与敏感个人信息单独同意。
+  bool get privacyAccepted => _privacyConsent?.covers(policyVersion) ?? false;
+
+  /// 当前版本是否被明确拒绝。拒绝后不再重复弹窗。
+  bool get privacyDeclined => _privacyDeclinedVersion == policyVersion;
+
+  bool get privacyDecided => privacyAccepted || privacyDeclined;
+
+  /// 读支付结果页节点；只有同意隐私政策后才可能为 true。
+  bool get pageReadEnabled => privacyAccepted && _pageReadEnabled;
+
+  /// 空树页截图 OCR；依赖页面文字读取。
+  bool get pageOcrEnabled => pageReadEnabled && _pageOcrEnabled;
+
   bool isNotificationEnabled(TxnNotifyType type) =>
       _notifications.contains(type);
 
@@ -46,6 +77,11 @@ final class UiPrefsUseCase {
         await store.loadAndroidPermissionSetupCompletedAt();
     _autoRecognizePasswords = await store.loadAutoRecognizePasswords();
     _billArchiveRecoveryVersion = await store.loadBillArchiveRecoveryVersion();
+    _privacyConsent = await store.loadPrivacyConsent();
+    _privacyDeclinedVersion = await store.loadPrivacyDeclinedVersion();
+    _pageReadEnabled = await store.loadPageReadEnabled();
+    _pageOcrEnabled = await store.loadPageOcrEnabled();
+    await _syncPrivacyMarker();
   }
 
   Future<void> completeIosOnboarding({DateTime? at}) async {
@@ -96,5 +132,70 @@ final class UiPrefsUseCase {
   Future<void> setBillArchiveRecoveryVersion(int version) async {
     await store.saveBillArchiveRecoveryVersion(version);
     _billArchiveRecoveryVersion = version;
+  }
+
+  Future<void> acceptPrivacy({DateTime? at}) async {
+    final now = (at ?? DateTime.now()).toUtc();
+    final consent = PrivacyConsent(
+      policyVersion: policyVersion,
+      acceptedAt: now,
+      sensitiveAcceptedAt: now,
+    );
+    await store.savePrivacyConsent(consent);
+    await store.savePrivacyDeclinedVersion(null);
+    _privacyConsent = consent;
+    _privacyDeclinedVersion = null;
+    await _syncPrivacyMarker();
+  }
+
+  Future<void> declinePrivacy() async {
+    await store.savePrivacyConsent(null);
+    await store.savePrivacyDeclinedVersion(policyVersion);
+    _privacyConsent = null;
+    _privacyDeclinedVersion = policyVersion;
+    await _persistPageSwitches(pageRead: false, pageOcr: false);
+    await _syncPrivacyMarker();
+  }
+
+  /// 撤回同意：停止后续采集，并把两个页面能力一起关掉。
+  Future<void> revokePrivacy() => declinePrivacy();
+
+  Future<void> setPageReadEnabled(bool enabled) async {
+    if (enabled && !privacyAccepted) return;
+    await _persistPageSwitches(
+      pageRead: enabled,
+      pageOcr: enabled ? _pageOcrEnabled : false,
+    );
+    await _syncPrivacyMarker();
+  }
+
+  Future<void> setPageOcrEnabled(bool enabled) async {
+    if (enabled && !pageReadEnabled) return;
+    await _persistPageSwitches(
+      pageRead: _pageReadEnabled,
+      pageOcr: enabled,
+    );
+    await _syncPrivacyMarker();
+  }
+
+  Future<void> _persistPageSwitches({
+    required bool pageRead,
+    required bool pageOcr,
+  }) async {
+    _pageReadEnabled = pageRead;
+    _pageOcrEnabled = pageOcr;
+    await store.savePageReadEnabled(pageRead);
+    await store.savePageOcrEnabled(pageOcr);
+  }
+
+  Future<void> _syncPrivacyMarker() async {
+    final marker = privacyMarker;
+    if (marker == null) return;
+    await marker.write(
+      granted: privacyAccepted,
+      policyVersion: policyVersion,
+      pageRead: pageReadEnabled,
+      pageOcr: pageOcrEnabled,
+    );
   }
 }

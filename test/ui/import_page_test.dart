@@ -52,6 +52,9 @@ final class MemorySecureStore implements SecureStore {
 
   @override
   Future<void> delete(String key) async => values.remove(key);
+
+  @override
+  Future<void> deleteAll() async => values.clear();
 }
 
 final class FakeMailbox implements MailboxSource {

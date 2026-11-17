@@ -83,7 +83,6 @@ object NotificationWatcher : BillingWatcher {
                         .firstOrNull { title.contains(it) },
                     "words" to PREVIEW_WORDS.filter { text.contains(it) },
                     "hasAmount" to AMOUNT.containsMatchIn(text),
-                    "preview" to previewOf(body.removePrefix(title)),
                 ),
             )
             return
@@ -96,7 +95,7 @@ object NotificationWatcher : BillingWatcher {
             mapOf(
                 "source" to source,
                 "postTime" to occurredAtMs,
-                "payload" to body,
+                "length" to body.length,
             ),
         )
         CaptureStore.enqueue(
@@ -177,18 +176,6 @@ object NotificationWatcher : BillingWatcher {
     /** 明确已经发生的续费动作，用来豁免「续费提醒」类忽略词。 */
     private val RENEWAL_DONE = listOf("已续费", "续费成功", "自动续费成功")
 
-    /**
-     * 被拒通知的脱敏预览：金额数字串换成 #，其余原样但截断。
-     * 微信转账通知常写成「【转账】12.00」这类不带货币标记的样子，
-     * 只有留下形状才知道该补哪条规则。
-     */
-    private fun previewOf(text: String): String = text
-        .replace(Regex("[0-9][0-9,]*\\.?[0-9]*"), "#")
-        .replace(Regex("\\s+"), " ")
-        .trim()
-        .take(PREVIEW_LIMIT)
-
-    private const val PREVIEW_LIMIT = 48
     private val PREVIEW_WORDS = listOf(
         "转账",
         "请收款",

@@ -6,8 +6,8 @@ import android.content.Intent
 import android.view.accessibility.AccessibilityEvent
 
 /**
- * 无障碍服务的系统入口。只转发事件，是否读取页面由 [PageWatcher] 决定；
- * 不请求按键过滤、不抓屏，服务里没有任何截图或输入路径。
+ * 无障碍服务的系统入口。只转发事件，是否读取节点或截图由 [PageWatcher] 与
+ * [PrivacyGate] 决定；读节点与截图 OCR 分别需要用户单独开启。
  */
 class PaymentPageCaptureService : AccessibilityService() {
     override fun onServiceConnected() {
@@ -16,8 +16,8 @@ class PaymentPageCaptureService : AccessibilityService() {
         // 服务可能比 Flutter 引擎先起来，词表与悬浮球开关都从落盘副本读回。
         PageGateWords.load(this)
         PasswordBall.load(this)
-        // 开关开着就立即显示，不必等用户切一次窗口。
-        PasswordBall.show(this)
+        // 开关开着、且用户已经同意采集时才立即显示。
+        if (PrivacyGate.granted(this)) PasswordBall.show(this)
         val info = serviceInfo ?: return
         info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
             AccessibilityEvent.TYPE_WINDOWS_CHANGED or
@@ -33,6 +33,7 @@ class PaymentPageCaptureService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val incoming = event ?: return
+        if (!PrivacyGate.granted(this)) return
         // 悬浮球开关开着就常驻所有界面，与当前前台是谁无关。
         PasswordBall.onWindowEvent(this, incoming)
         try {

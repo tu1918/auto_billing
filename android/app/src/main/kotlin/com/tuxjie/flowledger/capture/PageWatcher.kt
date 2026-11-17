@@ -15,8 +15,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * 微信 / 支付宝支付结果页来源。只读无障碍节点上的可见文字，不截图、不读输入框；
- * 页面是否值得入队由 [PageGate] 粗筛，语义解析留给 Dart。
+ * 微信 / 支付宝支付结果页来源。只读无障碍节点上的可见文字，不读输入框；
+ * 空树页截图 OCR 需要用户单独开启，图片不落盘。页面是否值得入队由
+ * [PageGate] 粗筛，语义解析留给 Dart。
  */
 object PageWatcher : BillingWatcher {
     override val id = "page"
@@ -76,6 +77,7 @@ object PageWatcher : BillingWatcher {
     private var lastWechatRemittanceAt = 0L
 
     fun onEvent(service: AccessibilityService, event: AccessibilityEvent) {
+        if (!PrivacyGate.pageRead(service)) return
         val packageName = event.packageName?.toString().orEmpty()
         if (!PageGateWords.acceptsPackage(packageName)) return
 
@@ -395,6 +397,7 @@ object PageWatcher : BillingWatcher {
         snapshot: PageSnapshot,
         attempt: Int = 0,
     ): Boolean {
+        if (!PrivacyGate.pageOcr(service)) return false
         val source = PageGateWords.current?.sourceOf(snapshot.packageName) ?: return false
         val now = System.currentTimeMillis()
         val isWechat = snapshot.packageName == "com.tencent.mm"

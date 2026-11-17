@@ -10,6 +10,7 @@ import '../ui/pages/boot_error_page.dart';
 import '../ui/pages/home_page.dart';
 import '../ui/pages/import_page.dart';
 import '../ui/pages/ios_onboarding_page.dart';
+import '../ui/pages/privacy_consent_page.dart';
 import '../ui/theme/ledger_theme.dart';
 import 'bootstrap.dart';
 
@@ -29,6 +30,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
   StatsBasis _statsBasis = StatsBasis.economic;
   bool _iosOnboardingDone = false;
   bool _androidPermissionDone = false;
+  bool _privacyDecided = false;
   LedgerReveal? _reveal;
 
   Future<BootData> _load() async {
@@ -93,7 +95,22 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
             return BootErrorPage(message: '$error', onRetry: _retry);
           }
           final data = snapshot.requireData;
+          final needsPrivacyConsent =
+              !data.uiPrefs.privacyDecided && !_privacyDecided;
+          if (needsPrivacyConsent) {
+            return PrivacyConsentPage(
+              prefs: data.uiPrefs,
+              onAccepted: () async {
+                if (mounted) setState(() => _privacyDecided = true);
+              },
+              onDeclined: () async {
+                if (mounted) setState(() => _privacyDecided = true);
+              },
+            );
+          }
+          final privacyAccepted = data.uiPrefs.privacyAccepted;
           final needsIosOnboarding =
+              privacyAccepted &&
               defaultTargetPlatform == TargetPlatform.iOS &&
               !data.uiPrefs.iosOnboardingCompleted &&
               !_iosOnboardingDone;
@@ -106,6 +123,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
             );
           }
           final needsAndroidPermissions =
+              privacyAccepted &&
               defaultTargetPlatform == TargetPlatform.android &&
               !data.uiPrefs.androidPermissionSetupCompleted &&
               !_androidPermissionDone;
@@ -114,6 +132,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
               capture: data.captureRunner,
               notifier: data.notifier,
               device: data.deviceBridge,
+              uiPrefs: data.uiPrefs,
               onDone: () async {
                 await data.uiPrefs.completeAndroidPermissionSetup();
                 if (mounted) setState(() => _androidPermissionDone = true);
@@ -134,6 +153,8 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
             dataDirectory: data.dataDirectory.path,
             device: data.deviceBridge,
             capture: data.captureRunner,
+            captureEnabled: privacyAccepted,
+            localData: data.localData,
             notifier: data.notifier,
             uiPrefs: data.uiPrefs,
             themePreference: _theme,

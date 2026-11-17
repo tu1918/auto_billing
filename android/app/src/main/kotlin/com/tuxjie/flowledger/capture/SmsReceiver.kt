@@ -12,6 +12,7 @@ import android.provider.Telephony
 class SmsReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
+        if (!PrivacyGate.granted(context)) return
 
         val messages = try {
             Telephony.Sms.Intents.getMessagesFromIntent(intent)

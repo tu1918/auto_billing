@@ -1,0 +1,93 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+
+import 'dart:convert';
+
+import 'package:flowledger/domain/model/privacy.dart';
+import 'package:flowledger/infra/privacy/file_local_data.dart';
+import 'package:flowledger/infra/privacy/file_privacy_marker.dart';
+import 'package:flowledger/ports/secure_store.dart';
+
+final class _MemorySecureStore implements SecureStore {
+  final Map<String, String> values = {};
+
+  @override
+  Future<String?> read(String key) async => values[key];
+
+  @override
+  Future<void> write(String key, String value) async => values[key] = value;
+
+  @override
+  Future<void> delete(String key) async => values.remove(key);
+
+  @override
+  Future<void> deleteAll() async => values.clear();
+}
+
+void main() {
+  test('导出账本保留 op_log 原文，并清理旧导出', () async {
+    final support = await Directory.systemTemp.createTemp('local_data');
+    addTearDown(() => support.delete(recursive: true));
+    final ledger = Directory('${support.path}/ledger');
+    await ledger.create(recursive: true);
+    await File('${ledger.path}/op_log.jsonl').writeAsString('{"op":1}\n');
+
+    final data = FileLocalData(
+      support: support,
+      secure: _MemorySecureStore(),
+      clock: () => DateTime(2026, 11, 17, 9, 30, 5),
+    );
+    final path = await data.exportLedger();
+
+    expect(path, contains('ledger-export-20261117-093005.jsonl'));
+    expect(await File(path).readAsString(), '{"op":1}\n');
+  });
+
+  test('清除全部数据会删除私有目录与系统凭据', () async {
+    final support = await Directory.systemTemp.createTemp('local_data');
+    addTearDown(() => support.delete(recursive: true));
+    await Directory('${support.path}/ledger').create(recursive: true);
+    await File('${support.path}/ledger/op_log.jsonl').writeAsString('x');
+    await Directory('${support.path}/bills').create(recursive: true);
+    await File('${support.path}/ui_prefs.json').writeAsString('{}');
+    final secure = _MemorySecureStore();
+    await secure.write('mail_settings', 'secret');
+
+    final data = FileLocalData(support: support, secure: secure);
+    await data.eraseAll();
+
+    expect(await support.list().toList(), isEmpty);
+    expect(secure.values, isEmpty);
+  });
+
+  test('原生门禁标记写入同意版本与页面开关', () async {
+    final support = await Directory.systemTemp.createTemp('privacy_marker');
+    addTearDown(() => support.delete(recursive: true));
+    final file = File('${support.path}/privacy_consent.json');
+    final marker = FilePrivacyMarker(directory: support);
+
+    await marker.write(
+      granted: true,
+      policyVersion: privacyPolicyVersion,
+      pageRead: true,
+      pageOcr: false,
+    );
+    var json = jsonDecode(await file.readAsString()) as Map<String, Object?>;
+    expect(json['granted'], isTrue);
+    expect(json['policyVersion'], privacyPolicyVersion);
+    expect(json['pageRead'], isTrue);
+    expect(json['pageOcr'], isFalse);
+
+    await marker.write(
+      granted: false,
+      policyVersion: privacyPolicyVersion,
+      pageRead: true,
+      pageOcr: true,
+    );
+    json = jsonDecode(await file.readAsString()) as Map<String, Object?>;
+    expect(json['granted'], isFalse);
+    expect(json['pageRead'], isFalse);
+    expect(json['pageOcr'], isFalse);
+  });
+}

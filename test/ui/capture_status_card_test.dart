@@ -224,6 +224,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('导出诊断'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('导出'));
+    await tester.pumpAndSettle();
 
     expect(device.savedPath, '/tmp/diagnostics.json');
     expect(find.text('诊断日志已导出'), findsOneWidget);
@@ -231,6 +233,8 @@ void main() {
     await tester.tap(find.byTooltip('诊断'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('分享诊断'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('导出'));
     await tester.pumpAndSettle();
     expect(device.sharedPath, '/tmp/diagnostics.json');
   });

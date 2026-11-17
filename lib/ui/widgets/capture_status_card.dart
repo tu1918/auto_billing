@@ -76,8 +76,33 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
     if (mounted) setState(() => _busy = false);
   }
 
+  Future<bool> _confirmDiagnostics() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('导出诊断包？'),
+        content: const Text(
+          '诊断包可能包含：未识别页面的文字样本、采集日志元数据、解析错误与设备信息。'
+          '短信与支付通知正文不会写入诊断日志。请只保存或分享给你信任的人。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('导出'),
+          ),
+        ],
+      ),
+    );
+    return confirmed ?? false;
+  }
+
   Future<void> _exportDiagnostics() async {
     if (_busy) return;
+    if (!await _confirmDiagnostics()) return;
     setState(() => _busy = true);
     try {
       final ref = await widget.runner.exportDiagnostics();
@@ -97,6 +122,7 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
 
   Future<void> _shareDiagnostics() async {
     if (_busy) return;
+    if (!await _confirmDiagnostics()) return;
     setState(() => _busy = true);
     try {
       final ref = await widget.runner.exportDiagnostics();

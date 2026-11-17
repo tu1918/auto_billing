@@ -50,6 +50,8 @@ import '../infra/notify/android_txn_notifier.dart';
 import '../infra/notify/unsupported_bill_password_notifier.dart';
 import '../infra/notify/unsupported_txn_notifier.dart';
 import '../infra/parser/page_extension_store.dart';
+import '../infra/privacy/file_local_data.dart';
+import '../infra/privacy/file_privacy_marker.dart';
 import '../infra/secure/flutter_secure_store.dart';
 import '../infra/store/account_prefs_store.dart';
 import '../infra/store/file_bill_archive_store.dart';
@@ -61,6 +63,7 @@ import '../ports/bill_password_notifier.dart';
 import '../ports/billing_watcher.dart';
 import '../ports/device_bridge.dart';
 import '../ports/diagnostics.dart';
+import '../ports/local_data.dart';
 import '../ports/password_ball.dart';
 import '../ports/txn_notifier.dart';
 
@@ -87,6 +90,7 @@ final class BootData {
     required this.uiPrefs,
     required this.billPasswords,
     required this.billArchive,
+    required this.localData,
     this.passwordBall,
     this.pageExtensions,
   });
@@ -111,6 +115,7 @@ final class BootData {
   final UiPrefsUseCase uiPrefs;
   final BillPasswords billPasswords;
   final BillArchive billArchive;
+  final LocalData localData;
   final PasswordBall? passwordBall;
   final PageExtensionService? pageExtensions;
 }
@@ -133,21 +138,30 @@ Future<BootData> bootstrap() async {
     }
     final store = FileStore(directory: ledgerDirectory);
     final accountPrefsStore = FileAccountPrefsStore(directory: support);
-    final uiPrefs = UiPrefsUseCase(store: FileUiPrefsStore(directory: support));
+    final secure = FlutterSecureStore();
+    final uiPrefs = UiPrefsUseCase(
+      store: FileUiPrefsStore(directory: support),
+      privacyMarker: FilePrivacyMarker(directory: support),
+    );
     await uiPrefs.load();
     final passwordBall = Platform.isAndroid
         ? const AndroidPasswordBall()
         : null;
     if (passwordBall != null) {
       try {
-        final native = await passwordBall.isEnabled();
-        if (native == false && uiPrefs.autoRecognizePasswords) {
-          // 长按关闭过悬浮球：以原生侧为准，避免下次启动又把球打开。
-          await uiPrefs.setAutoRecognizePasswords(false);
-        } else if (uiPrefs.autoRecognizePasswords) {
-          await passwordBall.setEnabled(true);
-        } else {
+        if (!uiPrefs.privacyAccepted) {
+          // 未同意或已撤回：悬浮球也不能在系统界面上读取文字。
           await passwordBall.setEnabled(false);
+        } else {
+          final native = await passwordBall.isEnabled();
+          if (native == false && uiPrefs.autoRecognizePasswords) {
+            // 长按关闭过悬浮球：以原生侧为准，避免下次启动又把球打开。
+            await uiPrefs.setAutoRecognizePasswords(false);
+          } else if (uiPrefs.autoRecognizePasswords) {
+            await passwordBall.setEnabled(true);
+          } else {
+            await passwordBall.setEnabled(false);
+          }
         }
       } catch (error) {
         diagnostics.log(LogLevel.warning, 'capture.password_ball_sync_failed', {
@@ -188,29 +202,32 @@ Future<BootData> bootstrap() async {
     );
     await pageExtensions.load();
     // 解析器升级后重放旧事件：新的 Parsed 版本更高，折叠时会替换旧流水。
-    final replayed = await ReplayParsedUseCase(
-      session: session,
-      parsers: {
-        TxnSource.notify: const ReplaySpec(
-          version: notifyParserVersion,
-          parse: parseNotifyEvent,
-        ),
-        TxnSource.sms: const ReplaySpec(
-          version: smsParserVersion,
-          parse: parseSmsEvent,
-        ),
-        TxnSource.page: ReplaySpec(
-          version: pageExtensions.parserVersion,
-          parse: pageExtensions.parser,
-        ),
-      },
-    )();
+    // 未同意或已撤回时不做任何解析处理，等用户重新同意后再跑。
+    final replayed = uiPrefs.privacyAccepted
+        ? await ReplayParsedUseCase(
+            session: session,
+            parsers: {
+              TxnSource.notify: const ReplaySpec(
+                version: notifyParserVersion,
+                parse: parseNotifyEvent,
+              ),
+              TxnSource.sms: const ReplaySpec(
+                version: smsParserVersion,
+                parse: parseSmsEvent,
+              ),
+              TxnSource.page: ReplaySpec(
+                version: pageExtensions.parserVersion,
+                parse: pageExtensions.parser,
+              ),
+            },
+          )()
+        : 0;
     if (replayed > 0) {
       diagnostics.log(LogLevel.info, 'parsed_replayed', {'raws': replayed});
     }
     final opCount = await store.version();
     diagnostics.log(LogLevel.info, 'ledger_loaded', {'ops': opCount});
-    final mailSettings = MailSettingsUseCase(store: FlutterSecureStore());
+    final mailSettings = MailSettingsUseCase(store: secure);
     final mailImport = ImportFromMailboxUseCase(
       mailbox: const ImapMailboxSource(),
       unpacker: const ZipBillUnpacker(),
@@ -381,6 +398,7 @@ Future<BootData> bootstrap() async {
       uiPrefs: uiPrefs,
       billPasswords: billPasswords,
       billArchive: billArchive,
+      localData: FileLocalData(support: support, secure: secure),
       passwordBall: passwordBall,
       pageExtensions: pageExtensions,
     );

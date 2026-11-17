@@ -1,4 +1,5 @@
 import '../domain/model/ledger_view.dart';
+import '../domain/model/privacy.dart';
 
 /// 界面主题：跟随系统、白昼或暗夜。
 enum ThemePreference { system, light, dark }
@@ -51,4 +52,24 @@ abstract interface class UiPrefsStore {
   Future<int> loadBillArchiveRecoveryVersion();
 
   Future<void> saveBillArchiveRecoveryVersion(int version);
+
+  /// 已取得的隐私同意；null 表示还没同意或已撤回。
+  Future<PrivacyConsent?> loadPrivacyConsent();
+
+  Future<void> savePrivacyConsent(PrivacyConsent? consent);
+
+  /// 明确拒绝过的隐私政策版本。拒绝后不再重复弹窗，直到政策版本更新。
+  Future<String?> loadPrivacyDeclinedVersion();
+
+  Future<void> savePrivacyDeclinedVersion(String? version);
+
+  /// 是否读取支付结果页的无障碍节点；未配置过时关闭。
+  Future<bool> loadPageReadEnabled();
+
+  Future<void> savePageReadEnabled(bool enabled);
+
+  /// 是否允许对登记过的空树页截图并本机 OCR；未配置过时关闭。
+  Future<bool> loadPageOcrEnabled();
+
+  Future<void> savePageOcrEnabled(bool enabled);
 }

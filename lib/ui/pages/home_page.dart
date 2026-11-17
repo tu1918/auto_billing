@@ -22,6 +22,7 @@ import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/wechat_transfer.dart';
 import '../../ports/device_bridge.dart';
+import '../../ports/local_data.dart';
 import '../../ports/txn_notifier.dart';
 import '../../ports/ui_prefs.dart';
 import '../ledger_reveal.dart';
@@ -59,7 +60,9 @@ final class HomePage extends StatefulWidget {
     required this.deleteTxn,
     required this.dataDirectory,
     required this.device,
+    this.localData,
     this.capture,
+    this.captureEnabled = true,
     this.notifier,
     this.uiPrefs,
     this.themePreference = ThemePreference.system,
@@ -83,9 +86,13 @@ final class HomePage extends StatefulWidget {
   final DeleteTxnUseCase deleteTxn;
   final String dataDirectory;
   final DeviceBridge device;
+  final LocalData? localData;
 
   /// 可选的采集轮询器；测试与纯查看场景可以不传。
   final CaptureRunner? capture;
+
+  /// 用户是否已经同意隐私政策；未同意时不启动采集轮询。
+  final bool captureEnabled;
   final TxnNotifier? notifier;
   final UiPrefsUseCase? uiPrefs;
   final ThemePreference themePreference;
@@ -148,7 +155,7 @@ class _HomePageState extends State<HomePage>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_consumePendingOpenTxn());
     });
-    widget.capture?.start();
+    if (widget.captureEnabled) widget.capture?.start();
   }
 
   void _onTabChanged() {
@@ -780,11 +787,14 @@ class _HomePageState extends State<HomePage>
                     onOpenReceivables: _openItems,
                     onOpenPayables: () => _openItems(initialTab: 1),
                   ),
-                  if (widget.capture != null)
+                  if (widget.capture != null &&
+                      (widget.uiPrefs?.privacyAccepted ?? true))
                     PageCaptureAlertCard(
                       runner: widget.capture!,
+                      prefs: widget.uiPrefs,
                       onEnable: () =>
                           unawaited(widget.device.openAccessibilitySettings()),
+                      onOpenSettings: () => _tabs.animateTo(3),
                     ),
                   if (pending.isNotEmpty)
                     _PendingCard(
@@ -819,6 +829,7 @@ class _HomePageState extends State<HomePage>
             device: widget.device,
             session: widget.session,
             accountPrefs: widget.accountPrefs,
+            localData: widget.localData,
             opCount: widget.session.evidence.seen.length,
             dataDirectory: widget.dataDirectory,
             pageExtensions: widget.pageExtensions,

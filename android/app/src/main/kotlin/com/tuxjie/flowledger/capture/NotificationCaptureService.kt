@@ -21,6 +21,7 @@ class NotificationCaptureService : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         super.onNotificationPosted(sbn)
+        if (!PrivacyGate.granted(this)) return
         try {
             handleNotification(sbn)
         } catch (error: Exception) {

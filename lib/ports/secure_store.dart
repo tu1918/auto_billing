@@ -5,4 +5,7 @@ abstract interface class SecureStore {
   Future<void> write(String key, String value);
 
   Future<void> delete(String key);
+
+  /// 清除本应用写入的全部凭据，用于“清除本机数据”。
+  Future<void> deleteAll();
 }

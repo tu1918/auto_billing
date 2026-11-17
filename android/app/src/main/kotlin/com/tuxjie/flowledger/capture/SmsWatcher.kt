@@ -67,7 +67,6 @@ object SmsWatcher : BillingWatcher {
             mapOf(
                 "sender" to maskSender(sender),
                 "length" to body.length,
-                "payload" to body,
             ),
         )
         CaptureStore.enqueue(

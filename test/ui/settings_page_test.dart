@@ -37,6 +37,8 @@ void main() {
     expect(find.text('自动记账'), findsOneWidget);
     expect(find.text('高级'), findsNothing);
     expect(find.text('本地数据'), findsNothing);
+    await tester.drag(find.byType(ListView), const Offset(0, -2000));
+    await tester.pumpAndSettle();
     expect(find.text('账本、采集原文与日志只存在本机。'), findsOneWidget);
   });
 

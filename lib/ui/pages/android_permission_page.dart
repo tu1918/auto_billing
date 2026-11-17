@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../application/capture/capture_runner.dart';
+import '../../application/usecases/ui_prefs.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../ports/billing_watcher.dart';
 import '../../ports/device_bridge.dart';
@@ -22,11 +23,15 @@ final class AndroidPermissionPage extends StatefulWidget {
     required this.notifier,
     required this.device,
     required this.onDone,
+    this.uiPrefs,
   });
 
   final CaptureRunner capture;
   final TxnNotifier notifier;
   final DeviceBridge device;
+
+  /// 页面文字读取与截图 OCR 的开关；测试可以不传。
+  final UiPrefsUseCase? uiPrefs;
 
   /// 完成或跳过时调用；由调用方负责落盘完成标记与页面切换。
   final Future<void> Function() onDone;
@@ -48,7 +53,6 @@ class _AndroidPermissionPageState extends State<AndroidPermissionPage>
   ];
 
   _PermissionStatus? _status;
-  final _requested = <_Permission>{};
   _Permission? _busy;
   bool _confirmingAutoStart = false;
   bool _evaluating = false;
@@ -60,7 +64,8 @@ class _AndroidPermissionPageState extends State<AndroidPermissionPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    unawaited(_refreshAndAdvance());
+    // 只读状态，不自动拉起系统权限框；每一项都由用户主动开启。
+    unawaited(_refresh());
   }
 
   @override
@@ -71,9 +76,9 @@ class _AndroidPermissionPageState extends State<AndroidPermissionPage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // 从系统权限框或设置页回来时状态可能刚变，重新读一遍再继续下一项。
+    // 从系统权限框或设置页回来时状态可能刚变，重新读一遍。
     if (state == AppLifecycleState.resumed) {
-      unawaited(_refreshAndAdvance());
+      unawaited(_refresh());
     }
   }
 
@@ -98,37 +103,18 @@ class _AndroidPermissionPageState extends State<AndroidPermissionPage>
     }
   }
 
-  /// 读状态 → 已全开就完成；否则自动触发第一个缺失且没请求过的权限。
-  Future<void> _refreshAndAdvance() async {
-    if (_evaluating || _finishing || !mounted) return;
+  /// 只刷新状态，不自动请求任何权限。
+  Future<void> _refresh() async {
+    if (_evaluating || !mounted) return;
     _evaluating = true;
     try {
-      while (mounted) {
-        final status = await _readStatus();
-        if (!mounted) return;
-        setState(() {
-          _status = status;
-          _failed = status == null;
-          _waitingForReturn = false;
-        });
-        if (status == null) return;
-        if (status.coreGranted) {
-          await _finish();
-          return;
-        }
-        _Permission? next;
-        for (final permission in _order) {
-          if (!status.granted(permission) &&
-              !_requested.contains(permission)) {
-            next = permission;
-            break;
-          }
-        }
-        if (next == null) return;
-        _requested.add(next);
-        final immediate = await _request(next);
-        if (!immediate) return;
-      }
+      final status = await _readStatus();
+      if (!mounted) return;
+      setState(() {
+        _status = status;
+        _failed = status == null;
+        _waitingForReturn = false;
+      });
     } finally {
       _evaluating = false;
     }
@@ -181,9 +167,8 @@ class _AndroidPermissionPageState extends State<AndroidPermissionPage>
 
   Future<void> _requestManually(_Permission permission) async {
     if (_busy != null || _finishing) return;
-    _requested.add(permission);
     final immediate = await _request(permission);
-    if (immediate) await _refreshAndAdvance();
+    if (immediate) await _refresh();
   }
 
   Future<void> _confirmAutoStart() async {
@@ -196,7 +181,7 @@ class _AndroidPermissionPageState extends State<AndroidPermissionPage>
     } finally {
       if (mounted) setState(() => _confirmingAutoStart = false);
     }
-    if (mounted) await _refreshAndAdvance();
+    if (mounted) await _refresh();
   }
 
   Future<void> _openAutoStart() async {
@@ -246,8 +231,8 @@ class _AndroidPermissionPageState extends State<AndroidPermissionPage>
                   Text('开启自动记账', style: theme.textTheme.headlineSmall),
                   const SizedBox(height: 8),
                   Text(
-                    '自动记账需要下面这些权限。缺哪一项，我们就会直接打开对应的系统授权框或设置页；'
-                    '允许后返回应用会自动继续。',
+                    '下面每一项都可以跳过。开启哪一项，才会拉起对应的系统授权页或设置页；'
+                    '不开启只影响这一项自动记账能力，账本、手动记账与账单导入仍然可用。',
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: colors.onSurfaceVariant,
                     ),
@@ -277,7 +262,7 @@ class _AndroidPermissionPageState extends State<AndroidPermissionPage>
                       const Spacer(),
                       if (_waitingForReturn)
                         Text(
-                          '返回后自动继续',
+                          '返回后自动刷新',
                           style: theme.textTheme.labelMedium?.copyWith(
                             color: colors.tertiary,
                           ),
@@ -296,6 +281,11 @@ class _AndroidPermissionPageState extends State<AndroidPermissionPage>
                       ],
                     ),
                   ),
+                  if (status?.accessibility == true &&
+                      widget.uiPrefs != null) ...[
+                    const SizedBox(height: 12),
+                    _pageCapabilities(theme, colors),
+                  ],
                   if (_failed) ...[
                     const SizedBox(height: 12),
                     Text(
@@ -370,7 +360,7 @@ class _AndroidPermissionPageState extends State<AndroidPermissionPage>
                 children: [
                   TextButton(
                     onPressed: _finishing ? null : _finish,
-                    child: const Text('稍后再说'),
+                    child: const Text('仅手动记账，稍后再开'),
                   ),
                   const Spacer(),
                   FilledButton(
@@ -378,6 +368,66 @@ class _AndroidPermissionPageState extends State<AndroidPermissionPage>
                     child: Text(_finishing ? '正在进入…' : '进入账本'),
                   ),
                 ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _setPageRead(bool enabled) async {
+    final prefs = widget.uiPrefs;
+    if (prefs == null) return;
+    await prefs.setPageReadEnabled(enabled);
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _setPageOcr(bool enabled) async {
+    final prefs = widget.uiPrefs;
+    if (prefs == null) return;
+    await prefs.setPageOcrEnabled(enabled);
+    if (mounted) setState(() {});
+  }
+
+  Widget _pageCapabilities(ThemeData theme, ColorScheme colors) {
+    final prefs = widget.uiPrefs!;
+    final read = prefs.pageReadEnabled;
+    final ocr = prefs.pageOcrEnabled;
+    return LedgerGlassCard(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('页面识别范围', style: theme.settingsCardTitle),
+            const SizedBox(height: 4),
+            Text(
+              '无障碍服务只是系统允许。下面两项默认关闭，需要分别授权；随时可以关掉。',
+              style: theme.settingsCaption,
+            ),
+            SwitchListTile(
+              key: const ValueKey('page-read-switch'),
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              value: read,
+              onChanged: _finishing ? null : _setPageRead,
+              title: const Text('读取支付结果页文字'),
+              subtitle: const Text(
+                '只读微信、支付宝支付结果页的可见文字；不读输入框、聊天页与历史账单列表。',
+              ),
+            ),
+            SwitchListTile(
+              key: const ValueKey('page-ocr-switch'),
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              value: ocr,
+              onChanged: read && !_finishing ? _setPageOcr : null,
+              title: const Text('空树页截图识别'),
+              subtitle: Text(
+                read
+                    ? '只对已登记的微信转账、红包等空树页截一次屏并在本机识别；图片不保存、不上传。'
+                    : '先开启“读取支付结果页文字”后才能使用。',
               ),
             ),
           ],
@@ -423,6 +473,13 @@ class _AndroidPermissionPageState extends State<AndroidPermissionPage>
                   _descriptionOf(permission),
                   style: theme.settingsCaption,
                 ),
+                const SizedBox(height: 2),
+                Text(
+                  _consequenceOf(permission),
+                  style: theme.settingsCaption?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
               ],
             ),
           ),
@@ -445,6 +502,7 @@ class _AndroidPermissionPageState extends State<AndroidPermissionPage>
             )
           else
             TextButton(
+              key: ValueKey('permission-enable-${permission.name}'),
               onPressed: _finishing ? null : () => _requestManually(permission),
               child: const Text('开启'),
             ),
@@ -463,11 +521,19 @@ String _titleOf(_Permission permission) => switch (permission) {
 };
 
 String _descriptionOf(_Permission permission) => switch (permission) {
-  _Permission.notificationAccess => '从微信、支付宝的支付通知里记账',
-  _Permission.accessibility => '读取支付成功页上的可见文字，不保存截图',
-  _Permission.sms => '只识别银行发来的短信，其他短信不保存',
-  _Permission.notifications => '记到新流水时提醒你，只报条数',
-  _Permission.battery => '把本应用加入白名单，避免后台采集被系统清理',
+  _Permission.notificationAccess => '读取微信、支付宝支付通知里的金额、商户与单号',
+  _Permission.accessibility => '只读支付结果页文字；节点读取与截图识别分别受开关控制',
+  _Permission.sms => '只识别银行短信里的金额、余额与卡尾号',
+  _Permission.notifications => '记到新流水时提醒，正文只报条数',
+  _Permission.battery => '把应用加入电池白名单，避免后台采集被清理',
+};
+
+String _consequenceOf(_Permission permission) => switch (permission) {
+  _Permission.notificationAccess => '不开：扫码支付不会自动入账。',
+  _Permission.accessibility => '不开：支付页面采集不可用。',
+  _Permission.sms => '不开：银行短信不会自动入账。',
+  _Permission.notifications => '不开：不影响记账，只是没有提醒。',
+  _Permission.battery => '不开：后台采集可能不及时。',
 };
 
 final class _PermissionStatus {
@@ -494,7 +560,4 @@ final class _PermissionStatus {
     _Permission.accessibility => accessibility,
     _Permission.battery => battery,
   };
-
-  bool get coreGranted =>
-      sms && notifications && notificationAccess && accessibility && battery;
 }

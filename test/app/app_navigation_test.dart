@@ -45,6 +45,7 @@ import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/infra/text/text_decoder.dart';
 import 'package:flowledger/ports/bill_unpacker.dart';
 import 'package:flowledger/ports/diagnostics.dart';
+import 'package:flowledger/ports/local_data.dart';
 import 'package:flowledger/ports/mailbox.dart';
 import 'package:flowledger/ports/secure_store.dart';
 
@@ -73,6 +74,9 @@ final class MemorySecureStore implements SecureStore {
 
   @override
   Future<void> delete(String key) async => values.remove(key);
+
+  @override
+  Future<void> deleteAll() async => values.clear();
 }
 
 final class FakeDiagnostics implements Diagnostics {
@@ -82,6 +86,14 @@ final class FakeDiagnostics implements Diagnostics {
   @override
   Future<FileRef> exportBundle({Map<String, Object?>? payload}) async =>
       const FileRef('/tmp/diagnostics');
+}
+
+final class FakeLocalData implements LocalData {
+  @override
+  Future<String> exportLedger() async => '/tmp/ledger-export.jsonl';
+
+  @override
+  Future<void> eraseAll() async {}
 }
 
 final class FakeMailbox implements MailboxSource {
@@ -114,7 +126,7 @@ final class MemoryBillPasswordStore implements BillPasswordStore {
   Future<void> save(BillPasswordBook next) async => book = next;
 }
 
-Future<BootData> testBootData({bool permissionSetupComplete = true}) async {
+Future<BootData> testBootData({bool permissionSetupComplete = true, bool consented = true}) async {
   final session = LedgerSession(
     store: MemoryStore(),
     clock: FixedClock(),
@@ -136,8 +148,9 @@ Future<BootData> testBootData({bool permissionSetupComplete = true}) async {
       parser: parseSmsEvent,
     ),
   ]);
-  // 这是首页导航测试，不进入首次启动的权限引导。
-  final uiPrefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
+  // 这是首页导航测试，不进入首次启动的隐私与权限引导。
+  final uiPrefs = UiPrefsUseCase(store: MemoryUiPrefsStore(consented: consented));
+  await uiPrefs.load();
   if (permissionSetupComplete) await uiPrefs.completeAndroidPermissionSetup();
   return BootData(
     session: session,
@@ -179,10 +192,25 @@ Future<BootData> testBootData({bool permissionSetupComplete = true}) async {
       clock: FixedClock(),
     ),
     billArchive: BillArchive(store: MemoryBillArchiveStore()),
+    localData: FakeLocalData(),
   );
 }
 
 void main() {
+  testWidgets('未同意隐私政策时先进入同意页，拒绝后进入账本', (tester) async {
+    usePhoneHeight(tester);
+    final data = await testBootData(consented: false);
+    await tester.pumpWidget(FlowLedgerApp(boot: () async => data));
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(find.text('先说明数据怎么用'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('privacy-decline-button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('先说明数据怎么用'), findsNothing);
+    expect(find.byKey(const ValueKey('tray-tab-settings')), findsOneWidget);
+  });
+
   testWidgets('未完成权限引导时先进入权限页', (tester) async {
     usePhoneHeight(tester);
     final data = await testBootData(permissionSetupComplete: false);

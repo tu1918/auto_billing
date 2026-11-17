@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:flowledger/domain/model/privacy.dart';
 import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 import 'package:flowledger/ports/ui_prefs.dart';
 
@@ -85,6 +86,43 @@ void main() {
       await FileUiPrefsStore(directory: directory)
           .loadAndroidPermissionSetupCompletedAt(),
       completedAt,
+    );
+  });
+
+  test('隐私同意与页面开关落盘后能被新实例读回', () async {
+    final directory = await Directory.systemTemp.createTemp('ui_prefs');
+    addTearDown(() => directory.delete(recursive: true));
+
+    final store = FileUiPrefsStore(directory: directory);
+    expect(await store.loadPrivacyConsent(), isNull);
+    expect(await store.loadPrivacyDeclinedVersion(), isNull);
+    expect(await store.loadPageReadEnabled(), isFalse);
+    expect(await store.loadPageOcrEnabled(), isFalse);
+
+    final consent = PrivacyConsent(
+      policyVersion: privacyPolicyVersion,
+      acceptedAt: DateTime.utc(2026, 11, 17, 8),
+      sensitiveAcceptedAt: DateTime.utc(2026, 11, 17, 8, 1),
+    );
+    await store.savePrivacyConsent(consent);
+    await store.savePageReadEnabled(true);
+    await store.savePageOcrEnabled(true);
+
+    final reopened = FileUiPrefsStore(directory: directory);
+    final loaded = await reopened.loadPrivacyConsent();
+    expect(loaded?.policyVersion, privacyPolicyVersion);
+    expect(loaded?.acceptedAt, DateTime.utc(2026, 11, 17, 8));
+    expect(loaded?.sensitiveAcceptedAt, DateTime.utc(2026, 11, 17, 8, 1));
+    expect(await reopened.loadPageReadEnabled(), isTrue);
+    expect(await reopened.loadPageOcrEnabled(), isTrue);
+
+    await reopened.savePrivacyConsent(null);
+    await reopened.savePrivacyDeclinedVersion(privacyPolicyVersion);
+    final closed = FileUiPrefsStore(directory: directory);
+    expect(await closed.loadPrivacyConsent(), isNull);
+    expect(
+      await closed.loadPrivacyDeclinedVersion(),
+      privacyPolicyVersion,
     );
   });
 }

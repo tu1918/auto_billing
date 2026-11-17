@@ -5,9 +5,11 @@ import 'package:flowledger/application/capture/capture_runner.dart';
 import 'package:flowledger/application/capture/watcher_registry.dart';
 import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/capture_events.dart';
+import 'package:flowledger/application/usecases/ui_prefs.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/parser/csv_result.dart';
+import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/ports/billing_watcher.dart';
 import 'package:flowledger/ports/device_bridge.dart';
@@ -150,6 +152,7 @@ Future<void> pumpPage(
   required FakeNotifier notifier,
   required FakeDeviceBridge device,
   required Future<void> Function() onDone,
+  UiPrefsUseCase? uiPrefs,
 }) async {
   tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
   await tester.pumpWidget(
@@ -158,6 +161,7 @@ Future<void> pumpPage(
         capture: runner,
         notifier: notifier,
         device: device,
+        uiPrefs: uiPrefs,
         onDone: onDone,
       ),
     ),
@@ -167,7 +171,7 @@ Future<void> pumpPage(
 }
 
 void main() {
-  testWidgets('权限都开启时直接进入账本', (tester) async {
+  testWidgets('权限都开启时由用户进入账本', (tester) async {
     final watchers = [
       FakeWatcher(source: TxnSource.notify, granted: true),
       FakeWatcher(source: TxnSource.sms, granted: true),
@@ -186,10 +190,13 @@ void main() {
       onDone: () async => done++,
     );
 
+    expect(done, 0);
+    await tester.tap(find.text('进入账本'));
+    await tester.pumpAndSettle();
     expect(done, 1);
   });
 
-  testWidgets('缺失的短信、通知与电池优化会依次自动请求', (tester) async {
+  testWidgets('进入页面不自动请求权限，逐项点击才请求', (tester) async {
     final watchers = [
       FakeWatcher(source: TxnSource.notify, granted: true),
       FakeWatcher(source: TxnSource.sms),
@@ -206,13 +213,32 @@ void main() {
       onDone: () async => done++,
     );
 
+    expect(watchers[1].permissionCount, 0);
+    expect(notifier.requests, 0);
+    expect(device.requestBatteryCount, 0);
+
+    await tester.tap(find.byKey(const ValueKey('permission-enable-sms')));
+    await tester.pumpAndSettle();
     expect(watchers[1].permissionCount, 1);
+    expect(notifier.requests, 0);
+
+    await tester.tap(
+      find.byKey(const ValueKey('permission-enable-notifications')),
+    );
+    await tester.pumpAndSettle();
     expect(notifier.requests, 1);
+
+    await tester.tap(find.byKey(const ValueKey('permission-enable-battery')));
+    await tester.pumpAndSettle();
     expect(device.requestBatteryCount, 1);
+
+    expect(done, 0);
+    await tester.tap(find.text('进入账本'));
+    await tester.pumpAndSettle();
     expect(done, 1);
   });
 
-  testWidgets('从通知使用权设置页返回后自动继续无障碍', (tester) async {
+  testWidgets('从通知使用权设置页返回后只刷新状态，不自动继续', (tester) async {
     final notifyWatcher = FakeWatcher(
       source: TxnSource.notify,
       grantOnRequest: false,
@@ -240,15 +266,25 @@ void main() {
       onDone: () async => done++,
     );
 
+    expect(notifyWatcher.permissionCount, 0);
+    await tester.tap(
+      find.byKey(const ValueKey('permission-enable-notificationAccess')),
+    );
+    await tester.pumpAndSettle();
     expect(notifyWatcher.permissionCount, 1);
     expect(pageWatcher.permissionCount, 0);
-    expect(find.text('返回后自动继续'), findsOneWidget);
+    expect(find.text('返回后自动刷新'), findsOneWidget);
 
     notifyWatcher.granted = true;
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pumpAndSettle();
 
+    expect(pageWatcher.permissionCount, 0);
+    await tester.tap(
+      find.byKey(const ValueKey('permission-enable-accessibility')),
+    );
+    await tester.pumpAndSettle();
     expect(pageWatcher.permissionCount, 1);
     expect(done, 0);
   });
@@ -277,11 +313,59 @@ void main() {
       onDone: () async => done++,
     );
 
+    await tester.tap(
+      find.byKey(const ValueKey('permission-enable-accessibility')),
+    );
+    await tester.pumpAndSettle();
     expect(pageWatcher.permissionCount, 1);
     await tester.tap(find.text('我已允许'));
     await tester.pumpAndSettle();
 
     expect(device.confirmAutoStartCount, 1);
     expect(done, 0);
+  });
+
+  testWidgets('页面能力默认关闭，先开读节点才能开截图 OCR', (tester) async {
+    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
+    await prefs.load();
+    final watchers = [
+      FakeWatcher(source: TxnSource.notify, granted: true),
+      FakeWatcher(source: TxnSource.sms, granted: true),
+      FakeWatcher(source: TxnSource.page, granted: true),
+    ];
+    await pumpPage(
+      tester,
+      runner: await runnerWith(watchers),
+      notifier: FakeNotifier(NotifyState.granted),
+      device: FakeDeviceBridge(
+        healthValue: const DeviceHealthStatus(
+          batteryOptimizationIgnored: true,
+        ),
+      ),
+      uiPrefs: prefs,
+      onDone: () async {},
+    );
+
+    final read = tester.widget<SwitchListTile>(
+      find.byKey(const ValueKey('page-read-switch')),
+    );
+    expect(read.value, isFalse);
+    final ocr = tester.widget<SwitchListTile>(
+      find.byKey(const ValueKey('page-ocr-switch')),
+    );
+    expect(ocr.value, isFalse);
+    expect(ocr.onChanged, isNull);
+
+    read.onChanged!(true);
+    await tester.pumpAndSettle();
+    expect(prefs.pageReadEnabled, isTrue);
+
+    final unlocked = tester.widget<SwitchListTile>(
+      find.byKey(const ValueKey('page-ocr-switch')),
+    );
+    expect(unlocked.onChanged, isNotNull);
+    unlocked.onChanged!(true);
+    await tester.pumpAndSettle();
+    expect(prefs.pageOcrEnabled, isTrue);
   });
 }

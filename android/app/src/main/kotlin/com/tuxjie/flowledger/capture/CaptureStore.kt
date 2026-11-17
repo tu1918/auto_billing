@@ -46,6 +46,15 @@ object CaptureStore {
         occurredAtMs: Long,
         meta: Map<String, String?> = emptyMap(),
     ) {
+        if (!PrivacyGate.granted(context)) {
+            CaptureLog.log(
+                context,
+                "debug",
+                "capture.blocked_no_consent",
+                mapOf("queue" to queue, "source" to source),
+            )
+            return
+        }
         val event = JSONObject().apply {
             put("id", UUID.randomUUID().toString())
             put("source", source)
