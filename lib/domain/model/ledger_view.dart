@@ -479,6 +479,7 @@ final class LedgerView {
     this.categories = CategoryTree.empty,
     this.paths = const [],
     this.wechatTransferInbox = const WechatTransferState.empty(),
+    this.refundLinks = const [],
   });
 
   factory LedgerView.empty() => const LedgerView(
@@ -513,6 +514,9 @@ final class LedgerView {
   /// 微信转账的三个桶：待确认转账、对方已收款待匹配、已退还/过期待匹配。
   /// 桶是派生视图，匹配成功的事件即被消费。
   final WechatTransferState wechatTransferInbox;
+
+  /// 账单退款行与原笔的关联；两条都在账本里时流水页折叠成一行。
+  final List<RefundLink> refundLinks;
 
   /// 各账户的推算余额：现金账户是现金，理财与小荷包是「期初 + 流水」。
   /// 理财余额是现金成本口径加上已到账收益，不是持仓市值。

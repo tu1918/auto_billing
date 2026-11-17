@@ -1731,6 +1731,20 @@ LedgerView derive(
   final accountList = accounts.values.toList()
     ..sort((a, b) => a.id.compareTo(b.id));
 
+  final refundLinks = _refundLinksOf(txns);
+  if (refundLinks.isNotEmpty) {
+    // 历史退款行可能是按「不计收支」记成流出的；关联到原笔后按流入展示，
+    // 退款状态本身不计入收支，改方向只影响这一行怎么读。
+    final refundIds = {for (final link in refundLinks) link.refundTxnId};
+    for (var index = 0; index < txns.length; index++) {
+      final txn = txns[index];
+      if (!refundIds.contains(txn.id) || txn.direction == Direction.inflow) {
+        continue;
+      }
+      txns[index] = txn.copyWith(direction: Direction.inflow);
+    }
+  }
+
   return LedgerView(
     accounts: accountList,
     txns: txns,
@@ -1747,5 +1761,47 @@ LedgerView derive(
     categories: categoryTree,
     paths: pathMatch.paths,
     wechatTransferInbox: wechatTransfers,
+    refundLinks: refundLinks,
   );
+}
+
+/// 退款行通常用原单号加后缀（如支付宝的 `原单号_a_...`）；账户、金额都
+/// 对得上时把它们关联起来，流水页折叠成一行。只在两条都还在账本里时
+/// 生效，找不到原笔的退款照常单条显示。
+List<RefundLink> _refundLinksOf(List<Txn> txns) {
+  final byExternalId = <String, Txn>{};
+  for (final txn in txns) {
+    final externalId = txn.externalId;
+    if (externalId == null || externalId.isEmpty) continue;
+    byExternalId.putIfAbsent(externalId, () => txn);
+  }
+
+  final links = <RefundLink>[];
+  final linkedOriginals = <String>{};
+  for (final refund in txns) {
+    if (refund.status != TxnStatus.refunded) continue;
+    final externalId = refund.externalId;
+    if (externalId == null || externalId.isEmpty) continue;
+
+    String? originalId;
+    for (final candidate in byExternalId.keys) {
+      if (candidate == externalId) continue;
+      if (!externalId.startsWith('${candidate}_')) continue;
+      if (originalId != null && originalId.length >= candidate.length) continue;
+      originalId = candidate;
+    }
+    if (originalId == null) continue;
+
+    final original = byExternalId[originalId]!;
+    if (original.accountId != refund.accountId) continue;
+    if (original.amountCents != refund.amountCents) continue;
+    if (!linkedOriginals.add(original.id)) continue;
+    links.add(
+      RefundLink(
+        originalTxnId: original.id,
+        refundTxnId: refund.id,
+      ),
+    );
+  }
+  return links;
 }

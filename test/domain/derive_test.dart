@@ -16,6 +16,8 @@ TxnDraft draft({
   String description = '矿泉水',
   DateTime? at,
   int row = 0,
+  String? externalId,
+  TxnStatus status = TxnStatus.ok,
 }) =>
     TxnDraft(
       accountHint: account,
@@ -24,8 +26,8 @@ TxnDraft draft({
       direction: direction,
       counterparty: '便利店',
       description: description,
-      externalId: null,
-      status: TxnStatus.ok,
+      externalId: externalId,
+      status: status,
       flowHint: hint,
       rowIndex: row,
     );
@@ -335,5 +337,82 @@ void main() {
       view.pending.where((item) => item.kind == PendingKind.mergeCandidate),
       isEmpty,
     );
+  });
+
+  test('D-11 退款行按单号前缀关联原笔', () {
+    final view = derive(
+      evidenceWith([
+        draft(
+          description: '高德顺风车',
+          amount: 1598,
+          externalId: '2026091623001496371455068043',
+          status: TxnStatus.closed,
+          row: 0,
+        ),
+        draft(
+          description: '退款-高德顺风车订单',
+          amount: 1598,
+          direction: Direction.inflow,
+          externalId:
+              '2026091623001496371455068043_a_10560153001120085909528048_1_1598',
+          status: TxnStatus.refunded,
+          row: 1,
+        ),
+      ]),
+    );
+
+    expect(view.refundLinks, hasLength(1));
+    expect(view.refundLinks.single.originalTxnId, 'txn:r1:0');
+    expect(view.refundLinks.single.refundTxnId, 'txn:r1:1');
+  });
+
+  test('D-12 账户或金额对不上时不关联退款', () {
+    final view = derive(
+      evidenceWith([
+        draft(
+          description: '高德顺风车',
+          amount: 1598,
+          externalId: 'T1',
+          status: TxnStatus.closed,
+          row: 0,
+        ),
+        draft(
+          description: '退款-高德顺风车订单',
+          amount: 1600,
+          direction: Direction.inflow,
+          externalId: 'T1_a_x_1_1598',
+          status: TxnStatus.refunded,
+          row: 1,
+        ),
+      ]),
+    );
+
+    expect(view.refundLinks, isEmpty);
+  });
+
+  test('D-13 历史退款行按流出记录时，关联原笔后按流入展示', () {
+    final view = derive(
+      evidenceWith([
+        draft(
+          description: '高德顺风车',
+          amount: 1598,
+          externalId: 'T1',
+          status: TxnStatus.closed,
+          row: 0,
+        ),
+        draft(
+          description: '退款-高德顺风车订单',
+          amount: 1598,
+          direction: Direction.outflow,
+          externalId: 'T1_a_x_1_1598',
+          status: TxnStatus.refunded,
+          row: 1,
+        ),
+      ]),
+    );
+
+    expect(view.refundLinks, hasLength(1));
+    final refund = view.txns.firstWhere((txn) => txn.id == 'txn:r1:1');
+    expect(refund.direction, Direction.inflow);
   });
 }

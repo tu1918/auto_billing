@@ -555,6 +555,17 @@ class _RefundGroupTileState extends State<_RefundGroupTile> {
     final accountName = widget.showAccountName
         ? widget.accountNames[widget.original.accountId]
         : null;
+    final isWechatTransfer =
+        widget.original.description.contains('微信转账') ||
+        widget.refund.description.contains('微信转账');
+    final title = isWechatTransfer
+        ? '微信转账 · 已退还'
+        : '${widget.original.displayTitle} · 已退款';
+    final note = isWechatTransfer
+        ? '对方未领取，款项已原路退回'
+        : widget.refund.description.trim().isEmpty
+        ? '款项已退回原账户'
+        : widget.refund.description.trim();
     return Padding(
       padding: const EdgeInsets.only(bottom: 2),
       child: Material(
@@ -578,9 +589,9 @@ class _RefundGroupTileState extends State<_RefundGroupTile> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('微信转账 · 已退还', style: theme.textTheme.titleSmall),
+                          Text(title, style: theme.textTheme.titleSmall),
                           Text(
-                            '对方未领取，款项已原路退回',
+                            note,
                             style: theme.textTheme.bodySmall?.copyWith(
                               fontSize: context.ledgerType(11.5),
                             ),

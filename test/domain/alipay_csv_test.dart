@@ -83,4 +83,20 @@ void main() {
     expect(drafts[4].accountHint, '支付宝余额');
     expect(drafts[5].accountHint, '余额宝');
   });
+
+  test('A-07 退款行记为流入，便于和原支出折叠', () {
+    const header =
+        '交易时间,交易分类,交易对方,对方账号,商品说明,收/支,金额,收/付款方式,交易状态,交易订单号,商家订单号,备注,';
+    final text = [
+      header,
+      '2026-09-16 18:14:21,退款,高德顺风车,,退款-高德顺风车订单,不计收支,15.98,工商银行储蓄卡(5590),退款成功,'
+          '2026091623001496371455068043_a_10560153001120085909528048_1_1598,M1,,',
+    ].join('\n');
+
+    final draft = parseAlipayCsv(text).drafts.single;
+
+    expect(draft.direction, Direction.inflow);
+    expect(draft.status, TxnStatus.refunded);
+    expect(draft.flowHint, FlowHint.transfer);
+  });
 }

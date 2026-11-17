@@ -104,8 +104,15 @@ CsvParseResult parseAlipayCsv(String text) {
       continue;
     }
 
+    final statusText = fields[statusAt];
+    final status = statusText.contains('退款')
+        ? TxnStatus.refunded
+        : statusText.contains('关闭') || statusText.contains('失败')
+        ? TxnStatus.closed
+        : TxnStatus.ok;
+
     final directionText = fields[directionAt];
-    final direction = switch (directionText) {
+    var direction = switch (directionText) {
       '收入' => Direction.inflow,
       '支出' || '不计收支' => Direction.outflow,
       _ => null,
@@ -120,6 +127,10 @@ CsvParseResult parseAlipayCsv(String text) {
       );
       continue;
     }
+    // 退款行是钱回到原账户，不是又花了一次；「不计收支」只是账单口径。
+    if (status == TxnStatus.refunded && directionText == '不计收支') {
+      direction = Direction.inflow;
+    }
 
     final occurredAt = DateTime.tryParse(fields[timeAt]);
     if (occurredAt == null) {
@@ -132,13 +143,6 @@ CsvParseResult parseAlipayCsv(String text) {
       );
       continue;
     }
-
-    final statusText = fields[statusAt];
-    final status = statusText.contains('退款')
-        ? TxnStatus.refunded
-        : statusText.contains('关闭') || statusText.contains('失败')
-        ? TxnStatus.closed
-        : TxnStatus.ok;
 
     final description = fields[goodsAt];
     final orderId = fields[orderAt];

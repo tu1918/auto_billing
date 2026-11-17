@@ -436,9 +436,12 @@ class _TxnsViewState extends State<TxnsView> {
         if (!blockedGroupIds.contains(entry.value.id)) entry.key: entry.value,
     };
 
-    /// 微信转账退款对：原支出与退款到账两条都在当前列表时才折叠。
+    /// 退款对：原支出与退款到账两条都在当前列表时才折叠。微信转账退款由
+    /// 状态机给出，账单退款由单号前缀在派生层关联。
     final refundPairs = <String, List<String>>{
       for (final link in widget.view.wechatTransferInbox.refunds)
+        link.originalTxnId: [link.originalTxnId, link.refundTxnId],
+      for (final link in widget.view.refundLinks)
         link.originalTxnId: [link.originalTxnId, link.refundTxnId],
     };
 
