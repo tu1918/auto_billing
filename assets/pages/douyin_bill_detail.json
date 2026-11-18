@@ -44,7 +44,8 @@
     "fallback": "抖音页面"
   },
   "time": {
-    "labels": ["支付时间", "下单时间", "交易时间"]
+    "labels": ["支付时间", "交易时间"],
+    "createdLabels": ["下单时间"]
   },
   "orderId": {
     "labels": ["交易单号", "商户单号"]

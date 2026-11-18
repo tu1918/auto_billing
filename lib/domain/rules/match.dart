@@ -1,5 +1,6 @@
 import '../model/draft.dart';
 import '../model/ledger_view.dart';
+import '../model/time_window.dart';
 
 final class TxnGroup {
   const TxnGroup({
@@ -34,9 +35,9 @@ int _byTimeThenId(Txn a, Txn b) {
 /// 一次却被读了两遍（结果页被重复读取、无障碍服务重绑后重新上报），
 /// 按合并处理。只有没有共享单号的组里同一来源出现两次，才说明是两笔
 /// 真实的同额交易，标为 [TxnGroup.ambiguous]，不能自动合并。
-/// 两边都带显式交易时间时，同一笔的差距通常不超过一秒；超过就是两笔。
-/// 通知只有到达时间、没有交易时间，不参与这个紧键，仍走宽窗口。
-const _explicitTimeTolerance = Duration(seconds: 1);
+// 流水的真实时间是一个区间：账单是点，成功页 / 通知是单边区间。
+// 两笔的时间区间重叠才可能是同一笔；任一方没有区间（手记、补录兜底）
+// 时退回旧的宽窗口。见 TimeWindow.compatible。
 
 List<TxnGroup> groupTxns(
   List<Txn> txns, {
@@ -98,21 +99,12 @@ _Bucket? _firstMatch(
   Set<String> explicitTimeIds,
 ) {
   final keyed = txn.externalId?.isNotEmpty ?? false;
-  final txnExplicit = explicitTimeIds.contains(txn.id);
   for (final bucket in buckets) {
     final anchor = bucket.anchor;
     if (!_accountCompatible(txn, bucket)) continue;
     if (txn.amountCents != anchor.amountCents) continue;
     if (txn.direction != anchor.direction) continue;
-    final delta = txn.occurredAt.difference(anchor.occurredAt).abs();
-    final anchorExplicit = explicitTimeIds.contains(anchor.id);
-    final receiptPage =
-        _isTransferReceiptPage(txn) || _isTransferReceiptPage(anchor);
-    if (txnExplicit && anchorExplicit && !receiptPage) {
-      if (delta > _explicitTimeTolerance) continue;
-    } else if (delta > window) {
-      continue;
-    }
+    if (!_timeCompatible(txn, bucket, window, explicitTimeIds)) continue;
     if (keyed && bucket.keys.isNotEmpty && !_isBillDetailPair(txn, bucket)) {
       continue;
     }
@@ -121,8 +113,46 @@ _Bucket? _firstMatch(
   return null;
 }
 
+/// 两笔的时间区间重叠才可能是同一笔。区间之间按成员两两比较：一维区间
+/// 两两相交就一定有公共交集，链式传递不会把相隔很远的成员连起来。
+///
+/// 任一方没有区间（手记、补录兜底）时退回旧的宽窗口；微信转账收款页写
+/// 的是「转账时间」、账单记「收款时间」，两者相差几秒是正常的，也走宽窗。
+bool _timeCompatible(
+  Txn txn,
+  _Bucket bucket,
+  Duration window,
+  Set<String> explicitTimeIds,
+) {
+  final own = _windowOf(txn, explicitTimeIds);
+  final delta = txn.occurredAt
+      .difference(bucket.anchor.occurredAt)
+      .abs();
+  if (own == null) return delta <= window;
+
+  var compared = false;
+  for (final member in bucket.members) {
+    final other = _windowOf(member, explicitTimeIds);
+    if (other == null) continue;
+    compared = true;
+    if (own.compatible(other)) continue;
+    if (_isTransferReceiptPage(txn) || _isTransferReceiptPage(member)) {
+      return delta <= window;
+    }
+    return false;
+  }
+  return compared || delta <= window;
+}
+
+/// 流水的置信时间区间。旧数据与单测只给了显式标记时，按单点处理。
+TimeWindow? _windowOf(Txn txn, Set<String> explicitTimeIds) =>
+    txn.timeWindow ??
+    (explicitTimeIds.contains(txn.id)
+        ? TimeWindow.point(txn.occurredAt)
+        : null);
+
 /// 微信转账收款页写的是「转账时间」，账单记的是「收款时间」，两者相差几秒
-/// 是正常的；这条页面不参与 1 秒紧键，仍按合并窗匹配。
+/// 是正常的；这条页面不参与区间紧键，仍按合并窗匹配。
 bool _isTransferReceiptPage(Txn txn) =>
     txn.sources.contains(TxnSource.page) &&
     txn.direction == Direction.inflow &&

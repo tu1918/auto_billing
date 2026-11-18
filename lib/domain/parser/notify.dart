@@ -1,5 +1,6 @@
 import '../../core/money.dart';
 import '../model/draft.dart';
+import '../model/time_window.dart';
 import 'alipay_balance_recharge.dart';
 import 'alipay_payment_method.dart';
 import 'csv_result.dart';
@@ -269,8 +270,9 @@ CsvParseResult parseNotify(
         status: TxnStatus.ok,
         flowHint: balanceRecharge ? FlowHint.transfer : FlowHint.none,
         rowIndex: 0,
-        // 通知不带时间，只有采集时刻；对方字段有原文时才算显式。
+        // 通知不带交易时间，只有到达时刻：钱已经在到达前扣掉，区间单边。
         timeExplicit: false,
+        timeWindow: TimeWindow(recordedAt.subtract(arrivalLag), recordedAt),
         counterpartyExplicit: peer != null,
         accountInferred: accountInferred,
         layer: PaymentLayer.payment,

@@ -1,3 +1,5 @@
+import 'time_window.dart';
+
 /// 解析产出的候选流水，以及解析过程中的问题。二者都只是数据，不是异常。
 enum Direction { inflow, outflow }
 
@@ -54,6 +56,7 @@ final class TxnDraft {
     required this.flowHint,
     required this.rowIndex,
     this.timeExplicit = false,
+    this.timeWindow,
     this.counterpartyExplicit = false,
     this.accountInferred = false,
     this.layer = PaymentLayer.leg,
@@ -80,6 +83,13 @@ final class TxnDraft {
 
   /// 时间来自原文还是采集时刻。只有原文写了时间才算显式。
   final bool timeExplicit;
+
+  /// 真实发生时间可能落在的区间。为空表示没有可信时间，不参与同笔判定；
+  /// 旧记录没有这个字段时，按 [timeExplicit] 回退成单点区间。
+  final TimeWindow? timeWindow;
+
+  TimeWindow? get effectiveTimeWindow =>
+      timeWindow ?? (timeExplicit ? TimeWindow.point(occurredAt) : null);
 
   /// 对方是否来自原文的商户/收款方字段，而不是解析器补的占位。
   final bool counterpartyExplicit;
@@ -122,6 +132,7 @@ final class TxnDraft {
     'flowHint': flowHint.name,
     'rowIndex': rowIndex,
     'timeExplicit': timeExplicit,
+    'timeWindow': timeWindow?.toJson(),
     'counterpartyExplicit': counterpartyExplicit,
     'accountInferred': accountInferred,
     'layer': layer.name,
@@ -133,32 +144,39 @@ final class TxnDraft {
     'categoryHint': categoryHint,
   };
 
-  static TxnDraft fromJson(Map<String, Object?> json) => TxnDraft(
-    accountHint: json['accountHint']! as String,
-    occurredAt: DateTime.parse(json['occurredAt']! as String),
-    amountCents: json['amountCents']! as int,
-    direction: Direction.values.byName(json['direction']! as String),
-    counterparty: json['counterparty']! as String,
-    description: json['description']! as String,
-    externalId: json['externalId'] as String?,
-    status: TxnStatus.values.byName(json['status']! as String),
-    flowHint: FlowHint.values.byName(json['flowHint']! as String),
-    rowIndex: json['rowIndex']! as int,
-    timeExplicit: json['timeExplicit'] as bool? ?? false,
-    counterpartyExplicit: json['counterpartyExplicit'] as bool? ?? false,
-    accountInferred: json['accountInferred'] as bool? ?? false,
-    layer: PaymentLayer.values.byName(
-      json['layer'] as String? ?? PaymentLayer.leg.name,
-    ),
-    matchTime: json['matchTime'] == null
-        ? null
-        : DateTime.parse(json['matchTime']! as String),
-    parentExternalId: json['parentExternalId'] as String?,
-    channel: json['channel'] as String?,
-    visitId: json['visitId'] as String?,
-    enrichmentOnly: json['enrichmentOnly'] as bool? ?? false,
-    categoryHint: json['categoryHint'] as String?,
-  );
+  static TxnDraft fromJson(Map<String, Object?> json) {
+    final occurredAt = DateTime.parse(json['occurredAt']! as String);
+    final timeExplicit = json['timeExplicit'] as bool? ?? false;
+    return TxnDraft(
+      accountHint: json['accountHint']! as String,
+      occurredAt: occurredAt,
+      amountCents: json['amountCents']! as int,
+      direction: Direction.values.byName(json['direction']! as String),
+      counterparty: json['counterparty']! as String,
+      description: json['description']! as String,
+      externalId: json['externalId'] as String?,
+      status: TxnStatus.values.byName(json['status']! as String),
+      flowHint: FlowHint.values.byName(json['flowHint']! as String),
+      rowIndex: json['rowIndex']! as int,
+      timeExplicit: timeExplicit,
+      timeWindow:
+          TimeWindow.fromJson(json['timeWindow']) ??
+          (timeExplicit ? TimeWindow.point(occurredAt) : null),
+      counterpartyExplicit: json['counterpartyExplicit'] as bool? ?? false,
+      accountInferred: json['accountInferred'] as bool? ?? false,
+      layer: PaymentLayer.values.byName(
+        json['layer'] as String? ?? PaymentLayer.leg.name,
+      ),
+      matchTime: json['matchTime'] == null
+          ? null
+          : DateTime.parse(json['matchTime']! as String),
+      parentExternalId: json['parentExternalId'] as String?,
+      channel: json['channel'] as String?,
+      visitId: json['visitId'] as String?,
+      enrichmentOnly: json['enrichmentOnly'] as bool? ?? false,
+      categoryHint: json['categoryHint'] as String?,
+    );
+  }
 }
 
 final class ParseIssue {

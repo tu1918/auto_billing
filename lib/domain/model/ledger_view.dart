@@ -2,6 +2,7 @@ import 'category.dart';
 import 'draft.dart';
 import 'payment_path.dart';
 import 'receivable_party.dart';
+import 'time_window.dart';
 import 'wechat_transfer.dart';
 
 enum TxnSource { csv, sms, notify, manual, pouch, marketplace, page }
@@ -138,6 +139,7 @@ final class Txn {
     required this.id,
     required this.accountId,
     required this.occurredAt,
+    this.timeWindow,
     required this.amountCents,
     required this.direction,
     required this.counterparty,
@@ -174,6 +176,10 @@ final class Txn {
   final String id;
   final String accountId;
   final DateTime occurredAt;
+
+  /// 真实发生时间可能落在的区间。为空表示这条来源没有给出可信时间，
+  /// 不参与「同一笔」的时间判定。
+  final TimeWindow? timeWindow;
   final int amountCents;
   final Direction direction;
   final String counterparty;
@@ -353,6 +359,7 @@ final class Txn {
     bool? accountInferred,
     bool? accountLocked,
     String? billCategoryHint,
+    TimeWindow? timeWindow,
     String? categoryId,
     bool clearCategory = false,
     String? categoryPath,
@@ -369,6 +376,7 @@ final class Txn {
     id: id,
     accountId: accountId ?? this.accountId,
     occurredAt: occurredAt,
+    timeWindow: timeWindow ?? this.timeWindow,
     amountCents: amountCents ?? this.amountCents,
     direction: direction ?? this.direction,
     counterparty: counterparty ?? this.counterparty,

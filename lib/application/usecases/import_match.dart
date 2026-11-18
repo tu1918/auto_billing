@@ -59,8 +59,16 @@ ImportDraftMatch matchImportDraft({
   ];
   if (sameMoney.isEmpty) return ImportDraftMatch.fresh;
 
-  final compatible = [
+  // 时间区间不重叠的同额流水（例如几个月前同样 50 元的充值）不是候选。
+  // 账单是点，成功页是单边区间；任一方没有区间时退回旧的时间窗。
+  final timeCompatible = [
     for (final txn in sameMoney)
+      if (_timeCompatible(draft, txn, mergeWindow)) txn,
+  ];
+  if (timeCompatible.isEmpty) return ImportDraftMatch.fresh;
+
+  final compatible = [
+    for (final txn in timeCompatible)
       if (_compatible(draft, txn)) txn,
   ];
   final bindable = [
@@ -68,8 +76,8 @@ ImportDraftMatch matchImportDraft({
       if (!_isBillOnly(txn)) txn,
   ];
 
-  // 候选必须唯一：既没有别的同额流水，也没有别的可绑定流水。
-  if (sameMoney.length == 1 && bindable.length == 1) {
+  // 候选必须唯一：既没有别的同时间同额流水，也没有别的可绑定流水。
+  if (timeCompatible.length == 1 && bindable.length == 1) {
     final candidate = bindable.single;
     final delta = draft.occurredAt.difference(candidate.occurredAt).abs();
     if (delta <= _tightWindow(candidate, mergeWindow)) {
@@ -87,6 +95,17 @@ ImportDraftMatch matchImportDraft({
     }
   }
   return ImportDraftMatch.pending;
+}
+
+/// 两边都有置信时间区间时必须重叠；任一方没有区间时退回旧窗口，
+/// 手记仍是 24 小时、页面兜底仍是合并窗。
+bool _timeCompatible(TxnDraft draft, Txn txn, Duration mergeWindow) {
+  final own = draft.effectiveTimeWindow;
+  final other = txn.timeWindow;
+  if (own != null && other != null) return own.compatible(other);
+  final delta = draft.occurredAt.difference(txn.occurredAt).abs();
+  if (delta <= _tightWindow(txn, mergeWindow)) return true;
+  return _accountTrusted(draft, txn) && delta <= _wideWindow;
 }
 
 bool _isBillOnly(Txn txn) =>

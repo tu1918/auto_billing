@@ -42,7 +42,8 @@
     "fallback": "微信转账"
   },
   "time": {
-    "labels": ["到账时间", "转账时间", "创建时间"]
+    "labels": ["到账时间", "转账时间"],
+    "createdLabels": ["创建时间"]
   },
   "orderId": {
     "labels": ["转账单号", "交易单号"]

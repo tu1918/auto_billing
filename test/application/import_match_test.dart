@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flowledger/application/usecases/import_match.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
+import 'package:flowledger/domain/model/time_window.dart';
 
 final t0 = DateTime(2026, 11, 5, 12, 0);
 
@@ -39,10 +40,12 @@ Txn txn({
   bool accountLocked = false,
   String? channel = 'wechat',
   String? rawId,
+  TimeWindow? timeWindow,
 }) => Txn(
   id: id,
   accountId: 'acct:$account',
   occurredAt: at ?? t0,
+  timeWindow: timeWindow,
   amountCents: amount,
   direction: direction,
   counterparty: '便利店',
@@ -110,6 +113,10 @@ void main() {
           amount: 1200,
           at: t0.add(const Duration(minutes: 5)),
           accountInferred: true,
+          timeWindow: TimeWindow(
+            t0.add(const Duration(minutes: 5)).subtract(captureLag),
+            t0.add(const Duration(minutes: 5)),
+          ),
         ),
       ],
       rawId: 'raw:bill',
@@ -182,17 +189,18 @@ void main() {
     expect(match.keep?.id, 'm1');
   });
 
-  test('M-10 同额唯一但相隔十天，进待对账', () {
+  test('M-10 同额但两份时间都是点且相隔十天，判为新增', () {
+    final at = t0.add(const Duration(days: 10));
     final match = matchImportDraft(
       draft: draft(amount: 1200),
       txns: [
-        txn(id: 'p1', amount: 1200, at: t0.add(const Duration(days: 10))),
+        txn(id: 'p1', amount: 1200, at: at, timeWindow: TimeWindow.point(at)),
       ],
       rawId: 'raw:bill',
       mergeWindow: const Duration(minutes: 10),
     );
 
-    expect(match.kind, ImportMatchKind.pending);
+    expect(match.kind, ImportMatchKind.fresh);
   });
 
   test('M-11 同一原文里的旧流水不作为候选', () {

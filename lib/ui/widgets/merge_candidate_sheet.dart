@@ -39,7 +39,8 @@ Future<MergeCandidateChoice?> showMergeCandidateSheet(
     (txn) =>
         txn.accountId == first.accountId &&
         txn.amountCents == first.amountCents &&
-        txn.direction == first.direction,
+        txn.direction == first.direction &&
+        _timeCompatible(first, txn),
   );
 
   return showModalBottomSheet<MergeCandidateChoice>(
@@ -114,8 +115,8 @@ class _MergeCandidateSheetState extends State<_MergeCandidateSheet> {
                   ? '下面 ${widget.candidates.length} 条流水的金额、账户与方向一致。'
                         '勾选属于同一笔的流水；未勾选的会留到下一轮确认。'
                         '合并后只保留你选中的一笔，来源合并，不再重复计入。'
-                  : '下面 ${widget.candidates.length} 条流水的账户、金额或方向不一致，'
-                        '合并会丢掉一条真实记录，只能分别保留。',
+                  : '下面 ${widget.candidates.length} 条流水的账户、金额、方向或时间'
+                        '对不上，合并会丢掉一条真实记录，只能分别保留。',
               style: theme.textTheme.bodySmall,
             ),
             const SizedBox(height: 12),
@@ -318,6 +319,17 @@ class _PlainCandidateRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 两笔都有置信时间区间时必须重叠；没有区间的旧记录不挡合并。
+/// 两份原文都只给到点时留十分钟，和对账候选的口径一致。
+bool _timeCompatible(Txn left, Txn right) {
+  final a = left.timeWindow;
+  final b = right.timeWindow;
+  if (a == null || b == null) return true;
+  if (a.compatible(b)) return true;
+  if (!a.isPoint || !b.isPoint) return false;
+  return a.from.difference(b.from).abs() <= const Duration(minutes: 10);
 }
 
 String _titleOf(Txn txn) {

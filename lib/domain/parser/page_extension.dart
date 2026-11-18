@@ -280,6 +280,7 @@ final class PageExtension {
     required this.counterparty,
     required this.description,
     required this.timeLabels,
+    required this.createdTimeLabels,
     required this.orderIdLabels,
     required this.transferWhenAny,
     required this.layer,
@@ -304,7 +305,11 @@ final class PageExtension {
   final PageAccountRules account;
   final PageCounterpartyRules counterparty;
   final PageDescriptionRules description;
+  /// 交易时间标签：页面写的就是这笔钱动账的时刻。
   final List<String> timeLabels;
+
+  /// 创建 / 下单时间标签：付款发生在之后，只给出时间区间的起点。
+  final List<String> createdTimeLabels;
   final List<String> orderIdLabels;
   final List<String> transferWhenAny;
   final PaymentLayer layer;
@@ -427,7 +432,11 @@ final class PageExtension {
     );
 
     final timeJson = _map(json, 'time');
-    _rejectUnknown(timeJson, const {'labels'}, 'time');
+    _rejectUnknown(
+      timeJson,
+      const {'labels', 'createdLabels'},
+      'time',
+    );
 
     final orderIdJson = _map(json, 'orderId');
     _rejectUnknown(orderIdJson, const {'labels'}, 'orderId');
@@ -465,6 +474,7 @@ final class PageExtension {
       counterparty: counterparty,
       description: description,
       timeLabels: _strings(timeJson, 'labels'),
+      createdTimeLabels: _strings(timeJson, 'createdLabels'),
       orderIdLabels: _strings(orderIdJson, 'labels'),
       transferWhenAny: _strings(flowJson, 'transferWhenAny'),
       layer: layer,
@@ -487,7 +497,10 @@ final class PageExtension {
     'account': account.toJson(),
     'counterparty': counterparty.toJson(),
     'description': description.toJson(),
-    'time': {'labels': timeLabels},
+    'time': {
+      'labels': timeLabels,
+      if (createdTimeLabels.isNotEmpty) 'createdLabels': createdTimeLabels,
+    },
     'orderId': {'labels': orderIdLabels},
     'flow': {'transferWhenAny': transferWhenAny},
     'output': {'layer': layer.name, if (channel != null) 'channel': channel},

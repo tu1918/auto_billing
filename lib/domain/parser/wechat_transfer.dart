@@ -1,6 +1,7 @@
 import '../../core/money.dart';
 import '../model/draft.dart';
 import '../model/page_text.dart';
+import '../model/time_window.dart';
 import '../model/wechat_transfer.dart';
 import 'page_rules.dart';
 
@@ -284,6 +285,9 @@ WechatTransferPageResult _incomeOf(
       flowHint: FlowHint.none,
       rowIndex: 0,
       timeExplicit: receivedAt != null,
+      timeWindow: receivedAt != null
+          ? TimeWindow.point(receivedAt)
+          : TimeWindow(recordedAt.subtract(captureLag), recordedAt),
       counterpartyExplicit: false,
       layer: PaymentLayer.payment,
       channel: 'wechat',

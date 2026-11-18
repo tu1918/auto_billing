@@ -10,6 +10,7 @@ import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
+import 'package:flowledger/domain/model/time_window.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/infra/text/text_decoder.dart';
 
@@ -158,7 +159,8 @@ Future<void> addPageTxn(
     flowHint: FlowHint.none,
     rowIndex: 0,
     layer: PaymentLayer.payment,
-    timeExplicit: true,
+    // 支付成功页通常没有交易时间：用「事件在采集之前」的区间。
+    timeWindow: TimeWindow(at.subtract(captureLag), at),
     accountInferred: accountInferred,
     channel: 'wechat',
   );
@@ -589,7 +591,7 @@ void main() {
     expect(session.view.txns, hasLength(1));
   });
 
-  test('I-15 页面时间偏晚且账户是推断时进待对账', () async {
+  test('I-15 页面时间偏晚且账户是推断：导入不绑定，派生层按区间合并', () async {
     final session = newSession();
     await addPageTxn(
       session,
@@ -614,6 +616,10 @@ void main() {
 
     expect(report.merged, 0);
     expect(report.pendingCount, 1);
-    expect(session.view.txns, hasLength(2));
+    expect(session.view.txns, hasLength(1));
+    expect(
+      session.view.txns.single.sources,
+      {TxnSource.page, TxnSource.csv},
+    );
   });
 }

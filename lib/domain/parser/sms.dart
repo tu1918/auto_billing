@@ -1,5 +1,6 @@
 import '../../core/money.dart';
 import '../model/draft.dart';
+import '../model/time_window.dart';
 import 'csv_result.dart';
 
 const smsParserVersion = 1;
@@ -92,8 +93,12 @@ CsvParseResult parseBankSms(String payload, {required DateTime recordedAt}) {
         status: TxnStatus.ok,
         flowHint: FlowHint.none,
         rowIndex: 0,
-        // 短信里的「11月06日12:30」是原文时间；没有就只能用采集时刻。
+        // 短信里的「11月06日12:30」只精确到分钟，往后留一分钟；
+        // 没有时间就只能用到达时刻，钱已经在到达前扣掉。
         timeExplicit: timeMatch != null,
+        timeWindow: timeMatch != null
+            ? TimeWindow(occurredAt, occurredAt.add(const Duration(minutes: 1)))
+            : TimeWindow(recordedAt.subtract(arrivalLag), recordedAt),
         counterpartyExplicit: false,
       ),
     ],

@@ -1,6 +1,7 @@
 import '../derivation_config.dart';
 import '../model/draft.dart';
 import '../model/ledger_view.dart';
+import '../model/time_window.dart';
 import 'match.dart';
 
 final class DraftProvenance {
@@ -357,6 +358,9 @@ Txn _mergeManualGroup(
     id: survivor.id,
     accountId: survivor.accountId,
     occurredAt: overrideTime ?? survivor.occurredAt,
+    timeWindow: overrideTime == null
+        ? survivor.timeWindow
+        : TimeWindow.point(overrideTime),
     amountCents: survivor.amountCents,
     direction: survivor.direction,
     counterparty: survivor.counterparty,
@@ -460,6 +464,15 @@ Txn _mergeGroup(List<Txn> members, Map<String, DraftProvenance> provenance) {
     orElse: () => survivor,
   );
 
+  /// 合并后保留组内最窄的时间区间：账单的点比成功页的单边区间更可信。
+  /// 旧记录没有区间时退回「谁标了显式时间用谁」。
+  final timed = [
+    for (final member in members)
+      if (member.timeWindow != null) member,
+  ]..sort((a, b) {
+    final byWidth = a.timeWindow!.width.compareTo(b.timeWindow!.width);
+    return byWidth != 0 ? byWidth : a.occurredAt.compareTo(b.occurredAt);
+  });
   final explicitTimes = [
     for (final member in members)
       if (provenance[member.id]?.timeExplicit ?? false) member,
@@ -474,8 +487,10 @@ Txn _mergeGroup(List<Txn> members, Map<String, DraftProvenance> provenance) {
   return Txn(
     id: survivor.id,
     accountId: accountOwner.accountId,
-    occurredAt:
-        (explicitTimes.isEmpty ? members : explicitTimes).first.occurredAt,
+    occurredAt: timed.isNotEmpty
+        ? timed.first.occurredAt
+        : (explicitTimes.isEmpty ? members : explicitTimes).first.occurredAt,
+    timeWindow: _mergedTimeWindow(members),
     amountCents: survivor.amountCents,
     direction: survivor.direction,
     counterparty: explicitCounterparties.isNotEmpty
@@ -506,6 +521,17 @@ Txn _mergeGroup(List<Txn> members, Map<String, DraftProvenance> provenance) {
 
 String _firstNonEmpty(Iterable<String> values) =>
     values.firstWhere((value) => value.isNotEmpty, orElse: () => '');
+
+/// 合并后的时间区间取成员交集，没有成员的区间时为空。
+TimeWindow? _mergedTimeWindow(List<Txn> members) {
+  TimeWindow? result;
+  for (final member in members) {
+    final window = member.timeWindow;
+    if (window == null) continue;
+    result = result == null ? window : (result.intersect(window) ?? result);
+  }
+  return result;
+}
 
 /// 账单来源的单号才能回查原始账单；页面 / 通知的单号只是入口。
 const _billSources = {

@@ -7,6 +7,7 @@ import 'model/evidence.dart';
 import 'model/ledger_view.dart';
 import 'model/op.dart';
 import 'model/payment_path.dart';
+import 'model/time_window.dart';
 import 'model/wechat_transfer.dart';
 import 'parser/registry.dart' show alipayParserVersion;
 import 'rules/category_classify.dart';
@@ -233,12 +234,15 @@ bool _weakEnrichmentMatch(TxnDraft base, TxnDraft enrichment) {
       enrichment.channel != base.channel) {
     return false;
   }
-  // 两边都是显式交易时间时，同一笔的差距通常不超过一秒；超过就不补，
-  // 避免把同额的另一笔订单号贴错。通知时间不是交易时间，只走宽窗口。
-  final window = base.timeExplicit && enrichment.timeExplicit
-      ? const Duration(seconds: 1)
-      : _enrichmentWindow;
-  if (base.occurredAt.difference(enrichment.occurredAt).abs() > window) {
+  // 两边都有置信时间区间时必须重叠：账单是点、成功页是单边区间，同一笔
+  // 自然落在窗口里；不重叠就不补，避免把同额的另一笔订单号贴错。
+  // 任一方没有区间（旧记录、补录兜底）时只走宽窗口。
+  final baseWindow = base.effectiveTimeWindow;
+  final enrichWindow = enrichment.effectiveTimeWindow;
+  if (baseWindow != null && enrichWindow != null) {
+    if (!baseWindow.compatible(enrichWindow)) return false;
+  } else if (base.occurredAt.difference(enrichment.occurredAt).abs() >
+      _enrichmentWindow) {
     return false;
   }
   if (base.accountHint != enrichment.accountHint &&
@@ -293,7 +297,9 @@ int? _enrichmentTargetIndex(List<_DraftEntry> bases, TxnDraft enrichment) {
 /// 只补缺的字段：单号、显式时间、更具体的账户/对方/说明。
 /// 金额、方向、状态永远以原流水为准。
 TxnDraft _applyEnrichment(TxnDraft base, TxnDraft enrichment) {
-  final useTime = !base.timeExplicit && enrichment.timeExplicit;
+  final useTime =
+      base.effectiveTimeWindow == null &&
+      enrichment.effectiveTimeWindow != null;
   final useCounterparty =
       (base.counterparty.isEmpty || !base.counterpartyExplicit) &&
       enrichment.counterparty.isNotEmpty;
@@ -310,6 +316,7 @@ TxnDraft _applyEnrichment(TxnDraft base, TxnDraft enrichment) {
   return TxnDraft(
     accountHint: useAccount ? enrichment.accountHint : base.accountHint,
     occurredAt: useTime ? enrichment.occurredAt : base.occurredAt,
+    timeWindow: useTime ? enrichment.timeWindow : base.timeWindow,
     amountCents: base.amountCents,
     direction: base.direction,
     counterparty: useCounterparty ? enrichment.counterparty : base.counterparty,
@@ -673,6 +680,7 @@ LedgerView derive(
           id: txnId,
           accountId: accountId,
           occurredAt: draft.occurredAt,
+          timeWindow: draft.effectiveTimeWindow,
           amountCents: draft.amountCents,
           direction: draft.direction,
           counterparty: draft.counterparty,
@@ -889,6 +897,9 @@ LedgerView derive(
       id: txn.id,
       accountId: accountId,
       occurredAt: lockedOccurredAt ?? txn.occurredAt,
+      timeWindow: lockedOccurredAt == null
+          ? txn.timeWindow
+          : TimeWindow.point(lockedOccurredAt),
       amountCents: lockedAmountCents,
       direction: direction,
       counterparty: patch['counterparty'] as String? ?? txn.counterparty,
@@ -994,6 +1005,7 @@ LedgerView derive(
         id: mirrorId,
         accountId: own.accountId,
         occurredAt: txn.occurredAt,
+        timeWindow: txn.timeWindow,
         amountCents: txn.amountCents,
         direction: txn.direction == Direction.outflow
             ? Direction.inflow
@@ -1407,6 +1419,7 @@ LedgerView derive(
         id: otherId,
         accountId: counterpartId,
         occurredAt: txn.occurredAt,
+        timeWindow: txn.timeWindow,
         amountCents: txn.amountCents,
         direction: txn.direction == Direction.outflow
             ? Direction.inflow
@@ -1885,6 +1898,18 @@ LedgerView derive(
 /// 判定口径：批次记录了 pendingRows；这些行只要没被合并决定、删除或自动
 /// 合并吸收，就仍然是待办。候选只按金额与方向列出，账户与时间交给界面上
 /// 的合并提示再判断。
+/// 对账候选的时间口径：两边都有置信时间区间时必须重叠，同额但相隔几周的
+/// 流水不再进入候选；没有区间的流水仍列出来，让用户自己判断。
+/// 两份原文都只给到点时留十分钟：候选是给人判断的，页面晚到几分钟很常见。
+bool _timeCompatibleForReconcile(Txn left, Txn right) {
+  final a = left.timeWindow;
+  final b = right.timeWindow;
+  if (a == null || b == null) return true;
+  if (a.compatible(b)) return true;
+  if (!a.isPoint || !b.isPoint) return false;
+  return a.from.difference(b.from).abs() <= const Duration(minutes: 10);
+}
+
 List<ReconciliationTodo> _reconciliationTodosOf({
   required List<Txn> txns,
   required List<ImportBatchRecorded> batches,
@@ -1925,7 +1950,8 @@ List<ReconciliationTodo> _reconciliationTodosOf({
         for (final other in txns)
           if (other.id != id &&
               other.amountCents == txn.amountCents &&
-              other.direction == txn.direction)
+              other.direction == txn.direction &&
+              _timeCompatibleForReconcile(txn, other))
             other,
       ]..sort((a, b) {
         final byDelta = a.occurredAt

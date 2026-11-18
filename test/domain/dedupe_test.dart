@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
+import 'package:flowledger/domain/model/time_window.dart';
 import 'package:flowledger/domain/rules/dedupe.dart';
 
 final t0 = DateTime(2026, 11, 5, 12, 0);
@@ -20,10 +21,12 @@ Txn txn({
   String? rawId,
   bool accountInferred = false,
   String? channel,
+  TimeWindow? timeWindow,
 }) => Txn(
   id: id,
   accountId: 'acct:$account',
   occurredAt: at ?? t0,
+  timeWindow: timeWindow,
   amountCents: amount,
   direction: direction,
   counterparty: counterparty,
@@ -885,5 +888,73 @@ void main() {
     );
 
     expect(outcome.txns, hasLength(2));
+  });
+
+  test('U-30 两份账单同额但时间都是点且相隔两个月，不合并也不报候选', () {
+    final outcome = mergeTxns([
+      txn(
+        id: 'c1',
+        amount: 5000,
+        at: DateTime(2026, 8, 17, 14, 52),
+        source: TxnSource.csv,
+        timeWindow: TimeWindow.point(DateTime(2026, 8, 17, 14, 52)),
+      ),
+      txn(
+        id: 'c2',
+        amount: 5000,
+        at: DateTime(2026, 9, 16, 19, 14),
+        source: TxnSource.csv,
+        timeWindow: TimeWindow.point(DateTime(2026, 9, 16, 19, 14)),
+      ),
+    ]);
+
+    expect(outcome.txns, hasLength(2));
+    expect(outcome.pending, isEmpty);
+  });
+
+  test('U-31 成功页采集区间只覆盖采集之前，覆盖不到之后发生的交易', () {
+    final capture = DateTime(2026, 11, 5, 12, 0, 30);
+    final pageWindow = TimeWindow(capture.subtract(captureLag), capture);
+
+    final merged = mergeTxns([
+      txn(
+        id: 'page-1',
+        amount: 1200,
+        at: capture,
+        source: TxnSource.page,
+        timeWindow: pageWindow,
+      ),
+      txn(
+        id: 'csv-1',
+        amount: 1200,
+        at: capture.subtract(const Duration(minutes: 2)),
+        source: TxnSource.csv,
+        timeWindow: TimeWindow.point(
+          capture.subtract(const Duration(minutes: 2)),
+        ),
+      ),
+    ]);
+    expect(merged.txns, hasLength(1));
+    expect(merged.txns.single.occurredAt, capture.subtract(const Duration(minutes: 2)));
+
+    final after = mergeTxns([
+      txn(
+        id: 'page-1',
+        amount: 1200,
+        at: capture,
+        source: TxnSource.page,
+        timeWindow: pageWindow,
+      ),
+      txn(
+        id: 'csv-1',
+        amount: 1200,
+        at: capture.add(const Duration(minutes: 2)),
+        source: TxnSource.csv,
+        timeWindow: TimeWindow.point(
+          capture.add(const Duration(minutes: 2)),
+        ),
+      ),
+    ]);
+    expect(after.txns, hasLength(2));
   });
 }

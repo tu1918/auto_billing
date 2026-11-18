@@ -1,6 +1,7 @@
 import '../../core/money.dart';
 import '../model/draft.dart';
 import '../model/page_text.dart';
+import '../model/time_window.dart';
 import 'alipay_balance_recharge.dart';
 import 'alipay_payment_method.dart';
 import 'csv_result.dart';
@@ -94,7 +95,10 @@ const _paymentMethodLabels = ['付款方式', '支付方式', '扣款方式', '�
 /// 收银台结果页会把付款方式单独显示一行，没有「付款方式」标签。
 const _knownPayMethods = ['支付宝小荷包', '余额宝', '零钱通', '账户余额', '支付宝余额', '花呗', '零钱'];
 
-const _timeLabels = ['支付时间', '付款时间', '交易时间', '转账时间', '完成时间', '创建时间'];
+const _timeLabels = ['支付时间', '付款时间', '交易时间', '转账时间', '完成时间'];
+
+/// 只有创建 / 下单时间的页面：钱要到之后才动账，时间区间只能往后延伸。
+const _createdTimeLabels = ['创建时间', '下单时间'];
 
 const _orderIdLabels = [
   '交易单号',
@@ -401,10 +405,14 @@ String? _paymentMethodOf(List<String> lines) {
   return null;
 }
 
-DateTime? _parseDateTime(String text, DateTime recordedAt) {
+/// 原文时间的精度决定区间宽度：写到秒是点，只有分钟补一分钟，只有日期补一天。
+({DateTime at, Duration band})? _parseDateTime(
+  String text,
+  DateTime recordedAt,
+) {
   final full = _dateTime.firstMatch(text);
   if (full != null) {
-    return DateTime(
+    final at = DateTime(
       int.parse(full.group(1)!),
       int.parse(full.group(2)!),
       int.parse(full.group(3)!),
@@ -412,6 +420,12 @@ DateTime? _parseDateTime(String text, DateTime recordedAt) {
       int.parse(full.group(5) ?? '0'),
       int.parse(full.group(6) ?? '0'),
     );
+    final band = full.group(6) != null
+        ? Duration.zero
+        : full.group(4) != null
+        ? const Duration(minutes: 1)
+        : const Duration(days: 1);
+    return (at: at, band: band);
   }
 
   final monthDay = _monthDayTime.firstMatch(text);
@@ -427,19 +441,59 @@ DateTime? _parseDateTime(String text, DateTime recordedAt) {
   if (parsed.difference(recordedAt) > const Duration(days: 1)) {
     parsed = DateTime(recordedAt.year - 1, month, day, hour, minute, second);
   }
-  return parsed;
+  final band = monthDay.group(5) != null
+      ? Duration.zero
+      : monthDay.group(3) != null
+      ? const Duration(minutes: 1)
+      : const Duration(days: 1);
+  return (at: parsed, band: band);
 }
 
-DateTime? _explicitTimeOf(List<String> lines, DateTime recordedAt) {
-  for (final label in _timeLabels) {
-    for (var index = 0; index < lines.length; index++) {
-      final value = _valueAt(lines, index, label, maxFollowLines: 2);
-      if (value == null) continue;
-      final parsed = _parseDateTime(value, recordedAt);
-      if (parsed != null) return parsed;
+final class _TimeHit {
+  const _TimeHit(this.at, {required this.created, required this.band});
+
+  final DateTime at;
+  final bool created;
+  final Duration band;
+}
+
+_TimeHit? _explicitTimeOf(List<String> lines, DateTime recordedAt) {
+  for (final (labels, created) in [
+    (_timeLabels, false),
+    (_createdTimeLabels, true),
+  ]) {
+    for (final label in labels) {
+      for (var index = 0; index < lines.length; index++) {
+        final value = _valueAt(lines, index, label, maxFollowLines: 2);
+        if (value == null) continue;
+        final parsed = _parseDateTime(value, recordedAt);
+        if (parsed != null) {
+          return _TimeHit(parsed.at, created: created, band: parsed.band);
+        }
+      }
     }
   }
   return null;
+}
+
+/// 页面时间的置信区间：交易时间是点（秒级时），只有分钟时往前补一分钟；
+/// 创建 / 下单时间只给出起点；没有交易时间的结果页用「事件在采集之前」。
+TimeWindow? _windowOf(
+  _TimeHit? hit,
+  PaymentPageText page,
+  DateTime recordedAt,
+) {
+  if (hit != null) {
+    if (hit.created) return TimeWindow(hit.at, hit.at.add(createdToPaid));
+    if (hit.band > Duration.zero) return TimeWindow(hit.at, hit.at.add(hit.band));
+    return TimeWindow.point(hit.at);
+  }
+  if (page.enrichment ||
+      page.pageKind == PageKind.detail ||
+      page.pageKind == PageKind.history) {
+    return null;
+  }
+  return TimeWindow(recordedAt.subtract(captureLag), recordedAt);
 }
 
 String? _explicitOrderIdOf(List<String> lines) {
@@ -520,9 +574,10 @@ CsvParseResult parsePaymentPage(
   final inflow =
       balanceRecharge || lines.any((line) => _inflowWords.any(line.contains));
   // 不可见节点只补标识字段：订单号与时间。金额、方向、对方仍只看可见文字。
-  final explicitTime =
+  final timeHit =
       _explicitTimeOf(lines, recordedAt) ??
       (hiddenLines.isEmpty ? null : _explicitTimeOf(hiddenLines, recordedAt));
+  final explicitTime = timeHit?.at;
   final counterparty = _counterpartyOf(lines, inflow: inflow);
   final orderId =
       (_explicitOrderIdOf(lines) ??
@@ -559,6 +614,7 @@ CsvParseResult parsePaymentPage(
       TxnDraft(
         accountHint: accountHint,
         occurredAt: explicitTime ?? recordedAt,
+        timeWindow: _windowOf(timeHit, page, recordedAt),
         amountCents: amountCents,
         direction: inflow ? Direction.inflow : Direction.outflow,
         counterparty: effectiveCounterparty,

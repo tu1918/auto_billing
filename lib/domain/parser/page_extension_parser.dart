@@ -1,6 +1,7 @@
 import '../../core/money.dart';
 import '../model/draft.dart';
 import '../model/page_text.dart';
+import '../model/time_window.dart';
 import 'alipay_payment_method.dart';
 import 'csv_result.dart';
 import 'page_extension.dart';
@@ -91,11 +92,12 @@ CsvParseResult? parseWithPageExtension(
   final method = _paymentMethodOf(lines, extension, allLabels);
   final account = _accountOf(method, extension, source?.channel ?? '');
   final accountHint = account.hint;
-  final explicitTime =
+  final timeHit =
       _explicitTimeOf(lines, extension, recordedAt) ??
       (hiddenLines.isEmpty
           ? null
           : _explicitTimeOf(hiddenLines, extension, recordedAt));
+  final explicitTime = timeHit?.at;
   final counterparty = _counterpartyOf(
     lines,
     extension,
@@ -113,6 +115,7 @@ CsvParseResult? parseWithPageExtension(
       TxnDraft(
         accountHint: accountHint,
         occurredAt: explicitTime ?? recordedAt,
+        timeWindow: _windowOf(timeHit, page, recordedAt),
         amountCents: amountCents,
         direction: inflow ? Direction.inflow : Direction.outflow,
         counterparty: counterparty,
@@ -194,6 +197,7 @@ Set<String> _allLabelsOf(PageExtension extension) => {
   ...extension.counterparty.inflowLabels,
   ...extension.description.labels,
   ...extension.timeLabels,
+  ...extension.createdTimeLabels,
   ...extension.orderIdLabels,
 };
 
@@ -692,28 +696,67 @@ String? _descriptionValueAt(
   return null;
 }
 
-DateTime? _explicitTimeOf(
+final class _TimeHit {
+  const _TimeHit(this.at, {required this.created, required this.band});
+
+  final DateTime at;
+
+  /// 来自「创建时间 / 下单时间」：钱要到之后才动账。
+  final bool created;
+
+  /// 原文精度带来的宽度：写到秒是 0，只到分钟是一分钟，只有日期是一天。
+  final Duration band;
+}
+
+_TimeHit? _explicitTimeOf(
   List<String> lines,
   PageExtension extension,
   DateTime recordedAt,
 ) {
-  for (final label in extension.timeLabels) {
-    final all = _allLabelsOf(extension);
-    for (var index = 0; index < lines.length; index++) {
-      final value = _valueAt(
-        lines,
-        index,
-        label,
-        extension,
-        all,
-        maxFollowLines: 2,
-      );
-      if (value == null) continue;
-      final parsed = _parseDateTime(value, recordedAt);
-      if (parsed != null) return parsed;
+  final all = _allLabelsOf(extension);
+  for (final (labels, created) in [
+    (extension.timeLabels, false),
+    (extension.createdTimeLabels, true),
+  ]) {
+    for (final label in labels) {
+      for (var index = 0; index < lines.length; index++) {
+        final value = _valueAt(
+          lines,
+          index,
+          label,
+          extension,
+          all,
+          maxFollowLines: 2,
+        );
+        if (value == null) continue;
+        final parsed = _parseDateTime(value, recordedAt);
+        if (parsed != null) {
+          return _TimeHit(parsed.at, created: created, band: parsed.band);
+        }
+      }
     }
   }
   return null;
+}
+
+/// 页面时间的置信区间：交易时间是点（秒级时），只有分钟时往前补一分钟；
+/// 创建 / 下单时间只给出起点；没有交易时间的结果页用「事件在采集之前」。
+TimeWindow? _windowOf(
+  _TimeHit? hit,
+  PaymentPageText page,
+  DateTime recordedAt,
+) {
+  if (hit != null) {
+    if (hit.created) return TimeWindow(hit.at, hit.at.add(createdToPaid));
+    if (hit.band > Duration.zero) return TimeWindow(hit.at, hit.at.add(hit.band));
+    return TimeWindow.point(hit.at);
+  }
+  if (page.enrichment ||
+      page.pageKind == PageKind.detail ||
+      page.pageKind == PageKind.history) {
+    return null;
+  }
+  return TimeWindow(recordedAt.subtract(captureLag), recordedAt);
 }
 
 String? _explicitOrderIdOf(List<String> lines, List<String> labels) {
@@ -733,10 +776,14 @@ String? _explicitOrderIdOf(List<String> lines, List<String> labels) {
   return null;
 }
 
-DateTime? _parseDateTime(String text, DateTime recordedAt) {
+/// 原文时间的精度决定区间宽度：写到秒是点，只有分钟补一分钟，只有日期补一天。
+({DateTime at, Duration band})? _parseDateTime(
+  String text,
+  DateTime recordedAt,
+) {
   final full = _dateTime.firstMatch(text);
   if (full != null) {
-    return DateTime(
+    final at = DateTime(
       int.parse(full.group(1)!),
       int.parse(full.group(2)!),
       int.parse(full.group(3)!),
@@ -744,6 +791,12 @@ DateTime? _parseDateTime(String text, DateTime recordedAt) {
       int.parse(full.group(5) ?? '0'),
       int.parse(full.group(6) ?? '0'),
     );
+    final band = full.group(6) != null
+        ? Duration.zero
+        : full.group(4) != null
+        ? const Duration(minutes: 1)
+        : const Duration(days: 1);
+    return (at: at, band: band);
   }
 
   final monthDay = _monthDayTime.firstMatch(text);
@@ -758,5 +811,10 @@ DateTime? _parseDateTime(String text, DateTime recordedAt) {
   if (parsed.difference(recordedAt) > const Duration(days: 1)) {
     parsed = DateTime(recordedAt.year - 1, month, day, hour, minute, second);
   }
-  return parsed;
+  final band = monthDay.group(5) != null
+      ? Duration.zero
+      : monthDay.group(3) != null
+      ? const Duration(minutes: 1)
+      : const Duration(days: 1);
+  return (at: parsed, band: band);
 }
