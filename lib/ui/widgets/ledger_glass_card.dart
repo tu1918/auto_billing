@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../domain/theme/theme_tokens.dart';
 import '../theme/ledger_theme.dart';
 import 'ledger_glass_surface.dart';
 
@@ -23,8 +24,15 @@ final class LedgerGlassCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final effects = context.ledgerEffects;
     final spacing = context.ledgerSpacing;
+    final cardStyle = context.ledgerComponentStyle(ThemeComponentKind.card);
+    final hasOverride = cardStyle != null && !cardStyle.isEmpty;
+    final wantsGlass =
+        hasOverride && (cardStyle.opacity != null || cardStyle.blur != null);
     final Widget card;
-    if (!effects.hasBlur && !effects.hasShadow && effects.surfaceOpacity >= 1) {
+    if (!wantsGlass &&
+        !effects.hasBlur &&
+        !effects.hasShadow &&
+        effects.surfaceOpacity >= 1) {
       card = Card(
         color: color,
         margin: margin,
@@ -37,18 +45,34 @@ final class LedgerGlassCard extends StatelessWidget {
       final shapes = context.ledgerShapes;
       final resolved =
           color ??
-          (theme.brightness == Brightness.dark
+          (cardStyle?.background != null
+              ? Color(cardStyle!.background!)
+              : theme.brightness == Brightness.dark
               ? colors.surfaceContainerLow
               : colors.surfaceContainerLowest);
+      final radius = cardStyle?.radius == null
+          ? shapes.card
+          : cardStyle!.radius! * shapes.scale;
+      final side = cardStyle?.border == null && cardStyle?.borderWidth == null
+          ? null
+          : Border.all(
+              color: cardStyle?.border == null
+                  ? colors.outlineVariant
+                  : Color(cardStyle!.border!),
+              width: cardStyle?.borderWidth ?? 1,
+            );
       card = Padding(
         padding: margin ?? theme.cardTheme.margin ?? EdgeInsets.zero,
         child: LedgerGlassSurface(
           color: resolved,
-          radius: shapes.card,
+          radius: radius,
+          opacity: cardStyle?.opacity,
+          blurSigma: cardStyle?.blur,
+          border: side,
           child: Material(
             type: MaterialType.transparency,
             clipBehavior: clipBehavior ?? Clip.antiAlias,
-            borderRadius: shapes.cardRadius,
+            borderRadius: BorderRadius.circular(radius),
             child: child,
           ),
         ),

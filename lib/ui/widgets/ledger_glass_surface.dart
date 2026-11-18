@@ -14,6 +14,8 @@ final class LedgerGlassSurface extends StatelessWidget {
     this.padding,
     this.border,
     this.navigation = false,
+    this.opacity,
+    this.blurSigma,
     required this.child,
   });
 
@@ -26,31 +28,38 @@ final class LedgerGlassSurface extends StatelessWidget {
 
   /// 底部导航栏使用独立的效果 token，其余表面用全局效果。
   final bool navigation;
+
+  /// 组件级覆盖；为空时沿用全局效果。
+  final double? opacity;
+  final double? blurSigma;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final effects = context.ledgerEffects;
-    final blurSigma = navigation
-        ? effects.navigationBlurSigma
-        : effects.blurSigma;
+    final effectiveOpacity =
+        opacity ??
+        (navigation
+            ? effects.navigationSurfaceOpacity
+            : effects.surfaceOpacity);
+    final effectiveBlur =
+        blurSigma ??
+        (navigation ? effects.navigationBlurSigma : effects.blurSigma);
     final borderRadius = BorderRadius.circular(radius);
     final content = DecoratedBox(
       decoration: BoxDecoration(
-        color: navigation
-            ? effects.navigationSurface(color)
-            : effects.surface(color),
+        color: effects.surfaceWith(color, effectiveOpacity),
         borderRadius: borderRadius,
         border: border,
         boxShadow: effects.shadows(Theme.of(context).colorScheme.shadow),
       ),
       child: padding == null ? child : Padding(padding: padding!, child: child),
     );
-    if (blurSigma <= 0) return content;
+    if (effectiveBlur <= 0) return content;
     return ClipRRect(
       borderRadius: borderRadius,
       child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
+        filter: ImageFilter.blur(sigmaX: effectiveBlur, sigmaY: effectiveBlur),
         child: content,
       ),
     );
