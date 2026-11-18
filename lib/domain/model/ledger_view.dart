@@ -79,6 +79,7 @@ final class ReconciliationTodo {
     required this.title,
     required this.detail,
     this.rows = const [],
+    this.totalCount = 0,
     this.batchId,
     this.day,
     this.accountId,
@@ -92,6 +93,9 @@ final class ReconciliationTodo {
   final String title;
   final String detail;
   final List<ReconciliationRow> rows;
+
+  /// 这条待办一开始有多少行；进度按它和 [rows] 的差计算。
+  final int totalCount;
   final String? batchId;
   final DateTime? day;
   final String? accountId;

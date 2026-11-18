@@ -1934,6 +1934,7 @@ List<ReconciliationTodo> _reconciliationTodosOf({
         detail:
             '${rows.length} 条待对账 · ${_shortDate(batch.rangeStart)} ~ ${_shortDate(batch.rangeEnd)}',
         rows: rows,
+        totalCount: batch.pendingRows.length,
         batchId: batch.batchId,
       ),
     );
@@ -1952,6 +1953,7 @@ List<ReconciliationTodo> _reconciliationTodosOf({
         },
         detail: gap.message,
         day: gap.day,
+        totalCount: 1,
         accountId: gap.accountId.isEmpty ? null : gap.accountId,
       ),
     );

@@ -110,6 +110,8 @@ class _TxnsViewState extends State<TxnsView> {
   Set<String> _highlightIds = const {};
   bool _revealScrolling = false;
 
+  static const _reconciliationBannerExtent = 64.0;
+
   ReconciliationTodo? _reconcile;
   List<ReconciliationRow> _reconcileRows = const [];
   int _reconcileIndex = 0;
@@ -142,6 +144,8 @@ class _TxnsViewState extends State<TxnsView> {
         : '${reconciliation.id}|${reconciliation.rows.map((row) => row.txnId).join(',')}';
     if (signature != _reconcileSignature) {
       if (reconciliation == null) {
+        final completed = _reconcile;
+        final wasReconciling = _reconciling;
         _reconcile = null;
         _reconcileRows = const [];
         _reconcileIndex = 0;
@@ -150,6 +154,13 @@ class _TxnsViewState extends State<TxnsView> {
         _highlightIds = const {};
         _revealDay = null;
         _revealDayKey = null;
+        if (wasReconciling && completed != null && completed.totalCount > 0) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            widget.onReconciliationExit?.call();
+            _showReconciliationDone(completed.totalCount);
+          });
+        }
       } else {
         WidgetsBinding.instance.addPostFrameCallback(
           (_) => _applyReconciliation(reconciliation),
@@ -225,7 +236,9 @@ class _TxnsViewState extends State<TxnsView> {
         ),
       );
     if (ordered.isEmpty) {
-      widget.onReconciliationExit?.call();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.onReconciliationExit?.call();
+      });
       return;
     }
     final keepId = _reconcileCurrentId;
@@ -285,6 +298,52 @@ class _TxnsViewState extends State<TxnsView> {
     });
   }
 
+  Future<void> _requestExitReconciliation() async {
+    if (!_reconciling) return;
+    final remaining = _reconcileRows.length;
+    if (remaining == 0) {
+      final total = _reconcile?.totalCount ?? 0;
+      _exitReconciliation();
+      if (total > 0 && mounted) _showReconciliationDone(total);
+      return;
+    }
+    final leave = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('还有 $remaining 条未对账'),
+        content: const Text('退出后这些流水仍留在待办里，可以稍后再处理。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('继续处理'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('退出'),
+          ),
+        ],
+      ),
+    );
+    if (leave == true && mounted) _exitReconciliation();
+  }
+
+  void _showReconciliationDone(int total) {
+    if (!mounted) return;
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('对账完成'),
+        content: Text('这批账单的 $total 条待对账已全部处理。'),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('完成'),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _exitReconciliation() {
     setState(() {
       _reconcile = null;
@@ -342,10 +401,12 @@ class _TxnsViewState extends State<TxnsView> {
     final offsetInViewport = targetBox
         .localToGlobal(Offset.zero, ancestor: originBox)
         .dy;
-    // 月份标题是 pinned 的，把日期头留在标题下面。
+    // 月份标题是 pinned 的，把日期头留在标题下面；对账条也会盖住顶部。
+    final banner = _reconciling ? _reconciliationBannerExtent : 0.0;
     return (position.pixels +
             offsetInViewport -
-            txnMonthHeaderExtent(targetContext))
+            txnMonthHeaderExtent(targetContext) -
+            banner)
         .clamp(position.minScrollExtent, position.maxScrollExtent);
   }
 
@@ -727,7 +788,12 @@ class _TxnsViewState extends State<TxnsView> {
       children: [
         Positioned.fill(child: scrollView),
         if (_reconciling) ...[
-          Positioned(top: 8, left: 12, child: _reconciliationExit(context)),
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: _reconciliationHeader(context),
+          ),
           Positioned(
             left: 0,
             right: 0,
@@ -739,25 +805,48 @@ class _TxnsViewState extends State<TxnsView> {
     );
   }
 
-  Widget _reconciliationExit(BuildContext context) {
+  Widget _reconciliationHeader(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final total = _reconcile?.totalCount ?? _reconcileRows.length;
+    final remaining = _reconcileRows.length;
+    final done = total > remaining ? total - remaining : 0;
+    final progress = total > 0 ? done / total : 0.0;
     return Material(
-      elevation: 2,
+      key: const ValueKey('reconcile-progress'),
+      elevation: 3,
       color: colors.surfaceContainerHigh,
-      borderRadius: context.ledgerShapes.chipRadius,
-      child: InkWell(
-        borderRadius: context.ledgerShapes.chipRadius,
-        onTap: _exitReconciliation,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 6, 12, 6),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.close, size: 18, color: colors.onSurfaceVariant),
-              const SizedBox(width: 4),
-              Text('退出对账', style: Theme.of(context).textTheme.labelMedium),
-            ],
-          ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(4, 4, 16, 6),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                IconButton(
+                  key: const ValueKey('reconcile-exit'),
+                  tooltip: '退出对账',
+                  onPressed: _requestExitReconciliation,
+                  icon: const Icon(Icons.close, size: 20),
+                ),
+                Text(
+                  '对账进度',
+                  style: Theme.of(context).textTheme.labelMedium,
+                ),
+                const Spacer(),
+                Text(
+                  '已处理 $done / $total',
+                  style: Theme.of(context).textTheme.labelSmall,
+                ),
+              ],
+            ),
+            ClipRRect(
+              borderRadius: context.ledgerShapes.circular(2),
+              child: LinearProgressIndicator(
+                value: progress,
+                minHeight: 3,
+              ),
+            ),
+          ],
         ),
       ),
     );

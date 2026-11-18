@@ -94,6 +94,7 @@ void main() {
     expect(todo.rows.single.txnId, 'txn:raw:bill:1');
     expect(todo.rows.single.candidateTxnIds, ['txn:raw:page:0']);
     expect(todo.batchId, 'batch:wechat:digest');
+    expect(todo.totalCount, 1);
   });
 
   test('R-02 确认合并后批次待办消失', () {

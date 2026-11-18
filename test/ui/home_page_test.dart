@@ -1342,18 +1342,34 @@ void main() {
     await tester.tap(find.text('微信账单'));
     await tester.pumpAndSettle();
 
-    expect(find.text('退出对账'), findsOneWidget);
+    expect(find.text('对账进度'), findsOneWidget);
+    expect(find.text('已处理 0 / 1'), findsOneWidget);
     expect(find.text('待对账 1 / 1'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('txn-reveal-txn:raw:bill:1')),
       findsOneWidget,
     );
 
+    await tester.tap(find.byKey(const ValueKey('reconcile-exit')));
+    await tester.pumpAndSettle();
+    expect(find.text('还有 1 条未对账'), findsOneWidget);
+    await tester.tap(find.text('继续处理'));
+    await tester.pumpAndSettle();
+    expect(find.text('待对账 1 / 1'), findsOneWidget);
+
     await tester.tap(
       find.byKey(const ValueKey('txn-reveal-txn:raw:bill:1')),
     );
     await tester.pumpAndSettle();
     expect(find.text('疑似同一笔'), findsOneWidget);
+    await tester.tap(find.text('合并为一笔'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('对账完成'), findsOneWidget);
+    expect(find.text('这批账单的 1 条待对账已全部处理。'), findsOneWidget);
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('reconcile-progress')), findsNothing);
   });
 }
 
