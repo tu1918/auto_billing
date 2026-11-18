@@ -13,6 +13,8 @@ import '../theme/ledger_theme.dart';
 import '../widgets/color_field.dart';
 import '../widgets/ledger_backdrop.dart';
 import '../widgets/ledger_glass_card.dart';
+import '../widgets/settings_control_rows.dart';
+import 'component_style_page.dart';
 
 /// 应用内的主题编辑器：所有 token 都可以从界面调整，保存为 id=`custom`
 /// 的主题包，随后交给启动时的主题管线加载与应用。
@@ -389,7 +391,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                       );
                     },
                   ),
-                  _SliderRow(
+                  SliderRow(
                     key: const ValueKey('theme-editor-background-opacity'),
                     label: '图片透明度',
                     value: _draft.background?.imageOpacity ?? 1,
@@ -407,7 +409,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                       );
                     },
                   ),
-                  _SliderRow(
+                  SliderRow(
                     key: const ValueKey(
                       'theme-editor-background-scrim-opacity',
                     ),
@@ -465,7 +467,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                     ),
                   ),
                 ),
-                _SliderRow(
+                SliderRow(
                   label: '纹样透明度',
                   value: _draft.background?.opacity ?? 1,
                   min: 0,
@@ -521,7 +523,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
             subtitle: '每个组件的圆角独立可调，scale 会再乘到所有圆角上。',
             child: Column(
               children: [
-                _SliderRow(
+                SliderRow(
                   label: '按钮',
                   value: _draft.shape.buttonRadius,
                   min: 0,
@@ -533,7 +535,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                     ),
                   ),
                 ),
-                _SliderRow(
+                SliderRow(
                   label: '卡片',
                   value: _draft.shape.cardRadius,
                   min: 0,
@@ -545,7 +547,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                     ),
                   ),
                 ),
-                _SliderRow(
+                SliderRow(
                   label: '对话框',
                   value: _draft.shape.dialogRadius,
                   min: 0,
@@ -557,7 +559,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                     ),
                   ),
                 ),
-                _SliderRow(
+                SliderRow(
                   label: '弹层',
                   value: _draft.shape.sheetRadius,
                   min: 0,
@@ -569,7 +571,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                     ),
                   ),
                 ),
-                _SliderRow(
+                SliderRow(
                   label: '输入框',
                   value: _draft.shape.inputRadius,
                   min: 0,
@@ -581,7 +583,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                     ),
                   ),
                 ),
-                _SliderRow(
+                SliderRow(
                   label: '列表项',
                   value: _draft.shape.tileRadius,
                   min: 0,
@@ -593,7 +595,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                     ),
                   ),
                 ),
-                _SliderRow(
+                SliderRow(
                   label: '标签',
                   value: _draft.shape.chipRadius,
                   min: 0,
@@ -605,7 +607,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                     ),
                   ),
                 ),
-                _SliderRow(
+                SliderRow(
                   label: '导航',
                   value: _draft.shape.navigationRadius,
                   min: 0,
@@ -617,7 +619,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                     ),
                   ),
                 ),
-                _SliderRow(
+                SliderRow(
                   label: '提示条',
                   value: _draft.shape.snackbarRadius,
                   min: 0,
@@ -629,7 +631,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                     ),
                   ),
                 ),
-                _SliderRow(
+                SliderRow(
                   label: '加号',
                   value: _draft.shape.fabRadius,
                   min: 0,
@@ -641,7 +643,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                     ),
                   ),
                 ),
-                _SliderRow(
+                SliderRow(
                   label: '面板',
                   value: _draft.shape.panelRadius,
                   min: 0,
@@ -653,7 +655,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                     ),
                   ),
                 ),
-                _SliderRow(
+                SliderRow(
                   label: '小圆角',
                   value: _draft.shape.smallRadius,
                   min: 0,
@@ -665,7 +667,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                     ),
                   ),
                 ),
-                _SliderRow(
+                SliderRow(
                   label: '全局倍率',
                   value: _draft.shape.scale,
                   min: 0.5,
@@ -684,7 +686,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
             subtitle: 'pagePadding 决定页面留白，cardMaxWidth 直接限制卡片最大宽度。',
             child: Column(
               children: [
-                _SliderRow(
+                SliderRow(
                   label: '页面留白',
                   value: _draft.spacing?.pagePadding ?? 20,
                   min: 8,
@@ -698,7 +700,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                     ),
                   ),
                 ),
-                _SliderRow(
+                SliderRow(
                   label: '分组间距',
                   value: _draft.spacing?.sectionGap ?? 24,
                   min: 8,
@@ -712,7 +714,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                     ),
                   ),
                 ),
-                _SliderRow(
+                SliderRow(
                   label: '卡片内边距',
                   value: _draft.spacing?.cardPadding ?? 16,
                   min: 8,
@@ -726,7 +728,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                     ),
                   ),
                 ),
-                _SliderRow(
+                SliderRow(
                   label: '条目间距',
                   value: _draft.spacing?.itemGap ?? 12,
                   min: 4,
@@ -740,7 +742,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                     ),
                   ),
                 ),
-                _SliderRow(
+                SliderRow(
                   label: '间距倍率',
                   value: _draft.spacing?.scale ?? 1,
                   min: 0.8,
@@ -754,7 +756,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                     ),
                   ),
                 ),
-                _SliderRow(
+                SliderRow(
                   label: '卡片最大宽度',
                   value: _draft.spacing?.cardMaxWidth ?? 0,
                   min: 0,
@@ -821,42 +823,42 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                   },
                 ),
                 const SizedBox(height: 12),
-                _WeightDropdown(
+                WeightDropdown(
                   label: '金额 / 大标题字重',
                   value: _draft.typography?.displayWeight ?? 700,
                   onChanged: (value) => _updateTypography(
                     (typography) => typography.copyWith(displayWeight: value),
                   ),
                 ),
-                _WeightDropdown(
+                WeightDropdown(
                   label: '页面标题字重',
                   value: _draft.typography?.headlineWeight ?? 700,
                   onChanged: (value) => _updateTypography(
                     (typography) => typography.copyWith(headlineWeight: value),
                   ),
                 ),
-                _WeightDropdown(
+                WeightDropdown(
                   label: '卡片标题字重',
                   value: _draft.typography?.titleWeight ?? 700,
                   onChanged: (value) => _updateTypography(
                     (typography) => typography.copyWith(titleWeight: value),
                   ),
                 ),
-                _WeightDropdown(
+                WeightDropdown(
                   label: '正文字重',
                   value: _draft.typography?.bodyWeight ?? 400,
                   onChanged: (value) => _updateTypography(
                     (typography) => typography.copyWith(bodyWeight: value),
                   ),
                 ),
-                _WeightDropdown(
+                WeightDropdown(
                   label: '标签字重',
                   value: _draft.typography?.labelWeight ?? 600,
                   onChanged: (value) => _updateTypography(
                     (typography) => typography.copyWith(labelWeight: value),
                   ),
                 ),
-                _SliderRow(
+                SliderRow(
                   label: '金额字号',
                   value: _draft.typography?.displaySize ?? 34,
                   min: 8,
@@ -866,7 +868,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                     (typography) => typography.copyWith(displaySize: value),
                   ),
                 ),
-                _SliderRow(
+                SliderRow(
                   label: '标题字号',
                   value: _draft.typography?.titleSize ?? 21,
                   min: 8,
@@ -876,7 +878,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                     (typography) => typography.copyWith(titleSize: value),
                   ),
                 ),
-                _SliderRow(
+                SliderRow(
                   label: '次级标题',
                   value: _draft.typography?.subtitleSize ?? 16,
                   min: 8,
@@ -886,7 +888,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                     (typography) => typography.copyWith(subtitleSize: value),
                   ),
                 ),
-                _SliderRow(
+                SliderRow(
                   label: '正文字号',
                   value: _draft.typography?.bodySize ?? 14,
                   min: 8,
@@ -896,7 +898,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                     (typography) => typography.copyWith(bodySize: value),
                   ),
                 ),
-                _SliderRow(
+                SliderRow(
                   label: '说明字号',
                   value: _draft.typography?.captionSize ?? 12,
                   min: 8,
@@ -906,7 +908,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                     (typography) => typography.copyWith(captionSize: value),
                   ),
                 ),
-                _SliderRow(
+                SliderRow(
                   label: '标签字号',
                   value: _draft.typography?.labelSize ?? 14,
                   min: 8,
@@ -916,7 +918,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                     (typography) => typography.copyWith(labelSize: value),
                   ),
                 ),
-                _SliderRow(
+                SliderRow(
                   label: '全局字号倍率',
                   value: _draft.textScale,
                   min: 0.85,
@@ -930,8 +932,8 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
             ),
           ),
           _SectionCard(
-            title: '组件',
-            subtitle: '顶栏、按钮尺寸与开关控件风格。',
+            title: '布局与控件',
+            subtitle: '页面骨架、转场、开关控件与顶栏标题居中。',
             child: Column(
               children: [
                 SwitchListTile(
@@ -943,7 +945,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                         components.copyWith(appBarCenterTitle: value),
                   ),
                 ),
-                _SliderRow(
+                SliderRow(
                   label: '按钮最小高度',
                   value: _draft.components?.buttonMinHeight ?? 48,
                   min: 32,
@@ -953,7 +955,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                     (components) => components.copyWith(buttonMinHeight: value),
                   ),
                 ),
-                _SliderRow(
+                SliderRow(
                   label: '按钮横向内边距',
                   value: _draft.components?.buttonPaddingX ?? 20,
                   min: 8,
@@ -963,7 +965,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                     (components) => components.copyWith(buttonPaddingX: value),
                   ),
                 ),
-                _SliderRow(
+                SliderRow(
                   label: '按钮纵向内边距',
                   value: _draft.components?.buttonPaddingY ?? 13,
                   min: 6,
@@ -973,7 +975,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                     (components) => components.copyWith(buttonPaddingY: value),
                   ),
                 ),
-                _DropdownRow<ThemePageTransitions>(
+                DropdownRow<ThemePageTransitions>(
                   label: '页面转场',
                   value:
                       _draft.components?.pageTransitions ??
@@ -986,7 +988,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                     (components) => components.copyWith(pageTransitions: value),
                   ),
                 ),
-                _DropdownRow<ThemeControlStyle>(
+                DropdownRow<ThemeControlStyle>(
                   label: '开关风格',
                   value:
                       _draft.components?.controlStyle ??
@@ -999,7 +1001,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                     (components) => components.copyWith(controlStyle: value),
                   ),
                 ),
-                _DropdownRow<ThemeShell>(
+                DropdownRow<ThemeShell>(
                   label: '页面骨架',
                   value: _draft.components?.shell ?? ThemeShell.ledger,
                   items: const {
@@ -1015,11 +1017,34 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
             ),
           ),
           _SectionCard(
+            title: '组件样式',
+            subtitle: '每个组件单独覆盖；跟随上方亮/暗预览写入对应一套。',
+            child: Column(
+              children: [
+                for (final kind in ThemeComponentKind.values)
+                  ListTile(
+                    key: ValueKey('theme-editor-component-${kind.name}'),
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      componentKindLabels[kind] ?? kind.name,
+                      style: theme.settingsItemTitle,
+                    ),
+                    subtitle: Text(
+                      _componentSummary(kind),
+                      style: theme.settingsCaption,
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => _openComponent(kind),
+                  ),
+              ],
+            ),
+          ),
+          _SectionCard(
             title: '表面效果',
             subtitle: '透明度、毛玻璃与阴影。',
             child: Column(
               children: [
-                _SliderRow(
+                SliderRow(
                   label: '表面透明度',
                   value: _draft.effects?.surfaceOpacity ?? 1,
                   min: 0.2,
@@ -1030,7 +1055,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                     (effects) => effects.copyWith(surfaceOpacity: value),
                   ),
                 ),
-                _SliderRow(
+                SliderRow(
                   label: '毛玻璃模糊',
                   value: _draft.effects?.blurSigma ?? 0,
                   min: 0,
@@ -1040,7 +1065,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                     (effects) => effects.copyWith(blurSigma: value),
                   ),
                 ),
-                _SliderRow(
+                SliderRow(
                   label: '阴影强度',
                   value: _draft.effects?.shadowOpacity ?? 0,
                   min: 0,
@@ -1051,7 +1076,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                     (effects) => effects.copyWith(shadowOpacity: value),
                   ),
                 ),
-                _SliderRow(
+                SliderRow(
                   label: '阴影模糊',
                   value: _draft.effects?.shadowBlur ?? 0,
                   min: 0,
@@ -1061,7 +1086,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                     (effects) => effects.copyWith(shadowBlur: value),
                   ),
                 ),
-                _SliderRow(
+                SliderRow(
                   label: '阴影纵向偏移',
                   value: _draft.effects?.shadowOffsetY ?? 0,
                   min: -20,
@@ -1091,7 +1116,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                   },
                 ),
                 if (_draft.effects?.navigationSurfaceOpacity != null) ...[
-                  _SliderRow(
+                  SliderRow(
                     label: '导航透明度',
                     value: _draft.effects!.navigationSurfaceOpacity ?? 1,
                     min: 0.2,
@@ -1103,7 +1128,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                           effects.copyWith(navigationSurfaceOpacity: value),
                     ),
                   ),
-                  _SliderRow(
+                  SliderRow(
                     label: '导航模糊',
                     value: _draft.effects!.navigationBlurSigma ?? 0,
                     min: 0,
@@ -1194,6 +1219,37 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
   void _updateEffects(ThemeEffects Function(ThemeEffects effects) change) {
     final effects = _draft.effects ?? const ThemeEffects();
     _update(_draft.copyWith(effects: change(effects)));
+  }
+
+  String _componentSummary(ThemeComponentKind kind) {
+    final dark = _previewBrightness == Brightness.dark;
+    final styles = dark
+        ? _draft.darkComponentStyles
+        : _draft.lightComponentStyles;
+    final count = styles[kind]?.overrideCount ?? 0;
+    final brightness = dark ? '暗色' : '亮色';
+    return count == 0 ? '$brightness · 跟随主题' : '$brightness · 已自定义 $count 项';
+  }
+
+  Future<void> _openComponent(ThemeComponentKind kind) async {
+    final dark = _previewBrightness == Brightness.dark;
+    final styles = dark
+        ? _draft.darkComponentStyles
+        : _draft.lightComponentStyles;
+    final result = await Navigator.of(context).push<ThemeComponentStyle?>(
+      MaterialPageRoute(
+        builder: (_) => ComponentStylePage(
+          kind: kind,
+          style: styles[kind] ?? const ThemeComponentStyle(),
+          tokens: _draft,
+          dark: dark,
+        ),
+      ),
+    );
+    if (!mounted || result == null) return;
+    setState(() {
+      _draft = _draft.replaceComponentStyle(kind, result, dark: dark);
+    });
   }
 
   Widget _brandColor(String label, String key) {
@@ -1540,122 +1596,6 @@ final class _SectionCard extends StatelessWidget {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-final class _SliderRow extends StatelessWidget {
-  const _SliderRow({
-    super.key,
-    required this.label,
-    required this.value,
-    required this.min,
-    required this.max,
-    required this.divisions,
-    required this.onChanged,
-    this.format,
-  });
-
-  final String label;
-  final double value;
-  final double min;
-  final double max;
-  final int divisions;
-  final ValueChanged<double> onChanged;
-  final String Function(double value)? format;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Row(
-      children: [
-        SizedBox(width: 112, child: Text(label, style: theme.settingsCaption)),
-        Expanded(
-          child: Slider(
-            value: value.clamp(min, max),
-            min: min,
-            max: max,
-            divisions: divisions,
-            onChanged: onChanged,
-          ),
-        ),
-        SizedBox(
-          width: 56,
-          child: Text(
-            format?.call(value) ?? value.toStringAsFixed(0),
-            style: theme.settingsCaption,
-            textAlign: TextAlign.end,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-final class _WeightDropdown extends StatelessWidget {
-  const _WeightDropdown({
-    required this.label,
-    required this.value,
-    required this.onChanged,
-  });
-
-  final String label;
-  final int value;
-  final ValueChanged<int> onChanged;
-
-  @override
-  Widget build(BuildContext context) => _DropdownRow<int>(
-    label: label,
-    value: value,
-    items: const {
-      100: '100',
-      200: '200',
-      300: '300',
-      400: '400',
-      500: '500',
-      600: '600',
-      700: '700',
-      800: '800',
-      900: '900',
-    },
-    onChanged: onChanged,
-  );
-}
-
-final class _DropdownRow<T> extends StatelessWidget {
-  const _DropdownRow({
-    required this.label,
-    required this.value,
-    required this.items,
-    required this.onChanged,
-  });
-
-  final String label;
-  final T value;
-  final Map<T, String> items;
-  final ValueChanged<T> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(label, style: Theme.of(context).settingsCaption),
-          ),
-          DropdownButton<T>(
-            value: value,
-            items: [
-              for (final entry in items.entries)
-                DropdownMenuItem(value: entry.key, child: Text(entry.value)),
-            ],
-            onChanged: (next) {
-              if (next != null) onChanged(next);
-            },
-          ),
-        ],
       ),
     );
   }

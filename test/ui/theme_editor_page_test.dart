@@ -160,4 +160,48 @@ void main() {
     );
     expect(find.text('间距与卡片宽度'), findsOneWidget);
   });
+
+  testWidgets('组件样式入口保存到主题包的对应亮度', (tester) async {
+    tester.view.physicalSize = const Size(800, 9000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final repository = _FakeRepository();
+    final service = ThemeExtensionService(store: repository);
+    await service.load();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildLedgerTheme(),
+        home: ThemePackPage(
+          service: service,
+          device: FakeDeviceBridge(),
+          onSelected: (_) async => true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('theme-pack-custom')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('theme-editor-component-card')));
+    await tester.pumpAndSettle();
+
+    await tester.drag(
+      find.byKey(const ValueKey('component-style-card-opacity')),
+      const Offset(-60, 0),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('component-style-done')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('theme-editor-save')));
+    await tester.pumpAndSettle();
+
+    final tokens = parseThemeTokens(repository.importedText!);
+    expect(
+      tokens.lightComponentStyles[ThemeComponentKind.card]!.opacity,
+      isNotNull,
+    );
+    expect(tokens.darkComponentStyles[ThemeComponentKind.card], isNull);
+  });
 }
