@@ -351,6 +351,7 @@ final class ImportFromMailboxUseCase {
     final updated = await _saveState(
       bill.copyWith(
         state: BillInboxState.parsed,
+        parsedAt: session.now,
         newTxns: newTxns,
         merged: merged,
         message: issues == 0 ? null : '$issues 行未导入',

@@ -1,5 +1,5 @@
 /// 隐私政策版本。政策文本或处理规则变化时递增，用户需要重新阅读并同意。
-const String privacyPolicyVersion = '2026-11-17';
+const String privacyPolicyVersion = '2026-11-18';
 
 /// 已经取得的一次隐私同意。
 ///

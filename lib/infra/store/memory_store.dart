@@ -29,4 +29,12 @@ final class MemoryStore implements LedgerStore {
       ),
     );
   }
+
+  @override
+  Future<void> rewrite(List<Op> ops) async {
+    _ops
+      ..clear()
+      ..addAll(ops);
+    _version = ops.length;
+  }
 }

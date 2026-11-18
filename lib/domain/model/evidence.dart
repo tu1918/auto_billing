@@ -43,6 +43,25 @@ final class Evidence {
           batches: batches,
           seen: nextSeen,
         );
+      case RawPurged(:final rawId, :final payloadHash):
+        final raw = raws[rawId];
+        return Evidence(
+          raws: raw == null || raw.purged
+              ? raws
+              : {
+                  ...raws,
+                  rawId: raw.copyWith(
+                    payload: '',
+                    meta: const {},
+                    purged: true,
+                    payloadHash: payloadHash,
+                  ),
+                },
+          parsedByRaw: parsedByRaw,
+          decisions: decisions,
+          batches: batches,
+          seen: nextSeen,
+        );
       case Parsed():
         final existing = parsedByRaw[op.rawId];
         if (existing != null && existing.parserVersion >= op.parserVersion) {

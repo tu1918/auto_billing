@@ -39,4 +39,8 @@ abstract interface class LedgerStore {
   Future<List<Op>> readAll();
 
   Future<AppendResult> append(List<Op> ops, {required int base});
+
+  /// 用一份脱敏后的 op 列表原子替换整个日志。op 数量必须保持不变，
+  /// 否则版本号会跳变；调用方负责与 append 串行。
+  Future<void> rewrite(List<Op> ops);
 }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/application/usecases/ui_prefs.dart';
+import 'package:flowledger/domain/model/privacy.dart';
 import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 import 'package:flowledger/ports/local_data.dart';
 import 'package:flowledger/ports/ui_prefs.dart';
@@ -75,7 +76,10 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.ensureVisible(find.text('隐私政策'));
-    expect(find.textContaining('已同意 · 政策版本 2026-11-17'), findsOneWidget);
+    expect(
+      find.textContaining('已同意 · 政策版本 $privacyPolicyVersion'),
+      findsOneWidget,
+    );
     expect(find.text('同意状态'), findsNothing);
 
     final theme = Theme.of(tester.element(find.byType(SettingsPage)));

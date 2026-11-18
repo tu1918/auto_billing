@@ -19,6 +19,9 @@ final class InboxBill {
     this.newTxns = 0,
     this.merged = 0,
     this.message,
+    this.parsedAt,
+    this.contentHash,
+    this.attachmentPurged = false,
   });
 
   final String id;
@@ -34,6 +37,15 @@ final class InboxBill {
   final int merged;
   final String? message;
 
+  /// 解析成功的时刻。账单附件从这一刻起保留 7 天。
+  final DateTime? parsedAt;
+
+  /// 附件内容的 SHA-256；附件到期清理后仍保留，用来证明导入的是哪一份。
+  final String? contentHash;
+
+  /// 原始附件已按保留期清理，只剩元数据与解析结果。
+  final bool attachmentPurged;
+
   String get sourceLabel => billSourceLabel(source);
 
   bool get isPending => state == BillInboxState.pending;
@@ -46,6 +58,9 @@ final class InboxBill {
     int? merged,
     String? message,
     bool clearMessage = false,
+    DateTime? parsedAt,
+    String? contentHash,
+    bool? attachmentPurged,
   }) => InboxBill(
     id: id,
     messageId: messageId,
@@ -59,6 +74,9 @@ final class InboxBill {
     newTxns: newTxns ?? this.newTxns,
     merged: merged ?? this.merged,
     message: clearMessage ? null : (message ?? this.message),
+    parsedAt: parsedAt ?? this.parsedAt,
+    contentHash: contentHash ?? this.contentHash,
+    attachmentPurged: attachmentPurged ?? this.attachmentPurged,
   );
 
   Map<String, Object?> toJson() => {
@@ -74,6 +92,9 @@ final class InboxBill {
     'newTxns': newTxns,
     'merged': merged,
     'message': message,
+    if (parsedAt != null) 'parsedAt': parsedAt!.toIso8601String(),
+    if (contentHash != null) 'contentHash': contentHash,
+    if (attachmentPurged) 'attachmentPurged': true,
   };
 
   static InboxBill? tryFromJson(Map<String, Object?> json) {
@@ -93,6 +114,11 @@ final class InboxBill {
         newTxns: json['newTxns'] as int? ?? 0,
         merged: json['merged'] as int? ?? 0,
         message: json['message'] as String?,
+        parsedAt: json['parsedAt'] == null
+            ? null
+            : DateTime.parse(json['parsedAt']! as String),
+        contentHash: json['contentHash'] as String?,
+        attachmentPurged: json['attachmentPurged'] as bool? ?? false,
       );
     } catch (_) {
       return null;
@@ -118,4 +144,8 @@ abstract interface class BillInbox {
   });
 
   Future<void> update(InboxBill bill);
+
+  /// 删除解析成功且早于 [before] 的原始附件，保留索引与解析结果。
+  /// 返回这次清掉的文件数。
+  Future<int> purgeParsedAttachments({required DateTime before});
 }

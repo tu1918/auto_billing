@@ -8,6 +8,7 @@ const int opFormatVersion = 1;
 
 enum OpKind {
   rawCaptured,
+  rawPurged,
   parsed,
   fieldLocked,
   transferConfirmed,
@@ -76,6 +77,7 @@ sealed class Op {
     if (kind == null) throw const FormatException('未知的 op 类型');
     return switch (kind) {
       OpKind.rawCaptured => RawCaptured.fromJson(json),
+      OpKind.rawPurged => RawPurged.fromJson(json),
       OpKind.parsed => Parsed.fromJson(json),
       OpKind.fieldLocked => FieldLocked.fromJson(json),
       OpKind.transferConfirmed => TransferConfirmed.fromJson(json),
@@ -128,14 +130,23 @@ final class RawCaptured extends Op {
     required this.payload,
     required this.occurredAt,
     required this.meta,
+    this.purged = false,
+    this.payloadHash,
   });
 
   final CaptureKind source;
 
-  /// 原样文本，解析器升级后重放用。
+  /// 原样文本，解析器升级后重放用。保留期到后由 [RawPurged] 清空。
   final String payload;
   final DateTime? occurredAt;
   final Map<String, String> meta;
+
+  /// 原文已经按保留期清理，[payload] 与 [meta] 为空。
+  /// 只用于折叠后的内存对象；落盘时改写 `RawCaptured` 行即可。
+  final bool purged;
+
+  /// 清理前原文的 SHA-256；未清理时为空。
+  final String? payloadHash;
 
   @override
   OpKind get kind => OpKind.rawCaptured;
@@ -146,7 +157,26 @@ final class RawCaptured extends Op {
     'payload': payload,
     'occurredAt': occurredAt?.toIso8601String(),
     'meta': meta,
+    if (purged) 'purged': true,
+    if (payloadHash != null) 'payloadHash': payloadHash,
   };
+
+  RawCaptured copyWith({
+    String? payload,
+    Map<String, String>? meta,
+    bool? purged,
+    String? payloadHash,
+  }) => RawCaptured(
+    id: id,
+    deviceId: deviceId,
+    recordedAt: recordedAt,
+    source: source,
+    payload: payload ?? this.payload,
+    occurredAt: occurredAt,
+    meta: meta ?? this.meta,
+    purged: purged ?? this.purged,
+    payloadHash: payloadHash ?? this.payloadHash,
+  );
 
   factory RawCaptured.fromJson(Map<String, Object?> json) => RawCaptured(
     id: json['id']! as String,
@@ -158,6 +188,40 @@ final class RawCaptured extends Op {
     meta: (json['meta'] as Map<Object?, Object?>? ?? const {}).map(
       (k, v) => MapEntry(k! as String, v! as String),
     ),
+    purged: json['purged'] as bool? ?? false,
+    payloadHash: json['payloadHash'] as String?,
+  );
+}
+
+/// 采集原文已到保留期：折叠后清空原文与元数据，只留哈希与解析结果。
+/// 落盘时配合一次 op_log 重写，把原始 `RawCaptured` 行替换成脱敏版本。
+final class RawPurged extends Op {
+  const RawPurged({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.rawId,
+    required this.payloadHash,
+  });
+
+  final String rawId;
+  final String payloadHash;
+
+  @override
+  OpKind get kind => OpKind.rawPurged;
+
+  @override
+  Map<String, Object?> fields() => {
+    'rawId': rawId,
+    'payloadHash': payloadHash,
+  };
+
+  factory RawPurged.fromJson(Map<String, Object?> json) => RawPurged(
+    id: json['id']! as String,
+    deviceId: json['deviceId']! as String,
+    recordedAt: _time(json, 'recordedAt'),
+    rawId: json['rawId']! as String,
+    payloadHash: json['payloadHash']! as String,
   );
 }
 

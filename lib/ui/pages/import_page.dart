@@ -961,7 +961,8 @@ class _InboxTile extends StatelessWidget {
     final detail = switch (bill.state) {
       BillInboxState.parsed =>
         '已解析 · 新增 ${bill.newTxns} 笔 · 合并 ${bill.merged} 笔'
-            '${bill.message == null ? '' : ' · ${bill.message}'}',
+            '${bill.attachmentPurged ? ' · 原始附件已按保留期清理' : ''}'
+            '${bill.message == null || bill.message == '原始附件已按保留期清理' ? '' : ' · ${bill.message}'}',
       BillInboxState.failed => bill.message ?? '解析失败',
       BillInboxState.pending => bill.message ?? '待解析',
     };

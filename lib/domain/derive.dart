@@ -1754,12 +1754,12 @@ LedgerView derive(
           txnId: null,
           message: '账户「${account.displayName}」未注册',
         ),
-    for (final rawId in evidence.raws.keys)
-      if (!evidence.parsedByRaw.containsKey(rawId))
+    for (final raw in evidence.raws.values)
+      if (!raw.purged && !evidence.parsedByRaw.containsKey(raw.id))
         PendingItem(
           kind: PendingKind.unparsedRaw,
           txnId: null,
-          message: '原始记录 $rawId 尚未解析',
+          message: '原始记录 ${raw.id} 尚未解析',
         ),
     for (final parsed in evidence.parsedByRaw.values)
       for (final issue in parsed.issues)

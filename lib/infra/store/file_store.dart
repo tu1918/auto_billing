@@ -125,4 +125,29 @@ final class FileStore implements LedgerStore {
       AppendOutcome(version: _version, opIds: ops.map((op) => op.id).toList()),
     );
   }
+
+  @override
+  Future<void> rewrite(List<Op> ops) async {
+    await _ensureLoaded();
+    final payload = ops.isEmpty
+        ? ''
+        : '${jsonEncode({
+            'format': opLogFormatVersion,
+            'base': 0,
+            'ops': [for (final op in ops) op.toJson()],
+          })}\n';
+    await _file.parent.create(recursive: true);
+    final tmp = File('${_file.path}.rewrite');
+    await tmp.writeAsString(payload, flush: true);
+    try {
+      await tmp.rename(_file.path);
+    } on FileSystemException {
+      if (await _file.exists()) await _file.delete();
+      await tmp.rename(_file.path);
+    }
+    _ops
+      ..clear()
+      ..addAll(ops);
+    _version = ops.length;
+  }
 }

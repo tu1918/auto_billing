@@ -21,6 +21,7 @@ import '../application/usecases/import_from_mailbox.dart';
 import '../application/usecases/link_paths.dart';
 import '../application/usecases/page_extensions.dart';
 import '../application/usecases/replay_parses.dart';
+import '../application/usecases/retention.dart';
 import '../application/usecases/mail_settings.dart';
 import '../application/usecases/merge_accounts.dart';
 import '../application/usecases/merge_txns.dart';
@@ -235,12 +236,13 @@ Future<BootData> bootstrap() async {
     final opCount = await store.version();
     diagnostics.log(LogLevel.info, 'ledger_loaded', {'ops': opCount});
     final mailSettings = MailSettingsUseCase(store: secure);
+    final billInbox = FileBillInbox(
+      directory: Directory('${support.path}${Platform.pathSeparator}bills'),
+    );
     final mailImport = ImportFromMailboxUseCase(
       mailbox: const ImapMailboxSource(),
       unpacker: const ZipBillUnpacker(),
-      inbox: FileBillInbox(
-        directory: Directory('${support.path}${Platform.pathSeparator}bills'),
-      ),
+      inbox: billInbox,
       session: session,
       decode: decodeCsvBytes,
       passwords: billPasswords,
@@ -282,6 +284,25 @@ Future<BootData> bootstrap() async {
         'mail.bill_archive_password_recovery_failed',
         {'error': '$error'},
       );
+    }
+    // 保留期清理：原文 30 天、账单附件解析后 7 天。放在重放与归档恢复之后，
+    // 这样解析器升级仍有机会在清理前用上原文。
+    try {
+      final report = await RetentionUseCase(
+        session: session,
+        inbox: billInbox,
+      )();
+      if (!report.isEmpty) {
+        diagnostics.log(LogLevel.info, 'retention.purged', {
+          'rawCaptures': report.rawCapturesPurged,
+          'billAttachments': report.billAttachmentsPurged,
+        });
+      }
+    } catch (error, stack) {
+      diagnostics.log(LogLevel.warning, 'retention.failed', {
+        'error': '$error',
+        'stack': '$stack',
+      });
     }
     final iosCaptureRoot = Directory(
       '${support.path}${Platform.pathSeparator}capture',

@@ -99,6 +99,7 @@ final class FileBillInbox implements BillInbox {
       fileName: attachment.fileName,
       source: source,
       sizeBytes: attachment.bytes.length,
+      contentHash: sha256.convert(attachment.bytes).toString(),
     );
     await _fileOf(id).writeAsBytes(attachment.bytes, flush: true);
     _bills[id] = bill;
@@ -111,6 +112,26 @@ final class FileBillInbox implements BillInbox {
     await _ensureLoaded();
     _bills[bill.id] = bill;
     await _writeIndex();
+  }
+
+  @override
+  Future<int> purgeParsedAttachments({required DateTime before}) async {
+    await _ensureLoaded();
+    var purged = 0;
+    for (final bill in _bills.values.toList()) {
+      if (!bill.isParsed || bill.attachmentPurged) continue;
+      final parsedAt = bill.parsedAt ?? bill.fetchedAt;
+      if (!parsedAt.isBefore(before)) continue;
+      final file = _fileOf(bill.id);
+      if (await file.exists()) await file.delete();
+      _bills[bill.id] = bill.copyWith(
+        attachmentPurged: true,
+        message: '原始附件已按保留期清理',
+      );
+      purged++;
+    }
+    if (purged > 0) await _writeIndex();
+    return purged;
   }
 
   Future<void> _writeIndex() async {

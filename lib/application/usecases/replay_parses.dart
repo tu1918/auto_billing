@@ -28,6 +28,8 @@ final class ReplayParsedUseCase {
     final touched = _touchedTxnIds(session.evidence.decisions);
     final stale = <({RawCaptured raw, ReplaySpec spec, CsvParseResult? parsed})>[];
     for (final raw in session.evidence.raws.values) {
+      // 到期清理后原文已不在本机，重放只会把解析结果覆盖成空。
+      if (raw.purged) continue;
       final spec = parsers[sourceOf(raw.source)];
       if (spec == null) continue;
       final parsed = session.evidence.parsedByRaw[raw.id];

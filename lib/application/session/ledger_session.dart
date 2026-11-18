@@ -97,6 +97,27 @@ final class LedgerSession {
     }
   }
 
+  /// 在写入锁内把整份日志交给 [transform] 重写，并重跑派生。
+  /// 只用于保留期清理这类原地脱敏；op 数量必须保持不变。
+  Future<void> rewriteStore(List<Op> Function(List<Op> ops) transform) async {
+    final previous = _tail;
+    final gate = Completer<void>();
+    _tail = gate.future;
+    await previous;
+    try {
+      final before = await _store.readAll();
+      final after = transform(before);
+      if (after.length != before.length) {
+        throw StateError('重写后的 op 数量必须与原日志一致');
+      }
+      await _store.rewrite(after);
+      _evidence = fold(after);
+      _view = derive(_evidence, _config);
+    } finally {
+      gate.complete();
+    }
+  }
+
   Future<T> run<T>(Future<T> Function(LedgerTx tx) body) async {
     final previous = _tail;
     final gate = Completer<void>();

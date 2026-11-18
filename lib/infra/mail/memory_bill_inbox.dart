@@ -1,3 +1,5 @@
+import 'package:crypto/crypto.dart';
+
 import '../../domain/parser/registry.dart';
 import '../../ports/bill_inbox.dart';
 import '../../ports/mailbox.dart';
@@ -48,6 +50,7 @@ final class MemoryBillInbox implements BillInbox {
       fileName: attachment.fileName,
       source: source,
       sizeBytes: attachment.bytes.length,
+      contentHash: sha256.convert(attachment.bytes).toString(),
     );
     _bytes[id] = attachment.bytes;
     _bills[id] = bill;
@@ -57,5 +60,22 @@ final class MemoryBillInbox implements BillInbox {
   @override
   Future<void> update(InboxBill bill) async {
     _bills[bill.id] = bill;
+  }
+
+  @override
+  Future<int> purgeParsedAttachments({required DateTime before}) async {
+    var purged = 0;
+    for (final bill in _bills.values.toList()) {
+      if (!bill.isParsed || bill.attachmentPurged) continue;
+      final parsedAt = bill.parsedAt ?? bill.fetchedAt;
+      if (!parsedAt.isBefore(before)) continue;
+      _bytes.remove(bill.id);
+      _bills[bill.id] = bill.copyWith(
+        attachmentPurged: true,
+        message: '原始附件已按保留期清理',
+      );
+      purged++;
+    }
+    return purged;
   }
 }

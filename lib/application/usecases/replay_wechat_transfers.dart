@@ -27,6 +27,7 @@ final class ReplayWechatTransfersUseCase {
     }
 
     final raws = session.evidence.raws.values.where((raw) {
+      if (raw.purged) return false;
       if (raw.source != CaptureKind.wechatPage) return false;
       if (raw.meta['package'] != 'com.tencent.mm') return false;
       if (!(raw.meta['activity'] ?? '').contains('.remittance.')) return false;
