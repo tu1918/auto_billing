@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/domain/theme/theme_tokens.dart';
 import 'package:flowledger/infra/theme/theme_extension_store.dart';
+import 'package:flowledger/ui/theme/ledger_theme.dart';
 
 final class _MemoryBundle extends CachingAssetBundle {
   _MemoryBundle(this.assets);
@@ -51,6 +52,15 @@ String validTheme(String id, String name) =>
       'version': 1,
       'light': {'seed': '#123E35'},
     });
+
+double _contrast(Color foreground, Color background) {
+  final lighter = foreground.computeLuminance() > background.computeLuminance()
+      ? foreground
+      : background;
+  final darker = identical(lighter, foreground) ? background : foreground;
+  return (lighter.computeLuminance() + 0.05) /
+      (darker.computeLuminance() + 0.05);
+}
 
 void main() {
   late Directory temp;
@@ -128,6 +138,35 @@ void main() {
     }
     expect(shells, containsAll(ThemeShell.values));
     expect(scales.length, greaterThan(1));
+  });
+
+  test('内置三套主题都提供明暗两套调色板', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    for (final asset in builtinThemeAssets) {
+      final tokens = parseThemeTokens(await rootBundle.loadString(asset));
+      expect(tokens.light, isNotNull, reason: '$asset light');
+      expect(tokens.dark, isNotNull, reason: '$asset dark');
+    }
+  });
+
+  test('内置主题的正文与次要文字在明暗两套下都达到 4.5:1', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    for (final asset in builtinThemeAssets) {
+      final tokens = parseThemeTokens(await rootBundle.loadString(asset));
+      for (final brightness in Brightness.values) {
+        final colors = buildLedgerTheme(brightness, tokens).colorScheme;
+        expect(
+          _contrast(colors.onSurface, colors.surface),
+          greaterThanOrEqualTo(4.5),
+          reason: '$asset $brightness onSurface',
+        );
+        expect(
+          _contrast(colors.onSurfaceVariant, colors.surfaceContainerLowest),
+          greaterThanOrEqualTo(4.5),
+          reason: '$asset $brightness onSurfaceVariant',
+        );
+      }
+    }
   });
 
   test('zip 主题包把字体落盘，导出时重新打包，删除时一起清掉', () async {
