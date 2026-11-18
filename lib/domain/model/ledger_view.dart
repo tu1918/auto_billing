@@ -123,6 +123,7 @@ final class Txn {
     this.advanceKind,
     this.advanceState,
     this.personalExpenseCents = 0,
+    this.advanceSettledCents = 0,
     this.affectsBalance = true,
   });
 
@@ -202,16 +203,28 @@ final class Txn {
   /// 未收回的部分，仍按原支出月份计入消费。
   final int personalExpenseCents;
 
+  /// 收回流水里用于结清垫付的部分。收回金额大于未结金额时，多出来的
+  /// 溢余按收入计入经济实质口径。
+  final int advanceSettledCents;
+
   /// 关闭的流水不影响余额；垫付原始支出本身仍照常动余额。
   final bool affectsBalance;
 
   bool get countsAsIncome =>
       isEffective &&
-      advanceRole != AdvanceRole.settlement &&
       // 借入的本金不是收入；还钱时也不构成支出。
       !(advanceRole == AdvanceRole.origin &&
           advanceKind == AdvanceKind.debt) &&
+      countedIncomeCents > 0 &&
       (flow == FlowKind.income || flow == FlowKind.yieldIncome);
+
+  /// 这笔流水里算作收入的金额。收回垫付只把溢余算收入，结清部分是
+  /// 自己的钱回到账户，不构成收入。
+  int get countedIncomeCents {
+    if (advanceRole != AdvanceRole.settlement) return amountCents;
+    final left = amountCents - advanceSettledCents;
+    return left < 0 ? 0 : left;
+  }
 
   /// 这笔流水里算作个人消费的金额。普通流水就是整笔金额。
   int get countedExpenseCents =>
@@ -234,8 +247,13 @@ final class Txn {
       isEffective && affectsBalance && flow == FlowKind.expense,
   };
 
-  int countedIncomeCentsUnder(StatsBasis basis) =>
-      countsAsIncomeUnder(basis) ? amountCents : 0;
+  int countedIncomeCentsUnder(StatsBasis basis) => switch (basis) {
+    // 经济实质：收回垫付只算溢余。
+    StatsBasis.economic => countsAsIncome ? countedIncomeCents : 0,
+    // 现金流：收到多少算多少，垫付收回也是实际进账。
+    StatsBasis.cashFlow =>
+      countsAsIncomeUnder(basis) ? amountCents : 0,
+  };
 
   int countedExpenseCentsUnder(StatsBasis basis) => switch (basis) {
     StatsBasis.economic => countsAsExpense ? countedExpenseCents : 0,
@@ -301,6 +319,7 @@ final class Txn {
     AdvanceKind? advanceKind,
     AdvanceState? advanceState,
     int? personalExpenseCents,
+    int? advanceSettledCents,
     bool? affectsBalance,
   }) => Txn(
     id: id,
@@ -335,6 +354,7 @@ final class Txn {
     advanceKind: advanceKind ?? this.advanceKind,
     advanceState: advanceState ?? this.advanceState,
     personalExpenseCents: personalExpenseCents ?? this.personalExpenseCents,
+    advanceSettledCents: advanceSettledCents ?? this.advanceSettledCents,
     affectsBalance: affectsBalance ?? this.affectsBalance,
   );
 }

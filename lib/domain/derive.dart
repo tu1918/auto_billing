@@ -1548,6 +1548,7 @@ LedgerView derive(
             advanceRole: AdvanceRole.settlement,
             advanceKind: borrow.advanceKind,
             advanceState: borrow.state,
+            advanceSettledCents: event.amountCents,
           );
         } else {
           advanceIssues.add(
@@ -1585,6 +1586,7 @@ LedgerView derive(
           advanceRole: AdvanceRole.settlement,
           advanceKind: borrow.advanceKind,
           advanceState: borrow.state,
+          advanceSettledCents: event.amountCents,
         ),
       );
     }

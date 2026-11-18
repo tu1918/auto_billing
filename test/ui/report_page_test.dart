@@ -5,6 +5,7 @@ import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/edit_txn.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/domain/model/draft.dart';
+import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/ui/pages/report_page.dart';
@@ -56,6 +57,54 @@ Future<LedgerSession> sessionWith(List<Op> ops) async {
   await session.load();
   return session;
 }
+
+List<Op> advanceOps() => [
+  Parsed(
+    id: 'pa',
+    deviceId: 'dev',
+    recordedAt: t0,
+    rawId: 'ra',
+    parserVersion: 1,
+    drafts: [
+      draft(
+        at: DateTime(2026, 11, 1, 12),
+        amount: 10000,
+        direction: Direction.outflow,
+        account: '零钱',
+        counterparty: '某酒店',
+        description: '差旅住宿',
+        row: 1,
+      ),
+    ],
+    issues: const [],
+  ),
+  Borrowed(
+    id: 'adv',
+    deviceId: 'dev',
+    recordedAt: t0,
+    fromAccountId: 'acct:零钱',
+    toAccountId: null,
+    amountCents: 10000,
+    borrowedAt: DateTime(2026, 11, 1, 12),
+    dueAt: DateTime(2026, 12, 1),
+    reason: '差旅报销',
+    advanceKind: AdvanceKind.reimbursement,
+    originTxnId: 'txn:ra:1',
+    externalParty: '示例公司',
+  ),
+  TxnAdded(
+    id: 'in',
+    deviceId: 'dev',
+    recordedAt: t0,
+    accountHint: '零钱',
+    occurredAt: DateTime(2026, 11, 20, 12),
+    amountCents: 12000,
+    direction: Direction.inflow,
+    flow: FlowKind.income,
+    counterparty: '示例公司',
+    description: '报销到账',
+  ),
+];
 
 List<Op> sampleOps() => [
   Parsed(
@@ -198,5 +247,25 @@ void main() {
     );
     expect(updated.categoryId, 'cat:expense.food');
     expect(find.text('已归类 1 笔'), findsOneWidget);
+  });
+
+  testWidgets('垫付收回页自动匹配并处理溢余', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(420, 860));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final session = await sessionWith(advanceOps());
+    await tester.pumpWidget(page(session));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('report-section-advances')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('1 笔未结'), findsOneWidget);
+    expect(find.textContaining('疑似收回'), findsOneWidget);
+    expect(find.textContaining('溢余'), findsWidgets);
+
+    await tester.tap(find.byKey(const ValueKey('report-advance-auto')));
+    await tester.pumpAndSettle();
+    expect(find.text('已自动关联 1 笔'), findsOneWidget);
+    expect(session.view.advances.single.isSettled, isTrue);
+    expect(session.view.incomeCents(DateTime(2026, 11)), 2000);
   });
 }

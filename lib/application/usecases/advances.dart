@@ -215,8 +215,11 @@ final class AdvanceUseCase {
           borrow.isPayable ? '还款只能关联出账流水' : '收回只能关联入账流水',
         );
       }
-      if (txn.amountCents != amountCents) {
-        throw ArgumentError('关联流水金额与结算金额不一致');
+      if (txn.amountCents < amountCents) {
+        throw ArgumentError('关联流水金额不能小于结算金额');
+      }
+      if (borrow.isPayable && txn.amountCents != amountCents) {
+        throw ArgumentError('还款金额不能超过未结金额');
       }
       if (txn.advanceId != null) {
         throw ArgumentError('这笔流水已经关联到其他往来');

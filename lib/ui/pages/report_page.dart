@@ -3,14 +3,18 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../application/session/ledger_session.dart';
+import '../../application/usecases/advance_match.dart';
+import '../../application/usecases/advances.dart';
 import '../../application/usecases/edit_txn.dart';
 import '../../core/money.dart';
 import '../../domain/model/category.dart';
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
+import '../../domain/rules/advance_match.dart';
 import '../../domain/rules/report.dart';
 import '../../domain/rules/report_table.dart';
 import '../advance_labels.dart';
+import '../theme/ledger_theme.dart';
 import '../widgets/category_picker_sheet.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/source_badge.dart';
@@ -32,7 +36,7 @@ final class ReportPage extends StatefulWidget {
   State<ReportPage> createState() => _ReportPageState();
 }
 
-enum _ReportSection { table, summary, classify }
+enum _ReportSection { table, summary, classify, advances }
 
 enum _RangePreset { all, thisMonth, lastMonth, recent90, custom }
 
@@ -164,6 +168,7 @@ class _ReportPageState extends State<ReportPage> {
               _buildTable(context, view),
               _buildSummary(context, view),
               _buildClassify(context, view),
+              _buildAdvances(context, view),
             ],
           ),
         ),
@@ -821,6 +826,124 @@ class _ReportPageState extends State<ReportPage> {
       ).showSnackBar(SnackBar(content: Text('已归类 $done 笔')));
     }
   }
+
+  // ------------------------------------------------------------ 垫付收回
+
+  Widget _buildAdvances(BuildContext context, LedgerView view) {
+    final theme = Theme.of(context);
+    final candidates = matchAdvances(view);
+    final bestByBorrow = <String, AdvanceMatchCandidate>{};
+    for (final candidate in candidates) {
+      bestByBorrow.putIfAbsent(candidate.borrowId, () => candidate);
+    }
+    final autoReady = candidates.any((item) => item.score >= 2);
+    final txnById = {for (final txn in view.txns) txn.id: txn};
+    final open = view.advances.where(
+      (borrow) =>
+          !borrow.isInternal &&
+          !borrow.isSettled &&
+          !borrow.cancelled &&
+          borrow.outstandingCents > 0,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 12, 0),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${open.length} 笔未结 · '
+                  '${candidates.length} 条收回候选',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
+              FilledButton.tonal(
+                key: const ValueKey('report-advance-auto'),
+                onPressed: autoReady ? _autoMatchAdvances : null,
+                child: const Text('自动匹配'),
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+          child: Text(
+            '按金额、时间窗与对方自动关联收回 / 还款流水；'
+            '溢余只把多出的部分计入收入。',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+        Expanded(
+          child: open.isEmpty
+              ? const _ReportEmpty(
+                  title: '没有未结的垫付',
+                  message: '对外垫付结清后会自动从这里消失。',
+                )
+              : ListView(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+                  children: [
+                    for (final borrow in open)
+                      _AdvanceMatchCard(
+                        key: ValueKey('report-advance-${borrow.id}'),
+                        borrow: borrow,
+                        candidate: bestByBorrow[borrow.id],
+                        txn: txnById[bestByBorrow[borrow.id]?.txnId],
+                        onLink: () => _linkAdvance(bestByBorrow[borrow.id]!),
+                      ),
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _autoMatchAdvances() async {
+    try {
+      final report = await AdvanceMatchUseCase(session: widget.session)();
+      if (!mounted) return;
+      setState(() {});
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            report.matched == 0
+                ? '没有可自动匹配的收回流水'
+                : '已自动关联 ${report.matched} 笔',
+          ),
+        ),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('自动匹配失败：$error')));
+      }
+    }
+  }
+
+  Future<void> _linkAdvance(AdvanceMatchCandidate candidate) async {
+    try {
+      await AdvanceUseCase(session: widget.session).settle(
+        borrowId: candidate.borrowId,
+        amountCents: candidate.settleCents,
+        txnId: candidate.txnId,
+      );
+      if (!mounted) return;
+      setState(() {});
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('已关联收回流水')));
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('关联失败：$error')));
+      }
+    }
+  }
 }
 
 // ------------------------------------------------------------------ 小组件
@@ -1119,7 +1242,7 @@ class _TrendBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ClipRRect(
-      borderRadius: BorderRadius.circular(3),
+      borderRadius: context.ledgerShapes.smallRadius,
       child: SizedBox(
         height: 6,
         child: LinearProgressIndicator(
@@ -1185,7 +1308,7 @@ class _ShareCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     ClipRRect(
-                      borderRadius: BorderRadius.circular(3),
+                      borderRadius: context.ledgerShapes.smallRadius,
                       child: LinearProgressIndicator(
                         value: row.share.clamp(0, 1),
                         minHeight: 5,
@@ -1197,6 +1320,131 @@ class _ShareCard extends StatelessWidget {
                 ),
               ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AdvanceMatchCard extends StatelessWidget {
+  const _AdvanceMatchCard({
+    super.key,
+    required this.borrow,
+    required this.onLink,
+    this.candidate,
+    this.txn,
+  });
+
+  final Borrow borrow;
+  final AdvanceMatchCandidate? candidate;
+  final Txn? txn;
+  final VoidCallback onLink;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final title = borrow.externalParty ?? borrow.reason;
+    final found = candidate;
+    final matched = txn;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: LedgerGlassCard(
+        margin: EdgeInsets.zero,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    borrow.isPayable
+                        ? Icons.arrow_upward
+                        : Icons.arrow_downward,
+                    size: 18,
+                    color: colors.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium,
+                    ),
+                  ),
+                  Text(
+                    '${borrow.isPayable ? '待还' : '待收'} '
+                    '¥ ${Money(borrow.outstandingCents)}',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '${borrow.isPayable ? '借入' : '垫付'} '
+                '${_shortDate(borrow.borrowedAt)}'
+                '${borrow.dueAt == null ? '' : ' · 约定 ${_shortDate(borrow.dueAt!)}'}',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+              if (found != null && matched != null) ...[
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
+                  decoration: BoxDecoration(
+                    color: colors.surfaceContainerHigh,
+                    borderRadius: context.ledgerShapes.chipRadius,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '疑似${borrow.isPayable ? '还款' : '收回'}：'
+                              '${matched.displayTitle} '
+                              '¥ ${Money(matched.amountCents)}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall,
+                            ),
+                            Text(
+                              '${_shortDate(matched.occurredAt)}'
+                              '${found.surplusCents > 0 ? ' · 溢余 ¥ ${Money(found.surplusCents)} 计入收入' : ''}'
+                              '${found.settleCents < matched.amountCents ? ' · 部分收回' : ''}',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      TextButton(
+                        key: ValueKey('report-advance-link-${borrow.id}'),
+                        onPressed: onLink,
+                        child: const Text('关联'),
+                      ),
+                    ],
+                  ),
+                ),
+              ] else ...[
+                const SizedBox(height: 6),
+                Text(
+                  '暂无可匹配的${borrow.isPayable ? '还款' : '入账'}流水',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ],
+          ),
         ),
       ),
     );
@@ -1246,6 +1494,7 @@ String _sectionLabel(_ReportSection section) => switch (section) {
   _ReportSection.table => '表格',
   _ReportSection.summary => '报表',
   _ReportSection.classify => '收支类型',
+  _ReportSection.advances => '垫付收回',
 };
 
 String _presetLabel(_RangePreset preset) => switch (preset) {
