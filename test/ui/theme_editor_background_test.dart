@@ -116,6 +116,59 @@ void main() {
     expect(tokens.dark!.seed, 0xFFFF0000);
   });
 
+  testWidgets('背景图文件丢失时编辑器清除图片声明，保存不再报错', (tester) async {
+    tester.view.physicalSize = const Size(800, 6000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    const text = '''
+{
+  "schema": 2, "id": "bg-lost", "name": "带图", "version": 1,
+  "light": {"seed": "#123E35"},
+  "background": {"image": "background.png"}
+}
+''';
+    final repository = RecordingThemeRepository();
+    final tokens = parseThemeTokens(text);
+    repository.catalog = ThemeCatalog(
+      entries: [
+        ThemeEntry(
+          source: '/tmp/bg-lost.json',
+          label: tokens.name,
+          text: text,
+          tokens: tokens,
+          backgroundPath: '/definitely/missing/background.png',
+        ),
+      ],
+    );
+    final service = ThemeExtensionService(store: repository);
+    await service.load();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildLedgerTheme(),
+        home: ThemePackPage(
+          service: service,
+          device: FakeDeviceBridge(),
+          currentId: 'bg-lost',
+          onSelected: (_) async => true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('theme-pack-custom')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('theme-editor-save')));
+    await tester.pumpAndSettle();
+
+    expect(repository.backgroundImage, isNull);
+    expect(
+      parseThemeTokens(repository.importedText!).background?.image,
+      isNull,
+    );
+  });
+
   testWidgets('清除背景图后保存不再携带图片', (tester) async {
     tester.view.physicalSize = const Size(800, 6000);
     tester.view.devicePixelRatio = 1;

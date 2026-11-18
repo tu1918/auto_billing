@@ -46,6 +46,14 @@ void main() {
     await tester.tap(find.text('打开'));
     await tester.pumpAndSettle();
 
+    final opacitySlider = tester.widget<Slider>(
+      find.descendant(
+        of: find.byKey(const ValueKey('component-style-card-opacity')),
+        matching: find.byType(Slider),
+      ),
+    );
+    expect(opacitySlider.divisions, 20);
+
     await tester.tap(
       find.byKey(const ValueKey('component-style-reset-card-radius')),
     );

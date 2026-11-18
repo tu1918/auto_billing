@@ -127,7 +127,8 @@ class _ComponentStylePageState extends State<ComponentStylePage> {
     double max, {
     String Function(double value)? format,
   }) {
-    final divisions = (max - min).round().clamp(1, 100);
+    final range = max - min;
+    final divisions = range <= 1 ? 20 : range.round().clamp(1, 100);
     return SliderRow(
       key: _fieldKey(field),
       resetKey: _resetKey(field),

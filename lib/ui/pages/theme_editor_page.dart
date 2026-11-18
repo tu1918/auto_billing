@@ -85,6 +85,12 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
         _backgroundBytes = File(path).readAsBytesSync();
       } on Object {
         _backgroundPath = null;
+        final background = _draft.background;
+        if (background != null && background.image != null) {
+          _draft = _draft.copyWith(
+            background: background.copyWith(clearImage: true, clearScrim: true),
+          );
+        }
       }
     }
     _name = TextEditingController(text: _draft.name);

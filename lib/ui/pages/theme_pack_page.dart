@@ -445,9 +445,12 @@ final class _PreviewPane extends StatelessWidget {
             borderRadius: shapes.panelRadius,
             child: LedgerBackdrop(
               child: Container(
+                key: const ValueKey('theme-preview-backdrop'),
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: context.ledgerMotif.isDeepWhale
+                  color:
+                      context.ledgerMotif.isDeepWhale ||
+                          context.ledgerMotif.hasImage
                       ? Colors.transparent
                       : theme.colorScheme.surface,
                   borderRadius: shapes.panelRadius,
