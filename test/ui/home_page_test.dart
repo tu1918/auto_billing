@@ -781,6 +781,67 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('记一笔可以记成待收', (tester) async {
+    final session = await sessionWith(const []);
+    await pumpHome(tester, session);
+
+    await tester.tap(find.byTooltip('记一笔'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('待收待还'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('待收'), findsOneWidget);
+    expect(find.text('待还'), findsOneWidget);
+    expect(find.text('待收对象'), findsOneWidget);
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, '借出金额（元）'),
+      '100.00',
+    );
+
+    await tester.tap(find.byKey(const ValueKey('txn-party')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, '搜索或新建待收对象'), '示例公司');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('party-create')));
+    await tester.pumpAndSettle();
+
+    final submit = find.widgetWithText(FilledButton, '保存');
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+
+    final borrow = session.view.borrows.single;
+    expect(borrow.externalParty, '示例公司');
+    expect(borrow.isPayable, isFalse);
+    expect(borrow.outstandingCents, 10000);
+    expect(session.view.txns, isEmpty);
+    expect(
+      session.view.parties.selectable.any((party) => party.name == '示例公司'),
+      isTrue,
+    );
+    expect(find.text('已保存待收'), findsOneWidget);
+  });
+
+  testWidgets('记一笔的待收待还切换待收与待还', (tester) async {
+    final session = await sessionWith(const []);
+    await pumpHome(tester, session);
+
+    await tester.tap(find.byTooltip('记一笔'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('待收待还'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('待收对象'), findsOneWidget);
+    expect(find.text('借出金额（元）'), findsOneWidget);
+
+    await tester.tap(find.text('待还'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('还款对象'), findsOneWidget);
+    expect(find.text('借入金额（元）'), findsOneWidget);
+  });
+
   testWidgets('添加流水里的长账户名下拉在手机宽度内不溢出', (tester) async {
     tester.view.physicalSize = const Size(1080, 2358);
     tester.view.devicePixelRatio = 3;
