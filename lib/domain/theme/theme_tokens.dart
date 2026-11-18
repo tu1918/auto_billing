@@ -10,6 +10,113 @@ final class ThemeTokensError implements Exception {
   String toString() => message;
 }
 
+/// 可以单独配置外观的组件。
+enum ThemeComponentKind {
+  appBar,
+  card,
+  button,
+  chip,
+  navigation,
+  input,
+  dialog,
+  sheet,
+  listTile,
+  money,
+}
+
+/// 背景图的铺法。
+enum ThemeImageFit { cover, contain }
+
+/// 单个组件的外观覆盖。null 表示跟随主题全局值。
+final class ThemeComponentStyle {
+  const ThemeComponentStyle({
+    this.background,
+    this.foreground,
+    this.border,
+    this.borderWidth,
+    this.radius,
+    this.opacity,
+    this.blur,
+    this.height,
+    this.paddingX,
+    this.paddingY,
+    this.fontSize,
+    this.fontWeight,
+    this.iconSize,
+  });
+
+  final int? background;
+  final int? foreground;
+  final int? border;
+  final double? borderWidth;
+  final double? radius;
+  final double? opacity;
+  final double? blur;
+  final double? height;
+  final double? paddingX;
+  final double? paddingY;
+  final double? fontSize;
+  final int? fontWeight;
+  final double? iconSize;
+
+  bool get isEmpty => overrideCount == 0;
+
+  int get overrideCount => [
+    background,
+    foreground,
+    border,
+    borderWidth,
+    radius,
+    opacity,
+    blur,
+    height,
+    paddingX,
+    paddingY,
+    fontSize,
+    fontWeight,
+    iconSize,
+  ].where((value) => value != null).length;
+
+  ThemeComponentStyle copyWith({
+    int? background,
+    int? foreground,
+    int? border,
+    double? borderWidth,
+    double? radius,
+    double? opacity,
+    double? blur,
+    double? height,
+    double? paddingX,
+    double? paddingY,
+    double? fontSize,
+    int? fontWeight,
+    double? iconSize,
+    Set<String> clear = const {},
+  }) => ThemeComponentStyle(
+    background: clear.contains('background')
+        ? null
+        : background ?? this.background,
+    foreground: clear.contains('foreground')
+        ? null
+        : foreground ?? this.foreground,
+    border: clear.contains('border') ? null : border ?? this.border,
+    borderWidth: clear.contains('borderWidth')
+        ? null
+        : borderWidth ?? this.borderWidth,
+    radius: clear.contains('radius') ? null : radius ?? this.radius,
+    opacity: clear.contains('opacity') ? null : opacity ?? this.opacity,
+    blur: clear.contains('blur') ? null : blur ?? this.blur,
+    height: clear.contains('height') ? null : height ?? this.height,
+    paddingX: clear.contains('paddingX') ? null : paddingX ?? this.paddingX,
+    paddingY: clear.contains('paddingY') ? null : paddingY ?? this.paddingY,
+    fontSize: clear.contains('fontSize') ? null : fontSize ?? this.fontSize,
+    fontWeight: clear.contains('fontWeight')
+        ? null
+        : fontWeight ?? this.fontWeight,
+    iconSize: clear.contains('iconSize') ? null : iconSize ?? this.iconSize,
+  );
+}
+
 /// 外部主题包的声明式 token。颜色存 ARGB int，纯 Dart，不依赖 Flutter。
 final class ThemeTokens {
   const ThemeTokens({
@@ -28,9 +135,12 @@ final class ThemeTokens {
     this.background,
     this.brand,
     this.textScale = 1.0,
+    this.lightComponentStyles = const {},
+    this.darkComponentStyles = const {},
   });
 
-  static const schema = 1;
+  static const schema = 2;
+  static const minSchema = 1;
   static const maxBytes = 32 * 1024;
   static const maxVersion = 100000;
 
@@ -49,6 +159,27 @@ final class ThemeTokens {
   final ThemeBackground? background;
   final ThemeBrandColors? brand;
   final double textScale;
+  final Map<ThemeComponentKind, ThemeComponentStyle> lightComponentStyles;
+  final Map<ThemeComponentKind, ThemeComponentStyle> darkComponentStyles;
+
+  ThemeTokens replaceComponentStyle(
+    ThemeComponentKind kind,
+    ThemeComponentStyle? style, {
+    required bool dark,
+  }) {
+    final next = Map<ThemeComponentKind, ThemeComponentStyle>.of(
+      dark ? darkComponentStyles : lightComponentStyles,
+    );
+    if (style == null || style.isEmpty) {
+      next.remove(kind);
+    } else {
+      next[kind] = style;
+    }
+    return copyWith(
+      lightComponentStyles: dark ? lightComponentStyles : next,
+      darkComponentStyles: dark ? next : darkComponentStyles,
+    );
+  }
 
   ThemeTokens copyWith({
     String? id,
@@ -66,6 +197,8 @@ final class ThemeTokens {
     ThemeBackground? background,
     ThemeBrandColors? brand,
     double? textScale,
+    Map<ThemeComponentKind, ThemeComponentStyle>? lightComponentStyles,
+    Map<ThemeComponentKind, ThemeComponentStyle>? darkComponentStyles,
   }) => ThemeTokens(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -82,6 +215,8 @@ final class ThemeTokens {
     background: background ?? this.background,
     brand: brand ?? this.brand,
     textScale: textScale ?? this.textScale,
+    lightComponentStyles: lightComponentStyles ?? this.lightComponentStyles,
+    darkComponentStyles: darkComponentStyles ?? this.darkComponentStyles,
   );
 }
 
@@ -96,25 +231,47 @@ final class ThemeBackground {
     this.opacity = 1.0,
     this.color,
     this.accent,
+    this.image,
+    this.imageFit = ThemeImageFit.cover,
+    this.imageOpacity = 1.0,
+    this.scrim,
+    this.scrimOpacity = 0.45,
   });
 
   final ThemeMotif motif;
   final double opacity;
   final int? color;
   final int? accent;
+  final String? image;
+  final ThemeImageFit imageFit;
+  final double imageOpacity;
+  final int? scrim;
+  final double scrimOpacity;
 
   ThemeBackground copyWith({
     ThemeMotif? motif,
     double? opacity,
     int? color,
     int? accent,
+    String? image,
+    ThemeImageFit? imageFit,
+    double? imageOpacity,
+    int? scrim,
+    double? scrimOpacity,
     bool clearColor = false,
     bool clearAccent = false,
+    bool clearImage = false,
+    bool clearScrim = false,
   }) => ThemeBackground(
     motif: motif ?? this.motif,
     opacity: opacity ?? this.opacity,
     color: clearColor ? null : color ?? this.color,
     accent: clearAccent ? null : accent ?? this.accent,
+    image: clearImage ? null : image ?? this.image,
+    imageFit: imageFit ?? this.imageFit,
+    imageOpacity: imageOpacity ?? this.imageOpacity,
+    scrim: clearScrim ? null : scrim ?? this.scrim,
+    scrimOpacity: scrimOpacity ?? this.scrimOpacity,
   );
 }
 
@@ -641,6 +798,7 @@ const _tokenFields = {
   'background',
   'brand',
   'textScale',
+  'componentStyles',
 };
 const _paletteFields = {
   'seed',
@@ -736,7 +894,120 @@ const _effectsFields = {
   'navigationBlurSigma',
 };
 const _brandFields = {'wechat', 'alipay', 'jd', 'meituan', 'douyin'};
-const _backgroundFields = {'motif', 'opacity', 'color', 'accent'};
+const _backgroundFields = {
+  'motif',
+  'opacity',
+  'color',
+  'accent',
+  'image',
+  'imageFit',
+  'imageOpacity',
+  'scrim',
+  'scrimOpacity',
+};
+const _componentKindNames = {
+  'appBar': ThemeComponentKind.appBar,
+  'card': ThemeComponentKind.card,
+  'button': ThemeComponentKind.button,
+  'chip': ThemeComponentKind.chip,
+  'navigation': ThemeComponentKind.navigation,
+  'input': ThemeComponentKind.input,
+  'dialog': ThemeComponentKind.dialog,
+  'sheet': ThemeComponentKind.sheet,
+  'listTile': ThemeComponentKind.listTile,
+  'money': ThemeComponentKind.money,
+};
+const _componentStyleFields = <ThemeComponentKind, Set<String>>{
+  ThemeComponentKind.appBar: {
+    'background',
+    'foreground',
+    'opacity',
+    'height',
+    'fontSize',
+    'fontWeight',
+  },
+  ThemeComponentKind.card: {
+    'background',
+    'border',
+    'borderWidth',
+    'radius',
+    'opacity',
+    'blur',
+  },
+  ThemeComponentKind.button: {
+    'background',
+    'foreground',
+    'border',
+    'borderWidth',
+    'radius',
+    'opacity',
+    'height',
+    'paddingX',
+    'paddingY',
+    'fontSize',
+    'fontWeight',
+  },
+  ThemeComponentKind.chip: {
+    'background',
+    'foreground',
+    'border',
+    'borderWidth',
+    'radius',
+    'opacity',
+    'paddingX',
+    'paddingY',
+    'fontSize',
+  },
+  ThemeComponentKind.navigation: {
+    'background',
+    'foreground',
+    'opacity',
+    'blur',
+    'radius',
+    'height',
+    'iconSize',
+    'fontSize',
+  },
+  ThemeComponentKind.input: {
+    'background',
+    'border',
+    'borderWidth',
+    'radius',
+    'opacity',
+    'paddingX',
+    'paddingY',
+  },
+  ThemeComponentKind.dialog: {
+    'background',
+    'foreground',
+    'border',
+    'borderWidth',
+    'radius',
+    'opacity',
+    'paddingX',
+    'paddingY',
+  },
+  ThemeComponentKind.sheet: {
+    'background',
+    'foreground',
+    'border',
+    'borderWidth',
+    'radius',
+    'opacity',
+    'paddingX',
+    'paddingY',
+  },
+  ThemeComponentKind.listTile: {
+    'background',
+    'foreground',
+    'radius',
+    'opacity',
+    'paddingX',
+    'paddingY',
+  },
+  ThemeComponentKind.money: {'foreground', 'fontSize', 'fontWeight'},
+};
+final _imagePattern = RegExp(r'^background\.(png|jpg|jpeg|webp)$');
 const _motifNames = {
   'none': ThemeMotif.none,
   'deep-whale': ThemeMotif.deepWhale,
@@ -761,7 +1032,10 @@ ThemeTokens parseThemeTokens(String source) {
   final map = _expectMap(decoded, '根节点');
   _rejectUnknown(map, _tokenFields, '根节点');
 
-  if (map['schema'] != ThemeTokens.schema) {
+  final schema = map['schema'];
+  if (schema is! int ||
+      schema < ThemeTokens.minSchema ||
+      schema > ThemeTokens.schema) {
     throw const ThemeTokensError('不支持的 schema');
   }
 
@@ -785,6 +1059,7 @@ ThemeTokens parseThemeTokens(String source) {
   if (light == null && dark == null) {
     throw const ThemeTokensError('light 与 dark 至少提供一套');
   }
+  final componentStyles = _parseComponentStyles(map['componentStyles']);
 
   return ThemeTokens(
     id: id,
@@ -802,6 +1077,8 @@ ThemeTokens parseThemeTokens(String source) {
     background: _parseBackground(map['background']),
     brand: _parseBrand(map['brand']),
     textScale: _parseTextScale(map['textScale']),
+    lightComponentStyles: componentStyles.$1,
+    darkComponentStyles: componentStyles.$2,
   );
 }
 
@@ -846,10 +1123,51 @@ Map<String, Object?> themeTokensToJson(ThemeTokens tokens) => {
       (tokens.background!.motif != ThemeMotif.none ||
           tokens.background!.color != null ||
           tokens.background!.accent != null ||
+          tokens.background!.image != null ||
           tokens.background!.opacity != 1.0))
     'background': _backgroundToJson(tokens.background!),
+  if (tokens.lightComponentStyles.isNotEmpty ||
+      tokens.darkComponentStyles.isNotEmpty)
+    'componentStyles': _componentStylesToJson(tokens),
   if (tokens.brand != null) 'brand': _brandToJson(tokens.brand!),
   'textScale': tokens.textScale,
+};
+
+Map<String, Object?> _componentStylesToJson(ThemeTokens tokens) => {
+  if (tokens.lightComponentStyles.isNotEmpty)
+    'light': {
+      for (final entry in tokens.lightComponentStyles.entries)
+        _componentKindNames.entries
+            .firstWhere((item) => item.value == entry.key)
+            .key: _componentStyleToJson(
+          entry.value,
+        ),
+    },
+  if (tokens.darkComponentStyles.isNotEmpty)
+    'dark': {
+      for (final entry in tokens.darkComponentStyles.entries)
+        _componentKindNames.entries
+            .firstWhere((item) => item.value == entry.key)
+            .key: _componentStyleToJson(
+          entry.value,
+        ),
+    },
+};
+
+Map<String, Object?> _componentStyleToJson(ThemeComponentStyle style) => {
+  if (style.background != null) 'background': _colorToJson(style.background!),
+  if (style.foreground != null) 'foreground': _colorToJson(style.foreground!),
+  if (style.border != null) 'border': _colorToJson(style.border!),
+  if (style.borderWidth != null) 'borderWidth': style.borderWidth,
+  if (style.radius != null) 'radius': style.radius,
+  if (style.opacity != null) 'opacity': style.opacity,
+  if (style.blur != null) 'blur': style.blur,
+  if (style.height != null) 'height': style.height,
+  if (style.paddingX != null) 'paddingX': style.paddingX,
+  if (style.paddingY != null) 'paddingY': style.paddingY,
+  if (style.fontSize != null) 'fontSize': style.fontSize,
+  if (style.fontWeight != null) 'fontWeight': style.fontWeight,
+  if (style.iconSize != null) 'iconSize': style.iconSize,
 };
 
 Map<String, Object?> _typographyToJson(ThemeTypography typography) => {
@@ -899,6 +1217,15 @@ Map<String, Object?> _backgroundToJson(ThemeBackground background) => {
   if (background.opacity != 1.0) 'opacity': background.opacity,
   if (background.color != null) 'color': _colorToJson(background.color!),
   if (background.accent != null) 'accent': _colorToJson(background.accent!),
+  if (background.image != null) 'image': background.image,
+  if (background.image != null && background.imageFit != ThemeImageFit.cover)
+    'imageFit': background.imageFit.name,
+  if (background.image != null && background.imageOpacity != 1.0)
+    'imageOpacity': background.imageOpacity,
+  if (background.image != null && background.scrim != null)
+    'scrim': _colorToJson(background.scrim!),
+  if (background.image != null && background.scrimOpacity != 0.45)
+    'scrimOpacity': background.scrimOpacity,
 };
 
 Map<String, Object?> _brandToJson(ThemeBrandColors brand) => {
@@ -971,6 +1298,98 @@ Map<String, Object?> _paletteToJson(ThemePalette palette) => {
 String _colorToJson(int color) {
   final rgb = (color & 0xFFFFFF).toRadixString(16).padLeft(6, '0');
   return '#${rgb.toUpperCase()}';
+}
+
+(
+  Map<ThemeComponentKind, ThemeComponentStyle>,
+  Map<ThemeComponentKind, ThemeComponentStyle>,
+)
+_parseComponentStyles(Object? value) {
+  if (value == null) {
+    return (const {}, const {});
+  }
+  final map = _expectMap(value, 'componentStyles');
+  _rejectUnknown(map, const {'light', 'dark'}, 'componentStyles');
+  final light = _parseComponentStyleMap(map['light'], 'componentStyles.light');
+  final dark = _parseComponentStyleMap(map['dark'], 'componentStyles.dark');
+  if (light.isEmpty && dark.isEmpty) {
+    throw const ThemeTokensError('componentStyles 至少提供一套');
+  }
+  return (light, dark);
+}
+
+Map<ThemeComponentKind, ThemeComponentStyle> _parseComponentStyleMap(
+  Object? value,
+  String where,
+) {
+  if (value == null) return const {};
+  final map = _expectMap(value, where);
+  final result = <ThemeComponentKind, ThemeComponentStyle>{};
+  for (final entry in map.entries) {
+    final kind = _componentKindNames[entry.key];
+    if (kind == null) {
+      throw ThemeTokensError('$where 含未知组件 ${entry.key}');
+    }
+    result[kind] = _parseComponentStyle(
+      entry.value,
+      kind,
+      '$where.${entry.key}',
+    );
+  }
+  return result;
+}
+
+ThemeComponentStyle _parseComponentStyle(
+  Object? value,
+  ThemeComponentKind kind,
+  String where,
+) {
+  final map = _expectMap(value, where);
+  final allowed = _componentStyleFields[kind]!;
+  _rejectUnknown(map, allowed, where);
+
+  int? color(String key) => _optionalColor(map, key, where);
+
+  double? number(String key, double min, double max) {
+    final value = map[key];
+    if (value == null) return null;
+    if (value is! num) {
+      throw ThemeTokensError('$where.$key 必须是数字');
+    }
+    final result = value.toDouble();
+    if (result < min || result > max) {
+      throw ThemeTokensError('$where.$key 必须在 $min~$max 之间');
+    }
+    return result;
+  }
+
+  final weightValue = map['fontWeight'];
+  int? weight;
+  if (weightValue != null) {
+    if (weightValue is! int ||
+        weightValue < 100 ||
+        weightValue > 900 ||
+        weightValue % 100 != 0) {
+      throw ThemeTokensError('$where.fontWeight 必须是 100~900 的整百数');
+    }
+    weight = weightValue;
+  }
+
+  return ThemeComponentStyle(
+    background: color('background'),
+    foreground: color('foreground'),
+    border: color('border'),
+    borderWidth: number('borderWidth', 0, 8),
+    radius: number('radius', 0, 48),
+    opacity: number('opacity', 0.2, 1),
+    blur: number('blur', 0, 40),
+    height: number('height', 24, 120),
+    paddingX: number('paddingX', 0, 48),
+    paddingY: number('paddingY', 0, 48),
+    fontSize: number('fontSize', 8, 72),
+    fontWeight: weight,
+    iconSize: number('iconSize', 8, 48),
+  );
 }
 
 ThemePalette? _parsePalette(Object? value, String where) {
@@ -1321,11 +1740,63 @@ ThemeBackground? _parseBackground(Object? value) {
       throw const ThemeTokensError('background.opacity 必须在 0~1 之间');
     }
   }
+
+  final imageValue = map['image'];
+  String? image;
+  if (imageValue != null) {
+    if (imageValue is! String || !_imagePattern.hasMatch(imageValue)) {
+      throw const ThemeTokensError(
+        'background.image 必须是 background.png / jpg / jpeg / webp',
+      );
+    }
+    image = imageValue;
+  }
+  final hasImageField = [
+    'imageFit',
+    'imageOpacity',
+    'scrim',
+    'scrimOpacity',
+  ].any(map.containsKey);
+  if (image == null && hasImageField) {
+    throw const ThemeTokensError('background 的图片参数需要同时提供 image');
+  }
+
+  final fitValue = map['imageFit'];
+  ThemeImageFit fit = ThemeImageFit.cover;
+  if (fitValue != null) {
+    if (fitValue is! String) {
+      throw const ThemeTokensError('background.imageFit 必须是字符串');
+    }
+    final parsed = ThemeImageFit.values.asNameMap()[fitValue];
+    if (parsed == null) {
+      throw const ThemeTokensError('background.imageFit 只能是 cover 或 contain');
+    }
+    fit = parsed;
+  }
+
+  double opacityField(String key, double fallback) {
+    final value = map[key];
+    if (value == null) return fallback;
+    if (value is! num) {
+      throw ThemeTokensError('background.$key 必须是数字');
+    }
+    final result = value.toDouble();
+    if (result < 0 || result > 1) {
+      throw ThemeTokensError('background.$key 必须在 0~1 之间');
+    }
+    return result;
+  }
+
   return ThemeBackground(
     motif: motifValue == null ? ThemeMotif.none : _motifNames[motifValue]!,
     opacity: opacity,
     color: _optionalColor(map, 'color', 'background'),
     accent: _optionalColor(map, 'accent', 'background'),
+    image: image,
+    imageFit: fit,
+    imageOpacity: opacityField('imageOpacity', 1),
+    scrim: _optionalColor(map, 'scrim', 'background'),
+    scrimOpacity: opacityField('scrimOpacity', 0.45),
   );
 }
 

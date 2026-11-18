@@ -455,4 +455,155 @@ void main() {
       throwsA(isA<ThemeTokensError>()),
     );
   });
+
+  const stylesSample = '''
+{
+  "schema": 2,
+  "id": "styled",
+  "name": "逐组件",
+  "version": 1,
+  "light": {"seed": "#123E35"},
+  "dark": {"seed": "#9BD4BD"},
+  "componentStyles": {
+    "light": {
+      "card": {"background": "#112233", "radius": 30, "opacity": 0.7, "border": "#445566", "borderWidth": 1},
+      "button": {"height": 56, "paddingX": 24, "fontSize": 15, "fontWeight": 600}
+    },
+    "dark": {
+      "card": {"background": "#101820", "radius": 22},
+      "money": {"foreground": "#F2F6F2", "fontSize": 40, "fontWeight": 800}
+    }
+  },
+  "background": {
+    "image": "background.png",
+    "imageFit": "contain",
+    "imageOpacity": 0.9,
+    "scrim": "#101820",
+    "scrimOpacity": 0.35
+  }
+}
+''';
+
+  test('schema 2 解析亮/暗两套组件样式与背景图字段', () {
+    final tokens = parseThemeTokens(stylesSample);
+    expect(tokens.lightComponentStyles[ThemeComponentKind.card]!.radius, 30);
+    expect(tokens.lightComponentStyles[ThemeComponentKind.card]!.opacity, 0.7);
+    expect(tokens.lightComponentStyles[ThemeComponentKind.button]!.height, 56);
+    expect(tokens.darkComponentStyles[ThemeComponentKind.card]!.radius, 22);
+    expect(
+      tokens.darkComponentStyles[ThemeComponentKind.money]!.fontWeight,
+      800,
+    );
+    expect(tokens.lightComponentStyles[ThemeComponentKind.money], isNull);
+    expect(tokens.background!.image, 'background.png');
+    expect(tokens.background!.imageFit, ThemeImageFit.contain);
+    expect(tokens.background!.imageOpacity, 0.9);
+    expect(tokens.background!.scrim, 0xFF101820);
+    expect(tokens.background!.scrimOpacity, 0.35);
+  });
+
+  test('组件样式序列化后再解析保持一致', () {
+    final again = parseThemeTokens(
+      jsonEncode(themeTokensToJson(parseThemeTokens(stylesSample))),
+    );
+    expect(again.lightComponentStyles[ThemeComponentKind.card]!.radius, 30);
+    expect(again.darkComponentStyles[ThemeComponentKind.money]!.fontSize, 40);
+    expect(again.background!.imageFit, ThemeImageFit.contain);
+  });
+
+  test('schema 1 主题包继续可用且新字段为空', () {
+    final tokens = parseThemeTokens('''{
+      "schema": 1, "id": "old", "name": "旧包", "version": 1,
+      "light": {"seed": "#123E35"}
+    }''');
+    expect(tokens.lightComponentStyles, isEmpty);
+    expect(tokens.darkComponentStyles, isEmpty);
+    expect(tokens.background?.image, isNull);
+  });
+
+  test('未知组件、组件不允许的字段、越界值整份拒绝', () {
+    final base = jsonDecode(stylesSample) as Map<String, Object?>;
+    final styles = base['componentStyles']! as Map<String, Object?>;
+
+    Map<String, Object?> withLight(Map<String, Object?> style) => {
+      ...base,
+      'componentStyles': {...styles, 'light': style},
+    };
+
+    expect(
+      () => parseThemeTokens(
+        jsonEncode(
+          withLight({
+            'unknown': {'radius': 10},
+          }),
+        ),
+      ),
+      throwsA(isA<ThemeTokensError>()),
+    );
+    expect(
+      () => parseThemeTokens(
+        jsonEncode(
+          withLight({
+            'appBar': {'blur': 10},
+          }),
+        ),
+      ),
+      throwsA(isA<ThemeTokensError>()),
+    );
+    expect(
+      () => parseThemeTokens(
+        jsonEncode(
+          withLight({
+            'card': {'radius': 99},
+          }),
+        ),
+      ),
+      throwsA(isA<ThemeTokensError>()),
+    );
+    expect(
+      () => parseThemeTokens(
+        jsonEncode(
+          withLight({
+            'money': {'fontWeight': 650},
+          }),
+        ),
+      ),
+      throwsA(isA<ThemeTokensError>()),
+    );
+  });
+
+  test('背景图缺省字段与非法图片配置', () {
+    final tokens = parseThemeTokens('''{
+      "schema": 2, "id": "img", "name": "图", "version": 1,
+      "light": {"seed": "#123E35"},
+      "background": {"image": "background.webp"}
+    }''');
+    expect(tokens.background!.imageFit, ThemeImageFit.cover);
+    expect(tokens.background!.imageOpacity, 1);
+    expect(tokens.background!.scrimOpacity, 0.45);
+
+    expect(
+      () => parseThemeTokens('''{
+        "schema": 2, "id": "bad", "name": "坏图", "version": 1,
+        "light": {"seed": "#123E35"},
+        "background": {"image": "../evil.png"}
+      }'''),
+      throwsA(isA<ThemeTokensError>()),
+    );
+    expect(
+      () => parseThemeTokens('''{
+        "schema": 2, "id": "bad2", "name": "坏图", "version": 1,
+        "light": {"seed": "#123E35"},
+        "background": {"imageFit": "cover"}
+      }'''),
+      throwsA(isA<ThemeTokensError>()),
+    );
+    expect(
+      () => parseThemeTokens('''{
+        "schema": 3, "id": "future", "name": "未来", "version": 1,
+        "light": {"seed": "#123E35"}
+      }'''),
+      throwsA(isA<ThemeTokensError>()),
+    );
+  });
 }
