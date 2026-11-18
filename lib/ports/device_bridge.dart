@@ -29,6 +29,9 @@ abstract interface class DeviceBridge {
   /// 让用户选一份主题包（zip 或 JSON），返回原始字节；取消或平台不支持时返回 null。
   Future<Uint8List?> pickThemePack();
 
+  /// 让用户选一张背景图，返回原始字节；取消或平台不支持时返回 null。
+  Future<Uint8List?> pickBackgroundImage();
+
   /// 重启应用，让页面适配文件重新加载。平台不支持时静默返回。
   Future<void> restartApp();
 

@@ -20,6 +20,8 @@ final class FakeDeviceBridge implements DeviceBridge {
   String? sharedPath;
   String? pickedJson;
   Uint8List? pickedThemePack;
+  Uint8List? pickedBackgroundImage;
+  int pickBackgroundImageCount = 0;
   int healthCount = 0;
   int restartCount = 0;
   int openAccessibilityCount = 0;
@@ -46,6 +48,12 @@ final class FakeDeviceBridge implements DeviceBridge {
 
   @override
   Future<Uint8List?> pickThemePack() async => pickedThemePack;
+
+  @override
+  Future<Uint8List?> pickBackgroundImage() async {
+    pickBackgroundImageCount++;
+    return pickedBackgroundImage;
+  }
 
   @override
   Future<void> restartApp() async {

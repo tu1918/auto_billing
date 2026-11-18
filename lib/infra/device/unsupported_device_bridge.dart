@@ -19,6 +19,9 @@ final class UnsupportedDeviceBridge implements DeviceBridge {
   Future<Uint8List?> pickThemePack() async => null;
 
   @override
+  Future<Uint8List?> pickBackgroundImage() async => null;
+
+  @override
   Future<void> restartApp() async {}
 
   @override

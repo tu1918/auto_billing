@@ -31,6 +31,7 @@ class MainActivity : FlutterActivity() {
     private var pendingNotifyResult: MethodChannel.Result? = null
     private var pendingPickResult: MethodChannel.Result? = null
     private var pendingThemePackResult: MethodChannel.Result? = null
+    private var pendingBackgroundResult: MethodChannel.Result? = null
     private val pendingSmsResults = mutableListOf<MethodChannel.Result>()
     private var captureEvents: CaptureEventsChannel? = null
     private var notifyChannel: MethodChannel? = null
@@ -152,6 +153,7 @@ class MainActivity : FlutterActivity() {
                 "shareFile" -> shareFile(call.argument<String>("path"), result)
                 "pickFile" -> pickFile(result)
                 "pickThemePack" -> pickThemePack(result)
+                "pickBackgroundImage" -> pickBackgroundImage(result)
                 else -> result.notImplemented()
             }
         }
@@ -451,6 +453,10 @@ class MainActivity : FlutterActivity() {
             finishPickThemePack(resultCode, data)
             return
         }
+        if (requestCode == PICK_BACKGROUND_REQUEST) {
+            finishPickBackgroundImage(resultCode, data)
+            return
+        }
         if (requestCode != SAVE_FILE_REQUEST) return
 
         val result = pendingSaveResult ?: return
@@ -534,6 +540,71 @@ class MainActivity : FlutterActivity() {
             startActivityForResult(intent, PICK_THEME_PACK_REQUEST)
         } catch (error: Exception) {
             pendingThemePackResult = null
+            result.error("pick_failed", error.message, null)
+        }
+    }
+
+    /// 主题背景图：只接受图片，本机读取上限 4MB。
+    private fun pickBackgroundImage(result: MethodChannel.Result) {
+        if (pendingBackgroundResult != null) {
+            result.error("busy", "已有图片选择在进行", null)
+            return
+        }
+        pendingBackgroundResult = result
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/*"
+            putExtra(
+                Intent.EXTRA_MIME_TYPES,
+                arrayOf("image/png", "image/jpeg", "image/webp"),
+            )
+        }
+        try {
+            startActivityForResult(intent, PICK_BACKGROUND_REQUEST)
+        } catch (error: Exception) {
+            pendingBackgroundResult = null
+            result.error("pick_failed", error.message, null)
+        }
+    }
+
+    private fun finishPickBackgroundImage(resultCode: Int, data: Intent?) {
+        val result = pendingBackgroundResult ?: return
+        pendingBackgroundResult = null
+        val uri = data?.data
+        if (resultCode != Activity.RESULT_OK || uri == null) {
+            result.success(null)
+            return
+        }
+        try {
+            val bytes = contentResolver.openInputStream(uri)?.use { stream ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(64 * 1024)
+                var total = 0
+                while (true) {
+                    val read = stream.read(buffer)
+                    if (read < 0) break
+                    total += read
+                    if (total > MAX_BACKGROUND_BYTES) {
+                        throw IllegalStateException("背景图超过 4MB")
+                    }
+                    output.write(buffer, 0, read)
+                }
+                output.toByteArray()
+            } ?: throw IllegalStateException("无法读取文件")
+            CaptureLog.log(
+                this,
+                "info",
+                "capture.theme_background_picked",
+                mapOf("bytes" to bytes.size),
+            )
+            result.success(bytes)
+        } catch (error: Exception) {
+            CaptureLog.log(
+                this,
+                "warning",
+                "capture.theme_background_pick_failed",
+                mapOf("error" to error.message),
+            )
             result.error("pick_failed", error.message, null)
         }
     }
@@ -645,8 +716,10 @@ class MainActivity : FlutterActivity() {
         const val SAVE_FILE_REQUEST = 1002
         const val PICK_FILE_REQUEST = 1004
         const val PICK_THEME_PACK_REQUEST = 1005
+        const val PICK_BACKGROUND_REQUEST = 1006
         const val MAX_EXTENSION_CHARS = 64 * 1024
         const val MAX_THEME_PACK_BYTES = 12 * 1024 * 1024
+        const val MAX_BACKGROUND_BYTES = 4 * 1024 * 1024
         const val TXN_NOTIFICATION_REQUEST = 1003
         const val DEFAULT_QUEUE = "notify"
         const val CAPTURE_EVENTS_CHANNEL = "flowledger/capture_events"
