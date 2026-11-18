@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../../application/session/ledger_session.dart';
 import '../../application/usecases/advances.dart';
+import '../../application/usecases/parties.dart';
 import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
 import '../advance_labels.dart';
 import '../widgets/account_visuals.dart';
+import '../widgets/add_open_item_dialog.dart';
 import '../widgets/ledger_glass_card.dart';
 
 /// 往来：待收（应收）与待还（应付）。
@@ -86,16 +88,22 @@ class _OpenItemsPageState extends State<OpenItemsPage>
   }
 
   List<Borrow> get _external =>
-      _pending.where((borrow) => borrow.toAccountId == null).toList();
+      _pending.where((borrow) => borrow.isExternalReceivable).toList();
+
+  List<Borrow> get _externalPayables =>
+      _pending.where((borrow) => borrow.isPayable).toList();
 
   List<Borrow> get _internal =>
-      _pending.where((borrow) => borrow.toAccountId != null).toList();
+      _pending.where((borrow) => borrow.isInternal).toList();
 
   List<Account> get _creditAccounts {
     final balances = widget.session.view.balancesCents;
     return widget.session.view.accounts
         .where(
-          (account) => account.isLiability && (balances[account.id] ?? 0) < 0,
+          (account) =>
+              !account.deleted &&
+              account.isLiability &&
+              (balances[account.id] ?? 0) < 0,
         )
         .toList()
       ..sort((a, b) => a.displayName.compareTo(b.displayName));
@@ -106,6 +114,9 @@ class _OpenItemsPageState extends State<OpenItemsPage>
 
   int get _internalTotal =>
       _internal.fold(0, (sum, borrow) => sum + borrow.outstandingCents);
+
+  int get _externalPayableTotal =>
+      _externalPayables.fold(0, (sum, borrow) => sum + borrow.outstandingCents);
 
   int get _creditTotal => _creditAccounts
       .where((account) => account.claimed)
@@ -218,6 +229,82 @@ class _OpenItemsPageState extends State<OpenItemsPage>
       if (_selected.contains(borrow.id)) borrow,
   ];
 
+  Future<void> _addOpenItem() async {
+    final kind = _tabs.index == 0
+        ? OpenItemKind.receivable
+        : OpenItemKind.payable;
+    final input = await showAddOpenItemDialog(
+      context,
+      kind: kind,
+      view: widget.session.view,
+      now: widget.session.now,
+    );
+    if (input == null || !mounted) return;
+
+    setState(() => _busy = true);
+    try {
+      if (input.partyIsNew) {
+        try {
+          await PartyUseCase(session: widget.session).add(input.party);
+        } catch (_) {
+          // 同名对象已经存在时不用再写一次。
+        }
+      }
+      final advances = _advances;
+      final accountId = input.accountId;
+      if (kind == OpenItemKind.receivable) {
+        await advances.createReceivable(
+          externalParty: input.party,
+          amountCents: input.amountCents,
+          borrowedAt: input.borrowedAt,
+          dueAt: input.dueAt,
+          reason: input.reason,
+          accountId: accountId,
+        );
+      } else {
+        await advances.createPayable(
+          externalParty: input.party,
+          amountCents: input.amountCents,
+          borrowedAt: input.borrowedAt,
+          dueAt: input.dueAt,
+          reason: input.reason,
+          accountId: accountId,
+        );
+      }
+      if (!mounted) return;
+      widget.onChanged?.call();
+      setState(() {});
+      _message(kind == OpenItemKind.receivable ? '已添加待收' : '已添加待还');
+    } catch (error) {
+      if (mounted) _message('添加失败：$error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _settleBorrow(Borrow borrow) async {
+    if (_busy) return;
+    final payable = borrow.isPayable;
+    final amount = await showDialog<int>(
+      context: context,
+      builder: (_) => _SettleOpenItemDialog(borrow: borrow),
+    );
+    if (amount == null || !mounted) return;
+
+    setState(() => _busy = true);
+    try {
+      await _advances.settle(borrowId: borrow.id, amountCents: amount);
+      if (!mounted) return;
+      widget.onChanged?.call();
+      setState(() {});
+      _message(payable ? '已记还款' : '已记收回');
+    } catch (error) {
+      if (mounted) _message('$error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _run(Future<int> Function() action, String success) async {
     setState(() => _busy = true);
     try {
@@ -273,6 +360,14 @@ class _OpenItemsPageState extends State<OpenItemsPage>
           _payablesTab(context, theme),
         ],
       ),
+      floatingActionButton: _selected.isNotEmpty && _tabs.index == 0
+          ? null
+          : FloatingActionButton.extended(
+              key: const ValueKey('open-items-add'),
+              onPressed: _busy ? null : _addOpenItem,
+              icon: const Icon(Icons.add),
+              label: Text(_tabs.index == 0 ? '添加待收' : '添加待还'),
+            ),
       bottomNavigationBar: _tabs.index != 0 || _selected.isEmpty
           ? null
           : SafeArea(
@@ -391,9 +486,11 @@ class _OpenItemsPageState extends State<OpenItemsPage>
 
   Widget _payablesTab(BuildContext context, ThemeData theme) {
     final creditAccounts = _creditAccounts;
+    final external = _externalPayables;
     final internal = _internal;
     final accountNames = _accountNames();
-    final empty = creditAccounts.isEmpty && internal.isEmpty;
+    final total = _creditTotal + _externalPayableTotal;
+    final empty = creditAccounts.isEmpty && external.isEmpty && internal.isEmpty;
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       children: [
@@ -406,7 +503,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
                 Text('待还合计', style: theme.textTheme.labelLarge),
                 const SizedBox(height: 4),
                 Text(
-                  '¥ ${Money(_creditTotal)}',
+                  '¥ ${Money(total)}',
                   key: const ValueKey('payables-total'),
                   style: theme.textTheme.headlineMedium?.copyWith(
                     fontWeight: FontWeight.w600,
@@ -415,7 +512,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  _creditTotal == 0 ? '没有信贷待还' : '信用卡 / 花呗 / 白条欠款，不计入总资产',
+                  total == 0 ? '没有待还款项' : '信贷欠款与对外借入，不计入总资产',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -448,6 +545,12 @@ class _OpenItemsPageState extends State<OpenItemsPage>
           const SizedBox(height: 20),
           _sectionHeader(theme, '信贷待还', creditAccounts.length),
           for (final account in creditAccounts) _creditTile(theme, account),
+        ],
+        if (external.isNotEmpty) ...[
+          const SizedBox(height: 20),
+          _sectionHeader(theme, '对外待还', external.length),
+          for (final borrow in external)
+            _payableTile(theme, borrow, accountNames),
         ],
         if (internal.isNotEmpty) ...[
           const SizedBox(height: 20),
@@ -496,32 +599,58 @@ class _OpenItemsPageState extends State<OpenItemsPage>
     Borrow borrow,
     Map<String, String> accountNames,
   ) {
-    final from = accountNames[borrow.fromAccountId] ?? borrow.fromAccountId;
+    final fromId = borrow.fromAccountId;
     final toId = borrow.toAccountId;
-    final to = toId == null ? '其他账户' : (accountNames[toId] ?? toId);
+    final party = borrow.externalParty?.trim();
     final origin = _originOf(borrow);
+    final external = borrow.isPayable;
+
+    final title = external
+        ? '借入 · ${party?.isNotEmpty == true ? party : '外部'}'
+        : '内部待归还 · '
+              '${toId == null ? '其他账户' : (accountNames[toId] ?? toId)} → '
+              '${fromId == null ? '其他账户' : (accountNames[fromId] ?? fromId)}';
+    final accountNote = external
+        ? (toId == null
+              ? '只记欠条，未指定账户'
+              : '已到账 ${accountNames[toId] ?? toId}')
+        : '应还给 ${fromId == null ? '对方' : (accountNames[fromId] ?? fromId)}';
     final details = [
       advanceStateLabel(borrow.advanceKind, borrow.state),
       if (borrow.dueAt != null) '约定 ${_dateText(borrow.dueAt!)}',
       if (borrow.reason.trim().isNotEmpty) borrow.reason,
       if (origin != null) '来源 ${origin.displayTitle}',
-      '应还给 $from',
+      accountNote,
     ];
     return Card(
       key: ValueKey('payable-borrow-${borrow.id}'),
       margin: const EdgeInsets.only(bottom: 8),
       child: ListTile(
-        leading: const Icon(Icons.swap_horiz),
-        title: Text('内部待归还 · $to → $from'),
+        leading: Icon(external ? Icons.call_received : Icons.swap_horiz),
+        title: Text(title),
         subtitle: Text(details.join(' · ')),
-        trailing: Text(
-          '¥ ${Money(borrow.outstandingCents)}',
-          style: theme.textTheme.titleSmall?.copyWith(
-            fontWeight: FontWeight.w600,
-            fontFeatures: const [FontFeature.tabularFigures()],
-          ),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '¥ ${Money(borrow.outstandingCents)}',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w600,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+            if (external)
+              IconButton(
+                key: ValueKey('payable-settle-${borrow.id}'),
+                tooltip: '记还款',
+                onPressed: _busy ? null : () => _settleBorrow(borrow),
+                icon: const Icon(Icons.payments_outlined, size: 20),
+              ),
+          ],
         ),
-        onTap: widget.onOpenBorrow == null
+        onTap: external
+            ? (_busy ? null : () => _settleBorrow(borrow))
+            : widget.onOpenBorrow == null
             ? null
             : () async {
                 await widget.onOpenBorrow!(borrow);
@@ -540,21 +669,26 @@ class _OpenItemsPageState extends State<OpenItemsPage>
   }) {
     final origin = _originOf(borrow);
     final counterparty = borrow.externalParty?.trim();
-    final from = accountNames[borrow.fromAccountId] ?? borrow.fromAccountId;
+    final fromId = borrow.fromAccountId;
+    final from = fromId == null ? null : (accountNames[fromId] ?? fromId);
     final toId = borrow.toAccountId;
     final to = toId == null ? null : (accountNames[toId] ?? toId);
-    final title = borrow.toAccountId != null
-        ? '内部补回 · $from → ${to ?? '其他账户'}'
+    final title = borrow.isInternal
+        ? '内部补回 · ${from ?? '账户'} → ${to ?? '其他账户'}'
         : borrow.isReimbursement
-        ? '报销垫付 · ${counterparty?.isNotEmpty == true ? counterparty : '外部'}'
-        : '借出 · ${counterparty?.isNotEmpty == true ? counterparty : '外部'}';
+        ? '报销垫付 · ${(counterparty?.isNotEmpty ?? false) ? counterparty! : '外部'}'
+        : '借出 · ${(counterparty?.isNotEmpty ?? false) ? counterparty! : '外部'}';
     final details = [
       advanceStateLabel(borrow.advanceKind, borrow.state),
       if (borrow.dueAt != null) '约定 ${_dateText(borrow.dueAt!)}',
       if (borrow.reason.trim().isNotEmpty) borrow.reason,
       if (origin != null) '来源 ${origin.displayTitle}',
+      if (!borrow.isInternal && fromId == null) '只记欠条，未指定账户',
     ];
     final selected = _selected.contains(borrow.id);
+    final openable = !borrow.isInternal && origin == null
+        ? false
+        : widget.onOpenBorrow != null;
 
     return Card(
       key: ValueKey('receivable-${borrow.id}'),
@@ -576,20 +710,36 @@ class _OpenItemsPageState extends State<OpenItemsPage>
               ),
         title: Text(title),
         subtitle: Text(details.join(' · ')),
-        trailing: Text(
-          '¥ ${Money(borrow.outstandingCents)}',
-          style: theme.textTheme.titleSmall?.copyWith(
-            fontWeight: FontWeight.w600,
-            fontFeatures: const [FontFeature.tabularFigures()],
-          ),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '¥ ${Money(borrow.outstandingCents)}',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w600,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+            if (!borrow.isInternal)
+              IconButton(
+                key: ValueKey('receivable-settle-${borrow.id}'),
+                tooltip: '记收回',
+                onPressed: _busy ? null : () => _settleBorrow(borrow),
+                icon: const Icon(Icons.payments_outlined, size: 20),
+              ),
+          ],
         ),
-        onTap: _busy || widget.onOpenBorrow == null
+        onTap: _busy
             ? null
-            : () async {
+            : openable
+            ? () async {
                 await widget.onOpenBorrow!(borrow);
                 if (!mounted) return;
                 setState(() => _selected.remove(borrow.id));
-              },
+              }
+            : borrow.isInternal
+            ? null
+            : () => _settleBorrow(borrow),
       ),
     );
   }
@@ -656,3 +806,72 @@ class _OpenItemsPageState extends State<OpenItemsPage>
 }
 
 String _dateText(DateTime at) => '${at.month}月${at.day}日';
+
+class _SettleOpenItemDialog extends StatefulWidget {
+  const _SettleOpenItemDialog({required this.borrow});
+
+  final Borrow borrow;
+
+  @override
+  State<_SettleOpenItemDialog> createState() => _SettleOpenItemDialogState();
+}
+
+class _SettleOpenItemDialogState extends State<_SettleOpenItemDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: Money(widget.borrow.outstandingCents).toString(),
+  );
+
+  bool get _payable => widget.borrow.isPayable;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final money = Money.tryParse(_controller.text);
+    if (money == null || money.cents <= 0) return;
+    Navigator.of(context).pop(money.cents);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final borrow = widget.borrow;
+    final party = borrow.externalParty?.trim() ?? '';
+    return AlertDialog(
+      title: Text(_payable ? '记还款' : '记收回'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${party.isEmpty ? '对方' : party} · 未结 ¥ ${Money(borrow.outstandingCents)}',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _controller,
+            autofocus: true,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+              labelText: _payable ? '还款金额（元）' : '收回金额（元）',
+              prefixText: '¥ ',
+            ),
+            onSubmitted: (_) => _submit(),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: _submit,
+          child: Text(_payable ? '记还款' : '记收回'),
+        ),
+      ],
+    );
+  }
+}

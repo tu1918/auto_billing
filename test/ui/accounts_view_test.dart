@@ -301,6 +301,52 @@ void main() {
     expect(find.text('示例公司'), findsOneWidget);
   });
 
+  testWidgets('没有往来数据时也能进入往来页手动添加', (tester) async {
+    final session = await importedSession();
+    await tester.pumpWidget(accountsView(session));
+    await tester.pumpAndSettle();
+
+    expect(session.view.borrows, isEmpty);
+    await tester.tap(find.text('待收 / 待还'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('待收合计'), findsOneWidget);
+    expect(find.byKey(const ValueKey('open-items-add')), findsOneWidget);
+  });
+
+  testWidgets('没有流水的账户可以从菜单删除', (tester) async {
+    final session = LedgerSession(
+      store: MemoryStore(),
+      clock: MutableClock(t0),
+      idGen: SeqIdGen(),
+      deviceId: 'dev',
+    );
+    await session.load();
+    await ClaimAccountUseCase(session: session)(
+      accountId: 'acct:现金',
+      name: '现金',
+      type: AccountType.cash,
+      openingBalanceCents: 5000,
+    );
+
+    await tester.pumpWidget(accountsView(session));
+    await tester.pumpAndSettle();
+    expect(find.text('现金'), findsWidgets);
+
+    await tester.tap(find.byTooltip('管理「现金」'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除账户…'));
+    await tester.pumpAndSettle();
+    expect(find.text('删除「现金」？'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(FilledButton, '删除'));
+    await tester.pumpAndSettle();
+
+    expect(session.view.accounts.single.deleted, isTrue);
+    expect(find.text('现金'), findsNothing);
+    expect(find.textContaining('已删除「现金」'), findsOneWidget);
+  });
+
   testWidgets('两个账户可以合并成一个逻辑账户', (tester) async {
     final session = await importedSession();
     await tester.pumpWidget(accountsView(session));

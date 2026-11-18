@@ -34,8 +34,9 @@ enum PendingKind {
   advanceIssue,
 }
 
-/// 垫付 / 应收的类型。外部报销和内部需补回的资金流转共用一套生命周期。
-enum AdvanceKind { reimbursement, internalTransfer, loan, other }
+/// 垫付 / 应收 / 应付的类型。外部报销和内部需补回的资金流转共用一套生命周期。
+/// `debt` 是反方向：别人借给我，我欠对方，出现在待还里。
+enum AdvanceKind { reimbursement, internalTransfer, loan, other, debt }
 
 enum AdvanceClaimStatus { none, pending }
 
@@ -65,6 +66,7 @@ final class Account {
     required this.openingBalanceCents,
     required this.countsAsAsset,
     this.openingBalanceAt,
+    this.deleted = false,
   });
 
   final String id;
@@ -76,6 +78,9 @@ final class Account {
   /// 期初余额对应的时刻。注册时就是注册那一刻，之前的流水已经在期初里。
   final DateTime? openingBalanceAt;
   final bool countsAsAsset;
+
+  /// 账户已从账户列表删除，但它的流水仍保留并继续计入收支统计。
+  final bool deleted;
 
   bool get isInvestment => type == AccountType.investment;
 
@@ -203,6 +208,9 @@ final class Txn {
   bool get countsAsIncome =>
       isEffective &&
       advanceRole != AdvanceRole.settlement &&
+      // 借入的本金不是收入；还钱时也不构成支出。
+      !(advanceRole == AdvanceRole.origin &&
+          advanceKind == AdvanceKind.debt) &&
       (flow == FlowKind.income || flow == FlowKind.yieldIncome);
 
   /// 这笔流水里算作个人消费的金额。普通流水就是整笔金额。
@@ -392,7 +400,9 @@ final class Borrow {
   });
 
   final String id;
-  final String fromAccountId;
+
+  /// 钱从哪一侧出：待收时是我的账户，待还时是对外的人（没有账户）。
+  final String? fromAccountId;
   final String? toAccountId;
   final int amountCents;
   final DateTime borrowedAt;
@@ -428,6 +438,16 @@ final class Borrow {
   bool get isSettled => outstandingCents == 0;
 
   bool get isReimbursement => advanceKind == AdvanceKind.reimbursement;
+
+  /// 别人借给我、需要我还的钱。`fromAccountId` 为空，来源是对外的人。
+  bool get isPayable => advanceKind == AdvanceKind.debt;
+
+  /// 对外待收：钱从我的账户出去，等对方还。记成备忘时没有账户。
+  bool get isExternalReceivable => !isPayable && toAccountId == null;
+
+  /// 账户之间的待补回 / 待归还，合并看净资产时两侧抵消。
+  bool get isInternal =>
+      !isPayable && fromAccountId != null && toAccountId != null;
 
   /// 不再等收回、最终由自己承担的部分。取消垫付时是整笔未收回金额；
   /// 结束垫付时是剩余未结部分。
@@ -538,7 +558,10 @@ final class LedgerView {
 
   /// 已登记的信用卡与花呗欠款合计。正余额（多还了）不算负债。
   int get liabilitiesCents => accounts
-      .where((account) => account.claimed && account.isLiability)
+      .where(
+        (account) =>
+            account.claimed && !account.deleted && account.isLiability,
+      )
       .fold(0, (sum, account) {
         final balance = balancesCents[account.id] ?? 0;
         return balance < 0 ? sum - balance : sum;
@@ -551,17 +574,24 @@ final class LedgerView {
   /// 外部垫付的未结金额，算作应收；内部应收与应付在总资产里相互抵消，
   /// 不重复计入。
   int get receivablesCents => borrows
-      .where((borrow) => borrow.toAccountId == null)
+      .where((borrow) => borrow.isExternalReceivable)
+      .fold(0, (sum, borrow) => sum + borrow.outstandingCents);
+
+  /// 对外欠款（借入）的未结金额。信用卡等负债账户由 [liabilitiesCents] 汇总。
+  int get externalPayablesCents => borrows
+      .where((borrow) => borrow.isPayable)
       .fold(0, (sum, borrow) => sum + borrow.outstandingCents);
 
   /// 每个资金位置的待补回金额：正数是被挪走、待收回；负数是占用了别的钱、待归还。
-  /// 同一笔欠条两侧一正一负，合计为零。
+  /// 同一笔欠条两侧一正一负，合计为零。对外往来没有账户的一侧不产生位置。
   Map<String, int> get borrowPositionsCents {
     final positions = <String, int>{};
     for (final borrow in borrows) {
       if (borrow.isSettled) continue;
-      positions[borrow.fromAccountId] =
-          (positions[borrow.fromAccountId] ?? 0) + borrow.outstandingCents;
+      final from = borrow.fromAccountId;
+      if (from != null) {
+        positions[from] = (positions[from] ?? 0) + borrow.outstandingCents;
+      }
       final to = borrow.toAccountId;
       if (to != null) {
         positions[to] = (positions[to] ?? 0) - borrow.outstandingCents;

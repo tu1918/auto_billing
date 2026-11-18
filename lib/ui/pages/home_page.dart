@@ -1086,11 +1086,11 @@ class _AssetsCard extends StatelessWidget {
               color: muted,
               onTap: onOpenReceivables,
             ),
-          if (view.liabilitiesCents > 0)
+          if (view.liabilitiesCents + view.externalPayablesCents > 0)
             _AssetsLink(
               text: obscured
                   ? '待还 · 不计入总资产'
-                  : '待还 ¥ ${Money(view.liabilitiesCents)}（不计入总资产）',
+                  : '待还 ¥ ${Money(view.liabilitiesCents + view.externalPayablesCents)}（不计入总资产）',
               color: muted,
               onTap: onOpenPayables,
             ),

@@ -120,6 +120,80 @@ void main() {
     expect(find.text('没有待收款项'), findsOneWidget);
   });
 
+  testWidgets('待收页可以手动添加一笔借出', (tester) async {
+    final session = await sessionWithExpenses([]);
+    await tester.pumpWidget(MaterialApp(home: OpenItemsPage(session: session)));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('open-items-add')));
+    await tester.pumpAndSettle();
+    expect(find.text('添加待收'), findsWidgets);
+
+    await tester.enterText(find.byType(TextFormField).first, '300');
+    await tester.tap(find.byKey(const ValueKey('open-item-party')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, '搜索或新建待收对象'),
+      '小王',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('新建对象「小王」'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.widgetWithText(FilledButton, '添加待收'));
+    await tester.pumpAndSettle();
+
+    final borrow = session.view.borrows.single;
+    expect(borrow.externalParty, '小王');
+    expect(borrow.outstandingCents, 30000);
+    expect(borrow.isExternalReceivable, isTrue);
+    expect(find.text('借出 · 小王'), findsOneWidget);
+  });
+
+  testWidgets('待还页可以手动添加一笔借入并记还款', (tester) async {
+    final session = await sessionWithExpenses([]);
+    await tester.pumpWidget(MaterialApp(home: OpenItemsPage(session: session)));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('待还'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('open-items-add')));
+    await tester.pumpAndSettle();
+    expect(find.text('添加待还'), findsWidgets);
+
+    await tester.enterText(find.byType(TextFormField).first, '500');
+    await tester.tap(find.byKey(const ValueKey('open-item-party')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, '搜索或新建待收对象'),
+      '小李',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('新建对象「小李」'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.widgetWithText(FilledButton, '添加待还'));
+    await tester.pumpAndSettle();
+
+    final borrow = session.view.borrows.single;
+    expect(borrow.isPayable, isTrue);
+    expect(borrow.outstandingCents, 50000);
+    expect(find.text('借入 · 小李'), findsOneWidget);
+
+    await tester.tap(find.byKey(ValueKey('payable-settle-${borrow.id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.widgetWithText(FilledButton, '记还款'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(session.view.borrows.single.isSettled, isTrue);
+    expect(find.text('借入 · 小李'), findsNothing);
+  });
+
   testWidgets('往来页展示信贷负债与账户间待归还', (tester) async {
     final session = await sessionWithExpenses([5000]);
     await session.run((tx) async {

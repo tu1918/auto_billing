@@ -338,6 +338,7 @@ LedgerView derive(
   DerivationConfig config = const DerivationConfig(),
 ]) {
   final rawClaims = <String, AccountClaimed>{};
+  final deletedAccounts = <String>{};
   final merges = <String, String>{};
   final deleted = <String>{};
   final fieldLocks = <FieldLocked>[];
@@ -364,8 +365,12 @@ LedgerView derive(
     switch (decision) {
       case AccountClaimed():
         rawClaims[decision.accountId] = decision;
+        deletedAccounts.remove(decision.accountId);
       case AccountMerged():
         merges[decision.fromAccountId] = decision.intoAccountId;
+      case AccountDeleted():
+        // 保留注册记录，好让账户名继续出现在流水上；最后统一标记为已删除。
+        deletedAccounts.add(decision.accountId);
       case TxnDeleted():
         deleted.add(decision.txnId);
       case FieldLocked():
@@ -496,10 +501,12 @@ LedgerView derive(
     for (final op in borrowedOps)
       Borrow(
         id: op.id,
-        fromAccountId: resolve(op.fromAccountId),
+        fromAccountId: op.fromAccountId == null
+            ? null
+            : resolve(op.fromAccountId!),
         toAccountId: op.toAccountId == null ? null : resolve(op.toAccountId!),
         amountCents: op.amountCents,
-        borrowedAt: op.recordedAt,
+        borrowedAt: op.borrowedAt ?? op.recordedAt,
         dueAt: op.dueAt,
         reason: op.reason,
         repaidCents: repaidById[op.id] ?? 0,
@@ -886,7 +893,11 @@ LedgerView derive(
       advanceRole: txn.advanceRole,
       advanceKind: txn.advanceKind,
       advanceState: txn.advanceState,
-      affectsBalance: txn.affectsBalance,
+      // 手动「不计入」原本不动余额；用户把它改成支出 / 收入后要恢复影响余额。
+      affectsBalance:
+          lockedFlow != null && lockedFlow != FlowKind.excluded
+          ? true
+          : txn.affectsBalance,
     );
   }
 
@@ -1109,6 +1120,7 @@ LedgerView derive(
           groupId: null,
           rawId: '',
           rowIndex: 0,
+          affectsBalance: manual.affectsBalance,
         ),
       ),
     );
@@ -1475,10 +1487,11 @@ LedgerView derive(
 
   final advanceIssues = <PendingItem>[];
 
-  /// 外部垫付：原始支出挂 advanceId，收回时补一条入账流水。
+  /// 对外往来：原始流水挂 advanceId，收回 / 还款时补一条资金腿。
   /// 内部垫付（资金流转需补回）沿用 Borrow / BorrowRepaid，不补资金腿。
   for (final borrow in borrows) {
-    if (borrow.toAccountId != null) continue;
+    if (borrow.isInternal) continue;
+    final isPayable = borrow.isPayable;
     final effectiveCancelled =
         borrow.cancelled &&
         borrow.repaidCents == 0 &&
@@ -1496,27 +1509,39 @@ LedgerView derive(
             message: '垫付「${borrow.externalParty ?? borrow.reason}」的原始支出已不存在',
           ),
         );
-      } else if (txns[index].flow == FlowKind.expense &&
-          txns[index].direction == Direction.outflow) {
-        txns[index] = txns[index].copyWith(
-          advanceId: borrow.id,
-          advanceRole: AdvanceRole.origin,
-          advanceKind: borrow.advanceKind,
-          advanceState: borrow.state,
-          personalExpenseCents: borrow.personalCents,
-        );
+      } else {
+        final origin = txns[index];
+        final matches = isPayable
+            ? origin.direction == Direction.inflow &&
+                  origin.accountId == borrow.toAccountId
+            : origin.direction == Direction.outflow &&
+                  origin.accountId == borrow.fromAccountId &&
+                  (origin.flow == FlowKind.expense ||
+                      origin.flow == FlowKind.excluded);
+        if (matches) {
+          txns[index] = origin.copyWith(
+            advanceId: borrow.id,
+            advanceRole: AdvanceRole.origin,
+            advanceKind: borrow.advanceKind,
+            advanceState: borrow.state,
+            personalExpenseCents: borrow.personalCents,
+          );
+        }
       }
     }
 
     for (final event in repayEventsById[borrow.id] ?? const <BorrowRepaid>[]) {
       if (effectiveCancelled) continue;
       final settledAt = event.settledAt ?? event.recordedAt;
+      final expectedDirection = isPayable
+          ? Direction.outflow
+          : Direction.inflow;
       final linkedId = event.txnId;
       if (linkedId != null && linkedId.isNotEmpty) {
         final targetId = survivorId(linkedId);
         final index = txns.indexWhere((txn) => txn.id == targetId);
         if (index >= 0 &&
-            txns[index].direction == Direction.inflow &&
+            txns[index].direction == expectedDirection &&
             txns[index].advanceId == null) {
           txns[index] = txns[index].copyWith(
             advanceId: borrow.id,
@@ -1535,18 +1560,22 @@ LedgerView derive(
         }
         continue;
       }
+      final accountId = isPayable ? borrow.toAccountId : borrow.fromAccountId;
+      // 只记欠条、没有指定账户时不补资金腿，账面余额不变。
+      if (accountId == null) continue;
       txns.add(
         Txn(
           id: 'advanceSettle:${event.id}',
-          accountId: borrow.fromAccountId,
+          accountId: accountId,
           occurredAt: settledAt,
           amountCents: event.amountCents,
-          direction: Direction.inflow,
+          direction: expectedDirection,
           counterparty: borrow.externalParty ?? '',
-          description: '收回垫付',
+          description: isPayable ? '偿还借入' : '收回垫付',
           externalId: null,
           status: TxnStatus.ok,
-          flow: FlowKind.income,
+          // 收回自己的钱不是收入，还款也不是支出；余额照常变动。
+          flow: isPayable ? FlowKind.excluded : FlowKind.income,
           sources: const {TxnSource.manual},
           platforms: const {TxnPlatform.manual},
           groupId: null,
@@ -1746,6 +1775,23 @@ LedgerView derive(
     ...pathMatch.pending.where(hasLiveCandidates),
     ...advanceIssues.where(hasLiveCandidates),
   ];
+
+  /// 删除账户只隐藏账户本身，不删流水：相关流水继续计入收支统计，
+  /// 账户名也保留下来，流水列表里仍能看出钱原来记在哪个账户。
+  for (final accountId in deletedAccounts) {
+    final account = accounts[accountId];
+    if (account == null) continue;
+    accounts[accountId] = Account(
+      id: account.id,
+      displayName: account.displayName,
+      type: account.type,
+      claimed: account.claimed,
+      openingBalanceCents: account.openingBalanceCents,
+      openingBalanceAt: account.openingBalanceAt,
+      countsAsAsset: false,
+      deleted: true,
+    );
+  }
 
   final accountList = accounts.values.toList()
     ..sort((a, b) => a.id.compareTo(b.id));

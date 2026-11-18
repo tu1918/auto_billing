@@ -152,7 +152,32 @@ void main() {
     expect(view.assetsCents, 0);
   });
 
-  test('M-05 手动流水的不计入只退出收支，方向决定余额', () {
+  test('M-05 手动流水的「不计入」只留记录，不动余额', () {
+    final view = derive(
+      fold([
+        TxnAdded(
+          id: 'm1',
+          deviceId: 'dev',
+          recordedAt: now,
+          accountHint: '现金',
+          occurredAt: DateTime(2026, 11, 9, 18),
+          amountCents: 5000,
+          direction: Direction.inflow,
+          flow: FlowKind.excluded,
+          counterparty: '',
+          description: '朋友还钱',
+          affectsBalance: false,
+        ),
+      ]),
+    );
+
+    expect(view.txns.single.flow, FlowKind.excluded);
+    expect(view.incomeCents(DateTime(2026, 11)), 0);
+    expect(view.expenseCents(DateTime(2026, 11)), 0);
+    expect(view.balancesCents['acct:现金'], 0);
+  });
+
+  test('M-05b 旧的不计入记录没有 affectsBalance 时仍按方向动余额', () {
     final view = derive(
       fold([
         TxnAdded(
@@ -170,9 +195,6 @@ void main() {
       ]),
     );
 
-    expect(view.txns.single.flow, FlowKind.excluded);
-    expect(view.incomeCents(DateTime(2026, 11)), 0);
-    expect(view.expenseCents(DateTime(2026, 11)), 0);
     expect(view.balancesCents['acct:现金'], 5000);
   });
 

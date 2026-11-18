@@ -105,7 +105,7 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
       : _newAccount;
   late DateTime _occurredAt = widget.now;
   FlowKind _flow = FlowKind.expense;
-  Direction _direction = Direction.outflow;
+  final Direction _direction = Direction.outflow;
   String? _categoryId;
   bool _reimbursable = false;
   String? _reimbursableParty;
@@ -509,33 +509,13 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
                         },
                       ),
                       if (_flow == FlowKind.excluded) ...[
-                        const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            Text('这笔钱是', style: theme.textTheme.bodySmall),
-                            const SizedBox(width: 12),
-                            SegmentedButton<Direction>(
-                              showSelectedIcon: false,
-                              segments: const [
-                                ButtonSegment(
-                                  value: Direction.outflow,
-                                  label: Text('转出'),
-                                ),
-                                ButtonSegment(
-                                  value: Direction.inflow,
-                                  label: Text('转入'),
-                                ),
-                              ],
-                              selected: {_direction},
-                              onSelectionChanged: (selection) =>
-                                  setState(() => _direction = selection.first),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
+                        const SizedBox(height: 8),
                         Text(
-                          '不计入收支，但余额会按方向变动。',
-                          style: theme.textTheme.bodySmall,
+                          '只留一条记录：不计入收支统计，也不改变账户余额。'
+                          '如果要记借出 / 借入，请用支出 / 收入并勾选待收 / 待还。',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
                         ),
                       ],
                       if (_flow != FlowKind.transfer) ...[

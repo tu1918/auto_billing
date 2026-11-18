@@ -530,7 +530,9 @@ class _BorrowCard extends StatelessWidget {
     final otherId = isOut ? borrow.toAccountId : borrow.fromAccountId;
     final other = otherId == null ? null : accountNames[otherId];
     final party = borrow.externalParty?.trim();
-    final title = borrow.isReimbursement
+    final title = borrow.isPayable
+        ? '欠「${party?.isNotEmpty == true ? party : '外部'}」'
+        : borrow.isReimbursement
         ? '垫付给「${party?.isNotEmpty == true ? party : '外部'}」'
         : isOut
         ? '借给「${other ?? party ?? '外部'}」'

@@ -8,6 +8,7 @@ final class BorrowReminder {
     required this.borrowId,
     required this.fromAccountId,
     required this.toAccountId,
+    this.externalParty,
     required this.outstandingCents,
     required this.dueAt,
     required this.kind,
@@ -15,8 +16,13 @@ final class BorrowReminder {
   });
 
   final String borrowId;
-  final String fromAccountId;
+
+  /// 待收时是出钱的账户；对外待还时为空。
+  final String? fromAccountId;
   final String? toAccountId;
+
+  /// 对外往来对象，用于没有账户一侧的提醒文案。
+  final String? externalParty;
   final int outstandingCents;
   final DateTime dueAt;
   final BorrowReminderKind kind;
@@ -59,6 +65,7 @@ List<BorrowReminder> borrowReminders(
         borrowId: borrow.id,
         fromAccountId: borrow.fromAccountId,
         toAccountId: borrow.toAccountId,
+        externalParty: borrow.externalParty,
         outstandingCents: borrow.outstandingCents,
         dueAt: dueAt,
         kind: kind,

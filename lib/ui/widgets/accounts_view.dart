@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../application/session/ledger_session.dart';
 import '../../application/usecases/account_prefs.dart';
 import '../../application/usecases/claim_account.dart';
+import '../../application/usecases/delete_account.dart';
 import '../../application/usecases/merge_accounts.dart';
 import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
@@ -16,7 +17,7 @@ import 'ledger_empty_state.dart';
 import 'ledger_money_text.dart';
 import 'ledger_glass_card.dart';
 
-enum _AccountAction { merge, ignore }
+enum _AccountAction { merge, ignore, delete }
 
 typedef _MergeChoice = ({String fromId, String intoId});
 
@@ -101,8 +102,52 @@ class _AccountsViewState extends State<AccountsView> {
     }
   }
 
+  Future<void> _deleteAccount(Account account) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('删除「${account.displayName}」？'),
+        content: const Text(
+          '只删除账户本身，不会删除流水。这些流水会保留在账本里并继续计入收支统计，'
+          '只是账户不再出现在账户列表。删除后可以用同名账户重新添加。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await DeleteAccountUseCase(session: widget.session)(account.id);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('已删除「${account.displayName}」')));
+      await _reloadIgnored();
+      _refresh();
+    } catch (error) {
+      if (mounted) setState(() => _error = '删除账户失败：$error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _merge({String? fromAccountId}) async {
-    final accounts = widget.session.view.accounts.toList()..sort(_byName);
+    final accounts = widget.session.view.accounts
+        .where((account) => !account.deleted)
+        .toList()
+      ..sort(_byName);
     if (accounts.length < 2) return;
 
     final choice = await showDialog<_MergeChoice>(
@@ -181,7 +226,10 @@ class _AccountsViewState extends State<AccountsView> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final view = widget.session.view;
-    final accounts = view.accounts.toList()..sort(_byName);
+    final accounts = view.accounts
+        .where((account) => !account.deleted)
+        .toList()
+      ..sort(_byName);
     final unregistered = accounts
         .where((account) => !account.claimed && !_ignored.contains(account.id))
         .toList();
@@ -195,7 +243,7 @@ class _AccountsViewState extends State<AccountsView> {
     final internalPending = view.borrows
         .where(
           (borrow) =>
-              borrow.toAccountId != null &&
+              borrow.isInternal &&
               !borrow.isSettled &&
               !borrow.cancelled &&
               borrow.outstandingCents > 0,
@@ -217,10 +265,22 @@ class _AccountsViewState extends State<AccountsView> {
         if (accounts.isNotEmpty)
           Align(
             alignment: Alignment.centerLeft,
-            child: FilledButton.tonalIcon(
-              onPressed: _busy ? null : _addAccount,
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text('添加账户'),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton.tonalIcon(
+                  onPressed: _busy ? null : _addAccount,
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('添加账户'),
+                ),
+                OutlinedButton.icon(
+                  key: const ValueKey('accounts-open-items'),
+                  onPressed: _busy ? null : _openItems,
+                  icon: const Icon(Icons.swap_horiz, size: 18),
+                  label: const Text('待收 / 待还'),
+                ),
+              ],
             ),
           ),
         const SizedBox(height: 20),
@@ -240,6 +300,11 @@ class _AccountsViewState extends State<AccountsView> {
                 onPressed: _addAccount,
                 icon: const Icon(Icons.add),
                 label: const Text('添加账户'),
+              ),
+              OutlinedButton.icon(
+                onPressed: _openItems,
+                icon: const Icon(Icons.swap_horiz),
+                label: const Text('待收 / 待还'),
               ),
             ],
           )
@@ -311,7 +376,7 @@ class _AccountsViewState extends State<AccountsView> {
         party.name: _PartyBalance(name: party.name, cents: 0, count: 0),
     };
     for (final borrow in view.borrows) {
-      if (borrow.toAccountId != null ||
+      if (!borrow.isExternalReceivable ||
           borrow.isSettled ||
           borrow.cancelled ||
           borrow.outstandingCents <= 0) {
@@ -403,7 +468,6 @@ class _AccountsViewState extends State<AccountsView> {
     final position = view.borrowPositionsCents[account.id] ?? 0;
     final balance = view.balancesCents[account.id] ?? 0;
     final status = accountStatusText(account, pendingCents: position);
-    final hasMenu = accountCount >= 2 || !account.claimed;
     final theme = Theme.of(context);
 
     return LedgerGlassCard(
@@ -455,29 +519,33 @@ class _AccountsViewState extends State<AccountsView> {
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
-            if (hasMenu)
-              PopupMenuButton<_AccountAction>(
-                tooltip: '管理「${account.displayName}」',
-                enabled: !_busy,
-                padding: EdgeInsets.zero,
-                iconSize: 20,
-                onSelected: (action) => switch (action) {
-                  _AccountAction.merge => _merge(fromAccountId: account.id),
-                  _AccountAction.ignore => _setIgnored(account, ignored: true),
-                },
-                itemBuilder: (_) => [
-                  if (accountCount >= 2)
-                    const PopupMenuItem(
-                      value: _AccountAction.merge,
-                      child: Text('合并到其他账户…'),
-                    ),
-                  if (!account.claimed)
-                    const PopupMenuItem(
-                      value: _AccountAction.ignore,
-                      child: Text('暂时忽略'),
-                    ),
-                ],
-              ),
+            PopupMenuButton<_AccountAction>(
+              tooltip: '管理「${account.displayName}」',
+              enabled: !_busy,
+              padding: EdgeInsets.zero,
+              iconSize: 20,
+              onSelected: (action) => switch (action) {
+                _AccountAction.merge => _merge(fromAccountId: account.id),
+                _AccountAction.ignore => _setIgnored(account, ignored: true),
+                _AccountAction.delete => _deleteAccount(account),
+              },
+              itemBuilder: (_) => [
+                if (accountCount >= 2)
+                  const PopupMenuItem(
+                    value: _AccountAction.merge,
+                    child: Text('合并到其他账户…'),
+                  ),
+                if (!account.claimed)
+                  const PopupMenuItem(
+                    value: _AccountAction.ignore,
+                    child: Text('暂时忽略'),
+                  ),
+                const PopupMenuItem(
+                  value: _AccountAction.delete,
+                  child: Text('删除账户…'),
+                ),
+              ],
+            ),
           ],
         ),
       ),
@@ -512,9 +580,21 @@ class _AccountsViewState extends State<AccountsView> {
           '${accountTypeLabel(account.type)} · 已忽略',
           style: theme.textTheme.bodySmall,
         ),
-        trailing: TextButton(
-          onPressed: _busy ? null : () => _setIgnored(account, ignored: false),
-          child: const Text('恢复'),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextButton(
+              onPressed: _busy
+                  ? null
+                  : () => _setIgnored(account, ignored: false),
+              child: const Text('恢复'),
+            ),
+            IconButton(
+              tooltip: '删除「${account.displayName}」',
+              onPressed: _busy ? null : () => _deleteAccount(account),
+              icon: const Icon(Icons.delete_outline, size: 20),
+            ),
+          ],
         ),
       ),
     );

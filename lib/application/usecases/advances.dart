@@ -19,6 +19,129 @@ final class AdvanceUseCase {
     return borrow;
   }
 
+  /// 手动记一笔对外待收：钱借给别人 / 替别人垫付，等对方还。
+  /// [accountId] 不为空时同时补一笔「不计入」的出账流水，让账户余额跟着变；
+  /// 为空则只记欠条，不动余额。
+  Future<String> createReceivable({
+    required String externalParty,
+    required int amountCents,
+    DateTime? borrowedAt,
+    DateTime? dueAt,
+    String reason = '',
+    String? accountId,
+  }) => _create(
+    advanceKind: AdvanceKind.loan,
+    externalParty: externalParty,
+    amountCents: amountCents,
+    borrowedAt: borrowedAt,
+    dueAt: dueAt,
+    reason: reason,
+    accountId: accountId,
+  );
+
+  /// 手动记一笔对外待还：别人借给我，等我还给对方。
+  /// [accountId] 不为空表示钱已经到账，会补一笔「不计入」的入账流水。
+  Future<String> createPayable({
+    required String externalParty,
+    required int amountCents,
+    DateTime? borrowedAt,
+    DateTime? dueAt,
+    String reason = '',
+    String? accountId,
+  }) => _create(
+    advanceKind: AdvanceKind.debt,
+    externalParty: externalParty,
+    amountCents: amountCents,
+    borrowedAt: borrowedAt,
+    dueAt: dueAt,
+    reason: reason,
+    accountId: accountId,
+  );
+
+  Future<String> _create({
+    required AdvanceKind advanceKind,
+    required String externalParty,
+    required int amountCents,
+    required DateTime? borrowedAt,
+    required DateTime? dueAt,
+    required String reason,
+    required String? accountId,
+  }) async {
+    final party = externalParty.trim();
+    if (party.isEmpty) throw ArgumentError('请填写往来对象');
+    if (amountCents <= 0) throw ArgumentError('金额需要大于 0');
+
+    final account = accountId?.trim();
+    final hasAccount = account != null && account.isNotEmpty;
+    final existing = hasAccount
+        ? session.view.accounts.where((item) => item.id == account).firstOrNull
+        : null;
+    if (hasAccount && existing == null) throw ArgumentError('账户不存在');
+
+    final payable = advanceKind == AdvanceKind.debt;
+    final now = session.now;
+    final picked = borrowedAt;
+    // 对话框只选日期。选今天时保留当前时刻，避免落在账户校准之前被
+    // 期初余额吸收；过去 / 未来的日期统一放中午，避开零点边界。
+    var occurredAt = picked == null
+        ? now
+        : (picked.year == now.year &&
+                  picked.month == now.month &&
+                  picked.day == now.day
+              ? now
+              : DateTime(picked.year, picked.month, picked.day, 12));
+    final anchor = existing?.openingBalanceAt;
+    if (anchor != null && !occurredAt.isAfter(anchor)) {
+      occurredAt = anchor.add(const Duration(seconds: 1));
+    }
+    final reasonText = reason.trim();
+    String? manualId;
+    var borrowId = '';
+
+    await session.run((tx) async {
+      if (hasAccount) {
+        tx.append((id, now) {
+          manualId = id;
+          return TxnAdded(
+            id: id,
+            deviceId: tx.deviceId,
+            recordedAt: now,
+            accountHint: existing!.id.replaceFirst('acct:', ''),
+            occurredAt: occurredAt,
+            amountCents: amountCents,
+            direction: payable ? Direction.inflow : Direction.outflow,
+            // 先按支出 / 收入落账，再由往来标记把本金排除出个人收支。
+            flow: payable ? FlowKind.income : FlowKind.expense,
+            counterparty: party,
+            description: reasonText.isEmpty
+                ? (payable ? '借入' : '借出')
+                : reasonText,
+          );
+        });
+      }
+      tx.append((id, now) {
+        borrowId = id;
+        return Borrowed(
+          id: id,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          fromAccountId: payable ? null : account,
+          toAccountId: payable ? account : null,
+          amountCents: amountCents,
+          borrowedAt: occurredAt,
+          dueAt: dueAt,
+          reason: reasonText.isEmpty
+              ? (payable ? '借入' : '借出')
+              : reasonText,
+          advanceKind: advanceKind,
+          originTxnId: manualId == null ? null : 'manual:$manualId',
+          externalParty: party,
+        );
+      });
+    });
+    return borrowId;
+  }
+
   Future<String> markReimbursable({
     required String txnId,
     required String externalParty,
@@ -62,17 +185,17 @@ final class AdvanceUseCase {
     return created;
   }
 
-  /// 记录一笔收回。`txnId` 为空时由派生层补一条「收回」流水。
+  /// 记录一笔收回或还款。`txnId` 为空时由派生层补一条资金腿。
   Future<void> settle({
     required String borrowId,
     required int amountCents,
     String? txnId,
   }) async {
     final borrow = _require(borrowId);
-    if (borrow.toAccountId != null) {
+    if (borrow.isInternal) {
       throw ArgumentError('内部垫付请用补回资金转移结清');
     }
-    if (borrow.isSettled) throw ArgumentError('这笔垫付已经结清');
+    if (borrow.isSettled) throw ArgumentError('这笔往来已经结清');
     if (amountCents <= 0) throw ArgumentError('结算金额需要大于 0');
     if (amountCents > borrow.outstandingCents) {
       throw ArgumentError('结算金额不能超过未结金额');
@@ -84,14 +207,19 @@ final class AdvanceUseCase {
           .where((item) => item.id == linked)
           .firstOrNull;
       if (txn == null) throw ArgumentError('关联流水不存在');
-      if (txn.direction != Direction.inflow) {
-        throw ArgumentError('只能关联入账流水');
+      final expected = borrow.isPayable
+          ? Direction.outflow
+          : Direction.inflow;
+      if (txn.direction != expected) {
+        throw ArgumentError(
+          borrow.isPayable ? '还款只能关联出账流水' : '收回只能关联入账流水',
+        );
       }
       if (txn.amountCents != amountCents) {
         throw ArgumentError('关联流水金额与结算金额不一致');
       }
       if (txn.advanceId != null) {
-        throw ArgumentError('这笔流水已经关联到其他垫付');
+        throw ArgumentError('这笔流水已经关联到其他往来');
       }
     }
 
@@ -114,8 +242,11 @@ final class AdvanceUseCase {
   /// 不新增流水，也不改账户余额。
   Future<void> close(String borrowId) async {
     final borrow = _require(borrowId);
-    if (borrow.toAccountId != null) {
+    if (borrow.isInternal) {
       throw ArgumentError('内部垫付请用资金转移补回，不能按个人支出结束');
+    }
+    if (borrow.isPayable) {
+      throw ArgumentError('待还只能记还款结清，不能按个人支出结束');
     }
     if (borrow.isSettled || borrow.cancelled) return;
     final remaining = borrow.outstandingCents;
@@ -208,7 +339,7 @@ final class AdvanceUseCase {
         .where(
           (borrow) =>
               ids.contains(borrow.id) &&
-              borrow.toAccountId == null &&
+              borrow.isExternalReceivable &&
               !borrow.isSettled &&
               !borrow.cancelled &&
               borrow.outstandingCents > 0,

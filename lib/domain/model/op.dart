@@ -14,6 +14,7 @@ enum OpKind {
   transferRejected,
   accountClaimed,
   accountMerged,
+  accountDeleted,
   txnDeleted,
   adjustmentAdded,
   borrowed,
@@ -81,6 +82,7 @@ sealed class Op {
       OpKind.transferRejected => TransferRejected.fromJson(json),
       OpKind.accountClaimed => AccountClaimed.fromJson(json),
       OpKind.accountMerged => AccountMerged.fromJson(json),
+      OpKind.accountDeleted => AccountDeleted.fromJson(json),
       OpKind.txnDeleted => TxnDeleted.fromJson(json),
       OpKind.adjustmentAdded => AdjustmentAdded.fromJson(json),
       OpKind.borrowed => Borrowed.fromJson(json),
@@ -353,6 +355,32 @@ final class AccountMerged extends Op {
   );
 }
 
+/// 删除一个没有流水的账户。之后再注册同名账户时以新的 AccountClaimed
+/// 为准，删除标记会被它覆盖。
+final class AccountDeleted extends Op {
+  const AccountDeleted({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.accountId,
+  });
+
+  final String accountId;
+
+  @override
+  OpKind get kind => OpKind.accountDeleted;
+
+  @override
+  Map<String, Object?> fields() => {'accountId': accountId};
+
+  factory AccountDeleted.fromJson(Map<String, Object?> json) => AccountDeleted(
+    id: json['id']! as String,
+    deviceId: json['deviceId']! as String,
+    recordedAt: _time(json, 'recordedAt'),
+    accountId: json['accountId']! as String,
+  );
+}
+
 final class TxnDeleted extends Op {
   const TxnDeleted({
     required super.id,
@@ -424,7 +452,8 @@ final class Borrowed extends Op {
     required this.fromAccountId,
     required this.toAccountId,
     required this.amountCents,
-    required this.dueAt,
+    this.dueAt,
+    this.borrowedAt,
     required this.reason,
     this.advanceKind = AdvanceKind.internalTransfer,
     this.originTxnId,
@@ -433,17 +462,21 @@ final class Borrowed extends Op {
   });
 
   /// 钱从哪个资金位置挪出来：这一侧记「待收回」。
-  final String fromAccountId;
+  /// 待还（借入）时来源是对外的人，没有账户，这里为空。
+  final String? fromAccountId;
 
   /// 钱临时挪到哪个资金位置：这一侧记「待归还」。挪去花了就没有这一侧。
   final String? toAccountId;
   final int amountCents;
 
-  /// 约定补回的日期。
-  final DateTime dueAt;
+  /// 约定补回 / 还款的日期。可以没有约定期限。
+  final DateTime? dueAt;
+
+  /// 借出 / 借入实际发生的日期；旧数据或未填时用记录时间。
+  final DateTime? borrowedAt;
   final String reason;
 
-  /// 外部报销 / 内部需补回 / 借出。旧数据没有这个字段时按内部垫付处理。
+  /// 外部报销 / 内部需补回 / 借出 / 借入。旧数据没有这个字段时按内部垫付处理。
   final AdvanceKind advanceKind;
 
   /// 被标记为垫付的那笔支出。外部报销用它挂回原始流水。
@@ -463,7 +496,8 @@ final class Borrowed extends Op {
     'fromAccountId': fromAccountId,
     'toAccountId': toAccountId,
     'amountCents': amountCents,
-    'dueAt': dueAt.toIso8601String(),
+    'dueAt': dueAt?.toIso8601String(),
+    'borrowedAt': borrowedAt?.toIso8601String(),
     'reason': reason,
     'advanceKind': advanceKind.name,
     'originTxnId': originTxnId,
@@ -475,10 +509,13 @@ final class Borrowed extends Op {
     id: json['id']! as String,
     deviceId: json['deviceId']! as String,
     recordedAt: _time(json, 'recordedAt'),
-    fromAccountId: json['fromAccountId']! as String,
+    fromAccountId: json['fromAccountId'] as String?,
     toAccountId: json['toAccountId'] as String?,
     amountCents: json['amountCents']! as int,
-    dueAt: _time(json, 'dueAt'),
+    dueAt: json['dueAt'] == null ? null : _time(json, 'dueAt'),
+    borrowedAt: json['borrowedAt'] == null
+        ? null
+        : _time(json, 'borrowedAt'),
     reason: json['reason']! as String,
     advanceKind:
         AdvanceKind.values.asNameMap()[json['advanceKind']] ??
@@ -607,6 +644,7 @@ final class TxnAdded extends Op {
     required this.counterparty,
     required this.description,
     this.categoryId,
+    this.affectsBalance = true,
   });
 
   final String accountHint;
@@ -624,6 +662,10 @@ final class TxnAdded extends Op {
   /// 手动记账时选的类目；为空表示未分类，后续仍可被自动归类。
   final String? categoryId;
 
+  /// 是否影响账户余额。手动「不计入」只留记录，不动余额。
+  /// 旧数据没有这个字段时按影响余额处理。
+  final bool affectsBalance;
+
   @override
   OpKind get kind => OpKind.txnAdded;
 
@@ -637,6 +679,7 @@ final class TxnAdded extends Op {
     'counterparty': counterparty,
     'description': description,
     if (categoryId != null) 'categoryId': categoryId,
+    if (!affectsBalance) 'affectsBalance': false,
   };
 
   factory TxnAdded.fromJson(Map<String, Object?> json) => TxnAdded(
@@ -651,6 +694,7 @@ final class TxnAdded extends Op {
     counterparty: json['counterparty']! as String,
     description: json['description']! as String,
     categoryId: json['categoryId'] as String?,
+    affectsBalance: json['affectsBalance'] as bool? ?? true,
   );
 }
 

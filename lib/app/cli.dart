@@ -140,17 +140,23 @@ String _summary() {
   ];
 
   for (final reminder in reminders) {
-    final from = reminder.fromAccountId.replaceFirst('acct:', '');
+    final from = reminder.fromAccountId?.replaceFirst('acct:', '');
     final to = reminder.toAccountId?.replaceFirst('acct:', '');
+    final party = reminder.externalParty?.trim();
     final when = switch (reminder.kind) {
       BorrowReminderKind.overdue => '已逾期 ${-reminder.days} 天',
       BorrowReminderKind.dueToday => '今天到期',
       BorrowReminderKind.dueSoon => '还有 ${reminder.days} 天到期',
     };
     final amount = Money(reminder.outstandingCents);
-    lines.add(to == null
-        ? '提醒：$from 需补回 $amount，$when'
-        : '提醒：$to 需归还 $from $amount，$when');
+    if (from == null) {
+      final who = party == null || party.isEmpty ? '对方' : party;
+      lines.add('提醒：需还给 $who $amount，$when');
+    } else {
+      lines.add(to == null
+          ? '提醒：$from 需补回 $amount，$when'
+          : '提醒：$to 需归还 $from $amount，$when');
+    }
   }
 
   final positions = view.borrowPositionsCents;

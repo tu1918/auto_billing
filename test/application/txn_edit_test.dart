@@ -333,7 +333,7 @@ void main() {
     expect(session.view.txns, isEmpty);
   });
 
-  test('A-07 收入方向由状态决定，不计入保留手选方向', () async {
+  test('A-07 收入方向由状态决定，不计入只留记录不动余额', () async {
     final session = await sessionWith(const []);
     final add = AddTxnUseCase(session: session);
 
@@ -355,6 +355,7 @@ void main() {
     final added = session.evidence.decisions.whereType<TxnAdded>().toList();
     expect(added[0].direction, Direction.inflow);
     expect(added[1].direction, Direction.inflow);
+    expect(added[1].affectsBalance, isFalse);
   });
 
   test('A-15 手动添加流水可同时记录资金转移', () async {

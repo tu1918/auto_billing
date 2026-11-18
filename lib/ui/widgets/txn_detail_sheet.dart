@@ -818,7 +818,8 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
   Widget _advanceSection(BuildContext context, ThemeData theme) {
     final advance = _advance!;
     final colors = theme.colorScheme;
-    final external = advance.toAccountId == null;
+    final payable = advance.isPayable;
+    final external = advance.isExternalReceivable;
     final origin = widget.view.txns
         .where(
           (txn) =>
@@ -827,14 +828,11 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
         )
         .firstOrNull;
     final canAct = widget.advanceActions != null && !_busy;
-    final canSettle =
-        canAct &&
-        external &&
-        advance.advanceKind == AdvanceKind.reimbursement &&
-        !advance.isSettled;
+    final canSettle = canAct && external && !advance.isSettled;
     final canClose = canAct && external && !advance.isSettled;
     final canCancel =
         canAct &&
+        !payable &&
         !external &&
         advance.repaidCents == 0 &&
         advance.writtenOffCents == 0;
@@ -873,8 +871,9 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
         const SizedBox(height: 4),
         Text(
           [
-            '垫付 ¥ ${Money(advance.amountCents)}',
-            if (advance.repaidCents > 0) '已收回 ¥ ${Money(advance.repaidCents)}',
+            '${payable ? '借入' : '垫付'} ¥ ${Money(advance.amountCents)}',
+            if (advance.repaidCents > 0)
+              '${payable ? '已还' : '已收回'} ¥ ${Money(advance.repaidCents)}',
             if (advance.personalCents > 0)
               '个人承担 ¥ ${Money(advance.personalCents)}',
             if (advance.externalParty?.trim().isNotEmpty ?? false)
@@ -908,6 +907,12 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
                   child: const Text('取消补回'),
                 ),
             ],
+          ),
+        ] else if (payable) ...[
+          const SizedBox(height: 4),
+          Text(
+            '借入的还款在「往来 → 待还」里记录。',
+            style: theme.textTheme.bodySmall,
           ),
         ] else if (!external) ...[
           const SizedBox(height: 4),

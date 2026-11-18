@@ -901,6 +901,35 @@ void main() {
     expect(find.text('同时记录资金转移'), findsNothing);
   });
 
+  testWidgets('记一笔的不计入不询问方向，也不改变账户余额', (tester) async {
+    final session = await sessionWith(twoAccountOps());
+    await pumpHome(tester, session);
+    final before = Map<String, int>.of(session.view.balancesCents);
+
+    await tester.tap(find.byTooltip('记一笔'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('不计入'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('转出'), findsNothing);
+    expect(find.text('转入'), findsNothing);
+    expect(find.textContaining('也不改变账户余额'), findsOneWidget);
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, '金额（元）'),
+      '10.00',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, '保存流水'));
+    await tester.pumpAndSettle();
+
+    final excluded = session.view.txns
+        .where((txn) => txn.flow == FlowKind.excluded)
+        .single;
+    expect(excluded.amountCents, 1000);
+    expect(excluded.affectsBalance, isFalse);
+    expect(session.view.balancesCents, before);
+  });
+
   testWidgets('选择资金转移后保存两侧流水与补回', (tester) async {
     final session = await sessionWith(twoAccountOps());
     await pumpHome(tester, session);

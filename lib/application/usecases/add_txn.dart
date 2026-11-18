@@ -115,6 +115,8 @@ final class AddTxnUseCase {
           counterparty: counterparty.trim(),
           description: description.trim(),
           categoryId: hasCategory ? category : null,
+          // 「不计入」只是留一条记录，不参与任何统计，也不动账户余额。
+          affectsBalance: flow != FlowKind.excluded,
         );
       });
 
