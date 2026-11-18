@@ -73,4 +73,35 @@ void main() {
     expect(find.byKey(const ValueKey('ledger-lace-edge')), findsNothing);
     expect(find.text('内容'), findsOneWidget);
   });
+
+  testWidgets('背景层在可滚动容器里按子组件高度铺满', (tester) async {
+    final tokens = await tester.runAsync(
+      () async => parseThemeTokens(await rootBundle.loadString(_asset)),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildLedgerTheme(Brightness.light, tokens),
+        home: const Scaffold(
+          body: SingleChildScrollView(
+            child: Column(
+              children: [
+                LedgerBackdrop(
+                  child: SizedBox(height: 120, child: Center(child: Text('内容'))),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('内容'), findsOneWidget);
+    expect(
+      tester.getSize(find.byKey(const ValueKey('ledger-backdrop'))).height,
+      120,
+    );
+  });
 }

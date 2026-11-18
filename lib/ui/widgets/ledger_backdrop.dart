@@ -16,15 +16,16 @@ final class LedgerBackdrop extends StatelessWidget {
     if (!motif.isDeepWhale) return child;
     final theme = Theme.of(context);
     return Stack(
-      fit: StackFit.expand,
       children: [
-        RepaintBoundary(
-          child: CustomPaint(
-            key: const ValueKey('ledger-backdrop'),
-            painter: _DeepWhalePainter(
-              colors: theme.colorScheme,
-              dark: theme.brightness == Brightness.dark,
-              opacity: motif.opacity,
+        Positioned.fill(
+          child: RepaintBoundary(
+            child: CustomPaint(
+              key: const ValueKey('ledger-backdrop'),
+              painter: _DeepWhalePainter(
+                colors: theme.colorScheme,
+                dark: theme.brightness == Brightness.dark,
+                opacity: motif.opacity,
+              ),
             ),
           ),
         ),
