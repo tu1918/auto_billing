@@ -84,6 +84,10 @@
     "shadowBlur": 0.0,
     "shadowOffsetY": 0.0
   },
+  "background": {
+    "motif": "deep-whale",
+    "opacity": 0.9
+  },
   "brand": {
     "wechat": "#07C160",
     "alipay": "#1677FF",
@@ -130,6 +134,8 @@
 | `effects.shadowOffsetY` | -20~20 |
 | `effects.navigationSurfaceOpacity` | 0.2~1.0；只作用于底部导航栏，省略时继承全局值 |
 | `effects.navigationBlurSigma` | 0~40；只作用于底部导航栏，省略时继承全局值 |
+| `background.motif` | `none` 或 `deep-whale`；背景装饰必须编译进应用，主题不能携带图片或代码 |
+| `background.opacity` | 0~1；背景装饰的整层透明度 |
 | `brand.*` | 微信 / 支付宝 / 京东 / 美团 / 抖音的 `#RRGGBB` 覆盖，可省略 |
 | `textScale` | 0.85~1.3 |
 
@@ -141,17 +147,19 @@
 - `blurSigma > 0` 时，首页资产卡和底栏托盘使用 `BackdropFilter` 做毛玻璃；普通 `Card` 不强制加模糊，避免一次性替换所有卡片。
 - `navigationSurfaceOpacity` / `navigationBlurSigma` 只作用于底部导航栏，用来做“导航栏半透明、内容区不透明”，省略时继承全局效果。
 - `shadowOpacity` / `shadowBlur` / `shadowOffsetY` 作用于毛玻璃表面；卡片同时使用 Material elevation 近似阴影。
+- `background.motif` 在内容区铺一层编译进应用的装饰（目前是 `deep-whale`：深海渐变、蕾丝花边、鲸鱼娘剪影）；`ledger` 骨架下底部托盘同时出现蕾丝滚边。装饰只读取当前调色板，不加载外部图片。
 - 默认值都是“关闭”，因此不传 token 时外观与当前像素一致。
 
 默认外观（不选任何主题包）继续由 `buildLedgerTheme()` 的代码配色提供，保证与当前像素一致。主题包只做覆盖：以 `seed` 生成完整 `ColorScheme`，再用 `surface` / `onSurface` / `tertiary` / `error` 覆盖。
 
 页面骨架（shell）由应用内置，主题只能选择，不能新增。`ledger` 是当前的底部托盘加中间记一笔；`compact` 把四个页签移到 AppBar 下方并改用浮动记一笔；`ios` 使用 Cupertino 底栏，记一笔收进 AppBar。
 
-三套内置主题各对应一个 shell，并且都提供明暗两套调色板：
+内置主题各对应一个 shell，并且都提供明暗两套调色板：
 
 | shell | 内置主题 | 风格 |
 |---|---|---|
 | `ledger` | 纸白 · 托盘 | 暖纸色、大圆角、宽松间距、22 号标题 |
+| `ledger` | DeepSeek 鲸鱼娘 · 深海女仆 | 深海蓝、半透明毛玻璃、蕾丝托盘、鲸鱼娘背景 |
 | `compact` | 夜墨 · 顶栏 | 锐利圆角、紧凑间距、38 号金额、顶部页签 |
 | `ios` | iOS 原生 · 底栏 | 系统蓝、17 号正文、Cupertino 控件与底栏 |
 

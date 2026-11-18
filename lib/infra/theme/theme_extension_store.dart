@@ -13,6 +13,7 @@ const builtinThemeAssets = [
   'assets/themes/paper.json',
   'assets/themes/night.json',
   'assets/themes/ios.json',
+  'assets/themes/deep-whale.json',
 ];
 
 /// 主题包自带字体的上限；原生选择器总上限是 12MB。

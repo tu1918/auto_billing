@@ -34,6 +34,7 @@ import '../ledger_reveal.dart';
 import '../widgets/accounts_view.dart';
 import '../widgets/add_open_item_dialog.dart';
 import '../widgets/add_txn_dialog.dart';
+import '../widgets/ledger_backdrop.dart';
 import '../widgets/ledger_glass_surface.dart';
 import '../widgets/ledger_money_text.dart';
 import '../widgets/manual_merge_sheet.dart';
@@ -963,111 +964,113 @@ class _HomePageState extends State<HomePage>
     }
     return Scaffold(
       appBar: _buildAppBar(context, todos, unreadTodos),
-      body: TabBarView(
-        controller: _tabs,
-        children: [
-          TxnsView(
-            view: view,
-            now: widget.session.now,
-            basis: widget.statsBasis,
-            reveal: _reveal,
-            onRevealDismiss: _clearReveal,
-            reconciliation: reconciliation,
-            onReconciliationExit: () => setState(() => _reconcileId = null),
-            onReconcileDrop: _reconcileDrop,
-            onReconcileDelete: _reconcileDelete,
-            onTxnTap: _openTxnDetail,
-            onSetFlow: _setFlow,
-            onMergeTap: _resolveMerge,
-            onMergeWith: _mergeWith,
-            onPathTap: _resolvePath,
-            onAddTxn: _addTxn,
-            onImport: widget.onImport,
-            onOpenReceivables: _openItems,
-            onOpenPayables: () => _openItems(initialTab: 1),
-            header: Padding(
-              padding: EdgeInsets.fromLTRB(
-                context.ledgerSpacing.pagePadding,
-                8,
-                context.ledgerSpacing.pagePadding,
-                8,
-              ),
-              child: Column(
-                children: [
-                  _AssetsCard(
-                    view: view,
-                    now: widget.session.now,
-                    basis: widget.statsBasis,
-                    obscured: _amountsHidden,
-                    onToggleObscured: () =>
-                        setState(() => _amountsHidden = !_amountsHidden),
-                    onOpenReceivables: _openItems,
-                    onOpenPayables: () => _openItems(initialTab: 1),
-                  ),
-                  if (widget.capture != null &&
-                      (widget.uiPrefs?.privacyAccepted ?? true))
-                    PageCaptureAlertCard(
-                      runner: widget.capture!,
-                      prefs: widget.uiPrefs,
-                      onEnable: () =>
-                          unawaited(widget.device.openAccessibilitySettings()),
-                      onOpenSettings: () => _tabs.animateTo(3),
-                      dismissed: _pageAlertDismissed,
-                      onDismiss: () =>
-                          setState(() => _pageAlertDismissed = true),
+      body: LedgerBackdrop(
+        child: TabBarView(
+          controller: _tabs,
+          children: [
+            TxnsView(
+              view: view,
+              now: widget.session.now,
+              basis: widget.statsBasis,
+              reveal: _reveal,
+              onRevealDismiss: _clearReveal,
+              reconciliation: reconciliation,
+              onReconciliationExit: () => setState(() => _reconcileId = null),
+              onReconcileDrop: _reconcileDrop,
+              onReconcileDelete: _reconcileDelete,
+              onTxnTap: _openTxnDetail,
+              onSetFlow: _setFlow,
+              onMergeTap: _resolveMerge,
+              onMergeWith: _mergeWith,
+              onPathTap: _resolvePath,
+              onAddTxn: _addTxn,
+              onImport: widget.onImport,
+              onOpenReceivables: _openItems,
+              onOpenPayables: () => _openItems(initialTab: 1),
+              header: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  context.ledgerSpacing.pagePadding,
+                  8,
+                  context.ledgerSpacing.pagePadding,
+                  8,
+                ),
+                child: Column(
+                  children: [
+                    _AssetsCard(
+                      view: view,
+                      now: widget.session.now,
+                      basis: widget.statsBasis,
+                      obscured: _amountsHidden,
+                      onToggleObscured: () =>
+                          setState(() => _amountsHidden = !_amountsHidden),
+                      onOpenReceivables: _openItems,
+                      onOpenPayables: () => _openItems(initialTab: 1),
                     ),
-                  if (pending.isNotEmpty)
-                    _PendingCard(
-                      count: pending.length,
-                      onTap: () => _reviewPending(pending.first),
+                    if (widget.capture != null &&
+                        (widget.uiPrefs?.privacyAccepted ?? true))
+                      PageCaptureAlertCard(
+                        runner: widget.capture!,
+                        prefs: widget.uiPrefs,
+                        onEnable: () =>
+                            unawaited(widget.device.openAccessibilitySettings()),
+                        onOpenSettings: () => _tabs.animateTo(3),
+                        dismissed: _pageAlertDismissed,
+                        onDismiss: () =>
+                            setState(() => _pageAlertDismissed = true),
+                      ),
+                    if (pending.isNotEmpty)
+                      _PendingCard(
+                        count: pending.length,
+                        onTap: () => _reviewPending(pending.first),
+                      ),
+                    WechatTransferCard(
+                      inbox: view.wechatTransferInbox,
+                      onTap: _openWechatTransfers,
                     ),
-                  WechatTransferCard(
-                    inbox: view.wechatTransferInbox,
-                    onTap: _openWechatTransfers,
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
-          ),
-          AccountsView(
-            session: widget.session,
-            claim: widget.claim,
-            accountPrefs: widget.accountPrefs,
-            merge: widget.merge,
-            onChanged: _refresh,
-            onImport: widget.onImport,
-          ),
-          ReportPage(
-            session: widget.session,
-            onTxnTap: _openTxnDetail,
-            editTxn: widget.editTxn,
-          ),
-          SettingsPage(
-            capture: widget.capture,
-            notifier: widget.notifier,
-            uiPrefs: widget.uiPrefs,
-            themePreference: widget.themePreference,
-            onThemeChanged: widget.onThemeChanged,
-            statsBasis: widget.statsBasis,
-            onStatsBasisChanged: widget.onStatsBasisChanged,
-            device: widget.device,
-            session: widget.session,
-            accountPrefs: widget.accountPrefs,
-            localData: widget.localData,
-            opCount: widget.session.evidence.seen.length,
-            dataDirectory: widget.dataDirectory,
-            pageExtensions: widget.pageExtensions,
-            themePacks: widget.themePacks,
-            themeId: widget.themeId,
-            onThemePackChanged: widget.onThemePackChanged,
-            resolveThemeFont: widget.resolveThemeFont,
-            onChanged: _refresh,
-            onImport: widget.onImport,
-            onReload: _reload,
-            reloading: _reloading,
-            showAppBar: false,
-          ),
-        ],
+            AccountsView(
+              session: widget.session,
+              claim: widget.claim,
+              accountPrefs: widget.accountPrefs,
+              merge: widget.merge,
+              onChanged: _refresh,
+              onImport: widget.onImport,
+            ),
+            ReportPage(
+              session: widget.session,
+              onTxnTap: _openTxnDetail,
+              editTxn: widget.editTxn,
+            ),
+            SettingsPage(
+              capture: widget.capture,
+              notifier: widget.notifier,
+              uiPrefs: widget.uiPrefs,
+              themePreference: widget.themePreference,
+              onThemeChanged: widget.onThemeChanged,
+              statsBasis: widget.statsBasis,
+              onStatsBasisChanged: widget.onStatsBasisChanged,
+              device: widget.device,
+              session: widget.session,
+              accountPrefs: widget.accountPrefs,
+              localData: widget.localData,
+              opCount: widget.session.evidence.seen.length,
+              dataDirectory: widget.dataDirectory,
+              pageExtensions: widget.pageExtensions,
+              themePacks: widget.themePacks,
+              themeId: widget.themeId,
+              onThemePackChanged: widget.onThemePackChanged,
+              resolveThemeFont: widget.resolveThemeFont,
+              onChanged: _refresh,
+              onImport: widget.onImport,
+              onReload: _reload,
+              reloading: _reloading,
+              showAppBar: false,
+            ),
+          ],
+        ),
       ),
       bottomNavigationBar: _buildBottomBar(context),
       floatingActionButton: context.ledgerComponents.usesTopTabs
@@ -1175,59 +1178,64 @@ class _HomePageState extends State<HomePage>
         radius: context.ledgerShapes.navigation,
         padding: EdgeInsets.all(5 * spacing.scale),
         border: Border.all(color: colors.outlineVariant),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        child: Stack(
           children: [
-            Expanded(
-              child: _TrayTab(
-                key: const ValueKey('tray-tab-txns'),
-                selected: _tabs.index == 0,
-                icon: Icons.receipt_long_outlined,
-                label: '流水',
-                onTap: () => _tabs.animateTo(0),
-              ),
-            ),
-            Expanded(
-              child: _TrayTab(
-                key: const ValueKey('tray-tab-accounts'),
-                selected: _tabs.index == 1,
-                icon: Icons.account_balance_wallet_outlined,
-                label: '账户',
-                onTap: () => _tabs.animateTo(1),
-              ),
-            ),
-            Center(
-              child: IconButton.filled(
-                onPressed: _addTxn,
-                tooltip: '记一笔',
-                icon: const Icon(Icons.add_rounded, size: 26),
-                style: IconButton.styleFrom(
-                  fixedSize: const Size(46, 46),
-                  minimumSize: const Size(46, 46),
-                  padding: EdgeInsets.zero,
-                  backgroundColor: colors.primary,
-                  foregroundColor: colors.onPrimary,
-                  shape: const CircleBorder(),
+            const Positioned.fill(child: LedgerLaceEdge()),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: _TrayTab(
+                    key: const ValueKey('tray-tab-txns'),
+                    selected: _tabs.index == 0,
+                    icon: Icons.receipt_long_outlined,
+                    label: '流水',
+                    onTap: () => _tabs.animateTo(0),
+                  ),
                 ),
-              ),
-            ),
-            Expanded(
-              child: _TrayTab(
-                key: const ValueKey('tray-tab-reports'),
-                selected: _tabs.index == 2,
-                icon: Icons.insights_outlined,
-                label: '报表',
-                onTap: () => _tabs.animateTo(2),
-              ),
-            ),
-            Expanded(
-              child: _TrayTab(
-                key: const ValueKey('tray-tab-settings'),
-                selected: _tabs.index == 3,
-                icon: Icons.settings_outlined,
-                label: '设置',
-                onTap: () => _tabs.animateTo(3),
-              ),
+                Expanded(
+                  child: _TrayTab(
+                    key: const ValueKey('tray-tab-accounts'),
+                    selected: _tabs.index == 1,
+                    icon: Icons.account_balance_wallet_outlined,
+                    label: '账户',
+                    onTap: () => _tabs.animateTo(1),
+                  ),
+                ),
+                Center(
+                  child: IconButton.filled(
+                    onPressed: _addTxn,
+                    tooltip: '记一笔',
+                    icon: const Icon(Icons.add_rounded, size: 26),
+                    style: IconButton.styleFrom(
+                      fixedSize: const Size(46, 46),
+                      minimumSize: const Size(46, 46),
+                      padding: EdgeInsets.zero,
+                      backgroundColor: colors.primary,
+                      foregroundColor: colors.onPrimary,
+                      shape: const CircleBorder(),
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: _TrayTab(
+                    key: const ValueKey('tray-tab-reports'),
+                    selected: _tabs.index == 2,
+                    icon: Icons.insights_outlined,
+                    label: '报表',
+                    onTap: () => _tabs.animateTo(2),
+                  ),
+                ),
+                Expanded(
+                  child: _TrayTab(
+                    key: const ValueKey('tray-tab-settings'),
+                    selected: _tabs.index == 3,
+                    icon: Icons.settings_outlined,
+                    label: '设置',
+                    onTap: () => _tabs.animateTo(3),
+                  ),
+                ),
+              ],
             ),
           ],
         ),

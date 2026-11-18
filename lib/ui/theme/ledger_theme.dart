@@ -175,6 +175,7 @@ ThemeData buildLedgerTheme([
       LedgerTypeScale(scale: textScale),
       LedgerBrandColors.from(tokens?.brand),
       LedgerComponents.from(components),
+      LedgerMotif.from(tokens?.background),
       spacing,
     ],
     colorScheme: colors,
@@ -677,6 +678,34 @@ final class LedgerEffects extends ThemeExtension<LedgerEffects> {
       : const [];
 }
 
+/// 背景装饰的运行时视图。motif 已编译进应用，主题只负责选择与透明度。
+@immutable
+final class LedgerMotif extends ThemeExtension<LedgerMotif> {
+  const LedgerMotif({this.motif = ThemeMotif.none, this.opacity = 1});
+
+  const LedgerMotif.fallback() : this();
+
+  factory LedgerMotif.from(ThemeBackground? background) => LedgerMotif(
+    motif: background?.motif ?? ThemeMotif.none,
+    opacity: background?.opacity ?? 1,
+  );
+
+  final ThemeMotif motif;
+  final double opacity;
+
+  bool get isDeepWhale => motif == ThemeMotif.deepWhale && opacity > 0;
+
+  @override
+  LedgerMotif copyWith({ThemeMotif? motif, double? opacity}) => LedgerMotif(
+    motif: motif ?? this.motif,
+    opacity: opacity ?? this.opacity,
+  );
+
+  @override
+  LedgerMotif lerp(covariant LedgerMotif? other, double t) =>
+      t < 0.5 || other == null ? this : other;
+}
+
 /// 固定字号的运行时缩放系数；只在 UI 明确写死数值时使用。
 @immutable
 final class LedgerTypeScale extends ThemeExtension<LedgerTypeScale> {
@@ -858,6 +887,9 @@ extension LedgerThemeContext on BuildContext {
   LedgerComponents get ledgerComponents =>
       Theme.of(this).extension<LedgerComponents>() ??
       const LedgerComponents.fallback();
+
+  LedgerMotif get ledgerMotif =>
+      Theme.of(this).extension<LedgerMotif>() ?? const LedgerMotif.fallback();
 
   LedgerSpacing get ledgerSpacing =>
       Theme.of(this).extension<LedgerSpacing>() ??

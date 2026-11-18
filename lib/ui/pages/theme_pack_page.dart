@@ -5,6 +5,7 @@ import '../../domain/theme/theme_tokens.dart';
 import '../../ports/device_bridge.dart';
 import '../../ports/theme_extensions.dart';
 import '../theme/ledger_theme.dart';
+import '../widgets/ledger_backdrop.dart';
 import '../widgets/ledger_glass_card.dart';
 
 /// 主题包管理：默认外观、内置与导入主题、预览、导入、分享与删除。
@@ -391,49 +392,59 @@ final class _PreviewPane extends StatelessWidget {
         builder: (context) {
           final theme = Theme.of(context);
           final shapes = context.ledgerShapes;
-          return Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.surface,
-              borderRadius: shapes.panelRadius,
-              border: Border.all(color: theme.colorScheme.outlineVariant),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  brightness == Brightness.dark ? '暗夜预览' : '白昼预览',
-                  style: theme.settingsSection,
+          return ClipRRect(
+            borderRadius: shapes.panelRadius,
+            child: LedgerBackdrop(
+              child: Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: context.ledgerMotif.isDeepWhale
+                      ? Colors.transparent
+                      : theme.colorScheme.surface,
+                  borderRadius: shapes.panelRadius,
+                  border: Border.all(color: theme.colorScheme.outlineVariant),
                 ),
-                const SizedBox(height: 10),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('今日支出', style: theme.textTheme.bodySmall),
-                        const SizedBox(height: 4),
-                        Text(
-                          '¥ 128.00',
-                          key: const ValueKey('theme-preview-money'),
-                          style: ledgerMoneyStyle(context),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      brightness == Brightness.dark ? '暗夜预览' : '白昼预览',
+                      style: theme.settingsSection,
+                    ),
+                    const SizedBox(height: 10),
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('今日支出', style: theme.textTheme.bodySmall),
+                            const SizedBox(height: 4),
+                            Text(
+                              '¥ 128.00',
+                              key: const ValueKey('theme-preview-money'),
+                              style: ledgerMoneyStyle(context),
+                            ),
+                            const SizedBox(height: 6),
+                            Text('微信 · 午餐', style: theme.settingsCaption),
+                          ],
                         ),
-                        const SizedBox(height: 6),
-                        Text('微信 · 午餐', style: theme.settingsCaption),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        FilledButton(
+                          onPressed: () {},
+                          child: const Text('记一笔'),
+                        ),
+                        const SizedBox(width: 10),
+                        const Chip(label: Text('餐饮')),
                       ],
                     ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    FilledButton(onPressed: () {}, child: const Text('记一笔')),
-                    const SizedBox(width: 10),
-                    const Chip(label: Text('餐饮')),
                   ],
                 ),
-              ],
+              ),
             ),
           );
         },

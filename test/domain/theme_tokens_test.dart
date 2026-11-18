@@ -386,4 +386,39 @@ void main() {
       throwsA(isA<ThemeTokensError>()),
     );
   });
+
+  test('背景 motif 可以解析、往返，未知 motif 与越界透明度整份拒绝', () {
+    const themed = '''
+{
+  "schema": 1,
+  "id": "deep",
+  "name": "深海",
+  "version": 1,
+  "light": {"seed": "#4D6BFE"},
+  "background": {"motif": "deep-whale", "opacity": 0.9}
+}
+''';
+    final tokens = parseThemeTokens(themed);
+    expect(tokens.background!.motif, ThemeMotif.deepWhale);
+    expect(tokens.background!.opacity, 0.9);
+
+    final again = parseThemeTokens(jsonEncode(themeTokensToJson(tokens)));
+    expect(again.background!.motif, ThemeMotif.deepWhale);
+    expect(again.background!.opacity, 0.9);
+
+    expect(
+      () => parseThemeTokens(themed.replaceFirst('deep-whale', 'aquarium')),
+      throwsA(isA<ThemeTokensError>()),
+    );
+    expect(
+      () => parseThemeTokens(themed.replaceFirst('0.9', '1.5')),
+      throwsA(isA<ThemeTokensError>()),
+    );
+    expect(
+      () => parseThemeTokens(
+        themed.replaceFirst('"opacity": 0.9', '"opacity": 0.9, "image": "x"'),
+      ),
+      throwsA(isA<ThemeTokensError>()),
+    );
+  });
 }

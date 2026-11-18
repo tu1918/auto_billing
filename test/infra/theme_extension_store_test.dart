@@ -140,7 +140,7 @@ void main() {
     expect(scales.length, greaterThan(1));
   });
 
-  test('内置三套主题都提供明暗两套调色板', () async {
+  test('内置主题都提供明暗两套调色板', () async {
     TestWidgetsFlutterBinding.ensureInitialized();
     for (final asset in builtinThemeAssets) {
       final tokens = parseThemeTokens(await rootBundle.loadString(asset));

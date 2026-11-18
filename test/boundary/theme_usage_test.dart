@@ -3,7 +3,11 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 const _themeFiles = {'theme/ledger_theme.dart', 'theme/brand_colors.dart'};
-const _radiusHelpers = {'widgets/ledger_glass_surface.dart'};
+const _radiusHelpers = {
+  'widgets/ledger_glass_surface.dart',
+  // 背景装饰里的圆角是画面内部几何，不参与组件主题。
+  'widgets/ledger_backdrop.dart',
+};
 
 bool _matches(File file, Set<String> suffix) {
   final normalized = file.path.replaceAll('\\', '/');

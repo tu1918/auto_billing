@@ -25,6 +25,7 @@ final class ThemeTokens {
     this.typography,
     this.components,
     this.effects,
+    this.background,
     this.brand,
     this.textScale = 1.0,
   });
@@ -45,8 +46,19 @@ final class ThemeTokens {
   final ThemeTypography? typography;
   final ThemeComponents? components;
   final ThemeEffects? effects;
+  final ThemeBackground? background;
   final ThemeBrandColors? brand;
   final double textScale;
+}
+
+/// 背景装饰。motif 必须编译进应用，主题只能选择，不能携带图片或代码。
+enum ThemeMotif { none, deepWhale }
+
+final class ThemeBackground {
+  const ThemeBackground({this.motif = ThemeMotif.none, this.opacity = 1.0});
+
+  final ThemeMotif motif;
+  final double opacity;
 }
 
 final class ThemePalette {
@@ -311,6 +323,7 @@ const _tokenFields = {
   'typography',
   'components',
   'effects',
+  'background',
   'brand',
   'textScale',
 };
@@ -407,6 +420,11 @@ const _effectsFields = {
   'navigationBlurSigma',
 };
 const _brandFields = {'wechat', 'alipay', 'jd', 'meituan', 'douyin'};
+const _backgroundFields = {'motif', 'opacity'};
+const _motifNames = {
+  'none': ThemeMotif.none,
+  'deep-whale': ThemeMotif.deepWhale,
+};
 
 final _idPattern = RegExp(r'^[a-z0-9][a-z0-9._-]{0,63}$');
 final _colorPattern = RegExp(r'^#[0-9a-fA-F]{6}$');
@@ -465,6 +483,7 @@ ThemeTokens parseThemeTokens(String source) {
     typography: _parseTypography(map['typography']),
     components: _parseComponents(map['components']),
     effects: _parseEffects(map['effects']),
+    background: _parseBackground(map['background']),
     brand: _parseBrand(map['brand']),
     textScale: _parseTextScale(map['textScale']),
   );
@@ -506,6 +525,8 @@ Map<String, Object?> themeTokensToJson(ThemeTokens tokens) => {
   if (tokens.components != null)
     'components': _componentsToJson(tokens.components!),
   if (tokens.effects != null) 'effects': _effectsToJson(tokens.effects!),
+  if (tokens.background != null && tokens.background!.motif != ThemeMotif.none)
+    'background': _backgroundToJson(tokens.background!),
   if (tokens.brand != null) 'brand': _brandToJson(tokens.brand!),
   'textScale': tokens.textScale,
 };
@@ -550,6 +571,11 @@ Map<String, Object?> _effectsToJson(ThemeEffects effects) => {
     'navigationSurfaceOpacity': effects.navigationSurfaceOpacity,
   if (effects.navigationBlurSigma != null)
     'navigationBlurSigma': effects.navigationBlurSigma,
+};
+
+Map<String, Object?> _backgroundToJson(ThemeBackground background) => {
+  'motif': background.motif == ThemeMotif.deepWhale ? 'deep-whale' : 'none',
+  if (background.opacity != 1.0) 'opacity': background.opacity,
 };
 
 Map<String, Object?> _brandToJson(ThemeBrandColors brand) => {
@@ -948,6 +974,36 @@ ThemeEffects? _parseEffects(Object? value) {
       1.0,
     ),
     navigationBlurSigma: optionalEffect('navigationBlurSigma', 0.0, 40.0),
+  );
+}
+
+ThemeBackground? _parseBackground(Object? value) {
+  if (value == null) return null;
+  final map = _expectMap(value, 'background');
+  _rejectUnknown(map, _backgroundFields, 'background');
+
+  final motifValue = map['motif'];
+  if (motifValue != null) {
+    if (motifValue is! String || _motifNames[motifValue] == null) {
+      throw const ThemeTokensError(
+        'background.motif 只能是 none 或 deep-whale',
+      );
+    }
+  }
+  final opacityValue = map['opacity'];
+  double opacity = 1.0;
+  if (opacityValue != null) {
+    if (opacityValue is! num) {
+      throw const ThemeTokensError('background.opacity 必须是数字');
+    }
+    opacity = opacityValue.toDouble();
+    if (opacity < 0 || opacity > 1) {
+      throw const ThemeTokensError('background.opacity 必须在 0~1 之间');
+    }
+  }
+  return ThemeBackground(
+    motif: motifValue == null ? ThemeMotif.none : _motifNames[motifValue]!,
+    opacity: opacity,
   );
 }
 
