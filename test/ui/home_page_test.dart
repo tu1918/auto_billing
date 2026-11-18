@@ -30,6 +30,7 @@ import 'package:flowledger/ports/diagnostics.dart';
 import 'package:flowledger/ui/ledger_reveal.dart';
 import 'package:flowledger/ui/pages/home_page.dart';
 import 'package:flowledger/ui/theme/ledger_theme.dart';
+import 'package:flowledger/ui/widgets/ledger_glass_surface.dart';
 
 import 'fake_device_bridge.dart';
 import 'phone_viewport.dart';
@@ -1542,6 +1543,47 @@ void main() {
     await tester.tap(find.text('撤销'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('reconcile-todo-entry')), findsOneWidget);
+  });
+
+  testWidgets('托盘页签读取 navigation 覆盖', (tester) async {
+    const theme = '''
+{
+  "schema": 2,
+  "id": "nav-styled",
+  "name": "导航",
+  "version": 1,
+  "light": {"seed": "#123E35"},
+  "componentStyles": {
+    "light": {
+      "appBar": {"height": 64},
+      "navigation": {"background": "#112233", "opacity": 0.8, "radius": 20, "height": 96, "iconSize": 26, "fontSize": 13}
+    }
+  }
+}
+''';
+    final session = await sessionWith(sampleOps());
+    await pumpHome(
+      tester,
+      session,
+      theme: buildLedgerTheme(Brightness.light, parseThemeTokens(theme)),
+    );
+
+    final bar = tester.widget<BottomAppBar>(find.byType(BottomAppBar));
+    expect(bar.height, 96);
+    final appBar = tester.widget<AppBar>(find.byType(AppBar));
+    expect(appBar.toolbarHeight, 64);
+    final surface = tester.widget<LedgerGlassSurface>(
+      find.descendant(
+        of: find.byType(BottomAppBar),
+        matching: find.byType(LedgerGlassSurface),
+      ),
+    );
+    expect(surface.color, const Color(0xFF112233));
+    expect(surface.opacity, 0.8);
+    expect(surface.radius, 20);
+    expect(find.byIcon(Icons.receipt_long_outlined), findsOneWidget);
+    final icon = tester.widget<Icon>(find.byIcon(Icons.receipt_long_outlined));
+    expect(icon.size, 26);
   });
 }
 

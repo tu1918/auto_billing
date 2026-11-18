@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/cupertino.dart' show CupertinoTabBar;
+import 'package:flutter/cupertino.dart' show CupertinoTabBar, CupertinoTheme;
 import 'package:flutter/material.dart';
 
 import '../../application/capture/capture_runner.dart';
@@ -1122,8 +1122,9 @@ class _HomePageState extends State<HomePage>
     final shell = context.ledgerComponents.shell;
     final colors = Theme.of(context).colorScheme;
     final ledger = shell == ThemeShell.ledger;
+    final appBarStyle = context.ledgerComponentStyle(ThemeComponentKind.appBar);
     return AppBar(
-      toolbarHeight: ledger ? 72 : 60,
+      toolbarHeight: appBarStyle?.height ?? (ledger ? 72 : 60),
       centerTitle: ledger ? null : true,
       title: ledger
           ? Row(
@@ -1192,8 +1193,18 @@ class _HomePageState extends State<HomePage>
   Widget _buildTray(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final spacing = context.ledgerSpacing;
+    final shapes = context.ledgerShapes;
+    final navStyle = context.ledgerComponentStyle(
+      ThemeComponentKind.navigation,
+    );
+    final navColor = navStyle?.background == null
+        ? colors.surfaceContainerLowest
+        : Color(navStyle!.background!);
+    final navRadius = navStyle?.radius == null
+        ? shapes.navigation
+        : navStyle!.radius! * shapes.scale;
     return BottomAppBar(
-      height: 82 * spacing.scale,
+      height: navStyle?.height ?? 82 * spacing.scale,
       padding: EdgeInsets.fromLTRB(
         spacing.pagePadding,
         10 * spacing.scale,
@@ -1204,8 +1215,10 @@ class _HomePageState extends State<HomePage>
       elevation: 0,
       child: LedgerGlassSurface(
         navigation: true,
-        color: colors.surfaceContainerLowest,
-        radius: context.ledgerShapes.navigation,
+        color: navColor,
+        radius: navRadius,
+        opacity: navStyle?.opacity,
+        blurSigma: navStyle?.blur,
         padding: EdgeInsets.all(5 * spacing.scale),
         border: Border.all(color: colors.outlineVariant),
         child: Stack(
@@ -1220,6 +1233,11 @@ class _HomePageState extends State<HomePage>
                     selected: _tabs.index == 0,
                     icon: Icons.receipt_long_outlined,
                     label: '流水',
+                    iconSize: navStyle?.iconSize,
+                    fontSize: navStyle?.fontSize,
+                    foreground: navStyle?.foreground == null
+                        ? null
+                        : Color(navStyle!.foreground!),
                     onTap: () => _tabs.animateTo(0),
                   ),
                 ),
@@ -1229,6 +1247,11 @@ class _HomePageState extends State<HomePage>
                     selected: _tabs.index == 1,
                     icon: Icons.account_balance_wallet_outlined,
                     label: '账户',
+                    iconSize: navStyle?.iconSize,
+                    fontSize: navStyle?.fontSize,
+                    foreground: navStyle?.foreground == null
+                        ? null
+                        : Color(navStyle!.foreground!),
                     onTap: () => _tabs.animateTo(1),
                   ),
                 ),
@@ -1253,6 +1276,11 @@ class _HomePageState extends State<HomePage>
                     selected: _tabs.index == 2,
                     icon: Icons.insights_outlined,
                     label: '报表',
+                    iconSize: navStyle?.iconSize,
+                    fontSize: navStyle?.fontSize,
+                    foreground: navStyle?.foreground == null
+                        ? null
+                        : Color(navStyle!.foreground!),
                     onTap: () => _tabs.animateTo(2),
                   ),
                 ),
@@ -1262,6 +1290,11 @@ class _HomePageState extends State<HomePage>
                     selected: _tabs.index == 3,
                     icon: Icons.settings_outlined,
                     label: '设置',
+                    iconSize: navStyle?.iconSize,
+                    fontSize: navStyle?.fontSize,
+                    foreground: navStyle?.foreground == null
+                        ? null
+                        : Color(navStyle!.foreground!),
                     onTap: () => _tabs.animateTo(3),
                   ),
                 ),
@@ -1276,35 +1309,66 @@ class _HomePageState extends State<HomePage>
   Widget _buildIosTabs(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final spacing = context.ledgerSpacing;
-    return CupertinoTabBar(
+    final navStyle = context.ledgerComponentStyle(
+      ThemeComponentKind.navigation,
+    );
+    final active = navStyle?.foreground == null
+        ? colors.primary
+        : Color(navStyle!.foreground!);
+    final inactive = navStyle?.foreground == null
+        ? colors.onSurfaceVariant
+        : Color(navStyle!.foreground!).withValues(alpha: 0.6);
+    final background = navStyle?.background == null
+        ? context.ledgerEffects.navigationSurface(colors.surfaceContainerLowest)
+        : navStyle!.opacity == null
+        ? Color(navStyle.background!)
+        : Color(navStyle.background!).withValues(alpha: navStyle.opacity!);
+    final iconSize = navStyle?.iconSize;
+
+    Widget tabs = CupertinoTabBar(
       key: const ValueKey('shell-ios-tabs'),
       currentIndex: _tabs.index,
-      height: 54 * spacing.scale,
-      activeColor: colors.primary,
-      inactiveColor: colors.onSurfaceVariant,
-      backgroundColor: context.ledgerEffects.navigationSurface(
-        colors.surfaceContainerLowest,
-      ),
+      height: navStyle?.height ?? 54 * spacing.scale,
+      activeColor: active,
+      inactiveColor: inactive,
+      backgroundColor: background,
+      iconSize: iconSize ?? 30,
       onTap: (index) => _tabs.animateTo(index),
-      items: const [
+      items: [
         BottomNavigationBarItem(
-          icon: Icon(Icons.receipt_long_outlined),
+          icon: Icon(Icons.receipt_long_outlined, size: iconSize),
           label: '流水',
         ),
         BottomNavigationBarItem(
-          icon: Icon(Icons.account_balance_wallet_outlined),
+          icon: Icon(Icons.account_balance_wallet_outlined, size: iconSize),
           label: '账户',
         ),
         BottomNavigationBarItem(
-          icon: Icon(Icons.insights_outlined),
+          icon: Icon(Icons.insights_outlined, size: iconSize),
           label: '报表',
         ),
         BottomNavigationBarItem(
-          icon: Icon(Icons.settings_outlined),
+          icon: Icon(Icons.settings_outlined, size: iconSize),
           label: '设置',
         ),
       ],
     );
+
+    final fontSize = navStyle?.fontSize;
+    if (fontSize != null) {
+      final theme = CupertinoTheme.of(context);
+      tabs = CupertinoTheme(
+        data: theme.copyWith(
+          textTheme: theme.textTheme.copyWith(
+            tabLabelTextStyle: theme.textTheme.tabLabelTextStyle.copyWith(
+              fontSize: context.ledgerType(fontSize),
+            ),
+          ),
+        ),
+        child: tabs,
+      );
+    }
+    return tabs;
   }
 }
 
@@ -1316,17 +1380,25 @@ class _TrayTab extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.onTap,
+    this.iconSize,
+    this.fontSize,
+    this.foreground,
   });
 
   final bool selected;
   final IconData icon;
   final String label;
   final VoidCallback onTap;
+  final double? iconSize;
+  final double? fontSize;
+  final Color? foreground;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final foreground = selected ? colors.onPrimary : colors.onSurfaceVariant;
+    final foreground = selected
+        ? colors.onPrimary
+        : this.foreground ?? colors.onSurfaceVariant;
     return Semantics(
       button: true,
       selected: selected,
@@ -1343,12 +1415,12 @@ class _TrayTab extends StatelessWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, size: 20, color: foreground),
+              Icon(icon, size: iconSize ?? 20, color: foreground),
               const SizedBox(height: 2),
               Text(
                 label,
                 style: TextStyle(
-                  fontSize: context.ledgerType(11),
+                  fontSize: context.ledgerType(fontSize ?? 11),
                   fontWeight: FontWeight.w600,
                   color: foreground,
                 ),
