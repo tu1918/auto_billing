@@ -14,6 +14,7 @@ import '../ui/pages/import_page.dart';
 import '../ui/pages/ios_onboarding_page.dart';
 import '../ui/pages/privacy_consent_page.dart';
 import '../ui/theme/ledger_theme.dart';
+import '../ui/widgets/ledger_backdrop.dart';
 import 'bootstrap.dart';
 
 final class FlowLedgerApp extends StatefulWidget {
@@ -32,6 +33,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
   String? _themeId;
   ThemeTokens? _tokens;
   String? _fontFamily;
+  String? _backgroundPath;
   final ThemeFontLoader _themeFonts = ThemeFontLoader();
   StatsBasis _statsBasis = StatsBasis.economic;
   bool _iosOnboardingDone = false;
@@ -51,6 +53,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
         _themeId = themeId;
         _tokens = data.themePacks?.tokensOf(themeId);
         _fontFamily = fontFamily;
+        _backgroundPath = data.themePacks?.backgroundPathOf(themeId);
         _statsBasis = data.uiPrefs.statsBasis;
       });
     }
@@ -71,12 +74,14 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
     final previousId = _themeId;
     final previousTokens = _tokens;
     final previousFont = _fontFamily;
+    final previousBackground = _backgroundPath;
     final next = data.themePacks?.tokensOf(id);
     final fontFamily = await _themeFonts.load(data.themePacks?.entryOf(id));
     setState(() {
       _themeId = id;
       _tokens = next;
       _fontFamily = fontFamily;
+      _backgroundPath = data.themePacks?.backgroundPathOf(id);
     });
     try {
       await data.uiPrefs.setThemeId(id);
@@ -87,6 +92,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
           _themeId = previousId;
           _tokens = previousTokens;
           _fontFamily = previousFont;
+          _backgroundPath = previousBackground;
         });
       }
       return false;
@@ -118,9 +124,24 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
       locale: const Locale('zh', 'CN'),
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
-      theme: buildLedgerTheme(Brightness.light, _tokens, _fontFamily),
-      darkTheme: buildLedgerTheme(Brightness.dark, _tokens, _fontFamily),
+      theme: buildLedgerThemeWithBackground(
+        Brightness.light,
+        _tokens,
+        _fontFamily,
+        backgroundImagePath: _backgroundPath,
+      ),
+      darkTheme: buildLedgerThemeWithBackground(
+        Brightness.dark,
+        _tokens,
+        _fontFamily,
+        backgroundImagePath: _backgroundPath,
+      ),
       themeMode: _themeMode,
+      builder: (context, child) {
+        final route = child ?? const SizedBox.shrink();
+        if (!context.ledgerMotif.hasImage) return route;
+        return LedgerBackdrop(child: route);
+      },
       home: FutureBuilder<BootData>(
         future: _boot,
         builder: (context, snapshot) {

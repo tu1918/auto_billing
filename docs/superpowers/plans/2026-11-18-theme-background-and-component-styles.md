@@ -1020,7 +1020,7 @@ git commit -m "feat(theme): add background image picker channel"
 - Consumes: Task 1 的背景图 token；Task 6 的 `ThemeExtensionService.backgroundPathOf`。
 - Produces:
   - `LedgerMotif` 增加 `String? imagePath`、`Uint8List? imageBytes`、`ThemeImageFit imageFit`、`double imageOpacity`、`Color? scrim`、`double scrimOpacity`；`bool get hasImage`。
-  - `buildLedgerTheme([...], {String? backgroundImagePath, Uint8List? backgroundImageBytes})`。
+  - `buildLedgerThemeWithBackground(Brightness brightness, ThemeTokens? tokens, String? fontFamily, {String? backgroundImagePath, Uint8List? backgroundImageBytes})`；`buildLedgerTheme` 的现有位置参数保持不变。
   - 有图时 `scaffoldBackgroundColor == Colors.transparent`。
   - `LedgerBackdrop` 有图时只画图片 + 遮罩，key 为 `ledger-backdrop-image`；文件缺失回落到渐变/表面色。
   - `app.dart` 在 `MaterialApp.builder` 中包一层 `LedgerBackdrop`；首页有图时不再自己包。
@@ -1038,7 +1038,7 @@ testWidgets('有背景图时 motif 暴露图片、scaffold 透明并渲染图片
   "background": {"image": "background.png", "imageFit": "contain", "imageOpacity": 0.8, "scrim": "#101820", "scrimOpacity": 0.3}
 }
 ''');
-  final theme = buildLedgerTheme(Brightness.light, tokens, null, backgroundImageBytes: onePixelPng);
+  final theme = buildLedgerThemeWithBackground(Brightness.light, tokens, null, backgroundImageBytes: onePixelPng);
   expect(theme.scaffoldBackgroundColor, Colors.transparent);
 
   await tester.pumpWidget(MaterialApp(
@@ -1455,8 +1455,8 @@ test('导出再导入后 token、组件样式与背景图一致', () async {
   expect(entry.backgroundPath, isNotNull);
   expect(File(entry.backgroundPath!).existsSync(), isTrue);
 
-  final light = buildLedgerTheme(Brightness.light, tokens, null, backgroundImagePath: entry.backgroundPath);
-  final dark = buildLedgerTheme(Brightness.dark, tokens, null, backgroundImagePath: entry.backgroundPath);
+  final light = buildLedgerThemeWithBackground(Brightness.light, tokens, null, backgroundImagePath: entry.backgroundPath);
+  final dark = buildLedgerThemeWithBackground(Brightness.dark, tokens, null, backgroundImagePath: entry.backgroundPath);
   expect((light.cardTheme.shape! as RoundedRectangleBorder).borderRadius, BorderRadius.circular(30));
   expect((dark.cardTheme.shape! as RoundedRectangleBorder).borderRadius, BorderRadius.circular(22));
   expect(light.scaffoldBackgroundColor, Colors.transparent);

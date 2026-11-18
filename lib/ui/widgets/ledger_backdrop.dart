@@ -1,7 +1,9 @@
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../domain/theme/theme_tokens.dart';
 import '../theme/ledger_theme.dart';
 
 /// 主题背景装饰层。motif 为 none 时原样返回 child，默认外观不受影响。
@@ -13,8 +15,39 @@ final class LedgerBackdrop extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final motif = context.ledgerMotif;
-    if (!motif.isDeepWhale && !motif.hasCustomBackground) return child;
     final theme = Theme.of(context);
+    final imageMissing =
+        motif.hasImage &&
+        motif.imageBytes == null &&
+        !File(motif.imagePath!).existsSync();
+    if (motif.hasImage && !imageMissing) {
+      return Stack(
+        children: [
+          Positioned.fill(
+            child: RepaintBoundary(
+              child: Opacity(
+                key: const ValueKey('ledger-backdrop-image-opacity'),
+                opacity: motif.imageOpacity,
+                child: SizedBox.expand(
+                  child: _imageLayer(context, motif, theme),
+                ),
+              ),
+            ),
+          ),
+          Positioned.fill(
+            child: IgnorePointer(
+              child: ColoredBox(
+                color: (motif.scrim ?? theme.colorScheme.surface).withValues(
+                  alpha: motif.scrimOpacity,
+                ),
+              ),
+            ),
+          ),
+          child,
+        ],
+      );
+    }
+    if (!motif.isDeepWhale && !motif.hasCustomBackground) return child;
     return Stack(
       children: [
         Positioned.fill(
@@ -42,6 +75,41 @@ final class LedgerBackdrop extends StatelessWidget {
         ),
         child,
       ],
+    );
+  }
+
+  Widget _imageLayer(BuildContext context, LedgerMotif motif, ThemeData theme) {
+    final fit = motif.imageFit == ThemeImageFit.contain
+        ? BoxFit.contain
+        : BoxFit.cover;
+    Widget fallback(BuildContext context, Object error, StackTrace? stack) {
+      return CustomPaint(
+        key: const ValueKey('ledger-backdrop'),
+        painter: _CustomBackdropPainter(
+          base: motif.baseColor ?? theme.colorScheme.surface,
+          accent:
+              motif.accentColor ??
+              motif.baseColor ??
+              theme.colorScheme.surfaceContainer,
+          opacity: motif.opacity,
+        ),
+      );
+    }
+
+    final bytes = motif.imageBytes;
+    if (bytes != null) {
+      return Image.memory(
+        bytes,
+        key: const ValueKey('ledger-backdrop-image'),
+        fit: fit,
+        errorBuilder: fallback,
+      );
+    }
+    return Image.file(
+      File(motif.imagePath!),
+      key: const ValueKey('ledger-backdrop-image'),
+      fit: fit,
+      errorBuilder: fallback,
     );
   }
 }

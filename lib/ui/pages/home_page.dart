@@ -983,8 +983,9 @@ class _HomePageState extends State<HomePage>
           return Stack(
             children: [
               Positioned.fill(
-                child: LedgerBackdrop(
-                  child: TabBarView(
+                child: _withBackdrop(
+                  context,
+                  TabBarView(
                     controller: _tabs,
                     children: [
                       TxnsView(
@@ -1113,6 +1114,9 @@ class _HomePageState extends State<HomePage>
       bottomNavigationBar: _buildBottomBar(context),
     );
   }
+
+  Widget _withBackdrop(BuildContext context, Widget child) =>
+      context.ledgerMotif.hasImage ? child : LedgerBackdrop(child: child);
 
   PreferredSizeWidget _buildAppBar(
     BuildContext context,

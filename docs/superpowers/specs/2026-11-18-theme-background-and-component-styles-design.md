@@ -247,13 +247,12 @@ final class ThemeTokens {
 ### 6.3 渲染
 
 - `LedgerMotif` 扩展增加 `imagePath`、`imageBytes`、`imageFit`、`imageOpacity`、`scrim`、`scrimOpacity`。
-- `buildLedgerTheme` 增加命名参数：
+- `buildLedgerTheme` 保持现有位置参数不变；新增同签名的伴生函数承载背景图参数（Dart 不允许可选位置参数与命名参数并存）：
   ```dart
-  ThemeData buildLedgerTheme([
-    Brightness brightness = Brightness.light,
+  ThemeData buildLedgerThemeWithBackground(
+    Brightness brightness,
     ThemeTokens? tokens,
-    String? runtimeFontFamily,
-  ], {
+    String? runtimeFontFamily, {
     String? backgroundImagePath,
     Uint8List? backgroundImageBytes,
   })

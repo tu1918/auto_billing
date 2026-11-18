@@ -187,6 +187,7 @@ class _ThemePackPageState extends State<ThemePackPage> {
     final spacing = context.ledgerSpacing;
     final entries = widget.service.entries;
     return Scaffold(
+      backgroundColor: theme.colorScheme.surface,
       appBar: AppBar(title: const Text('主题包')),
       body: ListView(
         padding: EdgeInsets.fromLTRB(
@@ -396,6 +397,7 @@ class _ThemePreviewSheetState extends State<_ThemePreviewSheet> {
                 brightness: brightness,
                 tokens: tokens,
                 fontFamily: _fontFamily,
+                backgroundPath: entry?.backgroundPath,
               ),
               const SizedBox(height: 12),
             ],
@@ -413,16 +415,27 @@ class _ThemePreviewSheetState extends State<_ThemePreviewSheet> {
 }
 
 final class _PreviewPane extends StatelessWidget {
-  const _PreviewPane({required this.brightness, this.tokens, this.fontFamily});
+  const _PreviewPane({
+    required this.brightness,
+    this.tokens,
+    this.fontFamily,
+    this.backgroundPath,
+  });
 
   final Brightness brightness;
   final ThemeTokens? tokens;
   final String? fontFamily;
+  final String? backgroundPath;
 
   @override
   Widget build(BuildContext context) {
     return Theme(
-      data: buildLedgerTheme(brightness, tokens, fontFamily),
+      data: buildLedgerThemeWithBackground(
+        brightness,
+        tokens,
+        fontFamily,
+        backgroundImagePath: backgroundPath,
+      ),
       child: Builder(
         builder: (context) {
           final theme = Theme.of(context);

@@ -18,11 +18,35 @@ abstract final class LedgerColors {
 /// 账户下拉最多显示约 6 项，超出后菜单内部滚动。
 const double accountMenuMaxHeight = 320;
 
+/// 既有调用方使用位置参数；Dart 不允许「可选位置参数 + 命名参数」并存，
+/// 因此背景图参数走同签名的伴生函数，避免改动所有调用点。
 ThemeData buildLedgerTheme([
   Brightness brightness = Brightness.light,
   ThemeTokens? tokens,
   String? runtimeFontFamily,
-]) {
+]) => _buildLedgerTheme(brightness, tokens, runtimeFontFamily);
+
+ThemeData buildLedgerThemeWithBackground(
+  Brightness brightness,
+  ThemeTokens? tokens,
+  String? runtimeFontFamily, {
+  String? backgroundImagePath,
+  Uint8List? backgroundImageBytes,
+}) => _buildLedgerTheme(
+  brightness,
+  tokens,
+  runtimeFontFamily,
+  backgroundImagePath: backgroundImagePath,
+  backgroundImageBytes: backgroundImageBytes,
+);
+
+ThemeData _buildLedgerTheme(
+  Brightness brightness,
+  ThemeTokens? tokens,
+  String? runtimeFontFamily, {
+  String? backgroundImagePath,
+  Uint8List? backgroundImageBytes,
+}) {
   final dark = brightness == Brightness.dark;
   final textScale = tokens?.textScale ?? 1.0;
   final materialTypography = _scaleTypography(
@@ -219,12 +243,19 @@ ThemeData buildLedgerTheme([
       LedgerTypeScale(scale: textScale),
       LedgerBrandColors.from(tokens?.brand),
       LedgerComponents.from(components),
-      LedgerMotif.from(tokens?.background),
+      LedgerMotif.from(
+        tokens?.background,
+        imagePath: backgroundImagePath,
+        imageBytes: backgroundImageBytes,
+      ),
       LedgerComponentStyles(styles: componentStyles),
       spacing,
     ],
     colorScheme: colors,
-    scaffoldBackgroundColor: tokens?.background?.color == null
+    scaffoldBackgroundColor:
+        backgroundImagePath != null || backgroundImageBytes != null
+        ? Colors.transparent
+        : tokens?.background?.color == null
         ? colors.surface
         : Color(tokens!.background!.color!),
     visualDensity: VisualDensity(
@@ -808,25 +839,49 @@ final class LedgerMotif extends ThemeExtension<LedgerMotif> {
     this.opacity = 1,
     this.baseColor,
     this.accentColor,
+    this.imagePath,
+    this.imageBytes,
+    this.imageFit = ThemeImageFit.cover,
+    this.imageOpacity = 1,
+    this.scrim,
+    this.scrimOpacity = 0.45,
   });
 
   const LedgerMotif.fallback() : this();
 
-  factory LedgerMotif.from(ThemeBackground? background) => LedgerMotif(
+  factory LedgerMotif.from(
+    ThemeBackground? background, {
+    String? imagePath,
+    Uint8List? imageBytes,
+  }) => LedgerMotif(
     motif: background?.motif ?? ThemeMotif.none,
     opacity: background?.opacity ?? 1,
     baseColor: background?.color == null ? null : Color(background!.color!),
     accentColor: background?.accent == null ? null : Color(background!.accent!),
+    imagePath: imagePath,
+    imageBytes: imageBytes,
+    imageFit: background?.imageFit ?? ThemeImageFit.cover,
+    imageOpacity: background?.imageOpacity ?? 1,
+    scrim: background?.scrim == null ? null : Color(background!.scrim!),
+    scrimOpacity: background?.scrimOpacity ?? 0.45,
   );
 
   final ThemeMotif motif;
   final double opacity;
   final Color? baseColor;
   final Color? accentColor;
+  final String? imagePath;
+  final Uint8List? imageBytes;
+  final ThemeImageFit imageFit;
+  final double imageOpacity;
+  final Color? scrim;
+  final double scrimOpacity;
 
   bool get isDeepWhale => motif == ThemeMotif.deepWhale && opacity > 0;
 
   bool get hasCustomBackground => baseColor != null || accentColor != null;
+
+  bool get hasImage => imageBytes != null || imagePath != null;
 
   @override
   LedgerMotif copyWith({
@@ -834,13 +889,28 @@ final class LedgerMotif extends ThemeExtension<LedgerMotif> {
     double? opacity,
     Color? baseColor,
     Color? accentColor,
+    String? imagePath,
+    Uint8List? imageBytes,
+    ThemeImageFit? imageFit,
+    double? imageOpacity,
+    Color? scrim,
+    double? scrimOpacity,
     bool clearBaseColor = false,
     bool clearAccentColor = false,
+    bool clearImagePath = false,
+    bool clearImageBytes = false,
+    bool clearScrim = false,
   }) => LedgerMotif(
     motif: motif ?? this.motif,
     opacity: opacity ?? this.opacity,
     baseColor: clearBaseColor ? null : baseColor ?? this.baseColor,
     accentColor: clearAccentColor ? null : accentColor ?? this.accentColor,
+    imagePath: clearImagePath ? null : imagePath ?? this.imagePath,
+    imageBytes: clearImageBytes ? null : imageBytes ?? this.imageBytes,
+    imageFit: imageFit ?? this.imageFit,
+    imageOpacity: imageOpacity ?? this.imageOpacity,
+    scrim: clearScrim ? null : scrim ?? this.scrim,
+    scrimOpacity: scrimOpacity ?? this.scrimOpacity,
   );
 
   @override
