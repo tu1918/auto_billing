@@ -53,6 +53,7 @@ class TxnDaySection extends StatefulWidget {
     this.refundPairs = const {},
     this.highlightIds = const {},
     this.currentTxnId,
+    this.currentRowKey,
     this.reconcileDraggableIds = const {},
     this.onReconcileDrop,
     this.onReconcileDragStart,
@@ -96,6 +97,9 @@ class TxnDaySection extends StatefulWidget {
 
   /// 对账模式下正在处理的那一条，高亮更强。
   final String? currentTxnId;
+
+  /// 当前行的定位 key；对账跳转时把这一行吸顶。
+  final GlobalKey? currentRowKey;
 
   /// 对账模式下可长按拖动的待对账行。
   final Set<String> reconcileDraggableIds;
@@ -235,9 +239,13 @@ Widget _buildTxnRow(
     onMergeWith: widget.onMergeWith,
   );
 
+  Widget marked(Widget child) =>
+      widget.currentRowKey != null && widget.currentTxnId == txn.id
+      ? KeyedSubtree(key: widget.currentRowKey, child: child)
+      : child;
   final draggable = widget.reconcileDraggableIds.contains(txn.id);
   final dropEnabled = widget.onReconcileDrop != null;
-  if (!draggable && !dropEnabled) return tile;
+  if (!draggable && !dropEnabled) return marked(tile);
 
   Widget body = tile;
   if (draggable) {
@@ -282,9 +290,10 @@ Widget _buildTxnRow(
     );
   }
 
-  if (!dropEnabled) return body;
+  if (!dropEnabled) return marked(body);
 
-  return DragTarget<String>(
+  return marked(
+    DragTarget<String>(
     onWillAcceptWithDetails: (details) =>
         widget.onReconcileDrop != null &&
         details.data != txn.id &&
@@ -308,6 +317,7 @@ Widget _buildTxnRow(
         ],
       );
     },
+    ),
   );
 }
 

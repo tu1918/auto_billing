@@ -28,6 +28,8 @@ final class BillParseResult {
   int get newTxns => bill?.newTxns ?? 0;
 
   int get merged => bill?.merged ?? 0;
+
+  int get pending => bill?.pending ?? 0;
 }
 
 /// 自动解压成功的一份账单，通知里用它说清楚导入了哪个包。
@@ -296,6 +298,7 @@ final class ImportFromMailboxUseCase {
     final firstRun = session.view.txns.isEmpty;
     var newTxns = 0;
     var merged = 0;
+    var pending = 0;
     var issues = 0;
     final newItems = <BillArchiveTxn>[];
     final mergedItems = <BillArchiveTxn>[];
@@ -321,6 +324,7 @@ final class ImportFromMailboxUseCase {
             );
         newTxns += report.newTxns;
         merged += report.merged;
+        pending += report.pendingCount;
         issues += report.issues;
         newItems.addAll(report.freshRows.map(_archiveTxnOf));
         mergedItems.addAll(report.mergedRows.map(_archiveTxnOf));
@@ -338,6 +342,7 @@ final class ImportFromMailboxUseCase {
           state: BillInboxState.failed,
           newTxns: newTxns,
           merged: merged,
+          pending: pending,
           message: failure,
         ),
       );
@@ -354,6 +359,7 @@ final class ImportFromMailboxUseCase {
         parsedAt: session.now,
         newTxns: newTxns,
         merged: merged,
+        pending: pending,
         message: issues == 0 ? null : '$issues 行未导入',
         clearMessage: issues == 0,
       ),

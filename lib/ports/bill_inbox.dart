@@ -18,6 +18,7 @@ final class InboxBill {
     this.state = BillInboxState.pending,
     this.newTxns = 0,
     this.merged = 0,
+    this.pending = 0,
     this.message,
     this.parsedAt,
     this.contentHash,
@@ -35,6 +36,9 @@ final class InboxBill {
   final BillInboxState state;
   final int newTxns;
   final int merged;
+
+  /// 无法明确合并、也无法明确新增，留给待对账的行数。
+  final int pending;
   final String? message;
 
   /// 解析成功的时刻。账单附件从这一刻起保留 7 天。
@@ -56,6 +60,7 @@ final class InboxBill {
     BillInboxState? state,
     int? newTxns,
     int? merged,
+    int? pending,
     String? message,
     bool clearMessage = false,
     DateTime? parsedAt,
@@ -73,6 +78,7 @@ final class InboxBill {
     state: state ?? this.state,
     newTxns: newTxns ?? this.newTxns,
     merged: merged ?? this.merged,
+    pending: pending ?? this.pending,
     message: clearMessage ? null : (message ?? this.message),
     parsedAt: parsedAt ?? this.parsedAt,
     contentHash: contentHash ?? this.contentHash,
@@ -91,6 +97,7 @@ final class InboxBill {
     'state': state.name,
     'newTxns': newTxns,
     'merged': merged,
+    'pending': pending,
     'message': message,
     if (parsedAt != null) 'parsedAt': parsedAt!.toIso8601String(),
     if (contentHash != null) 'contentHash': contentHash,
@@ -113,6 +120,7 @@ final class InboxBill {
         ),
         newTxns: json['newTxns'] as int? ?? 0,
         merged: json['merged'] as int? ?? 0,
+        pending: json['pending'] as int? ?? 0,
         message: json['message'] as String?,
         parsedAt: json['parsedAt'] == null
             ? null

@@ -450,6 +450,36 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
       };
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(message)));
+      if (result.status == BillParseStatus.parsed &&
+          result.pending > 0 &&
+          mounted) {
+        final go = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: Text('还有 ${result.pending} 条待对账'),
+            content: const Text('这批账单里有拿不准的流水，去对账可以逐条合并、删除或确认。'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('稍后'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop(true),
+                child: const Text('去对账'),
+              ),
+            ],
+          ),
+        );
+        if (go == true && mounted) {
+          Navigator.of(context).pop(
+            const LedgerReveal(
+              txnIds: {},
+              reconcileLatest: true,
+            ),
+          );
+          return null;
+        }
+      }
       return result;
     } catch (error) {
       if (!mounted) return null;

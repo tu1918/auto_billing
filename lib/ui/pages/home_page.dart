@@ -9,6 +9,7 @@ import '../../application/usecases/add_txn.dart';
 import '../../application/usecases/advances.dart';
 import '../../application/usecases/capture_events.dart';
 import '../../application/usecases/claim_account.dart';
+import '../../application/usecases/confirm_transfer.dart';
 import '../../application/usecases/delete_txn.dart';
 import '../../application/usecases/edit_txn.dart';
 import '../../application/usecases/link_paths.dart';
@@ -201,14 +202,45 @@ class _HomePageState extends State<HomePage>
         });
       case ReconciliationTodoKind.gap:
         _tabs.animateTo(0);
-        setState(() {});
-        _showMessage('${todo.title}：${todo.detail}');
+        final day = todo.day;
+        setState(() {
+          _reconcileId = null;
+          _reveal = day == null
+              ? null
+              : LedgerReveal(txnIds: const {}, day: day);
+        });
+        if (day == null) _showMessage('${todo.title}：${todo.detail}');
     }
   }
 
   void _startReveal(LedgerReveal request) {
-    if (request.txnIds.isEmpty) return;
     _tabs.animateTo(0);
+    if (request.reconcileLatest) {
+      final view = widget.session.view;
+      final todo = view.reconciliationTodos
+          .where((item) => item.kind == ReconciliationTodoKind.importBatch)
+          .firstOrNull;
+      _revealTimer?.cancel();
+      _revealTimer = null;
+      if (todo == null) {
+        _showMessage('这批账单没有需要人工对账的流水');
+        setState(() => _reveal = null);
+        return;
+      }
+      unawaited(widget.uiPrefs?.markTodoRead(todo.id));
+      setState(() {
+        _reveal = null;
+        _reconcileId = todo.id;
+      });
+      return;
+    }
+    if (request.txnIds.isEmpty) {
+      if (request.day == null) return;
+      _revealTimer?.cancel();
+      _revealTimer = null;
+      setState(() => _reveal = request);
+      return;
+    }
     _revealTimer?.cancel();
     _revealTimer = Timer(_revealDuration, _clearReveal);
     setState(() => _reveal = request);
@@ -312,6 +344,39 @@ class _HomePageState extends State<HomePage>
     if (dragged.amountCents != target.amountCents ||
         dragged.direction != target.direction ||
         dragged.accountId != target.accountId) {
+      if (dragged.amountCents == target.amountCents &&
+          dragged.direction != target.direction &&
+          dragged.accountId != target.accountId) {
+        final pair = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('配对为资金转移？'),
+            content: const Text('两条流水金额相同、方向相反、账户不同，可能是同一笔转账的两端。'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('不是'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop(true),
+                child: const Text('配对'),
+              ),
+            ],
+          ),
+        );
+        if (pair == true && mounted) {
+          try {
+            await ConfirmTransferUseCase(session: widget.session)(
+              [draggedId, targetId],
+            );
+            _refresh();
+            if (mounted) _showMessage('已配对为资金转移');
+          } catch (error) {
+            if (mounted) _showMessage('配对失败：$error');
+          }
+        }
+        return;
+      }
       _showMessage('金额、方向或账户不一致，不能合并');
       return;
     }

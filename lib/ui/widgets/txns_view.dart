@@ -115,6 +115,7 @@ class _TxnsViewState extends State<TxnsView> {
   /// 去对账的目标日与高亮 id；目标日挂在 GlobalKey 上，方便滚到那里。
   DateTime? _revealDay;
   GlobalKey? _revealDayKey;
+  GlobalKey? _reconcileRowKey;
   Set<String> _highlightIds = const {};
   bool _revealScrolling = false;
 
@@ -163,6 +164,7 @@ class _TxnsViewState extends State<TxnsView> {
         _highlightIds = const {};
         _revealDay = null;
         _revealDayKey = null;
+        _reconcileRowKey = null;
         if (wasReconciling && completed != null && completed.totalCount > 0) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (!mounted) return;
@@ -203,6 +205,26 @@ class _TxnsViewState extends State<TxnsView> {
   /// 清掉筛选状态，落到这批流水最新的一天，并安排滚动。
   void _applyReveal(LedgerReveal request) {
     if (!mounted) return;
+    if (request.txnIds.isEmpty) {
+      final day = request.day;
+      if (day == null) {
+        widget.onRevealDismiss?.call();
+        return;
+      }
+      final date = DateTime(day.year, day.month, day.day);
+      setState(() {
+        _preset = TxnRangePreset.custom;
+        _custom = DateTimeRange(start: date, end: date);
+        _platform = null;
+        _categoryId = null;
+        _advanceState = null;
+        _collapsedMonths.remove(DateTime(date.year, date.month));
+        _highlightIds = const {};
+        _revealDay = date;
+        _revealDayKey = null;
+      });
+      return;
+    }
     final byId = {for (final txn in widget.view.txns) txn.id: txn};
     final found = [for (final id in request.txnIds) ?byId[id]];
     if (found.isEmpty) {
@@ -276,6 +298,7 @@ class _TxnsViewState extends State<TxnsView> {
       _collapsedMonths.remove(DateTime(day.year, day.month));
       _revealDay = day;
       _revealDayKey = GlobalKey();
+      _reconcileRowKey = GlobalKey();
       _highlightIds = {for (final row in ordered) row.txnId};
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -300,6 +323,7 @@ class _TxnsViewState extends State<TxnsView> {
       _reconcileCurrentId = current.id;
       _revealDay = day;
       _revealDayKey = GlobalKey();
+      _reconcileRowKey = GlobalKey();
       _collapsedMonths.remove(DateTime(day.year, day.month));
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -363,6 +387,7 @@ class _TxnsViewState extends State<TxnsView> {
       _highlightIds = const {};
       _revealDay = null;
       _revealDayKey = null;
+      _reconcileRowKey = null;
     });
     widget.onReconciliationExit?.call();
   }
@@ -422,7 +447,7 @@ class _TxnsViewState extends State<TxnsView> {
   /// 定位期间整份列表是非懒构建，目标日的尺寸与位置都是准的；
   /// 日期还没量出尺寸时先翻一屏，不依赖视口对未布局月份的高度估算。
   Future<void> _scrollToReveal({int retry = 0}) async {
-    final key = _revealDayKey;
+    final key = _reconciling ? (_reconcileRowKey ?? _revealDayKey) : _revealDayKey;
     if (key == null || !mounted) return;
     if (!_scroll.hasClients) {
       // 从别的页签切回来时，滚动视图可能还没挂上；等下一帧再试。
@@ -705,6 +730,7 @@ class _TxnsViewState extends State<TxnsView> {
         highlightIds: _highlightIds,
         onTxnTap: _reconciling ? _onReconcileTxnTap : widget.onTxnTap,
         currentTxnId: _reconcileCurrentId,
+        currentRowKey: _reconcileRowKey,
         reconcileDraggableIds: _reconciling ? _highlightIds : const {},
         onReconcileDrop: widget.onReconcileDrop,
         onReconcileDragStart: (_) =>
