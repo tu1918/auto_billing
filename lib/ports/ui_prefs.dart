@@ -28,6 +28,11 @@ abstract interface class UiPrefsStore {
 
   Future<void> saveTheme(ThemePreference theme);
 
+  /// 当前主题包 id；null 表示默认外观。
+  Future<String?> loadThemeId();
+
+  Future<void> saveThemeId(String? id);
+
   /// 账本合计口径；未配置过时为经济实质。
   Future<StatsBasis> loadStatsBasis();
 

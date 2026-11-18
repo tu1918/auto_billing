@@ -10,6 +10,7 @@ import '../../ports/theme_extensions.dart';
 const builtinThemeAssets = [
   'assets/themes/paper.json',
   'assets/themes/night.json',
+  'assets/themes/ios.json',
 ];
 
 /// 主题包仓库：内置只看主包资源，导入的文件落在应用私有目录。

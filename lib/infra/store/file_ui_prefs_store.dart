@@ -51,6 +51,27 @@ final class FileUiPrefsStore implements UiPrefsStore {
   }
 
   @override
+  Future<String?> loadThemeId() async {
+    final raw = await _read();
+    final value = raw['themeId'];
+    if (value is! String) return null;
+    final trimmed = value.trim();
+    return trimmed.isEmpty ? null : trimmed;
+  }
+
+  @override
+  Future<void> saveThemeId(String? id) async {
+    final raw = await _read();
+    final trimmed = id?.trim() ?? '';
+    if (trimmed.isEmpty) {
+      raw.remove('themeId');
+    } else {
+      raw['themeId'] = trimmed;
+    }
+    await _write(raw);
+  }
+
+  @override
   Future<StatsBasis> loadStatsBasis() async {
     final raw = await _read();
     final name = raw['statsBasis'];
@@ -246,6 +267,7 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
   MemoryUiPrefsStore({
     Set<TxnNotifyType>? enabled,
     this._theme = ThemePreference.system,
+    this._themeId,
     this._iosOnboardingCompletedAt,
     bool consented = true,
     this._pageReadEnabled = false,
@@ -263,6 +285,7 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
 
   Set<TxnNotifyType> _enabled;
   ThemePreference _theme;
+  String? _themeId;
   DateTime? _iosOnboardingCompletedAt;
   PrivacyConsent? _privacyConsent;
   String? _privacyDeclinedVersion;
@@ -286,6 +309,15 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
 
   @override
   Future<void> saveTheme(ThemePreference theme) async => _theme = theme;
+
+  @override
+  Future<String?> loadThemeId() async => _themeId;
+
+  @override
+  Future<void> saveThemeId(String? id) async {
+    final trimmed = id?.trim() ?? '';
+    _themeId = trimmed.isEmpty ? null : trimmed;
+  }
 
   StatsBasis statsBasis = StatsBasis.economic;
 

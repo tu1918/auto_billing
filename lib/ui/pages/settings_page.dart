@@ -6,6 +6,7 @@ import '../../application/session/ledger_session.dart';
 import '../../application/usecases/account_prefs.dart';
 import '../../application/usecases/page_extensions.dart';
 import '../../application/usecases/replay_wechat_transfers.dart';
+import '../../application/usecases/theme_extensions.dart';
 import '../../application/usecases/ui_prefs.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../ports/device_bridge.dart';
@@ -18,6 +19,7 @@ import '../widgets/background_keep_alive_card.dart';
 import '../widgets/capture_status_card.dart';
 import '../widgets/new_txn_notification_card.dart';
 import '../widgets/page_extension_card.dart';
+import '../widgets/theme_pack_card.dart';
 import 'ios_onboarding_page.dart';
 import 'categories_page.dart';
 import 'privacy_consent_page.dart';
@@ -38,6 +40,9 @@ final class SettingsPage extends StatelessWidget {
     this.uiPrefs,
     this.themePreference = ThemePreference.system,
     this.onThemeChanged,
+    this.themePacks,
+    this.themeId,
+    this.onThemePackChanged,
     this.statsBasis = StatsBasis.economic,
     this.onStatsBasisChanged,
     this.pageExtensions,
@@ -60,6 +65,9 @@ final class SettingsPage extends StatelessWidget {
   final UiPrefsUseCase? uiPrefs;
   final ThemePreference themePreference;
   final ValueChanged<ThemePreference>? onThemeChanged;
+  final ThemeExtensionService? themePacks;
+  final String? themeId;
+  final Future<bool> Function(String? id)? onThemePackChanged;
   final StatsBasis statsBasis;
   final ValueChanged<StatsBasis>? onStatsBasisChanged;
   final PageExtensionService? pageExtensions;
@@ -128,6 +136,17 @@ final class SettingsPage extends StatelessWidget {
             value: themePreference,
             onChanged: (value) => _changeTheme(context, value),
           ),
+          if (themePacks != null) ...[
+            const SizedBox(height: 12),
+            ThemePackCard(
+              service: themePacks!,
+              device: device,
+              currentId: themeId,
+              dataDirectory: dataDirectory,
+              onSelected: onThemePackChanged ?? (_) async => false,
+              onChanged: onChanged,
+            ),
+          ],
           if (onImport != null) ...[
             const _SectionHeader('账单'),
             LedgerGlassCard(

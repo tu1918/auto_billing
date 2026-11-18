@@ -22,6 +22,7 @@ import '../application/usecases/link_paths.dart';
 import '../application/usecases/page_extensions.dart';
 import '../application/usecases/replay_parses.dart';
 import '../application/usecases/retention.dart';
+import '../application/usecases/theme_extensions.dart';
 import '../application/usecases/mail_settings.dart';
 import '../application/usecases/merge_accounts.dart';
 import '../application/usecases/merge_txns.dart';
@@ -60,6 +61,7 @@ import '../infra/store/file_bill_password_store.dart';
 import '../infra/store/file_store.dart';
 import '../infra/store/file_ui_prefs_store.dart';
 import '../infra/text/text_decoder.dart';
+import '../infra/theme/theme_extension_store.dart';
 import '../ports/bill_password_notifier.dart';
 import '../ports/billing_watcher.dart';
 import '../ports/device_bridge.dart';
@@ -94,6 +96,7 @@ final class BootData {
     required this.localData,
     this.passwordBall,
     this.pageExtensions,
+    this.themePacks,
   });
 
   final LedgerSession session;
@@ -119,6 +122,7 @@ final class BootData {
   final LocalData localData;
   final PasswordBall? passwordBall;
   final PageExtensionService? pageExtensions;
+  final ThemeExtensionService? themePacks;
 }
 
 Future<BootData> bootstrap() async {
@@ -145,6 +149,26 @@ Future<BootData> bootstrap() async {
       privacyMarker: FilePrivacyMarker(directory: support),
     );
     await uiPrefs.load();
+    final themePacks = ThemeExtensionService(
+      store: ThemeExtensionStore(
+        directory: Directory('${support.path}${Platform.pathSeparator}themes'),
+      ),
+    );
+    try {
+      await themePacks.load();
+      final savedThemeId = uiPrefs.themeId;
+      final themeId = resolveThemeId(savedThemeId, themePacks);
+      if (savedThemeId != null && themeId == null) {
+        await uiPrefs.setThemeId(null);
+        diagnostics.log(LogLevel.warning, 'theme_pack_missing', {
+          'saved': savedThemeId,
+        });
+      }
+    } catch (error) {
+      diagnostics.log(LogLevel.warning, 'theme_pack_load_failed', {
+        'error': '$error',
+      });
+    }
     final passwordBall = Platform.isAndroid
         ? const AndroidPasswordBall()
         : null;
@@ -429,6 +453,7 @@ Future<BootData> bootstrap() async {
       localData: FileLocalData(support: support, secure: secure),
       passwordBall: passwordBall,
       pageExtensions: pageExtensions,
+      themePacks: themePacks,
     );
   } catch (error, stack) {
     diagnostics.log(LogLevel.error, 'boot_failed', {

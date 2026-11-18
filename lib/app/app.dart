@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import '../domain/model/ledger_view.dart';
+import '../domain/theme/theme_tokens.dart';
 import '../ports/ui_prefs.dart';
 import '../ui/ledger_reveal.dart';
 import '../ui/pages/android_permission_page.dart';
@@ -27,6 +28,8 @@ final class FlowLedgerApp extends StatefulWidget {
 class _FlowLedgerAppState extends State<FlowLedgerApp> {
   late Future<BootData> _boot = _load();
   ThemePreference _theme = ThemePreference.system;
+  String? _themeId;
+  ThemeTokens? _tokens;
   StatsBasis _statsBasis = StatsBasis.economic;
   bool _iosOnboardingDone = false;
   bool _androidPermissionDone = false;
@@ -35,9 +38,12 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
 
   Future<BootData> _load() async {
     final data = await (widget.boot ?? bootstrap)();
+    final themeId = data.uiPrefs.themeId;
     if (mounted) {
       setState(() {
         _theme = data.uiPrefs.theme;
+        _themeId = themeId;
+        _tokens = data.themePacks?.tokensOf(themeId);
         _statsBasis = data.uiPrefs.statsBasis;
       });
     }
@@ -52,6 +58,28 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
 
   void _retry() {
     setState(() => _boot = _load());
+  }
+
+  Future<bool> _changeThemePack(BootData data, String? id) async {
+    final previousId = _themeId;
+    final previousTokens = _tokens;
+    final next = data.themePacks?.tokensOf(id);
+    setState(() {
+      _themeId = id;
+      _tokens = next;
+    });
+    try {
+      await data.uiPrefs.setThemeId(id);
+      return true;
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _themeId = previousId;
+          _tokens = previousTokens;
+        });
+      }
+      return false;
+    }
   }
 
   Future<void> _openImport(BuildContext context, BootData data) async {
@@ -79,8 +107,8 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
       locale: const Locale('zh', 'CN'),
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
-      theme: buildLedgerTheme(),
-      darkTheme: buildLedgerTheme(Brightness.dark),
+      theme: buildLedgerTheme(Brightness.light, _tokens),
+      darkTheme: buildLedgerTheme(Brightness.dark, _tokens),
       themeMode: _themeMode,
       home: FutureBuilder<BootData>(
         future: _boot,
@@ -163,6 +191,9 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
             onStatsBasisChanged: (basis) =>
                 setState(() => _statsBasis = basis),
             pageExtensions: data.pageExtensions,
+            themePacks: data.themePacks,
+            themeId: _themeId,
+            onThemePackChanged: (id) => _changeThemePack(data, id),
             reveal: _reveal,
             onImport: () => _openImport(context, data),
           );

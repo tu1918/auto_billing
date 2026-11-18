@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:flowledger/application/usecases/theme_extensions.dart';
 import 'package:flowledger/application/usecases/ui_prefs.dart';
 import 'package:flowledger/domain/model/privacy.dart';
+import 'package:flowledger/ports/theme_extensions.dart';
 import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 import 'package:flowledger/ports/local_data.dart';
 import 'package:flowledger/ports/ui_prefs.dart';
@@ -10,6 +12,22 @@ import 'package:flowledger/ui/pages/settings_page.dart';
 import 'package:flowledger/ui/theme/ledger_theme.dart';
 
 import 'fake_device_bridge.dart';
+
+final class _EmptyThemeRepository implements ThemeExtensionRepository {
+  @override
+  Future<ThemeCatalog> load() async => const ThemeCatalog();
+
+  @override
+  Future<ThemeImport> importText(String text) async =>
+      const ThemeImport(catalog: ThemeCatalog());
+
+  @override
+  Future<ThemeCatalog> deleteImported(String id) async =>
+      const ThemeCatalog();
+
+  @override
+  Future<String?> exportFile(String id, String directoryPath) async => null;
+}
 
 final class _FakeLocalData implements LocalData {
   @override
@@ -28,6 +46,9 @@ Widget settings({
   bool reloading = false,
   UiPrefsUseCase? prefs,
   LocalData? localData,
+  ThemeExtensionService? themePacks,
+  String? themeId,
+  Future<bool> Function(String? id)? onThemePackChanged,
 }) => MaterialApp(
   theme: buildLedgerTheme(),
   home: SettingsPage(
@@ -42,6 +63,9 @@ Widget settings({
     showMaintenance: showMaintenance,
     uiPrefs: prefs,
     localData: localData,
+    themePacks: themePacks,
+    themeId: themeId,
+    onThemePackChanged: onThemePackChanged,
   ),
 );
 
@@ -199,5 +223,19 @@ void main() {
     await tester.ensureVisible(find.text('重新处理流水'));
     await tester.tap(find.text('重新处理流水'));
     expect(reloaded, isTrue);
+  });
+
+  testWidgets('设置页显示主题包入口与当前主题名', (tester) async {
+    final service = ThemeExtensionService(store: _EmptyThemeRepository());
+    await service.load();
+
+    await tester.pumpWidget(
+      settings(showMaintenance: false, themePacks: service, themeId: null),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('主题包'), findsOneWidget);
+    expect(find.text('默认外观'), findsOneWidget);
+    expect(find.text('管理'), findsOneWidget);
   });
 }

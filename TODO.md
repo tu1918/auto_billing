@@ -131,8 +131,17 @@
 - 剩余：社区发布时的 detached 签名（ed25519）与信任公钥列表；非 Android 平台的导入通道；「未知页面」命中通用解析且反复出现时提示补适配。
 - 真机样本：美团订单详情已写入 `pageSamples`（`no_success_word`）；PageProbe 预算 600 节点 / 子节点 160 / 深度 80。
 
-### P4.13 自定义主题生态入口（预留）
+### P4.13 自定义主题生态（进行中）
 
+- 已落地：声明式主题包 schema 1（颜色 / 圆角 / 字体 / 效果 / 品牌色）、解析校验、内置资源与私有目录仓库、`buildLedgerTheme` 应用 token、边界测试；内置 `paper` / `night` / `ios` 三份主题，`ios` 覆盖明暗配色与 iOS 圆角。
+- 已接线（2026-11-18）：`themeId` 持久化；bootstrap 加载 `ThemeExtensionService`，主题包被删除或损坏时回落默认外观并记诊断；`lib/app/app.dart` 把当前 token 传给 `buildLedgerTheme`。设置页「主题包」入口支持列表、明暗预览、应用、导入、分享、删除与恢复默认。
+- 能力结论：配色、组件圆角、字重、全局字号缩放、表面效果、品牌色够用；原生 iOS 外观不完整。
+  - 缺口二：字号在 `lib/ui/theme/ledger_theme.dart` 写死（34 / 21 / 16），token 只有全局 `textScale`，无法按角色做 iOS 字阶；主题也不能携带字体文件。
+  - 缺口三：组件形态写死。AppBar 左对齐、按钮最小高度、Material Switch / SegmentedButton 与页面转场无法 token 化。
+  - 缺口四：效果 token 全局作用于所有卡片 / 玻璃表面，无法只给导航栏加毛玻璃。
+- 剩余：按需增加排版角色与组件级 token（先不引入运行时字体）；把效果 token 局部化到导航栏 / 底部栏。
+- 备注：`#007AFF` 在 `#F2F2F7` 上对比度 3.6:1，若更重视可读性可改用 `#0068D9`。
+- 回归：`test/ui/ios_theme_test.dart`、`test/infra/theme_extension_store_test.dart`、`test/ui/theme_tokens_apply_test.dart`、`test/application/theme_extensions_test.dart`、`test/ui/theme_pack_page_test.dart`、`test/ui/settings_page_test.dart`、`test/infra/ui_prefs_store_test.dart`。
 - 规划声明式主题包格式、配色 / 字体 / 组件变量、版本兼容与预览；设置页「外观」预留「主题中心」入口。
 - 预留本地主题包导入、校验、预览、启用与卸载；第三方主题优先声明式配置，不执行不受信任代码。
 - 主题可能作为收费点，模型预留作者、来源、版本、授权 / 购买状态；支付与分成后续单独立项。

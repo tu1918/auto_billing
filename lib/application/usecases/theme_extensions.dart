@@ -41,3 +41,10 @@ final class ThemeExtensionService {
   Future<String?> exportFile(String id, String directoryPath) =>
       store.exportFile(id, directoryPath);
 }
+
+/// 已保存的主题 id 只有仍能解析时才生效；主题包被删除或导入文件损坏时
+/// 回到默认外观，避免启动时拿着一份不存在的主题。
+String? resolveThemeId(String? saved, ThemeExtensionService? themes) {
+  if (saved == null) return null;
+  return themes?.tokensOf(saved) == null ? null : saved;
+}

@@ -125,4 +125,16 @@ void main() {
       privacyPolicyVersion,
     );
   });
+
+  test('主题 id 落盘、清空后回到默认', () async {
+    final directory = await Directory.systemTemp.createTemp('ui_prefs_theme');
+    addTearDown(() => directory.delete(recursive: true));
+
+    final store = FileUiPrefsStore(directory: directory);
+    expect(await store.loadThemeId(), isNull);
+    await store.saveThemeId('ink');
+    expect(await FileUiPrefsStore(directory: directory).loadThemeId(), 'ink');
+    await store.saveThemeId(null);
+    expect(await store.loadThemeId(), isNull);
+  });
 }

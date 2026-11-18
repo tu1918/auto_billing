@@ -79,4 +79,13 @@ void main() {
     await service.delete('ink');
     expect(service.entries, isEmpty);
   });
+
+  test('已选主题不存在时 resolveThemeId 回落 null', () async {
+    final service = ThemeExtensionService(store: _FakeRepository());
+    await service.load();
+    expect(resolveThemeId('ink', service), 'ink');
+    expect(resolveThemeId('deleted', service), isNull);
+    expect(resolveThemeId(null, service), isNull);
+    expect(resolveThemeId('ink', null), isNull);
+  });
 }

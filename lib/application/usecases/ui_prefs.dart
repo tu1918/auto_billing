@@ -24,6 +24,7 @@ final class UiPrefsUseCase {
 
   Set<TxnNotifyType> _notifications;
   ThemePreference _theme;
+  String? _themeId;
   StatsBasis _statsBasis = StatsBasis.economic;
   DateTime? _iosOnboardingCompletedAt;
   DateTime? _androidPermissionSetupCompletedAt;
@@ -38,6 +39,9 @@ final class UiPrefsUseCase {
   Set<TxnNotifyType> get notifications => {..._notifications};
 
   ThemePreference get theme => _theme;
+
+  /// 当前主题包 id；null 表示默认外观。
+  String? get themeId => _themeId;
 
   StatsBasis get statsBasis => _statsBasis;
 
@@ -74,6 +78,7 @@ final class UiPrefsUseCase {
   Future<void> load() async {
     _notifications = {...await store.loadNotificationTypes()};
     _theme = await store.loadTheme();
+    _themeId = await store.loadThemeId();
     _statsBasis = await store.loadStatsBasis();
     _iosOnboardingCompletedAt = await store.loadIosOnboardingCompletedAt();
     _androidPermissionSetupCompletedAt =
@@ -107,6 +112,11 @@ final class UiPrefsUseCase {
   Future<void> setTheme(ThemePreference theme) async {
     await store.saveTheme(theme);
     _theme = theme;
+  }
+
+  Future<void> setThemeId(String? id) async {
+    await store.saveThemeId(id);
+    _themeId = id;
   }
 
   Future<void> setStatsBasis(StatsBasis basis) async {

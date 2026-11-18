@@ -17,6 +17,7 @@ import '../../application/usecases/merge_accounts.dart';
 import '../../application/usecases/merge_txns.dart';
 import '../../application/usecases/page_extensions.dart';
 import '../../application/usecases/parties.dart';
+import '../../application/usecases/theme_extensions.dart';
 import '../../application/usecases/ui_prefs.dart';
 import '../../application/usecases/wechat_transfers.dart';
 import '../../core/money.dart';
@@ -73,6 +74,9 @@ final class HomePage extends StatefulWidget {
     this.statsBasis = StatsBasis.economic,
     this.onStatsBasisChanged,
     this.pageExtensions,
+    this.themePacks,
+    this.themeId,
+    this.onThemePackChanged,
     this.onImport,
     this.reveal,
   });
@@ -103,6 +107,9 @@ final class HomePage extends StatefulWidget {
   final StatsBasis statsBasis;
   final ValueChanged<StatsBasis>? onStatsBasisChanged;
   final PageExtensionService? pageExtensions;
+  final ThemeExtensionService? themePacks;
+  final String? themeId;
+  final Future<bool> Function(String? id)? onThemePackChanged;
   final VoidCallback? onImport;
 
   /// 导入历史「去对账」带回来的定位请求；只处理新实例。
@@ -1079,6 +1086,9 @@ class _HomePageState extends State<HomePage>
             opCount: widget.session.evidence.seen.length,
             dataDirectory: widget.dataDirectory,
             pageExtensions: widget.pageExtensions,
+            themePacks: widget.themePacks,
+            themeId: widget.themeId,
+            onThemePackChanged: widget.onThemePackChanged,
             onChanged: _refresh,
             onImport: widget.onImport,
             onReload: _reload,

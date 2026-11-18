@@ -1,0 +1,191 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:flowledger/application/usecases/theme_extensions.dart';
+import 'package:flowledger/domain/theme/theme_tokens.dart';
+import 'package:flowledger/ports/theme_extensions.dart';
+import 'package:flowledger/ui/pages/theme_pack_page.dart';
+import 'package:flowledger/ui/theme/ledger_theme.dart';
+
+import 'fake_device_bridge.dart';
+
+const _paper = '''
+{
+  "schema": 1,
+  "id": "paper",
+  "name": "纸白",
+  "version": 1,
+  "light": {"seed": "#123E35"}
+}
+''';
+
+const _ink = '''
+{
+  "schema": 1,
+  "id": "ink",
+  "name": "水墨",
+  "version": 1,
+  "light": {"seed": "#123E35"}
+}
+''';
+
+final class _FakeRepository implements ThemeExtensionRepository {
+  _FakeRepository()
+    : catalog = ThemeCatalog(
+        entries: [
+          ThemeEntry(
+            source: 'assets/themes/paper.json',
+            label: '纸白',
+            text: _paper,
+            tokens: parseThemeTokens(_paper),
+            builtin: true,
+          ),
+        ],
+      );
+
+  ThemeCatalog catalog;
+  String? importedText;
+  String? exportDirectory;
+
+  @override
+  Future<ThemeCatalog> load() async => catalog;
+
+  @override
+  Future<ThemeImport> importText(String text) async {
+    importedText = text;
+    final tokens = parseThemeTokens(text);
+    catalog = ThemeCatalog(
+      entries: [
+        ...catalog.entries,
+        ThemeEntry(
+          source: '/themes/${tokens.id}.json',
+          label: tokens.name,
+          text: text,
+          tokens: tokens,
+        ),
+      ],
+    );
+    return ThemeImport(catalog: catalog, id: tokens.id);
+  }
+
+  @override
+  Future<ThemeCatalog> deleteImported(String id) async {
+    catalog = ThemeCatalog(
+      entries: [
+        for (final entry in catalog.entries)
+          if (entry.id != id) entry,
+      ],
+    );
+    return catalog;
+  }
+
+  @override
+  Future<String?> exportFile(String id, String directoryPath) async {
+    exportDirectory = directoryPath;
+    return '$directoryPath/theme-$id.json';
+  }
+}
+
+Widget _page({
+  required ThemeExtensionService service,
+  required FakeDeviceBridge device,
+  String? currentId,
+  Future<bool> Function(String? id)? onSelected,
+}) => MaterialApp(
+  theme: buildLedgerTheme(),
+  home: ThemePackPage(
+    service: service,
+    device: device,
+    dataDirectory: '/data/ledger',
+    currentId: currentId,
+    onSelected: onSelected ?? (_) async => true,
+  ),
+);
+
+void main() {
+  testWidgets('列出默认与内置主题，应用后回调 id', (tester) async {
+    String? picked;
+    final service = ThemeExtensionService(store: _FakeRepository());
+    await service.load();
+
+    await tester.pumpWidget(
+      _page(
+        service: service,
+        device: FakeDeviceBridge(),
+        onSelected: (id) async {
+          picked = id;
+          return true;
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('默认外观'), findsOneWidget);
+    expect(find.text('纸白'), findsOneWidget);
+
+    await tester.tap(find.text('纸白'));
+    await tester.pumpAndSettle();
+    expect(find.text('应用'), findsOneWidget);
+
+    await tester.tap(find.text('应用'));
+    await tester.pumpAndSettle();
+    expect(picked, 'paper');
+  });
+
+  testWidgets('导入走 pickJsonFile，分享与删除已导入主题', (tester) async {
+    final repository = _FakeRepository();
+    final device = FakeDeviceBridge()..pickedJson = _ink;
+    final service = ThemeExtensionService(store: repository);
+    await service.load();
+
+    await tester.pumpWidget(_page(service: service, device: device));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('导入主题'));
+    await tester.pumpAndSettle();
+
+    expect(repository.importedText, _ink);
+    expect(find.text('水墨'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('theme-pack-share-ink')));
+    await tester.pumpAndSettle();
+    expect(device.sharedPath, '/data/ledger/theme-ink.json');
+    expect(repository.exportDirectory, '/data/ledger');
+
+    await tester.tap(find.byKey(const ValueKey('theme-pack-delete-ink')));
+    await tester.pumpAndSettle();
+    expect(find.text('删除这份主题包？'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(FilledButton, '删除'));
+    await tester.pumpAndSettle();
+    expect(find.text('水墨'), findsNothing);
+  });
+
+  testWidgets('删除当前主题后恢复到默认外观', (tester) async {
+    final repository = _FakeRepository();
+    final service = ThemeExtensionService(store: repository);
+    await service.load();
+    await service.import(_ink);
+
+    String? picked;
+    await tester.pumpWidget(
+      _page(
+        service: service,
+        device: FakeDeviceBridge(),
+        currentId: 'ink',
+        onSelected: (id) async {
+          picked = id;
+          return true;
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('theme-pack-delete-ink')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '删除'));
+    await tester.pumpAndSettle();
+
+    expect(picked, isNull);
+  });
+}
