@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.ColorSpace
 import android.hardware.HardwareBuffer
 import android.os.Build
+import android.util.Log
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
@@ -20,12 +21,19 @@ import java.util.concurrent.Executors
  * 识别完就回收；输出仍是纯文本行，喂给和页面文本完全相同的队列与解析链路。
  */
 object PageOcr {
+    private const val TAG = "FlowLedgerOcr"
     private const val MIN_SDK = 34
     private const val SHOT_INTERVAL_MS = 3_000L
 
     /** ML Kit 的 Task 回调默认回主线程；这里统一放到单线程，避免占 UI 线程。 */
     private val executor = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "flowledger-ocr").apply { isDaemon = true }
+        Thread(runnable, "flowledger-ocr").apply {
+            isDaemon = true
+            // 这个线程挂掉会带走整个进程，连带把已绑定的无障碍服务一起杀穿。
+            setUncaughtExceptionHandler { thread, error ->
+                Log.e(TAG, "uncaught in ${thread.name}", error)
+            }
+        }
     }
 
     private val recognizer by lazy {
@@ -70,22 +78,11 @@ object PageOcr {
                 executor,
                 object : AccessibilityService.TakeScreenshotCallback {
                     override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
-                        val buffer = result.hardwareBuffer
-                        val geometry = buffer.width.toString() + "x" + buffer.height + "/" + buffer.format
-                        var failure: String? = null
-                        val bitmap = try {
-                            softwareBitmapOf(buffer, result.colorSpace)
-                        } catch (error: Exception) {
-                            failure = error.javaClass.simpleName + ":" + error.message
-                            null
-                        } finally {
-                            buffer.close()
+                        try {
+                            handleShot(key, result, onDone)
+                        } catch (error: Throwable) {
+                            done(key, onDone, emptyList(), "ocr_failed:" + error.javaClass.simpleName + ":" + error.message)
                         }
-                        if (bitmap == null) {
-                            done(key, onDone, emptyList(), "bitmap_failed:$geometry:" + (failure ?: "wrap_null"))
-                            return
-                        }
-                        recognizeBitmap(key, bitmap, onDone)
                     }
 
                     override fun onFailure(errorCode: Int) {
@@ -95,6 +92,34 @@ object PageOcr {
             )
         } catch (error: Exception) {
             done(key, onDone, emptyList(), "screenshot_failed")
+        }
+    }
+
+    private fun handleShot(
+        key: String,
+        result: AccessibilityService.ScreenshotResult,
+        onDone: (List<String>, String?) -> Unit,
+    ) {
+        val buffer = result.hardwareBuffer
+        val geometry = buffer.width.toString() + "x" + buffer.height + "/" + buffer.format
+        var failure: String? = null
+        val bitmap = try {
+            softwareBitmapOf(buffer, result.colorSpace)
+        } catch (error: Exception) {
+            failure = error.javaClass.simpleName + ":" + error.message
+            null
+        } finally {
+            buffer.close()
+        }
+        if (bitmap == null) {
+            done(key, onDone, emptyList(), "bitmap_failed:$geometry:" + (failure ?: "wrap_null"))
+            return
+        }
+        try {
+            recognizeBitmap(key, bitmap, onDone)
+        } catch (error: Throwable) {
+            bitmap.recycle()
+            done(key, onDone, emptyList(), "recognize_failed:" + error.javaClass.simpleName + ":" + error.message)
         }
     }
 
@@ -121,7 +146,8 @@ object PageOcr {
         lines: List<String>,
         error: String?,
     ) {
-        synchronized(this) { inFlight.remove(key) }
+        val active = synchronized(this) { inFlight.remove(key) }
+        if (!active) return
         onDone(lines, error)
     }
 
