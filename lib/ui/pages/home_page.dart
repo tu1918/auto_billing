@@ -876,7 +876,11 @@ class _HomePageState extends State<HomePage>
             onChanged: _refresh,
             onImport: widget.onImport,
           ),
-          const ReportPage(),
+          ReportPage(
+            session: widget.session,
+            onTxnTap: _openTxnDetail,
+            editTxn: widget.editTxn,
+          ),
           SettingsPage(
             capture: widget.capture,
             notifier: widget.notifier,

@@ -1,0 +1,202 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:flowledger/application/session/ledger_session.dart';
+import 'package:flowledger/application/usecases/edit_txn.dart';
+import 'package:flowledger/core/clock.dart';
+import 'package:flowledger/domain/model/draft.dart';
+import 'package:flowledger/domain/model/op.dart';
+import 'package:flowledger/infra/store/memory_store.dart';
+import 'package:flowledger/ui/pages/report_page.dart';
+
+final t0 = DateTime(2026, 11, 10, 12);
+
+final class FixedClock implements Clock {
+  @override
+  DateTime now() => t0;
+}
+
+final class SeqIdGen implements IdGen {
+  int _next = 0;
+
+  @override
+  String newId() => 'id-${_next++}';
+}
+
+TxnDraft draft({
+  required DateTime at,
+  required int amount,
+  required Direction direction,
+  required String account,
+  required int row,
+  String counterparty = '',
+  String description = '',
+}) => TxnDraft(
+  accountHint: account,
+  occurredAt: at,
+  amountCents: amount,
+  direction: direction,
+  counterparty: counterparty,
+  description: description,
+  externalId: null,
+  status: TxnStatus.ok,
+  flowHint: FlowHint.none,
+  rowIndex: row,
+);
+
+Future<LedgerSession> sessionWith(List<Op> ops) async {
+  final store = MemoryStore();
+  if (ops.isNotEmpty) await store.append(ops, base: 0);
+  final session = LedgerSession(
+    store: store,
+    clock: FixedClock(),
+    idGen: SeqIdGen(),
+    deviceId: 'dev',
+  );
+  await session.load();
+  return session;
+}
+
+List<Op> sampleOps() => [
+  Parsed(
+    id: 'p1',
+    deviceId: 'dev',
+    recordedAt: t0,
+    rawId: 'r1',
+    parserVersion: 1,
+    drafts: [
+      draft(
+        at: DateTime(2026, 11, 5, 12),
+        amount: 1200,
+        direction: Direction.outflow,
+        account: '零钱',
+        counterparty: '便利店',
+        description: '矿泉水',
+        row: 1,
+      ),
+      draft(
+        at: DateTime(2026, 11, 5, 13),
+        amount: 8850,
+        direction: Direction.outflow,
+        account: '招商银行储蓄卡(1234)',
+        counterparty: '超市',
+        description: '水果',
+        row: 2,
+      ),
+      draft(
+        at: DateTime(2026, 11, 6, 9),
+        amount: 20000,
+        direction: Direction.inflow,
+        account: '零钱',
+        counterparty: '张三',
+        description: '转账',
+        row: 3,
+      ),
+      draft(
+        at: DateTime(2026, 10, 1, 10),
+        amount: 1000,
+        direction: Direction.outflow,
+        account: '零钱',
+        counterparty: '旧账单',
+        description: '测试',
+        row: 4,
+      ),
+    ],
+    issues: const [],
+  ),
+];
+
+Widget page(LedgerSession session) => MaterialApp(
+  home: Scaffold(
+    body: ReportPage(
+      session: session,
+      editTxn: EditTxnUseCase(session: session),
+    ),
+  ),
+);
+
+void main() {
+  testWidgets('报表页表格筛选、排序与切换页签保留状态', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(420, 860));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final session = await sessionWith(sampleOps());
+    await tester.pumpWidget(page(session));
+    await tester.pumpAndSettle();
+
+    expect(find.text('表格'), findsOneWidget);
+    expect(find.textContaining('4 笔'), findsOneWidget);
+    expect(find.byKey(const ValueKey('report-row-txn:r1:1')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('report-section-summary')));
+    await tester.pumpAndSettle();
+    expect(find.text('收入'), findsOneWidget);
+    expect(find.text('支出'), findsOneWidget);
+    expect(find.textContaining('200.00'), findsWidgets);
+
+    await tester.tap(find.byKey(const ValueKey('report-period-prev')));
+    await tester.pumpAndSettle();
+    expect(find.text('2026 年 10 月'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('report-section-table')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('4 笔'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('report-open-filters')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('report-flow-expense')));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('完成'),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('3 笔'), findsOneWidget);
+    expect(find.textContaining('筛选 1'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('report-section-summary')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('report-section-table')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('3 笔'), findsOneWidget);
+    expect(find.textContaining('筛选 1'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('report-sort-column')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('金额').last);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('report-sort-column')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('收支类型可以批量归类未分类流水', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(420, 860));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final session = await sessionWith(sampleOps());
+    await tester.pumpWidget(page(session));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('report-section-classify')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('笔未分类'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('report-classify-txn:r1:4')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('report-classify-apply')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('餐饮'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+
+    final updated = session.view.txns.firstWhere(
+      (txn) => txn.id == 'txn:r1:4',
+    );
+    expect(updated.categoryId, 'cat:expense.food');
+    expect(find.text('已归类 1 笔'), findsOneWidget);
+  });
+}

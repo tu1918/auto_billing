@@ -430,7 +430,8 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('tray-tab-reports')));
     await tester.pumpAndSettle();
-    expect(find.text('报表还在准备中'), findsOneWidget);
+    expect(find.byKey(const ValueKey('report-section-table')), findsOneWidget);
+    expect(find.textContaining('笔 · 收入'), findsOneWidget);
   });
 
   testWidgets('窄屏下四个页签与中间记一笔不溢出', (tester) async {
