@@ -40,6 +40,7 @@ find_windows_adb() {
   fi
   local candidates=() d
   for d in \
+    /mnt/d/apps/pcsuite/adb/adb.exe \
     /mnt/c/Users/*/AppData/Local/Temp/platform-tools/adb.exe \
     /mnt/c/Users/*/AppData/Local/Android/Sdk/platform-tools/adb.exe \
     /mnt/c/platform-tools/adb.exe \
@@ -115,6 +116,58 @@ wait_for_device() {
   return 1
 }
 
+# 荣耀/华为息屏后会掉 USB adb；打开「充电时保持亮屏」。
+keep_screen_awake() {
+  "$adb" shell "input keyevent KEYCODE_WAKEUP; \
+    svc power stayon true; \
+    settings put global stay_on_while_plugged_in 7" >/dev/null 2>&1 || true
+}
+
+# 部分 ROM（荣耀/华为）在 adb install 时弹「继续」「继续安装」确认框。
+# 按 uiautomator 里的按钮文字找坐标，不写死分辨率。
+tap_installer_prompt() {
+  local xml node bounds x1 y1 x2 y2 label
+  xml="$("$adb" shell \
+    'uiautomator dump /sdcard/window.xml >/dev/null 2>&1; cat /sdcard/window.xml' \
+    2>/dev/null | tr -d '\r')"
+  [ -n "$xml" ] || return 0
+  node=""
+  label=""
+  for label in 继续安装 仍要安装 安装 继续; do
+    node="$(printf '%s' "$xml" | tr '>' '\n' |
+      grep -F "text=\"$label\"" | head -1 || true)"
+    if [ -n "$node" ]; then
+      break
+    fi
+  done
+  [ -n "$node" ] || return 0
+  bounds="$(printf '%s' "$node" |
+    sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p')"
+  [ -n "$bounds" ] || return 0
+  read -r x1 y1 x2 y2 <<<"$bounds"
+  "$adb" shell input tap "$(((x1 + x2) / 2))" "$(((y1 + y2) / 2))" \
+    >/dev/null 2>&1 || true
+  echo "==> 已点安装确认「$label」"
+}
+
+# adb install 会被 ROM 的确认框挡住；后台跑安装，前台轮询并点掉弹框。
+install_with_prompts() {
+  local log rc pid i
+  log="$(mktemp)"
+  "$adb" install -r -d "$@" >"$log" 2>&1 &
+  pid=$!
+  for i in $(seq 1 180); do
+    kill -0 "$pid" 2>/dev/null || break
+    tap_installer_prompt
+    sleep 1
+  done
+  rc=0
+  wait "$pid" || rc=$?
+  cat "$log"
+  rm -f "$log"
+  return "$rc"
+}
+
 install_with_windows_adb() {
   local adb="$1"
   # 手机若还挂在 WSL，Windows adb 看不到；先解绑回 Windows。
@@ -140,7 +193,8 @@ install_with_windows_adb() {
   cp "$APK" "$win_apk"
 
   echo "==> adb install -r -d（Windows adb，本地 USB）"
-  "$adb" install -r -d "$(wslpath -w "$win_apk")"
+  keep_screen_awake
+  install_with_prompts "$(wslpath -w "$win_apk")"
   rm -f "$win_apk"
 }
 
@@ -155,7 +209,8 @@ install_with_wsl_adb() {
     return 1
   fi
   echo "==> adb install --no-streaming -r -d（WSL adb / usbip）"
-  "$adb" install --no-streaming -r -d "$APK"
+  keep_screen_awake
+  install_with_prompts --no-streaming "$APK"
 }
 
 # 覆盖安装本身不会掉授权；会掉的是 force-stop（本脚本与部分 ROM 都会做）和
@@ -199,6 +254,15 @@ else
 fi
 
 echo "==> adb: $adb"
+if [ -z "${ANDROID_SERIAL:-}" ]; then
+  ANDROID_SERIAL="$(first_device "$adb" || true)"
+  if [ -n "$ANDROID_SERIAL" ]; then
+    export ANDROID_SERIAL
+  fi
+fi
+if [ -n "${ANDROID_SERIAL:-}" ]; then
+  echo "==> 设备: $ANDROID_SERIAL"
+fi
 build_apk
 
 if [ "${USE_WSL_ADB:-}" = "1" ]; then

@@ -43,6 +43,14 @@ Android 设备连在 **Windows 侧**，WSL 里的 `adb` 看不到 USB 设备；�
   大包可 `adb push flow.apk /data/local/tmp/flow.apk` 后 `pm install -r`。
 - 这台机器装的是 **debug 签名包**，直接装 release 包会因签名不一致失败；要保留数据，先把 release APK 用 debug 证书重签（命令见下面的无线调试小节）。
 - 该设备上的 `com.tuxjie.flowledger` 已有本地数据，调试时不要卸载；覆盖安装不会丢数据。
+- 荣耀息屏后会掉 USB adb（`adb devices` 在 `device` 和 `connecting` 之间抖）。安装前要打开「充电时保持亮屏」：
+  ```bash
+  ./adb.exe -s AXGE022504000238 shell \
+    "input keyevent KEYCODE_WAKEUP; svc power stayon true; \
+     settings put global stay_on_while_plugged_in 7"
+  ```
+  `tool/install_android.sh` 会在安装前自动执行这一步。
+- 荣耀安装 APK 会弹「继续」「继续安装」两个确认框。`tool/install_android.sh` 会后台跑 `adb install`，同时用 `uiautomator dump` 找到按钮文字并自动点掉；不用再手点。
 - `adb devices` 显示 `unauthorized` 时，看手机上的「允许 USB 调试」弹窗，勾选始终允许后重试。
 
 
