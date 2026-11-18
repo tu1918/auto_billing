@@ -22,6 +22,7 @@ final class ThemeTokens {
     this.dark,
     this.shape = const ThemeShape(),
     this.typography,
+    this.components,
     this.effects,
     this.brand,
     this.textScale = 1.0,
@@ -40,6 +41,7 @@ final class ThemeTokens {
   final ThemePalette? dark;
   final ThemeShape shape;
   final ThemeTypography? typography;
+  final ThemeComponents? components;
   final ThemeEffects? effects;
   final ThemeBrandColors? brand;
   final double textScale;
@@ -151,7 +153,8 @@ final class ThemeShape {
   final double scale;
 }
 
-/// 字体家族、回退链与分类字重。字号统一由 [ThemeTokens.textScale] 缩放。
+/// 字体家族、回退链、分类字重与按角色字号。字号单位是逻辑像素，
+/// 最终仍会乘 [ThemeTokens.textScale]；缺省时沿用内置字阶。
 final class ThemeTypography {
   const ThemeTypography({
     this.fontFamily,
@@ -161,6 +164,12 @@ final class ThemeTypography {
     this.titleWeight,
     this.bodyWeight,
     this.labelWeight,
+    this.displaySize,
+    this.titleSize,
+    this.subtitleSize,
+    this.bodySize,
+    this.captionSize,
+    this.labelSize,
   });
 
   final String? fontFamily;
@@ -170,7 +179,50 @@ final class ThemeTypography {
   final int? titleWeight;
   final int? bodyWeight;
   final int? labelWeight;
+
+  /// 金额与大标题（headlineMedium）。
+  final double? displaySize;
+
+  /// 导航标题与卡片标题（titleLarge）。
+  final double? titleSize;
+
+  /// 次级标题（titleMedium）。
+  final double? subtitleSize;
+
+  /// 正文（bodyMedium）。
+  final double? bodySize;
+
+  /// 脚注与说明（bodySmall）。
+  final double? captionSize;
+
+  /// 标签与按钮文字（labelLarge）。
+  final double? labelSize;
 }
+
+/// 组件形态覆盖。只覆盖不改变结构的取值；平台控件本身仍由 Material 渲染。
+final class ThemeComponents {
+  const ThemeComponents({
+    this.appBarCenterTitle = false,
+    this.buttonMinHeight = 48,
+    this.buttonPaddingX = 20,
+    this.buttonPaddingY = 13,
+    this.pageTransitions = ThemePageTransitions.material,
+    this.controlStyle = ThemeControlStyle.material,
+  });
+
+  final bool appBarCenterTitle;
+  final double buttonMinHeight;
+  final double buttonPaddingX;
+  final double buttonPaddingY;
+  final ThemePageTransitions pageTransitions;
+
+  /// 开关与分段控件使用 Material 还是 Cupertino 外观。
+  final ThemeControlStyle controlStyle;
+}
+
+enum ThemePageTransitions { material, cupertino }
+
+enum ThemeControlStyle { material, cupertino }
 
 /// 平台品牌色覆盖；缺省时使用内置识别色。
 final class ThemeBrandColors {
@@ -197,6 +249,8 @@ final class ThemeEffects {
     this.shadowOpacity = 0.0,
     this.shadowBlur = 0.0,
     this.shadowOffsetY = 0.0,
+    this.navigationSurfaceOpacity,
+    this.navigationBlurSigma,
   });
 
   final double surfaceOpacity;
@@ -204,6 +258,12 @@ final class ThemeEffects {
   final double shadowOpacity;
   final double shadowBlur;
   final double shadowOffsetY;
+
+  /// 底部导航栏单独生效；null 时继承全局 surfaceOpacity。
+  final double? navigationSurfaceOpacity;
+
+  /// 底部导航栏单独生效；null 时继承全局 blurSigma。
+  final double? navigationBlurSigma;
 }
 
 const _tokenFields = {
@@ -217,6 +277,7 @@ const _tokenFields = {
   'dark',
   'shape',
   'typography',
+  'components',
   'effects',
   'brand',
   'textScale',
@@ -280,6 +341,20 @@ const _typographyFields = {
   'titleWeight',
   'bodyWeight',
   'labelWeight',
+  'displaySize',
+  'titleSize',
+  'subtitleSize',
+  'bodySize',
+  'captionSize',
+  'labelSize',
+};
+const _componentsFields = {
+  'appBarCenterTitle',
+  'buttonMinHeight',
+  'buttonPaddingX',
+  'buttonPaddingY',
+  'pageTransitions',
+  'controlStyle',
 };
 const _effectsFields = {
   'surfaceOpacity',
@@ -287,6 +362,8 @@ const _effectsFields = {
   'shadowOpacity',
   'shadowBlur',
   'shadowOffsetY',
+  'navigationSurfaceOpacity',
+  'navigationBlurSigma',
 };
 const _brandFields = {'wechat', 'alipay', 'jd', 'meituan', 'douyin'};
 
@@ -341,6 +418,7 @@ ThemeTokens parseThemeTokens(String source) {
     dark: dark,
     shape: _parseShape(map['shape']),
     typography: _parseTypography(map['typography']),
+    components: _parseComponents(map['components']),
     effects: _parseEffects(map['effects']),
     brand: _parseBrand(map['brand']),
     textScale: _parseTextScale(map['textScale']),
@@ -373,6 +451,7 @@ Map<String, Object?> themeTokensToJson(ThemeTokens tokens) => {
   },
   if (tokens.typography != null)
     'typography': _typographyToJson(tokens.typography!),
+  if (tokens.components != null) 'components': _componentsToJson(tokens.components!),
   if (tokens.effects != null) 'effects': _effectsToJson(tokens.effects!),
   if (tokens.brand != null) 'brand': _brandToJson(tokens.brand!),
   'textScale': tokens.textScale,
@@ -389,6 +468,21 @@ Map<String, Object?> _typographyToJson(ThemeTypography typography) => {
   if (typography.titleWeight != null) 'titleWeight': typography.titleWeight,
   if (typography.bodyWeight != null) 'bodyWeight': typography.bodyWeight,
   if (typography.labelWeight != null) 'labelWeight': typography.labelWeight,
+  if (typography.displaySize != null) 'displaySize': typography.displaySize,
+  if (typography.titleSize != null) 'titleSize': typography.titleSize,
+  if (typography.subtitleSize != null) 'subtitleSize': typography.subtitleSize,
+  if (typography.bodySize != null) 'bodySize': typography.bodySize,
+  if (typography.captionSize != null) 'captionSize': typography.captionSize,
+  if (typography.labelSize != null) 'labelSize': typography.labelSize,
+};
+
+Map<String, Object?> _componentsToJson(ThemeComponents components) => {
+  'appBarCenterTitle': components.appBarCenterTitle,
+  'buttonMinHeight': components.buttonMinHeight,
+  'buttonPaddingX': components.buttonPaddingX,
+  'buttonPaddingY': components.buttonPaddingY,
+  'pageTransitions': components.pageTransitions.name,
+  'controlStyle': components.controlStyle.name,
 };
 
 Map<String, Object?> _effectsToJson(ThemeEffects effects) => {
@@ -397,6 +491,10 @@ Map<String, Object?> _effectsToJson(ThemeEffects effects) => {
   if (effects.shadowOpacity != 0.0) 'shadowOpacity': effects.shadowOpacity,
   if (effects.shadowBlur != 0.0) 'shadowBlur': effects.shadowBlur,
   if (effects.shadowOffsetY != 0.0) 'shadowOffsetY': effects.shadowOffsetY,
+  if (effects.navigationSurfaceOpacity != null)
+    'navigationSurfaceOpacity': effects.navigationSurfaceOpacity,
+  if (effects.navigationBlurSigma != null)
+    'navigationBlurSigma': effects.navigationBlurSigma,
 };
 
 Map<String, Object?> _brandToJson(ThemeBrandColors brand) => {
@@ -620,6 +718,19 @@ ThemeTypography? _parseTypography(Object? value) {
     return value;
   }
 
+  double? size(String key) {
+    final value = map[key];
+    if (value == null) return null;
+    if (value is! num) {
+      throw ThemeTokensError('typography.$key 必须是数字');
+    }
+    final size = value.toDouble();
+    if (size < 8 || size > 72) {
+      throw ThemeTokensError('typography.$key 必须在 8~72 之间');
+    }
+    return size;
+  }
+
   return ThemeTypography(
     fontFamily: fontFamily,
     fontFamilyFallback: List.unmodifiable(fallback),
@@ -628,6 +739,69 @@ ThemeTypography? _parseTypography(Object? value) {
     titleWeight: weight('titleWeight'),
     bodyWeight: weight('bodyWeight'),
     labelWeight: weight('labelWeight'),
+    displaySize: size('displaySize'),
+    titleSize: size('titleSize'),
+    subtitleSize: size('subtitleSize'),
+    bodySize: size('bodySize'),
+    captionSize: size('captionSize'),
+    labelSize: size('labelSize'),
+  );
+}
+
+ThemeComponents? _parseComponents(Object? value) {
+  if (value == null) return null;
+  final map = _expectMap(value, 'components');
+  _rejectUnknown(map, _componentsFields, 'components');
+
+  final center = map['appBarCenterTitle'];
+  if (center != null && center is! bool) {
+    throw const ThemeTokensError('components.appBarCenterTitle 必须是布尔值');
+  }
+
+  double number(String key, double fallback, double min, double max) {
+    final value = map[key];
+    if (value == null) return fallback;
+    if (value is! num) {
+      throw ThemeTokensError('components.$key 必须是数字');
+    }
+    final result = value.toDouble();
+    if (result < min || result > max) {
+      throw ThemeTokensError('components.$key 必须在 $min~$max 之间');
+    }
+    return result;
+  }
+
+  final transitionsValue = map['pageTransitions'];
+  final transitions = ThemePageTransitions.values.asNameMap();
+  if (transitionsValue != null &&
+      (transitionsValue is! String || transitions[transitionsValue] == null)) {
+    throw const ThemeTokensError(
+      'components.pageTransitions 只能是 material 或 cupertino',
+    );
+  }
+  final pageTransitions = transitionsValue == null
+      ? ThemePageTransitions.material
+      : transitions[transitionsValue as String]!;
+
+  final controlValue = map['controlStyle'];
+  final controlStyles = ThemeControlStyle.values.asNameMap();
+  if (controlValue != null &&
+      (controlValue is! String || controlStyles[controlValue] == null)) {
+    throw const ThemeTokensError(
+      'components.controlStyle 只能是 material 或 cupertino',
+    );
+  }
+  final controlStyle = controlValue == null
+      ? ThemeControlStyle.material
+      : controlStyles[controlValue as String]!;
+
+  return ThemeComponents(
+    appBarCenterTitle: center as bool? ?? false,
+    buttonMinHeight: number('buttonMinHeight', 48, 32, 72),
+    buttonPaddingX: number('buttonPaddingX', 20, 8, 40),
+    buttonPaddingY: number('buttonPaddingY', 13, 6, 28),
+    pageTransitions: pageTransitions,
+    controlStyle: controlStyle,
   );
 }
 
@@ -649,12 +823,31 @@ ThemeEffects? _parseEffects(Object? value) {
     return number;
   }
 
+  double? optionalEffect(String key, double min, double max) {
+    final value = map[key];
+    if (value == null) return null;
+    if (value is! num) {
+      throw ThemeTokensError('effects.$key 必须是数字');
+    }
+    final number = value.toDouble();
+    if (number < min || number > max) {
+      throw ThemeTokensError('effects.$key 必须在 $min~$max 之间');
+    }
+    return number;
+  }
+
   return ThemeEffects(
     surfaceOpacity: effect('surfaceOpacity', 1.0, 0.2, 1.0),
     blurSigma: effect('blurSigma', 0.0, 0.0, 40.0),
     shadowOpacity: effect('shadowOpacity', 0.0, 0.0, 1.0),
     shadowBlur: effect('shadowBlur', 0.0, 0.0, 40.0),
     shadowOffsetY: effect('shadowOffsetY', 0.0, -20.0, 20.0),
+    navigationSurfaceOpacity: optionalEffect(
+      'navigationSurfaceOpacity',
+      0.2,
+      1.0,
+    ),
+    navigationBlurSigma: optionalEffect('navigationBlurSigma', 0.0, 40.0),
   );
 }
 

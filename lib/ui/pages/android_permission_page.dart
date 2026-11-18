@@ -9,6 +9,7 @@ import '../../ports/billing_watcher.dart';
 import '../../ports/device_bridge.dart';
 import '../../ports/txn_notifier.dart';
 import '../theme/ledger_theme.dart';
+import '../widgets/ledger_controls.dart';
 import '../widgets/ledger_glass_card.dart';
 
 /// 新手机第一次打开时的权限引导。
@@ -406,8 +407,8 @@ class _AndroidPermissionPageState extends State<AndroidPermissionPage>
               '无障碍服务只是系统允许。下面两项默认关闭，需要分别授权；随时可以关掉。',
               style: theme.settingsCaption,
             ),
-            SwitchListTile(
-              key: const ValueKey('page-read-switch'),
+            LedgerSwitchListTile(
+              controlKey: const ValueKey('page-read-switch'),
               contentPadding: EdgeInsets.zero,
               dense: true,
               value: read,
@@ -417,8 +418,8 @@ class _AndroidPermissionPageState extends State<AndroidPermissionPage>
                 '只读微信、支付宝支付结果页的可见文字；不读输入框、聊天页与历史账单列表。',
               ),
             ),
-            SwitchListTile(
-              key: const ValueKey('page-ocr-switch'),
+            LedgerSwitchListTile(
+              controlKey: const ValueKey('page-ocr-switch'),
               contentPadding: EdgeInsets.zero,
               dense: true,
               value: ocr,

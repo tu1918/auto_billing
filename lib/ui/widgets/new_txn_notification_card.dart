@@ -5,6 +5,7 @@ import '../../ports/txn_notifier.dart';
 import '../../ports/ui_prefs.dart';
 import '../theme/ledger_theme.dart';
 import 'ledger_glass_card.dart';
+import 'ledger_controls.dart';
 
 /// 设置里的通知卡：默认收起，展开后按通知类型给开关。
 /// 系统通知权限单独处理；类型开关只决定应用要不要发。
@@ -169,8 +170,8 @@ class _NewTxnNotificationCardState extends State<NewTxnNotificationCard>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   for (final type in TxnNotifyType.values)
-                    SwitchListTile(
-                      key: ValueKey('notify-${type.name}'),
+                    LedgerSwitchListTile(
+                      controlKey: ValueKey('notify-${type.name}'),
                       contentPadding: EdgeInsets.zero,
                       dense: true,
                       value: widget.prefs.isNotificationEnabled(type),

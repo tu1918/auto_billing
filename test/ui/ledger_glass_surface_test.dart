@@ -22,15 +22,30 @@ const _glassTheme = '''
 }
 ''';
 
-Widget _page(ThemeData theme) => MaterialApp(
+const _navigationTheme = '''
+{
+  "schema": 1,
+  "id": "nav",
+  "name": "导航",
+  "version": 1,
+  "light": {"seed": "#123E35"},
+  "effects": {
+    "navigationSurfaceOpacity": 0.9,
+    "navigationBlurSigma": 8
+  }
+}
+''';
+
+Widget _page(ThemeData theme, {bool navigation = false}) => MaterialApp(
   theme: theme,
-  home: const Scaffold(
+  home: Scaffold(
     body: Center(
       child: LedgerGlassSurface(
+        navigation: navigation,
         color: Colors.blue,
         radius: 20,
-        padding: EdgeInsets.all(8),
-        child: Text('glass'),
+        padding: const EdgeInsets.all(8),
+        child: const Text('glass'),
       ),
     ),
   ),
@@ -71,5 +86,30 @@ void main() {
     expect(decoration.boxShadow, hasLength(1));
     expect(decoration.boxShadow!.single.blurRadius, 16);
     expect(decoration.boxShadow!.single.offset.dy, 4);
+  });
+
+  testWidgets('导航栏效果只作用于导航表面', (tester) async {
+    final theme = buildLedgerTheme(
+      Brightness.light,
+      parseThemeTokens(_navigationTheme),
+    );
+    DecoratedBox boxOf(WidgetTester tester) => tester.widget<DecoratedBox>(
+      find
+          .descendant(
+            of: find.byType(LedgerGlassSurface),
+            matching: find.byType(DecoratedBox),
+          )
+          .first,
+    );
+
+    await tester.pumpWidget(_page(theme, navigation: true));
+    expect(find.byType(BackdropFilter), findsOneWidget);
+    final navigation = boxOf(tester).decoration as BoxDecoration;
+    expect(navigation.color!.a, closeTo(0.9, 0.001));
+
+    await tester.pumpWidget(_page(theme));
+    expect(find.byType(BackdropFilter), findsNothing);
+    final regular = boxOf(tester).decoration as BoxDecoration;
+    expect(regular.color!.a, 1);
   });
 }

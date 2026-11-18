@@ -13,6 +13,7 @@ final class LedgerGlassSurface extends StatelessWidget {
     required this.radius,
     this.padding,
     this.border,
+    this.navigation = false,
     required this.child,
   });
 
@@ -22,29 +23,34 @@ final class LedgerGlassSurface extends StatelessWidget {
   final double radius;
   final EdgeInsetsGeometry? padding;
   final BoxBorder? border;
+
+  /// 底部导航栏使用独立的效果 token，其余表面用全局效果。
+  final bool navigation;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final effects = context.ledgerEffects;
+    final blurSigma = navigation
+        ? effects.navigationBlurSigma
+        : effects.blurSigma;
     final borderRadius = BorderRadius.circular(radius);
     final content = DecoratedBox(
       decoration: BoxDecoration(
-        color: effects.surface(color),
+        color: navigation
+            ? effects.navigationSurface(color)
+            : effects.surface(color),
         borderRadius: borderRadius,
         border: border,
         boxShadow: effects.shadows(Theme.of(context).colorScheme.shadow),
       ),
       child: padding == null ? child : Padding(padding: padding!, child: child),
     );
-    if (!effects.hasBlur) return content;
+    if (blurSigma <= 0) return content;
     return ClipRRect(
       borderRadius: borderRadius,
       child: BackdropFilter(
-        filter: ImageFilter.blur(
-          sigmaX: effects.blurSigma,
-          sigmaY: effects.blurSigma,
-        ),
+        filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
         child: content,
       ),
     );

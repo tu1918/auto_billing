@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -58,6 +59,29 @@ const extended = '''{
     "shadowOpacity": 0.2,
     "shadowBlur": 24,
     "shadowOffsetY": 8
+  }
+}
+''';
+
+const roles = '''
+{
+  "schema": 1,
+  "id": "roles",
+  "name": "角色",
+  "version": 1,
+  "light": {"seed": "#123E35"},
+  "typography": {"titleSize": 17, "bodySize": 17, "captionSize": 13},
+  "components": {
+    "appBarCenterTitle": true,
+    "buttonMinHeight": 50,
+    "buttonPaddingX": 20,
+    "buttonPaddingY": 14,
+    "pageTransitions": "cupertino",
+    "controlStyle": "cupertino"
+  },
+  "effects": {
+    "navigationSurfaceOpacity": 0.94,
+    "navigationBlurSigma": 10
   }
 }
 ''';
@@ -169,5 +193,34 @@ void main() {
     expect(brands.wechat, const Color(0xFF00AA00));
     expect(brands.douyin, const Color(0xFF000000));
     expect(brands.alipay, const Color(0xFF1677FF));
+  });
+
+  test('排版角色、组件形态与导航效果按 token 生效', () {
+    final theme = buildLedgerTheme(Brightness.light, parseThemeTokens(roles));
+    expect(theme.textTheme.titleLarge!.fontSize, 17);
+    expect(theme.textTheme.bodyMedium!.fontSize, 17);
+    expect(theme.textTheme.bodySmall!.fontSize, 13);
+    expect(theme.appBarTheme.centerTitle, isTrue);
+
+    final button = theme.filledButtonTheme.style!;
+    expect(button.minimumSize!.resolve({}), const Size(48, 50));
+    expect(
+      button.padding!.resolve({}),
+      const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+    );
+    expect(
+      theme.pageTransitionsTheme.builders[TargetPlatform.android],
+      isA<CupertinoPageTransitionsBuilder>(),
+    );
+
+    final effects = theme.extension<LedgerEffects>()!;
+    expect(effects.surfaceOpacity, 1);
+    expect(effects.blurSigma, 0);
+    expect(effects.navigationSurfaceOpacity, 0.94);
+    expect(effects.hasNavigationBlur, isTrue);
+    expect(
+      theme.extension<LedgerComponents>()!.usesCupertinoControls,
+      isTrue,
+    );
   });
 }

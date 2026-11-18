@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -51,9 +52,25 @@ void main() {
 
     expect(_cardShape(theme).borderRadius, BorderRadius.circular(10));
     expect(theme.textTheme.titleLarge!.fontWeight, FontWeight.w600);
+    expect(theme.textTheme.titleLarge!.fontSize, 17);
+    expect(theme.textTheme.bodyMedium!.fontSize, 17);
+    expect(theme.textTheme.bodySmall!.fontSize, 13);
     expect(theme.textTheme.labelLarge!.fontWeight, FontWeight.w500);
+    expect(theme.appBarTheme.centerTitle, isTrue);
+    expect(
+      theme.pageTransitionsTheme.builders[TargetPlatform.android],
+      isA<CupertinoPageTransitionsBuilder>(),
+    );
     expect(theme.cardTheme.elevation, 0);
-    expect(theme.extension<LedgerEffects>()!.hasBlur, isFalse);
+    final effects = theme.extension<LedgerEffects>()!;
+    expect(effects.hasBlur, isFalse);
+    expect(effects.surfaceOpacity, 1);
+    expect(effects.navigationSurfaceOpacity, 0.94);
+    expect(effects.navigationBlurSigma, 10);
+    expect(
+      theme.extension<LedgerComponents>()!.usesCupertinoControls,
+      isTrue,
+    );
   });
 
   test('暗色主题使用 iOS 纯黑背景与 1C1C1E 卡片', () async {

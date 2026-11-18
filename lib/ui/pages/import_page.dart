@@ -18,6 +18,7 @@ import '../../ports/billing_watcher.dart';
 import '../../ports/mailbox.dart';
 import '../../ports/password_ball.dart';
 import '../ledger_reveal.dart';
+import '../widgets/ledger_controls.dart';
 import '../widgets/mail_account_sheet.dart';
 import 'bill_archive_page.dart';
 import 'password_book_page.dart';
@@ -754,7 +755,7 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
                   onPressed: _showAutoRecognizeHelp,
                   icon: const Icon(Icons.help_outline),
                 ),
-                Switch(
+                LedgerSwitch(
                   value: _ballSupported && _autoRecognize,
                   onChanged: _ballSupported ? _setAutoRecognize : null,
                 ),

@@ -8,6 +8,7 @@ import '../../domain/model/category.dart';
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
 import '../theme/ledger_theme.dart';
+import 'ledger_controls.dart';
 import 'account_visuals.dart';
 import 'add_open_item_dialog.dart';
 import 'category_grid.dart';
@@ -565,7 +566,7 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
   }
 
   Widget _groupSelector() {
-    return SegmentedButton<_EntryGroup>(
+    return LedgerSegmentedButton<_EntryGroup>(
       showSelectedIcon: false,
       style: const ButtonStyle(
         visualDensity: VisualDensity.compact,
@@ -627,7 +628,7 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
     required bool selectedRight,
     required ValueChanged<bool> onChanged,
   }) {
-    return SegmentedButton<bool>(
+    return LedgerSegmentedButton<bool>(
       showSelectedIcon: false,
       style: const ButtonStyle(
         visualDensity: VisualDensity.compact,

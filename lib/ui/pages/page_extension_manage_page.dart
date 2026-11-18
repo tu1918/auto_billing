@@ -9,6 +9,7 @@ import '../../application/views/page_recognition.dart';
 import '../../domain/parser/page_extension.dart';
 import '../../ports/device_bridge.dart';
 import '../theme/ledger_theme.dart';
+import '../widgets/ledger_controls.dart';
 import '../widgets/ledger_glass_card.dart';
 
 /// 无障碍识别管理：按页面文字 / 截图识别两个区块，按应用聚合页面，
@@ -346,8 +347,8 @@ class _PageExtensionManagePageState extends State<PageExtensionManagePage> {
               ),
             ),
             if (showSwitch)
-              Switch(
-                key: ValueKey(
+              LedgerSwitch(
+                controlKey: ValueKey(
                   isTree ? 'page-read-switch' : 'page-ocr-switch',
                 ),
                 value: enabled,
@@ -391,8 +392,8 @@ class _PageExtensionManagePageState extends State<PageExtensionManagePage> {
             '${app.enabledCount}/${app.pages.length} 页',
             style: theme.settingsCaption,
           ),
-          Switch(
-            key: ValueKey('page-app-${method.name}-${app.packageName}'),
+          LedgerSwitch(
+            controlKey: ValueKey('page-app-${method.name}-${app.packageName}'),
             value: app.enabledCount > 0,
             onChanged: _busy
                 ? null
@@ -440,8 +441,8 @@ class _PageExtensionManagePageState extends State<PageExtensionManagePage> {
                 PopupMenuItem(value: 'delete', child: Text('删除')),
               ],
             ),
-          Switch(
-            key: ValueKey('page-switch-${method.name}-${page.key}'),
+          LedgerSwitch(
+            controlKey: ValueKey('page-switch-${method.name}-${page.key}'),
             value: page.enabled,
             onChanged: _busy
                 ? null

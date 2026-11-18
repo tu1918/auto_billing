@@ -97,7 +97,25 @@
     "headlineWeight": 700,
     "titleWeight": 600,
     "bodyWeight": 400,
-    "labelWeight": 500
+    "labelWeight": 500,
+    "displaySize": 34,
+    "titleSize": 17,
+    "subtitleSize": 20,
+    "bodySize": 17,
+    "captionSize": 13,
+    "labelSize": 13
   },
-  "textScale": 1.0
+  "textScale": 1.0,
+  "components": {
+    "appBarCenterTitle": true,
+    "buttonMinHeight": 50,
+    "buttonPaddingX": 20,
+    "buttonPaddingY": 14,
+    "pageTransitions": "cupertino",
+    "controlStyle": "cupertino"
+  },
+  "effects": {
+    "navigationSurfaceOpacity": 0.94,
+    "navigationBlurSigma": 10
+  }
 }

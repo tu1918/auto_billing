@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -100,6 +101,7 @@ ThemeData buildLedgerTheme([
       : _schemeFromPalette(palette, brightness);
   final themeShape = tokens?.shape ?? const ThemeShape();
   final shapes = LedgerShapes.from(themeShape);
+  final components = tokens?.components ?? const ThemeComponents();
   final effects = LedgerEffects.from(tokens?.effects ?? const ThemeEffects());
   final tokenTypography = tokens?.typography;
   final appliedText = base.textTheme.apply(
@@ -113,7 +115,7 @@ ThemeData buildLedgerTheme([
   );
   final styledText = appliedText.copyWith(
     headlineMedium: appliedText.headlineMedium?.copyWith(
-      fontSize: 34,
+      fontSize: tokenTypography?.displaySize ?? 34,
       height: 1.12,
       fontWeight: FontWeight.w700,
       letterSpacing: -1,
@@ -123,21 +125,26 @@ ThemeData buildLedgerTheme([
       letterSpacing: -0.5,
     ),
     titleLarge: appliedText.titleLarge?.copyWith(
-      fontSize: 21,
+      fontSize: tokenTypography?.titleSize ?? 21,
       fontWeight: FontWeight.w700,
       letterSpacing: -0.3,
     ),
     titleMedium: appliedText.titleMedium?.copyWith(
-      fontSize: 16,
+      fontSize: tokenTypography?.subtitleSize ?? 16,
       fontWeight: FontWeight.w600,
     ),
     titleSmall: appliedText.titleSmall?.copyWith(fontWeight: FontWeight.w600),
-    bodyMedium: appliedText.bodyMedium?.copyWith(height: 1.45),
+    bodyMedium: appliedText.bodyMedium?.copyWith(
+      fontSize: tokenTypography?.bodySize,
+      height: 1.45,
+    ),
     bodySmall: appliedText.bodySmall?.copyWith(
+      fontSize: tokenTypography?.captionSize,
       height: 1.4,
       color: colors.onSurfaceVariant,
     ),
     labelLarge: appliedText.labelLarge?.copyWith(
+      fontSize: tokenTypography?.labelSize,
       fontWeight: FontWeight.w600,
       letterSpacing: 0.1,
     ),
@@ -166,6 +173,7 @@ ThemeData buildLedgerTheme([
       effects,
       LedgerTypeScale(scale: textScale),
       LedgerBrandColors.from(tokens?.brand),
+      LedgerComponents.from(components),
     ],
     colorScheme: colors,
     scaffoldBackgroundColor: colors.surface,
@@ -174,7 +182,7 @@ ThemeData buildLedgerTheme([
     appBarTheme: AppBarTheme(
       elevation: 0,
       scrolledUnderElevation: 0,
-      centerTitle: false,
+      centerTitle: components.appBarCenterTitle,
       backgroundColor: effects.surface(colors.surface),
       foregroundColor: colors.onSurface,
       titleTextStyle: text.titleLarge,
@@ -227,15 +235,18 @@ ThemeData buildLedgerTheme([
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        minimumSize: const Size(48, 48),
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
+        minimumSize: Size(48, components.buttonMinHeight),
+        padding: EdgeInsets.symmetric(
+          horizontal: components.buttonPaddingX,
+          vertical: components.buttonPaddingY,
+        ),
         shape: RoundedRectangleBorder(borderRadius: radius),
         textStyle: text.labelLarge,
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        minimumSize: const Size(48, 48),
+        minimumSize: Size(48, components.buttonMinHeight),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         side: BorderSide(color: colors.outlineVariant),
         shape: RoundedRectangleBorder(borderRadius: radius),
@@ -319,6 +330,15 @@ ThemeData buildLedgerTheme([
       color: colors.primary,
       linearTrackColor: colors.primaryContainer,
     ),
+    pageTransitionsTheme: components.pageTransitions ==
+            ThemePageTransitions.cupertino
+        ? const PageTransitionsTheme(
+            builders: {
+              TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+              TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+            },
+          )
+        : null,
     switchTheme: SwitchThemeData(
       thumbColor: WidgetStateProperty.resolveWith((states) {
         return states.contains(WidgetState.selected)
@@ -577,6 +597,8 @@ final class LedgerEffects extends ThemeExtension<LedgerEffects> {
     this.shadowOpacity = 0,
     this.shadowBlur = 0,
     this.shadowOffsetY = 0,
+    this.navigationSurfaceOpacity = 1,
+    this.navigationBlurSigma = 0,
   });
 
   const LedgerEffects.fallback() : this();
@@ -587,6 +609,10 @@ final class LedgerEffects extends ThemeExtension<LedgerEffects> {
     shadowOpacity: effects.shadowOpacity,
     shadowBlur: effects.shadowBlur,
     shadowOffsetY: effects.shadowOffsetY,
+    navigationSurfaceOpacity:
+        effects.navigationSurfaceOpacity ?? effects.surfaceOpacity,
+    navigationBlurSigma:
+        effects.navigationBlurSigma ?? effects.blurSigma,
   );
 
   @override
@@ -596,12 +622,17 @@ final class LedgerEffects extends ThemeExtension<LedgerEffects> {
     double? shadowOpacity,
     double? shadowBlur,
     double? shadowOffsetY,
+    double? navigationSurfaceOpacity,
+    double? navigationBlurSigma,
   }) => LedgerEffects(
     surfaceOpacity: surfaceOpacity ?? this.surfaceOpacity,
     blurSigma: blurSigma ?? this.blurSigma,
     shadowOpacity: shadowOpacity ?? this.shadowOpacity,
     shadowBlur: shadowBlur ?? this.shadowBlur,
     shadowOffsetY: shadowOffsetY ?? this.shadowOffsetY,
+    navigationSurfaceOpacity:
+        navigationSurfaceOpacity ?? this.navigationSurfaceOpacity,
+    navigationBlurSigma: navigationBlurSigma ?? this.navigationBlurSigma,
   );
 
   @override
@@ -613,14 +644,23 @@ final class LedgerEffects extends ThemeExtension<LedgerEffects> {
   final double shadowOpacity;
   final double shadowBlur;
   final double shadowOffsetY;
+  final double navigationSurfaceOpacity;
+  final double navigationBlurSigma;
 
   bool get hasBlur => blurSigma > 0;
 
+  bool get hasNavigationBlur => navigationBlurSigma > 0;
+
   bool get hasShadow => shadowOpacity > 0 && shadowBlur > 0;
 
-  Color surface(Color color) => surfaceOpacity >= 1
+  Color surface(Color color) => surfaceWith(color, surfaceOpacity);
+
+  Color navigationSurface(Color color) =>
+      surfaceWith(color, navigationSurfaceOpacity);
+
+  Color surfaceWith(Color color, double opacity) => opacity >= 1
       ? color
-      : color.withValues(alpha: color.a * surfaceOpacity);
+      : color.withValues(alpha: color.a * opacity);
 
   List<BoxShadow> shadows(Color color) => hasShadow
       ? [
@@ -648,6 +688,30 @@ final class LedgerTypeScale extends ThemeExtension<LedgerTypeScale> {
 
   @override
   LedgerTypeScale lerp(covariant LedgerTypeScale? other, double t) =>
+      t < 0.5 || other == null ? this : other;
+}
+
+/// 组件形态 token 的运行时视图：控件风格决定开关与分段控件用哪套原生实现。
+@immutable
+final class LedgerComponents extends ThemeExtension<LedgerComponents> {
+  const LedgerComponents({this.controlStyle = ThemeControlStyle.material});
+
+  const LedgerComponents.fallback() : this();
+
+  factory LedgerComponents.from(ThemeComponents components) =>
+      LedgerComponents(controlStyle: components.controlStyle);
+
+  final ThemeControlStyle controlStyle;
+
+  bool get usesCupertinoControls =>
+      controlStyle == ThemeControlStyle.cupertino;
+
+  @override
+  LedgerComponents copyWith({ThemeControlStyle? controlStyle}) =>
+      LedgerComponents(controlStyle: controlStyle ?? this.controlStyle);
+
+  @override
+  LedgerComponents lerp(covariant LedgerComponents? other, double t) =>
       t < 0.5 || other == null ? this : other;
 }
 
@@ -718,6 +782,10 @@ extension LedgerThemeContext on BuildContext {
   LedgerBrandColors get ledgerBrands =>
       Theme.of(this).extension<LedgerBrandColors>() ??
       const LedgerBrandColors.fallback();
+
+  LedgerComponents get ledgerComponents =>
+      Theme.of(this).extension<LedgerComponents>() ??
+      const LedgerComponents.fallback();
 
   double ledgerType(double size) =>
       Theme.of(this).extension<LedgerTypeScale>()?.call(size) ?? size;

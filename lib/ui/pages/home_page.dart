@@ -1103,6 +1103,7 @@ class _HomePageState extends State<HomePage>
         color: Colors.transparent,
         elevation: 0,
         child: LedgerGlassSurface(
+          navigation: true,
           color: colors.surfaceContainerLowest,
           radius: context.ledgerShapes.navigation,
           padding: const EdgeInsets.all(5),

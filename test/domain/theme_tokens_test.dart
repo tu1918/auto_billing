@@ -17,6 +17,29 @@ const sample = '''
 }
 ''';
 
+const roles = '''
+{
+  "schema": 1,
+  "id": "roles",
+  "name": "角色",
+  "version": 1,
+  "light": {"seed": "#123E35"},
+  "typography": {"titleSize": 17, "bodySize": 17, "captionSize": 13},
+  "components": {
+    "appBarCenterTitle": true,
+    "buttonMinHeight": 50,
+    "buttonPaddingX": 20,
+    "buttonPaddingY": 14,
+    "pageTransitions": "cupertino",
+    "controlStyle": "cupertino"
+  },
+  "effects": {
+    "navigationSurfaceOpacity": 0.94,
+    "navigationBlurSigma": 10
+  }
+}
+''';
+
 void main() {
   test('完整主题包解析出颜色、圆角与字号', () {
     final tokens = parseThemeTokens(sample);
@@ -229,6 +252,52 @@ void main() {
         '{"schema":1,"id":"x","name":"x","version":1,'
         '"light":{"seed":"#123E35"},'
         '"brand":{"wechat":"#00AA00","unknown":"#000000"}}',
+      ),
+      throwsA(isA<ThemeTokensError>()),
+    );
+  });
+
+  test('排版角色、组件形态与导航效果可以解析并序列化', () {
+    final tokens = parseThemeTokens(roles);
+    expect(tokens.typography!.titleSize, 17);
+    expect(tokens.typography!.bodySize, 17);
+    expect(tokens.typography!.captionSize, 13);
+    expect(tokens.components!.appBarCenterTitle, isTrue);
+    expect(tokens.components!.buttonMinHeight, 50);
+    expect(tokens.components!.pageTransitions, ThemePageTransitions.cupertino);
+    expect(tokens.components!.controlStyle, ThemeControlStyle.cupertino);
+    expect(tokens.effects!.navigationSurfaceOpacity, 0.94);
+    expect(tokens.effects!.navigationBlurSigma, 10);
+
+    final again = parseThemeTokens(jsonEncode(themeTokensToJson(tokens)));
+    expect(again.typography!.titleSize, 17);
+    expect(again.typography!.bodySize, 17);
+    expect(again.components!.appBarCenterTitle, isTrue);
+    expect(again.components!.pageTransitions, ThemePageTransitions.cupertino);
+    expect(again.components!.controlStyle, ThemeControlStyle.cupertino);
+    expect(again.effects!.navigationSurfaceOpacity, 0.94);
+  });
+
+  test('越界字号、未知转场与越界导航模糊整份拒绝', () {
+    expect(
+      () => parseThemeTokens(roles.replaceFirst('"titleSize": 17', '"titleSize": 4')),
+      throwsA(isA<ThemeTokensError>()),
+    );
+    expect(
+      () => parseThemeTokens(
+        roles.replaceFirst('"appBarCenterTitle": true', '"appBarCenterTitle": "yes"'),
+      ),
+      throwsA(isA<ThemeTokensError>()),
+    );
+    expect(
+      () => parseThemeTokens(
+        roles.replaceFirst('"cupertino"', '"fade"'),
+      ),
+      throwsA(isA<ThemeTokensError>()),
+    );
+    expect(
+      () => parseThemeTokens(
+        roles.replaceFirst('"navigationBlurSigma": 10', '"navigationBlurSigma": 50'),
       ),
       throwsA(isA<ThemeTokensError>()),
     );

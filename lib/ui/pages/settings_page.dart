@@ -24,6 +24,7 @@ import 'ios_onboarding_page.dart';
 import 'categories_page.dart';
 import 'privacy_consent_page.dart';
 import 'privacy_policy_page.dart';
+import '../widgets/ledger_controls.dart';
 import '../widgets/ledger_glass_card.dart';
 
 /// 设置：按「自动记账 / 高级 / 本地数据」分组。
@@ -343,7 +344,7 @@ class _ThemeCardState extends State<_ThemeCard> {
           children: [
             Text('主题', style: theme.settingsCardTitle),
             const SizedBox(height: 12),
-            SegmentedButton<ThemePreference>(
+            LedgerSegmentedButton<ThemePreference>(
               showSelectedIcon: false,
               segments: const [
                 ButtonSegment(
@@ -425,8 +426,8 @@ class _StatsBasisCardState extends State<_StatsBasisCard> {
           children: [
             Text('统计口径', style: theme.settingsCardTitle),
             const SizedBox(height: 12),
-            SegmentedButton<StatsBasis>(
-              key: const ValueKey('settings-stats-basis'),
+            LedgerSegmentedButton<StatsBasis>(
+              controlKey: const ValueKey('settings-stats-basis'),
               showSelectedIcon: false,
               segments: const [
                 ButtonSegment(value: StatsBasis.economic, label: Text('经济实质')),
