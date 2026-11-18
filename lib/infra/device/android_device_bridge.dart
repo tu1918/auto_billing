@@ -36,6 +36,10 @@ final class AndroidDeviceBridge implements DeviceBridge {
       _captureChannel.invokeMethod<String>('pickFile');
 
   @override
+  Future<Uint8List?> pickThemePack() =>
+      _captureChannel.invokeMethod<Uint8List>('pickThemePack');
+
+  @override
   Future<void> restartApp() async {
     await _deviceChannel.invokeMethod<Object?>('restartApp');
   }

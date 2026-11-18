@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../application/usecases/theme_extensions.dart';
 import '../../ports/device_bridge.dart';
+import '../../ports/theme_extensions.dart';
 import '../pages/theme_pack_page.dart';
 import '../theme/ledger_theme.dart';
 import 'ledger_glass_card.dart';
@@ -15,6 +16,7 @@ final class ThemePackCard extends StatelessWidget {
     required this.onSelected,
     this.currentId,
     this.dataDirectory,
+    this.resolveFont,
     this.onChanged,
   });
 
@@ -23,6 +25,7 @@ final class ThemePackCard extends StatelessWidget {
   final Future<bool> Function(String? id) onSelected;
   final String? currentId;
   final String? dataDirectory;
+  final ThemeFontResolver? resolveFont;
   final VoidCallback? onChanged;
 
   String get _currentName => service.entryOf(currentId)?.label ?? '默认外观';
@@ -36,6 +39,7 @@ final class ThemePackCard extends StatelessWidget {
           currentId: currentId,
           onSelected: onSelected,
           dataDirectory: dataDirectory,
+          resolveFont: resolveFont,
         ),
       ),
     );
@@ -48,10 +52,7 @@ final class ThemePackCard extends StatelessWidget {
     return LedgerGlassCard(
       child: ListTile(
         key: const ValueKey('theme-pack-entry'),
-        leading: Icon(
-          Icons.palette_outlined,
-          color: theme.colorScheme.primary,
-        ),
+        leading: Icon(Icons.palette_outlined, color: theme.colorScheme.primary),
         title: Text('主题包', style: theme.settingsCardTitle),
         subtitle: Text(_currentName, style: theme.settingsCaption),
         trailing: Row(

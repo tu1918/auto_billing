@@ -17,12 +17,14 @@ final class ThemePackPage extends StatefulWidget {
     required this.onSelected,
     this.currentId,
     this.dataDirectory,
+    this.resolveFont,
   });
 
   final ThemeExtensionService service;
   final DeviceBridge device;
   final Future<bool> Function(String? id) onSelected;
   final String? currentId;
+  final ThemeFontResolver? resolveFont;
 
   /// 导出主题时落盘的位置；为空时隐藏分享。
   final String? dataDirectory;
@@ -49,7 +51,8 @@ class _ThemePackPageState extends State<ThemePackPage> {
     final apply = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
-      builder: (context) => _ThemePreviewSheet(entry: entry),
+      builder: (context) =>
+          _ThemePreviewSheet(entry: entry, resolveFont: widget.resolveFont),
     );
     if (apply != true || !mounted) return;
     await _apply(entry?.id);
@@ -71,9 +74,9 @@ class _ThemePackPageState extends State<ThemePackPage> {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      final text = await widget.device.pickJsonFile();
-      if (text == null || !mounted) return;
-      final result = await widget.service.import(text);
+      final bytes = await widget.device.pickThemePack();
+      if (bytes == null || !mounted) return;
+      final result = await widget.service.importPack(bytes);
       if (!mounted) return;
       if (result.error != null) {
         _message('导入失败：${result.error}');
@@ -193,7 +196,7 @@ class _ThemePackPageState extends State<ThemePackPage> {
           ),
           const SizedBox(height: 16),
           Text(
-            '主题包可以自由分享；导入的文件只存在本机。',
+            '主题包可以自由分享；导入的文件与字体只存在本机，字体版权由作者负责。',
             style: theme.settingsCaption,
           ),
           if (widget.service.catalog.errors.isNotEmpty) ...[
@@ -273,7 +276,11 @@ final class _ThemeEntryTile extends StatelessWidget {
               ),
             )
           : Text(
-              entry.builtin ? '内置主题' : '导入的主题',
+              entry.builtin
+                  ? '内置主题'
+                  : entry.fontPath == null
+                  ? '导入的主题'
+                  : '导入的主题 · 自带字体',
               style: theme.settingsCaption,
             ),
       trailing: Row(
@@ -302,13 +309,35 @@ final class _ThemeEntryTile extends StatelessWidget {
   }
 }
 
-final class _ThemePreviewSheet extends StatelessWidget {
-  const _ThemePreviewSheet({this.entry});
+final class _ThemePreviewSheet extends StatefulWidget {
+  const _ThemePreviewSheet({this.entry, this.resolveFont});
 
   final ThemeEntry? entry;
+  final ThemeFontResolver? resolveFont;
+
+  @override
+  State<_ThemePreviewSheet> createState() => _ThemePreviewSheetState();
+}
+
+class _ThemePreviewSheetState extends State<_ThemePreviewSheet> {
+  String? _fontFamily;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadFont();
+  }
+
+  Future<void> _loadFont() async {
+    final resolver = widget.resolveFont;
+    if (resolver == null) return;
+    final family = await resolver(widget.entry);
+    if (mounted) setState(() => _fontFamily = family);
+  }
 
   @override
   Widget build(BuildContext context) {
+    final entry = widget.entry;
     final outer = Theme.of(context);
     final tokens = entry?.tokens;
     final name = entry?.label ?? '默认外观';
@@ -321,7 +350,11 @@ final class _ThemePreviewSheet extends StatelessWidget {
             Text('预览 · $name', style: outer.textTheme.titleLarge),
             const SizedBox(height: 16),
             for (final brightness in Brightness.values) ...[
-              _PreviewPane(brightness: brightness, tokens: tokens),
+              _PreviewPane(
+                brightness: brightness,
+                tokens: tokens,
+                fontFamily: _fontFamily,
+              ),
               const SizedBox(height: 12),
             ],
             const SizedBox(height: 8),
@@ -338,15 +371,16 @@ final class _ThemePreviewSheet extends StatelessWidget {
 }
 
 final class _PreviewPane extends StatelessWidget {
-  const _PreviewPane({required this.brightness, this.tokens});
+  const _PreviewPane({required this.brightness, this.tokens, this.fontFamily});
 
   final Brightness brightness;
   final ThemeTokens? tokens;
+  final String? fontFamily;
 
   @override
   Widget build(BuildContext context) {
     return Theme(
-      data: buildLedgerTheme(brightness, tokens),
+      data: buildLedgerTheme(brightness, tokens, fontFamily),
       child: Builder(
         builder: (context) {
           final theme = Theme.of(context);
@@ -374,7 +408,11 @@ final class _PreviewPane extends StatelessWidget {
                       children: [
                         Text('今日支出', style: theme.textTheme.bodySmall),
                         const SizedBox(height: 4),
-                        Text('¥ 128.00', style: ledgerMoneyStyle(context)),
+                        Text(
+                          '¥ 128.00',
+                          key: const ValueKey('theme-preview-money'),
+                          style: ledgerMoneyStyle(context),
+                        ),
                         const SizedBox(height: 6),
                         Text('微信 · 午餐', style: theme.settingsCaption),
                       ],
@@ -384,10 +422,7 @@ final class _PreviewPane extends StatelessWidget {
                 const SizedBox(height: 10),
                 Row(
                   children: [
-                    FilledButton(
-                      onPressed: () {},
-                      child: const Text('记一笔'),
-                    ),
+                    FilledButton(onPressed: () {}, child: const Text('记一笔')),
                     const SizedBox(width: 10),
                     const Chip(label: Text('餐饮')),
                   ],

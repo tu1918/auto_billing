@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/application/usecases/theme_extensions.dart';
@@ -35,6 +38,10 @@ final class _FakeRepository implements ThemeExtensionRepository {
   @override
   Future<ThemeImport> importText(String text) async =>
       importResult ?? ThemeImport(catalog: catalog);
+
+  @override
+  Future<ThemeImport> importPack(Uint8List bytes) async =>
+      importText(utf8.decode(bytes));
 
   @override
   Future<ThemeCatalog> deleteImported(String id) async =>

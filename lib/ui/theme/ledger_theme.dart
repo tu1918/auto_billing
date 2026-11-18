@@ -21,6 +21,7 @@ const double accountMenuMaxHeight = 320;
 ThemeData buildLedgerTheme([
   Brightness brightness = Brightness.light,
   ThemeTokens? tokens,
+  String? runtimeFontFamily,
 ]) {
   final dark = brightness == Brightness.dark;
   final textScale = tokens?.textScale ?? 1.0;
@@ -104,12 +105,14 @@ ThemeData buildLedgerTheme([
   final components = tokens?.components ?? const ThemeComponents();
   final effects = LedgerEffects.from(tokens?.effects ?? const ThemeEffects());
   final tokenTypography = tokens?.typography;
+  final fontFamily = runtimeFontFamily ?? tokenTypography?.fontFamily;
+  final fontFallback =
+      tokenTypography == null || tokenTypography.fontFamilyFallback.isEmpty
+      ? null
+      : tokenTypography.fontFamilyFallback;
   final appliedText = base.textTheme.apply(
-    fontFamily: tokenTypography?.fontFamily,
-    fontFamilyFallback:
-        tokenTypography == null || tokenTypography.fontFamilyFallback.isEmpty
-        ? null
-        : tokenTypography.fontFamilyFallback,
+    fontFamily: fontFamily,
+    fontFamilyFallback: fontFallback,
     bodyColor: colors.onSurface,
     displayColor: colors.onSurface,
   );
@@ -163,11 +166,8 @@ ThemeData buildLedgerTheme([
     useMaterial3: true,
     brightness: brightness,
     typography: materialTypography,
-    fontFamily: tokenTypography?.fontFamily,
-    fontFamilyFallback:
-        tokenTypography == null || tokenTypography.fontFamilyFallback.isEmpty
-        ? const ['sans-serif']
-        : tokenTypography.fontFamilyFallback,
+    fontFamily: fontFamily,
+    fontFamilyFallback: fontFallback ?? const ['sans-serif'],
     extensions: [
       shapes,
       effects,
@@ -330,8 +330,8 @@ ThemeData buildLedgerTheme([
       color: colors.primary,
       linearTrackColor: colors.primaryContainer,
     ),
-    pageTransitionsTheme: components.pageTransitions ==
-            ThemePageTransitions.cupertino
+    pageTransitionsTheme:
+        components.pageTransitions == ThemePageTransitions.cupertino
         ? const PageTransitionsTheme(
             builders: {
               TargetPlatform.android: CupertinoPageTransitionsBuilder(),
@@ -611,8 +611,7 @@ final class LedgerEffects extends ThemeExtension<LedgerEffects> {
     shadowOffsetY: effects.shadowOffsetY,
     navigationSurfaceOpacity:
         effects.navigationSurfaceOpacity ?? effects.surfaceOpacity,
-    navigationBlurSigma:
-        effects.navigationBlurSigma ?? effects.blurSigma,
+    navigationBlurSigma: effects.navigationBlurSigma ?? effects.blurSigma,
   );
 
   @override
@@ -658,9 +657,8 @@ final class LedgerEffects extends ThemeExtension<LedgerEffects> {
   Color navigationSurface(Color color) =>
       surfaceWith(color, navigationSurfaceOpacity);
 
-  Color surfaceWith(Color color, double opacity) => opacity >= 1
-      ? color
-      : color.withValues(alpha: color.a * opacity);
+  Color surfaceWith(Color color, double opacity) =>
+      opacity >= 1 ? color : color.withValues(alpha: color.a * opacity);
 
   List<BoxShadow> shadows(Color color) => hasShadow
       ? [
@@ -703,8 +701,7 @@ final class LedgerComponents extends ThemeExtension<LedgerComponents> {
 
   final ThemeControlStyle controlStyle;
 
-  bool get usesCupertinoControls =>
-      controlStyle == ThemeControlStyle.cupertino;
+  bool get usesCupertinoControls => controlStyle == ThemeControlStyle.cupertino;
 
   @override
   LedgerComponents copyWith({ThemeControlStyle? controlStyle}) =>

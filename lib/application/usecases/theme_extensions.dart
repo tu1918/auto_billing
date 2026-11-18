@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../../domain/theme/theme_tokens.dart';
 import '../../ports/theme_extensions.dart';
 
@@ -29,6 +31,12 @@ final class ThemeExtensionService {
 
   Future<ThemeImport> import(String text) async {
     final result = await store.importText(text);
+    _catalog = result.catalog;
+    return result;
+  }
+
+  Future<ThemeImport> importPack(Uint8List bytes) async {
+    final result = await store.importPack(bytes);
     _catalog = result.catalog;
     return result;
   }

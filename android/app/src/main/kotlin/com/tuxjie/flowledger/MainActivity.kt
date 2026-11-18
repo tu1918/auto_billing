@@ -30,6 +30,7 @@ class MainActivity : FlutterActivity() {
     private var pendingSavePath: String? = null
     private var pendingNotifyResult: MethodChannel.Result? = null
     private var pendingPickResult: MethodChannel.Result? = null
+    private var pendingThemePackResult: MethodChannel.Result? = null
     private val pendingSmsResults = mutableListOf<MethodChannel.Result>()
     private var captureEvents: CaptureEventsChannel? = null
     private var notifyChannel: MethodChannel? = null
@@ -150,6 +151,7 @@ class MainActivity : FlutterActivity() {
                 "saveFile" -> saveFile(call.argument<String>("path"), result)
                 "shareFile" -> shareFile(call.argument<String>("path"), result)
                 "pickFile" -> pickFile(result)
+                "pickThemePack" -> pickThemePack(result)
                 else -> result.notImplemented()
             }
         }
@@ -371,13 +373,17 @@ class MainActivity : FlutterActivity() {
                 target,
             )
             val intent = Intent(Intent.ACTION_SEND).apply {
-                type = "application/json"
+                type = if (source.name.endsWith(".zip")) {
+                    "application/zip"
+                } else {
+                    "application/json"
+                }
                 putExtra(Intent.EXTRA_STREAM, uri)
                 putExtra(Intent.EXTRA_SUBJECT, source.name)
                 clipData = ClipData.newRawUri(source.name, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            startActivity(Intent.createChooser(intent, "分享诊断"))
+            startActivity(Intent.createChooser(intent, "分享文件"))
             CaptureLog.log(
                 this,
                 "info",
@@ -441,6 +447,10 @@ class MainActivity : FlutterActivity() {
             finishPickFile(resultCode, data)
             return
         }
+        if (requestCode == PICK_THEME_PACK_REQUEST) {
+            finishPickThemePack(resultCode, data)
+            return
+        }
         if (requestCode != SAVE_FILE_REQUEST) return
 
         val result = pendingSaveResult ?: return
@@ -495,6 +505,77 @@ class MainActivity : FlutterActivity() {
             startActivityForResult(intent, PICK_FILE_REQUEST)
         } catch (error: Exception) {
             pendingPickResult = null
+            result.error("pick_failed", error.message, null)
+        }
+    }
+
+    /// 导入主题包：zip 里可以带字体文件，JSON 仍然兼容。
+    private fun pickThemePack(result: MethodChannel.Result) {
+        if (pendingThemePackResult != null) {
+            result.error("busy", "已有导入操作在进行", null)
+            return
+        }
+        pendingThemePackResult = result
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(
+                Intent.EXTRA_MIME_TYPES,
+                arrayOf(
+                    "application/zip",
+                    "application/x-zip-compressed",
+                    "application/json",
+                    "text/plain",
+                    "application/octet-stream",
+                ),
+            )
+        }
+        try {
+            startActivityForResult(intent, PICK_THEME_PACK_REQUEST)
+        } catch (error: Exception) {
+            pendingThemePackResult = null
+            result.error("pick_failed", error.message, null)
+        }
+    }
+
+    private fun finishPickThemePack(resultCode: Int, data: Intent?) {
+        val result = pendingThemePackResult ?: return
+        pendingThemePackResult = null
+        val uri = data?.data
+        if (resultCode != Activity.RESULT_OK || uri == null) {
+            result.success(null)
+            return
+        }
+        try {
+            val bytes = contentResolver.openInputStream(uri)?.use { stream ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(64 * 1024)
+                var total = 0
+                while (true) {
+                    val read = stream.read(buffer)
+                    if (read < 0) break
+                    total += read
+                    if (total > MAX_THEME_PACK_BYTES) {
+                        throw IllegalStateException("主题包超过 12MB")
+                    }
+                    output.write(buffer, 0, read)
+                }
+                output.toByteArray()
+            } ?: throw IllegalStateException("无法读取文件")
+            CaptureLog.log(
+                this,
+                "info",
+                "capture.theme_pack_picked",
+                mapOf("bytes" to bytes.size),
+            )
+            result.success(bytes)
+        } catch (error: Exception) {
+            CaptureLog.log(
+                this,
+                "warning",
+                "capture.theme_pack_pick_failed",
+                mapOf("error" to error.message),
+            )
             result.error("pick_failed", error.message, null)
         }
     }
@@ -563,7 +644,9 @@ class MainActivity : FlutterActivity() {
     private companion object {
         const val SAVE_FILE_REQUEST = 1002
         const val PICK_FILE_REQUEST = 1004
+        const val PICK_THEME_PACK_REQUEST = 1005
         const val MAX_EXTENSION_CHARS = 64 * 1024
+        const val MAX_THEME_PACK_BYTES = 12 * 1024 * 1024
         const val TXN_NOTIFICATION_REQUEST = 1003
         const val DEFAULT_QUEUE = "notify"
         const val CAPTURE_EVENTS_CHANNEL = "flowledger/capture_events"

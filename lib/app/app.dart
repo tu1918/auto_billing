@@ -4,6 +4,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 import '../domain/model/ledger_view.dart';
 import '../domain/theme/theme_tokens.dart';
+import '../infra/theme/theme_font_loader.dart';
 import '../ports/ui_prefs.dart';
 import '../ui/ledger_reveal.dart';
 import '../ui/pages/android_permission_page.dart';
@@ -30,6 +31,8 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
   ThemePreference _theme = ThemePreference.system;
   String? _themeId;
   ThemeTokens? _tokens;
+  String? _fontFamily;
+  final ThemeFontLoader _themeFonts = ThemeFontLoader();
   StatsBasis _statsBasis = StatsBasis.economic;
   bool _iosOnboardingDone = false;
   bool _androidPermissionDone = false;
@@ -39,11 +42,15 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
   Future<BootData> _load() async {
     final data = await (widget.boot ?? bootstrap)();
     final themeId = data.uiPrefs.themeId;
+    final fontFamily = await _themeFonts.load(
+      data.themePacks?.entryOf(themeId),
+    );
     if (mounted) {
       setState(() {
         _theme = data.uiPrefs.theme;
         _themeId = themeId;
         _tokens = data.themePacks?.tokensOf(themeId);
+        _fontFamily = fontFamily;
         _statsBasis = data.uiPrefs.statsBasis;
       });
     }
@@ -63,10 +70,13 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
   Future<bool> _changeThemePack(BootData data, String? id) async {
     final previousId = _themeId;
     final previousTokens = _tokens;
+    final previousFont = _fontFamily;
     final next = data.themePacks?.tokensOf(id);
+    final fontFamily = await _themeFonts.load(data.themePacks?.entryOf(id));
     setState(() {
       _themeId = id;
       _tokens = next;
+      _fontFamily = fontFamily;
     });
     try {
       await data.uiPrefs.setThemeId(id);
@@ -76,6 +86,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
         setState(() {
           _themeId = previousId;
           _tokens = previousTokens;
+          _fontFamily = previousFont;
         });
       }
       return false;
@@ -107,8 +118,8 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
       locale: const Locale('zh', 'CN'),
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
-      theme: buildLedgerTheme(Brightness.light, _tokens),
-      darkTheme: buildLedgerTheme(Brightness.dark, _tokens),
+      theme: buildLedgerTheme(Brightness.light, _tokens, _fontFamily),
+      darkTheme: buildLedgerTheme(Brightness.dark, _tokens, _fontFamily),
       themeMode: _themeMode,
       home: FutureBuilder<BootData>(
         future: _boot,
@@ -188,12 +199,12 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
             themePreference: _theme,
             onThemeChanged: (theme) => setState(() => _theme = theme),
             statsBasis: _statsBasis,
-            onStatsBasisChanged: (basis) =>
-                setState(() => _statsBasis = basis),
+            onStatsBasisChanged: (basis) => setState(() => _statsBasis = basis),
             pageExtensions: data.pageExtensions,
             themePacks: data.themePacks,
             themeId: _themeId,
             onThemePackChanged: (id) => _changeThemePack(data, id),
+            resolveThemeFont: _themeFonts.load,
             reveal: _reveal,
             onImport: () => _openImport(context, data),
           );

@@ -280,24 +280,56 @@ void main() {
 
   test('越界字号、未知转场与越界导航模糊整份拒绝', () {
     expect(
-      () => parseThemeTokens(roles.replaceFirst('"titleSize": 17', '"titleSize": 4')),
-      throwsA(isA<ThemeTokensError>()),
-    );
-    expect(
       () => parseThemeTokens(
-        roles.replaceFirst('"appBarCenterTitle": true', '"appBarCenterTitle": "yes"'),
+        roles.replaceFirst('"titleSize": 17', '"titleSize": 4'),
       ),
       throwsA(isA<ThemeTokensError>()),
     );
     expect(
       () => parseThemeTokens(
-        roles.replaceFirst('"cupertino"', '"fade"'),
+        roles.replaceFirst(
+          '"appBarCenterTitle": true',
+          '"appBarCenterTitle": "yes"',
+        ),
+      ),
+      throwsA(isA<ThemeTokensError>()),
+    );
+    expect(
+      () => parseThemeTokens(roles.replaceFirst('"cupertino"', '"fade"')),
+      throwsA(isA<ThemeTokensError>()),
+    );
+    expect(
+      () => parseThemeTokens(
+        roles.replaceFirst(
+          '"navigationBlurSigma": 10',
+          '"navigationBlurSigma": 50',
+        ),
+      ),
+      throwsA(isA<ThemeTokensError>()),
+    );
+  });
+
+  test('主题包字体文件名必须留在包内且是 ttf/otf', () {
+    const withFont = '''
+{
+  "schema": 1,
+  "id": "fonted",
+  "name": "字体",
+  "version": 1,
+  "light": {"seed": "#123E35"},
+  "typography": {"fontFamily": "Sans", "fontFile": "Sans-Regular.otf"}
+}
+''';
+    expect(parseThemeTokens(withFont).typography!.fontFile, 'Sans-Regular.otf');
+    expect(
+      () => parseThemeTokens(
+        withFont.replaceFirst('Sans-Regular.otf', '../evil.ttf'),
       ),
       throwsA(isA<ThemeTokensError>()),
     );
     expect(
       () => parseThemeTokens(
-        roles.replaceFirst('"navigationBlurSigma": 10', '"navigationBlurSigma": 50'),
+        withFont.replaceFirst('Sans-Regular.otf', 'font.exe'),
       ),
       throwsA(isA<ThemeTokensError>()),
     );

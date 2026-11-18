@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -22,8 +24,11 @@ final class _EmptyThemeRepository implements ThemeExtensionRepository {
       const ThemeImport(catalog: ThemeCatalog());
 
   @override
-  Future<ThemeCatalog> deleteImported(String id) async =>
-      const ThemeCatalog();
+  Future<ThemeImport> importPack(Uint8List bytes) async =>
+      const ThemeImport(catalog: ThemeCatalog());
+
+  @override
+  Future<ThemeCatalog> deleteImported(String id) async => const ThemeCatalog();
 
   @override
   Future<String?> exportFile(String id, String directoryPath) async => null;

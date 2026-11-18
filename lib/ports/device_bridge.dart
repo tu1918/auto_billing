@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 /// 保活相关的设备状态。自启动与最近任务锁定无法查询，只记用户确认过的时间。
 final class DeviceHealthStatus {
   const DeviceHealthStatus({
@@ -23,6 +25,9 @@ abstract interface class DeviceBridge {
 
   /// 让用户选一份 JSON 适配文件，返回文件内容；取消或平台不支持时返回 null。
   Future<String?> pickJsonFile();
+
+  /// 让用户选一份主题包（zip 或 JSON），返回原始字节；取消或平台不支持时返回 null。
+  Future<Uint8List?> pickThemePack();
 
   /// 重启应用，让页面适配文件重新加载。平台不支持时静默返回。
   Future<void> restartApp();

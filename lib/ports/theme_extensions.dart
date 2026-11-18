@@ -1,4 +1,9 @@
+import 'dart:typed_data';
+
 import '../domain/theme/theme_tokens.dart';
+
+/// 为预览解析主题自带字体；返回注册后的 family，失败时返回 null。
+typedef ThemeFontResolver = Future<String?> Function(ThemeEntry? entry);
 
 /// 一份主题包在磁盘或资源里的原始内容与解析结果。
 final class ThemeEntry {
@@ -9,6 +14,7 @@ final class ThemeEntry {
     this.tokens,
     this.builtin = false,
     this.error,
+    this.fontPath,
   });
 
   final String source;
@@ -17,6 +23,9 @@ final class ThemeEntry {
   final ThemeTokens? tokens;
   final bool builtin;
   final String? error;
+
+  /// 导入主题自带字体在私有目录里的绝对路径；没有字体时为 null。
+  final String? fontPath;
 
   String? get id => tokens?.id;
 }
@@ -44,6 +53,9 @@ abstract interface class ThemeExtensionRepository {
   Future<ThemeCatalog> load();
 
   Future<ThemeImport> importText(String text);
+
+  /// 导入主题包：zip（theme.json + 可选字体）或纯 JSON 字节。
+  Future<ThemeImport> importPack(Uint8List bytes);
 
   Future<ThemeCatalog> deleteImported(String id);
 

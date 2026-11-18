@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flowledger/ports/device_bridge.dart';
 
 /// 可注入健康状态与计数的设备端口替身，供界面测试共用。
@@ -17,6 +19,7 @@ final class FakeDeviceBridge implements DeviceBridge {
   String? savedPath;
   String? sharedPath;
   String? pickedJson;
+  Uint8List? pickedThemePack;
   int healthCount = 0;
   int restartCount = 0;
   int openAccessibilityCount = 0;
@@ -40,6 +43,9 @@ final class FakeDeviceBridge implements DeviceBridge {
 
   @override
   Future<String?> pickJsonFile() async => pickedJson;
+
+  @override
+  Future<Uint8List?> pickThemePack() async => pickedThemePack;
 
   @override
   Future<void> restartApp() async {

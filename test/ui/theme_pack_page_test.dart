@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -69,6 +72,10 @@ final class _FakeRepository implements ThemeExtensionRepository {
   }
 
   @override
+  Future<ThemeImport> importPack(Uint8List bytes) async =>
+      importText(utf8.decode(bytes));
+
+  @override
   Future<ThemeCatalog> deleteImported(String id) async {
     catalog = ThemeCatalog(
       entries: [
@@ -91,6 +98,7 @@ Widget _page({
   required FakeDeviceBridge device,
   String? currentId,
   Future<bool> Function(String? id)? onSelected,
+  ThemeFontResolver? resolveFont,
 }) => MaterialApp(
   theme: buildLedgerTheme(),
   home: ThemePackPage(
@@ -99,12 +107,14 @@ Widget _page({
     dataDirectory: '/data/ledger',
     currentId: currentId,
     onSelected: onSelected ?? (_) async => true,
+    resolveFont: resolveFont,
   ),
 );
 
 void main() {
   testWidgets('列出默认与内置主题，应用后回调 id', (tester) async {
     String? picked;
+    String? resolved;
     final service = ThemeExtensionService(store: _FakeRepository());
     await service.load();
 
@@ -116,6 +126,10 @@ void main() {
           picked = id;
           return true;
         },
+        resolveFont: (entry) async {
+          resolved = entry?.id;
+          return 'flowledger-theme-paper';
+        },
       ),
     );
     await tester.pumpAndSettle();
@@ -126,15 +140,21 @@ void main() {
     await tester.tap(find.text('纸白'));
     await tester.pumpAndSettle();
     expect(find.text('应用'), findsOneWidget);
+    expect(resolved, 'paper');
+    final money = tester.widget<Text>(
+      find.byKey(const ValueKey('theme-preview-money')).first,
+    );
+    expect(money.style?.fontFamily, 'flowledger-theme-paper');
 
     await tester.tap(find.text('应用'));
     await tester.pumpAndSettle();
     expect(picked, 'paper');
   });
 
-  testWidgets('导入走 pickJsonFile，分享与删除已导入主题', (tester) async {
+  testWidgets('导入走 pickThemePack，分享与删除已导入主题', (tester) async {
     final repository = _FakeRepository();
-    final device = FakeDeviceBridge()..pickedJson = _ink;
+    final device = FakeDeviceBridge()
+      ..pickedThemePack = Uint8List.fromList(utf8.encode(_ink));
     final service = ThemeExtensionService(store: repository);
     await service.load();
 

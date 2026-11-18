@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../../ports/device_bridge.dart';
 
 /// 非 Android 环境没有系统保存面板与保活设置，全部按默认值处理。
@@ -12,6 +14,9 @@ final class UnsupportedDeviceBridge implements DeviceBridge {
 
   @override
   Future<String?> pickJsonFile() async => null;
+
+  @override
+  Future<Uint8List?> pickThemePack() async => null;
 
   @override
   Future<void> restartApp() async {}

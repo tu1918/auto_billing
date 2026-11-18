@@ -218,9 +218,17 @@ void main() {
     expect(effects.blurSigma, 0);
     expect(effects.navigationSurfaceOpacity, 0.94);
     expect(effects.hasNavigationBlur, isTrue);
-    expect(
-      theme.extension<LedgerComponents>()!.usesCupertinoControls,
-      isTrue,
+    expect(theme.extension<LedgerComponents>()!.usesCupertinoControls, isTrue);
+  });
+
+  test('运行时字体 family 覆盖主题声明的系统字体', () {
+    final theme = buildLedgerTheme(
+      Brightness.light,
+      parseThemeTokens(extended),
+      'flowledger-theme-ext',
     );
+    expect(theme.textTheme.titleLarge!.fontFamily, 'flowledger-theme-ext');
+    expect(theme.textTheme.bodyMedium!.fontFamily, 'flowledger-theme-ext');
+    expect(theme.textTheme.titleLarge!.fontFamilyFallback, ['sans-serif']);
   });
 }

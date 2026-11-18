@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:archive/archive.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -19,6 +20,28 @@ final class _MemoryBundle extends CachingAssetBundle {
     return ByteData.sublistView(Uint8List.fromList(utf8.encode(text)));
   }
 }
+
+const _fontTheme = '''
+{
+  "schema": 1,
+  "id": "ink",
+  "name": "水墨",
+  "version": 1,
+  "light": {"seed": "#123E35"},
+  "typography": {"fontFamily": "Sans", "fontFile": "Sans.ttf"}
+}
+''';
+
+Uint8List themePack({List<int>? font}) {
+  final archive = Archive()
+    ..addFile(ArchiveFile.string('theme.json', _fontTheme));
+  if (font != null) {
+    archive.addFile(ArchiveFile('Sans.ttf', font.length, font));
+  }
+  return ZipEncoder().encodeBytes(archive);
+}
+
+final _fakeFont = [0, 1, 0, 0, 0, 0, 0, 0];
 
 String validTheme(String id, String name) =>
     const JsonEncoder.withIndent('  ').convert({
@@ -94,5 +117,57 @@ void main() {
       final text = await rootBundle.loadString(asset);
       expect(() => parseThemeTokens(text), returnsNormally, reason: asset);
     }
+  });
+
+  test('zip 主题包把字体落盘，导出时重新打包，删除时一起清掉', () async {
+    final result = await store.importPack(themePack(font: _fakeFont));
+    expect(result.error, isNull);
+    expect(result.id, 'ink');
+
+    final fontFile = File(
+      '${temp.path}${Platform.pathSeparator}themes${Platform.pathSeparator}ink.ttf',
+    );
+    expect(fontFile.existsSync(), isTrue);
+
+    final loaded = await store.load();
+    final entry = loaded.entries.firstWhere((item) => item.id == 'ink');
+    expect(entry.fontPath, fontFile.absolute.path);
+    expect(entry.text, contains('"fontFile": "Sans.ttf"'));
+    expect(entry.text, isNot(contains('0, 1, 0, 0')));
+
+    final exported = await store.exportFile('ink', '${temp.path}/exports');
+    expect(exported, endsWith('theme-ink.zip'));
+    final archive = ZipDecoder().decodeBytes(File(exported!).readAsBytesSync());
+    expect(
+      archive.files.map((file) => file.name),
+      containsAll(['theme.json', 'Sans.ttf']),
+    );
+
+    await store.deleteImported('ink');
+    expect(fontFile.existsSync(), isFalse);
+  });
+
+  test('纯 JSON 不能声明字体文件', () async {
+    final plain = _fontTheme.replaceFirst('"id": "ink"', '"id": "plain-font"');
+    final result = await store.importText(plain);
+    expect(result.error, isNotNull);
+    expect(
+      File(
+        '${temp.path}${Platform.pathSeparator}themes${Platform.pathSeparator}plain-font.json',
+      ).existsSync(),
+      isFalse,
+    );
+  });
+
+  test('字体缺失、格式不对或缺少 theme.json 时整包拒绝', () async {
+    expect((await store.importPack(themePack())).error, isNotNull);
+    expect(
+      (await store.importPack(themePack(font: [1, 2, 3, 4]))).error,
+      isNotNull,
+    );
+    final empty = ZipEncoder().encodeBytes(
+      Archive()..addFile(ArchiveFile.string('readme.txt', 'x')),
+    );
+    expect((await store.importPack(empty)).error, isNotNull);
   });
 }

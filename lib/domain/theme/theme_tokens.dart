@@ -159,6 +159,7 @@ final class ThemeTypography {
   const ThemeTypography({
     this.fontFamily,
     this.fontFamilyFallback = const [],
+    this.fontFile,
     this.displayWeight,
     this.headlineWeight,
     this.titleWeight,
@@ -174,6 +175,10 @@ final class ThemeTypography {
 
   final String? fontFamily;
   final List<String> fontFamilyFallback;
+
+  /// 主题包内自带的字体文件名（.ttf / .otf）；实际注册时使用命名空间化的
+  /// family，避免不同主题互相覆盖。
+  final String? fontFile;
   final int? displayWeight;
   final int? headlineWeight;
   final int? titleWeight;
@@ -336,6 +341,7 @@ const _shapeFields = {
 const _typographyFields = {
   'fontFamily',
   'fontFamilyFallback',
+  'fontFile',
   'displayWeight',
   'headlineWeight',
   'titleWeight',
@@ -369,6 +375,9 @@ const _brandFields = {'wechat', 'alipay', 'jd', 'meituan', 'douyin'};
 
 final _idPattern = RegExp(r'^[a-z0-9][a-z0-9._-]{0,63}$');
 final _colorPattern = RegExp(r'^#[0-9a-fA-F]{6}$');
+final _fontFilePattern = RegExp(
+  r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.(ttf|otf)$',
+);
 
 ThemeTokens parseThemeTokens(String source) {
   if (utf8.encode(source).length > ThemeTokens.maxBytes) {
@@ -451,7 +460,8 @@ Map<String, Object?> themeTokensToJson(ThemeTokens tokens) => {
   },
   if (tokens.typography != null)
     'typography': _typographyToJson(tokens.typography!),
-  if (tokens.components != null) 'components': _componentsToJson(tokens.components!),
+  if (tokens.components != null)
+    'components': _componentsToJson(tokens.components!),
   if (tokens.effects != null) 'effects': _effectsToJson(tokens.effects!),
   if (tokens.brand != null) 'brand': _brandToJson(tokens.brand!),
   'textScale': tokens.textScale,
@@ -461,6 +471,7 @@ Map<String, Object?> _typographyToJson(ThemeTypography typography) => {
   if (typography.fontFamily != null) 'fontFamily': typography.fontFamily,
   if (typography.fontFamilyFallback.isNotEmpty)
     'fontFamilyFallback': typography.fontFamilyFallback,
+  if (typography.fontFile != null) 'fontFile': typography.fontFile,
   if (typography.displayWeight != null)
     'displayWeight': typography.displayWeight,
   if (typography.headlineWeight != null)
@@ -685,6 +696,10 @@ ThemeTypography? _parseTypography(Object? value) {
   _rejectUnknown(map, _typographyFields, 'typography');
 
   final fontFamily = _optionalText(map, 'fontFamily');
+  final fontFile = _optionalText(map, 'fontFile');
+  if (fontFile != null && !_fontFilePattern.hasMatch(fontFile)) {
+    throw const ThemeTokensError('typography.fontFile 必须是包内的 .ttf / .otf 文件名');
+  }
   final fallbackValue = map['fontFamilyFallback'];
   final fallback = <String>[];
   if (fallbackValue != null) {
@@ -734,6 +749,7 @@ ThemeTypography? _parseTypography(Object? value) {
   return ThemeTypography(
     fontFamily: fontFamily,
     fontFamilyFallback: List.unmodifiable(fallback),
+    fontFile: fontFile,
     displayWeight: weight('displayWeight'),
     headlineWeight: weight('headlineWeight'),
     titleWeight: weight('titleWeight'),

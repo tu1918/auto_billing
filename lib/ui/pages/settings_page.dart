@@ -11,6 +11,7 @@ import '../../application/usecases/ui_prefs.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../ports/device_bridge.dart';
 import '../../ports/local_data.dart';
+import '../../ports/theme_extensions.dart';
 import '../../ports/txn_notifier.dart';
 import '../../ports/ui_prefs.dart';
 import '../theme/ledger_theme.dart';
@@ -44,6 +45,7 @@ final class SettingsPage extends StatelessWidget {
     this.themePacks,
     this.themeId,
     this.onThemePackChanged,
+    this.resolveThemeFont,
     this.statsBasis = StatsBasis.economic,
     this.onStatsBasisChanged,
     this.pageExtensions,
@@ -69,6 +71,7 @@ final class SettingsPage extends StatelessWidget {
   final ThemeExtensionService? themePacks;
   final String? themeId;
   final Future<bool> Function(String? id)? onThemePackChanged;
+  final ThemeFontResolver? resolveThemeFont;
   final StatsBasis statsBasis;
   final ValueChanged<StatsBasis>? onStatsBasisChanged;
   final PageExtensionService? pageExtensions;
@@ -145,6 +148,7 @@ final class SettingsPage extends StatelessWidget {
               currentId: themeId,
               dataDirectory: dataDirectory,
               onSelected: onThemePackChanged ?? (_) async => false,
+              resolveFont: resolveThemeFont,
               onChanged: onChanged,
             ),
           ],

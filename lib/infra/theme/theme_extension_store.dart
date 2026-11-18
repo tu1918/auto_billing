@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:archive/archive.dart';
 import 'package:flutter/services.dart';
 
 import '../../domain/theme/theme_tokens.dart';
@@ -12,6 +14,10 @@ const builtinThemeAssets = [
   'assets/themes/night.json',
   'assets/themes/ios.json',
 ];
+
+/// 主题包自带字体的上限；原生选择器总上限是 12MB。
+const maxThemeFontBytes = 8 * 1024 * 1024;
+const maxThemePackBytes = 12 * 1024 * 1024;
 
 /// 主题包仓库：内置只看主包资源，导入的文件落在应用私有目录。
 final class ThemeExtensionStore implements ThemeExtensionRepository {
@@ -119,31 +125,124 @@ final class ThemeExtensionStore implements ThemeExtensionRepository {
       return ThemeImport(catalog: await load(), error: error.message);
     }
 
+    if (tokens.typography?.fontFile != null) {
+      return ThemeImport(
+        catalog: await load(),
+        id: tokens.id,
+        error: '带字体的主题请导入 zip 主题包',
+      );
+    }
+
     final current = await load();
-    final target = _fileForId(tokens.id);
-    for (final entry in current.entries) {
-      if (entry.id != tokens.id) continue;
-      if (entry.builtin) {
+    final conflict = _conflict(current, tokens.id);
+    if (conflict != null) {
+      return ThemeImport(catalog: current, id: tokens.id, error: conflict);
+    }
+
+    try {
+      await _writeTheme(tokens, text);
+    } catch (_) {
+      return ThemeImport(catalog: await load(), id: tokens.id, error: '写入失败');
+    }
+    return ThemeImport(catalog: await load(), id: tokens.id);
+  }
+
+  @override
+  Future<ThemeImport> importPack(Uint8List bytes) async {
+    if (bytes.length > maxThemePackBytes) {
+      return ThemeImport(catalog: await load(), error: '主题包超过 12MB');
+    }
+    if (!_isZip(bytes)) {
+      try {
+        return await importText(utf8.decode(bytes));
+      } on FormatException {
+        return ThemeImport(catalog: await load(), error: '主题包不是有效的 JSON 或 zip');
+      }
+    }
+
+    late final ArchiveFile jsonFile;
+    late final Map<String, ArchiveFile> files;
+    try {
+      final archive = ZipDecoder().decodeBytes(bytes, verify: true);
+      final found = <String, ArchiveFile>{};
+      ArchiveFile? theme;
+      for (final entry in archive.files) {
+        if (!entry.isFile) continue;
+        final name = entry.name.replaceAll('\\', '/');
+        if (name.startsWith('__MACOSX/')) continue;
+        if (name.split('/').last.startsWith('.')) continue;
+        found[name] = entry;
+        if (name == 'theme.json' || name.endsWith('/theme.json')) {
+          if (theme != null) {
+            return ThemeImport(
+              catalog: await load(),
+              error: '主题包里有多个 theme.json',
+            );
+          }
+          theme = entry;
+        }
+      }
+      if (theme == null) {
+        return ThemeImport(catalog: await load(), error: '主题包里没有 theme.json');
+      }
+      jsonFile = theme;
+      files = found;
+    } on ArchiveException catch (error) {
+      return ThemeImport(
+        catalog: await load(),
+        error: '主题包损坏：${error.message}',
+      );
+    }
+
+    final ThemeTokens tokens;
+    try {
+      tokens = parseThemeTokens(utf8.decode(jsonFile.content));
+    } on ThemeTokensError catch (error) {
+      return ThemeImport(catalog: await load(), error: error.message);
+    } on FormatException {
+      return ThemeImport(catalog: await load(), error: 'theme.json 不是 UTF-8');
+    }
+
+    Uint8List? fontBytes;
+    final fontFile = tokens.typography?.fontFile;
+    if (fontFile != null) {
+      final font = files[fontFile];
+      if (font == null) {
         return ThemeImport(
-          catalog: current,
+          catalog: await load(),
           id: tokens.id,
-          error: 'id 已被内置主题使用，请修改 JSON 里的 id',
+          error: '主题包缺少字体文件 $fontFile',
         );
       }
-      if (!_sameFile(entry.source, target.path)) {
+      if (font.size > maxThemeFontBytes) {
         return ThemeImport(
-          catalog: current,
+          catalog: await load(),
           id: tokens.id,
-          error: 'id 已被另一份导入文件使用',
+          error: '字体文件超过 8MB',
+        );
+      }
+      fontBytes = Uint8List.fromList(font.content);
+      if (!_looksLikeFont(fontBytes)) {
+        return ThemeImport(
+          catalog: await load(),
+          id: tokens.id,
+          error: '字体文件格式不正确',
         );
       }
     }
 
+    final current = await load();
+    final conflict = _conflict(current, tokens.id);
+    if (conflict != null) {
+      return ThemeImport(catalog: current, id: tokens.id, error: conflict);
+    }
+
     try {
-      await directory.create(recursive: true);
-      final temporary = File('${target.path}.tmp');
-      temporary.writeAsStringSync(text);
-      temporary.renameSync(target.path);
+      await _writeTheme(
+        tokens,
+        utf8.decode(jsonFile.content),
+        fontBytes: fontBytes,
+      );
     } catch (_) {
       return ThemeImport(catalog: await load(), id: tokens.id, error: '写入失败');
     }
@@ -157,6 +256,7 @@ final class ThemeExtensionStore implements ThemeExtensionRepository {
       if (entry.id != id || entry.builtin) continue;
       final file = File(entry.source);
       if (file.existsSync()) file.deleteSync();
+      _deleteFonts(id);
       break;
     }
     return load();
@@ -176,6 +276,24 @@ final class ThemeExtensionStore implements ThemeExtensionRepository {
     try {
       final output = Directory(directoryPath);
       await output.create(recursive: true);
+      final fontPath = target.fontPath;
+      final fontName = target.tokens?.typography?.fontFile;
+      if (fontPath != null && fontName != null) {
+        final archive = Archive()
+          ..addFile(ArchiveFile.string('theme.json', target.text))
+          ..addFile(
+            ArchiveFile(
+              fontName,
+              File(fontPath).lengthSync(),
+              File(fontPath).readAsBytesSync(),
+            ),
+          );
+        final file = File(
+          '${output.path}${Platform.pathSeparator}theme-$id.zip',
+        );
+        file.writeAsBytesSync(ZipEncoder().encodeBytes(archive));
+        return file.absolute.path;
+      }
       final file = File(
         '${output.path}${Platform.pathSeparator}theme-$id.json',
       );
@@ -200,6 +318,7 @@ final class ThemeExtensionStore implements ThemeExtensionRepository {
         text: text,
         tokens: tokens,
         builtin: builtin,
+        fontPath: builtin ? null : _fontPathFor(tokens),
       );
     } on ThemeTokensError catch (error) {
       return ThemeEntry(
@@ -209,6 +328,65 @@ final class ThemeExtensionStore implements ThemeExtensionRepository {
         builtin: builtin,
         error: error.message,
       );
+    }
+  }
+
+  String? _conflict(ThemeCatalog current, String id) {
+    for (final entry in current.entries) {
+      if (entry.id != id) continue;
+      if (entry.builtin) {
+        return 'id 已被内置主题使用，请修改 JSON 里的 id';
+      }
+      if (!_sameFile(entry.source, _fileForId(id).path)) {
+        return 'id 已被另一份导入文件使用';
+      }
+    }
+    return null;
+  }
+
+  Future<void> _writeTheme(
+    ThemeTokens tokens,
+    String text, {
+    Uint8List? fontBytes,
+  }) async {
+    await directory.create(recursive: true);
+    final target = _fileForId(tokens.id);
+    final fontName = tokens.typography?.fontFile;
+    if (fontName != null && fontBytes != null) {
+      final targetFont = _fontFileFor(tokens.id, fontName);
+      final temporary = File('${targetFont.path}.tmp');
+      temporary.writeAsBytesSync(fontBytes, flush: true);
+      temporary.renameSync(targetFont.path);
+      for (final extension in const ['.ttf', '.otf']) {
+        final stale = File(
+          '${directory.path}${Platform.pathSeparator}${tokens.id}$extension',
+        );
+        if (stale.path != targetFont.path && stale.existsSync()) {
+          stale.deleteSync();
+        }
+      }
+    } else if (fontName == null) {
+      _deleteFonts(tokens.id);
+    }
+
+    final temporary = File('${target.path}.tmp');
+    temporary.writeAsStringSync(text);
+    temporary.renameSync(target.path);
+  }
+
+  String? _fontPathFor(ThemeTokens tokens) {
+    final fontFile = tokens.typography?.fontFile;
+    if (fontFile == null) return null;
+    final file = _fontFileFor(tokens.id, fontFile);
+    return file.existsSync() ? file.absolute.path : null;
+  }
+
+  void _deleteFonts(String id) {
+    for (final extension in const ['.ttf', '.otf']) {
+      final file = File(
+        '${directory.path}${Platform.pathSeparator}$id$extension',
+      );
+      if (file.existsSync()) file.deleteSync();
     }
   }
 
@@ -226,6 +404,26 @@ final class ThemeExtensionStore implements ThemeExtensionRepository {
   File _fileForId(String id) =>
       File('${directory.path}${Platform.pathSeparator}$id.json');
 
+  File _fontFileFor(String id, String fontName) {
+    final extension = fontName.toLowerCase().endsWith('.otf') ? '.otf' : '.ttf';
+    return File('${directory.path}${Platform.pathSeparator}$id$extension');
+  }
+
   bool _sameFile(String left, String right) =>
       File(left).absolute.path == File(right).absolute.path;
+
+  bool _isZip(Uint8List bytes) =>
+      bytes.length >= 4 && bytes[0] == 0x50 && bytes[1] == 0x4B;
+
+  bool _looksLikeFont(Uint8List bytes) {
+    if (bytes.length < 4) return false;
+    final b0 = bytes[0];
+    final b1 = bytes[1];
+    final b2 = bytes[2];
+    final b3 = bytes[3];
+    return (b0 == 0 && b1 == 1 && b2 == 0 && b3 == 0) ||
+        (b0 == 0x4F && b1 == 0x54 && b2 == 0x54 && b3 == 0x4F) ||
+        (b0 == 0x74 && b1 == 0x72 && b2 == 0x75 && b3 == 0x65) ||
+        (b0 == 0x74 && b1 == 0x74 && b2 == 0x63 && b3 == 0x66);
+  }
 }

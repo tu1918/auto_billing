@@ -25,6 +25,7 @@ import '../../domain/model/ledger_view.dart';
 import '../../domain/model/wechat_transfer.dart';
 import '../../ports/device_bridge.dart';
 import '../../ports/local_data.dart';
+import '../../ports/theme_extensions.dart';
 import '../../ports/txn_notifier.dart';
 import '../../ports/ui_prefs.dart';
 import '../ledger_reveal.dart';
@@ -77,6 +78,7 @@ final class HomePage extends StatefulWidget {
     this.themePacks,
     this.themeId,
     this.onThemePackChanged,
+    this.resolveThemeFont,
     this.onImport,
     this.reveal,
   });
@@ -110,6 +112,7 @@ final class HomePage extends StatefulWidget {
   final ThemeExtensionService? themePacks;
   final String? themeId;
   final Future<bool> Function(String? id)? onThemePackChanged;
+  final ThemeFontResolver? resolveThemeFont;
   final VoidCallback? onImport;
 
   /// 导入历史「去对账」带回来的定位请求；只处理新实例。
@@ -341,12 +344,8 @@ class _HomePageState extends State<HomePage>
 
   Future<void> _reconcileDrop(String draggedId, String targetId) async {
     final view = widget.session.view;
-    final dragged = view.txns
-        .where((txn) => txn.id == draggedId)
-        .firstOrNull;
-    final target = view.txns
-        .where((txn) => txn.id == targetId)
-        .firstOrNull;
+    final dragged = view.txns.where((txn) => txn.id == draggedId).firstOrNull;
+    final target = view.txns.where((txn) => txn.id == targetId).firstOrNull;
     if (dragged == null || target == null) return;
     if (dragged.amountCents != target.amountCents ||
         dragged.direction != target.direction ||
@@ -373,9 +372,10 @@ class _HomePageState extends State<HomePage>
         );
         if (pair == true && mounted) {
           try {
-            await ConfirmTransferUseCase(session: widget.session)(
-              [draggedId, targetId],
-            );
+            await ConfirmTransferUseCase(session: widget.session)([
+              draggedId,
+              targetId,
+            ]);
             _refresh();
             if (mounted) _showMessage('已配对为资金转移');
           } catch (error) {
@@ -1006,8 +1006,7 @@ class _HomePageState extends State<HomePage>
             reveal: _reveal,
             onRevealDismiss: _clearReveal,
             reconciliation: reconciliation,
-            onReconciliationExit: () =>
-                setState(() => _reconcileId = null),
+            onReconciliationExit: () => setState(() => _reconcileId = null),
             onReconcileDrop: _reconcileDrop,
             onReconcileDelete: _reconcileDelete,
             onTxnTap: _openTxnDetail,
@@ -1089,6 +1088,7 @@ class _HomePageState extends State<HomePage>
             themePacks: widget.themePacks,
             themeId: widget.themeId,
             onThemePackChanged: widget.onThemePackChanged,
+            resolveThemeFont: widget.resolveThemeFont,
             onChanged: _refresh,
             onImport: widget.onImport,
             onReload: _reload,

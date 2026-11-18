@@ -136,9 +136,10 @@
 - 已落地：声明式主题包 schema 1（颜色 / 圆角 / 字体 / 效果 / 品牌色）、解析校验、内置资源与私有目录仓库、`buildLedgerTheme` 应用 token、边界测试；内置 `paper` / `night` / `ios` 三份主题，`ios` 覆盖明暗配色与 iOS 圆角。
 - 已接线（2026-11-18）：`themeId` 持久化；bootstrap 加载 `ThemeExtensionService`，主题包被删除或损坏时回落默认外观并记诊断；`lib/app/app.dart` 把当前 token 传给 `buildLedgerTheme`。设置页「主题包」入口支持列表、明暗预览、应用、导入、分享、删除与恢复默认。
 - 能力补齐（2026-11-18）：排版角色字号（display / title / subtitle / body / caption / label）；组件 token（AppBar 居中、按钮高度与内边距、页面转场、控件风格 material / cupertino）；导航栏独立的透明度与毛玻璃。iOS 主题现在有 17 号导航标题与正文、13 号脚注、居中标题、Cupertino 开关 / 分段控件、iOS 转场和半透明底栏。
-- 仍未覆盖：主题包不能携带字体文件，iOS 的 SF Pro 在 Android 上只能回退系统字体；第三方主题的分发 / 更新不在本项内。
+- 字体（2026-11-18）：zip 主题包可携带 `.ttf` / `.otf`，导入后落到私有目录，启动与切换时用 `FontLoader` 注册按主题 id 命名空间化的 family；纯 JSON 主题与旧导入保持兼容，字体缺失 / 格式不对整包拒绝。iOS 的 SF Pro 不能内置分发，主题作者需自行确认字体授权。
+- 仍未覆盖：第三方主题的下载 / 更新分发不在本项内。
 - 备注：`#007AFF` 在 `#F2F2F7` 上对比度 3.6:1，若更重视可读性可改用 `#0068D9`。
-- 回归：`test/ui/ios_theme_test.dart`、`test/infra/theme_extension_store_test.dart`、`test/ui/theme_tokens_apply_test.dart`、`test/ui/ledger_controls_test.dart`、`test/ui/ledger_glass_surface_test.dart`、`test/application/theme_extensions_test.dart`、`test/ui/theme_pack_page_test.dart`、`test/ui/settings_page_test.dart`、`test/infra/ui_prefs_store_test.dart`。
+- 回归：`test/ui/ios_theme_test.dart`、`test/infra/theme_extension_store_test.dart`、`test/ui/theme_tokens_apply_test.dart`、`test/ui/ledger_controls_test.dart`、`test/ui/ledger_glass_surface_test.dart`、`test/application/theme_extensions_test.dart`、`test/ui/theme_pack_page_test.dart`、`test/ui/settings_page_test.dart`、`test/infra/ui_prefs_store_test.dart`、`test/domain/theme_tokens_test.dart`。
 - 规划声明式主题包格式、配色 / 字体 / 组件变量、版本兼容与预览；设置页「外观」预留「主题中心」入口。
 - 预留本地主题包导入、校验、预览、启用与卸载；第三方主题优先声明式配置，不执行不受信任代码。
 - 主题可能作为收费点，模型预留作者、来源、版本、授权 / 购买状态；支付与分成后续单独立项。

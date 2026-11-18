@@ -22,7 +22,7 @@
 2. **只卖外观。** 主题包一次性买断，价格区间 ¥6~18；可选年度“支持包”，只包含新主题，不锁功能。
 3. **允许分享。** 主题包不加密、不签名、不做授权校验。付费文案是“持续更新 + 支持作者 + 省去自己找”，不承诺独占。
 4. **不做账号、市场、抽成、订单系统。** 站外收款（爱发电 / Gumroad）交付文件；App 只负责导入。
-5. **内容即数据。** 主题和页面适配都是 JSON，不引入脚本运行时，不允许内容包发起网络请求。
+5. **内容即数据。** 主题和页面适配都是 JSON（主题可再带一个字体文件），不引入脚本运行时，不允许内容包发起网络请求。
 6. **静态分发。** 客户端从 CDN / Pages 拉一个 `index.json` 和若干包文件；只下载，不上传。
 7. **完整性用 sha256，不用签名。** 目的只是防止下载损坏和半份写入，不承担防篡改或授权职责。
 8. **网络可关闭。** 默认不联网；用户显式开启后才检查更新。
@@ -30,6 +30,8 @@
 ## 3. 主题包格式
 
 文件：`themes/<id>.json`，schema 1，单文件上限 32 KB，未知字段整份拒绝。
+
+需要自带字体的主题用 zip：根目录放 `theme.json`，再放一个由 `typography.fontFile` 指定的 `.ttf` / `.otf`。导入后 JSON 仍按 32 KB 校验，字体单独落到应用私有目录；字体上限 8 MB，整个包上限 12 MB。纯 JSON 主题继续兼容，没有字体时行为不变。
 
 ```json
 {
@@ -109,10 +111,19 @@
 | `typography.*Weight` | 100~900 的整百数 |
 | `typography.fontFamily` | 可省略，最长 64 字符 |
 | `typography.fontFamilyFallback` | 最多 4 项，每项 1~64 字符 |
+| `typography.fontFile` | 可省略；包内 `.ttf` / `.otf` 文件名，不允许路径 |
+| `typography.*Size` | 8~72；display / title / subtitle / body / caption / label 六个角色 |
+| `components.appBarCenterTitle` | 布尔值 |
+| `components.buttonMinHeight` | 32~72 |
+| `components.buttonPaddingX` / `buttonPaddingY` | 8~40 / 6~28 |
+| `components.pageTransitions` | `material` 或 `cupertino` |
+| `components.controlStyle` | `material` 或 `cupertino` |
 | `effects.surfaceOpacity` | 0.2~1.0 |
 | `effects.blurSigma` / `shadowBlur` | 0~40 |
 | `effects.shadowOpacity` | 0~1 |
 | `effects.shadowOffsetY` | -20~20 |
+| `effects.navigationSurfaceOpacity` | 0.2~1.0；只作用于底部导航栏，省略时继承全局值 |
+| `effects.navigationBlurSigma` | 0~40；只作用于底部导航栏，省略时继承全局值 |
 | `brand.*` | 微信 / 支付宝 / 京东 / 美团 / 抖音的 `#RRGGBB` 覆盖，可省略 |
 | `textScale` | 0.85~1.3 |
 
@@ -122,12 +133,15 @@
 
 - `surfaceOpacity` 让卡片、对话框、输入框、AppBar、bottom sheet 变成半透明。
 - `blurSigma > 0` 时，首页资产卡和底栏托盘使用 `BackdropFilter` 做毛玻璃；普通 `Card` 不强制加模糊，避免一次性替换所有卡片。
+- `navigationSurfaceOpacity` / `navigationBlurSigma` 只作用于底部导航栏，用来做“导航栏半透明、内容区不透明”，省略时继承全局效果。
 - `shadowOpacity` / `shadowBlur` / `shadowOffsetY` 作用于毛玻璃表面；卡片同时使用 Material elevation 近似阴影。
 - 默认值都是“关闭”，因此不传 token 时外观与当前像素一致。
 
 默认外观（不选任何主题包）继续由 `buildLedgerTheme()` 的代码配色提供，保证与当前像素一致。主题包只做覆盖：以 `seed` 生成完整 `ColorScheme`，再用 `surface` / `onSurface` / `tertiary` / `error` 覆盖。
 
-v1 不支持的项：运行时字体、逐组件样式、动画、布局改动。它们会把“内容即数据”变成“内容即代码”。
+主题包可以携带字体文件，但只支持随包导入的 `.ttf` / `.otf`；不做网络字体、系统字体替换或按控件单独指定字体。字体注册使用主题 id 命名空间，避免不同主题互相覆盖；字体版权由主题作者与使用者负责，应用不内置或分发第三方字体。运行时字体不会卸载，同一主题 id 替换字体后需重启应用生效。
+
+v1 不支持的项：逐组件任意样式、动画、布局改动。它们会把“内容即数据”变成“内容即代码”。
 
 ## 4. 页面适配包格式
 
@@ -190,7 +204,7 @@ v1 不支持的项：运行时字体、逐组件样式、动画、布局改动�
 ## 7. 非目标
 
 - 不做 WebView / CSS 主题，不重写界面。
-- 不做运行时字体加载。
+- 不内置或分发第三方字体；主题自带的字体只从用户导入的包读取。
 - 不做账号、登录、授权凭证、恢复购买服务端。
 - 不做创作者市场、审核后台、自动分账。
 - 不做遥测、崩溃上报、自动上传页面样本。
