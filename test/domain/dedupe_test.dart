@@ -225,6 +225,27 @@ void main() {
     expect(outcome.pending, isEmpty);
   });
 
+  test('U-30 带保留目标的人工合并可以跨时间窗', () {
+    final outcome = mergeTxns(
+      [
+        txn(
+          id: 'm1',
+          amount: 1200,
+          at: t0.add(const Duration(hours: 20)),
+          source: TxnSource.manual,
+        ),
+        txn(id: 'c1', amount: 1200, at: t0, source: TxnSource.csv),
+      ],
+      decisions: const [
+        MergeDecision(txnIds: ['m1', 'c1'], merged: true, keepTxnId: 'm1'),
+      ],
+    );
+
+    expect(outcome.txns, hasLength(1));
+    expect(outcome.txns.single.id, 'm1');
+    expect(outcome.txns.single.sources, {TxnSource.manual, TxnSource.csv});
+  });
+
   test('U-21 页面 + 通知 + 短信合并为一笔', () {
     final outcome = mergeTxns([
       txn(id: 'page-1', amount: 1200, at: t0, source: TxnSource.page),

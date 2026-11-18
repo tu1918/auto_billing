@@ -35,6 +35,7 @@ import '../widgets/manual_merge_sheet.dart';
 import '../widgets/merge_candidate_sheet.dart';
 import '../widgets/page_capture_alert_card.dart';
 import '../widgets/payment_path_sheet.dart';
+import '../widgets/reconciliation_todo_sheet.dart';
 import '../widgets/transfer_mark_dialog.dart';
 import '../widgets/txn_detail_sheet.dart';
 import '../widgets/txns_view.dart';
@@ -122,6 +123,7 @@ class _HomePageState extends State<HomePage>
   bool _consumingOpenTxn = false;
   LedgerReveal? _reveal;
   Timer? _revealTimer;
+  String? _reconcileId;
 
   AdvanceUseCase get _advances => AdvanceUseCase(session: widget.session);
 
@@ -174,6 +176,33 @@ class _HomePageState extends State<HomePage>
     final request = widget.reveal;
     if (request != null && !identical(request, oldWidget.reveal)) {
       _startReveal(request);
+    }
+  }
+
+  Future<void> _openReconcileTodos() async {
+    final todos = widget.session.view.reconciliationTodos;
+    if (todos.isEmpty) return;
+    final todo = await showReconciliationTodoSheet(
+      context,
+      todos: todos,
+      isUnread: (id) => widget.uiPrefs?.isTodoUnread(id) ?? true,
+    );
+    if (!mounted || todo == null) return;
+    await widget.uiPrefs?.markTodoRead(todo.id);
+    if (!mounted) return;
+    _revealTimer?.cancel();
+    _revealTimer = null;
+    switch (todo.kind) {
+      case ReconciliationTodoKind.importBatch:
+        _tabs.animateTo(0);
+        setState(() {
+          _reveal = null;
+          _reconcileId = todo.id;
+        });
+      case ReconciliationTodoKind.gap:
+        _tabs.animateTo(0);
+        setState(() {});
+        _showMessage('${todo.title}：${todo.detail}');
     }
   }
 
@@ -788,6 +817,17 @@ class _HomePageState extends State<HomePage>
               item.kind == PendingKind.advanceIssue,
         )
         .toList();
+    final todos = view.reconciliationTodos;
+    final unreadTodos = todos
+        .where((todo) => widget.uiPrefs?.isTodoUnread(todo.id) ?? true)
+        .length;
+    ReconciliationTodo? reconciliation;
+    for (final todo in todos) {
+      if (todo.id == _reconcileId) {
+        reconciliation = todo;
+        break;
+      }
+    }
     return Scaffold(
       appBar: AppBar(
         toolbarHeight: 72,
@@ -810,6 +850,19 @@ class _HomePageState extends State<HomePage>
             Text(_tabTitle),
           ],
         ),
+        actions: [
+          if (todos.isNotEmpty)
+            IconButton(
+              key: const ValueKey('reconcile-todo-entry'),
+              tooltip: unreadTodos > 0 ? '待办 $unreadTodos 条' : '待办',
+              onPressed: _openReconcileTodos,
+              icon: Badge(
+                isLabelVisible: unreadTodos > 0,
+                label: Text(unreadTodos > 99 ? '99+' : '$unreadTodos'),
+                child: const Icon(Icons.fact_check_outlined),
+              ),
+            ),
+        ],
       ),
       body: TabBarView(
         controller: _tabs,
@@ -820,6 +873,9 @@ class _HomePageState extends State<HomePage>
             basis: widget.statsBasis,
             reveal: _reveal,
             onRevealDismiss: _clearReveal,
+            reconciliation: reconciliation,
+            onReconciliationExit: () =>
+                setState(() => _reconcileId = null),
             onTxnTap: _openTxnDetail,
             onSetFlow: _setFlow,
             onMergeTap: _resolveMerge,

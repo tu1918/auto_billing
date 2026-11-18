@@ -52,6 +52,7 @@ class TxnDaySection extends StatefulWidget {
     this.transferGroups = const {},
     this.refundPairs = const {},
     this.highlightIds = const {},
+    this.currentTxnId,
     this.onTxnTap,
     this.onMergeTap,
     this.onPathTap,
@@ -87,6 +88,9 @@ class TxnDaySection extends StatefulWidget {
 
   /// 导入对账时临时高亮的流水 id；退出对账后为空。
   final Set<String> highlightIds;
+
+  /// 对账模式下正在处理的那一条，高亮更强。
+  final String? currentTxnId;
 
   /// 点一行流水时交给调用方查看详情；为空时行不可点。
   /// 资金转移行整行可点，交给调用方打开转出侧的详情（详情里显示双方）。
@@ -171,6 +175,7 @@ class _TxnDaySectionState extends State<TxnDaySection> {
                                 ? widget.accountNames[txn.accountId]
                                 : null,
                             highlighted: widget.highlightIds.contains(txn.id),
+                            current: txn.id == widget.currentTxnId,
                             mergeCandidates:
                                 widget.mergeGroups[txn.id] ?? const [],
                             pathCandidates:
@@ -648,6 +653,7 @@ class _TxnTile extends StatelessWidget {
     required this.txn,
     required this.accountName,
     this.highlighted = false,
+    this.current = false,
     this.mergeCandidates = const [],
     this.pathCandidates = const [],
     this.onTxnTap,
@@ -662,6 +668,7 @@ class _TxnTile extends StatelessWidget {
 
   /// 导入对账时临时高亮这一行。
   final bool highlighted;
+  final bool current;
   final List<Txn> mergeCandidates;
   final List<List<String>> pathCandidates;
   final void Function(Txn txn)? onTxnTap;
@@ -822,14 +829,20 @@ class _TxnTile extends StatelessWidget {
       decoration: BoxDecoration(
         border: Border(
           left: BorderSide(
-            color: colors.primary.withValues(alpha: 0.45),
-            width: 1.5,
+            color: current
+                ? colors.primary
+                : colors.primary.withValues(alpha: 0.45),
+            width: current ? 3 : 1.5,
           ),
         ),
       ),
       child: ListTile(
         onTap: onTxnTap == null ? null : () => onTxnTap!(txn),
-        tileColor: highlighted ? colors.primary.withValues(alpha: 0.09) : null,
+        tileColor: current
+            ? colors.primaryContainer.withValues(alpha: 0.22)
+            : highlighted
+            ? colors.primary.withValues(alpha: 0.09)
+            : null,
         dense: true,
         visualDensity: VisualDensity.compact,
         minVerticalPadding: 6,

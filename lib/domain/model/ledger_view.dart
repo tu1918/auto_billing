@@ -57,6 +57,46 @@ enum StatsBasis { economic, cashFlow }
 
 enum GapKind { noData, balanceMismatch }
 
+enum ReconciliationTodoKind { importBatch, gap }
+
+/// 一条待对账流水，以及可以合并的候选。
+final class ReconciliationRow {
+  const ReconciliationRow({
+    required this.txnId,
+    this.candidateTxnIds = const [],
+  });
+
+  final String txnId;
+  final List<String> candidateTxnIds;
+}
+
+/// 待办列表里的一条：一批导入的未决行，或一个 gap。
+final class ReconciliationTodo {
+  const ReconciliationTodo({
+    required this.id,
+    required this.kind,
+    required this.at,
+    required this.title,
+    required this.detail,
+    this.rows = const [],
+    this.batchId,
+    this.day,
+    this.accountId,
+  });
+
+  final String id;
+  final ReconciliationTodoKind kind;
+
+  /// 排序键：导入批次用导入时间，gap 用发生日期。
+  final DateTime at;
+  final String title;
+  final String detail;
+  final List<ReconciliationRow> rows;
+  final String? batchId;
+  final DateTime? day;
+  final String? accountId;
+}
+
 final class Account {
   const Account({
     required this.id,
@@ -522,6 +562,7 @@ final class LedgerView {
     this.paths = const [],
     this.wechatTransferInbox = const WechatTransferState.empty(),
     this.refundLinks = const [],
+    this.reconciliationTodos = const [],
   });
 
   factory LedgerView.empty() => const LedgerView(
@@ -540,6 +581,7 @@ final class LedgerView {
   final List<TransferGroup> groups;
   final List<PendingItem> pending;
   final List<Gap> gaps;
+  final List<ReconciliationTodo> reconciliationTodos;
 
   /// 内置类目 + 用户类目 op 的合成树。
   final CategoryTree categories;

@@ -22,6 +22,21 @@ void main() {
     expect(reopened.billArchiveRecoveryVersion, 1);
   });
 
+  test('待办已读标记写入后新实例读回', () async {
+    final store = MemoryUiPrefsStore();
+    final prefs = UiPrefsUseCase(store: store);
+    await prefs.load();
+    expect(prefs.isTodoUnread('batch:x'), isTrue);
+
+    await prefs.markTodoRead('batch:x');
+    expect(prefs.isTodoUnread('batch:x'), isFalse);
+
+    final reopened = UiPrefsUseCase(store: store);
+    await reopened.load();
+    expect(reopened.isTodoUnread('batch:x'), isFalse);
+    expect(reopened.isTodoUnread('gap:y'), isTrue);
+  });
+
   test('I-13 iOS 引导完成标记写入后新实例可读', () async {
     final store = MemoryUiPrefsStore();
     final prefs = UiPrefsUseCase(store: store);

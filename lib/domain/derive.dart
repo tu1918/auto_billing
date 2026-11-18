@@ -397,6 +397,7 @@ LedgerView derive(
             txnIds: decision.txnIds,
             merged: true,
             keepTxnId: decision.keepTxnId,
+            overrideTime: decision.overrideTime,
           ),
         );
       case TxnMergeRejected():
@@ -808,7 +809,8 @@ LedgerView derive(
     if (flow != null) explicitFlows.putIfAbsent(entry.value, () => flow);
   }
 
-  String survivorId(String txnId) => mergeOutcome.survivorOf[txnId] ?? txnId;
+  final survivorMap = <String, String>{...mergeOutcome.survivorOf};
+  String survivorId(String txnId) => survivorMap[txnId] ?? txnId;
 
   final deletedIds = {for (final id in deleted) survivorId(id)};
 
@@ -847,6 +849,11 @@ LedgerView derive(
       final int cents => cents,
       _ => txn.amountCents,
     };
+    final lockedOccurredAt = switch (patch['occurredAt']) {
+      final String raw => DateTime.tryParse(raw),
+      final DateTime at => at,
+      _ => null,
+    };
     final accountId = lockedAccountId ?? txn.accountId;
     if (accountId != txn.accountId) {
       accounts.putIfAbsent(
@@ -864,7 +871,7 @@ LedgerView derive(
     return Txn(
       id: txn.id,
       accountId: accountId,
-      occurredAt: txn.occurredAt,
+      occurredAt: lockedOccurredAt ?? txn.occurredAt,
       amountCents: lockedAmountCents,
       direction: direction,
       counterparty: patch['counterparty'] as String? ?? txn.counterparty,
@@ -1208,6 +1215,18 @@ LedgerView derive(
     protectedGroupIds.add(groupId);
     protectedTxnIds.addAll([outId, inId]);
   }
+
+  /// 手动记账与资金转移腿是在自动合并之后才进列表的，人工合并决定要等它们
+  /// 齐了再补一遍；否则导入匹配把账单行绑到手记流水时会静默失效。
+  final lateMerge = applyLateConfirmedMerges(
+    txns,
+    mergeDecisions,
+    knownIds: {for (final txn in mergeOutcome.txns) txn.id},
+  );
+  txns
+    ..clear()
+    ..addAll(lateMerge.txns);
+  survivorMap.addAll(lateMerge.survivorOf);
 
   /// 已有的某一笔流水被标成资金转移：这条流水本身就算一侧，
   /// 用户指定另一侧。只有最后一次标记生效；需要补回时生成欠条。
@@ -1812,16 +1831,27 @@ LedgerView derive(
     }
   }
 
+  final detectedGaps = detectGaps(
+    txns: txns.where((txn) => !txn.isAccountUnread).toList(),
+    smsChecks: smsChecks,
+    batches: evidence.batches,
+  );
+
   return LedgerView(
     accounts: accountList,
     txns: txns,
     groups: groups,
     pending: pending,
     borrows: borrows,
-    gaps: detectGaps(
-      txns: txns.where((txn) => !txn.isAccountUnread).toList(),
-      smsChecks: smsChecks,
+    gaps: detectedGaps,
+    reconciliationTodos: _reconciliationTodosOf(
+      txns: txns,
       batches: evidence.batches,
+      gaps: detectedGaps,
+      decisions: mergeDecisions,
+      deletedIds: deletedIds,
+      survivorId: survivorId,
+      survivorOf: survivorMap,
     ),
     balancesCents: balances,
     netInvestedCents: netInvested,
@@ -1832,6 +1862,120 @@ LedgerView derive(
     refundLinks: refundLinks,
   );
 }
+
+/// 待办列表：导入批次里还没解决的行，加上 gap 检测出来的缺口。
+///
+/// 判定口径：批次记录了 pendingRows；这些行只要没被合并决定、删除或自动
+/// 合并吸收，就仍然是待办。候选只按金额与方向列出，账户与时间交给界面上
+/// 的合并提示再判断。
+List<ReconciliationTodo> _reconciliationTodosOf({
+  required List<Txn> txns,
+  required List<ImportBatchRecorded> batches,
+  required List<Gap> gaps,
+  required List<MergeDecision> decisions,
+  required Set<String> deletedIds,
+  required String Function(String) survivorId,
+  required Map<String, String> survivorOf,
+}) {
+  final resolved = <String>{
+    for (final decision in decisions) ...decision.txnIds,
+  };
+  final byId = {for (final txn in txns) txn.id: txn};
+  final todos = <ReconciliationTodo>[];
+
+  for (final batch in batches) {
+    if (batch.rejectedReason != null ||
+        batch.rawId.isEmpty ||
+        batch.pendingRows.isEmpty) {
+      continue;
+    }
+    final rows = <ReconciliationRow>[];
+    for (final rowIndex in batch.pendingRows) {
+      final id = txnIdOf(batch.rawId, rowIndex);
+      final absorbedAnother = survivorOf.entries.any(
+        (entry) => entry.key != id && entry.value == id,
+      );
+      if (resolved.contains(id) ||
+          absorbedAnother ||
+          deletedIds.contains(id) ||
+          deletedIds.contains(survivorId(id))) {
+        continue;
+      }
+      final txn = byId[id];
+      // 已经被自动合并吸收，说明这笔已有结论。
+      if (txn == null) continue;
+      final candidates = [
+        for (final other in txns)
+          if (other.id != id &&
+              other.amountCents == txn.amountCents &&
+              other.direction == txn.direction)
+            other,
+      ]..sort((a, b) {
+        final byDelta = a.occurredAt
+            .difference(txn.occurredAt)
+            .abs()
+            .compareTo(b.occurredAt.difference(txn.occurredAt).abs());
+        return byDelta != 0 ? byDelta : a.id.compareTo(b.id);
+      });
+      rows.add(
+        ReconciliationRow(
+          txnId: id,
+          candidateTxnIds: [for (final item in candidates) item.id],
+        ),
+      );
+    }
+    if (rows.isEmpty) continue;
+    todos.add(
+      ReconciliationTodo(
+        id: 'batch:${batch.batchId}',
+        kind: ReconciliationTodoKind.importBatch,
+        at: batch.recordedAt,
+        title: '${_batchSourceLabel(batch.source)}账单',
+        detail:
+            '${rows.length} 条待对账 · ${_shortDate(batch.rangeStart)} ~ ${_shortDate(batch.rangeEnd)}',
+        rows: rows,
+        batchId: batch.batchId,
+      ),
+    );
+  }
+
+  for (final gap in gaps) {
+    todos.add(
+      ReconciliationTodo(
+        id:
+            'gap:${gap.accountId}:${gap.day.millisecondsSinceEpoch}:${gap.kind.name}',
+        kind: ReconciliationTodoKind.gap,
+        at: gap.day,
+        title: switch (gap.kind) {
+          GapKind.noData => '整天无流水',
+          GapKind.balanceMismatch => '余额对不上',
+        },
+        detail: gap.message,
+        day: gap.day,
+        accountId: gap.accountId.isEmpty ? null : gap.accountId,
+      ),
+    );
+  }
+
+  todos.sort((a, b) {
+    final byAt = b.at.compareTo(a.at);
+    return byAt != 0 ? byAt : a.id.compareTo(b.id);
+  });
+  return todos;
+}
+
+String _batchSourceLabel(CaptureKind source) => switch (source) {
+  CaptureKind.csvWechat => '微信',
+  CaptureKind.csvAlipay => '支付宝',
+  CaptureKind.csvPouch => '小荷包',
+  CaptureKind.csvJd => '京东',
+  CaptureKind.csvMeituan => '美团',
+  CaptureKind.csvDouyin => '抖音',
+  _ => '账单',
+};
+
+String _shortDate(DateTime at) =>
+    '${at.month.toString().padLeft(2, '0')}-${at.day.toString().padLeft(2, '0')}';
 
 /// 退款行通常用原单号加后缀（如支付宝的 `原单号_a_...`）；账户、金额都
 /// 对得上时把它们关联起来，流水页折叠成一行。只在两条都还在账本里时

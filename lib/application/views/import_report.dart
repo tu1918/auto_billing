@@ -31,6 +31,7 @@ final class ImportReport {
     required this.newTxns,
     required this.merged,
     required this.issues,
+    this.pendingCount = 0,
     required this.issueList,
     required this.rejected,
     required this.rejectionReason,
@@ -45,6 +46,9 @@ final class ImportReport {
   final int newTxns;
   final int merged;
   final int issues;
+
+  /// 无法明确合并、也无法明确新增，留给待对账的行数。
+  final int pendingCount;
   final List<ParseIssue> issueList;
   final bool rejected;
   final String? rejectionReason;

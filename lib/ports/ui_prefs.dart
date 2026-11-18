@@ -72,4 +72,9 @@ abstract interface class UiPrefsStore {
   Future<bool> loadPageOcrEnabled();
 
   Future<void> savePageOcrEnabled(bool enabled);
+
+  /// 已经打开过的待办 id；未出现在集合里的待办算未读。
+  Future<Set<String>> loadReadTodoIds();
+
+  Future<void> saveReadTodoIds(Set<String> ids);
 }

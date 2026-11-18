@@ -9,6 +9,7 @@ import '../../domain/parser/registry.dart';
 import '../diagnostics/diagnostic_bundle.dart';
 import '../session/ledger_session.dart';
 import '../views/import_report.dart';
+import 'import_match.dart';
 
 export '../../domain/parser/registry.dart' show BillSource;
 export '../diagnostics/diagnostic_bundle.dart' show DiagnosticBundle;
@@ -27,6 +28,19 @@ typedef _TransferLeg = ({
   Set<TxnSource> sources,
   String title,
 });
+
+/// 导入时按金额 / 方向 / 账户唯一匹配到的已有流水。
+final class _AutoMerge {
+  const _AutoMerge({
+    required this.rowIndex,
+    required this.keep,
+    required this.calibrateTime,
+  });
+
+  final int rowIndex;
+  final Txn keep;
+  final bool calibrateTime;
+}
 
 final class ImportBillUseCase {
   ImportBillUseCase({
@@ -237,13 +251,12 @@ final class ImportBillUseCase {
 
     final freshRows = <ImportReportRow>[];
     final mergedRows = <ImportReportRow>[];
+    final pendingRows = <int>[];
+    final writeDrafts = <TxnDraft>[];
+    final autoMerges = <_AutoMerge>[];
     for (final draft in parsed.drafts) {
       final kept = keptOf(draft);
-      if (kept == null) {
-        freshRows.add(
-          ImportReportRow(draft: draft, txnId: txnIdOf(rawId, draft.rowIndex)),
-        );
-      } else {
+      if (kept != null) {
         mergedRows.add(
           ImportReportRow(
             draft: draft,
@@ -252,13 +265,56 @@ final class ImportBillUseCase {
             keptTitle: kept.title,
           ),
         );
+        continue;
+      }
+      final match = matchImportDraft(
+        draft: draft,
+        txns: _session.view.txns,
+        rawId: rawId,
+        mergeWindow: _session.config.mergeWindow,
+      );
+      switch (match.kind) {
+        case ImportMatchKind.fresh:
+          writeDrafts.add(draft);
+          freshRows.add(
+            ImportReportRow(
+              draft: draft,
+              txnId: txnIdOf(rawId, draft.rowIndex),
+            ),
+          );
+        case ImportMatchKind.pending:
+          writeDrafts.add(draft);
+          pendingRows.add(draft.rowIndex);
+          freshRows.add(
+            ImportReportRow(
+              draft: draft,
+              txnId: txnIdOf(rawId, draft.rowIndex),
+            ),
+          );
+        case ImportMatchKind.autoBound:
+          final keep = match.keep!;
+          writeDrafts.add(draft);
+          autoMerges.add(
+            _AutoMerge(
+              rowIndex: draft.rowIndex,
+              keep: keep,
+              calibrateTime: match.calibrateTime,
+            ),
+          );
+          mergedRows.add(
+            ImportReportRow(
+              draft: draft,
+              txnId: keep.id,
+              keptSources: keep.sources,
+              keptTitle: keep.displayTitle,
+            ),
+          );
       }
     }
-    final fresh = [for (final row in freshRows) row.draft];
     final mergedCount = mergedRows.length;
 
     await _session.run((tx) async {
-      if (fresh.isNotEmpty) {
+      if (writeDrafts.isNotEmpty) {
         tx.append(
           (_, now) => RawCaptured(
             id: rawId,
@@ -288,8 +344,23 @@ final class ImportBillUseCase {
               BillSource.meituanCsv => meituanParserVersion,
               BillSource.douyinPdf => douyinParserVersion,
             },
-            drafts: fresh,
+            drafts: writeDrafts,
             issues: parsed.issues,
+          ),
+        );
+      }
+      for (final merge in autoMerges) {
+        final draft = parsed.drafts.firstWhere(
+          (item) => item.rowIndex == merge.rowIndex,
+        );
+        tx.append(
+          (id, now) => TxnMergeConfirmed(
+            id: id,
+            deviceId: tx.deviceId,
+            recordedAt: now,
+            txnIds: [merge.keep.id, txnIdOf(rawId, merge.rowIndex)],
+            keepTxnId: merge.keep.id,
+            overrideTime: merge.calibrateTime ? draft.occurredAt : null,
           ),
         );
       }
@@ -303,10 +374,12 @@ final class ImportBillUseCase {
           rangeStart: rangeStart,
           rangeEnd: rangeEnd,
           rows: rows,
-          newTxns: fresh.length,
+          newTxns: freshRows.length,
           merged: mergedCount,
           issues: badRows,
           rejectedReason: null,
+          rawId: rawId,
+          pendingRows: pendingRows,
         ),
       );
     });
@@ -314,8 +387,9 @@ final class ImportBillUseCase {
     return ImportReport(
       batchId: batchId,
       rows: rows,
-      newTxns: fresh.length,
+      newTxns: freshRows.length,
       merged: mergedCount,
+      pendingCount: pendingRows.length,
       issues: badRows,
       issueList: parsed.issues,
       rejected: false,

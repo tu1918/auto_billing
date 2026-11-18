@@ -395,6 +395,48 @@ void main() {
     expect(roundTrip.categoryHint, isNull);
   });
 
+  test('P-11 批次记录带上原文 id 与待对账行，且未写时为空', () {
+    final batch = ImportBatchRecorded(
+      id: 'b1',
+      deviceId: 'dev',
+      recordedAt: t,
+      batchId: 'batch:wechatCsv:abc',
+      source: CaptureKind.csvWechat,
+      rangeStart: DateTime(2026, 11, 1),
+      rangeEnd: DateTime(2026, 11, 30),
+      rows: 3,
+      newTxns: 2,
+      merged: 1,
+      issues: 0,
+      rejectedReason: null,
+      rawId: 'raw:abc',
+      pendingRows: const [4],
+    );
+
+    final roundTrip = Op.fromJson(batch.toJson());
+    expect(roundTrip, isA<ImportBatchRecorded>());
+    final parsed = roundTrip as ImportBatchRecorded;
+    expect(parsed.rawId, 'raw:abc');
+    expect(parsed.pendingRows, const [4]);
+
+    final legacy = ImportBatchRecorded(
+      id: 'b2',
+      deviceId: 'dev',
+      recordedAt: t,
+      batchId: 'batch:old',
+      source: CaptureKind.csvWechat,
+      rangeStart: DateTime(2026, 11, 1),
+      rangeEnd: DateTime(2026, 11, 30),
+      rows: 1,
+      newTxns: 1,
+      merged: 0,
+      issues: 0,
+      rejectedReason: null,
+    );
+    expect(legacy.rawId, '');
+    expect(legacy.pendingRows, isEmpty);
+  });
+
   test('P-10 旧 Borrowed / BorrowRepaid JSON 缺垫付字段时用默认值', () {
     final borrowed = Borrowed.fromJson(const {
       'id': 'b1',

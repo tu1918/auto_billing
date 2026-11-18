@@ -193,6 +193,21 @@ final class FileUiPrefsStore implements UiPrefsStore {
     await _write(raw);
   }
 
+  @override
+  Future<Set<String>> loadReadTodoIds() async {
+    final raw = await _read();
+    final saved = raw['readTodoIds'];
+    if (saved is! List) return {};
+    return {for (final id in saved) if (id is String) id};
+  }
+
+  @override
+  Future<void> saveReadTodoIds(Set<String> ids) async {
+    final raw = await _read();
+    raw['readTodoIds'] = ids.toList()..sort();
+    await _write(raw);
+  }
+
   Future<bool> _readBool(String key, bool fallback) async {
     final raw = await _read();
     final value = raw[key];
@@ -338,4 +353,13 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
   @override
   Future<void> savePageOcrEnabled(bool enabled) async =>
       _pageOcrEnabled = enabled;
+
+  Set<String> readTodoIds = {};
+
+  @override
+  Future<Set<String>> loadReadTodoIds() async => {...readTodoIds};
+
+  @override
+  Future<void> saveReadTodoIds(Set<String> ids) async =>
+      readTodoIds = {...ids};
 }

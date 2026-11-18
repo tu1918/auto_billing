@@ -7,6 +7,7 @@ import '../../domain/model/category.dart';
 import '../../domain/model/ledger_view.dart';
 import '../advance_labels.dart';
 import '../ledger_reveal.dart';
+import '../theme/ledger_theme.dart';
 import 'ledger_empty_state.dart';
 import 'txn_day_section.dart';
 import 'txn_month_section.dart';
@@ -34,6 +35,8 @@ final class TxnsView extends StatefulWidget {
     this.onOpenPayables,
     this.reveal,
     this.onRevealDismiss,
+    this.reconciliation,
+    this.onReconciliationExit,
   });
 
   final LedgerView view;
@@ -80,6 +83,12 @@ final class TxnsView extends StatefulWidget {
   /// 高亮结束（超时、手动滚动或筛选）时通知调用方清掉请求。
   final VoidCallback? onRevealDismiss;
 
+  /// 当前正在处理的导入对账待办；非空时进入对账模式。
+  final ReconciliationTodo? reconciliation;
+
+  /// 左上角退出对账。
+  final VoidCallback? onReconciliationExit;
+
   @override
   State<TxnsView> createState() => _TxnsViewState();
 }
@@ -101,6 +110,14 @@ class _TxnsViewState extends State<TxnsView> {
   Set<String> _highlightIds = const {};
   bool _revealScrolling = false;
 
+  ReconciliationTodo? _reconcile;
+  List<ReconciliationRow> _reconcileRows = const [];
+  int _reconcileIndex = 0;
+  String? _reconcileCurrentId;
+  String? _reconcileSignature;
+
+  bool get _reconciling => _reconcile != null;
+
   @override
   void initState() {
     super.initState();
@@ -108,17 +125,43 @@ class _TxnsViewState extends State<TxnsView> {
     if (reveal != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _applyReveal(reveal));
     }
+    final reconciliation = widget.reconciliation;
+    if (reconciliation != null) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _applyReconciliation(reconciliation),
+      );
+    }
   }
 
   @override
   void didUpdateWidget(TxnsView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final reconciliation = widget.reconciliation;
+    final signature = reconciliation == null
+        ? null
+        : '${reconciliation.id}|${reconciliation.rows.map((row) => row.txnId).join(',')}';
+    if (signature != _reconcileSignature) {
+      if (reconciliation == null) {
+        _reconcile = null;
+        _reconcileRows = const [];
+        _reconcileIndex = 0;
+        _reconcileCurrentId = null;
+        _reconcileSignature = null;
+        _highlightIds = const {};
+        _revealDay = null;
+        _revealDayKey = null;
+      } else {
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _applyReconciliation(reconciliation),
+        );
+      }
+    }
     if (identical(widget.reveal, oldWidget.reveal)) return;
     final reveal = widget.reveal;
     if (reveal == null) {
       _revealDay = null;
       _revealDayKey = null;
-      _highlightIds = const {};
+      if (!_reconciling) _highlightIds = const {};
       return;
     }
     WidgetsBinding.instance.addPostFrameCallback((_) => _applyReveal(reveal));
@@ -168,6 +211,116 @@ class _TxnsViewState extends State<TxnsView> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_scrollToReveal());
     });
+  }
+
+  void _applyReconciliation(ReconciliationTodo todo) {
+    if (!mounted) return;
+    final byId = {for (final txn in widget.view.txns) txn.id: txn};
+    final ordered = [
+      for (final row in todo.rows)
+        if (byId.containsKey(row.txnId)) row,
+    ]..sort(
+        (a, b) => byId[b.txnId]!.occurredAt.compareTo(
+          byId[a.txnId]!.occurredAt,
+        ),
+      );
+    if (ordered.isEmpty) {
+      widget.onReconciliationExit?.call();
+      return;
+    }
+    final keepId = _reconcileCurrentId;
+    var index = keepId == null
+        ? 0
+        : ordered.indexWhere((row) => row.txnId == keepId);
+    if (index < 0) index = 0;
+    final current = byId[ordered[index].txnId]!;
+    final day = DateTime(
+      current.occurredAt.year,
+      current.occurredAt.month,
+      current.occurredAt.day,
+    );
+    setState(() {
+      _reconcile = todo;
+      _reconcileRows = ordered;
+      _reconcileIndex = index;
+      _reconcileCurrentId = current.id;
+      _reconcileSignature =
+          '${todo.id}|${todo.rows.map((row) => row.txnId).join(',')}';
+      _preset = TxnRangePreset.all;
+      _custom = null;
+      _platform = null;
+      _categoryId = null;
+      _advanceState = null;
+      _collapsedMonths.remove(DateTime(day.year, day.month));
+      _revealDay = day;
+      _revealDayKey = GlobalKey();
+      _highlightIds = {for (final row in ordered) row.txnId};
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_scrollToReveal());
+    });
+  }
+
+  void _stepReconciliation(int delta) {
+    if (!_reconciling) return;
+    final next = _reconcileIndex + delta;
+    if (next < 0 || next >= _reconcileRows.length) return;
+    final byId = {for (final txn in widget.view.txns) txn.id: txn};
+    final current = byId[_reconcileRows[next].txnId];
+    if (current == null) return;
+    final day = DateTime(
+      current.occurredAt.year,
+      current.occurredAt.month,
+      current.occurredAt.day,
+    );
+    setState(() {
+      _reconcileIndex = next;
+      _reconcileCurrentId = current.id;
+      _revealDay = day;
+      _revealDayKey = GlobalKey();
+      _collapsedMonths.remove(DateTime(day.year, day.month));
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_scrollToReveal());
+    });
+  }
+
+  void _exitReconciliation() {
+    setState(() {
+      _reconcile = null;
+      _reconcileRows = const [];
+      _reconcileIndex = 0;
+      _reconcileCurrentId = null;
+      _reconcileSignature = null;
+      _highlightIds = const {};
+      _revealDay = null;
+      _revealDayKey = null;
+    });
+    widget.onReconciliationExit?.call();
+  }
+
+  void _onReconcileTxnTap(Txn txn) {
+    if (_reconciling) {
+      final rowIndex = _reconcileRows.indexWhere(
+        (row) => row.txnId == txn.id,
+      );
+      if (rowIndex >= 0) {
+        final row = _reconcileRows[rowIndex];
+        if (row.candidateTxnIds.isNotEmpty) {
+          final byId = {for (final item in widget.view.txns) item.id: item};
+          final candidates = [
+            txn,
+            for (final id in row.candidateTxnIds)
+              if (byId[id] != null) byId[id]!,
+          ];
+          if (candidates.length >= 2) {
+            widget.onMergeTap?.call(candidates);
+            return;
+          }
+        }
+      }
+    }
+    widget.onTxnTap?.call(txn);
   }
 
   /// 目标日在当前视口里的内容偏移；日期还没量出尺寸时返回 null。
@@ -239,7 +392,7 @@ class _TxnsViewState extends State<TxnsView> {
   }
 
   void _dismissReveal() {
-    if (_highlightIds.isEmpty) return;
+    if (_highlightIds.isEmpty || _reconciling) return;
     widget.onRevealDismiss?.call();
   }
 
@@ -480,7 +633,8 @@ class _TxnsViewState extends State<TxnsView> {
         transferGroups: transferGroups,
         refundPairs: refundPairs,
         highlightIds: _highlightIds,
-        onTxnTap: widget.onTxnTap,
+        onTxnTap: _reconciling ? _onReconcileTxnTap : widget.onTxnTap,
+        currentTxnId: _reconcileCurrentId,
         onMergeTap: widget.onMergeTap,
         onPathTap: widget.onPathTap,
         onSetFlow: widget.onSetFlow,
@@ -488,7 +642,7 @@ class _TxnsViewState extends State<TxnsView> {
       );
     }
 
-    return NotificationListener<UserScrollNotification>(
+    final scrollView = NotificationListener<UserScrollNotification>(
       onNotification: _onUserScroll,
       child: CustomScrollView(
         controller: _scroll,
@@ -563,8 +717,94 @@ class _TxnsViewState extends State<TxnsView> {
                   ),
             ],
           if (widget.footer != null) SliverToBoxAdapter(child: widget.footer),
-          const SliverToBoxAdapter(child: SizedBox(height: 24)),
+          SliverToBoxAdapter(
+            child: SizedBox(height: _reconciling ? 88 : 24),
+          ),
         ],
+      ),
+    );
+    return Stack(
+      children: [
+        Positioned.fill(child: scrollView),
+        if (_reconciling) ...[
+          Positioned(top: 8, left: 12, child: _reconciliationExit(context)),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: _reconciliationBar(context),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _reconciliationExit(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Material(
+      elevation: 2,
+      color: colors.surfaceContainerHigh,
+      borderRadius: context.ledgerShapes.chipRadius,
+      child: InkWell(
+        borderRadius: context.ledgerShapes.chipRadius,
+        onTap: _exitReconciliation,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 6, 12, 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.close, size: 18, color: colors.onSurfaceVariant),
+              const SizedBox(width: 4),
+              Text('退出对账', style: Theme.of(context).textTheme.labelMedium),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _reconciliationBar(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final hasPrev = _reconcileIndex > 0;
+    final hasNext = _reconcileIndex < _reconcileRows.length - 1;
+    final total = _reconcileRows.length;
+    return SafeArea(
+      top: false,
+      child: Material(
+        elevation: 8,
+        color: colors.surfaceContainerHigh,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+          child: Row(
+            children: [
+              if (hasPrev)
+                TextButton.icon(
+                  key: const ValueKey('reconcile-prev'),
+                  onPressed: () => _stepReconciliation(-1),
+                  icon: const Icon(Icons.chevron_left, size: 18),
+                  label: const Text('上一条'),
+                )
+              else
+                const SizedBox(width: 96),
+              Expanded(
+                child: Text(
+                  '待对账 ${_reconcileIndex + 1} / $total',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.labelMedium,
+                ),
+              ),
+              if (hasNext)
+                FilledButton.icon(
+                  key: const ValueKey('reconcile-next'),
+                  onPressed: () => _stepReconciliation(1),
+                  icon: const Icon(Icons.chevron_right, size: 18),
+                  label: const Text('下一条'),
+                )
+              else
+                const SizedBox(width: 96),
+            ],
+          ),
+        ),
       ),
     );
   }

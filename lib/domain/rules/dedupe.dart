@@ -37,6 +37,7 @@ final class MergeDecision {
     required this.txnIds,
     required this.merged,
     this.keepTxnId,
+    this.overrideTime,
   });
 
   final List<String> txnIds;
@@ -44,6 +45,9 @@ final class MergeDecision {
 
   /// 人工指定保留哪一笔；为空时沿用自动合并的 survivor（最早一条）。
   final String? keepTxnId;
+
+  /// 合并后用这条时间替换保留项的时间；导入匹配校准时间时由匹配层写入。
+  final DateTime? overrideTime;
 }
 
 /// 合并多条流水的状态：退款最优先，其次是关闭；待对方确认只表示钱已扣、
@@ -170,7 +174,11 @@ _applyManualMerges(
   final removed = <String>{};
   final mergedTxns = <Txn>[];
   for (final group in groups) {
-    final merged = _mergeManualGroup(group.members, group.keepTxnId);
+    final merged = _mergeManualGroup(
+      group.members,
+      group.keepTxnId,
+      group.overrideTime,
+    );
     final memberIds = {for (final member in group.members) member.id};
     removed.addAll(memberIds);
 
@@ -218,10 +226,15 @@ _applyManualMerges(
 }
 
 final class _ManualMergeGroup {
-  const _ManualMergeGroup({required this.members, this.keepTxnId});
+  const _ManualMergeGroup({
+    required this.members,
+    this.keepTxnId,
+    this.overrideTime,
+  });
 
   final List<Txn> members;
   final String? keepTxnId;
+  final DateTime? overrideTime;
 }
 
 /// 带明确保留目标的人工合并按并查集归组。一个用户决定可以跨自动匹配键，
@@ -300,22 +313,28 @@ List<_ManualMergeGroup> _manualMergeGroups(
   }
 
   final keepByRoot = <String, String>{};
+  final overrideByRoot = <String, DateTime>{};
   for (final decision in decisions) {
     if (!isManual(decision)) continue;
     final keep = decision.keepTxnId!.trim();
     if (!parent.containsKey(keep)) continue;
-    keepByRoot[find(existingIds(decision).first)] = keep;
+    final root = find(existingIds(decision).first);
+    keepByRoot[root] = keep;
+    final override = decision.overrideTime;
+    if (override != null) overrideByRoot[root] = override;
   }
 
   final groups = <_ManualMergeGroup>[];
   for (final ids in components.values) {
     if (ids.length < 2) continue;
     final members = [for (final id in ids) byId[id]!]..sort(_byTimeThenId);
-    final keep = keepByRoot[find(ids.first)];
+    final root = find(ids.first);
+    final keep = keepByRoot[root];
     groups.add(
       _ManualMergeGroup(
         members: members,
         keepTxnId: keep != null && ids.contains(keep) ? keep : null,
+        overrideTime: overrideByRoot[root],
       ),
     );
   }
@@ -325,7 +344,11 @@ List<_ManualMergeGroup> _manualMergeGroups(
 
 /// 人工合并保留用户选中的那笔的金额、账户、时间与说明，
 /// 只把来源和平台取并集，避免把两条不同金额的流水再算一遍。
-Txn _mergeManualGroup(List<Txn> members, String? keepTxnId) {
+Txn _mergeManualGroup(
+  List<Txn> members,
+  String? keepTxnId, [
+  DateTime? overrideTime,
+]) {
   final survivor = members.firstWhere(
     (member) => member.id == keepTxnId,
     orElse: () => members.first,
@@ -333,7 +356,7 @@ Txn _mergeManualGroup(List<Txn> members, String? keepTxnId) {
   return Txn(
     id: survivor.id,
     accountId: survivor.accountId,
-    occurredAt: survivor.occurredAt,
+    occurredAt: overrideTime ?? survivor.occurredAt,
     amountCents: survivor.amountCents,
     direction: survivor.direction,
     counterparty: survivor.counterparty,
@@ -519,3 +542,59 @@ String? _firstNonNull(Iterable<String?> values) => values.firstWhere(
   (value) => value != null && value.isNotEmpty,
   orElse: () => null,
 );
+
+final class LateMergeOutcome {
+  const LateMergeOutcome({required this.txns, required this.survivorOf});
+
+  final List<Txn> txns;
+  final Map<String, String> survivorOf;
+}
+
+/// 把还没生效的人工合并补在最终流水列表上。
+///
+/// 手动记账、转账腿等流水是在自动合并之后才进账本的，`mergeTxns` 当时看不到
+/// 它们，合并决定会被当成「成员不存在」跳过。导入匹配可能把账单行绑到这类
+/// 流水上，所以等它们都进列表后再补一遍；已经合并掉的组只剩 survivor，
+/// 成员数不足两条，会被自动跳过。
+LateMergeOutcome applyLateConfirmedMerges(
+  List<Txn> txns,
+  List<MergeDecision> decisions, {
+  Set<String> knownIds = const {},
+}) {
+  var list = [...txns]..sort(_byTimeThenId);
+  final survivors = <String, String>{};
+  for (final decision in decisions) {
+    if (!decision.merged) continue;
+    final byId = {for (final txn in list) txn.id: txn};
+    final ids = [
+      for (final id in decision.txnIds)
+        if (byId.containsKey(id)) id,
+    ]..sort();
+    if (ids.length < 2) continue;
+    // 这条决定在第一次合并时已经能看见全部成员，不归这里处理；
+    // 否则会把当时刻意保留的两条（例如同单号金额冲突）再硬并一次。
+    if (decision.txnIds.every(knownIds.contains) &&
+        decision.txnIds.every(ids.contains)) {
+      continue;
+    }
+    final members = [for (final id in ids) byId[id]!]..sort(_byTimeThenId);
+    final keep = decision.keepTxnId != null && ids.contains(decision.keepTxnId)
+        ? decision.keepTxnId
+        : members.first.id;
+    final merged = _mergeManualGroup(
+      members,
+      keep,
+      decision.overrideTime,
+    );
+    final memberIds = ids.toSet();
+    list = [
+      for (final txn in list)
+        if (!memberIds.contains(txn.id)) txn,
+      merged,
+    ]..sort(_byTimeThenId);
+    for (final id in ids) {
+      survivors[id] = merged.id;
+    }
+  }
+  return LateMergeOutcome(txns: list, survivorOf: survivors);
+}

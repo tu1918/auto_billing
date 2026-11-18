@@ -649,6 +649,8 @@ final class ImportBatchRecorded extends Op {
     required this.merged,
     required this.issues,
     required this.rejectedReason,
+    this.rawId = '',
+    this.pendingRows = const [],
   });
 
   final String batchId;
@@ -660,6 +662,12 @@ final class ImportBatchRecorded extends Op {
   final int merged;
   final int issues;
   final String? rejectedReason;
+
+  /// 这次导入写入的原文 id；行流水 id 由它与 rowIndex 组合而成。
+  final String rawId;
+
+  /// 无法明确合并、也无法明确新增的草稿行号，留给待对账处理。
+  final List<int> pendingRows;
 
   @override
   OpKind get kind => OpKind.importBatchRecorded;
@@ -675,6 +683,8 @@ final class ImportBatchRecorded extends Op {
     'merged': merged,
     'issues': issues,
     'rejectedReason': rejectedReason,
+    if (rawId.isNotEmpty) 'rawId': rawId,
+    if (pendingRows.isNotEmpty) 'pendingRows': pendingRows,
   };
 
   factory ImportBatchRecorded.fromJson(Map<String, Object?> json) =>
@@ -691,6 +701,9 @@ final class ImportBatchRecorded extends Op {
         merged: json['merged']! as int,
         issues: json['issues']! as int,
         rejectedReason: json['rejectedReason'] as String?,
+        rawId: json['rawId'] as String? ?? '',
+        pendingRows: (json['pendingRows'] as List<Object?>? ?? const [])
+            .cast<int>(),
       );
 }
 
@@ -864,12 +877,16 @@ final class TxnMergeConfirmed extends Op {
     required super.recordedAt,
     required this.txnIds,
     this.keepTxnId,
+    this.overrideTime,
   });
 
   final List<String> txnIds;
 
   /// 用户明确选择保留哪一笔。旧记录没有这个字段时按最早一条保留。
   final String? keepTxnId;
+
+  /// 合并后用这条时间替换保留项的时间；导入匹配校准时间时写入。
+  final DateTime? overrideTime;
 
   @override
   OpKind get kind => OpKind.txnMergeConfirmed;
@@ -878,6 +895,7 @@ final class TxnMergeConfirmed extends Op {
   Map<String, Object?> fields() => {
     'txnIds': txnIds,
     if (keepTxnId != null) 'keepTxnId': keepTxnId,
+    if (overrideTime != null) 'overrideTime': overrideTime!.toIso8601String(),
   };
 
   factory TxnMergeConfirmed.fromJson(Map<String, Object?> json) =>
@@ -887,6 +905,10 @@ final class TxnMergeConfirmed extends Op {
         recordedAt: _time(json, 'recordedAt'),
         txnIds: _strings(json['txnIds']),
         keepTxnId: json['keepTxnId'] as String?,
+        overrideTime: switch (json['overrideTime']) {
+          final String raw => DateTime.tryParse(raw),
+          _ => null,
+        },
       );
 }
 

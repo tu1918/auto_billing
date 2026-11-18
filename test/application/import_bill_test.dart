@@ -7,7 +7,9 @@ import 'package:flowledger/application/usecases/edit_txn.dart';
 import 'package:flowledger/application/usecases/import_bill.dart';
 import 'package:flowledger/application/views/import_report.dart';
 import 'package:flowledger/core/clock.dart';
+import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
+import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/infra/text/text_decoder.dart';
 
@@ -135,6 +137,97 @@ Future<ImportReport> importCounterpart(
   rangeStart: DateTime(2026, 11, 1),
   rangeEnd: DateTime(2026, 11, 30),
 );
+
+Future<void> addPageTxn(
+  LedgerSession session, {
+  required int amountCents,
+  required DateTime at,
+  String account = '零钱',
+  bool accountInferred = false,
+  String externalId = 'ORDER-1',
+}) async {
+  final draft = TxnDraft(
+    accountHint: account,
+    occurredAt: at,
+    amountCents: amountCents,
+    direction: Direction.outflow,
+    counterparty: '便利店',
+    description: '微信支付页面',
+    externalId: externalId,
+    status: TxnStatus.ok,
+    flowHint: FlowHint.none,
+    rowIndex: 0,
+    layer: PaymentLayer.payment,
+    timeExplicit: true,
+    accountInferred: accountInferred,
+    channel: 'wechat',
+  );
+  await session.run((tx) async {
+    tx.append(
+      (id, now) => RawCaptured(
+        id: 'raw:page:${draft.externalId}',
+        deviceId: tx.deviceId,
+        recordedAt: now,
+        source: CaptureKind.wechatPage,
+        payload: '',
+        occurredAt: at,
+        meta: const {},
+      ),
+    );
+    tx.append(
+      (id, now) => Parsed(
+        id: id,
+        deviceId: tx.deviceId,
+        recordedAt: now,
+        rawId: 'raw:page:${draft.externalId}',
+        parserVersion: 1,
+        drafts: [draft],
+        issues: const [],
+      ),
+    );
+  });
+}
+
+Future<void> addManualTxn(
+  LedgerSession session, {
+  required int amountCents,
+  required DateTime at,
+}) async {
+  await session.run((tx) async {
+    tx.append(
+      (id, now) => TxnAdded(
+        id: id,
+        deviceId: tx.deviceId,
+        recordedAt: now,
+        accountHint: '零钱',
+        occurredAt: at,
+        amountCents: amountCents,
+        direction: Direction.outflow,
+        flow: FlowKind.expense,
+        counterparty: '',
+        description: '手记',
+      ),
+    );
+  });
+}
+
+String singleRowCsv({
+  required String time,
+  required String amount,
+  required String pay,
+  required String orderId,
+}) => wechatCsv([
+  wechatRow(
+    time: time,
+    type: '商户消费',
+    party: '某某便利店',
+    goods: '矿泉水',
+    direction: '支出',
+    amount: amount,
+    pay: pay,
+    orderId: orderId,
+  ),
+]);
 
 LedgerSession newSession() => LedgerSession(
       store: MemoryStore(),
@@ -308,5 +401,219 @@ void main() {
     );
     expect(report.issues, 1);
     expect(report.issueList.single.field, '金额(元)');
+  });
+
+  test('I-09 页面同额同向落在紧窗内，导入时自动绑定', () async {
+    final session = newSession();
+    await addPageTxn(
+      session,
+      amountCents: 3000,
+      at: DateTime(2026, 11, 5, 12, 0, 5),
+    );
+
+    final report = await useCaseFor(session)(
+      bytes: utf8.encode(
+        singleRowCsv(
+          time: '2026-11-05 12:00:00',
+          amount: '¥30.00',
+          pay: '零钱',
+          orderId: 'TXN-1',
+        ),
+      ),
+      source: BillSource.wechatCsv,
+      rangeStart: DateTime(2026, 11, 1),
+      rangeEnd: DateTime(2026, 11, 30),
+    );
+
+    expect(report.merged, 1);
+    expect(report.newTxns, 0);
+    expect(report.pendingCount, 0);
+    expect(session.view.txns, hasLength(1));
+    expect(
+      session.view.txns.single.sources,
+      {TxnSource.page, TxnSource.csv},
+    );
+    expect(session.evidence.batches.single.pendingRows, isEmpty);
+  });
+
+  test('I-10 页面时间偏晚但账户可信且唯一，绑定后用账单时间校准', () async {
+    final session = newSession();
+    await addPageTxn(
+      session,
+      amountCents: 3000,
+      at: DateTime(2026, 11, 5, 12, 5),
+    );
+
+    await useCaseFor(session)(
+      bytes: utf8.encode(
+        singleRowCsv(
+          time: '2026-11-05 12:00:00',
+          amount: '¥30.00',
+          pay: '零钱',
+          orderId: 'TXN-1',
+        ),
+      ),
+      source: BillSource.wechatCsv,
+      rangeStart: DateTime(2026, 11, 1),
+      rangeEnd: DateTime(2026, 11, 30),
+    );
+
+    expect(session.view.txns, hasLength(1));
+    expect(session.view.txns.single.occurredAt, DateTime(2026, 11, 5, 12, 0));
+  });
+
+  test('I-11 页面有多条同额候选时进待对账', () async {
+    final session = newSession();
+    await addPageTxn(
+      session,
+      amountCents: 3000,
+      at: DateTime(2026, 11, 5, 12, 0, 5),
+    );
+    await addPageTxn(
+      session,
+      amountCents: 3000,
+      at: DateTime(2026, 11, 5, 12, 5),
+      externalId: 'ORDER-2',
+    );
+
+    final report = await useCaseFor(session)(
+      bytes: utf8.encode(
+        singleRowCsv(
+          time: '2026-11-05 12:00:00',
+          amount: '¥30.00',
+          pay: '零钱',
+          orderId: 'TXN-1',
+        ),
+      ),
+      source: BillSource.wechatCsv,
+      rangeStart: DateTime(2026, 11, 1),
+      rangeEnd: DateTime(2026, 11, 30),
+    );
+
+    expect(report.merged, 0);
+    expect(report.newTxns, 1);
+    expect(report.pendingCount, 1);
+    expect(session.view.txns, hasLength(3));
+    expect(session.evidence.batches.single.pendingRows, hasLength(1));
+  });
+
+  test('I-12 两边显式账户不同时进待对账', () async {
+    final session = newSession();
+    await addPageTxn(
+      session,
+      amountCents: 3000,
+      at: DateTime(2026, 11, 5, 12, 0, 5),
+      account: '招商银行储蓄卡(1234)',
+    );
+
+    final report = await useCaseFor(session)(
+      bytes: utf8.encode(
+        singleRowCsv(
+          time: '2026-11-05 12:00:00',
+          amount: '¥30.00',
+          pay: '零钱',
+          orderId: 'TXN-1',
+        ),
+      ),
+      source: BillSource.wechatCsv,
+      rangeStart: DateTime(2026, 11, 1),
+      rangeEnd: DateTime(2026, 11, 30),
+    );
+
+    expect(report.merged, 0);
+    expect(report.pendingCount, 1);
+    expect(session.view.txns, hasLength(2));
+  });
+
+  test('I-13 同额候选只来自账单时进待对账，不自动吞掉', () async {
+    final session = newSession();
+    await useCaseFor(session)(
+      bytes: utf8.encode(
+        singleRowCsv(
+          time: '2026-11-05 12:00:00',
+          amount: '¥30.00',
+          pay: '零钱',
+          orderId: 'A',
+        ),
+      ),
+      source: BillSource.wechatCsv,
+      rangeStart: DateTime(2026, 11, 1),
+      rangeEnd: DateTime(2026, 11, 30),
+    );
+
+    final report = await useCaseFor(session)(
+      bytes: utf8.encode(
+        singleRowCsv(
+          time: '2026-11-05 12:00:00',
+          amount: '¥30.00',
+          pay: '零钱',
+          orderId: 'B',
+        ),
+      ),
+      source: BillSource.wechatCsv,
+      rangeStart: DateTime(2026, 11, 1),
+      rangeEnd: DateTime(2026, 11, 30),
+    );
+
+    expect(report.merged, 0);
+    expect(report.newTxns, 1);
+    expect(report.pendingCount, 1);
+    expect(session.view.txns, hasLength(2));
+  });
+
+  test('I-14 手记时间偏晚一天内且唯一，自动绑定', () async {
+    final session = newSession();
+    await addManualTxn(
+      session,
+      amountCents: 3000,
+      at: DateTime(2026, 11, 6, 8, 0),
+    );
+
+    final report = await useCaseFor(session)(
+      bytes: utf8.encode(
+        singleRowCsv(
+          time: '2026-11-05 12:00:00',
+          amount: '¥30.00',
+          pay: '零钱',
+          orderId: 'TXN-1',
+        ),
+      ),
+      source: BillSource.wechatCsv,
+      rangeStart: DateTime(2026, 11, 1),
+      rangeEnd: DateTime(2026, 11, 30),
+    );
+
+    expect(report.merged, 1);
+    expect(report.newTxns, 0);
+    expect(report.pendingCount, 0);
+    expect(session.view.txns, hasLength(1));
+  });
+
+  test('I-15 页面时间偏晚且账户是推断时进待对账', () async {
+    final session = newSession();
+    await addPageTxn(
+      session,
+      amountCents: 3000,
+      at: DateTime(2026, 11, 5, 12, 5),
+      accountInferred: true,
+    );
+
+    final report = await useCaseFor(session)(
+      bytes: utf8.encode(
+        singleRowCsv(
+          time: '2026-11-05 12:00:00',
+          amount: '¥30.00',
+          pay: '零钱',
+          orderId: 'TXN-1',
+        ),
+      ),
+      source: BillSource.wechatCsv,
+      rangeStart: DateTime(2026, 11, 1),
+      rangeEnd: DateTime(2026, 11, 30),
+    );
+
+    expect(report.merged, 0);
+    expect(report.pendingCount, 1);
+    expect(session.view.txns, hasLength(2));
   });
 }

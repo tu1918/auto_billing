@@ -33,6 +33,7 @@ final class UiPrefsUseCase {
   String? _privacyDeclinedVersion;
   bool _pageReadEnabled = false;
   bool _pageOcrEnabled = false;
+  Set<String> _readTodoIds = {};
 
   Set<TxnNotifyType> get notifications => {..._notifications};
 
@@ -65,6 +66,8 @@ final class UiPrefsUseCase {
   /// 空树页截图 OCR；依赖页面文字读取。
   bool get pageOcrEnabled => pageReadEnabled && _pageOcrEnabled;
 
+  bool isTodoUnread(String id) => !_readTodoIds.contains(id);
+
   bool isNotificationEnabled(TxnNotifyType type) =>
       _notifications.contains(type);
 
@@ -81,6 +84,7 @@ final class UiPrefsUseCase {
     _privacyDeclinedVersion = await store.loadPrivacyDeclinedVersion();
     _pageReadEnabled = await store.loadPageReadEnabled();
     _pageOcrEnabled = await store.loadPageOcrEnabled();
+    _readTodoIds = await store.loadReadTodoIds();
     await _syncPrivacyMarker();
   }
 
@@ -167,6 +171,12 @@ final class UiPrefsUseCase {
       pageOcr: enabled ? _pageOcrEnabled : false,
     );
     await _syncPrivacyMarker();
+  }
+
+  Future<void> markTodoRead(String id) async {
+    final trimmed = id.trim();
+    if (trimmed.isEmpty || !_readTodoIds.add(trimmed)) return;
+    await store.saveReadTodoIds(_readTodoIds);
   }
 
   Future<void> setPageOcrEnabled(bool enabled) async {

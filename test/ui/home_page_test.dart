@@ -1327,4 +1327,117 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('txn-reveal-txn:r1:1')), findsNothing);
   });
+
+  testWidgets('待办入口显示未读并进入对账模式', (tester) async {
+    final session = await sessionWith(reconcileOps());
+    await pumpHome(tester, session);
+
+    expect(find.byKey(const ValueKey('reconcile-todo-entry')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('reconcile-todo-entry')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('待办'), findsOneWidget);
+    expect(find.text('微信账单'), findsOneWidget);
+
+    await tester.tap(find.text('微信账单'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('退出对账'), findsOneWidget);
+    expect(find.text('待对账 1 / 1'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('txn-reveal-txn:raw:bill:1')),
+      findsOneWidget,
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey('txn-reveal-txn:raw:bill:1')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('疑似同一笔'), findsOneWidget);
+  });
+}
+
+List<Op> reconcileOps() {
+  const pageRaw = 'raw:page';
+  const billRaw = 'raw:bill';
+  TxnDraft makeDraft({
+    required int row,
+    required DateTime at,
+    required String externalId,
+  }) => TxnDraft(
+    accountHint: '零钱',
+    occurredAt: at,
+    amountCents: 1200,
+    direction: Direction.outflow,
+    counterparty: '便利店',
+    description: '矿泉水',
+    externalId: externalId,
+    status: TxnStatus.ok,
+    flowHint: FlowHint.none,
+    rowIndex: row,
+    timeExplicit: true,
+    channel: 'wechat',
+  );
+  return [
+    RawCaptured(
+      id: pageRaw,
+      deviceId: 'dev',
+      recordedAt: t0,
+      source: CaptureKind.wechatPage,
+      payload: '',
+      occurredAt: t0,
+      meta: const {},
+    ),
+    Parsed(
+      id: 'page-parsed',
+      deviceId: 'dev',
+      recordedAt: t0,
+      rawId: pageRaw,
+      parserVersion: 1,
+      drafts: [
+        makeDraft(
+          row: 0,
+          at: t0.add(const Duration(minutes: 2)),
+          externalId: 'ORDER-1',
+        ),
+      ],
+      issues: const [],
+    ),
+    RawCaptured(
+      id: billRaw,
+      deviceId: 'dev',
+      recordedAt: t0,
+      source: CaptureKind.csvWechat,
+      payload: '',
+      occurredAt: t0,
+      meta: const {},
+    ),
+    Parsed(
+      id: 'bill-parsed',
+      deviceId: 'dev',
+      recordedAt: t0,
+      rawId: billRaw,
+      parserVersion: 1,
+      drafts: [
+        makeDraft(row: 1, at: t0, externalId: 'TXN-1'),
+      ],
+      issues: const [],
+    ),
+    ImportBatchRecorded(
+      id: 'batch-op',
+      deviceId: 'dev',
+      recordedAt: t0,
+      batchId: 'batch:wechat:digest',
+      source: CaptureKind.csvWechat,
+      rangeStart: DateTime(2026, 11, 5),
+      rangeEnd: DateTime(2026, 11, 5),
+      rows: 1,
+      newTxns: 1,
+      merged: 0,
+      issues: 0,
+      rejectedReason: null,
+      rawId: billRaw,
+      pendingRows: const [1],
+    ),
+  ];
 }
