@@ -7,6 +7,7 @@ import '../../ports/theme_extensions.dart';
 import '../theme/ledger_theme.dart';
 import '../widgets/ledger_backdrop.dart';
 import '../widgets/ledger_glass_card.dart';
+import 'theme_editor_page.dart';
 
 /// 主题包管理：默认外观、内置与导入主题、预览、导入、分享与删除。
 /// 应用成功的主题由外部持久化，页面只维护当前显示状态。
@@ -69,6 +70,26 @@ class _ThemePackPageState extends State<ThemePackPage> {
       if (applied) _currentId = id;
     });
     if (!applied) _message('应用主题失败');
+  }
+
+  Future<void> _openEditor() async {
+    if (_busy) return;
+    final applied = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => ThemeEditorPage(
+          service: widget.service,
+          currentId: _currentId,
+          onSelected: (id) async {
+            final ok = await widget.onSelected(id);
+            if (ok) _currentId = id;
+            return ok;
+          },
+        ),
+      ),
+    );
+    if (!mounted) return;
+    setState(() {});
+    if (applied == true) _message('已应用自定义主题');
   }
 
   Future<void> _import() async {
@@ -192,6 +213,20 @@ class _ThemePackPageState extends State<ThemePackPage> {
                     onDelete: _busy ? null : () => _delete(entry),
                   ),
               ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          LedgerGlassCard(
+            child: ListTile(
+              key: const ValueKey('theme-pack-custom'),
+              leading: Icon(Icons.tune, color: theme.colorScheme.primary),
+              title: Text('自定义主题', style: theme.settingsCardTitle),
+              subtitle: Text(
+                '逐项调整配色、背景、圆角、间距、字体与效果',
+                style: theme.settingsCaption,
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: _busy ? null : _openEditor,
             ),
           ),
           const SizedBox(height: 16),

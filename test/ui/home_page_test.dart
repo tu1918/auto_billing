@@ -14,8 +14,11 @@ import 'package:flowledger/application/usecases/link_paths.dart';
 import 'package:flowledger/application/usecases/merge_accounts.dart';
 import 'package:flowledger/application/usecases/merge_txns.dart';
 import 'package:flowledger/application/usecases/edit_txn.dart';
+import 'package:flowledger/application/usecases/ui_prefs.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/domain/model/draft.dart';
+import 'package:flowledger/domain/model/fab_settings.dart';
+import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/domain/parser/csv_result.dart';
@@ -302,6 +305,7 @@ Future<void> pumpHome(
   CaptureRunner? capture,
   LedgerReveal? reveal,
   ThemeData? theme,
+  UiPrefsUseCase? uiPrefs,
 }) async {
   // 默认的 800×600 太矮，手机上会看不到首页第一天的流水。
   usePhoneHeight(tester);
@@ -324,6 +328,7 @@ Future<void> pumpHome(
         onImport: onImport,
         capture: capture,
         reveal: reveal,
+        uiPrefs: uiPrefs,
       ),
     ),
   );
@@ -401,6 +406,54 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('报表'), findsWidgets);
+  });
+
+  testWidgets('隐藏浮动加号后紧凑骨架不再显示记一笔按钮', (tester) async {
+    const theme = '''
+{
+  "schema": 1,
+  "id": "compact-hidden-fab",
+  "name": "紧凑",
+  "version": 1,
+  "light": {"seed": "#123E35"},
+  "components": {"shell": "compact"}
+}
+''';
+    final store = MemoryUiPrefsStore()
+      ..fabSettings = const FabSettings(visibility: FabVisibility.hidden);
+    final prefs = UiPrefsUseCase(store: store);
+    await prefs.load();
+    final session = await sessionWith(sampleOps());
+    await pumpHome(
+      tester,
+      session,
+      theme: buildLedgerTheme(Brightness.light, parseThemeTokens(theme)),
+      uiPrefs: prefs,
+    );
+
+    expect(find.byKey(const ValueKey('shell-add')), findsNothing);
+    expect(find.byTooltip('记一笔'), findsNothing);
+  });
+
+  testWidgets('自定义加号可以换图标并在非紧凑骨架显示', (tester) async {
+    final store = MemoryUiPrefsStore()
+      ..fabSettings = const FabSettings(
+        visibility: FabVisibility.always,
+        x: 0.5,
+        y: 0.4,
+        icon: 'payments_rounded',
+        size: 64,
+        shape: FabShape.rounded,
+      );
+    final prefs = UiPrefsUseCase(store: store);
+    await prefs.load();
+    final session = await sessionWith(sampleOps());
+    await pumpHome(tester, session, uiPrefs: prefs);
+
+    expect(find.byKey(const ValueKey('shell-add')), findsOneWidget);
+    expect(find.byIcon(Icons.payments_rounded), findsOneWidget);
+    final fab = tester.getCenter(find.byKey(const ValueKey('shell-add')));
+    expect(fab.dx, greaterThan(300));
   });
 
   testWidgets('ios shell 使用底部 Cupertino 页签与 AppBar 记一笔', (tester) async {

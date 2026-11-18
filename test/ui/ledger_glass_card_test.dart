@@ -16,6 +16,17 @@ const _glassTheme = '''
 }
 ''';
 
+const _narrowCardTheme = '''
+{
+  "schema": 1,
+  "id": "narrow-card",
+  "name": "窄卡片",
+  "version": 1,
+  "light": {"seed": "#123E35"},
+  "spacing": {"cardMaxWidth": 320}
+}
+''';
+
 Widget _page(ThemeData theme) => MaterialApp(
   theme: theme,
   home: const Scaffold(
@@ -33,14 +44,19 @@ void main() {
     expect(find.byType(BackdropFilter), findsNothing);
   });
 
-  testWidgets('主题开启效果后切换为毛玻璃卡片', (tester) async {
+  testWidgets('cardMaxWidth 直接限制卡片宽度并居中', (tester) async {
     await tester.pumpWidget(
       _page(
-        buildLedgerTheme(
-          Brightness.light,
-          parseThemeTokens(_glassTheme),
-        ),
+        buildLedgerTheme(Brightness.light, parseThemeTokens(_narrowCardTheme)),
       ),
+    );
+    final card = tester.getSize(find.byType(Card));
+    expect(card.width, lessThanOrEqualTo(320));
+  });
+
+  testWidgets('主题开启效果后切换为毛玻璃卡片', (tester) async {
+    await tester.pumpWidget(
+      _page(buildLedgerTheme(Brightness.light, parseThemeTokens(_glassTheme))),
     );
     expect(find.byType(Card), findsNothing);
     expect(find.byType(BackdropFilter), findsOneWidget);

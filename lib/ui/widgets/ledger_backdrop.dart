@@ -13,7 +13,7 @@ final class LedgerBackdrop extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final motif = context.ledgerMotif;
-    if (!motif.isDeepWhale) return child;
+    if (!motif.isDeepWhale && !motif.hasCustomBackground) return child;
     final theme = Theme.of(context);
     return Stack(
       children: [
@@ -21,11 +21,22 @@ final class LedgerBackdrop extends StatelessWidget {
           child: RepaintBoundary(
             child: CustomPaint(
               key: const ValueKey('ledger-backdrop'),
-              painter: _DeepWhalePainter(
-                colors: theme.colorScheme,
-                dark: theme.brightness == Brightness.dark,
-                opacity: motif.opacity,
-              ),
+              painter: motif.isDeepWhale
+                  ? _DeepWhalePainter(
+                      colors: theme.colorScheme,
+                      dark: theme.brightness == Brightness.dark,
+                      opacity: motif.opacity,
+                      baseColor: motif.baseColor,
+                      accentColor: motif.accentColor,
+                    )
+                  : _CustomBackdropPainter(
+                      base: motif.baseColor ?? theme.colorScheme.surface,
+                      accent:
+                          motif.accentColor ??
+                          motif.baseColor ??
+                          theme.colorScheme.surfaceContainer,
+                      opacity: motif.opacity,
+                    ),
             ),
           ),
         ),
@@ -33,6 +44,60 @@ final class LedgerBackdrop extends StatelessWidget {
       ],
     );
   }
+}
+
+/// 用户自定义的纯色 / 渐变背景；motif 为 none 时使用。
+final class _CustomBackdropPainter extends CustomPainter {
+  const _CustomBackdropPainter({
+    required this.base,
+    required this.accent,
+    required this.opacity,
+  });
+
+  final Color base;
+  final Color accent;
+  final double opacity;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final rect = Offset.zero & size;
+    final top = Color.lerp(base, accent, 0.08)!;
+    final bottom = Color.lerp(base, accent, 0.55)!;
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [top, base, bottom],
+          stops: const [0, 0.55, 1],
+        ).createShader(rect),
+    );
+    canvas.drawCircle(
+      Offset(size.width * 0.82, size.height * 0.12),
+      size.shortestSide * 0.6,
+      Paint()
+        ..shader =
+            RadialGradient(
+              colors: [
+                accent.withValues(alpha: 0.22 * opacity),
+                accent.withValues(alpha: 0),
+              ],
+            ).createShader(
+              Rect.fromCircle(
+                center: Offset(size.width * 0.82, size.height * 0.12),
+                radius: size.shortestSide * 0.6,
+              ),
+            ),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _CustomBackdropPainter oldDelegate) =>
+      oldDelegate.base != base ||
+      oldDelegate.accent != accent ||
+      oldDelegate.opacity != opacity;
 }
 
 /// 底部托盘的蕾丝滚边；只在深海鲸鱼娘主题下出现。
@@ -61,17 +126,25 @@ final class _DeepWhalePainter extends CustomPainter {
     required this.colors,
     required this.dark,
     required this.opacity,
+    this.baseColor,
+    this.accentColor,
   });
 
   final ColorScheme colors;
   final bool dark;
   final double opacity;
+  final Color? baseColor;
+  final Color? accentColor;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
-    final surface = colors.surface;
-    final tint = Color.lerp(surface, colors.primaryContainer, dark ? 0.8 : 0.55)!;
+    final surface = baseColor ?? colors.surface;
+    final tint = Color.lerp(
+      surface,
+      accentColor ?? colors.primaryContainer,
+      dark ? 0.8 : 0.55,
+    )!;
     final deep = Color.lerp(tint, colors.primary, dark ? 0.2 : 0.07)!;
     canvas.drawRect(
       Offset.zero & size,
@@ -164,15 +237,19 @@ final class _DeepWhalePainter extends CustomPainter {
     const petals = 18;
     for (var i = 0; i < petals; i++) {
       final angle = i * 2 * math.pi / petals;
-      final petal = center + Offset(
-        math.cos(angle) * radius * 0.9,
-        math.sin(angle) * radius * 0.9,
-      );
+      final petal =
+          center +
+          Offset(
+            math.cos(angle) * radius * 0.9,
+            math.sin(angle) * radius * 0.9,
+          );
       canvas.drawCircle(petal, radius * 0.072, paint);
-      final dot = center + Offset(
-        math.cos(angle) * radius * 0.66,
-        math.sin(angle) * radius * 0.66,
-      );
+      final dot =
+          center +
+          Offset(
+            math.cos(angle) * radius * 0.66,
+            math.sin(angle) * radius * 0.66,
+          );
       canvas.drawCircle(
         dot,
         radius * 0.012,
@@ -288,7 +365,9 @@ final class _DeepWhalePainter extends CustomPainter {
   bool shouldRepaint(covariant _DeepWhalePainter oldDelegate) =>
       oldDelegate.colors != colors ||
       oldDelegate.dark != dark ||
-      oldDelegate.opacity != opacity;
+      oldDelegate.opacity != opacity ||
+      oldDelegate.baseColor != baseColor ||
+      oldDelegate.accentColor != accentColor;
 }
 
 final class _LaceEdgePainter extends CustomPainter {

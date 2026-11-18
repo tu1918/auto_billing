@@ -179,7 +179,9 @@ ThemeData buildLedgerTheme([
       spacing,
     ],
     colorScheme: colors,
-    scaffoldBackgroundColor: colors.surface,
+    scaffoldBackgroundColor: tokens?.background?.color == null
+        ? colors.surface
+        : Color(tokens!.background!.color!),
     visualDensity: VisualDensity(
       horizontal: ((spacing.scale - 1) * 4).clamp(-2.0, 2.0),
       vertical: ((spacing.scale - 1) * 4).clamp(-2.0, 2.0),
@@ -681,24 +683,44 @@ final class LedgerEffects extends ThemeExtension<LedgerEffects> {
 /// 背景装饰的运行时视图。motif 已编译进应用，主题只负责选择与透明度。
 @immutable
 final class LedgerMotif extends ThemeExtension<LedgerMotif> {
-  const LedgerMotif({this.motif = ThemeMotif.none, this.opacity = 1});
+  const LedgerMotif({
+    this.motif = ThemeMotif.none,
+    this.opacity = 1,
+    this.baseColor,
+    this.accentColor,
+  });
 
   const LedgerMotif.fallback() : this();
 
   factory LedgerMotif.from(ThemeBackground? background) => LedgerMotif(
     motif: background?.motif ?? ThemeMotif.none,
     opacity: background?.opacity ?? 1,
+    baseColor: background?.color == null ? null : Color(background!.color!),
+    accentColor: background?.accent == null ? null : Color(background!.accent!),
   );
 
   final ThemeMotif motif;
   final double opacity;
+  final Color? baseColor;
+  final Color? accentColor;
 
   bool get isDeepWhale => motif == ThemeMotif.deepWhale && opacity > 0;
 
+  bool get hasCustomBackground => baseColor != null || accentColor != null;
+
   @override
-  LedgerMotif copyWith({ThemeMotif? motif, double? opacity}) => LedgerMotif(
+  LedgerMotif copyWith({
+    ThemeMotif? motif,
+    double? opacity,
+    Color? baseColor,
+    Color? accentColor,
+    bool clearBaseColor = false,
+    bool clearAccentColor = false,
+  }) => LedgerMotif(
     motif: motif ?? this.motif,
     opacity: opacity ?? this.opacity,
+    baseColor: clearBaseColor ? null : baseColor ?? this.baseColor,
+    accentColor: clearAccentColor ? null : accentColor ?? this.accentColor,
   );
 
   @override
@@ -733,6 +755,7 @@ final class LedgerSpacing extends ThemeExtension<LedgerSpacing> {
     required this.cardPadding,
     required this.itemGap,
     required this.scale,
+    required this.cardMaxWidth,
   });
 
   const LedgerSpacing.fallback()
@@ -740,7 +763,8 @@ final class LedgerSpacing extends ThemeExtension<LedgerSpacing> {
       sectionGap = 24,
       cardPadding = 16,
       itemGap = 12,
-      scale = 1;
+      scale = 1,
+      cardMaxWidth = 0;
 
   factory LedgerSpacing.from(ThemeSpacing spacing) => LedgerSpacing(
     pagePadding: spacing.pagePadding * spacing.scale,
@@ -748,6 +772,7 @@ final class LedgerSpacing extends ThemeExtension<LedgerSpacing> {
     cardPadding: spacing.cardPadding * spacing.scale,
     itemGap: spacing.itemGap * spacing.scale,
     scale: spacing.scale,
+    cardMaxWidth: spacing.cardMaxWidth,
   );
 
   final double pagePadding;
@@ -755,6 +780,7 @@ final class LedgerSpacing extends ThemeExtension<LedgerSpacing> {
   final double cardPadding;
   final double itemGap;
   final double scale;
+  final double cardMaxWidth;
 
   @override
   LedgerSpacing copyWith({
@@ -763,12 +789,14 @@ final class LedgerSpacing extends ThemeExtension<LedgerSpacing> {
     double? cardPadding,
     double? itemGap,
     double? scale,
+    double? cardMaxWidth,
   }) => LedgerSpacing(
     pagePadding: pagePadding ?? this.pagePadding,
     sectionGap: sectionGap ?? this.sectionGap,
     cardPadding: cardPadding ?? this.cardPadding,
     itemGap: itemGap ?? this.itemGap,
     scale: scale ?? this.scale,
+    cardMaxWidth: cardMaxWidth ?? this.cardMaxWidth,
   );
 
   @override

@@ -1,3 +1,4 @@
+import '../../domain/model/fab_settings.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/privacy.dart';
 import '../../ports/privacy_marker.dart';
@@ -35,6 +36,7 @@ final class UiPrefsUseCase {
   bool _pageReadEnabled = false;
   bool _pageOcrEnabled = false;
   Set<String> _readTodoIds = {};
+  FabSettings _fabSettings = const FabSettings();
 
   Set<TxnNotifyType> get notifications => {..._notifications};
 
@@ -70,6 +72,8 @@ final class UiPrefsUseCase {
   /// 空树页截图 OCR；依赖页面文字读取。
   bool get pageOcrEnabled => pageReadEnabled && _pageOcrEnabled;
 
+  FabSettings get fabSettings => _fabSettings;
+
   bool isTodoUnread(String id) => !_readTodoIds.contains(id);
 
   bool isNotificationEnabled(TxnNotifyType type) =>
@@ -81,8 +85,8 @@ final class UiPrefsUseCase {
     _themeId = await store.loadThemeId();
     _statsBasis = await store.loadStatsBasis();
     _iosOnboardingCompletedAt = await store.loadIosOnboardingCompletedAt();
-    _androidPermissionSetupCompletedAt =
-        await store.loadAndroidPermissionSetupCompletedAt();
+    _androidPermissionSetupCompletedAt = await store
+        .loadAndroidPermissionSetupCompletedAt();
     _autoRecognizePasswords = await store.loadAutoRecognizePasswords();
     _billArchiveRecoveryVersion = await store.loadBillArchiveRecoveryVersion();
     _privacyConsent = await store.loadPrivacyConsent();
@@ -90,6 +94,7 @@ final class UiPrefsUseCase {
     _pageReadEnabled = await store.loadPageReadEnabled();
     _pageOcrEnabled = await store.loadPageOcrEnabled();
     _readTodoIds = await store.loadReadTodoIds();
+    _fabSettings = await store.loadFabSettings();
     await _syncPrivacyMarker();
   }
 
@@ -122,6 +127,11 @@ final class UiPrefsUseCase {
   Future<void> setStatsBasis(StatsBasis basis) async {
     await store.saveStatsBasis(basis);
     _statsBasis = basis;
+  }
+
+  Future<void> setFabSettings(FabSettings settings) async {
+    await store.saveFabSettings(settings);
+    _fabSettings = settings;
   }
 
   Future<void> setNotificationEnabled(
@@ -191,10 +201,7 @@ final class UiPrefsUseCase {
 
   Future<void> setPageOcrEnabled(bool enabled) async {
     if (enabled && !pageReadEnabled) return;
-    await _persistPageSwitches(
-      pageRead: _pageReadEnabled,
-      pageOcr: enabled,
-    );
+    await _persistPageSwitches(pageRead: _pageReadEnabled, pageOcr: enabled);
     await _syncPrivacyMarker();
   }
 

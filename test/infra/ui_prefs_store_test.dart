@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:flowledger/domain/model/fab_settings.dart';
 import 'package:flowledger/domain/model/privacy.dart';
 import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 import 'package:flowledger/ports/ui_prefs.dart';
@@ -76,10 +77,7 @@ void main() {
     await store.saveAndroidPermissionSetupCompletedAt(completedAt);
 
     final reopened = FileUiPrefsStore(directory: directory);
-    expect(
-      await reopened.loadAndroidPermissionSetupCompletedAt(),
-      completedAt,
-    );
+    expect(await reopened.loadAndroidPermissionSetupCompletedAt(), completedAt);
 
     await reopened.saveTheme(ThemePreference.light);
     expect(
@@ -120,10 +118,41 @@ void main() {
     await reopened.savePrivacyDeclinedVersion(privacyPolicyVersion);
     final closed = FileUiPrefsStore(directory: directory);
     expect(await closed.loadPrivacyConsent(), isNull);
+    expect(await closed.loadPrivacyDeclinedVersion(), privacyPolicyVersion);
+  });
+
+  test('记一笔加号的显示、位置、图标与颜色落盘后读回', () async {
+    final directory = await Directory.systemTemp.createTemp('ui_prefs_fab');
+    addTearDown(() => directory.delete(recursive: true));
+
+    final store = FileUiPrefsStore(directory: directory);
     expect(
-      await closed.loadPrivacyDeclinedVersion(),
-      privacyPolicyVersion,
+      (await store.loadFabSettings()).visibility,
+      FabVisibility.followShell,
     );
+
+    const settings = FabSettings(
+      visibility: FabVisibility.always,
+      x: 0.35,
+      y: 0.72,
+      icon: 'payments_rounded',
+      size: 72,
+      shape: FabShape.rounded,
+      background: 0xFF112233,
+      foreground: 0xFFFFFFFF,
+    );
+    await store.saveFabSettings(settings);
+
+    final reopened = FileUiPrefsStore(directory: directory);
+    final loaded = await reopened.loadFabSettings();
+    expect(loaded.visibility, FabVisibility.always);
+    expect(loaded.x, closeTo(0.35, 0.0001));
+    expect(loaded.y, closeTo(0.72, 0.0001));
+    expect(loaded.icon, 'payments_rounded');
+    expect(loaded.size, 72);
+    expect(loaded.shape, FabShape.rounded);
+    expect(loaded.background, 0xFF112233);
+    expect(loaded.foreground, 0xFFFFFFFF);
   });
 
   test('主题 id 落盘、清空后回到默认', () async {

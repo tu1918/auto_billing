@@ -126,7 +126,10 @@ final class MemoryBillPasswordStore implements BillPasswordStore {
   Future<void> save(BillPasswordBook next) async => book = next;
 }
 
-Future<BootData> testBootData({bool permissionSetupComplete = true, bool consented = true}) async {
+Future<BootData> testBootData({
+  bool permissionSetupComplete = true,
+  bool consented = true,
+}) async {
   final session = LedgerSession(
     store: MemoryStore(),
     clock: FixedClock(),
@@ -149,7 +152,9 @@ Future<BootData> testBootData({bool permissionSetupComplete = true, bool consent
     ),
   ]);
   // 这是首页导航测试，不进入首次启动的隐私与权限引导。
-  final uiPrefs = UiPrefsUseCase(store: MemoryUiPrefsStore(consented: consented));
+  final uiPrefs = UiPrefsUseCase(
+    store: MemoryUiPrefsStore(consented: consented),
+  );
   await uiPrefs.load();
   if (permissionSetupComplete) await uiPrefs.completeAndroidPermissionSetup();
   return BootData(
@@ -248,23 +253,29 @@ void main() {
     expect(find.text('设置'), findsWidgets);
     expect(find.text('外观'), findsOneWidget);
     expect(find.text('跟随系统'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('自动记账采集'),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
     expect(find.text('自动记账采集'), findsOneWidget);
-    await tester.drag(
-      find.byKey(const ValueKey('settings-list')),
-      const Offset(0, -320),
+    await tester.scrollUntilVisible(
+      find.text('保持自动记账运行'),
+      200,
+      scrollable: find.byType(Scrollable).last,
     );
-    await tester.pumpAndSettle();
     expect(find.text('保持自动记账运行'), findsOneWidget);
-    await tester.drag(
-      find.byKey(const ValueKey('settings-list')),
-      const Offset(0, 320),
-    );
-    await tester.pumpAndSettle();
     expect(
       tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
       ThemeMode.system,
     );
 
+    await tester.scrollUntilVisible(
+      find.text('账单导入'),
+      -200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(find.text('账单导入'), findsOneWidget);
     await tester.tap(find.text('账单导入'));
     await tester.pumpAndSettle();
     expect(find.text('导入账单'), findsOneWidget);
@@ -273,6 +284,13 @@ void main() {
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
 
+    await tester.scrollUntilVisible(
+      find.text('跟随系统'),
+      -200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.ensureVisible(find.text('暗夜模式'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('暗夜模式'));
     await tester.pumpAndSettle();
     expect(

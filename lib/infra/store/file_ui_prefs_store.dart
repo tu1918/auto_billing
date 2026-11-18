@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import '../../domain/model/fab_settings.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/privacy.dart';
 import '../../ports/ui_prefs.dart';
@@ -195,7 +196,8 @@ final class FileUiPrefsStore implements UiPrefsStore {
   }
 
   @override
-  Future<bool> loadPageReadEnabled() async => _readBool('pageReadEnabled', false);
+  Future<bool> loadPageReadEnabled() async =>
+      _readBool('pageReadEnabled', false);
 
   @override
   Future<void> savePageReadEnabled(bool enabled) async {
@@ -219,13 +221,57 @@ final class FileUiPrefsStore implements UiPrefsStore {
     final raw = await _read();
     final saved = raw['readTodoIds'];
     if (saved is! List) return {};
-    return {for (final id in saved) if (id is String) id};
+    return {
+      for (final id in saved)
+        if (id is String) id,
+    };
   }
 
   @override
   Future<void> saveReadTodoIds(Set<String> ids) async {
     final raw = await _read();
     raw['readTodoIds'] = ids.toList()..sort();
+    await _write(raw);
+  }
+
+  @override
+  Future<FabSettings> loadFabSettings() async {
+    final raw = await _read();
+    final value = raw['fabSettings'];
+    if (value is! Map) return const FabSettings();
+    final visibility = FabVisibility.values.asNameMap()[value['visibility']];
+    final shape = FabShape.values.asNameMap()[value['shape']];
+    final icon = value['icon'];
+    final size = value['size'];
+    final x = value['x'];
+    final y = value['y'];
+    final background = value['background'];
+    final foreground = value['foreground'];
+    return FabSettings(
+      visibility: visibility ?? FabVisibility.followShell,
+      x: x is num ? x.toDouble() : 1,
+      y: y is num ? y.toDouble() : 1,
+      icon: icon is String && icon.trim().isNotEmpty ? icon : 'add_rounded',
+      size: size is num ? size.toDouble() : 56,
+      shape: shape ?? FabShape.circle,
+      background: background is int ? background : null,
+      foreground: foreground is int ? foreground : null,
+    );
+  }
+
+  @override
+  Future<void> saveFabSettings(FabSettings settings) async {
+    final raw = await _read();
+    raw['fabSettings'] = {
+      'visibility': settings.visibility.name,
+      'x': settings.x,
+      'y': settings.y,
+      'icon': settings.icon,
+      'size': settings.size,
+      'shape': settings.shape.name,
+      if (settings.background != null) 'background': settings.background,
+      if (settings.foreground != null) 'foreground': settings.foreground,
+    };
     await _write(raw);
   }
 
@@ -392,6 +438,14 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
   Future<Set<String>> loadReadTodoIds() async => {...readTodoIds};
 
   @override
-  Future<void> saveReadTodoIds(Set<String> ids) async =>
-      readTodoIds = {...ids};
+  Future<void> saveReadTodoIds(Set<String> ids) async => readTodoIds = {...ids};
+
+  FabSettings fabSettings = const FabSettings();
+
+  @override
+  Future<FabSettings> loadFabSettings() async => fabSettings;
+
+  @override
+  Future<void> saveFabSettings(FabSettings settings) async =>
+      fabSettings = settings;
 }

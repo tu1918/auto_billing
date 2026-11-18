@@ -49,16 +49,73 @@ final class ThemeTokens {
   final ThemeBackground? background;
   final ThemeBrandColors? brand;
   final double textScale;
+
+  ThemeTokens copyWith({
+    String? id,
+    String? name,
+    int? version,
+    String? author,
+    String? license,
+    ThemePalette? light,
+    ThemePalette? dark,
+    ThemeShape? shape,
+    ThemeSpacing? spacing,
+    ThemeTypography? typography,
+    ThemeComponents? components,
+    ThemeEffects? effects,
+    ThemeBackground? background,
+    ThemeBrandColors? brand,
+    double? textScale,
+  }) => ThemeTokens(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    version: version ?? this.version,
+    author: author ?? this.author,
+    license: license ?? this.license,
+    light: light ?? this.light,
+    dark: dark ?? this.dark,
+    shape: shape ?? this.shape,
+    spacing: spacing ?? this.spacing,
+    typography: typography ?? this.typography,
+    components: components ?? this.components,
+    effects: effects ?? this.effects,
+    background: background ?? this.background,
+    brand: brand ?? this.brand,
+    textScale: textScale ?? this.textScale,
+  );
 }
 
 /// 背景装饰。motif 必须编译进应用，主题只能选择，不能携带图片或代码。
 enum ThemeMotif { none, deepWhale }
 
+/// 背景层。`color` / `accent` 是用户自定义的底色与渐变收尾色，缺省时
+/// 仍由调色板的 surface 决定；motif 叠在自定义底色之上。
 final class ThemeBackground {
-  const ThemeBackground({this.motif = ThemeMotif.none, this.opacity = 1.0});
+  const ThemeBackground({
+    this.motif = ThemeMotif.none,
+    this.opacity = 1.0,
+    this.color,
+    this.accent,
+  });
 
   final ThemeMotif motif;
   final double opacity;
+  final int? color;
+  final int? accent;
+
+  ThemeBackground copyWith({
+    ThemeMotif? motif,
+    double? opacity,
+    int? color,
+    int? accent,
+    bool clearColor = false,
+    bool clearAccent = false,
+  }) => ThemeBackground(
+    motif: motif ?? this.motif,
+    opacity: opacity ?? this.opacity,
+    color: clearColor ? null : color ?? this.color,
+    accent: clearAccent ? null : accent ?? this.accent,
+  );
 }
 
 final class ThemePalette {
@@ -133,6 +190,123 @@ final class ThemePalette {
   final int? inversePrimary;
   final int? shadow;
   final int? scrim;
+
+  ThemePalette copyWith({
+    int? seed,
+    int? primary,
+    int? onPrimary,
+    int? primaryContainer,
+    int? onPrimaryContainer,
+    int? secondary,
+    int? onSecondary,
+    int? secondaryContainer,
+    int? onSecondaryContainer,
+    int? tertiary,
+    int? onTertiary,
+    int? tertiaryContainer,
+    int? onTertiaryContainer,
+    int? error,
+    int? onError,
+    int? errorContainer,
+    int? onErrorContainer,
+    int? surface,
+    int? onSurface,
+    int? onSurfaceVariant,
+    int? surfaceDim,
+    int? surfaceBright,
+    int? surfaceContainerLowest,
+    int? surfaceContainerLow,
+    int? surfaceContainer,
+    int? surfaceContainerHigh,
+    int? surfaceContainerHighest,
+    int? outline,
+    int? outlineVariant,
+    int? inverseSurface,
+    int? onInverseSurface,
+    int? inversePrimary,
+    int? shadow,
+    int? scrim,
+    Set<String> clear = const {},
+  }) => ThemePalette(
+    seed: seed ?? this.seed,
+    primary: clear.contains('primary') ? null : primary ?? this.primary,
+    onPrimary: clear.contains('onPrimary') ? null : onPrimary ?? this.onPrimary,
+    primaryContainer: clear.contains('primaryContainer')
+        ? null
+        : primaryContainer ?? this.primaryContainer,
+    onPrimaryContainer: clear.contains('onPrimaryContainer')
+        ? null
+        : onPrimaryContainer ?? this.onPrimaryContainer,
+    secondary: clear.contains('secondary') ? null : secondary ?? this.secondary,
+    onSecondary: clear.contains('onSecondary')
+        ? null
+        : onSecondary ?? this.onSecondary,
+    secondaryContainer: clear.contains('secondaryContainer')
+        ? null
+        : secondaryContainer ?? this.secondaryContainer,
+    onSecondaryContainer: clear.contains('onSecondaryContainer')
+        ? null
+        : onSecondaryContainer ?? this.onSecondaryContainer,
+    tertiary: clear.contains('tertiary') ? null : tertiary ?? this.tertiary,
+    onTertiary: clear.contains('onTertiary')
+        ? null
+        : onTertiary ?? this.onTertiary,
+    tertiaryContainer: clear.contains('tertiaryContainer')
+        ? null
+        : tertiaryContainer ?? this.tertiaryContainer,
+    onTertiaryContainer: clear.contains('onTertiaryContainer')
+        ? null
+        : onTertiaryContainer ?? this.onTertiaryContainer,
+    error: clear.contains('error') ? null : error ?? this.error,
+    onError: clear.contains('onError') ? null : onError ?? this.onError,
+    errorContainer: clear.contains('errorContainer')
+        ? null
+        : errorContainer ?? this.errorContainer,
+    onErrorContainer: clear.contains('onErrorContainer')
+        ? null
+        : onErrorContainer ?? this.onErrorContainer,
+    surface: clear.contains('surface') ? null : surface ?? this.surface,
+    onSurface: clear.contains('onSurface') ? null : onSurface ?? this.onSurface,
+    onSurfaceVariant: clear.contains('onSurfaceVariant')
+        ? null
+        : onSurfaceVariant ?? this.onSurfaceVariant,
+    surfaceDim: clear.contains('surfaceDim')
+        ? null
+        : surfaceDim ?? this.surfaceDim,
+    surfaceBright: clear.contains('surfaceBright')
+        ? null
+        : surfaceBright ?? this.surfaceBright,
+    surfaceContainerLowest: clear.contains('surfaceContainerLowest')
+        ? null
+        : surfaceContainerLowest ?? this.surfaceContainerLowest,
+    surfaceContainerLow: clear.contains('surfaceContainerLow')
+        ? null
+        : surfaceContainerLow ?? this.surfaceContainerLow,
+    surfaceContainer: clear.contains('surfaceContainer')
+        ? null
+        : surfaceContainer ?? this.surfaceContainer,
+    surfaceContainerHigh: clear.contains('surfaceContainerHigh')
+        ? null
+        : surfaceContainerHigh ?? this.surfaceContainerHigh,
+    surfaceContainerHighest: clear.contains('surfaceContainerHighest')
+        ? null
+        : surfaceContainerHighest ?? this.surfaceContainerHighest,
+    outline: clear.contains('outline') ? null : outline ?? this.outline,
+    outlineVariant: clear.contains('outlineVariant')
+        ? null
+        : outlineVariant ?? this.outlineVariant,
+    inverseSurface: clear.contains('inverseSurface')
+        ? null
+        : inverseSurface ?? this.inverseSurface,
+    onInverseSurface: clear.contains('onInverseSurface')
+        ? null
+        : onInverseSurface ?? this.onInverseSurface,
+    inversePrimary: clear.contains('inversePrimary')
+        ? null
+        : inversePrimary ?? this.inversePrimary,
+    shadow: clear.contains('shadow') ? null : shadow ?? this.shadow,
+    scrim: clear.contains('scrim') ? null : scrim ?? this.scrim,
+  );
 }
 
 final class ThemeShape {
@@ -165,6 +339,36 @@ final class ThemeShape {
   final double panelRadius;
   final double smallRadius;
   final double scale;
+
+  ThemeShape copyWith({
+    double? buttonRadius,
+    double? cardRadius,
+    double? dialogRadius,
+    double? sheetRadius,
+    double? inputRadius,
+    double? tileRadius,
+    double? chipRadius,
+    double? navigationRadius,
+    double? snackbarRadius,
+    double? fabRadius,
+    double? panelRadius,
+    double? smallRadius,
+    double? scale,
+  }) => ThemeShape(
+    buttonRadius: buttonRadius ?? this.buttonRadius,
+    cardRadius: cardRadius ?? this.cardRadius,
+    dialogRadius: dialogRadius ?? this.dialogRadius,
+    sheetRadius: sheetRadius ?? this.sheetRadius,
+    inputRadius: inputRadius ?? this.inputRadius,
+    tileRadius: tileRadius ?? this.tileRadius,
+    chipRadius: chipRadius ?? this.chipRadius,
+    navigationRadius: navigationRadius ?? this.navigationRadius,
+    snackbarRadius: snackbarRadius ?? this.snackbarRadius,
+    fabRadius: fabRadius ?? this.fabRadius,
+    panelRadius: panelRadius ?? this.panelRadius,
+    smallRadius: smallRadius ?? this.smallRadius,
+    scale: scale ?? this.scale,
+  );
 }
 
 /// 页面与组件间距。`scale` 会乘到四个具体间距上，并驱动 Material 的
@@ -176,6 +380,7 @@ final class ThemeSpacing {
     this.cardPadding = 16,
     this.itemGap = 12,
     this.scale = 1.0,
+    this.cardMaxWidth = 0,
   });
 
   final double pagePadding;
@@ -183,6 +388,25 @@ final class ThemeSpacing {
   final double cardPadding;
   final double itemGap;
   final double scale;
+
+  /// 卡片最大宽度；0 表示铺满可用宽度。
+  final double cardMaxWidth;
+
+  ThemeSpacing copyWith({
+    double? pagePadding,
+    double? sectionGap,
+    double? cardPadding,
+    double? itemGap,
+    double? scale,
+    double? cardMaxWidth,
+  }) => ThemeSpacing(
+    pagePadding: pagePadding ?? this.pagePadding,
+    sectionGap: sectionGap ?? this.sectionGap,
+    cardPadding: cardPadding ?? this.cardPadding,
+    itemGap: itemGap ?? this.itemGap,
+    scale: scale ?? this.scale,
+    cardMaxWidth: cardMaxWidth ?? this.cardMaxWidth,
+  );
 }
 
 /// 字体家族、回退链、分类字重与按角色字号。字号单位是逻辑像素，
@@ -234,6 +458,40 @@ final class ThemeTypography {
 
   /// 标签与按钮文字（labelLarge）。
   final double? labelSize;
+
+  ThemeTypography copyWith({
+    String? fontFamily,
+    bool clearFontFamily = false,
+    List<String>? fontFamilyFallback,
+    String? fontFile,
+    bool clearFontFile = false,
+    int? displayWeight,
+    int? headlineWeight,
+    int? titleWeight,
+    int? bodyWeight,
+    int? labelWeight,
+    double? displaySize,
+    double? titleSize,
+    double? subtitleSize,
+    double? bodySize,
+    double? captionSize,
+    double? labelSize,
+  }) => ThemeTypography(
+    fontFamily: clearFontFamily ? null : fontFamily ?? this.fontFamily,
+    fontFamilyFallback: fontFamilyFallback ?? this.fontFamilyFallback,
+    fontFile: clearFontFile ? null : fontFile ?? this.fontFile,
+    displayWeight: displayWeight ?? this.displayWeight,
+    headlineWeight: headlineWeight ?? this.headlineWeight,
+    titleWeight: titleWeight ?? this.titleWeight,
+    bodyWeight: bodyWeight ?? this.bodyWeight,
+    labelWeight: labelWeight ?? this.labelWeight,
+    displaySize: displaySize ?? this.displaySize,
+    titleSize: titleSize ?? this.titleSize,
+    subtitleSize: subtitleSize ?? this.subtitleSize,
+    bodySize: bodySize ?? this.bodySize,
+    captionSize: captionSize ?? this.captionSize,
+    labelSize: labelSize ?? this.labelSize,
+  );
 }
 
 /// 组件形态覆盖。只覆盖不改变结构的取值；平台控件本身仍由 Material 渲染。
@@ -259,6 +517,24 @@ final class ThemeComponents {
 
   /// 编译进应用的页面骨架。主题只能选择，不能新增。
   final ThemeShell shell;
+
+  ThemeComponents copyWith({
+    bool? appBarCenterTitle,
+    double? buttonMinHeight,
+    double? buttonPaddingX,
+    double? buttonPaddingY,
+    ThemePageTransitions? pageTransitions,
+    ThemeControlStyle? controlStyle,
+    ThemeShell? shell,
+  }) => ThemeComponents(
+    appBarCenterTitle: appBarCenterTitle ?? this.appBarCenterTitle,
+    buttonMinHeight: buttonMinHeight ?? this.buttonMinHeight,
+    buttonPaddingX: buttonPaddingX ?? this.buttonPaddingX,
+    buttonPaddingY: buttonPaddingY ?? this.buttonPaddingY,
+    pageTransitions: pageTransitions ?? this.pageTransitions,
+    controlStyle: controlStyle ?? this.controlStyle,
+    shell: shell ?? this.shell,
+  );
 }
 
 enum ThemePageTransitions { material, cupertino }
@@ -282,6 +558,21 @@ final class ThemeBrandColors {
   final int? jd;
   final int? meituan;
   final int? douyin;
+
+  ThemeBrandColors copyWith({
+    int? wechat,
+    int? alipay,
+    int? jd,
+    int? meituan,
+    int? douyin,
+    Set<String> clear = const {},
+  }) => ThemeBrandColors(
+    wechat: clear.contains('wechat') ? null : wechat ?? this.wechat,
+    alipay: clear.contains('alipay') ? null : alipay ?? this.alipay,
+    jd: clear.contains('jd') ? null : jd ?? this.jd,
+    meituan: clear.contains('meituan') ? null : meituan ?? this.meituan,
+    douyin: clear.contains('douyin') ? null : douyin ?? this.douyin,
+  );
 }
 
 /// 表面效果：透明度、毛玻璃模糊与阴影。
@@ -307,6 +598,30 @@ final class ThemeEffects {
 
   /// 底部导航栏单独生效；null 时继承全局 blurSigma。
   final double? navigationBlurSigma;
+
+  ThemeEffects copyWith({
+    double? surfaceOpacity,
+    double? blurSigma,
+    double? shadowOpacity,
+    double? shadowBlur,
+    double? shadowOffsetY,
+    double? navigationSurfaceOpacity,
+    double? navigationBlurSigma,
+    bool clearNavigationSurfaceOpacity = false,
+    bool clearNavigationBlurSigma = false,
+  }) => ThemeEffects(
+    surfaceOpacity: surfaceOpacity ?? this.surfaceOpacity,
+    blurSigma: blurSigma ?? this.blurSigma,
+    shadowOpacity: shadowOpacity ?? this.shadowOpacity,
+    shadowBlur: shadowBlur ?? this.shadowBlur,
+    shadowOffsetY: shadowOffsetY ?? this.shadowOffsetY,
+    navigationSurfaceOpacity: clearNavigationSurfaceOpacity
+        ? null
+        : navigationSurfaceOpacity ?? this.navigationSurfaceOpacity,
+    navigationBlurSigma: clearNavigationBlurSigma
+        ? null
+        : navigationBlurSigma ?? this.navigationBlurSigma,
+  );
 }
 
 const _tokenFields = {
@@ -384,6 +699,7 @@ const _spacingFields = {
   'cardPadding',
   'itemGap',
   'scale',
+  'cardMaxWidth',
 };
 const _typographyFields = {
   'fontFamily',
@@ -420,7 +736,7 @@ const _effectsFields = {
   'navigationBlurSigma',
 };
 const _brandFields = {'wechat', 'alipay', 'jd', 'meituan', 'douyin'};
-const _backgroundFields = {'motif', 'opacity'};
+const _backgroundFields = {'motif', 'opacity', 'color', 'accent'};
 const _motifNames = {
   'none': ThemeMotif.none,
   'deep-whale': ThemeMotif.deepWhale,
@@ -504,6 +820,7 @@ Map<String, Object?> themeTokensToJson(ThemeTokens tokens) => {
     'cardPadding': tokens.spacing?.cardPadding ?? 16,
     'itemGap': tokens.spacing?.itemGap ?? 12,
     'scale': tokens.spacing?.scale ?? 1.0,
+    'cardMaxWidth': tokens.spacing?.cardMaxWidth ?? 0,
   },
   'shape': {
     'buttonRadius': tokens.shape.buttonRadius,
@@ -525,7 +842,11 @@ Map<String, Object?> themeTokensToJson(ThemeTokens tokens) => {
   if (tokens.components != null)
     'components': _componentsToJson(tokens.components!),
   if (tokens.effects != null) 'effects': _effectsToJson(tokens.effects!),
-  if (tokens.background != null && tokens.background!.motif != ThemeMotif.none)
+  if (tokens.background != null &&
+      (tokens.background!.motif != ThemeMotif.none ||
+          tokens.background!.color != null ||
+          tokens.background!.accent != null ||
+          tokens.background!.opacity != 1.0))
     'background': _backgroundToJson(tokens.background!),
   if (tokens.brand != null) 'brand': _brandToJson(tokens.brand!),
   'textScale': tokens.textScale,
@@ -576,6 +897,8 @@ Map<String, Object?> _effectsToJson(ThemeEffects effects) => {
 Map<String, Object?> _backgroundToJson(ThemeBackground background) => {
   'motif': background.motif == ThemeMotif.deepWhale ? 'deep-whale' : 'none',
   if (background.opacity != 1.0) 'opacity': background.opacity,
+  if (background.color != null) 'color': _colorToJson(background.color!),
+  if (background.accent != null) 'accent': _colorToJson(background.accent!),
 };
 
 Map<String, Object?> _brandToJson(ThemeBrandColors brand) => {
@@ -784,6 +1107,7 @@ ThemeSpacing? _parseSpacing(Object? value) {
     cardPadding: number('cardPadding', 16, 8, 32),
     itemGap: number('itemGap', 12, 4, 28),
     scale: number('scale', 1.0, 0.8, 1.25),
+    cardMaxWidth: number('cardMaxWidth', 0, 0, 600),
   );
 }
 
@@ -912,9 +1236,7 @@ ThemeComponents? _parseComponents(Object? value) {
   final shells = ThemeShell.values.asNameMap();
   if (shellValue != null &&
       (shellValue is! String || shells[shellValue] == null)) {
-    throw const ThemeTokensError(
-      'components.shell 只能是 ledger、compact 或 ios',
-    );
+    throw const ThemeTokensError('components.shell 只能是 ledger、compact 或 ios');
   }
   final shell = shellValue == null
       ? ThemeShell.ledger
@@ -985,9 +1307,7 @@ ThemeBackground? _parseBackground(Object? value) {
   final motifValue = map['motif'];
   if (motifValue != null) {
     if (motifValue is! String || _motifNames[motifValue] == null) {
-      throw const ThemeTokensError(
-        'background.motif 只能是 none 或 deep-whale',
-      );
+      throw const ThemeTokensError('background.motif 只能是 none 或 deep-whale');
     }
   }
   final opacityValue = map['opacity'];
@@ -1004,6 +1324,8 @@ ThemeBackground? _parseBackground(Object? value) {
   return ThemeBackground(
     motif: motifValue == null ? ThemeMotif.none : _motifNames[motifValue]!,
     opacity: opacity,
+    color: _optionalColor(map, 'color', 'background'),
+    accent: _optionalColor(map, 'accent', 'background'),
   );
 }
 

@@ -22,34 +22,43 @@ final class LedgerGlassCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final effects = context.ledgerEffects;
+    final spacing = context.ledgerSpacing;
+    final Widget card;
     if (!effects.hasBlur && !effects.hasShadow && effects.surfaceOpacity >= 1) {
-      return Card(
+      card = Card(
         color: color,
         margin: margin,
         clipBehavior: clipBehavior,
         child: child,
       );
-    }
-
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final shapes = context.ledgerShapes;
-    final resolved =
-        color ??
-        (theme.brightness == Brightness.dark
-            ? colors.surfaceContainerLow
-            : colors.surfaceContainerLowest);
-    return Padding(
-      padding: margin ?? theme.cardTheme.margin ?? EdgeInsets.zero,
-      child: LedgerGlassSurface(
-        color: resolved,
-        radius: shapes.card,
-        child: Material(
-          type: MaterialType.transparency,
-          clipBehavior: clipBehavior ?? Clip.antiAlias,
-          borderRadius: shapes.cardRadius,
-          child: child,
+    } else {
+      final theme = Theme.of(context);
+      final colors = theme.colorScheme;
+      final shapes = context.ledgerShapes;
+      final resolved =
+          color ??
+          (theme.brightness == Brightness.dark
+              ? colors.surfaceContainerLow
+              : colors.surfaceContainerLowest);
+      card = Padding(
+        padding: margin ?? theme.cardTheme.margin ?? EdgeInsets.zero,
+        child: LedgerGlassSurface(
+          color: resolved,
+          radius: shapes.card,
+          child: Material(
+            type: MaterialType.transparency,
+            clipBehavior: clipBehavior ?? Clip.antiAlias,
+            borderRadius: shapes.cardRadius,
+            child: child,
+          ),
         ),
+      );
+    }
+    if (spacing.cardMaxWidth <= 0) return card;
+    return Center(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: spacing.cardMaxWidth),
+        child: card,
       ),
     );
   }

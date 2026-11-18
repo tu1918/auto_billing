@@ -1,3 +1,4 @@
+import '../domain/model/fab_settings.dart';
 import '../domain/model/ledger_view.dart';
 import '../domain/model/privacy.dart';
 
@@ -82,4 +83,9 @@ abstract interface class UiPrefsStore {
   Future<Set<String>> loadReadTodoIds();
 
   Future<void> saveReadTodoIds(Set<String> ids);
+
+  /// 右下角记一笔浮动按钮；未配置过时跟随页面骨架。
+  Future<FabSettings> loadFabSettings();
+
+  Future<void> saveFabSettings(FabSettings settings);
 }

@@ -387,6 +387,40 @@ void main() {
     );
   });
 
+  test('自定义背景底色与卡片最大宽度可以解析并往返', () {
+    const custom = '''
+{
+  "schema": 1,
+  "id": "custom-bg",
+  "name": "自定义背景",
+  "version": 1,
+  "light": {"seed": "#123E35"},
+  "spacing": {"pagePadding": 20, "cardMaxWidth": 360},
+  "background": {"motif": "deep-whale", "opacity": 0.8, "color": "#112233", "accent": "#445566"}
+}
+''';
+    final tokens = parseThemeTokens(custom);
+    expect(tokens.spacing!.cardMaxWidth, 360);
+    expect(tokens.background!.color, 0xFF112233);
+    expect(tokens.background!.accent, 0xFF445566);
+
+    final again = parseThemeTokens(jsonEncode(themeTokensToJson(tokens)));
+    expect(again.spacing!.cardMaxWidth, 360);
+    expect(again.background!.color, 0xFF112233);
+    expect(again.background!.accent, 0xFF445566);
+
+    expect(
+      () => parseThemeTokens(
+        custom.replaceFirst('"cardMaxWidth": 360', '"cardMaxWidth": 800'),
+      ),
+      throwsA(isA<ThemeTokensError>()),
+    );
+    expect(
+      () => parseThemeTokens(custom.replaceFirst('#112233', '#123')),
+      throwsA(isA<ThemeTokensError>()),
+    );
+  });
+
   test('背景 motif 可以解析、往返，未知 motif 与越界透明度整份拒绝', () {
     const themed = '''
 {

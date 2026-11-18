@@ -21,11 +21,14 @@ import '../widgets/capture_status_card.dart';
 import '../widgets/new_txn_notification_card.dart';
 import '../widgets/page_extension_card.dart';
 import '../widgets/theme_pack_card.dart';
-import 'ios_onboarding_page.dart';
+import '../../domain/model/fab_settings.dart';
 import 'categories_page.dart';
+import 'fab_settings_page.dart';
+import 'ios_onboarding_page.dart';
 import 'privacy_consent_page.dart';
 import 'privacy_policy_page.dart';
 import '../widgets/ledger_controls.dart';
+import '../widgets/ledger_fab.dart';
 import '../widgets/ledger_glass_card.dart';
 
 /// 设置：按「自动记账 / 高级 / 本地数据」分组。
@@ -157,6 +160,10 @@ final class SettingsPage extends StatelessWidget {
               resolveFont: resolveThemeFont,
               onChanged: onChanged,
             ),
+          ],
+          if (uiPrefs != null) ...[
+            const SizedBox(height: 12),
+            _FabSettingsCard(prefs: uiPrefs!, onChanged: onChanged),
           ],
           if (onImport != null) ...[
             const _SectionHeader('账单'),
@@ -303,6 +310,56 @@ final class SettingsPage extends StatelessWidget {
           const SizedBox(height: 24),
           Text('账本、采集原文与日志只存在本机。', style: theme.settingsCaption),
         ],
+      ),
+    );
+  }
+}
+
+class _FabSettingsCard extends StatelessWidget {
+  const _FabSettingsCard({required this.prefs, this.onChanged});
+
+  final UiPrefsUseCase prefs;
+  final VoidCallback? onChanged;
+
+  Future<void> _open(BuildContext context) async {
+    await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => FabSettingsPage(prefs: prefs, onSaved: onChanged),
+      ),
+    );
+    onChanged?.call();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final fab = prefs.fabSettings;
+    final status = switch (fab.visibility) {
+      FabVisibility.followShell => '跟随页面骨架',
+      FabVisibility.always => '始终显示',
+      FabVisibility.hidden => '隐藏',
+    };
+    return LedgerGlassCard(
+      child: ListTile(
+        key: const ValueKey('fab-settings-entry'),
+        leading: Icon(
+          Icons.add_circle_outline,
+          color: theme.colorScheme.primary,
+        ),
+        title: Text('记一笔加号', style: theme.settingsCardTitle),
+        subtitle: Text(
+          '$status · 图标 ${fabIconLabelOf(fab.icon)} · '
+          '${fab.size.toStringAsFixed(0)}px',
+          style: theme.settingsCaption,
+        ),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('自定义', style: theme.settingsCaption),
+            const Icon(Icons.chevron_right),
+          ],
+        ),
+        onTap: () => _open(context),
       ),
     );
   }

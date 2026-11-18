@@ -22,6 +22,7 @@ import '../../application/usecases/theme_extensions.dart';
 import '../../application/usecases/ui_prefs.dart';
 import '../../application/usecases/wechat_transfers.dart';
 import '../../core/money.dart';
+import '../../domain/model/fab_settings.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/theme/theme_tokens.dart';
 import '../../domain/model/wechat_transfer.dart';
@@ -35,6 +36,7 @@ import '../widgets/accounts_view.dart';
 import '../widgets/add_open_item_dialog.dart';
 import '../widgets/add_txn_dialog.dart';
 import '../widgets/ledger_backdrop.dart';
+import '../widgets/ledger_fab.dart';
 import '../widgets/ledger_glass_surface.dart';
 import '../widgets/ledger_money_text.dart';
 import '../widgets/manual_merge_sheet.dart';
@@ -962,125 +964,153 @@ class _HomePageState extends State<HomePage>
         break;
       }
     }
+    final fab = widget.uiPrefs?.fabSettings ?? const FabSettings();
+    final showFab = switch (fab.visibility) {
+      FabVisibility.always => true,
+      FabVisibility.hidden => false,
+      FabVisibility.followShell =>
+        context.ledgerComponents.shell == ThemeShell.compact,
+    };
     return Scaffold(
       appBar: _buildAppBar(context, todos, unreadTodos),
-      body: LedgerBackdrop(
-        child: TabBarView(
-          controller: _tabs,
-          children: [
-            TxnsView(
-              view: view,
-              now: widget.session.now,
-              basis: widget.statsBasis,
-              reveal: _reveal,
-              onRevealDismiss: _clearReveal,
-              reconciliation: reconciliation,
-              onReconciliationExit: () => setState(() => _reconcileId = null),
-              onReconcileDrop: _reconcileDrop,
-              onReconcileDelete: _reconcileDelete,
-              onTxnTap: _openTxnDetail,
-              onSetFlow: _setFlow,
-              onMergeTap: _resolveMerge,
-              onMergeWith: _mergeWith,
-              onPathTap: _resolvePath,
-              onAddTxn: _addTxn,
-              onImport: widget.onImport,
-              onOpenReceivables: _openItems,
-              onOpenPayables: () => _openItems(initialTab: 1),
-              header: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  context.ledgerSpacing.pagePadding,
-                  8,
-                  context.ledgerSpacing.pagePadding,
-                  8,
-                ),
-                child: Column(
-                  children: [
-                    _AssetsCard(
-                      view: view,
-                      now: widget.session.now,
-                      basis: widget.statsBasis,
-                      obscured: _amountsHidden,
-                      onToggleObscured: () =>
-                          setState(() => _amountsHidden = !_amountsHidden),
-                      onOpenReceivables: _openItems,
-                      onOpenPayables: () => _openItems(initialTab: 1),
-                    ),
-                    if (widget.capture != null &&
-                        (widget.uiPrefs?.privacyAccepted ?? true))
-                      PageCaptureAlertCard(
-                        runner: widget.capture!,
-                        prefs: widget.uiPrefs,
-                        onEnable: () =>
-                            unawaited(widget.device.openAccessibilitySettings()),
-                        onOpenSettings: () => _tabs.animateTo(3),
-                        dismissed: _pageAlertDismissed,
-                        onDismiss: () =>
-                            setState(() => _pageAlertDismissed = true),
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          const inset = 16.0;
+          final travelX = constraints.maxWidth - inset * 2 - fab.size;
+          final travelY = constraints.maxHeight - inset * 2 - fab.size;
+          final left = inset + (travelX > 0 ? travelX : 0) * fab.x;
+          final top = inset + (travelY > 0 ? travelY : 0) * fab.y;
+          return Stack(
+            children: [
+              Positioned.fill(
+                child: LedgerBackdrop(
+                  child: TabBarView(
+                    controller: _tabs,
+                    children: [
+                      TxnsView(
+                        view: view,
+                        now: widget.session.now,
+                        basis: widget.statsBasis,
+                        reveal: _reveal,
+                        onRevealDismiss: _clearReveal,
+                        reconciliation: reconciliation,
+                        onReconciliationExit: () =>
+                            setState(() => _reconcileId = null),
+                        onReconcileDrop: _reconcileDrop,
+                        onReconcileDelete: _reconcileDelete,
+                        onTxnTap: _openTxnDetail,
+                        onSetFlow: _setFlow,
+                        onMergeTap: _resolveMerge,
+                        onMergeWith: _mergeWith,
+                        onPathTap: _resolvePath,
+                        onAddTxn: _addTxn,
+                        onImport: widget.onImport,
+                        onOpenReceivables: _openItems,
+                        onOpenPayables: () => _openItems(initialTab: 1),
+                        header: Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            context.ledgerSpacing.pagePadding,
+                            8,
+                            context.ledgerSpacing.pagePadding,
+                            8,
+                          ),
+                          child: Column(
+                            children: [
+                              _AssetsCard(
+                                view: view,
+                                now: widget.session.now,
+                                basis: widget.statsBasis,
+                                obscured: _amountsHidden,
+                                onToggleObscured: () => setState(
+                                  () => _amountsHidden = !_amountsHidden,
+                                ),
+                                onOpenReceivables: _openItems,
+                                onOpenPayables: () => _openItems(initialTab: 1),
+                              ),
+                              if (widget.capture != null &&
+                                  (widget.uiPrefs?.privacyAccepted ?? true))
+                                PageCaptureAlertCard(
+                                  runner: widget.capture!,
+                                  prefs: widget.uiPrefs,
+                                  onEnable: () => unawaited(
+                                    widget.device.openAccessibilitySettings(),
+                                  ),
+                                  onOpenSettings: () => _tabs.animateTo(3),
+                                  dismissed: _pageAlertDismissed,
+                                  onDismiss: () => setState(
+                                    () => _pageAlertDismissed = true,
+                                  ),
+                                ),
+                              if (pending.isNotEmpty)
+                                _PendingCard(
+                                  count: pending.length,
+                                  onTap: () => _reviewPending(pending.first),
+                                ),
+                              WechatTransferCard(
+                                inbox: view.wechatTransferInbox,
+                                onTap: _openWechatTransfers,
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
-                    if (pending.isNotEmpty)
-                      _PendingCard(
-                        count: pending.length,
-                        onTap: () => _reviewPending(pending.first),
+                      AccountsView(
+                        session: widget.session,
+                        claim: widget.claim,
+                        accountPrefs: widget.accountPrefs,
+                        merge: widget.merge,
+                        onChanged: _refresh,
+                        onImport: widget.onImport,
                       ),
-                    WechatTransferCard(
-                      inbox: view.wechatTransferInbox,
-                      onTap: _openWechatTransfers,
-                    ),
-                  ],
+                      ReportPage(
+                        session: widget.session,
+                        onTxnTap: _openTxnDetail,
+                        editTxn: widget.editTxn,
+                      ),
+                      SettingsPage(
+                        capture: widget.capture,
+                        notifier: widget.notifier,
+                        uiPrefs: widget.uiPrefs,
+                        themePreference: widget.themePreference,
+                        onThemeChanged: widget.onThemeChanged,
+                        statsBasis: widget.statsBasis,
+                        onStatsBasisChanged: widget.onStatsBasisChanged,
+                        device: widget.device,
+                        session: widget.session,
+                        accountPrefs: widget.accountPrefs,
+                        localData: widget.localData,
+                        opCount: widget.session.evidence.seen.length,
+                        dataDirectory: widget.dataDirectory,
+                        pageExtensions: widget.pageExtensions,
+                        themePacks: widget.themePacks,
+                        themeId: widget.themeId,
+                        onThemePackChanged: widget.onThemePackChanged,
+                        resolveThemeFont: widget.resolveThemeFont,
+                        onChanged: _refresh,
+                        onImport: widget.onImport,
+                        onReload: _reload,
+                        reloading: _reloading,
+                        showAppBar: false,
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-            AccountsView(
-              session: widget.session,
-              claim: widget.claim,
-              accountPrefs: widget.accountPrefs,
-              merge: widget.merge,
-              onChanged: _refresh,
-              onImport: widget.onImport,
-            ),
-            ReportPage(
-              session: widget.session,
-              onTxnTap: _openTxnDetail,
-              editTxn: widget.editTxn,
-            ),
-            SettingsPage(
-              capture: widget.capture,
-              notifier: widget.notifier,
-              uiPrefs: widget.uiPrefs,
-              themePreference: widget.themePreference,
-              onThemeChanged: widget.onThemeChanged,
-              statsBasis: widget.statsBasis,
-              onStatsBasisChanged: widget.onStatsBasisChanged,
-              device: widget.device,
-              session: widget.session,
-              accountPrefs: widget.accountPrefs,
-              localData: widget.localData,
-              opCount: widget.session.evidence.seen.length,
-              dataDirectory: widget.dataDirectory,
-              pageExtensions: widget.pageExtensions,
-              themePacks: widget.themePacks,
-              themeId: widget.themeId,
-              onThemePackChanged: widget.onThemePackChanged,
-              resolveThemeFont: widget.resolveThemeFont,
-              onChanged: _refresh,
-              onImport: widget.onImport,
-              onReload: _reload,
-              reloading: _reloading,
-              showAppBar: false,
-            ),
-          ],
-        ),
+              if (showFab)
+                Positioned(
+                  left: left,
+                  top: top,
+                  child: LedgerFab(
+                    key: const ValueKey('shell-add'),
+                    settings: fab,
+                    onPressed: _addTxn,
+                  ),
+                ),
+            ],
+          );
+        },
       ),
       bottomNavigationBar: _buildBottomBar(context),
-      floatingActionButton: context.ledgerComponents.usesTopTabs
-          ? FloatingActionButton(
-              key: const ValueKey('shell-add'),
-              tooltip: '记一笔',
-              onPressed: _addTxn,
-              child: const Icon(Icons.add_rounded),
-            )
-          : null,
     );
   }
 
