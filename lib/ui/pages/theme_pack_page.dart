@@ -78,6 +78,7 @@ class _ThemePackPageState extends State<ThemePackPage> {
       MaterialPageRoute(
         builder: (_) => ThemeEditorPage(
           service: widget.service,
+          device: widget.device,
           currentId: _currentId,
           onSelected: (id) async {
             final ok = await widget.onSelected(id);

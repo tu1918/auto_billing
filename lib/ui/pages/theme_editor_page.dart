@@ -1,9 +1,14 @@
 import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
 import '../../application/usecases/theme_extensions.dart';
+import '../../domain/theme/image_resource.dart';
 import '../../domain/theme/theme_tokens.dart';
+import '../../ports/device_bridge.dart';
+import '../theme/image_palette_io.dart';
 import '../theme/ledger_theme.dart';
 import '../widgets/color_field.dart';
 import '../widgets/ledger_backdrop.dart';
@@ -15,11 +20,13 @@ final class ThemeEditorPage extends StatefulWidget {
   const ThemeEditorPage({
     super.key,
     required this.service,
+    required this.device,
     required this.onSelected,
     this.currentId,
   });
 
   final ThemeExtensionService service;
+  final DeviceBridge device;
   final Future<bool> Function(String? id) onSelected;
   final String? currentId;
 
@@ -34,8 +41,14 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
   late final TextEditingController _fontFallback;
   Brightness _previewBrightness = Brightness.light;
   bool _saving = false;
+  late String? _backgroundPath = widget.service.backgroundPathOf(
+    widget.currentId,
+  );
+  Uint8List? _backgroundBytes;
+  List<int> _paletteCandidates = const [];
 
   static const _customId = 'custom';
+  static const _maxBackgroundBytes = 4 * 1024 * 1024;
 
   ThemeTokens _initialDraft() {
     final source = widget.service.tokensOf(widget.currentId);
@@ -64,6 +77,14 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
   @override
   void initState() {
     super.initState();
+    final path = _backgroundPath;
+    if (path != null) {
+      try {
+        _backgroundBytes = File(path).readAsBytesSync();
+      } on Object {
+        _backgroundPath = null;
+      }
+    }
     _name = TextEditingController(text: _draft.name);
     _fontFamily = TextEditingController(
       text: _draft.typography?.fontFamily ?? '',
@@ -98,8 +119,9 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
       typography: _typography(),
     );
     try {
-      final result = await widget.service.import(
+      final result = await widget.service.importTheme(
         jsonEncode(themeTokensToJson(tokens)),
+        backgroundImage: _backgroundBytes,
       );
       if (result.error != null) {
         _message('保存失败：${result.error}');
@@ -142,11 +164,93 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
       ..showSnackBar(SnackBar(content: Text(text)));
   }
 
+  Future<void> _pickBackground() async {
+    try {
+      final bytes = await widget.device.pickBackgroundImage();
+      if (bytes == null || !mounted) return;
+      if (bytes.length > _maxBackgroundBytes) {
+        _message('背景图超过 4MB');
+        return;
+      }
+      final resource = backgroundResourceName(bytes);
+      if (resource == null) {
+        _message('只支持 PNG / JPG / WebP');
+        return;
+      }
+      setState(() {
+        _backgroundBytes = bytes;
+        _backgroundPath = null;
+        final background = _draft.background ?? const ThemeBackground();
+        _draft = _draft.copyWith(
+          background: background.copyWith(image: resource),
+        );
+      });
+      final colors = await imagePaletteFromBytes(bytes);
+      if (!mounted) return;
+      setState(() => _paletteCandidates = colors);
+      if (colors.isEmpty) {
+        _message('这张图取不到主色，仍可使用背景图');
+      } else {
+        _applyImageSeed(colors.first);
+        _message('已按图片主色重设配色，原有逐项颜色被清空');
+      }
+    } catch (error) {
+      _message('选择图片失败：$error');
+    }
+  }
+
+  void _applyImageSeed(int color) {
+    setState(() {
+      _draft = _draft.copyWith(
+        light: ThemePalette(seed: color),
+        dark: ThemePalette(seed: color),
+      );
+    });
+  }
+
+  void _clearBackground() {
+    setState(() {
+      _backgroundBytes = null;
+      _backgroundPath = null;
+      _paletteCandidates = const [];
+      final background = _draft.background ?? const ThemeBackground();
+      _draft = _draft.copyWith(
+        background: background.copyWith(clearImage: true, clearScrim: true),
+      );
+    });
+  }
+
+  Widget _backgroundPreview(ThemeData theme) {
+    final bytes = _backgroundBytes;
+    final path = _backgroundPath;
+    final Widget image;
+    if (bytes != null) {
+      image = Image.memory(bytes, fit: BoxFit.cover);
+    } else if (path != null) {
+      image = Image.file(File(path), fit: BoxFit.cover);
+    } else {
+      image = ColoredBox(
+        color: theme.colorScheme.surfaceContainerHigh,
+        child: Center(
+          child: Icon(
+            Icons.image_outlined,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      );
+    }
+    return ClipRRect(
+      borderRadius: context.ledgerShapes.panelRadius,
+      child: SizedBox(height: 110, width: double.infinity, child: image),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final spacing = context.ledgerSpacing;
     return Scaffold(
+      backgroundColor: theme.colorScheme.surface,
       appBar: AppBar(
         title: const Text('自定义主题'),
         actions: [
@@ -180,6 +284,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
           const SizedBox(height: 12),
           _EditorPreview(
             tokens: _draft,
+            backgroundImageBytes: _backgroundBytes,
             brightness: _previewBrightness,
             onBrightnessChanged: (value) =>
                 setState(() => _previewBrightness = value),
@@ -197,9 +302,149 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
           ),
           _SectionCard(
             title: '背景',
-            subtitle: '背景底色与渐变收尾色，独立于页面表面色。',
+            subtitle: '可导入一张图片；图片存在时优先显示，底色与纹样只作为缺图回退。',
             child: Column(
               children: [
+                _backgroundPreview(theme),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.icon(
+                        key: const ValueKey('theme-editor-background-pick'),
+                        onPressed: _pickBackground,
+                        icon: const Icon(Icons.add_photo_alternate_outlined),
+                        label: Text(
+                          _draft.background?.image == null ? '选择图片' : '更换图片',
+                        ),
+                      ),
+                    ),
+                    if (_draft.background?.image != null) ...[
+                      const SizedBox(width: 8),
+                      TextButton(
+                        key: const ValueKey('theme-editor-background-clear'),
+                        onPressed: _clearBackground,
+                        child: const Text('清除'),
+                      ),
+                    ],
+                  ],
+                ),
+                if (_paletteCandidates.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text('从图片取色', style: theme.settingsItemTitle),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    key: const ValueKey('theme-editor-background-palette'),
+                    spacing: 10,
+                    runSpacing: 8,
+                    children: [
+                      for (var i = 0; i < _paletteCandidates.length; i++)
+                        InkWell(
+                          key: ValueKey('theme-editor-background-swatch-$i'),
+                          borderRadius: context.ledgerShapes.circular(18),
+                          onTap: () => _applyImageSeed(_paletteCandidates[i]),
+                          child: Container(
+                            width: 36,
+                            height: 36,
+                            decoration: BoxDecoration(
+                              color: Color(_paletteCandidates[i]),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: theme.colorScheme.outlineVariant,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+                if (_draft.background?.image != null) ...[
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<ThemeImageFit>(
+                    key: const ValueKey('theme-editor-background-fit'),
+                    initialValue:
+                        _draft.background?.imageFit ?? ThemeImageFit.cover,
+                    decoration: const InputDecoration(labelText: '图片铺法'),
+                    items: const [
+                      DropdownMenuItem(
+                        value: ThemeImageFit.cover,
+                        child: Text('铺满裁切'),
+                      ),
+                      DropdownMenuItem(
+                        value: ThemeImageFit.contain,
+                        child: Text('完整显示'),
+                      ),
+                    ],
+                    onChanged: (value) {
+                      if (value == null) return;
+                      final background =
+                          _draft.background ?? const ThemeBackground();
+                      _update(
+                        _draft.copyWith(
+                          background: background.copyWith(imageFit: value),
+                        ),
+                      );
+                    },
+                  ),
+                  _SliderRow(
+                    key: const ValueKey('theme-editor-background-opacity'),
+                    label: '图片透明度',
+                    value: _draft.background?.imageOpacity ?? 1,
+                    min: 0,
+                    max: 1,
+                    divisions: 20,
+                    format: (value) => '${(value * 100).round()}%',
+                    onChanged: (value) {
+                      final background =
+                          _draft.background ?? const ThemeBackground();
+                      _update(
+                        _draft.copyWith(
+                          background: background.copyWith(imageOpacity: value),
+                        ),
+                      );
+                    },
+                  ),
+                  _SliderRow(
+                    key: const ValueKey(
+                      'theme-editor-background-scrim-opacity',
+                    ),
+                    label: '遮罩浓度',
+                    value: _draft.background?.scrimOpacity ?? 0.45,
+                    min: 0,
+                    max: 1,
+                    divisions: 20,
+                    format: (value) => '${(value * 100).round()}%',
+                    onChanged: (value) {
+                      final background =
+                          _draft.background ?? const ThemeBackground();
+                      _update(
+                        _draft.copyWith(
+                          background: background.copyWith(scrimOpacity: value),
+                        ),
+                      );
+                    },
+                  ),
+                  ColorField(
+                    label: '遮罩色',
+                    value: _draft.background?.scrim,
+                    allowClear: true,
+                    caption: '未设置时使用调色板 surface',
+                    onChanged: (value) {
+                      final background =
+                          _draft.background ?? const ThemeBackground();
+                      _update(
+                        _draft.copyWith(
+                          background: value == null
+                              ? background.copyWith(clearScrim: true)
+                              : background.copyWith(scrim: value),
+                        ),
+                      );
+                    },
+                  ),
+                ],
                 DropdownButtonFormField<ThemeMotif>(
                   initialValue: _draft.background?.motif ?? ThemeMotif.none,
                   decoration: const InputDecoration(labelText: '背景纹样'),
@@ -1302,6 +1547,7 @@ final class _SectionCard extends StatelessWidget {
 
 final class _SliderRow extends StatelessWidget {
   const _SliderRow({
+    super.key,
     required this.label,
     required this.value,
     required this.min,
@@ -1418,11 +1664,13 @@ final class _DropdownRow<T> extends StatelessWidget {
 final class _EditorPreview extends StatelessWidget {
   const _EditorPreview({
     required this.tokens,
+    required this.backgroundImageBytes,
     required this.brightness,
     required this.onBrightnessChanged,
   });
 
   final ThemeTokens tokens;
+  final Uint8List? backgroundImageBytes;
   final Brightness brightness;
   final ValueChanged<Brightness> onBrightnessChanged;
 
@@ -1454,7 +1702,12 @@ final class _EditorPreview extends StatelessWidget {
             ClipRRect(
               borderRadius: context.ledgerShapes.panelRadius,
               child: Theme(
-                data: buildLedgerTheme(brightness, tokens),
+                data: buildLedgerThemeWithBackground(
+                  brightness,
+                  tokens,
+                  null,
+                  backgroundImageBytes: backgroundImageBytes,
+                ),
                 child: Builder(
                   builder: (context) {
                     final theme = Theme.of(context);

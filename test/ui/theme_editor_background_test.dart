@@ -1,0 +1,147 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:flowledger/application/usecases/theme_extensions.dart';
+import 'package:flowledger/domain/theme/theme_tokens.dart';
+import 'package:flowledger/ports/theme_extensions.dart';
+import 'package:flowledger/ui/pages/theme_pack_page.dart';
+import 'package:flowledger/ui/theme/ledger_theme.dart';
+
+import '../fixtures/test_images.dart';
+import 'fake_device_bridge.dart';
+
+final class RecordingThemeRepository implements ThemeExtensionRepository {
+  ThemeCatalog catalog = const ThemeCatalog();
+  String? importedText;
+  Uint8List? backgroundImage;
+
+  @override
+  Future<ThemeCatalog> load() async => catalog;
+
+  @override
+  Future<ThemeImport> importTheme(
+    String text, {
+    Uint8List? backgroundImage,
+  }) async {
+    importedText = text;
+    this.backgroundImage = backgroundImage;
+    final tokens = parseThemeTokens(text);
+    catalog = ThemeCatalog(
+      entries: [
+        ThemeEntry(
+          source: '/tmp/${tokens.id}.json',
+          label: tokens.name,
+          text: text,
+          tokens: tokens,
+        ),
+      ],
+    );
+    return ThemeImport(catalog: catalog, id: tokens.id);
+  }
+
+  @override
+  Future<ThemeImport> importText(String text) => importTheme(text);
+
+  @override
+  Future<ThemeImport> importPack(Uint8List bytes) async =>
+      importTheme(utf8.decode(bytes));
+
+  @override
+  Future<ThemeCatalog> deleteImported(String id) async => catalog;
+
+  @override
+  Future<String?> exportFile(String id, String directoryPath) async => null;
+}
+
+Future<void> _openEditor(
+  WidgetTester tester,
+  ThemeExtensionService service,
+  FakeDeviceBridge device,
+) async {
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: buildLedgerTheme(),
+      home: ThemePackPage(
+        service: service,
+        device: device,
+        onSelected: (_) async => true,
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('theme-pack-custom')));
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets('选择图片后出现候选色，保存时把图片字节交给主题服务', (tester) async {
+    tester.view.physicalSize = const Size(800, 6000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final repository = RecordingThemeRepository();
+    final service = ThemeExtensionService(store: repository);
+    await service.load();
+    final device = FakeDeviceBridge()..pickedBackgroundImage = solidRedPng;
+
+    await _openEditor(tester, service, device);
+    await tester.tap(
+      find.byKey(const ValueKey('theme-editor-background-pick')),
+    );
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(device.pickBackgroundImageCount, 1);
+    expect(
+      find.byKey(const ValueKey('theme-editor-background-palette')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('theme-editor-background-swatch-0')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('theme-editor-save')));
+    await tester.pumpAndSettle();
+
+    expect(repository.backgroundImage, solidRedPng);
+    final tokens = parseThemeTokens(repository.importedText!);
+    expect(tokens.background!.image, 'background.png');
+    expect(tokens.light!.seed, 0xFFFF0000);
+    expect(tokens.dark!.seed, 0xFFFF0000);
+  });
+
+  testWidgets('清除背景图后保存不再携带图片', (tester) async {
+    tester.view.physicalSize = const Size(800, 6000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final repository = RecordingThemeRepository();
+    final service = ThemeExtensionService(store: repository);
+    await service.load();
+    final device = FakeDeviceBridge()..pickedBackgroundImage = solidRedPng;
+
+    await _openEditor(tester, service, device);
+    await tester.tap(
+      find.byKey(const ValueKey('theme-editor-background-pick')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('theme-editor-background-clear')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('theme-editor-save')));
+    await tester.pumpAndSettle();
+
+    expect(repository.backgroundImage, isNull);
+    expect(
+      parseThemeTokens(repository.importedText!).background?.image,
+      isNull,
+    );
+  });
+}

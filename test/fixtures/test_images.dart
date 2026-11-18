@@ -8,6 +8,13 @@ final onePixelPng = Uint8List.fromList(
   ),
 );
 
+/// 1x1 纯红 PNG，供取色测试使用。
+final solidRedPng = Uint8List.fromList(
+  base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC',
+  ),
+);
+
 Uint8List pngHeader() => Uint8List.fromList([
   0x89,
   0x50,
