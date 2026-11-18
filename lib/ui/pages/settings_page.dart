@@ -109,8 +109,11 @@ final class SettingsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final showDataManagement = localData != null;
     final showAdvanced =
-        pageExtensions != null || (showMaintenance && session != null);
+        pageExtensions != null ||
+        showDataManagement ||
+        (showMaintenance && session != null);
     // 未同意隐私政策时，不展示任何尚未开启的采集/保活权限，避免诱导授权。
     final showCapturePermissions = uiPrefs?.privacyAccepted ?? true;
 
@@ -227,6 +230,14 @@ final class SettingsPage extends StatelessWidget {
                 prefs: uiPrefs,
                 onChanged: onChanged,
               ),
+            if (showDataManagement) ...[
+              if (pageExtensions != null) const SizedBox(height: 12),
+              _DataManagementCard(
+                localData: localData!,
+                device: device,
+                capture: capture,
+              ),
+            ],
             if (showMaintenance && session != null) ...[
               const SizedBox(height: 12),
               _WechatTransferReplayCard(
@@ -258,13 +269,7 @@ final class SettingsPage extends StatelessWidget {
           ],
           const SizedBox(height: 24),
           const _SectionHeader('隐私与合规'),
-          _PrivacyCard(
-            prefs: uiPrefs,
-            localData: localData,
-            device: device,
-            capture: capture,
-            onChanged: onChanged,
-          ),
+          _PrivacyCard(prefs: uiPrefs, capture: capture, onChanged: onChanged),
           const SizedBox(height: 24),
           Text('账本、采集原文与日志只存在本机。', style: theme.settingsCaption),
         ],
@@ -620,15 +625,11 @@ class _ConsentCtaCard extends StatelessWidget {
 class _PrivacyCard extends StatefulWidget {
   const _PrivacyCard({
     required this.prefs,
-    required this.localData,
-    required this.device,
     required this.capture,
     this.onChanged,
   });
 
   final UiPrefsUseCase? prefs;
-  final LocalData? localData;
-  final DeviceBridge device;
   final CaptureRunner? capture;
   final VoidCallback? onChanged;
 
@@ -682,9 +683,101 @@ class _PrivacyCardState extends State<_PrivacyCard> {
     }
   }
 
+  void _showContact() {
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('投诉与联系'),
+        content: const Text(
+          '个人信息保护相关事宜可通过$privacyContact联系我们。\n\n'
+          '也可以向网信、工信或市场监管部门投诉举报。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('知道了'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final prefs = widget.prefs;
+    final accepted = prefs?.privacyAccepted ?? false;
+    final version = prefs?.privacyConsent?.policyVersion;
+    final status = accepted ? '已同意 · 政策版本 ${version ?? '-'}' : '未同意自动记账';
+    return LedgerGlassCard(
+      child: Column(
+        children: [
+          ListTile(
+            leading: Icon(
+              accepted
+                  ? Icons.verified_user_outlined
+                  : Icons.description_outlined,
+            ),
+            title: Text('隐私政策', style: theme.settingsCardTitle),
+            subtitle: Text(
+              '$status\n处理清单、保留期、第三方组件与你的权利',
+              style: theme.settingsCaption,
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const PrivacyPolicyPage(),
+              ),
+            ),
+          ),
+          if (prefs != null && accepted) ...[
+            const Divider(height: 1),
+            ListTile(
+              key: const ValueKey('settings-revoke-consent'),
+              leading: Icon(
+                Icons.pause_circle_outline,
+                color: theme.colorScheme.error,
+              ),
+              title: Text('撤回同意并关闭自动记账', style: theme.settingsCardTitle),
+              subtitle: Text('立即停止后续采集；历史流水保留', style: theme.settingsCaption),
+              onTap: _busy ? null : _revoke,
+            ),
+          ],
+          const Divider(height: 1),
+          ListTile(
+            leading: const Icon(Icons.support_agent_outlined),
+            title: Text('投诉与联系', style: theme.settingsCardTitle),
+            subtitle: Text(privacyContact, style: theme.settingsCaption),
+            onTap: _showContact,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 数据管理：导出与清除属用户权利入口，收在「高级」的可展开卡片里，
+/// 避免和隐私政策、撤回同意混在同一分组。
+class _DataManagementCard extends StatefulWidget {
+  const _DataManagementCard({
+    required this.localData,
+    required this.device,
+    this.capture,
+  });
+
+  final LocalData localData;
+  final DeviceBridge device;
+  final CaptureRunner? capture;
+
+  @override
+  State<_DataManagementCard> createState() => _DataManagementCardState();
+}
+
+class _DataManagementCardState extends State<_DataManagementCard> {
+  bool _busy = false;
+
   Future<void> _export() async {
-    final localData = widget.localData;
-    if (localData == null || _busy) return;
+    if (_busy) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -708,7 +801,7 @@ class _PrivacyCardState extends State<_PrivacyCard> {
     if (confirmed != true || !mounted) return;
     setState(() => _busy = true);
     try {
-      final path = await localData.exportLedger();
+      final path = await widget.localData.exportLedger();
       final saved = await widget.device.saveFile(path);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -725,8 +818,7 @@ class _PrivacyCardState extends State<_PrivacyCard> {
   }
 
   Future<void> _erase() async {
-    final localData = widget.localData;
-    if (localData == null || _busy) return;
+    if (_busy) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -754,7 +846,7 @@ class _PrivacyCardState extends State<_PrivacyCard> {
     setState(() => _busy = true);
     try {
       widget.capture?.stop();
-      await localData.eraseAll();
+      await widget.localData.eraseAll();
       await widget.device.restartApp();
     } catch (error) {
       if (mounted) {
@@ -765,66 +857,19 @@ class _PrivacyCardState extends State<_PrivacyCard> {
     }
   }
 
-  void _showContact() {
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('投诉与联系'),
-        content: const Text(
-          '个人信息保护相关事宜可通过$privacyContact联系我们。\n\n'
-          '也可以向网信、工信或市场监管部门投诉举报。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('知道了'),
-          ),
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final prefs = widget.prefs;
-    final accepted = prefs?.privacyAccepted ?? false;
-    final version = prefs?.privacyConsent?.policyVersion;
     return LedgerGlassCard(
-      child: Column(
+      clipBehavior: Clip.antiAlias,
+      child: ExpansionTile(
+        key: const ValueKey('settings-data-management'),
+        tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        childrenPadding: EdgeInsets.zero,
+        leading: const Icon(Icons.storage_outlined),
+        title: Text('数据管理', style: theme.settingsCardTitle),
+        subtitle: Text('导出账本、清除本机数据', style: theme.settingsCaption),
         children: [
-          ListTile(
-            leading: const Icon(Icons.description_outlined),
-            title: Text('隐私政策', style: theme.settingsCardTitle),
-            subtitle: Text('处理清单、保留期、第三方组件与你的权利', style: theme.settingsCaption),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => const PrivacyPolicyPage(),
-              ),
-            ),
-          ),
-          const Divider(height: 1),
-          ListTile(
-            leading: Icon(
-              accepted ? Icons.verified_user_outlined : Icons.shield_outlined,
-            ),
-            title: Text('同意状态', style: theme.settingsCardTitle),
-            subtitle: Text(
-              accepted ? '已同意（政策版本 ${version ?? '-'}）' : '未同意自动记账',
-              style: theme.settingsCaption,
-            ),
-          ),
-          if (prefs != null && accepted) ...[
-            const Divider(height: 1),
-            ListTile(
-              key: const ValueKey('settings-revoke-consent'),
-              leading: const Icon(Icons.pause_circle_outline),
-              title: Text('撤回同意并关闭自动记账', style: theme.settingsCardTitle),
-              subtitle: Text('立即停止后续采集；历史流水保留', style: theme.settingsCaption),
-              onTap: _busy ? null : _revoke,
-            ),
-          ],
           const Divider(height: 1),
           ListTile(
             key: const ValueKey('settings-export-ledger'),
@@ -834,7 +879,7 @@ class _PrivacyCardState extends State<_PrivacyCard> {
               '完整 op_log；含采集原文，请妥善保存',
               style: theme.settingsCaption,
             ),
-            onTap: widget.localData == null || _busy ? null : _export,
+            onTap: _busy ? null : _export,
           ),
           const Divider(height: 1),
           ListTile(
@@ -845,14 +890,7 @@ class _PrivacyCardState extends State<_PrivacyCard> {
             ),
             title: Text('清除本机全部数据', style: theme.settingsCardTitle),
             subtitle: Text('账本、采集、账单、诊断、凭据与偏好', style: theme.settingsCaption),
-            onTap: widget.localData == null || _busy ? null : _erase,
-          ),
-          const Divider(height: 1),
-          ListTile(
-            leading: const Icon(Icons.support_agent_outlined),
-            title: Text('投诉与联系', style: theme.settingsCardTitle),
-            subtitle: Text(privacyContact, style: theme.settingsCaption),
-            onTap: _showContact,
+            onTap: _busy ? null : _erase,
           ),
         ],
       ),

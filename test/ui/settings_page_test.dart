@@ -3,11 +3,20 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/application/usecases/ui_prefs.dart';
 import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
+import 'package:flowledger/ports/local_data.dart';
 import 'package:flowledger/ports/ui_prefs.dart';
 import 'package:flowledger/ui/pages/settings_page.dart';
 import 'package:flowledger/ui/theme/ledger_theme.dart';
 
 import 'fake_device_bridge.dart';
+
+final class _FakeLocalData implements LocalData {
+  @override
+  Future<String> exportLedger() async => '/tmp/ledger-export.jsonl';
+
+  @override
+  Future<void> eraseAll() async {}
+}
 
 Widget settings({
   required bool showMaintenance,
@@ -17,6 +26,7 @@ Widget settings({
   VoidCallback? onReload,
   bool reloading = false,
   UiPrefsUseCase? prefs,
+  LocalData? localData,
 }) => MaterialApp(
   theme: buildLedgerTheme(),
   home: SettingsPage(
@@ -30,6 +40,7 @@ Widget settings({
     reloading: reloading,
     showMaintenance: showMaintenance,
     uiPrefs: prefs,
+    localData: localData,
   ),
 );
 
@@ -55,6 +66,47 @@ void main() {
     await tester.drag(find.byType(ListView), const Offset(0, -2000));
     await tester.pumpAndSettle();
     expect(find.text('账本、采集原文与日志只存在本机。'), findsOneWidget);
+  });
+
+  testWidgets('同意状态并入隐私政策，撤回同意图标标红', (tester) async {
+    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
+    await prefs.load();
+    await tester.pumpWidget(settings(showMaintenance: false, prefs: prefs));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('隐私政策'));
+    expect(find.textContaining('已同意 · 政策版本 2026-11-17'), findsOneWidget);
+    expect(find.text('同意状态'), findsNothing);
+
+    final theme = Theme.of(tester.element(find.byType(SettingsPage)));
+    final icon = tester.widget<Icon>(
+      find.descendant(
+        of: find.byKey(const ValueKey('settings-revoke-consent')),
+        matching: find.byIcon(Icons.pause_circle_outline),
+      ),
+    );
+    expect(icon.color, theme.colorScheme.error);
+  });
+
+  testWidgets('数据导出与清除收在高级的数据管理下拉里', (tester) async {
+    await tester.pumpWidget(
+      settings(showMaintenance: false, localData: _FakeLocalData()),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('数据管理'));
+    expect(find.text('高级'), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-export-ledger')), findsNothing);
+    expect(find.byKey(const ValueKey('settings-erase-data')), findsNothing);
+
+    await tester.tap(find.text('数据管理'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('settings-export-ledger')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('settings-erase-data')), findsOneWidget);
   });
 
   testWidgets('主题可以切到白昼与暗夜', (tester) async {

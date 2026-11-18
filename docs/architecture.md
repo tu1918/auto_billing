@@ -482,7 +482,7 @@ test/
 5. 保活卡另行读 `DeviceHealthStatus`：无障碍与电池优化直接读系统状态；自启动与最近任务锁定只能记用户确认的时间（`openAutoStartSettings` 逐个尝试厂商入口，`keepalive.open_failed` 记录全部失败）。
 6. 尚未接入：原文保留期清理（`RetentionUseCase`）、未解析 `RawCaptured` 的自动重试解析、`Scheduler`（收信 / 漏笔检测 / 提醒）。未解析记录目前以「待处理」显示在派生结果里。
 
-调试包（`kDebugMode`）在首页提供「重新处理流水」：重新读全部 op、重新 fold 与 derive，规则调整后不必重启就能让历史流水按新规则重算。设置页的「重新解析历史微信转账」与「本地数据」同样只在 debug 包显示，release 包只保留自动记账、页面适配与一句隐私说明。
+调试包（`kDebugMode`）在首页提供「重新处理流水」：重新读全部 op、重新 fold 与 derive，规则调整后不必重启就能让历史流水按新规则重算。设置页的「重新解析历史微信转账」与「本地数据」同样只在 debug 包显示，release 包只保留自动记账、页面适配、数据管理与一句隐私说明。
 
 ## 18. 评审关注点
 

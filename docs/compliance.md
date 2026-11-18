@@ -121,7 +121,7 @@ Google Play 对 `AccessibilityService` 的用途限制很窄（主要允许辅�
 ### 4.5 用户权利
 
 - `lib/infra/privacy/file_local_data.dart`：导出完整 `op_log.jsonl`；清除应用私有目录与系统加密存储。
-- `lib/ui/pages/settings_page.dart`：“隐私与合规”分组：隐私政策、同意状态、撤回同意、导出账本、清除全部数据、投诉与联系。
+- `lib/ui/pages/settings_page.dart`：“隐私与合规”分组只放隐私政策（副标题显示同意状态）、撤回同意与投诉联系；“高级 → 数据管理”下拉提供导出账本与清除全部数据。
 - 撤回同意立即停止采集轮询并关闭原生标记；历史流水保留，用户可选择清除。
 
 ### 4.6 Android 加固
