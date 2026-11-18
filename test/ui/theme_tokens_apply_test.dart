@@ -82,6 +82,14 @@ void main() {
     );
   });
 
+  test('TabBar 选中文字用主色，浅色 AppBar 上仍然可读', () {
+    for (final brightness in Brightness.values) {
+      final theme = buildLedgerTheme(brightness);
+      expect(theme.tabBarTheme.labelColor, theme.colorScheme.primary);
+      expect(theme.tabBarTheme.labelColor, isNot(theme.colorScheme.onPrimary));
+    }
+  });
+
   test('不传 token 时形状与效果沿用原值', () {
     final theme = buildLedgerTheme();
     final shapes = theme.extension<LedgerShapes>()!;

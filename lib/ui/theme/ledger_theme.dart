@@ -270,7 +270,9 @@ ThemeData buildLedgerTheme([
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
     ),
     tabBarTheme: TabBarThemeData(
-      labelColor: colors.onPrimary,
+      // TabBar 挂在 AppBar 上，背景是 surface 而不是 primary；
+      // 选中态用主色，避免白字落在浅色背景上。
+      labelColor: colors.primary,
       unselectedLabelColor: colors.onSurfaceVariant,
       indicatorSize: TabBarIndicatorSize.tab,
       dividerColor: Colors.transparent,
