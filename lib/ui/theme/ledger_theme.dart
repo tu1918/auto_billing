@@ -687,6 +687,9 @@ final class LedgerShapes extends ThemeExtension<LedgerShapes> {
 
   BorderRadius circular(double base) => BorderRadius.circular(base * scale);
 
+  /// 已经是最终像素值的圆角，不再乘 scale。
+  BorderRadius exact(double value) => BorderRadius.circular(value);
+
   BorderRadius get buttonRadius => BorderRadius.circular(button);
 
   BorderRadius get cardRadius => BorderRadius.circular(card);

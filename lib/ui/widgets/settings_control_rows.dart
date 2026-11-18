@@ -44,7 +44,7 @@ final class SliderRow extends StatelessWidget {
                 Text(
                   '跟随主题',
                   style: theme.settingsCaption?.copyWith(
-                    fontSize: 10,
+                    fontSize: context.ledgerType(10),
                     color: theme.colorScheme.onSurfaceVariant.withValues(
                       alpha: 0.7,
                     ),
@@ -161,7 +161,7 @@ final class DropdownRow<T> extends StatelessWidget {
                   Text(
                     '跟随主题',
                     style: theme.settingsCaption?.copyWith(
-                      fontSize: 10,
+                      fontSize: context.ledgerType(10),
                       color: theme.colorScheme.onSurfaceVariant.withValues(
                         alpha: 0.7,
                       ),

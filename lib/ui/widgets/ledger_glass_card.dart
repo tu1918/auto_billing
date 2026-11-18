@@ -72,7 +72,7 @@ final class LedgerGlassCard extends StatelessWidget {
           child: Material(
             type: MaterialType.transparency,
             clipBehavior: clipBehavior ?? Clip.antiAlias,
-            borderRadius: BorderRadius.circular(radius),
+            borderRadius: shapes.exact(radius),
             child: child,
           ),
         ),

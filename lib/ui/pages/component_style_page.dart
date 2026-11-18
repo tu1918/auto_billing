@@ -311,7 +311,6 @@ class _ComponentStylePageState extends State<ComponentStylePage> {
     return Builder(
       builder: (context) {
         final theme = Theme.of(context);
-        final shapes = context.ledgerShapes;
         return switch (kind) {
           ThemeComponentKind.appBar => Container(
             height: theme.appBarTheme.toolbarHeight ?? 56,
@@ -344,7 +343,7 @@ class _ComponentStylePageState extends State<ComponentStylePage> {
             height: 64,
             decoration: BoxDecoration(
               color: theme.colorScheme.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(shapes.navigation),
+              borderRadius: context.ledgerShapes.navigationRadius,
             ),
             child: const Row(
               mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -379,9 +378,7 @@ class _ComponentStylePageState extends State<ComponentStylePage> {
               color:
                   theme.bottomSheetTheme.backgroundColor ??
                   theme.colorScheme.surface,
-              borderRadius: BorderRadius.vertical(
-                top: Radius.circular(shapes.sheet),
-              ),
+              borderRadius: context.ledgerShapes.sheetRadius,
             ),
             alignment: Alignment.center,
             child: Text('底部弹层', style: theme.textTheme.bodyMedium),
