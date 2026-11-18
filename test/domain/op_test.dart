@@ -123,6 +123,13 @@ List<Op> allOps() => [
     recordedAt: t,
     txnIds: const ['t3', 't4'],
   ),
+  TxnMergeSplit(
+    id: 'm2',
+    deviceId: 'dev',
+    recordedAt: t,
+    txnIds: const ['t5', 't6'],
+  ),
+  TxnRestored(id: 'm3', deviceId: 'dev', recordedAt: t, txnId: 'txn:a:15'),
   PathLinked(
     id: 'n',
     deviceId: 'dev',
@@ -272,9 +279,9 @@ List<Op> allOps() => [
 ];
 
 void main() {
-  test('O-01 三十二种 op 都能 JSON 往返', () {
+  test('O-01 三十四种 op 都能 JSON 往返', () {
     final ops = allOps();
-    expect(ops, hasLength(32));
+    expect(ops, hasLength(34));
     for (final op in ops) {
       expect(
         Op.fromJson(op.toJson()).toJson(),
@@ -285,7 +292,7 @@ void main() {
   });
 
   test('O-06 路径确认把三层流水写进同一个 op', () {
-    final json = allOps()[13].toJson();
+    final json = allOps()[15].toJson();
     expect(json['kind'], 'pathLinked');
     expect(json['orderTxnId'], 'o1');
     expect(json['paymentTxnId'], 'p1');

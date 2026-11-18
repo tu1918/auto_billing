@@ -9,6 +9,21 @@ final class ConfirmTxnMergeUseCase {
 
   final LedgerSession session;
 
+  /// 撤销一次合并：写一条拆开证据，同一组流水的合并决定不再生效。
+  Future<void> split(List<String> txnIds) async {
+    final ids = _normalize(txnIds);
+    await session.run((tx) async {
+      tx.append(
+        (id, now) => TxnMergeSplit(
+          id: id,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          txnIds: ids,
+        ),
+      );
+    });
+  }
+
   Future<void> call(List<String> txnIds, {String? keepTxnId}) async {
     final ids = _normalize(txnIds);
     final keep = keepTxnId?.trim();

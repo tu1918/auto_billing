@@ -17,6 +17,7 @@ enum OpKind {
   accountMerged,
   accountDeleted,
   txnDeleted,
+  txnRestored,
   adjustmentAdded,
   borrowed,
   borrowRepaid,
@@ -26,6 +27,7 @@ enum OpKind {
   txnTransferMarked,
   txnMergeConfirmed,
   txnMergeRejected,
+  txnMergeSplit,
   pathLinked,
   pathRejected,
   wechatTransferEvent,
@@ -86,6 +88,7 @@ sealed class Op {
       OpKind.accountMerged => AccountMerged.fromJson(json),
       OpKind.accountDeleted => AccountDeleted.fromJson(json),
       OpKind.txnDeleted => TxnDeleted.fromJson(json),
+      OpKind.txnRestored => TxnRestored.fromJson(json),
       OpKind.adjustmentAdded => AdjustmentAdded.fromJson(json),
       OpKind.borrowed => Borrowed.fromJson(json),
       OpKind.borrowRepaid => BorrowRepaid.fromJson(json),
@@ -95,6 +98,7 @@ sealed class Op {
       OpKind.txnTransferMarked => TxnTransferMarked.fromJson(json),
       OpKind.txnMergeConfirmed => TxnMergeConfirmed.fromJson(json),
       OpKind.txnMergeRejected => TxnMergeRejected.fromJson(json),
+      OpKind.txnMergeSplit => TxnMergeSplit.fromJson(json),
       OpKind.pathLinked => PathLinked.fromJson(json),
       OpKind.pathRejected => PathRejected.fromJson(json),
       OpKind.wechatTransferEvent => WechatTransferEvent.fromJson(json),
@@ -462,6 +466,31 @@ final class TxnDeleted extends Op {
   Map<String, Object?> fields() => {'txnId': txnId};
 
   factory TxnDeleted.fromJson(Map<String, Object?> json) => TxnDeleted(
+    id: json['id']! as String,
+    deviceId: json['deviceId']! as String,
+    recordedAt: _time(json, 'recordedAt'),
+    txnId: json['txnId']! as String,
+  );
+}
+
+/// 撤销一次删除：之前那条 [TxnDeleted] 不再生效。
+final class TxnRestored extends Op {
+  const TxnRestored({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.txnId,
+  });
+
+  final String txnId;
+
+  @override
+  OpKind get kind => OpKind.txnRestored;
+
+  @override
+  Map<String, Object?> fields() => {'txnId': txnId};
+
+  factory TxnRestored.fromJson(Map<String, Object?> json) => TxnRestored(
     id: json['id']! as String,
     deviceId: json['deviceId']! as String,
     recordedAt: _time(json, 'recordedAt'),
@@ -936,6 +965,31 @@ final class TxnMergeRejected extends Op {
         recordedAt: _time(json, 'recordedAt'),
         txnIds: _strings(json['txnIds']),
       );
+}
+
+/// 撤销一次合并：之前对同一组流水的 [TxnMergeConfirmed] 不再生效。
+final class TxnMergeSplit extends Op {
+  const TxnMergeSplit({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.txnIds,
+  });
+
+  final List<String> txnIds;
+
+  @override
+  OpKind get kind => OpKind.txnMergeSplit;
+
+  @override
+  Map<String, Object?> fields() => {'txnIds': txnIds};
+
+  factory TxnMergeSplit.fromJson(Map<String, Object?> json) => TxnMergeSplit(
+    id: json['id']! as String,
+    deviceId: json['deviceId']! as String,
+    recordedAt: _time(json, 'recordedAt'),
+    txnIds: _strings(json['txnIds']),
+  );
 }
 
 /// 用户确认几条流水属于同一次支付（订单 / 支付单 / 资金腿）。

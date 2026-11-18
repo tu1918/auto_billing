@@ -351,6 +351,8 @@ LedgerView derive(
   final transferOps = <TransferAdded>[];
   final transferMarks = <TxnTransferMarked>[];
   final mergeDecisions = <MergeDecision>[];
+  String mergeKeyOf(Iterable<String> ids) =>
+      (ids.toList()..sort()).join('\u0000');
   final confirmedPaths = <PathLinked>[];
   final rejectedPathIds = <String>{};
   final claimedBorrowIds = <String>{};
@@ -373,6 +375,8 @@ LedgerView derive(
         deletedAccounts.add(decision.accountId);
       case TxnDeleted():
         deleted.add(decision.txnId);
+      case TxnRestored():
+        deleted.remove(decision.txnId);
       case FieldLocked():
         fieldLocks.add(decision);
       case TransferConfirmed():
@@ -392,6 +396,10 @@ LedgerView derive(
       case TxnTransferMarked():
         transferMarks.add(decision);
       case TxnMergeConfirmed():
+        final key = mergeKeyOf(decision.txnIds);
+        mergeDecisions.removeWhere(
+          (item) => mergeKeyOf(item.txnIds) == key,
+        );
         mergeDecisions.add(
           MergeDecision(
             txnIds: decision.txnIds,
@@ -401,8 +409,17 @@ LedgerView derive(
           ),
         );
       case TxnMergeRejected():
+        final key = mergeKeyOf(decision.txnIds);
+        mergeDecisions.removeWhere(
+          (item) => mergeKeyOf(item.txnIds) == key,
+        );
         mergeDecisions.add(
           MergeDecision(txnIds: decision.txnIds, merged: false),
+        );
+      case TxnMergeSplit():
+        final key = mergeKeyOf(decision.txnIds);
+        mergeDecisions.removeWhere(
+          (item) => mergeKeyOf(item.txnIds) == key,
         );
       case PathLinked():
         confirmedPaths.add(decision);

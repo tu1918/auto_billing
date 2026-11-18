@@ -1371,6 +1371,58 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('reconcile-progress')), findsNothing);
   });
+
+  testWidgets('对账模式长按拖动到另一条流水上合并', (tester) async {
+    final session = await sessionWith(reconcileOps());
+    await pumpHome(tester, session);
+    await tester.tap(find.byKey(const ValueKey('reconcile-todo-entry')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('微信账单'));
+    await tester.pumpAndSettle();
+
+    final bill = find.byKey(const ValueKey('txn-row-txn:raw:bill:1'));
+    final page = find.byKey(const ValueKey('txn-row-txn:raw:page:0'));
+    final start = tester.getCenter(bill);
+    final end = tester.getCenter(page);
+    final gesture = await tester.startGesture(start);
+    await tester.pump(const Duration(milliseconds: 700));
+    await gesture.moveTo(Offset.lerp(start, end, 0.5)!);
+    await tester.pump(const Duration(milliseconds: 100));
+    await gesture.moveTo(end);
+    await tester.pump(const Duration(milliseconds: 100));
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    expect(find.text('已合并为一笔'), findsOneWidget);
+    expect(find.text('对账完成'), findsOneWidget);
+  });
+
+  testWidgets('对账模式拖到屏幕边缘删除，可撤销恢复', (tester) async {
+    final session = await sessionWith(reconcileOps());
+    await pumpHome(tester, session);
+    await tester.tap(find.byKey(const ValueKey('reconcile-todo-entry')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('微信账单'));
+    await tester.pumpAndSettle();
+
+    final bill = find.byKey(const ValueKey('txn-row-txn:raw:bill:1'));
+    final start = tester.getCenter(bill);
+    final gesture = await tester.startGesture(start);
+    await tester.pump(const Duration(milliseconds: 700));
+    await gesture.moveTo(Offset(20, start.dy));
+    await tester.pump(const Duration(milliseconds: 100));
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    expect(find.text('已删除这条导入流水'), findsOneWidget);
+    expect(find.text('对账完成'), findsOneWidget);
+
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('撤销'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('reconcile-todo-entry')), findsOneWidget);
+  });
 }
 
 List<Op> reconcileOps() {

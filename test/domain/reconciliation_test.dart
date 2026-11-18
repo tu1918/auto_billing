@@ -140,6 +140,78 @@ void main() {
     );
   });
 
+  test('R-06 删除待对账行后待办消失，恢复后重新出现', () {
+    final deleted = derive(
+      fold([
+        ...baseOps(),
+        TxnDeleted(
+          id: 'delete-1',
+          deviceId: 'dev',
+          recordedAt: t0,
+          txnId: 'txn:raw:bill:1',
+        ),
+      ]),
+    );
+    expect(
+      deleted.reconciliationTodos.where(
+        (item) => item.kind == ReconciliationTodoKind.importBatch,
+      ),
+      isEmpty,
+    );
+
+    final restored = derive(
+      fold([
+        ...baseOps(),
+        TxnDeleted(
+          id: 'delete-1',
+          deviceId: 'dev',
+          recordedAt: t0,
+          txnId: 'txn:raw:bill:1',
+        ),
+        TxnRestored(
+          id: 'restore-1',
+          deviceId: 'dev',
+          recordedAt: t0,
+          txnId: 'txn:raw:bill:1',
+        ),
+      ]),
+    );
+    expect(
+      restored.reconciliationTodos.where(
+        (item) => item.kind == ReconciliationTodoKind.importBatch,
+      ),
+      hasLength(1),
+    );
+  });
+
+  test('R-07 拆开已合并的组后待对账行重新出现', () {
+    final patched = derive(
+      fold([
+        ...baseOps(),
+        TxnMergeConfirmed(
+          id: 'merge-1',
+          deviceId: 'dev',
+          recordedAt: t0,
+          txnIds: const ['txn:raw:bill:1', 'txn:raw:page:0'],
+          keepTxnId: 'txn:raw:page:0',
+        ),
+        TxnMergeSplit(
+          id: 'split-1',
+          deviceId: 'dev',
+          recordedAt: t0,
+          txnIds: const ['txn:raw:bill:1', 'txn:raw:page:0'],
+        ),
+      ]),
+    );
+
+    expect(
+      patched.reconciliationTodos.where(
+        (item) => item.kind == ReconciliationTodoKind.importBatch,
+      ),
+      hasLength(1),
+    );
+  });
+
   test('R-05 已被自动合并吸收的待对账行不再进待办', () {
     final view = derive(
       fold([

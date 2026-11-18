@@ -300,6 +300,66 @@ class _HomePageState extends State<HomePage>
     }
   }
 
+  Future<void> _reconcileDrop(String draggedId, String targetId) async {
+    final view = widget.session.view;
+    final dragged = view.txns
+        .where((txn) => txn.id == draggedId)
+        .firstOrNull;
+    final target = view.txns
+        .where((txn) => txn.id == targetId)
+        .firstOrNull;
+    if (dragged == null || target == null) return;
+    if (dragged.amountCents != target.amountCents ||
+        dragged.direction != target.direction ||
+        dragged.accountId != target.accountId) {
+      _showMessage('金额、方向或账户不一致，不能合并');
+      return;
+    }
+    try {
+      await widget.confirmMerge([draggedId, targetId], keepTxnId: targetId);
+      _refresh();
+      if (!mounted) return;
+      _showUndo(
+        '已合并为一笔',
+        () => widget.confirmMerge.split([draggedId, targetId]),
+      );
+    } catch (error) {
+      if (mounted) _showMessage('合并失败：$error');
+    }
+  }
+
+  Future<void> _reconcileDelete(String txnId) async {
+    try {
+      await widget.deleteTxn(txnId);
+      _refresh();
+      if (!mounted) return;
+      _showUndo('已删除这条导入流水', () => widget.deleteTxn.restore(txnId));
+    } catch (error) {
+      if (mounted) _showMessage('删除失败：$error');
+    }
+  }
+
+  void _showUndo(String message, Future<void> Function() undo) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        action: SnackBarAction(
+          label: '撤销',
+          onPressed: () => unawaited(_runUndo(undo)),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _runUndo(Future<void> Function() undo) async {
+    try {
+      await undo();
+      if (mounted) _refresh();
+    } catch (error) {
+      if (mounted) _showMessage('撤销失败：$error');
+    }
+  }
+
   Future<void> _resolveMerge(List<Txn> candidates) async {
     final accountNames = {
       for (final account in widget.session.view.accounts)
@@ -876,6 +936,8 @@ class _HomePageState extends State<HomePage>
             reconciliation: reconciliation,
             onReconciliationExit: () =>
                 setState(() => _reconcileId = null),
+            onReconcileDrop: _reconcileDrop,
+            onReconcileDelete: _reconcileDelete,
             onTxnTap: _openTxnDetail,
             onSetFlow: _setFlow,
             onMergeTap: _resolveMerge,

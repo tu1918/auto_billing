@@ -53,6 +53,11 @@ class TxnDaySection extends StatefulWidget {
     this.refundPairs = const {},
     this.highlightIds = const {},
     this.currentTxnId,
+    this.reconcileDraggableIds = const {},
+    this.onReconcileDrop,
+    this.onReconcileDragStart,
+    this.onReconcileDragUpdate,
+    this.onReconcileDragEnd,
     this.onTxnTap,
     this.onMergeTap,
     this.onPathTap,
@@ -91,6 +96,13 @@ class TxnDaySection extends StatefulWidget {
 
   /// 对账模式下正在处理的那一条，高亮更强。
   final String? currentTxnId;
+
+  /// 对账模式下可长按拖动的待对账行。
+  final Set<String> reconcileDraggableIds;
+  final void Function(String draggedId, String targetId)? onReconcileDrop;
+  final void Function(String draggedId)? onReconcileDragStart;
+  final void Function(Offset globalPosition)? onReconcileDragUpdate;
+  final VoidCallback? onReconcileDragEnd;
 
   /// 点一行流水时交给调用方查看详情；为空时行不可点。
   /// 资金转移行整行可点，交给调用方打开转出侧的详情（详情里显示双方）。
@@ -169,23 +181,8 @@ class _TxnDaySectionState extends State<TxnDaySection> {
                         refundPairs: widget.refundPairs,
                       ))
                         switch (entry) {
-                          TxnSingleEntry(:final txn) => _TxnTile(
-                            txn: txn,
-                            accountName: widget.showAccountName
-                                ? widget.accountNames[txn.accountId]
-                                : null,
-                            highlighted: widget.highlightIds.contains(txn.id),
-                            current: txn.id == widget.currentTxnId,
-                            mergeCandidates:
-                                widget.mergeGroups[txn.id] ?? const [],
-                            pathCandidates:
-                                widget.pathGroups[txn.id] ?? const [],
-                            onTxnTap: widget.onTxnTap,
-                            onMergeTap: widget.onMergeTap,
-                            onPathTap: widget.onPathTap,
-                            onSetFlow: widget.onSetFlow,
-                            onMergeWith: widget.onMergeWith,
-                          ),
+                          TxnSingleEntry(:final txn) =>
+                            _buildTxnRow(context, widget, txn),
                           TxnGroupEntry(:final group, :final members) =>
                             _TransferGroupTile(
                               group: group,
@@ -215,6 +212,103 @@ class _TxnDaySectionState extends State<TxnDaySection> {
       ],
     );
   }
+}
+
+Widget _buildTxnRow(
+  BuildContext context,
+  TxnDaySection widget,
+  Txn txn,
+) {
+  final tile = _TxnTile(
+    txn: txn,
+    accountName: widget.showAccountName
+        ? widget.accountNames[txn.accountId]
+        : null,
+    highlighted: widget.highlightIds.contains(txn.id),
+    current: txn.id == widget.currentTxnId,
+    mergeCandidates: widget.mergeGroups[txn.id] ?? const [],
+    pathCandidates: widget.pathGroups[txn.id] ?? const [],
+    onTxnTap: widget.onTxnTap,
+    onMergeTap: widget.onMergeTap,
+    onPathTap: widget.onPathTap,
+    onSetFlow: widget.onSetFlow,
+    onMergeWith: widget.onMergeWith,
+  );
+
+  final draggable = widget.reconcileDraggableIds.contains(txn.id);
+  final dropEnabled = widget.onReconcileDrop != null;
+  if (!draggable && !dropEnabled) return tile;
+
+  Widget body = tile;
+  if (draggable) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    body = LongPressDraggable<String>(
+      data: txn.id,
+      onDragStarted: () => widget.onReconcileDragStart?.call(txn.id),
+      onDragUpdate: widget.onReconcileDragUpdate == null
+          ? null
+          : (details) =>
+                widget.onReconcileDragUpdate!(details.globalPosition),
+      onDragEnd: (_) => widget.onReconcileDragEnd?.call(),
+      onDraggableCanceled: (_, _) => widget.onReconcileDragEnd?.call(),
+      childWhenDragging: Opacity(opacity: 0.25, child: tile),
+      feedback: Material(
+        elevation: 10,
+        color: colors.surface,
+        borderRadius: context.ledgerShapes.chipRadius,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 260),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    txn.displayTitle.isEmpty ? '这笔流水' : txn.displayTitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Text(txnAmountText(txn)),
+              ],
+            ),
+          ),
+        ),
+      ),
+      child: tile,
+    );
+  }
+
+  if (!dropEnabled) return body;
+
+  return DragTarget<String>(
+    onWillAcceptWithDetails: (details) =>
+        widget.onReconcileDrop != null &&
+        details.data != txn.id &&
+        widget.reconcileDraggableIds.contains(details.data),
+    onAcceptWithDetails: (details) =>
+        widget.onReconcileDrop?.call(details.data, txn.id),
+    builder: (context, candidates, rejected) {
+      return Stack(
+        children: [
+          body,
+          if (candidates.isNotEmpty)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: ColoredBox(
+                  color: Theme.of(
+                    context,
+                  ).colorScheme.primary.withValues(alpha: 0.12),
+                ),
+              ),
+            ),
+        ],
+      );
+    },
+  );
 }
 
 /// 日期头：左边一枚日期戳锚住这一天，右边是当日收支。
@@ -836,7 +930,9 @@ class _TxnTile extends StatelessWidget {
           ),
         ),
       ),
-      child: ListTile(
+      child: KeyedSubtree(
+        key: ValueKey('txn-row-${txn.id}'),
+        child: ListTile(
         onTap: onTxnTap == null ? null : () => onTxnTap!(txn),
         tileColor: current
             ? colors.primaryContainer.withValues(alpha: 0.22)
@@ -898,6 +994,7 @@ class _TxnTile extends StatelessWidget {
               ),
           ],
         ),
+      ),
       ),
     );
   }

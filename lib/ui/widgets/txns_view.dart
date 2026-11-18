@@ -37,6 +37,8 @@ final class TxnsView extends StatefulWidget {
     this.onRevealDismiss,
     this.reconciliation,
     this.onReconciliationExit,
+    this.onReconcileDrop,
+    this.onReconcileDelete,
   });
 
   final LedgerView view;
@@ -89,6 +91,12 @@ final class TxnsView extends StatefulWidget {
   /// 左上角退出对账。
   final VoidCallback? onReconciliationExit;
 
+  /// 对账拖拽：把待对账行拖到另一条流水上合并。
+  final void Function(String draggedId, String targetId)? onReconcileDrop;
+
+  /// 对账拖拽：把待对账行拖到左右边缘删除。
+  final void Function(String draggedId)? onReconcileDelete;
+
   @override
   State<TxnsView> createState() => _TxnsViewState();
 }
@@ -113,6 +121,7 @@ class _TxnsViewState extends State<TxnsView> {
   static const _reconciliationBannerExtent = 64.0;
 
   ReconciliationTodo? _reconcile;
+  bool _reconcileDragging = false;
   List<ReconciliationRow> _reconcileRows = const [];
   int _reconcileIndex = 0;
   String? _reconcileCurrentId;
@@ -696,6 +705,13 @@ class _TxnsViewState extends State<TxnsView> {
         highlightIds: _highlightIds,
         onTxnTap: _reconciling ? _onReconcileTxnTap : widget.onTxnTap,
         currentTxnId: _reconcileCurrentId,
+        reconcileDraggableIds: _reconciling ? _highlightIds : const {},
+        onReconcileDrop: widget.onReconcileDrop,
+        onReconcileDragStart: (_) =>
+            setState(() => _reconcileDragging = true),
+        onReconcileDragUpdate: _autoScrollDuringDrag,
+        onReconcileDragEnd: () =>
+            setState(() => _reconcileDragging = false),
         onMergeTap: widget.onMergeTap,
         onPathTap: widget.onPathTap,
         onSetFlow: widget.onSetFlow,
@@ -794,6 +810,22 @@ class _TxnsViewState extends State<TxnsView> {
             right: 0,
             child: _reconciliationHeader(context),
           ),
+          if (_reconcileDragging && widget.onReconcileDelete != null) ...[
+            Positioned(
+              left: 0,
+              top: _reconciliationBannerExtent,
+              bottom: 72,
+              width: 56,
+              child: _deleteZone(context, left: true),
+            ),
+            Positioned(
+              right: 0,
+              top: _reconciliationBannerExtent,
+              bottom: 72,
+              width: 56,
+              child: _deleteZone(context, left: false),
+            ),
+          ],
           Positioned(
             left: 0,
             right: 0,
@@ -802,6 +834,62 @@ class _TxnsViewState extends State<TxnsView> {
           ),
         ],
       ],
+    );
+  }
+
+  void _autoScrollDuringDrag(Offset globalPosition) {
+    if (!_scroll.hasClients) return;
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) return;
+    final local = box.globalToLocal(globalPosition);
+    const edge = 72.0;
+    final position = _scroll.position;
+    if (local.dy < edge) {
+      _scroll.jumpTo(
+        (position.pixels - 14).clamp(
+          position.minScrollExtent,
+          position.maxScrollExtent,
+        ),
+      );
+    } else if (local.dy > box.size.height - edge) {
+      _scroll.jumpTo(
+        (position.pixels + 14).clamp(
+          position.minScrollExtent,
+          position.maxScrollExtent,
+        ),
+      );
+    }
+  }
+
+  Widget _deleteZone(BuildContext context, {required bool left}) {
+    final colors = Theme.of(context).colorScheme;
+    return DragTarget<String>(
+      onWillAcceptWithDetails: (_) => widget.onReconcileDelete != null,
+      onAcceptWithDetails: (details) =>
+          widget.onReconcileDelete?.call(details.data),
+      builder: (context, candidates, rejected) {
+        final active = candidates.isNotEmpty;
+        return AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          alignment: left ? Alignment.centerLeft : Alignment.centerRight,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: left ? Alignment.centerLeft : Alignment.centerRight,
+              end: left ? Alignment.centerRight : Alignment.centerLeft,
+              colors: [
+                colors.error.withValues(alpha: active ? 0.32 : 0.08),
+                colors.error.withValues(alpha: 0),
+              ],
+            ),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: Icon(
+            Icons.delete_outline,
+            size: 26,
+            color: active ? colors.error : colors.onSurfaceVariant,
+          ),
+        );
+      },
     );
   }
 
