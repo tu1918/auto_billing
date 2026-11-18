@@ -375,9 +375,11 @@ class _OpenItemsPageState extends State<OpenItemsPage>
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
                 child: LedgerGlassCard(
+                  key: const ValueKey('receivables-actions'),
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(14, 8, 10, 10),
                     child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Row(

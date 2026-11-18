@@ -84,6 +84,10 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('receivables-select-all')));
     await tester.pumpAndSettle();
     expect(find.text('已选 2 笔 · ¥ 160.00'), findsOneWidget);
+    expect(
+      tester.getSize(find.byKey(const ValueKey('receivables-actions'))).height,
+      lessThan(200),
+    );
 
     await tester.tap(find.byKey(const ValueKey('receivables-settle')));
     await tester.pumpAndSettle();
