@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:flutter/services.dart';
@@ -8,6 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flowledger/domain/theme/theme_tokens.dart';
 import 'package:flowledger/infra/theme/theme_extension_store.dart';
 import 'package:flowledger/ui/theme/ledger_theme.dart';
+
+import '../fixtures/test_images.dart';
 
 final class _MemoryBundle extends CachingAssetBundle {
   _MemoryBundle(this.assets);
@@ -220,4 +223,132 @@ void main() {
     );
     expect((await store.importPack(empty)).error, isNotNull);
   });
+
+  test('导入带背景图的主题后落盘、导出 zip 再导回', () async {
+    final dir = await Directory.systemTemp.createTemp('theme-bg');
+    addTearDown(() => dir.delete(recursive: true));
+    final store = ThemeExtensionStore(
+      directory: dir,
+      bundle: _MemoryBundle(const {}),
+      builtinAssets: const [],
+    );
+
+    final result = await store.importTheme(
+      _bgText('bg', 'background.png'),
+      backgroundImage: pngHeader(),
+    );
+    expect(result.error, isNull);
+    final entry = (await store.load()).entries.single;
+    expect(entry.backgroundPath, isNotNull);
+    expect(File(entry.backgroundPath!).existsSync(), isTrue);
+
+    final exported = await store.exportFile('bg', '${dir.path}/out');
+    expect(exported, endsWith('.zip'));
+    final archive = ZipDecoder().decodeBytes(File(exported!).readAsBytesSync());
+    expect(archive.files.map((f) => f.name), contains('background.png'));
+
+    final reopened = ThemeExtensionStore(
+      directory: Directory('${dir.path}/other'),
+      bundle: _MemoryBundle(const {}),
+      builtinAssets: const [],
+    );
+    final imported = await reopened.importPack(
+      File(exported).readAsBytesSync(),
+    );
+    expect(imported.error, isNull);
+    expect((await reopened.load()).entries.single.backgroundPath, isNotNull);
+  });
+
+  test('JSON-only 和 zip 缺图都拒绝，删除会清掉背景文件', () async {
+    final dir = await Directory.systemTemp.createTemp('theme-bg-errors');
+    addTearDown(() => dir.delete(recursive: true));
+    final store = ThemeExtensionStore(
+      directory: dir,
+      bundle: _MemoryBundle(const {}),
+      builtinAssets: const [],
+    );
+    expect(
+      (await store.importTheme(_bgText('bg2', 'background.png'))).error,
+      isNotNull,
+    );
+
+    final result = await store.importTheme(
+      _bgText('bg2', 'background.png'),
+      backgroundImage: pngHeader(),
+    );
+    expect(result.error, isNull);
+    final path = (await store.load()).entries.single.backgroundPath!;
+    await store.deleteImported('bg2');
+    expect(File(path).existsSync(), isFalse);
+  });
+
+  test('背景图超过 4MB、magic 与扩展名不符、声明与字节不一致都拒绝', () async {
+    final dir = await Directory.systemTemp.createTemp('theme-bg-limits');
+    addTearDown(() => dir.delete(recursive: true));
+    final store = ThemeExtensionStore(
+      directory: dir,
+      bundle: _MemoryBundle(const {}),
+      builtinAssets: const [],
+    );
+
+    final oversized = Uint8List(4 * 1024 * 1024 + 1)
+      ..setRange(0, 8, pngHeader());
+    expect(
+      (await store.importTheme(
+        _bgText('big', 'background.png'),
+        backgroundImage: oversized,
+      )).error,
+      isNotNull,
+    );
+
+    expect(
+      (await store.importTheme(
+        _bgText('wrong', 'background.jpg'),
+        backgroundImage: pngHeader(),
+      )).error,
+      isNotNull,
+    );
+
+    const withoutImage = '''
+{
+  "schema": 2, "id": "undeclared", "name": "未声明", "version": 1,
+  "light": {"seed": "#123E35"}
 }
+''';
+    expect(
+      (await store.importTheme(
+        withoutImage,
+        backgroundImage: pngHeader(),
+      )).error,
+      isNotNull,
+    );
+  });
+
+  test('zip 里多个 theme.json 被拒', () async {
+    final dir = await Directory.systemTemp.createTemp('theme-bg-duplicate');
+    addTearDown(() => dir.delete(recursive: true));
+    final store = ThemeExtensionStore(
+      directory: dir,
+      bundle: _MemoryBundle(const {}),
+      builtinAssets: const [],
+    );
+    final archive = Archive()
+      ..addFile(
+        ArchiveFile.string('theme.json', _bgText('dup', 'background.png')),
+      )
+      ..addFile(
+        ArchiveFile.string('theme.json', _bgText('dup', 'background.png')),
+      );
+    final result = await store.importPack(ZipEncoder().encodeBytes(archive));
+    expect(result.error, isNotNull);
+  });
+}
+
+String _bgText(String id, String image) =>
+    '''
+{
+  "schema": 2, "id": "$id", "name": "$id", "version": 1,
+  "light": {"seed": "#123E35"},
+  "background": {"image": "$image"}
+}
+''';

@@ -15,6 +15,7 @@ final class ThemeEntry {
     this.builtin = false,
     this.error,
     this.fontPath,
+    this.backgroundPath,
   });
 
   final String source;
@@ -26,6 +27,9 @@ final class ThemeEntry {
 
   /// 导入主题自带字体在私有目录里的绝对路径；没有字体时为 null。
   final String? fontPath;
+
+  /// 导入主题背景图在私有目录里的绝对路径；没有背景图时为 null。
+  final String? backgroundPath;
 
   String? get id => tokens?.id;
 }
@@ -51,6 +55,9 @@ final class ThemeImport {
 /// application 只依赖这个端口，保持边界测试里的分层约束。
 abstract interface class ThemeExtensionRepository {
   Future<ThemeCatalog> load();
+
+  /// 导入 JSON 主题；带背景图时传原始图片字节。
+  Future<ThemeImport> importTheme(String text, {Uint8List? backgroundImage});
 
   Future<ThemeImport> importText(String text);
 

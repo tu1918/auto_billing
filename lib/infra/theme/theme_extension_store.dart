@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:archive/archive.dart';
 import 'package:flutter/services.dart';
 
+import '../../domain/theme/image_resource.dart';
 import '../../domain/theme/theme_tokens.dart';
 import '../../ports/theme_extensions.dart';
 
@@ -19,6 +20,7 @@ const builtinThemeAssets = [
 /// 主题包自带字体的上限；原生选择器总上限是 12MB。
 const maxThemeFontBytes = 8 * 1024 * 1024;
 const maxThemePackBytes = 12 * 1024 * 1024;
+const maxBackgroundBytes = 4 * 1024 * 1024;
 
 /// 主题包仓库：内置只看主包资源，导入的文件落在应用私有目录。
 final class ThemeExtensionStore implements ThemeExtensionRepository {
@@ -118,7 +120,13 @@ final class ThemeExtensionStore implements ThemeExtensionRepository {
   }
 
   @override
-  Future<ThemeImport> importText(String text) async {
+  Future<ThemeImport> importText(String text) => importTheme(text);
+
+  @override
+  Future<ThemeImport> importTheme(
+    String text, {
+    Uint8List? backgroundImage,
+  }) async {
     final ThemeTokens tokens;
     try {
       tokens = parseThemeTokens(text);
@@ -134,6 +142,39 @@ final class ThemeExtensionStore implements ThemeExtensionRepository {
       );
     }
 
+    final imageName = tokens.background?.image;
+    if (imageName != null && backgroundImage == null) {
+      return ThemeImport(
+        catalog: await load(),
+        id: tokens.id,
+        error: '带背景图的主题请导入 zip 主题包',
+      );
+    }
+    if (backgroundImage != null) {
+      if (imageName == null) {
+        return ThemeImport(
+          catalog: await load(),
+          id: tokens.id,
+          error: '主题没有声明背景图',
+        );
+      }
+      if (backgroundImage.length > maxBackgroundBytes) {
+        return ThemeImport(
+          catalog: await load(),
+          id: tokens.id,
+          error: '背景图超过 4MB',
+        );
+      }
+      final resource = backgroundResourceName(backgroundImage);
+      if (resource == null || resource != _canonicalImageName(imageName!)) {
+        return ThemeImport(
+          catalog: await load(),
+          id: tokens.id,
+          error: '背景图格式与声明不一致',
+        );
+      }
+    }
+
     final current = await load();
     final conflict = _conflict(current, tokens.id);
     if (conflict != null) {
@@ -141,7 +182,7 @@ final class ThemeExtensionStore implements ThemeExtensionRepository {
     }
 
     try {
-      await _writeTheme(tokens, text);
+      await _writeTheme(tokens, text, backgroundBytes: backgroundImage);
     } catch (_) {
       return ThemeImport(catalog: await load(), id: tokens.id, error: '写入失败');
     }
@@ -172,6 +213,9 @@ final class ThemeExtensionStore implements ThemeExtensionRepository {
         final name = entry.name.replaceAll('\\', '/');
         if (name.startsWith('__MACOSX/')) continue;
         if (name.split('/').last.startsWith('.')) continue;
+        if (found.containsKey(name)) {
+          return ThemeImport(catalog: await load(), error: '主题包里有重复文件 $name');
+        }
         found[name] = entry;
         if (name == 'theme.json' || name.endsWith('/theme.json')) {
           if (theme != null) {
@@ -232,6 +276,36 @@ final class ThemeExtensionStore implements ThemeExtensionRepository {
       }
     }
 
+    Uint8List? backgroundBytes;
+    final imageName = tokens.background?.image;
+    if (imageName != null) {
+      final image = files[imageName];
+      if (image == null) {
+        return ThemeImport(
+          catalog: await load(),
+          id: tokens.id,
+          error: '主题包缺少背景图 $imageName',
+        );
+      }
+      if (image.size > maxBackgroundBytes) {
+        return ThemeImport(
+          catalog: await load(),
+          id: tokens.id,
+          error: '背景图超过 4MB',
+        );
+      }
+      final imageBytes = Uint8List.fromList(image.content);
+      if (backgroundResourceName(imageBytes) !=
+          _canonicalImageName(imageName)) {
+        return ThemeImport(
+          catalog: await load(),
+          id: tokens.id,
+          error: '背景图格式与文件名不符',
+        );
+      }
+      backgroundBytes = imageBytes;
+    }
+
     final current = await load();
     final conflict = _conflict(current, tokens.id);
     if (conflict != null) {
@@ -243,6 +317,7 @@ final class ThemeExtensionStore implements ThemeExtensionRepository {
         tokens,
         utf8.decode(jsonFile.content),
         fontBytes: fontBytes,
+        backgroundBytes: backgroundBytes,
       );
     } catch (_) {
       return ThemeImport(catalog: await load(), id: tokens.id, error: '写入失败');
@@ -258,6 +333,7 @@ final class ThemeExtensionStore implements ThemeExtensionRepository {
       final file = File(entry.source);
       if (file.existsSync()) file.deleteSync();
       _deleteFonts(id);
+      _deleteBackgrounds(id);
       break;
     }
     return load();
@@ -279,16 +355,33 @@ final class ThemeExtensionStore implements ThemeExtensionRepository {
       await output.create(recursive: true);
       final fontPath = target.fontPath;
       final fontName = target.tokens?.typography?.fontFile;
-      if (fontPath != null && fontName != null) {
+      final imageName = target.tokens?.background?.image;
+      final imagePath = target.backgroundPath;
+      if (imageName != null &&
+          (imagePath == null || !File(imagePath).existsSync())) {
+        return null;
+      }
+      if ((fontPath != null && fontName != null) || imageName != null) {
         final archive = Archive()
-          ..addFile(ArchiveFile.string('theme.json', target.text))
-          ..addFile(
+          ..addFile(ArchiveFile.string('theme.json', target.text));
+        if (fontPath != null && fontName != null) {
+          archive.addFile(
             ArchiveFile(
               fontName,
               File(fontPath).lengthSync(),
               File(fontPath).readAsBytesSync(),
             ),
           );
+        }
+        if (imageName != null) {
+          archive.addFile(
+            ArchiveFile(
+              imageName,
+              File(imagePath!).lengthSync(),
+              File(imagePath).readAsBytesSync(),
+            ),
+          );
+        }
         final file = File(
           '${output.path}${Platform.pathSeparator}theme-$id.zip',
         );
@@ -320,6 +413,7 @@ final class ThemeExtensionStore implements ThemeExtensionRepository {
         tokens: tokens,
         builtin: builtin,
         fontPath: builtin ? null : _fontPathFor(tokens),
+        backgroundPath: builtin ? null : _backgroundPathFor(tokens),
       );
     } on ThemeTokensError catch (error) {
       return ThemeEntry(
@@ -349,6 +443,7 @@ final class ThemeExtensionStore implements ThemeExtensionRepository {
     ThemeTokens tokens,
     String text, {
     Uint8List? fontBytes,
+    Uint8List? backgroundBytes,
   }) async {
     await directory.create(recursive: true);
     final target = _fileForId(tokens.id);
@@ -370,6 +465,18 @@ final class ThemeExtensionStore implements ThemeExtensionRepository {
       _deleteFonts(tokens.id);
     }
 
+    if (backgroundBytes != null) {
+      final resource = backgroundResourceName(backgroundBytes)!;
+      final extension = _canonicalImageName(resource).split('.').last;
+      final targetImage = _backgroundFileFor(tokens.id, extension);
+      final temporary = File('${targetImage.path}.tmp');
+      temporary.writeAsBytesSync(backgroundBytes, flush: true);
+      temporary.renameSync(targetImage.path);
+      _deleteBackgrounds(tokens.id, keep: targetImage.path);
+    } else {
+      _deleteBackgrounds(tokens.id);
+    }
+
     final temporary = File('${target.path}.tmp');
     temporary.writeAsStringSync(text);
     temporary.renameSync(target.path);
@@ -381,6 +488,28 @@ final class ThemeExtensionStore implements ThemeExtensionRepository {
     final file = _fontFileFor(tokens.id, fontFile);
     return file.existsSync() ? file.absolute.path : null;
   }
+
+  String? _backgroundPathFor(ThemeTokens tokens) {
+    final image = tokens.background?.image;
+    if (image == null) return null;
+    final extension = _canonicalImageName(image).split('.').last;
+    final file = _backgroundFileFor(tokens.id, extension);
+    return file.existsSync() ? file.absolute.path : null;
+  }
+
+  File _backgroundFileFor(String id, String extension) =>
+      File('${directory.path}${Platform.pathSeparator}${id}_bg.$extension');
+
+  void _deleteBackgrounds(String id, {String? keep}) {
+    for (final extension in const ['png', 'jpg', 'jpeg', 'webp']) {
+      final file = _backgroundFileFor(id, extension);
+      if (file.path == keep) continue;
+      if (file.existsSync()) file.deleteSync();
+    }
+  }
+
+  String _canonicalImageName(String name) =>
+      name == 'background.jpeg' ? 'background.jpg' : name;
 
   void _deleteFonts(String id) {
     for (final extension in const ['.ttf', '.otf']) {

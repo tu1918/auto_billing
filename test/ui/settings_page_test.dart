@@ -20,6 +20,12 @@ final class _EmptyThemeRepository implements ThemeExtensionRepository {
   Future<ThemeCatalog> load() async => const ThemeCatalog();
 
   @override
+  Future<ThemeImport> importTheme(
+    String text, {
+    Uint8List? backgroundImage,
+  }) async => importText(text);
+
+  @override
   Future<ThemeImport> importText(String text) async =>
       const ThemeImport(catalog: ThemeCatalog());
 

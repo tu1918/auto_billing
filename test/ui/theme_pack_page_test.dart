@@ -54,6 +54,12 @@ final class _FakeRepository implements ThemeExtensionRepository {
   Future<ThemeCatalog> load() async => catalog;
 
   @override
+  Future<ThemeImport> importTheme(
+    String text, {
+    Uint8List? backgroundImage,
+  }) async => importText(text);
+
+  @override
   Future<ThemeImport> importText(String text) async {
     importedText = text;
     final tokens = parseThemeTokens(text);

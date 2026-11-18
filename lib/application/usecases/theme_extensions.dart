@@ -29,11 +29,21 @@ final class ThemeExtensionService {
 
   ThemeTokens? tokensOf(String? id) => entryOf(id)?.tokens;
 
-  Future<ThemeImport> import(String text) async {
-    final result = await store.importText(text);
+  String? backgroundPathOf(String? id) => entryOf(id)?.backgroundPath;
+
+  Future<ThemeImport> importTheme(
+    String text, {
+    Uint8List? backgroundImage,
+  }) async {
+    final result = await store.importTheme(
+      text,
+      backgroundImage: backgroundImage,
+    );
     _catalog = result.catalog;
     return result;
   }
+
+  Future<ThemeImport> import(String text) => importTheme(text);
 
   Future<ThemeImport> importPack(Uint8List bytes) async {
     final result = await store.importPack(bytes);
