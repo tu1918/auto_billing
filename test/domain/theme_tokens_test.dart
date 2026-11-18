@@ -334,4 +334,56 @@ void main() {
       throwsA(isA<ThemeTokensError>()),
     );
   });
+
+  test('shell 与间距 token 可以解析并往返', () {
+    const shellTheme = '''
+{
+  "schema": 1,
+  "id": "shell-test",
+  "name": "骨架",
+  "version": 1,
+  "light": {"seed": "#123E35"},
+  "spacing": {"pagePadding": 18, "sectionGap": 22, "cardPadding": 14, "itemGap": 10, "scale": 1.1},
+  "components": {"shell": "compact", "controlStyle": "cupertino"}
+}
+''';
+    final tokens = parseThemeTokens(shellTheme);
+    expect(tokens.components!.shell, ThemeShell.compact);
+    expect(tokens.spacing!.pagePadding, 18);
+    expect(tokens.spacing!.scale, 1.1);
+    final again = parseThemeTokens(jsonEncode(themeTokensToJson(tokens)));
+    expect(again.components!.shell, ThemeShell.compact);
+    expect(again.spacing!.sectionGap, 22);
+    expect(again.spacing!.scale, 1.1);
+  });
+
+  test('未知 shell 与越界间距整份拒绝', () {
+    const shellTheme = '''
+{
+  "schema": 1,
+  "id": "shell-test",
+  "name": "骨架",
+  "version": 1,
+  "light": {"seed": "#123E35"},
+  "spacing": {"pagePadding": 18, "scale": 1.1},
+  "components": {"shell": "compact"}
+}
+''';
+    expect(
+      () => parseThemeTokens(shellTheme.replaceFirst('"compact"', '"drawer"')),
+      throwsA(isA<ThemeTokensError>()),
+    );
+    expect(
+      () => parseThemeTokens(
+        shellTheme.replaceFirst('"pagePadding": 18', '"pagePadding": 80'),
+      ),
+      throwsA(isA<ThemeTokensError>()),
+    );
+    expect(
+      () => parseThemeTokens(
+        shellTheme.replaceFirst('"scale": 1.1', '"scale": 0.5'),
+      ),
+      throwsA(isA<ThemeTokensError>()),
+    );
+  });
 }

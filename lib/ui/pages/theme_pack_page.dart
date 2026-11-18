@@ -162,11 +162,17 @@ class _ThemePackPageState extends State<ThemePackPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final spacing = context.ledgerSpacing;
     final entries = widget.service.entries;
     return Scaffold(
       appBar: AppBar(title: const Text('主题包')),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+        padding: EdgeInsets.fromLTRB(
+          spacing.pagePadding,
+          8,
+          spacing.pagePadding,
+          32,
+        ),
         children: [
           LedgerGlassCard(
             child: Column(

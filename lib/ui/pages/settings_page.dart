@@ -121,6 +121,7 @@ final class SettingsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final spacing = context.ledgerSpacing;
     final showDataManagement = localData != null;
     final showAdvanced =
         pageExtensions != null ||
@@ -133,7 +134,12 @@ final class SettingsPage extends StatelessWidget {
       appBar: showAppBar ? AppBar(title: const Text('设置')) : null,
       body: ListView(
         key: const ValueKey('settings-list'),
-        padding: EdgeInsets.fromLTRB(20, 8, 20, showAppBar ? 40 : 112),
+        padding: EdgeInsets.fromLTRB(
+          spacing.pagePadding,
+          8,
+          spacing.pagePadding,
+          showAppBar ? 40 : 112,
+        ),
         children: [
           const _SectionHeader('外观'),
           _ThemeCard(

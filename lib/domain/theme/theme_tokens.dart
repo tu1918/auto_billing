@@ -21,6 +21,7 @@ final class ThemeTokens {
     this.light,
     this.dark,
     this.shape = const ThemeShape(),
+    this.spacing,
     this.typography,
     this.components,
     this.effects,
@@ -40,6 +41,7 @@ final class ThemeTokens {
   final ThemePalette? light;
   final ThemePalette? dark;
   final ThemeShape shape;
+  final ThemeSpacing? spacing;
   final ThemeTypography? typography;
   final ThemeComponents? components;
   final ThemeEffects? effects;
@@ -153,6 +155,24 @@ final class ThemeShape {
   final double scale;
 }
 
+/// 页面与组件间距。`scale` 会乘到四个具体间距上，并驱动 Material 的
+/// visualDensity，让列表与按钮一起变松或变紧。
+final class ThemeSpacing {
+  const ThemeSpacing({
+    this.pagePadding = 20,
+    this.sectionGap = 24,
+    this.cardPadding = 16,
+    this.itemGap = 12,
+    this.scale = 1.0,
+  });
+
+  final double pagePadding;
+  final double sectionGap;
+  final double cardPadding;
+  final double itemGap;
+  final double scale;
+}
+
 /// 字体家族、回退链、分类字重与按角色字号。字号单位是逻辑像素，
 /// 最终仍会乘 [ThemeTokens.textScale]；缺省时沿用内置字阶。
 final class ThemeTypography {
@@ -213,6 +233,7 @@ final class ThemeComponents {
     this.buttonPaddingY = 13,
     this.pageTransitions = ThemePageTransitions.material,
     this.controlStyle = ThemeControlStyle.material,
+    this.shell = ThemeShell.ledger,
   });
 
   final bool appBarCenterTitle;
@@ -223,11 +244,16 @@ final class ThemeComponents {
 
   /// 开关与分段控件使用 Material 还是 Cupertino 外观。
   final ThemeControlStyle controlStyle;
+
+  /// 编译进应用的页面骨架。主题只能选择，不能新增。
+  final ThemeShell shell;
 }
 
 enum ThemePageTransitions { material, cupertino }
 
 enum ThemeControlStyle { material, cupertino }
+
+enum ThemeShell { ledger, compact, ios }
 
 /// 平台品牌色覆盖；缺省时使用内置识别色。
 final class ThemeBrandColors {
@@ -281,6 +307,7 @@ const _tokenFields = {
   'light',
   'dark',
   'shape',
+  'spacing',
   'typography',
   'components',
   'effects',
@@ -338,6 +365,13 @@ const _shapeFields = {
   'smallRadius',
   'scale',
 };
+const _spacingFields = {
+  'pagePadding',
+  'sectionGap',
+  'cardPadding',
+  'itemGap',
+  'scale',
+};
 const _typographyFields = {
   'fontFamily',
   'fontFamilyFallback',
@@ -361,6 +395,7 @@ const _componentsFields = {
   'buttonPaddingY',
   'pageTransitions',
   'controlStyle',
+  'shell',
 };
 const _effectsFields = {
   'surfaceOpacity',
@@ -426,6 +461,7 @@ ThemeTokens parseThemeTokens(String source) {
     light: light,
     dark: dark,
     shape: _parseShape(map['shape']),
+    spacing: _parseSpacing(map['spacing']),
     typography: _parseTypography(map['typography']),
     components: _parseComponents(map['components']),
     effects: _parseEffects(map['effects']),
@@ -443,6 +479,13 @@ Map<String, Object?> themeTokensToJson(ThemeTokens tokens) => {
   if (tokens.license != null) 'license': tokens.license,
   if (tokens.light != null) 'light': _paletteToJson(tokens.light!),
   if (tokens.dark != null) 'dark': _paletteToJson(tokens.dark!),
+  'spacing': {
+    'pagePadding': tokens.spacing?.pagePadding ?? 20,
+    'sectionGap': tokens.spacing?.sectionGap ?? 24,
+    'cardPadding': tokens.spacing?.cardPadding ?? 16,
+    'itemGap': tokens.spacing?.itemGap ?? 12,
+    'scale': tokens.spacing?.scale ?? 1.0,
+  },
   'shape': {
     'buttonRadius': tokens.shape.buttonRadius,
     'cardRadius': tokens.shape.cardRadius,
@@ -494,6 +537,7 @@ Map<String, Object?> _componentsToJson(ThemeComponents components) => {
   'buttonPaddingY': components.buttonPaddingY,
   'pageTransitions': components.pageTransitions.name,
   'controlStyle': components.controlStyle.name,
+  'shell': components.shell.name,
 };
 
 Map<String, Object?> _effectsToJson(ThemeEffects effects) => {
@@ -690,6 +734,33 @@ ThemeShape _parseShape(Object? value) {
   );
 }
 
+ThemeSpacing? _parseSpacing(Object? value) {
+  if (value == null) return null;
+  final map = _expectMap(value, 'spacing');
+  _rejectUnknown(map, _spacingFields, 'spacing');
+
+  double number(String key, double fallback, double min, double max) {
+    final value = map[key];
+    if (value == null) return fallback;
+    if (value is! num) {
+      throw ThemeTokensError('spacing.$key 必须是数字');
+    }
+    final result = value.toDouble();
+    if (result < min || result > max) {
+      throw ThemeTokensError('spacing.$key 必须在 $min~$max 之间');
+    }
+    return result;
+  }
+
+  return ThemeSpacing(
+    pagePadding: number('pagePadding', 20, 8, 40),
+    sectionGap: number('sectionGap', 24, 8, 48),
+    cardPadding: number('cardPadding', 16, 8, 32),
+    itemGap: number('itemGap', 12, 4, 28),
+    scale: number('scale', 1.0, 0.8, 1.25),
+  );
+}
+
 ThemeTypography? _parseTypography(Object? value) {
   if (value == null) return null;
   final map = _expectMap(value, 'typography');
@@ -811,6 +882,18 @@ ThemeComponents? _parseComponents(Object? value) {
       ? ThemeControlStyle.material
       : controlStyles[controlValue as String]!;
 
+  final shellValue = map['shell'];
+  final shells = ThemeShell.values.asNameMap();
+  if (shellValue != null &&
+      (shellValue is! String || shells[shellValue] == null)) {
+    throw const ThemeTokensError(
+      'components.shell 只能是 ledger、compact 或 ios',
+    );
+  }
+  final shell = shellValue == null
+      ? ThemeShell.ledger
+      : shells[shellValue as String]!;
+
   return ThemeComponents(
     appBarCenterTitle: center as bool? ?? false,
     buttonMinHeight: number('buttonMinHeight', 48, 32, 72),
@@ -818,6 +901,7 @@ ThemeComponents? _parseComponents(Object? value) {
     buttonPaddingY: number('buttonPaddingY', 13, 6, 28),
     pageTransitions: pageTransitions,
     controlStyle: controlStyle,
+    shell: shell,
   );
 }
 

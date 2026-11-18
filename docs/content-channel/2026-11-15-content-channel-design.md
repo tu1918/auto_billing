@@ -108,6 +108,11 @@
 | 调色板角色 | `seed` 必填；其余角色可选，覆盖 `ColorScheme` 同名字段 |
 | `shape.*Radius` | 0~48 |
 | `shape.scale` | 0.5~2.0，乘到所有圆角上 |
+| `spacing.pagePadding` | 8~40 |
+| `spacing.sectionGap` | 8~48 |
+| `spacing.cardPadding` | 8~32 |
+| `spacing.itemGap` | 4~28 |
+| `spacing.scale` | 0.8~1.25，乘到上述间距并驱动 Material visualDensity |
 | `typography.*Weight` | 100~900 的整百数 |
 | `typography.fontFamily` | 可省略，最长 64 字符 |
 | `typography.fontFamilyFallback` | 最多 4 项，每项 1~64 字符 |
@@ -118,6 +123,7 @@
 | `components.buttonPaddingX` / `buttonPaddingY` | 8~40 / 6~28 |
 | `components.pageTransitions` | `material` 或 `cupertino` |
 | `components.controlStyle` | `material` 或 `cupertino` |
+| `components.shell` | `ledger`（底部托盘）、`compact`（顶部页签）、`ios`（Cupertino 底栏）；shell 必须编译进应用 |
 | `effects.surfaceOpacity` | 0.2~1.0 |
 | `effects.blurSigma` / `shadowBlur` | 0~40 |
 | `effects.shadowOpacity` | 0~1 |
@@ -138,6 +144,8 @@
 - 默认值都是“关闭”，因此不传 token 时外观与当前像素一致。
 
 默认外观（不选任何主题包）继续由 `buildLedgerTheme()` 的代码配色提供，保证与当前像素一致。主题包只做覆盖：以 `seed` 生成完整 `ColorScheme`，再用 `surface` / `onSurface` / `tertiary` / `error` 覆盖。
+
+页面骨架（shell）由应用内置，主题只能选择，不能新增。`ledger` 是当前的底部托盘加中间记一笔；`compact` 把四个页签移到 AppBar 下方并改用浮动记一笔；`ios` 使用 Cupertino 底栏，记一笔收进 AppBar。内置的 paper / night / ios 分别对应三套 shell，因此除了配色之外，导航结构也不同。
 
 主题包可以携带字体文件，但只支持随包导入的 `.ttf` / `.otf`；不做网络字体、系统字体替换或按控件单独指定字体。字体注册使用主题 id 命名空间，避免不同主题互相覆盖；字体版权由主题作者与使用者负责，应用不内置或分发第三方字体。运行时字体不会卸载，同一主题 id 替换字体后需重启应用生效。
 

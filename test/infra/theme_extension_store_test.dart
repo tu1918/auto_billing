@@ -111,12 +111,23 @@ void main() {
     );
   });
 
-  test('内置主题资源都能通过校验', () async {
+  test('内置主题资源都能通过校验，且使用三套不同骨架', () async {
     TestWidgetsFlutterBinding.ensureInitialized();
+    final shells = <ThemeShell>{};
+    final scales = <double>{};
     for (final asset in builtinThemeAssets) {
       final text = await rootBundle.loadString(asset);
-      expect(() => parseThemeTokens(text), returnsNormally, reason: asset);
+      late final ThemeTokens tokens;
+      expect(
+        () => tokens = parseThemeTokens(text),
+        returnsNormally,
+        reason: asset,
+      );
+      shells.add(tokens.components?.shell ?? ThemeShell.ledger);
+      scales.add(tokens.spacing?.scale ?? 1);
     }
+    expect(shells, containsAll(ThemeShell.values));
+    expect(scales.length, greaterThan(1));
   });
 
   test('zip 主题包把字体落盘，导出时重新打包，删除时一起清掉', () async {

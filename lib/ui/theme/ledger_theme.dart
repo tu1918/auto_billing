@@ -103,6 +103,7 @@ ThemeData buildLedgerTheme([
   final themeShape = tokens?.shape ?? const ThemeShape();
   final shapes = LedgerShapes.from(themeShape);
   final components = tokens?.components ?? const ThemeComponents();
+  final spacing = LedgerSpacing.from(tokens?.spacing ?? const ThemeSpacing());
   final effects = LedgerEffects.from(tokens?.effects ?? const ThemeEffects());
   final tokenTypography = tokens?.typography;
   final fontFamily = runtimeFontFamily ?? tokenTypography?.fontFamily;
@@ -174,9 +175,14 @@ ThemeData buildLedgerTheme([
       LedgerTypeScale(scale: textScale),
       LedgerBrandColors.from(tokens?.brand),
       LedgerComponents.from(components),
+      spacing,
     ],
     colorScheme: colors,
     scaffoldBackgroundColor: colors.surface,
+    visualDensity: VisualDensity(
+      horizontal: ((spacing.scale - 1) * 4).clamp(-2.0, 2.0),
+      vertical: ((spacing.scale - 1) * 4).clamp(-2.0, 2.0),
+    ),
     textTheme: text,
     splashFactory: InkSparkle.splashFactory,
     appBarTheme: AppBarTheme(
@@ -689,23 +695,92 @@ final class LedgerTypeScale extends ThemeExtension<LedgerTypeScale> {
       t < 0.5 || other == null ? this : other;
 }
 
+/// 间距 token 的运行时视图：具体间距已经乘过全局 scale。
+@immutable
+final class LedgerSpacing extends ThemeExtension<LedgerSpacing> {
+  const LedgerSpacing({
+    required this.pagePadding,
+    required this.sectionGap,
+    required this.cardPadding,
+    required this.itemGap,
+    required this.scale,
+  });
+
+  const LedgerSpacing.fallback()
+    : pagePadding = 20,
+      sectionGap = 24,
+      cardPadding = 16,
+      itemGap = 12,
+      scale = 1;
+
+  factory LedgerSpacing.from(ThemeSpacing spacing) => LedgerSpacing(
+    pagePadding: spacing.pagePadding * spacing.scale,
+    sectionGap: spacing.sectionGap * spacing.scale,
+    cardPadding: spacing.cardPadding * spacing.scale,
+    itemGap: spacing.itemGap * spacing.scale,
+    scale: spacing.scale,
+  );
+
+  final double pagePadding;
+  final double sectionGap;
+  final double cardPadding;
+  final double itemGap;
+  final double scale;
+
+  @override
+  LedgerSpacing copyWith({
+    double? pagePadding,
+    double? sectionGap,
+    double? cardPadding,
+    double? itemGap,
+    double? scale,
+  }) => LedgerSpacing(
+    pagePadding: pagePadding ?? this.pagePadding,
+    sectionGap: sectionGap ?? this.sectionGap,
+    cardPadding: cardPadding ?? this.cardPadding,
+    itemGap: itemGap ?? this.itemGap,
+    scale: scale ?? this.scale,
+  );
+
+  @override
+  LedgerSpacing lerp(covariant LedgerSpacing? other, double t) =>
+      t < 0.5 || other == null ? this : other;
+}
+
 /// 组件形态 token 的运行时视图：控件风格决定开关与分段控件用哪套原生实现。
 @immutable
 final class LedgerComponents extends ThemeExtension<LedgerComponents> {
-  const LedgerComponents({this.controlStyle = ThemeControlStyle.material});
+  const LedgerComponents({
+    this.controlStyle = ThemeControlStyle.material,
+    this.shell = ThemeShell.ledger,
+  });
 
   const LedgerComponents.fallback() : this();
 
-  factory LedgerComponents.from(ThemeComponents components) =>
-      LedgerComponents(controlStyle: components.controlStyle);
+  factory LedgerComponents.from(ThemeComponents components) => LedgerComponents(
+    controlStyle: components.controlStyle,
+    shell: components.shell,
+  );
 
   final ThemeControlStyle controlStyle;
+  final ThemeShell shell;
 
   bool get usesCupertinoControls => controlStyle == ThemeControlStyle.cupertino;
 
+  bool get usesBottomTray => shell == ThemeShell.ledger;
+
+  bool get usesTopTabs => shell == ThemeShell.compact;
+
+  bool get usesIosTabs => shell == ThemeShell.ios;
+
   @override
-  LedgerComponents copyWith({ThemeControlStyle? controlStyle}) =>
-      LedgerComponents(controlStyle: controlStyle ?? this.controlStyle);
+  LedgerComponents copyWith({
+    ThemeControlStyle? controlStyle,
+    ThemeShell? shell,
+  }) => LedgerComponents(
+    controlStyle: controlStyle ?? this.controlStyle,
+    shell: shell ?? this.shell,
+  );
 
   @override
   LedgerComponents lerp(covariant LedgerComponents? other, double t) =>
@@ -783,6 +858,10 @@ extension LedgerThemeContext on BuildContext {
   LedgerComponents get ledgerComponents =>
       Theme.of(this).extension<LedgerComponents>() ??
       const LedgerComponents.fallback();
+
+  LedgerSpacing get ledgerSpacing =>
+      Theme.of(this).extension<LedgerSpacing>() ??
+      const LedgerSpacing.fallback();
 
   double ledgerType(double size) =>
       Theme.of(this).extension<LedgerTypeScale>()?.call(size) ?? size;

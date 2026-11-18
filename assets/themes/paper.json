@@ -13,10 +13,40 @@
     "error": "#B6543E"
   },
   "shape": {
-    "buttonRadius": 12,
-    "cardRadius": 20,
-    "dialogRadius": 24,
-    "sheetRadius": 28
+    "buttonRadius": 14,
+    "cardRadius": 22,
+    "dialogRadius": 26,
+    "sheetRadius": 30,
+    "inputRadius": 14,
+    "tileRadius": 18,
+    "chipRadius": 14,
+    "navigationRadius": 30,
+    "snackbarRadius": 16,
+    "fabRadius": 28,
+    "panelRadius": 26,
+    "smallRadius": 6,
+    "scale": 1.0
   },
-  "textScale": 1.0
+  "textScale": 1.0,
+  "spacing": {
+    "pagePadding": 22,
+    "sectionGap": 28,
+    "cardPadding": 18,
+    "itemGap": 14,
+    "scale": 1.04
+  },
+  "typography": {
+    "displaySize": 36,
+    "titleSize": 22,
+    "subtitleSize": 17,
+    "bodySize": 15,
+    "captionSize": 12.5,
+    "labelSize": 14
+  },
+  "components": {
+    "shell": "ledger",
+    "controlStyle": "material",
+    "pageTransitions": "material",
+    "appBarCenterTitle": false
+  }
 }

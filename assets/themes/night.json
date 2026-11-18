@@ -13,10 +13,40 @@
     "error": "#FFB4A5"
   },
   "shape": {
-    "buttonRadius": 12,
-    "cardRadius": 20,
-    "dialogRadius": 24,
-    "sheetRadius": 28
+    "buttonRadius": 8,
+    "cardRadius": 12,
+    "dialogRadius": 16,
+    "sheetRadius": 18,
+    "inputRadius": 8,
+    "tileRadius": 10,
+    "chipRadius": 8,
+    "navigationRadius": 18,
+    "snackbarRadius": 10,
+    "fabRadius": 20,
+    "panelRadius": 12,
+    "smallRadius": 4,
+    "scale": 1.0
   },
-  "textScale": 1.0
+  "textScale": 1.0,
+  "spacing": {
+    "pagePadding": 16,
+    "sectionGap": 20,
+    "cardPadding": 13,
+    "itemGap": 9,
+    "scale": 0.9
+  },
+  "typography": {
+    "displaySize": 38,
+    "titleSize": 20,
+    "subtitleSize": 15,
+    "bodySize": 14,
+    "captionSize": 12,
+    "labelSize": 13
+  },
+  "components": {
+    "shell": "compact",
+    "controlStyle": "material",
+    "pageTransitions": "material",
+    "appBarCenterTitle": true
+  }
 }

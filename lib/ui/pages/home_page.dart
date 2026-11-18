@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/cupertino.dart' show CupertinoTabBar;
 import 'package:flutter/material.dart';
 
 import '../../application/capture/capture_runner.dart';
@@ -22,6 +23,7 @@ import '../../application/usecases/ui_prefs.dart';
 import '../../application/usecases/wechat_transfers.dart';
 import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
+import '../../domain/theme/theme_tokens.dart';
 import '../../domain/model/wechat_transfer.dart';
 import '../../ports/device_bridge.dart';
 import '../../ports/local_data.dart';
@@ -940,7 +942,6 @@ class _HomePageState extends State<HomePage>
   @override
   Widget build(BuildContext context) {
     final view = widget.session.view;
-    final colors = Theme.of(context).colorScheme;
     final pending = view.pending
         .where(
           (item) =>
@@ -961,41 +962,7 @@ class _HomePageState extends State<HomePage>
       }
     }
     return Scaffold(
-      appBar: AppBar(
-        toolbarHeight: 72,
-        title: Row(
-          children: [
-            Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                color: colors.primary,
-                borderRadius: context.ledgerShapes.circular(13),
-              ),
-              child: Icon(
-                Icons.menu_book_rounded,
-                size: 21,
-                color: colors.onPrimary,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Text(_tabTitle),
-          ],
-        ),
-        actions: [
-          if (todos.isNotEmpty)
-            IconButton(
-              key: const ValueKey('reconcile-todo-entry'),
-              tooltip: unreadTodos > 0 ? '待办 $unreadTodos 条' : '待办',
-              onPressed: _openReconcileTodos,
-              icon: Badge(
-                isLabelVisible: unreadTodos > 0,
-                label: Text(unreadTodos > 99 ? '99+' : '$unreadTodos'),
-                child: const Icon(Icons.fact_check_outlined),
-              ),
-            ),
-        ],
-      ),
+      appBar: _buildAppBar(context, todos, unreadTodos),
       body: TabBarView(
         controller: _tabs,
         children: [
@@ -1019,7 +986,12 @@ class _HomePageState extends State<HomePage>
             onOpenReceivables: _openItems,
             onOpenPayables: () => _openItems(initialTab: 1),
             header: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+              padding: EdgeInsets.fromLTRB(
+                context.ledgerSpacing.pagePadding,
+                8,
+                context.ledgerSpacing.pagePadding,
+                8,
+              ),
               child: Column(
                 children: [
                   _AssetsCard(
@@ -1097,75 +1069,203 @@ class _HomePageState extends State<HomePage>
           ),
         ],
       ),
-      bottomNavigationBar: BottomAppBar(
-        height: 82,
-        padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
-        color: Colors.transparent,
-        elevation: 0,
-        child: LedgerGlassSurface(
-          navigation: true,
-          color: colors.surfaceContainerLowest,
-          radius: context.ledgerShapes.navigation,
-          padding: const EdgeInsets.all(5),
-          border: Border.all(color: colors.outlineVariant),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: _TrayTab(
-                  key: const ValueKey('tray-tab-txns'),
-                  selected: _tabs.index == 0,
-                  icon: Icons.receipt_long_outlined,
-                  label: '流水',
-                  onTap: () => _tabs.animateTo(0),
-                ),
-              ),
-              Expanded(
-                child: _TrayTab(
-                  key: const ValueKey('tray-tab-accounts'),
-                  selected: _tabs.index == 1,
-                  icon: Icons.account_balance_wallet_outlined,
-                  label: '账户',
-                  onTap: () => _tabs.animateTo(1),
-                ),
-              ),
-              Center(
-                child: IconButton.filled(
-                  onPressed: _addTxn,
-                  tooltip: '记一笔',
-                  icon: const Icon(Icons.add_rounded, size: 26),
-                  style: IconButton.styleFrom(
-                    fixedSize: const Size(46, 46),
-                    minimumSize: const Size(46, 46),
-                    padding: EdgeInsets.zero,
-                    backgroundColor: colors.primary,
-                    foregroundColor: colors.onPrimary,
-                    shape: const CircleBorder(),
+      bottomNavigationBar: _buildBottomBar(context),
+      floatingActionButton: context.ledgerComponents.usesTopTabs
+          ? FloatingActionButton(
+              key: const ValueKey('shell-add'),
+              tooltip: '记一笔',
+              onPressed: _addTxn,
+              child: const Icon(Icons.add_rounded),
+            )
+          : null,
+    );
+  }
+
+  PreferredSizeWidget _buildAppBar(
+    BuildContext context,
+    List<ReconciliationTodo> todos,
+    int unreadTodos,
+  ) {
+    final shell = context.ledgerComponents.shell;
+    final colors = Theme.of(context).colorScheme;
+    final ledger = shell == ThemeShell.ledger;
+    return AppBar(
+      toolbarHeight: ledger ? 72 : 60,
+      centerTitle: ledger ? null : true,
+      title: ledger
+          ? Row(
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: colors.primary,
+                    borderRadius: context.ledgerShapes.circular(13),
+                  ),
+                  child: Icon(
+                    Icons.menu_book_rounded,
+                    size: 21,
+                    color: colors.onPrimary,
                   ),
                 ),
-              ),
-              Expanded(
-                child: _TrayTab(
-                  key: const ValueKey('tray-tab-reports'),
-                  selected: _tabs.index == 2,
-                  icon: Icons.insights_outlined,
-                  label: '报表',
-                  onTap: () => _tabs.animateTo(2),
-                ),
-              ),
-              Expanded(
-                child: _TrayTab(
-                  key: const ValueKey('tray-tab-settings'),
-                  selected: _tabs.index == 3,
-                  icon: Icons.settings_outlined,
-                  label: '设置',
-                  onTap: () => _tabs.animateTo(3),
-                ),
-              ),
-            ],
+                const SizedBox(width: 12),
+                Text(_tabTitle),
+              ],
+            )
+          : Text(_tabTitle),
+      actions: [
+        if (todos.isNotEmpty)
+          IconButton(
+            key: const ValueKey('reconcile-todo-entry'),
+            tooltip: unreadTodos > 0 ? '待办 $unreadTodos 条' : '待办',
+            onPressed: _openReconcileTodos,
+            icon: Badge(
+              isLabelVisible: unreadTodos > 0,
+              label: Text(unreadTodos > 99 ? '99+' : '$unreadTodos'),
+              child: const Icon(Icons.fact_check_outlined),
+            ),
           ),
+        if (shell == ThemeShell.ios)
+          IconButton(
+            key: const ValueKey('shell-add'),
+            tooltip: '记一笔',
+            onPressed: _addTxn,
+            icon: const Icon(Icons.add_rounded),
+          ),
+      ],
+      bottom: shell == ThemeShell.compact
+          ? TabBar(
+              key: const ValueKey('shell-top-tabs'),
+              controller: _tabs,
+              tabs: const [
+                Tab(text: '流水'),
+                Tab(text: '账户'),
+                Tab(text: '报表'),
+                Tab(text: '设置'),
+              ],
+            )
+          : null,
+    );
+  }
+
+  Widget? _buildBottomBar(BuildContext context) {
+    return switch (context.ledgerComponents.shell) {
+      ThemeShell.ledger => _buildTray(context),
+      ThemeShell.ios => _buildIosTabs(context),
+      ThemeShell.compact => null,
+    };
+  }
+
+  Widget _buildTray(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final spacing = context.ledgerSpacing;
+    return BottomAppBar(
+      height: 82 * spacing.scale,
+      padding: EdgeInsets.fromLTRB(
+        spacing.pagePadding,
+        10 * spacing.scale,
+        spacing.pagePadding,
+        12 * spacing.scale,
+      ),
+      color: Colors.transparent,
+      elevation: 0,
+      child: LedgerGlassSurface(
+        navigation: true,
+        color: colors.surfaceContainerLowest,
+        radius: context.ledgerShapes.navigation,
+        padding: EdgeInsets.all(5 * spacing.scale),
+        border: Border.all(color: colors.outlineVariant),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: _TrayTab(
+                key: const ValueKey('tray-tab-txns'),
+                selected: _tabs.index == 0,
+                icon: Icons.receipt_long_outlined,
+                label: '流水',
+                onTap: () => _tabs.animateTo(0),
+              ),
+            ),
+            Expanded(
+              child: _TrayTab(
+                key: const ValueKey('tray-tab-accounts'),
+                selected: _tabs.index == 1,
+                icon: Icons.account_balance_wallet_outlined,
+                label: '账户',
+                onTap: () => _tabs.animateTo(1),
+              ),
+            ),
+            Center(
+              child: IconButton.filled(
+                onPressed: _addTxn,
+                tooltip: '记一笔',
+                icon: const Icon(Icons.add_rounded, size: 26),
+                style: IconButton.styleFrom(
+                  fixedSize: const Size(46, 46),
+                  minimumSize: const Size(46, 46),
+                  padding: EdgeInsets.zero,
+                  backgroundColor: colors.primary,
+                  foregroundColor: colors.onPrimary,
+                  shape: const CircleBorder(),
+                ),
+              ),
+            ),
+            Expanded(
+              child: _TrayTab(
+                key: const ValueKey('tray-tab-reports'),
+                selected: _tabs.index == 2,
+                icon: Icons.insights_outlined,
+                label: '报表',
+                onTap: () => _tabs.animateTo(2),
+              ),
+            ),
+            Expanded(
+              child: _TrayTab(
+                key: const ValueKey('tray-tab-settings'),
+                selected: _tabs.index == 3,
+                icon: Icons.settings_outlined,
+                label: '设置',
+                onTap: () => _tabs.animateTo(3),
+              ),
+            ),
+          ],
         ),
       ),
+    );
+  }
+
+  Widget _buildIosTabs(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final spacing = context.ledgerSpacing;
+    return CupertinoTabBar(
+      key: const ValueKey('shell-ios-tabs'),
+      currentIndex: _tabs.index,
+      height: 54 * spacing.scale,
+      activeColor: colors.primary,
+      inactiveColor: colors.onSurfaceVariant,
+      backgroundColor: context.ledgerEffects.navigationSurface(
+        colors.surfaceContainerLowest,
+      ),
+      onTap: (index) => _tabs.animateTo(index),
+      items: const [
+        BottomNavigationBarItem(
+          icon: Icon(Icons.receipt_long_outlined),
+          label: '流水',
+        ),
+        BottomNavigationBarItem(
+          icon: Icon(Icons.account_balance_wallet_outlined),
+          label: '账户',
+        ),
+        BottomNavigationBarItem(
+          icon: Icon(Icons.insights_outlined),
+          label: '报表',
+        ),
+        BottomNavigationBarItem(
+          icon: Icon(Icons.settings_outlined),
+          label: '设置',
+        ),
+      ],
     );
   }
 }

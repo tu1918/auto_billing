@@ -19,12 +19,14 @@ import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/domain/parser/csv_result.dart';
+import 'package:flowledger/domain/theme/theme_tokens.dart';
 import 'package:flowledger/infra/store/account_prefs_store.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/ports/billing_watcher.dart';
 import 'package:flowledger/ports/diagnostics.dart';
 import 'package:flowledger/ui/ledger_reveal.dart';
 import 'package:flowledger/ui/pages/home_page.dart';
+import 'package:flowledger/ui/theme/ledger_theme.dart';
 
 import 'fake_device_bridge.dart';
 import 'phone_viewport.dart';
@@ -299,11 +301,13 @@ Future<void> pumpHome(
   VoidCallback? onImport,
   CaptureRunner? capture,
   LedgerReveal? reveal,
+  ThemeData? theme,
 }) async {
   // 默认的 800×600 太矮，手机上会看不到首页第一天的流水。
   usePhoneHeight(tester);
   await tester.pumpWidget(
     MaterialApp(
+      theme: theme,
       home: HomePage(
         session: session,
         claim: ClaimAccountUseCase(session: session),
@@ -365,6 +369,71 @@ void main() {
 
     expect(find.text('¥ 0.00'), findsNWidgets(3));
     expect(find.text('还没有流水'), findsOneWidget);
+  });
+
+  testWidgets('compact shell 使用顶部页签与浮动记一笔', (tester) async {
+    const theme = '''
+{
+  "schema": 1,
+  "id": "compact-test",
+  "name": "紧凑",
+  "version": 1,
+  "light": {"seed": "#123E35"},
+  "components": {"shell": "compact"}
+}
+''';
+    final session = await sessionWith(sampleOps());
+    await pumpHome(
+      tester,
+      session,
+      theme: buildLedgerTheme(Brightness.light, parseThemeTokens(theme)),
+    );
+
+    expect(find.byKey(const ValueKey('shell-top-tabs')), findsOneWidget);
+    expect(find.byKey(const ValueKey('tray-tab-txns')), findsNothing);
+    expect(find.byKey(const ValueKey('shell-add')), findsOneWidget);
+
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('shell-top-tabs')),
+        matching: find.text('报表'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('报表'), findsWidgets);
+  });
+
+  testWidgets('ios shell 使用底部 Cupertino 页签与 AppBar 记一笔', (tester) async {
+    const theme = '''
+{
+  "schema": 1,
+  "id": "ios-test",
+  "name": "iOS",
+  "version": 1,
+  "light": {"seed": "#007AFF"},
+  "components": {"shell": "ios"}
+}
+''';
+    final session = await sessionWith(sampleOps());
+    await pumpHome(
+      tester,
+      session,
+      theme: buildLedgerTheme(Brightness.light, parseThemeTokens(theme)),
+    );
+
+    expect(find.byType(CupertinoTabBar), findsOneWidget);
+    expect(find.byKey(const ValueKey('shell-ios-tabs')), findsOneWidget);
+    expect(find.byKey(const ValueKey('tray-tab-txns')), findsNothing);
+    expect(find.byKey(const ValueKey('shell-add')), findsOneWidget);
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(CupertinoTabBar),
+        matching: find.text('账户'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('账户'), findsWidgets);
   });
 
   testWidgets('可以隐藏首页资产与本月收支', (tester) async {
@@ -1357,9 +1426,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('待对账 1 / 1'), findsOneWidget);
 
-    await tester.tap(
-      find.byKey(const ValueKey('txn-reveal-txn:raw:bill:1')),
-    );
+    await tester.tap(find.byKey(const ValueKey('txn-reveal-txn:raw:bill:1')));
     await tester.pumpAndSettle();
     expect(find.text('疑似同一笔'), findsOneWidget);
     await tester.tap(find.text('合并为一笔'));
@@ -1486,9 +1553,7 @@ List<Op> reconcileOps() {
       recordedAt: t0,
       rawId: billRaw,
       parserVersion: 1,
-      drafts: [
-        makeDraft(row: 1, at: t0, externalId: 'TXN-1'),
-      ],
+      drafts: [makeDraft(row: 1, at: t0, externalId: 'TXN-1')],
       issues: const [],
     ),
     ImportBatchRecorded(
