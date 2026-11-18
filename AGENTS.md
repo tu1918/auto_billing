@@ -5,7 +5,7 @@
 Android 设备连在 **Windows 侧**，WSL 里的 `adb` 看不到 USB 设备；无线调试走 TCP，可以直接用 WSL 里的 Linux adb 连接。不要用 `adb devices` 为空来判断手机没连上。
 
 - Windows adb（USB）：`/mnt/d/apps/pcsuite/adb/adb.exe`（vivo pcsuite 自带，协议版本 41）
-- 设备：iQOO V2536A，序列号 `10AG173AUF0024Z`
+- 设备：iQOO V2536A，序列号 `10AG173AUF0024Z`（日常机，尽量不要在它上面反复装包）
 - 截图：
   ```bash
   cd /mnt/d/apps/pcsuite/adb && ./adb.exe exec-out screencap -p > /tmp/now.png
@@ -17,6 +17,34 @@ Android 设备连在 **Windows 侧**，WSL 里的 `adb` 看不到 USB 设备；�
 - 点击 / 输入：`./adb.exe shell input tap <x> <y>`、`./adb.exe shell input text <text>`
 - adb server 版本不匹配（client 40 / server 41）时它自己会重启 server，忽略即可。
 - 确实连不上时先检查 USB 与开发者调试；不要直接回复「设备没连上」。
+
+### 专用调试截图设备（USB，荣耀 Magic4 Pro）
+
+这台是专门留给 agent 调试、看效果的设备；装包、截图、点按优先用它。
+
+- 型号：Honor Magic4 Pro（`LGE-AN10`），序列号 `AXGE022504000238`
+- 系统：Android 15（SDK 35），物理分辨率 1312x2848，当前 override 1148x2492，density 490
+- 连接：USB 连 Windows，用 `-s` 指定设备：
+  ```bash
+  ADB='/mnt/d/apps/pcsuite/adb/adb.exe -s AXGE022504000238'
+  $ADB shell getprop ro.product.model
+  ```
+- 截图：
+  ```bash
+  cd /mnt/d/apps/pcsuite/adb && \
+    ./adb.exe -s AXGE022504000238 exec-out screencap -p > /tmp/now.png
+  ```
+- 安装：Windows 侧 adb **读不到 WSL 路径**，直接传 `/mnt/d/...` 或 `D:/...` 都可能失败。先把 APK 复制到 adb 目录，再用相对文件名：
+  ```bash
+  cp build/app/outputs/flutter-apk/app-release.apk /mnt/d/apps/pcsuite/adb/flow.apk
+  cd /mnt/d/apps/pcsuite/adb && \
+    ./adb.exe -s AXGE022504000238 install -r flow.apk
+  ```
+  大包可 `adb push flow.apk /data/local/tmp/flow.apk` 后 `pm install -r`。
+- 这台机器装的是 **debug 签名包**，直接装 release 包会因签名不一致失败；要保留数据，先把 release APK 用 debug 证书重签（命令见下面的无线调试小节）。
+- 该设备上的 `com.tuxjie.flowledger` 已有本地数据，调试时不要卸载；覆盖安装不会丢数据。
+- `adb devices` 显示 `unauthorized` 时，看手机上的「允许 USB 调试」弹窗，勾选始终允许后重试。
+
 
 ### 无线调试（荣耀 Magic4 Pro）
 
