@@ -27,6 +27,7 @@ import '../../ports/txn_notifier.dart';
 import '../../ports/ui_prefs.dart';
 import '../ledger_reveal.dart';
 import '../widgets/accounts_view.dart';
+import '../widgets/add_open_item_dialog.dart';
 import '../widgets/add_txn_dialog.dart';
 import '../widgets/ledger_glass_surface.dart';
 import '../widgets/ledger_money_text.dart';
@@ -663,17 +664,25 @@ class _HomePageState extends State<HomePage>
   Future<void> _addTxn() async {
     final autoFocusAmount = !_addTxnOpened;
     _addTxnOpened = true;
-    final input = await showAddTxnDialog(
+    final result = await showAddTxnDialog(
       context,
       view: widget.session.view,
       now: widget.session.now,
       autoFocusAmount: autoFocusAmount,
     );
-    if (input == null || !mounted) return;
+    if (result == null || !mounted) return;
 
-    String? createdId;
+    switch (result) {
+      case AddOpenItemEntry(:final input):
+        await _createOpenItem(input);
+      case AddTxnEntry(:final input):
+        await _createTxn(input);
+    }
+  }
+
+  Future<void> _createTxn(ManualTxnInput input) async {
     try {
-      createdId = await widget.addTxn(
+      await widget.addTxn(
         accountHint: input.accountHint,
         amountCents: input.amountCents,
         flow: input.flow,
@@ -692,33 +701,51 @@ class _HomePageState extends State<HomePage>
     }
     if (!mounted) return;
 
-    final party = input.reimbursableParty;
-    if (party != null && createdId != null) {
-      try {
-        if (input.reimbursablePartyIsNew) {
-          await PartyUseCase(session: widget.session).add(party);
-        }
-        await _advances.markReimbursable(
-          txnId: 'manual:$createdId',
-          externalParty: party,
-        );
-      } catch (error) {
-        if (mounted) _showMessage('流水已保存，但记为待收失败：$error');
-        _refresh();
-        return;
-      }
-      if (!mounted) return;
-    }
-
     _showMessage(
-      party != null
-          ? '已保存流水，并记为待收「$party」'
-          : input.flow == FlowKind.transfer
+      input.flow == FlowKind.transfer
           ? '已保存资金转移'
           : input.transfer == null
           ? '已保存流水'
           : '已保存流水与资金转移',
     );
+    _refresh();
+  }
+
+  Future<void> _createOpenItem(OpenItemInput input) async {
+    final payable = input.kind == OpenItemKind.payable;
+    try {
+      if (input.partyIsNew) {
+        try {
+          await PartyUseCase(session: widget.session).add(input.party);
+        } catch (_) {
+          // 同名对象已经存在时不用再写一次。
+        }
+      }
+      if (payable) {
+        await _advances.createPayable(
+          externalParty: input.party,
+          amountCents: input.amountCents,
+          borrowedAt: input.borrowedAt,
+          dueAt: input.dueAt,
+          reason: input.reason,
+          accountId: input.accountId,
+        );
+      } else {
+        await _advances.createReceivable(
+          externalParty: input.party,
+          amountCents: input.amountCents,
+          borrowedAt: input.borrowedAt,
+          dueAt: input.dueAt,
+          reason: input.reason,
+          accountId: input.accountId,
+        );
+      }
+    } catch (error) {
+      if (mounted) _showMessage('添加往来失败：$error');
+      return;
+    }
+    if (!mounted) return;
+    _showMessage(payable ? '已保存待还' : '已保存待收');
     _refresh();
   }
 

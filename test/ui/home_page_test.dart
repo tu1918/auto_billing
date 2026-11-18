@@ -681,8 +681,8 @@ void main() {
       find.widgetWithText(TextFormField, '金额（元）'),
       '12.50',
     );
-    await tester.enterText(find.widgetWithText(TextFormField, '说明（可选）'), '地铁');
-    await tester.tap(find.widgetWithText(FilledButton, '保存流水'));
+    await tester.enterText(find.widgetWithText(TextFormField, '备注（可选）'), '地铁');
+    await tester.tap(find.widgetWithText(FilledButton, '保存'));
     await tester.pumpAndSettle();
 
     expect(session.view.txns, hasLength(1));
@@ -752,7 +752,7 @@ void main() {
     await tester.tap(find.text('午餐'));
     await tester.pumpAndSettle();
 
-    final submit = find.widgetWithText(FilledButton, '保存流水');
+    final submit = find.widgetWithText(FilledButton, '保存');
     await tester.ensureVisible(submit);
     await tester.tap(submit);
     await tester.pumpAndSettle();
@@ -781,43 +781,6 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('记一笔可以直接记成待收垫付', (tester) async {
-    final session = await sessionWith(const []);
-    await pumpHome(tester, session);
-
-    await tester.tap(find.byTooltip('记一笔'));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.widgetWithText(TextFormField, '金额（元）'),
-      '100.00',
-    );
-
-    await tester.ensureVisible(find.text('待收（垫付）'));
-    await tester.tap(find.text('待收（垫付）'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextField, '搜索或新建待收对象'), '示例公司');
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('party-create')));
-    await tester.pumpAndSettle();
-
-    final submit = find.widgetWithText(FilledButton, '保存流水');
-    await tester.ensureVisible(submit);
-    await tester.tap(submit);
-    await tester.pumpAndSettle();
-
-    final txn = session.view.txns.single;
-    final borrow = session.view.borrows.single;
-    expect(txn.advanceRole, AdvanceRole.origin);
-    expect(borrow.externalParty, '示例公司');
-    expect(borrow.isReimbursement, isTrue);
-    expect(borrow.outstandingCents, 10000);
-    expect(
-      session.view.parties.selectable.any((party) => party.name == '示例公司'),
-      isTrue,
-    );
-    expect(find.text('已保存流水，并记为待收「示例公司」'), findsOneWidget);
-  });
-
   testWidgets('添加流水里的长账户名下拉在手机宽度内不溢出', (tester) async {
     tester.view.physicalSize = const Size(1080, 2358);
     tester.view.devicePixelRatio = 3;
@@ -835,6 +798,38 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('转出账户'), findsOneWidget);
     expect(find.text('转入账户'), findsOneWidget);
+  });
+
+  testWidgets('记一笔托盘高度固定，内容超出可滚动', (tester) async {
+    final session = await sessionWith(twoAccountOps());
+    await pumpHome(tester, session);
+
+    await tester.tap(find.byTooltip('记一笔'));
+    await tester.pumpAndSettle();
+
+    final sheet = find.byType(BottomSheet);
+    final flowHeight = tester.getSize(sheet).height;
+    final scrollbar = find.descendant(
+      of: sheet,
+      matching: find.byType(Scrollbar),
+    );
+    expect(scrollbar, findsOneWidget);
+    expect(tester.widget<Scrollbar>(scrollbar).thumbVisibility, isTrue);
+    expect(
+      find.ancestor(
+        of: find.widgetWithText(FilledButton, '保存'),
+        matching: find.byType(SingleChildScrollView),
+      ),
+      findsNothing,
+    );
+
+    await tester.tap(find.text('资金转移'));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(sheet).height, flowHeight);
+
+    await tester.tap(find.text('待收待还'));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(sheet).height, flowHeight);
   });
 
   testWidgets('记一笔直接显示日期与时间，不藏在更多选项里', (tester) async {
@@ -881,24 +876,28 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('记一笔把资金转移与支出收入不计入并列', (tester) async {
+  testWidgets('记一笔上方分大类，时间行分具体类型', (tester) async {
     final session = await sessionWith(twoAccountOps());
     await pumpHome(tester, session);
 
     await tester.tap(find.byTooltip('记一笔'));
     await tester.pumpAndSettle();
 
-    expect(
-      find.descendant(
-        of: find.byType(SegmentedButton<FlowKind>),
-        matching: find.text('支出'),
-      ),
-      findsOneWidget,
-    );
-    expect(find.text('收入'), findsOneWidget);
+    expect(find.text('收支'), findsOneWidget);
     expect(find.text('不计入'), findsOneWidget);
     expect(find.text('资金转移'), findsOneWidget);
+    expect(find.text('待收待还'), findsOneWidget);
+    expect(find.text('支出'), findsOneWidget);
+    expect(find.text('收入'), findsOneWidget);
     expect(find.text('同时记录资金转移'), findsNothing);
+
+    // 不计入没有具体类型，时间行只剩下日期与时间。
+    await tester.tap(find.text('不计入'));
+    await tester.pumpAndSettle();
+    expect(find.text('支出'), findsNothing);
+    expect(find.text('收入'), findsNothing);
+    expect(find.text('待收'), findsNothing);
+    expect(find.text('待还'), findsNothing);
   });
 
   testWidgets('记一笔的不计入不询问方向，也不改变账户余额', (tester) async {
@@ -919,7 +918,7 @@ void main() {
       find.widgetWithText(TextFormField, '金额（元）'),
       '10.00',
     );
-    await tester.tap(find.widgetWithText(FilledButton, '保存流水'));
+    await tester.tap(find.widgetWithText(FilledButton, '保存'));
     await tester.pumpAndSettle();
 
     final excluded = session.view.txns
@@ -952,7 +951,7 @@ void main() {
     expect(find.textContaining('需要补入 ¥ 12.50'), findsOneWidget);
     expect(find.textContaining('需要补出 ¥ 12.50'), findsOneWidget);
 
-    final submit = find.widgetWithText(FilledButton, '保存流水');
+    final submit = find.widgetWithText(FilledButton, '保存');
     await tester.ensureVisible(submit);
     await tester.tap(submit);
     await tester.pumpAndSettle();

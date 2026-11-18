@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
@@ -7,6 +9,7 @@ import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
 import '../theme/ledger_theme.dart';
 import 'account_visuals.dart';
+import 'add_open_item_dialog.dart';
 import 'category_grid.dart';
 import 'party_picker.dart';
 
@@ -35,8 +38,6 @@ final class ManualTxnInput {
     required this.occurredAt,
     required this.description,
     this.categoryId,
-    this.reimbursableParty,
-    this.reimbursablePartyIsNew = false,
     this.transfer,
   });
 
@@ -50,21 +51,34 @@ final class ManualTxnInput {
   /// 手动选择的一级或二级类目；未选为 null。
   final String? categoryId;
 
-  /// 这笔支出要不要记成待收垫付，以及向谁收回。
-  final String? reimbursableParty;
-  final bool reimbursablePartyIsNew;
-
   /// 同一笔操作里附带记录的资金转移。
   final ManualTransferInput? transfer;
 }
 
-Future<ManualTxnInput?> showAddTxnDialog(
+/// 「记一笔」保存的结果：一条流水，或一笔对外往来。
+sealed class AddTxnResult {
+  const AddTxnResult();
+}
+
+final class AddTxnEntry extends AddTxnResult {
+  const AddTxnEntry(this.input);
+
+  final ManualTxnInput input;
+}
+
+final class AddOpenItemEntry extends AddTxnResult {
+  const AddOpenItemEntry(this.input);
+
+  final OpenItemInput input;
+}
+
+Future<AddTxnResult?> showAddTxnDialog(
   BuildContext context, {
   required LedgerView view,
   required DateTime now,
   bool autoFocusAmount = false,
 }) {
-  return showModalBottomSheet<ManualTxnInput>(
+  return showModalBottomSheet<AddTxnResult>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -72,6 +86,9 @@ Future<ManualTxnInput?> showAddTxnDialog(
         _AddTxnDialog(view: view, now: now, autoFocusAmount: autoFocusAmount),
   );
 }
+
+/// 托盘顶部的大类。收支下面再分收入 / 支出，待收待还下面再分待收 / 待还。
+enum _EntryGroup { flow, excluded, transfer, openItem }
 
 class _AddTxnDialog extends StatefulWidget {
   const _AddTxnDialog({
@@ -90,12 +107,15 @@ class _AddTxnDialog extends StatefulWidget {
 
 class _AddTxnDialogState extends State<_AddTxnDialog> {
   static const _newAccount = '__new__';
+  static const _noAccount = '';
+  static const _trayHeight = 640.0;
 
   final _formKey = GlobalKey<FormState>();
   final _amountFocus = FocusNode();
   final _amountController = TextEditingController();
   final _descriptionController = TextEditingController();
   final _accountController = TextEditingController();
+  final _scrollController = ScrollController();
 
   late final List<Account> _accounts = [...widget.view.accounts]
     ..sort((a, b) => a.displayName.compareTo(b.displayName));
@@ -103,13 +123,14 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
   late String _accountId = _startsWithAccount
       ? _accounts.first.id
       : _newAccount;
+  String _openItemAccountId = _noAccount;
   late DateTime _occurredAt = widget.now;
-  FlowKind _flow = FlowKind.expense;
-  final Direction _direction = Direction.outflow;
+  _EntryGroup _group = _EntryGroup.flow;
+  bool _income = false;
+  bool _payable = false;
   String? _categoryId;
-  bool _reimbursable = false;
-  String? _reimbursableParty;
-  bool _reimbursablePartyIsNew = false;
+  String? _party;
+  bool _partyIsNew = false;
 
   bool _transferNeedsRepay = false;
   late String _transferFromId;
@@ -122,11 +143,27 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
 
   bool get _canTransfer => _accounts.length >= 2;
 
-  CategoryKind get _categoryKind =>
-      _flow == FlowKind.income ? CategoryKind.income : CategoryKind.expense;
+  FlowKind get _flow => switch (_group) {
+    _EntryGroup.flow => _income ? FlowKind.income : FlowKind.expense,
+    _EntryGroup.excluded => FlowKind.excluded,
+    _EntryGroup.transfer => FlowKind.transfer,
+    _EntryGroup.openItem => _payable ? FlowKind.income : FlowKind.expense,
+  };
+
+  CategoryKind get _categoryKind => _group == _EntryGroup.flow && _income
+      ? CategoryKind.income
+      : CategoryKind.expense;
 
   String get _categoryLabel =>
       widget.view.categories.pathOf(_categoryId) ?? '未分类';
+
+  String get _amountLabel => switch (_group) {
+    _EntryGroup.transfer => '转移金额（元）',
+    _EntryGroup.openItem => _payable ? '借入金额（元）' : '借出金额（元）',
+    _ => '金额（元）',
+  };
+
+  String get _payablePartyLabel => _payable ? '还款对象' : '待收对象';
 
   String _dateLabel(DateTime at) {
     final today = DateTime(widget.now.year, widget.now.month, widget.now.day);
@@ -138,50 +175,40 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
     return '${at.year}-$month-$date';
   }
 
-  void _setFlow(FlowKind flow) {
+  void _setGroup(_EntryGroup group) {
     setState(() {
-      _flow = flow;
-      if (flow == FlowKind.transfer) {
+      _group = group;
+      if (group == _EntryGroup.transfer || group == _EntryGroup.openItem) {
         _categoryId = null;
-        return;
       }
-      final kind = flow == FlowKind.income
-          ? CategoryKind.income
-          : CategoryKind.expense;
-      final selected = widget.view.categories.byId(_categoryId);
-      if (selected != null && selected.kind != kind) _categoryId = null;
-      if (flow != FlowKind.expense) {
-        _reimbursable = false;
-        _reimbursableParty = null;
-        _reimbursablePartyIsNew = false;
-      }
+      _pruneCategory();
     });
   }
 
-  Future<void> _toggleReimbursable(bool value) async {
-    if (!value) {
-      setState(() {
-        _reimbursable = false;
-        _reimbursableParty = null;
-        _reimbursablePartyIsNew = false;
-      });
-      return;
-    }
-    await _pickReimbursableParty();
+  void _setIncome(bool income) {
+    setState(() {
+      _income = income;
+      _pruneCategory();
+    });
   }
 
-  Future<void> _pickReimbursableParty() async {
+  /// 收支方向换了以后，已经不是同一侧的类目不能继续选中。
+  void _pruneCategory() {
+    final selected = widget.view.categories.byId(_categoryId);
+    if (selected != null && selected.kind != _categoryKind) _categoryId = null;
+  }
+
+  Future<void> _pickParty() async {
     FocusManager.instance.primaryFocus?.unfocus();
     final selection = await showPartyPicker(
       context,
       view: widget.view,
-      initial: _reimbursableParty,
+      initial: _party,
     );
     if (selection == null || !mounted) return;
     setState(() {
-      _reimbursable = true;
-      _reimbursableParty = selection.name;
-      _reimbursablePartyIsNew = selection.isNew;
+      _party = selection.name;
+      _partyIsNew = selection.isNew;
     });
   }
 
@@ -215,6 +242,7 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
     _amountController.dispose();
     _descriptionController.dispose();
     _accountController.dispose();
+    _scrollController.dispose();
     super.dispose();
   }
 
@@ -347,13 +375,12 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
     final money = Money.tryParse(_amountController.text);
     if (money == null || money.cents <= 0) return;
 
-    final isTransfer = _flow == FlowKind.transfer;
-    if (_reimbursable &&
-        (_reimbursableParty == null || _reimbursableParty!.trim().isEmpty)) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('请选择待收对象')));
+    if (_group == _EntryGroup.openItem) {
+      _submitOpenItem(money.cents);
       return;
     }
+
+    final isTransfer = _group == _EntryGroup.transfer;
     final hint = isTransfer
         ? _accountHintOf(_transferToId)
         : _customAccount
@@ -373,18 +400,40 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
 
     FocusManager.instance.primaryFocus?.unfocus();
     Navigator.of(context).pop(
-      ManualTxnInput(
-        accountHint: hint,
-        amountCents: money.cents,
-        flow: _flow,
-        direction: _direction,
-        occurredAt: _occurredAt,
-        description: _descriptionController.text.trim(),
-        categoryId: isTransfer ? null : _categoryId,
-        reimbursableParty: _reimbursable ? _reimbursableParty : null,
-        reimbursablePartyIsNew: _reimbursablePartyIsNew,
-        transfer: transfer,
+      AddTxnEntry(
+        ManualTxnInput(
+          accountHint: hint,
+          amountCents: money.cents,
+          flow: _flow,
+          direction: Direction.outflow,
+          occurredAt: _occurredAt,
+          description: _descriptionController.text.trim(),
+          categoryId: isTransfer ? null : _categoryId,
+          transfer: transfer,
+        ),
       ),
+    );
+  }
+
+  void _submitOpenItem(int amountCents) {
+    final party = _party?.trim() ?? '';
+    if (party.isEmpty) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('请选择往来对象')));
+      return;
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    Navigator.of(context).pop(
+      AddOpenItemEntry((
+        kind: _payable ? OpenItemKind.payable : OpenItemKind.receivable,
+        party: party,
+        partyIsNew: _partyIsNew,
+        amountCents: amountCents,
+        borrowedAt: _occurredAt,
+        dueAt: null,
+        reason: _descriptionController.text.trim(),
+        accountId: _openItemAccountId == _noAccount ? null : _openItemAccountId,
+      )),
     );
   }
 
@@ -404,305 +453,379 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final insets = MediaQuery.viewInsetsOf(context).bottom;
     return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.9,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 12, 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text('记一笔', style: theme.textTheme.titleLarge),
-                  ),
-                  IconButton(
-                    onPressed: _close,
-                    tooltip: '关闭',
-                    icon: const Icon(Icons.close),
-                  ),
-                ],
-              ),
-            ),
-            Flexible(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Form(
-                  key: _formKey,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SegmentedButton<FlowKind>(
-                        showSelectedIcon: false,
-                        style: const ButtonStyle(
-                          visualDensity: VisualDensity.compact,
-                          padding: WidgetStatePropertyAll(
-                            EdgeInsets.symmetric(horizontal: 6),
-                          ),
-                        ),
-                        segments: [
-                          const ButtonSegment(
-                            value: FlowKind.expense,
-                            label: Text('支出'),
-                          ),
-                          const ButtonSegment(
-                            value: FlowKind.income,
-                            label: Text('收入'),
-                          ),
-                          const ButtonSegment(
-                            value: FlowKind.excluded,
-                            label: Text('不计入'),
-                          ),
-                          ButtonSegment(
-                            value: FlowKind.transfer,
-                            enabled: _canTransfer,
-                            label: const Text('资金转移'),
-                          ),
-                        ],
-                        selected: {_flow},
-                        onSelectionChanged: (selection) =>
-                            _setFlow(selection.first),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          ActionChip(
-                            avatar: const Icon(Icons.calendar_today, size: 15),
-                            label: Text(_dateLabel(_occurredAt)),
-                            onPressed: _pickDate,
-                          ),
-                          const SizedBox(width: 8),
-                          ActionChip(
-                            avatar: const Icon(Icons.schedule, size: 15),
-                            label: Text(_timeLabel(_occurredAt)),
-                            onPressed: _pickTime,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      TextFormField(
-                        controller: _amountController,
-                        focusNode: _amountFocus,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        textInputAction: TextInputAction.next,
-                        decoration: InputDecoration(
-                          labelText: _flow == FlowKind.transfer
-                              ? '转移金额（元）'
-                              : '金额（元）',
-                          hintText: '例如 12.50',
-                          prefixText: '¥ ',
-                        ),
-                        validator: (value) {
-                          final money = Money.tryParse(value ?? '');
-                          if (money == null || money.cents <= 0) {
-                            return '请输入大于 0 的金额，例如 12.50';
-                          }
-                          return null;
-                        },
-                      ),
-                      if (_flow == FlowKind.excluded) ...[
-                        const SizedBox(height: 8),
-                        Text(
-                          '只留一条记录：不计入收支统计，也不改变账户余额。'
-                          '如果要记借出 / 借入，请用支出 / 收入并勾选待收 / 待还。',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                      if (_flow != FlowKind.transfer) ...[
-                        const SizedBox(height: 16),
-                        Row(
+      padding: EdgeInsets.only(bottom: insets),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // 固定高度：切换大类或展开类目时托盘不再跟着内容涨缩，
+          // 放不下的部分交给中间区域滚动。
+          final available = constraints.hasBoundedHeight
+              ? constraints.maxHeight
+              : MediaQuery.sizeOf(context).height;
+          final height = math.min(available * 0.94, _trayHeight);
+          final detail = _detailSection(theme);
+          return SizedBox(
+            height: height,
+            child: Column(
+              children: [
+                _header(theme),
+                Expanded(
+                  child: Scrollbar(
+                    controller: _scrollController,
+                    thumbVisibility: true,
+                    child: SingleChildScrollView(
+                      controller: _scrollController,
+                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                      child: Form(
+                        key: _formKey,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('类目', style: theme.textTheme.titleSmall),
-                            const Spacer(),
-                            Text(
-                              _categoryLabel,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        CategoryGrid(
-                          tree: widget.view.categories,
-                          kind: _categoryKind,
-                          selectedId: _categoryId,
-                          onSelected: (id) {
-                            FocusScope.of(context).unfocus();
-                            setState(() => _categoryId = id);
-                          },
-                        ),
-                      ],
-                      const SizedBox(height: 12),
-                      if (_flow == FlowKind.transfer) ...[
-                        DropdownButtonFormField<String>(
-                          initialValue: _transferFromId,
-                          isExpanded: true,
-                          menuMaxHeight: accountMenuMaxHeight,
-                          decoration: const InputDecoration(labelText: '转出账户'),
-                          items: [
-                            for (final account in _accounts)
-                              _accountMenuItem(account),
-                          ],
-                          onChanged: (value) {
-                            if (value == null) return;
-                            setState(() => _transferFromId = value);
-                          },
-                          validator: (value) =>
-                              value == _transferToId ? '不能与转入账户相同' : null,
-                        ),
-                        const SizedBox(height: 8),
-                        DropdownButtonFormField<String>(
-                          initialValue: _transferToId,
-                          isExpanded: true,
-                          menuMaxHeight: accountMenuMaxHeight,
-                          decoration: const InputDecoration(labelText: '转入账户'),
-                          items: [
-                            for (final account in _accounts)
-                              _accountMenuItem(account),
-                          ],
-                          onChanged: (value) {
-                            if (value == null) return;
-                            setState(() => _transferToId = value);
-                          },
-                          validator: (value) =>
-                              value == _transferFromId ? '不能与转出账户相同' : null,
-                        ),
-                        CheckboxListTile(
-                          contentPadding: EdgeInsets.zero,
-                          dense: true,
-                          controlAffinity: ListTileControlAffinity.leading,
-                          title: const Text('需要补回'),
-                          subtitle: const Text('之后要把这笔钱补回转出账户'),
-                          value: _transferNeedsRepay,
-                          onChanged: (value) => setState(
-                            () => _transferNeedsRepay = value ?? false,
-                          ),
-                        ),
-                        if (_transferNeedsRepay) _repayHint(theme),
-                      ] else if (_accounts.isEmpty) ...[
-                        TextFormField(
-                          controller: _accountController,
-                          decoration: const InputDecoration(
-                            labelText: '账户',
-                            hintText: '例如 现金、招商银行储蓄卡(1234)',
-                          ),
-                          validator: (value) =>
-                              (value ?? '').trim().isEmpty ? '请输入账户名称' : null,
-                        ),
-                      ] else ...[
-                        DropdownButtonFormField<String>(
-                          initialValue: _accountId,
-                          isExpanded: true,
-                          menuMaxHeight: accountMenuMaxHeight,
-                          decoration: const InputDecoration(labelText: '账户'),
-                          items: [
-                            for (final account in _accounts)
-                              _accountMenuItem(account),
-                            const DropdownMenuItem(
-                              value: _newAccount,
-                              child: Text('其他（手动输入）'),
-                            ),
-                          ],
-                          onChanged: (value) {
-                            if (value == null) return;
-                            setState(() => _accountId = value);
-                          },
-                        ),
-                        if (!_customAccount &&
-                            _selectedAccount?.isLiability == true)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 4),
-                            child: Text(
-                              '这笔支出会计入该账户的待还',
-                              style: theme.textTheme.bodySmall,
-                            ),
-                          ),
-                        if (_customAccount) ...[
-                          const SizedBox(height: 12),
-                          TextFormField(
-                            controller: _accountController,
-                            decoration: const InputDecoration(
-                              labelText: '账户名称',
-                              hintText: '例如 现金、招商银行储蓄卡(1234)',
-                            ),
-                            validator: (value) =>
-                                (value ?? '').trim().isEmpty ? '请输入账户名称' : null,
-                          ),
-                        ],
-                      ],
-                      if (_flow == FlowKind.expense) ...[
-                        CheckboxListTile(
-                          key: const ValueKey('txn-reimbursable'),
-                          contentPadding: EdgeInsets.zero,
-                          dense: true,
-                          controlAffinity: ListTileControlAffinity.leading,
-                          title: const Text('待收（垫付）'),
-                          subtitle: const Text('之后向对方收回；垫付期间不计个人支出'),
-                          value: _reimbursable,
-                          onChanged: (value) =>
-                              _toggleReimbursable(value ?? false),
-                        ),
-                        if (_reimbursable)
-                          Row(
-                            children: [
-                              Text('待收对象', style: theme.textTheme.bodySmall),
-                              const Spacer(),
-                              TextButton.icon(
-                                key: const ValueKey('txn-reimbursable-party'),
-                                onPressed: _pickReimbursableParty,
-                                icon: const Icon(
-                                  Icons.person_outline,
-                                  size: 16,
+                            _groupSelector(),
+                            const SizedBox(height: 10),
+                            _timeRow(theme),
+                            const SizedBox(height: 16),
+                            _amountField(),
+                            if (_group == _EntryGroup.excluded) ...[
+                              const SizedBox(height: 8),
+                              Text(
+                                '只留一条记录：不计入收支统计，也不改变账户余额。'
+                                '借出 / 借入请选「待收待还」。',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
                                 ),
-                                label: Text(_reimbursableParty ?? '选择'),
                               ),
                             ],
-                          ),
-                      ],
-                      const SizedBox(height: 12),
-                      TextFormField(
-                        controller: _descriptionController,
-                        textInputAction: TextInputAction.done,
-                        decoration: const InputDecoration(
-                          labelText: '说明（可选）',
-                          hintText: '例如 午饭、朋友代付',
+                            const SizedBox(height: 16),
+                            ..._accountSection(theme),
+                            if (detail.isNotEmpty) ...[
+                              const SizedBox(height: 16),
+                              ...detail,
+                            ],
+                            if (_group != _EntryGroup.transfer) ...[
+                              const SizedBox(height: 16),
+                              TextFormField(
+                                controller: _descriptionController,
+                                textInputAction: TextInputAction.done,
+                                decoration: const InputDecoration(
+                                  labelText: '备注（可选）',
+                                  hintText: '例如 午饭、朋友代付',
+                                ),
+                                onFieldSubmitted: (_) => _submit(),
+                              ),
+                            ],
+                          ],
                         ),
-                        onFieldSubmitted: (_) => _submit(),
                       ),
-                    ],
+                    ),
                   ),
                 ),
-              ),
+                _footer(),
+              ],
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-              child: Row(
-                children: [
-                  TextButton(onPressed: _close, child: const Text('取消')),
-                  const Spacer(),
-                  FilledButton.icon(
-                    onPressed: _submit,
-                    icon: const Icon(Icons.check, size: 18),
-                    label: const Text('保存流水'),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
+  }
+
+  Widget _header(ThemeData theme) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 4, 12, 8),
+      child: Row(
+        children: [
+          Expanded(child: Text('记一笔', style: theme.textTheme.titleLarge)),
+          IconButton(
+            onPressed: _close,
+            tooltip: '关闭',
+            icon: const Icon(Icons.close),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _footer() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+      child: Row(
+        children: [
+          TextButton(onPressed: _close, child: const Text('取消')),
+          const Spacer(),
+          FilledButton.icon(
+            onPressed: _submit,
+            icon: const Icon(Icons.check, size: 18),
+            label: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _groupSelector() {
+    return SegmentedButton<_EntryGroup>(
+      showSelectedIcon: false,
+      style: const ButtonStyle(
+        visualDensity: VisualDensity.compact,
+        padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 6)),
+      ),
+      segments: [
+        const ButtonSegment(value: _EntryGroup.flow, label: Text('收支')),
+        const ButtonSegment(value: _EntryGroup.excluded, label: Text('不计入')),
+        ButtonSegment(
+          value: _EntryGroup.transfer,
+          enabled: _canTransfer,
+          label: const Text('资金转移'),
+        ),
+        const ButtonSegment(value: _EntryGroup.openItem, label: Text('待收待还')),
+      ],
+      selected: {_group},
+      onSelectionChanged: (selection) => _setGroup(selection.first),
+    );
+  }
+
+  Widget _timeRow(ThemeData theme) {
+    final type = switch (_group) {
+      _EntryGroup.flow => _typeSelector(
+        left: '支出',
+        right: '收入',
+        selectedRight: _income,
+        onChanged: _setIncome,
+      ),
+      _EntryGroup.openItem => _typeSelector(
+        left: '待收',
+        right: '待还',
+        selectedRight: _payable,
+        onChanged: (value) => setState(() => _payable = value),
+      ),
+      _ => null,
+    };
+    return Row(
+      children: [
+        if (type != null) Expanded(child: type) else const Spacer(),
+        const SizedBox(width: 8),
+        ActionChip(
+          avatar: const Icon(Icons.calendar_today, size: 15),
+          label: Text(_dateLabel(_occurredAt)),
+          onPressed: _pickDate,
+        ),
+        const SizedBox(width: 6),
+        ActionChip(
+          avatar: const Icon(Icons.schedule, size: 15),
+          label: Text(_timeLabel(_occurredAt)),
+          onPressed: _pickTime,
+        ),
+      ],
+    );
+  }
+
+  Widget _typeSelector({
+    required String left,
+    required String right,
+    required bool selectedRight,
+    required ValueChanged<bool> onChanged,
+  }) {
+    return SegmentedButton<bool>(
+      showSelectedIcon: false,
+      style: const ButtonStyle(
+        visualDensity: VisualDensity.compact,
+        padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 4)),
+      ),
+      segments: [
+        ButtonSegment(value: false, label: Text(left)),
+        ButtonSegment(value: true, label: Text(right)),
+      ],
+      selected: {selectedRight},
+      onSelectionChanged: (selection) => onChanged(selection.first),
+    );
+  }
+
+  Widget _amountField() {
+    return TextFormField(
+      controller: _amountController,
+      focusNode: _amountFocus,
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      textInputAction: TextInputAction.next,
+      decoration: InputDecoration(
+        labelText: _amountLabel,
+        hintText: '例如 12.50',
+        prefixText: '¥ ',
+      ),
+      validator: (value) {
+        final money = Money.tryParse(value ?? '');
+        if (money == null || money.cents <= 0) {
+          return '请输入大于 0 的金额，例如 12.50';
+        }
+        return null;
+      },
+    );
+  }
+
+  List<Widget> _accountSection(ThemeData theme) {
+    switch (_group) {
+      case _EntryGroup.transfer:
+        return [
+          DropdownButtonFormField<String>(
+            initialValue: _transferFromId,
+            isExpanded: true,
+            menuMaxHeight: accountMenuMaxHeight,
+            decoration: const InputDecoration(labelText: '转出账户'),
+            items: [for (final account in _accounts) _accountMenuItem(account)],
+            onChanged: (value) {
+              if (value == null) return;
+              setState(() => _transferFromId = value);
+            },
+            validator: (value) => value == _transferToId ? '不能与转入账户相同' : null,
+          ),
+          const SizedBox(height: 8),
+          DropdownButtonFormField<String>(
+            initialValue: _transferToId,
+            isExpanded: true,
+            menuMaxHeight: accountMenuMaxHeight,
+            decoration: const InputDecoration(labelText: '转入账户'),
+            items: [for (final account in _accounts) _accountMenuItem(account)],
+            onChanged: (value) {
+              if (value == null) return;
+              setState(() => _transferToId = value);
+            },
+            validator: (value) => value == _transferFromId ? '不能与转出账户相同' : null,
+          ),
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            controlAffinity: ListTileControlAffinity.leading,
+            title: const Text('需要补回'),
+            subtitle: const Text('之后要把这笔钱补回转出账户'),
+            value: _transferNeedsRepay,
+            onChanged: (value) =>
+                setState(() => _transferNeedsRepay = value ?? false),
+          ),
+          if (_transferNeedsRepay) _repayHint(theme),
+        ];
+      case _EntryGroup.openItem:
+        if (_accounts.isEmpty) return const [];
+        return [
+          DropdownButtonFormField<String>(
+            initialValue: _openItemAccountId,
+            isExpanded: true,
+            menuMaxHeight: accountMenuMaxHeight,
+            decoration: InputDecoration(
+              labelText: _payable ? '到账账户（可选）' : '出账账户（可选）',
+              helperText: _payable ? '选了账户会记一笔借入，但不计入收入' : '选了账户会记一笔借出，但不计入支出',
+            ),
+            items: [
+              DropdownMenuItem(
+                value: _noAccount,
+                child: Text(_payable ? '不指定，只记欠条' : '不指定，只记应收'),
+              ),
+              for (final account in _accounts) _accountMenuItem(account),
+            ],
+            onChanged: (value) =>
+                setState(() => _openItemAccountId = value ?? _noAccount),
+          ),
+        ];
+      case _EntryGroup.flow:
+      case _EntryGroup.excluded:
+        if (_accounts.isEmpty) {
+          return [
+            TextFormField(
+              controller: _accountController,
+              decoration: const InputDecoration(
+                labelText: '账户',
+                hintText: '例如 现金、招商银行储蓄卡(1234)',
+              ),
+              validator: (value) =>
+                  (value ?? '').trim().isEmpty ? '请输入账户名称' : null,
+            ),
+          ];
+        }
+        return [
+          DropdownButtonFormField<String>(
+            initialValue: _accountId,
+            isExpanded: true,
+            menuMaxHeight: accountMenuMaxHeight,
+            decoration: const InputDecoration(labelText: '账户'),
+            items: [
+              for (final account in _accounts) _accountMenuItem(account),
+              const DropdownMenuItem(
+                value: _newAccount,
+                child: Text('其他（手动输入）'),
+              ),
+            ],
+            onChanged: (value) {
+              if (value == null) return;
+              setState(() => _accountId = value);
+            },
+          ),
+          if (!_customAccount && _selectedAccount?.isLiability == true)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text('这笔支出会计入该账户的待还', style: theme.textTheme.bodySmall),
+            ),
+          if (_customAccount) ...[
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _accountController,
+              decoration: const InputDecoration(
+                labelText: '账户名称',
+                hintText: '例如 现金、招商银行储蓄卡(1234)',
+              ),
+              validator: (value) =>
+                  (value ?? '').trim().isEmpty ? '请输入账户名称' : null,
+            ),
+          ],
+        ];
+    }
+  }
+
+  List<Widget> _detailSection(ThemeData theme) {
+    switch (_group) {
+      case _EntryGroup.transfer:
+        return const [];
+      case _EntryGroup.openItem:
+        return [
+          Row(
+            children: [
+              Text(_payablePartyLabel, style: theme.textTheme.titleSmall),
+              const Spacer(),
+              TextButton.icon(
+                key: const ValueKey('txn-party'),
+                onPressed: _pickParty,
+                icon: const Icon(Icons.person_outline, size: 18),
+                label: Text(_party ?? '选择'),
+              ),
+            ],
+          ),
+        ];
+      case _EntryGroup.flow:
+      case _EntryGroup.excluded:
+        return [
+          Row(
+            children: [
+              Text('类目', style: theme.textTheme.titleSmall),
+              const Spacer(),
+              Text(
+                _categoryLabel,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          CategoryGrid(
+            tree: widget.view.categories,
+            kind: _categoryKind,
+            selectedId: _categoryId,
+            onSelected: (id) {
+              FocusScope.of(context).unfocus();
+              setState(() => _categoryId = id);
+            },
+          ),
+        ];
+    }
   }
 }
 
