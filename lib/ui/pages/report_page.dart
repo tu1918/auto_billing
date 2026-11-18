@@ -339,7 +339,10 @@ class _ReportPageState extends State<ReportPage> {
                         ChoiceChip(
                           label: Text(_presetLabel(preset)),
                           selected: _preset == preset,
-                          onSelected: (_) => _selectPreset(preset),
+                          onSelected: (_) async {
+                            await _selectPreset(preset);
+                            if (sheetContext.mounted) setSheetState(() {});
+                          },
                         ),
                     ],
                   ),
@@ -1417,7 +1420,7 @@ class _AdvanceMatchCard extends StatelessWidget {
                             Text(
                               '${_shortDate(matched.occurredAt)}'
                               '${found.surplusCents > 0 ? ' · 溢余 ¥ ${Money(found.surplusCents)} 计入收入' : ''}'
-                              '${found.settleCents < matched.amountCents ? ' · 部分收回' : ''}',
+                              '${found.settleCents < borrow.outstandingCents ? ' · 部分收回' : ''}',
                               style: theme.textTheme.bodySmall?.copyWith(
                                 color: colors.onSurfaceVariant,
                               ),
