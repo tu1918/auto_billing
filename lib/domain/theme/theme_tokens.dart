@@ -989,7 +989,6 @@ const _componentStyleFields = <ThemeComponentKind, Set<String>>{
   },
   ThemeComponentKind.sheet: {
     'background',
-    'foreground',
     'border',
     'borderWidth',
     'radius',

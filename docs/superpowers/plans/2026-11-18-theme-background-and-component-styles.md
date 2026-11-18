@@ -445,7 +445,7 @@ const sample = '''
       "chip": {"background": "#22303D", "foreground": "#CFE3DA", "radius": 10, "paddingX": 12, "fontSize": 13},
       "input": {"background": "#1B2632", "border": "#3A4A58", "borderWidth": 1, "radius": 12, "paddingX": 14, "paddingY": 12},
       "dialog": {"background": "#17222D", "foreground": "#EDF4F0", "radius": 24, "opacity": 0.96, "paddingX": 20, "paddingY": 18},
-      "sheet": {"background": "#141F29", "foreground": "#EDF4F0", "radius": 28, "opacity": 0.98},
+      "sheet": {"background": "#141F29", "radius": 28, "opacity": 0.98},
       "listTile": {"background": "#1A2530", "foreground": "#E6EFEA", "radius": 14, "opacity": 0.9, "paddingX": 12},
       "money": {"foreground": "#AA0000", "fontSize": 40, "fontWeight": 800}
     },

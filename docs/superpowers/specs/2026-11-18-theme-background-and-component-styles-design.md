@@ -76,7 +76,7 @@
     "navigation": { "background": "#FFFDF7", "foreground": "#1F2A24", "opacity": 0.94, "blur": 20, "height": 78, "iconSize": 24 },
     "input": { "background": "#F1EDE3", "border": "#D8D1C2", "borderWidth": 1, "radius": 12, "opacity": 1 },
     "dialog": { "background": "#FFFDF7", "foreground": "#1F2A24", "radius": 24, "opacity": 0.98 },
-    "sheet": { "background": "#FFFDF7", "foreground": "#1F2A24", "radius": 28, "opacity": 1 },
+    "sheet": { "background": "#FFFDF7", "radius": 28, "opacity": 1 },
     "listTile": { "background": "#FFFDF7", "foreground": "#1F2A24", "radius": 14, "opacity": 1 },
     "money": { "foreground": "#1F2A24", "fontSize": 36, "fontWeight": 800 }
   },
@@ -88,7 +88,7 @@
     "navigation": { "background": "#101A24", "foreground": "#EAF3EE", "opacity": 0.86, "blur": 20, "height": 78, "iconSize": 24 },
     "input": { "background": "#1B2632", "border": "#3A4A58", "borderWidth": 1, "radius": 12, "opacity": 1 },
     "dialog": { "background": "#17222D", "foreground": "#EDF4F0", "radius": 24, "opacity": 0.96 },
-    "sheet": { "background": "#141F29", "foreground": "#EDF4F0", "radius": 28, "opacity": 0.98 },
+    "sheet": { "background": "#141F29", "radius": 28, "opacity": 0.98 },
     "listTile": { "background": "#1A2530", "foreground": "#E6EFEA", "radius": 14, "opacity": 0.9 },
     "money": { "foreground": "#F2F6F2", "fontSize": 38, "fontWeight": 800 }
   }
@@ -110,9 +110,11 @@
 | `navigation` | `background` `foreground` `opacity` `blur` `radius` `height` `iconSize` `fontSize` |
 | `input` | `background` `border` `borderWidth` `radius` `opacity` `paddingX` `paddingY` |
 | `dialog` | `background` `foreground` `border` `borderWidth` `radius` `opacity` `paddingX` `paddingY` |
-| `sheet` | 同 `dialog` |
+| `sheet` | `background` `border` `borderWidth` `radius` `opacity` `paddingX` `paddingY` |
 | `listTile` | `background` `foreground` `radius` `opacity` `paddingX` `paddingY` |
 | `money` | `foreground` `fontSize` `fontWeight` |
+
+`sheet` 不开放 `foreground`：`BottomSheetThemeData` 没有文字颜色入口，保留会变成「写了不生效」的字段；弹层正文继续跟随全局文字色。
 
 取值校验：
 

@@ -105,6 +105,50 @@ ThemeData buildLedgerTheme([
   final components = tokens?.components ?? const ThemeComponents();
   final spacing = LedgerSpacing.from(tokens?.spacing ?? const ThemeSpacing());
   final effects = LedgerEffects.from(tokens?.effects ?? const ThemeEffects());
+  final componentStyles = dark
+      ? (tokens?.darkComponentStyles ?? const {})
+      : (tokens?.lightComponentStyles ?? const {});
+  ThemeComponentStyle? componentOf(ThemeComponentKind kind) =>
+      componentStyles[kind];
+  final appBarStyle = componentOf(ThemeComponentKind.appBar);
+  final cardStyle = componentOf(ThemeComponentKind.card);
+  final buttonStyle = componentOf(ThemeComponentKind.button);
+  final chipStyle = componentOf(ThemeComponentKind.chip);
+  final inputStyle = componentOf(ThemeComponentKind.input);
+  final dialogStyle = componentOf(ThemeComponentKind.dialog);
+  final sheetStyle = componentOf(ThemeComponentKind.sheet);
+  final listTileStyle = componentOf(ThemeComponentKind.listTile);
+  final shapeScale = tokens?.shape.scale ?? 1.0;
+
+  Color withOpacity(Color color, double? opacity) =>
+      opacity == null ? color : color.withValues(alpha: color.a * opacity);
+
+  BorderRadius componentRadius(double fallback, ThemeComponentStyle? style) =>
+      style?.radius == null
+      ? BorderRadius.circular(fallback)
+      : BorderRadius.circular(style!.radius! * shapeScale);
+
+  BorderSide? componentSide(ThemeComponentStyle? style) {
+    if (style?.border == null && style?.borderWidth == null) return null;
+    return BorderSide(
+      color: style?.border == null
+          ? colors.outlineVariant
+          : Color(style!.border!),
+      width: style?.borderWidth ?? 1,
+    );
+  }
+
+  TextStyle? componentTextStyle(TextStyle? base, ThemeComponentStyle? style) {
+    if (style == null) return base;
+    return base?.copyWith(
+      color: style.foreground == null ? null : Color(style.foreground!),
+      fontSize: style.fontSize == null ? null : style.fontSize! * textScale,
+      fontWeight: style.fontWeight == null
+          ? null
+          : FontWeight.values[style.fontWeight! ~/ 100 - 1],
+    );
+  }
+
   final tokenTypography = tokens?.typography;
   final fontFamily = runtimeFontFamily ?? tokenTypography?.fontFamily;
   final fontFallback =
@@ -157,10 +201,10 @@ ThemeData buildLedgerTheme([
     _applyTypographyWeights(styledText, tokenTypography),
     textScale,
   );
-  final radius = BorderRadius.circular(shapes.button);
+  final radius = componentRadius(shapes.button, buttonStyle);
   final inputBorder = OutlineInputBorder(
-    borderRadius: BorderRadius.circular(shapes.input),
-    borderSide: BorderSide.none,
+    borderRadius: componentRadius(shapes.input, inputStyle),
+    borderSide: componentSide(inputStyle) ?? BorderSide.none,
   );
 
   return ThemeData(
@@ -176,6 +220,7 @@ ThemeData buildLedgerTheme([
       LedgerBrandColors.from(tokens?.brand),
       LedgerComponents.from(components),
       LedgerMotif.from(tokens?.background),
+      LedgerComponentStyles(styles: componentStyles),
       spacing,
     ],
     colorScheme: colors,
@@ -192,40 +237,66 @@ ThemeData buildLedgerTheme([
       elevation: 0,
       scrolledUnderElevation: 0,
       centerTitle: components.appBarCenterTitle,
-      backgroundColor: effects.surface(colors.surface),
-      foregroundColor: colors.onSurface,
-      titleTextStyle: text.titleLarge,
+      backgroundColor: appBarStyle?.background == null
+          ? effects.surface(colors.surface)
+          : withOpacity(Color(appBarStyle!.background!), appBarStyle.opacity),
+      foregroundColor: appBarStyle?.foreground == null
+          ? colors.onSurface
+          : Color(appBarStyle!.foreground!),
+      toolbarHeight: appBarStyle?.height,
+      titleTextStyle: componentTextStyle(text.titleLarge, appBarStyle),
       surfaceTintColor: Colors.transparent,
     ),
     cardTheme: CardThemeData(
       elevation: effects.hasShadow ? 2 : 0,
       shadowColor: colors.shadow.withValues(alpha: effects.shadowOpacity),
       margin: EdgeInsets.zero,
-      color: effects.surface(
-        dark ? colors.surfaceContainerLow : colors.surfaceContainerLowest,
-      ),
+      color: cardStyle?.background == null
+          ? effects.surface(
+              dark ? colors.surfaceContainerLow : colors.surfaceContainerLowest,
+            )
+          : withOpacity(Color(cardStyle!.background!), cardStyle.opacity),
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(shapes.card),
+        borderRadius: componentRadius(shapes.card, cardStyle),
+        side: componentSide(cardStyle) ?? BorderSide.none,
       ),
       clipBehavior: Clip.antiAlias,
     ),
     dividerTheme: DividerThemeData(color: colors.outlineVariant, thickness: 1),
     listTileTheme: ListTileThemeData(
-      iconColor: colors.onSurfaceVariant,
-      textColor: colors.onSurface,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      tileColor: listTileStyle?.background == null
+          ? null
+          : withOpacity(
+              Color(listTileStyle!.background!),
+              listTileStyle.opacity,
+            ),
+      iconColor: listTileStyle?.foreground == null
+          ? colors.onSurfaceVariant
+          : Color(listTileStyle!.foreground!),
+      textColor: listTileStyle?.foreground == null
+          ? colors.onSurface
+          : Color(listTileStyle!.foreground!),
+      contentPadding: EdgeInsets.symmetric(
+        horizontal: listTileStyle?.paddingX ?? 16,
+        vertical: listTileStyle?.paddingY ?? 4,
+      ),
       minVerticalPadding: 12,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(shapes.tile),
+        borderRadius: componentRadius(shapes.tile, listTileStyle),
       ),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: effects.surface(
-        dark ? colors.surfaceContainer : colors.surfaceContainerLowest,
+      fillColor: inputStyle?.background == null
+          ? effects.surface(
+              dark ? colors.surfaceContainer : colors.surfaceContainerLowest,
+            )
+          : withOpacity(Color(inputStyle!.background!), inputStyle.opacity),
+      contentPadding: EdgeInsets.symmetric(
+        horizontal: inputStyle?.paddingX ?? 16,
+        vertical: inputStyle?.paddingY ?? 15,
       ),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
       labelStyle: TextStyle(color: colors.onSurfaceVariant),
       hintStyle: TextStyle(
         color: colors.onSurfaceVariant.withValues(alpha: 0.7),
@@ -244,29 +315,57 @@ ThemeData buildLedgerTheme([
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        minimumSize: Size(48, components.buttonMinHeight),
-        padding: EdgeInsets.symmetric(
-          horizontal: components.buttonPaddingX,
-          vertical: components.buttonPaddingY,
+        minimumSize: Size(
+          48,
+          buttonStyle?.height ?? components.buttonMinHeight,
         ),
+        padding: EdgeInsets.symmetric(
+          horizontal: buttonStyle?.paddingX ?? components.buttonPaddingX,
+          vertical: buttonStyle?.paddingY ?? components.buttonPaddingY,
+        ),
+        backgroundColor: buttonStyle?.background == null
+            ? (buttonStyle?.opacity == null
+                  ? null
+                  : withOpacity(colors.primary, buttonStyle!.opacity))
+            : withOpacity(Color(buttonStyle!.background!), buttonStyle.opacity),
+        foregroundColor: buttonStyle?.foreground == null
+            ? null
+            : Color(buttonStyle!.foreground!),
+        side: componentSide(buttonStyle),
         shape: RoundedRectangleBorder(borderRadius: radius),
-        textStyle: text.labelLarge,
+        textStyle: componentTextStyle(text.labelLarge, buttonStyle),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        minimumSize: Size(48, components.buttonMinHeight),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        side: BorderSide(color: colors.outlineVariant),
+        minimumSize: Size(
+          48,
+          buttonStyle?.height ?? components.buttonMinHeight,
+        ),
+        padding: buttonStyle?.paddingX == null && buttonStyle?.paddingY == null
+            ? const EdgeInsets.symmetric(horizontal: 16, vertical: 12)
+            : EdgeInsets.symmetric(
+                horizontal: buttonStyle?.paddingX ?? 16,
+                vertical: buttonStyle?.paddingY ?? 12,
+              ),
+        foregroundColor: buttonStyle?.foreground == null
+            ? null
+            : Color(buttonStyle!.foreground!),
+        side:
+            componentSide(buttonStyle) ??
+            BorderSide(color: colors.outlineVariant),
         shape: RoundedRectangleBorder(borderRadius: radius),
-        textStyle: text.labelLarge,
+        textStyle: componentTextStyle(text.labelLarge, buttonStyle),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
-        minimumSize: const Size(44, 44),
+        minimumSize: Size(44, buttonStyle?.height ?? 44),
+        foregroundColor: buttonStyle?.foreground == null
+            ? null
+            : Color(buttonStyle!.foreground!),
         shape: RoundedRectangleBorder(borderRadius: radius),
-        textStyle: text.labelLarge,
+        textStyle: componentTextStyle(text.labelLarge, buttonStyle),
       ),
     ),
     floatingActionButtonTheme: FloatingActionButtonThemeData(
@@ -279,15 +378,21 @@ ThemeData buildLedgerTheme([
       ),
     ),
     chipTheme: base.chipTheme.copyWith(
-      backgroundColor: Colors.transparent,
+      backgroundColor: chipStyle?.background == null
+          ? Colors.transparent
+          : withOpacity(Color(chipStyle!.background!), chipStyle.opacity),
       selectedColor: colors.primaryContainer,
       checkmarkColor: colors.primary,
-      side: BorderSide(color: colors.outlineVariant),
+      side:
+          componentSide(chipStyle) ?? BorderSide(color: colors.outlineVariant),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(shapes.chip),
+        borderRadius: componentRadius(shapes.chip, chipStyle),
       ),
-      labelStyle: text.labelMedium,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      labelStyle: componentTextStyle(text.labelMedium, chipStyle),
+      padding: EdgeInsets.symmetric(
+        horizontal: chipStyle?.paddingX ?? 10,
+        vertical: chipStyle?.paddingY ?? 8,
+      ),
     ),
     tabBarTheme: TabBarThemeData(
       // TabBar 挂在 AppBar 上，背景是 surface 而不是 primary；
@@ -300,28 +405,43 @@ ThemeData buildLedgerTheme([
       unselectedLabelStyle: text.labelLarge,
     ),
     dialogTheme: DialogThemeData(
-      backgroundColor: effects.surface(
-        dark ? colors.surfaceContainerLow : colors.surfaceContainerLowest,
-      ),
+      backgroundColor: dialogStyle?.background == null
+          ? effects.surface(
+              dark ? colors.surfaceContainerLow : colors.surfaceContainerLowest,
+            )
+          : withOpacity(Color(dialogStyle!.background!), dialogStyle.opacity),
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(shapes.dialog),
+        borderRadius: componentRadius(shapes.dialog, dialogStyle),
+        side: componentSide(dialogStyle) ?? BorderSide.none,
       ),
-      titleTextStyle: text.titleLarge,
-      contentTextStyle: text.bodyMedium,
-      actionsPadding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+      titleTextStyle: componentTextStyle(text.titleLarge, dialogStyle),
+      contentTextStyle: componentTextStyle(text.bodyMedium, dialogStyle),
+      actionsPadding: EdgeInsets.fromLTRB(
+        dialogStyle?.paddingX ?? 20,
+        8,
+        dialogStyle?.paddingX ?? 20,
+        dialogStyle?.paddingY ?? 20,
+      ),
     ),
     bottomSheetTheme: BottomSheetThemeData(
-      backgroundColor: effects.surface(
-        dark ? colors.surfaceContainerLow : colors.surface,
-      ),
+      backgroundColor: sheetStyle?.background == null
+          ? effects.surface(dark ? colors.surfaceContainerLow : colors.surface)
+          : withOpacity(Color(sheetStyle!.background!), sheetStyle.opacity),
       surfaceTintColor: Colors.transparent,
-      modalBackgroundColor: effects.surface(
-        dark ? colors.surfaceContainerLow : colors.surface,
-      ),
+      modalBackgroundColor: sheetStyle?.background == null
+          ? effects.surface(dark ? colors.surfaceContainerLow : colors.surface)
+          : withOpacity(Color(sheetStyle!.background!), sheetStyle.opacity),
       showDragHandle: true,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(shapes.sheet)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(
+            sheetStyle?.radius == null
+                ? shapes.sheet
+                : sheetStyle!.radius! * shapeScale,
+          ),
+        ),
+        side: componentSide(sheetStyle) ?? BorderSide.none,
       ),
     ),
     snackBarTheme: SnackBarThemeData(
@@ -728,6 +848,30 @@ final class LedgerMotif extends ThemeExtension<LedgerMotif> {
       t < 0.5 || other == null ? this : other;
 }
 
+/// 当前亮度的逐组件覆盖；自定义控件通过它读取主题包里的组件外观。
+@immutable
+final class LedgerComponentStyles
+    extends ThemeExtension<LedgerComponentStyles> {
+  const LedgerComponentStyles({
+    this.styles = const <ThemeComponentKind, ThemeComponentStyle>{},
+  });
+
+  final Map<ThemeComponentKind, ThemeComponentStyle> styles;
+
+  ThemeComponentStyle? operator [](ThemeComponentKind kind) => styles[kind];
+
+  @override
+  LedgerComponentStyles copyWith({
+    Map<ThemeComponentKind, ThemeComponentStyle>? styles,
+  }) => LedgerComponentStyles(styles: styles ?? this.styles);
+
+  @override
+  LedgerComponentStyles lerp(
+    covariant LedgerComponentStyles? other,
+    double t,
+  ) => t < 0.5 || other == null ? this : other;
+}
+
 /// 固定字号的运行时缩放系数；只在 UI 明确写死数值时使用。
 @immutable
 final class LedgerTypeScale extends ThemeExtension<LedgerTypeScale> {
@@ -919,6 +1063,13 @@ extension LedgerThemeContext on BuildContext {
   LedgerMotif get ledgerMotif =>
       Theme.of(this).extension<LedgerMotif>() ?? const LedgerMotif.fallback();
 
+  LedgerComponentStyles get ledgerComponentStyles =>
+      Theme.of(this).extension<LedgerComponentStyles>() ??
+      const LedgerComponentStyles();
+
+  ThemeComponentStyle? ledgerComponentStyle(ThemeComponentKind kind) =>
+      ledgerComponentStyles[kind];
+
   LedgerSpacing get ledgerSpacing =>
       Theme.of(this).extension<LedgerSpacing>() ??
       const LedgerSpacing.fallback();
@@ -945,13 +1096,21 @@ TextStyle ledgerMoneyStyle(
   BuildContext context, {
   double? size,
   Color? color,
-  FontWeight weight = FontWeight.w700,
+  FontWeight? weight,
 }) {
   final style = Theme.of(context).textTheme.headlineMedium;
+  final money = context.ledgerComponentStyle(ThemeComponentKind.money);
+  final resolvedSize = size ?? money?.fontSize;
+  final resolvedWeight =
+      weight ??
+      (money?.fontWeight == null
+          ? null
+          : FontWeight.values[money!.fontWeight! ~/ 100 - 1]);
   return (style ?? const TextStyle()).copyWith(
-    fontSize: size == null ? null : context.ledgerType(size),
-    color: color,
-    fontWeight: weight,
+    fontSize: resolvedSize == null ? null : context.ledgerType(resolvedSize),
+    color:
+        color ?? (money?.foreground == null ? null : Color(money!.foreground!)),
+    fontWeight: resolvedWeight ?? FontWeight.w700,
     fontFeatures: const [FontFeature.tabularFigures()],
   );
 }
