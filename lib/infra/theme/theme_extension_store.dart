@@ -166,7 +166,7 @@ final class ThemeExtensionStore implements ThemeExtensionRepository {
         );
       }
       final resource = backgroundResourceName(backgroundImage);
-      if (resource == null || resource != _canonicalImageName(imageName!)) {
+      if (resource == null || resource != _canonicalImageName(imageName)) {
         return ThemeImport(
           catalog: await load(),
           id: tokens.id,
