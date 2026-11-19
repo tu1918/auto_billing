@@ -189,9 +189,17 @@ final class UiPrefsUseCase {
     await _syncPrivacyMarker();
   }
 
-  Future<void> markTodoRead(String id) async {
-    final trimmed = id.trim();
-    if (trimmed.isEmpty || !_readTodoIds.add(trimmed)) return;
+  Future<void> markTodoRead(String id) => markTodosRead([id]);
+
+  /// 批量标记已读，只写一次偏好文件。
+  Future<void> markTodosRead(Iterable<String> ids) async {
+    var changed = false;
+    for (final raw in ids) {
+      final id = raw.trim();
+      if (id.isEmpty) continue;
+      if (_readTodoIds.add(id)) changed = true;
+    }
+    if (!changed) return;
     await store.saveReadTodoIds(_readTodoIds);
   }
 

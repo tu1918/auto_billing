@@ -130,7 +130,28 @@ final class ImportFromMailboxUseCase {
 
   Future<List<InboxBill>> listBills() => inbox.list();
 
+  /// 逐个导入时先关掉「整天无流水」缺口，等整轮导入结束再按完整结果算。
+  var _importDepth = 0;
+
+  Future<T> _duringImport<T>(Future<T> Function() body) async {
+    final root = _importDepth++ == 0;
+    try {
+      if (root) await session.setHistoryImportInProgress(true);
+      return await body();
+    } finally {
+      _importDepth--;
+      if (root) await session.setHistoryImportInProgress(false);
+    }
+  }
+
   Future<BillFetchReport> fetchBills({
+    required MailboxAccount account,
+    required int rangeDays,
+  }) => _duringImport(
+    () => _fetchBills(account: account, rangeDays: rangeDays),
+  );
+
+  Future<BillFetchReport> _fetchBills({
     required MailboxAccount account,
     required int rangeDays,
   }) async {
@@ -198,7 +219,10 @@ final class ImportFromMailboxUseCase {
     );
   }
 
-  Future<BillParseResult> parseBill(String billId, {String? password}) async {
+  Future<BillParseResult> parseBill(String billId, {String? password}) =>
+      _duringImport(() => _parseBill(billId, password: password));
+
+  Future<BillParseResult> _parseBill(String billId, {String? password}) async {
     final bill = await inbox.find(billId);
     if (bill == null) {
       return const BillParseResult(
@@ -381,6 +405,10 @@ final class ImportFromMailboxUseCase {
   /// 不分平台：码可能和账单来源对不上（例如小荷包的码在支付宝页面识别），
   /// 所以所有未解析、扩展名是 zip 的账单都试一遍；成功时 [parseBill] 会顺手绑定码。
   Future<BillAutoUnpackReport> unpackPending({
+    required Iterable<String> codes,
+  }) => _duringImport(() => _unpackPending(codes: codes));
+
+  Future<BillAutoUnpackReport> _unpackPending({
     required Iterable<String> codes,
   }) async {
     final usable = [

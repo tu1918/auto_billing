@@ -220,8 +220,12 @@ class _HomePageState extends State<HomePage>
       context,
       todos: todos,
       isUnread: (id) => widget.uiPrefs?.isTodoUnread(id) ?? true,
+      onMarkRead: (ids) =>
+          widget.uiPrefs?.markTodosRead(ids) ?? Future<void>.value(),
     );
-    if (!mounted || todo == null) return;
+    if (!mounted) return;
+    setState(() {});
+    if (todo == null) return;
     await widget.uiPrefs?.markTodoRead(todo.id);
     if (!mounted) return;
     _revealTimer?.cancel();

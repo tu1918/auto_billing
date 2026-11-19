@@ -142,6 +142,37 @@ void main() {
     ]));
     expect(view.gaps.where((g) => g.kind == GapKind.noData), isEmpty);
   });
+
+  test('G-05 初始化导入进行中不报整天无流水', () {
+    final view = derive(
+      fold([
+        Parsed(
+          id: 'p1',
+          deviceId: 'dev',
+          recordedAt: t0,
+          rawId: rawId,
+          parserVersion: 1,
+          drafts: [
+            draft(at: DateTime(2026, 11, 3, 9), row: 0),
+            draft(at: DateTime(2026, 11, 5, 9), row: 1),
+          ],
+          issues: const [],
+        ),
+        batch(
+          start: DateTime(2026, 11, 3),
+          end: DateTime(2026, 11, 5),
+        ),
+      ]),
+      const DerivationConfig(historyImportInProgress: true),
+    );
+    expect(view.gaps.where((g) => g.kind == GapKind.noData), isEmpty);
+    expect(
+      view.reconciliationTodos.where(
+        (item) => item.kind == ReconciliationTodoKind.gap,
+      ),
+      isEmpty,
+    );
+  });
 }
 
 extension on TxnDraft {

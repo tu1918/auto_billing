@@ -13,6 +13,7 @@ List<Gap> detectGaps({
   required List<Txn> txns,
   required Map<String, SmsBalanceCheck> smsChecks,
   required List<ImportBatchRecorded> batches,
+  bool reportNoData = true,
 }) {
   final gaps = <Gap>[];
 
@@ -28,6 +29,10 @@ List<Gap> detectGaps({
       ),
     );
   }
+
+  // 初始化导入还没跑完时，还没导进来的日子看起来也像空白日；
+  // 这时只报余额差，不报「整天无流水」。
+  if (!reportNoData) return gaps;
 
   final coveredDays = <DateTime>{
     for (final txn in txns)

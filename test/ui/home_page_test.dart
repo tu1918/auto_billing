@@ -1493,6 +1493,45 @@ void main() {
     expect(find.byKey(const ValueKey('reconcile-progress')), findsNothing);
   });
 
+  testWidgets('待办可单条标为已读，也可全部已读', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
+    await prefs.load();
+    final session = await sessionWith(reconcileGapOps());
+    await pumpHome(tester, session, uiPrefs: prefs);
+
+    Badge badge() => tester.widget<Badge>(
+      find.descendant(
+        of: find.byKey(const ValueKey('reconcile-todo-entry')),
+        matching: find.byType(Badge),
+      ),
+    );
+    expect(badge().isLabelVisible, isTrue);
+
+    await tester.tap(find.byKey(const ValueKey('reconcile-todo-entry')));
+    await tester.pumpAndSettle();
+    expect(find.text('全部已读'), findsOneWidget);
+
+    const batchTodoId = 'batch:batch:wechat:digest';
+    const readKey = ValueKey('reconcile-todo-read-$batchTodoId');
+    await tester.tap(find.byKey(readKey));
+    await tester.pumpAndSettle();
+    expect(find.byKey(readKey), findsNothing);
+    expect(find.text('全部已读'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('reconcile-todo-mark-all')));
+    await tester.pumpAndSettle();
+    expect(find.text('全部已读'), findsNothing);
+
+    await tester.tapAt(const Offset(8, 8));
+    await tester.pumpAndSettle();
+    expect(badge().isLabelVisible, isFalse);
+  });
+
   testWidgets('对账模式长按拖动到另一条流水上合并', (tester) async {
     final session = await sessionWith(reconcileOps());
     await pumpHome(tester, session);
@@ -1585,6 +1624,31 @@ void main() {
     final icon = tester.widget<Icon>(find.byIcon(Icons.receipt_long_outlined));
     expect(icon.size, 26);
   });
+}
+
+List<Op> reconcileGapOps() {
+  return [
+    for (final op in reconcileOps())
+      if (op is ImportBatchRecorded)
+        ImportBatchRecorded(
+          id: op.id,
+          deviceId: op.deviceId,
+          recordedAt: op.recordedAt,
+          batchId: op.batchId,
+          source: op.source,
+          rangeStart: DateTime(2026, 11, 4),
+          rangeEnd: DateTime(2026, 11, 6),
+          rows: op.rows,
+          newTxns: op.newTxns,
+          merged: op.merged,
+          issues: op.issues,
+          rejectedReason: op.rejectedReason,
+          rawId: op.rawId,
+          pendingRows: op.pendingRows,
+        )
+      else
+        op,
+  ];
 }
 
 List<Op> reconcileOps() {

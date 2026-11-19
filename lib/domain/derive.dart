@@ -1865,6 +1865,7 @@ LedgerView derive(
     txns: txns.where((txn) => !txn.isAccountUnread).toList(),
     smsChecks: smsChecks,
     batches: evidence.batches,
+    reportNoData: !config.historyImportInProgress,
   );
 
   return LedgerView(

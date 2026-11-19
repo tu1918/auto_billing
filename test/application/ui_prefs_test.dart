@@ -30,10 +30,13 @@ void main() {
 
     await prefs.markTodoRead('batch:x');
     expect(prefs.isTodoUnread('batch:x'), isFalse);
+    await prefs.markTodosRead(['batch:y', ' gap:z ']);
 
     final reopened = UiPrefsUseCase(store: store);
     await reopened.load();
     expect(reopened.isTodoUnread('batch:x'), isFalse);
+    expect(reopened.isTodoUnread('batch:y'), isFalse);
+    expect(reopened.isTodoUnread('gap:z'), isFalse);
     expect(reopened.isTodoUnread('gap:y'), isTrue);
   });
 

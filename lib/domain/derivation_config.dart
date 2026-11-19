@@ -6,6 +6,7 @@ final class DerivationConfig {
     this.autoThreshold = 0.8,
     this.pendingThreshold = 0.5,
     this.appDefaultAccounts = const {},
+    this.historyImportInProgress = false,
   });
 
   /// 弱匹配键（同账户、同金额、同方向）的时间窗。强键 `externalId`
@@ -20,6 +21,10 @@ final class DerivationConfig {
   /// 这个账户但保持未读；用户读过之后才落账户锁并计入余额。
   final Map<String, String> appDefaultAccounts;
 
+  /// 初始化导入正在逐份写入。导入完成前，账单覆盖区间里的空白日也可能
+  /// 只是还没轮到导入，派生层先不报「整天无流水」缺口。
+  final bool historyImportInProgress;
+
   DerivationConfig copyWith({
     Duration? mergeWindow,
     Duration? pairWindow,
@@ -27,6 +32,7 @@ final class DerivationConfig {
     double? autoThreshold,
     double? pendingThreshold,
     Map<String, String>? appDefaultAccounts,
+    bool? historyImportInProgress,
   }) =>
       DerivationConfig(
         mergeWindow: mergeWindow ?? this.mergeWindow,
@@ -35,5 +41,7 @@ final class DerivationConfig {
         autoThreshold: autoThreshold ?? this.autoThreshold,
         pendingThreshold: pendingThreshold ?? this.pendingThreshold,
         appDefaultAccounts: appDefaultAccounts ?? this.appDefaultAccounts,
+        historyImportInProgress:
+            historyImportInProgress ?? this.historyImportInProgress,
       );
 }

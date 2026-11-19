@@ -77,6 +77,13 @@ final class LedgerSession {
     await reload();
   }
 
+  /// 初始化导入开始 / 结束时切换派生口径：导入中不报「整天无流水」。
+  Future<void> setHistoryImportInProgress(bool value) async {
+    if (_config.historyImportInProgress == value) return;
+    _config = _config.copyWith(historyImportInProgress: value);
+    await reload();
+  }
+
   Future<void> load() async {
     _evidence = fold(await _store.readAll());
     _view = derive(_evidence, _config);
