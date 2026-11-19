@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/cupertino.dart' show CupertinoTabBar, CupertinoTheme;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show HapticFeedback;
 
 import '../../application/capture/capture_runner.dart';
 import '../../application/session/ledger_session.dart';
@@ -45,6 +46,7 @@ import '../widgets/page_capture_alert_card.dart';
 import '../widgets/payment_path_sheet.dart';
 import '../widgets/reconciliation_todo_sheet.dart';
 import '../widgets/transfer_mark_dialog.dart';
+import '../widgets/theme_edit_target.dart';
 import '../widgets/txn_detail_sheet.dart';
 import '../widgets/txns_view.dart';
 import '../widgets/wechat_transfer_sheet.dart';
@@ -53,6 +55,12 @@ import 'open_items_page.dart';
 import 'report_page.dart';
 import 'settings_page.dart';
 import '../theme/ledger_theme.dart';
+import '../theme/theme_edit_scope.dart';
+import '../widgets/pinch_to_edit_detector.dart';
+import '../widgets/theme_edit_chrome.dart';
+import '../widgets/theme_edit_panel.dart';
+import '../widgets/theme_edit_preview.dart';
+import '../widgets/ledger_app_bar.dart';
 
 /// 首页：流水、账户、报表与设置通过底部页签或左右滑动切换，中间始终用于记一笔。
 final class HomePage extends StatefulWidget {
@@ -86,6 +94,10 @@ final class HomePage extends StatefulWidget {
     this.resolveThemeFont,
     this.onImport,
     this.reveal,
+    this.onStartThemeEdit,
+    this.onCancelThemeEdit,
+    this.onConfirmThemeEdit,
+    this.themeEditSaving = false,
   });
 
   final LedgerSession session;
@@ -122,6 +134,12 @@ final class HomePage extends StatefulWidget {
 
   /// 导入历史「去对账」带回来的定位请求；只处理新实例。
   final LedgerReveal? reveal;
+
+  /// 就地主题编辑：进入、取消、确认与保存中状态。
+  final VoidCallback? onStartThemeEdit;
+  final VoidCallback? onCancelThemeEdit;
+  final VoidCallback? onConfirmThemeEdit;
+  final bool themeEditSaving;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -965,13 +983,14 @@ class _HomePageState extends State<HomePage>
       }
     }
     final fab = widget.uiPrefs?.fabSettings ?? const FabSettings();
+    final editSession = ThemeEditScope.maybeOf(context);
     final showFab = switch (fab.visibility) {
       FabVisibility.always => true,
       FabVisibility.hidden => false,
       FabVisibility.followShell =>
         context.ledgerComponents.shell == ThemeShell.compact,
     };
-    return Scaffold(
+    final scaffold = Scaffold(
       appBar: _buildAppBar(context, todos, unreadTodos),
       body: LayoutBuilder(
         builder: (context, constraints) {
@@ -1030,26 +1049,35 @@ class _HomePageState extends State<HomePage>
                               ),
                               if (widget.capture != null &&
                                   (widget.uiPrefs?.privacyAccepted ?? true))
-                                PageCaptureAlertCard(
-                                  runner: widget.capture!,
-                                  prefs: widget.uiPrefs,
-                                  onEnable: () => unawaited(
-                                    widget.device.openAccessibilitySettings(),
-                                  ),
-                                  onOpenSettings: () => _tabs.animateTo(3),
-                                  dismissed: _pageAlertDismissed,
-                                  onDismiss: () => setState(
-                                    () => _pageAlertDismissed = true,
+                                ThemeEditTarget(
+                                  kind: ThemeComponentKind.card,
+                                  child: PageCaptureAlertCard(
+                                    runner: widget.capture!,
+                                    prefs: widget.uiPrefs,
+                                    onEnable: () => unawaited(
+                                      widget.device.openAccessibilitySettings(),
+                                    ),
+                                    onOpenSettings: () => _tabs.animateTo(3),
+                                    dismissed: _pageAlertDismissed,
+                                    onDismiss: () => setState(
+                                      () => _pageAlertDismissed = true,
+                                    ),
                                   ),
                                 ),
                               if (pending.isNotEmpty)
-                                _PendingCard(
-                                  count: pending.length,
-                                  onTap: () => _reviewPending(pending.first),
+                                ThemeEditTarget(
+                                  kind: ThemeComponentKind.card,
+                                  child: _PendingCard(
+                                    count: pending.length,
+                                    onTap: () => _reviewPending(pending.first),
+                                  ),
                                 ),
-                              WechatTransferCard(
-                                inbox: view.wechatTransferInbox,
-                                onTap: _openWechatTransfers,
+                              ThemeEditTarget(
+                                kind: ThemeComponentKind.card,
+                                child: WechatTransferCard(
+                                  inbox: view.wechatTransferInbox,
+                                  onTap: _openWechatTransfers,
+                                ),
                               ),
                             ],
                           ),
@@ -1097,7 +1125,7 @@ class _HomePageState extends State<HomePage>
                   ),
                 ),
               ),
-              if (showFab)
+              if (showFab && editSession == null)
                 Positioned(
                   left: left,
                   top: top,
@@ -1113,6 +1141,27 @@ class _HomePageState extends State<HomePage>
       ),
       bottomNavigationBar: _buildBottomBar(context),
     );
+    if (editSession == null) {
+      return PinchToEditDetector(onPinch: _enterThemeEdit, child: scaffold);
+    }
+    return ThemeEditPreview(
+      session: editSession,
+      page: scaffold,
+      pageIndex: _tabs.index,
+      onPage: (index) => _tabs.animateTo(index),
+      chrome: ThemeEditChrome(
+        session: editSession,
+        onCancel: widget.onCancelThemeEdit ?? () {},
+        onConfirm: widget.onConfirmThemeEdit ?? () {},
+        saving: widget.themeEditSaving,
+      ),
+      panel: ThemeEditPanel(session: editSession, device: widget.device),
+    );
+  }
+
+  void _enterThemeEdit() {
+    HapticFeedback.mediumImpact();
+    widget.onStartThemeEdit?.call();
   }
 
   Widget _withBackdrop(BuildContext context, Widget child) =>
@@ -1127,7 +1176,7 @@ class _HomePageState extends State<HomePage>
     final colors = Theme.of(context).colorScheme;
     final ledger = shell == ThemeShell.ledger;
     final appBarStyle = context.ledgerComponentStyle(ThemeComponentKind.appBar);
-    return AppBar(
+    return LedgerAppBar(
       toolbarHeight: appBarStyle?.height ?? (ledger ? 72 : 60),
       centerTitle: ledger ? null : true,
       title: ledger
@@ -1152,6 +1201,13 @@ class _HomePageState extends State<HomePage>
             )
           : Text(_tabTitle),
       actions: [
+        if (widget.onStartThemeEdit != null)
+          IconButton(
+            key: const ValueKey('theme-edit-entry'),
+            tooltip: '自定义外观',
+            onPressed: _enterThemeEdit,
+            icon: const Icon(Icons.palette_outlined),
+          ),
         if (todos.isNotEmpty)
           IconButton(
             key: const ValueKey('reconcile-todo-entry'),
@@ -1207,104 +1263,108 @@ class _HomePageState extends State<HomePage>
     final navRadius = navStyle?.radius == null
         ? shapes.navigation
         : navStyle!.radius! * shapes.scale;
-    return BottomAppBar(
-      height: navStyle?.height ?? 82 * spacing.scale,
-      padding: EdgeInsets.fromLTRB(
-        spacing.pagePadding,
-        10 * spacing.scale,
-        spacing.pagePadding,
-        12 * spacing.scale,
-      ),
-      color: Colors.transparent,
-      elevation: 0,
-      child: LedgerGlassSurface(
-        navigation: true,
-        color: navColor,
-        radius: navRadius,
-        opacity: navStyle?.opacity,
-        blurSigma: navStyle?.blur,
-        padding: EdgeInsets.all(5 * spacing.scale),
-        border: Border.all(color: colors.outlineVariant),
-        child: Stack(
-          children: [
-            const Positioned.fill(child: LedgerLaceEdge()),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: _TrayTab(
-                    key: const ValueKey('tray-tab-txns'),
-                    selected: _tabs.index == 0,
-                    icon: Icons.receipt_long_outlined,
-                    label: '流水',
-                    iconSize: navStyle?.iconSize,
-                    fontSize: navStyle?.fontSize,
-                    foreground: navStyle?.foreground == null
-                        ? null
-                        : Color(navStyle!.foreground!),
-                    onTap: () => _tabs.animateTo(0),
-                  ),
-                ),
-                Expanded(
-                  child: _TrayTab(
-                    key: const ValueKey('tray-tab-accounts'),
-                    selected: _tabs.index == 1,
-                    icon: Icons.account_balance_wallet_outlined,
-                    label: '账户',
-                    iconSize: navStyle?.iconSize,
-                    fontSize: navStyle?.fontSize,
-                    foreground: navStyle?.foreground == null
-                        ? null
-                        : Color(navStyle!.foreground!),
-                    onTap: () => _tabs.animateTo(1),
-                  ),
-                ),
-                Center(
-                  child: IconButton.filled(
-                    onPressed: _addTxn,
-                    tooltip: '记一笔',
-                    icon: const Icon(Icons.add_rounded, size: 26),
-                    style: IconButton.styleFrom(
-                      fixedSize: const Size(46, 46),
-                      minimumSize: const Size(46, 46),
-                      padding: EdgeInsets.zero,
-                      backgroundColor: colors.primary,
-                      foregroundColor: colors.onPrimary,
-                      shape: const CircleBorder(),
+    return ThemeEditTarget(
+      kind: ThemeComponentKind.navigation,
+      child: BottomAppBar(
+        height: navStyle?.height ?? 82 * spacing.scale,
+        padding: EdgeInsets.fromLTRB(
+          spacing.pagePadding,
+          10 * spacing.scale,
+          spacing.pagePadding,
+          12 * spacing.scale,
+        ),
+        color: Colors.transparent,
+        elevation: 0,
+        child: LedgerGlassSurface(
+          navigation: true,
+          color: navColor,
+          radius: navRadius,
+          opacity: navStyle?.opacity,
+          blurSigma: navStyle?.blur,
+          image: context.ledgerComponentImage(ThemeComponentKind.navigation),
+          padding: EdgeInsets.all(5 * spacing.scale),
+          border: Border.all(color: colors.outlineVariant),
+          child: Stack(
+            children: [
+              const Positioned.fill(child: LedgerLaceEdge()),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: _TrayTab(
+                      key: const ValueKey('tray-tab-txns'),
+                      selected: _tabs.index == 0,
+                      icon: Icons.receipt_long_outlined,
+                      label: '流水',
+                      iconSize: navStyle?.iconSize,
+                      fontSize: navStyle?.fontSize,
+                      foreground: navStyle?.foreground == null
+                          ? null
+                          : Color(navStyle!.foreground!),
+                      onTap: () => _tabs.animateTo(0),
                     ),
                   ),
-                ),
-                Expanded(
-                  child: _TrayTab(
-                    key: const ValueKey('tray-tab-reports'),
-                    selected: _tabs.index == 2,
-                    icon: Icons.insights_outlined,
-                    label: '报表',
-                    iconSize: navStyle?.iconSize,
-                    fontSize: navStyle?.fontSize,
-                    foreground: navStyle?.foreground == null
-                        ? null
-                        : Color(navStyle!.foreground!),
-                    onTap: () => _tabs.animateTo(2),
+                  Expanded(
+                    child: _TrayTab(
+                      key: const ValueKey('tray-tab-accounts'),
+                      selected: _tabs.index == 1,
+                      icon: Icons.account_balance_wallet_outlined,
+                      label: '账户',
+                      iconSize: navStyle?.iconSize,
+                      fontSize: navStyle?.fontSize,
+                      foreground: navStyle?.foreground == null
+                          ? null
+                          : Color(navStyle!.foreground!),
+                      onTap: () => _tabs.animateTo(1),
+                    ),
                   ),
-                ),
-                Expanded(
-                  child: _TrayTab(
-                    key: const ValueKey('tray-tab-settings'),
-                    selected: _tabs.index == 3,
-                    icon: Icons.settings_outlined,
-                    label: '设置',
-                    iconSize: navStyle?.iconSize,
-                    fontSize: navStyle?.fontSize,
-                    foreground: navStyle?.foreground == null
-                        ? null
-                        : Color(navStyle!.foreground!),
-                    onTap: () => _tabs.animateTo(3),
+                  Center(
+                    child: IconButton.filled(
+                      onPressed: _addTxn,
+                      tooltip: '记一笔',
+                      icon: const Icon(Icons.add_rounded, size: 26),
+                      style: IconButton.styleFrom(
+                        fixedSize: const Size(46, 46),
+                        minimumSize: const Size(46, 46),
+                        padding: EdgeInsets.zero,
+                        backgroundColor: colors.primary,
+                        foregroundColor: colors.onPrimary,
+                        shape: const CircleBorder(),
+                      ),
+                    ),
                   ),
-                ),
-              ],
-            ),
-          ],
+                  Expanded(
+                    child: _TrayTab(
+                      key: const ValueKey('tray-tab-reports'),
+                      selected: _tabs.index == 2,
+                      icon: Icons.insights_outlined,
+                      label: '报表',
+                      iconSize: navStyle?.iconSize,
+                      fontSize: navStyle?.fontSize,
+                      foreground: navStyle?.foreground == null
+                          ? null
+                          : Color(navStyle!.foreground!),
+                      onTap: () => _tabs.animateTo(2),
+                    ),
+                  ),
+                  Expanded(
+                    child: _TrayTab(
+                      key: const ValueKey('tray-tab-settings'),
+                      selected: _tabs.index == 3,
+                      icon: Icons.settings_outlined,
+                      label: '设置',
+                      iconSize: navStyle?.iconSize,
+                      fontSize: navStyle?.fontSize,
+                      foreground: navStyle?.foreground == null
+                          ? null
+                          : Color(navStyle!.foreground!),
+                      onTap: () => _tabs.animateTo(3),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1329,13 +1389,16 @@ class _HomePageState extends State<HomePage>
         : Color(navStyle.background!).withValues(alpha: navStyle.opacity!);
     final iconSize = navStyle?.iconSize;
 
+    final navImage = context.ledgerComponentImage(
+      ThemeComponentKind.navigation,
+    );
     Widget tabs = CupertinoTabBar(
       key: const ValueKey('shell-ios-tabs'),
       currentIndex: _tabs.index,
       height: navStyle?.height ?? 54 * spacing.scale,
       activeColor: active,
       inactiveColor: inactive,
-      backgroundColor: background,
+      backgroundColor: navImage == null ? background : Colors.transparent,
       iconSize: iconSize ?? 30,
       onTap: (index) => _tabs.animateTo(index),
       items: [
@@ -1358,6 +1421,19 @@ class _HomePageState extends State<HomePage>
       ],
     );
 
+    if (navImage != null) {
+      tabs = DecoratedBox(
+        decoration: BoxDecoration(
+          image: DecorationImage(
+            image: navImage,
+            fit: BoxFit.cover,
+            opacity: (navStyle?.opacity ?? 1).clamp(0, 1),
+          ),
+        ),
+        child: tabs,
+      );
+    }
+
     final fontSize = navStyle?.fontSize;
     if (fontSize != null) {
       final theme = CupertinoTheme.of(context);
@@ -1372,7 +1448,7 @@ class _HomePageState extends State<HomePage>
         child: tabs,
       );
     }
-    return tabs;
+    return ThemeEditTarget(kind: ThemeComponentKind.navigation, child: tabs);
   }
 }
 
@@ -1482,87 +1558,121 @@ class _AssetsCard extends StatelessWidget {
       (sum, txn) => sum + txn.countedExpenseCentsUnder(basis),
     );
     final colors = theme.colorScheme;
-    final muted = colors.onPrimary.withValues(alpha: 0.72);
-    return LedgerGlassSurface(
-      color: colors.primary,
-      radius: context.ledgerShapes.panel,
-      padding: const EdgeInsets.fromLTRB(24, 20, 16, 20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Text(
-                '总资产',
-                style: theme.textTheme.labelLarge?.copyWith(color: muted),
-              ),
-              const Spacer(),
-              IconButton(
-                onPressed: onToggleObscured,
-                tooltip: obscured ? '显示金额' : '隐藏金额',
-                visualDensity: VisualDensity.compact,
-                icon: Icon(
-                  obscured
-                      ? Icons.visibility_off_outlined
-                      : Icons.visibility_outlined,
-                  size: 20,
-                  color: muted,
+    final style = context.ledgerComponentStyle(ThemeComponentKind.assetsCard);
+    final image = context.ledgerComponentImage(ThemeComponentKind.assetsCard);
+    final foreground = style?.foreground == null
+        ? colors.onPrimary
+        : Color(style!.foreground!);
+    final muted = foreground.withValues(alpha: 0.72);
+    final background = style?.background == null
+        ? colors.primary
+        : Color(style!.background!);
+    final radius = style?.radius == null
+        ? context.ledgerShapes.panel
+        : style!.radius! * context.ledgerShapes.scale;
+    final border = style?.border == null && style?.borderWidth == null
+        ? null
+        : Border.all(
+            color: style?.border == null
+                ? colors.outlineVariant
+                : Color(style!.border!),
+            width: style?.borderWidth ?? 1,
+          );
+    return ThemeEditTarget(
+      kind: ThemeComponentKind.assetsCard,
+      child: LedgerGlassSurface(
+        color: background,
+        radius: radius,
+        opacity: style?.opacity,
+        blurSigma: style?.blur,
+        image: image,
+        border: border,
+        padding: const EdgeInsets.fromLTRB(24, 20, 16, 20),
+        child: DefaultTextStyle.merge(
+          style: TextStyle(color: foreground),
+          child: IconTheme.merge(
+            data: IconThemeData(color: foreground),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      '总资产',
+                      style: theme.textTheme.labelLarge?.copyWith(color: muted),
+                    ),
+                    const Spacer(),
+                    IconButton(
+                      onPressed: onToggleObscured,
+                      tooltip: obscured ? '显示金额' : '隐藏金额',
+                      visualDensity: VisualDensity.compact,
+                      icon: Icon(
+                        obscured
+                            ? Icons.visibility_off_outlined
+                            : Icons.visibility_outlined,
+                        size: 20,
+                        color: muted,
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ],
-          ),
-          LedgerMoneyText(
-            view.assetsCents,
-            obscured: obscured,
-            size: 38,
-            color: colors.onPrimary,
-          ),
-          if (view.receivablesCents > 0)
-            _AssetsLink(
-              text: obscured
-                  ? '待收 · 未计入总资产'
-                  : '待收 ¥ ${Money(view.receivablesCents)}（未计入总资产）',
-              color: muted,
-              onTap: onOpenReceivables,
-            ),
-          if (view.liabilitiesCents + view.externalPayablesCents > 0)
-            _AssetsLink(
-              text: obscured
-                  ? '待还 · 不计入总资产'
-                  : '待还 ¥ ${Money(view.liabilitiesCents + view.externalPayablesCents)}（不计入总资产）',
-              color: muted,
-              onTap: onOpenPayables,
-            ),
-          const SizedBox(height: 8),
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 18),
-            child: Divider(color: colors.onPrimary.withValues(alpha: 0.18)),
-          ),
-          Row(
-            children: [
-              Expanded(
-                child: _MonthAmount(
-                  label: '本月收入',
-                  cents: income,
+                LedgerMoneyText(
+                  view.assetsCents,
                   obscured: obscured,
+                  size: 38,
+                  color: foreground,
                 ),
-              ),
-              Container(
-                width: 1,
-                height: 42,
-                color: colors.onPrimary.withValues(alpha: 0.18),
-              ),
-              const SizedBox(width: 20),
-              Expanded(
-                child: _MonthAmount(
-                  label: '本月支出',
-                  cents: expense,
-                  obscured: obscured,
+                if (view.receivablesCents > 0)
+                  _AssetsLink(
+                    text: obscured
+                        ? '待收 · 未计入总资产'
+                        : '待收 ¥ ${Money(view.receivablesCents)}（未计入总资产）',
+                    color: muted,
+                    onTap: onOpenReceivables,
+                  ),
+                if (view.liabilitiesCents + view.externalPayablesCents > 0)
+                  _AssetsLink(
+                    text: obscured
+                        ? '待还 · 不计入总资产'
+                        : '待还 ¥ ${Money(view.liabilitiesCents + view.externalPayablesCents)}（不计入总资产）',
+                    color: muted,
+                    onTap: onOpenPayables,
+                  ),
+                const SizedBox(height: 8),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 18),
+                  child: Divider(color: foreground.withValues(alpha: 0.18)),
                 ),
-              ),
-            ],
+                Row(
+                  children: [
+                    Expanded(
+                      child: _MonthAmount(
+                        label: '本月收入',
+                        cents: income,
+                        obscured: obscured,
+                        color: foreground,
+                      ),
+                    ),
+                    Container(
+                      width: 1,
+                      height: 42,
+                      color: foreground.withValues(alpha: 0.18),
+                    ),
+                    const SizedBox(width: 20),
+                    Expanded(
+                      child: _MonthAmount(
+                        label: '本月支出',
+                        cents: expense,
+                        obscured: obscured,
+                        color: foreground,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
-        ],
+        ),
       ),
     );
   }
@@ -1573,31 +1683,28 @@ class _MonthAmount extends StatelessWidget {
     required this.label,
     required this.cents,
     required this.obscured,
+    required this.color,
   });
 
   final String label;
   final int cents;
   final bool obscured;
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+    final muted = color.withValues(alpha: 0.68);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          label,
-          style: theme.textTheme.labelMedium?.copyWith(
-            color: colors.onPrimary.withValues(alpha: 0.68),
-          ),
-        ),
+        Text(label, style: theme.textTheme.labelMedium?.copyWith(color: muted)),
         const SizedBox(height: 5),
         LedgerMoneyText(
           cents,
           obscured: obscured,
           size: 18,
-          color: colors.onPrimary,
+          color: color,
           weight: FontWeight.w600,
         ),
       ],

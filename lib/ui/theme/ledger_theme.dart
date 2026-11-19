@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -32,12 +34,16 @@ ThemeData buildLedgerThemeWithBackground(
   String? runtimeFontFamily, {
   String? backgroundImagePath,
   Uint8List? backgroundImageBytes,
+  Map<ThemeComponentKind, String> componentImagePaths = const {},
+  Map<ThemeComponentKind, Uint8List> componentImageBytes = const {},
 }) => _buildLedgerTheme(
   brightness,
   tokens,
   runtimeFontFamily,
   backgroundImagePath: backgroundImagePath,
   backgroundImageBytes: backgroundImageBytes,
+  componentImagePaths: componentImagePaths,
+  componentImageBytes: componentImageBytes,
 );
 
 ThemeData _buildLedgerTheme(
@@ -46,6 +52,8 @@ ThemeData _buildLedgerTheme(
   String? runtimeFontFamily, {
   String? backgroundImagePath,
   Uint8List? backgroundImageBytes,
+  Map<ThemeComponentKind, String> componentImagePaths = const {},
+  Map<ThemeComponentKind, Uint8List> componentImageBytes = const {},
 }) {
   final dark = brightness == Brightness.dark;
   final textScale = tokens?.textScale ?? 1.0;
@@ -226,6 +234,31 @@ ThemeData _buildLedgerTheme(
     textScale,
   );
   final radius = componentRadius(shapes.button, buttonStyle);
+  final componentImages = LedgerComponentImages(
+    paths: componentImagePaths,
+    bytes: componentImageBytes,
+  );
+  final buttonImage = componentImages.providerFor(ThemeComponentKind.button);
+  Widget buttonBackground(
+    BuildContext context,
+    Set<WidgetState> states,
+    Widget? child,
+  ) {
+    if (buttonImage == null) return child ?? const SizedBox.shrink();
+    return ClipRRect(
+      borderRadius: radius,
+      child: Opacity(
+        opacity: (buttonStyle?.opacity ?? 1).clamp(0, 1),
+        child: Image(
+          image: buttonImage,
+          fit: BoxFit.cover,
+          width: double.infinity,
+          height: double.infinity,
+        ),
+      ),
+    );
+  }
+
   final inputBorder = OutlineInputBorder(
     borderRadius: componentRadius(shapes.input, inputStyle),
     borderSide: componentSide(inputStyle) ?? BorderSide.none,
@@ -249,6 +282,7 @@ ThemeData _buildLedgerTheme(
         imageBytes: backgroundImageBytes,
       ),
       LedgerComponentStyles(styles: componentStyles),
+      componentImages,
       spacing,
     ],
     colorScheme: colors,
@@ -345,49 +379,59 @@ ThemeData _buildLedgerTheme(
       ),
     ),
     filledButtonTheme: FilledButtonThemeData(
-      style: FilledButton.styleFrom(
-        minimumSize: Size(
-          48,
-          buttonStyle?.height ?? components.buttonMinHeight,
-        ),
-        padding: EdgeInsets.symmetric(
-          horizontal: buttonStyle?.paddingX ?? components.buttonPaddingX,
-          vertical: buttonStyle?.paddingY ?? components.buttonPaddingY,
-        ),
-        backgroundColor: buttonStyle?.background == null
-            ? (buttonStyle?.opacity == null
-                  ? null
-                  : withOpacity(colors.primary, buttonStyle!.opacity))
-            : withOpacity(Color(buttonStyle!.background!), buttonStyle.opacity),
-        foregroundColor: buttonStyle?.foreground == null
-            ? null
-            : Color(buttonStyle!.foreground!),
-        side: componentSide(buttonStyle),
-        shape: RoundedRectangleBorder(borderRadius: radius),
-        textStyle: componentTextStyle(text.labelLarge, buttonStyle),
-      ),
+      style:
+          FilledButton.styleFrom(
+            minimumSize: Size(
+              48,
+              buttonStyle?.height ?? components.buttonMinHeight,
+            ),
+            padding: EdgeInsets.symmetric(
+              horizontal: buttonStyle?.paddingX ?? components.buttonPaddingX,
+              vertical: buttonStyle?.paddingY ?? components.buttonPaddingY,
+            ),
+            backgroundColor: buttonStyle?.background == null
+                ? (buttonStyle?.opacity == null
+                      ? null
+                      : withOpacity(colors.primary, buttonStyle!.opacity))
+                : withOpacity(
+                    Color(buttonStyle!.background!),
+                    buttonStyle.opacity,
+                  ),
+            foregroundColor: buttonStyle?.foreground == null
+                ? null
+                : Color(buttonStyle!.foreground!),
+            side: componentSide(buttonStyle),
+            shape: RoundedRectangleBorder(borderRadius: radius),
+            textStyle: componentTextStyle(text.labelLarge, buttonStyle),
+          ).copyWith(
+            backgroundBuilder: buttonImage == null ? null : buttonBackground,
+          ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
-      style: OutlinedButton.styleFrom(
-        minimumSize: Size(
-          48,
-          buttonStyle?.height ?? components.buttonMinHeight,
-        ),
-        padding: buttonStyle?.paddingX == null && buttonStyle?.paddingY == null
-            ? const EdgeInsets.symmetric(horizontal: 16, vertical: 12)
-            : EdgeInsets.symmetric(
-                horizontal: buttonStyle?.paddingX ?? 16,
-                vertical: buttonStyle?.paddingY ?? 12,
-              ),
-        foregroundColor: buttonStyle?.foreground == null
-            ? null
-            : Color(buttonStyle!.foreground!),
-        side:
-            componentSide(buttonStyle) ??
-            BorderSide(color: colors.outlineVariant),
-        shape: RoundedRectangleBorder(borderRadius: radius),
-        textStyle: componentTextStyle(text.labelLarge, buttonStyle),
-      ),
+      style:
+          OutlinedButton.styleFrom(
+            minimumSize: Size(
+              48,
+              buttonStyle?.height ?? components.buttonMinHeight,
+            ),
+            padding:
+                buttonStyle?.paddingX == null && buttonStyle?.paddingY == null
+                ? const EdgeInsets.symmetric(horizontal: 16, vertical: 12)
+                : EdgeInsets.symmetric(
+                    horizontal: buttonStyle?.paddingX ?? 16,
+                    vertical: buttonStyle?.paddingY ?? 12,
+                  ),
+            foregroundColor: buttonStyle?.foreground == null
+                ? null
+                : Color(buttonStyle!.foreground!),
+            side:
+                componentSide(buttonStyle) ??
+                BorderSide(color: colors.outlineVariant),
+            shape: RoundedRectangleBorder(borderRadius: radius),
+            textStyle: componentTextStyle(text.labelLarge, buttonStyle),
+          ).copyWith(
+            backgroundBuilder: buttonImage == null ? null : buttonBackground,
+          ),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
@@ -842,6 +886,7 @@ final class LedgerMotif extends ThemeExtension<LedgerMotif> {
     this.opacity = 1,
     this.baseColor,
     this.accentColor,
+    this.gradientStrength = 1,
     this.imagePath,
     this.imageBytes,
     this.imageFit = ThemeImageFit.cover,
@@ -861,6 +906,7 @@ final class LedgerMotif extends ThemeExtension<LedgerMotif> {
     opacity: background?.opacity ?? 1,
     baseColor: background?.color == null ? null : Color(background!.color!),
     accentColor: background?.accent == null ? null : Color(background!.accent!),
+    gradientStrength: background?.gradientStrength ?? 1,
     imagePath: imagePath,
     imageBytes: imageBytes,
     imageFit: background?.imageFit ?? ThemeImageFit.cover,
@@ -873,6 +919,7 @@ final class LedgerMotif extends ThemeExtension<LedgerMotif> {
   final double opacity;
   final Color? baseColor;
   final Color? accentColor;
+  final double gradientStrength;
   final String? imagePath;
   final Uint8List? imageBytes;
   final ThemeImageFit imageFit;
@@ -892,6 +939,7 @@ final class LedgerMotif extends ThemeExtension<LedgerMotif> {
     double? opacity,
     Color? baseColor,
     Color? accentColor,
+    double? gradientStrength,
     String? imagePath,
     Uint8List? imageBytes,
     ThemeImageFit? imageFit,
@@ -908,6 +956,7 @@ final class LedgerMotif extends ThemeExtension<LedgerMotif> {
     opacity: opacity ?? this.opacity,
     baseColor: clearBaseColor ? null : baseColor ?? this.baseColor,
     accentColor: clearAccentColor ? null : accentColor ?? this.accentColor,
+    gradientStrength: gradientStrength ?? this.gradientStrength,
     imagePath: clearImagePath ? null : imagePath ?? this.imagePath,
     imageBytes: clearImageBytes ? null : imageBytes ?? this.imageBytes,
     imageFit: imageFit ?? this.imageFit,
@@ -941,6 +990,51 @@ final class LedgerComponentStyles
   @override
   LedgerComponentStyles lerp(
     covariant LedgerComponentStyles? other,
+    double t,
+  ) => t < 0.5 || other == null ? this : other;
+}
+
+/// 组件背景图：编辑器里用内存字节，启动后从主题包文件读取。
+@immutable
+final class LedgerComponentImages
+    extends ThemeExtension<LedgerComponentImages> {
+  const LedgerComponentImages({this.paths = const {}, this.bytes = const {}});
+
+  final Map<ThemeComponentKind, String> paths;
+  final Map<ThemeComponentKind, Uint8List> bytes;
+
+  ImageProvider? providerFor(ThemeComponentKind kind) {
+    final data = bytes[kind];
+    if (data != null) return MemoryImage(data);
+    final path = paths[kind];
+    if (path != null) return FileImage(File(path));
+    // 旧主题只有 card / listTile 图；拆分后的类别沿用旧图，
+    // 用户给新类别单独选图后才会覆盖。
+    final fallback = switch (kind) {
+      ThemeComponentKind.reportCard ||
+      ThemeComponentKind.accountRow => ThemeComponentKind.card,
+      ThemeComponentKind.txnRow => ThemeComponentKind.listTile,
+      _ => null,
+    };
+    if (fallback == null) return null;
+    final fallbackBytes = bytes[fallback];
+    if (fallbackBytes != null) return MemoryImage(fallbackBytes);
+    final fallbackPath = paths[fallback];
+    return fallbackPath == null ? null : FileImage(File(fallbackPath));
+  }
+
+  @override
+  LedgerComponentImages copyWith({
+    Map<ThemeComponentKind, String>? paths,
+    Map<ThemeComponentKind, Uint8List>? bytes,
+  }) => LedgerComponentImages(
+    paths: paths ?? this.paths,
+    bytes: bytes ?? this.bytes,
+  );
+
+  @override
+  LedgerComponentImages lerp(
+    covariant LedgerComponentImages? other,
     double t,
   ) => t < 0.5 || other == null ? this : other;
 }
@@ -1045,8 +1139,6 @@ final class LedgerComponents extends ThemeExtension<LedgerComponents> {
 
   bool get usesTopTabs => shell == ThemeShell.compact;
 
-  bool get usesIosTabs => shell == ThemeShell.ios;
-
   @override
   LedgerComponents copyWith({
     ThemeControlStyle? controlStyle,
@@ -1142,6 +1234,13 @@ extension LedgerThemeContext on BuildContext {
 
   ThemeComponentStyle? ledgerComponentStyle(ThemeComponentKind kind) =>
       ledgerComponentStyles[kind];
+
+  LedgerComponentImages get ledgerComponentImages =>
+      Theme.of(this).extension<LedgerComponentImages>() ??
+      const LedgerComponentImages();
+
+  ImageProvider? ledgerComponentImage(ThemeComponentKind kind) =>
+      ledgerComponentImages.providerFor(kind);
 
   LedgerSpacing get ledgerSpacing =>
       Theme.of(this).extension<LedgerSpacing>() ??

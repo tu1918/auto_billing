@@ -29,7 +29,9 @@ import 'privacy_consent_page.dart';
 import 'privacy_policy_page.dart';
 import '../widgets/ledger_controls.dart';
 import '../widgets/ledger_fab.dart';
+import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_glass_card.dart';
+import '../widgets/ledger_list_tile.dart';
 
 /// 设置：按「自动记账 / 高级 / 本地数据」分组。
 /// 维护与诊断入口只在 debug 包出现，release 包不展示给普通用户。
@@ -134,7 +136,7 @@ final class SettingsPage extends StatelessWidget {
     final showCapturePermissions = uiPrefs?.privacyAccepted ?? true;
 
     return Scaffold(
-      appBar: showAppBar ? AppBar(title: const Text('设置')) : null,
+      appBar: showAppBar ? const LedgerAppBar(title: Text('设置')) : null,
       body: ListView(
         key: const ValueKey('settings-list'),
         padding: EdgeInsets.fromLTRB(
@@ -168,7 +170,7 @@ final class SettingsPage extends StatelessWidget {
           if (onImport != null) ...[
             const _SectionHeader('账单'),
             LedgerGlassCard(
-              child: ListTile(
+              child: LedgerListTile(
                 leading: const Icon(Icons.file_download_outlined),
                 title: Text('账单导入', style: theme.settingsCardTitle),
                 subtitle: Text('微信、支付宝、京东与美团账单', style: theme.settingsCaption),
@@ -180,7 +182,7 @@ final class SettingsPage extends StatelessWidget {
           if (session != null) ...[
             const _SectionHeader('账本'),
             LedgerGlassCard(
-              child: ListTile(
+              child: LedgerListTile(
                 key: const ValueKey('settings-categories'),
                 leading: const Icon(Icons.category_outlined),
                 title: Text('收支类型', style: theme.settingsCardTitle),
@@ -221,7 +223,7 @@ final class SettingsPage extends StatelessWidget {
           if (defaultTargetPlatform == TargetPlatform.iOS) ...[
             const SizedBox(height: 12),
             LedgerGlassCard(
-              child: ListTile(
+              child: LedgerListTile(
                 leading: const Icon(Icons.phone_iphone_outlined),
                 title: Text('iOS 采集设置', style: theme.settingsCardTitle),
                 subtitle: Text('截图、银行短信与来源提示的引导', style: theme.settingsCaption),
@@ -287,7 +289,7 @@ final class SettingsPage extends StatelessWidget {
             const _SectionHeader('本地数据'),
             if (onReload != null)
               LedgerGlassCard(
-                child: ListTile(
+                child: LedgerListTile(
                   leading: const Icon(Icons.refresh),
                   title: Text('重新处理流水', style: theme.settingsCardTitle),
                   subtitle: Text('按当前规则重算全部历史流水', style: theme.settingsCaption),
@@ -340,7 +342,7 @@ class _FabSettingsCard extends StatelessWidget {
       FabVisibility.hidden => '隐藏',
     };
     return LedgerGlassCard(
-      child: ListTile(
+      child: LedgerListTile(
         key: const ValueKey('fab-settings-entry'),
         leading: Icon(
           Icons.add_circle_outline,
@@ -799,7 +801,7 @@ class _PrivacyCardState extends State<_PrivacyCard> {
     return LedgerGlassCard(
       child: Column(
         children: [
-          ListTile(
+          LedgerListTile(
             leading: Icon(
               accepted
                   ? Icons.verified_user_outlined
@@ -819,7 +821,7 @@ class _PrivacyCardState extends State<_PrivacyCard> {
           ),
           if (prefs != null && accepted) ...[
             const Divider(height: 1),
-            ListTile(
+            LedgerListTile(
               key: const ValueKey('settings-revoke-consent'),
               leading: Icon(
                 Icons.pause_circle_outline,
@@ -831,7 +833,7 @@ class _PrivacyCardState extends State<_PrivacyCard> {
             ),
           ],
           const Divider(height: 1),
-          ListTile(
+          LedgerListTile(
             leading: const Icon(Icons.support_agent_outlined),
             title: Text('投诉与联系', style: theme.settingsCardTitle),
             subtitle: Text(privacyContact, style: theme.settingsCaption),
@@ -958,7 +960,7 @@ class _DataManagementCardState extends State<_DataManagementCard> {
         subtitle: Text('导出账本、清除本机数据', style: theme.settingsCaption),
         children: [
           const Divider(height: 1),
-          ListTile(
+          LedgerListTile(
             key: const ValueKey('settings-export-ledger'),
             leading: const Icon(Icons.save_alt),
             title: Text('导出账本数据', style: theme.settingsCardTitle),
@@ -969,7 +971,7 @@ class _DataManagementCardState extends State<_DataManagementCard> {
             onTap: _busy ? null : _export,
           ),
           const Divider(height: 1),
-          ListTile(
+          LedgerListTile(
             key: const ValueKey('settings-erase-data'),
             leading: Icon(
               Icons.delete_forever_outlined,

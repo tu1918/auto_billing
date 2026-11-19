@@ -10,6 +10,18 @@ import '../../ports/theme_extensions.dart';
 
 /// 主包自带的内置主题。资源路径同时是打包清单，新增内置主题时
 /// 在这里和 `pubspec.yaml` 的 assets 里各加一行。
+const _componentImageKinds = {
+  ThemeComponentKind.appBar,
+  ThemeComponentKind.assetsCard,
+  ThemeComponentKind.card,
+  ThemeComponentKind.reportCard,
+  ThemeComponentKind.accountRow,
+  ThemeComponentKind.txnRow,
+  ThemeComponentKind.button,
+  ThemeComponentKind.listTile,
+  ThemeComponentKind.navigation,
+};
+
 const builtinThemeAssets = [
   'assets/themes/paper.json',
   'assets/themes/night.json',
@@ -126,6 +138,7 @@ final class ThemeExtensionStore implements ThemeExtensionRepository {
   Future<ThemeImport> importTheme(
     String text, {
     Uint8List? backgroundImage,
+    Map<ThemeComponentKind, Uint8List> componentImages = const {},
   }) async {
     final ThemeTokens tokens;
     try {
@@ -175,6 +188,41 @@ final class ThemeExtensionStore implements ThemeExtensionRepository {
       }
     }
 
+    for (final entry in tokens.componentImages.entries) {
+      final bytes = componentImages[entry.key];
+      if (bytes == null) {
+        return ThemeImport(
+          catalog: await load(),
+          id: tokens.id,
+          error: '带组件背景图的主题请导入 zip 主题包',
+        );
+      }
+      if (bytes.length > maxBackgroundBytes) {
+        return ThemeImport(
+          catalog: await load(),
+          id: tokens.id,
+          error: '组件背景图超过 4MB',
+        );
+      }
+      final extension = backgroundResourceName(bytes)?.split('.').last;
+      if (extension != _canonicalImageName(entry.value).split('.').last) {
+        return ThemeImport(
+          catalog: await load(),
+          id: tokens.id,
+          error: '组件背景图格式与声明不一致',
+        );
+      }
+    }
+    for (final kind in componentImages.keys) {
+      if (!tokens.componentImages.containsKey(kind)) {
+        return ThemeImport(
+          catalog: await load(),
+          id: tokens.id,
+          error: '主题没有声明组件背景图 ${kind.name}',
+        );
+      }
+    }
+
     final current = await load();
     final conflict = _conflict(current, tokens.id);
     if (conflict != null) {
@@ -182,7 +230,12 @@ final class ThemeExtensionStore implements ThemeExtensionRepository {
     }
 
     try {
-      await _writeTheme(tokens, text, backgroundBytes: backgroundImage);
+      await _writeTheme(
+        tokens,
+        text,
+        backgroundBytes: backgroundImage,
+        componentImages: componentImages,
+      );
     } catch (_) {
       return ThemeImport(catalog: await load(), id: tokens.id, error: '写入失败');
     }
@@ -306,6 +359,35 @@ final class ThemeExtensionStore implements ThemeExtensionRepository {
       backgroundBytes = imageBytes;
     }
 
+    final componentImages = <ThemeComponentKind, Uint8List>{};
+    for (final entry in tokens.componentImages.entries) {
+      final image = files[entry.value];
+      if (image == null) {
+        return ThemeImport(
+          catalog: await load(),
+          id: tokens.id,
+          error: '主题包缺少组件背景图 ${entry.value}',
+        );
+      }
+      if (image.size > maxBackgroundBytes) {
+        return ThemeImport(
+          catalog: await load(),
+          id: tokens.id,
+          error: '组件背景图超过 4MB',
+        );
+      }
+      final bytes = Uint8List.fromList(image.content);
+      if (backgroundResourceName(bytes)?.split('.').last !=
+          _canonicalImageName(entry.value).split('.').last) {
+        return ThemeImport(
+          catalog: await load(),
+          id: tokens.id,
+          error: '组件背景图格式与文件名不符',
+        );
+      }
+      componentImages[entry.key] = bytes;
+    }
+
     final current = await load();
     final conflict = _conflict(current, tokens.id);
     if (conflict != null) {
@@ -318,6 +400,7 @@ final class ThemeExtensionStore implements ThemeExtensionRepository {
         utf8.decode(jsonFile.content),
         fontBytes: fontBytes,
         backgroundBytes: backgroundBytes,
+        componentImages: componentImages,
       );
     } catch (_) {
       return ThemeImport(catalog: await load(), id: tokens.id, error: '写入失败');
@@ -334,6 +417,7 @@ final class ThemeExtensionStore implements ThemeExtensionRepository {
       if (file.existsSync()) file.deleteSync();
       _deleteFonts(id);
       _deleteBackgrounds(id);
+      _deleteComponentImages(id);
       break;
     }
     return load();
@@ -361,7 +445,16 @@ final class ThemeExtensionStore implements ThemeExtensionRepository {
           (imagePath == null || !File(imagePath).existsSync())) {
         return null;
       }
-      if ((fontPath != null && fontName != null) || imageName != null) {
+      final componentImages =
+          target.tokens?.componentImages ??
+          const <ThemeComponentKind, String>{};
+      for (final entry in componentImages.entries) {
+        final path = target.componentImagePaths[entry.key];
+        if (path == null || !File(path).existsSync()) return null;
+      }
+      if ((fontPath != null && fontName != null) ||
+          imageName != null ||
+          componentImages.isNotEmpty) {
         final archive = Archive()
           ..addFile(ArchiveFile.string('theme.json', target.text));
         if (fontPath != null && fontName != null) {
@@ -379,6 +472,16 @@ final class ThemeExtensionStore implements ThemeExtensionRepository {
               imageName,
               File(imagePath!).lengthSync(),
               File(imagePath).readAsBytesSync(),
+            ),
+          );
+        }
+        for (final entry in componentImages.entries) {
+          final path = target.componentImagePaths[entry.key]!;
+          archive.addFile(
+            ArchiveFile(
+              entry.value,
+              File(path).lengthSync(),
+              File(path).readAsBytesSync(),
             ),
           );
         }
@@ -414,6 +517,9 @@ final class ThemeExtensionStore implements ThemeExtensionRepository {
         builtin: builtin,
         fontPath: builtin ? null : _fontPathFor(tokens),
         backgroundPath: builtin ? null : _backgroundPathFor(tokens),
+        componentImagePaths: builtin
+            ? const {}
+            : _componentImagePathsFor(tokens),
       );
     } on ThemeTokensError catch (error) {
       return ThemeEntry(
@@ -444,6 +550,7 @@ final class ThemeExtensionStore implements ThemeExtensionRepository {
     String text, {
     Uint8List? fontBytes,
     Uint8List? backgroundBytes,
+    Map<ThemeComponentKind, Uint8List> componentImages = const {},
   }) async {
     await directory.create(recursive: true);
     final target = _fileForId(tokens.id);
@@ -477,6 +584,20 @@ final class ThemeExtensionStore implements ThemeExtensionRepository {
       _deleteBackgrounds(tokens.id);
     }
 
+    final keptComponents = <String>{};
+    for (final kind in _componentImageKinds) {
+      final bytes = componentImages[kind];
+      final declared = tokens.componentImages[kind];
+      if (bytes == null || declared == null) continue;
+      final extension = _canonicalImageName(declared).split('.').last;
+      final targetImage = _componentImageFileFor(tokens.id, kind, extension);
+      final temporary = File('${targetImage.path}.tmp');
+      temporary.writeAsBytesSync(bytes, flush: true);
+      temporary.renameSync(targetImage.path);
+      keptComponents.add(targetImage.path);
+    }
+    _deleteComponentImages(tokens.id, keep: keptComponents);
+
     final temporary = File('${target.path}.tmp');
     temporary.writeAsStringSync(text);
     temporary.renameSync(target.path);
@@ -495,6 +616,34 @@ final class ThemeExtensionStore implements ThemeExtensionRepository {
     final extension = _canonicalImageName(image).split('.').last;
     final file = _backgroundFileFor(tokens.id, extension);
     return file.existsSync() ? file.absolute.path : null;
+  }
+
+  Map<ThemeComponentKind, String> _componentImagePathsFor(ThemeTokens tokens) {
+    final result = <ThemeComponentKind, String>{};
+    for (final entry in tokens.componentImages.entries) {
+      final extension = _canonicalImageName(entry.value).split('.').last;
+      final file = _componentImageFileFor(tokens.id, entry.key, extension);
+      if (file.existsSync()) result[entry.key] = file.absolute.path;
+    }
+    return result;
+  }
+
+  File _componentImageFileFor(
+    String id,
+    ThemeComponentKind kind,
+    String extension,
+  ) => File(
+    '${directory.path}${Platform.pathSeparator}${id}_${kind.name}.$extension',
+  );
+
+  void _deleteComponentImages(String id, {Set<String> keep = const {}}) {
+    for (final kind in _componentImageKinds) {
+      for (final extension in const ['png', 'jpg', 'jpeg', 'webp']) {
+        final file = _componentImageFileFor(id, kind, extension);
+        if (keep.contains(file.path)) continue;
+        if (file.existsSync()) file.deleteSync();
+      }
+    }
   }
 
   File _backgroundFileFor(String id, String extension) =>

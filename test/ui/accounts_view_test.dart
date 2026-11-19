@@ -72,7 +72,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('2 个账户'), findsOneWidget);
-    expect(find.text('账户资产'), findsOneWidget);
     expect(find.text('2 个未注册账户'), findsOneWidget);
     expect(find.text('未注册账户'), findsOneWidget);
     expect(find.text('我的账户'), findsNothing);
@@ -235,7 +234,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('账户资产下方显示总负债', (tester) async {
+  testWidgets('账户数量下方显示总负债', (tester) async {
     final session = LedgerSession(
       store: MemoryStore(),
       clock: MutableClock(t0),
@@ -252,8 +251,6 @@ void main() {
     await tester.pumpWidget(accountsView(session));
     await tester.pumpAndSettle();
 
-    expect(find.text('账户资产'), findsOneWidget);
-    expect(find.text('¥ 0.00'), findsOneWidget);
     expect(find.text('总负债 ¥ 100.00'), findsOneWidget);
     expect(find.text('我的账户'), findsNothing);
     expect(find.text('待还'), findsOneWidget);
@@ -274,7 +271,6 @@ void main() {
     await tester.pumpWidget(accountsView(session));
     await tester.pumpAndSettle();
 
-    expect(find.text('账户资产'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

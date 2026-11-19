@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../domain/model/privacy.dart';
 import '../theme/ledger_theme.dart';
+import '../widgets/ledger_app_bar.dart';
 
 /// 上架前替换为专用隐私邮箱或商店开发者联系页。
 const String privacyContact = '应用商店页面公示的开发者联系方式';
@@ -170,7 +171,7 @@ class _PrivacyPolicyPageState extends State<PrivacyPolicyPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('隐私政策')),
+      appBar: const LedgerAppBar(title: Text('隐私政策')),
       body: ListView(
         controller: _controller,
         padding: EdgeInsets.fromLTRB(
@@ -180,10 +181,7 @@ class _PrivacyPolicyPageState extends State<PrivacyPolicyPage> {
           widget.requireReadToEnd ? 24 : 40,
         ),
         children: [
-          Text(
-            '生效日期：2026-11-18',
-            style: theme.settingsCaption,
-          ),
+          Text('生效日期：2026-11-18', style: theme.settingsCaption),
           const SizedBox(height: 12),
           for (final section in privacyPolicySections) ...[
             Text(section.title, style: theme.settingsCardTitle),

@@ -41,7 +41,13 @@ final class AndroidPermissionPage extends StatefulWidget {
   State<AndroidPermissionPage> createState() => _AndroidPermissionPageState();
 }
 
-enum _Permission { sms, notifications, notificationAccess, accessibility, battery }
+enum _Permission {
+  sms,
+  notifications,
+  notificationAccess,
+  accessibility,
+  battery,
+}
 
 class _AndroidPermissionPageState extends State<AndroidPermissionPage>
     with WidgetsBindingObserver {
@@ -414,9 +420,7 @@ class _AndroidPermissionPageState extends State<AndroidPermissionPage>
               value: read,
               onChanged: _finishing ? null : _setPageRead,
               title: const Text('读取支付结果页文字'),
-              subtitle: const Text(
-                '只读微信、支付宝支付结果页的可见文字；不读输入框、聊天页与历史账单列表。',
-              ),
+              subtitle: const Text('只读微信、支付宝支付结果页的可见文字；不读输入框、聊天页与历史账单列表。'),
             ),
             LedgerSwitchListTile(
               controlKey: const ValueKey('page-ocr-switch'),
@@ -470,10 +474,7 @@ class _AndroidPermissionPageState extends State<AndroidPermissionPage>
               children: [
                 Text(_titleOf(permission), style: theme.settingsItemTitle),
                 const SizedBox(height: 2),
-                Text(
-                  _descriptionOf(permission),
-                  style: theme.settingsCaption,
-                ),
+                Text(_descriptionOf(permission), style: theme.settingsCaption),
                 const SizedBox(height: 2),
                 Text(
                   _consequenceOf(permission),

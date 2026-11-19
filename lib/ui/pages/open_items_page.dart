@@ -9,6 +9,8 @@ import '../advance_labels.dart';
 import '../widgets/account_visuals.dart';
 import '../widgets/add_open_item_dialog.dart';
 import '../widgets/ledger_glass_card.dart';
+import '../widgets/ledger_list_tile.dart';
+import '../widgets/ledger_app_bar.dart';
 
 /// 往来：待收（应收）与待还（应付）。
 /// 待收的对外往来可以多选批量收回或结束；待还展示信贷负债与账户间待归还。
@@ -330,7 +332,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
 
     return Scaffold(
       key: const ValueKey('open-items-page'),
-      appBar: AppBar(
+      appBar: LedgerAppBar(
         title: const Text('往来'),
         bottom: TabBar(
           controller: _tabs,
@@ -492,7 +494,8 @@ class _OpenItemsPageState extends State<OpenItemsPage>
     final internal = _internal;
     final accountNames = _accountNames();
     final total = _creditTotal + _externalPayableTotal;
-    final empty = creditAccounts.isEmpty && external.isEmpty && internal.isEmpty;
+    final empty =
+        creditAccounts.isEmpty && external.isEmpty && internal.isEmpty;
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       children: [
@@ -575,7 +578,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
     return Card(
       key: ValueKey('payable-account-${account.id}'),
       margin: const EdgeInsets.only(bottom: 8),
-      child: ListTile(
+      child: LedgerListTile(
         leading: Icon(accountIconOf(account.type)),
         title: Text(account.displayName),
         subtitle: Text(details.join(' · ')),
@@ -613,9 +616,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
               '${toId == null ? '其他账户' : (accountNames[toId] ?? toId)} → '
               '${fromId == null ? '其他账户' : (accountNames[fromId] ?? fromId)}';
     final accountNote = external
-        ? (toId == null
-              ? '只记欠条，未指定账户'
-              : '已到账 ${accountNames[toId] ?? toId}')
+        ? (toId == null ? '只记欠条，未指定账户' : '已到账 ${accountNames[toId] ?? toId}')
         : '应还给 ${fromId == null ? '对方' : (accountNames[fromId] ?? fromId)}';
     final details = [
       advanceStateLabel(borrow.advanceKind, borrow.state),
@@ -627,7 +628,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
     return Card(
       key: ValueKey('payable-borrow-${borrow.id}'),
       margin: const EdgeInsets.only(bottom: 8),
-      child: ListTile(
+      child: LedgerListTile(
         leading: Icon(external ? Icons.call_received : Icons.swap_horiz),
         title: Text(title),
         subtitle: Text(details.join(' · ')),
@@ -695,7 +696,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
     return Card(
       key: ValueKey('receivable-${borrow.id}'),
       margin: const EdgeInsets.only(bottom: 8),
-      child: ListTile(
+      child: LedgerListTile(
         contentPadding: const EdgeInsets.fromLTRB(4, 2, 14, 2),
         leading: selectable
             ? Checkbox(
@@ -869,10 +870,7 @@ class _SettleOpenItemDialogState extends State<_SettleOpenItemDialog> {
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('取消'),
         ),
-        FilledButton(
-          onPressed: _submit,
-          child: Text(_payable ? '记还款' : '记收回'),
-        ),
+        FilledButton(onPressed: _submit, child: Text(_payable ? '记还款' : '记收回')),
       ],
     );
   }

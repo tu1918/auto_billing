@@ -6,6 +6,7 @@ import '../../ports/device_bridge.dart';
 import '../pages/page_extension_manage_page.dart';
 import '../theme/ledger_theme.dart';
 import 'ledger_glass_card.dart';
+import './ledger_list_tile.dart';
 
 /// 设置里的无障碍识别入口：只显示标题与一句说明，点进去按应用与页面启停。
 final class PageExtensionCard extends StatefulWidget {
@@ -46,7 +47,7 @@ class _PageExtensionCardState extends State<PageExtensionCard> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return LedgerGlassCard(
-      child: ListTile(
+      child: LedgerListTile(
         key: const ValueKey('page-recognition-entry'),
         leading: Icon(
           Icons.extension_outlined,
@@ -54,9 +55,7 @@ class _PageExtensionCardState extends State<PageExtensionCard> {
         ),
         title: Text('无障碍识别管理', style: theme.settingsCardTitle),
         subtitle: Text(
-          widget.service.needsRestart
-              ? '已保存，重启应用后生效'
-              : '按应用管理页面文字与截图识别',
+          widget.service.needsRestart ? '已保存，重启应用后生效' : '按应用管理页面文字与截图识别',
           style: theme.settingsCaption,
         ),
         trailing: const Icon(Icons.chevron_right),

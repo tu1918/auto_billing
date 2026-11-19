@@ -4,6 +4,8 @@ import '../../application/session/ledger_session.dart';
 import '../../application/usecases/parties.dart';
 import '../../domain/model/receivable_party.dart';
 import '../widgets/ledger_empty_state.dart';
+import '../widgets/ledger_list_tile.dart';
+import '../widgets/ledger_app_bar.dart';
 
 /// 待收对象维护：标记报销垫付时从这里选，也允许临时新建。
 final class ReceivablePartiesPage extends StatefulWidget {
@@ -140,7 +142,7 @@ class _ReceivablePartiesPageState extends State<ReceivablePartiesPage> {
         if (party.archived) party,
     ];
     return Scaffold(
-      appBar: AppBar(
+      appBar: LedgerAppBar(
         title: const Text('待收对象'),
         actions: [
           IconButton(
@@ -173,7 +175,7 @@ class _ReceivablePartiesPageState extends State<ReceivablePartiesPage> {
             for (final party in sorted)
               Card(
                 margin: const EdgeInsets.only(bottom: 8),
-                child: ListTile(
+                child: LedgerListTile(
                   title: Text(
                     party.name,
                     style: party.archived

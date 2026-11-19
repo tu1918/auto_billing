@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flowledger/application/usecases/theme_extensions.dart';
 import 'package:flowledger/application/usecases/ui_prefs.dart';
 import 'package:flowledger/domain/model/privacy.dart';
+import 'package:flowledger/domain/theme/theme_tokens.dart';
 import 'package:flowledger/ports/theme_extensions.dart';
 import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 import 'package:flowledger/ports/local_data.dart';
@@ -23,6 +24,7 @@ final class _EmptyThemeRepository implements ThemeExtensionRepository {
   Future<ThemeImport> importTheme(
     String text, {
     Uint8List? backgroundImage,
+    Map<ThemeComponentKind, Uint8List> componentImages = const {},
   }) async => importText(text);
 
   @override

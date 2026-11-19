@@ -31,13 +31,18 @@ final class ThemeExtensionService {
 
   String? backgroundPathOf(String? id) => entryOf(id)?.backgroundPath;
 
+  Map<ThemeComponentKind, String> componentImagePathsOf(String? id) =>
+      entryOf(id)?.componentImagePaths ?? const {};
+
   Future<ThemeImport> importTheme(
     String text, {
     Uint8List? backgroundImage,
+    Map<ThemeComponentKind, Uint8List> componentImages = const {},
   }) async {
     final result = await store.importTheme(
       text,
       backgroundImage: backgroundImage,
+      componentImages: componentImages,
     );
     _catalog = result.catalog;
     return result;

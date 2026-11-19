@@ -3,9 +3,10 @@ import 'package:flutter/material.dart';
 import '../../domain/theme/theme_tokens.dart';
 import '../theme/ledger_theme.dart';
 import 'ledger_glass_surface.dart';
+import 'theme_edit_target.dart';
 
 /// 页面卡片的统一入口。默认效果关闭时仍然渲染原生 [Card]，
-/// 主题打开透明度 / 阴影 / 毛玻璃后才换成可模糊的表面。
+/// 主题打开透明度 / 阴影 / 毛玻璃 / 组件图后才换成可模糊的表面。
 final class LedgerGlassCard extends StatelessWidget {
   const LedgerGlassCard({
     super.key,
@@ -13,6 +14,7 @@ final class LedgerGlassCard extends StatelessWidget {
     this.color,
     this.margin,
     this.clipBehavior,
+    this.kind = ThemeComponentKind.card,
   });
 
   final Widget? child;
@@ -20,14 +22,18 @@ final class LedgerGlassCard extends StatelessWidget {
   final EdgeInsetsGeometry? margin;
   final Clip? clipBehavior;
 
+  /// 卡片类别；报表卡片、账户行、普通卡片各自独立。
+  final ThemeComponentKind kind;
+
   @override
   Widget build(BuildContext context) {
     final effects = context.ledgerEffects;
     final spacing = context.ledgerSpacing;
-    final cardStyle = context.ledgerComponentStyle(ThemeComponentKind.card);
-    final hasOverride = cardStyle != null && !cardStyle.isEmpty;
+    final style = context.ledgerComponentStyle(kind);
+    final image = context.ledgerComponentImage(kind);
     final wantsGlass =
-        hasOverride && (cardStyle.opacity != null || cardStyle.blur != null);
+        image != null ||
+        (style != null && (style.opacity != null || style.blur != null));
     final Widget card;
     if (!wantsGlass &&
         !effects.hasBlur &&
@@ -37,7 +43,7 @@ final class LedgerGlassCard extends StatelessWidget {
         color: color,
         margin: margin,
         clipBehavior: clipBehavior,
-        child: child,
+        child: _withForeground(style, child),
       );
     } else {
       final theme = Theme.of(context);
@@ -45,44 +51,61 @@ final class LedgerGlassCard extends StatelessWidget {
       final shapes = context.ledgerShapes;
       final resolved =
           color ??
-          (cardStyle?.background != null
-              ? Color(cardStyle!.background!)
+          (style?.background != null
+              ? Color(style!.background!)
               : theme.brightness == Brightness.dark
               ? colors.surfaceContainerLow
               : colors.surfaceContainerLowest);
-      final radius = cardStyle?.radius == null
+      final radius = style?.radius == null
           ? shapes.card
-          : cardStyle!.radius! * shapes.scale;
-      final side = cardStyle?.border == null && cardStyle?.borderWidth == null
+          : style!.radius! * shapes.scale;
+      final side = style?.border == null && style?.borderWidth == null
           ? null
           : Border.all(
-              color: cardStyle?.border == null
+              color: style?.border == null
                   ? colors.outlineVariant
-                  : Color(cardStyle!.border!),
-              width: cardStyle?.borderWidth ?? 1,
+                  : Color(style!.border!),
+              width: style?.borderWidth ?? 1,
             );
       card = Padding(
         padding: margin ?? theme.cardTheme.margin ?? EdgeInsets.zero,
         child: LedgerGlassSurface(
           color: resolved,
           radius: radius,
-          opacity: cardStyle?.opacity,
-          blurSigma: cardStyle?.blur,
+          opacity: style?.opacity,
+          blurSigma: style?.blur,
+          image: image,
           border: side,
           child: Material(
             type: MaterialType.transparency,
             clipBehavior: clipBehavior ?? Clip.antiAlias,
             borderRadius: shapes.exact(radius),
-            child: child,
+            child: _withForeground(style, child),
           ),
         ),
       );
     }
-    if (spacing.cardMaxWidth <= 0) return card;
-    return Center(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: spacing.cardMaxWidth),
-        child: card,
+    final bounded = spacing.cardMaxWidth <= 0
+        ? card
+        : Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: spacing.cardMaxWidth),
+              child: card,
+            ),
+          );
+    return ThemeEditTarget(kind: kind, child: bounded);
+  }
+
+  Widget _withForeground(ThemeComponentStyle? style, Widget? child) {
+    if (style?.foreground == null || child == null) {
+      return child ?? const SizedBox.shrink();
+    }
+    final color = Color(style!.foreground!);
+    return DefaultTextStyle.merge(
+      style: TextStyle(color: color),
+      child: IconTheme.merge(
+        data: IconThemeData(color: color),
+        child: child,
       ),
     );
   }

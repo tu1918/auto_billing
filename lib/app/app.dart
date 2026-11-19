@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -14,6 +17,8 @@ import '../ui/pages/import_page.dart';
 import '../ui/pages/ios_onboarding_page.dart';
 import '../ui/pages/privacy_consent_page.dart';
 import '../ui/theme/ledger_theme.dart';
+import '../ui/theme/theme_edit_scope.dart';
+import '../ui/theme/theme_edit_session.dart';
 import '../ui/widgets/ledger_backdrop.dart';
 import 'bootstrap.dart';
 
@@ -34,15 +39,22 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
   ThemeTokens? _tokens;
   String? _fontFamily;
   String? _backgroundPath;
+  Map<ThemeComponentKind, String> _componentImagePaths = const {};
   final ThemeFontLoader _themeFonts = ThemeFontLoader();
   StatsBasis _statsBasis = StatsBasis.economic;
   bool _iosOnboardingDone = false;
   bool _androidPermissionDone = false;
   bool _privacyDecided = false;
   LedgerReveal? _reveal;
+  BootData? _bootData;
+  ThemeEditSession? _editSession;
+  bool _editSaving = false;
+  final GlobalKey<ScaffoldMessengerState> _messengerKey =
+      GlobalKey<ScaffoldMessengerState>();
 
   Future<BootData> _load() async {
     final data = await (widget.boot ?? bootstrap)();
+    _bootData = data;
     final themeId = data.uiPrefs.themeId;
     final fontFamily = await _themeFonts.load(
       data.themePacks?.entryOf(themeId),
@@ -54,6 +66,8 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
         _tokens = data.themePacks?.tokensOf(themeId);
         _fontFamily = fontFamily;
         _backgroundPath = data.themePacks?.backgroundPathOf(themeId);
+        _componentImagePaths =
+            data.themePacks?.componentImagePathsOf(themeId) ?? const {};
         _statsBasis = data.uiPrefs.statsBasis;
       });
     }
@@ -75,6 +89,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
     final previousTokens = _tokens;
     final previousFont = _fontFamily;
     final previousBackground = _backgroundPath;
+    final previousComponentImages = _componentImagePaths;
     final next = data.themePacks?.tokensOf(id);
     final fontFamily = await _themeFonts.load(data.themePacks?.entryOf(id));
     setState(() {
@@ -82,6 +97,8 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
       _tokens = next;
       _fontFamily = fontFamily;
       _backgroundPath = data.themePacks?.backgroundPathOf(id);
+      _componentImagePaths =
+          data.themePacks?.componentImagePathsOf(id) ?? const {};
     });
     try {
       await data.uiPrefs.setThemeId(id);
@@ -93,6 +110,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
           _tokens = previousTokens;
           _fontFamily = previousFont;
           _backgroundPath = previousBackground;
+          _componentImagePaths = previousComponentImages;
         });
       }
       return false;
@@ -117,30 +135,195 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
     setState(() => _reveal = reveal);
   }
 
+  Future<void> _startThemeEdit() async {
+    if (_editSession != null || !mounted) return;
+    final source = _tokens;
+    var tokens = (source ?? _defaultThemeTokens()).copyWith(
+      id: 'custom',
+      name: source?.name ?? '我的主题',
+      typography: source?.typography?.copyWith(clearFontFile: true),
+    );
+    Uint8List? backgroundBytes;
+    final backgroundPath = _backgroundPath;
+    if (backgroundPath != null) {
+      try {
+        backgroundBytes = await File(backgroundPath).readAsBytes();
+      } on Object {
+        final background = tokens.background;
+        if (background != null && background.image != null) {
+          tokens = tokens.copyWith(
+            background: background.copyWith(clearImage: true, clearScrim: true),
+          );
+        }
+      }
+    }
+    final componentBytes = <ThemeComponentKind, Uint8List>{};
+    final declared = Map<ThemeComponentKind, String>.of(tokens.componentImages);
+    for (final entry in _componentImagePaths.entries) {
+      try {
+        componentBytes[entry.key] = await File(entry.value).readAsBytes();
+      } on Object {
+        declared.remove(entry.key);
+      }
+    }
+    declared.removeWhere((kind, _) => !componentBytes.containsKey(kind));
+    tokens = tokens.copyWith(componentImages: declared);
+    if (!mounted) return;
+    final brightness = switch (_theme) {
+      ThemePreference.light => Brightness.light,
+      ThemePreference.dark => Brightness.dark,
+      ThemePreference.system =>
+        WidgetsBinding.instance.platformDispatcher.platformBrightness,
+    };
+    setState(() {
+      _editSession = ThemeEditSession(
+        initial: ThemeDraft(
+          tokens: tokens,
+          backgroundBytes: backgroundBytes,
+          componentImageBytes: componentBytes,
+        ),
+        editingBrightness: brightness,
+      )..addListener(_onThemeEditChanged);
+    });
+  }
+
+  void _onThemeEditChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _cancelThemeEdit() {
+    if (_editSaving) return;
+    _editSession
+      ?..removeListener(_onThemeEditChanged)
+      ..dispose();
+    setState(() => _editSession = null);
+  }
+
+  Future<void> _confirmThemeEdit() async {
+    final session = _editSession;
+    final data = _bootData;
+    if (session == null || _editSaving) return;
+    if (!session.dirty) {
+      session
+        ..removeListener(_onThemeEditChanged)
+        ..dispose();
+      setState(() => _editSession = null);
+      return;
+    }
+    final service = data?.themePacks;
+    if (data == null || service == null) {
+      _message('主题服务不可用，无法保存');
+      return;
+    }
+    setState(() => _editSaving = true);
+    final draft = session.draft;
+    final name = draft.tokens.name.trim();
+    final tokens = draft.tokens.copyWith(
+      name: name.isEmpty ? '我的主题' : name,
+      version: 1 + (service.tokensOf('custom')?.version ?? 0),
+    );
+    final result = await service.importTheme(
+      jsonEncode(themeTokensToJson(tokens)),
+      backgroundImage: draft.backgroundBytes,
+      componentImages: draft.componentImageBytes,
+    );
+    if (!mounted) return;
+    if (result.error != null) {
+      setState(() => _editSaving = false);
+      _message('保存失败：${result.error}');
+      return;
+    }
+    final applied = await _changeThemePack(data, 'custom');
+    if (!mounted) return;
+    session
+      ..removeListener(_onThemeEditChanged)
+      ..dispose();
+    setState(() {
+      _editSaving = false;
+      _editSession = null;
+    });
+    if (!applied) _message('主题已保存，但应用失败');
+  }
+
+  ThemeTokens _defaultThemeTokens() => const ThemeTokens(
+    id: 'custom',
+    name: '我的主题',
+    version: 1,
+    light: ThemePalette(seed: 0xFF123E35),
+    dark: ThemePalette(seed: 0xFF9BD4BD),
+  );
+
+  void _message(String text) {
+    _messengerKey.currentState
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  @override
+  void dispose() {
+    _editSession
+      ?..removeListener(_onThemeEditChanged)
+      ..dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
+    final active = _editSession;
+    final tokens = active?.draft.tokens ?? _tokens;
+    final editBackground = active?.draft.tokens.background?.image != null;
+    final backgroundPath = active == null
+        ? _backgroundPath
+        : editBackground
+        ? _backgroundPath
+        : null;
+    final backgroundBytes = active?.draft.backgroundBytes;
+    final componentPaths = active == null
+        ? _componentImagePaths
+        : <ThemeComponentKind, String>{
+            for (final entry in _componentImagePaths.entries)
+              if (active.draft.tokens.componentImages.containsKey(entry.key))
+                entry.key: entry.value,
+          };
+    final componentBytes =
+        active?.draft.componentImageBytes ??
+        const <ThemeComponentKind, Uint8List>{};
     return MaterialApp(
       title: '流水账本',
       locale: const Locale('zh', 'CN'),
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
+      scaffoldMessengerKey: _messengerKey,
       theme: buildLedgerThemeWithBackground(
         Brightness.light,
-        _tokens,
+        tokens,
         _fontFamily,
-        backgroundImagePath: _backgroundPath,
+        backgroundImagePath: backgroundPath,
+        backgroundImageBytes: backgroundBytes,
+        componentImagePaths: componentPaths,
+        componentImageBytes: componentBytes,
       ),
       darkTheme: buildLedgerThemeWithBackground(
         Brightness.dark,
-        _tokens,
+        tokens,
         _fontFamily,
-        backgroundImagePath: _backgroundPath,
+        backgroundImagePath: backgroundPath,
+        backgroundImageBytes: backgroundBytes,
+        componentImagePaths: componentPaths,
+        componentImageBytes: componentBytes,
       ),
-      themeMode: _themeMode,
+      themeMode: active == null
+          ? _themeMode
+          : active.editingBrightness == Brightness.dark
+          ? ThemeMode.dark
+          : ThemeMode.light,
       builder: (context, child) {
         final route = child ?? const SizedBox.shrink();
-        if (!context.ledgerMotif.hasImage) return route;
-        return LedgerBackdrop(child: route);
+        final scoped = active == null
+            ? route
+            : ThemeEditScope(notifier: active, child: route);
+        if (!context.ledgerMotif.hasImage) return scoped;
+        return LedgerBackdrop(child: scoped);
       },
       home: FutureBuilder<BootData>(
         future: _boot,
@@ -228,6 +411,10 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
             resolveThemeFont: _themeFonts.load,
             reveal: _reveal,
             onImport: () => _openImport(context, data),
+            onStartThemeEdit: _startThemeEdit,
+            onCancelThemeEdit: _cancelThemeEdit,
+            onConfirmThemeEdit: _confirmThemeEdit,
+            themeEditSaving: _editSaving,
           );
         },
       ),

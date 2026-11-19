@@ -16,6 +16,7 @@ final class LedgerGlassSurface extends StatelessWidget {
     this.navigation = false,
     this.opacity,
     this.blurSigma,
+    this.image,
     required this.child,
   });
 
@@ -32,6 +33,7 @@ final class LedgerGlassSurface extends StatelessWidget {
   /// 组件级覆盖；为空时沿用全局效果。
   final double? opacity;
   final double? blurSigma;
+  final ImageProvider? image;
   final Widget child;
 
   @override
@@ -49,6 +51,13 @@ final class LedgerGlassSurface extends StatelessWidget {
     final content = DecoratedBox(
       decoration: BoxDecoration(
         color: effects.surfaceWith(color, effectiveOpacity),
+        image: image == null
+            ? null
+            : DecorationImage(
+                image: image!,
+                fit: BoxFit.cover,
+                opacity: effectiveOpacity.clamp(0, 1),
+              ),
         borderRadius: borderRadius,
         border: border,
         boxShadow: effects.shadows(Theme.of(context).colorScheme.shadow),

@@ -16,6 +16,8 @@ import '../widgets/txn_day_section.dart';
 import '../widgets/txn_detail_sheet.dart';
 import '../widgets/txn_month_section.dart';
 import '../widgets/ledger_glass_card.dart';
+import '../widgets/ledger_list_tile.dart';
+import '../widgets/ledger_app_bar.dart';
 
 /// 账户视图：余额与校准时间、待补回、理财口径，以及这个账户的流水。
 final class AccountDetailPage extends StatefulWidget {
@@ -220,9 +222,9 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
         .where((item) => item.id == widget.accountId)
         .firstOrNull;
     if (account == null) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('账户')),
-        body: const Center(child: Text('账户不存在或已被合并')),
+      return const Scaffold(
+        appBar: LedgerAppBar(title: Text('账户')),
+        body: Center(child: Text('账户不存在或已被合并')),
       );
     }
 
@@ -253,7 +255,7 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
         .fold(0, (sum, txn) => sum + txn.amountCents);
 
     return Scaffold(
-      appBar: AppBar(title: Text(account.displayName)),
+      appBar: LedgerAppBar(title: Text(account.displayName)),
       body: CustomScrollView(
         slivers: [
           SliverToBoxAdapter(
@@ -542,7 +544,7 @@ class _BorrowCard extends StatelessWidget {
       if (borrow.dueAt != null) '到期 ${_dateText(borrow.dueAt!)}',
       if (borrow.reason.trim().isNotEmpty) borrow.reason,
     ];
-    return ListTile(
+    return LedgerListTile(
       contentPadding: EdgeInsets.zero,
       leading: Icon(
         borrow.isReimbursement

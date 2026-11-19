@@ -24,6 +24,8 @@ import 'bill_archive_page.dart';
 import 'password_book_page.dart';
 import '../theme/ledger_theme.dart';
 import '../widgets/ledger_glass_card.dart';
+import '../widgets/ledger_list_tile.dart';
+import '../widgets/ledger_app_bar.dart';
 
 final class ImportPage extends StatefulWidget {
   const ImportPage({
@@ -472,12 +474,8 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
           ),
         );
         if (go == true && mounted) {
-          Navigator.of(context).pop(
-            const LedgerReveal(
-              txnIds: {},
-              reconcileLatest: true,
-            ),
-          );
+          Navigator.of(context)
+              .pop(const LedgerReveal(txnIds: {}, reconcileLatest: true));
           return null;
         }
       }
@@ -555,7 +553,7 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
       });
 
     return Scaffold(
-      appBar: AppBar(title: const Text('导入账单')),
+      appBar: const LedgerAppBar(title: Text('导入账单')),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(
@@ -585,7 +583,7 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
                 if (widget.billPasswords != null) ...[
                   const SizedBox(height: 12),
                   LedgerGlassCard(
-                    child: ListTile(
+                    child: LedgerListTile(
                       leading: const Icon(Icons.key_outlined),
                       title: const Text('解压密码'),
                       trailing: const Icon(Icons.chevron_right),
@@ -688,7 +686,7 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
     return LedgerGlassCard(
       child: Column(
         children: [
-          ListTile(
+          LedgerListTile(
             leading: const Icon(Icons.mark_email_unread_outlined),
             title: Text(settings.account.username),
             subtitle: Text('${provider.label} · 最近 ${settings.rangeDays} 天'),
@@ -741,7 +739,7 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          ListTile(
+          LedgerListTile(
             leading: const Icon(Icons.touch_app_outlined),
             title: const Text('自动识别解压密码'),
             onTap: _ballSupported
@@ -865,7 +863,7 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
                 subtitle: Text('${report.folders.length} 个文件夹'),
                 children: [
                   for (final folder in report.folders)
-                    ListTile(
+                    LedgerListTile(
                       dense: true,
                       contentPadding: EdgeInsets.zero,
                       title: Text(folder.path),
@@ -999,7 +997,7 @@ class _InboxTile extends StatelessWidget {
     };
     final isProblem = bill.state == BillInboxState.failed;
 
-    return ListTile(
+    return LedgerListTile(
       contentPadding: EdgeInsets.zero,
       leading: Icon(
         switch (bill.state) {

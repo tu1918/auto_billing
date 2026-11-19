@@ -99,7 +99,9 @@ class _PageCaptureAlertCardState extends State<PageCaptureAlertCard>
       _AlertKind.notRunning => '页面识别未在运行，自动记账已暂停',
       _AlertKind.none => '',
     };
-    final action = _kind == _AlertKind.pageReadOff ? widget.onOpenSettings : widget.onEnable;
+    final action = _kind == _AlertKind.pageReadOff
+        ? widget.onOpenSettings
+        : widget.onEnable;
     final foreground = colors.onErrorContainer;
     return Padding(
       padding: const EdgeInsets.only(top: 12),
@@ -125,9 +127,7 @@ class _PageCaptureAlertCardState extends State<PageCaptureAlertCard>
               TextButton(
                 onPressed: action,
                 style: TextButton.styleFrom(foregroundColor: foreground),
-                child: Text(
-                  _kind == _AlertKind.pageReadOff ? '去设置' : '开启',
-                ),
+                child: Text(_kind == _AlertKind.pageReadOff ? '去设置' : '开启'),
               ),
               IconButton(
                 onPressed: () {

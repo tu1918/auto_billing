@@ -7,6 +7,7 @@ import '../../domain/model/ledger_view.dart';
 import '../../domain/parser/page_extension.dart';
 import '../theme/ledger_theme.dart';
 import 'ledger_glass_card.dart';
+import './ledger_list_tile.dart';
 
 /// 设置里的「按应用设置默认账户」：没识别到账户的流水先按这里的账户显示，
 /// 用户读过之后才落账户锁并计入余额。
@@ -100,10 +101,7 @@ class _AppDefaultsCardState extends State<AppDefaultsCard> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          '按应用设置默认账户',
-                          style: theme.settingsCardTitle,
-                        ),
+                        Text('按应用设置默认账户', style: theme.settingsCardTitle),
                         const SizedBox(height: 2),
                         Text(
                           '未识别账户的流水先记到这里。',
@@ -130,7 +128,7 @@ class _AppDefaultsCardState extends State<AppDefaultsCard> {
                 children: [
                   if (_busy) const LinearProgressIndicator(minHeight: 2),
                   for (final entry in entries)
-                    ListTile(
+                    LedgerListTile(
                       contentPadding: EdgeInsets.zero,
                       dense: true,
                       title: Text(entry.label, style: theme.settingsItemTitle),
@@ -169,10 +167,7 @@ class _AppDefaultsCardState extends State<AppDefaultsCard> {
                                 label: account.displayName,
                                 trailing: account.claimed
                                     ? null
-                                    : Text(
-                                        '未注册',
-                                        style: theme.settingsCaption,
-                                      ),
+                                    : Text('未注册', style: theme.settingsCaption),
                               ),
                             ),
                         ],

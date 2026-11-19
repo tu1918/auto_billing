@@ -13,6 +13,7 @@ import '../../domain/model/ledger_view.dart';
 import '../../domain/rules/advance_match.dart';
 import '../../domain/rules/report.dart';
 import '../../domain/rules/report_table.dart';
+import '../../domain/theme/theme_tokens.dart';
 import '../advance_labels.dart';
 import '../theme/ledger_theme.dart';
 import '../widgets/category_picker_sheet.dart';
@@ -50,10 +51,7 @@ class _ReportPageState extends State<ReportPage> {
   DateTimeRange? _custom;
 
   ReportPeriodUnit _unit = ReportPeriodUnit.month;
-  late ReportPeriod _period = ReportPeriod.covering(
-    widget.session.now,
-    _unit,
-  );
+  late ReportPeriod _period = ReportPeriod.covering(widget.session.now, _unit);
 
   CategoryKind _classifyKind = CategoryKind.expense;
   final Set<String> _classifySelected = {};
@@ -140,11 +138,7 @@ class _ReportPageState extends State<ReportPage> {
           picked.start.month,
           picked.start.day,
         ),
-        end: DateTime(
-          picked.end.year,
-          picked.end.month,
-          picked.end.day + 1,
-        ),
+        end: DateTime(picked.end.year, picked.end.month, picked.end.day + 1),
       );
       _preset = _RangePreset.custom;
     });
@@ -243,18 +237,12 @@ class _ReportPageState extends State<ReportPage> {
                 tooltip: _descending ? '当前降序' : '当前升序',
                 visualDensity: VisualDensity.compact,
                 onPressed: () => setState(() => _descending = !_descending),
-                icon: Icon(
-                  _descending ? Icons.south : Icons.north,
-                  size: 18,
-                ),
+                icon: Icon(_descending ? Icons.south : Icons.north, size: 18),
               ),
             ],
           ),
         ),
-        _RangeChips(
-          preset: _preset,
-          onSelected: _selectPreset,
-        ),
+        _RangeChips(preset: _preset, onSelected: _selectPreset),
         Expanded(
           child: rows.isEmpty
               ? const _ReportEmpty(
@@ -289,14 +277,10 @@ class _ReportPageState extends State<ReportPage> {
       ...tree.rootsOf(CategoryKind.income),
     ];
     final minController = TextEditingController(
-      text: _filter.minCents == null
-          ? ''
-          : Money(_filter.minCents!).toString(),
+      text: _filter.minCents == null ? '' : Money(_filter.minCents!).toString(),
     );
     final maxController = TextEditingController(
-      text: _filter.maxCents == null
-          ? ''
-          : Money(_filter.maxCents!).toString(),
+      text: _filter.maxCents == null ? '' : Money(_filter.maxCents!).toString(),
     );
     await showModalBottomSheet<void>(
       context: context,
@@ -329,7 +313,10 @@ class _ReportPageState extends State<ReportPage> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
                 children: [
-                  Text('时间', style: Theme.of(sheetContext).textTheme.labelLarge),
+                  Text(
+                    '时间',
+                    style: Theme.of(sheetContext).textTheme.labelLarge,
+                  ),
                   const SizedBox(height: 4),
                   Wrap(
                     spacing: 8,
@@ -347,7 +334,10 @@ class _ReportPageState extends State<ReportPage> {
                     ],
                   ),
                   const SizedBox(height: 16),
-                  Text('收支', style: Theme.of(sheetContext).textTheme.labelLarge),
+                  Text(
+                    '收支',
+                    style: Theme.of(sheetContext).textTheme.labelLarge,
+                  ),
                   const SizedBox(height: 4),
                   Wrap(
                     spacing: 8,
@@ -358,13 +348,17 @@ class _ReportPageState extends State<ReportPage> {
                           key: ValueKey('report-flow-${flow.name}'),
                           label: Text(_flowLabel(flow)),
                           selected: _filter.flow == flow,
-                          onSelected: (_) =>
-                              update(() => _filter = _filter.copyWith(flow: flow)),
+                          onSelected: (_) => update(
+                            () => _filter = _filter.copyWith(flow: flow),
+                          ),
                         ),
                     ],
                   ),
                   const SizedBox(height: 16),
-                  Text('类目', style: Theme.of(sheetContext).textTheme.labelLarge),
+                  Text(
+                    '类目',
+                    style: Theme.of(sheetContext).textTheme.labelLarge,
+                  ),
                   const SizedBox(height: 4),
                   Wrap(
                     spacing: 8,
@@ -379,8 +373,7 @@ class _ReportPageState extends State<ReportPage> {
                       ),
                       ChoiceChip(
                         label: const Text('未分类'),
-                        selected:
-                            _filter.categoryId == uncategorizedFilterId,
+                        selected: _filter.categoryId == uncategorizedFilterId,
                         onSelected: (_) => update(
                           () => _filter = _filter.copyWith(
                             categoryId: uncategorizedFilterId,
@@ -394,15 +387,17 @@ class _ReportPageState extends State<ReportPage> {
                           ),
                           selected: _filter.categoryId == root.id,
                           onSelected: (_) => update(
-                            () => _filter = _filter.copyWith(
-                              categoryId: root.id,
-                            ),
+                            () =>
+                                _filter = _filter.copyWith(categoryId: root.id),
                           ),
                         ),
                     ],
                   ),
                   const SizedBox(height: 16),
-                  Text('账户', style: Theme.of(sheetContext).textTheme.labelLarge),
+                  Text(
+                    '账户',
+                    style: Theme.of(sheetContext).textTheme.labelLarge,
+                  ),
                   const SizedBox(height: 4),
                   Wrap(
                     spacing: 8,
@@ -429,7 +424,10 @@ class _ReportPageState extends State<ReportPage> {
                     ],
                   ),
                   const SizedBox(height: 16),
-                  Text('来源', style: Theme.of(sheetContext).textTheme.labelLarge),
+                  Text(
+                    '来源',
+                    style: Theme.of(sheetContext).textTheme.labelLarge,
+                  ),
                   const SizedBox(height: 4),
                   Wrap(
                     spacing: 8,
@@ -453,8 +451,10 @@ class _ReportPageState extends State<ReportPage> {
                     ],
                   ),
                   const SizedBox(height: 16),
-                  Text('金额区间（元）',
-                      style: Theme.of(sheetContext).textTheme.labelLarge),
+                  Text(
+                    '金额区间（元）',
+                    style: Theme.of(sheetContext).textTheme.labelLarge,
+                  ),
                   const SizedBox(height: 8),
                   Row(
                     children: [
@@ -556,8 +556,7 @@ class _ReportPageState extends State<ReportPage> {
           children: [
             IconButton(
               key: const ValueKey('report-period-prev'),
-              onPressed: () =>
-                  setState(() => _period = _period.shifted(-1)),
+              onPressed: () => setState(() => _period = _period.shifted(-1)),
               icon: const Icon(Icons.chevron_left),
             ),
             Expanded(
@@ -569,14 +568,14 @@ class _ReportPageState extends State<ReportPage> {
             ),
             IconButton(
               key: const ValueKey('report-period-next'),
-              onPressed: () =>
-                  setState(() => _period = _period.shifted(1)),
+              onPressed: () => setState(() => _period = _period.shifted(1)),
               icon: const Icon(Icons.chevron_right),
             ),
           ],
         ),
         const SizedBox(height: 8),
         LedgerGlassCard(
+          kind: ThemeComponentKind.reportCard,
           margin: EdgeInsets.zero,
           child: Padding(
             padding: const EdgeInsets.all(16),
@@ -625,7 +624,10 @@ class _ReportPageState extends State<ReportPage> {
           ),
         ),
         const SizedBox(height: 20),
-        _ReportSectionTitle(title: '趋势', subtitle: '最近 ${report.trend.length} 期'),
+        _ReportSectionTitle(
+          title: '趋势',
+          subtitle: '最近 ${report.trend.length} 期',
+        ),
         const SizedBox(height: 8),
         _TrendCard(report: report),
         const SizedBox(height: 20),
@@ -729,10 +731,7 @@ class _ReportPageState extends State<ReportPage> {
         ),
         Expanded(
           child: candidates.isEmpty
-              ? const _ReportEmpty(
-                  title: '没有待归类的流水',
-                  message: '这一侧的流水都已经有类目。',
-                )
+              ? const _ReportEmpty(title: '没有待归类的流水', message: '这一侧的流水都已经有类目。')
               : ListView.builder(
                   padding: const EdgeInsets.fromLTRB(8, 0, 8, 96),
                   itemCount: candidates.length,
@@ -814,9 +813,8 @@ class _ReportPageState extends State<ReportPage> {
         done++;
       } catch (error) {
         if (mounted) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(SnackBar(content: Text('归类失败：$error')));
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text('归类失败：$error')));
         }
         break;
       }
@@ -824,9 +822,8 @@ class _ReportPageState extends State<ReportPage> {
     if (!mounted) return;
     setState(_classifySelected.clear);
     if (done > 0) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('已归类 $done 笔')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('已归类 $done 笔')));
     }
   }
 
@@ -912,17 +909,14 @@ class _ReportPageState extends State<ReportPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            report.matched == 0
-                ? '没有可自动匹配的收回流水'
-                : '已自动关联 ${report.matched} 笔',
+            report.matched == 0 ? '没有可自动匹配的收回流水' : '已自动关联 ${report.matched} 笔',
           ),
         ),
       );
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('自动匹配失败：$error')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('自动匹配失败：$error')));
       }
     }
   }
@@ -936,14 +930,12 @@ class _ReportPageState extends State<ReportPage> {
       );
       if (!mounted) return;
       setState(() {});
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('已关联收回流水')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('已关联收回流水')));
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('关联失败：$error')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('关联失败：$error')));
       }
     }
   }
@@ -1164,6 +1156,7 @@ class _TrendCard extends StatelessWidget {
           math.max(max, math.max(point.incomeCents, point.expenseCents)),
     );
     return LedgerGlassCard(
+      kind: ThemeComponentKind.reportCard,
       margin: EdgeInsets.zero,
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -1250,7 +1243,9 @@ class _TrendBar extends StatelessWidget {
         height: 6,
         child: LinearProgressIndicator(
           value: ratio.clamp(0, 1),
-          backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest,
+          backgroundColor: Theme.of(context)
+              .colorScheme
+              .surfaceContainerHighest,
           valueColor: AlwaysStoppedAnimation(color),
         ),
       ),
@@ -1270,6 +1265,7 @@ class _ShareCard extends StatelessWidget {
     final colors = theme.colorScheme;
     if (rows.isEmpty) {
       return LedgerGlassCard(
+        kind: ThemeComponentKind.reportCard,
         margin: EdgeInsets.zero,
         child: Padding(
           padding: const EdgeInsets.all(16),
@@ -1278,6 +1274,7 @@ class _ShareCard extends StatelessWidget {
       );
     }
     return LedgerGlassCard(
+      kind: ThemeComponentKind.reportCard,
       margin: EdgeInsets.zero,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
@@ -1353,6 +1350,7 @@ class _AdvanceMatchCard extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: LedgerGlassCard(
+        kind: ThemeComponentKind.reportCard,
         margin: EdgeInsets.zero,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
@@ -1532,8 +1530,7 @@ String _unitLabel(ReportPeriodUnit unit) => switch (unit) {
 };
 
 String _periodLabel(ReportPeriod period) => switch (period.unit) {
-  ReportPeriodUnit.month =>
-    '${period.start.year} 年 ${period.start.month} 月',
+  ReportPeriodUnit.month => '${period.start.year} 年 ${period.start.month} 月',
   ReportPeriodUnit.quarter =>
     '${period.start.year} 年 Q${((period.start.month - 1) ~/ 3) + 1}',
   ReportPeriodUnit.year => '${period.start.year} 年',

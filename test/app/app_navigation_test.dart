@@ -202,6 +202,33 @@ Future<BootData> testBootData({
 }
 
 void main() {
+  testWidgets('进入就地主题编辑，点选组件后取消', (tester) async {
+    usePhoneHeight(tester);
+    final data = await testBootData();
+    await tester.pumpWidget(FlowLedgerApp(boot: () async => data));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('theme-edit-entry')));
+    await tester.pumpAndSettle();
+    expect(find.text('点一下页面上的组件'), findsOneWidget);
+
+    await tester.tap(find.text('总资产'), warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(find.text('总资产卡片'), findsWidgets);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(
+      find.byKey(const ValueKey('tray-tab-accounts')),
+      warnIfMissed: false,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('底部导航'), findsWidgets);
+
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.text('点一下页面上的组件'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('未同意隐私政策时先进入同意页，拒绝后进入账本', (tester) async {
     usePhoneHeight(tester);
     final data = await testBootData(consented: false);

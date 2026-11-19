@@ -6,6 +6,7 @@ import '../theme/ledger_theme.dart';
 import '../widgets/color_field.dart';
 import '../widgets/ledger_fab.dart';
 import '../widgets/ledger_glass_card.dart';
+import '../widgets/ledger_app_bar.dart';
 
 /// 右下角记一笔按钮：显示方式、拖动位置预览、图标与外观。
 final class FabSettingsPage extends StatefulWidget {
@@ -45,7 +46,7 @@ class _FabSettingsPageState extends State<FabSettingsPage> {
     final theme = Theme.of(context);
     final spacing = context.ledgerSpacing;
     return Scaffold(
-      appBar: AppBar(
+      appBar: LedgerAppBar(
         title: const Text('记一笔加号'),
         actions: [
           TextButton(

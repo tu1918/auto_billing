@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../domain/model/ledger_view.dart';
+import './ledger_list_tile.dart';
 
 /// 待办列表：导入对账批次与 gap 缺口混排。返回用户点开的那一条。
 Future<ReconciliationTodo?> showReconciliationTodoSheet(
@@ -58,7 +59,7 @@ class _TodoSheet extends StatelessWidget {
                   itemBuilder: (context, index) {
                     final todo = todos[index];
                     final unread = isUnread(todo.id);
-                    return ListTile(
+                    return LedgerListTile(
                       key: ValueKey('reconcile-todo-${todo.id}'),
                       contentPadding: EdgeInsets.zero,
                       onTap: () => Navigator.of(context).pop(todo),

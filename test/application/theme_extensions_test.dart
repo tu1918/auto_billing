@@ -39,6 +39,7 @@ final class _FakeRepository implements ThemeExtensionRepository {
   Future<ThemeImport> importTheme(
     String text, {
     Uint8List? backgroundImage,
+    Map<ThemeComponentKind, Uint8List> componentImages = const {},
   }) async => importText(text);
 
   @override

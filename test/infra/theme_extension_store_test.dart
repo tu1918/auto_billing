@@ -258,6 +258,69 @@ void main() {
     expect((await reopened.load()).entries.single.backgroundPath, isNotNull);
   });
 
+  test('导入带组件背景图的主题后落盘、导出 zip 再导回', () async {
+    final dir = await Directory.systemTemp.createTemp('theme-component-bg');
+    addTearDown(() => dir.delete(recursive: true));
+    final store = ThemeExtensionStore(
+      directory: dir,
+      bundle: _MemoryBundle(const {}),
+      builtinAssets: const [],
+    );
+    const text = '''
+{
+  "schema": 2, "id": "ci", "name": "组件图", "version": 1,
+  "light": {"seed": "#123E35"},
+  "componentImages": {
+    "card": "card.png",
+    "button": "button.png",
+    "listTile": "listTile.png",
+    "navigation": "navigation.png"
+  }
+}
+''';
+    final images = {
+      for (final kind in const [
+        ThemeComponentKind.card,
+        ThemeComponentKind.button,
+        ThemeComponentKind.listTile,
+        ThemeComponentKind.navigation,
+      ])
+        kind: pngHeader(),
+    };
+    final result = await store.importTheme(text, componentImages: images);
+    expect(result.error, isNull);
+    final entry = (await store.load()).entries.single;
+    expect(entry.componentImagePaths.keys, containsAll(images.keys));
+    for (final path in entry.componentImagePaths.values) {
+      expect(File(path).existsSync(), isTrue);
+    }
+
+    final exported = await store.exportFile('ci', '${dir.path}/out');
+    expect(exported, endsWith('.zip'));
+    final archive = ZipDecoder().decodeBytes(File(exported!).readAsBytesSync());
+    expect(
+      archive.files.map((file) => file.name),
+      containsAll(['card.png', 'button.png', 'listTile.png', 'navigation.png']),
+    );
+
+    final reopened = ThemeExtensionStore(
+      directory: Directory('${dir.path}/other'),
+      bundle: _MemoryBundle(const {}),
+      builtinAssets: const [],
+    );
+    final imported = await reopened.importPack(
+      File(exported).readAsBytesSync(),
+    );
+    expect(imported.error, isNull);
+    final again = (await reopened.load()).entries.single;
+    expect(again.componentImagePaths.keys, containsAll(images.keys));
+
+    await store.deleteImported('ci');
+    for (final path in entry.componentImagePaths.values) {
+      expect(File(path).existsSync(), isFalse);
+    }
+  });
+
   test('JSON-only 和 zip 缺图都拒绝，删除会清掉背景文件', () async {
     final dir = await Directory.systemTemp.createTemp('theme-bg-errors');
     addTearDown(() => dir.delete(recursive: true));

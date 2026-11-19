@@ -7,6 +7,7 @@ import '../../application/usecases/delete_account.dart';
 import '../../application/usecases/merge_accounts.dart';
 import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
+import '../../domain/theme/theme_tokens.dart';
 import '../pages/account_detail_page.dart';
 import '../pages/open_items_page.dart';
 import '../pages/receivable_parties_page.dart';
@@ -14,8 +15,8 @@ import '../theme/ledger_theme.dart';
 import 'account_visuals.dart';
 import 'add_account_dialog.dart';
 import 'ledger_empty_state.dart';
-import 'ledger_money_text.dart';
 import 'ledger_glass_card.dart';
+import './ledger_list_tile.dart';
 
 enum _AccountAction { merge, ignore, delete }
 
@@ -144,10 +145,11 @@ class _AccountsViewState extends State<AccountsView> {
   }
 
   Future<void> _merge({String? fromAccountId}) async {
-    final accounts = widget.session.view.accounts
-        .where((account) => !account.deleted)
-        .toList()
-      ..sort(_byName);
+    final accounts =
+        widget.session.view.accounts
+            .where((account) => !account.deleted)
+            .toList()
+          ..sort(_byName);
     if (accounts.length < 2) return;
 
     final choice = await showDialog<_MergeChoice>(
@@ -226,9 +228,7 @@ class _AccountsViewState extends State<AccountsView> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final view = widget.session.view;
-    final accounts = view.accounts
-        .where((account) => !account.deleted)
-        .toList()
+    final accounts = view.accounts.where((account) => !account.deleted).toList()
       ..sort(_byName);
     final unregistered = accounts
         .where((account) => !account.claimed && !_ignored.contains(account.id))
@@ -259,8 +259,21 @@ class _AccountsViewState extends State<AccountsView> {
           const SizedBox(height: 12),
         ],
         Text('${accounts.length} 个账户', style: theme.textTheme.titleMedium),
-        const SizedBox(height: 8),
-        _AccountOverview(view: view, unregistered: unregistered.length),
+        if (view.liabilitiesCents > 0 || unregistered.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              [
+                if (view.liabilitiesCents > 0)
+                  '总负债 ¥ ${Money(view.liabilitiesCents)}',
+                if (unregistered.isNotEmpty)
+                  '${unregistered.length} 个未注册账户',
+              ].join(' · '),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
         const SizedBox(height: 12),
         if (accounts.isNotEmpty)
           Align(
@@ -402,8 +415,11 @@ class _AccountsViewState extends State<AccountsView> {
   Widget _partyTile(_PartyBalance party) {
     final theme = Theme.of(context);
     return LedgerGlassCard(
+      kind: ThemeComponentKind.accountRow,
       margin: const EdgeInsets.only(bottom: 10),
-      child: ListTile(
+      child: LedgerListTile(
+        kind: null,
+        styleKind: ThemeComponentKind.accountRow,
         onTap: () => _openItems(),
         contentPadding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
         leading: Container(
@@ -441,8 +457,11 @@ class _AccountsViewState extends State<AccountsView> {
   }) {
     final theme = Theme.of(context);
     return LedgerGlassCard(
+      kind: ThemeComponentKind.accountRow,
       margin: const EdgeInsets.only(bottom: 10),
-      child: ListTile(
+      child: LedgerListTile(
+        kind: null,
+        styleKind: ThemeComponentKind.accountRow,
         onTap: () => _openItems(initialTab: initialTab),
         contentPadding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
         leading: Icon(
@@ -471,8 +490,11 @@ class _AccountsViewState extends State<AccountsView> {
     final theme = Theme.of(context);
 
     return LedgerGlassCard(
+      kind: ThemeComponentKind.accountRow,
       margin: const EdgeInsets.only(bottom: 10),
-      child: ListTile(
+      child: LedgerListTile(
+        kind: null,
+        styleKind: ThemeComponentKind.accountRow,
         onTap: () => _openDetail(account),
         contentPadding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
         leading: Container(
@@ -555,8 +577,11 @@ class _AccountsViewState extends State<AccountsView> {
   Widget _ignoredTile(Account account) {
     final theme = Theme.of(context);
     return LedgerGlassCard(
+      kind: ThemeComponentKind.accountRow,
       margin: const EdgeInsets.only(bottom: 10),
-      child: ListTile(
+      child: LedgerListTile(
+        kind: null,
+        styleKind: ThemeComponentKind.accountRow,
         onTap: () => _openDetail(account),
         contentPadding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
         leading: Container(
@@ -596,61 +621,6 @@ class _AccountsViewState extends State<AccountsView> {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _AccountOverview extends StatelessWidget {
-  const _AccountOverview({required this.view, required this.unregistered});
-
-  final LedgerView view;
-  final int unregistered;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final liabilities = view.liabilitiesCents;
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: colors.primaryContainer,
-        borderRadius: context.ledgerShapes.cardRadius,
-      ),
-      child: Row(
-        children: [
-          Icon(
-            Icons.account_balance_wallet_outlined,
-            color: colors.primary,
-            size: 28,
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('账户资产', style: theme.textTheme.labelLarge),
-                const SizedBox(height: 4),
-                LedgerMoneyText(view.assetsCents, size: 28),
-                if (liabilities > 0) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    '总负债 ¥ ${Money(liabilities)}',
-                    style: theme.textTheme.bodySmall,
-                  ),
-                ],
-                if (unregistered > 0) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    '$unregistered 个未注册账户',
-                    style: theme.textTheme.bodySmall,
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }

@@ -5,6 +5,7 @@ import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
 import 'source_badge.dart';
 import '../theme/ledger_theme.dart';
+import './ledger_list_tile.dart';
 
 /// 用户对「疑似同一笔」的处理结果。合并时带上明确选择保留的流水 id。
 final class MergeCandidateChoice {
@@ -132,7 +133,7 @@ class _MergeCandidateSheetState extends State<_MergeCandidateSheet> {
                         child: Column(
                           children: [
                             for (final txn in widget.candidates)
-                              ListTile(
+                              LedgerListTile(
                                 key: ValueKey('merge-candidate-row-${txn.id}'),
                                 contentPadding: EdgeInsets.zero,
                                 visualDensity: VisualDensity.compact,

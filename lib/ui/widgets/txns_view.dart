@@ -258,14 +258,14 @@ class _TxnsViewState extends State<TxnsView> {
   void _applyReconciliation(ReconciliationTodo todo) {
     if (!mounted) return;
     final byId = {for (final txn in widget.view.txns) txn.id: txn};
-    final ordered = [
-      for (final row in todo.rows)
-        if (byId.containsKey(row.txnId)) row,
-    ]..sort(
-        (a, b) => byId[b.txnId]!.occurredAt.compareTo(
-          byId[a.txnId]!.occurredAt,
-        ),
-      );
+    final ordered =
+        [
+          for (final row in todo.rows)
+            if (byId.containsKey(row.txnId)) row,
+        ]..sort(
+          (a, b) =>
+              byId[b.txnId]!.occurredAt.compareTo(byId[a.txnId]!.occurredAt),
+        );
     if (ordered.isEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) widget.onReconciliationExit?.call();
@@ -394,9 +394,7 @@ class _TxnsViewState extends State<TxnsView> {
 
   void _onReconcileTxnTap(Txn txn) {
     if (_reconciling) {
-      final rowIndex = _reconcileRows.indexWhere(
-        (row) => row.txnId == txn.id,
-      );
+      final rowIndex = _reconcileRows.indexWhere((row) => row.txnId == txn.id);
       if (rowIndex >= 0) {
         final row = _reconcileRows[rowIndex];
         if (row.candidateTxnIds.isNotEmpty) {
@@ -447,7 +445,9 @@ class _TxnsViewState extends State<TxnsView> {
   /// 定位期间整份列表是非懒构建，目标日的尺寸与位置都是准的；
   /// 日期还没量出尺寸时先翻一屏，不依赖视口对未布局月份的高度估算。
   Future<void> _scrollToReveal({int retry = 0}) async {
-    final key = _reconciling ? (_reconcileRowKey ?? _revealDayKey) : _revealDayKey;
+    final key = _reconciling
+        ? (_reconcileRowKey ?? _revealDayKey)
+        : _revealDayKey;
     if (key == null || !mounted) return;
     if (!_scroll.hasClients) {
       // 从别的页签切回来时，滚动视图可能还没挂上；等下一帧再试。
@@ -733,11 +733,9 @@ class _TxnsViewState extends State<TxnsView> {
         currentRowKey: _reconcileRowKey,
         reconcileDraggableIds: _reconciling ? _highlightIds : const {},
         onReconcileDrop: widget.onReconcileDrop,
-        onReconcileDragStart: (_) =>
-            setState(() => _reconcileDragging = true),
+        onReconcileDragStart: (_) => setState(() => _reconcileDragging = true),
         onReconcileDragUpdate: _autoScrollDuringDrag,
-        onReconcileDragEnd: () =>
-            setState(() => _reconcileDragging = false),
+        onReconcileDragEnd: () => setState(() => _reconcileDragging = false),
         onMergeTap: widget.onMergeTap,
         onPathTap: widget.onPathTap,
         onSetFlow: widget.onSetFlow,
@@ -820,9 +818,7 @@ class _TxnsViewState extends State<TxnsView> {
                   ),
             ],
           if (widget.footer != null) SliverToBoxAdapter(child: widget.footer),
-          SliverToBoxAdapter(
-            child: SizedBox(height: _reconciling ? 88 : 24),
-          ),
+          SliverToBoxAdapter(child: SizedBox(height: _reconciling ? 88 : 24)),
         ],
       ),
     );
@@ -942,10 +938,7 @@ class _TxnsViewState extends State<TxnsView> {
                   onPressed: _requestExitReconciliation,
                   icon: const Icon(Icons.close, size: 20),
                 ),
-                Text(
-                  '对账进度',
-                  style: Theme.of(context).textTheme.labelMedium,
-                ),
+                Text('对账进度', style: Theme.of(context).textTheme.labelMedium),
                 const Spacer(),
                 Text(
                   '已处理 $done / $total',
@@ -955,10 +948,7 @@ class _TxnsViewState extends State<TxnsView> {
             ),
             ClipRRect(
               borderRadius: context.ledgerShapes.circular(2),
-              child: LinearProgressIndicator(
-                value: progress,
-                minHeight: 3,
-              ),
+              child: LinearProgressIndicator(value: progress, minHeight: 3),
             ),
           ],
         ),

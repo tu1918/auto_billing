@@ -5,6 +5,7 @@ import '../../domain/model/ledger_view.dart';
 import '../theme/ledger_theme.dart';
 import 'account_visuals.dart';
 import 'party_picker.dart';
+import './ledger_list_tile.dart';
 
 enum OpenItemKind { receivable, payable }
 
@@ -186,14 +187,12 @@ class _AddOpenItemDialogState extends State<_AddOpenItemDialog> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      ListTile(
+                      LedgerListTile(
                         key: const ValueKey('open-item-party'),
                         contentPadding: EdgeInsets.zero,
                         leading: const Icon(Icons.person_outline),
                         title: Text(_party ?? (_payable ? '选择还款对象' : '选择待收对象')),
-                        subtitle: Text(
-                          _payable ? '钱是向谁借的' : '钱借给了谁 / 替谁垫付',
-                        ),
+                        subtitle: Text(_payable ? '钱是向谁借的' : '钱借给了谁 / 替谁垫付'),
                         trailing: const Icon(Icons.chevron_right),
                         onTap: _pickParty,
                       ),
@@ -275,19 +274,14 @@ class _AddOpenItemDialogState extends State<_AddOpenItemDialog> {
                           items: [
                             DropdownMenuItem(
                               value: _noAccount,
-                              child: Text(
-                                _payable ? '不指定，只记欠条' : '不指定，只记应收',
-                              ),
+                              child: Text(_payable ? '不指定，只记欠条' : '不指定，只记应收'),
                             ),
                             for (final account in _accounts)
                               DropdownMenuItem(
                                 value: account.id,
                                 child: Row(
                                   children: [
-                                    Icon(
-                                      accountIconOf(account.type),
-                                      size: 18,
-                                    ),
+                                    Icon(accountIconOf(account.type), size: 18),
                                     const SizedBox(width: 8),
                                     Flexible(
                                       child: Text(

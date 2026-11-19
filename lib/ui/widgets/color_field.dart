@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/ledger_theme.dart';
+import './ledger_list_tile.dart';
 
 /// 颜色选择结果：`color == null` 表示恢复为“跟随主题 / 自动”。
 final class ColorChoice {
@@ -53,12 +54,20 @@ final class ColorField extends StatelessWidget {
     final theme = Theme.of(context);
     final shapes = context.ledgerShapes;
     final color = value;
-    return ListTile(
+    return LedgerListTile(
+      themed: false,
+      kind: null,
+      styleKind: null,
       contentPadding: EdgeInsets.zero,
       title: Text(label, style: theme.settingsItemTitle),
       subtitle: caption == null
           ? null
-          : Text(caption!, style: theme.settingsCaption),
+          : Text(
+              caption!,
+              style: theme.settingsCaption?.copyWith(
+                fontSize: context.ledgerType(12),
+              ),
+            ),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [

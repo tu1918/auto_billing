@@ -4,6 +4,7 @@ import '../../core/money.dart';
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
 import 'source_badge.dart';
+import './ledger_list_tile.dart';
 
 /// 选择要与当前流水合并的另一笔。返回 null 表示取消。
 Future<Txn?> showTxnPickerSheet(
@@ -22,18 +23,13 @@ Future<Txn?> showTxnPickerSheet(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (context) => _TxnPickerSheet(
-      candidates: sorted,
-      accountNames: accountNames,
-    ),
+    builder: (context) =>
+        _TxnPickerSheet(candidates: sorted, accountNames: accountNames),
   );
 }
 
 class _TxnPickerSheet extends StatefulWidget {
-  const _TxnPickerSheet({
-    required this.candidates,
-    required this.accountNames,
-  });
+  const _TxnPickerSheet({required this.candidates, required this.accountNames});
 
   final List<Txn> candidates;
   final Map<String, String> accountNames;
@@ -134,10 +130,11 @@ Future<String?> showManualMergeConfirm(
   required Txn second,
   required Map<String, String> accountNames,
 }) {
-  final sorted = [first, second]..sort((a, b) {
-    final byTime = a.occurredAt.compareTo(b.occurredAt);
-    return byTime != 0 ? byTime : a.id.compareTo(b.id);
-  });
+  final sorted = [first, second]
+    ..sort((a, b) {
+      final byTime = a.occurredAt.compareTo(b.occurredAt);
+      return byTime != 0 ? byTime : a.id.compareTo(b.id);
+    });
 
   return showDialog<String>(
     context: context,
@@ -236,14 +233,10 @@ class _TxnChoiceRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final sign = txn.direction == Direction.inflow ? '+¥' : '-¥';
-    return ListTile(
+    return LedgerListTile(
       key: ValueKey('merge-pick-${txn.id}'),
       contentPadding: EdgeInsets.zero,
-      title: Text(
-        _titleOf(txn),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
+      title: Text(_titleOf(txn), maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: Text(
         _detailOf(txn, accountName),
         style: theme.textTheme.bodySmall,

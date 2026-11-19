@@ -4,6 +4,8 @@ import '../../application/usecases/bill_passwords.dart';
 import '../../domain/model/bill_password.dart';
 import '../theme/ledger_theme.dart';
 import '../widgets/ledger_glass_card.dart';
+import '../widgets/ledger_list_tile.dart';
+import '../widgets/ledger_app_bar.dart';
 
 /// 解压码管理：按应用分桶列出读到过的码，显示申请时间与是否用过，
 /// 支持手改、删除与手动补充。
@@ -91,7 +93,7 @@ class _PasswordBookPageState extends State<PasswordBookPage> {
     ];
 
     return Scaffold(
-      appBar: AppBar(title: const Text('解压码')),
+      appBar: const LedgerAppBar(title: Text('解压码')),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _add,
         icon: const Icon(Icons.add),
@@ -173,7 +175,7 @@ class _CodeTile extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final label = item.requestedAt == null ? '记录时间' : '申请时间';
-    return ListTile(
+    return LedgerListTile(
       title: Row(
         children: [
           Text(

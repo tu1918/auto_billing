@@ -12,6 +12,7 @@ import 'party_picker.dart';
 import 'source_badge.dart';
 import 'transfer_mark_dialog.dart';
 import 'txn_day_section.dart';
+import './ledger_list_tile.dart';
 
 /// 详情弹层里的写操作。调用方已经绑定好当前流水。
 typedef _TransferPerspective = ({String accountId, String name, Txn txn});
@@ -277,7 +278,7 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
                     shrinkWrap: true,
                     children: [
                       for (final item in accounts)
-                        ListTile(
+                        LedgerListTile(
                           contentPadding: const EdgeInsets.symmetric(
                             horizontal: 20,
                           ),
@@ -423,7 +424,7 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
                 FlowKind.excluded,
                 FlowKind.transfer,
               ])
-                ListTile(
+                LedgerListTile(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 20),
                   title: Text(_flowLabel(flow)),
                   trailing: current == flow ? const Icon(Icons.check) : null,
@@ -506,7 +507,7 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            ListTile(
+            LedgerListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.badge_outlined),
               title: const Text('报销对象'),
@@ -598,7 +599,7 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
                 ),
               ),
               if (inflowCandidates.isNotEmpty)
-                ListTile(
+                LedgerListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('关联已有入账'),
                   subtitle: Text(
@@ -613,12 +614,12 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
                         child: ListView(
                           shrinkWrap: true,
                           children: [
-                            ListTile(
+                            LedgerListTile(
                               title: const Text('不关联，补一条收回流水'),
                               onTap: () => Navigator.of(sheetContext).pop(''),
                             ),
                             for (final txn in inflowCandidates.take(20))
-                              ListTile(
+                              LedgerListTile(
                                 title: Text(txn.displayTitle),
                                 subtitle: Text(
                                   '${_dateTimeText(txn.occurredAt)} · ¥ ${Money(txn.amountCents)}',
@@ -910,10 +911,7 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
           ),
         ] else if (payable) ...[
           const SizedBox(height: 4),
-          Text(
-            '借入的还款在「往来 → 待还」里记录。',
-            style: theme.textTheme.bodySmall,
-          ),
+          Text('借入的还款在「往来 → 待还」里记录。', style: theme.textTheme.bodySmall),
         ] else if (!external) ...[
           const SizedBox(height: 4),
           Text('内部垫付在账户页用资金转移补回。', style: theme.textTheme.bodySmall),
@@ -1204,7 +1202,7 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
                     ),
                     if (_advance != null) _advanceSection(context, theme),
                     if (linkedTxn != null)
-                      ListTile(
+                      LedgerListTile(
                         contentPadding: EdgeInsets.zero,
                         title: const Text('关联流水'),
                         subtitle: Text(isOriginalLeg ? '退款到账' : '原支出'),

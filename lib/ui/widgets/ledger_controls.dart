@@ -3,6 +3,7 @@ import 'package:flutter/cupertino.dart'
 import 'package:flutter/material.dart';
 
 import '../theme/ledger_theme.dart';
+import './ledger_list_tile.dart';
 
 /// 按主题 token 在 Material 与 Cupertino 之间切换的开关。
 /// [controlKey] 落在实际控件上，测试与无障碍标识仍指向原生控件。
@@ -56,7 +57,7 @@ final class LedgerSwitchListTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (context.ledgerComponents.usesCupertinoControls) {
-      return ListTile(
+      return LedgerListTile(
         key: controlKey,
         contentPadding: contentPadding,
         dense: dense ?? false,

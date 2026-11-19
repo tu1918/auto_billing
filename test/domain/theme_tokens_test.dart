@@ -456,6 +456,81 @@ void main() {
     );
   });
 
+  test('背景渐变强度可以解析、往返，越界值整份拒绝', () {
+    const gradient = '''
+{
+  "schema": 2,
+  "id": "gradient",
+  "name": "渐变",
+  "version": 1,
+  "light": {"seed": "#123E35"},
+  "background": {"opacity": 0.8, "color": "#112233", "accent": "#445566", "gradientStrength": 0.4}
+}
+''';
+    final tokens = parseThemeTokens(gradient);
+    expect(tokens.background!.gradientStrength, 0.4);
+
+    final again = parseThemeTokens(jsonEncode(themeTokensToJson(tokens)));
+    expect(again.background!.gradientStrength, 0.4);
+    expect(again.background!.opacity, 0.8);
+
+    expect(
+      () => parseThemeTokens(
+        gradient.replaceFirst(
+          '"gradientStrength": 0.4',
+          '"gradientStrength": 1.4',
+        ),
+      ),
+      throwsA(isA<ThemeTokensError>()),
+    );
+    expect(
+      parseThemeTokens('''{
+        "schema": 2, "id": "plain", "name": "平", "version": 1,
+        "light": {"seed": "#123E35"},
+        "background": {"color": "#112233"}
+      }''').background!.gradientStrength,
+      1,
+    );
+  });
+
+  test('组件背景图文件名可以解析、往返，非法组件与文件名整份拒绝', () {
+    const text = '''
+{
+  "schema": 2,
+  "id": "component-images",
+  "name": "组件图",
+  "version": 1,
+  "light": {"seed": "#123E35"},
+  "componentImages": {"card": "card.png", "listTile": "listTile.webp"}
+}
+''';
+    final tokens = parseThemeTokens(text);
+    expect(tokens.componentImages[ThemeComponentKind.card], 'card.png');
+    expect(
+      tokens.componentImages[ThemeComponentKind.listTile],
+      'listTile.webp',
+    );
+
+    final again = parseThemeTokens(jsonEncode(themeTokensToJson(tokens)));
+    expect(again.componentImages[ThemeComponentKind.card], 'card.png');
+    expect(again.componentImages[ThemeComponentKind.listTile], 'listTile.webp');
+
+    expect(
+      () => parseThemeTokens(
+        text.replaceFirst('"card": "card.png"', '"money": "money.png"'),
+      ),
+      throwsA(isA<ThemeTokensError>()),
+    );
+    expect(
+      () => parseThemeTokens(text.replaceFirst('"card.png"', '"button.png"')),
+      throwsA(isA<ThemeTokensError>()),
+    );
+    expect(
+      () => parseThemeTokens(text.replaceFirst('"card.png"', '"../card.png"')),
+      throwsA(isA<ThemeTokensError>()),
+    );
+  });
+
   const stylesSample = '''
 {
   "schema": 2,
@@ -544,7 +619,7 @@ void main() {
       () => parseThemeTokens(
         jsonEncode(
           withLight({
-            'appBar': {'blur': 10},
+            'appBar': {'paddingX': 10},
           }),
         ),
       ),
@@ -600,10 +675,69 @@ void main() {
     );
     expect(
       () => parseThemeTokens('''{
-        "schema": 3, "id": "future", "name": "未来", "version": 1,
+        "schema": 4, "id": "future", "name": "未来", "version": 1,
         "light": {"seed": "#123E35"}
       }'''),
       throwsA(isA<ThemeTokensError>()),
+    );
+  });
+
+  test('schema 3 新组件可解析，schema 2 旧样式迁移到拆分后的类别', () {
+    final v3 = parseThemeTokens('''{
+      "schema": 3, "id": "split", "name": "拆分", "version": 1,
+      "light": {"seed": "#123E35"},
+      "componentStyles": {
+        "light": {
+          "assetsCard": {"background": "#111111", "blur": 6},
+          "reportCard": {"radius": 18},
+          "accountRow": {"foreground": "#EEEEEE"},
+          "txnRow": {"radius": 12}
+        }
+      },
+      "componentImages": {
+        "reportCard": "reportCard.png",
+        "txnRow": "txnRow.jpg"
+      }
+    }''');
+    expect(
+      v3.lightComponentStyles[ThemeComponentKind.assetsCard]?.blur,
+      6,
+    );
+    expect(
+      v3.lightComponentStyles[ThemeComponentKind.reportCard]?.radius,
+      18,
+    );
+    expect(
+      v3.lightComponentStyles[ThemeComponentKind.accountRow]?.foreground,
+      0xFFEEEEEE,
+    );
+    expect(
+      v3.componentImages[ThemeComponentKind.txnRow],
+      'txnRow.jpg',
+    );
+    expect(themeTokensToJson(v3)['schema'], 3);
+
+    final v2 = parseThemeTokens('''{
+      "schema": 2, "id": "legacy", "name": "旧包", "version": 1,
+      "light": {"seed": "#123E35"},
+      "componentStyles": {
+        "light": {
+          "card": {"radius": 30},
+          "listTile": {"radius": 14}
+        }
+      }
+    }''');
+    expect(
+      v2.lightComponentStyles[ThemeComponentKind.reportCard]?.radius,
+      30,
+    );
+    expect(
+      v2.lightComponentStyles[ThemeComponentKind.accountRow]?.radius,
+      30,
+    );
+    expect(
+      v2.lightComponentStyles[ThemeComponentKind.txnRow]?.radius,
+      14,
     );
   });
 }

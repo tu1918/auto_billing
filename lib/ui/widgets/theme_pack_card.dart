@@ -6,6 +6,7 @@ import '../../ports/theme_extensions.dart';
 import '../pages/theme_pack_page.dart';
 import '../theme/ledger_theme.dart';
 import 'ledger_glass_card.dart';
+import './ledger_list_tile.dart';
 
 /// 设置里的主题包入口：显示当前主题名，点进去管理、预览与导入。
 final class ThemePackCard extends StatelessWidget {
@@ -50,7 +51,7 @@ final class ThemePackCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return LedgerGlassCard(
-      child: ListTile(
+      child: LedgerListTile(
         key: const ValueKey('theme-pack-entry'),
         leading: Icon(Icons.palette_outlined, color: theme.colorScheme.primary),
         title: Text('主题包', style: theme.settingsCardTitle),

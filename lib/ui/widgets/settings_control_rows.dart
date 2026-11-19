@@ -32,53 +32,74 @@ final class SliderRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Row(
-      children: [
-        SizedBox(
-          width: 112,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    final caption = theme.settingsCaption?.copyWith(
+      fontSize: context.ledgerType(12),
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
             children: [
-              Text(label, style: theme.settingsCaption),
-              if (following)
-                Text(
-                  '跟随主题',
-                  style: theme.settingsCaption?.copyWith(
-                    fontSize: context.ledgerType(10),
-                    color: theme.colorScheme.onSurfaceVariant.withValues(
-                      alpha: 0.7,
-                    ),
+              Expanded(
+                child: Row(
+                  children: [
+                    Flexible(child: Text(label, style: caption)),
+                    if (following) ...[
+                      const SizedBox(width: 6),
+                      Text(
+                        '跟随主题',
+                        style: caption?.copyWith(
+                          fontSize: context.ledgerType(10),
+                          color: theme.colorScheme.onSurfaceVariant.withValues(
+                            alpha: 0.7,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              Text(
+                format?.call(value) ?? value.toStringAsFixed(0),
+                style: caption,
+                textAlign: TextAlign.end,
+              ),
+              if (onReset != null)
+                IconButton(
+                  key: resetKey,
+                  tooltip: '跟随主题',
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 30,
+                    minHeight: 30,
                   ),
+                  onPressed: onReset,
+                  icon: const Icon(Icons.restart_alt, size: 16),
                 ),
             ],
           ),
-        ),
-        Expanded(
-          child: Slider(
-            value: value.clamp(min, max),
-            min: min,
-            max: max,
-            divisions: divisions,
-            onChanged: onChanged,
+          SizedBox(
+            height: 32,
+            child: SliderTheme(
+              data: SliderTheme.of(context).copyWith(
+                trackHeight: 3,
+                overlayShape: SliderComponentShape.noOverlay,
+                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8),
+              ),
+              child: Slider(
+                value: value.clamp(min, max),
+                min: min,
+                max: max,
+                divisions: divisions,
+                onChanged: onChanged,
+              ),
+            ),
           ),
-        ),
-        SizedBox(
-          width: 56,
-          child: Text(
-            format?.call(value) ?? value.toStringAsFixed(0),
-            style: theme.settingsCaption,
-            textAlign: TextAlign.end,
-          ),
-        ),
-        if (onReset != null)
-          IconButton(
-            key: resetKey,
-            tooltip: '跟随主题',
-            visualDensity: VisualDensity.compact,
-            onPressed: onReset,
-            icon: const Icon(Icons.restart_alt, size: 18),
-          ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -156,7 +177,12 @@ final class DropdownRow<T> extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(label, style: theme.settingsCaption),
+                Text(
+                  label,
+                  style: theme.settingsCaption?.copyWith(
+                    fontSize: context.ledgerType(12),
+                  ),
+                ),
                 if (following)
                   Text(
                     '跟随主题',

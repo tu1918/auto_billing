@@ -25,6 +25,7 @@ final class RecordingThemeRepository implements ThemeExtensionRepository {
   Future<ThemeImport> importTheme(
     String text, {
     Uint8List? backgroundImage,
+    Map<ThemeComponentKind, Uint8List> componentImages = const {},
   }) async {
     importedText = text;
     this.backgroundImage = backgroundImage;
@@ -76,6 +77,13 @@ Future<void> _openEditor(
   await tester.pumpAndSettle();
 }
 
+Future<void> _expandBackgroundSection(WidgetTester tester) async {
+  await tester.tap(
+    find.byKey(const ValueKey('theme-editor-section-background')),
+  );
+  await tester.pumpAndSettle();
+}
+
 void main() {
   testWidgets('选择图片后出现候选色，保存时把图片字节交给主题服务', (tester) async {
     tester.view.physicalSize = const Size(800, 6000);
@@ -88,6 +96,7 @@ void main() {
     final device = FakeDeviceBridge()..pickedBackgroundImage = solidRedPng;
 
     await _openEditor(tester, service, device);
+    await _expandBackgroundSection(tester);
     await tester.tap(
       find.byKey(const ValueKey('theme-editor-background-pick')),
     );
@@ -180,6 +189,7 @@ void main() {
     final device = FakeDeviceBridge()..pickedBackgroundImage = solidRedPng;
 
     await _openEditor(tester, service, device);
+    await _expandBackgroundSection(tester);
     await tester.tap(
       find.byKey(const ValueKey('theme-editor-background-pick')),
     );

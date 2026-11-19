@@ -16,6 +16,7 @@ final class ThemeEntry {
     this.error,
     this.fontPath,
     this.backgroundPath,
+    this.componentImagePaths = const {},
   });
 
   final String source;
@@ -30,6 +31,9 @@ final class ThemeEntry {
 
   /// 导入主题背景图在私有目录里的绝对路径；没有背景图时为 null。
   final String? backgroundPath;
+
+  /// 组件背景图在私有目录里的绝对路径。
+  final Map<ThemeComponentKind, String> componentImagePaths;
 
   String? get id => tokens?.id;
 }
@@ -56,8 +60,12 @@ final class ThemeImport {
 abstract interface class ThemeExtensionRepository {
   Future<ThemeCatalog> load();
 
-  /// 导入 JSON 主题；带背景图时传原始图片字节。
-  Future<ThemeImport> importTheme(String text, {Uint8List? backgroundImage});
+  /// 导入 JSON 主题；带背景图或组件背景图时传原始图片字节。
+  Future<ThemeImport> importTheme(
+    String text, {
+    Uint8List? backgroundImage,
+    Map<ThemeComponentKind, Uint8List> componentImages = const {},
+  });
 
   Future<ThemeImport> importText(String text);
 

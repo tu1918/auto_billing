@@ -52,25 +52,31 @@ final class LedgerBackdrop extends StatelessWidget {
       children: [
         Positioned.fill(
           child: RepaintBoundary(
-            child: CustomPaint(
-              key: const ValueKey('ledger-backdrop'),
-              painter: motif.isDeepWhale
-                  ? _DeepWhalePainter(
+            child: motif.isDeepWhale
+                ? CustomPaint(
+                    key: const ValueKey('ledger-backdrop'),
+                    painter: _DeepWhalePainter(
                       colors: theme.colorScheme,
                       dark: theme.brightness == Brightness.dark,
                       opacity: motif.opacity,
                       baseColor: motif.baseColor,
                       accentColor: motif.accentColor,
-                    )
-                  : _CustomBackdropPainter(
-                      base: motif.baseColor ?? theme.colorScheme.surface,
-                      accent:
-                          motif.accentColor ??
-                          motif.baseColor ??
-                          theme.colorScheme.surfaceContainer,
-                      opacity: motif.opacity,
                     ),
-            ),
+                  )
+                : Opacity(
+                    opacity: motif.opacity.clamp(0, 1),
+                    child: CustomPaint(
+                      key: const ValueKey('ledger-backdrop'),
+                      painter: _CustomBackdropPainter(
+                        base: motif.baseColor ?? theme.colorScheme.surface,
+                        accent:
+                            motif.accentColor ??
+                            motif.baseColor ??
+                            theme.colorScheme.surfaceContainer,
+                        strength: motif.gradientStrength,
+                      ),
+                    ),
+                  ),
           ),
         ),
         child,
@@ -83,15 +89,18 @@ final class LedgerBackdrop extends StatelessWidget {
         ? BoxFit.contain
         : BoxFit.cover;
     Widget fallback(BuildContext context, Object error, StackTrace? stack) {
-      return CustomPaint(
-        key: const ValueKey('ledger-backdrop'),
-        painter: _CustomBackdropPainter(
-          base: motif.baseColor ?? theme.colorScheme.surface,
-          accent:
-              motif.accentColor ??
-              motif.baseColor ??
-              theme.colorScheme.surfaceContainer,
-          opacity: motif.opacity,
+      return Opacity(
+        opacity: motif.opacity.clamp(0, 1),
+        child: CustomPaint(
+          key: const ValueKey('ledger-backdrop'),
+          painter: _CustomBackdropPainter(
+            base: motif.baseColor ?? theme.colorScheme.surface,
+            accent:
+                motif.accentColor ??
+                motif.baseColor ??
+                theme.colorScheme.surfaceContainer,
+            strength: motif.gradientStrength,
+          ),
         ),
       );
     }
@@ -119,19 +128,22 @@ final class _CustomBackdropPainter extends CustomPainter {
   const _CustomBackdropPainter({
     required this.base,
     required this.accent,
-    required this.opacity,
+    required this.strength,
   });
 
   final Color base;
   final Color accent;
-  final double opacity;
+
+  /// 收尾色参与渐变的比例，0 为纯底色。
+  final double strength;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
     final rect = Offset.zero & size;
-    final top = Color.lerp(base, accent, 0.08)!;
-    final bottom = Color.lerp(base, accent, 0.55)!;
+    final amount = strength.clamp(0.0, 1.0);
+    final top = Color.lerp(base, accent, 0.08 * amount)!;
+    final bottom = Color.lerp(base, accent, 0.55 * amount)!;
     canvas.drawRect(
       rect,
       Paint()
@@ -149,7 +161,7 @@ final class _CustomBackdropPainter extends CustomPainter {
         ..shader =
             RadialGradient(
               colors: [
-                accent.withValues(alpha: 0.22 * opacity),
+                accent.withValues(alpha: 0.22 * amount),
                 accent.withValues(alpha: 0),
               ],
             ).createShader(
@@ -165,7 +177,7 @@ final class _CustomBackdropPainter extends CustomPainter {
   bool shouldRepaint(covariant _CustomBackdropPainter oldDelegate) =>
       oldDelegate.base != base ||
       oldDelegate.accent != accent ||
-      oldDelegate.opacity != opacity;
+      oldDelegate.strength != strength;
 }
 
 /// 底部托盘的蕾丝滚边；只在深海鲸鱼娘主题下出现。

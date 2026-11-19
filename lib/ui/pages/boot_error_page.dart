@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../widgets/ledger_app_bar.dart';
 
 final class BootErrorPage extends StatelessWidget {
   const BootErrorPage({
@@ -14,7 +15,7 @@ final class BootErrorPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('启动失败')),
+      appBar: const LedgerAppBar(title: Text('启动失败')),
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [

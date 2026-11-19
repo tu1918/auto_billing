@@ -8,6 +8,8 @@ import '../theme/ledger_theme.dart';
 import '../widgets/ledger_backdrop.dart';
 import '../widgets/ledger_glass_card.dart';
 import 'theme_editor_page.dart';
+import '../widgets/ledger_list_tile.dart';
+import '../widgets/ledger_app_bar.dart';
 
 /// 主题包管理：默认外观、内置与导入主题、预览、导入、分享与删除。
 /// 应用成功的主题由外部持久化，页面只维护当前显示状态。
@@ -189,7 +191,7 @@ class _ThemePackPageState extends State<ThemePackPage> {
     final entries = widget.service.entries;
     return Scaffold(
       backgroundColor: theme.colorScheme.surface,
-      appBar: AppBar(title: const Text('主题包')),
+      appBar: const LedgerAppBar(title: Text('主题包')),
       body: ListView(
         padding: EdgeInsets.fromLTRB(
           spacing.pagePadding,
@@ -219,7 +221,7 @@ class _ThemePackPageState extends State<ThemePackPage> {
           ),
           const SizedBox(height: 12),
           LedgerGlassCard(
-            child: ListTile(
+            child: LedgerListTile(
               key: const ValueKey('theme-pack-custom'),
               leading: Icon(Icons.tune, color: theme.colorScheme.primary),
               title: Text('自定义主题', style: theme.settingsCardTitle),
@@ -268,7 +270,7 @@ final class _DefaultThemeTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return ListTile(
+    return LedgerListTile(
       key: const ValueKey('theme-pack-default'),
       leading: Icon(Icons.palette_outlined, color: theme.colorScheme.primary),
       title: Text('默认外观', style: theme.settingsCardTitle),
@@ -304,7 +306,7 @@ final class _ThemeEntryTile extends StatelessWidget {
     final id = entry.id;
     final error = entry.error;
     final imported = !entry.builtin && id != null;
-    return ListTile(
+    return LedgerListTile(
       leading: Icon(
         error == null ? Icons.style_outlined : Icons.error_outline,
         color: error == null
@@ -399,6 +401,7 @@ class _ThemePreviewSheetState extends State<_ThemePreviewSheet> {
                 tokens: tokens,
                 fontFamily: _fontFamily,
                 backgroundPath: entry?.backgroundPath,
+                componentImagePaths: entry?.componentImagePaths ?? const {},
               ),
               const SizedBox(height: 12),
             ],
@@ -421,12 +424,14 @@ final class _PreviewPane extends StatelessWidget {
     this.tokens,
     this.fontFamily,
     this.backgroundPath,
+    this.componentImagePaths = const {},
   });
 
   final Brightness brightness;
   final ThemeTokens? tokens;
   final String? fontFamily;
   final String? backgroundPath;
+  final Map<ThemeComponentKind, String> componentImagePaths;
 
   @override
   Widget build(BuildContext context) {
@@ -436,6 +441,7 @@ final class _PreviewPane extends StatelessWidget {
         tokens,
         fontFamily,
         backgroundImagePath: backgroundPath,
+        componentImagePaths: componentImagePaths,
       ),
       child: Builder(
         builder: (context) {

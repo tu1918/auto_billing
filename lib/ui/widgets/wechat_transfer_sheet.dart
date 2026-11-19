@@ -4,6 +4,7 @@ import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/wechat_transfer.dart';
 import '../theme/ledger_theme.dart';
+import './ledger_list_tile.dart';
 
 String _two(int value) => value.toString().padLeft(2, '0');
 
@@ -11,8 +12,7 @@ String _dateTimeText(DateTime at) =>
     '${at.year}-${_two(at.month)}-${_two(at.day)} '
     '${_two(at.hour)}:${_two(at.minute)}:${_two(at.second)}';
 
-String _amountText(int? cents) =>
-    cents == null ? '金额未识别' : '¥${Money(cents)}';
+String _amountText(int? cents) => cents == null ? '金额未识别' : '¥${Money(cents)}';
 
 String _stateLabel(WechatTransferEventKind kind) => switch (kind) {
   WechatTransferEventKind.intent => '待转账',
@@ -70,7 +70,10 @@ final class WechatTransferCard extends StatelessWidget {
                         spacing: 12,
                         runSpacing: 4,
                         children: [
-                          Text('待确认 $waiting', style: theme.textTheme.bodySmall),
+                          Text(
+                            '待确认 $waiting',
+                            style: theme.textTheme.bodySmall,
+                          ),
                           Text(
                             '对方已收款 ${inbox.received.length}',
                             style: theme.textTheme.bodySmall,
@@ -103,8 +106,11 @@ Future<void> showWechatTransferInboxSheet(
   required Map<String, Txn> txnsById,
   required List<Account> accounts,
   required Future<void> Function(WechatTransferView transfer) onAssignAccount,
-  required Future<void> Function(WechatTransferView transfer, String accountHint)
-      onAssignAccountHint,
+  required Future<void> Function(
+    WechatTransferView transfer,
+    String accountHint,
+  )
+  onAssignAccountHint,
   required Future<void> Function(WechatTransferNotice notice) onMatch,
   required Future<void> Function(String sourceRawId) onIgnore,
   required void Function(Txn txn) onTxnTap,
@@ -143,7 +149,7 @@ class _WechatTransferInboxSheet extends StatefulWidget {
   final List<Account> accounts;
   final Future<void> Function(WechatTransferView transfer) onAssignAccount;
   final Future<void> Function(WechatTransferView transfer, String accountHint)
-      onAssignAccountHint;
+  onAssignAccountHint;
   final Future<void> Function(WechatTransferNotice notice) onMatch;
   final Future<void> Function(String sourceRawId) onIgnore;
   final void Function(Txn txn) onTxnTap;
@@ -214,7 +220,7 @@ class _WechatTransferInboxSheetState extends State<_WechatTransferInboxSheet> {
               const SizedBox(height: 8),
               _SectionTitle('待确认', waiting.length),
               for (final transfer in waiting) ...[
-                ListTile(
+                LedgerListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text(
                     '${transfer.counterparty} · ${_amountText(transfer.amountCents)}',
@@ -222,7 +228,11 @@ class _WechatTransferInboxSheetState extends State<_WechatTransferInboxSheet> {
                   subtitle: Text(
                     '${_dateTimeText(transfer.occurredAt)}'
                     ' · ${_stateLabel(transfer.state)}'
-                    ' · ${transfer.accountMissing ? '未确认出账账户' : transfer.accountInferred ? '${transfer.accountHint}（页面推断）' : transfer.accountHint}',
+                    ' · ${transfer.accountMissing
+                        ? '未确认出账账户'
+                        : transfer.accountInferred
+                        ? '${transfer.accountHint}（页面推断）'
+                        : transfer.accountHint}',
                   ),
                   onTap: () async {
                     if (transfer.accountMissing) return;
@@ -334,9 +344,9 @@ class _NoticeTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final noIdentity = notice.counterparty.trim().isEmpty &&
-        notice.amountCents == null;
-    return ListTile(
+    final noIdentity =
+        notice.counterparty.trim().isEmpty && notice.amountCents == null;
+    return LedgerListTile(
       contentPadding: EdgeInsets.zero,
       title: Text(label),
       subtitle: Text(
@@ -391,10 +401,7 @@ Future<String?> showWechatTransferAccountSheet(
               shrinkWrap: true,
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
               children: [
-                Text(
-                  '选择出账账户',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
+                Text('选择出账账户', style: Theme.of(context).textTheme.titleLarge),
                 const SizedBox(height: 4),
                 Text(
                   '${transfer.counterparty} · ${_amountText(transfer.amountCents)}'
@@ -403,7 +410,7 @@ Future<String?> showWechatTransferAccountSheet(
                 ),
                 const SizedBox(height: 8),
                 for (final option in options)
-                  ListTile(
+                  LedgerListTile(
                     contentPadding: EdgeInsets.zero,
                     dense: true,
                     title: Text(option),
@@ -474,10 +481,9 @@ Future<String?> showWechatTransferMatchSheet(
                     : '没有可选的待确认转账；去微信打开对应的转账详情页，或先忽略。',
               )
             else ...[
-              if (candidates.isEmpty)
-                const Text('这条终态事件没有自动候选，从待确认转账里手动选择：'),
+              if (candidates.isEmpty) const Text('这条终态事件没有自动候选，从待确认转账里手动选择：'),
               for (final candidate in options)
-                ListTile(
+                LedgerListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text(candidate.counterparty),
                   subtitle: Text(
@@ -485,8 +491,7 @@ Future<String?> showWechatTransferMatchSheet(
                     ' · ${_amountText(candidate.amountCents)}'
                     ' · ${candidate.accountMissing ? '未确认出账账户' : candidate.accountHint}',
                   ),
-                  onTap: () =>
-                      Navigator.of(context).pop(candidate.transferId),
+                  onTap: () => Navigator.of(context).pop(candidate.transferId),
                 ),
             ],
             const SizedBox(height: 8),

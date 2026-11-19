@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../domain/model/ledger_view.dart';
+import './ledger_list_tile.dart';
 
 /// 选择一个待收对象。返回名称与是否需要在选择后把它存成可复用对象。
 typedef PartySelection = ({String name, bool isNew});
@@ -75,9 +76,7 @@ class _PartyPickerSheetState extends State<_PartyPickerSheet> {
     final height = maxHeight < 460 ? maxHeight : 460.0;
 
     return Padding(
-      padding: EdgeInsets.only(
-        bottom: media.viewInsets.bottom,
-      ),
+      padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
       child: SafeArea(
         child: SizedBox(
           height: height,
@@ -98,10 +97,7 @@ class _PartyPickerSheetState extends State<_PartyPickerSheet> {
                     final name = value.trim();
                     if (name.isEmpty) return;
                     final matched = options.any((o) => o.name == name);
-                    Navigator.of(context).pop((
-                      name: name,
-                      isNew: !matched,
-                    ));
+                    Navigator.of(context).pop((name: name, isNew: !matched));
                   },
                 ),
               ),
@@ -116,27 +112,25 @@ class _PartyPickerSheetState extends State<_PartyPickerSheet> {
                     : ListView(
                         children: [
                           if (canCreate)
-                            ListTile(
+                            LedgerListTile(
                               key: const ValueKey('party-create'),
                               leading: const Icon(Icons.add_circle_outline),
                               title: Text('新建对象「$query」'),
-                              onTap: () => Navigator.of(context).pop((
-                                name: query,
-                                isNew: true,
-                              )),
+                              onTap: () =>
+                                  Navigator.of(context)
+                                      .pop((name: query, isNew: true)),
                             ),
                           for (final option in options)
-                            ListTile(
+                            LedgerListTile(
                               key: ValueKey('party-option-${option.name}'),
                               leading: const Icon(Icons.badge_outlined),
                               title: Text(option.name),
                               subtitle: option.note.isEmpty
                                   ? null
                                   : Text(option.note),
-                              onTap: () => Navigator.of(context).pop((
-                                name: option.name,
-                                isNew: false,
-                              )),
+                              onTap: () =>
+                                  Navigator.of(context)
+                                      .pop((name: option.name, isNew: false)),
                             ),
                         ],
                       ),

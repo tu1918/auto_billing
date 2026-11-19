@@ -4,10 +4,12 @@ import '../../core/money.dart';
 import '../../domain/model/category.dart';
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
+import '../../domain/theme/theme_tokens.dart';
 import '../advance_labels.dart';
 import '../category_visuals.dart';
 import '../theme/ledger_theme.dart';
 import 'source_badge.dart';
+import './ledger_list_tile.dart';
 
 typedef TxnDay = ({DateTime day, List<Txn> txns});
 
@@ -185,8 +187,11 @@ class _TxnDaySectionState extends State<TxnDaySection> {
                         refundPairs: widget.refundPairs,
                       ))
                         switch (entry) {
-                          TxnSingleEntry(:final txn) =>
-                            _buildTxnRow(context, widget, txn),
+                          TxnSingleEntry(:final txn) => _buildTxnRow(
+                            context,
+                            widget,
+                            txn,
+                          ),
                           TxnGroupEntry(:final group, :final members) =>
                             _TransferGroupTile(
                               group: group,
@@ -218,11 +223,7 @@ class _TxnDaySectionState extends State<TxnDaySection> {
   }
 }
 
-Widget _buildTxnRow(
-  BuildContext context,
-  TxnDaySection widget,
-  Txn txn,
-) {
+Widget _buildTxnRow(BuildContext context, TxnDaySection widget, Txn txn) {
   final tile = _TxnTile(
     txn: txn,
     accountName: widget.showAccountName
@@ -256,8 +257,7 @@ Widget _buildTxnRow(
       onDragStarted: () => widget.onReconcileDragStart?.call(txn.id),
       onDragUpdate: widget.onReconcileDragUpdate == null
           ? null
-          : (details) =>
-                widget.onReconcileDragUpdate!(details.globalPosition),
+          : (details) => widget.onReconcileDragUpdate!(details.globalPosition),
       onDragEnd: (_) => widget.onReconcileDragEnd?.call(),
       onDraggableCanceled: (_, _) => widget.onReconcileDragEnd?.call(),
       childWhenDragging: Opacity(opacity: 0.25, child: tile),
@@ -294,29 +294,28 @@ Widget _buildTxnRow(
 
   return marked(
     DragTarget<String>(
-    onWillAcceptWithDetails: (details) =>
-        widget.onReconcileDrop != null &&
-        details.data != txn.id &&
-        widget.reconcileDraggableIds.contains(details.data),
-    onAcceptWithDetails: (details) =>
-        widget.onReconcileDrop?.call(details.data, txn.id),
-    builder: (context, candidates, rejected) {
-      return Stack(
-        children: [
-          body,
-          if (candidates.isNotEmpty)
-            Positioned.fill(
-              child: IgnorePointer(
-                child: ColoredBox(
-                  color: Theme.of(
-                    context,
-                  ).colorScheme.primary.withValues(alpha: 0.12),
+      onWillAcceptWithDetails: (details) =>
+          widget.onReconcileDrop != null &&
+          details.data != txn.id &&
+          widget.reconcileDraggableIds.contains(details.data),
+      onAcceptWithDetails: (details) =>
+          widget.onReconcileDrop?.call(details.data, txn.id),
+      builder: (context, candidates, rejected) {
+        return Stack(
+          children: [
+            body,
+            if (candidates.isNotEmpty)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: ColoredBox(
+                    color: Theme.of(context).colorScheme.primary
+                        .withValues(alpha: 0.12),
+                  ),
                 ),
               ),
-            ),
-        ],
-      );
-    },
+          ],
+        );
+      },
     ),
   );
 }
@@ -572,7 +571,9 @@ class _TransferGroupTile extends StatelessWidget {
           ),
         ),
       ),
-      child: ListTile(
+      child: LedgerListTile(
+      kind: ThemeComponentKind.txnRow,
+      styleKind: ThemeComponentKind.txnRow,
         key: ObjectKey(group.id),
         tileColor: highlighted ? colors.primary.withValues(alpha: 0.09) : null,
         onTap: onTxnTap == null ? null : () => onTxnTap!(anchor),
@@ -942,69 +943,73 @@ class _TxnTile extends StatelessWidget {
       ),
       child: KeyedSubtree(
         key: ValueKey('txn-row-${txn.id}'),
-        child: ListTile(
-        onTap: onTxnTap == null ? null : () => onTxnTap!(txn),
-        tileColor: current
-            ? colors.primaryContainer.withValues(alpha: 0.22)
-            : highlighted
-            ? colors.primary.withValues(alpha: 0.09)
-            : null,
-        dense: true,
-        visualDensity: VisualDensity.compact,
-        minVerticalPadding: 6,
-        contentPadding: const EdgeInsets.only(left: 10, right: 4),
-        horizontalTitleGap: 10,
-        minLeadingWidth: 34,
-        leading: Container(
-          width: 34,
-          height: 34,
-          decoration: BoxDecoration(
-            color: colors.surfaceContainerHigh,
-            borderRadius: context.ledgerShapes.circular(10),
-          ),
-          child: Icon(
-            _iconOf(txn),
-            size: 18,
-            color: amountColor ?? colors.onSurface,
-          ),
-        ),
-        title: Text(
-          title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: context.ledgerType(14),
-            fontWeight: FontWeight.w500,
-            color: txn.isEffective ? colors.onSurface : colors.onSurfaceVariant,
-          ),
-        ),
-        subtitle: subtitle,
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              txnAmountText(txn),
-              style:
-                  ledgerMoneyStyle(
-                    context,
-                    size: 15,
-                    color: amountColor,
-                    weight: FontWeight.w600,
-                  ).copyWith(
-                    decoration: txn.isEffective
-                        ? null
-                        : TextDecoration.lineThrough,
-                  ),
+        child: LedgerListTile(
+      kind: ThemeComponentKind.txnRow,
+      styleKind: ThemeComponentKind.txnRow,
+          onTap: onTxnTap == null ? null : () => onTxnTap!(txn),
+          tileColor: current
+              ? colors.primaryContainer.withValues(alpha: 0.22)
+              : highlighted
+              ? colors.primary.withValues(alpha: 0.09)
+              : null,
+          dense: true,
+          visualDensity: VisualDensity.compact,
+          minVerticalPadding: 6,
+          contentPadding: const EdgeInsets.only(left: 10, right: 4),
+          horizontalTitleGap: 10,
+          minLeadingWidth: 34,
+          leading: Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: colors.surfaceContainerHigh,
+              borderRadius: context.ledgerShapes.circular(10),
             ),
-            if (onSetFlow != null || onMergeWith != null)
-              _TxnRowMenu(
-                txn: txn,
-                onSetFlow: onSetFlow,
-                onMergeWith: onMergeWith,
+            child: Icon(
+              _iconOf(txn),
+              size: 18,
+              color: amountColor ?? colors.onSurface,
+            ),
+          ),
+          title: Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: context.ledgerType(14),
+              fontWeight: FontWeight.w500,
+              color: txn.isEffective
+                  ? colors.onSurface
+                  : colors.onSurfaceVariant,
+            ),
+          ),
+          subtitle: subtitle,
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                txnAmountText(txn),
+                style:
+                    ledgerMoneyStyle(
+                      context,
+                      size: 15,
+                      color: amountColor,
+                      weight: FontWeight.w600,
+                    ).copyWith(
+                      decoration: txn.isEffective
+                          ? null
+                          : TextDecoration.lineThrough,
+                    ),
               ),
-          ],
+              if (onSetFlow != null || onMergeWith != null)
+                _TxnRowMenu(
+                  txn: txn,
+                  onSetFlow: onSetFlow,
+                  onMergeWith: onMergeWith,
+                ),
+            ],
+          ),
         ),
-      ),
       ),
     );
   }

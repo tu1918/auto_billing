@@ -4,6 +4,8 @@ import '../../application/session/ledger_session.dart';
 import '../../application/usecases/categories.dart';
 import '../../domain/model/category.dart';
 import '../advance_labels.dart';
+import '../widgets/ledger_list_tile.dart';
+import '../widgets/ledger_app_bar.dart';
 
 /// 收支类型的类目树维护：支出 / 收入两个 tab，大类下挂小类。
 final class CategoriesPage extends StatefulWidget {
@@ -157,7 +159,7 @@ class _CategoriesPageState extends State<CategoriesPage>
       margin: const EdgeInsets.only(bottom: 8),
       child: Column(
         children: [
-          ListTile(
+          LedgerListTile(
             title: Row(
               children: [
                 Flexible(child: Text(category.name)),
@@ -198,7 +200,7 @@ class _CategoriesPageState extends State<CategoriesPage>
             Builder(
               builder: (context) {
                 final childArchived = tree.isArchived(child.id);
-                return ListTile(
+                return LedgerListTile(
                   contentPadding: const EdgeInsets.only(left: 32, right: 8),
                   dense: true,
                   leading: Icon(
@@ -264,7 +266,7 @@ class _CategoriesPageState extends State<CategoriesPage>
           const SizedBox(height: 16),
           Text('已停用', style: Theme.of(context).textTheme.titleSmall),
           for (final root in archived)
-            ListTile(
+            LedgerListTile(
               contentPadding: EdgeInsets.zero,
               title: Text(root.name),
               subtitle: const Text('恢复后重新出现在选择器里'),
@@ -281,7 +283,7 @@ class _CategoriesPageState extends State<CategoriesPage>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
+      appBar: LedgerAppBar(
         title: const Text('收支类型'),
         bottom: TabBar(
           controller: _tabs,

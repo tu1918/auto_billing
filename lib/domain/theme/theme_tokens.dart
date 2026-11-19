@@ -13,7 +13,11 @@ final class ThemeTokensError implements Exception {
 /// 可以单独配置外观的组件。
 enum ThemeComponentKind {
   appBar,
+  assetsCard,
   card,
+  reportCard,
+  accountRow,
+  txnRow,
   button,
   chip,
   navigation,
@@ -137,9 +141,10 @@ final class ThemeTokens {
     this.textScale = 1.0,
     this.lightComponentStyles = const {},
     this.darkComponentStyles = const {},
+    this.componentImages = const {},
   });
 
-  static const schema = 2;
+  static const schema = 3;
   static const minSchema = 1;
   static const maxBytes = 32 * 1024;
   static const maxVersion = 100000;
@@ -161,6 +166,9 @@ final class ThemeTokens {
   final double textScale;
   final Map<ThemeComponentKind, ThemeComponentStyle> lightComponentStyles;
   final Map<ThemeComponentKind, ThemeComponentStyle> darkComponentStyles;
+
+  /// 组件背景图在主题包里的文件名；同一组件在亮/暗模式下共用一张。
+  final Map<ThemeComponentKind, String> componentImages;
 
   ThemeTokens replaceComponentStyle(
     ThemeComponentKind kind,
@@ -199,6 +207,7 @@ final class ThemeTokens {
     double? textScale,
     Map<ThemeComponentKind, ThemeComponentStyle>? lightComponentStyles,
     Map<ThemeComponentKind, ThemeComponentStyle>? darkComponentStyles,
+    Map<ThemeComponentKind, String>? componentImages,
   }) => ThemeTokens(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -217,6 +226,7 @@ final class ThemeTokens {
     textScale: textScale ?? this.textScale,
     lightComponentStyles: lightComponentStyles ?? this.lightComponentStyles,
     darkComponentStyles: darkComponentStyles ?? this.darkComponentStyles,
+    componentImages: componentImages ?? this.componentImages,
   );
 }
 
@@ -231,6 +241,7 @@ final class ThemeBackground {
     this.opacity = 1.0,
     this.color,
     this.accent,
+    this.gradientStrength = 1.0,
     this.image,
     this.imageFit = ThemeImageFit.cover,
     this.imageOpacity = 1.0,
@@ -239,9 +250,14 @@ final class ThemeBackground {
   });
 
   final ThemeMotif motif;
+
+  /// 背景层整体不透明度；没有图片时也作为渐变背景的浓度。
   final double opacity;
   final int? color;
   final int? accent;
+
+  /// 收尾色参与渐变的比例；0 为纯底色，1 为默认渐变。
+  final double gradientStrength;
   final String? image;
   final ThemeImageFit imageFit;
   final double imageOpacity;
@@ -253,6 +269,7 @@ final class ThemeBackground {
     double? opacity,
     int? color,
     int? accent,
+    double? gradientStrength,
     String? image,
     ThemeImageFit? imageFit,
     double? imageOpacity,
@@ -267,6 +284,7 @@ final class ThemeBackground {
     opacity: opacity ?? this.opacity,
     color: clearColor ? null : color ?? this.color,
     accent: clearAccent ? null : accent ?? this.accent,
+    gradientStrength: gradientStrength ?? this.gradientStrength,
     image: clearImage ? null : image ?? this.image,
     imageFit: imageFit ?? this.imageFit,
     imageOpacity: imageOpacity ?? this.imageOpacity,
@@ -799,6 +817,7 @@ const _tokenFields = {
   'brand',
   'textScale',
   'componentStyles',
+  'componentImages',
 };
 const _paletteFields = {
   'seed',
@@ -899,15 +918,35 @@ const _backgroundFields = {
   'opacity',
   'color',
   'accent',
+  'gradientStrength',
   'image',
   'imageFit',
   'imageOpacity',
   'scrim',
   'scrimOpacity',
 };
+
+/// 支持背景图的组件；文件名固定为 `kind.png / jpg / webp`。
+const _componentImageKinds = {
+  ThemeComponentKind.appBar,
+  ThemeComponentKind.assetsCard,
+  ThemeComponentKind.card,
+  ThemeComponentKind.reportCard,
+  ThemeComponentKind.accountRow,
+  ThemeComponentKind.txnRow,
+  ThemeComponentKind.button,
+  ThemeComponentKind.listTile,
+  ThemeComponentKind.navigation,
+};
+final _componentImageName = RegExp(r'^[A-Za-z]+\.(png|jpg|jpeg|webp)$');
+
 const _componentKindNames = {
   'appBar': ThemeComponentKind.appBar,
+  'assetsCard': ThemeComponentKind.assetsCard,
   'card': ThemeComponentKind.card,
+  'reportCard': ThemeComponentKind.reportCard,
+  'accountRow': ThemeComponentKind.accountRow,
+  'txnRow': ThemeComponentKind.txnRow,
   'button': ThemeComponentKind.button,
   'chip': ThemeComponentKind.chip,
   'navigation': ThemeComponentKind.navigation,
@@ -925,9 +964,46 @@ const _componentStyleFields = <ThemeComponentKind, Set<String>>{
     'height',
     'fontSize',
     'fontWeight',
+    'blur',
+    'radius',
+  },
+  ThemeComponentKind.assetsCard: {
+    'background',
+    'foreground',
+    'border',
+    'borderWidth',
+    'radius',
+    'opacity',
+    'blur',
   },
   ThemeComponentKind.card: {
     'background',
+    'border',
+    'borderWidth',
+    'radius',
+    'opacity',
+    'blur',
+  },
+  ThemeComponentKind.reportCard: {
+    'background',
+    'border',
+    'borderWidth',
+    'radius',
+    'opacity',
+    'blur',
+  },
+  ThemeComponentKind.accountRow: {
+    'background',
+    'foreground',
+    'border',
+    'borderWidth',
+    'radius',
+    'opacity',
+    'blur',
+  },
+  ThemeComponentKind.txnRow: {
+    'background',
+    'foreground',
     'border',
     'borderWidth',
     'radius',
@@ -1001,6 +1077,7 @@ const _componentStyleFields = <ThemeComponentKind, Set<String>>{
     'foreground',
     'radius',
     'opacity',
+    'blur',
     'paddingX',
     'paddingY',
   },
@@ -1059,6 +1136,13 @@ ThemeTokens parseThemeTokens(String source) {
     throw const ThemeTokensError('light 与 dark 至少提供一套');
   }
   final componentStyles = _parseComponentStyles(map['componentStyles']);
+  final componentImages = _parseComponentImages(map['componentImages']);
+  final migrated = _migrateLegacyComponents(
+    schema,
+    componentStyles.$1,
+    componentStyles.$2,
+    componentImages,
+  );
 
   return ThemeTokens(
     id: id,
@@ -1076,9 +1160,45 @@ ThemeTokens parseThemeTokens(String source) {
     background: _parseBackground(map['background']),
     brand: _parseBrand(map['brand']),
     textScale: _parseTextScale(map['textScale']),
-    lightComponentStyles: componentStyles.$1,
-    darkComponentStyles: componentStyles.$2,
+    lightComponentStyles: migrated.$1,
+    darkComponentStyles: migrated.$2,
+    componentImages: migrated.$3,
   );
+}
+
+/// schema 3 之前只有 `card` / `listTile` 两种承载卡片与行的样式。
+/// 解析时把旧覆盖复制到拆分后的类别，保证老主题升级后观感不变；
+/// 只在内存里做，用户保存时才写进新文件。
+(
+  Map<ThemeComponentKind, ThemeComponentStyle>,
+  Map<ThemeComponentKind, ThemeComponentStyle>,
+  Map<ThemeComponentKind, String>,
+)
+_migrateLegacyComponents(
+  int schema,
+  Map<ThemeComponentKind, ThemeComponentStyle> light,
+  Map<ThemeComponentKind, ThemeComponentStyle> dark,
+  Map<ThemeComponentKind, String> images,
+) {
+  if (schema >= 3) return (light, dark, images);
+  Map<ThemeComponentKind, ThemeComponentStyle> split(
+    Map<ThemeComponentKind, ThemeComponentStyle> source,
+  ) {
+    final next = Map<ThemeComponentKind, ThemeComponentStyle>.of(source);
+    void copyTo(ThemeComponentKind from, ThemeComponentKind to) {
+      final style = source[from];
+      if (style != null) next.putIfAbsent(to, () => style);
+    }
+
+    copyTo(ThemeComponentKind.card, ThemeComponentKind.reportCard);
+    copyTo(ThemeComponentKind.card, ThemeComponentKind.accountRow);
+    copyTo(ThemeComponentKind.listTile, ThemeComponentKind.txnRow);
+    return next;
+  }
+
+  // 组件图沿用旧声明：渲染时 reportCard / accountRow 回退到 card 图，
+  // txnRow 回退到 listTile 图，避免升级时去找不存在的文件名。
+  return (split(light), split(dark), images);
 }
 
 Map<String, Object?> themeTokensToJson(ThemeTokens tokens) => {
@@ -1129,6 +1249,11 @@ Map<String, Object?> themeTokensToJson(ThemeTokens tokens) => {
       tokens.darkComponentStyles.isNotEmpty)
     'componentStyles': _componentStylesToJson(tokens),
   if (tokens.brand != null) 'brand': _brandToJson(tokens.brand!),
+  if (tokens.componentImages.isNotEmpty)
+    'componentImages': {
+      for (final entry in tokens.componentImages.entries)
+        entry.key.name: entry.value,
+    },
   'textScale': tokens.textScale,
 };
 
@@ -1216,6 +1341,8 @@ Map<String, Object?> _backgroundToJson(ThemeBackground background) => {
   if (background.opacity != 1.0) 'opacity': background.opacity,
   if (background.color != null) 'color': _colorToJson(background.color!),
   if (background.accent != null) 'accent': _colorToJson(background.accent!),
+  if (background.gradientStrength != 1.0)
+    'gradientStrength': background.gradientStrength,
   if (background.image != null) 'image': background.image,
   if (background.image != null && background.imageFit != ThemeImageFit.cover)
     'imageFit': background.imageFit.name,
@@ -1717,6 +1844,31 @@ ThemeEffects? _parseEffects(Object? value) {
   );
 }
 
+Map<ThemeComponentKind, String> _parseComponentImages(Object? value) {
+  if (value == null) return const {};
+  if (value is! Map) {
+    throw const ThemeTokensError('componentImages 必须是对象');
+  }
+  final result = <ThemeComponentKind, String>{};
+  for (final entry in value.entries) {
+    final key = entry.key;
+    final kind = key is String ? _componentKindNames[key] : null;
+    if (kind == null || !_componentImageKinds.contains(kind)) {
+      throw ThemeTokensError('componentImages 不支持 ${entry.key}');
+    }
+    final name = entry.value;
+    if (name is! String ||
+        !_componentImageName.hasMatch(name) ||
+        !name.startsWith('${kind.name}.')) {
+      throw ThemeTokensError(
+        'componentImages.${entry.key} 必须是 ${kind.name}.png / jpg / webp',
+      );
+    }
+    result[kind] = name;
+  }
+  return result;
+}
+
 ThemeBackground? _parseBackground(Object? value) {
   if (value == null) return null;
   final map = _expectMap(value, 'background');
@@ -1791,6 +1943,7 @@ ThemeBackground? _parseBackground(Object? value) {
     opacity: opacity,
     color: _optionalColor(map, 'color', 'background'),
     accent: _optionalColor(map, 'accent', 'background'),
+    gradientStrength: opacityField('gradientStrength', 1),
     image: image,
     imageFit: fit,
     imageOpacity: opacityField('imageOpacity', 1),

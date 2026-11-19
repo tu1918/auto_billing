@@ -11,6 +11,8 @@ import '../../ports/device_bridge.dart';
 import '../theme/ledger_theme.dart';
 import '../widgets/ledger_controls.dart';
 import '../widgets/ledger_glass_card.dart';
+import '../widgets/ledger_list_tile.dart';
+import '../widgets/ledger_app_bar.dart';
 
 /// 无障碍识别管理：按页面文字 / 截图识别两个区块，按应用聚合页面，
 /// 可以停用整个应用、单页或整种识别方式。改动只落盘，重启后生效。
@@ -39,7 +41,11 @@ class _PageExtensionManagePageState extends State<PageExtensionManagePage> {
       if (entry.error != null) entry,
   ];
 
-  Future<void> _setPages(PageMethod method, Iterable<String> keys, bool enabled) async {
+  Future<void> _setPages(
+    PageMethod method,
+    Iterable<String> keys,
+    bool enabled,
+  ) async {
     if (_busy) return;
     setState(() => _busy = true);
     try {
@@ -122,10 +128,8 @@ class _PageExtensionManagePageState extends State<PageExtensionManagePage> {
   Future<void> _edit(PageExtensionEntry entry) async {
     final saved = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
-        builder: (_) => _PageExtensionEditorPage(
-          service: widget.service,
-          entry: entry,
-        ),
+        builder: (_) =>
+            _PageExtensionEditorPage(service: widget.service, entry: entry),
       ),
     );
     if (!mounted || saved != true) return;
@@ -228,7 +232,7 @@ class _PageExtensionManagePageState extends State<PageExtensionManagePage> {
     final errors = _errorEntries;
 
     return Scaffold(
-      appBar: AppBar(
+      appBar: LedgerAppBar(
         title: const Text('无障碍识别管理'),
         actions: [
           IconButton(
@@ -258,7 +262,7 @@ class _PageExtensionManagePageState extends State<PageExtensionManagePage> {
               child: Column(
                 children: [
                   for (final entry in errors)
-                    ListTile(
+                    LedgerListTile(
                       dense: true,
                       title: Text(entry.label),
                       subtitle: Text(
@@ -364,10 +368,7 @@ class _PageExtensionManagePageState extends State<PageExtensionManagePage> {
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: Text(
-                  '还没有可识别的应用',
-                  style: theme.settingsCaption,
-                ),
+                child: Text('还没有可识别的应用', style: theme.settingsCaption),
               ),
             )
           else
@@ -385,9 +386,7 @@ class _PageExtensionManagePageState extends State<PageExtensionManagePage> {
       childrenPadding: const EdgeInsets.only(left: 8, right: 8, bottom: 4),
       title: Row(
         children: [
-          Expanded(
-            child: Text(app.label, style: theme.settingsItemTitle),
-          ),
+          Expanded(child: Text(app.label, style: theme.settingsItemTitle)),
           Text(
             '${app.enabledCount}/${app.pages.length} 页',
             style: theme.settingsCaption,
@@ -405,16 +404,14 @@ class _PageExtensionManagePageState extends State<PageExtensionManagePage> {
           ),
         ],
       ),
-      children: [
-        for (final page in app.pages) _pageTile(method, page),
-      ],
+      children: [for (final page in app.pages) _pageTile(method, page)],
     );
   }
 
   Widget _pageTile(PageMethod method, PageRecognitionPage page) {
     final theme = Theme.of(context);
     final entry = page.entry;
-    return ListTile(
+    return LedgerListTile(
       key: ValueKey('page-row-${method.name}-${page.key}'),
       contentPadding: const EdgeInsets.only(left: 16, right: 8),
       dense: true,
@@ -455,10 +452,7 @@ class _PageExtensionManagePageState extends State<PageExtensionManagePage> {
 }
 
 final class _PageExtensionEditorPage extends StatefulWidget {
-  const _PageExtensionEditorPage({
-    required this.service,
-    required this.entry,
-  });
+  const _PageExtensionEditorPage({required this.service, required this.entry});
 
   final PageExtensionService service;
   final PageExtensionEntry entry;
@@ -533,7 +527,7 @@ class _PageExtensionEditorPageState extends State<_PageExtensionEditorPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(
+      appBar: LedgerAppBar(
         title: Text('编辑「${widget.entry.label}」'),
         actions: [
           TextButton(
@@ -582,10 +576,7 @@ class _PageExtensionEditorPageState extends State<_PageExtensionEditorPage> {
               ),
             ),
             const SizedBox(height: 8),
-            Text(
-              '保存前会校验 JSON；通过后重启应用生效。',
-              style: theme.textTheme.bodySmall,
-            ),
+            Text('保存前会校验 JSON；通过后重启应用生效。', style: theme.textTheme.bodySmall),
           ],
         ),
       ),
