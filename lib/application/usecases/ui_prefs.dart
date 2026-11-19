@@ -110,10 +110,6 @@ final class UiPrefsUseCase {
     _androidPermissionSetupCompletedAt = completedAt;
   }
 
-  Future<void> loadNotifications() async {
-    _notifications = {...await store.loadNotificationTypes()};
-  }
-
   Future<void> setTheme(ThemePreference theme) async {
     await store.saveTheme(theme);
     _theme = theme;

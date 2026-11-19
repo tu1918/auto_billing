@@ -113,6 +113,4 @@ final class CategoryTree {
     }
     return parts.reversed.join(' / ');
   }
-
-  CategoryTree withNodes(List<Category> next) => CategoryTree(nodes: next);
 }

@@ -291,12 +291,6 @@ final class Txn {
           (flow == FlowKind.income || flow == FlowKind.yieldIncome),
   };
 
-  bool countsAsExpenseUnder(StatsBasis basis) => switch (basis) {
-    StatsBasis.economic => countsAsExpense,
-    StatsBasis.cashFlow =>
-      isEffective && affectsBalance && flow == FlowKind.expense,
-  };
-
   int countedIncomeCentsUnder(StatsBasis basis) => switch (basis) {
     // 经济实质：收回垫付只算溢余。
     StatsBasis.economic => countsAsIncome ? countedIncomeCents : 0,

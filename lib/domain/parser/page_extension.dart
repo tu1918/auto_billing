@@ -563,8 +563,6 @@ final class PageExtensionEntry {
   String? get id => extension?.id;
 
   bool get editable => origin == PageExtensionOrigin.imported;
-
-  bool get switchable => origin == PageExtensionOrigin.builtin;
 }
 
 /// 一次加载的结果。坏文件只影响自己，不会让其它扩展或通用解析失效。
