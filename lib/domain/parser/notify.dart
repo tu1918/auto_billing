@@ -5,7 +5,7 @@ import 'alipay_balance_recharge.dart';
 import 'alipay_payment_method.dart';
 import 'csv_result.dart';
 
-const notifyParserVersion = 7;
+const notifyParserVersion = 8;
 
 /// 通知里的写法比账单随意：全角￥、人民币/RMB，以及「支出47.40元」这类
 /// 动词直接带金额。有货币标记时只认货币金额，没有时才退回裸数字。
@@ -70,6 +70,10 @@ const _inflowWords = [
 /// 「即将续费」「续费失败」不是流水。
 const _renewalDoneWords = ['已续费', '续费成功', '自动续费成功'];
 const _renewalReminderWords = ['即将续费', '待续费', '续费失败', '续费提醒'];
+
+/// 开通自动续费只是订阅关系成立，不是一次扣款；聊天卡片可能顺带写月费。
+/// 真机样本见 `docs/samples/wechat-renewal-notify.md`。
+const _renewalSignupWords = ['已开通一项自动续费', '开通自动续费服务', '开通了一项自动续费'];
 
 /// 不写裸「支付」：微信支付、支付宝的标题里一直有这两个字。
 const _outflowWords = [
@@ -191,6 +195,15 @@ CsvParseResult parseNotify(
         return CsvParseResult(
           issues: [
             ParseIssue(rowIndex: 0, field: '通知', message: '不是支付通知：出现「$word」'),
+          ],
+        );
+      }
+    }
+    for (final word in _renewalSignupWords) {
+      if (text.contains(word)) {
+        return const CsvParseResult(
+          issues: [
+            ParseIssue(rowIndex: 0, field: '通知', message: '不是扣款通知：开通自动续费'),
           ],
         );
       }

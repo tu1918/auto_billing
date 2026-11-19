@@ -283,4 +283,31 @@ void main() {
     expect(result.drafts.single.direction, Direction.outflow);
     expect(result.drafts.single.amountCents, 1500);
   });
+
+  test('N-22 真机聚合续费通知只记金额，不把通道名当对方', () {
+    final result = parseNotify(
+      CaptureKind.wechatNotify,
+      '微信支付\n[2条]微信支付: 已续费¥24.00',
+      recordedAt: recordedAt,
+    );
+
+    final draft = result.drafts.single;
+    expect(draft.amountCents, 2400);
+    expect(draft.direction, Direction.outflow);
+    // 系统通知里没有商家与服务名，聊天卡片里的「有趣科技」不能凭空补。
+    expect(draft.counterparty, '');
+    expect(draft.accountHint, '微信零钱');
+    expect(draft.accountInferred, isTrue);
+  });
+
+  test('N-23 开通自动续费不是扣款，带月费也不记账', () {
+    final result = parseNotify(
+      CaptureKind.wechatNotify,
+      '微信支付\n[1条]微信支付: 你已开通一项自动续费服务 服务名称 ToDesk专业版每月自动续费 ￥24.00/月',
+      recordedAt: recordedAt,
+    );
+
+    expect(result.drafts, isEmpty);
+    expect(result.issues.single.message, contains('开通自动续费'));
+  });
 }
