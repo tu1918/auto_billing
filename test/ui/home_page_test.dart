@@ -21,6 +21,7 @@ import 'package:flowledger/domain/model/fab_settings.dart';
 import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
+import 'package:flowledger/domain/model/page_shell.dart';
 import 'package:flowledger/domain/parser/csv_result.dart';
 import 'package:flowledger/domain/theme/theme_tokens.dart';
 import 'package:flowledger/infra/store/account_prefs_store.dart';
@@ -307,10 +308,8 @@ Future<void> pumpHome(
   LedgerReveal? reveal,
   ThemeData? theme,
   UiPrefsUseCase? uiPrefs,
-  void Function(ThemePageKind page, ThemeComponentKind? kind)?
-  onStartThemeEdit,
+  void Function(ThemePageKind page, ThemeComponentKind? kind)? onStartThemeEdit,
 }) async {
-
   // 默认的 800×600 太矮，手机上会看不到首页第一天的流水。
   usePhoneHeight(tester);
   await tester.pumpWidget(
@@ -381,23 +380,12 @@ void main() {
     expect(find.text('还没有流水'), findsOneWidget);
   });
 
-  testWidgets('compact shell 使用顶部页签与浮动记一笔', (tester) async {
-    const theme = '''
-{
-  "schema": 1,
-  "id": "compact-test",
-  "name": "紧凑",
-  "version": 1,
-  "light": {"seed": "#123E35"},
-  "components": {"shell": "compact"}
-}
-''';
+  testWidgets('顶部页签骨架使用顶部页签与浮动记一笔', (tester) async {
+    final store = MemoryUiPrefsStore()..pageShell = PageShell.topTabs;
+    final prefs = UiPrefsUseCase(store: store);
+    await prefs.load();
     final session = await sessionWith(sampleOps());
-    await pumpHome(
-      tester,
-      session,
-      theme: buildLedgerTheme(Brightness.light, parseThemeTokens(theme)),
-    );
+    await pumpHome(tester, session, uiPrefs: prefs);
 
     expect(find.byKey(const ValueKey('shell-top-tabs')), findsOneWidget);
     expect(find.byKey(const ValueKey('tray-tab-txns')), findsNothing);
@@ -413,28 +401,14 @@ void main() {
     expect(find.text('报表'), findsWidgets);
   });
 
-  testWidgets('隐藏浮动加号后紧凑骨架不再显示记一笔按钮', (tester) async {
-    const theme = '''
-{
-  "schema": 1,
-  "id": "compact-hidden-fab",
-  "name": "紧凑",
-  "version": 1,
-  "light": {"seed": "#123E35"},
-  "components": {"shell": "compact"}
-}
-''';
+  testWidgets('隐藏浮动加号后顶部页签骨架不再显示记一笔按钮', (tester) async {
     final store = MemoryUiPrefsStore()
+      ..pageShell = PageShell.topTabs
       ..fabSettings = const FabSettings(visibility: FabVisibility.hidden);
     final prefs = UiPrefsUseCase(store: store);
     await prefs.load();
     final session = await sessionWith(sampleOps());
-    await pumpHome(
-      tester,
-      session,
-      theme: buildLedgerTheme(Brightness.light, parseThemeTokens(theme)),
-      uiPrefs: prefs,
-    );
+    await pumpHome(tester, session, uiPrefs: prefs);
 
     expect(find.byKey(const ValueKey('shell-add')), findsNothing);
     expect(find.byTooltip('记一笔'), findsNothing);
@@ -461,23 +435,12 @@ void main() {
     expect(fab.dx, greaterThan(300));
   });
 
-  testWidgets('ios shell 使用底部 Cupertino 页签与 AppBar 记一笔', (tester) async {
-    const theme = '''
-{
-  "schema": 1,
-  "id": "ios-test",
-  "name": "iOS",
-  "version": 1,
-  "light": {"seed": "#007AFF"},
-  "components": {"shell": "ios"}
-}
-''';
+  testWidgets('iOS 骨架使用底部 Cupertino 页签与 AppBar 记一笔', (tester) async {
+    final store = MemoryUiPrefsStore()..pageShell = PageShell.ios;
+    final prefs = UiPrefsUseCase(store: store);
+    await prefs.load();
     final session = await sessionWith(sampleOps());
-    await pumpHome(
-      tester,
-      session,
-      theme: buildLedgerTheme(Brightness.light, parseThemeTokens(theme)),
-    );
+    await pumpHome(tester, session, uiPrefs: prefs);
 
     expect(find.byType(CupertinoTabBar), findsOneWidget);
     expect(find.byKey(const ValueKey('shell-ios-tabs')), findsOneWidget);
@@ -492,6 +455,28 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('账户'), findsWidgets);
+  });
+
+  testWidgets('主题包里的旧 shell 字段不再改变页面骨架', (tester) async {
+    const theme = '''
+{
+  "schema": 4,
+  "id": "legacy-shell",
+  "name": "旧骨架声明",
+  "version": 1,
+  "light": {"seed": "#007AFF"},
+  "components": {"shell": "ios"}
+}
+''';
+    final session = await sessionWith(sampleOps());
+    await pumpHome(
+      tester,
+      session,
+      theme: buildLedgerTheme(Brightness.light, parseThemeTokens(theme)),
+    );
+
+    expect(find.byKey(const ValueKey('tray-tab-txns')), findsOneWidget);
+    expect(find.byKey(const ValueKey('shell-ios-tabs')), findsNothing);
   });
 
   testWidgets('可以隐藏首页资产与本月收支', (tester) async {
@@ -1794,6 +1779,4 @@ List<Op> reconcileOps() {
       pendingRows: const [1],
     ),
   ];
-
-
 }

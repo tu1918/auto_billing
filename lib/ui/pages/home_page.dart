@@ -25,6 +25,7 @@ import '../../application/usecases/wechat_transfers.dart';
 import '../../core/money.dart';
 import '../../domain/model/fab_settings.dart';
 import '../../domain/model/ledger_view.dart';
+import '../../domain/model/page_shell.dart';
 import '../../domain/theme/theme_tokens.dart';
 import '../../domain/model/wechat_transfer.dart';
 import '../../ports/device_bridge.dart';
@@ -970,6 +971,9 @@ class _HomePageState extends State<HomePage>
     _ => '流水账本',
   };
 
+  /// 骨架来自界面偏好，不跟随主题包。
+  PageShell get _shell => widget.uiPrefs?.pageShell ?? PageShell.tray;
+
   @override
   Widget build(BuildContext context) {
     final view = widget.session.view;
@@ -997,8 +1001,7 @@ class _HomePageState extends State<HomePage>
     final showFab = switch (fab.visibility) {
       FabVisibility.always => true,
       FabVisibility.hidden => false,
-      FabVisibility.followShell =>
-        context.ledgerComponents.shell == ThemeShell.compact,
+      FabVisibility.followShell => _shell == PageShell.topTabs,
     };
     final tabPages = <Widget>[
                       TxnsView(
@@ -1244,9 +1247,9 @@ class _HomePageState extends State<HomePage>
     List<ReconciliationTodo> todos,
     int unreadTodos,
   ) {
-    final shell = context.ledgerComponents.shell;
+    final shell = _shell;
     final colors = Theme.of(context).colorScheme;
-    final ledger = shell == ThemeShell.ledger;
+    final ledger = shell == PageShell.tray;
     final appBarStyle = context.ledgerComponentStyle(ThemeComponentKind.appBar);
     return LedgerAppBar(
       toolbarHeight: appBarStyle?.height ?? (ledger ? 72 : 60),
@@ -1284,7 +1287,7 @@ class _HomePageState extends State<HomePage>
               child: const Icon(Icons.fact_check_outlined),
             ),
           ),
-        if (shell == ThemeShell.ios)
+        if (shell == PageShell.ios)
           IconButton(
             key: const ValueKey('shell-add'),
             tooltip: '记一笔',
@@ -1292,7 +1295,7 @@ class _HomePageState extends State<HomePage>
             icon: const Icon(Icons.add_rounded),
           ),
       ],
-      bottom: shell == ThemeShell.compact
+      bottom: shell == PageShell.topTabs
           ? TabBar(
               key: const ValueKey('shell-top-tabs'),
               controller: _tabs,
@@ -1308,10 +1311,10 @@ class _HomePageState extends State<HomePage>
   }
 
   Widget? _buildBottomBar(BuildContext context) {
-    return switch (context.ledgerComponents.shell) {
-      ThemeShell.ledger => _buildTray(context),
-      ThemeShell.ios => _buildIosTabs(context),
-      ThemeShell.compact => null,
+    return switch (_shell) {
+      PageShell.tray => _buildTray(context),
+      PageShell.ios => _buildIosTabs(context),
+      PageShell.topTabs => null,
     };
   }
 

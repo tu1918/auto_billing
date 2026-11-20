@@ -112,8 +112,7 @@
     "buttonPaddingX": 20,
     "buttonPaddingY": 14,
     "pageTransitions": "cupertino",
-    "controlStyle": "cupertino",
-    "shell": "ios"
+    "controlStyle": "cupertino"
   },
   "effects": {
     "navigationSurfaceOpacity": 0.94,

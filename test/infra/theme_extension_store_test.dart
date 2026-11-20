@@ -123,9 +123,8 @@ void main() {
     );
   });
 
-  test('内置主题资源都能通过校验，且使用三套不同骨架', () async {
+  test('内置主题资源都能通过校验，且使用不同间距', () async {
     TestWidgetsFlutterBinding.ensureInitialized();
-    final shells = <ThemeShell>{};
     final scales = <double>{};
     for (final asset in builtinThemeAssets) {
       final text = await rootBundle.loadString(asset);
@@ -135,10 +134,8 @@ void main() {
         returnsNormally,
         reason: asset,
       );
-      shells.add(tokens.components?.shell ?? ThemeShell.ledger);
       scales.add(tokens.spacing?.scale ?? 1);
     }
-    expect(shells, containsAll(ThemeShell.values));
     expect(scales.length, greaterThan(1));
   });
 
@@ -419,9 +416,7 @@ void main() {
 
     final undeclared = await store.importTheme(
       _pageText('pb1'),
-      pageBackgroundImages: {
-        ThemePageKind.transactions: pngHeader(),
-      },
+      pageBackgroundImages: {ThemePageKind.transactions: pngHeader()},
     );
     expect(undeclared.error, '主题没有声明页面背景图 transactions');
 
@@ -430,8 +425,9 @@ void main() {
       pageBackgroundImages: {ThemePageKind.reports: pngHeader()},
     );
     expect(wrongExt.error, isNull); // 声明 reports.png，PNG 字节扩展名一致
-    final entry = wrongExt.catalog.entries
-        .firstWhere((candidate) => candidate.id == 'pb1');
+    final entry = wrongExt.catalog.entries.firstWhere(
+      (candidate) => candidate.id == 'pb1',
+    );
     final pagePath = entry.pageBackgroundPaths[ThemePageKind.reports]!;
     expect(File(pagePath).existsSync(), isTrue);
 
@@ -449,15 +445,12 @@ void main() {
     );
     final archive = Archive()
       ..addFile(ArchiveFile.string('theme.json', _pageText('pbzip')))
-      ..addFile(
-        ArchiveFile('reports.png', solidRedPng.length, solidRedPng),
-      );
-    final result = await store.importPack(
-      ZipEncoder().encodeBytes(archive),
-    );
+      ..addFile(ArchiveFile('reports.png', solidRedPng.length, solidRedPng));
+    final result = await store.importPack(ZipEncoder().encodeBytes(archive));
     expect(result.error, isNull);
-    final entry = result.catalog.entries
-        .firstWhere((candidate) => candidate.id == 'pbzip');
+    final entry = result.catalog.entries.firstWhere(
+      (candidate) => candidate.id == 'pbzip',
+    );
     final pagePath = entry.pageBackgroundPaths[ThemePageKind.reports];
     expect(pagePath, isNotNull);
     expect(File(pagePath!).existsSync(), isTrue);

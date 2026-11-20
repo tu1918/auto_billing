@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/application/usecases/ui_prefs.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
+import 'package:flowledger/domain/model/page_shell.dart';
 import 'package:flowledger/domain/model/privacy.dart';
 import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 
@@ -20,6 +21,20 @@ void main() {
     await reopened.load();
     expect(reopened.autoRecognizePasswords, isFalse);
     expect(reopened.billArchiveRecoveryVersion, 1);
+  });
+
+  test('页面骨架默认底部托盘，切换后新实例读回', () async {
+    final store = MemoryUiPrefsStore();
+    final prefs = UiPrefsUseCase(store: store);
+    await prefs.load();
+    expect(prefs.pageShell, PageShell.tray);
+
+    await prefs.setPageShell(PageShell.ios);
+    expect(prefs.pageShell, PageShell.ios);
+
+    final reopened = UiPrefsUseCase(store: store);
+    await reopened.load();
+    expect(reopened.pageShell, PageShell.ios);
   });
 
   test('待办已读标记写入后新实例读回', () async {
@@ -124,9 +139,7 @@ void main() {
   });
 
   test('截图 OCR 依赖页面文字读取', () async {
-    final prefs = UiPrefsUseCase(
-      store: MemoryUiPrefsStore(consented: false),
-    );
+    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore(consented: false));
     await prefs.load();
     await prefs.acceptPrivacy();
 

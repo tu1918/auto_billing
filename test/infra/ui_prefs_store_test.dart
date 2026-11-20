@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/domain/model/fab_settings.dart';
+import 'package:flowledger/domain/model/page_shell.dart';
 import 'package:flowledger/domain/model/privacy.dart';
 import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 import 'package:flowledger/ports/ui_prefs.dart';
@@ -153,6 +154,26 @@ void main() {
     expect(loaded.shape, FabShape.rounded);
     expect(loaded.background, 0xFF112233);
     expect(loaded.foreground, 0xFFFFFFFF);
+  });
+
+  test('页面骨架默认底部托盘，切换后能被新实例读回', () async {
+    final directory = await Directory.systemTemp.createTemp('ui_prefs_shell');
+    addTearDown(() => directory.delete(recursive: true));
+
+    final store = FileUiPrefsStore(directory: directory);
+    expect(await store.loadPageShell(), PageShell.tray);
+
+    await store.savePageShell(PageShell.topTabs);
+    expect(
+      await FileUiPrefsStore(directory: directory).loadPageShell(),
+      PageShell.topTabs,
+    );
+
+    await store.savePageShell(PageShell.ios);
+    expect(
+      await FileUiPrefsStore(directory: directory).loadPageShell(),
+      PageShell.ios,
+    );
   });
 
   test('主题 id 落盘、清空后回到默认', () async {

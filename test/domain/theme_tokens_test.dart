@@ -335,7 +335,7 @@ void main() {
     );
   });
 
-  test('shell 与间距 token 可以解析并往返', () {
+  test('旧包 shell 字段解析后丢弃，间距 token 照常往返', () {
     const shellTheme = '''
 {
   "schema": 1,
@@ -348,11 +348,12 @@ void main() {
 }
 ''';
     final tokens = parseThemeTokens(shellTheme);
-    expect(tokens.components!.shell, ThemeShell.compact);
+    expect(tokens.components!.controlStyle, ThemeControlStyle.cupertino);
     expect(tokens.spacing!.pagePadding, 18);
     expect(tokens.spacing!.scale, 1.1);
-    final again = parseThemeTokens(jsonEncode(themeTokensToJson(tokens)));
-    expect(again.components!.shell, ThemeShell.compact);
+    final encoded = jsonEncode(themeTokensToJson(tokens));
+    expect(encoded, isNot(contains('"shell"')));
+    final again = parseThemeTokens(encoded);
     expect(again.spacing!.sectionGap, 22);
     expect(again.spacing!.scale, 1.1);
   });
@@ -675,7 +676,7 @@ void main() {
     );
     expect(
       () => parseThemeTokens('''{
-        "schema": 5, "id": "future", "name": "未来", "version": 1,
+        "schema": 6, "id": "future", "name": "未来", "version": 1,
         "light": {"seed": "#123E35"}
       }'''),
       throwsA(isA<ThemeTokensError>()),
@@ -699,22 +700,13 @@ void main() {
         "txnRow": "txnRow.jpg"
       }
     }''');
-    expect(
-      v3.lightComponentStyles[ThemeComponentKind.assetsCard]?.blur,
-      6,
-    );
-    expect(
-      v3.lightComponentStyles[ThemeComponentKind.reportCard]?.radius,
-      18,
-    );
+    expect(v3.lightComponentStyles[ThemeComponentKind.assetsCard]?.blur, 6);
+    expect(v3.lightComponentStyles[ThemeComponentKind.reportCard]?.radius, 18);
     expect(
       v3.lightComponentStyles[ThemeComponentKind.accountRow]?.foreground,
       0xFFEEEEEE,
     );
-    expect(
-      v3.componentImages[ThemeComponentKind.txnRow],
-      'txnRow.jpg',
-    );
+    expect(v3.componentImages[ThemeComponentKind.txnRow], 'txnRow.jpg');
     expect(themeTokensToJson(v3)['schema'], ThemeTokens.schema);
 
     final v2 = parseThemeTokens('''{
@@ -727,18 +719,9 @@ void main() {
         }
       }
     }''');
-    expect(
-      v2.lightComponentStyles[ThemeComponentKind.reportCard]?.radius,
-      30,
-    );
-    expect(
-      v2.lightComponentStyles[ThemeComponentKind.accountRow]?.radius,
-      30,
-    );
-    expect(
-      v2.lightComponentStyles[ThemeComponentKind.txnRow]?.radius,
-      14,
-    );
+    expect(v2.lightComponentStyles[ThemeComponentKind.reportCard]?.radius, 30);
+    expect(v2.lightComponentStyles[ThemeComponentKind.accountRow]?.radius, 30);
+    expect(v2.lightComponentStyles[ThemeComponentKind.txnRow]?.radius, 14);
   });
 
   group('pages 页面覆盖段', () {
@@ -758,16 +741,13 @@ void main() {
 ''';
     test('schema 4 解析 pages 并合并覆盖', () {
       final tokens = parseThemeTokens(base);
-      expect(ThemeTokens.schema, 4);
+      expect(ThemeTokens.schema, 5);
       expect(tokens.hasPageOverrides(ThemePageKind.reports), isTrue);
       expect(tokens.hasPageOverrides(ThemePageKind.transactions), isFalse);
       final merged = tokens.resolveForPage(ThemePageKind.reports);
       expect(merged.light!.seed, 0xFF3557A8);
       expect(merged.background?.image, 'reports.png'); // 整段替换
-      expect(
-        merged.lightComponentStyles[ThemeComponentKind.card]!.radius,
-        12,
-      );
+      expect(merged.lightComponentStyles[ThemeComponentKind.card]!.radius, 12);
       expect(
         merged.lightComponentStyles[ThemeComponentKind.reportCard]!.background,
         0xFFFF0000,
@@ -783,11 +763,13 @@ void main() {
     });
 
     test('页面段声明 background 时整段替换全局，未声明沿用全局', () {
-      final withGlobal = parseThemeTokens(base.replaceFirst(
-        '"light": {"seed": "#123E35"}, "dark": {"seed": "#9BD4BD"},',
-        '"light": {"seed": "#123E35"}, "dark": {"seed": "#9BD4BD"},'
-            ' "background": {"color": "#101418"},',
-      ));
+      final withGlobal = parseThemeTokens(
+        base.replaceFirst(
+          '"light": {"seed": "#123E35"}, "dark": {"seed": "#9BD4BD"},',
+          '"light": {"seed": "#123E35"}, "dark": {"seed": "#9BD4BD"},'
+              ' "background": {"color": "#101418"},',
+        ),
+      );
       expect(
         withGlobal.resolveForPage(ThemePageKind.reports).background?.image,
         'reports.png',
@@ -817,8 +799,10 @@ void main() {
         dark: false,
       );
       expect(
-        styled.resolveForPage(ThemePageKind.transactions)
-            .lightComponentStyles[ThemeComponentKind.txnRow]!.radius,
+        styled
+            .resolveForPage(ThemePageKind.transactions)
+            .lightComponentStyles[ThemeComponentKind.txnRow]!
+            .radius,
         8,
       );
       final cleared = styled.replacePageComponentStyle(
@@ -828,14 +812,17 @@ void main() {
         dark: false,
       );
       expect(
-        cleared.resolveForPage(ThemePageKind.transactions)
+        cleared
+            .resolveForPage(ThemePageKind.transactions)
             .lightComponentStyles[ThemeComponentKind.txnRow],
         isNull,
       );
       final wiped = styled.withoutPage(ThemePageKind.transactions);
       expect(wiped.hasPageOverrides(ThemePageKind.transactions), isFalse);
       expect(
-        tokens.withoutPage(ThemePageKind.settings).pages
+        tokens
+            .withoutPage(ThemePageKind.settings)
+            .pages
             .containsKey(ThemePageKind.settings),
         isFalse,
       );
@@ -846,11 +833,16 @@ void main() {
       final json = themeTokensToJson(tokens);
       final again = parseThemeTokens(jsonEncode(json));
       expect(
-        again.resolveForPage(ThemePageKind.reports)
-            .lightComponentStyles[ThemeComponentKind.reportCard]!.background,
+        again
+            .resolveForPage(ThemePageKind.reports)
+            .lightComponentStyles[ThemeComponentKind.reportCard]!
+            .background,
         0xFFFF0000,
       );
-      expect(again.resolveForPage(ThemePageKind.reports).light!.seed, 0xFF3557A8);
+      expect(
+        again.resolveForPage(ThemePageKind.reports).light!.seed,
+        0xFF3557A8,
+      );
       expect(
         again.resolveForPage(ThemePageKind.reports).background?.image,
         'reports.png',

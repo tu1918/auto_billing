@@ -28,7 +28,6 @@ void main() {
       expect(effects.navigationSurfaceOpacity, lessThan(1));
       expect(effects.navigationBlurSigma, greaterThan(0));
       expect(theme.extension<LedgerMotif>()!.isDeepWhale, isTrue);
-      expect(theme.extension<LedgerComponents>()!.usesBottomTray, isTrue);
     }
   });
 

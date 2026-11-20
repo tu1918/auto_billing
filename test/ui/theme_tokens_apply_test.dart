@@ -265,7 +265,7 @@ void main() {
     );
   });
 
-  test('shell 与间距 token 影响骨架、密度与页面间距', () {
+  test('间距 token 影响密度与页面间距', () {
     const shellTheme = '''
 {
   "schema": 1,
@@ -273,17 +273,13 @@ void main() {
   "name": "骨架",
   "version": 1,
   "light": {"seed": "#123E35"},
-  "spacing": {"pagePadding": 18, "sectionGap": 22, "cardPadding": 14, "itemGap": 10, "scale": 1.1},
-  "components": {"shell": "compact"}
+  "spacing": {"pagePadding": 18, "sectionGap": 22, "cardPadding": 14, "itemGap": 10, "scale": 1.1}
 }
 ''';
     final theme = buildLedgerTheme(
       Brightness.light,
       parseThemeTokens(shellTheme),
     );
-    final components = theme.extension<LedgerComponents>()!;
-    expect(components.shell, ThemeShell.compact);
-    expect(components.usesTopTabs, isTrue);
 
     final spacing = theme.extension<LedgerSpacing>()!;
     expect(spacing.pagePadding, closeTo(19.8, 0.001));

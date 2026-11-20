@@ -1,5 +1,6 @@
 import '../domain/model/fab_settings.dart';
 import '../domain/model/ledger_view.dart';
+import '../domain/model/page_shell.dart';
 import '../domain/model/privacy.dart';
 
 /// 界面主题：跟随系统、白昼或暗夜。
@@ -33,6 +34,11 @@ abstract interface class UiPrefsStore {
   Future<String?> loadThemeId();
 
   Future<void> saveThemeId(String? id);
+
+  /// 首页骨架；未配置过时为底部托盘。与外观主题分开保存。
+  Future<PageShell> loadPageShell();
+
+  Future<void> savePageShell(PageShell shell);
 
   /// 账本合计口径；未配置过时为经济实质。
   Future<StatsBasis> loadStatsBasis();

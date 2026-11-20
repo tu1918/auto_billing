@@ -127,7 +127,7 @@
 | `components.buttonPaddingX` / `buttonPaddingY` | 8~40 / 6~28 |
 | `components.pageTransitions` | `material` 或 `cupertino` |
 | `components.controlStyle` | `material` 或 `cupertino` |
-| `components.shell` | `ledger`（底部托盘）、`compact`（顶部页签）、`ios`（Cupertino 底栏）；shell 必须编译进应用 |
+| `components.shell` | 旧字段：仍接受 `ledger` / `compact` / `ios` 以兼容旧包，但解析后忽略；骨架改由设置里的「页面骨架」单独选择 |
 | `effects.surfaceOpacity` | 0.2~1.0 |
 | `effects.blurSigma` / `shadowBlur` | 0~40 |
 | `effects.shadowOpacity` | 0~1 |
@@ -147,21 +147,21 @@
 - `blurSigma > 0` 时，首页资产卡和底栏托盘使用 `BackdropFilter` 做毛玻璃；普通 `Card` 不强制加模糊，避免一次性替换所有卡片。
 - `navigationSurfaceOpacity` / `navigationBlurSigma` 只作用于底部导航栏，用来做“导航栏半透明、内容区不透明”，省略时继承全局效果。
 - `shadowOpacity` / `shadowBlur` / `shadowOffsetY` 作用于毛玻璃表面；卡片同时使用 Material elevation 近似阴影。
-- `background.motif` 在内容区铺一层编译进应用的装饰（目前是 `deep-whale`：深海渐变、蕾丝花边、鲸鱼娘剪影）；`ledger` 骨架下底部托盘同时出现蕾丝滚边。装饰只读取当前调色板，不加载外部图片。
+- `background.motif` 在内容区铺一层编译进应用的装饰（目前是 `deep-whale`：深海渐变、蕾丝花边、鲸鱼娘剪影）；选择底部托盘骨架时，托盘同时出现蕾丝滚边。装饰只读取当前调色板，不加载外部图片。
 - 默认值都是“关闭”，因此不传 token 时外观与当前像素一致。
 
 默认外观（不选任何主题包）继续由 `buildLedgerTheme()` 的代码配色提供，保证与当前像素一致。主题包只做覆盖：以 `seed` 生成完整 `ColorScheme`，再用 `surface` / `onSurface` / `tertiary` / `error` 覆盖。
 
-页面骨架（shell）由应用内置，主题只能选择，不能新增。`ledger` 是当前的底部托盘加中间记一笔；`compact` 把四个页签移到 AppBar 下方并改用浮动记一笔；`ios` 使用 Cupertino 底栏，记一笔收进 AppBar。
+页面骨架由应用内置，并作为独立的界面偏好保存在本地，与主题包无关：切换主题包不会改变骨架，设置里切换骨架也不会改变配色、字体或组件样式。三套骨架分别是底部托盘（中间记一笔）、顶部页签（AppBar 下方四页签加浮动记一笔）与 iOS 底栏（Cupertino 底栏，记一笔收进 AppBar）。
 
-内置主题各对应一个 shell，并且都提供明暗两套调色板：
+内置主题只决定外观，不绑定骨架，并且都提供明暗两套调色板：
 
-| shell | 内置主题 | 风格 |
-|---|---|---|
-| `ledger` | 纸白 · 托盘 | 暖纸色、大圆角、宽松间距、22 号标题 |
-| `ledger` | DeepSeek 鲸鱼娘 · 深海女仆 | 深海蓝、半透明毛玻璃、蕾丝托盘、鲸鱼娘背景 |
-| `compact` | 夜墨 · 顶栏 | 锐利圆角、紧凑间距、38 号金额、顶部页签 |
-| `ios` | iOS 原生 · 底栏 | 系统蓝、17 号正文、Cupertino 控件与底栏 |
+| 内置主题 | 风格 |
+|---|---|
+| 纸白 · 托盘 | 暖纸色、大圆角、宽松间距、22 号标题 |
+| DeepSeek 鲸鱼娘 · 深海女仆 | 深海蓝、半透明毛玻璃、蕾丝托盘、鲸鱼娘背景 |
+| 夜墨 · 顶栏 | 锐利圆角、紧凑间距、38 号金额、顶部页签 |
+| iOS 原生 · 底栏 | 系统蓝、17 号正文、Cupertino 控件与底栏 |
 
 主题包可以携带字体文件，但只支持随包导入的 `.ttf` / `.otf`；不做网络字体、系统字体替换或按控件单独指定字体。字体注册使用主题 id 命名空间，避免不同主题互相覆盖；字体版权由主题作者与使用者负责，应用不内置或分发第三方字体。运行时字体不会卸载，同一主题 id 替换字体后需重启应用生效。
 

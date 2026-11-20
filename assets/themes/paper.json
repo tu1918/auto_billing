@@ -113,7 +113,6 @@
     "labelSize": 14
   },
   "components": {
-    "shell": "ledger",
     "controlStyle": "material",
     "pageTransitions": "material",
     "appBarCenterTitle": false

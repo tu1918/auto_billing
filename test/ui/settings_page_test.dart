@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/application/usecases/theme_extensions.dart';
 import 'package:flowledger/application/usecases/ui_prefs.dart';
+import 'package:flowledger/domain/model/page_shell.dart';
 import 'package:flowledger/domain/model/privacy.dart';
 import 'package:flowledger/domain/theme/theme_tokens.dart';
 import 'package:flowledger/ports/theme_extensions.dart';
@@ -89,10 +90,7 @@ void main() {
   testWidgets('应用背景有独立入口，不依赖空白处长按', (tester) async {
     var opened = 0;
     await tester.pumpWidget(
-      settings(
-        showMaintenance: false,
-        onStartThemeEdit: () => opened++,
-      ),
+      settings(showMaintenance: false, onStartThemeEdit: () => opened++),
     );
     await tester.pumpAndSettle();
 
@@ -275,6 +273,48 @@ void main() {
     expect(find.text('管理'), findsOneWidget);
   });
 
+  testWidgets('页面骨架可在外观分组单独选择，立即保存', (tester) async {
+    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
+    await prefs.load();
+    await tester.pumpWidget(settings(showMaintenance: false, prefs: prefs));
+    await tester.pumpAndSettle();
+
+    expect(find.text('页面骨架'), findsOneWidget);
+    expect(
+      tester
+          .widget<SegmentedButton<PageShell>>(
+            find.byType(SegmentedButton<PageShell>),
+          )
+          .selected,
+      {PageShell.tray},
+    );
+
+    await tester.tap(find.text('顶部页签'));
+    await tester.pumpAndSettle();
+    expect(prefs.pageShell, PageShell.topTabs);
+
+    await tester.tap(find.text('iOS'));
+    await tester.pumpAndSettle();
+    expect(prefs.pageShell, PageShell.ios);
+  });
+
+  testWidgets('窄屏下页面骨架选项不溢出', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
+    await prefs.load();
+    await tester.pumpWidget(settings(showMaintenance: false, prefs: prefs));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('底部托盘'), findsOneWidget);
+    expect(find.text('顶部页签'), findsOneWidget);
+    expect(find.text('iOS'), findsOneWidget);
+  });
+
   testWidgets('外观分组提供长按编辑开关，默认开启', (tester) async {
     final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
     await prefs.load();
@@ -285,9 +325,7 @@ void main() {
       find.descendant(of: tile, matching: find.byType(Switch)),
     );
     expect(toggle.value, isTrue);
-    await tester.tap(
-      find.descendant(of: tile, matching: find.byType(Switch)),
-    );
+    await tester.tap(find.descendant(of: tile, matching: find.byType(Switch)));
     await tester.pump();
     expect(prefs.longPressToEditEnabled, isFalse);
   });

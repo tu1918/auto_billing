@@ -113,7 +113,6 @@
     "labelSize": 13
   },
   "components": {
-    "shell": "compact",
     "controlStyle": "material",
     "pageTransitions": "material",
     "appBarCenterTitle": true

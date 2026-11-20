@@ -1124,35 +1124,20 @@ final class LedgerSpacing extends ThemeExtension<LedgerSpacing> {
 /// 组件形态 token 的运行时视图：控件风格决定开关与分段控件用哪套原生实现。
 @immutable
 final class LedgerComponents extends ThemeExtension<LedgerComponents> {
-  const LedgerComponents({
-    this.controlStyle = ThemeControlStyle.material,
-    this.shell = ThemeShell.ledger,
-  });
+  const LedgerComponents({this.controlStyle = ThemeControlStyle.material});
 
   const LedgerComponents.fallback() : this();
 
-  factory LedgerComponents.from(ThemeComponents components) => LedgerComponents(
-    controlStyle: components.controlStyle,
-    shell: components.shell,
-  );
+  factory LedgerComponents.from(ThemeComponents components) =>
+      LedgerComponents(controlStyle: components.controlStyle);
 
   final ThemeControlStyle controlStyle;
-  final ThemeShell shell;
 
   bool get usesCupertinoControls => controlStyle == ThemeControlStyle.cupertino;
 
-  bool get usesBottomTray => shell == ThemeShell.ledger;
-
-  bool get usesTopTabs => shell == ThemeShell.compact;
-
   @override
-  LedgerComponents copyWith({
-    ThemeControlStyle? controlStyle,
-    ThemeShell? shell,
-  }) => LedgerComponents(
-    controlStyle: controlStyle ?? this.controlStyle,
-    shell: shell ?? this.shell,
-  );
+  LedgerComponents copyWith({ThemeControlStyle? controlStyle}) =>
+      LedgerComponents(controlStyle: controlStyle ?? this.controlStyle);
 
   @override
   LedgerComponents lerp(covariant LedgerComponents? other, double t) =>

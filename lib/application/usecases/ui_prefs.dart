@@ -1,5 +1,6 @@
 import '../../domain/model/fab_settings.dart';
 import '../../domain/model/ledger_view.dart';
+import '../../domain/model/page_shell.dart';
 import '../../domain/model/privacy.dart';
 import '../../ports/privacy_marker.dart';
 import '../../ports/ui_prefs.dart';
@@ -26,6 +27,7 @@ final class UiPrefsUseCase {
   Set<TxnNotifyType> _notifications;
   ThemePreference _theme;
   String? _themeId;
+  PageShell _pageShell = PageShell.tray;
   StatsBasis _statsBasis = StatsBasis.economic;
   DateTime? _iosOnboardingCompletedAt;
   DateTime? _androidPermissionSetupCompletedAt;
@@ -45,6 +47,9 @@ final class UiPrefsUseCase {
 
   /// 当前主题包 id；null 表示默认外观。
   String? get themeId => _themeId;
+
+  /// 首页骨架；与外观主题无关。
+  PageShell get pageShell => _pageShell;
 
   StatsBasis get statsBasis => _statsBasis;
 
@@ -87,6 +92,7 @@ final class UiPrefsUseCase {
     _notifications = {...await store.loadNotificationTypes()};
     _theme = await store.loadTheme();
     _themeId = await store.loadThemeId();
+    _pageShell = await store.loadPageShell();
     _statsBasis = await store.loadStatsBasis();
     _iosOnboardingCompletedAt = await store.loadIosOnboardingCompletedAt();
     _androidPermissionSetupCompletedAt = await store
@@ -123,6 +129,11 @@ final class UiPrefsUseCase {
   Future<void> setThemeId(String? id) async {
     await store.saveThemeId(id);
     _themeId = id;
+  }
+
+  Future<void> setPageShell(PageShell shell) async {
+    await store.savePageShell(shell);
+    _pageShell = shell;
   }
 
   Future<void> setStatsBasis(StatsBasis basis) async {

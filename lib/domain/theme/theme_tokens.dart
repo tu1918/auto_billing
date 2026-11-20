@@ -29,12 +29,7 @@ enum ThemeComponentKind {
 }
 
 /// 页面覆盖段的键；与底部四个主页签一一对应。
-enum ThemePageKind {
-  transactions,
-  accounts,
-  reports,
-  settings,
-}
+enum ThemePageKind { transactions, accounts, reports, settings }
 
 /// 单个主页签的覆盖段：种子色、组件样式与背景层。
 /// `appBar` / `navigation` 挂在 Scaffold 层横跨四页，不参与页面覆盖。
@@ -195,7 +190,7 @@ final class ThemeTokens {
     this.pages = const {},
   });
 
-  static const schema = 4;
+  static const schema = 5;
   static const minSchema = 1;
   static const maxBytes = 32 * 1024;
   static const maxVersion = 100000;
@@ -809,7 +804,6 @@ final class ThemeComponents {
     this.buttonPaddingY = 13,
     this.pageTransitions = ThemePageTransitions.material,
     this.controlStyle = ThemeControlStyle.material,
-    this.shell = ThemeShell.ledger,
   });
 
   final bool appBarCenterTitle;
@@ -821,9 +815,6 @@ final class ThemeComponents {
   /// 开关与分段控件使用 Material 还是 Cupertino 外观。
   final ThemeControlStyle controlStyle;
 
-  /// 编译进应用的页面骨架。主题只能选择，不能新增。
-  final ThemeShell shell;
-
   ThemeComponents copyWith({
     bool? appBarCenterTitle,
     double? buttonMinHeight,
@@ -831,7 +822,6 @@ final class ThemeComponents {
     double? buttonPaddingY,
     ThemePageTransitions? pageTransitions,
     ThemeControlStyle? controlStyle,
-    ThemeShell? shell,
   }) => ThemeComponents(
     appBarCenterTitle: appBarCenterTitle ?? this.appBarCenterTitle,
     buttonMinHeight: buttonMinHeight ?? this.buttonMinHeight,
@@ -839,15 +829,12 @@ final class ThemeComponents {
     buttonPaddingY: buttonPaddingY ?? this.buttonPaddingY,
     pageTransitions: pageTransitions ?? this.pageTransitions,
     controlStyle: controlStyle ?? this.controlStyle,
-    shell: shell ?? this.shell,
   );
 }
 
 enum ThemePageTransitions { material, cupertino }
 
 enum ThemeControlStyle { material, cupertino }
-
-enum ThemeShell { ledger, compact, ios }
 
 /// 平台品牌色覆盖；缺省时使用内置识别色。
 final class ThemeBrandColors {
@@ -1398,24 +1385,30 @@ Map<String, Object?> themeTokensToJson(ThemeTokens tokens) => {
 Map<String, Object?> _pageTokensToJson(ThemePageTokens page) => {
   if (page.lightSeed != null) 'light': {'seed': _colorToJson(page.lightSeed!)},
   if (page.darkSeed != null) 'dark': {'seed': _colorToJson(page.darkSeed!)},
-  if (page.lightComponentStyles.isNotEmpty || page.darkComponentStyles.isNotEmpty)
+  if (page.lightComponentStyles.isNotEmpty ||
+      page.darkComponentStyles.isNotEmpty)
     'componentStyles': {
       if (page.lightComponentStyles.isNotEmpty)
         'light': {
           for (final entry in page.lightComponentStyles.entries)
             _componentKindNames.entries
                 .firstWhere((item) => item.value == entry.key)
-                .key: _componentStyleToJson(entry.value),
+                .key: _componentStyleToJson(
+              entry.value,
+            ),
         },
       if (page.darkComponentStyles.isNotEmpty)
         'dark': {
           for (final entry in page.darkComponentStyles.entries)
             _componentKindNames.entries
                 .firstWhere((item) => item.value == entry.key)
-                .key: _componentStyleToJson(entry.value),
+                .key: _componentStyleToJson(
+              entry.value,
+            ),
         },
     },
-  if (page.background != null) 'background': _backgroundToJson(page.background!),
+  if (page.background != null)
+    'background': _backgroundToJson(page.background!),
 };
 
 Map<String, Object?> _componentStylesToJson(ThemeTokens tokens) => {
@@ -1482,7 +1475,6 @@ Map<String, Object?> _componentsToJson(ThemeComponents components) => {
   'buttonPaddingY': components.buttonPaddingY,
   'pageTransitions': components.pageTransitions.name,
   'controlStyle': components.controlStyle.name,
-  'shell': components.shell.name,
 };
 
 Map<String, Object?> _effectsToJson(ThemeEffects effects) => {
@@ -1616,11 +1608,12 @@ Map<ThemePageKind, ThemePageTokens> _parsePages(Object? value) {
       throw ThemeTokensError('pages 含未知页面 ${entry.key}');
     }
     final pageMap = _expectMap(entry.value, 'pages.${entry.key}');
-    _rejectUnknown(
-      pageMap,
-      const {'light', 'dark', 'componentStyles', 'background'},
-      'pages.${entry.key}',
-    );
+    _rejectUnknown(pageMap, const {
+      'light',
+      'dark',
+      'componentStyles',
+      'background',
+    }, 'pages.${entry.key}');
     final lightSeed = _pageSeed(pageMap['light'], 'pages.${entry.key}.light');
     final darkSeed = _pageSeed(pageMap['dark'], 'pages.${entry.key}.dark');
     final styles = pageMap['componentStyles'];
@@ -1631,11 +1624,10 @@ Map<ThemePageKind, ThemePageTokens> _parsePages(Object? value) {
         styles,
         'pages.${entry.key}.componentStyles',
       );
-      _rejectUnknown(
-        stylesMap,
-        const {'light', 'dark'},
-        'pages.${entry.key}.componentStyles',
-      );
+      _rejectUnknown(stylesMap, const {
+        'light',
+        'dark',
+      }, 'pages.${entry.key}.componentStyles');
       lightStyles = _pageStyleMap(
         stylesMap['light'],
         'pages.${entry.key}.componentStyles.light',
@@ -2029,15 +2021,14 @@ ThemeComponents? _parseComponents(Object? value) {
       ? ThemeControlStyle.material
       : controlStyles[controlValue as String]!;
 
+  // 旧主题包的 `components.shell` 已移出外观主题，骨架改由界面偏好单独
+  // 选择；这里只保留取值校验，解析后丢弃，导入旧包不会报错。
   final shellValue = map['shell'];
-  final shells = ThemeShell.values.asNameMap();
+  const legacyShells = {'ledger', 'compact', 'ios'};
   if (shellValue != null &&
-      (shellValue is! String || shells[shellValue] == null)) {
+      (shellValue is! String || !legacyShells.contains(shellValue))) {
     throw const ThemeTokensError('components.shell 只能是 ledger、compact 或 ios');
   }
-  final shell = shellValue == null
-      ? ThemeShell.ledger
-      : shells[shellValue as String]!;
 
   return ThemeComponents(
     appBarCenterTitle: center as bool? ?? false,
@@ -2046,7 +2037,6 @@ ThemeComponents? _parseComponents(Object? value) {
     buttonPaddingY: number('buttonPaddingY', 13, 6, 28),
     pageTransitions: pageTransitions,
     controlStyle: controlStyle,
-    shell: shell,
   );
 }
 

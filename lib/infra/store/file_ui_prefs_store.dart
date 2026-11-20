@@ -3,6 +3,7 @@ import 'dart:io';
 
 import '../../domain/model/fab_settings.dart';
 import '../../domain/model/ledger_view.dart';
+import '../../domain/model/page_shell.dart';
 import '../../domain/model/privacy.dart';
 import '../../ports/ui_prefs.dart';
 
@@ -69,6 +70,21 @@ final class FileUiPrefsStore implements UiPrefsStore {
     } else {
       raw['themeId'] = trimmed;
     }
+    await _write(raw);
+  }
+
+  @override
+  Future<PageShell> loadPageShell() async {
+    final raw = await _read();
+    final name = raw['pageShell'];
+    if (name is! String) return PageShell.tray;
+    return PageShell.values.asNameMap()[name] ?? PageShell.tray;
+  }
+
+  @override
+  Future<void> savePageShell(PageShell shell) async {
+    final raw = await _read();
+    raw['pageShell'] = shell.name;
     await _write(raw);
   }
 
@@ -348,6 +364,7 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
   Set<TxnNotifyType> _enabled;
   ThemePreference _theme;
   String? _themeId;
+  PageShell pageShell = PageShell.tray;
   DateTime? _iosOnboardingCompletedAt;
   PrivacyConsent? _privacyConsent;
   String? _privacyDeclinedVersion;
@@ -381,6 +398,12 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
     final trimmed = id?.trim() ?? '';
     _themeId = trimmed.isEmpty ? null : trimmed;
   }
+
+  @override
+  Future<PageShell> loadPageShell() async => pageShell;
+
+  @override
+  Future<void> savePageShell(PageShell shell) async => pageShell = shell;
 
   StatsBasis statsBasis = StatsBasis.economic;
 

@@ -9,6 +9,7 @@ import '../../application/usecases/replay_wechat_transfers.dart';
 import '../../application/usecases/theme_extensions.dart';
 import '../../application/usecases/ui_prefs.dart';
 import '../../domain/model/ledger_view.dart';
+import '../../domain/model/page_shell.dart';
 import '../../ports/device_bridge.dart';
 import '../../ports/local_data.dart';
 import '../../ports/theme_extensions.dart';
@@ -112,6 +113,20 @@ final class SettingsPage extends StatelessWidget {
     }
   }
 
+  Future<bool> _changePageShell(BuildContext context, PageShell shell) async {
+    try {
+      await uiPrefs?.setPageShell(shell);
+      onChanged?.call();
+      return true;
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('保存页面骨架失败：$error')));
+      }
+      return false;
+    }
+  }
+
   Future<bool> _changeStatsBasis(BuildContext context, StatsBasis basis) async {
     final previous = statsBasis;
     onStatsBasisChanged?.call(basis);
@@ -156,6 +171,13 @@ final class SettingsPage extends StatelessWidget {
             value: themePreference,
             onChanged: (value) => _changeTheme(context, value),
           ),
+          if (uiPrefs != null) ...[
+            const SizedBox(height: 12),
+            _PageShellCard(
+              value: uiPrefs!.pageShell,
+              onChanged: (value) => _changePageShell(context, value),
+            ),
+          ],
           if (onStartThemeEdit != null) ...[
             const SizedBox(height: 12),
             LedgerGlassCard(
@@ -467,6 +489,73 @@ class _ThemeCardState extends State<_ThemeCard> {
                   label: Text('白昼模式'),
                 ),
                 ButtonSegment(value: ThemePreference.dark, label: Text('暗夜模式')),
+              ],
+              selected: {_value},
+              onSelectionChanged: (selection) => _select(selection.first),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PageShellCard extends StatefulWidget {
+  const _PageShellCard({required this.value, required this.onChanged});
+
+  final PageShell value;
+  final Future<bool> Function(PageShell) onChanged;
+
+  @override
+  State<_PageShellCard> createState() => _PageShellCardState();
+}
+
+class _PageShellCardState extends State<_PageShellCard> {
+  late PageShell _value = widget.value;
+  bool _saving = false;
+
+  @override
+  void didUpdateWidget(covariant _PageShellCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_saving && widget.value != oldWidget.value) _value = widget.value;
+  }
+
+  Future<void> _select(PageShell shell) async {
+    if (_saving || shell == _value) return;
+    final previous = _value;
+    setState(() {
+      _saving = true;
+      _value = shell;
+    });
+    final saved = await widget.onChanged(shell);
+    if (!mounted) return;
+    setState(() {
+      _saving = false;
+      if (!saved) _value = previous;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return LedgerGlassCard(
+      key: const ValueKey('settings-page-shell'),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('页面骨架', style: theme.settingsCardTitle),
+            const SizedBox(height: 6),
+            Text('只改变四个页签和记一笔的位置，与配色、字体和主题包无关。', style: theme.settingsCaption),
+            const SizedBox(height: 12),
+            LedgerSegmentedButton<PageShell>(
+              controlKey: const ValueKey('settings-page-shell-segmented'),
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: PageShell.tray, label: Text('底部托盘')),
+                ButtonSegment(value: PageShell.topTabs, label: Text('顶部页签')),
+                ButtonSegment(value: PageShell.ios, label: Text('iOS')),
               ],
               selected: {_value},
               onSelectionChanged: (selection) => _select(selection.first),
