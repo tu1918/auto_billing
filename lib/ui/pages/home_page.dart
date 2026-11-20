@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/cupertino.dart' show CupertinoTabBar, CupertinoTheme;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show HapticFeedback;
+import 'package:flutter/services.dart' show HapticFeedback, SystemNavigator;
 
 import '../../application/capture/capture_runner.dart';
 import '../../application/session/ledger_session.dart';
@@ -174,6 +174,7 @@ class _HomePageState extends State<HomePage>
   String? _reconcileId;
   double _trayFraction = 0.42;
   BuildContext? _pendingEditAnchor;
+  DateTime? _lastBackAt;
 
   AdvanceUseCase get _advances => AdvanceUseCase(session: widget.session);
 
@@ -963,6 +964,34 @@ class _HomePageState extends State<HomePage>
         .showSnackBar(SnackBar(content: Text(message)));
   }
 
+  /// 系统返回：先结束编辑、回到流水页签，停在首页时连按两次才退出应用。
+  void _handleBack() {
+    if (context.getInheritedWidgetOfExactType<ThemeEditScope>() != null) {
+      widget.onCancelThemeEdit?.call();
+      return;
+    }
+    if (_tabs.index != 0) {
+      _tabs.animateTo(0);
+      return;
+    }
+    final now = DateTime.now();
+    final last = _lastBackAt;
+    if (last != null && now.difference(last) < const Duration(seconds: 2)) {
+      _lastBackAt = null;
+      SystemNavigator.pop();
+      return;
+    }
+    _lastBackAt = now;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('再按一次返回键退出应用'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+  }
+
   /// 调试包专用：按当前规则重新 fold + derive 全部历史流水。
   Future<void> _reload() async {
     setState(() => _reloading = true);
@@ -1229,7 +1258,13 @@ class _HomePageState extends State<HomePage>
           _reconcileId == null &&
           widget.onStartThemeEdit != null,
       onStart: _startCustomize,
-      child: content,
+      child: PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _handleBack();
+        },
+        child: content,
+      ),
     );
   }
 

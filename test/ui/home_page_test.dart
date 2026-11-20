@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/application/capture/capture_runner.dart';
@@ -1740,6 +1741,85 @@ void main() {
     expect(captured, [ThemePageKind.settings]);
     expect(called, isTrue);
     expect(started, isNull);
+  });
+
+  testWidgets('首页按返回先提示，再按一次才退出应用', (tester) async {
+    final session = await sessionWith(sampleOps());
+    await pumpHome(tester, session);
+    final calls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        calls.add(call);
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(
+      calls.where((call) => call.method == 'SystemNavigator.pop'),
+      isEmpty,
+    );
+    expect(find.text('再按一次返回键退出应用'), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(
+      calls.where((call) => call.method == 'SystemNavigator.pop'),
+      hasLength(1),
+    );
+  });
+
+  testWidgets('其他页签按返回先回到流水页签，不退出应用', (tester) async {
+    final session = await sessionWith(sampleOps());
+    await pumpHome(tester, session);
+    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')));
+    await tester.pumpAndSettle();
+    expect(find.text('1 个账户'), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    expect(find.text('总资产'), findsOneWidget);
+    expect(find.text('1 个账户'), findsNothing);
+    expect(find.text('再按一次返回键退出应用'), findsNothing);
+  });
+
+  testWidgets('编辑态按返回结束编辑而不是退出应用', (tester) async {
+    final session = await sessionWith(sampleOps());
+    var cancelled = false;
+    final edit = ThemeEditSession(
+      initial: const ThemeDraft(
+        tokens: ThemeTokens(
+          id: 'custom',
+          name: '我的主题',
+          version: 1,
+          light: ThemePalette(seed: 0xFF123E35),
+          dark: ThemePalette(seed: 0xFF9BD4BD),
+        ),
+      ),
+      editingBrightness: Brightness.light,
+    );
+    await pumpHome(
+      tester,
+      session,
+      editSession: edit,
+      onCancelThemeEdit: () => cancelled = true,
+    );
+    await tester.pump();
+
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+
+    expect(cancelled, isTrue);
+    expect(find.text('再按一次返回键退出应用'), findsNothing);
   });
 }
 
