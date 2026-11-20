@@ -55,6 +55,7 @@ import 'open_items_page.dart';
 import 'report_page.dart';
 import 'settings_page.dart';
 import '../theme/ledger_theme.dart';
+import '../theme/page_themes.dart';
 import '../theme/theme_edit_scope.dart';
 import '../widgets/pinch_to_edit_detector.dart';
 import '../widgets/theme_edit_chrome.dart';
@@ -98,6 +99,7 @@ final class HomePage extends StatefulWidget {
     this.onCancelThemeEdit,
     this.onConfirmThemeEdit,
     this.themeEditSaving = false,
+    this.pageThemes,
   });
 
   final LedgerSession session;
@@ -140,6 +142,9 @@ final class HomePage extends StatefulWidget {
   final VoidCallback? onCancelThemeEdit;
   final VoidCallback? onConfirmThemeEdit;
   final bool themeEditSaving;
+
+  /// 四个主页签的页面级主题；为 null 时全部走全局主题。
+  final LedgerPageThemes? pageThemes;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -994,23 +999,7 @@ class _HomePageState extends State<HomePage>
       FabVisibility.followShell =>
         context.ledgerComponents.shell == ThemeShell.compact,
     };
-    final scaffold = Scaffold(
-      appBar: _buildAppBar(context, todos, unreadTodos),
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          const inset = 16.0;
-          final travelX = constraints.maxWidth - inset * 2 - fab.size;
-          final travelY = constraints.maxHeight - inset * 2 - fab.size;
-          final left = inset + (travelX > 0 ? travelX : 0) * fab.x;
-          final top = inset + (travelY > 0 ? travelY : 0) * fab.y;
-          return Stack(
-            children: [
-              Positioned.fill(
-                child: _withBackdrop(
-                  context,
-                  TabBarView(
-                    controller: _tabs,
-                    children: [
+    final tabPages = <Widget>[
                       TxnsView(
                         view: view,
                         now: widget.session.now,
@@ -1125,6 +1114,27 @@ class _HomePageState extends State<HomePage>
                         reloading: _reloading,
                         showAppBar: false,
                       ),
+    ];
+
+    final scaffold = Scaffold(
+      appBar: _buildAppBar(context, todos, unreadTodos),
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          const inset = 16.0;
+          final travelX = constraints.maxWidth - inset * 2 - fab.size;
+          final travelY = constraints.maxHeight - inset * 2 - fab.size;
+          final left = inset + (travelX > 0 ? travelX : 0) * fab.x;
+          final top = inset + (travelY > 0 ? travelY : 0) * fab.y;
+          return Stack(
+            children: [
+              Positioned.fill(
+                child: _withBackdrop(
+                  context,
+                  TabBarView(
+                    controller: _tabs,
+                    children: [
+                      for (var i = 0; i < tabPages.length; i++)
+                        _themedPage(i, tabPages[i]),
                     ],
                   ),
                 ),
@@ -1170,6 +1180,25 @@ class _HomePageState extends State<HomePage>
 
   Widget _withBackdrop(BuildContext context, Widget child) =>
       context.ledgerMotif.hasImage ? child : LedgerBackdrop(child: child);
+
+  /// 主页签内容按页面合并主题渲染；页面声明了自己的背景时在页面
+  /// Theme 内画自己的背景层，没声明沿用 app 层的全局背景，不叠画。
+  Widget _themedPage(int index, Widget body) {
+    final themes = widget.pageThemes;
+    if (themes == null) return body;
+    final kind = ThemePageKind.values[index];
+    final data = themes.themeFor(kind, Theme.of(context).brightness);
+    final scoped = LedgerPageThemeScope(
+      kind: kind,
+      themes: themes,
+      child: body,
+    );
+    final declaresBackground = themes.tokens?.pages[kind]?.background != null;
+    return Theme(
+      data: data,
+      child: declaresBackground ? LedgerBackdrop(child: scoped) : scoped,
+    );
+  }
 
   PreferredSizeWidget _buildAppBar(
     BuildContext context,

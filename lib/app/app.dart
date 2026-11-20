@@ -17,6 +17,7 @@ import '../ui/pages/import_page.dart';
 import '../ui/pages/ios_onboarding_page.dart';
 import '../ui/pages/privacy_consent_page.dart';
 import '../ui/theme/ledger_theme.dart';
+import '../ui/theme/page_themes.dart';
 import '../ui/theme/theme_edit_scope.dart';
 import '../ui/theme/theme_edit_session.dart';
 import '../ui/widgets/ledger_backdrop.dart';
@@ -288,6 +289,14 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
     final componentBytes =
         active?.draft.componentImageBytes ??
         const <ThemeComponentKind, Uint8List>{};
+    final pageThemes = LedgerPageThemes(
+      tokens: tokens,
+      fontFamily: _fontFamily,
+      backgroundImagePath: backgroundPath,
+      backgroundImageBytes: backgroundBytes,
+      componentImagePaths: componentPaths,
+      componentImageBytes: componentBytes,
+    );
     return MaterialApp(
       title: '流水账本',
       locale: const Locale('zh', 'CN'),
@@ -415,6 +424,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
             onCancelThemeEdit: _cancelThemeEdit,
             onConfirmThemeEdit: _confirmThemeEdit,
             themeEditSaving: _editSaving,
+            pageThemes: pageThemes,
           );
         },
       ),
