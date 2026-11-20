@@ -19,6 +19,7 @@ final class ThemePackCard extends StatelessWidget {
     this.dataDirectory,
     this.resolveFont,
     this.onChanged,
+    this.onCustomize,
   });
 
   final ThemeExtensionService service;
@@ -28,6 +29,9 @@ final class ThemePackCard extends StatelessWidget {
   final String? dataDirectory;
   final ThemeFontResolver? resolveFont;
   final VoidCallback? onChanged;
+
+  /// 主题包页里的「自定义主题」入口：收起主题包页后拉起就地编辑。
+  final VoidCallback? onCustomize;
 
   String get _currentName => service.entryOf(currentId)?.label ?? '默认外观';
 
@@ -41,6 +45,7 @@ final class ThemePackCard extends StatelessWidget {
           onSelected: onSelected,
           dataDirectory: dataDirectory,
           resolveFont: resolveFont,
+          onCustomize: onCustomize,
         ),
       ),
     );

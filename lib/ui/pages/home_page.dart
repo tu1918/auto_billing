@@ -1112,6 +1112,7 @@ class _HomePageState extends State<HomePage>
                         onImport: widget.onImport,
                         onReload: _reload,
                         reloading: _reloading,
+                        onStartThemeEdit: widget.onStartThemeEdit,
                         showAppBar: false,
                       ),
     ];
@@ -1156,7 +1157,10 @@ class _HomePageState extends State<HomePage>
       bottomNavigationBar: _buildBottomBar(context),
     );
     if (editSession == null) {
-      return PinchToEditDetector(onPinch: _enterThemeEdit, child: scaffold);
+      final pinchEnabled = widget.uiPrefs?.pinchToEditEnabled ?? true;
+      return pinchEnabled
+          ? PinchToEditDetector(onPinch: _enterThemeEdit, child: scaffold)
+          : scaffold;
     }
     return ThemeEditPreview(
       session: editSession,
@@ -1243,13 +1247,6 @@ class _HomePageState extends State<HomePage>
             )
           : Text(_tabTitle),
       actions: [
-        if (widget.onStartThemeEdit != null)
-          IconButton(
-            key: const ValueKey('theme-edit-entry'),
-            tooltip: '自定义外观',
-            onPressed: _enterThemeEdit,
-            icon: const Icon(Icons.palette_outlined),
-          ),
         if (todos.isNotEmpty)
           IconButton(
             key: const ValueKey('reconcile-todo-entry'),

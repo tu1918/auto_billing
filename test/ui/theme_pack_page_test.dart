@@ -216,4 +216,38 @@ void main() {
 
     expect(picked, isNull);
   });
+
+  testWidgets('自定义主题入口回调并退出主题包页', (tester) async {
+    var customized = 0;
+    final service = ThemeExtensionService(store: _FakeRepository());
+    await service.load();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildLedgerTheme(),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => ThemePackPage(
+                    service: service,
+                    device: FakeDeviceBridge(),
+                    onSelected: (_) async => true,
+                    onCustomize: () => customized++,
+                  ),
+                ),
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('theme-pack-custom')));
+    await tester.pumpAndSettle();
+    expect(customized, 1);
+    expect(find.byType(ThemePackPage), findsNothing);
+  });
 }

@@ -52,6 +52,7 @@ final class SettingsPage extends StatelessWidget {
     this.themeId,
     this.onThemePackChanged,
     this.resolveThemeFont,
+    this.onStartThemeEdit,
     this.statsBasis = StatsBasis.economic,
     this.onStatsBasisChanged,
     this.pageExtensions,
@@ -78,6 +79,9 @@ final class SettingsPage extends StatelessWidget {
   final String? themeId;
   final Future<bool> Function(String? id)? onThemePackChanged;
   final ThemeFontResolver? resolveThemeFont;
+
+  /// 进入就地外观编辑（捏合或主题包入口共用）。
+  final VoidCallback? onStartThemeEdit;
   final StatsBasis statsBasis;
   final ValueChanged<StatsBasis>? onStatsBasisChanged;
   final PageExtensionService? pageExtensions;
@@ -162,9 +166,27 @@ final class SettingsPage extends StatelessWidget {
               onSelected: onThemePackChanged ?? (_) async => false,
               resolveFont: resolveThemeFont,
               onChanged: onChanged,
+              onCustomize: onStartThemeEdit,
             ),
           ],
           if (uiPrefs != null) ...[
+            const SizedBox(height: 12),
+            const SizedBox(height: 12),
+            LedgerGlassCard(
+              child: LedgerListTile(
+                key: const ValueKey('settings-pinch-toggle'),
+                leading: Icon(Icons.pinch, color: theme.colorScheme.primary),
+                title: Text('捏合进入外观编辑', style: theme.settingsCardTitle),
+                subtitle: Text('两指捏合屏幕进入编辑', style: theme.settingsCaption),
+                trailing: Switch(
+                  value: uiPrefs!.pinchToEditEnabled,
+                  onChanged: (value) async {
+                    await uiPrefs!.setPinchToEditEnabled(value);
+                    onChanged?.call();
+                  },
+                ),
+              ),
+            ),
             const SizedBox(height: 12),
             _FabSettingsCard(prefs: uiPrefs!, onChanged: onChanged),
           ],

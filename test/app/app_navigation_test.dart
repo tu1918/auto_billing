@@ -201,14 +201,26 @@ Future<BootData> testBootData({
   );
 }
 
+
+
+Future<void> pinchToEdit(WidgetTester tester) async {
+  final center = tester.getCenter(find.byType(Scaffold).first);
+  final first = await tester.startGesture(center + const Offset(-80, 0));
+  final second = await tester.startGesture(center + const Offset(80, 0));
+  await first.moveBy(const Offset(40, 0));
+  await second.moveBy(const Offset(-40, 0));
+  await first.up();
+  await second.up();
+  await tester.pump(const Duration(milliseconds: 200));
+}
+
 void main() {
   testWidgets('进入就地主题编辑，点选组件后取消', (tester) async {
     usePhoneHeight(tester);
     final data = await testBootData();
     await tester.pumpWidget(FlowLedgerApp(boot: () async => data));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('theme-edit-entry')));
-    await tester.pump(const Duration(milliseconds: 200));
+    await pinchToEdit(tester);
     expect(find.text('本页：流水'), findsOneWidget);
 
     // 只靠点预览里的组件选中：总资产卡片。
@@ -257,7 +269,10 @@ void main() {
   });
 
   testWidgets('首页顶栏不放按钮，导入与设置收进底栏页签', (tester) async {
-    usePhoneHeight(tester);
+    tester.view.physicalSize = const Size(800, 3600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final data = await testBootData();
     await tester.pumpWidget(FlowLedgerApp(boot: () async => data));
     await tester.pumpAndSettle();
@@ -277,28 +292,16 @@ void main() {
     expect(find.text('设置'), findsWidgets);
     expect(find.text('外观'), findsOneWidget);
     expect(find.text('跟随系统'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.text('自动记账采集'),
-      200,
-      scrollable: find.byType(Scrollable).last,
-    );
+
     expect(find.text('自动记账采集'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.text('保持自动记账运行'),
-      200,
-      scrollable: find.byType(Scrollable).last,
-    );
+
     expect(find.text('保持自动记账运行'), findsOneWidget);
     expect(
       tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
       ThemeMode.system,
     );
 
-    await tester.scrollUntilVisible(
-      find.text('账单导入'),
-      -200,
-      scrollable: find.byType(Scrollable).last,
-    );
+
     expect(find.text('账单导入'), findsOneWidget);
     await tester.tap(find.text('账单导入'));
     await tester.pumpAndSettle();

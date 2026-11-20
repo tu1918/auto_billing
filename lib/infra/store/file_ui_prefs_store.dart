@@ -118,6 +118,17 @@ final class FileUiPrefsStore implements UiPrefsStore {
   }
 
   @override
+  Future<bool> loadPinchToEditEnabled() async =>
+      _readBool('pinchToEditEnabled', true);
+
+  @override
+  Future<void> savePinchToEditEnabled(bool enabled) async {
+    final raw = await _read();
+    raw['pinchToEditEnabled'] = enabled;
+    await _write(raw);
+  }
+
+  @override
   Future<bool> loadAutoRecognizePasswords() async =>
       _readBool('autoRecognizePasswords', true);
 
@@ -339,6 +350,7 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
   bool _pageOcrEnabled;
 
   bool autoRecognizePasswords = true;
+  bool pinchToEditEnabled = true;
   int billArchiveRecoveryVersion = 0;
   DateTime? androidPermissionSetupCompletedAt;
 
@@ -388,6 +400,13 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
   @override
   Future<void> saveAndroidPermissionSetupCompletedAt(DateTime at) async =>
       androidPermissionSetupCompletedAt = at;
+
+  @override
+  Future<bool> loadPinchToEditEnabled() async => pinchToEditEnabled;
+
+  @override
+  Future<void> savePinchToEditEnabled(bool enabled) async =>
+      pinchToEditEnabled = enabled;
 
   @override
   Future<bool> loadAutoRecognizePasswords() async => autoRecognizePasswords;

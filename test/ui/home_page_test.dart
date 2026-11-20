@@ -19,6 +19,7 @@ import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/fab_settings.dart';
 import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
+import 'package:flowledger/ui/widgets/pinch_to_edit_detector.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/domain/parser/csv_result.dart';
@@ -1624,6 +1625,22 @@ void main() {
     final icon = tester.widget<Icon>(find.byIcon(Icons.receipt_long_outlined));
     expect(icon.size, 26);
   });
+  testWidgets('捏合开关控制编辑入口，右上角按钮已移除', (tester) async {
+    final session = await sessionWith(sampleOps());
+    final enabled = UiPrefsUseCase(store: MemoryUiPrefsStore());
+    await enabled.load();
+    await pumpHome(tester, session, uiPrefs: enabled);
+    expect(find.byType(PinchToEditDetector), findsOneWidget);
+    expect(find.byKey(const ValueKey('theme-edit-entry')), findsNothing);
+
+    final disabled = UiPrefsUseCase(store: MemoryUiPrefsStore());
+    await disabled.load();
+    await disabled.setPinchToEditEnabled(false);
+    await pumpHome(tester, session, uiPrefs: disabled);
+    expect(find.byType(PinchToEditDetector), findsNothing);
+    expect(find.byKey(const ValueKey('theme-edit-entry')), findsNothing);
+  });
+
 }
 
 List<Op> reconcileGapOps() {
@@ -1732,4 +1749,5 @@ List<Op> reconcileOps() {
       pendingRows: const [1],
     ),
   ];
+
 }
