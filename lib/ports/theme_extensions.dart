@@ -17,6 +17,7 @@ final class ThemeEntry {
     this.fontPath,
     this.backgroundPath,
     this.componentImagePaths = const {},
+    this.pageBackgroundPaths = const {},
   });
 
   final String source;
@@ -34,6 +35,9 @@ final class ThemeEntry {
 
   /// 组件背景图在私有目录里的绝对路径。
   final Map<ThemeComponentKind, String> componentImagePaths;
+
+  /// 页面背景图在私有目录里的绝对路径，键为主页签。
+  final Map<ThemePageKind, String> pageBackgroundPaths;
 
   String? get id => tokens?.id;
 }
@@ -61,10 +65,13 @@ abstract interface class ThemeExtensionRepository {
   Future<ThemeCatalog> load();
 
   /// 导入 JSON 主题；带背景图或组件背景图时传原始图片字节。
+  /// 页面背景图按 [ThemePageKind] 传字节，键集必须与 JSON 里
+  /// `pages.<页>.background.image` 的声明一一对应。
   Future<ThemeImport> importTheme(
     String text, {
     Uint8List? backgroundImage,
     Map<ThemeComponentKind, Uint8List> componentImages = const {},
+    Map<ThemePageKind, Uint8List> pageBackgroundImages = const {},
   });
 
   Future<ThemeImport> importText(String text);

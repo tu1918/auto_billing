@@ -31,6 +31,9 @@ final class ThemeExtensionService {
 
   String? backgroundPathOf(String? id) => entryOf(id)?.backgroundPath;
 
+  Map<ThemePageKind, String> pageBackgroundPathsOf(String? id) =>
+      entryOf(id)?.pageBackgroundPaths ?? const {};
+
   Map<ThemeComponentKind, String> componentImagePathsOf(String? id) =>
       entryOf(id)?.componentImagePaths ?? const {};
 
@@ -38,11 +41,13 @@ final class ThemeExtensionService {
     String text, {
     Uint8List? backgroundImage,
     Map<ThemeComponentKind, Uint8List> componentImages = const {},
+    Map<ThemePageKind, Uint8List> pageBackgroundImages = const {},
   }) async {
     final result = await store.importTheme(
       text,
       backgroundImage: backgroundImage,
       componentImages: componentImages,
+      pageBackgroundImages: pageBackgroundImages,
     );
     _catalog = result.catalog;
     return result;

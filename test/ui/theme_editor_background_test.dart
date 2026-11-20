@@ -26,6 +26,7 @@ final class RecordingThemeRepository implements ThemeExtensionRepository {
     String text, {
     Uint8List? backgroundImage,
     Map<ThemeComponentKind, Uint8List> componentImages = const {},
+    Map<ThemePageKind, Uint8List> pageBackgroundImages = const {},
   }) async {
     importedText = text;
     this.backgroundImage = backgroundImage;

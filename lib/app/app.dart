@@ -41,6 +41,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
   String? _fontFamily;
   String? _backgroundPath;
   Map<ThemeComponentKind, String> _componentImagePaths = const {};
+  Map<ThemePageKind, String> _pageBackgroundPaths = const {};
   final ThemeFontLoader _themeFonts = ThemeFontLoader();
   StatsBasis _statsBasis = StatsBasis.economic;
   bool _iosOnboardingDone = false;
@@ -69,6 +70,8 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
         _backgroundPath = data.themePacks?.backgroundPathOf(themeId);
         _componentImagePaths =
             data.themePacks?.componentImagePathsOf(themeId) ?? const {};
+        _pageBackgroundPaths =
+            data.themePacks?.pageBackgroundPathsOf(themeId) ?? const {};
         _statsBasis = data.uiPrefs.statsBasis;
       });
     }
@@ -91,6 +94,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
     final previousFont = _fontFamily;
     final previousBackground = _backgroundPath;
     final previousComponentImages = _componentImagePaths;
+    final previousPageBackgrounds = _pageBackgroundPaths;
     final next = data.themePacks?.tokensOf(id);
     final fontFamily = await _themeFonts.load(data.themePacks?.entryOf(id));
     setState(() {
@@ -100,6 +104,8 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
       _backgroundPath = data.themePacks?.backgroundPathOf(id);
       _componentImagePaths =
           data.themePacks?.componentImagePathsOf(id) ?? const {};
+      _pageBackgroundPaths =
+          data.themePacks?.pageBackgroundPathsOf(id) ?? const {};
     });
     try {
       await data.uiPrefs.setThemeId(id);
@@ -112,6 +118,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
           _fontFamily = previousFont;
           _backgroundPath = previousBackground;
           _componentImagePaths = previousComponentImages;
+          _pageBackgroundPaths = previousPageBackgrounds;
         });
       }
       return false;
@@ -169,6 +176,21 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
     }
     declared.removeWhere((kind, _) => !componentBytes.containsKey(kind));
     tokens = tokens.copyWith(componentImages: declared);
+    final pageBytes = <ThemePageKind, Uint8List>{};
+    final pageDeclarations = Map<ThemePageKind, ThemePageTokens>.of(
+      tokens.pages,
+    );
+    for (final entry in _pageBackgroundPaths.entries) {
+      try {
+        pageBytes[entry.key] = await File(entry.value).readAsBytes();
+      } on Object {
+        pageDeclarations.remove(entry.key);
+      }
+    }
+    pageDeclarations.removeWhere(
+      (page, _) => !pageBytes.containsKey(page),
+    );
+    tokens = tokens.copyWith(pages: pageDeclarations);
     if (!mounted) return;
     final brightness = switch (_theme) {
       ThemePreference.light => Brightness.light,
@@ -182,6 +204,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
           tokens: tokens,
           backgroundBytes: backgroundBytes,
           componentImageBytes: componentBytes,
+          pageBackgroundBytes: pageBytes,
         ),
         editingBrightness: brightness,
       )..addListener(_onThemeEditChanged);
@@ -227,6 +250,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
       jsonEncode(themeTokensToJson(tokens)),
       backgroundImage: draft.backgroundBytes,
       componentImages: draft.componentImageBytes,
+      pageBackgroundImages: draft.pageBackgroundBytes,
     );
     if (!mounted) return;
     if (result.error != null) {
@@ -289,6 +313,9 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
     final componentBytes =
         active?.draft.componentImageBytes ??
         const <ThemeComponentKind, Uint8List>{};
+    final pageBackgroundPaths = active == null
+        ? _pageBackgroundPaths
+        : const <ThemePageKind, String>{};
     final pageThemes = LedgerPageThemes(
       tokens: tokens,
       fontFamily: _fontFamily,
@@ -296,6 +323,8 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
       backgroundImageBytes: backgroundBytes,
       componentImagePaths: componentPaths,
       componentImageBytes: componentBytes,
+      pageBackgroundPaths: pageBackgroundPaths,
+      pageBackgroundBytes: active?.draft.pageBackgroundBytes ?? const {},
     );
     return MaterialApp(
       title: '流水账本',
