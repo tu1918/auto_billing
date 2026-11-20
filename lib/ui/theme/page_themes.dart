@@ -79,7 +79,7 @@ final class LedgerPageThemeScope extends InheritedWidget {
   bool updateShouldNotify(LedgerPageThemeScope oldWidget) => false;
 }
 
-/// 所在页面声明了页面配置时返回该页合并主题；否则 null（跟随全局）。
+/// 所在页面作用域内的合并主题；不在页面作用域（二级路由等）时返回 null。
 ThemeData? _pageThemeOf(BuildContext context) {
   final scope = LedgerPageThemeScope.maybeOf(context);
   if (scope == null) return null;

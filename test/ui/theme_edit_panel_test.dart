@@ -5,6 +5,7 @@ import 'package:flowledger/domain/theme/theme_tokens.dart';
 import 'package:flowledger/ui/theme/ledger_theme.dart';
 import 'package:flowledger/ui/theme/theme_edit_scope.dart';
 import 'package:flowledger/ui/theme/theme_edit_session.dart';
+import 'package:flowledger/ui/widgets/theme_component_controls.dart';
 import 'package:flowledger/ui/widgets/theme_edit_panel.dart';
 
 import '../fixtures/test_images.dart';
@@ -142,5 +143,29 @@ void main() {
     expect(session.draft.tokens.hasPageOverrides(ThemePageKind.transactions),
         isFalse);
     expect(resetButton().enabled, isFalse);
+  });
+
+  testWidgets('选中组件时控件读到的是页面覆盖后的样式', (tester) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final session = ThemeEditSession(
+      initial: _draft(),
+      editingBrightness: Brightness.light,
+    )..page = ThemePageKind.reports;
+    session.updateStyle(
+      ThemeComponentKind.card,
+      const ThemeComponentStyle(background: 0xFFAA0000, radius: 5),
+    );
+    session.select(ThemeComponentKind.card);
+    final device = FakeDeviceBridge();
+    await _pumpPanel(tester, session, device);
+
+    final controls = tester.widget<ThemeComponentControls>(
+      find.byType(ThemeComponentControls),
+    );
+    expect(controls.style.background, 0xFFAA0000);
+    expect(controls.style.radius, 5);
   });
 }

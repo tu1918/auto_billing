@@ -175,8 +175,13 @@ final class ThemeEditSession extends ChangeNotifier {
 
   /// 清掉当前页的全部覆盖（种子、样式与页面背景），该页回到全局配置。
   void resetPageOverrides() {
+    final pageBytes = Map<ThemePageKind, Uint8List>.of(draft.pageBackgroundBytes)
+      ..remove(_page);
     _commit(
-      _draftWith(tokens: draft.tokens.withoutPage(_page)),
+      _draftWith(
+        tokens: draft.tokens.withoutPage(_page),
+        pageBackgroundBytes: pageBytes,
+      ),
       coalesceKey: 'resetPage',
     );
   }

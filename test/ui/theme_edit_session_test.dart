@@ -240,6 +240,22 @@ void main() {
       session.draft.pageBackgroundBytes[ThemePageKind.transactions],
       isNotNull,
     );
+    // 重置本页也要清掉该页的背景字节，否则保存会被 store 拒绝。
+    session.resetPageOverrides();
+    expect(
+      session.draft.pageBackgroundBytes.containsKey(ThemePageKind.transactions),
+      isFalse,
+    );
+    expect(
+      session.draft.tokens.pages.containsKey(ThemePageKind.transactions),
+      isFalse,
+    );
+
+    session.setPageBackgroundImage(
+      ThemePageKind.transactions,
+      Uint8List.fromList([2]),
+      'txns.png',
+    );
     session.clearPageBackgroundImage(ThemePageKind.transactions);
     expect(
       session.draft.tokens.pages.containsKey(ThemePageKind.transactions),

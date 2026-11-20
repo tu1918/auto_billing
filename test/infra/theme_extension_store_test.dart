@@ -469,6 +469,28 @@ void main() {
     expect(exported, isNotNull);
     expect(exported!.endsWith('.zip'), isTrue);
   });
+  test('页面背景图声明 .jpeg 时按 jpg 归一化接受', () async {
+    final dir = await Directory.systemTemp.createTemp('theme-page-jpeg');
+    addTearDown(() => dir.delete(recursive: true));
+    final store = ThemeExtensionStore(
+      directory: dir,
+      bundle: _MemoryBundle(const {}),
+      builtinAssets: const [],
+    );
+    const text = '''
+{
+  "schema": 4, "id": "pjpeg", "name": "jpeg", "version": 1,
+  "light": {"seed": "#123E35"},
+  "pages": {"reports": {"background": {"image": "reports.jpeg"}}}
+}
+''';
+    final jpegBytes = Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0, 0, 0]);
+    final result = await store.importTheme(
+      text,
+      pageBackgroundImages: {ThemePageKind.reports: jpegBytes},
+    );
+    expect(result.error, isNull);
+  });
 }
 
 String _pageText(String id) =>

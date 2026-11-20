@@ -138,7 +138,7 @@ final class HomePage extends StatefulWidget {
   final LedgerReveal? reveal;
 
   /// 就地主题编辑：进入、取消、确认与保存中状态。
-  final VoidCallback? onStartThemeEdit;
+  final ValueChanged<ThemePageKind>? onStartThemeEdit;
   final VoidCallback? onCancelThemeEdit;
   final VoidCallback? onConfirmThemeEdit;
   final bool themeEditSaving;
@@ -1112,7 +1112,9 @@ class _HomePageState extends State<HomePage>
                         onImport: widget.onImport,
                         onReload: _reload,
                         reloading: _reloading,
-                        onStartThemeEdit: widget.onStartThemeEdit,
+                        onStartThemeEdit: () => widget.onStartThemeEdit?.call(
+                          ThemePageKind.values[_tabs.index],
+                        ),
                         showAppBar: false,
                       ),
     ];
@@ -1188,7 +1190,7 @@ class _HomePageState extends State<HomePage>
 
   void _enterThemeEdit() {
     HapticFeedback.mediumImpact();
-    widget.onStartThemeEdit?.call();
+    widget.onStartThemeEdit?.call(ThemePageKind.values[_tabs.index]);
   }
 
   Widget _withBackdrop(BuildContext context, Widget child) =>

@@ -308,6 +308,7 @@ Future<void> pumpHome(
   LedgerReveal? reveal,
   ThemeData? theme,
   UiPrefsUseCase? uiPrefs,
+  ValueChanged<ThemePageKind>? onStartThemeEdit,
 }) async {
   // 默认的 800×600 太矮，手机上会看不到首页第一天的流水。
   usePhoneHeight(tester);
@@ -331,6 +332,7 @@ Future<void> pumpHome(
         capture: capture,
         reveal: reveal,
         uiPrefs: uiPrefs,
+        onStartThemeEdit: onStartThemeEdit,
       ),
     ),
   );
@@ -1641,6 +1643,29 @@ void main() {
     expect(find.byKey(const ValueKey('theme-edit-entry')), findsNothing);
   });
 
+  testWidgets('捏合进入时把当前页签交给编辑会话', (tester) async {
+    final session = await sessionWith(sampleOps());
+    final enabled = UiPrefsUseCase(store: MemoryUiPrefsStore());
+    await enabled.load();
+    final captured = <ThemePageKind>[];
+    await pumpHome(
+      tester,
+      session,
+      uiPrefs: enabled,
+      onStartThemeEdit: captured.add,
+    );
+    await tester.tap(find.byKey(const ValueKey('tray-tab-settings')));
+    await tester.pumpAndSettle();
+    final center = tester.getCenter(find.byType(Scaffold).first);
+    final first = await tester.startGesture(center + const Offset(-80, 0));
+    final second = await tester.startGesture(center + const Offset(80, 0));
+    await first.moveBy(const Offset(40, 0));
+    await second.moveBy(const Offset(-40, 0));
+    await first.up();
+    await second.up();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(captured, [ThemePageKind.settings]);
+  });
 }
 
 List<Op> reconcileGapOps() {
@@ -1749,5 +1774,6 @@ List<Op> reconcileOps() {
       pendingRows: const [1],
     ),
   ];
+
 
 }

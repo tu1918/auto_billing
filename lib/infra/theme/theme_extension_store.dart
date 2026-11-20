@@ -796,8 +796,9 @@ final class ThemeExtensionStore implements ThemeExtensionRepository {
     }
   }
 
-  String _canonicalImageName(String name) =>
-      name == 'background.jpeg' ? 'background.jpg' : name;
+  String _canonicalImageName(String name) => name.endsWith('.jpeg')
+      ? '${name.substring(0, name.length - 5)}.jpg'
+      : name;
 
   void _deleteFonts(String id) {
     for (final extension in const ['.ttf', '.otf']) {

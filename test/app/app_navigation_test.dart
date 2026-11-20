@@ -435,4 +435,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('txn-reveal-txn:r1:1')), findsNothing);
   });
+
+  testWidgets('从设置页签进入编辑时默认编辑设置页', (tester) async {
+    usePhoneHeight(tester);
+    final data = await testBootData();
+    await tester.pumpWidget(FlowLedgerApp(boot: () async => data));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('tray-tab-settings')));
+    await tester.pumpAndSettle();
+    await pinchToEdit(tester);
+    expect(find.text('本页：设置'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+  });
 }

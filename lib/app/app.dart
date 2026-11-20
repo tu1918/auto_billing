@@ -33,6 +33,30 @@ final class FlowLedgerApp extends StatefulWidget {
   State<FlowLedgerApp> createState() => _FlowLedgerAppState();
 }
 
+
+/// 进入编辑前整理页面声明：只有声明了背景图、但对应文件读取失败的页，
+/// 清掉它的背景段；种子与组件样式覆盖永远保留（它们不需要图片文件）。
+ThemeTokens withoutMissingPageBackgrounds(
+  ThemeTokens tokens,
+  Set<ThemePageKind> loadedPages,
+) {
+  if (tokens.pages.isEmpty) return tokens;
+  final pages = Map<ThemePageKind, ThemePageTokens>.of(tokens.pages);
+  var changed = false;
+  for (final entry in tokens.pages.entries) {
+    if (entry.value.background?.image == null) continue;
+    if (loadedPages.contains(entry.key)) continue;
+    changed = true;
+    final cleared = entry.value.copyWith(clearBackground: true);
+    if (cleared.isEmpty) {
+      pages.remove(entry.key);
+    } else {
+      pages[entry.key] = cleared;
+    }
+  }
+  return changed ? tokens.copyWith(pages: pages) : tokens;
+}
+
 class _FlowLedgerAppState extends State<FlowLedgerApp> {
   late Future<BootData> _boot = _load();
   ThemePreference _theme = ThemePreference.system;
@@ -143,7 +167,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
     setState(() => _reveal = reveal);
   }
 
-  Future<void> _startThemeEdit() async {
+  Future<void> _startThemeEdit(ThemePageKind page) async {
     if (_editSession != null || !mounted) return;
     final source = _tokens;
     var tokens = (source ?? _defaultThemeTokens()).copyWith(
@@ -177,20 +201,14 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
     declared.removeWhere((kind, _) => !componentBytes.containsKey(kind));
     tokens = tokens.copyWith(componentImages: declared);
     final pageBytes = <ThemePageKind, Uint8List>{};
-    final pageDeclarations = Map<ThemePageKind, ThemePageTokens>.of(
-      tokens.pages,
-    );
     for (final entry in _pageBackgroundPaths.entries) {
       try {
         pageBytes[entry.key] = await File(entry.value).readAsBytes();
       } on Object {
-        pageDeclarations.remove(entry.key);
+        // 文件丢失：下面统一只清掉该页的背景段，种子与样式保留。
       }
     }
-    pageDeclarations.removeWhere(
-      (page, _) => !pageBytes.containsKey(page),
-    );
-    tokens = tokens.copyWith(pages: pageDeclarations);
+    tokens = withoutMissingPageBackgrounds(tokens, pageBytes.keys.toSet());
     if (!mounted) return;
     final brightness = switch (_theme) {
       ThemePreference.light => Brightness.light,
@@ -199,7 +217,9 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
         WidgetsBinding.instance.platformDispatcher.platformBrightness,
     };
     setState(() {
-      _editSession = ThemeEditSession(
+      // 先把会话页码对齐到进入时的页签（此时还没有监听者），
+      // 否则从账户 / 报表 / 设置进入时第一笔改动会写到流水页。
+      final session = ThemeEditSession(
         initial: ThemeDraft(
           tokens: tokens,
           backgroundBytes: backgroundBytes,
@@ -207,7 +227,9 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
           pageBackgroundBytes: pageBytes,
         ),
         editingBrightness: brightness,
-      )..addListener(_onThemeEditChanged);
+      );
+      session.page = page;
+      _editSession = session..addListener(_onThemeEditChanged);
     });
   }
 
@@ -246,11 +268,18 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
       name: name.isEmpty ? '我的主题' : name,
       version: 1 + (service.tokensOf('custom')?.version ?? 0),
     );
+    // 只提交仍然声明了背景图的页面字节，防止撤销 / 重置后残留的字节
+    // 让 store 以「主题没有声明页面背景图」整份拒绝。
+    final pageImages = <ThemePageKind, Uint8List>{
+      for (final entry in draft.pageBackgroundBytes.entries)
+        if (tokens.pages[entry.key]?.background?.image != null)
+          entry.key: entry.value,
+    };
     final result = await service.importTheme(
       jsonEncode(themeTokensToJson(tokens)),
       backgroundImage: draft.backgroundBytes,
       componentImages: draft.componentImageBytes,
-      pageBackgroundImages: draft.pageBackgroundBytes,
+      pageBackgroundImages: pageImages,
     );
     if (!mounted) return;
     if (result.error != null) {

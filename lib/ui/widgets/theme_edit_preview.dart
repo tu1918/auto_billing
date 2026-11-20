@@ -39,6 +39,8 @@ class _ThemeEditPreviewState extends State<ThemeEditPreview>
     viewportFraction: 0.94,
     initialPage: widget.initialPage,
   );
+
+
   late final AnimationController _jiggle = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 600),

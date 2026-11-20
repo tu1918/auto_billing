@@ -405,9 +405,11 @@ class _ThemeEditPanelState extends State<ThemeEditPanel> {
   }
 
   ThemeComponentStyle _styleOf(ThemeComponentKind kind) {
+    // 控件要显示用户当前看到的样式：页面级组件取「页面覆盖合并全局」。
+    final resolved = session.draft.tokens.resolveForPage(session.page);
     final styles = session.editingBrightness == Brightness.dark
-        ? session.draft.tokens.darkComponentStyles
-        : session.draft.tokens.lightComponentStyles;
+        ? resolved.darkComponentStyles
+        : resolved.lightComponentStyles;
     return styles[kind] ?? const ThemeComponentStyle();
   }
 
