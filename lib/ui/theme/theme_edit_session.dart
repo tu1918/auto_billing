@@ -43,6 +43,101 @@ final class ThemeEditSession extends ChangeNotifier {
   BuildContext? _selectionAnchor;
 
   ThemeDraft get draft => _history[_index];
+
+  ThemeDraft? _preview;
+
+  /// 页面渲染用的草稿：裁切取景会临时叠一层预览，不进入撤销历史。
+  ThemeDraft get renderDraft => _preview ?? draft;
+
+  bool get isPreviewing => _preview != null;
+
+  /// 裁切取景时的全局背景候选；松手后铺到真实页面上看一眼。
+  void previewGlobalBackground(Uint8List bytes, String resource) {
+    final tokens = draft.tokens.copyWith(
+      background: (draft.tokens.background ?? const ThemeBackground()).copyWith(
+        image: resource,
+      ),
+    );
+    _setPreview(
+      ThemeDraft(
+        tokens: tokens,
+        backgroundBytes: bytes,
+        componentImageBytes: draft.componentImageBytes,
+        pageBackgroundBytes: draft.pageBackgroundBytes,
+      ),
+    );
+  }
+
+  /// 裁切取景时的页面背景候选；只影响当前页。
+  void previewPageBackground(
+    ThemePageKind page,
+    Uint8List bytes,
+    String resource,
+  ) {
+    final override = draft.tokens.pages[page] ?? const ThemePageTokens();
+    final pages = Map<ThemePageKind, ThemePageTokens>.of(
+      draft.tokens.pages,
+    )..[page] = override.copyWith(background: ThemeBackground(image: resource));
+    final pageBytes = Map<ThemePageKind, Uint8List>.of(
+      draft.pageBackgroundBytes,
+    )..[page] = bytes;
+    _setPreview(
+      ThemeDraft(
+        tokens: draft.tokens.copyWith(pages: pages),
+        backgroundBytes: draft.backgroundBytes,
+        componentImageBytes: draft.componentImageBytes,
+        pageBackgroundBytes: pageBytes,
+      ),
+    );
+  }
+
+  /// 裁切取景时的组件背景候选。
+  void previewComponentImage(
+    ThemeComponentKind kind,
+    Uint8List bytes,
+    String resource,
+  ) {
+    final images = Map<ThemeComponentKind, String>.of(
+      draft.tokens.componentImages,
+    )..[kind] = resource;
+    final bytesMap = Map<ThemeComponentKind, Uint8List>.of(
+      draft.componentImageBytes,
+    )..[kind] = bytes;
+    _setPreview(
+      ThemeDraft(
+        tokens: draft.tokens.copyWith(componentImages: images),
+        backgroundBytes: draft.backgroundBytes,
+        componentImageBytes: bytesMap,
+        pageBackgroundBytes: draft.pageBackgroundBytes,
+      ),
+    );
+  }
+
+  /// 选中组件在屏幕上实际占的矩形；裁切取景框与预览亮区都按它定位。
+  Rect? get selectionRect {
+    final anchor = _selectionAnchor;
+    if (anchor == null || !anchor.mounted) return null;
+    final box = anchor.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) return null;
+    final size = box.size;
+    if (size.width <= 0 || size.height <= 0) return null;
+    return box.localToGlobal(Offset.zero) & size;
+  }
+
+  /// 选中组件在屏幕上实际占的尺寸；裁切取景框按它取比例。
+  Size? get selectionSize => selectionRect?.size;
+
+  void clearBackgroundPreview() {
+    if (_preview == null) return;
+    _preview = null;
+    notifyListeners();
+  }
+
+  void _setPreview(ThemeDraft preview) {
+    _preview = preview;
+    notifyListeners();
+  }
+
   ThemeComponentKind? get selected => _selected;
   Brightness get editingBrightness => _editingBrightness;
   bool get syncBrightness => _syncBrightness;
@@ -163,8 +258,9 @@ final class ThemeEditSession extends ChangeNotifier {
 
   /// 清掉当前页的全部覆盖（种子、样式与页面背景），该页回到全局配置。
   void resetPageOverrides() {
-    final pageBytes = Map<ThemePageKind, Uint8List>.of(draft.pageBackgroundBytes)
-      ..remove(_page);
+    final pageBytes = Map<ThemePageKind, Uint8List>.of(
+      draft.pageBackgroundBytes,
+    )..remove(_page);
     _commit(
       _draftWith(
         tokens: draft.tokens.withoutPage(_page),
@@ -174,9 +270,9 @@ final class ThemeEditSession extends ChangeNotifier {
     );
   }
 
-  /// 按背景图主色重设整套配色：亮/暗种子都换成主色，组件级颜色覆盖
+  /// 按背景主色重设整套配色：亮/暗种子都换成主色，组件级颜色覆盖
   /// （全局与所有页面）清空，圆角等非颜色字段保留，页面背景不动。
-  void applyImageSeed(int argb) {
+  void applyBackgroundSeed(int argb) {
     final tokens = draft.tokens;
     var next = tokens.copyWith(
       light: tokens.light?.copyWith(seed: argb),
@@ -186,15 +282,49 @@ final class ThemeEditSession extends ChangeNotifier {
     _commit(_draftWith(tokens: next), coalesceKey: 'imageSeed');
   }
 
+  /// 纯色应用背景：清掉图片、遮罩与渐变，只留所选底色。
+  void setBackgroundColor(int color) {
+    final background = draft.tokens.background ?? const ThemeBackground();
+    final next = background.copyWith(
+      color: color,
+      clearImage: true,
+      clearScrim: true,
+      clearAccent: true,
+      motif: ThemeMotif.none,
+    );
+    _commit(
+      _draftWith(tokens: draft.tokens.copyWith(background: next)),
+      coalesceKey: 'background.color',
+    );
+  }
+
+  /// 页面纯色背景；传 null 表示回到跟随应用背景。
+  void setPageBackgroundColor(ThemePageKind page, int? color) {
+    final override = draft.tokens.pages[page] ?? const ThemePageTokens();
+    final updated = color == null
+        ? override.copyWith(clearBackground: true)
+        : override.copyWith(
+            background: ThemeBackground(color: color, motif: ThemeMotif.none),
+          );
+    final pages = Map<ThemePageKind, ThemePageTokens>.of(draft.tokens.pages);
+    if (updated.isEmpty) {
+      pages.remove(page);
+    } else {
+      pages[page] = updated;
+    }
+    _commit(
+      _draftWith(tokens: draft.tokens.copyWith(pages: pages)),
+      coalesceKey: 'pageBackground.${page.name}',
+    );
+  }
+
   /// 全局背景图：整库共用一张，设置后按主色重算配色。
   void setBackgroundImage(Uint8List bytes, String resource) {
     _commit(
       _draftWith(
         tokens: draft.tokens.copyWith(
-          background:
-              (draft.tokens.background ?? const ThemeBackground()).copyWith(
-            image: resource,
-          ),
+          background: (draft.tokens.background ?? const ThemeBackground())
+              .copyWith(image: resource),
         ),
         backgroundBytes: bytes,
       ),
@@ -219,13 +349,20 @@ final class ThemeEditSession extends ChangeNotifier {
   }
 
   /// 页面背景图：只影响这一页，与全局背景互相独立。
-  void setPageBackgroundImage(ThemePageKind page, Uint8List bytes, String resource) {
+  void setPageBackgroundImage(
+    ThemePageKind page,
+    Uint8List bytes,
+    String resource,
+  ) {
     final override = draft.tokens.pages[page] ?? const ThemePageTokens();
-    final updated = override.copyWith(background: ThemeBackground(image: resource));
+    final updated = override.copyWith(
+      background: ThemeBackground(image: resource),
+    );
     final pagesNext = Map<ThemePageKind, ThemePageTokens>.of(draft.tokens.pages)
       ..[page] = updated;
-    final pageBytes = Map<ThemePageKind, Uint8List>.of(draft.pageBackgroundBytes)
-      ..[page] = bytes;
+    final pageBytes = Map<ThemePageKind, Uint8List>.of(
+      draft.pageBackgroundBytes,
+    )..[page] = bytes;
     _commit(
       _draftWith(
         tokens: draft.tokens.copyWith(pages: pagesNext),
@@ -236,8 +373,9 @@ final class ThemeEditSession extends ChangeNotifier {
   }
 
   void clearPageBackgroundImage(ThemePageKind page) {
-    final pageBytes = Map<ThemePageKind, Uint8List>.of(draft.pageBackgroundBytes)
-      ..remove(page);
+    final pageBytes = Map<ThemePageKind, Uint8List>.of(
+      draft.pageBackgroundBytes,
+    )..remove(page);
     final override = draft.tokens.pages[page];
     if (override == null) {
       _commit(
@@ -247,7 +385,9 @@ final class ThemeEditSession extends ChangeNotifier {
       return;
     }
     final updated = override.copyWith(clearBackground: true);
-    final pagesNext = Map<ThemePageKind, ThemePageTokens>.of(draft.tokens.pages);
+    final pagesNext = Map<ThemePageKind, ThemePageTokens>.of(
+      draft.tokens.pages,
+    );
     if (updated.isEmpty) {
       pagesNext.remove(page);
     } else {
@@ -321,6 +461,8 @@ final class ThemeEditSession extends ChangeNotifier {
   }
 
   void _commit(ThemeDraft next, {String? coalesceKey}) {
+    // 任何真实改动都取代裁切预览，避免预览覆盖用户刚提交的结果。
+    _preview = null;
     if (coalesceKey != null &&
         coalesceKey == _lastCoalesceKey &&
         _index == _history.length - 1) {
@@ -368,7 +510,8 @@ final class ThemeEditSession extends ChangeNotifier {
     ThemeComponentStyle style, {
     required bool toDark,
     required ThemeTokens tokens,
-  }) {    int? map(int? color, _ColorRole role) => color == null
+  }) {
+    int? map(int? color, _ColorRole role) => color == null
         ? null
         : _mapColor(color, role: role, toDark: toDark, tokens: tokens);
     return ThemeComponentStyle(

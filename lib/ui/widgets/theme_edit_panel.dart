@@ -4,10 +4,10 @@ import 'package:flutter/material.dart';
 
 import '../../domain/theme/image_resource.dart';
 import '../../domain/theme/theme_tokens.dart';
-import '../theme/image_palette_io.dart';
 import '../../ports/device_bridge.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/theme_edit_session.dart';
+import 'image_crop_dialog.dart';
 import 'theme_component_controls.dart';
 
 const _imageKinds = {
@@ -69,19 +69,25 @@ class _ThemeEditPanelState extends State<ThemeEditPanel> {
       _stroke++;
     }
     _lastChange = now;
-    session.updateStyle(
-      kind,
-      style,
-      coalesceKey: '${kind.name}-$_stroke',
-    );
+    session.updateStyle(kind, style, coalesceKey: '${kind.name}-$_stroke');
   }
 
   Future<void> _pickImage(ThemeComponentKind kind) async {
     try {
-      final bytes = await widget.device.pickBackgroundImage();
+      final picked = await widget.device.pickBackgroundImage();
+      if (picked == null || !mounted) return;
+      if (picked.length > _maxImageBytes) {
+        _message('组件背景图超过 4MB');
+        return;
+      }
+      if (backgroundResourceName(picked) == null) {
+        _message('只支持 PNG / JPG / WebP');
+        return;
+      }
+      final bytes = await _cropComponentImage(picked, kind);
       if (bytes == null || !mounted) return;
       if (bytes.length > _maxImageBytes) {
-        _message('组件背景图超过 4MB');
+        _message('裁切后的组件背景图超过 4MB');
         return;
       }
       final resource = backgroundResourceName(bytes);
@@ -162,128 +168,48 @@ class _ThemeEditPanelState extends State<ThemeEditPanel> {
                 ),
             ],
           ),
-          const SizedBox(height: 10),
-          _backgroundRow(
-            theme,
-            title: '本页背景图',
-            subtitle: '只铺在「${_pageLabels[page]}」这一页',
-            pickKey: const ValueKey('theme-page-bg-pick'),
-            clearKey: const ValueKey('theme-page-bg-clear'),
-            bytes: session.draft.pageBackgroundBytes[page],
-            declared: tokens.pages[page]?.background?.image != null,
-            onPick: () => _pickPageImage(page),
-            onClear: () => session.clearPageBackgroundImage(page),
-          ),
-          _backgroundRow(
-            theme,
-            title: '全局背景图',
-            subtitle: '所有页面共用的底图',
-            pickKey: const ValueKey('theme-global-bg-pick'),
-            clearKey: const ValueKey('theme-global-bg-clear'),
-            bytes: session.draft.backgroundBytes,
-            declared: tokens.background?.image != null,
-            onPick: _pickGlobalImage,
-            onClear: session.clearBackgroundImage,
-          ),
+          const SizedBox(height: 6),
+          Text('背景在设置页「应用背景」里单独配置', style: theme.settingsCaption),
         ],
       ),
     );
   }
 
-  Widget _backgroundRow(
-    ThemeData theme, {
-    required String title,
-    required String subtitle,
-    required Key pickKey,
-    required Key clearKey,
-    required Uint8List? bytes,
-    required bool declared,
-    required VoidCallback onPick,
-    required VoidCallback onClear,
-  }) {
-    final preview = bytes != null
-        ? Image.memory(bytes, fit: BoxFit.cover)
-        : ColoredBox(
-            color: theme.colorScheme.surfaceContainerHighest,
-            child: Icon(
-              Icons.image_outlined,
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          );
-    return Row(
-      children: [
-        ClipRRect(
-          borderRadius: context.ledgerShapes.circular(10),
-          child: SizedBox(width: 64, height: 44, child: preview),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(title, style: theme.textTheme.labelLarge),
-              Text(subtitle, style: theme.settingsCaption),
-            ],
-          ),
-        ),
-        TextButton(
-          key: pickKey,
-          onPressed: onPick,
-          child: Text(declared ? '更换' : '选择'),
-        ),
-        if (declared)
-          IconButton(
-            key: clearKey,
-            tooltip: '清除$title',
-            onPressed: onClear,
-            icon: const Icon(Icons.delete_outline, size: 20),
-          ),
-      ],
+  Future<Uint8List?> _cropComponentImage(
+    Uint8List bytes,
+    ThemeComponentKind kind,
+  ) async {
+    final resource = '${kind.name}.png';
+    final result = await showDialog<Uint8List>(
+      context: context,
+      barrierDismissible: false,
+      barrierColor: Colors.transparent,
+      builder: (_) => ImageCropDialog(
+        bytes: bytes,
+        aspectRatio: _componentAspect(kind),
+        // 取景框贴住组件长按时的真实位置，预览也只亮这一块。
+        anchorRect: session.selectionRect,
+        maxBytes: _maxImageBytes,
+        onPreview: (preview) =>
+            session.previewComponentImage(kind, preview, resource),
+        onPreviewDismissed: session.clearBackgroundPreview,
+      ),
     );
+    session.clearBackgroundPreview();
+    return result;
   }
 
-  Future<void> _pickGlobalImage() async {
-    try {
-      final bytes = await widget.device.pickBackgroundImage();
-      if (bytes == null || !mounted) return;
-      if (bytes.length > _maxImageBytes) {
-        _message('背景图超过 4MB');
-        return;
-      }
-      final resource = backgroundResourceName(bytes);
-      if (resource == null) {
-        _message('只支持 PNG / JPG / WebP');
-        return;
-      }
-      session.setBackgroundImage(bytes, resource);
-      final colors = await imagePaletteFromBytes(bytes);
-      if (!mounted) return;
-      if (colors.isNotEmpty) {
-        session.applyImageSeed(colors.first);
-        _message('已按图片配色重设整套颜色，组件级颜色覆盖已清空');
-      }
-    } catch (error) {
-      _message('选择图片失败：$error');
-    }
-  }
-
-  Future<void> _pickPageImage(ThemePageKind page) async {
-    try {
-      final bytes = await widget.device.pickBackgroundImage();
-      if (bytes == null || !mounted) return;
-      if (bytes.length > _maxImageBytes) {
-        _message('背景图超过 4MB');
-        return;
-      }
-      final extension = backgroundResourceName(bytes)?.split('.').last;
-      if (extension == null) {
-        _message('只支持 PNG / JPG / WebP');
-        return;
-      }
-      session.setPageBackgroundImage(page, bytes, '${page.name}.$extension');
-    } catch (error) {
-      _message('选择图片失败：$error');
-    }
+  /// 组件取景按它当前在屏幕上的实际比例；拿不到时退回常见形状。
+  double _componentAspect(ThemeComponentKind kind) {
+    final size = session.selectionSize;
+    if (size != null) return size.width / size.height;
+    return switch (kind) {
+      ThemeComponentKind.appBar => 4,
+      ThemeComponentKind.assetsCard ||
+      ThemeComponentKind.card ||
+      ThemeComponentKind.reportCard => 2,
+      _ => 4,
+    };
   }
 
   Widget _controls(ThemeData theme, ThemeComponentKind kind) {
@@ -357,14 +283,12 @@ class _ThemeEditPanelState extends State<ThemeEditPanel> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text('背景图', style: theme.textTheme.labelLarge),
-              Text(
-                '铺满这一类组件的表面',
-                style: theme.settingsCaption,
-              ),
+              Text('铺满这一类组件的表面', style: theme.settingsCaption),
             ],
           ),
         ),
         TextButton(
+          key: ValueKey('theme-image-pick-${kind.name}'),
           onPressed: () => _pickImage(kind),
           child: Text(bytes == null && provider == null ? '选择' : '更换'),
         ),

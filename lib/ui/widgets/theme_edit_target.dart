@@ -36,9 +36,7 @@ class _EditableComponentState extends State<EditableComponent> {
     }
     final editing = session != null;
     final selected = session?.selected == widget.kind;
-    final customize = editing
-        ? null
-        : ThemeCustomizeScope.maybeOf(context);
+    final customize = editing ? null : ThemeCustomizeScope.maybeOf(context);
     final content = widget.buildContent(context);
 
     Widget framed = GestureDetector(
@@ -47,12 +45,11 @@ class _EditableComponentState extends State<EditableComponent> {
           ? () => _handleLongPress(context, session)
           : null,
       onTap: session == null ? null : () => _select(context, session),
-      child: editing
-          ? AbsorbPointer(absorbing: true, child: content)
-          : content,
+      child: editing ? AbsorbPointer(absorbing: true, child: content) : content,
     );
     if (editing) framed = _InsideTarget(child: framed);
-    if (!selected) return framed;
+    // 取景预览时页面就是最终效果，不叠编辑用的选中描边。
+    if (!selected || (session?.isPreviewing ?? false)) return framed;
 
     final colors = Theme.of(context).colorScheme;
     return Stack(
@@ -73,10 +70,7 @@ class _EditableComponentState extends State<EditableComponent> {
     );
   }
 
-  void _handleLongPress(
-    BuildContext context,
-    ThemeEditSession? session,
-  ) {
+  void _handleLongPress(BuildContext context, ThemeEditSession? session) {
     if (session != null) {
       _select(context, session);
       return;
@@ -98,11 +92,7 @@ class _EditableComponentState extends State<EditableComponent> {
 
 /// 通用包装：把任意内容登记成 [kind] 类可编辑组件。
 final class ThemeEditTarget extends EditableComponent {
-  const ThemeEditTarget({
-    super.key,
-    required super.kind,
-    required this.child,
-  });
+  const ThemeEditTarget({super.key, required super.kind, required this.child});
 
   final Widget child;
 

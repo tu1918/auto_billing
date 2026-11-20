@@ -81,6 +81,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
   ThemeEditSession? _editSession;
   bool _editSaving = false;
   bool _editStarting = false;
+  bool _backgroundEdit = false;
   final GlobalKey<ScaffoldMessengerState> _messengerKey =
       GlobalKey<ScaffoldMessengerState>();
 
@@ -175,16 +176,21 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
 
   Future<void> _startThemeEdit(
     ThemePageKind page,
-    ThemeComponentKind? selection,
-  ) async {
+    ThemeComponentKind? selection, {
+    bool backgroundOnly = false,
+  }) async {
     if (_editSession != null || _editStarting || !mounted) return;
     _editStarting = true;
     try {
+      _backgroundEdit = backgroundOnly;
       await _beginThemeEdit(page, selection);
     } finally {
       _editStarting = false;
     }
   }
+
+  Future<void> _startBackgroundEdit() =>
+      _startThemeEdit(ThemePageKind.settings, null, backgroundOnly: true);
 
   Future<void> _beginThemeEdit(
     ThemePageKind page,
@@ -264,7 +270,10 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
     _editSession
       ?..removeListener(_onThemeEditChanged)
       ..dispose();
-    setState(() => _editSession = null);
+    setState(() {
+      _editSession = null;
+      _backgroundEdit = false;
+    });
   }
 
   Future<void> _confirmThemeEdit() async {
@@ -275,7 +284,10 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
       session
         ..removeListener(_onThemeEditChanged)
         ..dispose();
-      setState(() => _editSession = null);
+      setState(() {
+        _editSession = null;
+        _backgroundEdit = false;
+      });
       return;
     }
     final service = data?.themePacks;
@@ -317,6 +329,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
     setState(() {
       _editSaving = false;
       _editSession = null;
+      _backgroundEdit = false;
     });
     if (!applied) _message('主题已保存，但应用失败');
   }
@@ -346,29 +359,31 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
   @override
   Widget build(BuildContext context) {
     final active = _editSession;
-    final tokens = active?.draft.tokens ?? _tokens;
-    final editBackground = active?.draft.tokens.background?.image != null;
+    final editDraft = active?.renderDraft;
+    final tokens = editDraft?.tokens ?? _tokens;
+    final editBackground = editDraft?.tokens.background?.image != null;
     final backgroundPath = active == null
         ? _backgroundPath
         : editBackground
         ? _backgroundPath
         : null;
-    final backgroundBytes = active?.draft.backgroundBytes;
+    final backgroundBytes = editDraft?.backgroundBytes;
     final componentPaths = active == null
         ? _componentImagePaths
         : <ThemeComponentKind, String>{
             for (final entry in _componentImagePaths.entries)
-              if (active.draft.tokens.componentImages.containsKey(entry.key))
+              if (editDraft!.tokens.componentImages.containsKey(entry.key))
                 entry.key: entry.value,
           };
     final componentBytes =
-        active?.draft.componentImageBytes ??
+        editDraft?.componentImageBytes ??
         const <ThemeComponentKind, Uint8List>{};
     final pageBackgroundPaths = active == null
         ? _pageBackgroundPaths
         : const <ThemePageKind, String>{};
     final pageBackgroundBytes =
-        active?.draft.pageBackgroundBytes ?? const <ThemePageKind, Uint8List>{};
+        editDraft?.pageBackgroundBytes ??
+        const <ThemePageKind, Uint8List>{};
     final cacheHit =
         _pageThemesCache != null &&
         identical(tokens, _pageThemesTokens) &&
@@ -519,6 +534,8 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
             onCancelThemeEdit: _cancelThemeEdit,
             onConfirmThemeEdit: _confirmThemeEdit,
             themeEditSaving: _editSaving,
+            themeEditBackgroundOnly: _backgroundEdit,
+            onStartBackgroundEdit: _startBackgroundEdit,
             pageThemes: pageThemes,
           );
         },

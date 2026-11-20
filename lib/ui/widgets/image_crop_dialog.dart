@@ -1,0 +1,418 @@
+import 'dart:async';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+
+import '../theme/image_crop.dart';
+
+/// 选完图片后的裁切步骤：拖动与双指缩放决定铺满取景框的部分，确认后输出 PNG。
+///
+/// 给 [anchorRect] 时取景框贴在组件在屏幕上的真实位置，否则按 [aspectRatio]
+/// 居中。每次调整松手停顿后，会把当前取景结果交给 [onPreview] 铺到真实页面上
+/// 看效果：工具条收起，页面原样显示，只有取景框内是亮的，框外压暗；一旦再次
+/// 触碰，立刻回到深色取景器并调用 [onPreviewDismissed]。
+final class ImageCropDialog extends StatefulWidget {
+  const ImageCropDialog({
+    super.key,
+    required this.bytes,
+    required this.aspectRatio,
+    this.anchorRect,
+    this.maxBytes = 4 * 1024 * 1024,
+    this.onPreview,
+    this.onPreviewDismissed,
+  });
+
+  final Uint8List bytes;
+
+  /// 取景框宽高比（宽 / 高），按页面可视区域传入；[anchorRect] 存在时不使用。
+  final double aspectRatio;
+
+  /// 组件在屏幕上的真实矩形（全局坐标）；取景框与预览亮区都落在这一块。
+  final Rect? anchorRect;
+
+  final int maxBytes;
+
+  /// 闲置预览：传入取景结果的 PNG 字节。
+  final ValueChanged<Uint8List>? onPreview;
+
+  /// 退出闲置预览时回调，调用方应清掉临时铺到页面上的图。
+  final VoidCallback? onPreviewDismissed;
+
+  @override
+  State<ImageCropDialog> createState() => _ImageCropDialogState();
+}
+
+class _ImageCropDialogState extends State<ImageCropDialog> {
+  static const _idleDelay = Duration(milliseconds: 100);
+  static const _previewMaxEdge = 1080;
+
+  final _controller = TransformationController();
+  ui.Image? _image;
+  Object? _error;
+  Size _frame = Size.zero;
+  bool _saving = false;
+  bool _previewing = false;
+  Timer? _idle;
+  int _previewGeneration = 0;
+
+  /// 铺满取景框所用的缩放比；也是最小缩放，拖动始终不会露出空白。
+  double _coverScale = 1;
+  bool _matrixReady = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _decode();
+  }
+
+  Future<void> _decode() async {
+    try {
+      final codec = await ui.instantiateImageCodec(widget.bytes);
+      final frame = await codec.getNextFrame();
+      codec.dispose();
+      if (!mounted) {
+        frame.image.dispose();
+        return;
+      }
+      setState(() => _image = frame.image);
+    } catch (error) {
+      if (mounted) setState(() => _error = error);
+    }
+  }
+
+  /// 首帧把图片按 cover 摆正：原图按自身像素铺开，控制器持有缩放与偏移，
+  /// 之后拖动就是在整张图上挪动取景框，而不是只能放大的成品。
+  void _prepareMatrix(ui.Image image, Size frame) {
+    final placement = coverPlacement(
+      Size(image.width.toDouble(), image.height.toDouble()),
+      frame,
+    );
+    _coverScale = placement.scale;
+    if (_matrixReady) return;
+    _controller.value = Matrix4.identity()
+      ..translateByDouble(placement.offset.dx, placement.offset.dy, 0, 1)
+      ..scaleByDouble(placement.scale, placement.scale, 1, 1);
+    _matrixReady = true;
+  }
+
+  @override
+  void dispose() {
+    _idle?.cancel();
+    _image?.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  /// 取景框当前覆盖的原图像素区域；控制器矩阵就是「原图 → 取景框」的映射。
+  ui.Rect _sourceRect(ui.Image image) {
+    final visible = MatrixUtils.transformRect(
+      Matrix4.inverted(_controller.value),
+      Offset.zero & _frame,
+    );
+    return visible.intersect(
+      ui.Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
+    );
+  }
+
+  /// 松手后等一小会儿再预览，避免拖动过程中反复重编码。
+  void _schedulePreview() {
+    _idle?.cancel();
+    if (widget.onPreview == null) return;
+    _idle = Timer(_idleDelay, () => unawaited(_showPreview()));
+  }
+
+  Future<void> _showPreview() async {
+    final image = _image;
+    if (!mounted || image == null || _saving || _frame.isEmpty) return;
+    final generation = ++_previewGeneration;
+    final bytes = await encodeCroppedPng(
+      image,
+      sourceRect: _sourceRect(image),
+      maxEdge: _previewMaxEdge,
+    );
+    if (!mounted || bytes == null || generation != _previewGeneration) return;
+    setState(() => _previewing = true);
+    widget.onPreview?.call(bytes);
+  }
+
+  void _dismissPreview() {
+    _idle?.cancel();
+    _idle = null;
+    _previewGeneration++;
+    if (!_previewing) return;
+    setState(() => _previewing = false);
+    widget.onPreviewDismissed?.call();
+  }
+
+  Future<void> _confirm() async {
+    final image = _image;
+    if (image == null || _frame.isEmpty || _saving) return;
+    _dismissPreview();
+    setState(() => _saving = true);
+    try {
+      final bytes = await encodeCroppedPng(
+        image,
+        sourceRect: _sourceRect(image),
+        maxBytes: widget.maxBytes,
+      );
+      if (!mounted) return;
+      if (bytes == null) {
+        setState(() => _saving = false);
+        _message('裁切失败，请换一张图片');
+        return;
+      }
+      Navigator.of(context).pop(bytes);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      _message('裁切失败：$error');
+    }
+  }
+
+  void _message(String text) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // 取景器固定深色，避免浅色底干扰对图片的观察；颜色仍走主题角色。
+    return Theme(
+      data: ThemeData(brightness: Brightness.dark, useMaterial3: true),
+      child: Builder(
+        builder: (context) {
+          final theme = Theme.of(context);
+          final colors = theme.colorScheme;
+          return Listener(
+            behavior: HitTestBehavior.opaque,
+            onPointerDown: (_) => _dismissPreview(),
+            child: Dialog.fullscreen(
+              backgroundColor: _previewing
+                  ? Colors.transparent
+                  : colors.surface,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final area = constraints.biggest;
+                  final frame = _frameRect(area);
+                  return Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      _body(theme, colors, area, frame),
+                      if (!_previewing)
+                        SafeArea(child: _chrome(theme, colors, frame)),
+                    ],
+                  );
+                },
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  /// 取景框：有组件锚点时就是组件在屏幕上的矩形，否则按宽高比居中。
+  Rect _frameRect(Size area) {
+    final anchor = widget.anchorRect;
+    if (anchor != null &&
+        anchor.width > 0 &&
+        anchor.height > 0 &&
+        anchor.left.isFinite &&
+        anchor.top.isFinite) {
+      final left = anchor.width <= area.width
+          ? anchor.left.clamp(0.0, area.width - anchor.width)
+          : anchor.left;
+      final top = anchor.height <= area.height
+          ? anchor.top.clamp(0.0, area.height - anchor.height)
+          : anchor.top;
+      return Rect.fromLTWH(left, top, anchor.width, anchor.height);
+    }
+    final maxWidth = area.width - 24;
+    final maxHeight = area.height - 24;
+    var width = maxWidth;
+    var height = width / widget.aspectRatio;
+    if (height > maxHeight) {
+      height = maxHeight;
+      width = height * widget.aspectRatio;
+    }
+    return Rect.fromLTWH(
+      (area.width - width) / 2,
+      (area.height - height) / 2,
+      width,
+      height,
+    );
+  }
+
+  Widget _body(ThemeData theme, ColorScheme colors, Size area, Rect frame) {
+    if (_error != null) {
+      return Center(
+        child: Text(
+          '无法读取这张图片',
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: colors.onSurfaceVariant,
+          ),
+        ),
+      );
+    }
+    final image = _image;
+    if (image == null) {
+      return const Center(child: CircularProgressIndicator(strokeWidth: 2));
+    }
+    _frame = frame.size;
+    _prepareMatrix(image, frame.size);
+    if (!_previewing) {
+      return Stack(
+        children: [
+          Positioned.fromRect(
+            rect: frame,
+            child: _frameWidget(frame.size, image, colors),
+          ),
+        ],
+      );
+    }
+    return Stack(
+      children: [
+        // 背景预览整页就是最终效果；组件预览只压暗取景框之外。
+        if (widget.anchorRect != null)
+          ..._scrimPanels(area, frame, colors.scrim.withValues(alpha: 0.55)),
+        // 框内不画任何东西，露出下面真实的页面；同时留个点击目标。
+        Positioned.fromRect(
+          rect: frame,
+          child: const ColoredBox(
+            key: ValueKey('image-crop-frame'),
+            color: Colors.transparent,
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// 取景框之外压暗：上、下、左、右四块围出中间的亮区。
+  List<Widget> _scrimPanels(Size area, Rect frame, Color scrim) {
+    final top = frame.top;
+    final bottom = area.height - frame.bottom;
+    final left = frame.left;
+    final right = area.width - frame.right;
+    return [
+      if (top > 0)
+        Positioned(
+          left: 0,
+          right: 0,
+          top: 0,
+          height: top,
+          child: ColoredBox(color: scrim),
+        ),
+      if (bottom > 0)
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: bottom,
+          child: ColoredBox(color: scrim),
+        ),
+      if (left > 0)
+        Positioned(
+          left: 0,
+          top: frame.top,
+          width: left,
+          height: frame.height,
+          child: ColoredBox(color: scrim),
+        ),
+      if (right > 0)
+        Positioned(
+          right: 0,
+          top: frame.top,
+          width: right,
+          height: frame.height,
+          child: ColoredBox(color: scrim),
+        ),
+    ];
+  }
+
+  /// 编辑态工具条：取景框贴着屏幕顶部时挪到底部，避免盖住组件。
+  Widget _chrome(ThemeData theme, ColorScheme colors, Rect frame) {
+    final bar = Row(
+      children: [
+        TextButton(
+          key: const ValueKey('image-crop-cancel'),
+          onPressed: _saving
+              ? null
+              : () {
+                  _dismissPreview();
+                  Navigator.of(context).pop();
+                },
+          style: TextButton.styleFrom(foregroundColor: colors.onSurface),
+          child: const Text('取消'),
+        ),
+        Expanded(
+          child: Text(
+            '裁切背景图',
+            textAlign: TextAlign.center,
+            style: theme.textTheme.titleMedium,
+          ),
+        ),
+        TextButton(
+          key: const ValueKey('image-crop-confirm'),
+          onPressed: _image == null || _saving ? null : _confirm,
+          style: TextButton.styleFrom(
+            foregroundColor: colors.onSurface,
+            disabledForegroundColor: colors.onSurface.withValues(alpha: 0.38),
+          ),
+          child: _saving
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Text('完成'),
+        ),
+      ],
+    );
+    final hint = Padding(
+      padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
+      child: Text(
+        '拖动或双指缩放，调整取景框内的区域',
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: colors.onSurfaceVariant,
+        ),
+      ),
+    );
+    final atBottom = frame.top < 96;
+    return Column(
+      children: atBottom
+          ? [const Spacer(), hint, bar]
+          : [bar, const Spacer(), hint],
+    );
+  }
+
+  Widget _frameWidget(Size size, ui.Image image, ColorScheme colors) {
+    return Container(
+      key: const ValueKey('image-crop-frame'),
+      width: size.width,
+      height: size.height,
+      decoration: BoxDecoration(border: Border.all(color: colors.outline)),
+      child: ClipRect(
+        child: InteractiveViewer(
+          key: const ValueKey('image-crop-viewer'),
+          transformationController: _controller,
+          constrained: false,
+          minScale: _coverScale,
+          maxScale: _coverScale * 5,
+          onInteractionStart: (_) => _dismissPreview(),
+          onInteractionEnd: (_) => _schedulePreview(),
+          child: SizedBox(
+            width: image.width.toDouble(),
+            height: image.height.toDouble(),
+            child: Image.memory(
+              widget.bytes,
+              fit: BoxFit.fill,
+              gaplessPlayback: true,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -106,12 +106,14 @@ Future<ColorChoice?> showColorPickerDialog(
   required String title,
   int? initial,
   bool allowClear = false,
+  bool showPresets = true,
 }) => showDialog<ColorChoice>(
   context: context,
   builder: (context) => _ColorPickerDialog(
     title: title,
     initial: initial,
     allowClear: allowClear,
+    showPresets: showPresets,
   ),
 );
 
@@ -139,11 +141,13 @@ final class _ColorPickerDialog extends StatefulWidget {
     required this.title,
     required this.initial,
     required this.allowClear,
+    required this.showPresets,
   });
 
   final String title;
   final int? initial;
   final bool allowClear;
+  final bool showPresets;
 
   @override
   State<_ColorPickerDialog> createState() => _ColorPickerDialogState();
@@ -255,39 +259,41 @@ class _ColorPickerDialogState extends State<_ColorPickerDialog> {
                 if (text.length >= 6) _applyHex(text);
               },
             ),
-            const SizedBox(height: 14),
-            Text('常用颜色', style: theme.settingsSection),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final preset in _presetColors)
-                  InkWell(
-                    onTap: () {
-                      setState(() {
-                        _hsv = HSVColor.fromColor(Color(preset));
-                        _hex.text = colorHex(preset).substring(1);
-                      });
-                    },
-                    borderRadius: shapes.circular(20),
-                    child: Container(
-                      width: 34,
-                      height: 34,
-                      decoration: BoxDecoration(
-                        color: Color(preset),
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: _value == preset
-                              ? theme.colorScheme.primary
-                              : theme.colorScheme.outlineVariant,
-                          width: _value == preset ? 2 : 1,
+            if (widget.showPresets) ...[
+              const SizedBox(height: 14),
+              Text('常用颜色', style: theme.settingsSection),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final preset in _presetColors)
+                    InkWell(
+                      onTap: () {
+                        setState(() {
+                          _hsv = HSVColor.fromColor(Color(preset));
+                          _hex.text = colorHex(preset).substring(1);
+                        });
+                      },
+                      borderRadius: shapes.circular(20),
+                      child: Container(
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(
+                          color: Color(preset),
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: _value == preset
+                                ? theme.colorScheme.primary
+                                : theme.colorScheme.outlineVariant,
+                            width: _value == preset ? 2 : 1,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-              ],
-            ),
+                ],
+              ),
+            ],
           ],
         ),
       ),

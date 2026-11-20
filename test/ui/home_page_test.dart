@@ -29,6 +29,10 @@ import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/ports/billing_watcher.dart';
 import 'package:flowledger/ports/diagnostics.dart';
 import 'package:flowledger/ui/ledger_reveal.dart';
+import 'package:flowledger/ui/theme/theme_edit_scope.dart';
+import 'package:flowledger/ui/theme/theme_edit_session.dart';
+import 'package:flowledger/ui/widgets/background_edit_panel.dart';
+import 'package:flowledger/ui/widgets/theme_edit_tray.dart';
 import 'package:flowledger/ui/pages/home_page.dart';
 import 'package:flowledger/ui/theme/ledger_theme.dart';
 import 'package:flowledger/ui/widgets/ledger_glass_surface.dart';
@@ -309,33 +313,37 @@ Future<void> pumpHome(
   ThemeData? theme,
   UiPrefsUseCase? uiPrefs,
   void Function(ThemePageKind page, ThemeComponentKind? kind)? onStartThemeEdit,
+  ThemeEditSession? editSession,
+  bool themeEditBackgroundOnly = false,
+  VoidCallback? onCancelThemeEdit,
 }) async {
   // 默认的 800×600 太矮，手机上会看不到首页第一天的流水。
   usePhoneHeight(tester);
-  await tester.pumpWidget(
-    MaterialApp(
-      theme: theme,
-      home: HomePage(
-        session: session,
-        claim: ClaimAccountUseCase(session: session),
-        accountPrefs: AccountPrefsUseCase(store: MemoryAccountPrefsStore()),
-        merge: MergeAccountsUseCase(session: session),
-        editTxn: EditTxnUseCase(session: session),
-        confirmMerge: ConfirmTxnMergeUseCase(session: session),
-        rejectMerge: RejectTxnMergeUseCase(session: session),
-        linkPaths: LinkPathsUseCase(session: session),
-        addTxn: AddTxnUseCase(session: session),
-        deleteTxn: DeleteTxnUseCase(session: session),
-        dataDirectory: '/data/user/0/com.tuxjie.flowledger/files/ledger',
-        device: FakeDeviceBridge(),
-        onImport: onImport,
-        capture: capture,
-        reveal: reveal,
-        uiPrefs: uiPrefs,
-        onStartThemeEdit: onStartThemeEdit,
-      ),
-    ),
+  Widget home = HomePage(
+    session: session,
+    claim: ClaimAccountUseCase(session: session),
+    accountPrefs: AccountPrefsUseCase(store: MemoryAccountPrefsStore()),
+    merge: MergeAccountsUseCase(session: session),
+    editTxn: EditTxnUseCase(session: session),
+    confirmMerge: ConfirmTxnMergeUseCase(session: session),
+    rejectMerge: RejectTxnMergeUseCase(session: session),
+    linkPaths: LinkPathsUseCase(session: session),
+    addTxn: AddTxnUseCase(session: session),
+    deleteTxn: DeleteTxnUseCase(session: session),
+    dataDirectory: '/data/user/0/com.tuxjie.flowledger/files/ledger',
+    device: FakeDeviceBridge(),
+    onImport: onImport,
+    capture: capture,
+    reveal: reveal,
+    uiPrefs: uiPrefs,
+    onStartThemeEdit: onStartThemeEdit,
+    themeEditBackgroundOnly: themeEditBackgroundOnly,
+    onCancelThemeEdit: onCancelThemeEdit,
   );
+  if (editSession != null) {
+    home = ThemeEditScope(notifier: editSession, child: home);
+  }
+  await tester.pumpWidget(MaterialApp(theme: theme, home: home));
 }
 
 void main() {
@@ -1643,6 +1651,68 @@ void main() {
     await tester.longPress(find.text('总资产').first);
     await tester.pump(const Duration(milliseconds: 200));
     expect(none, isEmpty);
+  });
+
+  testWidgets('背景编辑沿用就地编辑：整页显示，面板换成背景面板', (tester) async {
+    final ledger = await sessionWith(sampleOps());
+    final edit = ThemeEditSession(
+      initial: const ThemeDraft(
+        tokens: ThemeTokens(
+          id: 'custom',
+          name: '我的主题',
+          version: 1,
+          light: ThemePalette(seed: 0xFF123E35),
+          dark: ThemePalette(seed: 0xFF9BD4BD),
+        ),
+      ),
+      editingBrightness: Brightness.light,
+    );
+    await pumpHome(
+      tester,
+      ledger,
+      editSession: edit,
+      themeEditBackgroundOnly: true,
+    );
+    await tester.pump();
+
+    expect(find.byType(ThemeEditTray), findsOneWidget);
+    expect(find.byType(BackgroundEditPanel), findsOneWidget);
+    expect(find.text('应用背景'), findsOneWidget);
+    expect(find.text('取消'), findsOneWidget);
+    // 页面本身仍是首页整页，不是缩小的卡片。
+    expect(find.text('总资产'), findsOneWidget);
+
+    // 左右滑动页面换页签时，编辑目标页跟着走（编辑态底栏被冻结）。
+    await tester.fling(find.byType(TabBarView), const Offset(-400, 0), 1000);
+    await tester.pumpAndSettle();
+    expect(edit.page, ThemePageKind.accounts);
+  });
+
+  testWidgets('背景编辑态点击页面不选中组件', (tester) async {
+    final ledger = await sessionWith(sampleOps());
+    final edit = ThemeEditSession(
+      initial: const ThemeDraft(
+        tokens: ThemeTokens(
+          id: 'custom',
+          name: '我的主题',
+          version: 1,
+          light: ThemePalette(seed: 0xFF123E35),
+          dark: ThemePalette(seed: 0xFF9BD4BD),
+        ),
+      ),
+      editingBrightness: Brightness.light,
+    );
+    await pumpHome(
+      tester,
+      ledger,
+      editSession: edit,
+      themeEditBackgroundOnly: true,
+    );
+    await tester.pump();
+
+    await tester.tap(find.text('总资产'), warnIfMissed: false);
+    await tester.pump();
+    expect(edit.selected, isNull);
   });
 
   testWidgets('长按空白处进入时把当前页签交给编辑会话', (tester) async {

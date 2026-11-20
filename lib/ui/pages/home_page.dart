@@ -59,6 +59,7 @@ import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
 import '../theme/theme_customize_scope.dart';
 import '../theme/theme_edit_scope.dart';
+import '../widgets/background_edit_panel.dart';
 import '../widgets/theme_edit_tray.dart';
 import '../widgets/ledger_app_bar.dart';
 
@@ -98,6 +99,8 @@ final class HomePage extends StatefulWidget {
     this.onCancelThemeEdit,
     this.onConfirmThemeEdit,
     this.themeEditSaving = false,
+    this.themeEditBackgroundOnly = false,
+    this.onStartBackgroundEdit,
     this.pageThemes,
   });
 
@@ -142,6 +145,12 @@ final class HomePage extends StatefulWidget {
   final VoidCallback? onCancelThemeEdit;
   final VoidCallback? onConfirmThemeEdit;
   final bool themeEditSaving;
+
+  /// 背景编辑走整页预览：页面只用来预览，不提供组件点击与组件面板。
+  final bool themeEditBackgroundOnly;
+
+  /// 设置页「应用背景」入口。
+  final VoidCallback? onStartBackgroundEdit;
 
   /// 四个主页签的页面级主题；为 null 时全部走全局主题。
   final LedgerPageThemes? pageThemes;
@@ -208,6 +217,11 @@ class _HomePageState extends State<HomePage>
     if (!mounted) return;
     // 用户自己切到别的页签就结束高亮；去对账时的 animateTo(0) 不会误伤。
     if (_reveal != null && _tabs.index != 0) _clearReveal();
+    // 编辑态换页签就换编辑目标页，否则第一笔改动会写到进入时的页面。
+    final edit = context.getInheritedWidgetOfExactType<ThemeEditScope>();
+    if (edit != null) {
+      edit.notifier?.page = ThemePageKind.values[_tabs.index];
+    }
     setState(() {});
   }
 
@@ -1004,125 +1018,122 @@ class _HomePageState extends State<HomePage>
       FabVisibility.followShell => _shell == PageShell.topTabs,
     };
     final tabPages = <Widget>[
-                      TxnsView(
-                        view: view,
-                        now: widget.session.now,
-                        basis: widget.statsBasis,
-                        reveal: _reveal,
-                        onRevealDismiss: _clearReveal,
-                        reconciliation: reconciliation,
-                        onReconciliationExit: () =>
-                            setState(() => _reconcileId = null),
-                        onReconcileDrop: _reconcileDrop,
-                        onReconcileDelete: _reconcileDelete,
-                        onTxnTap: _openTxnDetail,
-                        onSetFlow: _setFlow,
-                        onMergeTap: _resolveMerge,
-                        onMergeWith: _mergeWith,
-                        onPathTap: _resolvePath,
-                        onAddTxn: _addTxn,
-                        onImport: widget.onImport,
-                        onOpenReceivables: _openItems,
-                        onOpenPayables: () => _openItems(initialTab: 1),
-                        header: Padding(
-                          padding: EdgeInsets.fromLTRB(
-                            context.ledgerSpacing.pagePadding,
-                            8,
-                            context.ledgerSpacing.pagePadding,
-                            8,
-                          ),
-                          child: Column(
-                            children: [
-                              _AssetsCard(
-                                view: view,
-                                now: widget.session.now,
-                                basis: widget.statsBasis,
-                                obscured: _amountsHidden,
-                                onToggleObscured: () => setState(
-                                  () => _amountsHidden = !_amountsHidden,
-                                ),
-                                onOpenReceivables: _openItems,
-                                onOpenPayables: () => _openItems(initialTab: 1),
-                              ),
-                              if (widget.capture != null &&
-                                  (widget.uiPrefs?.privacyAccepted ?? true))
-                                ThemeEditTarget(
-                                  kind: ThemeComponentKind.card,
-                                  child: PageCaptureAlertCard(
-                                    runner: widget.capture!,
-                                    prefs: widget.uiPrefs,
-                                    onEnable: () => unawaited(
-                                      widget.device.openAccessibilitySettings(),
-                                    ),
-                                    onOpenSettings: () => _tabs.animateTo(3),
-                                    dismissed: _pageAlertDismissed,
-                                    onDismiss: () => setState(
-                                      () => _pageAlertDismissed = true,
-                                    ),
-                                  ),
-                                ),
-                              if (pending.isNotEmpty)
-                                ThemeEditTarget(
-                                  kind: ThemeComponentKind.card,
-                                  child: _PendingCard(
-                                    count: pending.length,
-                                    onTap: () => _reviewPending(pending.first),
-                                  ),
-                                ),
-                              ThemeEditTarget(
-                                kind: ThemeComponentKind.card,
-                                child: WechatTransferCard(
-                                  inbox: view.wechatTransferInbox,
-                                  onTap: _openWechatTransfers,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      AccountsView(
-                        session: widget.session,
-                        claim: widget.claim,
-                        accountPrefs: widget.accountPrefs,
-                        merge: widget.merge,
-                        onChanged: _refresh,
-                        onImport: widget.onImport,
-                      ),
-                      ReportPage(
-                        session: widget.session,
-                        onTxnTap: _openTxnDetail,
-                        editTxn: widget.editTxn,
-                      ),
-                      SettingsPage(
-                        capture: widget.capture,
-                        notifier: widget.notifier,
-                        uiPrefs: widget.uiPrefs,
-                        themePreference: widget.themePreference,
-                        onThemeChanged: widget.onThemeChanged,
-                        statsBasis: widget.statsBasis,
-                        onStatsBasisChanged: widget.onStatsBasisChanged,
-                        device: widget.device,
-                        session: widget.session,
-                        accountPrefs: widget.accountPrefs,
-                        localData: widget.localData,
-                        opCount: widget.session.evidence.seen.length,
-                        dataDirectory: widget.dataDirectory,
-                        pageExtensions: widget.pageExtensions,
-                        themePacks: widget.themePacks,
-                        themeId: widget.themeId,
-                        onThemePackChanged: widget.onThemePackChanged,
-                        resolveThemeFont: widget.resolveThemeFont,
-                        onChanged: _refresh,
-                        onImport: widget.onImport,
-                        onReload: _reload,
-                        reloading: _reloading,
-                        onStartThemeEdit: () => _enterThemeEdit(),
-                        showAppBar: false,
-                      ),
+      TxnsView(
+        view: view,
+        now: widget.session.now,
+        basis: widget.statsBasis,
+        reveal: _reveal,
+        onRevealDismiss: _clearReveal,
+        reconciliation: reconciliation,
+        onReconciliationExit: () => setState(() => _reconcileId = null),
+        onReconcileDrop: _reconcileDrop,
+        onReconcileDelete: _reconcileDelete,
+        onTxnTap: _openTxnDetail,
+        onSetFlow: _setFlow,
+        onMergeTap: _resolveMerge,
+        onMergeWith: _mergeWith,
+        onPathTap: _resolvePath,
+        onAddTxn: _addTxn,
+        onImport: widget.onImport,
+        onOpenReceivables: _openItems,
+        onOpenPayables: () => _openItems(initialTab: 1),
+        header: Padding(
+          padding: EdgeInsets.fromLTRB(
+            context.ledgerSpacing.pagePadding,
+            8,
+            context.ledgerSpacing.pagePadding,
+            8,
+          ),
+          child: Column(
+            children: [
+              _AssetsCard(
+                view: view,
+                now: widget.session.now,
+                basis: widget.statsBasis,
+                obscured: _amountsHidden,
+                onToggleObscured: () =>
+                    setState(() => _amountsHidden = !_amountsHidden),
+                onOpenReceivables: _openItems,
+                onOpenPayables: () => _openItems(initialTab: 1),
+              ),
+              if (widget.capture != null &&
+                  (widget.uiPrefs?.privacyAccepted ?? true))
+                ThemeEditTarget(
+                  kind: ThemeComponentKind.card,
+                  child: PageCaptureAlertCard(
+                    runner: widget.capture!,
+                    prefs: widget.uiPrefs,
+                    onEnable: () =>
+                        unawaited(widget.device.openAccessibilitySettings()),
+                    onOpenSettings: () => _tabs.animateTo(3),
+                    dismissed: _pageAlertDismissed,
+                    onDismiss: () => setState(() => _pageAlertDismissed = true),
+                  ),
+                ),
+              if (pending.isNotEmpty)
+                ThemeEditTarget(
+                  kind: ThemeComponentKind.card,
+                  child: _PendingCard(
+                    count: pending.length,
+                    onTap: () => _reviewPending(pending.first),
+                  ),
+                ),
+              ThemeEditTarget(
+                kind: ThemeComponentKind.card,
+                child: WechatTransferCard(
+                  inbox: view.wechatTransferInbox,
+                  onTap: _openWechatTransfers,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      AccountsView(
+        session: widget.session,
+        claim: widget.claim,
+        accountPrefs: widget.accountPrefs,
+        merge: widget.merge,
+        onChanged: _refresh,
+        onImport: widget.onImport,
+      ),
+      ReportPage(
+        session: widget.session,
+        onTxnTap: _openTxnDetail,
+        editTxn: widget.editTxn,
+      ),
+      SettingsPage(
+        capture: widget.capture,
+        notifier: widget.notifier,
+        uiPrefs: widget.uiPrefs,
+        themePreference: widget.themePreference,
+        onThemeChanged: widget.onThemeChanged,
+        statsBasis: widget.statsBasis,
+        onStatsBasisChanged: widget.onStatsBasisChanged,
+        device: widget.device,
+        session: widget.session,
+        accountPrefs: widget.accountPrefs,
+        localData: widget.localData,
+        opCount: widget.session.evidence.seen.length,
+        dataDirectory: widget.dataDirectory,
+        pageExtensions: widget.pageExtensions,
+        themePacks: widget.themePacks,
+        themeId: widget.themeId,
+        onThemePackChanged: widget.onThemePackChanged,
+        resolveThemeFont: widget.resolveThemeFont,
+        onChanged: _refresh,
+        onImport: widget.onImport,
+        onReload: _reload,
+        reloading: _reloading,
+        onStartThemeEdit: widget.onStartBackgroundEdit ?? _enterThemeEdit,
+        showAppBar: false,
+      ),
     ];
 
     final edit = editSession;
     final editing = edit != null;
+    // 背景编辑只预览：页面不再响应点击与长按，换页仍由外层 TabBarView 处理。
+    final backgroundOnly = editing && widget.themeEditBackgroundOnly;
     final scaffold = Scaffold(
       appBar: _buildAppBar(context, todos, unreadTodos),
       body: ThemeEditBackground(
@@ -1142,7 +1153,12 @@ class _HomePageState extends State<HomePage>
                       controller: _tabs,
                       children: [
                         for (var i = 0; i < tabPages.length; i++)
-                          _themedPage(i, tabPages[i]),
+                          _themedPage(
+                            i,
+                            backgroundOnly
+                                ? IgnorePointer(child: tabPages[i])
+                                : tabPages[i],
+                          ),
                       ],
                     ),
                   ),
@@ -1199,6 +1215,9 @@ class _HomePageState extends State<HomePage>
             onCancel: widget.onCancelThemeEdit ?? () {},
             onConfirm: widget.onConfirmThemeEdit ?? () {},
             saving: widget.themeEditSaving,
+            panel: backgroundOnly
+                ? BackgroundEditPanel(session: edit, device: widget.device)
+                : null,
           ),
       ],
     );

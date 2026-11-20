@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../theme/ledger_theme.dart';
 import '../theme/theme_edit_session.dart';
 import 'ledger_glass_surface.dart';
 
@@ -41,17 +40,7 @@ final class ThemeEditChrome extends StatelessWidget {
                 onPressed: saving ? null : onCancel,
                 child: const Text('取消'),
               ),
-              Expanded(
-                child: Text(
-                  '调整外观',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: context.ledgerType(13),
-                    fontWeight: FontWeight.w600,
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-              ),
+              const Spacer(),
               IconButton(
                 key: const ValueKey('theme-edit-background'),
                 tooltip: '应用背景',

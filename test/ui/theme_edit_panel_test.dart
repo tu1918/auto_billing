@@ -48,45 +48,31 @@ Future<void> _pumpPanel(
   );
 }
 
-Future<void> _settlePick(WidgetTester tester) async {
+/// 走完「选图 → 裁切页 → 完成」，返回后图片才会进草稿。
+Future<void> _pickAndConfirmCrop(WidgetTester tester, Key pickKey) async {
+  await tester.tap(find.byKey(pickKey));
+  // 先让 showDialog 建出裁切页，再让真实的图片解码跑完。
+  await tester.pump();
   await tester.runAsync(
-    () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    () => Future<void>.delayed(const Duration(milliseconds: 100)),
   );
-  await tester.pump(const Duration(milliseconds: 100));
+  await tester.pump();
+  expect(find.byKey(const ValueKey('image-crop-frame')), findsOneWidget);
+  await tester.tap(find.byKey(const ValueKey('image-crop-confirm')));
+  await tester.pump();
+  await tester.runAsync(
+    () => Future<void>.delayed(const Duration(milliseconds: 200)),
+  );
+  // 弹层关闭后调用方还要取色；再给一次真实异步窗口。
+  await tester.pump();
+  await tester.runAsync(
+    () => Future<void>.delayed(const Duration(milliseconds: 100)),
+  );
+  await tester.pumpAndSettle();
 }
 
 void main() {
-  testWidgets('全局背景图入口：字节入草稿、种子变灰、组件颜色覆盖被清', (tester) async {
-    tester.view.physicalSize = const Size(800, 1600);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    final session = ThemeEditSession(
-      initial: _draft(
-        styles: {
-          ThemeComponentKind.card: const ThemeComponentStyle(
-            background: 0xFF123E35,
-            radius: 30,
-          ),
-        },
-      ),
-      editingBrightness: Brightness.light,
-    );
-    final device = FakeDeviceBridge()..pickedBackgroundImage = solidGrayPng;
-    await _pumpPanel(tester, session, device);
-
-    await tester.tap(find.byKey(const ValueKey('theme-global-bg-pick')));
-    await _settlePick(tester);
-
-    expect(session.draft.backgroundBytes, isNotNull);
-    expect(session.draft.tokens.light!.seed, 0xFF808080);
-    final card =
-        session.draft.tokens.lightComponentStyles[ThemeComponentKind.card]!;
-    expect(card.background, isNull);
-    expect(card.radius, 30);
-  });
-
-  testWidgets('本页背景图入口只写当前页，全局背景不动', (tester) async {
+  testWidgets('组件背景图同样先进裁切页再应用', (tester) async {
     tester.view.physicalSize = const Size(800, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -94,24 +80,23 @@ void main() {
     final session = ThemeEditSession(
       initial: _draft(),
       editingBrightness: Brightness.light,
-    )..page = ThemePageKind.reports;
+    )..select(ThemeComponentKind.assetsCard);
     final device = FakeDeviceBridge()..pickedBackgroundImage = solidGrayPng;
     await _pumpPanel(tester, session, device);
 
-    await tester.tap(find.byKey(const ValueKey('theme-page-bg-pick')));
-    await _settlePick(tester);
+    await _pickAndConfirmCrop(
+      tester,
+      const ValueKey('theme-image-pick-assetsCard'),
+    );
 
     expect(
-      session.draft.tokens.pages[ThemePageKind.reports]!.background?.image,
+      session.draft.componentImageBytes[ThemeComponentKind.assetsCard],
       isNotNull,
     );
-    expect(session.draft.tokens.background, isNull);
     expect(
-      session.draft.pageBackgroundBytes[ThemePageKind.reports],
-      isNotNull,
+      session.draft.tokens.componentImages[ThemeComponentKind.assetsCard],
+      'assetsCard.png',
     );
-    // 当前页：报表
-    expect(find.text('本页：报表'), findsOneWidget);
   });
 
   testWidgets('种子色板点按写页面覆盖，重置本页清空且按钮禁用态正确', (tester) async {

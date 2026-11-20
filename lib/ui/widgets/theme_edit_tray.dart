@@ -19,6 +19,7 @@ final class ThemeEditTray extends StatelessWidget {
     required this.onCancel,
     required this.onConfirm,
     required this.saving,
+    this.panel,
   });
 
   final ThemeEditSession session;
@@ -29,6 +30,9 @@ final class ThemeEditTray extends StatelessWidget {
   final VoidCallback onCancel;
   final VoidCallback onConfirm;
   final bool saving;
+
+  /// 面板内容；为 null 时是组件配置面板，背景编辑换成背景面板。
+  final Widget? panel;
 
   @override
   Widget build(BuildContext context) {
@@ -77,7 +81,9 @@ final class ThemeEditTray extends StatelessWidget {
             Expanded(
               child: SafeArea(
                 top: false,
-                child: ThemeEditPanel(session: session, device: device),
+                child:
+                    panel ??
+                    ThemeEditPanel(session: session, device: device),
               ),
             ),
           ],

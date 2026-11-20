@@ -28,15 +28,26 @@ void main() {
       const ThemeComponentStyle(background: 0xFFFFFFFF, radius: 22),
     );
     expect(
-      session.draft.tokens.lightComponentStyles[ThemeComponentKind.button]?.radius,
+      session
+          .draft
+          .tokens
+          .lightComponentStyles[ThemeComponentKind.button]
+          ?.radius,
       22,
     );
     expect(
-      session.draft.tokens.darkComponentStyles[ThemeComponentKind.button]?.radius,
+      session
+          .draft
+          .tokens
+          .darkComponentStyles[ThemeComponentKind.button]
+          ?.radius,
       22,
     );
     expect(
-      session.draft.tokens.darkComponentStyles[ThemeComponentKind.button]
+      session
+          .draft
+          .tokens
+          .darkComponentStyles[ThemeComponentKind.button]
           ?.background,
       isNotNull,
     );
@@ -49,11 +60,19 @@ void main() {
       const ThemeComponentStyle(radius: 8),
     );
     expect(
-      session.draft.tokens.darkComponentStyles[ThemeComponentKind.button]?.radius,
+      session
+          .draft
+          .tokens
+          .darkComponentStyles[ThemeComponentKind.button]
+          ?.radius,
       8,
     );
     expect(
-      session.draft.tokens.lightComponentStyles[ThemeComponentKind.button]?.radius,
+      session
+          .draft
+          .tokens
+          .lightComponentStyles[ThemeComponentKind.button]
+          ?.radius,
       22,
     );
   });
@@ -77,7 +96,11 @@ void main() {
     );
     expect(session.canUndo, isTrue);
     expect(
-      session.draft.tokens.lightComponentStyles[ThemeComponentKind.button]?.radius,
+      session
+          .draft
+          .tokens
+          .lightComponentStyles[ThemeComponentKind.button]
+          ?.radius,
       24,
     );
 
@@ -88,7 +111,11 @@ void main() {
     );
     session.redo();
     expect(
-      session.draft.tokens.lightComponentStyles[ThemeComponentKind.button]?.radius,
+      session
+          .draft
+          .tokens
+          .lightComponentStyles[ThemeComponentKind.button]
+          ?.radius,
       24,
     );
   });
@@ -133,13 +160,17 @@ void main() {
       );
     final tokens = session.draft.tokens;
     expect(
-      tokens.resolveForPage(ThemePageKind.transactions)
-          .lightComponentStyles[ThemeComponentKind.txnRow]!.radius,
+      tokens
+          .resolveForPage(ThemePageKind.transactions)
+          .lightComponentStyles[ThemeComponentKind.txnRow]!
+          .radius,
       9,
     );
     expect(
-      tokens.resolveForPage(ThemePageKind.reports)
-          .lightComponentStyles[ThemeComponentKind.txnRow]!.radius,
+      tokens
+          .resolveForPage(ThemePageKind.reports)
+          .lightComponentStyles[ThemeComponentKind.txnRow]!
+          .radius,
       4,
     );
     // navigation 永远全局：报表页改的是全局段
@@ -176,7 +207,7 @@ void main() {
     );
   });
 
-  test('applyImageSeed 重设双端种子并清组件颜色覆盖，页面背景保留', () {
+  test('applyBackgroundSeed 重设双端种子并清组件颜色覆盖，页面背景保留', () {
     final base = _draft().tokens.copyWith(
       lightComponentStyles: {
         ThemeComponentKind.card: const ThemeComponentStyle(
@@ -200,7 +231,7 @@ void main() {
       initial: ThemeDraft(tokens: base),
       editingBrightness: Brightness.light,
     );
-    session.applyImageSeed(0xFF808080);
+    session.applyBackgroundSeed(0xFF808080);
     expect(session.draft.tokens.light!.seed, 0xFF808080);
     expect(session.draft.tokens.dark!.seed, 0xFF808080);
     final card =
@@ -212,8 +243,12 @@ void main() {
       'reports.png',
     );
     expect(
-      session.draft.tokens.pages[ThemePageKind.reports]!
-          .lightComponentStyles[ThemeComponentKind.reportCard]!.background,
+      session
+          .draft
+          .tokens
+          .pages[ThemePageKind.reports]!
+          .lightComponentStyles[ThemeComponentKind.reportCard]!
+          .background,
       isNull,
     );
   });
@@ -232,8 +267,7 @@ void main() {
       'txns.png',
     );
     expect(
-      session.draft.tokens.pages[ThemePageKind.transactions]!.background
-          ?.image,
+      session.draft.tokens.pages[ThemePageKind.transactions]!.background?.image,
       'txns.png',
     );
     expect(
@@ -264,6 +298,71 @@ void main() {
     session.clearBackgroundImage();
     expect(session.draft.tokens.background?.image, isNull);
     expect(session.draft.backgroundBytes, isNull);
+  });
+
+  test('裁切预览只改渲染草稿，不进历史', () {
+    final session = ThemeEditSession(
+      initial: _draft(),
+      editingBrightness: Brightness.light,
+    );
+    final previewBytes = Uint8List.fromList([1, 2, 3]);
+
+    session.previewGlobalBackground(previewBytes, 'background.png');
+    expect(session.isPreviewing, isTrue);
+    expect(session.renderDraft.backgroundBytes, same(previewBytes));
+    expect(session.renderDraft.tokens.background?.image, 'background.png');
+    // 真实草稿与撤销历史都不动。
+    expect(session.draft.backgroundBytes, isNull);
+    expect(session.draft.tokens.background, isNull);
+    expect(session.canUndo, isFalse);
+
+    session.clearBackgroundPreview();
+    expect(session.isPreviewing, isFalse);
+    expect(session.renderDraft.backgroundBytes, isNull);
+    expect(session.canUndo, isFalse);
+
+    session.previewPageBackground(
+      ThemePageKind.reports,
+      previewBytes,
+      'reports.png',
+    );
+    expect(
+      session
+          .renderDraft
+          .tokens
+          .pages[ThemePageKind.reports]!
+          .background
+          ?.image,
+      'reports.png',
+    );
+    expect(
+      session.renderDraft.pageBackgroundBytes[ThemePageKind.reports],
+      same(previewBytes),
+    );
+    expect(session.draft.tokens.pages[ThemePageKind.reports], isNull);
+
+    session.previewComponentImage(
+      ThemeComponentKind.assetsCard,
+      previewBytes,
+      'assetsCard.png',
+    );
+    expect(
+      session.renderDraft.tokens.componentImages[ThemeComponentKind.assetsCard],
+      'assetsCard.png',
+    );
+    expect(
+      session.renderDraft.componentImageBytes[ThemeComponentKind.assetsCard],
+      same(previewBytes),
+    );
+    expect(
+      session.draft.componentImageBytes[ThemeComponentKind.assetsCard],
+      isNull,
+    );
+
+    // 任何真实改动都取代预览。
+    session.updatePageSeed(0xFF112233);
+    expect(session.isPreviewing, isFalse);
+    expect(session.renderDraft.tokens.pages[ThemePageKind.reports], isNull);
   });
 
   test('page 与 pageHasOverrides', () {

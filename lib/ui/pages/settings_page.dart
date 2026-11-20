@@ -81,7 +81,7 @@ final class SettingsPage extends StatelessWidget {
   final Future<bool> Function(String? id)? onThemePackChanged;
   final ThemeFontResolver? resolveThemeFont;
 
-  /// 进入就地外观编辑（长按组件/空白或主题包入口共用）。
+  /// 进入整页背景编辑；背景只在这里配置。
   final VoidCallback? onStartThemeEdit;
   final StatsBasis statsBasis;
   final ValueChanged<StatsBasis>? onStatsBasisChanged;
@@ -188,7 +188,10 @@ final class SettingsPage extends StatelessWidget {
                   color: theme.colorScheme.primary,
                 ),
                 title: Text('应用背景', style: theme.settingsCardTitle),
-                subtitle: Text('调整每页背景图与配色', style: theme.settingsCaption),
+                subtitle: Text(
+                  '纯色或图片，分别设置应用背景与页面背景',
+                  style: theme.settingsCaption,
+                ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: onStartThemeEdit,
               ),
