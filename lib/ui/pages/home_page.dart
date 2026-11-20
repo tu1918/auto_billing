@@ -1198,20 +1198,14 @@ class _HomePageState extends State<HomePage>
 
   /// 主页签内容按页面合并主题渲染；页面声明了自己的背景时在页面
   /// Theme 内画自己的背景层，没声明沿用 app 层的全局背景，不叠画。
+  /// 用 widget 包一层，页面主题只在真正布局到这一页时才构建。
   Widget _themedPage(int index, Widget body) {
     final themes = widget.pageThemes;
     if (themes == null) return body;
-    final kind = ThemePageKind.values[index];
-    final data = themes.themeFor(kind, Theme.of(context).brightness);
-    final scoped = LedgerPageThemeScope(
-      kind: kind,
+    return _PageTheme(
       themes: themes,
+      kind: ThemePageKind.values[index],
       child: body,
-    );
-    final declaresBackground = themes.tokens?.pages[kind]?.background != null;
-    return Theme(
-      data: data,
-      child: declaresBackground ? LedgerBackdrop(child: scoped) : scoped,
     );
   }
 
@@ -1828,6 +1822,35 @@ class _AssetsLink extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// 单个主页签的 Theme 包装：ThemeData 延迟到这一页实际构建时生成，
+/// 四个页签不必在每次重建时都重算一遍。
+final class _PageTheme extends StatelessWidget {
+  const _PageTheme({
+    required this.themes,
+    required this.kind,
+    required this.child,
+  });
+
+  final LedgerPageThemes themes;
+  final ThemePageKind kind;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final data = themes.themeFor(kind, Theme.of(context).brightness);
+    final scoped = LedgerPageThemeScope(
+      kind: kind,
+      themes: themes,
+      child: child,
+    );
+    final declaresBackground = themes.tokens?.pages[kind]?.background != null;
+    return Theme(
+      data: data,
+      child: declaresBackground ? LedgerBackdrop(child: scoped) : scoped,
     );
   }
 }

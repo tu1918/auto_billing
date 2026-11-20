@@ -66,6 +66,11 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
   String? _backgroundPath;
   Map<ThemeComponentKind, String> _componentImagePaths = const {};
   Map<ThemePageKind, String> _pageBackgroundPaths = const {};
+  LedgerPageThemes? _pageThemesCache;
+  ThemeTokens? _pageThemesTokens;
+  String? _pageThemesFont;
+  String? _pageThemesBackgroundPath;
+  Uint8List? _pageThemesBackgroundBytes;
   final ThemeFontLoader _themeFonts = ThemeFontLoader();
   StatsBasis _statsBasis = StatsBasis.economic;
   bool _iosOnboardingDone = false;
@@ -345,16 +350,31 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
     final pageBackgroundPaths = active == null
         ? _pageBackgroundPaths
         : const <ThemePageKind, String>{};
-    final pageThemes = LedgerPageThemes(
-      tokens: tokens,
-      fontFamily: _fontFamily,
-      backgroundImagePath: backgroundPath,
-      backgroundImageBytes: backgroundBytes,
-      componentImagePaths: componentPaths,
-      componentImageBytes: componentBytes,
-      pageBackgroundPaths: pageBackgroundPaths,
-      pageBackgroundBytes: active?.draft.pageBackgroundBytes ?? const {},
-    );
+    final pageBackgroundBytes =
+        active?.draft.pageBackgroundBytes ?? const <ThemePageKind, Uint8List>{};
+    final cacheHit =
+        _pageThemesCache != null &&
+        identical(tokens, _pageThemesTokens) &&
+        identical(_fontFamily, _pageThemesFont) &&
+        identical(backgroundPath, _pageThemesBackgroundPath) &&
+        identical(backgroundBytes, _pageThemesBackgroundBytes);
+    final pageThemes = cacheHit
+        ? _pageThemesCache!
+        : LedgerPageThemes(
+            tokens: tokens,
+            fontFamily: _fontFamily,
+            backgroundImagePath: backgroundPath,
+            backgroundImageBytes: backgroundBytes,
+            componentImagePaths: componentPaths,
+            componentImageBytes: componentBytes,
+            pageBackgroundPaths: pageBackgroundPaths,
+            pageBackgroundBytes: pageBackgroundBytes,
+          );
+    _pageThemesCache = pageThemes;
+    _pageThemesTokens = tokens;
+    _pageThemesFont = _fontFamily;
+    _pageThemesBackgroundPath = backgroundPath;
+    _pageThemesBackgroundBytes = backgroundBytes;
     return MaterialApp(
       title: '流水账本',
       locale: const Locale('zh', 'CN'),
