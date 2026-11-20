@@ -209,10 +209,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('theme-edit-entry')));
     await tester.pump(const Duration(milliseconds: 200));
-    expect(find.text('点一下页面上的组件'), findsOneWidget);
+    expect(find.text('本页：流水'), findsOneWidget);
 
-    await tester.tap(find.text('总资产'), warnIfMissed: false);
+    // 只靠点预览里的组件选中：总资产卡片。
+    await tester.tap(find.text('总资产').first, warnIfMissed: false);
     await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('总资产卡片'), findsWidgets);
     expect(tester.takeException(), isNull);
 
     // 编辑态不再渲染底部导航（页面切换走卡片流滑动）。
@@ -220,7 +222,7 @@ void main() {
 
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
-    expect(find.text('点一下页面上的组件'), findsNothing);
+    expect(find.text('本页：流水'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
