@@ -28,6 +28,56 @@ enum ThemeComponentKind {
   money,
 }
 
+/// 页面覆盖段的键；与底部四个主页签一一对应。
+enum ThemePageKind {
+  transactions,
+  accounts,
+  reports,
+  settings,
+}
+
+/// 单个主页签的覆盖段：种子色、组件样式与背景层。
+/// `appBar` / `navigation` 挂在 Scaffold 层横跨四页，不参与页面覆盖。
+final class ThemePageTokens {
+  const ThemePageTokens({
+    this.lightSeed,
+    this.darkSeed,
+    this.lightComponentStyles = const {},
+    this.darkComponentStyles = const {},
+    this.background,
+  });
+
+  final int? lightSeed;
+  final int? darkSeed;
+  final Map<ThemeComponentKind, ThemeComponentStyle> lightComponentStyles;
+  final Map<ThemeComponentKind, ThemeComponentStyle> darkComponentStyles;
+  final ThemeBackground? background;
+
+  bool get isEmpty =>
+      lightSeed == null &&
+      darkSeed == null &&
+      lightComponentStyles.isEmpty &&
+      darkComponentStyles.isEmpty &&
+      background == null;
+
+  ThemePageTokens copyWith({
+    int? lightSeed,
+    int? darkSeed,
+    Map<ThemeComponentKind, ThemeComponentStyle>? lightComponentStyles,
+    Map<ThemeComponentKind, ThemeComponentStyle>? darkComponentStyles,
+    ThemeBackground? background,
+    bool clearLightSeed = false,
+    bool clearDarkSeed = false,
+    bool clearBackground = false,
+  }) => ThemePageTokens(
+    lightSeed: clearLightSeed ? null : lightSeed ?? this.lightSeed,
+    darkSeed: clearDarkSeed ? null : darkSeed ?? this.darkSeed,
+    lightComponentStyles: lightComponentStyles ?? this.lightComponentStyles,
+    darkComponentStyles: darkComponentStyles ?? this.darkComponentStyles,
+    background: clearBackground ? null : background ?? this.background,
+  );
+}
+
 /// 背景图的铺法。
 enum ThemeImageFit { cover, contain }
 
@@ -142,9 +192,10 @@ final class ThemeTokens {
     this.lightComponentStyles = const {},
     this.darkComponentStyles = const {},
     this.componentImages = const {},
+    this.pages = const {},
   });
 
-  static const schema = 3;
+  static const schema = 4;
   static const minSchema = 1;
   static const maxBytes = 32 * 1024;
   static const maxVersion = 100000;
@@ -169,6 +220,84 @@ final class ThemeTokens {
 
   /// 组件背景图在主题包里的文件名；同一组件在亮/暗模式下共用一张。
   final Map<ThemeComponentKind, String> componentImages;
+
+  /// 主页签的页面覆盖段；缺页表示该页完全走全局。
+  final Map<ThemePageKind, ThemePageTokens> pages;
+
+  bool hasPageOverrides(ThemePageKind page) =>
+      !(pages[page] ?? const ThemePageTokens()).isEmpty;
+
+  /// 页面覆盖合并到全局上的结果：页面值优先，仅覆盖用户改过的字段。
+  /// `background` 是整段替换语义——页面声明了就不再混入全局背景。
+  ThemeTokens resolveForPage(ThemePageKind page) {
+    final override = pages[page];
+    if (override == null || override.isEmpty) return this;
+    return copyWith(
+      light: override.lightSeed == null || light == null
+          ? light
+          : light!.copyWith(seed: override.lightSeed),
+      dark: override.darkSeed == null || dark == null
+          ? dark
+          : dark!.copyWith(seed: override.darkSeed),
+      lightComponentStyles: override.lightComponentStyles.isEmpty
+          ? null
+          : {...lightComponentStyles, ...override.lightComponentStyles},
+      darkComponentStyles: override.darkComponentStyles.isEmpty
+          ? null
+          : {...darkComponentStyles, ...override.darkComponentStyles},
+      background: override.background,
+    );
+  }
+
+  ThemeTokens replacePageComponentStyle(
+    ThemePageKind page,
+    ThemeComponentKind kind,
+    ThemeComponentStyle? style, {
+    required bool dark,
+  }) {
+    if (kind == ThemeComponentKind.appBar ||
+        kind == ThemeComponentKind.navigation) {
+      throw ArgumentError('页面段不接受 ${kind.name} 覆盖');
+    }
+    final override = pages[page] ?? const ThemePageTokens();
+    final current = dark
+        ? override.darkComponentStyles
+        : override.lightComponentStyles;
+    final next = Map<ThemeComponentKind, ThemeComponentStyle>.of(current);
+    if (style == null || style.isEmpty) {
+      next.remove(kind);
+    } else {
+      next[kind] = style;
+    }
+    final updated = override.copyWith(
+      lightComponentStyles: dark ? null : next,
+      darkComponentStyles: dark ? next : null,
+    );
+    final pagesNext = Map<ThemePageKind, ThemePageTokens>.of(pages);
+    if (updated.isEmpty) {
+      pagesNext.remove(page);
+    } else {
+      pagesNext[page] = updated;
+    }
+    return copyWith(pages: pagesNext);
+  }
+
+  ThemeTokens withPageSeed(ThemePageKind page, int seed, {required bool dark}) {
+    final override = pages[page] ?? const ThemePageTokens();
+    final updated = dark
+        ? override.copyWith(darkSeed: seed)
+        : override.copyWith(lightSeed: seed);
+    final pagesNext = Map<ThemePageKind, ThemePageTokens>.of(pages)
+      ..[page] = updated;
+    return copyWith(pages: pagesNext);
+  }
+
+  ThemeTokens withoutPage(ThemePageKind page) {
+    if (!pages.containsKey(page)) return this;
+    final pagesNext = Map<ThemePageKind, ThemePageTokens>.of(pages)
+      ..remove(page);
+    return copyWith(pages: pagesNext);
+  }
 
   ThemeTokens replaceComponentStyle(
     ThemeComponentKind kind,
@@ -208,6 +337,7 @@ final class ThemeTokens {
     Map<ThemeComponentKind, ThemeComponentStyle>? lightComponentStyles,
     Map<ThemeComponentKind, ThemeComponentStyle>? darkComponentStyles,
     Map<ThemeComponentKind, String>? componentImages,
+    Map<ThemePageKind, ThemePageTokens>? pages,
   }) => ThemeTokens(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -227,6 +357,7 @@ final class ThemeTokens {
     lightComponentStyles: lightComponentStyles ?? this.lightComponentStyles,
     darkComponentStyles: darkComponentStyles ?? this.darkComponentStyles,
     componentImages: componentImages ?? this.componentImages,
+    pages: pages ?? this.pages,
   );
 }
 
@@ -818,6 +949,7 @@ const _tokenFields = {
   'textScale',
   'componentStyles',
   'componentImages',
+  'pages',
 };
 const _paletteFields = {
   'seed',
@@ -1163,6 +1295,7 @@ ThemeTokens parseThemeTokens(String source) {
     lightComponentStyles: migrated.$1,
     darkComponentStyles: migrated.$2,
     componentImages: migrated.$3,
+    pages: _parsePages(map['pages']),
   );
 }
 
@@ -1254,7 +1387,35 @@ Map<String, Object?> themeTokensToJson(ThemeTokens tokens) => {
       for (final entry in tokens.componentImages.entries)
         entry.key.name: entry.value,
     },
+  if (tokens.pages.isNotEmpty)
+    'pages': {
+      for (final entry in tokens.pages.entries)
+        entry.key.name: _pageTokensToJson(entry.value),
+    },
   'textScale': tokens.textScale,
+};
+
+Map<String, Object?> _pageTokensToJson(ThemePageTokens page) => {
+  if (page.lightSeed != null) 'light': {'seed': _colorToJson(page.lightSeed!)},
+  if (page.darkSeed != null) 'dark': {'seed': _colorToJson(page.darkSeed!)},
+  if (page.lightComponentStyles.isNotEmpty || page.darkComponentStyles.isNotEmpty)
+    'componentStyles': {
+      if (page.lightComponentStyles.isNotEmpty)
+        'light': {
+          for (final entry in page.lightComponentStyles.entries)
+            _componentKindNames.entries
+                .firstWhere((item) => item.value == entry.key)
+                .key: _componentStyleToJson(entry.value),
+        },
+      if (page.darkComponentStyles.isNotEmpty)
+        'dark': {
+          for (final entry in page.darkComponentStyles.entries)
+            _componentKindNames.entries
+                .firstWhere((item) => item.value == entry.key)
+                .key: _componentStyleToJson(entry.value),
+        },
+    },
+  if (page.background != null) 'background': _backgroundToJson(page.background!),
 };
 
 Map<String, Object?> _componentStylesToJson(ThemeTokens tokens) => {
@@ -1442,6 +1603,97 @@ _parseComponentStyles(Object? value) {
     throw const ThemeTokensError('componentStyles 至少提供一套');
   }
   return (light, dark);
+}
+
+Map<ThemePageKind, ThemePageTokens> _parsePages(Object? value) {
+  if (value == null) return const {};
+  final map = _expectMap(value, 'pages');
+  final names = ThemePageKind.values.asNameMap();
+  final result = <ThemePageKind, ThemePageTokens>{};
+  for (final entry in map.entries) {
+    final kind = names[entry.key];
+    if (kind == null) {
+      throw ThemeTokensError('pages 含未知页面 ${entry.key}');
+    }
+    final pageMap = _expectMap(entry.value, 'pages.${entry.key}');
+    _rejectUnknown(
+      pageMap,
+      const {'light', 'dark', 'componentStyles', 'background'},
+      'pages.${entry.key}',
+    );
+    final lightSeed = _pageSeed(pageMap['light'], 'pages.${entry.key}.light');
+    final darkSeed = _pageSeed(pageMap['dark'], 'pages.${entry.key}.dark');
+    final styles = pageMap['componentStyles'];
+    var lightStyles = const <ThemeComponentKind, ThemeComponentStyle>{};
+    var darkStyles = const <ThemeComponentKind, ThemeComponentStyle>{};
+    if (styles != null) {
+      final stylesMap = _expectMap(
+        styles,
+        'pages.${entry.key}.componentStyles',
+      );
+      _rejectUnknown(
+        stylesMap,
+        const {'light', 'dark'},
+        'pages.${entry.key}.componentStyles',
+      );
+      lightStyles = _pageStyleMap(
+        stylesMap['light'],
+        'pages.${entry.key}.componentStyles.light',
+        entry.key,
+      );
+      darkStyles = _pageStyleMap(
+        stylesMap['dark'],
+        'pages.${entry.key}.componentStyles.dark',
+        entry.key,
+      );
+    }
+    ThemeBackground? background;
+    if (pageMap['background'] != null) {
+      background = _parseBackground(
+        pageMap['background'],
+        where: 'pages.${entry.key}.background',
+        imagePattern: RegExp('^${entry.key}\\.(png|jpg|jpeg|webp)\$'),
+        imageHint: '${entry.key}.png / jpg / jpeg / webp',
+      );
+    }
+    final page = ThemePageTokens(
+      lightSeed: lightSeed,
+      darkSeed: darkSeed,
+      lightComponentStyles: lightStyles,
+      darkComponentStyles: darkStyles,
+      background: background,
+    );
+    if (!page.isEmpty) result[kind] = page;
+  }
+  return result;
+}
+
+int? _pageSeed(Object? value, String where) {
+  if (value == null) return null;
+  final map = _expectMap(value, where);
+  _rejectUnknown(map, const {'seed'}, where);
+  final seed = map['seed'];
+  if (seed == null) {
+    throw ThemeTokensError('$where.seed 不能为空');
+  }
+  return _parseColor(seed, '$where.seed');
+}
+
+Map<ThemeComponentKind, ThemeComponentStyle> _pageStyleMap(
+  Object? value,
+  String where,
+  String pageName,
+) {
+  if (value == null) return const {};
+  final map = _expectMap(value, where);
+  for (final forbidden in const ['appBar', 'navigation']) {
+    if (map.containsKey(forbidden)) {
+      throw ThemeTokensError(
+        'pages.$pageName.componentStyles 不允许覆盖 $forbidden',
+      );
+    }
+  }
+  return _parseComponentStyleMap(value, where);
 }
 
 Map<ThemeComponentKind, ThemeComponentStyle> _parseComponentStyleMap(
@@ -1869,36 +2121,41 @@ Map<ThemeComponentKind, String> _parseComponentImages(Object? value) {
   return result;
 }
 
-ThemeBackground? _parseBackground(Object? value) {
+ThemeBackground? _parseBackground(
+  Object? value, {
+  String where = 'background',
+  RegExp? imagePattern,
+  String? imageHint,
+}) {
   if (value == null) return null;
-  final map = _expectMap(value, 'background');
-  _rejectUnknown(map, _backgroundFields, 'background');
+  final map = _expectMap(value, where);
+  _rejectUnknown(map, _backgroundFields, where);
 
   final motifValue = map['motif'];
   if (motifValue != null) {
     if (motifValue is! String || _motifNames[motifValue] == null) {
-      throw const ThemeTokensError('background.motif 只能是 none 或 deep-whale');
+      throw ThemeTokensError('$where.motif 只能是 none 或 deep-whale');
     }
   }
   final opacityValue = map['opacity'];
   double opacity = 1.0;
   if (opacityValue != null) {
     if (opacityValue is! num) {
-      throw const ThemeTokensError('background.opacity 必须是数字');
+      throw ThemeTokensError('$where.opacity 必须是数字');
     }
     opacity = opacityValue.toDouble();
     if (opacity < 0 || opacity > 1) {
-      throw const ThemeTokensError('background.opacity 必须在 0~1 之间');
+      throw ThemeTokensError('$where.opacity 必须在 0~1 之间');
     }
   }
 
+  final pattern = imagePattern ?? _imagePattern;
+  final hint = imageHint ?? 'background.png / jpg / jpeg / webp';
   final imageValue = map['image'];
   String? image;
   if (imageValue != null) {
-    if (imageValue is! String || !_imagePattern.hasMatch(imageValue)) {
-      throw const ThemeTokensError(
-        'background.image 必须是 background.png / jpg / jpeg / webp',
-      );
+    if (imageValue is! String || !pattern.hasMatch(imageValue)) {
+      throw ThemeTokensError('$where.image 必须是 $hint');
     }
     image = imageValue;
   }
@@ -1909,18 +2166,18 @@ ThemeBackground? _parseBackground(Object? value) {
     'scrimOpacity',
   ].any(map.containsKey);
   if (image == null && hasImageField) {
-    throw const ThemeTokensError('background 的图片参数需要同时提供 image');
+    throw ThemeTokensError('$where 的图片参数需要同时提供 image');
   }
 
   final fitValue = map['imageFit'];
   ThemeImageFit fit = ThemeImageFit.cover;
   if (fitValue != null) {
     if (fitValue is! String) {
-      throw const ThemeTokensError('background.imageFit 必须是字符串');
+      throw ThemeTokensError('$where.imageFit 必须是字符串');
     }
     final parsed = ThemeImageFit.values.asNameMap()[fitValue];
     if (parsed == null) {
-      throw const ThemeTokensError('background.imageFit 只能是 cover 或 contain');
+      throw ThemeTokensError('$where.imageFit 只能是 cover 或 contain');
     }
     fit = parsed;
   }
@@ -1929,11 +2186,11 @@ ThemeBackground? _parseBackground(Object? value) {
     final value = map[key];
     if (value == null) return fallback;
     if (value is! num) {
-      throw ThemeTokensError('background.$key 必须是数字');
+      throw ThemeTokensError('$where.$key 必须是数字');
     }
     final result = value.toDouble();
     if (result < 0 || result > 1) {
-      throw ThemeTokensError('background.$key 必须在 0~1 之间');
+      throw ThemeTokensError('$where.$key 必须在 0~1 之间');
     }
     return result;
   }
@@ -1941,13 +2198,13 @@ ThemeBackground? _parseBackground(Object? value) {
   return ThemeBackground(
     motif: motifValue == null ? ThemeMotif.none : _motifNames[motifValue]!,
     opacity: opacity,
-    color: _optionalColor(map, 'color', 'background'),
-    accent: _optionalColor(map, 'accent', 'background'),
+    color: _optionalColor(map, 'color', where),
+    accent: _optionalColor(map, 'accent', where),
     gradientStrength: opacityField('gradientStrength', 1),
     image: image,
     imageFit: fit,
     imageOpacity: opacityField('imageOpacity', 1),
-    scrim: _optionalColor(map, 'scrim', 'background'),
+    scrim: _optionalColor(map, 'scrim', where),
     scrimOpacity: opacityField('scrimOpacity', 0.45),
   );
 }
