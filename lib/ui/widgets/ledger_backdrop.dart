@@ -1,26 +1,57 @@
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
 import '../../domain/theme/theme_tokens.dart';
 import '../theme/ledger_theme.dart';
+import '../theme/theme_edit_scope.dart';
+import '../theme/theme_edit_session.dart';
 
 /// 主题背景装饰层。motif 为 none 时原样返回 child，默认外观不受影响。
 final class LedgerBackdrop extends StatelessWidget {
-  const LedgerBackdrop({super.key, required this.child});
+  const LedgerBackdrop({
+    super.key,
+    required this.child,
+    this.editSession,
+    this.page,
+  });
 
   final Widget child;
 
+  /// 编辑会话；传入时可以从 [ThemeEditSession.rawBackgroundPreview] 取实时裁切图。
+  final ThemeEditSession? editSession;
+
+  /// 页面背景对应的页签；null 表示应用背景。
+  final ThemePageKind? page;
+
   @override
   Widget build(BuildContext context) {
+    final session = editSession ?? ThemeEditScope.maybeOf(context);
+    if (session == null) return _build(context, null);
+    return ValueListenableBuilder<ThemeBackgroundPreview?>(
+      valueListenable: session.rawBackgroundPreview,
+      builder: (context, preview, _) {
+        final active = preview != null && preview.page == page ? preview : null;
+        return _build(context, active);
+      },
+    );
+  }
+
+  Widget _build(BuildContext context, ThemeBackgroundPreview? preview) {
     final motif = context.ledgerMotif;
     final theme = Theme.of(context);
+    final previewActive = preview != null;
     final imageMissing =
+        !previewActive &&
         motif.hasImage &&
         motif.imageBytes == null &&
         !File(motif.imagePath!).existsSync();
-    if (motif.hasImage && !imageMissing) {
+    final fit = motif.imageFit == ThemeImageFit.contain
+        ? BoxFit.contain
+        : BoxFit.cover;
+    if (previewActive || (motif.hasImage && !imageMissing)) {
       return Stack(
         children: [
           Positioned.fill(
@@ -29,7 +60,9 @@ final class LedgerBackdrop extends StatelessWidget {
                 key: const ValueKey('ledger-backdrop-image-opacity'),
                 opacity: motif.imageOpacity,
                 child: SizedBox.expand(
-                  child: _imageLayer(context, motif, theme),
+                  child: previewActive
+                      ? _previewLayer(preview, fit)
+                      : _imageLayer(context, motif, theme, fit),
                 ),
               ),
             ),
@@ -84,10 +117,27 @@ final class LedgerBackdrop extends StatelessWidget {
     );
   }
 
-  Widget _imageLayer(BuildContext context, LedgerMotif motif, ThemeData theme) {
-    final fit = motif.imageFit == ThemeImageFit.contain
-        ? BoxFit.contain
-        : BoxFit.cover;
+  /// 裁切预览：把取景框内的原图区域铺到背景层。适配方式与落到磁盘后的
+  /// 成品图一致，所以预览看到的就是确认后的效果。
+  Widget _previewLayer(ThemeBackgroundPreview preview, BoxFit fit) {
+    return ClipRect(
+      child: CustomPaint(
+        key: const ValueKey('ledger-backdrop-preview'),
+        painter: _CropPreviewPainter(
+          image: preview.image,
+          source: preview.source,
+          fit: fit,
+        ),
+      ),
+    );
+  }
+
+  Widget _imageLayer(
+    BuildContext context,
+    LedgerMotif motif,
+    ThemeData theme,
+    BoxFit fit,
+  ) {
     Widget fallback(BuildContext context, Object error, StackTrace? stack) {
       return Opacity(
         opacity: motif.opacity.clamp(0, 1),
@@ -111,6 +161,7 @@ final class LedgerBackdrop extends StatelessWidget {
         bytes,
         key: const ValueKey('ledger-backdrop-image'),
         fit: fit,
+        gaplessPlayback: true,
         errorBuilder: fallback,
       );
     }
@@ -121,6 +172,41 @@ final class LedgerBackdrop extends StatelessWidget {
       errorBuilder: fallback,
     );
   }
+}
+
+/// 裁切预览层：按取景框对应的原图区域直接绘制，不重新编码。
+final class _CropPreviewPainter extends CustomPainter {
+  const _CropPreviewPainter({
+    required this.image,
+    required this.source,
+    required this.fit,
+  });
+
+  final ui.Image image;
+  final Rect source;
+  final BoxFit fit;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty || source.isEmpty) return;
+    final fitted = applyBoxFit(fit, source.size, size);
+    final dest = Alignment.center.inscribe(
+      fitted.destination,
+      Offset.zero & size,
+    );
+    canvas.drawImageRect(
+      image,
+      source,
+      dest,
+      Paint()..filterQuality = FilterQuality.medium,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _CropPreviewPainter oldDelegate) =>
+      oldDelegate.image != image ||
+      oldDelegate.source != source ||
+      oldDelegate.fit != fit;
 }
 
 /// 用户自定义的纯色 / 渐变背景；motif 为 none 时使用。

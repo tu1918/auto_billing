@@ -1,8 +1,41 @@
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
 import '../../domain/theme/theme_tokens.dart';
+
+/// 1×1 透明 PNG：实时预览时先让主题进入「有背景图」状态（透明 scaffold、
+/// 创建背景层），真正的像素由裁切预览层直接画。
+final Uint8List _transparentPreviewBytes = Uint8List.fromList(const [
+  0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, //
+  0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, //
+  0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, //
+  0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, //
+  0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, 0x54, //
+  0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00, 0x05, 0x00, 0x01, //
+  0x0D, 0x0A, 0x2D, 0xB4, //
+  0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, //
+  0xAE, 0x42, 0x60, 0x82,
+]);
+
+/// 背景裁切的实时预览：直接把取景框内的原图区域画到页面背景上，
+/// 不经过 PNG 编码，也不重建整套主题。
+final class ThemeBackgroundPreview {
+  const ThemeBackgroundPreview({
+    required this.page,
+    required this.image,
+    required this.source,
+  });
+
+  /// null 表示应用背景；否则是对应页签。
+  final ThemePageKind? page;
+
+  final ui.Image image;
+
+  /// 取景框覆盖的原图像素区域；按 [image] 的像素坐标计。
+  final Rect source;
+}
 
 /// 编辑会话里的完整草稿：token 加上还没落盘的图片字节。
 final class ThemeDraft {
@@ -46,10 +79,91 @@ final class ThemeEditSession extends ChangeNotifier {
 
   ThemeDraft? _preview;
 
+  /// 背景裁切的 GPU 预览；和 [renderDraft] 不同，它不触发整棵主题重建。
+  final ValueNotifier<ThemeBackgroundPreview?> rawBackgroundPreview =
+      ValueNotifier(null);
+
   /// 页面渲染用的草稿：裁切取景会临时叠一层预览，不进入撤销历史。
   ThemeDraft get renderDraft => _preview ?? draft;
 
   bool get isPreviewing => _preview != null;
+
+  bool _chromeCollapsed = false;
+  bool _chromeHidden = false;
+
+  /// 用户手动收起底部面板，只留一条工具条。
+  bool get chromeCollapsed => _chromeCollapsed;
+
+  /// 裁切取景期间隐藏整个托盘，让页面完整显示；不销毁面板状态。
+  bool get chromeHidden => _chromeHidden;
+
+  void setChromeCollapsed(bool value) {
+    if (_chromeCollapsed == value) return;
+    _chromeCollapsed = value;
+    notifyListeners();
+  }
+
+  void toggleChromeCollapsed() => setChromeCollapsed(!_chromeCollapsed);
+
+  void setChromeHidden(bool value) {
+    if (_chromeHidden == value) return;
+    _chromeHidden = value;
+    notifyListeners();
+  }
+
+  /// 应用背景的实时裁切预览：首次只换 token，之后逐帧只更新裁切区域，
+  /// 不触发整棵主题重建。
+  void previewGlobalBackgroundRaw(ui.Image image, Rect source) {
+    if (renderDraft.tokens.background?.image != 'background.png') {
+      final tokens = draft.tokens.copyWith(
+        background: (draft.tokens.background ?? const ThemeBackground())
+            .copyWith(image: 'background.png'),
+      );
+      _preview = ThemeDraft(
+        tokens: tokens,
+        backgroundBytes: draft.backgroundBytes ?? _transparentPreviewBytes,
+        componentImageBytes: draft.componentImageBytes,
+        pageBackgroundBytes: draft.pageBackgroundBytes,
+      );
+      notifyListeners();
+    }
+    rawBackgroundPreview.value = ThemeBackgroundPreview(
+      page: null,
+      image: image,
+      source: source,
+    );
+  }
+
+  /// 页面背景的实时裁切预览；只影响这一页。
+  void previewPageBackgroundRaw(
+    ThemePageKind page,
+    ui.Image image,
+    Rect source,
+  ) {
+    final resource = '${page.name}.png';
+    if (renderDraft.tokens.pages[page]?.background?.image != resource) {
+      final override = draft.tokens.pages[page] ?? const ThemePageTokens();
+      final pages = Map<ThemePageKind, ThemePageTokens>.of(draft.tokens.pages)
+        ..[page] = override.copyWith(
+          background: ThemeBackground(image: resource),
+        );
+      final pageBytes = Map<ThemePageKind, Uint8List>.of(
+        draft.pageBackgroundBytes,
+      )..putIfAbsent(page, () => _transparentPreviewBytes);
+      _preview = ThemeDraft(
+        tokens: draft.tokens.copyWith(pages: pages),
+        backgroundBytes: draft.backgroundBytes,
+        componentImageBytes: draft.componentImageBytes,
+        pageBackgroundBytes: pageBytes,
+      );
+      notifyListeners();
+    }
+    rawBackgroundPreview.value = ThemeBackgroundPreview(
+      page: page,
+      image: image,
+      source: source,
+    );
+  }
 
   /// 裁切取景时的全局背景候选；松手后铺到真实页面上看一眼。
   void previewGlobalBackground(Uint8List bytes, String resource) {
@@ -91,6 +205,31 @@ final class ThemeEditSession extends ChangeNotifier {
     );
   }
 
+  /// 纯色取色时的全局背景候选；拖色相时即时铺到页面。
+  void previewBackgroundColor(int color) {
+    final background = (draft.tokens.background ?? const ThemeBackground())
+        .copyWith(
+          color: color,
+          clearImage: true,
+          clearScrim: true,
+          clearAccent: true,
+          motif: ThemeMotif.none,
+        );
+    _setPreview(
+      _draftWith(tokens: draft.tokens.copyWith(background: background)),
+    );
+  }
+
+  /// 纯色取色时的页面背景候选；只影响当前页。
+  void previewPageBackgroundColor(ThemePageKind page, int color) {
+    final override = draft.tokens.pages[page] ?? const ThemePageTokens();
+    final pages = Map<ThemePageKind, ThemePageTokens>.of(draft.tokens.pages)
+      ..[page] = override.copyWith(
+        background: ThemeBackground(color: color, motif: ThemeMotif.none),
+      );
+    _setPreview(_draftWith(tokens: draft.tokens.copyWith(pages: pages)));
+  }
+
   /// 裁切取景时的组件背景候选。
   void previewComponentImage(
     ThemeComponentKind kind,
@@ -128,6 +267,9 @@ final class ThemeEditSession extends ChangeNotifier {
   Size? get selectionSize => selectionRect?.size;
 
   void clearBackgroundPreview() {
+    if (rawBackgroundPreview.value != null) {
+      rawBackgroundPreview.value = null;
+    }
     if (_preview == null) return;
     _preview = null;
     notifyListeners();
@@ -463,6 +605,9 @@ final class ThemeEditSession extends ChangeNotifier {
   void _commit(ThemeDraft next, {String? coalesceKey}) {
     // 任何真实改动都取代裁切预览，避免预览覆盖用户刚提交的结果。
     _preview = null;
+    if (rawBackgroundPreview.value != null) {
+      rawBackgroundPreview.value = null;
+    }
     if (coalesceKey != null &&
         coalesceKey == _lastCoalesceKey &&
         _index == _history.length - 1) {
@@ -529,6 +674,12 @@ final class ThemeEditSession extends ChangeNotifier {
       fontWeight: style.fontWeight,
       iconSize: style.iconSize,
     );
+  }
+
+  @override
+  void dispose() {
+    rawBackgroundPreview.dispose();
+    super.dispose();
   }
 }
 

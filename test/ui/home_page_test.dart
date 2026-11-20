@@ -1729,6 +1729,21 @@ void main() {
     await tester.fling(find.byType(TabBarView), const Offset(-400, 0), 1000);
     await tester.pumpAndSettle();
     expect(edit.page, ThemePageKind.accounts);
+
+    // 收起只留工具条；取景时整个托盘让位，页面完整露出。
+    edit.setChromeCollapsed(true);
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey('theme-edit-tray-compact')),
+      findsOneWidget,
+    );
+    edit.setChromeHidden(true);
+    await tester.pump();
+    expect(find.byKey(const ValueKey('theme-edit-tray-compact')), findsNothing);
+    edit.setChromeHidden(false);
+    edit.setChromeCollapsed(false);
+    await tester.pump();
+    expect(find.byKey(const ValueKey('theme-edit-tray')), findsOneWidget);
   });
 
   testWidgets('背景编辑态点击页面不选中组件', (tester) async {

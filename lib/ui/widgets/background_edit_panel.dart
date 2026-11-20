@@ -3,14 +3,13 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
-import '../../domain/theme/image_resource.dart';
 import '../../domain/theme/theme_tokens.dart';
 import '../../ports/device_bridge.dart';
 import '../theme/image_palette_io.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/theme_edit_session.dart';
 import 'color_field.dart';
-import 'image_crop_dialog.dart';
+import 'theme_image_picker.dart';
 
 const _pageLabels = {
   ThemePageKind.transactions: '流水',
@@ -26,120 +25,113 @@ final class BackgroundEditPanel extends StatefulWidget {
     super.key,
     required this.session,
     required this.device,
+    this.pageViewport,
   });
 
   final ThemeEditSession session;
   final DeviceBridge device;
+
+  /// 当前页签可视区域在屏幕上的矩形；页面背景按它取景与预览。
+  final Rect? Function()? pageViewport;
 
   @override
   State<BackgroundEditPanel> createState() => _BackgroundEditPanelState();
 }
 
 class _BackgroundEditPanelState extends State<BackgroundEditPanel> {
-  static const _maxImageBytes = 4 * 1024 * 1024;
-
   ThemeEditSession get session => widget.session;
 
-  Future<Uint8List?> _crop(Uint8List bytes, {ThemePageKind? page}) async {
-    final size = MediaQuery.sizeOf(context);
-    final aspect = size.width > 0 && size.height > 0
-        ? size.width / size.height
-        : 0.5;
-    final resource = page == null ? 'background.png' : '${page.name}.png';
-    final result = await showDialog<Uint8List>(
-      context: context,
-      barrierDismissible: false,
-      barrierColor: Colors.transparent,
-      builder: (_) => ImageCropDialog(
-        bytes: bytes,
-        aspectRatio: aspect,
-        maxBytes: _maxImageBytes,
-        onPreview: (preview) => page == null
-            ? session.previewGlobalBackground(preview, resource)
-            : session.previewPageBackground(page, preview, resource),
-        onPreviewDismissed: session.clearBackgroundPreview,
-      ),
-    );
-    session.clearBackgroundPreview();
-    return result;
-  }
+  bool _autoPalette = false;
+  int? _suggestedSeed;
 
-  Future<Uint8List?> _pickCropped({ThemePageKind? page}) async {
-    try {
-      final picked = await widget.device.pickBackgroundImage();
-      if (picked == null || !mounted) return null;
-      if (picked.length > _maxImageBytes) {
-        _message('背景图超过 4MB');
-        return null;
-      }
-      if (backgroundResourceName(picked) == null) {
-        _message('只支持 PNG / JPG / WebP');
-        return null;
-      }
-      final cropped = await _crop(picked, page: page);
-      if (cropped == null || !mounted) return null;
-      if (cropped.length > _maxImageBytes) {
-        _message('裁切后的背景图超过 4MB');
-        return null;
-      }
-      return backgroundResourceName(cropped) == null ? null : cropped;
-    } catch (error) {
-      _message('选择图片失败：$error');
-      return null;
-    }
-  }
+  Rect _screenRect() => Offset.zero & MediaQuery.sizeOf(context);
 
   Future<void> _pickGlobalImage() async {
-    final bytes = await _pickCropped();
+    final rect = _screenRect();
+    final bytes = await pickAndCropThemeImage(
+      context: context,
+      device: widget.device,
+      session: session,
+      label: '背景图',
+      aspectRatio: rect.width / rect.height,
+      anchorRect: rect,
+      onRawPreview: (image, source) =>
+          session.previewGlobalBackgroundRaw(image, source),
+      onMessage: _message,
+    );
     if (bytes == null || !mounted) return;
     session.setBackgroundImage(bytes, 'background.png');
     final colors = await imagePaletteFromBytes(bytes);
     if (colors.isEmpty || !mounted) return;
-    await _askAutoPalette(colors.first);
+    _suggestedSeed = colors.first;
+    if (_autoPalette) _applyAutoPalette(colors.first);
   }
 
-  /// 应用背景换纯色：写入后问一次要不要按这个颜色重算整套配色。
-  Future<void> _setGlobalColor(int color) async {
+  /// 应用背景换纯色：写入后按需用这个颜色重算整套配色。
+  void _setGlobalColor(int color) {
     session.setBackgroundColor(color);
-    await _askAutoPalette(color);
+    _suggestedSeed = color;
+    if (_autoPalette) _applyAutoPalette(color);
   }
 
-  /// 背景变了以后询问是否按背景主色自动配色；当前种子已经是它就不再问。
-  Future<void> _askAutoPalette(int argb) async {
-    if (!mounted) return;
+  void _applyAutoPalette(int argb) {
     final tokens = session.draft.tokens;
     if (argb == tokens.light?.seed && argb == tokens.dark?.seed) return;
-    final accepted = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('按背景自动配色？'),
-        content: Text(
-          '用背景主色 ${colorHex(argb)} 重算整套颜色；'
-          '组件上单独设置的颜色会被清空。',
-        ),
-        actions: [
-          TextButton(
-            key: const ValueKey('background-auto-color-keep'),
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('保持当前配色'),
-          ),
-          FilledButton(
-            key: const ValueKey('background-auto-color-apply'),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('自动配色'),
-          ),
-        ],
-      ),
-    );
-    if (accepted != true || !mounted) return;
     session.applyBackgroundSeed(argb);
-    _message('已按背景重设整套配色');
+    _message('已按背景主色重设整套配色');
+  }
+
+  /// 内联开关：开启时立即按当前背景主色重算，之后换背景自动跟随。
+  Future<void> _setAutoPalette(bool value) async {
+    setState(() => _autoPalette = value);
+    if (!value) return;
+    var seed = _suggestedSeed;
+    if (seed == null) {
+      final bytes = session.draft.backgroundBytes;
+      if (bytes != null && mounted) {
+        final colors = await imagePaletteFromBytes(bytes);
+        if (colors.isNotEmpty) seed = colors.first;
+      }
+    }
+    // 取色期间用户可能已经关掉开关或退出编辑。
+    if (!mounted || !_autoPalette) return;
+    seed ??= _globalColor(session.draft.tokens);
+    _suggestedSeed = seed;
+    _applyAutoPalette(seed);
   }
 
   Future<void> _pickPageImage(ThemePageKind page) async {
-    final bytes = await _pickCropped(page: page);
+    final rect = widget.pageViewport?.call();
+    final size = rect?.size ?? MediaQuery.sizeOf(context);
+    final bytes = await pickAndCropThemeImage(
+      context: context,
+      device: widget.device,
+      session: session,
+      label: '背景图',
+      aspectRatio: size.width / size.height,
+      anchorRect: rect,
+      onRawPreview: (image, source) =>
+          session.previewPageBackgroundRaw(page, image, source),
+      onMessage: _message,
+    );
     if (bytes == null || !mounted) return;
     session.setPageBackgroundImage(page, bytes, '${page.name}.png');
+  }
+
+  Future<void> _pickColor({
+    required int initial,
+    required ValueChanged<int> onPreview,
+    required ValueChanged<int> onChanged,
+  }) async {
+    final choice = await showLiveColorPickerSheet(
+      context,
+      title: '背景颜色',
+      initial: initial,
+      onPreview: onPreview,
+    );
+    session.clearBackgroundPreview();
+    if (choice == null || !choice.confirmed) return;
+    onChanged(choice.color ?? initial);
   }
 
   void _message(String text) {
@@ -179,13 +171,13 @@ class _BackgroundEditPanelState extends State<BackgroundEditPanel> {
             labelOf: (mode) => mode == _FillMode.solid ? '纯色' : '图片',
             onChanged: (mode) {
               if (mode == _FillMode.solid) {
-                unawaited(_setGlobalColor(_globalColor(tokens)));
+                _setGlobalColor(_globalColor(tokens));
               } else {
                 final bytes = session.draft.backgroundBytes;
                 if (bytes != null) {
                   session.setBackgroundImage(bytes, 'background.png');
                 } else {
-                  _pickGlobalImage();
+                  unawaited(_pickGlobalImage());
                 }
               }
             },
@@ -195,7 +187,7 @@ class _BackgroundEditPanelState extends State<BackgroundEditPanel> {
             _imageRow(
               key: const ValueKey('background-global-image'),
               bytes: session.draft.backgroundBytes,
-              onPick: _pickGlobalImage,
+              onPick: () => unawaited(_pickGlobalImage()),
               onClear: session.clearBackgroundImage,
             )
           else
@@ -203,9 +195,22 @@ class _BackgroundEditPanelState extends State<BackgroundEditPanel> {
               key: const ValueKey('background-global-color'),
               value: tokens.background?.color,
               fallback: _globalColor(tokens),
-              onChanged: (color) => unawaited(_setGlobalColor(color)),
+              onPreview: session.previewBackgroundColor,
+              onChanged: _setGlobalColor,
             ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 4),
+          SwitchListTile.adaptive(
+            key: const ValueKey('background-auto-palette'),
+            contentPadding: EdgeInsets.zero,
+            value: _autoPalette,
+            onChanged: (value) => unawaited(_setAutoPalette(value)),
+            title: Text('配色跟随背景', style: theme.settingsItemTitle),
+            subtitle: Text(
+              '用背景主色重算整套颜色；组件自定义颜色会被清空',
+              style: theme.settingsCaption,
+            ),
+          ),
+          const SizedBox(height: 12),
           Text(
             '页面背景 · ${_pageLabels[page]}',
             style: theme.textTheme.titleSmall,
@@ -244,7 +249,7 @@ class _BackgroundEditPanelState extends State<BackgroundEditPanel> {
                       '${page.name}.png',
                     );
                   } else {
-                    _pickPageImage(page);
+                    unawaited(_pickPageImage(page));
                   }
               }
             },
@@ -254,7 +259,7 @@ class _BackgroundEditPanelState extends State<BackgroundEditPanel> {
             _imageRow(
               key: const ValueKey('background-page-image'),
               bytes: session.draft.pageBackgroundBytes[page],
-              onPick: () => _pickPageImage(page),
+              onPick: () => unawaited(_pickPageImage(page)),
               onClear: () => session.clearPageBackgroundImage(page),
             )
           else if (pageSolid)
@@ -262,6 +267,8 @@ class _BackgroundEditPanelState extends State<BackgroundEditPanel> {
               key: const ValueKey('background-page-color'),
               value: tokens.pages[page]?.background?.color,
               fallback: _pageColor(tokens, page),
+              onPreview: (color) =>
+                  session.previewPageBackgroundColor(page, color),
               onChanged: (color) => session.setPageBackgroundColor(page, color),
             )
           else
@@ -306,6 +313,7 @@ class _BackgroundEditPanelState extends State<BackgroundEditPanel> {
     Key? key,
     required int? value,
     required int fallback,
+    required ValueChanged<int> onPreview,
     required ValueChanged<int> onChanged,
   }) {
     final theme = Theme.of(context);
@@ -314,14 +322,11 @@ class _BackgroundEditPanelState extends State<BackgroundEditPanel> {
       key: key,
       borderRadius: context.ledgerShapes.circular(12),
       onTap: () async {
-        final choice = await showColorPickerDialog(
-          context,
-          title: '背景颜色',
+        await _pickColor(
           initial: value ?? fallback,
-          showPresets: false,
+          onPreview: onPreview,
+          onChanged: onChanged,
         );
-        if (choice == null || !choice.confirmed) return;
-        onChanged(choice.color ?? fallback);
       },
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),

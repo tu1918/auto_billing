@@ -173,6 +173,7 @@ class _HomePageState extends State<HomePage>
   Timer? _revealTimer;
   String? _reconcileId;
   double _trayFraction = 0.42;
+  final _pageViewportKey = GlobalKey();
   BuildContext? _pendingEditAnchor;
   DateTime? _lastBackAt;
 
@@ -1178,17 +1179,20 @@ class _HomePageState extends State<HomePage>
                 Positioned.fill(
                   child: _withBackdrop(
                     context,
-                    TabBarView(
-                      controller: _tabs,
-                      children: [
-                        for (var i = 0; i < tabPages.length; i++)
-                          _themedPage(
-                            i,
-                            backgroundOnly
-                                ? IgnorePointer(child: tabPages[i])
-                                : tabPages[i],
-                          ),
-                      ],
+                    KeyedSubtree(
+                      key: _pageViewportKey,
+                      child: TabBarView(
+                        controller: _tabs,
+                        children: [
+                          for (var i = 0; i < tabPages.length; i++)
+                            _themedPage(
+                              i,
+                              backgroundOnly
+                                  ? IgnorePointer(child: tabPages[i])
+                                  : tabPages[i],
+                            ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -1227,30 +1231,52 @@ class _HomePageState extends State<HomePage>
     }
 
     final screenHeight = MediaQuery.sizeOf(context).height;
-    final content = Column(
+    final trayHeight = (screenHeight * _trayFraction)
+        .clamp(screenHeight * 0.24, screenHeight * 0.72)
+        .toDouble();
+    final content = Stack(
       children: [
-        Expanded(child: scaffold),
+        Positioned.fill(child: scaffold),
         if (edit != null)
-          ThemeEditTray(
-            session: edit,
-            device: widget.device,
-            height: (screenHeight * _trayFraction).clamp(
-              screenHeight * 0.24,
-              screenHeight * 0.72,
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            // 托盘覆盖在页面上而不是挤占高度：收起 / 裁切时页面布局不变，
+            // 背景与组件的取景位置也不会跳。
+            child: Offstage(
+              offstage: edit.chromeHidden,
+              child: ThemeEditTray(
+                session: edit,
+                device: widget.device,
+                height: trayHeight,
+                compact: edit.chromeCollapsed,
+                onToggleCompact: edit.toggleChromeCollapsed,
+                onDragBy: (dy) {
+                  if (edit.chromeCollapsed) {
+                    if (dy < -4) edit.setChromeCollapsed(false);
+                    return;
+                  }
+                  setState(() {
+                    _trayFraction = (_trayFraction - dy / screenHeight).clamp(
+                      0.24,
+                      0.72,
+                    );
+                  });
+                },
+                onDragEnd: () => unawaited(edit.revealSelection()),
+                onCancel: widget.onCancelThemeEdit ?? () {},
+                onConfirm: widget.onConfirmThemeEdit ?? () {},
+                saving: widget.themeEditSaving,
+                panel: backgroundOnly
+                    ? BackgroundEditPanel(
+                        session: edit,
+                        device: widget.device,
+                        pageViewport: _pageViewportRect,
+                      )
+                    : null,
+              ),
             ),
-            onDragBy: (dy) => setState(() {
-              _trayFraction = (_trayFraction - dy / screenHeight).clamp(
-                0.24,
-                0.72,
-              );
-            }),
-            onDragEnd: () => unawaited(edit.revealSelection()),
-            onCancel: widget.onCancelThemeEdit ?? () {},
-            onConfirm: widget.onConfirmThemeEdit ?? () {},
-            saving: widget.themeEditSaving,
-            panel: backgroundOnly
-                ? BackgroundEditPanel(session: edit, device: widget.device)
-                : null,
           ),
       ],
     );
@@ -1284,8 +1310,20 @@ class _HomePageState extends State<HomePage>
     start(ThemePageKind.values[_tabs.index], kind);
   }
 
+  /// 当前页签可视区域在屏幕上的矩形；页面背景的取景框按它定位。
+  Rect? _pageViewportRect() {
+    final box = _pageViewportKey.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) return null;
+    return box.localToGlobal(Offset.zero) & box.size;
+  }
+
   Widget _withBackdrop(BuildContext context, Widget child) =>
-      context.ledgerMotif.hasImage ? child : LedgerBackdrop(child: child);
+      context.ledgerMotif.hasImage
+      ? child
+      : LedgerBackdrop(
+          editSession: ThemeEditScope.maybeOf(context),
+          child: child,
+        );
 
   /// 主页签内容按页面合并主题渲染；页面声明了自己的背景时在页面
   /// Theme 内画自己的背景层，没声明沿用 app 层的全局背景，不叠画。
@@ -1954,7 +1992,13 @@ final class _PageTheme extends StatelessWidget {
     final declaresBackground = themes.tokens?.pages[kind]?.background != null;
     return Theme(
       data: data,
-      child: declaresBackground ? LedgerBackdrop(child: scoped) : scoped,
+      child: declaresBackground
+          ? LedgerBackdrop(
+              editSession: ThemeEditScope.maybeOf(context),
+              page: kind,
+              child: scoped,
+            )
+          : scoped,
     );
   }
 }

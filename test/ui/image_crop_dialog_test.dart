@@ -113,6 +113,122 @@ void main() {
     expect(find.text('拖动或双指缩放，调整取景框内的区域'), findsOneWidget);
   });
 
+  testWidgets('实时预览：首帧与拖动都会铺到页面，工具条不收起', (tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final previews = <Uint8List>[];
+    var dismissed = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ImageCropDialog(
+          bytes: solidGrayPng,
+          aspectRatio: 0.5,
+          livePreview: true,
+          onPreview: previews.add,
+          onPreviewDismissed: () => dismissed++,
+        ),
+      ),
+    );
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pump();
+    // 首帧预览在 post-frame 里编码，再给一次真实异步窗口。
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('image-crop-frame')), findsOneWidget);
+    expect(find.byKey(const ValueKey('image-crop-viewer')), findsOneWidget);
+    expect(find.byKey(const ValueKey('image-crop-confirm')), findsOneWidget);
+    expect(previews, isNotEmpty);
+
+    final count = previews.length;
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byKey(const ValueKey('image-crop-viewer'))),
+    );
+    await tester.pump();
+    await gesture.moveBy(const Offset(30, 0));
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 150)),
+    );
+    await tester.pump();
+
+    // 还没松手就应该已经铺过新预览。
+    expect(previews.length, greaterThan(count));
+    await gesture.up();
+    await tester.pump();
+    // 实时模式触碰不会退回收起的取景器。
+    expect(find.byKey(const ValueKey('image-crop-confirm')), findsOneWidget);
+    expect(dismissed, 0);
+  });
+
+  testWidgets('背景实时预览回传原图与矩阵，不依赖 PNG 编码', (tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final raws = <(ui.Image, Rect)>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ImageCropDialog(
+          bytes: solidGrayPng,
+          aspectRatio: 0.5,
+          livePreview: true,
+          onRawPreview: (image, source) => raws.add((image, source)),
+        ),
+      ),
+    );
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(raws, isNotEmpty);
+
+    final count = raws.length;
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byKey(const ValueKey('image-crop-viewer'))),
+    );
+    await tester.pump();
+    await gesture.moveBy(const Offset(30, 0));
+    await tester.pump();
+    expect(raws.length, greaterThan(count));
+    await gesture.up();
+  });
+
+  testWidgets('首帧回传的裁切区域就是取景框里的内容', (tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final bytes = await _widePng(tester);
+    final raws = <Rect>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ImageCropDialog(
+          bytes: bytes,
+          aspectRatio: 0.5,
+          livePreview: true,
+          onRawPreview: (_, source) => raws.add(source),
+        ),
+      ),
+    );
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    // 400×200 的图放进 1:2 的取景框：按 cover 只截中间 100×200。
+    expect(raws, isNotEmpty);
+    expect(raws.first, const Rect.fromLTWH(150, 0, 100, 200));
+  });
+
   testWidgets('给了组件矩形时取景框贴在组件位置而不是屏幕中央', (tester) async {
     tester.view.physicalSize = const Size(400, 800);
     tester.view.devicePixelRatio = 1;

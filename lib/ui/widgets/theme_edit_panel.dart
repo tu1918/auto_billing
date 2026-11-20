@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
 
 import '../../domain/theme/image_resource.dart';
@@ -7,8 +5,8 @@ import '../../domain/theme/theme_tokens.dart';
 import '../../ports/device_bridge.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/theme_edit_session.dart';
-import 'image_crop_dialog.dart';
 import 'theme_component_controls.dart';
+import 'theme_image_picker.dart';
 
 const _imageKinds = {
   ThemeComponentKind.appBar,
@@ -57,8 +55,6 @@ class _ThemeEditPanelState extends State<ThemeEditPanel> {
   int _stroke = 0;
   DateTime _lastChange = DateTime.fromMillisecondsSinceEpoch(0);
 
-  static const _maxImageBytes = 4 * 1024 * 1024;
-
   ThemeEditSession get session => widget.session;
 
   void _changed(ThemeComponentStyle style) {
@@ -73,33 +69,26 @@ class _ThemeEditPanelState extends State<ThemeEditPanel> {
   }
 
   Future<void> _pickImage(ThemeComponentKind kind) async {
-    try {
-      final picked = await widget.device.pickBackgroundImage();
-      if (picked == null || !mounted) return;
-      if (picked.length > _maxImageBytes) {
-        _message('组件背景图超过 4MB');
-        return;
-      }
-      if (backgroundResourceName(picked) == null) {
-        _message('只支持 PNG / JPG / WebP');
-        return;
-      }
-      final bytes = await _cropComponentImage(picked, kind);
-      if (bytes == null || !mounted) return;
-      if (bytes.length > _maxImageBytes) {
-        _message('裁切后的组件背景图超过 4MB');
-        return;
-      }
-      final resource = backgroundResourceName(bytes);
-      if (resource == null) {
-        _message('只支持 PNG / JPG / WebP');
-        return;
-      }
-      final extension = resource.split('.').last;
-      session.setComponentImage(kind, bytes, '${kind.name}.$extension');
-    } catch (error) {
-      _message('选择图片失败：$error');
+    final bytes = await pickAndCropThemeImage(
+      context: context,
+      device: widget.device,
+      session: session,
+      label: '组件背景图',
+      aspectRatio: _componentAspect(kind),
+      anchorRect: session.selectionRect,
+      scrimOutside: true,
+      onPreview: (preview) =>
+          session.previewComponentImage(kind, preview, '${kind.name}.png'),
+      onMessage: _message,
+    );
+    if (bytes == null || !mounted) return;
+    final resource = backgroundResourceName(bytes);
+    if (resource == null) {
+      _message('只支持 PNG / JPG / WebP');
+      return;
     }
+    final extension = resource.split('.').last;
+    session.setComponentImage(kind, bytes, '${kind.name}.$extension');
   }
 
   void _message(String text) {
@@ -173,30 +162,6 @@ class _ThemeEditPanelState extends State<ThemeEditPanel> {
         ],
       ),
     );
-  }
-
-  Future<Uint8List?> _cropComponentImage(
-    Uint8List bytes,
-    ThemeComponentKind kind,
-  ) async {
-    final resource = '${kind.name}.png';
-    final result = await showDialog<Uint8List>(
-      context: context,
-      barrierDismissible: false,
-      barrierColor: Colors.transparent,
-      builder: (_) => ImageCropDialog(
-        bytes: bytes,
-        aspectRatio: _componentAspect(kind),
-        // 取景框贴住组件长按时的真实位置，预览也只亮这一块。
-        anchorRect: session.selectionRect,
-        maxBytes: _maxImageBytes,
-        onPreview: (preview) =>
-            session.previewComponentImage(kind, preview, resource),
-        onPreviewDismissed: session.clearBackgroundPreview,
-      ),
-    );
-    session.clearBackgroundPreview();
-    return result;
   }
 
   /// 组件取景按它当前在屏幕上的实际比例；拿不到时退回常见形状。

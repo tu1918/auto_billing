@@ -136,31 +136,32 @@ const _presetColors = <int>[
   0xFF17231F,
 ];
 
-final class _ColorPickerDialog extends StatefulWidget {
-  const _ColorPickerDialog({
-    required this.title,
+/// 颜色选择内容（不含弹窗外壳）。任何改动都会回调 [onChanged]，
+/// 供实时预览把颜色直接铺到页面上。
+final class ColorPickerBody extends StatefulWidget {
+  const ColorPickerBody({
+    super.key,
     required this.initial,
-    required this.allowClear,
-    required this.showPresets,
+    this.showPresets = true,
+    this.onChanged,
   });
 
-  final String title;
-  final int? initial;
-  final bool allowClear;
+  final int initial;
   final bool showPresets;
+  final ValueChanged<int>? onChanged;
 
   @override
-  State<_ColorPickerDialog> createState() => _ColorPickerDialogState();
+  State<ColorPickerBody> createState() => ColorPickerBodyState();
 }
 
-class _ColorPickerDialogState extends State<_ColorPickerDialog> {
+final class ColorPickerBodyState extends State<ColorPickerBody> {
   late HSVColor _hsv;
   late final TextEditingController _hex;
 
   @override
   void initState() {
     super.initState();
-    final seed = widget.initial ?? 0xFF123E35;
+    final seed = widget.initial;
     _hsv = HSVColor.fromColor(Color(seed));
     _hex = TextEditingController(text: colorHex(seed).substring(1));
   }
@@ -171,151 +172,122 @@ class _ColorPickerDialogState extends State<_ColorPickerDialog> {
     super.dispose();
   }
 
-  int get _value => _hsv.toColor().toARGB32();
+  int get value => _hsv.toColor().toARGB32();
 
   void _updateHsv(HSVColor next) {
     setState(() {
       _hsv = next;
       _hex.text = colorHex(next.toColor().toARGB32()).substring(1);
     });
+    widget.onChanged?.call(value);
   }
 
   void _applyHex(String text) {
     final parsed = parseColorHex(text);
     if (parsed == null) return;
-    setState(() => _hsv = HSVColor.fromColor(Color(parsed)));
+    _updateHsv(HSVColor.fromColor(Color(parsed)));
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final shapes = context.ledgerShapes;
-    final color = Color(_value);
-    return AlertDialog(
-      title: Text(widget.title),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(
-              height: 56,
-              decoration: BoxDecoration(
-                color: color,
-                borderRadius: shapes.circular(12),
-                border: Border.all(color: theme.colorScheme.outlineVariant),
-              ),
-              alignment: Alignment.center,
-              child: Text(
-                colorHex(_value),
-                style: theme.textTheme.labelLarge?.copyWith(
-                  color: theme.brightness == Brightness.dark
-                      ? theme.colorScheme.onPrimary
-                      : theme.colorScheme.onSurface,
-                  fontFamily: 'monospace',
-                ),
-              ),
+    final color = Color(value);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          height: 56,
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: shapes.circular(12),
+            border: Border.all(color: theme.colorScheme.outlineVariant),
+          ),
+          alignment: Alignment.center,
+          child: Text(
+            colorHex(value),
+            style: theme.textTheme.labelLarge?.copyWith(
+              color: theme.brightness == Brightness.dark
+                  ? theme.colorScheme.onPrimary
+                  : theme.colorScheme.onSurface,
+              fontFamily: 'monospace',
             ),
-            const SizedBox(height: 12),
-            _slider(
-              context,
-              label: '色相',
-              value: _hsv.hue,
-              min: 0,
-              max: 359,
-              divisions: 359,
-              onChanged: (value) => _updateHsv(_hsv.withHue(value)),
-            ),
-            _slider(
-              context,
-              label: '饱和度',
-              value: _hsv.saturation,
-              min: 0,
-              max: 1,
-              divisions: 100,
-              onChanged: (value) => _updateHsv(_hsv.withSaturation(value)),
-            ),
-            _slider(
-              context,
-              label: '明度',
-              value: _hsv.value,
-              min: 0,
-              max: 1,
-              divisions: 100,
-              onChanged: (value) => _updateHsv(_hsv.withValue(value)),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              key: const ValueKey('color-hex'),
-              controller: _hex,
-              decoration: const InputDecoration(
-                labelText: '十六进制',
-                prefixText: '# ',
-                hintText: 'RRGGBB',
-              ),
-              textCapitalization: TextCapitalization.characters,
-              onSubmitted: _applyHex,
-              onChanged: (text) {
-                if (text.length >= 6) _applyHex(text);
-              },
-            ),
-            if (widget.showPresets) ...[
-              const SizedBox(height: 14),
-              Text('常用颜色', style: theme.settingsSection),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final preset in _presetColors)
-                    InkWell(
-                      onTap: () {
-                        setState(() {
-                          _hsv = HSVColor.fromColor(Color(preset));
-                          _hex.text = colorHex(preset).substring(1);
-                        });
-                      },
-                      borderRadius: shapes.circular(20),
-                      child: Container(
-                        width: 34,
-                        height: 34,
-                        decoration: BoxDecoration(
-                          color: Color(preset),
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: _value == preset
-                                ? theme.colorScheme.primary
-                                : theme.colorScheme.outlineVariant,
-                            width: _value == preset ? 2 : 1,
-                          ),
-                        ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        _slider(
+          context,
+          label: '色相',
+          value: _hsv.hue,
+          min: 0,
+          max: 359,
+          divisions: 359,
+          onChanged: (value) => _updateHsv(_hsv.withHue(value)),
+        ),
+        _slider(
+          context,
+          label: '饱和度',
+          value: _hsv.saturation,
+          min: 0,
+          max: 1,
+          divisions: 100,
+          onChanged: (value) => _updateHsv(_hsv.withSaturation(value)),
+        ),
+        _slider(
+          context,
+          label: '明度',
+          value: _hsv.value,
+          min: 0,
+          max: 1,
+          divisions: 100,
+          onChanged: (value) => _updateHsv(_hsv.withValue(value)),
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          key: const ValueKey('color-hex'),
+          controller: _hex,
+          decoration: const InputDecoration(
+            labelText: '十六进制',
+            prefixText: '# ',
+            hintText: 'RRGGBB',
+          ),
+          textCapitalization: TextCapitalization.characters,
+          onSubmitted: _applyHex,
+          onChanged: (text) {
+            if (text.length >= 6) _applyHex(text);
+          },
+        ),
+        if (widget.showPresets) ...[
+          const SizedBox(height: 14),
+          Text('常用颜色', style: theme.settingsSection),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final preset in _presetColors)
+                InkWell(
+                  onTap: () => _updateHsv(HSVColor.fromColor(Color(preset))),
+                  borderRadius: shapes.circular(20),
+                  child: Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: Color(preset),
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: value == preset
+                            ? theme.colorScheme.primary
+                            : theme.colorScheme.outlineVariant,
+                        width: value == preset ? 2 : 1,
                       ),
                     ),
-                ],
-              ),
+                  ),
+                ),
             ],
-          ],
-        ),
-      ),
-      actions: [
-        if (widget.allowClear)
-          TextButton(
-            key: const ValueKey('color-clear'),
-            onPressed: () =>
-                Navigator.of(context).pop(const ColorChoice(confirmed: true)),
-            child: const Text('恢复自动'),
           ),
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          key: const ValueKey('color-confirm'),
-          onPressed: () =>
-              Navigator.of(context)
-                  .pop(ColorChoice(confirmed: true, color: _value)),
-          child: const Text('确定'),
-        ),
+        ],
       ],
     );
   }
@@ -354,4 +326,131 @@ class _ColorPickerDialogState extends State<_ColorPickerDialog> {
       ],
     );
   }
+}
+
+final class _ColorPickerDialog extends StatefulWidget {
+  const _ColorPickerDialog({
+    required this.title,
+    required this.initial,
+    required this.allowClear,
+    required this.showPresets,
+  });
+
+  final String title;
+  final int? initial;
+  final bool allowClear;
+  final bool showPresets;
+
+  @override
+  State<_ColorPickerDialog> createState() => _ColorPickerDialogState();
+}
+
+class _ColorPickerDialogState extends State<_ColorPickerDialog> {
+  final _bodyKey = GlobalKey<ColorPickerBodyState>();
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: SingleChildScrollView(
+        child: ColorPickerBody(
+          key: _bodyKey,
+          initial: widget.initial ?? 0xFF123E35,
+          showPresets: widget.showPresets,
+        ),
+      ),
+      actions: [
+        if (widget.allowClear)
+          TextButton(
+            key: const ValueKey('color-clear'),
+            onPressed: () =>
+                Navigator.of(context).pop(const ColorChoice(confirmed: true)),
+            child: const Text('恢复自动'),
+          ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          key: const ValueKey('color-confirm'),
+          onPressed: () => Navigator.of(context).pop(
+            ColorChoice(confirmed: true, color: _bodyKey.currentState?.value),
+          ),
+          child: const Text('确定'),
+        ),
+      ],
+    );
+  }
+}
+
+/// 背景色专用的实时取色弹层：上半屏保留页面预览，拖动滑杆即时回调；
+/// 关闭时返回 null，由调用方清掉预览。
+Future<ColorChoice?> showLiveColorPickerSheet(
+  BuildContext context, {
+  required String title,
+  required int initial,
+  ValueChanged<int>? onPreview,
+}) {
+  final key = GlobalKey<ColorPickerBodyState>();
+  return showModalBottomSheet<ColorChoice>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    barrierColor: Colors.transparent,
+    builder: (context) {
+      final theme = Theme.of(context);
+      final shapes = context.ledgerShapes;
+      return Padding(
+        padding: EdgeInsets.only(top: MediaQuery.sizeOf(context).height * 0.38),
+        child: Material(
+          color: theme.colorScheme.surfaceContainerLow,
+          borderRadius: shapes.sheetRadius,
+          clipBehavior: Clip.antiAlias,
+          child: SafeArea(
+            top: false,
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 8, 4),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(title, style: theme.textTheme.titleMedium),
+                      ),
+                      TextButton(
+                        key: const ValueKey('background-color-cancel'),
+                        onPressed: () => Navigator.of(context).pop(),
+                        child: const Text('取消'),
+                      ),
+                      FilledButton(
+                        key: const ValueKey('background-color-confirm'),
+                        onPressed: () => Navigator.of(context).pop(
+                          ColorChoice(
+                            confirmed: true,
+                            color: key.currentState?.value ?? initial,
+                          ),
+                        ),
+                        child: const Text('完成'),
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                    child: ColorPickerBody(
+                      key: key,
+                      initial: initial,
+                      showPresets: false,
+                      onChanged: onPreview,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    },
+  );
 }

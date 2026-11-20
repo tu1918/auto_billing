@@ -49,7 +49,11 @@ Future<void> _pumpPanel(
 }
 
 /// 走完「选图 → 裁切页 → 完成」，返回后图片才会进草稿。
-Future<void> _pickAndConfirmCrop(WidgetTester tester, Key pickKey) async {
+Future<void> _pickAndConfirmCrop(
+  WidgetTester tester,
+  Key pickKey,
+  ThemeEditSession session,
+) async {
   await tester.tap(find.byKey(pickKey));
   // 先让 showDialog 建出裁切页，再让真实的图片解码跑完。
   await tester.pump();
@@ -58,6 +62,8 @@ Future<void> _pickAndConfirmCrop(WidgetTester tester, Key pickKey) async {
   );
   await tester.pump();
   expect(find.byKey(const ValueKey('image-crop-frame')), findsOneWidget);
+  // 背景与组件共用同一套流程：取景期间托盘让位给页面。
+  expect(session.chromeHidden, isTrue);
   await tester.tap(find.byKey(const ValueKey('image-crop-confirm')));
   await tester.pump();
   await tester.runAsync(
@@ -69,6 +75,7 @@ Future<void> _pickAndConfirmCrop(WidgetTester tester, Key pickKey) async {
     () => Future<void>.delayed(const Duration(milliseconds: 100)),
   );
   await tester.pumpAndSettle();
+  expect(session.chromeHidden, isFalse);
 }
 
 void main() {
@@ -87,6 +94,7 @@ void main() {
     await _pickAndConfirmCrop(
       tester,
       const ValueKey('theme-image-pick-assetsCard'),
+      session,
     );
 
     expect(
@@ -111,8 +119,9 @@ void main() {
     final device = FakeDeviceBridge();
     await _pumpPanel(tester, session, device);
 
-    TextButton resetButton() =>
-        tester.widget<TextButton>(find.byKey(const ValueKey('theme-page-reset')));
+    TextButton resetButton() => tester.widget<TextButton>(
+      find.byKey(const ValueKey('theme-page-reset')),
+    );
     expect(resetButton().enabled, isFalse);
 
     await tester.tap(find.byKey(const ValueKey('theme-page-seed-1')));
@@ -125,8 +134,10 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('theme-page-reset')));
     await tester.pump();
-    expect(session.draft.tokens.hasPageOverrides(ThemePageKind.transactions),
-        isFalse);
+    expect(
+      session.draft.tokens.hasPageOverrides(ThemePageKind.transactions),
+      isFalse,
+    );
     expect(resetButton().enabled, isFalse);
   });
 

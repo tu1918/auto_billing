@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -105,7 +107,25 @@ void main() {
     expect(session.draft.tokens.background?.image, 'background.png');
   });
 
-  testWidgets('应用背景换成图片后询问是否按背景主色自动配色', (tester) async {
+  testWidgets('自动配色是内联开关：按当前背景色重算整套配色', (tester) async {
+    final session = ThemeEditSession(
+      initial: _draft(background: const ThemeBackground(color: 0xFF336699)),
+      editingBrightness: Brightness.light,
+    );
+    await _pumpPanel(tester, session, FakeDeviceBridge());
+
+    final toggle = find.byKey(const ValueKey('background-auto-palette'));
+    await tester.ensureVisible(toggle);
+    expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+
+    await tester.tap(toggle);
+    await tester.pump();
+
+    expect(session.draft.tokens.light!.seed, 0xFF336699);
+    expect(session.draft.tokens.dark!.seed, 0xFF336699);
+  });
+
+  testWidgets('自动配色关闭时换图不改配色，开启后跟随背景主色', (tester) async {
     final session = ThemeEditSession(
       initial: _draft(),
       editingBrightness: Brightness.light,
@@ -129,42 +149,44 @@ void main() {
       await tester.pump();
     }
 
-    expect(find.text('按背景自动配色？'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('background-auto-color-apply')));
-    await tester.pumpAndSettle();
+    expect(session.draft.tokens.light!.seed, 0xFF123E35);
+    expect(session.draft.tokens.dark!.seed, 0xFF9BD4BD);
+
+    final toggle = find.byKey(const ValueKey('background-auto-palette'));
+    await tester.ensureVisible(toggle);
+    await tester.tap(toggle);
+    await tester.pump();
 
     expect(session.draft.tokens.light!.seed, isNot(0xFF123E35));
     expect(session.draft.tokens.dark!.seed, isNot(0xFF9BD4BD));
   });
 
-  testWidgets('自动配色可以选保持当前配色', (tester) async {
+  testWidgets('背景纯色用实时弹层：拖动只预览，完成后才写入', (tester) async {
     final session = ThemeEditSession(
       initial: _draft(),
       editingBrightness: Brightness.light,
     );
-    final device = FakeDeviceBridge()..pickedBackgroundImage = solidRedPng;
-    await _pumpPanel(tester, session, device);
+    await _pumpPanel(tester, session, FakeDeviceBridge());
 
-    await tester.tap(_modeSegment('background-global-modes', '图片'));
-    await tester.pump();
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    await tester.tap(find.byKey(const ValueKey('background-global-color')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('background-color-confirm')),
+      findsOneWidget,
     );
-    await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('image-crop-confirm')));
-    await tester.pump();
-    for (var i = 0; i < 3; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 200)),
-      );
-      await tester.pump();
-    }
 
-    await tester.tap(find.byKey(const ValueKey('background-auto-color-keep')));
+    await tester.enterText(find.byKey(const ValueKey('color-hex')), '336699');
+    await tester.pump();
+
+    expect(session.isPreviewing, isTrue);
+    expect(session.draft.tokens.background?.color, isNull);
+    expect(session.renderDraft.tokens.background?.color, 0xFF336699);
+
+    await tester.tap(find.byKey(const ValueKey('background-color-confirm')));
     await tester.pumpAndSettle();
 
-    expect(session.draft.tokens.light!.seed, 0xFF123E35);
-    expect(session.draft.tokens.dark!.seed, 0xFF9BD4BD);
+    expect(session.isPreviewing, isFalse);
+    expect(session.draft.tokens.background?.color, 0xFF336699);
   });
 
   testWidgets('页面背景可切纯色与跟随应用背景', (tester) async {
@@ -184,5 +206,36 @@ void main() {
     await tester.tap(_modeSegment('background-page-modes', '跟随'));
     await tester.pump();
     expect(session.draft.tokens.pages[ThemePageKind.reports], isNull);
+  });
+
+  testWidgets('原始图预览只在首帧重建主题，后续拖动只更新背景层', (tester) async {
+    final session = ThemeEditSession(
+      initial: _draft(),
+      editingBrightness: Brightness.light,
+    );
+    var notifies = 0;
+    session.addListener(() => notifies++);
+
+    late ui.Image image;
+    await tester.runAsync(() async {
+      final codec = await ui.instantiateImageCodec(solidGrayPng);
+      image = (await codec.getNextFrame()).image;
+      codec.dispose();
+    });
+
+    session.previewGlobalBackgroundRaw(image, const Rect.fromLTWH(0, 0, 1, 1));
+    expect(notifies, 1);
+    expect(session.rawBackgroundPreview.value?.page, isNull);
+    expect(session.rawBackgroundPreview.value?.image, same(image));
+
+    // 连续拖动只更新 notifier，不再触发整棵主题重建。
+    session.previewGlobalBackgroundRaw(image, const Rect.fromLTWH(0, 0, 1, 1));
+    expect(notifies, 1);
+    expect(session.rawBackgroundPreview.value?.image, same(image));
+
+    session.clearBackgroundPreview();
+    expect(notifies, 2);
+    expect(session.rawBackgroundPreview.value, isNull);
+    image.dispose();
   });
 }

@@ -365,6 +365,45 @@ void main() {
     expect(session.renderDraft.tokens.pages[ThemePageKind.reports], isNull);
   });
 
+  test('纯色预览只改渲染草稿，托盘收起与裁切隐藏互不影响', () {
+    final session = ThemeEditSession(
+      initial: _draft(),
+      editingBrightness: Brightness.light,
+    );
+
+    session.previewBackgroundColor(0xFF336699);
+    expect(session.isPreviewing, isTrue);
+    expect(session.renderDraft.tokens.background?.color, 0xFF336699);
+    expect(session.draft.tokens.background, isNull);
+    expect(session.canUndo, isFalse);
+
+    session.clearBackgroundPreview();
+    expect(session.isPreviewing, isFalse);
+
+    session.previewPageBackgroundColor(ThemePageKind.reports, 0xFF445566);
+    expect(
+      session
+          .renderDraft
+          .tokens
+          .pages[ThemePageKind.reports]
+          ?.background
+          ?.color,
+      0xFF445566,
+    );
+    expect(session.draft.tokens.pages[ThemePageKind.reports], isNull);
+    session.clearBackgroundPreview();
+
+    expect(session.chromeCollapsed, isFalse);
+    session.toggleChromeCollapsed();
+    expect(session.chromeCollapsed, isTrue);
+    session.setChromeHidden(true);
+    expect(session.chromeHidden, isTrue);
+    expect(session.chromeCollapsed, isTrue);
+    session.setChromeHidden(false);
+    expect(session.chromeHidden, isFalse);
+    expect(session.chromeCollapsed, isTrue);
+  });
+
   test('page 与 pageHasOverrides', () {
     final session = ThemeEditSession(
       initial: _draft(),

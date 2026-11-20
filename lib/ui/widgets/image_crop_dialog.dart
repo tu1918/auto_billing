@@ -8,19 +8,25 @@ import '../theme/image_crop.dart';
 
 /// 选完图片后的裁切步骤：拖动与双指缩放决定铺满取景框的部分，确认后输出 PNG。
 ///
-/// 给 [anchorRect] 时取景框贴在组件在屏幕上的真实位置，否则按 [aspectRatio]
-/// 居中。每次调整松手停顿后，会把当前取景结果交给 [onPreview] 铺到真实页面上
-/// 看效果：工具条收起，页面原样显示，只有取景框内是亮的，框外压暗；一旦再次
-/// 触碰，立刻回到深色取景器并调用 [onPreviewDismissed]。
+/// 给 [anchorRect] 时取景框贴在组件 / 页面在屏幕上的真实位置，否则按
+/// [aspectRatio] 居中。每次调整松手停顿后，会把当前取景结果交给 [onPreview]
+/// 铺到真实页面上看效果：工具条收起，页面原样显示，只有取景框内是亮的，框外
+/// 压暗；一旦再次触碰，立刻回到深色取景器并调用 [onPreviewDismissed]。
+///
+/// [livePreview] 为 true 时不再切到深色取景器：对话框保持透明，页面上的组件
+/// 或背景随拖动实时更新，取景框只留边框。这是背景与组件图共用的编辑方式。
 final class ImageCropDialog extends StatefulWidget {
   const ImageCropDialog({
     super.key,
     required this.bytes,
     required this.aspectRatio,
     this.anchorRect,
+    this.scrimOutside = false,
+    this.livePreview = false,
     this.maxBytes = 4 * 1024 * 1024,
     this.onPreview,
     this.onPreviewDismissed,
+    this.onRawPreview,
   });
 
   final Uint8List bytes;
@@ -28,16 +34,26 @@ final class ImageCropDialog extends StatefulWidget {
   /// 取景框宽高比（宽 / 高），按页面可视区域传入；[anchorRect] 存在时不使用。
   final double aspectRatio;
 
-  /// 组件在屏幕上的真实矩形（全局坐标）；取景框与预览亮区都落在这一块。
+  /// 组件或页面在屏幕上的真实矩形（全局坐标）；取景框与预览亮区都落在这一块。
   final Rect? anchorRect;
+
+  /// 只在组件预览时压暗取景框之外；整页背景不压暗。
+  final bool scrimOutside;
+
+  /// 实时预览：对话框保持透明，拖动时把裁切结果铺到真实页面上。
+  final bool livePreview;
 
   final int maxBytes;
 
-  /// 闲置预览：传入取景结果的 PNG 字节。
+  /// 预览：传入当前取景结果的 PNG 字节；实时模式下拖动中也会调用。
   final ValueChanged<Uint8List>? onPreview;
 
-  /// 退出闲置预览时回调，调用方应清掉临时铺到页面上的图。
+  /// 非实时模式退出预览时回调，调用方应清掉临时铺到页面上的图。
   final VoidCallback? onPreviewDismissed;
+
+  /// 背景实时预览：直接回传原图与取景框对应的原图区域，由页面绘制；
+  /// 不走 PNG 编码，拖动时不会因重编码掉帧。
+  final void Function(ui.Image image, Rect source)? onRawPreview;
 
   @override
   State<ImageCropDialog> createState() => _ImageCropDialogState();
@@ -45,7 +61,9 @@ final class ImageCropDialog extends StatefulWidget {
 
 class _ImageCropDialogState extends State<ImageCropDialog> {
   static const _idleDelay = Duration(milliseconds: 100);
+  static const _liveInterval = Duration(milliseconds: 60);
   static const _previewMaxEdge = 1080;
+  static const _livePreviewMaxEdge = 480;
 
   final _controller = TransformationController();
   ui.Image? _image;
@@ -53,7 +71,10 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
   Size _frame = Size.zero;
   bool _saving = false;
   bool _previewing = false;
+  bool _initialPreviewScheduled = false;
+  bool _previewDirty = false;
   Timer? _idle;
+  Timer? _liveTimer;
   int _previewGeneration = 0;
 
   /// 铺满取景框所用的缩放比；也是最小缩放，拖动始终不会露出空白。
@@ -99,6 +120,7 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
   @override
   void dispose() {
     _idle?.cancel();
+    _liveTimer?.cancel();
     _image?.dispose();
     _controller.dispose();
     super.dispose();
@@ -115,28 +137,77 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
     );
   }
 
-  /// 松手后等一小会儿再预览，避免拖动过程中反复重编码。
+  /// 松手后等一小会儿再出一张清晰预览，避免拖动过程中反复重编码。
   void _schedulePreview() {
+    _previewDirty = true;
+    _liveTimer?.cancel();
     _idle?.cancel();
     if (widget.onPreview == null) return;
-    _idle = Timer(_idleDelay, () => unawaited(_showPreview()));
+    _idle = Timer(
+      _idleDelay,
+      () => unawaited(_showPreview(maxEdge: _previewMaxEdge)),
+    );
   }
 
-  Future<void> _showPreview() async {
+  /// 拖动中按 [_liveInterval] 节流刷新低分辨率预览；上一次编码完成后如果
+  /// 又有新位置，再排一次，保证连续拖动也能持续更新。
+  void _scheduleLivePreview() {
+    _previewDirty = true;
+    _idle?.cancel();
+    _idle = null;
+    if (widget.onPreview == null) return;
+    if (_liveTimer?.isActive ?? false) return;
+    _liveTimer = Timer(_liveInterval, () => unawaited(_flushLivePreview()));
+  }
+
+  Future<void> _flushLivePreview() async {
+    if (!_previewDirty) return;
+    _previewDirty = false;
+    await _showPreview(maxEdge: _livePreviewMaxEdge);
+    if (_previewDirty && mounted) _scheduleLivePreview();
+  }
+
+  /// 实时模式下首帧也铺一次，避免透明对话框里出现空白。
+  void _scheduleInitialPreview() {
+    if (_initialPreviewScheduled ||
+        (widget.onPreview == null && widget.onRawPreview == null)) {
+      return;
+    }
+    _initialPreviewScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _publishRawPreview();
+      if (widget.onPreview != null) {
+        unawaited(_showPreview(maxEdge: _previewMaxEdge));
+      }
+    });
+  }
+
+  /// 直接把原图和当前取景区域交给页面，不编码。
+  void _publishRawPreview() {
+    final image = _image;
+    final callback = widget.onRawPreview;
+    if (!mounted || image == null || callback == null || _saving) return;
+    if (_frame.isEmpty) return;
+    callback(image, _sourceRect(image));
+  }
+
+  Future<void> _showPreview({required int maxEdge}) async {
     final image = _image;
     if (!mounted || image == null || _saving || _frame.isEmpty) return;
     final generation = ++_previewGeneration;
     final bytes = await encodeCroppedPng(
       image,
       sourceRect: _sourceRect(image),
-      maxEdge: _previewMaxEdge,
+      maxEdge: maxEdge,
     );
     if (!mounted || bytes == null || generation != _previewGeneration) return;
-    setState(() => _previewing = true);
+    if (!widget.livePreview) setState(() => _previewing = true);
     widget.onPreview?.call(bytes);
   }
 
   void _dismissPreview() {
+    if (widget.livePreview) return;
     _idle?.cancel();
     _idle = null;
     _previewGeneration++;
@@ -178,7 +249,7 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
 
   @override
   Widget build(BuildContext context) {
-    // 取景器固定深色，避免浅色底干扰对图片的观察；颜色仍走主题角色。
+    // 工具条固定深色，避免浅色底干扰对图片的观察；颜色仍走主题角色。
     return Theme(
       data: ThemeData(brightness: Brightness.dark, useMaterial3: true),
       child: Builder(
@@ -187,9 +258,11 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
           final colors = theme.colorScheme;
           return Listener(
             behavior: HitTestBehavior.opaque,
-            onPointerDown: (_) => _dismissPreview(),
+            onPointerDown: (_) {
+              if (!widget.livePreview) _dismissPreview();
+            },
             child: Dialog.fullscreen(
-              backgroundColor: _previewing
+              backgroundColor: widget.livePreview || _previewing
                   ? Colors.transparent
                   : colors.surface,
               child: LayoutBuilder(
@@ -200,7 +273,7 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
                     fit: StackFit.expand,
                     children: [
                       _body(theme, colors, area, frame),
-                      if (!_previewing)
+                      if (widget.livePreview || !_previewing)
                         SafeArea(child: _chrome(theme, colors, frame)),
                     ],
                   );
@@ -262,6 +335,20 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
     }
     _frame = frame.size;
     _prepareMatrix(image, frame.size);
+    if (widget.livePreview) {
+      _scheduleInitialPreview();
+      return Stack(
+        children: [
+          // 组件预览压暗框外；整页背景直接露出真实页面。
+          if (widget.scrimOutside)
+            ..._scrimPanels(area, frame, colors.scrim.withValues(alpha: 0.55)),
+          Positioned.fromRect(
+            rect: frame,
+            child: _liveFrameWidget(frame.size, image, colors),
+          ),
+        ],
+      );
+    }
     if (!_previewing) {
       return Stack(
         children: [
@@ -275,7 +362,7 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
     return Stack(
       children: [
         // 背景预览整页就是最终效果；组件预览只压暗取景框之外。
-        if (widget.anchorRect != null)
+        if (widget.scrimOutside)
           ..._scrimPanels(area, frame, colors.scrim.withValues(alpha: 0.55)),
         // 框内不画任何东西，露出下面真实的页面；同时留个点击目标。
         Positioned.fromRect(
@@ -286,6 +373,39 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
           ),
         ),
       ],
+    );
+  }
+
+  /// 实时取景框：只留边框，图片由下面的真实页面自己画；拖动直接改页面。
+  Widget _liveFrameWidget(Size size, ui.Image image, ColorScheme colors) {
+    return Container(
+      key: const ValueKey('image-crop-frame'),
+      width: size.width,
+      height: size.height,
+      decoration: BoxDecoration(border: Border.all(color: colors.outline)),
+      child: ClipRect(
+        child: InteractiveViewer(
+          key: const ValueKey('image-crop-viewer'),
+          transformationController: _controller,
+          constrained: false,
+          minScale: _coverScale,
+          maxScale: _coverScale * 5,
+          onInteractionStart: (_) => _publishRawPreview(),
+          onInteractionUpdate: (_) {
+            _scheduleLivePreview();
+            _publishRawPreview();
+          },
+          onInteractionEnd: (_) {
+            _publishRawPreview();
+            _schedulePreview();
+          },
+          child: SizedBox(
+            width: image.width.toDouble(),
+            height: image.height.toDouble(),
+            child: const ColoredBox(color: Colors.transparent),
+          ),
+        ),
+      ),
     );
   }
 
@@ -373,7 +493,7 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
     final hint = Padding(
       padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
       child: Text(
-        '拖动或双指缩放，调整取景框内的区域',
+        widget.livePreview ? '拖动或双指缩放，页面会实时更新' : '拖动或双指缩放，调整取景框内的区域',
         style: theme.textTheme.bodySmall?.copyWith(
           color: colors.onSurfaceVariant,
         ),

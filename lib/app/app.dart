@@ -33,7 +33,6 @@ final class FlowLedgerApp extends StatefulWidget {
   State<FlowLedgerApp> createState() => _FlowLedgerAppState();
 }
 
-
 /// 进入编辑前整理页面声明：只有声明了背景图、但对应文件读取失败的页，
 /// 清掉它的背景段；种子与组件样式覆盖永远保留（它们不需要图片文件）。
 ThemeTokens withoutMissingPageBackgrounds(
@@ -382,8 +381,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
         ? _pageBackgroundPaths
         : const <ThemePageKind, String>{};
     final pageBackgroundBytes =
-        editDraft?.pageBackgroundBytes ??
-        const <ThemePageKind, Uint8List>{};
+        editDraft?.pageBackgroundBytes ?? const <ThemePageKind, Uint8List>{};
     final cacheHit =
         _pageThemesCache != null &&
         identical(tokens, _pageThemesTokens) &&
@@ -442,7 +440,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
             ? route
             : ThemeEditScope(notifier: active, child: route);
         if (!context.ledgerMotif.hasImage) return scoped;
-        return LedgerBackdrop(child: scoped);
+        return LedgerBackdrop(editSession: active, child: scoped);
       },
       home: FutureBuilder<BootData>(
         future: _boot,

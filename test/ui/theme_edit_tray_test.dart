@@ -5,6 +5,7 @@ import 'package:flowledger/domain/theme/theme_tokens.dart';
 import 'package:flowledger/ui/theme/ledger_theme.dart';
 import 'package:flowledger/ui/theme/theme_edit_scope.dart';
 import 'package:flowledger/ui/theme/theme_edit_session.dart';
+import 'package:flowledger/ui/widgets/theme_edit_panel.dart';
 import 'package:flowledger/ui/widgets/theme_edit_tray.dart';
 
 import 'fake_device_bridge.dart';
@@ -26,6 +27,8 @@ Widget _tray(
   ThemeEditSession session, {
   required ValueChanged<double> onDragBy,
   required VoidCallback onDragEnd,
+  bool compact = false,
+  VoidCallback? onToggleCompact,
 }) {
   return MaterialApp(
     theme: buildLedgerTheme(),
@@ -45,6 +48,8 @@ Widget _tray(
               onCancel: () {},
               onConfirm: () {},
               saving: false,
+              compact: compact,
+              onToggleCompact: onToggleCompact,
             ),
           ),
         ),
@@ -60,9 +65,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     final session = _session()..select(ThemeComponentKind.assetsCard);
-    await tester.pumpWidget(
-      _tray(session, onDragBy: (_) {}, onDragEnd: () {}),
-    );
+    await tester.pumpWidget(_tray(session, onDragBy: (_) {}, onDragEnd: () {}));
 
     expect(find.text('总资产卡片'), findsOneWidget);
     expect(find.text('背景色'), findsOneWidget);
@@ -87,11 +90,7 @@ void main() {
     final drags = <double>[];
     var ended = 0;
     await tester.pumpWidget(
-      _tray(
-        session,
-        onDragBy: drags.add,
-        onDragEnd: () => ended++,
-      ),
+      _tray(session, onDragBy: drags.add, onDragEnd: () => ended++),
     );
 
     await tester.drag(
@@ -101,5 +100,34 @@ void main() {
     await tester.pump();
     expect(drags.fold<double>(0, (sum, dy) => sum + dy), lessThan(0));
     expect(ended, 1);
+  });
+
+  testWidgets('收起态只留工具条，面板保持挂载，把手可展开', (tester) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final session = _session();
+    var toggles = 0;
+    await tester.pumpWidget(
+      _tray(
+        session,
+        onDragBy: (_) {},
+        onDragEnd: () {},
+        compact: true,
+        onToggleCompact: () => toggles++,
+      ),
+    );
+
+    expect(
+      find.byKey(const ValueKey('theme-edit-tray-compact')),
+      findsOneWidget,
+    );
+    expect(find.text('本页：流水'), findsNothing);
+    // 面板仍在树上，只是不占空间，状态不会丢。
+    expect(find.byType(ThemeEditPanel, skipOffstage: false), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('theme-edit-tray-handle')));
+    expect(toggles, 1);
   });
 }
