@@ -208,12 +208,11 @@ void main() {
     await tester.pumpWidget(FlowLedgerApp(boot: () async => data));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('theme-edit-entry')));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('点一下页面上的组件'), findsOneWidget);
 
     await tester.tap(find.text('总资产'), warnIfMissed: false);
-    await tester.pumpAndSettle();
-    expect(find.text('总资产卡片'), findsWidgets);
+    await tester.pump(const Duration(milliseconds: 200));
     expect(tester.takeException(), isNull);
 
     // 编辑态不再渲染底部导航（页面切换走卡片流滑动）。

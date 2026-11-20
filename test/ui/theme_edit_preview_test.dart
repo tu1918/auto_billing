@@ -5,6 +5,7 @@ import 'package:flowledger/domain/theme/theme_tokens.dart';
 import 'package:flowledger/ui/theme/ledger_theme.dart';
 import 'package:flowledger/ui/theme/theme_edit_scope.dart';
 import 'package:flowledger/ui/theme/theme_edit_session.dart';
+import 'package:flowledger/ui/widgets/theme_edit_jiggle.dart';
 import 'package:flowledger/ui/widgets/theme_edit_preview.dart';
 import 'package:flowledger/ui/widgets/theme_edit_target.dart';
 
@@ -49,9 +50,12 @@ void main() {
     );
     expect(find.byKey(const ValueKey('theme-edit-page-strip')), findsNothing);
     expect(find.byType(PageView), findsOneWidget);
+    // 预览层挂共享抖动控制器，目标因此会旋转。
+    expect(find.byType(ThemeEditJiggle), findsOneWidget);
     expect(session.page, ThemePageKind.transactions);
     await tester.fling(find.byType(PageView), const Offset(-400, 0), 600);
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
     expect(session.page, ThemePageKind.accounts);
     expect(changed, [1]);
     expect(session.selected, isNull);
@@ -90,7 +94,7 @@ void main() {
     );
     final center = tester.getRect(find.byType(ThemeEditTarget)).center;
     await tester.tapAt(center);
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 100));
     expect(session.selected, ThemeComponentKind.card);
   });
 }

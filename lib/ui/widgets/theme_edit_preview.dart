@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../domain/theme/theme_tokens.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/theme_edit_session.dart';
+import 'theme_edit_jiggle.dart';
 
 /// 捏合后的编辑态：四个主页签以真实尺寸的横向卡片流展示，
 /// 相邻页露出一条边提示还有页面。页面本身冻结，
@@ -32,15 +33,21 @@ final class ThemeEditPreview extends StatefulWidget {
   State<ThemeEditPreview> createState() => _ThemeEditPreviewState();
 }
 
-class _ThemeEditPreviewState extends State<ThemeEditPreview> {
+class _ThemeEditPreviewState extends State<ThemeEditPreview>
+    with TickerProviderStateMixin {
   late final PageController _controller = PageController(
     viewportFraction: 0.94,
     initialPage: widget.initialPage,
   );
+  late final AnimationController _jiggle = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 600),
+  )..repeat();
 
   @override
   void dispose() {
     _controller.dispose();
+    _jiggle.dispose();
     super.dispose();
   }
 
@@ -53,9 +60,11 @@ class _ThemeEditPreviewState extends State<ThemeEditPreview> {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final selected = widget.session.selected != null;
-    return Material(
-      type: MaterialType.transparency,
-      child: Stack(
+    return ThemeEditJiggle(
+      controller: _jiggle,
+      child: Material(
+        type: MaterialType.transparency,
+        child: Stack(
         children: [
           Positioned.fill(
             child: ColoredBox(color: colors.scrim.withValues(alpha: 0.42)),
@@ -120,7 +129,8 @@ class _ThemeEditPreviewState extends State<ThemeEditPreview> {
               ],
             ),
           ),
-        ],
+          ],
+        ),
       ),
     );
   }

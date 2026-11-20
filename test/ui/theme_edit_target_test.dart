@@ -71,7 +71,8 @@ void main() {
     final center = tester.getCenter(find.byType(ThemeEditTarget));
     expect(session.targetAt(center), ThemeComponentKind.card);
     expect(session.targetAt(const Offset(-10, -10)), isNull);
-    expect(find.text('卡片'), findsOneWidget);
+    // 角标文字已随抖动改版移除，目标不再画任何标签。
+    expect(find.text('卡片'), findsNothing);
   });
 
   testWidgets('预览态冻结页面点击，点目标只选中类别', (tester) async {
@@ -106,7 +107,7 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 200));
 
     final center = tester.getCenter(find.text('点我'));
     expect(session.targetAt(center), ThemeComponentKind.card);
