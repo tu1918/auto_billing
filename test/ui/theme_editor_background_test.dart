@@ -60,14 +60,16 @@ final class RecordingThemeRepository implements ThemeExtensionRepository {
 Future<void> _openEditor(
   WidgetTester tester,
   ThemeExtensionService service,
-  FakeDeviceBridge device,
-) async {
+  FakeDeviceBridge device, {
+  String? currentId,
+}) async {
   await tester.pumpWidget(
     MaterialApp(
       theme: buildLedgerTheme(),
       home: ThemePackPage(
         service: service,
         device: device,
+        currentId: currentId,
         onSelected: (_) async => true,
       ),
     ),
@@ -123,6 +125,58 @@ void main() {
     expect(tokens.background!.image, 'background.png');
     expect(tokens.light!.seed, 0xFFFF0000);
     expect(tokens.dark!.seed, 0xFFFF0000);
+  });
+
+  testWidgets('黑白背景图重设中性种子色并清掉组件级颜色覆盖', (tester) async {
+    tester.view.physicalSize = const Size(800, 6000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    const text = '''
+{
+  "schema": 2, "id": "line-art", "name": "线稿", "version": 1,
+  "light": {"seed": "#123E35"},
+  "dark": {"seed": "#9BD4BD"},
+  "componentStyles": {
+    "light": {"button": {"background": "#123E35", "radius": 30}}
+  }
+}
+''';
+    final tokens = parseThemeTokens(text);
+    final repository = RecordingThemeRepository()
+      ..catalog = ThemeCatalog(
+        entries: [
+          ThemeEntry(
+            source: '/tmp/line-art.json',
+            label: tokens.name,
+            text: text,
+            tokens: tokens,
+          ),
+        ],
+      );
+    final service = ThemeExtensionService(store: repository);
+    await service.load();
+    final device = FakeDeviceBridge()..pickedBackgroundImage = solidGrayPng;
+
+    await _openEditor(tester, service, device, currentId: 'line-art');
+    await _expandBackgroundSection(tester);
+    await tester.tap(
+      find.byKey(const ValueKey('theme-editor-background-pick')),
+    );
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('theme-editor-save')));
+    await tester.pumpAndSettle();
+
+    final saved = parseThemeTokens(repository.importedText!);
+    expect(saved.light!.seed, 0xFF808080);
+    expect(saved.dark!.seed, 0xFF808080);
+    final button = saved.lightComponentStyles[ThemeComponentKind.button];
+    expect(button?.background, isNull);
+    expect(button?.radius, 30);
   });
 
   testWidgets('背景图文件丢失时编辑器清除图片声明，保存不再报错', (tester) async {

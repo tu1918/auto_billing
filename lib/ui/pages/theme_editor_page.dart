@@ -231,7 +231,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
         _message('这张图取不到主色，仍可使用背景图');
       } else {
         _applyImageSeed(colors.first);
-        _message('已按图片主色重设配色，原有逐项颜色被清空');
+        _message('已按图片配色重设整套颜色，组件级颜色覆盖已清空');
       }
     } catch (error) {
       _message('选择图片失败：$error');
@@ -243,8 +243,24 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
       _draft = _draft.copyWith(
         light: ThemePalette(seed: color),
         dark: ThemePalette(seed: color),
+        lightComponentStyles: _withoutColors(_draft.lightComponentStyles),
+        darkComponentStyles: _withoutColors(_draft.darkComponentStyles),
       );
     });
+  }
+
+  /// 组件级颜色跟着新配色走；圆角、间距、字号等非颜色字段保留。
+  Map<ThemeComponentKind, ThemeComponentStyle> _withoutColors(
+    Map<ThemeComponentKind, ThemeComponentStyle> styles,
+  ) {
+    final next = <ThemeComponentKind, ThemeComponentStyle>{};
+    for (final entry in styles.entries) {
+      final style = entry.value.copyWith(
+        clear: const {'background', 'foreground', 'border'},
+      );
+      if (!style.isEmpty) next[entry.key] = style;
+    }
+    return next;
   }
 
   void _clearBackground() {

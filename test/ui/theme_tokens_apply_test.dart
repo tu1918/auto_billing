@@ -232,6 +232,39 @@ void main() {
     expect(theme.textTheme.titleLarge!.fontFamilyFallback, ['sans-serif']);
   });
 
+  test('中性种子色算出灰阶主色，彩色种子仍保留色相', () {
+    const neutralTheme = '''
+{
+  "schema": 1,
+  "id": "neutral",
+  "name": "线稿",
+  "version": 1,
+  "light": {"seed": "#808080"},
+  "dark": {"seed": "#808080"}
+}
+''';
+    int channel(int argb, int shift) => (argb >> shift) & 0xFF;
+    for (final brightness in Brightness.values) {
+      final theme = buildLedgerTheme(
+        brightness,
+        parseThemeTokens(neutralTheme),
+      );
+      final argb = theme.colorScheme.primary.toARGB32();
+      expect(channel(argb, 16), channel(argb, 8));
+      expect(channel(argb, 8), channel(argb, 0));
+    }
+
+    final colored = buildLedgerTheme(
+      Brightness.light,
+      parseThemeTokens(sample),
+    );
+    final argb = colored.colorScheme.primary.toARGB32();
+    expect(
+      {channel(argb, 16), channel(argb, 8), channel(argb, 0)}.length,
+      greaterThan(1),
+    );
+  });
+
   test('shell 与间距 token 影响骨架、密度与页面间距', () {
     const shellTheme = '''
 {

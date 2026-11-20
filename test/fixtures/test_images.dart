@@ -15,6 +15,13 @@ final solidRedPng = Uint8List.fromList(
   ),
 );
 
+/// 1x1 纯灰 PNG，供黑白线稿背景的取色测试使用。
+final solidGrayPng = Uint8List.fromList(
+  base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNoAAAAggCBd81ytgAAAABJRU5ErkJggg==',
+  ),
+);
+
 Uint8List pngHeader() => Uint8List.fromList([
   0x89,
   0x50,

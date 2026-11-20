@@ -22,14 +22,14 @@ void main() {
     expect(colors, containsAll([0xFFFF0000, 0xFF0000FF]));
   });
 
-  test('全白、全黑与透明像素不产生候选', () {
+  test('全白与全黑图片退回中性色，透明像素不产生候选', () {
     expect(
       dominantImageColors(
         rgbaOf(List.generate(10, (_) => [255, 255, 255])),
         width: 10,
         height: 1,
       ),
-      isEmpty,
+      const [0xFFFFFFFF],
     );
     expect(
       dominantImageColors(
@@ -37,7 +37,7 @@ void main() {
         width: 10,
         height: 1,
       ),
-      isEmpty,
+      const [0xFF000000],
     );
     expect(
       dominantImageColors(
@@ -47,6 +47,35 @@ void main() {
       ),
       isEmpty,
     );
+  });
+
+  test('纯黑白线稿没有彩色候选时返回整图平均灰', () {
+    final rgba = rgbaOf([
+      ...List.generate(10, (_) => [0, 0, 0]),
+      ...List.generate(90, (_) => [255, 255, 255]),
+    ]);
+    final colors = dominantImageColors(rgba, width: 100, height: 1);
+    expect(colors, hasLength(1));
+    final color = colors.single;
+    expect((color >> 16) & 0xFF, (color >> 8) & 0xFF);
+    expect((color >> 8) & 0xFF, color & 0xFF);
+  });
+
+  test('彩色色块优先于大面积米白底', () {
+    final rgba = rgbaOf([
+      ...List.generate(90, (_) => [248, 243, 232]),
+      ...List.generate(10, (_) => [255, 0, 0]),
+    ]);
+    final colors = dominantImageColors(rgba, width: 100, height: 1);
+    expect(colors.first, 0xFFFF0000);
+  });
+
+  test('黑白灰不算彩色，饱和色算', () {
+    expect(isChromaticColor(0xFF000000), isFalse);
+    expect(isChromaticColor(0xFFFFFFFF), isFalse);
+    expect(isChromaticColor(0xFF808080), isFalse);
+    expect(isChromaticColor(0xFFF8F3E8), isFalse);
+    expect(isChromaticColor(0xFFFF0000), isTrue);
   });
 
   test('同一输入稳定返回同一顺序', () {

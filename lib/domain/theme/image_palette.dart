@@ -1,9 +1,24 @@
 import 'dart:typed_data';
 
+/// 彩色候选的最低饱和度；低于它的色块只参与无彩色兜底。
+const _chromaticSaturation = 0.1;
+
+/// 判断一个 ARGB 颜色是否足够“有颜色”；黑白灰返回 false。
+bool isChromaticColor(int argb, {double minSaturation = _chromaticSaturation}) {
+  final r = (argb >> 16) & 0xFF;
+  final g = (argb >> 8) & 0xFF;
+  final b = argb & 0xFF;
+  final maxChannel = [r, g, b].reduce((a, b) => a > b ? a : b);
+  final minChannel = [r, g, b].reduce((a, b) => a < b ? a : b);
+  return maxChannel > 0 &&
+      (maxChannel - minChannel) / maxChannel >= minSaturation;
+}
+
 /// 从 RGBA 像素里提取主色，返回 ARGB int，按主次排序。
 ///
-/// 透明、接近纯白与接近纯黑的像素不计入；每个通道按 5 bit 分桶，
-/// 分数同时看像素数与饱和度，避免大面积灰底盖住真正的强调色。
+/// 只把饱和度足够的色块当作彩色候选，避免大面积米白底盖住真正的强调色；
+/// 图片没有彩色候选时（黑白线稿、灰度图），退回所有不透明像素的平均色，
+/// 保证导入背景图总能拿到一个可用的中性种子色。
 List<int> dominantImageColors(
   Uint8List rgba, {
   required int width,
@@ -18,6 +33,10 @@ List<int> dominantImageColors(
   final sumR = <int, int>{};
   final sumG = <int, int>{};
   final sumB = <int, int>{};
+  var opaqueCount = 0;
+  var totalR = 0;
+  var totalG = 0;
+  var totalB = 0;
 
   for (var i = 0; i < pixelCount; i++) {
     final offset = i * 4;
@@ -25,6 +44,10 @@ List<int> dominantImageColors(
     final r = rgba[offset];
     final g = rgba[offset + 1];
     final b = rgba[offset + 2];
+    opaqueCount++;
+    totalR += r;
+    totalG += g;
+    totalB += b;
     final maxChannel = [r, g, b].reduce((a, b) => a > b ? a : b);
     final minChannel = [r, g, b].reduce((a, b) => a < b ? a : b);
     if (maxChannel > 245 && minChannel > 245) continue;
@@ -37,7 +60,15 @@ List<int> dominantImageColors(
     sumB[bin] = (sumB[bin] ?? 0) + b;
   }
 
-  if (counts.isEmpty) return const [];
+  if (opaqueCount == 0) return const [];
+
+  int averageOf(int total) => (total / opaqueCount).round();
+  final average =
+      0xFF000000 |
+      (averageOf(totalR) << 16) |
+      (averageOf(totalG) << 8) |
+      averageOf(totalB);
+  if (counts.isEmpty) return [average];
 
   final ranked =
       counts.entries.map((entry) {
@@ -57,6 +88,7 @@ List<int> dominantImageColors(
           r: r.round(),
           g: g.round(),
           b: b.round(),
+          saturation: saturation,
           score: count * (0.5 + saturation),
         );
       }).toList()..sort((left, right) {
@@ -67,8 +99,14 @@ List<int> dominantImageColors(
         return left.bin.compareTo(right.bin);
       });
 
+  final chromatic = [
+    for (final candidate in ranked)
+      if (candidate.saturation >= _chromaticSaturation) candidate,
+  ];
+  if (chromatic.isEmpty) return [average];
+
   final selected = <(int, int, int)>[];
-  for (final candidate in ranked) {
+  for (final candidate in chromatic) {
     final tooClose = selected.any((color) {
       final dr = color.$1 - candidate.r;
       final dg = color.$2 - candidate.g;

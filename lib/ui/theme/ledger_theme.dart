@@ -4,6 +4,7 @@ import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../../domain/theme/image_palette.dart';
 import '../../domain/theme/theme_tokens.dart';
 import 'brand_colors.dart';
 
@@ -563,6 +564,11 @@ ColorScheme _schemeFromPalette(ThemePalette palette, Brightness brightness) {
   return ColorScheme.fromSeed(
     seedColor: Color(palette.seed),
     brightness: brightness,
+    // 黑白 / 灰度背景图的种子色没有彩色倾向，用单色方案才能算出灰阶的
+    // 表面与按钮；交给默认的 tonalSpot 会凭空得到一个青色或橄榄色强调色。
+    dynamicSchemeVariant: isChromaticColor(palette.seed)
+        ? DynamicSchemeVariant.tonalSpot
+        : DynamicSchemeVariant.monochrome,
   ).copyWith(
     primary: color(palette.primary),
     onPrimary: color(palette.onPrimary),
