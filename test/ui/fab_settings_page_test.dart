@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/application/usecases/ui_prefs.dart';
 import 'package:flowledger/domain/model/fab_settings.dart';
+import 'package:flowledger/domain/theme/theme_tokens.dart';
 import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 import 'package:flowledger/ui/pages/fab_settings_page.dart';
 import 'package:flowledger/ui/theme/ledger_theme.dart';
@@ -67,7 +68,6 @@ void main() {
         icon: 'paid_rounded',
         size: 80,
         shape: FabShape.square,
-        background: 0xFF112233,
       );
     final prefs = UiPrefsUseCase(store: store);
     await prefs.load();
@@ -100,4 +100,58 @@ void main() {
     expect(saved.x, 1);
     expect(saved.y, 1);
   });
+
+  testWidgets('加号颜色跟随种子主色，页面不再提供单独配色', (tester) async {
+    final theme = buildLedgerTheme(
+      Brightness.light,
+      const ThemeTokens(
+        id: 'custom',
+        name: '我的主题',
+        version: 1,
+        light: ThemePalette(seed: 0xFFB3472E),
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: theme,
+        home: const Scaffold(
+          body: Center(
+            child: LedgerFab(settings: FabSettings(), onPressed: _noop),
+          ),
+        ),
+      ),
+    );
+
+    final material = tester.widget<Material>(
+      find.descendant(
+        of: find.byType(LedgerFab),
+        matching: find.byType(Material),
+      ),
+    );
+    expect(material.color, theme.colorScheme.primary);
+    expect(
+      tester.widget<Icon>(find.byIcon(Icons.add_rounded)).color,
+      theme.colorScheme.onPrimary,
+    );
+
+    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
+    await prefs.load();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: theme,
+        home: FabSettingsPage(prefs: prefs),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('颜色跟随页面种子色，不单独设置'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('颜色跟随页面种子色，不单独设置'), findsOneWidget);
+    expect(find.text('按钮颜色'), findsNothing);
+    expect(find.text('图标颜色'), findsNothing);
+  });
 }
+
+void _noop() {}

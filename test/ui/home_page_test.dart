@@ -36,6 +36,7 @@ import 'package:flowledger/ui/widgets/background_edit_panel.dart';
 import 'package:flowledger/ui/widgets/theme_edit_tray.dart';
 import 'package:flowledger/ui/pages/home_page.dart';
 import 'package:flowledger/ui/theme/ledger_theme.dart';
+import 'package:flowledger/ui/theme/page_themes.dart';
 import 'package:flowledger/ui/widgets/ledger_glass_surface.dart';
 
 import 'fake_device_bridge.dart';
@@ -317,6 +318,7 @@ Future<void> pumpHome(
   ThemeEditSession? editSession,
   bool themeEditBackgroundOnly = false,
   VoidCallback? onCancelThemeEdit,
+  LedgerPageThemes? pageThemes,
 }) async {
   // 默认的 800×600 太矮，手机上会看不到首页第一天的流水。
   usePhoneHeight(tester);
@@ -340,6 +342,7 @@ Future<void> pumpHome(
     onStartThemeEdit: onStartThemeEdit,
     themeEditBackgroundOnly: themeEditBackgroundOnly,
     onCancelThemeEdit: onCancelThemeEdit,
+    pageThemes: pageThemes,
   );
   if (editSession != null) {
     home = ThemeEditScope(notifier: editSession, child: home);
@@ -442,6 +445,45 @@ void main() {
     expect(find.byIcon(Icons.payments_rounded), findsOneWidget);
     final fab = tester.getCenter(find.byKey(const ValueKey('shell-add')));
     expect(fab.dx, greaterThan(300));
+  });
+
+  testWidgets('浮动加号颜色跟着当前页种子主色走', (tester) async {
+    final store = MemoryUiPrefsStore()
+      ..fabSettings = const FabSettings(visibility: FabVisibility.always);
+    final prefs = UiPrefsUseCase(store: store);
+    await prefs.load();
+    final session = await sessionWith(sampleOps());
+    final themes = LedgerPageThemes(
+      tokens: const ThemeTokens(
+        id: 'custom',
+        name: '我的主题',
+        version: 1,
+        light: ThemePalette(seed: 0xFF9BD4BD),
+        pages: {
+          ThemePageKind.transactions: ThemePageTokens(lightSeed: 0xFFB3472E),
+        },
+      ),
+    );
+    await pumpHome(tester, session, uiPrefs: prefs, pageThemes: themes);
+
+    final expected = themes
+        .themeFor(ThemePageKind.transactions, Brightness.light)
+        .colorScheme
+        .primary;
+    final material = tester.widget<Material>(
+      find.descendant(
+        of: find.byKey(const ValueKey('shell-add')),
+        matching: find.byType(Material),
+      ),
+    );
+    expect(material.color, expected);
+
+    final trayAdd = find.byKey(const ValueKey('tray-add'));
+    expect(trayAdd, findsOneWidget);
+    final trayMaterial = tester.widget<Material>(
+      find.descendant(of: trayAdd, matching: find.byType(Material)).first,
+    );
+    expect(trayMaterial.color, expected);
   });
 
   testWidgets('iOS 骨架使用底部 Cupertino 页签与 AppBar 记一笔', (tester) async {

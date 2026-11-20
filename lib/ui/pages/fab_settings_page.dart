@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../../application/usecases/ui_prefs.dart';
 import '../../domain/model/fab_settings.dart';
 import '../theme/ledger_theme.dart';
-import '../widgets/color_field.dart';
 import '../widgets/ledger_fab.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_app_bar.dart';
@@ -157,29 +156,8 @@ class _FabSettingsPageState extends State<FabSettingsPage> {
                     onSelectionChanged: (selection) =>
                         _update(_draft.copyWith(shape: selection.first)),
                   ),
-                  const SizedBox(height: 8),
-                  ColorField(
-                    label: '按钮颜色',
-                    value: _draft.background,
-                    allowClear: true,
-                    caption: '未设置时跟随主题主色',
-                    onChanged: (value) => _update(
-                      value == null
-                          ? _draft.copyWith(clearBackground: true)
-                          : _draft.copyWith(background: value),
-                    ),
-                  ),
-                  ColorField(
-                    label: '图标颜色',
-                    value: _draft.foreground,
-                    allowClear: true,
-                    caption: '未设置时跟随主题前景色',
-                    onChanged: (value) => _update(
-                      value == null
-                          ? _draft.copyWith(clearForeground: true)
-                          : _draft.copyWith(foreground: value),
-                    ),
-                  ),
+                  const SizedBox(height: 10),
+                  Text('颜色跟随页面种子色，不单独设置', style: theme.settingsCaption),
                 ],
               ),
             ),

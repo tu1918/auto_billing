@@ -277,8 +277,6 @@ final class FileUiPrefsStore implements UiPrefsStore {
     final size = value['size'];
     final x = value['x'];
     final y = value['y'];
-    final background = value['background'];
-    final foreground = value['foreground'];
     return FabSettings(
       visibility: visibility ?? FabVisibility.followShell,
       x: x is num ? x.toDouble() : 1,
@@ -286,8 +284,6 @@ final class FileUiPrefsStore implements UiPrefsStore {
       icon: icon is String && icon.trim().isNotEmpty ? icon : 'add_rounded',
       size: size is num ? size.toDouble() : 56,
       shape: shape ?? FabShape.circle,
-      background: background is int ? background : null,
-      foreground: foreground is int ? foreground : null,
     );
   }
 
@@ -301,8 +297,6 @@ final class FileUiPrefsStore implements UiPrefsStore {
       'icon': settings.icon,
       'size': settings.size,
       'shape': settings.shape.name,
-      if (settings.background != null) 'background': settings.background,
-      if (settings.foreground != null) 'foreground': settings.foreground,
     };
     await _write(raw);
   }

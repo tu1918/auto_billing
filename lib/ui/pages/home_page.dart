@@ -1196,10 +1196,14 @@ class _HomePageState extends State<HomePage>
                   Positioned(
                     left: left,
                     top: top,
-                    child: LedgerFab(
-                      key: const ValueKey('shell-add'),
-                      settings: fab,
-                      onPressed: _addTxn,
+                    // 加号浮在当前页上，配色跟着当前页的种子走。
+                    child: _pageColors(
+                      _tabs.index,
+                      LedgerFab(
+                        key: const ValueKey('shell-add'),
+                        settings: fab,
+                        onPressed: _addTxn,
+                      ),
                     ),
                   ),
               ],
@@ -1293,6 +1297,19 @@ class _HomePageState extends State<HomePage>
       themes: themes,
       kind: ThemePageKind.values[index],
       child: body,
+    );
+  }
+
+  /// 只套当前页配色的轻量包装，不画页面背景；给浮在页面上的加号用。
+  Widget _pageColors(int index, Widget child) {
+    final themes = widget.pageThemes;
+    if (themes == null) return child;
+    return Theme(
+      data: themes.themeFor(
+        ThemePageKind.values[index],
+        Theme.of(context).brightness,
+      ),
+      child: child,
     );
   }
 
@@ -1441,17 +1458,20 @@ class _HomePageState extends State<HomePage>
                     ),
                   ),
                   Center(
-                    child: IconButton.filled(
-                      onPressed: _addTxn,
-                      tooltip: '记一笔',
-                      icon: const Icon(Icons.add_rounded, size: 26),
-                      style: IconButton.styleFrom(
-                        fixedSize: const Size(46, 46),
-                        minimumSize: const Size(46, 46),
-                        padding: EdgeInsets.zero,
-                        backgroundColor: colors.primary,
-                        foregroundColor: colors.onPrimary,
-                        shape: const CircleBorder(),
+                    // 托盘中间的加号也跟当前页种子主色走。
+                    child: _pageColors(
+                      _tabs.index,
+                      IconButton.filled(
+                        key: const ValueKey('tray-add'),
+                        onPressed: _addTxn,
+                        tooltip: '记一笔',
+                        icon: const Icon(Icons.add_rounded, size: 26),
+                        style: IconButton.styleFrom(
+                          fixedSize: const Size(46, 46),
+                          minimumSize: const Size(46, 46),
+                          padding: EdgeInsets.zero,
+                          shape: const CircleBorder(),
+                        ),
                       ),
                     ),
                   ),

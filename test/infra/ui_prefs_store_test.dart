@@ -122,7 +122,7 @@ void main() {
     expect(await closed.loadPrivacyDeclinedVersion(), privacyPolicyVersion);
   });
 
-  test('记一笔加号的显示、位置、图标与颜色落盘后读回', () async {
+  test('记一笔加号的显示、位置与图标落盘后读回', () async {
     final directory = await Directory.systemTemp.createTemp('ui_prefs_fab');
     addTearDown(() => directory.delete(recursive: true));
 
@@ -139,8 +139,6 @@ void main() {
       icon: 'payments_rounded',
       size: 72,
       shape: FabShape.rounded,
-      background: 0xFF112233,
-      foreground: 0xFFFFFFFF,
     );
     await store.saveFabSettings(settings);
 
@@ -152,8 +150,6 @@ void main() {
     expect(loaded.icon, 'payments_rounded');
     expect(loaded.size, 72);
     expect(loaded.shape, FabShape.rounded);
-    expect(loaded.background, 0xFF112233);
-    expect(loaded.foreground, 0xFFFFFFFF);
   });
 
   test('页面骨架默认底部托盘，切换后能被新实例读回', () async {
