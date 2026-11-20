@@ -53,6 +53,14 @@ final class ThemeEditChrome extends StatelessWidget {
                 ),
               ),
               IconButton(
+                key: const ValueKey('theme-edit-background'),
+                tooltip: '应用背景',
+                onPressed: session.selected == null
+                    ? null
+                    : () => session.select(null),
+                icon: const Icon(Icons.wallpaper_outlined, size: 20),
+              ),
+              IconButton(
                 tooltip: session.editingBrightness == Brightness.dark
                     ? '切到亮色'
                     : '切到暗色',

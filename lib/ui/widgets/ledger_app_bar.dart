@@ -7,7 +7,8 @@ import 'theme_edit_target.dart';
 
 /// 标题栏统一入口。没有组件覆盖时就是原生 [AppBar]；
 /// 配了背景图 / 模糊 / 圆角后换成可绘制表面的版本。
-final class LedgerAppBar extends StatelessWidget implements PreferredSizeWidget {
+final class LedgerAppBar extends EditableComponent
+    implements PreferredSizeWidget {
   const LedgerAppBar({
     super.key,
     this.title,
@@ -18,7 +19,7 @@ final class LedgerAppBar extends StatelessWidget implements PreferredSizeWidget 
     this.toolbarHeight,
     this.automaticallyImplyLeading = true,
     this.primary = true,
-  });
+  }) : super(kind: ThemeComponentKind.appBar);
 
   final Widget? title;
   final List<Widget>? actions;
@@ -35,7 +36,7 @@ final class LedgerAppBar extends StatelessWidget implements PreferredSizeWidget 
   );
 
   @override
-  Widget build(BuildContext context) {
+  Widget buildContent(BuildContext context) {
     final style = context.ledgerComponentStyle(ThemeComponentKind.appBar);
     final image = context.ledgerComponentImage(ThemeComponentKind.appBar);
     final theme = Theme.of(context);
@@ -94,6 +95,6 @@ final class LedgerAppBar extends StatelessWidget implements PreferredSizeWidget 
         ),
       );
     }
-    return ThemeEditTarget(kind: ThemeComponentKind.appBar, child: content);
+    return content;
   }
 }

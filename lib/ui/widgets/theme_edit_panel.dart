@@ -8,7 +8,6 @@ import '../theme/image_palette_io.dart';
 import '../../ports/device_bridge.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/theme_edit_session.dart';
-import 'ledger_glass_surface.dart';
 import 'theme_component_controls.dart';
 
 const _imageKinds = {
@@ -55,7 +54,6 @@ final class ThemeEditPanel extends StatefulWidget {
 }
 
 class _ThemeEditPanelState extends State<ThemeEditPanel> {
-  bool _advanced = false;
   int _stroke = 0;
   DateTime _lastChange = DateTime.fromMillisecondsSinceEpoch(0);
 
@@ -109,23 +107,9 @@ class _ThemeEditPanelState extends State<ThemeEditPanel> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final selected = session.selected;
-    return LedgerGlassSurface(
-      color: theme.colorScheme.surfaceContainerLow,
-      radius: context.ledgerShapes.panel,
-      opacity: 0.98,
-      blurSigma: 16,
-      border: Border.all(color: theme.colorScheme.outlineVariant),
-      child: Material(
-        type: MaterialType.transparency,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * 0.46,
-          ),
-          child: selected == null
-              ? _pageCard(theme)
-              : _controls(theme, selected),
-        ),
-      ),
+    return Material(
+      type: MaterialType.transparency,
+      child: selected == null ? _pageCard(theme) : _controls(theme, selected),
     );
   }
 
@@ -339,18 +323,8 @@ class _ThemeEditPanelState extends State<ThemeEditPanel> {
             kind: kind,
             style: _styleOf(kind),
             tokens: session.draft.tokens,
-            showAdvanced: _advanced,
             onChanged: _changed,
             keyPrefix: 'theme-edit',
-          ),
-          const SizedBox(height: 4),
-          TextButton.icon(
-            onPressed: () => setState(() => _advanced = !_advanced),
-            icon: Icon(
-              _advanced ? Icons.expand_less : Icons.tune,
-              size: 18,
-            ),
-            label: Text(_advanced ? '收起更多' : '更多设置'),
           ),
         ],
       ),

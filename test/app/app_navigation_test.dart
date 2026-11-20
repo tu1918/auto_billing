@@ -203,38 +203,27 @@ Future<BootData> testBootData({
 
 
 
-Future<void> pinchToEdit(WidgetTester tester) async {
-  final center = tester.getCenter(find.byType(Scaffold).first);
-  final first = await tester.startGesture(center + const Offset(-80, 0));
-  final second = await tester.startGesture(center + const Offset(80, 0));
-  await first.moveBy(const Offset(40, 0));
-  await second.moveBy(const Offset(-40, 0));
-  await first.up();
-  await second.up();
-  await tester.pump(const Duration(milliseconds: 200));
-}
-
 void main() {
-  testWidgets('进入就地主题编辑，点选组件后取消', (tester) async {
+  testWidgets('长按总资产卡片进入就地编辑，取消退出', (tester) async {
     usePhoneHeight(tester);
     final data = await testBootData();
     await tester.pumpWidget(FlowLedgerApp(boot: () async => data));
     await tester.pumpAndSettle();
-    await pinchToEdit(tester);
-    expect(find.text('本页：流水'), findsOneWidget);
+    await tester.longPress(find.text('总资产').first);
+    await tester.pumpAndSettle();
 
-    // 只靠点预览里的组件选中：总资产卡片。
-    await tester.tap(find.text('总资产').first, warnIfMissed: false);
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(find.text('总资产卡片'), findsWidgets);
+    expect(find.text('总资产卡片'), findsOneWidget);
+    // 就地编辑：页面与下托盘并存，不再用整页卡片流替换首页。
+    expect(find.byKey(const ValueKey('tray-tab-accounts')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('theme-edit-tray-handle')),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
-
-    // 编辑态不再渲染底部导航（页面切换走卡片流滑动）。
-    expect(find.byKey(const ValueKey('tray-tab-accounts')), findsNothing);
 
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
-    expect(find.text('本页：流水'), findsNothing);
+    expect(find.text('总资产卡片'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -436,14 +425,16 @@ void main() {
     expect(find.byKey(const ValueKey('txn-reveal-txn:r1:1')), findsNothing);
   });
 
-  testWidgets('从设置页签进入编辑时默认编辑设置页', (tester) async {
+  testWidgets('从设置页签长按空白进入编辑时默认编辑设置页', (tester) async {
     usePhoneHeight(tester);
     final data = await testBootData();
     await tester.pumpWidget(FlowLedgerApp(boot: () async => data));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('tray-tab-settings')));
     await tester.pumpAndSettle();
-    await pinchToEdit(tester);
+    final body = tester.getRect(find.byType(TabBarView));
+    await tester.longPressAt(Offset(body.left + 4, body.center.dy));
+    await tester.pumpAndSettle();
     expect(find.text('本页：设置'), findsOneWidget);
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();

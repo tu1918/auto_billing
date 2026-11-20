@@ -30,7 +30,7 @@ final class UiPrefsUseCase {
   DateTime? _iosOnboardingCompletedAt;
   DateTime? _androidPermissionSetupCompletedAt;
   bool _autoRecognizePasswords = true;
-  bool _pinchToEditEnabled = true;
+  bool _longPressToEditEnabled = true;
   int _billArchiveRecoveryVersion = 0;
   PrivacyConsent? _privacyConsent;
   String? _privacyDeclinedVersion;
@@ -55,8 +55,8 @@ final class UiPrefsUseCase {
 
   bool get autoRecognizePasswords => _autoRecognizePasswords;
 
-  /// 两指捏合进入外观编辑；默认开启。
-  bool get pinchToEditEnabled => _pinchToEditEnabled;
+  /// 长按组件或空白处进入外观编辑；默认开启。
+  bool get longPressToEditEnabled => _longPressToEditEnabled;
 
   int get billArchiveRecoveryVersion => _billArchiveRecoveryVersion;
 
@@ -92,7 +92,7 @@ final class UiPrefsUseCase {
     _androidPermissionSetupCompletedAt = await store
         .loadAndroidPermissionSetupCompletedAt();
     _autoRecognizePasswords = await store.loadAutoRecognizePasswords();
-    _pinchToEditEnabled = await store.loadPinchToEditEnabled();
+    _longPressToEditEnabled = await store.loadLongPressToEditEnabled();
     _billArchiveRecoveryVersion = await store.loadBillArchiveRecoveryVersion();
     _privacyConsent = await store.loadPrivacyConsent();
     _privacyDeclinedVersion = await store.loadPrivacyDeclinedVersion();
@@ -149,9 +149,9 @@ final class UiPrefsUseCase {
     _notifications = next;
   }
 
-  Future<void> setPinchToEditEnabled(bool enabled) async {
-    await store.savePinchToEditEnabled(enabled);
-    _pinchToEditEnabled = enabled;
+  Future<void> setLongPressToEditEnabled(bool enabled) async {
+    await store.saveLongPressToEditEnabled(enabled);
+    _longPressToEditEnabled = enabled;
   }
 
   Future<void> setAutoRecognizePasswords(bool enabled) async {

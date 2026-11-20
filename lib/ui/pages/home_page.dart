@@ -56,11 +56,9 @@ import 'report_page.dart';
 import 'settings_page.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
+import '../theme/theme_customize_scope.dart';
 import '../theme/theme_edit_scope.dart';
-import '../widgets/pinch_to_edit_detector.dart';
-import '../widgets/theme_edit_chrome.dart';
-import '../widgets/theme_edit_panel.dart';
-import '../widgets/theme_edit_preview.dart';
+import '../widgets/theme_edit_tray.dart';
 import '../widgets/ledger_app_bar.dart';
 
 /// 首页：流水、账户、报表与设置通过底部页签或左右滑动切换，中间始终用于记一笔。
@@ -137,8 +135,9 @@ final class HomePage extends StatefulWidget {
   /// 导入历史「去对账」带回来的定位请求；只处理新实例。
   final LedgerReveal? reveal;
 
-  /// 就地主题编辑：进入、取消、确认与保存中状态。
-  final ValueChanged<ThemePageKind>? onStartThemeEdit;
+  /// 就地主题编辑：进入（可指定组件）、取消、确认与保存中状态。
+  final void Function(ThemePageKind page, ThemeComponentKind? kind)?
+  onStartThemeEdit;
   final VoidCallback? onCancelThemeEdit;
   final VoidCallback? onConfirmThemeEdit;
   final bool themeEditSaving;
@@ -163,6 +162,8 @@ class _HomePageState extends State<HomePage>
   LedgerReveal? _reveal;
   Timer? _revealTimer;
   String? _reconcileId;
+  double _trayFraction = 0.42;
+  BuildContext? _pendingEditAnchor;
 
   AdvanceUseCase get _advances => AdvanceUseCase(session: widget.session);
 
@@ -1112,85 +1113,114 @@ class _HomePageState extends State<HomePage>
                         onImport: widget.onImport,
                         onReload: _reload,
                         reloading: _reloading,
-                        onStartThemeEdit: () => widget.onStartThemeEdit?.call(
-                          ThemePageKind.values[_tabs.index],
-                        ),
+                        onStartThemeEdit: () => _enterThemeEdit(),
                         showAppBar: false,
                       ),
     ];
 
+    final edit = editSession;
+    final editing = edit != null;
     final scaffold = Scaffold(
       appBar: _buildAppBar(context, todos, unreadTodos),
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          const inset = 16.0;
-          final travelX = constraints.maxWidth - inset * 2 - fab.size;
-          final travelY = constraints.maxHeight - inset * 2 - fab.size;
-          final left = inset + (travelX > 0 ? travelX : 0) * fab.x;
-          final top = inset + (travelY > 0 ? travelY : 0) * fab.y;
-          return Stack(
-            children: [
-              Positioned.fill(
-                child: _withBackdrop(
-                  context,
-                  TabBarView(
-                    controller: _tabs,
-                    children: [
-                      for (var i = 0; i < tabPages.length; i++)
-                        _themedPage(i, tabPages[i]),
-                    ],
+      body: ThemeEditBackground(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            const inset = 16.0;
+            final travelX = constraints.maxWidth - inset * 2 - fab.size;
+            final travelY = constraints.maxHeight - inset * 2 - fab.size;
+            final left = inset + (travelX > 0 ? travelX : 0) * fab.x;
+            final top = inset + (travelY > 0 ? travelY : 0) * fab.y;
+            return Stack(
+              children: [
+                Positioned.fill(
+                  child: _withBackdrop(
+                    context,
+                    TabBarView(
+                      controller: _tabs,
+                      children: [
+                        for (var i = 0; i < tabPages.length; i++)
+                          _themedPage(i, tabPages[i]),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              if (showFab && editSession == null)
-                Positioned(
-                  left: left,
-                  top: top,
-                  child: LedgerFab(
-                    key: const ValueKey('shell-add'),
-                    settings: fab,
-                    onPressed: _addTxn,
+                if (showFab && !editing)
+                  Positioned(
+                    left: left,
+                    top: top,
+                    child: LedgerFab(
+                      key: const ValueKey('shell-add'),
+                      settings: fab,
+                      onPressed: _addTxn,
+                    ),
                   ),
-                ),
-            ],
-          );
-        },
+              ],
+            );
+          },
+        ),
       ),
       bottomNavigationBar: _buildBottomBar(context),
     );
-    if (editSession == null) {
-      final pinchEnabled = widget.uiPrefs?.pinchToEditEnabled ?? true;
-      return pinchEnabled
-          ? PinchToEditDetector(onPinch: _enterThemeEdit, child: scaffold)
-          : scaffold;
+
+    if (edit != null) {
+      final anchor = _pendingEditAnchor;
+      _pendingEditAnchor = null;
+      if (anchor != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || !anchor.mounted) return;
+          edit.setSelectionAnchor(anchor);
+          if (edit.selected != null) unawaited(edit.revealSelection());
+        });
+      }
     }
-    return ThemeEditPreview(
-      session: editSession,
-      pages: [
-        for (var i = 0; i < _tabs.length; i++)
-          _withBackdrop(
-            context,
-            Scaffold(
-              appBar: _buildAppBar(context, todos, unreadTodos),
-              body: _themedPage(i, tabPages[i]),
+
+    final screenHeight = MediaQuery.sizeOf(context).height;
+    final content = Column(
+      children: [
+        Expanded(child: scaffold),
+        if (edit != null)
+          ThemeEditTray(
+            session: edit,
+            device: widget.device,
+            height: (screenHeight * _trayFraction).clamp(
+              screenHeight * 0.24,
+              screenHeight * 0.72,
             ),
+            onDragBy: (dy) => setState(() {
+              _trayFraction = (_trayFraction - dy / screenHeight).clamp(
+                0.24,
+                0.72,
+              );
+            }),
+            onDragEnd: () => unawaited(edit.revealSelection()),
+            onCancel: widget.onCancelThemeEdit ?? () {},
+            onConfirm: widget.onConfirmThemeEdit ?? () {},
+            saving: widget.themeEditSaving,
           ),
       ],
-      initialPage: _tabs.index,
-      onPageChanged: (index) => _tabs.animateTo(index),
-      chrome: ThemeEditChrome(
-        session: editSession,
-        onCancel: widget.onCancelThemeEdit ?? () {},
-        onConfirm: widget.onConfirmThemeEdit ?? () {},
-        saving: widget.themeEditSaving,
-      ),
-      panel: ThemeEditPanel(session: editSession, device: widget.device),
+    );
+    final entryEnabled = widget.uiPrefs?.longPressToEditEnabled ?? true;
+    return ThemeCustomizeScope(
+      enabled:
+          !editing &&
+          entryEnabled &&
+          _reconcileId == null &&
+          widget.onStartThemeEdit != null,
+      onStart: _startCustomize,
+      child: content,
     );
   }
 
-  void _enterThemeEdit() {
+  void _startCustomize(ThemeComponentKind? kind, BuildContext anchor) {
+    _enterThemeEdit(kind: kind, anchor: anchor);
+  }
+
+  void _enterThemeEdit({ThemeComponentKind? kind, BuildContext? anchor}) {
+    final start = widget.onStartThemeEdit;
+    if (start == null) return;
     HapticFeedback.mediumImpact();
-    widget.onStartThemeEdit?.call(ThemePageKind.values[_tabs.index]);
+    _pendingEditAnchor = anchor;
+    start(ThemePageKind.values[_tabs.index], kind);
   }
 
   Widget _withBackdrop(BuildContext context, Widget child) =>
@@ -1556,7 +1586,7 @@ String _flowName(FlowKind flow) => switch (flow) {
   _ => flow.name,
 };
 
-class _AssetsCard extends StatelessWidget {
+class _AssetsCard extends EditableComponent {
   const _AssetsCard({
     required this.view,
     required this.now,
@@ -1565,7 +1595,7 @@ class _AssetsCard extends StatelessWidget {
     required this.onToggleObscured,
     required this.onOpenReceivables,
     required this.onOpenPayables,
-  });
+  }) : super(kind: ThemeComponentKind.assetsCard);
 
   final LedgerView view;
   final DateTime now;
@@ -1576,7 +1606,7 @@ class _AssetsCard extends StatelessWidget {
   final VoidCallback onOpenPayables;
 
   @override
-  Widget build(BuildContext context) {
+  Widget buildContent(BuildContext context) {
     final theme = Theme.of(context);
     final monthTxns = view.txns.where(
       (txn) =>
@@ -1613,99 +1643,96 @@ class _AssetsCard extends StatelessWidget {
                 : Color(style!.border!),
             width: style?.borderWidth ?? 1,
           );
-    return ThemeEditTarget(
-      kind: ThemeComponentKind.assetsCard,
-      child: LedgerGlassSurface(
-        color: background,
-        radius: radius,
-        opacity: style?.opacity,
-        blurSigma: style?.blur,
-        image: image,
-        border: border,
-        padding: const EdgeInsets.fromLTRB(24, 20, 16, 20),
-        child: DefaultTextStyle.merge(
-          style: TextStyle(color: foreground),
-          child: IconTheme.merge(
-            data: IconThemeData(color: foreground),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Text(
-                      '总资产',
-                      style: theme.textTheme.labelLarge?.copyWith(color: muted),
-                    ),
-                    const Spacer(),
-                    IconButton(
-                      onPressed: onToggleObscured,
-                      tooltip: obscured ? '显示金额' : '隐藏金额',
-                      visualDensity: VisualDensity.compact,
-                      icon: Icon(
-                        obscured
-                            ? Icons.visibility_off_outlined
-                            : Icons.visibility_outlined,
-                        size: 20,
-                        color: muted,
-                      ),
-                    ),
-                  ],
-                ),
-                LedgerMoneyText(
-                  view.assetsCents,
-                  obscured: obscured,
-                  size: 38,
-                  color: foreground,
-                ),
-                if (view.receivablesCents > 0)
-                  _AssetsLink(
-                    text: obscured
-                        ? '待收 · 未计入总资产'
-                        : '待收 ¥ ${Money(view.receivablesCents)}（未计入总资产）',
-                    color: muted,
-                    onTap: onOpenReceivables,
+    return LedgerGlassSurface(
+      color: background,
+      radius: radius,
+      opacity: style?.opacity,
+      blurSigma: style?.blur,
+      image: image,
+      border: border,
+      padding: const EdgeInsets.fromLTRB(24, 20, 16, 20),
+      child: DefaultTextStyle.merge(
+        style: TextStyle(color: foreground),
+        child: IconTheme.merge(
+          data: IconThemeData(color: foreground),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Text(
+                    '总资产',
+                    style: theme.textTheme.labelLarge?.copyWith(color: muted),
                   ),
-                if (view.liabilitiesCents + view.externalPayablesCents > 0)
-                  _AssetsLink(
-                    text: obscured
-                        ? '待还 · 不计入总资产'
-                        : '待还 ¥ ${Money(view.liabilitiesCents + view.externalPayablesCents)}（不计入总资产）',
-                    color: muted,
-                    onTap: onOpenPayables,
+                  const Spacer(),
+                  IconButton(
+                    onPressed: onToggleObscured,
+                    tooltip: obscured ? '显示金额' : '隐藏金额',
+                    visualDensity: VisualDensity.compact,
+                    icon: Icon(
+                      obscured
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
+                      size: 20,
+                      color: muted,
+                    ),
                   ),
-                const SizedBox(height: 8),
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 18),
-                  child: Divider(color: foreground.withValues(alpha: 0.18)),
+                ],
+              ),
+              LedgerMoneyText(
+                view.assetsCents,
+                obscured: obscured,
+                size: 38,
+                color: foreground,
+              ),
+              if (view.receivablesCents > 0)
+                _AssetsLink(
+                  text: obscured
+                      ? '待收 · 未计入总资产'
+                      : '待收 ¥ ${Money(view.receivablesCents)}（未计入总资产）',
+                  color: muted,
+                  onTap: onOpenReceivables,
                 ),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _MonthAmount(
-                        label: '本月收入',
-                        cents: income,
-                        obscured: obscured,
-                        color: foreground,
-                      ),
-                    ),
-                    Container(
-                      width: 1,
-                      height: 42,
-                      color: foreground.withValues(alpha: 0.18),
-                    ),
-                    const SizedBox(width: 20),
-                    Expanded(
-                      child: _MonthAmount(
-                        label: '本月支出',
-                        cents: expense,
-                        obscured: obscured,
-                        color: foreground,
-                      ),
-                    ),
-                  ],
+              if (view.liabilitiesCents + view.externalPayablesCents > 0)
+                _AssetsLink(
+                  text: obscured
+                      ? '待还 · 不计入总资产'
+                      : '待还 ¥ ${Money(view.liabilitiesCents + view.externalPayablesCents)}（不计入总资产）',
+                  color: muted,
+                  onTap: onOpenPayables,
                 ),
-              ],
-            ),
+              const SizedBox(height: 8),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 18),
+                child: Divider(color: foreground.withValues(alpha: 0.18)),
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: _MonthAmount(
+                      label: '本月收入',
+                      cents: income,
+                      obscured: obscured,
+                      color: foreground,
+                    ),
+                  ),
+                  Container(
+                    width: 1,
+                    height: 42,
+                    color: foreground.withValues(alpha: 0.18),
+                  ),
+                  const SizedBox(width: 20),
+                  Expanded(
+                    child: _MonthAmount(
+                      label: '本月支出',
+                      cents: expense,
+                      obscured: obscured,
+                      color: foreground,
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
       ),

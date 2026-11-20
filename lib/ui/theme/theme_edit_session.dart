@@ -40,41 +40,7 @@ final class ThemeEditSession extends ChangeNotifier {
   ThemeComponentKind? _selected;
   Brightness _editingBrightness;
   bool _syncBrightness = true;
-  final List<_TargetHandle> _targets = [];
-
-  /// 预览态里页面本身被冻结，点击由上层统一命中：
-  /// 目标把自己的 [BuildContext] 登记进来，点按位置落在哪个矩形里就选中哪一类。
-  void registerTarget(ThemeComponentKind kind, BuildContext context) {
-    _targets
-      ..removeWhere((handle) => handle.context == context)
-      ..add(_TargetHandle(kind, context));
-  }
-
-  void unregisterTarget(BuildContext context) {
-    _targets.removeWhere((handle) => handle.context == context);
-  }
-
-  /// 返回包含 [globalPosition] 的最小目标；都不命中时返回 null。
-  ThemeComponentKind? targetAt(Offset globalPosition) {
-    ThemeComponentKind? hit;
-    var bestArea = double.infinity;
-    for (final handle in _targets) {
-      final renderObject = handle.context.findRenderObject();
-      if (renderObject is! RenderBox ||
-          !renderObject.attached ||
-          !renderObject.hasSize) {
-        continue;
-      }
-      final rect = renderObject.localToGlobal(Offset.zero) & renderObject.size;
-      if (!rect.contains(globalPosition)) continue;
-      final area = rect.width * rect.height;
-      if (area < bestArea) {
-        bestArea = area;
-        hit = handle.kind;
-      }
-    }
-    return hit;
-  }
+  BuildContext? _selectionAnchor;
 
   ThemeDraft get draft => _history[_index];
   ThemeComponentKind? get selected => _selected;
@@ -121,11 +87,33 @@ final class ThemeEditSession extends ChangeNotifier {
     pageBackgroundBytes: pageBackgroundBytes ?? draft.pageBackgroundBytes,
   );
 
-  void select(ThemeComponentKind? kind) {
+  void select(ThemeComponentKind? kind, {BuildContext? anchor}) {
+    if (kind == null) {
+      _selectionAnchor = null;
+    } else if (anchor != null) {
+      _selectionAnchor = anchor;
+    }
     if (_selected == kind) return;
     _selected = kind;
     _lastCoalesceKey = null;
     notifyListeners();
+  }
+
+  /// 会话创建晚于长按回调时，由宿主补上被长按组件的锚点。
+  void setSelectionAnchor(BuildContext? anchor) {
+    _selectionAnchor = anchor;
+  }
+
+  /// 把当前选中的组件滚动到托盘上方的可见区域。
+  Future<void> revealSelection({double alignment = 0.12}) async {
+    final anchor = _selectionAnchor;
+    if (anchor == null || !anchor.mounted) return;
+    await Scrollable.ensureVisible(
+      anchor,
+      alignment: alignment,
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOutCubic,
+    );
   }
 
   /// 第一次切到另一套亮度后，同步永久关闭。
@@ -399,13 +387,6 @@ final class ThemeEditSession extends ChangeNotifier {
       iconSize: style.iconSize,
     );
   }
-}
-
-final class _TargetHandle {
-  const _TargetHandle(this.kind, this.context);
-
-  final ThemeComponentKind kind;
-  final BuildContext context;
 }
 
 enum _ColorRole { background, foreground, border }

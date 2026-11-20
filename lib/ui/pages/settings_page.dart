@@ -80,7 +80,7 @@ final class SettingsPage extends StatelessWidget {
   final Future<bool> Function(String? id)? onThemePackChanged;
   final ThemeFontResolver? resolveThemeFont;
 
-  /// 进入就地外观编辑（捏合或主题包入口共用）。
+  /// 进入就地外观编辑（长按组件/空白或主题包入口共用）。
   final VoidCallback? onStartThemeEdit;
   final StatsBasis statsBasis;
   final ValueChanged<StatsBasis>? onStatsBasisChanged;
@@ -156,6 +156,22 @@ final class SettingsPage extends StatelessWidget {
             value: themePreference,
             onChanged: (value) => _changeTheme(context, value),
           ),
+          if (onStartThemeEdit != null) ...[
+            const SizedBox(height: 12),
+            LedgerGlassCard(
+              child: LedgerListTile(
+                key: const ValueKey('settings-background-entry'),
+                leading: Icon(
+                  Icons.wallpaper_outlined,
+                  color: theme.colorScheme.primary,
+                ),
+                title: Text('应用背景', style: theme.settingsCardTitle),
+                subtitle: Text('调整每页背景图与配色', style: theme.settingsCaption),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: onStartThemeEdit,
+              ),
+            ),
+          ],
           if (themePacks != null) ...[
             const SizedBox(height: 12),
             ThemePackCard(
@@ -174,14 +190,17 @@ final class SettingsPage extends StatelessWidget {
             const SizedBox(height: 12),
             LedgerGlassCard(
               child: LedgerListTile(
-                key: const ValueKey('settings-pinch-toggle'),
-                leading: Icon(Icons.pinch, color: theme.colorScheme.primary),
-                title: Text('捏合进入外观编辑', style: theme.settingsCardTitle),
-                subtitle: Text('两指捏合屏幕进入编辑', style: theme.settingsCaption),
+                key: const ValueKey('settings-long-press-toggle'),
+                leading: Icon(
+                  Icons.touch_app_outlined,
+                  color: theme.colorScheme.primary,
+                ),
+                title: Text('长按进入外观编辑', style: theme.settingsCardTitle),
+                subtitle: Text('长按组件或空白处调整外观', style: theme.settingsCaption),
                 trailing: Switch(
-                  value: uiPrefs!.pinchToEditEnabled,
+                  value: uiPrefs!.longPressToEditEnabled,
                   onChanged: (value) async {
-                    await uiPrefs!.setPinchToEditEnabled(value);
+                    await uiPrefs!.setLongPressToEditEnabled(value);
                     onChanged?.call();
                   },
                 ),

@@ -19,7 +19,6 @@ import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/fab_settings.dart';
 import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
-import 'package:flowledger/ui/widgets/pinch_to_edit_detector.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/domain/parser/csv_result.dart';
@@ -308,8 +307,10 @@ Future<void> pumpHome(
   LedgerReveal? reveal,
   ThemeData? theme,
   UiPrefsUseCase? uiPrefs,
-  ValueChanged<ThemePageKind>? onStartThemeEdit,
+  void Function(ThemePageKind page, ThemeComponentKind? kind)?
+  onStartThemeEdit,
 }) async {
+
   // 默认的 800×600 太矮，手机上会看不到首页第一天的流水。
   usePhoneHeight(tester);
   await tester.pumpWidget(
@@ -529,7 +530,7 @@ void main() {
 
     await tester.drag(
       find.byKey(const ValueKey('settings-list')),
-      const Offset(0, -600),
+      const Offset(0, -900),
     );
     await tester.pumpAndSettle();
     expect(find.text('本地数据'), findsOneWidget);
@@ -1627,44 +1628,63 @@ void main() {
     final icon = tester.widget<Icon>(find.byIcon(Icons.receipt_long_outlined));
     expect(icon.size, 26);
   });
-  testWidgets('捏合开关控制编辑入口，右上角按钮已移除', (tester) async {
+  testWidgets('长按开关控制编辑入口，长按组件带上组件类别', (tester) async {
     final session = await sessionWith(sampleOps());
     final enabled = UiPrefsUseCase(store: MemoryUiPrefsStore());
     await enabled.load();
-    await pumpHome(tester, session, uiPrefs: enabled);
-    expect(find.byType(PinchToEditDetector), findsOneWidget);
-    expect(find.byKey(const ValueKey('theme-edit-entry')), findsNothing);
-
-    final disabled = UiPrefsUseCase(store: MemoryUiPrefsStore());
-    await disabled.load();
-    await disabled.setPinchToEditEnabled(false);
-    await pumpHome(tester, session, uiPrefs: disabled);
-    expect(find.byType(PinchToEditDetector), findsNothing);
-    expect(find.byKey(const ValueKey('theme-edit-entry')), findsNothing);
-  });
-
-  testWidgets('捏合进入时把当前页签交给编辑会话', (tester) async {
-    final session = await sessionWith(sampleOps());
-    final enabled = UiPrefsUseCase(store: MemoryUiPrefsStore());
-    await enabled.load();
-    final captured = <ThemePageKind>[];
+    final captured = <(ThemePageKind, ThemeComponentKind?)>[];
     await pumpHome(
       tester,
       session,
       uiPrefs: enabled,
-      onStartThemeEdit: captured.add,
+      onStartThemeEdit: (page, kind) => captured.add((page, kind)),
+    );
+    await tester.longPress(find.text('总资产').first);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(captured, [
+      (ThemePageKind.transactions, ThemeComponentKind.assetsCard),
+    ]);
+
+    final disabled = UiPrefsUseCase(store: MemoryUiPrefsStore());
+    await disabled.load();
+    await disabled.setLongPressToEditEnabled(false);
+    final none = <ThemePageKind>[];
+    await pumpHome(
+      tester,
+      session,
+      uiPrefs: disabled,
+      onStartThemeEdit: (page, kind) => none.add(page),
+    );
+    await tester.longPress(find.text('总资产').first);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(none, isEmpty);
+  });
+
+  testWidgets('长按空白处进入时把当前页签交给编辑会话', (tester) async {
+    final session = await sessionWith(sampleOps());
+    final enabled = UiPrefsUseCase(store: MemoryUiPrefsStore());
+    await enabled.load();
+    final captured = <ThemePageKind>[];
+    var called = false;
+    ThemeComponentKind? started;
+    await pumpHome(
+      tester,
+      session,
+      uiPrefs: enabled,
+      onStartThemeEdit: (page, kind) {
+        captured.add(page);
+        called = true;
+        started = kind;
+      },
     );
     await tester.tap(find.byKey(const ValueKey('tray-tab-settings')));
     await tester.pumpAndSettle();
-    final center = tester.getCenter(find.byType(Scaffold).first);
-    final first = await tester.startGesture(center + const Offset(-80, 0));
-    final second = await tester.startGesture(center + const Offset(80, 0));
-    await first.moveBy(const Offset(40, 0));
-    await second.moveBy(const Offset(-40, 0));
-    await first.up();
-    await second.up();
+    final body = tester.getRect(find.byType(TabBarView));
+    await tester.longPressAt(Offset(body.left + 4, body.center.dy));
     await tester.pump(const Duration(milliseconds: 200));
     expect(captured, [ThemePageKind.settings]);
+    expect(called, isTrue);
+    expect(started, isNull);
   });
 }
 

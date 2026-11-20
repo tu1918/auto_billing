@@ -118,13 +118,18 @@ final class FileUiPrefsStore implements UiPrefsStore {
   }
 
   @override
-  Future<bool> loadPinchToEditEnabled() async =>
-      _readBool('pinchToEditEnabled', true);
+  Future<bool> loadLongPressToEditEnabled() async {
+    final raw = await _read();
+    final value = raw['longPressToEditEnabled'];
+    if (value is bool) return value;
+    // 旧版本存的是 pinchToEditEnabled，沿用用户已经保存的选择。
+    return _readBool('pinchToEditEnabled', true);
+  }
 
   @override
-  Future<void> savePinchToEditEnabled(bool enabled) async {
+  Future<void> saveLongPressToEditEnabled(bool enabled) async {
     final raw = await _read();
-    raw['pinchToEditEnabled'] = enabled;
+    raw['longPressToEditEnabled'] = enabled;
     await _write(raw);
   }
 
@@ -350,7 +355,7 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
   bool _pageOcrEnabled;
 
   bool autoRecognizePasswords = true;
-  bool pinchToEditEnabled = true;
+  bool longPressToEditEnabled = true;
   int billArchiveRecoveryVersion = 0;
   DateTime? androidPermissionSetupCompletedAt;
 
@@ -402,11 +407,11 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
       androidPermissionSetupCompletedAt = at;
 
   @override
-  Future<bool> loadPinchToEditEnabled() async => pinchToEditEnabled;
+  Future<bool> loadLongPressToEditEnabled() async => longPressToEditEnabled;
 
   @override
-  Future<void> savePinchToEditEnabled(bool enabled) async =>
-      pinchToEditEnabled = enabled;
+  Future<void> saveLongPressToEditEnabled(bool enabled) async =>
+      longPressToEditEnabled = enabled;
 
   @override
   Future<bool> loadAutoRecognizePasswords() async => autoRecognizePasswords;

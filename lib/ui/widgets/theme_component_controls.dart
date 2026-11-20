@@ -22,14 +22,13 @@ const componentKindLabels = <ThemeComponentKind, String>{
   ThemeComponentKind.money: '金额',
 };
 
-/// 单个组件的外观覆盖控件。常用项在前，细节项只在高级模式下出现。
+/// 单个组件的外观覆盖控件：所有可改字段直接列出。
 final class ThemeComponentControls extends StatelessWidget {
   const ThemeComponentControls({
     super.key,
     required this.kind,
     required this.style,
     required this.tokens,
-    required this.showAdvanced,
     required this.onChanged,
     this.keyPrefix = 'theme-editor-component',
   });
@@ -37,7 +36,6 @@ final class ThemeComponentControls extends StatelessWidget {
   final ThemeComponentKind kind;
   final ThemeComponentStyle style;
   final ThemeTokens tokens;
-  final bool showAdvanced;
   final ValueChanged<ThemeComponentStyle> onChanged;
   final String keyPrefix;
 
@@ -340,14 +338,12 @@ final class ThemeComponentControls extends StatelessWidget {
       children: [
         for (final field in _commonFields(context))
           Padding(padding: const EdgeInsets.only(bottom: 4), child: field),
-        if (showAdvanced) ...[
-          Padding(
-            padding: const EdgeInsets.only(top: 8, bottom: 4),
-            child: Text('细节', style: theme.settingsSection),
-          ),
-          for (final field in _advancedFields(context))
-            Padding(padding: const EdgeInsets.only(bottom: 4), child: field),
-        ],
+        Padding(
+          padding: const EdgeInsets.only(top: 8, bottom: 4),
+          child: Text('细节', style: theme.settingsSection),
+        ),
+        for (final field in _advancedFields(context))
+          Padding(padding: const EdgeInsets.only(bottom: 4), child: field),
       ],
     );
   }

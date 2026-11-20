@@ -63,6 +63,7 @@ Widget settings({
   ThemeExtensionService? themePacks,
   String? themeId,
   Future<bool> Function(String? id)? onThemePackChanged,
+  VoidCallback? onStartThemeEdit,
 }) => MaterialApp(
   theme: buildLedgerTheme(),
   home: SettingsPage(
@@ -80,10 +81,29 @@ Widget settings({
     themePacks: themePacks,
     themeId: themeId,
     onThemePackChanged: onThemePackChanged,
+    onStartThemeEdit: onStartThemeEdit,
   ),
 );
 
 void main() {
+  testWidgets('应用背景有独立入口，不依赖空白处长按', (tester) async {
+    var opened = 0;
+    await tester.pumpWidget(
+      settings(
+        showMaintenance: false,
+        onStartThemeEdit: () => opened++,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final entry = find.byKey(const ValueKey('settings-background-entry'));
+    expect(entry, findsOneWidget);
+    expect(find.text('应用背景'), findsOneWidget);
+    await tester.tap(entry);
+    await tester.pump();
+    expect(opened, 1);
+  });
+
   testWidgets('未同意隐私政策时不展示未开启的采集权限', (tester) async {
     final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore(consented: false));
     await prefs.load();
@@ -255,11 +275,11 @@ void main() {
     expect(find.text('管理'), findsOneWidget);
   });
 
-  testWidgets('外观分组提供捏合编辑开关，默认开启', (tester) async {
+  testWidgets('外观分组提供长按编辑开关，默认开启', (tester) async {
     final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
     await prefs.load();
     await tester.pumpWidget(settings(showMaintenance: false, prefs: prefs));
-    final tile = find.byKey(const ValueKey('settings-pinch-toggle'));
+    final tile = find.byKey(const ValueKey('settings-long-press-toggle'));
     expect(tile, findsOneWidget);
     final toggle = tester.widget<Switch>(
       find.descendant(of: tile, matching: find.byType(Switch)),
@@ -269,6 +289,6 @@ void main() {
       find.descendant(of: tile, matching: find.byType(Switch)),
     );
     await tester.pump();
-    expect(prefs.pinchToEditEnabled, isFalse);
+    expect(prefs.longPressToEditEnabled, isFalse);
   });
 }

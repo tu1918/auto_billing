@@ -80,6 +80,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
   BootData? _bootData;
   ThemeEditSession? _editSession;
   bool _editSaving = false;
+  bool _editStarting = false;
   final GlobalKey<ScaffoldMessengerState> _messengerKey =
       GlobalKey<ScaffoldMessengerState>();
 
@@ -172,8 +173,23 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
     setState(() => _reveal = reveal);
   }
 
-  Future<void> _startThemeEdit(ThemePageKind page) async {
-    if (_editSession != null || !mounted) return;
+  Future<void> _startThemeEdit(
+    ThemePageKind page,
+    ThemeComponentKind? selection,
+  ) async {
+    if (_editSession != null || _editStarting || !mounted) return;
+    _editStarting = true;
+    try {
+      await _beginThemeEdit(page, selection);
+    } finally {
+      _editStarting = false;
+    }
+  }
+
+  Future<void> _beginThemeEdit(
+    ThemePageKind page,
+    ThemeComponentKind? selection,
+  ) async {
     final source = _tokens;
     var tokens = (source ?? _defaultThemeTokens()).copyWith(
       id: 'custom',
@@ -234,6 +250,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
         editingBrightness: brightness,
       );
       session.page = page;
+      session.select(selection);
       _editSession = session..addListener(_onThemeEditChanged);
     });
   }

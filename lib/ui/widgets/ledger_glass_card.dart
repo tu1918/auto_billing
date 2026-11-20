@@ -7,14 +7,14 @@ import 'theme_edit_target.dart';
 
 /// 页面卡片的统一入口。默认效果关闭时仍然渲染原生 [Card]，
 /// 主题打开透明度 / 阴影 / 毛玻璃 / 组件图后才换成可模糊的表面。
-final class LedgerGlassCard extends StatelessWidget {
+final class LedgerGlassCard extends EditableComponent {
   const LedgerGlassCard({
     super.key,
     this.child,
     this.color,
     this.margin,
     this.clipBehavior,
-    this.kind = ThemeComponentKind.card,
+    super.kind = ThemeComponentKind.card,
   });
 
   final Widget? child;
@@ -22,11 +22,8 @@ final class LedgerGlassCard extends StatelessWidget {
   final EdgeInsetsGeometry? margin;
   final Clip? clipBehavior;
 
-  /// 卡片类别；报表卡片、账户行、普通卡片各自独立。
-  final ThemeComponentKind kind;
-
   @override
-  Widget build(BuildContext context) {
+  Widget buildContent(BuildContext context) {
     final effects = context.ledgerEffects;
     final spacing = context.ledgerSpacing;
     final style = context.ledgerComponentStyle(kind);
@@ -93,7 +90,7 @@ final class LedgerGlassCard extends StatelessWidget {
               child: card,
             ),
           );
-    return ThemeEditTarget(kind: kind, child: bounded);
+    return bounded;
   }
 
   Widget _withForeground(ThemeComponentStyle? style, Widget? child) {

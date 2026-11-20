@@ -1,0 +1,105 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:flowledger/domain/theme/theme_tokens.dart';
+import 'package:flowledger/ui/theme/ledger_theme.dart';
+import 'package:flowledger/ui/theme/theme_edit_scope.dart';
+import 'package:flowledger/ui/theme/theme_edit_session.dart';
+import 'package:flowledger/ui/widgets/theme_edit_tray.dart';
+
+import 'fake_device_bridge.dart';
+
+ThemeEditSession _session() => ThemeEditSession(
+  initial: const ThemeDraft(
+    tokens: ThemeTokens(
+      id: 'custom',
+      name: '我的主题',
+      version: 1,
+      light: ThemePalette(seed: 0xFF123E35),
+      dark: ThemePalette(seed: 0xFF9BD4BD),
+    ),
+  ),
+  editingBrightness: Brightness.light,
+);
+
+Widget _tray(
+  ThemeEditSession session, {
+  required ValueChanged<double> onDragBy,
+  required VoidCallback onDragEnd,
+}) {
+  return MaterialApp(
+    theme: buildLedgerTheme(),
+    home: ThemeEditScope(
+      notifier: session,
+      child: Scaffold(
+        body: AnimatedBuilder(
+          animation: session,
+          builder: (context, _) => Align(
+            alignment: Alignment.bottomCenter,
+            child: ThemeEditTray(
+              session: session,
+              device: FakeDeviceBridge(),
+              height: 360,
+              onDragBy: onDragBy,
+              onDragEnd: onDragEnd,
+              onCancel: () {},
+              onConfirm: () {},
+              saving: false,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+void main() {
+  testWidgets('托盘按选中组件直接列出全部配置', (tester) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final session = _session()..select(ThemeComponentKind.assetsCard);
+    await tester.pumpWidget(
+      _tray(session, onDragBy: (_) {}, onDragEnd: () {}),
+    );
+
+    expect(find.text('总资产卡片'), findsOneWidget);
+    expect(find.text('背景色'), findsOneWidget);
+    // 细节项不再折叠在「更多设置」后面。
+    expect(find.text('细节'), findsOneWidget);
+    expect(find.text('边框宽度'), findsOneWidget);
+    expect(find.text('更多设置'), findsNothing);
+
+    // 工具条始终留一个「应用背景」入口，密集页面不必找空白处。
+    await tester.tap(find.byKey(const ValueKey('theme-edit-background')));
+    await tester.pump();
+    expect(session.selected, isNull);
+    expect(find.text('本页：流水'), findsOneWidget);
+  });
+
+  testWidgets('拖动把手调整托盘高度，松手后回调', (tester) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final session = _session();
+    final drags = <double>[];
+    var ended = 0;
+    await tester.pumpWidget(
+      _tray(
+        session,
+        onDragBy: drags.add,
+        onDragEnd: () => ended++,
+      ),
+    );
+
+    await tester.drag(
+      find.byKey(const ValueKey('theme-edit-tray-handle')),
+      const Offset(0, -60),
+    );
+    await tester.pump();
+    expect(drags.fold<double>(0, (sum, dy) => sum + dy), lessThan(0));
+    expect(ended, 1);
+  });
+}

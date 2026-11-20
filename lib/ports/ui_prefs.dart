@@ -49,10 +49,10 @@ abstract interface class UiPrefsStore {
 
   Future<void> saveAndroidPermissionSetupCompletedAt(DateTime at);
 
-  /// 两指捏合进入外观编辑；未配置过时开启。
-  Future<bool> loadPinchToEditEnabled();
+  /// 长按组件或空白处进入外观编辑；未配置过时开启。
+  Future<bool> loadLongPressToEditEnabled();
 
-  Future<void> savePinchToEditEnabled(bool enabled);
+  Future<void> saveLongPressToEditEnabled(bool enabled);
 
   /// 是否显示解压码悬浮球；未配置过时开启。
   Future<bool> loadAutoRecognizePasswords();

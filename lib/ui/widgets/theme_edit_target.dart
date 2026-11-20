@@ -1,94 +1,63 @@
-import 'dart:math' as math;
+import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show HapticFeedback;
 
 import '../../domain/theme/theme_tokens.dart';
 import '../theme/ledger_theme.dart';
+import '../theme/theme_customize_scope.dart';
 import '../theme/theme_edit_scope.dart';
 import '../theme/theme_edit_session.dart';
-import 'theme_edit_jiggle.dart';
 
-/// 编辑态里的一块可点区域。只在有 [ThemeEditScope] 时生效；
-/// 平时原样返回 child，不增加布局层。
+/// 可编辑组件的基类：统一提供「长按进入外观编辑」的行为。
 ///
-/// 目标不嵌套出多个标签：外层目标负责轮廓与命中，内层目标只负责样式，
-/// 这样账户行、流水行这类“卡片 + 行”的视觉单元只出现一次。
-///
-/// 预览态里页面被整体冻结，点击由预览层统一命中；
-/// 外层目标在这里登记自己的矩形，供 [ThemeEditSession.targetAt] 使用。
-final class ThemeEditTarget extends StatefulWidget {
-  const ThemeEditTarget({super.key, required this.kind, required this.child});
+/// 子类只实现 [buildContent]；基类负责长按命中、编辑态冻结内容、
+/// 选中描边与滚动到托盘上方。嵌套的可编辑组件不重复注册行为，
+/// 由最外层组件代表整块视觉单元。
+abstract class EditableComponent extends StatefulWidget {
+  const EditableComponent({super.key, required this.kind});
 
   final ThemeComponentKind kind;
-  final Widget child;
+
+  /// 组件的实际内容；基类会在它外面套长按 / 编辑态容器。
+  Widget buildContent(BuildContext context);
 
   @override
-  State<ThemeEditTarget> createState() => _ThemeEditTargetState();
+  State<EditableComponent> createState() => _EditableComponentState();
 }
 
-class _ThemeEditTargetState extends State<ThemeEditTarget> {
-  ThemeEditSession? _registered;
-  ThemeComponentKind? _registeredKind;
-
-  @override
-  void dispose() {
-    _registered?.unregisterTarget(context);
-    super.dispose();
-  }
-
-  void _syncRegistration(ThemeEditSession? session, {required bool nested}) {
-    if (session == null || nested) {
-      if (_registered != null) {
-        _registered!.unregisterTarget(context);
-        _registered = null;
-        _registeredKind = null;
-      }
-      return;
-    }
-    if (identical(_registered, session) && _registeredKind == widget.kind) {
-      return;
-    }
-    _registered?.unregisterTarget(context);
-    _registered = session;
-    _registeredKind = widget.kind;
-    session.registerTarget(widget.kind, context);
-  }
-
+class _EditableComponentState extends State<EditableComponent> {
   @override
   Widget build(BuildContext context) {
     final session = ThemeEditScope.maybeOf(context);
-    if (session == null) {
-      _syncRegistration(null, nested: false);
-      return widget.child;
+    if (_InsideTarget.maybeOf(context) != null) {
+      // 内层目标由外层代表，只渲染内容，避免重复描边和重复命中。
+      return widget.buildContent(context);
     }
-    final nested = _InsideTarget.maybeOf(context) != null;
-    _syncRegistration(session, nested: nested);
-    final content = _InsideTarget(child: widget.child);
-    if (nested) return content;
-    final kind = widget.kind;
-    final selected = session.selected == kind;
-    if (!selected) {
-      // 未选中：随共享控制器轻微抖动（iOS 图标风格），不画描边与角标。
-      final jiggle = ThemeEditJiggle.maybeOf(context);
-      if (jiggle != null) {
-        final phase = kind.index * 0.9;
-        return AnimatedBuilder(
-          animation: jiggle.controller,
-          builder: (context, child) => Transform.rotate(
-            angle:
-                math.sin(jiggle.controller.value * 2 * math.pi + phase) * 0.02,
-            child: child,
-          ),
-          child: content,
-        );
-      }
-      return content;
-    }
-    // 选中：强调色描边标出编辑范围。
+    final editing = session != null;
+    final selected = session?.selected == widget.kind;
+    final customize = editing
+        ? null
+        : ThemeCustomizeScope.maybeOf(context);
+    final content = widget.buildContent(context);
+
+    Widget framed = GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onLongPress: editing || customize != null
+          ? () => _handleLongPress(context, session)
+          : null,
+      onTap: session == null ? null : () => _select(context, session),
+      child: editing
+          ? AbsorbPointer(absorbing: true, child: content)
+          : content,
+    );
+    if (editing) framed = _InsideTarget(child: framed);
+    if (!selected) return framed;
+
     final colors = Theme.of(context).colorScheme;
     return Stack(
       children: [
-        content,
+        framed,
         Positioned.fill(
           child: IgnorePointer(
             child: CustomPaint(
@@ -101,6 +70,73 @@ class _ThemeEditTargetState extends State<ThemeEditTarget> {
           ),
         ),
       ],
+    );
+  }
+
+  void _handleLongPress(
+    BuildContext context,
+    ThemeEditSession? session,
+  ) {
+    if (session != null) {
+      _select(context, session);
+      return;
+    }
+    final customize = ThemeCustomizeScope.maybeOf(context);
+    if (customize == null) return;
+    customize.onStart(widget.kind, context);
+  }
+
+  void _select(BuildContext context, ThemeEditSession session) {
+    HapticFeedback.selectionClick();
+    session.select(widget.kind, anchor: context);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(session.revealSelection());
+    });
+  }
+}
+
+/// 通用包装：把任意内容登记成 [kind] 类可编辑组件。
+final class ThemeEditTarget extends EditableComponent {
+  const ThemeEditTarget({
+    super.key,
+    required super.kind,
+    required this.child,
+  });
+
+  final Widget child;
+
+  @override
+  Widget buildContent(BuildContext context) => child;
+}
+
+/// 页面空白处的长按入口：正常态长按进入编辑并选中页面背景，
+/// 编辑态长按 / 点按回到页面背景配置。
+final class ThemeEditBackground extends StatelessWidget {
+  const ThemeEditBackground({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final session = ThemeEditScope.maybeOf(context);
+    final customize = ThemeCustomizeScope.maybeOf(context);
+    if (session == null && customize == null) return child;
+
+    void start() {
+      if (session != null) {
+        HapticFeedback.selectionClick();
+        session.select(null);
+        return;
+      }
+      customize!.onStart(null, context);
+    }
+
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onLongPress: start,
+      onTap: session == null ? null : () => session.select(null),
+      child: child,
     );
   }
 }
