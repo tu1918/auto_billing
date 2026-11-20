@@ -1,10 +1,12 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../domain/theme/theme_tokens.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/theme_edit_scope.dart';
 import '../theme/theme_edit_session.dart';
-import 'theme_component_controls.dart';
+import 'theme_edit_jiggle.dart';
 
 /// 编辑态里的一块可点区域。只在有 [ThemeEditScope] 时生效；
 /// 平时原样返回 child，不增加布局层。
@@ -65,8 +67,25 @@ class _ThemeEditTargetState extends State<ThemeEditTarget> {
     if (nested) return content;
     final kind = widget.kind;
     final selected = session.selected == kind;
+    if (!selected) {
+      // 未选中：随共享控制器轻微抖动（iOS 图标风格），不画描边与角标。
+      final jiggle = ThemeEditJiggle.maybeOf(context);
+      if (jiggle != null) {
+        final phase = kind.index * 0.9;
+        return AnimatedBuilder(
+          animation: jiggle.controller,
+          builder: (context, child) => Transform.rotate(
+            angle:
+                math.sin(jiggle.controller.value * 2 * math.pi + phase) * 0.02,
+            child: child,
+          ),
+          child: content,
+        );
+      }
+      return content;
+    }
+    // 选中：强调色描边标出编辑范围。
     final colors = Theme.of(context).colorScheme;
-    final accent = colors.tertiary;
     return Stack(
       children: [
         content,
@@ -74,32 +93,9 @@ class _ThemeEditTargetState extends State<ThemeEditTarget> {
           child: IgnorePointer(
             child: CustomPaint(
               painter: _TargetBorderPainter(
-                color: selected ? accent : accent.withValues(alpha: 0.45),
-                width: selected ? 2 : 1.5,
+                color: colors.tertiary,
+                width: 2,
                 radius: context.ledgerShapes.circular(10).topLeft,
-              ),
-            ),
-          ),
-        ),
-        Positioned(
-          left: 6,
-          top: 4,
-          child: IgnorePointer(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: selected ? accent : accent.withValues(alpha: 0.18),
-                borderRadius: context.ledgerShapes.circular(8),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                child: Text(
-                  componentKindLabels[kind] ?? kind.name,
-                  style: TextStyle(
-                    fontSize: context.ledgerType(10),
-                    fontWeight: FontWeight.w600,
-                    color: selected ? colors.onTertiary : accent,
-                  ),
-                ),
               ),
             ),
           ),

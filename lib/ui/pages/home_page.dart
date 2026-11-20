@@ -55,6 +55,7 @@ import 'open_items_page.dart';
 import 'report_page.dart';
 import 'settings_page.dart';
 import '../theme/ledger_theme.dart';
+import '../theme/page_themes.dart';
 import '../theme/theme_edit_scope.dart';
 import '../widgets/pinch_to_edit_detector.dart';
 import '../widgets/theme_edit_chrome.dart';
@@ -98,6 +99,7 @@ final class HomePage extends StatefulWidget {
     this.onCancelThemeEdit,
     this.onConfirmThemeEdit,
     this.themeEditSaving = false,
+    this.pageThemes,
   });
 
   final LedgerSession session;
@@ -136,10 +138,13 @@ final class HomePage extends StatefulWidget {
   final LedgerReveal? reveal;
 
   /// 就地主题编辑：进入、取消、确认与保存中状态。
-  final VoidCallback? onStartThemeEdit;
+  final ValueChanged<ThemePageKind>? onStartThemeEdit;
   final VoidCallback? onCancelThemeEdit;
   final VoidCallback? onConfirmThemeEdit;
   final bool themeEditSaving;
+
+  /// 四个主页签的页面级主题；为 null 时全部走全局主题。
+  final LedgerPageThemes? pageThemes;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -380,7 +385,7 @@ class _HomePageState extends State<HomePage>
       if (dragged.amountCents == target.amountCents &&
           dragged.direction != target.direction &&
           dragged.accountId != target.accountId) {
-        final pair = await showDialog<bool>(
+        final pair = await showLedgerDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
             title: const Text('配对为资金转移？'),
@@ -994,23 +999,7 @@ class _HomePageState extends State<HomePage>
       FabVisibility.followShell =>
         context.ledgerComponents.shell == ThemeShell.compact,
     };
-    final scaffold = Scaffold(
-      appBar: _buildAppBar(context, todos, unreadTodos),
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          const inset = 16.0;
-          final travelX = constraints.maxWidth - inset * 2 - fab.size;
-          final travelY = constraints.maxHeight - inset * 2 - fab.size;
-          final left = inset + (travelX > 0 ? travelX : 0) * fab.x;
-          final top = inset + (travelY > 0 ? travelY : 0) * fab.y;
-          return Stack(
-            children: [
-              Positioned.fill(
-                child: _withBackdrop(
-                  context,
-                  TabBarView(
-                    controller: _tabs,
-                    children: [
+    final tabPages = <Widget>[
                       TxnsView(
                         view: view,
                         now: widget.session.now,
@@ -1123,8 +1112,32 @@ class _HomePageState extends State<HomePage>
                         onImport: widget.onImport,
                         onReload: _reload,
                         reloading: _reloading,
+                        onStartThemeEdit: () => widget.onStartThemeEdit?.call(
+                          ThemePageKind.values[_tabs.index],
+                        ),
                         showAppBar: false,
                       ),
+    ];
+
+    final scaffold = Scaffold(
+      appBar: _buildAppBar(context, todos, unreadTodos),
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          const inset = 16.0;
+          final travelX = constraints.maxWidth - inset * 2 - fab.size;
+          final travelY = constraints.maxHeight - inset * 2 - fab.size;
+          final left = inset + (travelX > 0 ? travelX : 0) * fab.x;
+          final top = inset + (travelY > 0 ? travelY : 0) * fab.y;
+          return Stack(
+            children: [
+              Positioned.fill(
+                child: _withBackdrop(
+                  context,
+                  TabBarView(
+                    controller: _tabs,
+                    children: [
+                      for (var i = 0; i < tabPages.length; i++)
+                        _themedPage(i, tabPages[i]),
                     ],
                   ),
                 ),
@@ -1146,13 +1159,25 @@ class _HomePageState extends State<HomePage>
       bottomNavigationBar: _buildBottomBar(context),
     );
     if (editSession == null) {
-      return PinchToEditDetector(onPinch: _enterThemeEdit, child: scaffold);
+      final pinchEnabled = widget.uiPrefs?.pinchToEditEnabled ?? true;
+      return pinchEnabled
+          ? PinchToEditDetector(onPinch: _enterThemeEdit, child: scaffold)
+          : scaffold;
     }
     return ThemeEditPreview(
       session: editSession,
-      page: scaffold,
-      pageIndex: _tabs.index,
-      onPage: (index) => _tabs.animateTo(index),
+      pages: [
+        for (var i = 0; i < _tabs.length; i++)
+          _withBackdrop(
+            context,
+            Scaffold(
+              appBar: _buildAppBar(context, todos, unreadTodos),
+              body: _themedPage(i, tabPages[i]),
+            ),
+          ),
+      ],
+      initialPage: _tabs.index,
+      onPageChanged: (index) => _tabs.animateTo(index),
       chrome: ThemeEditChrome(
         session: editSession,
         onCancel: widget.onCancelThemeEdit ?? () {},
@@ -1165,11 +1190,24 @@ class _HomePageState extends State<HomePage>
 
   void _enterThemeEdit() {
     HapticFeedback.mediumImpact();
-    widget.onStartThemeEdit?.call();
+    widget.onStartThemeEdit?.call(ThemePageKind.values[_tabs.index]);
   }
 
   Widget _withBackdrop(BuildContext context, Widget child) =>
       context.ledgerMotif.hasImage ? child : LedgerBackdrop(child: child);
+
+  /// 主页签内容按页面合并主题渲染；页面声明了自己的背景时在页面
+  /// Theme 内画自己的背景层，没声明沿用 app 层的全局背景，不叠画。
+  /// 用 widget 包一层，页面主题只在真正布局到这一页时才构建。
+  Widget _themedPage(int index, Widget body) {
+    final themes = widget.pageThemes;
+    if (themes == null) return body;
+    return _PageTheme(
+      themes: themes,
+      kind: ThemePageKind.values[index],
+      child: body,
+    );
+  }
 
   PreferredSizeWidget _buildAppBar(
     BuildContext context,
@@ -1205,13 +1243,6 @@ class _HomePageState extends State<HomePage>
             )
           : Text(_tabTitle),
       actions: [
-        if (widget.onStartThemeEdit != null)
-          IconButton(
-            key: const ValueKey('theme-edit-entry'),
-            tooltip: '自定义外观',
-            onPressed: _enterThemeEdit,
-            icon: const Icon(Icons.palette_outlined),
-          ),
         if (todos.isNotEmpty)
           IconButton(
             key: const ValueKey('reconcile-todo-entry'),
@@ -1791,6 +1822,35 @@ class _AssetsLink extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// 单个主页签的 Theme 包装：ThemeData 延迟到这一页实际构建时生成，
+/// 四个页签不必在每次重建时都重算一遍。
+final class _PageTheme extends StatelessWidget {
+  const _PageTheme({
+    required this.themes,
+    required this.kind,
+    required this.child,
+  });
+
+  final LedgerPageThemes themes;
+  final ThemePageKind kind;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final data = themes.themeFor(kind, Theme.of(context).brightness);
+    final scoped = LedgerPageThemeScope(
+      kind: kind,
+      themes: themes,
+      child: child,
+    );
+    final declaresBackground = themes.tokens?.pages[kind]?.background != null;
+    return Theme(
+      data: data,
+      child: declaresBackground ? LedgerBackdrop(child: scoped) : scoped,
     );
   }
 }

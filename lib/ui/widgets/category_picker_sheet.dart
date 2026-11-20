@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../domain/model/category.dart';
 import '../advance_labels.dart';
 import '../theme/ledger_theme.dart';
+import '../theme/page_themes.dart';
 import 'category_grid.dart';
 
 typedef CategoryChoice = ({String? id, bool clear});
@@ -14,7 +15,7 @@ Future<CategoryChoice?> showCategoryPicker(
   required CategoryKind kind,
   String? selectedId,
 }) {
-  return showModalBottomSheet<CategoryChoice>(
+  return showLedgerModalBottomSheet<CategoryChoice>(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,

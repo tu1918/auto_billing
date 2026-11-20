@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../domain/model/ledger_view.dart';
+import '../theme/page_themes.dart';
 import './ledger_list_tile.dart';
 
 /// 待办列表：导入对账批次与 gap 缺口混排。
@@ -11,7 +12,7 @@ Future<ReconciliationTodo?> showReconciliationTodoSheet(
   required bool Function(String id) isUnread,
   required Future<void> Function(Iterable<String> ids) onMarkRead,
 }) {
-  return showModalBottomSheet<ReconciliationTodo>(
+  return showLedgerModalBottomSheet<ReconciliationTodo>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,

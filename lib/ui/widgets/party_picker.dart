@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../domain/model/ledger_view.dart';
+import '../theme/page_themes.dart';
 import './ledger_list_tile.dart';
 
 /// 选择一个待收对象。返回名称与是否需要在选择后把它存成可复用对象。
@@ -11,7 +12,7 @@ Future<PartySelection?> showPartyPicker(
   required LedgerView view,
   String? initial,
 }) {
-  return showModalBottomSheet<PartySelection>(
+  return showLedgerModalBottomSheet<PartySelection>(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,

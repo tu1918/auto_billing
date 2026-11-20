@@ -7,7 +7,6 @@ import '../../ports/theme_extensions.dart';
 import '../theme/ledger_theme.dart';
 import '../widgets/ledger_backdrop.dart';
 import '../widgets/ledger_glass_card.dart';
-import 'theme_editor_page.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_app_bar.dart';
 
@@ -22,6 +21,7 @@ final class ThemePackPage extends StatefulWidget {
     this.currentId,
     this.dataDirectory,
     this.resolveFont,
+    this.onCustomize,
   });
 
   final ThemeExtensionService service;
@@ -32,6 +32,9 @@ final class ThemePackPage extends StatefulWidget {
 
   /// 导出主题时落盘的位置；为空时隐藏分享。
   final String? dataDirectory;
+
+  /// 「自定义主题」入口：先退出本页，再由宿主拉起就地编辑。
+  final VoidCallback? onCustomize;
 
   @override
   State<ThemePackPage> createState() => _ThemePackPageState();
@@ -74,25 +77,15 @@ class _ThemePackPageState extends State<ThemePackPage> {
     if (!applied) _message('应用主题失败');
   }
 
-  Future<void> _openEditor() async {
+  Future<void> _customize() async {
     if (_busy) return;
-    final applied = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(
-        builder: (_) => ThemeEditorPage(
-          service: widget.service,
-          device: widget.device,
-          currentId: _currentId,
-          onSelected: (id) async {
-            final ok = await widget.onSelected(id);
-            if (ok) _currentId = id;
-            return ok;
-          },
-        ),
-      ),
-    );
-    if (!mounted) return;
-    setState(() {});
-    if (applied == true) _message('已应用自定义主题');
+    final onCustomize = widget.onCustomize;
+    if (onCustomize == null) {
+      _message('当前环境不支持自定义主题');
+      return;
+    }
+    Navigator.of(context).pop();
+    onCustomize();
   }
 
   Future<void> _import() async {
@@ -226,11 +219,11 @@ class _ThemePackPageState extends State<ThemePackPage> {
               leading: Icon(Icons.tune, color: theme.colorScheme.primary),
               title: Text('自定义主题', style: theme.settingsCardTitle),
               subtitle: Text(
-                '逐项调整配色、背景、圆角、间距、字体与效果',
+                '进入全屏编辑，逐页调整配色与组件样式',
                 style: theme.settingsCaption,
               ),
               trailing: const Icon(Icons.chevron_right),
-              onTap: _busy ? null : _openEditor,
+              onTap: _busy ? null : _customize,
             ),
           ),
           const SizedBox(height: 16),

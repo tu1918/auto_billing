@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/money.dart';
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
+import '../theme/page_themes.dart';
 
 /// 用户对「路径待确认」的处理结果：确认某一组，或判定它们不是同一次支付。
 final class PathCandidateChoice {
@@ -20,7 +21,7 @@ Future<PathCandidateChoice?> showPaymentPathSheet(
   required Map<String, String> accountNames,
 }) {
   if (candidatePaths.isEmpty) return Future.value(null);
-  return showModalBottomSheet<PathCandidateChoice>(
+  return showLedgerModalBottomSheet<PathCandidateChoice>(
     context: context,
     showDragHandle: true,
     builder: (context) => _PaymentPathSheet(

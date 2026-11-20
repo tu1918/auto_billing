@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
+import '../theme/page_themes.dart';
 
 /// 注册（第一次）或校准（之后）一个账户的余额。
 /// 返回用户输入的金额（分）；取消返回 null。
@@ -13,7 +14,7 @@ Future<int?> showBalanceDialog(
   required int initialCents,
   required bool claiming,
 }) {
-  return showDialog<int>(
+  return showLedgerDialog<int>(
     context: context,
     builder: (_) => _BalanceDialog(
       account: account,
@@ -60,7 +61,7 @@ class _BalanceDialogState extends State<_BalanceDialog> {
       return;
     }
 
-    final choice = await showDialog<_CalibrationChoice>(
+    final choice = await showLedgerDialog<_CalibrationChoice>(
       context: context,
       builder: (_) => const _CalibrationWarningDialog(),
     );

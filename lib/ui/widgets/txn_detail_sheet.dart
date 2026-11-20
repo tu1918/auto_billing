@@ -7,6 +7,7 @@ import '../../domain/model/ledger_view.dart';
 import '../../domain/model/payment_path.dart';
 import '../advance_labels.dart';
 import '../theme/ledger_theme.dart';
+import '../theme/page_themes.dart';
 import 'category_picker_sheet.dart';
 import 'party_picker.dart';
 import 'source_badge.dart';
@@ -77,7 +78,7 @@ Future<void> showTxnDetailSheet(
   AdvanceActions? advanceActions,
   void Function(Txn txn)? onOpenTxn,
 }) {
-  return showModalBottomSheet<void>(
+  return showLedgerModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
@@ -255,7 +256,7 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
     if (_actions == null || _busy) return;
     final accounts = widget.view.accounts.toList()
       ..sort((a, b) => a.displayName.compareTo(b.displayName));
-    final picked = await showModalBottomSheet<String>(
+    final picked = await showLedgerModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
       builder: (sheetContext) {
@@ -404,7 +405,7 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
   Future<void> _pickFlow() async {
     if (_actions == null) return;
     final current = _manualFlowOf(_txn.flow);
-    final picked = await showModalBottomSheet<FlowKind>(
+    final picked = await showLedgerModalBottomSheet<FlowKind>(
       context: context,
       showDragHandle: true,
       builder: (context) {
@@ -500,7 +501,7 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
     final selection = await showPartyPicker(context, view: widget.view);
     if (selection == null || !mounted) return;
     final reason = TextEditingController();
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showLedgerDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('标记为可报销垫付'),
@@ -580,7 +581,7 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
             .toList()
           ..sort((a, b) => b.occurredAt.compareTo(a.occurredAt));
 
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showLedgerDialog<bool>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) => AlertDialog(
@@ -607,7 +608,7 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
                   ),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () async {
-                    final picked = await showModalBottomSheet<String>(
+                    final picked = await showLedgerModalBottomSheet<String>(
                       context: dialogContext,
                       showDragHandle: true,
                       builder: (sheetContext) => SafeArea(
@@ -687,7 +688,7 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
     final advance = _advance;
     if (actions == null || advance == null || _busy) return;
     final outstanding = advance.outstandingCents;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showLedgerDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('结束垫付？'),
@@ -727,7 +728,7 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
     final actions = widget.advanceActions;
     final advance = _advance;
     if (actions == null || advance == null || _busy) return;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showLedgerDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('取消补回要求？'),
@@ -763,7 +764,7 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
     if (_actions == null) return;
     final accounts = widget.view.accounts.toList()
       ..sort((a, b) => a.displayName.compareTo(b.displayName));
-    final picked = await showModalBottomSheet<String>(
+    final picked = await showLedgerModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -777,7 +778,7 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
     final actions = _actions;
     if (actions == null || _busy) return;
     final isTransfer = widget.transferMembers.length > 1 && !_leftTransfer;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showLedgerDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(isTransfer ? '删除这笔资金转移？' : '删除这笔流水？'),

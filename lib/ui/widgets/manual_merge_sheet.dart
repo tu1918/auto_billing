@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/money.dart';
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
+import '../theme/page_themes.dart';
 import 'source_badge.dart';
 import './ledger_list_tile.dart';
 
@@ -19,7 +20,7 @@ Future<Txn?> showTxnPickerSheet(
     });
   if (sorted.isEmpty) return Future.value(null);
 
-  return showModalBottomSheet<Txn>(
+  return showLedgerModalBottomSheet<Txn>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
@@ -136,7 +137,7 @@ Future<String?> showManualMergeConfirm(
       return byTime != 0 ? byTime : a.id.compareTo(b.id);
     });
 
-  return showDialog<String>(
+  return showLedgerDialog<String>(
     context: context,
     builder: (context) => _ManualMergeConfirmDialog(
       candidates: sorted,

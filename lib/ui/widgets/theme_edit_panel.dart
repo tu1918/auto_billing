@@ -1,7 +1,10 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 import '../../domain/theme/image_resource.dart';
 import '../../domain/theme/theme_tokens.dart';
+import '../theme/image_palette_io.dart';
 import '../../ports/device_bridge.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/theme_edit_session.dart';
@@ -17,18 +20,26 @@ const _imageKinds = {
   ThemeComponentKind.txnRow,
 };
 
-const _inPlaceKinds = [
-  ThemeComponentKind.appBar,
-  ThemeComponentKind.assetsCard,
-  ThemeComponentKind.card,
-  ThemeComponentKind.reportCard,
-  ThemeComponentKind.accountRow,
-  ThemeComponentKind.txnRow,
-  ThemeComponentKind.navigation,
+const _pageLabels = {
+  ThemePageKind.transactions: '流水',
+  ThemePageKind.accounts: '账户',
+  ThemePageKind.reports: '报表',
+  ThemePageKind.settings: '设置',
+};
+
+const _presetSeeds = [
+  0xFF123E35,
+  0xFF3557A8,
+  0xFF7B4DAB,
+  0xFFB3472E,
+  0xFF2E6E4E,
+  0xFF8A6D3B,
+  0xFF37474F,
+  0xFF5D4037,
 ];
 
-/// 编辑态底部面板：未选中时给类别入口；选中后先给背景图、背景色、毛玻璃，
-/// 其余字段收在“更多”里。
+/// 编辑态底部面板：未选中时给「本页」卡片（种子色、本页与全局背景、重置）；
+/// 选中后先给背景图、背景色、毛玻璃，其余字段收在“更多”里。
 final class ThemeEditPanel extends StatefulWidget {
   const ThemeEditPanel({
     super.key,
@@ -111,41 +122,184 @@ class _ThemeEditPanelState extends State<ThemeEditPanel> {
             maxHeight: MediaQuery.sizeOf(context).height * 0.46,
           ),
           child: selected == null
-              ? _kindPicker(theme)
+              ? _pageCard(theme)
               : _controls(theme, selected),
         ),
       ),
     );
   }
 
-  Widget _kindPicker(ThemeData theme) {
+  Widget _pageCard(ThemeData theme) {
+    final page = session.page;
+    final tokens = session.draft.tokens;
+    final palette = session.editingBrightness == Brightness.dark
+        ? tokens.dark
+        : tokens.light;
+    final currentSeed =
+        (session.editingBrightness == Brightness.dark
+            ? tokens.pages[page]?.darkSeed
+            : tokens.pages[page]?.lightSeed) ??
+        palette?.seed;
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('点一下页面上的组件', style: theme.textTheme.titleSmall),
-          const SizedBox(height: 4),
-          Text(
-            '也可以从下面直接选一类；改的是全应用同类组件。',
-            style: theme.settingsCaption,
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '本页：${_pageLabels[page]}',
+                  style: theme.textTheme.titleMedium,
+                ),
+              ),
+              TextButton(
+                key: const ValueKey('theme-page-reset'),
+                onPressed: session.pageHasOverrides
+                    ? session.resetPageOverrides
+                    : null,
+                child: const Text('重置本页'),
+              ),
+            ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 2),
+          Text('种子色只影响这一页', style: theme.settingsCaption),
+          const SizedBox(height: 8),
           Wrap(
-            spacing: 8,
+            spacing: 10,
             runSpacing: 8,
             children: [
-              for (final kind in _inPlaceKinds)
-                ActionChip(
-                  avatar: Icon(_iconOf(kind), size: 16),
-                  label: Text(componentKindLabels[kind] ?? kind.name),
-                  onPressed: () => session.select(kind),
+              for (var i = 0; i < _presetSeeds.length; i++)
+                _SeedSwatch(
+                  key: ValueKey('theme-page-seed-$i'),
+                  color: _presetSeeds[i],
+                  selected: currentSeed == _presetSeeds[i],
+                  onTap: () => session.updatePageSeed(_presetSeeds[i]),
                 ),
             ],
+          ),
+          const SizedBox(height: 10),
+          _backgroundRow(
+            theme,
+            title: '本页背景图',
+            subtitle: '只铺在「${_pageLabels[page]}」这一页',
+            pickKey: const ValueKey('theme-page-bg-pick'),
+            clearKey: const ValueKey('theme-page-bg-clear'),
+            bytes: session.draft.pageBackgroundBytes[page],
+            declared: tokens.pages[page]?.background?.image != null,
+            onPick: () => _pickPageImage(page),
+            onClear: () => session.clearPageBackgroundImage(page),
+          ),
+          _backgroundRow(
+            theme,
+            title: '全局背景图',
+            subtitle: '所有页面共用的底图',
+            pickKey: const ValueKey('theme-global-bg-pick'),
+            clearKey: const ValueKey('theme-global-bg-clear'),
+            bytes: session.draft.backgroundBytes,
+            declared: tokens.background?.image != null,
+            onPick: _pickGlobalImage,
+            onClear: session.clearBackgroundImage,
           ),
         ],
       ),
     );
+  }
+
+  Widget _backgroundRow(
+    ThemeData theme, {
+    required String title,
+    required String subtitle,
+    required Key pickKey,
+    required Key clearKey,
+    required Uint8List? bytes,
+    required bool declared,
+    required VoidCallback onPick,
+    required VoidCallback onClear,
+  }) {
+    final preview = bytes != null
+        ? Image.memory(bytes, fit: BoxFit.cover)
+        : ColoredBox(
+            color: theme.colorScheme.surfaceContainerHighest,
+            child: Icon(
+              Icons.image_outlined,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          );
+    return Row(
+      children: [
+        ClipRRect(
+          borderRadius: context.ledgerShapes.circular(10),
+          child: SizedBox(width: 64, height: 44, child: preview),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: theme.textTheme.labelLarge),
+              Text(subtitle, style: theme.settingsCaption),
+            ],
+          ),
+        ),
+        TextButton(
+          key: pickKey,
+          onPressed: onPick,
+          child: Text(declared ? '更换' : '选择'),
+        ),
+        if (declared)
+          IconButton(
+            key: clearKey,
+            tooltip: '清除$title',
+            onPressed: onClear,
+            icon: const Icon(Icons.delete_outline, size: 20),
+          ),
+      ],
+    );
+  }
+
+  Future<void> _pickGlobalImage() async {
+    try {
+      final bytes = await widget.device.pickBackgroundImage();
+      if (bytes == null || !mounted) return;
+      if (bytes.length > _maxImageBytes) {
+        _message('背景图超过 4MB');
+        return;
+      }
+      final resource = backgroundResourceName(bytes);
+      if (resource == null) {
+        _message('只支持 PNG / JPG / WebP');
+        return;
+      }
+      session.setBackgroundImage(bytes, resource);
+      final colors = await imagePaletteFromBytes(bytes);
+      if (!mounted) return;
+      if (colors.isNotEmpty) {
+        session.applyImageSeed(colors.first);
+        _message('已按图片配色重设整套颜色，组件级颜色覆盖已清空');
+      }
+    } catch (error) {
+      _message('选择图片失败：$error');
+    }
+  }
+
+  Future<void> _pickPageImage(ThemePageKind page) async {
+    try {
+      final bytes = await widget.device.pickBackgroundImage();
+      if (bytes == null || !mounted) return;
+      if (bytes.length > _maxImageBytes) {
+        _message('背景图超过 4MB');
+        return;
+      }
+      final extension = backgroundResourceName(bytes)?.split('.').last;
+      if (extension == null) {
+        _message('只支持 PNG / JPG / WebP');
+        return;
+      }
+      session.setPageBackgroundImage(page, bytes, '${page.name}.$extension');
+    } catch (error) {
+      _message('选择图片失败：$error');
+    }
   }
 
   Widget _controls(ThemeData theme, ThemeComponentKind kind) {
@@ -251,9 +405,11 @@ class _ThemeEditPanelState extends State<ThemeEditPanel> {
   }
 
   ThemeComponentStyle _styleOf(ThemeComponentKind kind) {
+    // 控件要显示用户当前看到的样式：页面级组件取「页面覆盖合并全局」。
+    final resolved = session.draft.tokens.resolveForPage(session.page);
     final styles = session.editingBrightness == Brightness.dark
-        ? session.draft.tokens.darkComponentStyles
-        : session.draft.tokens.lightComponentStyles;
+        ? resolved.darkComponentStyles
+        : resolved.lightComponentStyles;
     return styles[kind] ?? const ThemeComponentStyle();
   }
 
@@ -267,4 +423,41 @@ class _ThemeEditPanelState extends State<ThemeEditPanel> {
     ThemeComponentKind.navigation => Icons.space_dashboard_outlined,
     _ => Icons.widgets_outlined,
   };
+}
+
+final class _SeedSwatch extends StatelessWidget {
+  const _SeedSwatch({
+    super.key,
+    required this.color,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final int color;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return InkWell(
+      onTap: onTap,
+      customBorder: const CircleBorder(),
+      child: Container(
+        width: 44,
+        height: 44,
+        decoration: BoxDecoration(
+          color: Color(color),
+          shape: BoxShape.circle,
+          border: Border.all(
+            color: selected ? colors.tertiary : colors.outlineVariant,
+            width: selected ? 3 : 1,
+          ),
+        ),
+        child: selected
+            ? Icon(Icons.check, size: 18, color: colors.onTertiary)
+            : null,
+      ),
+    );
+  }
 }

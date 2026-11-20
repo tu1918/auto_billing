@@ -71,7 +71,8 @@ void main() {
     final center = tester.getCenter(find.byType(ThemeEditTarget));
     expect(session.targetAt(center), ThemeComponentKind.card);
     expect(session.targetAt(const Offset(-10, -10)), isNull);
-    expect(find.text('卡片'), findsOneWidget);
+    // 角标文字已随抖动改版移除，目标不再画任何标签。
+    expect(find.text('卡片'), findsNothing);
   });
 
   testWidgets('预览态冻结页面点击，点目标只选中类别', (tester) async {
@@ -84,26 +85,29 @@ void main() {
           theme: buildLedgerTheme(Brightness.light, null),
           home: ThemeEditPreview(
             session: session,
-            pageIndex: 0,
-            onPage: (_) {},
-            chrome: const SizedBox.shrink(),
-            panel: const SizedBox(height: 60),
-            page: Scaffold(
-              body: Center(
-                child: ThemeEditTarget(
-                  kind: ThemeComponentKind.card,
-                  child: ElevatedButton(
-                    onPressed: () => taps++,
-                    child: const Text('点我'),
+            pages: [
+              Scaffold(
+                body: Center(
+                  child: ThemeEditTarget(
+                    kind: ThemeComponentKind.card,
+                    child: ElevatedButton(
+                      onPressed: () => taps++,
+                      child: const Text('点我'),
+                    ),
                   ),
                 ),
               ),
-            ),
+              for (var i = 0; i < 3; i++) const SizedBox.expand(),
+            ],
+            initialPage: 0,
+            onPageChanged: (_) {},
+            chrome: const SizedBox.shrink(),
+            panel: const SizedBox(height: 60),
           ),
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 200));
 
     final center = tester.getCenter(find.text('点我'));
     expect(session.targetAt(center), ThemeComponentKind.card);

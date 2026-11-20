@@ -22,6 +22,7 @@ import '../widgets/new_txn_notification_card.dart';
 import '../widgets/page_extension_card.dart';
 import '../widgets/theme_pack_card.dart';
 import '../../domain/model/fab_settings.dart';
+import '../theme/page_themes.dart';
 import 'categories_page.dart';
 import 'fab_settings_page.dart';
 import 'ios_onboarding_page.dart';
@@ -51,6 +52,7 @@ final class SettingsPage extends StatelessWidget {
     this.themeId,
     this.onThemePackChanged,
     this.resolveThemeFont,
+    this.onStartThemeEdit,
     this.statsBasis = StatsBasis.economic,
     this.onStatsBasisChanged,
     this.pageExtensions,
@@ -77,6 +79,9 @@ final class SettingsPage extends StatelessWidget {
   final String? themeId;
   final Future<bool> Function(String? id)? onThemePackChanged;
   final ThemeFontResolver? resolveThemeFont;
+
+  /// 进入就地外观编辑（捏合或主题包入口共用）。
+  final VoidCallback? onStartThemeEdit;
   final StatsBasis statsBasis;
   final ValueChanged<StatsBasis>? onStatsBasisChanged;
   final PageExtensionService? pageExtensions;
@@ -161,9 +166,27 @@ final class SettingsPage extends StatelessWidget {
               onSelected: onThemePackChanged ?? (_) async => false,
               resolveFont: resolveThemeFont,
               onChanged: onChanged,
+              onCustomize: onStartThemeEdit,
             ),
           ],
           if (uiPrefs != null) ...[
+            const SizedBox(height: 12),
+            const SizedBox(height: 12),
+            LedgerGlassCard(
+              child: LedgerListTile(
+                key: const ValueKey('settings-pinch-toggle'),
+                leading: Icon(Icons.pinch, color: theme.colorScheme.primary),
+                title: Text('捏合进入外观编辑', style: theme.settingsCardTitle),
+                subtitle: Text('两指捏合屏幕进入编辑', style: theme.settingsCaption),
+                trailing: Switch(
+                  value: uiPrefs!.pinchToEditEnabled,
+                  onChanged: (value) async {
+                    await uiPrefs!.setPinchToEditEnabled(value);
+                    onChanged?.call();
+                  },
+                ),
+              ),
+            ),
             const SizedBox(height: 12),
             _FabSettingsCard(prefs: uiPrefs!, onChanged: onChanged),
           ],
@@ -592,7 +615,7 @@ class _WechatTransferReplayCardState extends State<_WechatTransferReplayCard> {
 
   Future<void> _run() async {
     if (_busy) return;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showLedgerDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('重新解析历史微信转账？'),
@@ -732,7 +755,7 @@ class _PrivacyCardState extends State<_PrivacyCard> {
   Future<void> _revoke() async {
     final prefs = widget.prefs;
     if (prefs == null || _busy) return;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showLedgerDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('撤回同意并关闭自动记账？'),
@@ -773,7 +796,7 @@ class _PrivacyCardState extends State<_PrivacyCard> {
   }
 
   void _showContact() {
-    showDialog<void>(
+    showLedgerDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('投诉与联系'),
@@ -867,7 +890,7 @@ class _DataManagementCardState extends State<_DataManagementCard> {
 
   Future<void> _export() async {
     if (_busy) return;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showLedgerDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('导出账本数据？'),
@@ -908,7 +931,7 @@ class _DataManagementCardState extends State<_DataManagementCard> {
 
   Future<void> _erase() async {
     if (_busy) return;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showLedgerDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('清除本机全部数据？'),

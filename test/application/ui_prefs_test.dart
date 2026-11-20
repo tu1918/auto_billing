@@ -141,4 +141,15 @@ void main() {
     expect(prefs.pageReadEnabled, isFalse);
     expect(prefs.pageOcrEnabled, isFalse);
   });
+
+  test('pinchToEditEnabled 默认开、可关并可持久化', () async {
+    final store = MemoryUiPrefsStore();
+    final prefs = UiPrefsUseCase(store: store);
+    await prefs.load();
+    expect(prefs.pinchToEditEnabled, isTrue);
+    await prefs.setPinchToEditEnabled(false);
+    final again = UiPrefsUseCase(store: store);
+    await again.load();
+    expect(again.pinchToEditEnabled, isFalse);
+  });
 }

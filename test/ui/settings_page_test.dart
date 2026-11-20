@@ -25,6 +25,7 @@ final class _EmptyThemeRepository implements ThemeExtensionRepository {
     String text, {
     Uint8List? backgroundImage,
     Map<ThemeComponentKind, Uint8List> componentImages = const {},
+    Map<ThemePageKind, Uint8List> pageBackgroundImages = const {},
   }) async => importText(text);
 
   @override
@@ -112,6 +113,8 @@ void main() {
     await tester.pumpWidget(settings(showMaintenance: false, prefs: prefs));
     await tester.pumpAndSettle();
 
+    await tester.drag(find.byType(ListView), const Offset(0, -600));
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('隐私政策'));
     expect(
       find.textContaining('已同意 · 政策版本 $privacyPolicyVersion'),
@@ -250,5 +253,22 @@ void main() {
     expect(find.text('主题包'), findsOneWidget);
     expect(find.text('默认外观'), findsOneWidget);
     expect(find.text('管理'), findsOneWidget);
+  });
+
+  testWidgets('外观分组提供捏合编辑开关，默认开启', (tester) async {
+    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
+    await prefs.load();
+    await tester.pumpWidget(settings(showMaintenance: false, prefs: prefs));
+    final tile = find.byKey(const ValueKey('settings-pinch-toggle'));
+    expect(tile, findsOneWidget);
+    final toggle = tester.widget<Switch>(
+      find.descendant(of: tile, matching: find.byType(Switch)),
+    );
+    expect(toggle.value, isTrue);
+    await tester.tap(
+      find.descendant(of: tile, matching: find.byType(Switch)),
+    );
+    await tester.pump();
+    expect(prefs.pinchToEditEnabled, isFalse);
   });
 }

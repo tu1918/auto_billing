@@ -4,6 +4,7 @@ import '../../application/capture/capture_runner.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../ports/billing_watcher.dart';
 import '../theme/ledger_theme.dart';
+import '../theme/page_themes.dart';
 import 'ledger_glass_card.dart';
 
 /// 采集状态卡：按来源列出权限与待写入数量，并提供刷新状态与诊断导出。
@@ -77,7 +78,7 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
   }
 
   Future<bool> _confirmDiagnostics() async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showLedgerDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('导出诊断包？'),

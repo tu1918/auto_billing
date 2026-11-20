@@ -201,31 +201,40 @@ Future<BootData> testBootData({
   );
 }
 
+
+
+Future<void> pinchToEdit(WidgetTester tester) async {
+  final center = tester.getCenter(find.byType(Scaffold).first);
+  final first = await tester.startGesture(center + const Offset(-80, 0));
+  final second = await tester.startGesture(center + const Offset(80, 0));
+  await first.moveBy(const Offset(40, 0));
+  await second.moveBy(const Offset(-40, 0));
+  await first.up();
+  await second.up();
+  await tester.pump(const Duration(milliseconds: 200));
+}
+
 void main() {
   testWidgets('进入就地主题编辑，点选组件后取消', (tester) async {
     usePhoneHeight(tester);
     final data = await testBootData();
     await tester.pumpWidget(FlowLedgerApp(boot: () async => data));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('theme-edit-entry')));
-    await tester.pumpAndSettle();
-    expect(find.text('点一下页面上的组件'), findsOneWidget);
+    await pinchToEdit(tester);
+    expect(find.text('本页：流水'), findsOneWidget);
 
-    await tester.tap(find.text('总资产'), warnIfMissed: false);
-    await tester.pumpAndSettle();
+    // 只靠点预览里的组件选中：总资产卡片。
+    await tester.tap(find.text('总资产').first, warnIfMissed: false);
+    await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('总资产卡片'), findsWidgets);
     expect(tester.takeException(), isNull);
 
-    await tester.tap(
-      find.byKey(const ValueKey('tray-tab-accounts')),
-      warnIfMissed: false,
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('底部导航'), findsWidgets);
+    // 编辑态不再渲染底部导航（页面切换走卡片流滑动）。
+    expect(find.byKey(const ValueKey('tray-tab-accounts')), findsNothing);
 
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
-    expect(find.text('点一下页面上的组件'), findsNothing);
+    expect(find.text('本页：流水'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -260,7 +269,10 @@ void main() {
   });
 
   testWidgets('首页顶栏不放按钮，导入与设置收进底栏页签', (tester) async {
-    usePhoneHeight(tester);
+    tester.view.physicalSize = const Size(800, 3600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final data = await testBootData();
     await tester.pumpWidget(FlowLedgerApp(boot: () async => data));
     await tester.pumpAndSettle();
@@ -280,28 +292,16 @@ void main() {
     expect(find.text('设置'), findsWidgets);
     expect(find.text('外观'), findsOneWidget);
     expect(find.text('跟随系统'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.text('自动记账采集'),
-      200,
-      scrollable: find.byType(Scrollable).last,
-    );
+
     expect(find.text('自动记账采集'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.text('保持自动记账运行'),
-      200,
-      scrollable: find.byType(Scrollable).last,
-    );
+
     expect(find.text('保持自动记账运行'), findsOneWidget);
     expect(
       tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
       ThemeMode.system,
     );
 
-    await tester.scrollUntilVisible(
-      find.text('账单导入'),
-      -200,
-      scrollable: find.byType(Scrollable).last,
-    );
+
     expect(find.text('账单导入'), findsOneWidget);
     await tester.tap(find.text('账单导入'));
     await tester.pumpAndSettle();
@@ -434,5 +434,18 @@ void main() {
     await tester.pump(const Duration(seconds: 16));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('txn-reveal-txn:r1:1')), findsNothing);
+  });
+
+  testWidgets('从设置页签进入编辑时默认编辑设置页', (tester) async {
+    usePhoneHeight(tester);
+    final data = await testBootData();
+    await tester.pumpWidget(FlowLedgerApp(boot: () async => data));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('tray-tab-settings')));
+    await tester.pumpAndSettle();
+    await pinchToEdit(tester);
+    expect(find.text('本页：设置'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
   });
 }

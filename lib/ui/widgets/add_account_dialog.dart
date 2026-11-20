@@ -3,13 +3,14 @@ import 'package:flutter/material.dart';
 import '../../application/usecases/claim_account.dart';
 import '../../core/money.dart';
 import '../../domain/model/draft.dart';
+import '../theme/page_themes.dart';
 import 'account_visuals.dart';
 
 typedef NewAccount = ({String name, AccountType type, int cents});
 
 /// 录入一个只有余额、还没在账单里出现过的账户。取消返回 null。
 Future<NewAccount?> showAddAccountDialog(BuildContext context) {
-  return showModalBottomSheet<NewAccount>(
+  return showLedgerModalBottomSheet<NewAccount>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,

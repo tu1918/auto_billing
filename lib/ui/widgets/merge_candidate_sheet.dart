@@ -5,6 +5,7 @@ import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
 import 'source_badge.dart';
 import '../theme/ledger_theme.dart';
+import '../theme/page_themes.dart';
 import './ledger_list_tile.dart';
 
 /// 用户对「疑似同一笔」的处理结果。合并时带上明确选择保留的流水 id。
@@ -44,7 +45,7 @@ Future<MergeCandidateChoice?> showMergeCandidateSheet(
         _timeCompatible(first, txn),
   );
 
-  return showModalBottomSheet<MergeCandidateChoice>(
+  return showLedgerModalBottomSheet<MergeCandidateChoice>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,

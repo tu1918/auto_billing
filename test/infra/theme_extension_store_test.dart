@@ -404,7 +404,103 @@ void main() {
     final result = await store.importPack(ZipEncoder().encodeBytes(archive));
     expect(result.error, isNotNull);
   });
+
+  test('页面背景图：声明必须带字节，字节必须带声明，落盘可读且删除清理', () async {
+    final dir = await Directory.systemTemp.createTemp('theme-page-bg');
+    addTearDown(() => dir.delete(recursive: true));
+    final store = ThemeExtensionStore(
+      directory: dir,
+      bundle: _MemoryBundle(const {}),
+      builtinAssets: const [],
+    );
+
+    final missing = await store.importTheme(_pageText('pb1'));
+    expect(missing.error, '带页面背景图的主题请导入 zip 主题包');
+
+    final undeclared = await store.importTheme(
+      _pageText('pb1'),
+      pageBackgroundImages: {
+        ThemePageKind.transactions: pngHeader(),
+      },
+    );
+    expect(undeclared.error, '主题没有声明页面背景图 transactions');
+
+    final wrongExt = await store.importTheme(
+      _pageText('pb1'),
+      pageBackgroundImages: {ThemePageKind.reports: pngHeader()},
+    );
+    expect(wrongExt.error, isNull); // 声明 reports.png，PNG 字节扩展名一致
+    final entry = wrongExt.catalog.entries
+        .firstWhere((candidate) => candidate.id == 'pb1');
+    final pagePath = entry.pageBackgroundPaths[ThemePageKind.reports]!;
+    expect(File(pagePath).existsSync(), isTrue);
+
+    await store.deleteImported('pb1');
+    expect(File(pagePath).existsSync(), isFalse);
+  });
+
+  test('zip 主题包带页面背景图可导入导出', () async {
+    final dir = await Directory.systemTemp.createTemp('theme-page-zip');
+    addTearDown(() => dir.delete(recursive: true));
+    final store = ThemeExtensionStore(
+      directory: dir,
+      bundle: _MemoryBundle(const {}),
+      builtinAssets: const [],
+    );
+    final archive = Archive()
+      ..addFile(ArchiveFile.string('theme.json', _pageText('pbzip')))
+      ..addFile(
+        ArchiveFile('reports.png', solidRedPng.length, solidRedPng),
+      );
+    final result = await store.importPack(
+      ZipEncoder().encodeBytes(archive),
+    );
+    expect(result.error, isNull);
+    final entry = result.catalog.entries
+        .firstWhere((candidate) => candidate.id == 'pbzip');
+    final pagePath = entry.pageBackgroundPaths[ThemePageKind.reports];
+    expect(pagePath, isNotNull);
+    expect(File(pagePath!).existsSync(), isTrue);
+
+    final exported = await store.exportFile(
+      'pbzip',
+      '${dir.path}${Platform.pathSeparator}out',
+    );
+    expect(exported, isNotNull);
+    expect(exported!.endsWith('.zip'), isTrue);
+  });
+  test('页面背景图声明 .jpeg 时按 jpg 归一化接受', () async {
+    final dir = await Directory.systemTemp.createTemp('theme-page-jpeg');
+    addTearDown(() => dir.delete(recursive: true));
+    final store = ThemeExtensionStore(
+      directory: dir,
+      bundle: _MemoryBundle(const {}),
+      builtinAssets: const [],
+    );
+    const text = '''
+{
+  "schema": 4, "id": "pjpeg", "name": "jpeg", "version": 1,
+  "light": {"seed": "#123E35"},
+  "pages": {"reports": {"background": {"image": "reports.jpeg"}}}
 }
+''';
+    final jpegBytes = Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0, 0, 0]);
+    final result = await store.importTheme(
+      text,
+      pageBackgroundImages: {ThemePageKind.reports: jpegBytes},
+    );
+    expect(result.error, isNull);
+  });
+}
+
+String _pageText(String id) =>
+    '''
+{
+  "schema": 4, "id": "$id", "name": "$id", "version": 1,
+  "light": {"seed": "#123E35"},
+  "pages": {"reports": {"background": {"image": "reports.png"}}}
+}
+''';
 
 String _bgText(String id, String image) =>
     '''

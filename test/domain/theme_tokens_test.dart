@@ -675,7 +675,7 @@ void main() {
     );
     expect(
       () => parseThemeTokens('''{
-        "schema": 4, "id": "future", "name": "未来", "version": 1,
+        "schema": 5, "id": "future", "name": "未来", "version": 1,
         "light": {"seed": "#123E35"}
       }'''),
       throwsA(isA<ThemeTokensError>()),
@@ -715,7 +715,7 @@ void main() {
       v3.componentImages[ThemeComponentKind.txnRow],
       'txnRow.jpg',
     );
-    expect(themeTokensToJson(v3)['schema'], 3);
+    expect(themeTokensToJson(v3)['schema'], ThemeTokens.schema);
 
     final v2 = parseThemeTokens('''{
       "schema": 2, "id": "legacy", "name": "旧包", "version": 1,
@@ -739,5 +739,154 @@ void main() {
       v2.lightComponentStyles[ThemeComponentKind.txnRow]?.radius,
       14,
     );
+  });
+
+  group('pages 页面覆盖段', () {
+    const base = '''
+{
+  "schema": 4, "id": "paged", "name": "分页", "version": 1,
+  "light": {"seed": "#123E35"}, "dark": {"seed": "#9BD4BD"},
+  "componentStyles": {"light": {"card": {"radius": 30}}},
+  "pages": {
+    "reports": {
+      "light": {"seed": "#3557A8"},
+      "background": {"image": "reports.png"},
+      "componentStyles": {"light": {"card": {"radius": 12}, "reportCard": {"background": "#FF0000"}}}
+    }
+  }
+}
+''';
+    test('schema 4 解析 pages 并合并覆盖', () {
+      final tokens = parseThemeTokens(base);
+      expect(ThemeTokens.schema, 4);
+      expect(tokens.hasPageOverrides(ThemePageKind.reports), isTrue);
+      expect(tokens.hasPageOverrides(ThemePageKind.transactions), isFalse);
+      final merged = tokens.resolveForPage(ThemePageKind.reports);
+      expect(merged.light!.seed, 0xFF3557A8);
+      expect(merged.background?.image, 'reports.png'); // 整段替换
+      expect(
+        merged.lightComponentStyles[ThemeComponentKind.card]!.radius,
+        12,
+      );
+      expect(
+        merged.lightComponentStyles[ThemeComponentKind.reportCard]!.background,
+        0xFFFF0000,
+      );
+      // 未覆盖页面与全局完全一致
+      final plain = tokens.resolveForPage(ThemePageKind.transactions);
+      expect(plain.light!.seed, tokens.light!.seed);
+      expect(plain.lightComponentStyles[ThemeComponentKind.card]!.radius, 30);
+      expect(plain.background, isNull);
+      // 原始 tokens 不被合并污染
+      expect(tokens.light!.seed, 0xFF123E35);
+      expect(tokens.lightComponentStyles[ThemeComponentKind.card]!.radius, 30);
+    });
+
+    test('页面段声明 background 时整段替换全局，未声明沿用全局', () {
+      final withGlobal = parseThemeTokens(base.replaceFirst(
+        '"light": {"seed": "#123E35"}, "dark": {"seed": "#9BD4BD"},',
+        '"light": {"seed": "#123E35"}, "dark": {"seed": "#9BD4BD"},'
+            ' "background": {"color": "#101418"},',
+      ));
+      expect(
+        withGlobal.resolveForPage(ThemePageKind.reports).background?.image,
+        'reports.png',
+      );
+      expect(
+        withGlobal.resolveForPage(ThemePageKind.reports).background?.color,
+        isNull,
+      ); // 整段替换：全局 color 不渗入
+      expect(
+        withGlobal.resolveForPage(ThemePageKind.settings).background?.color,
+        0xFF101418,
+      ); // 未声明页面沿用全局
+    });
+
+    test('replacePageComponentStyle / withPageSeed / withoutPage', () {
+      final tokens = parseThemeTokens(base);
+      final seeded = tokens.withPageSeed(
+        ThemePageKind.transactions,
+        0xFF112233,
+        dark: false,
+      );
+      expect(seeded.pages[ThemePageKind.transactions]!.lightSeed, 0xFF112233);
+      final styled = seeded.replacePageComponentStyle(
+        ThemePageKind.transactions,
+        ThemeComponentKind.txnRow,
+        const ThemeComponentStyle(radius: 8),
+        dark: false,
+      );
+      expect(
+        styled.resolveForPage(ThemePageKind.transactions)
+            .lightComponentStyles[ThemeComponentKind.txnRow]!.radius,
+        8,
+      );
+      final cleared = styled.replacePageComponentStyle(
+        ThemePageKind.transactions,
+        ThemeComponentKind.txnRow,
+        const ThemeComponentStyle(),
+        dark: false,
+      );
+      expect(
+        cleared.resolveForPage(ThemePageKind.transactions)
+            .lightComponentStyles[ThemeComponentKind.txnRow],
+        isNull,
+      );
+      final wiped = styled.withoutPage(ThemePageKind.transactions);
+      expect(wiped.hasPageOverrides(ThemePageKind.transactions), isFalse);
+      expect(
+        tokens.withoutPage(ThemePageKind.settings).pages
+            .containsKey(ThemePageKind.settings),
+        isFalse,
+      );
+    });
+
+    test('toJson 往回读保留 pages，空 pages 不写键', () {
+      final tokens = parseThemeTokens(base);
+      final json = themeTokensToJson(tokens);
+      final again = parseThemeTokens(jsonEncode(json));
+      expect(
+        again.resolveForPage(ThemePageKind.reports)
+            .lightComponentStyles[ThemeComponentKind.reportCard]!.background,
+        0xFFFF0000,
+      );
+      expect(again.resolveForPage(ThemePageKind.reports).light!.seed, 0xFF3557A8);
+      expect(
+        again.resolveForPage(ThemePageKind.reports).background?.image,
+        'reports.png',
+      );
+      final bare = parseThemeTokens('''
+{"schema": 3, "id": "old", "name": "旧包", "version": 1, "light": {"seed": "#123E35"}}
+''');
+      expect(themeTokensToJson(bare).containsKey('pages'), isFalse);
+      for (final page in ThemePageKind.values) {
+        expect(bare.hasPageOverrides(page), isFalse);
+      }
+    });
+
+    test('未知页名、多余键与页面段里的 appBar/navigation 整份拒绝', () {
+      expect(
+        () => parseThemeTokens(base.replaceFirst('"reports"', '"hidden"')),
+        throwsA(isA<ThemeTokensError>()),
+      );
+      expect(
+        () => parseThemeTokens('''
+{"schema": 4, "id": "bad", "name": "坏", "version": 1,
+ "light": {"seed": "#123E35"},
+ "pages": {"reports": {"light": {"seed": "#112233", "primary": "#333333"}}}}
+'''),
+        throwsA(isA<ThemeTokensError>()),
+      );
+      for (final kind in ['appBar', 'navigation']) {
+        expect(
+          () => parseThemeTokens('''
+{"schema": 4, "id": "bad2", "name": "坏", "version": 1,
+ "light": {"seed": "#123E35"},
+ "pages": {"reports": {"componentStyles": {"light": {"$kind": {"radius": 10}}}}}}
+'''),
+          throwsA(isA<ThemeTokensError>()),
+        );
+      }
+    });
   });
 }
