@@ -1160,9 +1160,18 @@ class _HomePageState extends State<HomePage>
     }
     return ThemeEditPreview(
       session: editSession,
-      page: scaffold,
-      pageIndex: _tabs.index,
-      onPage: (index) => _tabs.animateTo(index),
+      pages: [
+        for (var i = 0; i < _tabs.length; i++)
+          _withBackdrop(
+            context,
+            Scaffold(
+              appBar: _buildAppBar(context, todos, unreadTodos),
+              body: _themedPage(i, tabPages[i]),
+            ),
+          ),
+      ],
+      initialPage: _tabs.index,
+      onPageChanged: (index) => _tabs.animateTo(index),
       chrome: ThemeEditChrome(
         session: editSession,
         onCancel: widget.onCancelThemeEdit ?? () {},

@@ -216,12 +216,8 @@ void main() {
     expect(find.text('总资产卡片'), findsWidgets);
     expect(tester.takeException(), isNull);
 
-    await tester.tap(
-      find.byKey(const ValueKey('tray-tab-accounts')),
-      warnIfMissed: false,
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('底部导航'), findsWidgets);
+    // 编辑态不再渲染底部导航（页面切换走卡片流滑动）。
+    expect(find.byKey(const ValueKey('tray-tab-accounts')), findsNothing);
 
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();

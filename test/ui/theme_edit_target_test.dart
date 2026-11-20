@@ -84,21 +84,24 @@ void main() {
           theme: buildLedgerTheme(Brightness.light, null),
           home: ThemeEditPreview(
             session: session,
-            pageIndex: 0,
-            onPage: (_) {},
-            chrome: const SizedBox.shrink(),
-            panel: const SizedBox(height: 60),
-            page: Scaffold(
-              body: Center(
-                child: ThemeEditTarget(
-                  kind: ThemeComponentKind.card,
-                  child: ElevatedButton(
-                    onPressed: () => taps++,
-                    child: const Text('点我'),
+            pages: [
+              Scaffold(
+                body: Center(
+                  child: ThemeEditTarget(
+                    kind: ThemeComponentKind.card,
+                    child: ElevatedButton(
+                      onPressed: () => taps++,
+                      child: const Text('点我'),
+                    ),
                   ),
                 ),
               ),
-            ),
+              for (var i = 0; i < 3; i++) const SizedBox.expand(),
+            ],
+            initialPage: 0,
+            onPageChanged: (_) {},
+            chrome: const SizedBox.shrink(),
+            panel: const SizedBox(height: 60),
           ),
         ),
       ),
