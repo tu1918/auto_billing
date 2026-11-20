@@ -385,7 +385,7 @@ class _HomePageState extends State<HomePage>
       if (dragged.amountCents == target.amountCents &&
           dragged.direction != target.direction &&
           dragged.accountId != target.accountId) {
-        final pair = await showDialog<bool>(
+        final pair = await showLedgerDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
             title: const Text('配对为资金转移？'),

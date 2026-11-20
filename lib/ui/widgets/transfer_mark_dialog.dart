@@ -4,6 +4,7 @@ import '../../core/money.dart';
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
 import '../theme/ledger_theme.dart';
+import '../theme/page_themes.dart';
 
 /// 把已有流水标成资金转移时用户填写的内容。
 final class TransferMarkInput {
@@ -27,7 +28,7 @@ Future<TransferMarkInput?> showTransferMarkDialog(
   required List<Account> accounts,
   Borrow? current,
 }) {
-  return showDialog<TransferMarkInput>(
+  return showLedgerDialog<TransferMarkInput>(
     context: context,
     builder: (_) =>
         _TransferMarkDialog(txn: txn, accounts: accounts, current: current),

@@ -4,6 +4,7 @@ import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/wechat_transfer.dart';
 import '../theme/ledger_theme.dart';
+import '../theme/page_themes.dart';
 import './ledger_list_tile.dart';
 
 String _two(int value) => value.toString().padLeft(2, '0');
@@ -115,7 +116,7 @@ Future<void> showWechatTransferInboxSheet(
   required Future<void> Function(String sourceRawId) onIgnore,
   required void Function(Txn txn) onTxnTap,
 }) {
-  return showModalBottomSheet<void>(
+  return showLedgerModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
@@ -383,7 +384,7 @@ Future<String?> showWechatTransferAccountSheet(
     if (!accounts.any((account) => account.displayName == '零钱')) '零钱',
     if (!accounts.any((account) => account.displayName == '零钱通')) '零钱通',
   ];
-  return showModalBottomSheet<String>(
+  return showLedgerModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
@@ -459,7 +460,7 @@ Future<String?> showWechatTransferMatchSheet(
       : candidates.isNotEmpty
       ? candidates
       : available;
-  return showModalBottomSheet<String>(
+  return showLedgerModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,

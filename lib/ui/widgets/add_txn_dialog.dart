@@ -8,6 +8,7 @@ import '../../domain/model/category.dart';
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
 import '../theme/ledger_theme.dart';
+import '../theme/page_themes.dart';
 import 'ledger_controls.dart';
 import 'account_visuals.dart';
 import 'add_open_item_dialog.dart';
@@ -79,7 +80,7 @@ Future<AddTxnResult?> showAddTxnDialog(
   required DateTime now,
   bool autoFocusAmount = false,
 }) {
-  return showModalBottomSheet<AddTxnResult>(
+  return showLedgerModalBottomSheet<AddTxnResult>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -257,7 +258,7 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
     required Widget Function(ValueChanged<DateTime>) builder,
   }) {
     var picked = _occurredAt;
-    return showModalBottomSheet<DateTime>(
+    return showLedgerModalBottomSheet<DateTime>(
       context: context,
       showDragHandle: true,
       builder: (sheetContext) {

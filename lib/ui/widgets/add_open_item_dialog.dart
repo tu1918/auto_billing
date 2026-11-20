@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
 import '../theme/ledger_theme.dart';
+import '../theme/page_themes.dart';
 import 'account_visuals.dart';
 import 'party_picker.dart';
 import './ledger_list_tile.dart';
@@ -28,7 +29,7 @@ Future<OpenItemInput?> showAddOpenItemDialog(
   required LedgerView view,
   required DateTime now,
 }) {
-  return showModalBottomSheet<OpenItemInput>(
+  return showLedgerModalBottomSheet<OpenItemInput>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,

@@ -16,6 +16,7 @@ import '../../domain/rules/report_table.dart';
 import '../../domain/theme/theme_tokens.dart';
 import '../advance_labels.dart';
 import '../theme/ledger_theme.dart';
+import '../theme/page_themes.dart';
 import '../widgets/category_picker_sheet.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/source_badge.dart';
@@ -282,7 +283,7 @@ class _ReportPageState extends State<ReportPage> {
     final maxController = TextEditingController(
       text: _filter.maxCents == null ? '' : Money(_filter.maxCents!).toString(),
     );
-    await showModalBottomSheet<void>(
+    await showLedgerModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,

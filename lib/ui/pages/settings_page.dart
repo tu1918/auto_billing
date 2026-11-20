@@ -22,6 +22,7 @@ import '../widgets/new_txn_notification_card.dart';
 import '../widgets/page_extension_card.dart';
 import '../widgets/theme_pack_card.dart';
 import '../../domain/model/fab_settings.dart';
+import '../theme/page_themes.dart';
 import 'categories_page.dart';
 import 'fab_settings_page.dart';
 import 'ios_onboarding_page.dart';
@@ -592,7 +593,7 @@ class _WechatTransferReplayCardState extends State<_WechatTransferReplayCard> {
 
   Future<void> _run() async {
     if (_busy) return;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showLedgerDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('重新解析历史微信转账？'),
@@ -732,7 +733,7 @@ class _PrivacyCardState extends State<_PrivacyCard> {
   Future<void> _revoke() async {
     final prefs = widget.prefs;
     if (prefs == null || _busy) return;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showLedgerDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('撤回同意并关闭自动记账？'),
@@ -773,7 +774,7 @@ class _PrivacyCardState extends State<_PrivacyCard> {
   }
 
   void _showContact() {
-    showDialog<void>(
+    showLedgerDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('投诉与联系'),
@@ -867,7 +868,7 @@ class _DataManagementCardState extends State<_DataManagementCard> {
 
   Future<void> _export() async {
     if (_busy) return;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showLedgerDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('导出账本数据？'),
@@ -908,7 +909,7 @@ class _DataManagementCardState extends State<_DataManagementCard> {
 
   Future<void> _erase() async {
     if (_busy) return;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showLedgerDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('清除本机全部数据？'),

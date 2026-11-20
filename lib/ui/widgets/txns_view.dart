@@ -8,6 +8,7 @@ import '../../domain/model/ledger_view.dart';
 import '../advance_labels.dart';
 import '../ledger_reveal.dart';
 import '../theme/ledger_theme.dart';
+import '../theme/page_themes.dart';
 import 'ledger_empty_state.dart';
 import 'txn_day_section.dart';
 import 'txn_month_section.dart';
@@ -340,7 +341,7 @@ class _TxnsViewState extends State<TxnsView> {
       if (total > 0 && mounted) _showReconciliationDone(total);
       return;
     }
-    final leave = await showDialog<bool>(
+    final leave = await showLedgerDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text('还有 $remaining 条未对账'),
@@ -362,7 +363,7 @@ class _TxnsViewState extends State<TxnsView> {
 
   void _showReconciliationDone(int total) {
     if (!mounted) return;
-    showDialog<void>(
+    showLedgerDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('对账完成'),
@@ -1125,7 +1126,7 @@ class _TxnsViewState extends State<TxnsView> {
       ...tree.rootsOf(CategoryKind.expense),
       ...tree.rootsOf(CategoryKind.income),
     ];
-    await showModalBottomSheet<void>(
+    await showLedgerModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,

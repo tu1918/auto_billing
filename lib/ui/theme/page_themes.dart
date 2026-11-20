@@ -78,3 +78,68 @@ final class LedgerPageThemeScope extends InheritedWidget {
   @override
   bool updateShouldNotify(LedgerPageThemeScope oldWidget) => false;
 }
+
+/// 所在页面声明了页面配置时返回该页合并主题；否则 null（跟随全局）。
+ThemeData? _pageThemeOf(BuildContext context) {
+  final scope = LedgerPageThemeScope.maybeOf(context);
+  if (scope == null) return null;
+  return scope.themes.themeFor(scope.kind, Theme.of(context).brightness);
+}
+
+Widget Function(BuildContext) _wrapPageTheme(
+  BuildContext context,
+  Widget Function(BuildContext) builder,
+) {
+  final theme = _pageThemeOf(context);
+  if (theme == null) return builder;
+  // 用 Theme 内部的 Builder 重新发上下文：用户的 builder 拿到的
+  // context 必须在页面 Theme 之内，Theme.of 才能取到页面配色。
+  return (routeContext) =>
+      Theme(data: theme, child: Builder(builder: builder));
+}
+
+/// 页面感知的对话框：四个主页签内容里弹出时用所在页配色，
+/// 应用层与二级路由没有页面作用域，等价普通 [showDialog]。
+Future<T?> showLedgerDialog<T>({
+  required BuildContext context,
+  required Widget Function(BuildContext) builder,
+  bool barrierDismissible = true,
+  Color? barrierColor,
+  String? barrierLabel,
+  bool useSafeArea = true,
+  bool useRootNavigator = true,
+  RouteSettings? routeSettings,
+}) => showDialog<T>(
+  context: context,
+  builder: _wrapPageTheme(context, builder),
+  barrierDismissible: barrierDismissible,
+  barrierColor: barrierColor,
+  barrierLabel: barrierLabel,
+  useSafeArea: useSafeArea,
+  useRootNavigator: useRootNavigator,
+  routeSettings: routeSettings,
+);
+
+/// 页面感知的底部弹层：作用域内用所在页配色，作用域外等价
+/// 普通 [showModalBottomSheet]。
+Future<T?> showLedgerModalBottomSheet<T>({
+  required BuildContext context,
+  required Widget Function(BuildContext) builder,
+  bool isScrollControlled = false,
+  bool showDragHandle = false,
+  bool useSafeArea = false,
+  Color? backgroundColor,
+  ShapeBorder? shape,
+  bool isDismissible = true,
+  bool enableDrag = true,
+}) => showModalBottomSheet<T>(
+  context: context,
+  builder: _wrapPageTheme(context, builder),
+  isScrollControlled: isScrollControlled,
+  showDragHandle: showDragHandle,
+  useSafeArea: useSafeArea,
+  backgroundColor: backgroundColor,
+  shape: shape,
+  isDismissible: isDismissible,
+  enableDrag: enableDrag,
+);

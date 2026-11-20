@@ -12,6 +12,7 @@ import '../pages/account_detail_page.dart';
 import '../pages/open_items_page.dart';
 import '../pages/receivable_parties_page.dart';
 import '../theme/ledger_theme.dart';
+import '../theme/page_themes.dart';
 import 'account_visuals.dart';
 import 'add_account_dialog.dart';
 import 'ledger_empty_state.dart';
@@ -104,7 +105,7 @@ class _AccountsViewState extends State<AccountsView> {
   }
 
   Future<void> _deleteAccount(Account account) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showLedgerDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text('删除「${account.displayName}」？'),
@@ -152,7 +153,7 @@ class _AccountsViewState extends State<AccountsView> {
           ..sort(_byName);
     if (accounts.length < 2) return;
 
-    final choice = await showDialog<_MergeChoice>(
+    final choice = await showLedgerDialog<_MergeChoice>(
       context: context,
       builder: (_) => _MergeAccountsDialog(
         accounts: accounts,
