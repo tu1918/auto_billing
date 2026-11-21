@@ -112,7 +112,7 @@ void main() {
     );
   });
 
-  testWidgets('本页种子色使用无级自定义调色而非固定预设', (tester) async {
+  testWidgets('本页种子色使用色盘自定义调色而非固定预设', (tester) async {
     tester.view.physicalSize = const Size(800, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -126,8 +126,9 @@ void main() {
     await tester.tap(custom);
     await tester.pumpAndSettle();
 
-    expect(find.text('色相'), findsOneWidget);
-    expect(find.text('饱和度'), findsOneWidget);
+    expect(find.byKey(const ValueKey('color-wheel')), findsOneWidget);
+    expect(find.text('色相'), findsNothing);
+    expect(find.text('饱和度'), findsNothing);
     expect(find.text('明度'), findsOneWidget);
     expect(find.text('常用颜色'), findsNothing);
 

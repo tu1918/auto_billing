@@ -101,7 +101,7 @@ void main() {
     expect(saved.y, 1);
   });
 
-  testWidgets('加号颜色跟随种子主色，页面不再提供单独配色', (tester) async {
+  testWidgets('加号颜色跟随种子色，页面不再提供单独配色', (tester) async {
     final theme = buildLedgerTheme(
       Brightness.light,
       const ThemeTokens(
@@ -128,10 +128,11 @@ void main() {
         matching: find.byType(Material),
       ),
     );
-    expect(material.color, theme.colorScheme.primary);
+    final roles = theme.extension<LedgerColorRoles>()!;
+    expect(material.color, roles.theme);
     expect(
       tester.widget<Icon>(find.byIcon(Icons.add_rounded)).color,
-      theme.colorScheme.onPrimary,
+      roles.onTheme,
     );
 
     final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());

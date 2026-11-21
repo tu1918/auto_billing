@@ -920,6 +920,7 @@ final class LedgerMotif extends ThemeExtension<LedgerMotif> {
   const LedgerMotif({
     this.motif = ThemeMotif.none,
     this.opacity = 1,
+    this.blur = 0,
     this.baseColor,
     this.accentColor,
     this.gradientStrength = 1,
@@ -942,6 +943,7 @@ final class LedgerMotif extends ThemeExtension<LedgerMotif> {
   }) => LedgerMotif(
     motif: background?.motif ?? ThemeMotif.none,
     opacity: background?.opacity ?? 1,
+    blur: background?.blur ?? 0,
     baseColor: background?.color == null ? null : Color(background!.color!),
     accentColor: background?.accent == null ? null : Color(background!.accent!),
     gradientStrength: background?.gradientStrength ?? 1,
@@ -956,6 +958,7 @@ final class LedgerMotif extends ThemeExtension<LedgerMotif> {
 
   final ThemeMotif motif;
   final double opacity;
+  final double blur;
   final Color? baseColor;
   final Color? accentColor;
   final double gradientStrength;
@@ -977,6 +980,7 @@ final class LedgerMotif extends ThemeExtension<LedgerMotif> {
   LedgerMotif copyWith({
     ThemeMotif? motif,
     double? opacity,
+    double? blur,
     Color? baseColor,
     Color? accentColor,
     double? gradientStrength,
@@ -995,6 +999,7 @@ final class LedgerMotif extends ThemeExtension<LedgerMotif> {
   }) => LedgerMotif(
     motif: motif ?? this.motif,
     opacity: opacity ?? this.opacity,
+    blur: blur ?? this.blur,
     baseColor: clearBaseColor ? null : baseColor ?? this.baseColor,
     accentColor: clearAccentColor ? null : accentColor ?? this.accentColor,
     gradientStrength: gradientStrength ?? this.gradientStrength,

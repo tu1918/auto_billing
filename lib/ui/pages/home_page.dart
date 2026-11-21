@@ -1363,6 +1363,7 @@ class _HomePageState extends State<HomePage>
   ) {
     final shell = _shell;
     final colors = Theme.of(context).colorScheme;
+    final seed = _seedRolesForPage(_tabs.index, context);
     final ledger = shell == PageShell.tray;
     final appBarStyle = context.ledgerComponentStyle(ThemeComponentKind.appBar);
     return LedgerAppBar(
@@ -1375,13 +1376,13 @@ class _HomePageState extends State<HomePage>
                   width: 38,
                   height: 38,
                   decoration: BoxDecoration(
-                    color: colors.primary,
+                    color: seed.theme,
                     borderRadius: context.ledgerShapes.circular(13),
                   ),
                   child: Icon(
                     Icons.menu_book_rounded,
                     size: 21,
-                    color: colors.onPrimary,
+                    color: seed.onTheme,
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -1422,6 +1423,17 @@ class _HomePageState extends State<HomePage>
             )
           : null,
     );
+  }
+
+  LedgerColorRoles _seedRolesForPage(int index, BuildContext context) {
+    final theme =
+        widget.pageThemes?.themeFor(
+          ThemePageKind.values[index],
+          Theme.of(context).brightness,
+        ) ??
+        Theme.of(context);
+    return theme.extension<LedgerColorRoles>() ??
+        const LedgerColorRoles.fallback();
   }
 
   Widget? _buildBottomBar(BuildContext context) {
@@ -1467,89 +1479,96 @@ class _HomePageState extends State<HomePage>
           imageKind: ThemeComponentKind.navigation,
           padding: EdgeInsets.all(5 * spacing.scale),
           border: Border.all(color: colors.outlineVariant),
-          child: Stack(
-            children: [
-              const Positioned.fill(child: LedgerLaceEdge()),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(
-                    child: _TrayTab(
-                      key: const ValueKey('tray-tab-txns'),
-                      selected: _tabs.index == 0,
-                      icon: Icons.receipt_long_outlined,
-                      label: '流水',
-                      iconSize: navStyle?.iconSize,
-                      fontSize: navStyle?.fontSize,
-                      foreground: navStyle?.foreground == null
-                          ? null
-                          : Color(navStyle!.foreground!),
-                      onTap: () => _tabs.animateTo(0),
-                    ),
-                  ),
-                  Expanded(
-                    child: _TrayTab(
-                      key: const ValueKey('tray-tab-accounts'),
-                      selected: _tabs.index == 1,
-                      icon: Icons.account_balance_wallet_outlined,
-                      label: '账户',
-                      iconSize: navStyle?.iconSize,
-                      fontSize: navStyle?.fontSize,
-                      foreground: navStyle?.foreground == null
-                          ? null
-                          : Color(navStyle!.foreground!),
-                      onTap: () => _tabs.animateTo(1),
-                    ),
-                  ),
-                  Center(
-                    // 托盘中间的加号也跟当前页种子主色走。
-                    child: _pageColors(
-                      _tabs.index,
-                      IconButton.filled(
-                        key: const ValueKey('tray-add'),
-                        onPressed: _addTxn,
-                        tooltip: '记一笔',
-                        icon: const Icon(Icons.add_rounded, size: 26),
-                        style: IconButton.styleFrom(
-                          fixedSize: const Size(46, 46),
-                          minimumSize: const Size(46, 46),
-                          padding: EdgeInsets.zero,
-                          shape: const CircleBorder(),
-                        ),
+          child: _pageColors(
+            _tabs.index,
+            Stack(
+              children: [
+                const Positioned.fill(child: LedgerLaceEdge()),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: _TrayTab(
+                        key: const ValueKey('tray-tab-txns'),
+                        selected: _tabs.index == 0,
+                        icon: Icons.receipt_long_outlined,
+                        label: '流水',
+                        iconSize: navStyle?.iconSize,
+                        fontSize: navStyle?.fontSize,
+                        foreground: navStyle?.foreground == null
+                            ? null
+                            : Color(navStyle!.foreground!),
+                        onTap: () => _tabs.animateTo(0),
                       ),
                     ),
-                  ),
-                  Expanded(
-                    child: _TrayTab(
-                      key: const ValueKey('tray-tab-reports'),
-                      selected: _tabs.index == 2,
-                      icon: Icons.insights_outlined,
-                      label: '报表',
-                      iconSize: navStyle?.iconSize,
-                      fontSize: navStyle?.fontSize,
-                      foreground: navStyle?.foreground == null
-                          ? null
-                          : Color(navStyle!.foreground!),
-                      onTap: () => _tabs.animateTo(2),
+                    Expanded(
+                      child: _TrayTab(
+                        key: const ValueKey('tray-tab-accounts'),
+                        selected: _tabs.index == 1,
+                        icon: Icons.account_balance_wallet_outlined,
+                        label: '账户',
+                        iconSize: navStyle?.iconSize,
+                        fontSize: navStyle?.fontSize,
+                        foreground: navStyle?.foreground == null
+                            ? null
+                            : Color(navStyle!.foreground!),
+                        onTap: () => _tabs.animateTo(1),
+                      ),
                     ),
-                  ),
-                  Expanded(
-                    child: _TrayTab(
-                      key: const ValueKey('tray-tab-settings'),
-                      selected: _tabs.index == 3,
-                      icon: Icons.settings_outlined,
-                      label: '设置',
-                      iconSize: navStyle?.iconSize,
-                      fontSize: navStyle?.fontSize,
-                      foreground: navStyle?.foreground == null
-                          ? null
-                          : Color(navStyle!.foreground!),
-                      onTap: () => _tabs.animateTo(3),
+                    Center(
+                      // 托盘中间的加号直接使用当前页种子色。
+                      child: Builder(
+                        builder: (context) {
+                          final seed = context.ledgerColorRoles;
+                          return IconButton.filled(
+                            key: const ValueKey('tray-add'),
+                            onPressed: _addTxn,
+                            tooltip: '记一笔',
+                            icon: const Icon(Icons.add_rounded, size: 26),
+                            style: IconButton.styleFrom(
+                              backgroundColor: seed.theme,
+                              foregroundColor: seed.onTheme,
+                              fixedSize: const Size(46, 46),
+                              minimumSize: const Size(46, 46),
+                              padding: EdgeInsets.zero,
+                              shape: const CircleBorder(),
+                            ),
+                          );
+                        },
+                      ),
                     ),
-                  ),
-                ],
-              ),
-            ],
+                    Expanded(
+                      child: _TrayTab(
+                        key: const ValueKey('tray-tab-reports'),
+                        selected: _tabs.index == 2,
+                        icon: Icons.insights_outlined,
+                        label: '报表',
+                        iconSize: navStyle?.iconSize,
+                        fontSize: navStyle?.fontSize,
+                        foreground: navStyle?.foreground == null
+                            ? null
+                            : Color(navStyle!.foreground!),
+                        onTap: () => _tabs.animateTo(2),
+                      ),
+                    ),
+                    Expanded(
+                      child: _TrayTab(
+                        key: const ValueKey('tray-tab-settings'),
+                        selected: _tabs.index == 3,
+                        icon: Icons.settings_outlined,
+                        label: '设置',
+                        iconSize: navStyle?.iconSize,
+                        fontSize: navStyle?.fontSize,
+                        foreground: navStyle?.foreground == null
+                            ? null
+                            : Color(navStyle!.foreground!),
+                        onTap: () => _tabs.animateTo(3),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -1559,11 +1578,12 @@ class _HomePageState extends State<HomePage>
   Widget _buildIosTabs(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final spacing = context.ledgerSpacing;
+    final seed = _seedRolesForPage(_tabs.index, context);
     final navStyle = context.ledgerComponentStyle(
       ThemeComponentKind.navigation,
     );
     final active = navStyle?.foreground == null
-        ? colors.primary
+        ? seed.theme
         : Color(navStyle!.foreground!);
     final inactive = navStyle?.foreground == null
         ? colors.onSurfaceVariant
@@ -1662,8 +1682,9 @@ class _TrayTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final seed = context.ledgerColorRoles;
     final foreground = selected
-        ? colors.onPrimary
+        ? seed.onTheme
         : this.foreground ?? colors.onSurfaceVariant;
     return Semantics(
       button: true,
@@ -1675,7 +1696,7 @@ class _TrayTab extends StatelessWidget {
           duration: const Duration(milliseconds: 180),
           curve: Curves.easeOut,
           decoration: BoxDecoration(
-            color: selected ? colors.primary : Colors.transparent,
+            color: selected ? seed.theme : Colors.transparent,
             borderRadius: context.ledgerShapes.circular(22),
           ),
           child: Column(

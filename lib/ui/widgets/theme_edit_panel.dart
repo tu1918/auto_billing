@@ -182,7 +182,7 @@ class _ThemeEditPanelState extends State<ThemeEditPanel> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text('自定义种子色', style: theme.textTheme.labelLarge),
-                    Text('连续调节色相、饱和度、明度，或输入 HEX', style: theme.settingsCaption),
+                    Text('拖动色盘、使用吸管，或输入 HEX', style: theme.settingsCaption),
                   ],
                 ),
               ),

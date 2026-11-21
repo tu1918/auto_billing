@@ -487,8 +487,14 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
         final scoped = active == null
             ? route
             : ThemeEditScope(notifier: active, child: route);
-        if (!context.ledgerMotif.hasImage) return scoped;
-        return LedgerBackdrop(editSession: active, child: scoped);
+        final content = !context.ledgerMotif.hasImage
+            ? scoped
+            : LedgerBackdrop(editSession: active, child: scoped);
+        // 颜色吸管在打开弹窗前截取这一层：包含当前页面与背景，不包含新弹窗。
+        return RepaintBoundary(
+          key: const ValueKey('color-sample-surface'),
+          child: content,
+        );
       },
       home: FutureBuilder<BootData>(
         future: _boot,

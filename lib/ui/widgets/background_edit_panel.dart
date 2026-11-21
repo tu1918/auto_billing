@@ -9,6 +9,7 @@ import '../theme/image_palette_io.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/theme_edit_session.dart';
 import 'color_field.dart';
+import 'settings_control_rows.dart';
 import 'theme_image_picker.dart';
 
 const _pageLabels = {
@@ -278,6 +279,12 @@ class _BackgroundEditPanelState extends State<BackgroundEditPanel> {
             onPreview: session.previewBackgroundColor,
             onChanged: _setGlobalColor,
           ),
+        if (tokens.background != null &&
+            (globalHasImage ||
+                tokens.background!.color != null ||
+                tokens.background!.accent != null ||
+                tokens.background!.motif != ThemeMotif.none))
+          _effectControls(page: false, background: tokens.background!),
         const SizedBox(height: 4),
         SwitchListTile.adaptive(
           key: const ValueKey('background-auto-palette'),
@@ -388,7 +395,55 @@ class _BackgroundEditPanelState extends State<BackgroundEditPanel> {
             ),
             child: Text('此页沿用整个应用的背景。', style: theme.settingsCaption),
           ),
+        if (tokens.pages[page]?.background != null && (hasImage || hasSolid))
+          _effectControls(
+            page: true,
+            background: tokens.pages[page]!.background!,
+            pageKind: page,
+          ),
       ],
+    );
+  }
+
+  Widget _effectControls({
+    required bool page,
+    required ThemeBackground background,
+    ThemePageKind? pageKind,
+  }) {
+    final theme = Theme.of(context);
+    final prefix = page ? 'background-page' : 'background-global';
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('背景效果', style: theme.settingsSection),
+          SliderRow(
+            key: ValueKey('$prefix-opacity'),
+            label: '透明度',
+            value: background.opacity,
+            min: 0.1,
+            max: 1,
+            divisions: 18,
+            format: (value) => '${(value * 100).round()}%',
+            onChanged: page
+                ? (value) => session.setPageBackgroundOpacity(pageKind!, value)
+                : session.setBackgroundOpacity,
+          ),
+          SliderRow(
+            key: ValueKey('$prefix-blur'),
+            label: '毛玻璃模糊',
+            value: background.blur,
+            min: 0,
+            max: 40,
+            divisions: 40,
+            format: (value) => '${value.round()}',
+            onChanged: page
+                ? (value) => session.setPageBackgroundBlur(pageKind!, value)
+                : session.setBackgroundBlur,
+          ),
+        ],
+      ),
     );
   }
 

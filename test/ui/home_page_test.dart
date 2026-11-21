@@ -400,6 +400,82 @@ void main() {
     expect(surface.color, const Color(0xFF6EB0E8));
   });
 
+  testWidgets('托盘激活、左上角标记与记一笔按钮都使用页面种子色', (tester) async {
+    final store = MemoryUiPrefsStore()
+      ..fabSettings = const FabSettings(visibility: FabVisibility.always);
+    final prefs = UiPrefsUseCase(store: store);
+    await prefs.load();
+    final session = await sessionWith(sampleOps());
+    final themes = LedgerPageThemes(
+      tokens: const ThemeTokens(
+        id: 'seed-elements',
+        name: '种子色元素',
+        version: 1,
+        light: ThemePalette(seed: 0xFF9BD4BD),
+        pages: {
+          ThemePageKind.transactions: ThemePageTokens(lightSeed: 0xFFB3472E),
+          ThemePageKind.reports: ThemePageTokens(lightSeed: 0xFF3568B8),
+        },
+      ),
+    );
+    await pumpHome(tester, session, uiPrefs: prefs, pageThemes: themes);
+
+    Color seedOf(ThemePageKind page) => themes
+        .themeFor(page, Brightness.light)
+        .extension<LedgerColorRoles>()!
+        .theme;
+    Color selectedTabColor(Key key) {
+      final tab = tester.widget<AnimatedContainer>(
+        find.descendant(
+          of: find.byKey(key),
+          matching: find.byType(AnimatedContainer),
+        ),
+      );
+      return (tab.decoration! as BoxDecoration).color!;
+    }
+
+    Color materialColor(Key key) => tester
+        .widget<Material>(
+          find
+              .descendant(of: find.byKey(key), matching: find.byType(Material))
+              .first,
+        )
+        .color!;
+    Color markColor() {
+      final mark = tester.widget<Container>(
+        find
+            .ancestor(
+              of: find.byIcon(Icons.menu_book_rounded),
+              matching: find.byType(Container),
+            )
+            .first,
+      );
+      return (mark.decoration! as BoxDecoration).color!;
+    }
+
+    final txnSeed = seedOf(ThemePageKind.transactions);
+    expect(txnSeed, const Color(0xFFB3472E));
+    expect(
+      themes
+          .themeFor(ThemePageKind.transactions, Brightness.light)
+          .colorScheme
+          .primary,
+      isNot(txnSeed),
+    );
+    expect(markColor(), txnSeed);
+    expect(selectedTabColor(const ValueKey('tray-tab-txns')), txnSeed);
+    expect(materialColor(const ValueKey('tray-add')), txnSeed);
+    expect(materialColor(const ValueKey('shell-add')), txnSeed);
+
+    await tester.tap(find.byKey(const ValueKey('tray-tab-reports')));
+    await tester.pumpAndSettle();
+    final reportsSeed = seedOf(ThemePageKind.reports);
+    expect(reportsSeed, const Color(0xFF3568B8));
+    expect(markColor(), reportsSeed);
+    expect(selectedTabColor(const ValueKey('tray-tab-reports')), reportsSeed);
+    expect(materialColor(const ValueKey('tray-add')), reportsSeed);
+  });
+
   testWidgets('卡片模糊共享背景层并使用直接混合，避免顶部拉伸丢失表面', (tester) async {
     const source = '''
 {
@@ -511,7 +587,7 @@ void main() {
     expect(fab.dx, greaterThan(300));
   });
 
-  testWidgets('浮动加号颜色跟着当前页种子主色走', (tester) async {
+  testWidgets('浮动加号与托盘加号都使用当前页种子色', (tester) async {
     final store = MemoryUiPrefsStore()
       ..fabSettings = const FabSettings(visibility: FabVisibility.always);
     final prefs = UiPrefsUseCase(store: store);
@@ -532,8 +608,8 @@ void main() {
 
     final expected = themes
         .themeFor(ThemePageKind.transactions, Brightness.light)
-        .colorScheme
-        .primary;
+        .extension<LedgerColorRoles>()!
+        .theme;
     final material = tester.widget<Material>(
       find.descendant(
         of: find.byKey(const ValueKey('shell-add')),

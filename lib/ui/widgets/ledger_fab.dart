@@ -47,11 +47,11 @@ final class LedgerFab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 按钮颜色不单独配置：跟着当前页面种子的主色走。
-    final scheme = Theme.of(context).colorScheme;
+    // 按钮颜色不单独配置：直接使用当前页面的种子色。
+    final roles = context.ledgerColorRoles;
     final shapes = context.ledgerShapes;
-    final background = scheme.primary;
-    final foreground = scheme.onPrimary;
+    final background = roles.theme;
+    final foreground = roles.onTheme;
     final size = settings.size;
     final border = switch (settings.shape) {
       FabShape.circle => const CircleBorder(),

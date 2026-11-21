@@ -431,6 +431,44 @@ void main() {
     expect(session.draft.tokens.pages[ThemePageKind.reports], isNull);
   });
 
+  testWidgets('页面背景可调不透明度与毛玻璃模糊', (tester) async {
+    final session = ThemeEditSession(
+      initial: _draft(),
+      editingBrightness: Brightness.light,
+    )..page = ThemePageKind.reports;
+    session.setPageBackgroundColor(ThemePageKind.reports, 0xFF336699);
+    await _pumpPanel(tester, session, FakeDeviceBridge());
+
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('background-scope')),
+        matching: find.text('当前页面'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final opacity = find.descendant(
+      of: find.byKey(const ValueKey('background-page-opacity')),
+      matching: find.byType(Slider),
+    );
+    final blur = find.descendant(
+      of: find.byKey(const ValueKey('background-page-blur')),
+      matching: find.byType(Slider),
+    );
+    expect(opacity, findsOneWidget);
+    expect(blur, findsOneWidget);
+
+    tester.widget<Slider>(opacity).onChanged!(0.55);
+    tester.widget<Slider>(blur).onChanged!(16);
+    await tester.pump();
+
+    final background =
+        session.draft.tokens.pages[ThemePageKind.reports]!.background!;
+    expect(background.color, 0xFF336699);
+    expect(background.opacity, closeTo(0.55, 0.001));
+    expect(background.blur, 16);
+  });
+
   testWidgets('原始图预览只在首帧重建主题，后续拖动只更新背景层', (tester) async {
     final session = ThemeEditSession(
       initial: _draft(),

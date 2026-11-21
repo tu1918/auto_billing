@@ -264,6 +264,19 @@ void main() {
     );
     expect(tester.takeException(), isNull);
 
+    await tester.tap(find.text('背景色'));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<OutlinedButton>(
+            find.byKey(const ValueKey('color-eyedropper')),
+          )
+          .onPressed,
+      isNotNull,
+    );
+    await tester.tap(find.text('取消').last);
+    await tester.pumpAndSettle();
+
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
     expect(find.text('总资产卡片'), findsNothing);
@@ -484,5 +497,14 @@ void main() {
     expect(find.text('本页：设置'), findsOneWidget);
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('应用内容保留整页快照边界供颜色吸管使用', (tester) async {
+    usePhoneHeight(tester);
+    final data = await testBootData();
+    await tester.pumpWidget(FlowLedgerApp(boot: () async => data));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('color-sample-surface')), findsOneWidget);
   });
 }

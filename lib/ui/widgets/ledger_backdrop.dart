@@ -53,18 +53,16 @@ final class LedgerBackdrop extends StatelessWidget {
         ? BoxFit.contain
         : BoxFit.cover;
     if (previewActive || (motif.hasImage && !imageMissing)) {
-      return Stack(
+      final visual = Stack(
         children: [
           Positioned.fill(
-            child: RepaintBoundary(
-              child: Opacity(
-                key: const ValueKey('ledger-backdrop-image-opacity'),
-                opacity: motif.imageOpacity,
-                child: SizedBox.expand(
-                  child: previewActive
-                      ? _previewLayer(preview, fit)
-                      : _imageLayer(context, motif, theme, fit),
-                ),
+            child: Opacity(
+              key: const ValueKey('ledger-backdrop-image-opacity'),
+              opacity: motif.imageOpacity,
+              child: SizedBox.expand(
+                child: previewActive
+                    ? _previewLayer(preview, fit)
+                    : _imageLayer(context, motif, theme, fit),
               ),
             ),
           ),
@@ -77,6 +75,17 @@ final class LedgerBackdrop extends StatelessWidget {
               ),
             ),
           ),
+        ],
+      );
+      return Stack(
+        children: [
+          Positioned.fill(
+            child: _effectLayer(
+              opacity: motif.opacity,
+              blur: motif.blur,
+              child: visual,
+            ),
+          ),
           child,
         ],
       );
@@ -85,36 +94,55 @@ final class LedgerBackdrop extends StatelessWidget {
     return Stack(
       children: [
         Positioned.fill(
-          child: RepaintBoundary(
+          child: _effectLayer(
+            opacity: motif.opacity,
+            blur: motif.blur,
             child: motif.isDeepWhale
                 ? CustomPaint(
                     key: const ValueKey('ledger-backdrop'),
                     painter: _DeepWhalePainter(
                       colors: theme.colorScheme,
                       dark: theme.brightness == Brightness.dark,
-                      opacity: motif.opacity,
+                      opacity: 1,
                       baseColor: motif.baseColor,
                       accentColor: motif.accentColor,
                     ),
                   )
-                : Opacity(
-                    opacity: motif.opacity.clamp(0, 1),
-                    child: CustomPaint(
-                      key: const ValueKey('ledger-backdrop'),
-                      painter: _CustomBackdropPainter(
-                        base: motif.baseColor ?? theme.colorScheme.surface,
-                        accent:
-                            motif.accentColor ??
-                            motif.baseColor ??
-                            theme.colorScheme.surfaceContainer,
-                        strength: motif.gradientStrength,
-                      ),
+                : CustomPaint(
+                    key: const ValueKey('ledger-backdrop'),
+                    painter: _CustomBackdropPainter(
+                      base: motif.baseColor ?? theme.colorScheme.surface,
+                      accent:
+                          motif.accentColor ??
+                          motif.baseColor ??
+                          theme.colorScheme.surfaceContainer,
+                      strength: motif.gradientStrength,
                     ),
                   ),
           ),
         ),
         child,
       ],
+    );
+  }
+
+  Widget _effectLayer({
+    required double opacity,
+    required double blur,
+    required Widget child,
+  }) {
+    Widget layer = RepaintBoundary(child: child);
+    if (blur > 0) {
+      layer = ImageFiltered(
+        key: const ValueKey('ledger-backdrop-blur'),
+        imageFilter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+        child: layer,
+      );
+    }
+    return Opacity(
+      key: const ValueKey('ledger-backdrop-opacity'),
+      opacity: opacity.clamp(0, 1),
+      child: ClipRect(child: layer),
     );
   }
 
@@ -140,18 +168,15 @@ final class LedgerBackdrop extends StatelessWidget {
     BoxFit fit,
   ) {
     Widget fallback(BuildContext context, Object error, StackTrace? stack) {
-      return Opacity(
-        opacity: motif.opacity.clamp(0, 1),
-        child: CustomPaint(
-          key: const ValueKey('ledger-backdrop'),
-          painter: _CustomBackdropPainter(
-            base: motif.baseColor ?? theme.colorScheme.surface,
-            accent:
-                motif.accentColor ??
-                motif.baseColor ??
-                theme.colorScheme.surfaceContainer,
-            strength: motif.gradientStrength,
-          ),
+      return CustomPaint(
+        key: const ValueKey('ledger-backdrop'),
+        painter: _CustomBackdropPainter(
+          base: motif.baseColor ?? theme.colorScheme.surface,
+          accent:
+              motif.accentColor ??
+              motif.baseColor ??
+              theme.colorScheme.surfaceContainer,
+          strength: motif.gradientStrength,
         ),
       );
     }

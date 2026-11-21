@@ -494,6 +494,30 @@ void main() {
     );
   });
 
+  test('背景支持毛玻璃模糊并随主题包往返', () {
+    const source = '''
+{
+  "schema": 5,
+  "id": "frosted-background",
+  "name": "磨砂背景",
+  "version": 1,
+  "light": {"seed": "#123E35"},
+  "background": {"color": "#112233", "opacity": 0.65, "blur": 18}
+}
+''';
+    final tokens = parseThemeTokens(source);
+
+    expect(tokens.background!.opacity, 0.65);
+    expect(tokens.background!.blur, 18);
+    final again = parseThemeTokens(jsonEncode(themeTokensToJson(tokens)));
+    expect(again.background!.opacity, 0.65);
+    expect(again.background!.blur, 18);
+    expect(
+      () => parseThemeTokens(source.replaceFirst('"blur": 18', '"blur": 41')),
+      throwsA(isA<ThemeTokensError>()),
+    );
+  });
+
   test('组件背景图文件名可以解析、往返，非法组件与文件名整份拒绝', () {
     const text = '''
 {

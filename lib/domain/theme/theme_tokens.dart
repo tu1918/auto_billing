@@ -365,6 +365,7 @@ final class ThemeBackground {
   const ThemeBackground({
     this.motif = ThemeMotif.none,
     this.opacity = 1.0,
+    this.blur = 0.0,
     this.color,
     this.accent,
     this.gradientStrength = 1.0,
@@ -379,6 +380,9 @@ final class ThemeBackground {
 
   /// 背景层整体不透明度；没有图片时也作为渐变背景的浓度。
   final double opacity;
+
+  /// 背景层毛玻璃模糊半径，0 表示不模糊。
+  final double blur;
   final int? color;
   final int? accent;
 
@@ -393,6 +397,7 @@ final class ThemeBackground {
   ThemeBackground copyWith({
     ThemeMotif? motif,
     double? opacity,
+    double? blur,
     int? color,
     int? accent,
     double? gradientStrength,
@@ -408,6 +413,7 @@ final class ThemeBackground {
   }) => ThemeBackground(
     motif: motif ?? this.motif,
     opacity: opacity ?? this.opacity,
+    blur: blur ?? this.blur,
     color: clearColor ? null : color ?? this.color,
     accent: clearAccent ? null : accent ?? this.accent,
     gradientStrength: gradientStrength ?? this.gradientStrength,
@@ -1035,6 +1041,7 @@ const _brandFields = {'wechat', 'alipay', 'jd', 'meituan', 'douyin'};
 const _backgroundFields = {
   'motif',
   'opacity',
+  'blur',
   'color',
   'accent',
   'gradientStrength',
@@ -1363,7 +1370,8 @@ Map<String, Object?> themeTokensToJson(ThemeTokens tokens) => {
           tokens.background!.color != null ||
           tokens.background!.accent != null ||
           tokens.background!.image != null ||
-          tokens.background!.opacity != 1.0))
+          tokens.background!.opacity != 1.0 ||
+          tokens.background!.blur != 0.0))
     'background': _backgroundToJson(tokens.background!),
   if (tokens.lightComponentStyles.isNotEmpty ||
       tokens.darkComponentStyles.isNotEmpty)
@@ -1492,6 +1500,7 @@ Map<String, Object?> _effectsToJson(ThemeEffects effects) => {
 Map<String, Object?> _backgroundToJson(ThemeBackground background) => {
   'motif': background.motif == ThemeMotif.deepWhale ? 'deep-whale' : 'none',
   if (background.opacity != 1.0) 'opacity': background.opacity,
+  if (background.blur != 0.0) 'blur': background.blur,
   if (background.color != null) 'color': _colorToJson(background.color!),
   if (background.accent != null) 'accent': _colorToJson(background.accent!),
   if (background.gradientStrength != 1.0)
@@ -2138,6 +2147,17 @@ ThemeBackground? _parseBackground(
       throw ThemeTokensError('$where.opacity 必须在 0~1 之间');
     }
   }
+  final blurValue = map['blur'];
+  double blur = 0;
+  if (blurValue != null) {
+    if (blurValue is! num) {
+      throw ThemeTokensError('$where.blur 必须是数字');
+    }
+    blur = blurValue.toDouble();
+    if (blur < 0 || blur > 40) {
+      throw ThemeTokensError('$where.blur 必须在 0~40 之间');
+    }
+  }
 
   final pattern = imagePattern ?? _imagePattern;
   final hint = imageHint ?? 'background.png / jpg / jpeg / webp';
@@ -2188,6 +2208,7 @@ ThemeBackground? _parseBackground(
   return ThemeBackground(
     motif: motifValue == null ? ThemeMotif.none : _motifNames[motifValue]!,
     opacity: opacity,
+    blur: blur,
     color: _optionalColor(map, 'color', where),
     accent: _optionalColor(map, 'accent', where),
     gradientStrength: opacityField('gradientStrength', 1),

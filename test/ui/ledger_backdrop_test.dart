@@ -209,4 +209,27 @@ void main() {
     _expectHue(colors['br']!, 'yellow');
     image.dispose();
   });
+
+  testWidgets('背景层应用透明度与毛玻璃模糊', (tester) async {
+    final tokens = parseThemeTokens('''
+{
+  "schema": 5, "id": "frosted", "name": "磨砂", "version": 1,
+  "light": {"seed": "#123E35"},
+  "background": {"color": "#336699", "opacity": 0.65, "blur": 14}
+}
+''');
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildLedgerTheme(Brightness.light, tokens),
+        home: const LedgerBackdrop(child: SizedBox.expand()),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('ledger-backdrop-blur')), findsOneWidget);
+    final opacity = tester.widget<Opacity>(
+      find.byKey(const ValueKey('ledger-backdrop-opacity')),
+    );
+    expect(opacity.opacity, closeTo(0.65, 0.001));
+  });
 }

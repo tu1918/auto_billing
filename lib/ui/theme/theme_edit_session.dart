@@ -504,6 +504,32 @@ final class ThemeEditSession extends ChangeNotifier {
     );
   }
 
+  void setBackgroundOpacity(double value) {
+    final background = draft.tokens.background;
+    if (background == null) return;
+    _commit(
+      _draftWith(
+        tokens: draft.tokens.copyWith(
+          background: background.copyWith(opacity: value),
+        ),
+      ),
+      coalesceKey: 'background.opacity',
+    );
+  }
+
+  void setBackgroundBlur(double value) {
+    final background = draft.tokens.background;
+    if (background == null) return;
+    _commit(
+      _draftWith(
+        tokens: draft.tokens.copyWith(
+          background: background.copyWith(blur: value),
+        ),
+      ),
+      coalesceKey: 'background.blur',
+    );
+  }
+
   /// 页面纯色背景；传 null 表示回到跟随应用背景。
   void setPageBackgroundColor(ThemePageKind page, int? color) {
     final override = draft.tokens.pages[page] ?? const ThemePageTokens();
@@ -521,6 +547,33 @@ final class ThemeEditSession extends ChangeNotifier {
     _commit(
       _draftWith(tokens: draft.tokens.copyWith(pages: pages)),
       coalesceKey: 'pageBackground.${page.name}',
+    );
+  }
+
+  void setPageBackgroundOpacity(ThemePageKind page, double value) {
+    final background = draft.tokens.pages[page]?.background;
+    if (background == null) return;
+    final override = draft.tokens.pages[page]!;
+    final pages = Map<ThemePageKind, ThemePageTokens>.of(draft.tokens.pages)
+      ..[page] = override.copyWith(
+        background: background.copyWith(opacity: value),
+      );
+    _commit(
+      _draftWith(tokens: draft.tokens.copyWith(pages: pages)),
+      coalesceKey: 'pageBackground.${page.name}.opacity',
+    );
+  }
+
+  void setPageBackgroundBlur(ThemePageKind page, double value) {
+    final background = draft.tokens.pages[page]?.background;
+    if (background == null) return;
+    final override = draft.tokens.pages[page]!;
+    final pages = Map<ThemePageKind, ThemePageTokens>.of(
+      draft.tokens.pages,
+    )..[page] = override.copyWith(background: background.copyWith(blur: value));
+    _commit(
+      _draftWith(tokens: draft.tokens.copyWith(pages: pages)),
+      coalesceKey: 'pageBackground.${page.name}.blur',
     );
   }
 
