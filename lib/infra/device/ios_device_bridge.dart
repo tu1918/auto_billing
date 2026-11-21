@@ -48,6 +48,15 @@ final class IosDeviceBridge implements DeviceBridge {
   }
 
   @override
+  Future<String?> importScreenshot() async {
+    final raw = await _channel.invokeMapMethod<String, Object?>(
+      'importScreenshot',
+    );
+    final message = raw?['message'];
+    return message is String ? message : null;
+  }
+
+  @override
   Future<DeviceHealthStatus> health() async => const DeviceHealthStatus();
 
   @override

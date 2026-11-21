@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../ports/device_bridge.dart';
+import '../../ports/txn_notifier.dart';
 import '../theme/ledger_theme.dart';
 
 /// iOS 采集引导。iOS 没有通知/无障碍采集，用户必须手动建快捷指令；
@@ -7,10 +9,18 @@ import '../theme/ledger_theme.dart';
 ///
 /// 纯 Flutter，不依赖任何 iOS API；权限与快捷指令的创建动作由用户在系统里完成。
 final class IosOnboardingPage extends StatefulWidget {
-  const IosOnboardingPage({super.key, required this.onDone});
+  const IosOnboardingPage({
+    super.key,
+    required this.onDone,
+    this.device,
+    this.notifier,
+  });
 
   /// 完成或跳过时调用；由调用方负责落盘完成标记与页面切换。
   final Future<void> Function() onDone;
+
+  final DeviceBridge? device;
+  final TxnNotifier? notifier;
 
   @override
   State<IosOnboardingPage> createState() => _IosOnboardingPageState();
@@ -77,6 +87,64 @@ class _IosOnboardingPageState extends State<IosOnboardingPage> {
   ];
 
   bool get _isLast => _index == _steps.length - 1;
+
+  Future<void> _run(Future<void> Function() action) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await action();
+    } catch (error) {
+      if (mounted) _show('操作失败：$error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _show(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _requestNotifications() => _run(() async {
+    final notifier = widget.notifier;
+    if (notifier == null) {
+      _show('当前平台没有通知入口');
+      return;
+    }
+    final granted = await notifier.requestPermission();
+    if (mounted) {
+      _show(granted ? '已允许新流水提醒' : '未允许通知，可稍后在设置里开启');
+    }
+  });
+
+  Future<void> _openShortcuts() => _run(() async {
+    final device = widget.device;
+    if (device == null) {
+      _show('当前平台没有快捷指令入口');
+      return;
+    }
+    await device.openShortcuts();
+  });
+
+  Future<void> _openAppSettings() => _run(() async {
+    final device = widget.device;
+    if (device == null) {
+      _show('当前平台没有应用设置入口');
+      return;
+    }
+    await device.openAppSettings();
+  });
+
+  Future<void> _importScreenshot() => _run(() async {
+    final device = widget.device;
+    if (device == null) {
+      _show('当前平台不支持相册导入');
+      return;
+    }
+    final message = await device.importScreenshot();
+    if (mounted) _show(message ?? '已取消导入');
+  });
 
   Future<void> _finish() async {
     if (_busy) return;
@@ -176,6 +244,10 @@ class _IosOnboardingPageState extends State<IosOnboardingPage> {
                             ],
                           ),
                         ),
+                      if (_stepActions() case final actions?) ...[
+                        const SizedBox(height: 8),
+                        actions,
+                      ],
                     ],
                   ),
                 ),
@@ -209,6 +281,47 @@ class _IosOnboardingPageState extends State<IosOnboardingPage> {
         ),
       ),
     );
+  }
+
+  Widget? _stepActions() {
+    final actions = <Widget>[
+      if (_index == 1)
+        OutlinedButton.icon(
+          key: const ValueKey('ios-onboarding-notify'),
+          onPressed: _busy ? null : _requestNotifications,
+          icon: const Icon(Icons.notifications_active_outlined),
+          label: const Text('允许通知'),
+        ),
+      if (_index == 2) ...[
+        FilledButton.icon(
+          key: const ValueKey('ios-onboarding-shortcuts'),
+          onPressed: _busy ? null : _openShortcuts,
+          icon: const Icon(Icons.bolt_outlined),
+          label: const Text('打开快捷指令'),
+        ),
+        OutlinedButton.icon(
+          key: const ValueKey('ios-onboarding-import-screenshot'),
+          onPressed: _busy ? null : _importScreenshot,
+          icon: const Icon(Icons.photo_library_outlined),
+          label: const Text('从相册导入截图'),
+        ),
+      ],
+      if (_index >= 1 && _index <= 4)
+        TextButton.icon(
+          key: const ValueKey('ios-onboarding-app-settings'),
+          onPressed: _busy ? null : _openAppSettings,
+          icon: const Icon(Icons.settings_outlined),
+          label: const Text('打开本 App 设置'),
+        ),
+      if (_index == 3 || _index == 4)
+        TextButton.icon(
+          onPressed: _busy ? null : _openShortcuts,
+          icon: const Icon(Icons.bolt_outlined),
+          label: const Text('打开快捷指令'),
+        ),
+    ];
+    if (actions.isEmpty) return null;
+    return Wrap(spacing: 8, runSpacing: 8, children: actions);
   }
 }
 

@@ -31,6 +31,9 @@ final class UnsupportedDeviceBridge implements DeviceBridge {
   Future<void> openShortcuts() async {}
 
   @override
+  Future<String?> importScreenshot() async => null;
+
+  @override
   Future<DeviceHealthStatus> health() async => const DeviceHealthStatus();
 
   @override

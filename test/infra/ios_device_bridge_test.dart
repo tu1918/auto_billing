@@ -69,4 +69,18 @@ void main() {
     expect(health.batteryOptimizationIgnored, isFalse);
     expect(calls, isEmpty);
   });
+
+  test('相册导入截图返回原生识别结果', () async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return call.method == 'importScreenshot'
+          ? {'accepted': true, 'message': '已记录 1 笔，待确认'}
+          : null;
+    });
+
+    final message = await IosDeviceBridge().importScreenshot();
+
+    expect(calls.single.method, 'importScreenshot');
+    expect(message, '已记录 1 笔，待确认');
+  });
 }

@@ -1,0 +1,46 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:flowledger/application/usecases/ui_prefs.dart';
+import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
+import 'package:flowledger/ui/pages/settings_page.dart';
+import 'package:flowledger/ui/theme/ledger_theme.dart';
+
+import 'fake_device_bridge.dart';
+
+void main() {
+  testWidgets('iOS 设置显示采集入口且不出现 Android 保活项', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
+    await prefs.load();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildLedgerTheme(),
+        home: SettingsPage(
+          opCount: 0,
+          dataDirectory: '/data/ledger',
+          device: FakeDeviceBridge(),
+          uiPrefs: prefs,
+          showMaintenance: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('iOS 采集设置'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+
+    expect(find.text('iOS 采集设置'), findsOneWidget);
+    expect(find.text('无障碍与电池优化'), findsNothing);
+    expect(find.text('保持自动记账运行'), findsNothing);
+
+    await tester.tap(find.text('iOS 采集设置'));
+    await tester.pumpAndSettle();
+    expect(find.text('第 1/6 步'), findsOneWidget);
+  });
+}

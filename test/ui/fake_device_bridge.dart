@@ -26,6 +26,8 @@ final class FakeDeviceBridge implements DeviceBridge {
   int restartCount = 0;
   int openAppSettingsCount = 0;
   int openShortcutsCount = 0;
+  int importScreenshotCount = 0;
+  String? importScreenshotMessage;
   int openAccessibilityCount = 0;
   int openBatteryCount = 0;
   int requestBatteryCount = 0;
@@ -70,6 +72,12 @@ final class FakeDeviceBridge implements DeviceBridge {
   @override
   Future<void> openShortcuts() async {
     openShortcutsCount++;
+  }
+
+  @override
+  Future<String?> importScreenshot() async {
+    importScreenshotCount++;
+    return importScreenshotMessage;
   }
 
   @override

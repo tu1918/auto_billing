@@ -298,6 +298,8 @@ final class SettingsPage extends StatelessWidget {
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
                     builder: (_) => IosOnboardingPage(
+                      device: device,
+                      notifier: notifier,
                       onDone: () async {
                         if (context.mounted) Navigator.of(context).pop();
                       },
