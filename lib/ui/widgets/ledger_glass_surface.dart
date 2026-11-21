@@ -69,8 +69,11 @@ final class LedgerGlassSurface extends StatelessWidget {
         blurSigma ??
         (navigation ? effects.navigationBlurSigma : effects.blurSigma);
     final borderRadius = BorderRadius.circular(radius);
-    final layeredChild = preview == null
+    final paddedChild = padding == null
         ? child
+        : Padding(padding: padding!, child: child);
+    final layeredChild = preview == null
+        ? paddedChild
         : Stack(
             fit: StackFit.passthrough,
             children: [
@@ -93,7 +96,7 @@ final class LedgerGlassSurface extends StatelessWidget {
                   ),
                 ),
               ),
-              child,
+              paddedChild,
             ],
           );
     final content = DecoratedBox(
@@ -110,9 +113,7 @@ final class LedgerGlassSurface extends StatelessWidget {
         border: border,
         boxShadow: effects.shadows(Theme.of(context).colorScheme.shadow),
       ),
-      child: padding == null
-          ? layeredChild
-          : Padding(padding: padding!, child: layeredChild),
+      child: layeredChild,
     );
     if (effectiveBlur <= 0) return content;
     return ClipRRect(

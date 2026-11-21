@@ -10,16 +10,28 @@ import '../fixtures/test_images.dart';
 
 /// 400×200 的横向图片：在竖向取景框里 cover 后横向溢出，能拖动。
 Future<Uint8List> _widePng(WidgetTester tester) async {
+  return _png(tester, width: 400, height: 200);
+}
+
+Future<Uint8List> _tallPng(WidgetTester tester) async {
+  return _png(tester, width: 200, height: 800);
+}
+
+Future<Uint8List> _png(
+  WidgetTester tester, {
+  required int width,
+  required int height,
+}) async {
   late Uint8List bytes;
   await tester.runAsync(() async {
     final recorder = ui.PictureRecorder();
     final canvas = ui.Canvas(recorder);
     canvas.drawRect(
-      const Rect.fromLTWH(0, 0, 400, 200),
+      Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
       ui.Paint()..color = const Color(0xFF336699),
     );
     final picture = recorder.endRecording();
-    final image = await picture.toImage(400, 200);
+    final image = await picture.toImage(width, height);
     picture.dispose();
     final data = await image.toByteData(format: ui.ImageByteFormat.png);
     image.dispose();
@@ -113,6 +125,50 @@ void main() {
     expect(controller.value.getMaxScaleOnAxis(), closeTo(coverScale, 0.001));
     await left.up();
     await right.up();
+  });
+
+  testWidgets('纵向拖到边界后继续同向拖动，实时预览区域保持不动', (tester) async {
+    tester.view.physicalSize = const Size(400, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final bytes = await _tallPng(tester);
+    final previews = <Rect>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ImageCropDialog(
+          bytes: bytes,
+          aspectRatio: 0.5,
+          livePreview: true,
+          onRawPreview: (_, source) => previews.add(source),
+        ),
+      ),
+    );
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pump();
+
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byKey(const ValueKey('image-crop-viewer'))),
+    );
+    await tester.pump();
+    for (var i = 0; i < 12; i++) {
+      await gesture.moveBy(const Offset(0, -80));
+      await tester.pump();
+    }
+    final bottomBoundary = previews.last;
+    expect(bottomBoundary.top, closeTo(400, 0.001));
+
+    await gesture.moveBy(const Offset(0, -30));
+    await tester.pump();
+    final updateCount = previews.length;
+    for (var i = 0; i < 5; i++) {
+      await gesture.moveBy(const Offset(0, -30));
+      await tester.pump();
+      expect(previews.length, updateCount);
+    }
+    await gesture.up();
   });
 
   testWidgets('松手 100ms 后铺到页面预览，触碰立刻回到取景器', (tester) async {

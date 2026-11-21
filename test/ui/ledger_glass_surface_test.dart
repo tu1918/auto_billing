@@ -232,4 +232,48 @@ void main() {
     expect(stripe!.height, greaterThan(10));
     image.dispose();
   });
+
+  testWidgets('实时预览铺满组件表面，不受内容 padding 限制', (tester) async {
+    final session = _session();
+    addTearDown(session.dispose);
+    late ui.Image image;
+    await tester.runAsync(() async {
+      image = await _stripeImage();
+    });
+    session.previewComponentImageRaw(
+      ThemeComponentKind.card,
+      image,
+      const Rect.fromLTWH(0, 0, 1000, 1000),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildLedgerTheme(),
+        home: ThemeEditScope(
+          notifier: session,
+          child: const Center(
+            child: SizedBox(
+              width: 200,
+              height: 100,
+              child: LedgerGlassSurface(
+                color: Colors.black,
+                radius: 0,
+                padding: EdgeInsets.all(16),
+                imageKind: ThemeComponentKind.card,
+                child: SizedBox.expand(),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final surface = tester.getRect(find.byType(LedgerGlassSurface));
+    final preview = tester.getRect(
+      find.byKey(const ValueKey('ledger-component-preview-card')),
+    );
+    expect(preview, surface);
+    image.dispose();
+  });
 }

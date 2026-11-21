@@ -76,6 +76,8 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
   Timer? _idle;
   Timer? _liveTimer;
   int _previewGeneration = 0;
+  ui.Image? _lastRawPreviewImage;
+  ui.Rect? _lastRawPreviewSource;
 
   /// 铺满取景框所用的缩放比；也是最小缩放，拖动始终不会露出空白。
   double _coverScale = 1;
@@ -131,10 +133,23 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
     final visible = MatrixUtils.transformRect(
       Matrix4.inverted(_controller.value),
       Offset.zero & _frame,
-    );
-    return visible.intersect(
+    ).intersect(
       ui.Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
     );
+    // 边界处矩阵会留下约 1e-10 的浮点误差。直接拿来重绘会让贴边的
+    // 预览在每次指针更新时做一次亚像素重采样，看起来像在闪。
+    return ui.Rect.fromLTRB(
+      _snapSourceEdge(visible.left, 0, image.width.toDouble()),
+      _snapSourceEdge(visible.top, 0, image.height.toDouble()),
+      _snapSourceEdge(visible.right, 0, image.width.toDouble()),
+      _snapSourceEdge(visible.bottom, 0, image.height.toDouble()),
+    );
+  }
+
+  double _snapSourceEdge(double value, double start, double end) {
+    if ((value - start).abs() < 0.01) return start;
+    if ((value - end).abs() < 0.01) return end;
+    return value;
   }
 
   /// 松手后等一小会儿再出一张清晰预览，避免拖动过程中反复重编码。
@@ -189,7 +204,19 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
     final callback = widget.onRawPreview;
     if (!mounted || image == null || callback == null || _saving) return;
     if (_frame.isEmpty) return;
-    callback(image, _sourceRect(image));
+    final source = _sourceRect(image);
+    final previous = _lastRawPreviewSource;
+    if (_lastRawPreviewImage == image &&
+        previous != null &&
+        (source.left - previous.left).abs() < 0.01 &&
+        (source.top - previous.top).abs() < 0.01 &&
+        (source.right - previous.right).abs() < 0.01 &&
+        (source.bottom - previous.bottom).abs() < 0.01) {
+      return;
+    }
+    _lastRawPreviewImage = image;
+    _lastRawPreviewSource = source;
+    callback(image, source);
   }
 
   Future<void> _showPreview({required int maxEdge}) async {
