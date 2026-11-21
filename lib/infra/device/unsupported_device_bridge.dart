@@ -25,6 +25,12 @@ final class UnsupportedDeviceBridge implements DeviceBridge {
   Future<void> restartApp() async {}
 
   @override
+  Future<void> openAppSettings() async {}
+
+  @override
+  Future<void> openShortcuts() async {}
+
+  @override
   Future<DeviceHealthStatus> health() async => const DeviceHealthStatus();
 
   @override

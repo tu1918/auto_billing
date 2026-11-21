@@ -49,6 +49,14 @@ final class AndroidDeviceBridge implements DeviceBridge {
   }
 
   @override
+  Future<void> openAppSettings() async {
+    await _deviceChannel.invokeMethod<Object?>('openAppSettings');
+  }
+
+  @override
+  Future<void> openShortcuts() async {}
+
+  @override
   Future<DeviceHealthStatus> health() async {
     final raw = await _deviceChannel.invokeMapMethod<String, Object?>('health');
     if (raw == null) return const DeviceHealthStatus();

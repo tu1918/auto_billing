@@ -24,6 +24,8 @@ final class FakeDeviceBridge implements DeviceBridge {
   int pickBackgroundImageCount = 0;
   int healthCount = 0;
   int restartCount = 0;
+  int openAppSettingsCount = 0;
+  int openShortcutsCount = 0;
   int openAccessibilityCount = 0;
   int openBatteryCount = 0;
   int requestBatteryCount = 0;
@@ -58,6 +60,16 @@ final class FakeDeviceBridge implements DeviceBridge {
   @override
   Future<void> restartApp() async {
     restartCount++;
+  }
+
+  @override
+  Future<void> openAppSettings() async {
+    openAppSettingsCount++;
+  }
+
+  @override
+  Future<void> openShortcuts() async {
+    openShortcutsCount++;
   }
 
   @override

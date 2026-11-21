@@ -38,10 +38,12 @@ import '../infra/capture/android_billing_watcher.dart';
 import '../infra/capture/android_capture_signals.dart';
 import '../infra/capture/android_password_ball.dart';
 import '../infra/capture/ios_file_billing_watcher.dart';
+import '../infra/capture/ios_capture_signals.dart';
 import '../infra/capture/page_words_channel.dart';
 import '../infra/capture/unsupported_billing_watcher.dart';
 import '../infra/capture/unsupported_capture_signals.dart';
 import '../infra/device/android_device_bridge.dart';
+import '../infra/device/ios_device_bridge.dart';
 import '../infra/device/unsupported_device_bridge.dart';
 import '../infra/diag/file_diagnostics.dart';
 import '../infra/mail/file_bill_inbox.dart';
@@ -49,6 +51,8 @@ import '../infra/mail/imap_mailbox_source.dart';
 import '../infra/mail/zip_bill_unpacker.dart';
 import '../infra/notify/android_bill_password_notifier.dart';
 import '../infra/notify/android_txn_notifier.dart';
+import '../infra/notify/ios_bill_password_notifier.dart';
+import '../infra/notify/ios_txn_notifier.dart';
 import '../infra/notify/unsupported_bill_password_notifier.dart';
 import '../infra/notify/unsupported_txn_notifier.dart';
 import '../infra/parser/page_extension_store.dart';
@@ -354,16 +358,24 @@ Future<BootData> bootstrap() async {
     ], diagnostics: diagnostics);
     final DeviceBridge device = Platform.isAndroid
         ? AndroidDeviceBridge()
+        : Platform.isIOS
+        ? IosDeviceBridge()
         : const UnsupportedDeviceBridge();
     final TxnNotifier notifier = Platform.isAndroid
         ? AndroidTxnNotifier()
+        : Platform.isIOS
+        ? IosTxnNotifier()
         : const UnsupportedTxnNotifier();
     final BillPasswordNotifier passwordNotifier = Platform.isAndroid
         ? const AndroidBillPasswordNotifier()
+        : Platform.isIOS
+        ? const IosBillPasswordNotifier()
         : const UnsupportedBillPasswordNotifier();
     final passwordFeedback = BillPasswordFeedback(notifier: passwordNotifier);
     final captureSignals = Platform.isAndroid
         ? AndroidCaptureSignals()
+        : Platform.isIOS
+        ? IosCaptureSignals()
         : const UnsupportedCaptureSignals();
     final captureRunner = CaptureRunner(
       registry: registry,
@@ -393,11 +405,7 @@ Future<BootData> bootstrap() async {
             diagnostics.log(
               LogLevel.error,
               'capture.bill_password_unpack_failed',
-              {
-                'platform': platform.name,
-                'error': '$error',
-                'stack': '$stack',
-              },
+              {'platform': platform.name, 'error': '$error', 'stack': '$stack'},
             );
           }
           // 通知异步发：不阻塞采集，失败只记日志；iOS 换实现不影响这里。
