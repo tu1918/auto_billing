@@ -1,3 +1,4 @@
+import 'dart:developer' as developer;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -74,6 +75,8 @@ final class ThemeDraft {
 /// 颜色按当前主题调色板的角色映射到另一套；找不到足够接近的角色时
 /// 回落到 HSL 翻转，保证任何时候都有一套可用的默认值。
 final class ThemeEditSession extends ChangeNotifier {
+  static const _probeEnabled = bool.fromEnvironment('CROP_PROBE');
+
   factory ThemeEditSession({
     required ThemeDraft initial,
     required Brightness editingBrightness,
@@ -192,6 +195,15 @@ final class ThemeEditSession extends ChangeNotifier {
     Rect source,
   ) {
     final resource = '${kind.name}.png';
+    if (_probeEnabled) {
+      final message =
+          '[crop-probe] ${DateTime.now().microsecondsSinceEpoch} session-raw '
+          'kind=$kind source=$source '
+          'token=${renderDraft.tokens.componentImages[kind]}';
+      developer.log(message, name: 'crop-probe');
+      // ignore: avoid_print
+      print(message);
+    }
     if (renderDraft.tokens.componentImages[kind] != resource) {
       final images = Map<ThemeComponentKind, String>.of(
         draft.tokens.componentImages,

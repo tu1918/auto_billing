@@ -171,6 +171,44 @@ void main() {
     await gesture.up();
   });
 
+  testWidgets('连续小步拖动时裁切位置保持单调，不出现边界抖动', (tester) async {
+    tester.view.physicalSize = const Size(400, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final bytes = await _png(tester, width: 432, height: 771);
+    final previews = <Rect>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ImageCropDialog(
+          bytes: bytes,
+          aspectRatio: 1.488,
+          livePreview: true,
+          onRawPreview: (_, source) => previews.add(source),
+        ),
+      ),
+    );
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pump();
+
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byKey(const ValueKey('image-crop-viewer'))),
+    );
+    await tester.pump();
+    for (var i = 0; i < 70; i++) {
+      await gesture.moveBy(const Offset(0, 5));
+      await tester.pump();
+      if (previews.length >= 2) {
+        final previous = previews[previews.length - 2].top;
+        final current = previews.last.top;
+        expect(current, lessThanOrEqualTo(previous + 0.01));
+      }
+    }
+    await gesture.up();
+  });
+
   testWidgets('松手 100ms 后铺到页面预览，触碰立刻回到取景器', (tester) async {
     final previews = <Uint8List>[];
     var dismissed = 0;
@@ -387,7 +425,10 @@ void main() {
 
     // 400×200 的图放进 1:2 的取景框：按 cover 只截中间 100×200。
     expect(raws, isNotEmpty);
-    expect(raws.first, const Rect.fromLTWH(150, 0, 100, 200));
+    expect(raws.first.left, closeTo(150, 0.001));
+    expect(raws.first.top, closeTo(0, 0.001));
+    expect(raws.first.right, closeTo(250, 0.001));
+    expect(raws.first.bottom, closeTo(200, 0.001));
   });
 
   testWidgets('给了组件矩形时取景框贴在组件位置而不是屏幕中央', (tester) async {

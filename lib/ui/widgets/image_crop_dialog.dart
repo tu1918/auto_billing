@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:developer' as developer;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 
 import '../theme/image_crop.dart';
 
@@ -60,6 +62,8 @@ final class ImageCropDialog extends StatefulWidget {
 }
 
 class _ImageCropDialogState extends State<ImageCropDialog> {
+  static const _probesEnabled = bool.fromEnvironment('CROP_PROBE');
+  static const _probeTag = '[crop-probe]';
   static const _idleDelay = Duration(milliseconds: 100);
   static const _liveInterval = Duration(milliseconds: 60);
   static const _previewMaxEdge = 1080;
@@ -86,7 +90,33 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
   @override
   void initState() {
     super.initState();
+    if (_probesEnabled) {
+      SchedulerBinding.instance.addTimingsCallback(_probeTimings);
+    }
     _decode();
+  }
+
+  void _probe(String event, [String details = '']) {
+    if (!_probesEnabled) return;
+    final message =
+        '$_probeTag ${DateTime.now().microsecondsSinceEpoch} $event $details';
+    developer.log(message, name: 'crop-probe');
+    // ignore: avoid_print
+    print(message);
+  }
+
+  void _probeTimings(List<FrameTiming> timings) {
+    for (final timing in timings) {
+      final total = timing.totalSpan.inMicroseconds / 1000;
+      final build = timing.buildDuration.inMicroseconds / 1000;
+      final raster = timing.rasterDuration.inMicroseconds / 1000;
+      _probe(
+        'frame',
+        'total=${total.toStringAsFixed(2)} '
+            'build=${build.toStringAsFixed(2)} '
+            'raster=${raster.toStringAsFixed(2)}',
+      );
+    }
   }
 
   Future<void> _decode() async {
@@ -115,12 +145,23 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
     if (_matrixReady) return;
     _controller.value = Matrix4.identity()
       ..translateByDouble(placement.offset.dx, placement.offset.dy, 0, 1)
-      ..scaleByDouble(placement.scale, placement.scale, 1, 1);
+      // Z 轴也必须同比缩放。InteractiveViewer 用三轴最大缩放读取当前比例；
+      // 若 Z 留 1，边界纠偏会按 1 而不是实际 coverScale 计算并来回跳动。
+      ..scaleByDouble(placement.scale, placement.scale, placement.scale, 1);
+    _probe(
+      'matrix-init',
+      'image=${image.width}x${image.height} frame=$frame '
+          'scale=${placement.scale.toStringAsFixed(6)} '
+          'offset=${placement.offset}',
+    );
     _matrixReady = true;
   }
 
   @override
   void dispose() {
+    if (_probesEnabled) {
+      SchedulerBinding.instance.removeTimingsCallback(_probeTimings);
+    }
     _idle?.cancel();
     _liveTimer?.cancel();
     _image?.dispose();
@@ -130,12 +171,18 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
 
   /// 取景框当前覆盖的原图像素区域；控制器矩阵就是「原图 → 取景框」的映射。
   ui.Rect _sourceRect(ui.Image image) {
-    final visible = MatrixUtils.transformRect(
-      Matrix4.inverted(_controller.value),
-      Offset.zero & _frame,
-    ).intersect(
-      ui.Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
-    );
+    final visible =
+        MatrixUtils.transformRect(
+          Matrix4.inverted(_controller.value),
+          Offset.zero & _frame,
+        ).intersect(
+          ui.Rect.fromLTWH(
+            0,
+            0,
+            image.width.toDouble(),
+            image.height.toDouble(),
+          ),
+        );
     // 边界处矩阵会留下约 1e-10 的浮点误差。直接拿来重绘会让贴边的
     // 预览在每次指针更新时做一次亚像素重采样，看起来像在闪。
     return ui.Rect.fromLTRB(
@@ -206,12 +253,15 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
     if (_frame.isEmpty) return;
     final source = _sourceRect(image);
     final previous = _lastRawPreviewSource;
-    if (_lastRawPreviewImage == image &&
+    final unchanged =
+        _lastRawPreviewImage == image &&
         previous != null &&
         (source.left - previous.left).abs() < 0.01 &&
         (source.top - previous.top).abs() < 0.01 &&
         (source.right - previous.right).abs() < 0.01 &&
-        (source.bottom - previous.bottom).abs() < 0.01) {
+        (source.bottom - previous.bottom).abs() < 0.01;
+    _probe('raw-publish', 'unchanged=$unchanged source=$source');
+    if (unchanged) {
       return;
     }
     _lastRawPreviewImage = image;
@@ -282,6 +332,11 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
 
   @override
   Widget build(BuildContext context) {
+    _probe(
+      'dialog-build',
+      'image=${_image == null ? 'null' : '${_image!.width}x${_image!.height}'} '
+          'frame=$_frame previewing=$_previewing',
+    );
     // 工具条固定深色，避免浅色底干扰对图片的观察；颜色仍走主题角色。
     return Theme(
       data: ThemeData(brightness: Brightness.dark, useMaterial3: true),
@@ -423,7 +478,15 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
           minScale: _coverScale,
           maxScale: _coverScale * 5,
           onInteractionStart: (_) => _publishRawPreview(),
-          onInteractionUpdate: (_) {
+          onInteractionUpdate: (details) {
+            _probe(
+              'gesture-update',
+              'scale=${_controller.value.getMaxScaleOnAxis().toStringAsFixed(6)} '
+                  'translation=${_controller.value.getTranslation()} '
+                  'focal=${details.localFocalPoint} '
+                  'focalDelta=${details.focalPointDelta} '
+                  'source=${_sourceRect(image)}',
+            );
             _scheduleLivePreview();
             _publishRawPreview();
           },

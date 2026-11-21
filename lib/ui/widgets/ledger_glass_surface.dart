@@ -1,3 +1,4 @@
+import 'dart:developer' as developer;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -130,6 +131,8 @@ final class LedgerGlassSurface extends StatelessWidget {
 }
 
 final class _ComponentCropPainter extends CustomPainter {
+  static const _probeEnabled = bool.fromEnvironment('CROP_PROBE');
+
   const _ComponentCropPainter({required this.image, required this.source});
 
   final ui.Image image;
@@ -138,6 +141,14 @@ final class _ComponentCropPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty || source.isEmpty) return;
+    if (_probeEnabled) {
+      final message =
+          '[crop-probe] ${DateTime.now().microsecondsSinceEpoch} painter '
+          'size=$size source=$source image=${image.width}x${image.height}';
+      developer.log(message, name: 'crop-probe');
+      // ignore: avoid_print
+      print(message);
+    }
     final fitted = applyBoxFit(BoxFit.cover, source.size, size);
     final sourceRect = Alignment.center.inscribe(fitted.source, source);
     final dest = Alignment.center.inscribe(
