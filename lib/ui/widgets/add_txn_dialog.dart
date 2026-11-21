@@ -164,10 +164,11 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
 
   bool get _isTransfer => _variant == _EntryVariant.transfer;
 
-  FlowKind get _flow => switch (_variant) {
-    _EntryVariant.transfer => FlowKind.transfer,
-    _ => _income ? FlowKind.income : FlowKind.expense,
-  };
+  FlowKind get _flow {
+    if (_variant == _EntryVariant.transfer) return FlowKind.transfer;
+    if (_group == _EntryGroup.excluded) return FlowKind.excluded;
+    return _income ? FlowKind.income : FlowKind.expense;
+  }
 
   CategoryKind get _categoryKind => _group == _EntryGroup.income
       ? CategoryKind.income
@@ -198,17 +199,25 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
   void _setGroup(_EntryGroup group) {
     setState(() {
       _group = group;
-      _variant = group == _EntryGroup.excluded
-          ? _EntryVariant.transfer
-          : _EntryVariant.standard;
+      _variant = _EntryVariant.standard;
       _categoryId = null;
       _pruneCategory();
     });
   }
 
-  void _setVariant(_EntryVariant variant) {
+  void _selectVariant(_EntryVariant variant) {
+    if (variant == _EntryVariant.recurringExpense ||
+        variant == _EntryVariant.recurringIncome) {
+      final label = variant == _EntryVariant.recurringExpense
+          ? '周期性支出'
+          : '周期性收入';
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text('$label暂未开放')));
+      return;
+    }
     setState(() {
-      _variant = variant;
+      _variant = _variant == variant ? _EntryVariant.standard : variant;
       _pruneCategory();
     });
   }
@@ -588,28 +597,26 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
   Widget _entryModelSelector() {
     final variants = switch (_group) {
       _EntryGroup.expense => const [
-        (value: _EntryVariant.standard, label: '普通支出', enabled: true),
         (value: _EntryVariant.receivable, label: '待收', enabled: true),
         (
           value: _EntryVariant.recurringExpense,
           label: '周期性支出',
-          enabled: false,
+          enabled: true,
         ),
       ],
       _EntryGroup.income => const [
-        (value: _EntryVariant.standard, label: '普通收入', enabled: true),
         (value: _EntryVariant.payable, label: '待还', enabled: true),
         (
           value: _EntryVariant.recurringIncome,
           label: '周期性收入',
-          enabled: false,
+          enabled: true,
         ),
       ],
       _EntryGroup.excluded => [
         (
           value: _EntryVariant.transfer,
           label: '资金转移',
-          enabled: _canTransfer,
+          enabled: true,
         ),
       ],
     };
@@ -644,21 +651,11 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
                 label: Text(item.label),
                 selected: _variant == item.value,
                 onSelected: item.enabled
-                    ? (_) => _setVariant(item.value)
+                    ? (_) => _selectVariant(item.value)
                     : null,
               ),
           ],
         ),
-        if (_group != _EntryGroup.excluded)
-          Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Text(
-              '周期性收支模块待开发，暂不可用',
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ),
       ],
     );
   }
@@ -849,7 +846,10 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
         ),
       ];
     }
-    if (_variant != _EntryVariant.standard) return const [];
+    if (_group == _EntryGroup.excluded ||
+        _variant != _EntryVariant.standard) {
+      return const [];
+    }
     return [
       Row(
         children: [

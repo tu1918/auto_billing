@@ -1183,6 +1183,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('不计入'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('资金转移'));
+    await tester.pumpAndSettle();
 
     expect(find.text('资金转移至少需要两个账户'), findsOneWidget);
     expect(find.text('转出账户'), findsNothing);
@@ -1281,11 +1283,10 @@ void main() {
     expect(find.text('支出'), findsOneWidget);
     expect(find.text('收入'), findsOneWidget);
     expect(find.text('不计入'), findsOneWidget);
-    expect(find.text('普通支出'), findsOneWidget);
+    expect(find.text('普通支出'), findsNothing);
     expect(find.text('待收'), findsOneWidget);
     expect(find.text('周期性支出'), findsOneWidget);
     expect(find.text('周期性收入'), findsNothing);
-    expect(find.text('周期性收支模块待开发，暂不可用'), findsOneWidget);
     expect(find.text('资金转移'), findsNothing);
     expect(find.text('同时记录资金转移'), findsNothing);
     final recurringExpense = tester.widget<ChoiceChip>(
@@ -1294,24 +1295,100 @@ void main() {
         matching: find.byType(ChoiceChip),
       ),
     );
-    expect(recurringExpense.onSelected, isNull);
+    expect(recurringExpense.onSelected, isNotNull);
+    expect(recurringExpense.selected, isFalse);
+
+    await tester.tap(find.text('周期性支出'));
+    await tester.pumpAndSettle();
+    expect(find.text('周期性支出暂未开放'), findsOneWidget);
+    expect(find.text('金额（元）'), findsOneWidget);
 
     await tester.tap(find.text('收入'));
     await tester.pumpAndSettle();
-    expect(find.text('普通收入'), findsOneWidget);
+    expect(find.text('普通收入'), findsNothing);
     expect(find.text('待还'), findsOneWidget);
     expect(find.text('周期性收入'), findsOneWidget);
     expect(find.text('周期性支出'), findsNothing);
-    expect(find.text('周期性收支模块待开发，暂不可用'), findsOneWidget);
 
-    // 不计入只剩资金转移，不再提供普通流水方向。
+    await tester.tap(find.text('周期性收入'));
+    await tester.pumpAndSettle();
+    expect(find.text('周期性收入暂未开放'), findsOneWidget);
+    expect(find.text('金额（元）'), findsOneWidget);
+
+    // 不计入本身是默认记法，资金转移只是可选项。
     await tester.tap(find.text('不计入'));
     await tester.pumpAndSettle();
     expect(find.text('资金转移'), findsOneWidget);
     expect(find.text('普通收入'), findsNothing);
     expect(find.text('待收'), findsNothing);
     expect(find.text('待还'), findsNothing);
-    expect(find.text('周期性收支模块待开发，暂不可用'), findsNothing);
+    expect(find.text('金额（元）'), findsOneWidget);
+    final transferChip = tester.widget<ChoiceChip>(
+      find.byKey(const ValueKey('entry-variant-transfer')),
+    );
+    expect(transferChip.selected, isFalse);
+
+    await tester.tap(find.text('资金转移'));
+    await tester.pumpAndSettle();
+    expect(find.text('转移金额（元）'), findsOneWidget);
+    expect(
+      tester
+          .widget<ChoiceChip>(
+            find.byKey(const ValueKey('entry-variant-transfer')),
+          )
+          .selected,
+      isTrue,
+    );
+
+    await tester.tap(find.text('资金转移'));
+    await tester.pumpAndSettle();
+    expect(find.text('金额（元）'), findsOneWidget);
+  });
+
+  testWidgets('不选待还时按普通收入保存', (tester) async {
+    final session = await sessionWith(const []);
+    await pumpHome(tester, session);
+
+    await tester.tap(find.byTooltip('记一笔'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('收入'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, '金额（元）'),
+      '88.00',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, '备注（可选）'),
+      '普通收入',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, '保存'));
+    await tester.pumpAndSettle();
+
+    final txn = session.view.txns.single;
+    expect(txn.flow, FlowKind.income);
+    expect(txn.amountCents, 8800);
+    expect(txn.description, '普通收入');
+  });
+
+  testWidgets('不选资金转移时按普通不计入保存', (tester) async {
+    final session = await sessionWith(const []);
+    await pumpHome(tester, session);
+
+    await tester.tap(find.byTooltip('记一笔'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('不计入'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, '金额（元）'),
+      '10.00',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, '保存'));
+    await tester.pumpAndSettle();
+
+    final txn = session.view.txns.single;
+    expect(txn.flow, FlowKind.excluded);
+    expect(txn.amountCents, 1000);
+    expect(txn.affectsBalance, isFalse);
   });
 
   testWidgets('选择资金转移后保存两侧流水与补回', (tester) async {
