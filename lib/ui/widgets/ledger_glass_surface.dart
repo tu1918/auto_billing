@@ -1,8 +1,11 @@
-import 'dart:ui';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import '../../domain/theme/theme_tokens.dart';
 import '../theme/ledger_theme.dart';
+import '../theme/theme_edit_scope.dart';
+import '../theme/theme_edit_session.dart';
 
 /// 可跟随主题效果变化的表面：默认就是普通纯色容器；
 /// 主题打开透明度 / 阴影 / 毛玻璃后才出现额外效果。
@@ -17,6 +20,7 @@ final class LedgerGlassSurface extends StatelessWidget {
     this.opacity,
     this.blurSigma,
     this.image,
+    this.imageKind,
     required this.child,
   });
 
@@ -34,10 +38,27 @@ final class LedgerGlassSurface extends StatelessWidget {
   final double? opacity;
   final double? blurSigma;
   final ImageProvider? image;
+
+  /// 编辑态用于匹配实时裁切预览的组件类别。
+  final ThemeComponentKind? imageKind;
+
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
+    final kind = imageKind;
+    final session = kind == null ? null : ThemeEditScope.maybeOf(context);
+    if (session == null) return _buildSurface(context, null);
+    return ValueListenableBuilder<ThemeComponentPreview?>(
+      valueListenable: session.rawComponentPreview,
+      builder: (context, preview, _) {
+        final active = preview != null && preview.kind == kind ? preview : null;
+        return _buildSurface(context, active);
+      },
+    );
+  }
+
+  Widget _buildSurface(BuildContext context, ThemeComponentPreview? preview) {
     final effects = context.ledgerEffects;
     final effectiveOpacity =
         opacity ??
@@ -48,10 +69,37 @@ final class LedgerGlassSurface extends StatelessWidget {
         blurSigma ??
         (navigation ? effects.navigationBlurSigma : effects.blurSigma);
     final borderRadius = BorderRadius.circular(radius);
+    final layeredChild = preview == null
+        ? child
+        : Stack(
+            fit: StackFit.passthrough,
+            children: [
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: Opacity(
+                    opacity: effectiveOpacity.clamp(0, 1),
+                    child: ClipRRect(
+                      borderRadius: borderRadius,
+                      child: CustomPaint(
+                        key: ValueKey(
+                          'ledger-component-preview-${preview.kind.name}',
+                        ),
+                        painter: _ComponentCropPainter(
+                          image: preview.image,
+                          source: preview.source,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              child,
+            ],
+          );
     final content = DecoratedBox(
       decoration: BoxDecoration(
         color: effects.surfaceWith(color, effectiveOpacity),
-        image: image == null
+        image: preview != null || image == null
             ? null
             : DecorationImage(
                 image: image!,
@@ -62,15 +110,48 @@ final class LedgerGlassSurface extends StatelessWidget {
         border: border,
         boxShadow: effects.shadows(Theme.of(context).colorScheme.shadow),
       ),
-      child: padding == null ? child : Padding(padding: padding!, child: child),
+      child: padding == null
+          ? layeredChild
+          : Padding(padding: padding!, child: layeredChild),
     );
     if (effectiveBlur <= 0) return content;
     return ClipRRect(
       borderRadius: borderRadius,
       child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: effectiveBlur, sigmaY: effectiveBlur),
+        filter: ui.ImageFilter.blur(
+          sigmaX: effectiveBlur,
+          sigmaY: effectiveBlur,
+        ),
         child: content,
       ),
     );
   }
+}
+
+final class _ComponentCropPainter extends CustomPainter {
+  const _ComponentCropPainter({required this.image, required this.source});
+
+  final ui.Image image;
+  final Rect source;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty || source.isEmpty) return;
+    final fitted = applyBoxFit(BoxFit.cover, source.size, size);
+    final sourceRect = Alignment.center.inscribe(fitted.source, source);
+    final dest = Alignment.center.inscribe(
+      fitted.destination,
+      Offset.zero & size,
+    );
+    canvas.drawImageRect(
+      image,
+      sourceRect,
+      dest,
+      Paint()..filterQuality = FilterQuality.medium,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _ComponentCropPainter oldDelegate) =>
+      oldDelegate.image != image || oldDelegate.source != source;
 }

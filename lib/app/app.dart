@@ -434,6 +434,11 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
           : active.editingBrightness == Brightness.dark
           ? ThemeMode.dark
           : ThemeMode.light,
+      // 裁切预览逐帧换图；主题过渡会把旧图和新图做 200ms 交叉淡入，
+      // 反而形成明暗闪动。编辑期间只做直接替换。
+      themeAnimationDuration: active == null
+          ? kThemeAnimationDuration
+          : Duration.zero,
       builder: (context, child) {
         final route = child ?? const SizedBox.shrink();
         final scoped = active == null

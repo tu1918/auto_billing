@@ -1,8 +1,13 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/domain/theme/theme_tokens.dart';
 import 'package:flowledger/ui/theme/ledger_theme.dart';
+import 'package:flowledger/ui/theme/theme_edit_scope.dart';
+import 'package:flowledger/ui/theme/theme_edit_session.dart';
 import 'package:flowledger/ui/widgets/ledger_glass_surface.dart';
 
 const _glassTheme = '''
@@ -50,6 +55,67 @@ Widget _page(ThemeData theme, {bool navigation = false}) => MaterialApp(
     ),
   ),
 );
+
+ThemeEditSession _session() => ThemeEditSession(
+  initial: const ThemeDraft(
+    tokens: ThemeTokens(
+      id: 'custom',
+      name: '我的主题',
+      version: 1,
+      light: ThemePalette(seed: 0xFF123E35),
+      dark: ThemePalette(seed: 0xFF9BD4BD),
+    ),
+  ),
+  editingBrightness: Brightness.light,
+);
+
+Future<ui.Image> _stripeImage() async {
+  final recorder = ui.PictureRecorder();
+  final canvas = ui.Canvas(recorder);
+  canvas.drawRect(
+    const Rect.fromLTWH(0, 0, 1000, 1000),
+    ui.Paint()..color = Colors.black,
+  );
+  canvas.drawRect(
+    const Rect.fromLTWH(250, 475, 500, 50),
+    ui.Paint()..color = Colors.red,
+  );
+  final picture = recorder.endRecording();
+  final image = await picture.toImage(1000, 1000);
+  picture.dispose();
+  return image;
+}
+
+Future<Rect?> _redBounds(RenderRepaintBoundary boundary) async {
+  final image = await boundary.toImage(pixelRatio: 1);
+  final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+  final bytes = data!.buffer.asUint8List();
+  int? left;
+  int? top;
+  int? right;
+  int? bottom;
+  for (var y = 0; y < image.height; y++) {
+    for (var x = 0; x < image.width; x++) {
+      final offset = (y * image.width + x) * 4;
+      if (bytes[offset] > 200 &&
+          bytes[offset + 1] < 60 &&
+          bytes[offset + 2] < 60) {
+        left = left == null ? x : (x < left ? x : left);
+        top = top == null ? y : (y < top ? y : top);
+        right = right == null ? x : (x > right ? x : right);
+        bottom = bottom == null ? y : (y > bottom ? y : bottom);
+      }
+    }
+  }
+  image.dispose();
+  if (left == null) return null;
+  return Rect.fromLTRB(
+    left.toDouble(),
+    top!.toDouble(),
+    right!.toDouble() + 1,
+    bottom!.toDouble() + 1,
+  );
+}
 
 void main() {
   testWidgets('默认主题下就是普通纯色表面', (tester) async {
@@ -111,5 +177,59 @@ void main() {
     expect(find.byType(BackdropFilter), findsNothing);
     final regular = boxOf(tester).decoration as BoxDecoration;
     expect(regular.color!.a, 1);
+  });
+
+  testWidgets('实时预览保持比例，比例不一致时裁切而不是压缩', (tester) async {
+    final session = _session();
+    addTearDown(session.dispose);
+    late ui.Image image;
+    await tester.runAsync(() async {
+      image = await _stripeImage();
+    });
+    session.previewComponentImageRaw(
+      ThemeComponentKind.card,
+      image,
+      const Rect.fromLTWH(250, 0, 500, 1000),
+    );
+
+    const boundaryKey = ValueKey('preview-boundary');
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildLedgerTheme(),
+        home: ThemeEditScope(
+          notifier: session,
+          child: const RepaintBoundary(
+            key: boundaryKey,
+            child: Center(
+              child: SizedBox(
+                width: 200,
+                height: 100,
+                child: LedgerGlassSurface(
+                  color: Colors.black,
+                  radius: 0,
+                  imageKind: ThemeComponentKind.card,
+                  child: SizedBox.expand(),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final boundary = tester.renderObject<RenderRepaintBoundary>(
+      find.byKey(boundaryKey),
+    );
+    late Rect? stripe;
+    await tester.runAsync(() async {
+      stripe = await _redBounds(boundary);
+    });
+
+    // 500×1000 的取景裁进 2:1 表面时只保留中央的 500×250，
+    // 50px 高的横条应等比显示约 20px，而不是被纵向压成约 5px。
+    expect(stripe, isNotNull);
+    expect(stripe!.height, greaterThan(10));
+    image.dispose();
   });
 }

@@ -87,6 +87,7 @@ final class LedgerAppBar extends EditableComponent
                 opacity: style?.opacity ?? 1,
                 blurSigma: style?.blur ?? 0,
                 image: image,
+                imageKind: ThemeComponentKind.appBar,
                 child: const SizedBox.expand(),
               ),
             ),

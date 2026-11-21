@@ -96,8 +96,7 @@ final class LedgerListTile extends StatelessWidget {
       final theme = Theme.of(context);
       final colors = theme.colorScheme;
       final shape = theme.listTileTheme.shape;
-      final radius =
-          style?.radius != null
+      final radius = style?.radius != null
           ? style!.radius! * context.ledgerShapes.scale
           : shape is RoundedRectangleBorder &&
                 shape.borderRadius is BorderRadius
@@ -119,6 +118,7 @@ final class LedgerListTile extends StatelessWidget {
         opacity: style?.opacity ?? 1,
         blurSigma: style?.blur ?? 0,
         image: image,
+        imageKind: kind == null ? null : styleKind,
         border: side,
         child: Material(type: MaterialType.transparency, child: tile),
       );

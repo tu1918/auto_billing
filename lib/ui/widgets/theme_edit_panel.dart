@@ -76,9 +76,8 @@ class _ThemeEditPanelState extends State<ThemeEditPanel> {
       label: '组件背景图',
       aspectRatio: _componentAspect(kind),
       anchorRect: session.selectionRect,
-      scrimOutside: true,
-      onPreview: (preview) =>
-          session.previewComponentImage(kind, preview, '${kind.name}.png'),
+      onRawPreview: (image, source) =>
+          session.previewComponentImageRaw(kind, image, source),
       onMessage: _message,
     );
     if (bytes == null || !mounted) return;

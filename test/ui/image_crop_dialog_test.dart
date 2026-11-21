@@ -28,6 +28,16 @@ Future<Uint8List> _widePng(WidgetTester tester) async {
   return bytes;
 }
 
+Future<void> _settlePreviewImages(WidgetTester tester) async {
+  for (var i = 0; i < 4; i++) {
+    await tester.pump();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+  }
+  await tester.pump();
+}
+
 void main() {
   testWidgets('首帧就按整张图摆放，拖动可以换取景位置', (tester) async {
     tester.view.physicalSize = const Size(400, 800);
@@ -63,6 +73,48 @@ void main() {
     expect(controller.value.getTranslation().x, greaterThan(before));
   });
 
+  testWidgets('双指缩小到两边贴边后不再继续缩放', (tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final bytes = await _widePng(tester);
+    await tester.pumpWidget(
+      MaterialApp(home: ImageCropDialog(bytes: bytes, aspectRatio: 0.5)),
+    );
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pump();
+
+    final viewer = tester.widget<InteractiveViewer>(
+      find.byKey(const ValueKey('image-crop-viewer')),
+    );
+    final controller = viewer.transformationController!;
+    final coverScale = controller.value.getMaxScaleOnAxis();
+    final center = tester.getCenter(
+      find.byKey(const ValueKey('image-crop-viewer')),
+    );
+    final left = await tester.startGesture(
+      center - const Offset(80, 0),
+      pointer: 1,
+    );
+    final right = await tester.startGesture(
+      center + const Offset(80, 0),
+      pointer: 2,
+    );
+    await tester.pump();
+    for (var distance = 70.0; distance >= 10; distance -= 10) {
+      await left.moveTo(center - Offset(distance, 0));
+      await right.moveTo(center + Offset(distance, 0));
+      await tester.pump();
+    }
+
+    expect(controller.value.getMaxScaleOnAxis(), closeTo(coverScale, 0.001));
+    await left.up();
+    await right.up();
+  });
+
   testWidgets('松手 100ms 后铺到页面预览，触碰立刻回到取景器', (tester) async {
     final previews = <Uint8List>[];
     var dismissed = 0;
@@ -90,11 +142,7 @@ void main() {
     );
     // 松手后 100ms 触发预览；编码要真实异步。
     await tester.pump(const Duration(milliseconds: 120));
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 100)),
-    );
-    await tester.pump();
-    await tester.pump();
+    await _settlePreviewImages(tester);
 
     expect(previews, isNotEmpty);
     // 预览态只留真实页面：工具条与可拖动的取景图都收起。
@@ -135,11 +183,8 @@ void main() {
       () => Future<void>.delayed(const Duration(milliseconds: 100)),
     );
     await tester.pump();
-    // 首帧预览在 post-frame 里编码，再给一次真实异步窗口。
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 100)),
-    );
-    await tester.pump();
+    // 首帧预览在 post-frame 里编码、解码，再铺到页面。
+    await _settlePreviewImages(tester);
 
     expect(find.byKey(const ValueKey('image-crop-frame')), findsOneWidget);
     expect(find.byKey(const ValueKey('image-crop-viewer')), findsOneWidget);
@@ -153,10 +198,7 @@ void main() {
     await tester.pump();
     await gesture.moveBy(const Offset(30, 0));
     await tester.pump(const Duration(milliseconds: 80));
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 150)),
-    );
-    await tester.pump();
+    await _settlePreviewImages(tester);
 
     // 还没松手就应该已经铺过新预览。
     expect(previews.length, greaterThan(count));
@@ -165,6 +207,38 @@ void main() {
     // 实时模式触碰不会退回收起的取景器。
     expect(find.byKey(const ValueKey('image-crop-confirm')), findsOneWidget);
     expect(dismissed, 0);
+  });
+
+  testWidgets('实时取景只剩透明拖动区域，不画原来的边框', (tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ImageCropDialog(
+          bytes: solidGrayPng,
+          aspectRatio: 0.5,
+          livePreview: true,
+          onRawPreview: (_, _) {},
+        ),
+      ),
+    );
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pump();
+
+    final frame = find.byKey(const ValueKey('image-crop-frame'));
+    expect(
+      find.descendant(
+        of: frame,
+        matching: find.byWidgetPredicate(
+          (widget) => widget is Container && widget.decoration != null,
+        ),
+      ),
+      findsNothing,
+    );
   });
 
   testWidgets('背景实时预览回传原图与矩阵，不依赖 PNG 编码', (tester) async {
@@ -199,6 +273,37 @@ void main() {
     await tester.pump();
     expect(raws.length, greaterThan(count));
     await gesture.up();
+  });
+
+  testWidgets('实时预览先解码好新裁切图再交给页面', (tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final bytes = await _widePng(tester);
+    bool? previewCached;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ImageCropDialog(
+          bytes: bytes,
+          aspectRatio: 0.5,
+          livePreview: true,
+          onPreview: (preview) {
+            final status = PaintingBinding.instance.imageCache.statusForKey(
+              MemoryImage(preview),
+            );
+            previewCached = !status.pending && status.tracked;
+          },
+        ),
+      ),
+    );
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pump();
+    await _settlePreviewImages(tester);
+
+    expect(previewCached, isTrue);
   });
 
   testWidgets('首帧回传的裁切区域就是取景框里的内容', (tester) async {

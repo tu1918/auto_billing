@@ -1459,6 +1459,7 @@ class _HomePageState extends State<HomePage>
           opacity: navStyle?.opacity,
           blurSigma: navStyle?.blur,
           image: context.ledgerComponentImage(ThemeComponentKind.navigation),
+          imageKind: ThemeComponentKind.navigation,
           padding: EdgeInsets.all(5 * spacing.scale),
           border: Border.all(color: colors.outlineVariant),
           child: Stack(
@@ -1764,6 +1765,7 @@ class _AssetsCard extends EditableComponent {
       opacity: style?.opacity,
       blurSigma: style?.blur,
       image: image,
+      imageKind: ThemeComponentKind.assetsCard,
       border: border,
       padding: const EdgeInsets.fromLTRB(24, 20, 16, 20),
       child: DefaultTextStyle.merge(

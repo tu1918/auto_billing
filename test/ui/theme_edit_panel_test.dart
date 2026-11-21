@@ -7,6 +7,7 @@ import 'package:flowledger/ui/theme/theme_edit_scope.dart';
 import 'package:flowledger/ui/theme/theme_edit_session.dart';
 import 'package:flowledger/ui/widgets/theme_component_controls.dart';
 import 'package:flowledger/ui/widgets/theme_edit_panel.dart';
+import 'package:flowledger/ui/widgets/image_crop_dialog.dart';
 
 import '../fixtures/test_images.dart';
 import 'fake_device_bridge.dart';
@@ -105,6 +106,31 @@ void main() {
       session.draft.tokens.componentImages[ThemeComponentKind.assetsCard],
       'assetsCard.png',
     );
+  });
+
+  testWidgets('组件取景预览不在框外压暗蒙版', (tester) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final session = ThemeEditSession(
+      initial: _draft(),
+      editingBrightness: Brightness.light,
+    )..select(ThemeComponentKind.assetsCard);
+    final device = FakeDeviceBridge()..pickedBackgroundImage = solidGrayPng;
+    await _pumpPanel(tester, session, device);
+
+    await tester.tap(find.byKey(const ValueKey('theme-image-pick-assetsCard')));
+    await tester.pump();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pump();
+
+    final dialog = tester.widget<ImageCropDialog>(find.byType(ImageCropDialog));
+    expect(dialog.scrimOutside, isFalse);
+    expect(dialog.onRawPreview, isNotNull);
+    expect(dialog.onPreview, isNull);
   });
 
   testWidgets('种子色板点按写页面覆盖，重置本页清空且按钮禁用态正确', (tester) async {

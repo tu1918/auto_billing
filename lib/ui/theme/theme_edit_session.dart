@@ -37,6 +37,21 @@ final class ThemeBackgroundPreview {
   final Rect source;
 }
 
+/// 组件背景图的实时裁切预览；直接使用原图，不经过 PNG 编解码。
+final class ThemeComponentPreview {
+  const ThemeComponentPreview({
+    required this.kind,
+    required this.image,
+    required this.source,
+  });
+
+  final ThemeComponentKind kind;
+  final ui.Image image;
+
+  /// 取景框覆盖的原图像素区域；按 [image] 的像素坐标计。
+  final Rect source;
+}
+
 /// 编辑会话里的完整草稿：token 加上还没落盘的图片字节。
 final class ThemeDraft {
   const ThemeDraft({
@@ -81,6 +96,10 @@ final class ThemeEditSession extends ChangeNotifier {
 
   /// 背景裁切的 GPU 预览；和 [renderDraft] 不同，它不触发整棵主题重建。
   final ValueNotifier<ThemeBackgroundPreview?> rawBackgroundPreview =
+      ValueNotifier(null);
+
+  /// 组件裁切的 GPU 预览；拖动时只刷新对应组件表面，不重建整份主题。
+  final ValueNotifier<ThemeComponentPreview?> rawComponentPreview =
       ValueNotifier(null);
 
   /// 页面渲染用的草稿：裁切取景会临时叠一层预览，不进入撤销历史。
@@ -160,6 +179,36 @@ final class ThemeEditSession extends ChangeNotifier {
     }
     rawBackgroundPreview.value = ThemeBackgroundPreview(
       page: page,
+      image: image,
+      source: source,
+    );
+  }
+
+  /// 组件背景图的实时裁切预览：首次只让组件进入可绘制背景的状态，
+  /// 后续每一帧只更新原图区域。
+  void previewComponentImageRaw(
+    ThemeComponentKind kind,
+    ui.Image image,
+    Rect source,
+  ) {
+    final resource = '${kind.name}.png';
+    if (renderDraft.tokens.componentImages[kind] != resource) {
+      final images = Map<ThemeComponentKind, String>.of(
+        draft.tokens.componentImages,
+      )..[kind] = resource;
+      final bytes = Map<ThemeComponentKind, Uint8List>.of(
+        draft.componentImageBytes,
+      )..putIfAbsent(kind, () => _transparentPreviewBytes);
+      _preview = ThemeDraft(
+        tokens: draft.tokens.copyWith(componentImages: images),
+        backgroundBytes: draft.backgroundBytes,
+        componentImageBytes: bytes,
+        pageBackgroundBytes: draft.pageBackgroundBytes,
+      );
+      notifyListeners();
+    }
+    rawComponentPreview.value = ThemeComponentPreview(
+      kind: kind,
       image: image,
       source: source,
     );
@@ -269,6 +318,9 @@ final class ThemeEditSession extends ChangeNotifier {
   void clearBackgroundPreview() {
     if (rawBackgroundPreview.value != null) {
       rawBackgroundPreview.value = null;
+    }
+    if (rawComponentPreview.value != null) {
+      rawComponentPreview.value = null;
     }
     if (_preview == null) return;
     _preview = null;
@@ -608,6 +660,9 @@ final class ThemeEditSession extends ChangeNotifier {
     if (rawBackgroundPreview.value != null) {
       rawBackgroundPreview.value = null;
     }
+    if (rawComponentPreview.value != null) {
+      rawComponentPreview.value = null;
+    }
     if (coalesceKey != null &&
         coalesceKey == _lastCoalesceKey &&
         _index == _history.length - 1) {
@@ -679,6 +734,7 @@ final class ThemeEditSession extends ChangeNotifier {
   @override
   void dispose() {
     rawBackgroundPreview.dispose();
+    rawComponentPreview.dispose();
     super.dispose();
   }
 }

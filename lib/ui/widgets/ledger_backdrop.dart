@@ -190,13 +190,14 @@ final class _CropPreviewPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty || source.isEmpty) return;
     final fitted = applyBoxFit(fit, source.size, size);
+    final sourceRect = Alignment.center.inscribe(fitted.source, source);
     final dest = Alignment.center.inscribe(
       fitted.destination,
       Offset.zero & size,
     );
     canvas.drawImageRect(
       image,
-      source,
+      sourceRect,
       dest,
       Paint()..filterQuality = FilterQuality.medium,
     );

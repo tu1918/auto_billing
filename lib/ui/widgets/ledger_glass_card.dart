@@ -72,6 +72,7 @@ final class LedgerGlassCard extends EditableComponent {
           opacity: style?.opacity,
           blurSigma: style?.blur,
           image: image,
+          imageKind: kind,
           border: side,
           child: Material(
             type: MaterialType.transparency,

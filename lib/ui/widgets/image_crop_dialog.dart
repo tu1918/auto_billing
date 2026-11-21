@@ -202,6 +202,12 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
       maxEdge: maxEdge,
     );
     if (!mounted || bytes == null || generation != _previewGeneration) return;
+    // 先把临时裁切图解码进图片缓存，再替换页面上的组件图。否则低分辨率
+    // 预览逐帧换 Provider 时会短暂清空旧图，拖动看起来在闪。
+    await precacheImage(MemoryImage(bytes), context);
+    if (!mounted || generation != _previewGeneration || _saving) {
+      return;
+    }
     if (!widget.livePreview) setState(() => _previewing = true);
     widget.onPreview?.call(bytes);
   }
@@ -344,7 +350,7 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
             ..._scrimPanels(area, frame, colors.scrim.withValues(alpha: 0.55)),
           Positioned.fromRect(
             rect: frame,
-            child: _liveFrameWidget(frame.size, image, colors),
+            child: _liveFrameWidget(frame.size, image),
           ),
         ],
       );
@@ -376,13 +382,12 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
     );
   }
 
-  /// 实时取景框：只留边框，图片由下面的真实页面自己画；拖动直接改页面。
-  Widget _liveFrameWidget(Size size, ui.Image image, ColorScheme colors) {
-    return Container(
+  /// 实时取景框只保留透明拖动区域，图片由下面的真实页面自己画。
+  Widget _liveFrameWidget(Size size, ui.Image image) {
+    return SizedBox(
       key: const ValueKey('image-crop-frame'),
       width: size.width,
       height: size.height,
-      decoration: BoxDecoration(border: Border.all(color: colors.outline)),
       child: ClipRect(
         child: InteractiveViewer(
           key: const ValueKey('image-crop-viewer'),

@@ -201,8 +201,6 @@ Future<BootData> testBootData({
   );
 }
 
-
-
 void main() {
   testWidgets('长按总资产卡片进入就地编辑，取消退出', (tester) async {
     usePhoneHeight(tester);
@@ -218,6 +216,12 @@ void main() {
     expect(
       find.byKey(const ValueKey('theme-edit-tray-handle')),
       findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<MaterialApp>(find.byType(MaterialApp))
+          .themeAnimationDuration,
+      Duration.zero,
     );
     expect(tester.takeException(), isNull);
 
@@ -289,7 +293,6 @@ void main() {
       tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
       ThemeMode.system,
     );
-
 
     expect(find.text('账单导入'), findsOneWidget);
     await tester.tap(find.text('账单导入'));
