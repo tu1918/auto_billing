@@ -275,4 +275,208 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.getSize(tray).height, closeTo(expandedHeight, 0.5));
   });
+
+  testWidgets('托盘展开时内容、把手和阴影一起完成入场', (tester) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final session = _session();
+    var compact = true;
+    late StateSetter rebuild;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildLedgerTheme(),
+        home: ThemeEditScope(
+          notifier: session,
+          child: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) {
+                rebuild = setState;
+                return Align(
+                  alignment: Alignment.bottomCenter,
+                  child: ThemeEditTray(
+                    session: session,
+                    device: FakeDeviceBridge(),
+                    height: 360,
+                    onDragBy: (_) {},
+                    onDragEnd: () {},
+                    onCancel: () {},
+                    onConfirm: () {},
+                    saving: false,
+                    compact: compact,
+                    onToggleCompact: () {},
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final handleBar = find.byKey(const ValueKey('theme-edit-tray-handle-bar'));
+    expect(tester.getSize(handleBar).width, 40);
+
+    rebuild(() => compact = false);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    final fade = tester.widget<FadeTransition>(
+      find.byKey(const ValueKey('theme-edit-tray-panel-fade')),
+    );
+    final slide = tester.widget<SlideTransition>(
+      find.byKey(const ValueKey('theme-edit-tray-panel-slide')),
+    );
+    final scale = tester.widget<ScaleTransition>(
+      find.byKey(const ValueKey('theme-edit-tray-panel-scale')),
+    );
+    final surface = tester.widget<Material>(
+      find.byKey(const ValueKey('theme-edit-tray')),
+    );
+    expect(fade.opacity.value, inExclusiveRange(0, 1));
+    expect(slide.position.value.dy, greaterThan(0));
+    expect(scale.scale.value, greaterThan(0.98));
+    expect(scale.scale.value, lessThan(1));
+    expect(tester.getSize(handleBar).width, inExclusiveRange(40, 52));
+    expect(surface.elevation, inExclusiveRange(8, 14));
+
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<FadeTransition>(
+            find.byKey(const ValueKey('theme-edit-tray-panel-fade')),
+          )
+          .opacity
+          .value,
+      1,
+    );
+    expect(tester.getSize(handleBar).width, 52);
+    expect(
+      tester
+          .widget<Material>(find.byKey(const ValueKey('theme-edit-tray')))
+          .elevation,
+      14,
+    );
+  });
+
+  testWidgets('托盘收起时内容保持可见并向下淡出', (tester) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final session = _session();
+    var compact = false;
+    late StateSetter rebuild;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildLedgerTheme(),
+        home: ThemeEditScope(
+          notifier: session,
+          child: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) {
+                rebuild = setState;
+                return Align(
+                  alignment: Alignment.bottomCenter,
+                  child: ThemeEditTray(
+                    session: session,
+                    device: FakeDeviceBridge(),
+                    height: 360,
+                    onDragBy: (_) {},
+                    onDragEnd: () {},
+                    onCancel: () {},
+                    onConfirm: () {},
+                    saving: false,
+                    compact: compact,
+                    onToggleCompact: () {},
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final tray = find.byType(ThemeEditTray);
+    final expandedHeight = tester.getSize(tray).height;
+
+    rebuild(() => compact = true);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 180));
+
+    expect(find.text('本页：流水'), findsOneWidget);
+    final fade = tester.widget<FadeTransition>(
+      find.byKey(const ValueKey('theme-edit-tray-panel-fade')),
+    );
+    final slide = tester.widget<SlideTransition>(
+      find.byKey(const ValueKey('theme-edit-tray-panel-slide')),
+    );
+    expect(fade.opacity.value, inExclusiveRange(0, 1));
+    expect(slide.position.value.dy, greaterThan(0));
+    expect(tester.getSize(tray).height, lessThan(expandedHeight));
+
+    await tester.pump(const Duration(milliseconds: 140));
+    expect(tester.getSize(tray).height, greaterThan(120));
+    await tester.pumpAndSettle();
+    expect(find.text('本页：流水'), findsNothing);
+  });
+
+  testWidgets('拖动只更新托盘高度而不重建面板内容', (tester) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final session = _session();
+    final heightFraction = ValueNotifier(0.36);
+    addTearDown(heightFraction.dispose);
+    var panelBuilds = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildLedgerTheme(),
+        home: ThemeEditScope(
+          notifier: session,
+          child: Scaffold(
+            body: Align(
+              alignment: Alignment.bottomCenter,
+              child: ThemeEditTray(
+                session: session,
+                device: FakeDeviceBridge(),
+                height: 360,
+                heightFraction: heightFraction,
+                viewportHeight: 1000,
+                onDragBy: (dy) {
+                  heightFraction.value = (heightFraction.value - dy / 1000)
+                      .clamp(0.24, 0.72);
+                },
+                onDragEnd: () {},
+                onCancel: () {},
+                onConfirm: () {},
+                saving: false,
+                panel: Builder(
+                  builder: (context) {
+                    panelBuilds++;
+                    return const SizedBox.expand();
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final tray = find.byType(ThemeEditTray);
+    expect(tester.getSize(tray).height, 360);
+    expect(panelBuilds, 1);
+
+    await tester.drag(
+      find.byKey(const ValueKey('theme-edit-tray-handle')),
+      const Offset(0, -80),
+    );
+    await tester.pump();
+
+    expect(tester.getSize(tray).height, closeTo(440, 0.5));
+    expect(panelBuilds, 1);
+  });
 }

@@ -172,7 +172,7 @@ class _HomePageState extends State<HomePage>
   LedgerReveal? _reveal;
   Timer? _revealTimer;
   String? _reconcileId;
-  double _trayFraction = 0.42;
+  final _trayFraction = ValueNotifier<double>(0.42);
   final _pageViewportKey = GlobalKey();
   BuildContext? _pendingEditAnchor;
   DateTime? _lastBackAt;
@@ -321,6 +321,7 @@ class _HomePageState extends State<HomePage>
     widget.capture?.stop();
     _tabs.removeListener(_onTabChanged);
     _tabs.dispose();
+    _trayFraction.dispose();
     super.dispose();
   }
 
@@ -1231,7 +1232,7 @@ class _HomePageState extends State<HomePage>
     }
 
     final screenHeight = MediaQuery.sizeOf(context).height;
-    final trayHeight = (screenHeight * _trayFraction)
+    final trayHeight = (screenHeight * _trayFraction.value)
         .clamp(screenHeight * 0.24, screenHeight * 0.72)
         .toDouble();
     final content = Stack(
@@ -1250,6 +1251,8 @@ class _HomePageState extends State<HomePage>
                 session: edit,
                 device: widget.device,
                 height: trayHeight,
+                heightFraction: _trayFraction,
+                viewportHeight: screenHeight,
                 compact: edit.chromeCollapsed,
                 onToggleCompact: edit.toggleChromeCollapsed,
                 onDragBy: (dy) {
@@ -1257,12 +1260,11 @@ class _HomePageState extends State<HomePage>
                     if (dy < -4) edit.setChromeCollapsed(false);
                     return;
                   }
-                  setState(() {
-                    _trayFraction = (_trayFraction - dy / screenHeight).clamp(
-                      0.24,
-                      0.72,
-                    );
-                  });
+                  _trayFraction.value =
+                      (_trayFraction.value - dy / screenHeight).clamp(
+                        0.24,
+                        0.72,
+                      );
                 },
                 onDragEnd: () => unawaited(edit.revealSelection()),
                 onCancel: widget.onCancelThemeEdit ?? () {},
