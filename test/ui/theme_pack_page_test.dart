@@ -159,6 +159,27 @@ void main() {
     expect(picked, 'paper');
   });
 
+  testWidgets('主题预览里的示例卡片铺满预览内容宽度', (tester) async {
+    final service = ThemeExtensionService(store: _FakeRepository());
+    await service.load();
+
+    await tester.pumpWidget(
+      _page(service: service, device: FakeDeviceBridge()),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('纸白'));
+    await tester.pumpAndSettle();
+
+    final card = find.byKey(const ValueKey('theme-preview-card-light'));
+    final backdrop = find.byKey(const ValueKey('theme-preview-backdrop-light'));
+    expect(card, findsOneWidget);
+    expect(backdrop, findsOneWidget);
+    expect(
+      tester.getSize(card).width,
+      greaterThan(tester.getSize(backdrop).width * 0.8),
+    );
+  });
+
   testWidgets('导入走 pickThemePack，分享与删除已导入主题', (tester) async {
     final repository = _FakeRepository();
     final device = FakeDeviceBridge()

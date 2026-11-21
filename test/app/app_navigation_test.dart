@@ -331,7 +331,11 @@ void main() {
       -200,
       scrollable: find.byType(Scrollable).last,
     );
-    await tester.ensureVisible(find.text('暗夜模式'));
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('settings-theme-choice')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('settings-theme-choice')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('暗夜模式'));
     await tester.pumpAndSettle();

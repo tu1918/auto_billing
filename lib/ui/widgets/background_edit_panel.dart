@@ -26,6 +26,7 @@ final class BackgroundEditPanel extends StatefulWidget {
     required this.session,
     required this.device,
     this.pageViewport,
+    this.onPageSelected,
   });
 
   final ThemeEditSession session;
@@ -33,6 +34,9 @@ final class BackgroundEditPanel extends StatefulWidget {
 
   /// 当前页签可视区域在屏幕上的矩形；页面背景按它取景与预览。
   final Rect? Function()? pageViewport;
+
+  /// 在背景面板里选页时同步切换真实首页页签。
+  final ValueChanged<ThemePageKind>? onPageSelected;
 
   @override
   State<BackgroundEditPanel> createState() => _BackgroundEditPanelState();
@@ -43,6 +47,7 @@ class _BackgroundEditPanelState extends State<BackgroundEditPanel> {
 
   bool _autoPalette = false;
   int? _suggestedSeed;
+  _BackgroundScope _scope = _BackgroundScope.app;
 
   Rect _screenRect() => Offset.zero & MediaQuery.sizeOf(context);
 
@@ -153,127 +158,317 @@ class _BackgroundEditPanelState extends State<BackgroundEditPanel> {
         (pageBackground.color != null ||
             pageBackground.accent != null ||
             pageBackground.motif != ThemeMotif.none);
+    final effect = _scope == _BackgroundScope.app
+        ? _globalEffect(tokens, globalHasImage: globalHasImage)
+        : _pageEffect(page, hasImage: pageHasImage, hasSolid: pageSolid);
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('应用背景', style: theme.textTheme.titleSmall),
-          const SizedBox(height: 2),
-          Text('所有页面共用的底图或底色；页面单独设置后以页面为准', style: theme.settingsCaption),
-          const SizedBox(height: 8),
-          _modeBar(
-            key: const ValueKey('background-global-modes'),
-            value: globalHasImage ? _FillMode.image : _FillMode.solid,
-            values: const [_FillMode.solid, _FillMode.image],
-            labelOf: (mode) => mode == _FillMode.solid ? '纯色' : '图片',
-            onChanged: (mode) {
-              if (mode == _FillMode.solid) {
-                _setGlobalColor(_globalColor(tokens));
-              } else {
-                final bytes = session.draft.backgroundBytes;
-                if (bytes != null) {
-                  session.setBackgroundImage(bytes, 'background.png');
-                } else {
-                  unawaited(_pickGlobalImage());
-                }
-              }
-            },
+          Row(
+            children: [
+              Text('编辑范围', style: theme.settingsItemTitle),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _choiceChips<_BackgroundScope>(
+                  key: const ValueKey('background-scope'),
+                  value: _scope,
+                  values: _BackgroundScope.values,
+                  labelOf: (scope) =>
+                      scope == _BackgroundScope.app ? '整个应用' : '当前页面',
+                  onChanged: (scope) {
+                    setState(() => _scope = scope);
+                    if (scope == _BackgroundScope.page) {
+                      widget.onPageSelected?.call(session.page);
+                    }
+                  },
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 8),
-          if (globalHasImage)
-            _imageRow(
-              key: const ValueKey('background-global-image'),
-              bytes: session.draft.backgroundBytes,
-              onPick: () => unawaited(_pickGlobalImage()),
-              onClear: session.clearBackgroundImage,
-            )
-          else
-            _colorRow(
-              key: const ValueKey('background-global-color'),
-              value: tokens.background?.color,
-              fallback: _globalColor(tokens),
-              onPreview: session.previewBackgroundColor,
-              onChanged: _setGlobalColor,
+          Padding(
+            key: const ValueKey('background-effect-summary'),
+            padding: const EdgeInsets.only(top: 6, bottom: 2),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.visibility_outlined,
+                  size: 16,
+                  color: theme.colorScheme.primary,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    effect,
+                    key: const ValueKey('background-effect-text'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.settingsCaption,
+                  ),
+                ),
+                IconButton(
+                  key: const ValueKey('background-preview-full-page'),
+                  onPressed: () => session.setChromeCollapsed(true),
+                  tooltip: '查看整页',
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.fullscreen_rounded, size: 20),
+                ),
+              ],
             ),
-          const SizedBox(height: 4),
-          SwitchListTile.adaptive(
-            key: const ValueKey('background-auto-palette'),
-            contentPadding: EdgeInsets.zero,
-            value: _autoPalette,
-            onChanged: (value) => unawaited(_setAutoPalette(value)),
-            title: Text('配色跟随背景', style: theme.settingsItemTitle),
-            subtitle: Text(
-              '用背景主色重算整套颜色；组件自定义颜色会被清空',
-              style: theme.settingsCaption,
-            ),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            '页面背景 · ${_pageLabels[page]}',
-            style: theme.textTheme.titleSmall,
-          ),
-          const SizedBox(height: 2),
-          Text('只影响这一页；左右滑动上方页面可切换', style: theme.settingsCaption),
-          const SizedBox(height: 8),
-          _modeBar(
-            key: const ValueKey('background-page-modes'),
-            value: pageHasImage
-                ? _FillMode.image
-                : pageSolid
-                ? _FillMode.solid
-                : _FillMode.follow,
-            values: const [_FillMode.follow, _FillMode.solid, _FillMode.image],
-            labelOf: (mode) => switch (mode) {
-              _FillMode.follow => '跟随',
-              _FillMode.solid => '纯色',
-              _FillMode.image => '图片',
-            },
-            onChanged: (mode) {
-              switch (mode) {
-                case _FillMode.follow:
-                  session.clearPageBackgroundImage(page);
-                case _FillMode.solid:
-                  session.setPageBackgroundColor(
-                    page,
-                    _pageColor(tokens, page),
-                  );
-                case _FillMode.image:
-                  final bytes = session.draft.pageBackgroundBytes[page];
-                  if (bytes != null) {
-                    session.setPageBackgroundImage(
-                      page,
-                      bytes,
-                      '${page.name}.png',
-                    );
-                  } else {
-                    unawaited(_pickPageImage(page));
-                  }
-              }
-            },
           ),
           const SizedBox(height: 8),
-          if (pageHasImage)
-            _imageRow(
-              key: const ValueKey('background-page-image'),
-              bytes: session.draft.pageBackgroundBytes[page],
-              onPick: () => unawaited(_pickPageImage(page)),
-              onClear: () => session.clearPageBackgroundImage(page),
-            )
-          else if (pageSolid)
-            _colorRow(
-              key: const ValueKey('background-page-color'),
-              value: tokens.pages[page]?.background?.color,
-              fallback: _pageColor(tokens, page),
-              onPreview: (color) =>
-                  session.previewPageBackgroundColor(page, color),
-              onChanged: (color) => session.setPageBackgroundColor(page, color),
-            )
+          if (_scope == _BackgroundScope.app)
+            _buildGlobalControls(tokens, globalHasImage: globalHasImage)
           else
-            Text('沿用应用背景', style: theme.settingsCaption),
+            _buildPageControls(
+              tokens,
+              page,
+              hasImage: pageHasImage,
+              hasSolid: pageSolid,
+            ),
         ],
       ),
     );
+  }
+
+  Widget _buildGlobalControls(
+    ThemeTokens tokens, {
+    required bool globalHasImage,
+  }) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('应用背景', style: theme.textTheme.titleSmall),
+        const SizedBox(height: 2),
+        Text('所有页面默认使用。', style: theme.settingsCaption),
+        const SizedBox(height: 8),
+        _modeBar(
+          key: const ValueKey('background-global-modes'),
+          value: globalHasImage ? _FillMode.image : _FillMode.solid,
+          values: const [_FillMode.solid, _FillMode.image],
+          labelOf: (mode) => mode == _FillMode.solid ? '纯色' : '图片',
+          onChanged: (mode) {
+            if (mode == _FillMode.solid) {
+              _setGlobalColor(_globalColor(tokens));
+            } else {
+              final bytes = session.draft.backgroundBytes;
+              if (bytes != null) {
+                session.setBackgroundImage(bytes, 'background.png');
+              } else {
+                unawaited(_pickGlobalImage());
+              }
+            }
+          },
+        ),
+        const SizedBox(height: 8),
+        if (globalHasImage)
+          _imageRow(
+            key: const ValueKey('background-global-image'),
+            bytes: session.draft.backgroundBytes,
+            onPick: () => unawaited(_pickGlobalImage()),
+            onClear: session.clearBackgroundImage,
+          )
+        else
+          _colorRow(
+            key: const ValueKey('background-global-color'),
+            value: tokens.background?.color,
+            fallback: _globalColor(tokens),
+            onPreview: session.previewBackgroundColor,
+            onChanged: _setGlobalColor,
+          ),
+        const SizedBox(height: 4),
+        SwitchListTile.adaptive(
+          key: const ValueKey('background-auto-palette'),
+          contentPadding: EdgeInsets.zero,
+          value: _autoPalette,
+          onChanged: (value) => unawaited(_setAutoPalette(value)),
+          title: Text('配色随背景更新', style: theme.settingsItemTitle),
+          subtitle: Text(
+            '换背景时调整整套配色；已单独改过的颜色会被覆盖。',
+            style: theme.settingsCaption,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPageControls(
+    ThemeTokens tokens,
+    ThemePageKind page, {
+    required bool hasImage,
+    required bool hasSolid,
+  }) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Text('页面', style: theme.settingsItemTitle),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _choiceChips<ThemePageKind>(
+                key: const ValueKey('background-page-selector'),
+                value: page,
+                values: ThemePageKind.values,
+                labelOf: (item) => _pageLabels[item]!,
+                shortLabelMinWidth: 52,
+                onChanged: (selected) {
+                  session.page = selected;
+                  widget.onPageSelected?.call(selected);
+                },
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        Text('页面背景', style: theme.textTheme.titleSmall),
+        const SizedBox(height: 2),
+        Text('只改「${_pageLabels[page]}」这一页。', style: theme.settingsCaption),
+        const SizedBox(height: 8),
+        _modeBar(
+          key: const ValueKey('background-page-modes'),
+          value: hasImage
+              ? _FillMode.image
+              : hasSolid
+              ? _FillMode.solid
+              : _FillMode.follow,
+          values: const [_FillMode.follow, _FillMode.solid, _FillMode.image],
+          labelOf: (mode) => switch (mode) {
+            _FillMode.follow => '跟随应用',
+            _FillMode.solid => '纯色',
+            _FillMode.image => '图片',
+          },
+          onChanged: (mode) {
+            switch (mode) {
+              case _FillMode.follow:
+                session.clearPageBackgroundImage(page);
+              case _FillMode.solid:
+                session.setPageBackgroundColor(page, _pageColor(tokens, page));
+              case _FillMode.image:
+                final bytes = session.draft.pageBackgroundBytes[page];
+                if (bytes != null) {
+                  session.setPageBackgroundImage(
+                    page,
+                    bytes,
+                    '${page.name}.png',
+                  );
+                } else {
+                  unawaited(_pickPageImage(page));
+                }
+            }
+          },
+        ),
+        const SizedBox(height: 8),
+        if (hasImage)
+          _imageRow(
+            key: const ValueKey('background-page-image'),
+            bytes: session.draft.pageBackgroundBytes[page],
+            onPick: () => unawaited(_pickPageImage(page)),
+            onClear: () => session.clearPageBackgroundImage(page),
+          )
+        else if (hasSolid)
+          _colorRow(
+            key: const ValueKey('background-page-color'),
+            value: tokens.pages[page]?.background?.color,
+            fallback: _pageColor(tokens, page),
+            onPreview: (color) =>
+                session.previewPageBackgroundColor(page, color),
+            onChanged: (color) => session.setPageBackgroundColor(page, color),
+          )
+        else
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.surfaceContainerHighest,
+              borderRadius: context.ledgerShapes.circular(12),
+            ),
+            child: Text('此页沿用整个应用的背景。', style: theme.settingsCaption),
+          ),
+      ],
+    );
+  }
+
+  Widget _choiceChips<T>({
+    required Key key,
+    required T value,
+    required List<T> values,
+    required String Function(T) labelOf,
+    double shortLabelMinWidth = 72,
+    required ValueChanged<T> onChanged,
+  }) {
+    final theme = Theme.of(context);
+    return Wrap(
+      key: key,
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        for (final item in values)
+          Builder(
+            builder: (context) {
+              final label = labelOf(item);
+              return ChoiceChip(
+                label: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minWidth: label.length > 2 ? 88 : shortLabelMinWidth,
+                  ),
+                  child: Text(label, textAlign: TextAlign.center),
+                ),
+                selected: item == value,
+                showCheckmark: false,
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                labelPadding: const EdgeInsets.symmetric(horizontal: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 5),
+                backgroundColor: theme.colorScheme.surfaceContainerHighest,
+                selectedColor: theme.colorScheme.primary.withValues(
+                  alpha: 0.14,
+                ),
+                side: BorderSide(
+                  color: item == value
+                      ? theme.colorScheme.primary.withValues(alpha: 0.36)
+                      : theme.colorScheme.outlineVariant.withValues(alpha: 0.7),
+                ),
+                shape: const StadiumBorder(),
+                labelStyle: theme.textTheme.labelMedium?.copyWith(
+                  color: item == value
+                      ? theme.colorScheme.primary
+                      : theme.colorScheme.onSurfaceVariant,
+                ),
+                onSelected: (_) => onChanged(item),
+              );
+            },
+          ),
+      ],
+    );
+  }
+
+  String _globalEffect(ThemeTokens tokens, {required bool globalHasImage}) {
+    if (globalHasImage) return '正在预览整个应用：图片背景';
+    final color = tokens.background?.color;
+    if (color != null) {
+      return '正在预览整个应用：纯色 ${colorHex(color)}';
+    }
+    return '正在预览整个应用：跟随当前主题配色';
+  }
+
+  String _pageEffect(
+    ThemePageKind page, {
+    required bool hasImage,
+    required bool hasSolid,
+  }) {
+    final label = _pageLabels[page]!;
+    if (hasImage) return '正在预览$label页：独立图片背景';
+    if (hasSolid) {
+      final color = session.draft.tokens.pages[page]?.background?.color;
+      return color == null
+          ? '正在预览$label页：独立页面背景'
+          : '正在预览$label页：独立纯色 ${colorHex(color)}';
+    }
+    return '正在预览$label页：沿用整个应用背景';
   }
 
   int _globalColor(ThemeTokens tokens) =>
@@ -400,3 +595,5 @@ class _BackgroundEditPanelState extends State<BackgroundEditPanel> {
 }
 
 enum _FillMode { follow, solid, image }
+
+enum _BackgroundScope { app, page }

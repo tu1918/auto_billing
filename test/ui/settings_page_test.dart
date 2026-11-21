@@ -184,18 +184,22 @@ void main() {
     expect(find.text('外观'), findsOneWidget);
     expect(find.text('跟随系统'), findsOneWidget);
 
+    await tester.tap(find.byKey(const ValueKey('settings-theme-choice')));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('暗夜模式'));
     await tester.pumpAndSettle();
     expect(picked, ThemePreference.dark);
     expect(
       tester
-          .widget<SegmentedButton<ThemePreference>>(
-            find.byType(SegmentedButton<ThemePreference>),
+          .widget<PopupMenuButton<ThemePreference>>(
+            find.byKey(const ValueKey('settings-theme-choice')),
           )
-          .selected,
-      {ThemePreference.dark},
+          .initialValue,
+      ThemePreference.dark,
     );
 
+    await tester.tap(find.byKey(const ValueKey('settings-theme-choice')));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('白昼模式'));
     await tester.pumpAndSettle();
     expect(picked, ThemePreference.light);
@@ -210,9 +214,13 @@ void main() {
     await tester.pumpWidget(settings(showMaintenance: false));
     await tester.pumpAndSettle();
 
+    expect(find.byKey(const ValueKey('settings-theme-choice')), findsOneWidget);
     expect(find.text('跟随系统'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('settings-theme-choice')));
+    await tester.pumpAndSettle();
     expect(find.text('白昼模式'), findsOneWidget);
     expect(find.text('暗夜模式'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('debug 形态显示本地数据', (tester) async {
@@ -273,32 +281,64 @@ void main() {
     expect(find.text('管理'), findsOneWidget);
   });
 
-  testWidgets('页面骨架可在外观分组单独选择，立即保存', (tester) async {
+  testWidgets('主题与导航栏合并为一张紧凑卡片，药丸在标题后方', (tester) async {
+    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
+    await prefs.load();
+    await tester.pumpWidget(
+      settings(showMaintenance: false, prefs: prefs, onStartThemeEdit: () {}),
+    );
+    await tester.pumpAndSettle();
+
+    final card = find.byKey(const ValueKey('settings-appearance-controls'));
+    final themeChoice = find.byKey(const ValueKey('settings-theme-choice'));
+    final shellChoice = find.byKey(
+      const ValueKey('settings-page-shell-choice'),
+    );
+    expect(card, findsOneWidget);
+    expect(find.descendant(of: card, matching: themeChoice), findsOneWidget);
+    expect(find.descendant(of: card, matching: shellChoice), findsOneWidget);
+    expect(tester.getSize(card).height, lessThan(180));
+    expect(
+      tester.getRect(themeChoice).left,
+      greaterThan(tester.getRect(find.text('主题')).right),
+    );
+    expect(
+      tester.getRect(themeChoice).right,
+      greaterThan(tester.getRect(card).center.dx),
+    );
+    expect(find.text('纯色、图片，支持单页覆盖'), findsOneWidget);
+  });
+
+  testWidgets('导航栏可在外观分组单独选择，立即保存', (tester) async {
     final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
     await prefs.load();
     await tester.pumpWidget(settings(showMaintenance: false, prefs: prefs));
     await tester.pumpAndSettle();
 
-    expect(find.text('页面骨架'), findsOneWidget);
+    expect(find.text('导航栏'), findsOneWidget);
     expect(
       tester
-          .widget<SegmentedButton<PageShell>>(
-            find.byType(SegmentedButton<PageShell>),
+          .widget<PopupMenuButton<PageShell>>(
+            find.byKey(const ValueKey('settings-page-shell-choice')),
           )
-          .selected,
-      {PageShell.tray},
+          .initialValue,
+      PageShell.tray,
     );
 
+    await tester.tap(find.byKey(const ValueKey('settings-page-shell-choice')));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('顶部页签'));
     await tester.pumpAndSettle();
     expect(prefs.pageShell, PageShell.topTabs);
 
-    await tester.tap(find.text('iOS'));
+    await tester.tap(find.byKey(const ValueKey('settings-page-shell-choice')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('底部页签'));
     await tester.pumpAndSettle();
     expect(prefs.pageShell, PageShell.ios);
   });
 
-  testWidgets('窄屏下页面骨架选项不溢出', (tester) async {
+  testWidgets('窄屏下导航栏选项不溢出', (tester) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.resetPhysicalSize);
@@ -311,8 +351,7 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.text('底部托盘'), findsOneWidget);
-    expect(find.text('顶部页签'), findsOneWidget);
-    expect(find.text('iOS'), findsOneWidget);
+    expect(find.text('底部页签'), findsNothing);
   });
 
   testWidgets('外观分组提供长按编辑开关，默认开启', (tester) async {

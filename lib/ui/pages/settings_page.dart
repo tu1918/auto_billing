@@ -121,7 +121,7 @@ final class SettingsPage extends StatelessWidget {
     } catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('保存页面骨架失败：$error')));
+            .showSnackBar(SnackBar(content: Text('保存导航栏设置失败：$error')));
       }
       return false;
     }
@@ -167,17 +167,35 @@ final class SettingsPage extends StatelessWidget {
         ),
         children: [
           const _SectionHeader('外观'),
-          _ThemeCard(
-            value: themePreference,
-            onChanged: (value) => _changeTheme(context, value),
-          ),
-          if (uiPrefs != null) ...[
-            const SizedBox(height: 12),
-            _PageShellCard(
-              value: uiPrefs!.pageShell,
-              onChanged: (value) => _changePageShell(context, value),
+          if (uiPrefs == null)
+            LedgerGlassCard(
+              child: _ThemeCard(
+                value: themePreference,
+                onChanged: (value) => _changeTheme(context, value),
+              ),
+            )
+          else
+            LedgerGlassCard(
+              key: const ValueKey('settings-appearance-controls'),
+              child: Column(
+                children: [
+                  _ThemeCard(
+                    value: themePreference,
+                    onChanged: (value) => _changeTheme(context, value),
+                  ),
+                  Divider(
+                    height: 1,
+                    color: theme.colorScheme.outlineVariant.withValues(
+                      alpha: 0.5,
+                    ),
+                  ),
+                  _PageShellCard(
+                    value: uiPrefs!.pageShell,
+                    onChanged: (value) => _changePageShell(context, value),
+                  ),
+                ],
+              ),
             ),
-          ],
           if (onStartThemeEdit != null) ...[
             const SizedBox(height: 12),
             LedgerGlassCard(
@@ -188,11 +206,9 @@ final class SettingsPage extends StatelessWidget {
                   color: theme.colorScheme.primary,
                 ),
                 title: Text('应用背景', style: theme.settingsCardTitle),
-                subtitle: Text(
-                  '纯色或图片，分别设置应用背景与页面背景',
-                  style: theme.settingsCaption,
-                ),
+                subtitle: Text('纯色、图片，支持单页覆盖', style: theme.settingsCaption),
                 trailing: const Icon(Icons.chevron_right),
+                dense: true,
                 onTap: onStartThemeEdit,
               ),
             ),
@@ -406,7 +422,7 @@ class _FabSettingsCard extends StatelessWidget {
     final theme = Theme.of(context);
     final fab = prefs.fabSettings;
     final status = switch (fab.visibility) {
-      FabVisibility.followShell => '跟随页面骨架',
+      FabVisibility.followShell => '跟随导航栏',
       FabVisibility.always => '始终显示',
       FabVisibility.hidden => '隐藏',
     };
@@ -474,32 +490,25 @@ class _ThemeCardState extends State<_ThemeCard> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return LedgerGlassCard(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('主题', style: theme.settingsCardTitle),
-            const SizedBox(height: 12),
-            LedgerSegmentedButton<ThemePreference>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(
-                  value: ThemePreference.system,
-                  label: Text('跟随系统'),
-                ),
-                ButtonSegment(
-                  value: ThemePreference.light,
-                  label: Text('白昼模式'),
-                ),
-                ButtonSegment(value: ThemePreference.dark, label: Text('暗夜模式')),
-              ],
-              selected: {_value},
-              onSelectionChanged: (selection) => _select(selection.first),
-            ),
-          ],
-        ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+      child: Row(
+        children: [
+          Text('主题', style: theme.settingsCardTitle),
+          const Spacer(),
+          _InlineChoicePill<ThemePreference>(
+            controlKey: const ValueKey('settings-theme-choice'),
+            title: '主题',
+            value: _value,
+            options: const {
+              ThemePreference.system: '跟随系统',
+              ThemePreference.light: '白昼模式',
+              ThemePreference.dark: '暗夜模式',
+            },
+            enabled: !_saving,
+            onSelected: (value) => _select(value),
+          ),
+        ],
       ),
     );
   }
@@ -543,27 +552,99 @@ class _PageShellCardState extends State<_PageShellCard> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return LedgerGlassCard(
+    return Padding(
       key: const ValueKey('settings-page-shell'),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('页面骨架', style: theme.settingsCardTitle),
-            const SizedBox(height: 6),
-            Text('只改变四个页签和记一笔的位置，与配色、字体和主题包无关。', style: theme.settingsCaption),
-            const SizedBox(height: 12),
-            LedgerSegmentedButton<PageShell>(
-              controlKey: const ValueKey('settings-page-shell-segmented'),
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: PageShell.tray, label: Text('底部托盘')),
-                ButtonSegment(value: PageShell.topTabs, label: Text('顶部页签')),
-                ButtonSegment(value: PageShell.ios, label: Text('iOS')),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+      child: Row(
+        children: [
+          Text('导航栏', style: theme.settingsCardTitle),
+          const Spacer(),
+          _InlineChoicePill<PageShell>(
+            controlKey: const ValueKey('settings-page-shell-choice'),
+            title: '导航栏',
+            value: _value,
+            options: const {
+              PageShell.tray: '底部托盘',
+              PageShell.topTabs: '顶部页签',
+              PageShell.ios: '底部页签',
+            },
+            enabled: !_saving,
+            onSelected: (value) => _select(value),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+final class _InlineChoicePill<T extends Object> extends StatelessWidget {
+  const _InlineChoicePill({
+    required this.controlKey,
+    required this.title,
+    required this.value,
+    required this.options,
+    required this.enabled,
+    required this.onSelected,
+  });
+
+  final Key controlKey;
+  final String title;
+  final T value;
+  final Map<T, String> options;
+  final bool enabled;
+  final ValueChanged<T> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final label = options[value] ?? value.toString();
+    return PopupMenuButton<T>(
+      key: controlKey,
+      enabled: enabled,
+      initialValue: value,
+      tooltip: '更换$title',
+      onSelected: onSelected,
+      itemBuilder: (context) => [
+        for (final entry in options.entries)
+          PopupMenuItem<T>(
+            value: entry.key,
+            child: Row(
+              children: [
+                Expanded(child: Text(entry.value)),
+                if (entry.key == value)
+                  Icon(Icons.check, size: 18, color: theme.colorScheme.primary),
               ],
-              selected: {_value},
-              onSelectionChanged: (selection) => _select(selection.first),
+            ),
+          ),
+      ],
+      child: Container(
+        constraints: const BoxConstraints(minWidth: 92, maxWidth: 146),
+        padding: const EdgeInsets.fromLTRB(11, 5, 7, 5),
+        decoration: BoxDecoration(
+          color: theme.colorScheme.primary.withValues(alpha: 0.08),
+          borderRadius: context.ledgerShapes.circular(999),
+          border: Border.all(
+            color: theme.colorScheme.primary.withValues(alpha: 0.24),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: theme.colorScheme.primary,
+                ),
+              ),
+            ),
+            const SizedBox(width: 4),
+            Icon(
+              Icons.expand_more,
+              size: 18,
+              color: theme.colorScheme.primary.withValues(alpha: 0.75),
             ),
           ],
         ),

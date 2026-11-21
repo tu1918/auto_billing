@@ -1773,6 +1773,48 @@ void main() {
     expect(edit.selected, isNull);
   });
 
+  testWidgets('背景面板选页会同步切换真实页签', (tester) async {
+    final ledger = await sessionWith(sampleOps());
+    final edit = ThemeEditSession(
+      initial: const ThemeDraft(
+        tokens: ThemeTokens(
+          id: 'custom',
+          name: '我的主题',
+          version: 1,
+          light: ThemePalette(seed: 0xFF123E35),
+          dark: ThemePalette(seed: 0xFF9BD4BD),
+        ),
+      ),
+      editingBrightness: Brightness.light,
+    );
+    await pumpHome(
+      tester,
+      ledger,
+      editSession: edit,
+      themeEditBackgroundOnly: true,
+    );
+    await tester.pump();
+
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('background-scope')),
+        matching: find.text('当前页面'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('background-page-selector')),
+        matching: find.text('报表'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final tabs = tester.widget<TabBarView>(find.byType(TabBarView));
+    expect(tabs.controller!.index, 2);
+    expect(edit.page, ThemePageKind.reports);
+  });
+
   testWidgets('长按空白处进入时把当前页签交给编辑会话', (tester) async {
     final session = await sessionWith(sampleOps());
     final enabled = UiPrefsUseCase(store: MemoryUiPrefsStore());

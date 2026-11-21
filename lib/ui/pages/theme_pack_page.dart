@@ -444,7 +444,7 @@ final class _PreviewPane extends StatelessWidget {
             borderRadius: shapes.panelRadius,
             child: LedgerBackdrop(
               child: Container(
-                key: const ValueKey('theme-preview-backdrop'),
+                key: ValueKey('theme-preview-backdrop-${brightness.name}'),
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
                   color:
@@ -463,22 +463,26 @@ final class _PreviewPane extends StatelessWidget {
                       style: theme.settingsSection,
                     ),
                     const SizedBox(height: 10),
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('今日支出', style: theme.textTheme.bodySmall),
-                            const SizedBox(height: 4),
-                            Text(
-                              '¥ 128.00',
-                              key: const ValueKey('theme-preview-money'),
-                              style: ledgerMoneyStyle(context),
-                            ),
-                            const SizedBox(height: 6),
-                            Text('微信 · 午餐', style: theme.settingsCaption),
-                          ],
+                    SizedBox(
+                      key: ValueKey('theme-preview-card-${brightness.name}'),
+                      width: double.infinity,
+                      child: Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('今日支出', style: theme.textTheme.bodySmall),
+                              const SizedBox(height: 4),
+                              Text(
+                                '¥ 128.00',
+                                key: const ValueKey('theme-preview-money'),
+                                style: ledgerMoneyStyle(context),
+                              ),
+                              const SizedBox(height: 6),
+                              Text('微信 · 午餐', style: theme.settingsCaption),
+                            ],
+                          ),
                         ),
                       ),
                     ),

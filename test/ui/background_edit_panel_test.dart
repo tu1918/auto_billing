@@ -26,9 +26,11 @@ ThemeDraft _draft({ThemeBackground? background}) => ThemeDraft(
 Future<void> _pumpPanel(
   WidgetTester tester,
   ThemeEditSession session,
-  FakeDeviceBridge device,
-) async {
-  tester.view.physicalSize = const Size(800, 1600);
+  FakeDeviceBridge device, {
+  ValueChanged<ThemePageKind>? onPageSelected,
+  Size size = const Size(800, 1600),
+}) async {
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
@@ -42,7 +44,11 @@ Future<void> _pumpPanel(
           builder: (context, _) => Scaffold(
             body: Align(
               alignment: Alignment.bottomCenter,
-              child: BackgroundEditPanel(session: session, device: device),
+              child: BackgroundEditPanel(
+                session: session,
+                device: device,
+                onPageSelected: onPageSelected,
+              ),
             ),
           ),
         ),
@@ -78,6 +84,166 @@ void main() {
     expect(background.scrim, isNull);
     expect(background.color, isNotNull);
     expect(session.draft.backgroundBytes, isNull);
+  });
+
+  testWidgets('默认编辑整个应用，并显示当前背景效果摘要', (tester) async {
+    final session = ThemeEditSession(
+      initial: _draft(background: const ThemeBackground(color: 0xFF336699)),
+      editingBrightness: Brightness.light,
+    );
+    await _pumpPanel(tester, session, FakeDeviceBridge());
+
+    expect(find.byKey(const ValueKey('background-scope')), findsOneWidget);
+    expect(find.text('整个应用'), findsOneWidget);
+    expect(find.text('正在预览整个应用：纯色 #336699'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('background-page-selector')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('切到当前页面时可选择页签并同步真实页面', (tester) async {
+    final session = ThemeEditSession(
+      initial: _draft(),
+      editingBrightness: Brightness.light,
+    );
+    ThemePageKind? selected;
+    await _pumpPanel(
+      tester,
+      session,
+      FakeDeviceBridge(),
+      onPageSelected: (page) => selected = page,
+    );
+
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('background-scope')),
+        matching: find.text('当前页面'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('background-page-selector')),
+      findsOneWidget,
+    );
+
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('background-page-selector')),
+        matching: find.text('报表'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(session.page, ThemePageKind.reports);
+    expect(selected, ThemePageKind.reports);
+    expect(find.text('正在预览报表页：沿用整个应用背景'), findsOneWidget);
+  });
+
+  testWidgets('查看整页效果会收起编辑面板', (tester) async {
+    final session = ThemeEditSession(
+      initial: _draft(),
+      editingBrightness: Brightness.light,
+    );
+    await _pumpPanel(tester, session, FakeDeviceBridge());
+
+    await tester.tap(
+      find.byKey(const ValueKey('background-preview-full-page')),
+    );
+    await tester.pump();
+
+    expect(session.chromeCollapsed, isTrue);
+  });
+
+  testWidgets('手机宽度下背景范围和页面选择不溢出', (tester) async {
+    final session = ThemeEditSession(
+      initial: _draft(),
+      editingBrightness: Brightness.light,
+    );
+    await _pumpPanel(
+      tester,
+      session,
+      FakeDeviceBridge(),
+      size: const Size(390, 844),
+    );
+
+    expect(tester.takeException(), isNull);
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('background-scope')),
+        matching: find.text('当前页面'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(
+      find.byKey(const ValueKey('background-page-selector')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('背景范围和页面选择使用紧凑标签，效果摘要保持单行', (tester) async {
+    final session = ThemeEditSession(
+      initial: _draft(),
+      editingBrightness: Brightness.light,
+    );
+    await _pumpPanel(
+      tester,
+      session,
+      FakeDeviceBridge(),
+      size: const Size(390, 844),
+    );
+
+    final scope = find.byKey(const ValueKey('background-scope'));
+    expect(
+      find.descendant(of: scope, matching: find.byType(ChoiceChip)),
+      findsNWidgets(2),
+    );
+    expect(
+      tester
+          .getSize(
+            find.descendant(
+              of: scope,
+              matching: find.widgetWithText(ChoiceChip, '整个应用'),
+            ),
+          )
+          .width,
+      greaterThanOrEqualTo(88),
+    );
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey('background-effect-text')))
+          .maxLines,
+      1,
+    );
+
+    await tester.tap(find.descendant(of: scope, matching: find.text('当前页面')));
+    await tester.pumpAndSettle();
+
+    final pages = find.byKey(const ValueKey('background-page-selector'));
+    expect(
+      find.descendant(of: pages, matching: find.byType(ChoiceChip)),
+      findsNWidgets(4),
+    );
+    expect(
+      tester
+          .getSize(
+            find.descendant(
+              of: pages,
+              matching: find.widgetWithText(ChoiceChip, '流水'),
+            ),
+          )
+          .width,
+      lessThanOrEqualTo(68),
+    );
+    final pageChips = find.descendant(
+      of: pages,
+      matching: find.byType(ChoiceChip),
+    );
+    expect(
+      {for (var i = 0; i < 4; i++) tester.getCenter(pageChips.at(i)).dy}.length,
+      1,
+    );
   });
 
   testWidgets('应用背景选图片：先裁切再写入', (tester) async {
@@ -246,6 +412,13 @@ void main() {
     )..page = ThemePageKind.reports;
     await _pumpPanel(tester, session, FakeDeviceBridge());
 
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('background-scope')),
+        matching: find.text('当前页面'),
+      ),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(_modeSegment('background-page-modes', '纯色'));
     await tester.pump();
     expect(
@@ -253,7 +426,7 @@ void main() {
       isNotNull,
     );
 
-    await tester.tap(_modeSegment('background-page-modes', '跟随'));
+    await tester.tap(_modeSegment('background-page-modes', '跟随应用'));
     await tester.pump();
     expect(session.draft.tokens.pages[ThemePageKind.reports], isNull);
   });

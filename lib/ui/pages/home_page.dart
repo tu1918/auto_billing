@@ -1273,6 +1273,7 @@ class _HomePageState extends State<HomePage>
                         session: edit,
                         device: widget.device,
                         pageViewport: _pageViewportRect,
+                        onPageSelected: (page) => _tabs.animateTo(page.index),
                       )
                     : null,
               ),

@@ -87,12 +87,15 @@ class _ThemeEditTrayState extends State<ThemeEditTray> {
                   ),
                 ),
                 const SizedBox(width: 6),
-                Icon(
-                  widget.compact
-                      ? Icons.keyboard_arrow_up
-                      : Icons.keyboard_arrow_down,
-                  size: 16,
-                  color: colors.onSurfaceVariant,
+                AnimatedRotation(
+                  turns: widget.compact ? 0.5 : 0,
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  child: Icon(
+                    Icons.keyboard_arrow_down,
+                    size: 16,
+                    color: colors.onSurfaceVariant,
+                  ),
                 ),
               ],
             ),
@@ -128,16 +131,22 @@ class _ThemeEditTrayState extends State<ThemeEditTray> {
             ),
           );
 
-    return Material(
-      key: ValueKey(
-        widget.compact ? 'theme-edit-tray-compact' : 'theme-edit-tray',
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+      alignment: Alignment.bottomCenter,
+      clipBehavior: Clip.hardEdge,
+      child: Material(
+        key: ValueKey(
+          widget.compact ? 'theme-edit-tray-compact' : 'theme-edit-tray',
+        ),
+        color: colors.surfaceContainerHigh,
+        elevation: 14,
+        shadowColor: colors.shadow.withValues(alpha: 0.28),
+        borderRadius: context.ledgerShapes.sheetRadius,
+        clipBehavior: Clip.antiAlias,
+        child: body,
       ),
-      color: colors.surfaceContainerHigh,
-      elevation: 14,
-      shadowColor: colors.shadow.withValues(alpha: 0.28),
-      borderRadius: context.ledgerShapes.sheetRadius,
-      clipBehavior: Clip.antiAlias,
-      child: body,
     );
   }
 

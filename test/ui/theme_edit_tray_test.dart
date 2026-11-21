@@ -213,4 +213,66 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('theme-edit-tray-handle')));
     expect(toggles, 1);
   });
+
+  testWidgets('托盘收起和展开会平滑过渡高度', (tester) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final session = _session();
+    var compact = false;
+    late StateSetter rebuild;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildLedgerTheme(),
+        home: ThemeEditScope(
+          notifier: session,
+          child: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) {
+                rebuild = setState;
+                return Align(
+                  alignment: Alignment.bottomCenter,
+                  child: ThemeEditTray(
+                    session: session,
+                    device: FakeDeviceBridge(),
+                    height: 360,
+                    onDragBy: (_) {},
+                    onDragEnd: () {},
+                    onCancel: () {},
+                    onConfirm: () {},
+                    saving: false,
+                    compact: compact,
+                    onToggleCompact: () {},
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final tray = find.byType(ThemeEditTray);
+    final expandedHeight = tester.getSize(tray).height;
+
+    rebuild(() => compact = true);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    final closingHeight = tester.getSize(tray).height;
+    expect(closingHeight, lessThan(expandedHeight));
+    expect(closingHeight, greaterThan(120));
+    await tester.pumpAndSettle();
+    final compactHeight = tester.getSize(tray).height;
+    expect(compactHeight, lessThan(closingHeight));
+
+    rebuild(() => compact = false);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    final openingHeight = tester.getSize(tray).height;
+    expect(openingHeight, greaterThan(compactHeight));
+    expect(openingHeight, lessThan(expandedHeight));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(tray).height, closeTo(expandedHeight, 0.5));
+  });
 }
