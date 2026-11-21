@@ -48,6 +48,7 @@ import 'package:flowledger/ports/diagnostics.dart';
 import 'package:flowledger/ports/local_data.dart';
 import 'package:flowledger/ports/mailbox.dart';
 import 'package:flowledger/ports/secure_store.dart';
+import 'package:flowledger/ui/widgets/ledger_glass_surface.dart';
 
 import '../ui/phone_viewport.dart';
 
@@ -202,6 +203,28 @@ Future<BootData> testBootData({
 }
 
 void main() {
+  testWidgets('进入默认主题编辑不改变组件配色', (tester) async {
+    usePhoneHeight(tester);
+    final data = await testBootData();
+    await tester.pumpWidget(FlowLedgerApp(boot: () async => data));
+    await tester.pumpAndSettle();
+
+    LedgerGlassSurface assetsSurface() => tester.widget<LedgerGlassSurface>(
+      find
+          .ancestor(
+            of: find.text('总资产').first,
+            matching: find.byType(LedgerGlassSurface),
+          )
+          .first,
+    );
+
+    expect(assetsSurface().color, const Color(0xFF123E35));
+    await tester.longPress(find.text('总资产').first);
+    await tester.pumpAndSettle();
+
+    expect(assetsSurface().color, const Color(0xFF123E35));
+  });
+
   testWidgets('长按总资产卡片进入就地编辑，取消退出', (tester) async {
     usePhoneHeight(tester);
     final data = await testBootData();

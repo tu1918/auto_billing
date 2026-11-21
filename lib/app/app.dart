@@ -56,6 +56,48 @@ ThemeTokens withoutMissingPageBackgrounds(
   return changed ? tokens.copyWith(pages: pages) : tokens;
 }
 
+/// 首次编辑默认外观时，草稿必须从当前默认 Material 配色原样起步。
+/// 只保存种子会重新生成一套 tonal palette，进入编辑就会改变页面颜色。
+ThemePalette _editablePalette(Brightness brightness, int seed) {
+  final colors = buildLedgerTheme(brightness).colorScheme;
+  return ThemePalette(
+    seed: seed,
+    primary: colors.primary.toARGB32(),
+    onPrimary: colors.onPrimary.toARGB32(),
+    primaryContainer: colors.primaryContainer.toARGB32(),
+    onPrimaryContainer: colors.onPrimaryContainer.toARGB32(),
+    secondary: colors.secondary.toARGB32(),
+    onSecondary: colors.onSecondary.toARGB32(),
+    secondaryContainer: colors.secondaryContainer.toARGB32(),
+    onSecondaryContainer: colors.onSecondaryContainer.toARGB32(),
+    tertiary: colors.tertiary.toARGB32(),
+    onTertiary: colors.onTertiary.toARGB32(),
+    tertiaryContainer: colors.tertiaryContainer.toARGB32(),
+    onTertiaryContainer: colors.onTertiaryContainer.toARGB32(),
+    error: colors.error.toARGB32(),
+    onError: colors.onError.toARGB32(),
+    errorContainer: colors.errorContainer.toARGB32(),
+    onErrorContainer: colors.onErrorContainer.toARGB32(),
+    surface: colors.surface.toARGB32(),
+    onSurface: colors.onSurface.toARGB32(),
+    onSurfaceVariant: colors.onSurfaceVariant.toARGB32(),
+    surfaceDim: colors.surfaceDim.toARGB32(),
+    surfaceBright: colors.surfaceBright.toARGB32(),
+    surfaceContainerLowest: colors.surfaceContainerLowest.toARGB32(),
+    surfaceContainerLow: colors.surfaceContainerLow.toARGB32(),
+    surfaceContainer: colors.surfaceContainer.toARGB32(),
+    surfaceContainerHigh: colors.surfaceContainerHigh.toARGB32(),
+    surfaceContainerHighest: colors.surfaceContainerHighest.toARGB32(),
+    outline: colors.outline.toARGB32(),
+    outlineVariant: colors.outlineVariant.toARGB32(),
+    inverseSurface: colors.inverseSurface.toARGB32(),
+    onInverseSurface: colors.onInverseSurface.toARGB32(),
+    inversePrimary: colors.inversePrimary.toARGB32(),
+    shadow: colors.shadow.toARGB32(),
+    scrim: colors.scrim.toARGB32(),
+  );
+}
+
 class _FlowLedgerAppState extends State<FlowLedgerApp> {
   late Future<BootData> _boot = _load();
   ThemePreference _theme = ThemePreference.system;
@@ -333,12 +375,12 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
     if (!applied) _message('主题已保存，但应用失败');
   }
 
-  ThemeTokens _defaultThemeTokens() => const ThemeTokens(
+  ThemeTokens _defaultThemeTokens() => ThemeTokens(
     id: 'custom',
     name: '我的主题',
     version: 1,
-    light: ThemePalette(seed: 0xFF123E35),
-    dark: ThemePalette(seed: 0xFF9BD4BD),
+    light: _editablePalette(Brightness.light, 0xFF123E35),
+    dark: _editablePalette(Brightness.dark, 0xFF9BD4BD),
   );
 
   void _message(String text) {
