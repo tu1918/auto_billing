@@ -1,5 +1,12 @@
 # AGENTS.md
 
+## 子代理模型
+
+- 所有子代理默认使用 `qwen/qwen3.5-9b`（本地 LM Studio 上的 Qwen 3.5）。
+- 启动子代理时不要主动传 `model` 覆盖；省略 `model`，让 `~/.codex/config.toml` 中的 `[agents] default_subagent_model` 生效。
+- 只有用户在具体任务中明确指定其他模型时，才传 `model` 和 `reasoning_effort` 覆盖。
+- 不要仅因为任务复杂就自行升级到 `deepseek-v4-pro`。
+
 ## 本机调试环境（WSL2）
 
 Android 设备连在 **Windows 侧**，WSL 里的 `adb` 看不到 USB 设备；无线调试走 TCP，可以直接用 WSL 里的 Linux adb 连接。不要用 `adb devices` 为空来判断手机没连上。
