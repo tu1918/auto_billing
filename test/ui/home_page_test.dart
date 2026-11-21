@@ -733,8 +733,14 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('tray-tab-reports')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('report-section-table')), findsOneWidget);
-    expect(find.textContaining('笔 · 收入'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('report-section-summary')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('report-trend-line-chart')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('窄屏下四个页签与中间记一笔不溢出', (tester) async {
@@ -1091,11 +1097,11 @@ void main() {
 
     await tester.tap(find.byTooltip('记一笔'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('待收待还'));
+    await tester.tap(find.text('待收'));
     await tester.pumpAndSettle();
 
     expect(find.text('待收'), findsOneWidget);
-    expect(find.text('待还'), findsOneWidget);
+    expect(find.text('待还'), findsNothing);
     expect(find.text('待收对象'), findsOneWidget);
 
     await tester.enterText(
@@ -1127,18 +1133,20 @@ void main() {
     expect(find.text('已保存待收'), findsOneWidget);
   });
 
-  testWidgets('记一笔的待收待还切换待收与待还', (tester) async {
+  testWidgets('记一笔在支出与收入下面分别提供待收和待还', (tester) async {
     final session = await sessionWith(const []);
     await pumpHome(tester, session);
 
     await tester.tap(find.byTooltip('记一笔'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('待收待还'));
+    await tester.tap(find.text('待收'));
     await tester.pumpAndSettle();
 
     expect(find.text('待收对象'), findsOneWidget);
     expect(find.text('借出金额（元）'), findsOneWidget);
 
+    await tester.tap(find.text('收入'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('待还'));
     await tester.pumpAndSettle();
 
@@ -1157,12 +1165,28 @@ void main() {
 
     await tester.tap(find.byTooltip('记一笔'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('不计入'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('资金转移'));
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
     expect(find.text('转出账户'), findsOneWidget);
     expect(find.text('转入账户'), findsOneWidget);
+  });
+
+  testWidgets('没有两个账户时资金转移给出提示而不是展开空下拉', (tester) async {
+    final session = await sessionWith(const []);
+    await pumpHome(tester, session);
+
+    await tester.tap(find.byTooltip('记一笔'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('不计入'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('资金转移至少需要两个账户'), findsOneWidget);
+    expect(find.text('转出账户'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('记一笔托盘高度固定，内容超出可滚动', (tester) async {
@@ -1188,11 +1212,15 @@ void main() {
       findsNothing,
     );
 
+    await tester.tap(find.text('不计入'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('资金转移'));
     await tester.pumpAndSettle();
     expect(tester.getSize(sheet).height, flowHeight);
 
-    await tester.tap(find.text('待收待还'));
+    await tester.tap(find.text('支出'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('待收'));
     await tester.pumpAndSettle();
     expect(tester.getSize(sheet).height, flowHeight);
   });
@@ -1241,57 +1269,49 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('记一笔上方分大类，时间行分具体类型', (tester) async {
+  testWidgets('记一笔按支出收入不计入组织，并保留周期性占位', (tester) async {
     final session = await sessionWith(twoAccountOps());
     await pumpHome(tester, session);
 
     await tester.tap(find.byTooltip('记一笔'));
     await tester.pumpAndSettle();
 
-    expect(find.text('收支'), findsOneWidget);
-    expect(find.text('不计入'), findsOneWidget);
-    expect(find.text('资金转移'), findsOneWidget);
-    expect(find.text('待收待还'), findsOneWidget);
+    expect(find.text('收支'), findsNothing);
+    expect(find.text('待收待还'), findsNothing);
     expect(find.text('支出'), findsOneWidget);
     expect(find.text('收入'), findsOneWidget);
+    expect(find.text('不计入'), findsOneWidget);
+    expect(find.text('普通支出'), findsOneWidget);
+    expect(find.text('待收'), findsOneWidget);
+    expect(find.text('周期性支出'), findsOneWidget);
+    expect(find.text('周期性收入'), findsNothing);
+    expect(find.text('周期性收支模块待开发，暂不可用'), findsOneWidget);
+    expect(find.text('资金转移'), findsNothing);
     expect(find.text('同时记录资金转移'), findsNothing);
+    final recurringExpense = tester.widget<ChoiceChip>(
+      find.ancestor(
+        of: find.text('周期性支出'),
+        matching: find.byType(ChoiceChip),
+      ),
+    );
+    expect(recurringExpense.onSelected, isNull);
 
-    // 不计入没有具体类型，时间行只剩下日期与时间。
+    await tester.tap(find.text('收入'));
+    await tester.pumpAndSettle();
+    expect(find.text('普通收入'), findsOneWidget);
+    expect(find.text('待还'), findsOneWidget);
+    expect(find.text('周期性收入'), findsOneWidget);
+    expect(find.text('周期性支出'), findsNothing);
+    expect(find.text('周期性收支模块待开发，暂不可用'), findsOneWidget);
+
+    // 不计入只剩资金转移，不再提供普通流水方向。
     await tester.tap(find.text('不计入'));
     await tester.pumpAndSettle();
-    expect(find.text('支出'), findsNothing);
-    expect(find.text('收入'), findsNothing);
+    expect(find.text('资金转移'), findsOneWidget);
+    expect(find.text('普通收入'), findsNothing);
     expect(find.text('待收'), findsNothing);
     expect(find.text('待还'), findsNothing);
-  });
-
-  testWidgets('记一笔的不计入不询问方向，也不改变账户余额', (tester) async {
-    final session = await sessionWith(twoAccountOps());
-    await pumpHome(tester, session);
-    final before = Map<String, int>.of(session.view.balancesCents);
-
-    await tester.tap(find.byTooltip('记一笔'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('不计入'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('转出'), findsNothing);
-    expect(find.text('转入'), findsNothing);
-    expect(find.textContaining('也不改变账户余额'), findsOneWidget);
-
-    await tester.enterText(
-      find.widgetWithText(TextFormField, '金额（元）'),
-      '10.00',
-    );
-    await tester.tap(find.widgetWithText(FilledButton, '保存'));
-    await tester.pumpAndSettle();
-
-    final excluded = session.view.txns
-        .where((txn) => txn.flow == FlowKind.excluded)
-        .single;
-    expect(excluded.amountCents, 1000);
-    expect(excluded.affectsBalance, isFalse);
-    expect(session.view.balancesCents, before);
+    expect(find.text('周期性收支模块待开发，暂不可用'), findsNothing);
   });
 
   testWidgets('选择资金转移后保存两侧流水与补回', (tester) async {
@@ -1299,6 +1319,8 @@ void main() {
     await pumpHome(tester, session);
 
     await tester.tap(find.byTooltip('记一笔'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('不计入'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('资金转移'));
     await tester.pumpAndSettle();

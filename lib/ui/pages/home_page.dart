@@ -1130,7 +1130,6 @@ class _HomePageState extends State<HomePage>
       ),
       ReportPage(
         session: widget.session,
-        onTxnTap: _openTxnDetail,
         editTxn: widget.editTxn,
       ),
       SettingsPage(
@@ -1362,7 +1361,6 @@ class _HomePageState extends State<HomePage>
     int unreadTodos,
   ) {
     final shell = _shell;
-    final colors = Theme.of(context).colorScheme;
     final seed = _seedRolesForPage(_tabs.index, context);
     final ledger = shell == PageShell.tray;
     final appBarStyle = context.ledgerComponentStyle(ThemeComponentKind.appBar);

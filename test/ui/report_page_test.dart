@@ -165,58 +165,56 @@ Widget page(LedgerSession session) => MaterialApp(
 );
 
 void main() {
-  testWidgets('报表页表格筛选、排序与切换页签保留状态', (tester) async {
+  testWidgets('报表页默认显示图表报表且不再提供表格', (tester) async {
     await tester.binding.setSurfaceSize(const Size(420, 860));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final session = await sessionWith(sampleOps());
     await tester.pumpWidget(page(session));
     await tester.pumpAndSettle();
 
-    expect(find.text('表格'), findsOneWidget);
-    expect(find.textContaining('4 笔'), findsOneWidget);
-    expect(find.byKey(const ValueKey('report-row-txn:r1:1')), findsOneWidget);
-
-    await tester.tap(find.byKey(const ValueKey('report-section-summary')));
-    await tester.pumpAndSettle();
+    expect(find.text('表格'), findsNothing);
+    expect(
+      find.byKey(const ValueKey('report-section-summary')),
+      findsOneWidget,
+    );
     expect(find.text('收入'), findsOneWidget);
     expect(find.text('支出'), findsOneWidget);
     expect(find.textContaining('200.00'), findsWidgets);
-
-    await tester.tap(find.byKey(const ValueKey('report-period-prev')));
-    await tester.pumpAndSettle();
-    expect(find.text('2026 年 10 月'), findsOneWidget);
-
-    await tester.tap(find.byKey(const ValueKey('report-section-table')));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('4 笔'), findsOneWidget);
-
-    await tester.tap(find.byKey(const ValueKey('report-open-filters')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('report-flow-expense')));
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-      find.text('完成'),
-      200,
-      scrollable: find.byType(Scrollable).last,
+    expect(
+      find.byKey(const ValueKey('report-trend-line-chart')),
+      findsOneWidget,
     );
-    await tester.tap(find.text('完成'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('3 笔'), findsOneWidget);
-    expect(find.textContaining('筛选 1'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('report-category-pie-chart')),
+      findsOneWidget,
+    );
 
-    await tester.tap(find.byKey(const ValueKey('report-section-summary')));
+    await tester.tap(find.byKey(const ValueKey('report-unit-day')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('report-section-table')));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('3 笔'), findsOneWidget);
-    expect(find.textContaining('筛选 1'), findsOneWidget);
+    expect(find.text('2026 年 11 月 10 日'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('report-sort-column')));
+    await tester.tap(find.byKey(const ValueKey('report-unit-week')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('金额').last);
+    expect(find.text('2026 年 11 月 9 日 至 11 月 15 日'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('report-unit-month')));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView), const Offset(0, -320));
+    await tester.pumpAndSettle();
+    final categoryLabel = find.byKey(
+      const ValueKey('report-category-label-0'),
+    );
+    await tester.tap(categoryLabel);
     await tester.pumpAndSettle();
     expect(
-      find.byKey(const ValueKey('report-sort-column')),
+      find.byKey(const ValueKey('report-category-selection')),
+      findsOneWidget,
+    );
+
+    await tester.drag(find.byType(ListView), const Offset(0, -900));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('report-account-pie-chart')),
       findsOneWidget,
     );
   });
@@ -247,6 +245,25 @@ void main() {
     );
     expect(updated.categoryId, 'cat:expense.food');
     expect(find.text('已归类 1 笔'), findsOneWidget);
+  });
+
+  testWidgets('报表图表在窄屏下不溢出', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final session = await sessionWith(sampleOps());
+    await tester.pumpWidget(page(session));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    await tester.drag(find.byType(ListView), const Offset(0, -900));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(
+      find.byKey(const ValueKey('report-account-pie-chart')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('垫付收回页自动匹配并处理溢余', (tester) async {

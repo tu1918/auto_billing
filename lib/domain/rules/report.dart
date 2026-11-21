@@ -1,7 +1,7 @@
 import '../model/ledger_view.dart';
 
-/// 报表周期。月 / 季 / 年都换算成左闭右开的日期区间。
-enum ReportPeriodUnit { month, quarter, year }
+/// 报表周期。日 / 周 / 月 / 季 / 年都换算成左闭右开的日期区间。
+enum ReportPeriodUnit { day, week, month, quarter, year }
 
 final class ReportPeriod {
   const ReportPeriod({
@@ -20,6 +20,21 @@ final class ReportPeriod {
 
   factory ReportPeriod.covering(DateTime at, ReportPeriodUnit unit) {
     switch (unit) {
+      case ReportPeriodUnit.day:
+        final start = DateTime(at.year, at.month, at.day);
+        return ReportPeriod(
+          unit: unit,
+          start: start,
+          end: start.add(const Duration(days: 1)),
+        );
+      case ReportPeriodUnit.week:
+        final day = DateTime(at.year, at.month, at.day);
+        final start = day.subtract(Duration(days: day.weekday - 1));
+        return ReportPeriod(
+          unit: unit,
+          start: start,
+          end: start.add(const Duration(days: 7)),
+        );
       case ReportPeriodUnit.month:
         final start = DateTime(at.year, at.month, 1);
         return ReportPeriod(
@@ -45,12 +60,21 @@ final class ReportPeriod {
   }
 
   ReportPeriod shifted(int delta) {
-    final months = switch (unit) {
-      ReportPeriodUnit.month => 1,
-      ReportPeriodUnit.quarter => 3,
-      ReportPeriodUnit.year => 12,
-    } * delta;
-    final start = DateTime(this.start.year, this.start.month + months, 1);
+    final start = switch (unit) {
+      ReportPeriodUnit.day => this.start.add(Duration(days: delta)),
+      ReportPeriodUnit.week => this.start.add(Duration(days: 7 * delta)),
+      ReportPeriodUnit.month => DateTime(
+        this.start.year,
+        this.start.month + delta,
+        1,
+      ),
+      ReportPeriodUnit.quarter => DateTime(
+        this.start.year,
+        this.start.month + 3 * delta,
+        1,
+      ),
+      ReportPeriodUnit.year => DateTime(this.start.year + delta, 1, 1),
+    };
     return ReportPeriod.covering(start, unit);
   }
 

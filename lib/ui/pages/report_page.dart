@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 
 import '../../application/session/ledger_session.dart';
@@ -8,51 +6,40 @@ import '../../application/usecases/advances.dart';
 import '../../application/usecases/edit_txn.dart';
 import '../../core/money.dart';
 import '../../domain/model/category.dart';
-import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/rules/advance_match.dart';
 import '../../domain/rules/report.dart';
-import '../../domain/rules/report_table.dart';
 import '../../domain/theme/theme_tokens.dart';
 import '../advance_labels.dart';
 import '../theme/ledger_theme.dart';
-import '../theme/page_themes.dart';
 import '../widgets/category_picker_sheet.dart';
 import '../widgets/ledger_glass_card.dart';
-import '../widgets/source_badge.dart';
+import '../widgets/report_charts.dart';
 
-/// 报表页：表格、报表与收支类型共用一页；筛选与排序只存在页面 state。
+/// 报表页：统计图表、收支归类与垫付收回共用一页。
 final class ReportPage extends StatefulWidget {
   const ReportPage({
     super.key,
     required this.session,
-    this.onTxnTap,
     this.editTxn,
   });
 
   final LedgerSession session;
-  final void Function(Txn txn)? onTxnTap;
   final EditTxnUseCase? editTxn;
 
   @override
   State<ReportPage> createState() => _ReportPageState();
 }
 
-enum _ReportSection { table, summary, classify, advances }
-
-enum _RangePreset { all, thisMonth, lastMonth, recent90, custom }
+enum _ReportSection { summary, classify, advances }
 
 class _ReportPageState extends State<ReportPage> {
-  _ReportSection _section = _ReportSection.table;
-
-  ReportTableFilter _filter = const ReportTableFilter();
-  ReportColumn _sort = ReportColumn.time;
-  bool _descending = true;
-  _RangePreset _preset = _RangePreset.all;
-  DateTimeRange? _custom;
+  _ReportSection _section = _ReportSection.summary;
 
   ReportPeriodUnit _unit = ReportPeriodUnit.month;
   late ReportPeriod _period = ReportPeriod.covering(widget.session.now, _unit);
+  int? _selectedCategory;
+  int? _selectedAccount;
 
   CategoryKind _classifyKind = CategoryKind.expense;
   final Set<String> _classifySelected = {};
@@ -61,88 +48,11 @@ class _ReportPageState extends State<ReportPage> {
 
   DateTime get _now => widget.session.now;
 
-  DateTimeRange? get _range {
-    final now = _now;
-    switch (_preset) {
-      case _RangePreset.all:
-        return null;
-      case _RangePreset.thisMonth:
-        return DateTimeRange(
-          start: DateTime(now.year, now.month, 1),
-          end: DateTime(now.year, now.month + 1, 1),
-        );
-      case _RangePreset.lastMonth:
-        return DateTimeRange(
-          start: DateTime(now.year, now.month - 1, 1),
-          end: DateTime(now.year, now.month, 1),
-        );
-      case _RangePreset.recent90:
-        final today = DateTime(now.year, now.month, now.day);
-        return DateTimeRange(
-          start: today.subtract(const Duration(days: 89)),
-          end: today.add(const Duration(days: 1)),
-        );
-      case _RangePreset.custom:
-        return _custom;
-    }
-  }
-
-  ReportTableFilter get _effectiveFilter {
-    final range = _range;
-    return _filter.copyWith(
-      clearDates: range == null,
-      start: range?.start,
-      end: range?.end,
-    );
-  }
-
-  List<Txn> get _tableRows => reportTableTxns(
-    _view,
-    _effectiveFilter,
-    sort: _sort,
-    descending: _descending,
-  );
-
   String _accountName(String accountId) {
     for (final account in _view.accounts) {
       if (account.id == accountId) return account.displayName;
     }
     return accountId.replaceFirst('acct:', '');
-  }
-
-  Future<void> _selectPreset(_RangePreset preset) async {
-    if (preset != _RangePreset.custom) {
-      setState(() => _preset = preset);
-      return;
-    }
-    final today = DateTime(_now.year, _now.month, _now.day);
-    final picked = await showDateRangePicker(
-      context: context,
-      firstDate: DateTime(2000),
-      lastDate: DateTime(_now.year + 1, 12, 31),
-      initialDateRange:
-          _custom ??
-          DateTimeRange(
-            start: today.subtract(const Duration(days: 29)),
-            end: today,
-          ),
-      helpText: '选择报表时间范围',
-      cancelText: '取消',
-      confirmText: '确定',
-      saveText: '确定',
-    );
-    if (picked == null || !mounted) return;
-    setState(() {
-      _custom = DateTimeRange(
-        start: DateTime(
-          picked.start.year,
-          picked.start.month,
-          picked.start.day,
-        ),
-        end: DateTime(picked.end.year, picked.end.month, picked.end.day + 1),
-      );
-      _preset = _RangePreset.custom;
-    });
   }
 
   void _setSection(_ReportSection section) {
@@ -160,7 +70,6 @@ class _ReportPageState extends State<ReportPage> {
           child: IndexedStack(
             index: _section.index,
             children: [
-              _buildTable(context, view),
               _buildSummary(context, view),
               _buildClassify(context, view),
               _buildAdvances(context, view),
@@ -171,384 +80,37 @@ class _ReportPageState extends State<ReportPage> {
     );
   }
 
-  // ---------------------------------------------------------------- 表格
-
-  Widget _buildTable(BuildContext context, LedgerView view) {
-    final rows = _tableRows;
-    final theme = Theme.of(context);
-    final income = rows.fold<int>(
-      0,
-      (sum, txn) => sum + txn.countedIncomeCentsUnder(StatsBasis.economic),
-    );
-    final expense = rows.fold<int>(
-      0,
-      (sum, txn) => sum + txn.countedExpenseCentsUnder(StatsBasis.economic),
-    );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 8, 12, 0),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  '${rows.length} 笔 · 收入 ¥ ${Money(income)} · '
-                  '支出 ¥ ${Money(expense)}',
-                  style: theme.textTheme.bodySmall,
-                ),
-              ),
-              TextButton.icon(
-                key: const ValueKey('report-open-filters'),
-                onPressed: _openFilters,
-                icon: const Icon(Icons.tune, size: 18),
-                label: Text(
-                  _effectiveFilter.activeCount == 0
-                      ? '筛选'
-                      : '筛选 ${_effectiveFilter.activeCount}',
-                ),
-              ),
-            ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 12, 8),
-          child: Row(
-            children: [
-              Text('排序', style: theme.textTheme.labelMedium),
-              const SizedBox(width: 8),
-              DropdownButton<ReportColumn>(
-                key: const ValueKey('report-sort-column'),
-                value: _sort,
-                underline: const SizedBox.shrink(),
-                isDense: true,
-                items: [
-                  for (final column in ReportColumn.values)
-                    DropdownMenuItem(
-                      value: column,
-                      child: Text(_columnLabel(column)),
-                    ),
-                ],
-                onChanged: (value) {
-                  if (value != null) setState(() => _sort = value);
-                },
-              ),
-              IconButton(
-                key: const ValueKey('report-sort-direction'),
-                tooltip: _descending ? '当前降序' : '当前升序',
-                visualDensity: VisualDensity.compact,
-                onPressed: () => setState(() => _descending = !_descending),
-                icon: Icon(_descending ? Icons.south : Icons.north, size: 18),
-              ),
-            ],
-          ),
-        ),
-        _RangeChips(preset: _preset, onSelected: _selectPreset),
-        Expanded(
-          child: rows.isEmpty
-              ? const _ReportEmpty(
-                  title: '没有符合条件的流水',
-                  message: '换一个时间、收支或金额条件试试。',
-                )
-              : ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
-                  itemCount: rows.length,
-                  itemBuilder: (context, index) {
-                    final txn = rows[index];
-                    return _TableRow(
-                      key: ValueKey('report-row-${txn.id}'),
-                      txn: txn,
-                      category: view.categories.pathOf(txn.categoryId) ?? '未分类',
-                      account: _accountName(txn.accountId),
-                      onTap: widget.onTxnTap == null
-                          ? null
-                          : () => widget.onTxnTap!(txn),
-                    );
-                  },
-                ),
-        ),
-      ],
-    );
-  }
-
-  Future<void> _openFilters() async {
-    final tree = _view.categories;
-    final roots = [
-      ...tree.rootsOf(CategoryKind.expense),
-      ...tree.rootsOf(CategoryKind.income),
-    ];
-    final minController = TextEditingController(
-      text: _filter.minCents == null ? '' : Money(_filter.minCents!).toString(),
-    );
-    final maxController = TextEditingController(
-      text: _filter.maxCents == null ? '' : Money(_filter.maxCents!).toString(),
-    );
-    await showLedgerModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (sheetContext, setSheetState) {
-          void update(VoidCallback fn) {
-            setSheetState(fn);
-            if (mounted) setState(fn);
-          }
-
-          void applyAmount() {
-            final min = Money.tryParse(minController.text)?.cents;
-            final max = Money.tryParse(maxController.text)?.cents;
-            update(
-              () => _filter = _filter.copyWith(
-                minCents: min != null && min >= 0 ? min : null,
-                maxCents: max != null && max >= 0 ? max : null,
-                clearAmount: min == null && max == null,
-              ),
-            );
-          }
-
-          return SafeArea(
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.8,
-              ),
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-                children: [
-                  Text(
-                    '时间',
-                    style: Theme.of(sheetContext).textTheme.labelLarge,
-                  ),
-                  const SizedBox(height: 4),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    children: [
-                      for (final preset in _RangePreset.values)
-                        ChoiceChip(
-                          label: Text(_presetLabel(preset)),
-                          selected: _preset == preset,
-                          onSelected: (_) async {
-                            await _selectPreset(preset);
-                            if (sheetContext.mounted) setSheetState(() {});
-                          },
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    '收支',
-                    style: Theme.of(sheetContext).textTheme.labelLarge,
-                  ),
-                  const SizedBox(height: 4),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    children: [
-                      for (final flow in ReportFlowFilter.values)
-                        ChoiceChip(
-                          key: ValueKey('report-flow-${flow.name}'),
-                          label: Text(_flowLabel(flow)),
-                          selected: _filter.flow == flow,
-                          onSelected: (_) => update(
-                            () => _filter = _filter.copyWith(flow: flow),
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    '类目',
-                    style: Theme.of(sheetContext).textTheme.labelLarge,
-                  ),
-                  const SizedBox(height: 4),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    children: [
-                      ChoiceChip(
-                        label: const Text('全部类目'),
-                        selected: _filter.categoryId == null,
-                        onSelected: (_) => update(
-                          () => _filter = _filter.copyWith(clearCategory: true),
-                        ),
-                      ),
-                      ChoiceChip(
-                        label: const Text('未分类'),
-                        selected: _filter.categoryId == uncategorizedFilterId,
-                        onSelected: (_) => update(
-                          () => _filter = _filter.copyWith(
-                            categoryId: uncategorizedFilterId,
-                          ),
-                        ),
-                      ),
-                      for (final root in roots)
-                        ChoiceChip(
-                          label: Text(
-                            '${categoryKindLabel(root.kind)} · ${root.name}',
-                          ),
-                          selected: _filter.categoryId == root.id,
-                          onSelected: (_) => update(
-                            () =>
-                                _filter = _filter.copyWith(categoryId: root.id),
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    '账户',
-                    style: Theme.of(sheetContext).textTheme.labelLarge,
-                  ),
-                  const SizedBox(height: 4),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    children: [
-                      ChoiceChip(
-                        label: const Text('全部账户'),
-                        selected: _filter.accountId == null,
-                        onSelected: (_) => update(
-                          () => _filter = _filter.copyWith(clearAccount: true),
-                        ),
-                      ),
-                      for (final account in _view.accounts)
-                        if (!account.deleted)
-                          ChoiceChip(
-                            label: Text(account.displayName),
-                            selected: _filter.accountId == account.id,
-                            onSelected: (_) => update(
-                              () => _filter = _filter.copyWith(
-                                accountId: account.id,
-                              ),
-                            ),
-                          ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    '来源',
-                    style: Theme.of(sheetContext).textTheme.labelLarge,
-                  ),
-                  const SizedBox(height: 4),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    children: [
-                      ChoiceChip(
-                        label: const Text('全部来源'),
-                        selected: _filter.source == null,
-                        onSelected: (_) => update(
-                          () => _filter = _filter.copyWith(clearSource: true),
-                        ),
-                      ),
-                      for (final source in TxnSource.values)
-                        ChoiceChip(
-                          label: Text(sourceLabel(source)),
-                          selected: _filter.source == source,
-                          onSelected: (_) => update(
-                            () => _filter = _filter.copyWith(source: source),
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    '金额区间（元）',
-                    style: Theme.of(sheetContext).textTheme.labelLarge,
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: minController,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          decoration: const InputDecoration(
-                            isDense: true,
-                            hintText: '最低',
-                          ),
-                        ),
-                      ),
-                      const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 8),
-                        child: Text('至'),
-                      ),
-                      Expanded(
-                        child: TextField(
-                          controller: maxController,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          decoration: const InputDecoration(
-                            isDense: true,
-                            hintText: '最高',
-                          ),
-                        ),
-                      ),
-                      TextButton(
-                        key: const ValueKey('report-apply-amount'),
-                        onPressed: applyAmount,
-                        child: const Text('应用'),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-                  Row(
-                    children: [
-                      TextButton(
-                        key: const ValueKey('report-clear-filters'),
-                        onPressed: () => update(() {
-                          _filter = const ReportTableFilter();
-                          _preset = _RangePreset.all;
-                          _custom = null;
-                        }),
-                        child: const Text('清除全部'),
-                      ),
-                      const Spacer(),
-                      FilledButton.tonal(
-                        onPressed: () => Navigator.of(sheetContext).pop(),
-                        child: const Text('完成'),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
-    minController.dispose();
-    maxController.dispose();
-  }
-
   // ---------------------------------------------------------------- 报表
 
   Widget _buildSummary(BuildContext context, LedgerView view) {
     final report = buildLedgerReport(
       view,
       _period,
-      trendPoints: _unit == ReportPeriodUnit.year ? 5 : 6,
+      trendPoints: switch (_unit) {
+        ReportPeriodUnit.day => 7,
+        ReportPeriodUnit.year => 5,
+        _ => 6,
+      },
     );
     final theme = Theme.of(context);
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
       children: [
-        Row(
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
           children: [
             for (final unit in ReportPeriodUnit.values)
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: ChoiceChip(
-                  label: Text(_unitLabel(unit)),
-                  selected: _unit == unit,
-                  onSelected: (_) => setState(() {
-                    _unit = unit;
-                    _period = ReportPeriod.covering(_now, unit);
-                  }),
-                ),
+              ChoiceChip(
+                key: ValueKey('report-unit-${unit.name}'),
+                label: Text(_unitLabel(unit)),
+                selected: _unit == unit,
+                onSelected: (_) => setState(() {
+                  _unit = unit;
+                  _period = ReportPeriod.covering(_now, unit);
+                  _selectedCategory = null;
+                  _selectedAccount = null;
+                }),
               ),
           ],
         ),
@@ -557,11 +119,16 @@ class _ReportPageState extends State<ReportPage> {
           children: [
             IconButton(
               key: const ValueKey('report-period-prev'),
-              onPressed: () => setState(() => _period = _period.shifted(-1)),
+              onPressed: () => setState(() {
+                _period = _period.shifted(-1);
+                _selectedCategory = null;
+                _selectedAccount = null;
+              }),
               icon: const Icon(Icons.chevron_left),
             ),
             Expanded(
               child: Text(
+                key: const ValueKey('report-period-label'),
                 _periodLabel(_period),
                 textAlign: TextAlign.center,
                 style: theme.textTheme.titleMedium,
@@ -569,7 +136,11 @@ class _ReportPageState extends State<ReportPage> {
             ),
             IconButton(
               key: const ValueKey('report-period-next'),
-              onPressed: () => setState(() => _period = _period.shifted(1)),
+              onPressed: () => setState(() {
+                _period = _period.shifted(1);
+                _selectedCategory = null;
+                _selectedAccount = null;
+              }),
               icon: const Icon(Icons.chevron_right),
             ),
           ],
@@ -630,37 +201,78 @@ class _ReportPageState extends State<ReportPage> {
           subtitle: '最近 ${report.trend.length} 期',
         ),
         const SizedBox(height: 8),
-        _TrendCard(report: report),
+        LedgerGlassCard(
+          kind: ThemeComponentKind.reportCard,
+          margin: EdgeInsets.zero,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
+            child: Column(
+              children: [
+                ReportTrendLineChart(
+                  key: const ValueKey('report-trend-line-chart'),
+                  points: report.trend,
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 16,
+                  runSpacing: 6,
+                  children: [
+                    _TrendLegendDot(
+                      label: '收入',
+                      cents: report.trend.lastOrNull?.incomeCents ?? 0,
+                      color: theme.colorScheme.primary,
+                    ),
+                    _TrendLegendDot(
+                      label: '支出',
+                      cents: report.trend.lastOrNull?.expenseCents ?? 0,
+                      color: theme.colorScheme.error,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
         const SizedBox(height: 20),
         _ReportSectionTitle(
           title: '类目占比',
           subtitle: '支出 ¥ ${Money(report.expenseCents)}',
         ),
         const SizedBox(height: 8),
-        _ShareCard(
-          rows: [
-            for (final item in report.categoryShares)
-              (
-                label: item.label,
-                cents: item.cents,
-                share: item.shareOf(report.expenseCents),
-              ),
-          ],
+        _PieReportCard(
           empty: '这个周期没有支出',
+          child: report.categoryShares.isEmpty
+              ? null
+              : ReportPieChart(
+                  key: const ValueKey('report-category-pie-chart'),
+                  keyPrefix: 'report-category',
+                  data: [
+                    for (final item in report.categoryShares)
+                      ReportPieDatum(label: item.label, cents: item.cents),
+                  ],
+                  selectedIndex: _selectedCategory,
+                  onSelected: (index) =>
+                      setState(() => _selectedCategory = index),
+                ),
         ),
         const SizedBox(height: 20),
         const _ReportSectionTitle(title: '账户占比', subtitle: '资金去向'),
         const SizedBox(height: 8),
-        _ShareCard(
-          rows: [
-            for (final item in report.accountShares)
-              (
-                label: item.name,
-                cents: item.cents,
-                share: item.shareOf(report.expenseCents),
-              ),
-          ],
+        _PieReportCard(
           empty: '这个周期没有支出',
+          child: report.accountShares.isEmpty
+              ? null
+              : ReportPieChart(
+                  key: const ValueKey('report-account-pie-chart'),
+                  keyPrefix: 'report-account',
+                  data: [
+                    for (final item in report.accountShares)
+                      ReportPieDatum(label: item.name, cents: item.cents),
+                  ],
+                  selectedIndex: _selectedAccount,
+                  onSelected: (index) =>
+                      setState(() => _selectedAccount = index),
+                ),
         ),
       ],
     );
@@ -974,109 +586,6 @@ class _SectionBar extends StatelessWidget {
   }
 }
 
-class _RangeChips extends StatelessWidget {
-  const _RangeChips({required this.preset, required this.onSelected});
-
-  final _RangePreset preset;
-  final ValueChanged<_RangePreset> onSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-      child: Row(
-        children: [
-          for (final item in _RangePreset.values)
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: ChoiceChip(
-                label: Text(_presetLabel(item)),
-                selected: preset == item,
-                onSelected: (_) => onSelected(item),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _TableRow extends StatelessWidget {
-  const _TableRow({
-    super.key,
-    required this.txn,
-    required this.category,
-    required this.account,
-    this.onTap,
-  });
-
-  final Txn txn;
-  final String category;
-  final String account;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final inflow = txn.direction == Direction.inflow;
-    final amountColor = switch (txn.flow) {
-      FlowKind.transfer => colors.onSurfaceVariant,
-      FlowKind.excluded => colors.onSurfaceVariant,
-      _ => inflow ? colors.primary : colors.error,
-    };
-    final detail = [
-      _shortDate(txn.occurredAt),
-      category,
-      account,
-      sourcesLabel(txn.sources),
-    ].where((item) => item.isNotEmpty).join(' · ');
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    txn.displayTitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium,
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    detail,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colors.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 12),
-            Text(
-              '${inflow ? '+' : '-'}¥ ${Money(txn.amountCents)}',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: amountColor,
-                fontWeight: FontWeight.w600,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _ReportSectionTitle extends StatelessWidget {
   const _ReportSectionTitle({required this.title, this.subtitle});
 
@@ -1142,186 +651,55 @@ class _SummaryMetric extends StatelessWidget {
   }
 }
 
-class _TrendCard extends StatelessWidget {
-  const _TrendCard({required this.report});
+class _TrendLegendDot extends StatelessWidget {
+  const _TrendLegendDot({
+    required this.label,
+    required this.cents,
+    required this.color,
+  });
 
-  final LedgerReport report;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final peak = report.trend.fold<int>(
-      1,
-      (max, point) =>
-          math.max(max, math.max(point.incomeCents, point.expenseCents)),
-    );
-    return LedgerGlassCard(
-      kind: ThemeComponentKind.reportCard,
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          children: [
-            for (final point in report.trend)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 5),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        SizedBox(
-                          width: 78,
-                          child: Text(
-                            _shortPeriodLabel(point.period),
-                            style: theme.textTheme.bodySmall,
-                          ),
-                        ),
-                        Expanded(
-                          child: _TrendBar(
-                            ratio: point.incomeCents / peak,
-                            color: colors.primary,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        SizedBox(
-                          width: 74,
-                          child: Text(
-                            Money(point.incomeCents).toString(),
-                            textAlign: TextAlign.right,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: colors.primary,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 3),
-                    Row(
-                      children: [
-                        const SizedBox(width: 78),
-                        Expanded(
-                          child: _TrendBar(
-                            ratio: point.expenseCents / peak,
-                            color: colors.error,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        SizedBox(
-                          width: 74,
-                          child: Text(
-                            Money(point.expenseCents).toString(),
-                            textAlign: TextAlign.right,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: colors.error,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _TrendBar extends StatelessWidget {
-  const _TrendBar({required this.ratio, required this.color});
-
-  final double ratio;
+  final String label;
+  final int cents;
   final Color color;
 
   @override
   Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: context.ledgerShapes.smallRadius,
-      child: SizedBox(
-        height: 6,
-        child: LinearProgressIndicator(
-          value: ratio.clamp(0, 1),
-          backgroundColor: Theme.of(context)
-              .colorScheme
-              .surfaceContainerHighest,
-          valueColor: AlwaysStoppedAnimation(color),
+    final theme = Theme.of(context);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
         ),
-      ),
+        const SizedBox(width: 6),
+        Text(
+          '$label ¥ ${Money(cents)}',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ],
     );
   }
 }
 
-class _ShareCard extends StatelessWidget {
-  const _ShareCard({required this.rows, required this.empty});
+class _PieReportCard extends StatelessWidget {
+  const _PieReportCard({required this.empty, required this.child});
 
-  final List<({String label, int cents, double share})> rows;
   final String empty;
+  final Widget? child;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    if (rows.isEmpty) {
-      return LedgerGlassCard(
-        kind: ThemeComponentKind.reportCard,
-        margin: EdgeInsets.zero,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Text(empty, style: theme.textTheme.bodySmall),
-        ),
-      );
-    }
     return LedgerGlassCard(
       kind: ThemeComponentKind.reportCard,
       margin: EdgeInsets.zero,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
-        child: Column(
-          children: [
-            for (final row in rows)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 5),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            row.label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          '${(row.share * 100).toStringAsFixed(1)}% · '
-                          '¥ ${Money(row.cents)}',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: colors.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    ClipRRect(
-                      borderRadius: context.ledgerShapes.smallRadius,
-                      child: LinearProgressIndicator(
-                        value: row.share.clamp(0, 1),
-                        minHeight: 5,
-                        backgroundColor: colors.surfaceContainerHighest,
-                        valueColor: AlwaysStoppedAnimation(colors.primary),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-          ],
-        ),
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+        child: child ?? Text(empty, style: theme.textTheme.bodySmall),
       ),
     );
   }
@@ -1493,56 +871,38 @@ class _ReportEmpty extends StatelessWidget {
 // ------------------------------------------------------------------ 文案
 
 String _sectionLabel(_ReportSection section) => switch (section) {
-  _ReportSection.table => '表格',
   _ReportSection.summary => '报表',
   _ReportSection.classify => '收支类型',
   _ReportSection.advances => '垫付收回',
 };
 
-String _presetLabel(_RangePreset preset) => switch (preset) {
-  _RangePreset.all => '全部',
-  _RangePreset.thisMonth => '本月',
-  _RangePreset.lastMonth => '上月',
-  _RangePreset.recent90 => '近 90 天',
-  _RangePreset.custom => '自定义',
-};
-
-String _columnLabel(ReportColumn column) => switch (column) {
-  ReportColumn.time => '时间',
-  ReportColumn.amount => '金额',
-  ReportColumn.category => '类目',
-  ReportColumn.account => '账户',
-  ReportColumn.counterparty => '对方',
-  ReportColumn.source => '来源',
-};
-
-String _flowLabel(ReportFlowFilter flow) => switch (flow) {
-  ReportFlowFilter.all => '全部',
-  ReportFlowFilter.expense => '支出',
-  ReportFlowFilter.income => '收入',
-  ReportFlowFilter.transfer => '资金转移',
-  ReportFlowFilter.excluded => '不计收支',
-};
-
 String _unitLabel(ReportPeriodUnit unit) => switch (unit) {
+  ReportPeriodUnit.day => '日',
+  ReportPeriodUnit.week => '周',
   ReportPeriodUnit.month => '月',
   ReportPeriodUnit.quarter => '季',
   ReportPeriodUnit.year => '年',
 };
 
 String _periodLabel(ReportPeriod period) => switch (period.unit) {
+  ReportPeriodUnit.day =>
+    '${period.start.year} 年 ${period.start.month} 月 ${period.start.day} 日',
+  ReportPeriodUnit.week => _weekPeriodLabel(period),
   ReportPeriodUnit.month => '${period.start.year} 年 ${period.start.month} 月',
   ReportPeriodUnit.quarter =>
     '${period.start.year} 年 Q${((period.start.month - 1) ~/ 3) + 1}',
   ReportPeriodUnit.year => '${period.start.year} 年',
 };
 
-String _shortPeriodLabel(ReportPeriod period) => switch (period.unit) {
-  ReportPeriodUnit.month => '${period.start.year}-${_two(period.start.month)}',
-  ReportPeriodUnit.quarter =>
-    '${period.start.year} Q${((period.start.month - 1) ~/ 3) + 1}',
-  ReportPeriodUnit.year => '${period.start.year}',
-};
+String _weekPeriodLabel(ReportPeriod period) {
+  final start = period.start;
+  final end = period.end.subtract(const Duration(days: 1));
+  final startLabel = '${start.year} 年 ${start.month} 月 ${start.day} 日';
+  final endLabel = end.year == start.year
+      ? '${end.month} 月 ${end.day} 日'
+      : '${end.year} 年 ${end.month} 月 ${end.day} 日';
+  return '$startLabel 至 $endLabel';
+}
 
 String _shortDate(DateTime at) =>
     '${at.year}-${_two(at.month)}-${_two(at.day)}';

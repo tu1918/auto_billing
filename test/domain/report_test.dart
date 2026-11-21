@@ -186,4 +186,24 @@ void main() {
       DateTime(2027, 1, 1),
     );
   });
+
+  test('RP-05 日报按自然日，周报按周一到周日', () {
+    final day = ReportPeriod.covering(
+      DateTime(2026, 11, 10, 18, 30),
+      ReportPeriodUnit.day,
+    );
+    expect(day.start, DateTime(2026, 11, 10));
+    expect(day.end, DateTime(2026, 11, 11));
+    expect(day.shifted(-1).start, DateTime(2026, 11, 9));
+
+    final week = ReportPeriod.covering(
+      DateTime(2026, 11, 10, 18, 30),
+      ReportPeriodUnit.week,
+    );
+    expect(week.start, DateTime(2026, 11, 9));
+    expect(week.end, DateTime(2026, 11, 16));
+    expect(week.contains(DateTime(2026, 11, 15, 23, 59)), isTrue);
+    expect(week.contains(DateTime(2026, 11, 16)), isFalse);
+    expect(week.shifted(-1).start, DateTime(2026, 11, 2));
+  });
 }
