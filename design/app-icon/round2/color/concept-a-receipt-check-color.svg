@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">小票打勾彩色版</title>
+  <rect width="256" height="256" fill="#3D5BFF"/>
+  <g id="symbol">
+    <path fill="#FFF8E8" fill-rule="evenodd" d="M64 24h128q16 0 16 16v144q0 16-16 16h-8l-12 16-12-16h-24l-12 16-12-16H64q-16 0-16-16V40q0-16 16-16ZM80 72h96v12H80ZM80 104h80v12H80ZM80 136h64v12H80Z"/>
+    <circle cx="184" cy="174" r="42" fill="#D8FF45"/>
+  </g>
+  <path d="M157 174l19 19 36-42" fill="none" stroke="#3D5BFF" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

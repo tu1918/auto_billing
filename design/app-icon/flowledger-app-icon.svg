@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>流水账本应用图标</title>
+  <desc>A minimal cream ledger page with a bold yuan symbol and a jade folded corner.</desc>
+  <rect width="1024" height="1024" fill="#123E35"/>
+  <path
+    d="M318 146h296l156 156v520c0 34-28 62-62 62H318c-34 0-62-28-62-62V208c0-34 28-62 62-62Z"
+    fill="#F4F6F2"/>
+  <path d="M614 146v100c0 31 25 56 56 56h100L614 146Z" fill="#80B9A4"/>
+  <g fill="none" stroke="#123E35" stroke-width="66" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M386 330 512 500 638 330"/>
+    <path d="M512 500v276"/>
+    <path d="M388 560h248"/>
+    <path d="M388 646h248"/>
+  </g>
+</svg>

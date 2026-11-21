@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">流动人民币 · 灰紫砖红配色</title>
+  <rect width="256" height="256" fill="#D3C5E2"/>
+  <circle cx="104" cy="128" r="78" fill="#B7584D"/>
+  <g fill="none" stroke="#FFF9ED" stroke-width="18" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M70 86 104 128 138 86"/>
+    <path d="M104 128v58"/>
+    <path d="M72 142h64"/>
+    <path d="M72 168h64"/>
+  </g>
+  <g fill="#B7584D">
+    <rect x="195" y="66" width="30" height="16" rx="8"/>
+    <rect x="195" y="112" width="37" height="16" rx="8"/>
+    <rect x="195" y="158" width="30" height="16" rx="8"/>
+  </g>
+</svg>

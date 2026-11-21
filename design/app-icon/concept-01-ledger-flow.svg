@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>流水账页</title>
+  <desc>A cream ledger page with a jade transaction stream and an amber balance point.</desc>
+  <rect width="1024" height="1024" fill="#123E35"/>
+
+  <path
+    d="M320 150h272l156 156v494c0 36-29 64-64 64H320c-36 0-64-28-64-64V214c0-36 28-64 64-64Z"
+    fill="#F4F6F2"/>
+  <path d="M592 150v104c0 29 23 52 52 52h104L592 150Z" fill="#80B9A4"/>
+
+  <g fill="#D3DED6">
+    <rect x="350" y="374" width="310" height="42" rx="21"/>
+    <rect x="350" y="482" width="242" height="42" rx="21"/>
+    <rect x="350" y="590" width="286" height="42" rx="21"/>
+  </g>
+
+  <path
+    d="M366 742c28-66 92-82 154-46 52 31 56 95 8 128-40 28-99 17-126-22"
+    fill="none"
+    stroke="#45A986"
+    stroke-width="42"
+    stroke-linecap="round"/>
+  <circle cx="662" cy="750" r="32" fill="#E0B97E"/>
+</svg>

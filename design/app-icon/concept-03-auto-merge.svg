@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>自动汇入</title>
+  <desc>A coin is carried by a jade flow into a minimal ledger page.</desc>
+  <rect width="1024" height="1024" fill="#123E35"/>
+
+  <circle cx="280" cy="512" r="126" fill="#F4F6F2"/>
+  <path d="M250 468v88M214 492h72M214 536h72" fill="none" stroke="#123E35" stroke-width="31" stroke-linecap="round"/>
+
+  <path
+    d="M414 512h-6"
+    fill="none"
+    stroke="#80B9A4"
+    stroke-width="58"
+    stroke-linecap="round"/>
+  <path
+    d="M408 512h194m-56-55 64 55-64 55"
+    fill="none"
+    stroke="#80B9A4"
+    stroke-width="58"
+    stroke-linecap="round"
+    stroke-linejoin="round"/>
+
+  <path
+    d="M542 226h210l104 104v436c0 29-23 52-52 52H542c-29 0-52-23-52-52V278c0-29 23-52 52-52Z"
+    fill="#F4F6F2"/>
+  <path d="M752 226v54c0 28 22 50 50 50h54L752 226Z" fill="#80B9A4"/>
+  <g fill="#B7C8BD">
+    <rect x="568" y="408" width="210" height="34" rx="17"/>
+    <rect x="568" y="490" width="164" height="34" rx="17"/>
+    <rect x="568" y="572" width="190" height="34" rx="17"/>
+  </g>
+</svg>

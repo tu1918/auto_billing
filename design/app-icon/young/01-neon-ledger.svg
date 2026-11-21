@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>霓虹账单</title>
+  <desc>An electric-blue background with a tilted cream ledger and a vivid lime transaction stream.</desc>
+  <rect width="1024" height="1024" fill="#3D5BFF"/>
+
+  <g transform="rotate(-7 512 512)">
+    <path
+      d="M324 116h286l158 158v526c0 40-32 72-72 72H324c-40 0-72-32-72-72V188c0-40 32-72 72-72Z"
+      fill="#FFF8E8"/>
+    <path d="M610 116v86c0 40 32 72 72 72h86L610 116Z" fill="#D8FF45"/>
+
+    <rect x="356" y="352" width="310" height="58" rx="29" fill="#141724"/>
+    <rect x="356" y="468" width="224" height="58" rx="29" fill="#D8FF45"/>
+    <rect x="356" y="584" width="276" height="58" rx="29" fill="#141724"/>
+
+    <path
+      d="M372 752c98-102 192-18 302-92"
+      fill="none"
+      stroke="#3D5BFF"
+      stroke-width="58"
+      stroke-linecap="round"/>
+    <circle cx="712" cy="626" r="38" fill="#FF7182"/>
+  </g>
+</svg>

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>糖果卡片</title>
+  <desc>Two bright tilted transaction cards with a lime currency coin.</desc>
+  <rect width="1024" height="1024" fill="#FF6F7F"/>
+
+  <g transform="rotate(-9 512 512)">
+    <rect x="226" y="140" width="500" height="680" rx="112" fill="#3D5BFF"/>
+    <circle cx="662" cy="262" r="38" fill="#D8FF45"/>
+  </g>
+
+  <g transform="rotate(7 512 512)">
+    <rect x="292" y="194" width="500" height="680" rx="112" fill="#FFF8E8"/>
+    <circle cx="570" cy="515" r="168" fill="#D8FF45"/>
+    <g fill="none" stroke="#141724" stroke-width="48" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M483 430 570 550 657 430"/>
+      <path d="M570 550v160"/>
+      <path d="M489 594h162"/>
+      <path d="M489 660h162"/>
+    </g>
+    <rect x="356" y="758" width="210" height="42" rx="21" fill="#141724" opacity=".18"/>
+  </g>
+</svg>

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>动感流水 F</title>
+  <desc>A bold F mark with a blue transaction token and a coral accent.</desc>
+  <rect width="1024" height="1024" fill="#D8FF45"/>
+
+  <g fill="#141724">
+    <rect x="242" y="206" width="124" height="612" rx="62"/>
+    <rect x="242" y="206" width="488" height="124" rx="62"/>
+    <rect x="242" y="442" width="330" height="124" rx="62"/>
+  </g>
+
+  <circle cx="702" cy="620" r="142" fill="#3D5BFF"/>
+  <path
+    d="M642 624l38 38 80-92"
+    fill="none"
+    stroke="#FFF8E8"
+    stroke-width="38"
+    stroke-linecap="round"
+    stroke-linejoin="round"/>
+  <circle cx="756" cy="362" r="56" fill="#FF6F7F"/>
+</svg>

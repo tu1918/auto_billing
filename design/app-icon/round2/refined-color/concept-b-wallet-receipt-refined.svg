@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">钱包收小票 · 雾蓝配色</title>
+  <rect width="256" height="256" fill="#AFC8E4"/>
+  <g id="symbol">
+    <path fill="#FFF9ED" fill-rule="evenodd" d="M84 30h88q12 0 12 12v92H72V42q0-12 12-12ZM88 52v12h80V52ZM88 78v12h64V78Z"/>
+    <path fill="#202638" fill-rule="evenodd" d="M52 92h152q22 0 22 22v92q0 22-22 22H52q-22 0-22-22v-92q0-22 22-22ZM40 140h164v20H40Z"/>
+    <path fill="#202638" fill-rule="evenodd" d="M204 138h26v50h-26q-14 0-14-14v-22q0-14 14-14ZM212 155a8 8 0 1 0 0.1 0Z"/>
+  </g>
+</svg>
