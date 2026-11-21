@@ -97,6 +97,20 @@ const brandTheme = '''
 }
 ''';
 
+const semanticColorRoles = '''
+{
+  "schema": 1,
+  "id": "semantic-colors",
+  "name": "颜色角色",
+  "version": 1,
+  "light": {
+    "seed": "#6EB0E8",
+    "primary": "#3B6187",
+    "onPrimary": "#FFFFFF"
+  }
+}
+''';
+
 void main() {
   test('不传 token 时保持现有配色', () {
     expect(buildLedgerTheme().colorScheme.primary, const Color(0xFF123E35));
@@ -112,6 +126,18 @@ void main() {
       expect(theme.tabBarTheme.labelColor, theme.colorScheme.primary);
       expect(theme.tabBarTheme.labelColor, isNot(theme.colorScheme.onPrimary));
     }
+  });
+
+  test('默认主按钮直接填充主题种子色，而不是生成的重点色', () {
+    final theme = buildLedgerTheme(
+      Brightness.light,
+      parseThemeTokens(semanticColorRoles),
+    );
+    final button = theme.filledButtonTheme.style!;
+
+    expect(theme.colorScheme.primary, const Color(0xFF3B6187));
+    expect(button.backgroundColor?.resolve({}), const Color(0xFF6EB0E8));
+    expect(button.foregroundColor?.resolve({}), LedgerColors.ink);
   });
 
   test('不传 token 时形状与效果沿用原值', () {

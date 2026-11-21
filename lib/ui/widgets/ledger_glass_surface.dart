@@ -119,11 +119,14 @@ final class LedgerGlassSurface extends StatelessWidget {
     if (effectiveBlur <= 0) return content;
     return ClipRRect(
       borderRadius: borderRadius,
-      child: BackdropFilter(
+      child: BackdropFilter.grouped(
         filter: ui.ImageFilter.blur(
           sigmaX: effectiveBlur,
           sigmaY: effectiveBlur,
         ),
+        // Android 顶部拉伸会把滚动内容放进 shader 离屏层；默认 srcOver
+        // 在该层里会丢掉整块背景模糊与半透明底色。
+        blendMode: BlendMode.src,
         child: content,
       ),
     );

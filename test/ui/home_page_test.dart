@@ -370,6 +370,70 @@ void main() {
     expect(find.widgetWithText(ChoiceChip, '全部平台'), findsOneWidget);
   });
 
+  testWidgets('总资产主卡使用主题种子色而不是生成的重点色', (tester) async {
+    const source = '''
+{
+  "schema": 1,
+  "id": "semantic-colors",
+  "name": "颜色角色",
+  "version": 1,
+  "light": {
+    "seed": "#6EB0E8",
+    "primary": "#3B6187",
+    "onPrimary": "#FFFFFF"
+  }
+}
+''';
+    final theme = buildLedgerTheme(Brightness.light, parseThemeTokens(source));
+    final session = await sessionWith(sampleOps());
+    await pumpHome(tester, session, theme: theme);
+
+    final surface = tester.widget<LedgerGlassSurface>(
+      find
+          .ancestor(
+            of: find.text('总资产').first,
+            matching: find.byType(LedgerGlassSurface),
+          )
+          .first,
+    );
+    expect(theme.colorScheme.primary, const Color(0xFF3B6187));
+    expect(surface.color, const Color(0xFF6EB0E8));
+  });
+
+  testWidgets('卡片模糊共享背景层并使用直接混合，避免顶部拉伸丢失表面', (tester) async {
+    const source = '''
+{
+  "schema": 1,
+  "id": "glass-overscroll",
+  "name": "玻璃回弹",
+  "version": 1,
+  "light": {"seed": "#6EB0E8"},
+  "effects": {"surfaceOpacity": 0.44, "blurSigma": 6}
+}
+''';
+    final theme = buildLedgerTheme(Brightness.light, parseThemeTokens(source));
+    final session = await sessionWith(sampleOps());
+    await pumpHome(tester, session, theme: theme);
+
+    final filterFinder = find
+        .descendant(
+          of: find
+              .ancestor(
+                of: find.text('总资产').first,
+                matching: find.byType(LedgerGlassSurface),
+              )
+              .first,
+          matching: find.byType(BackdropFilter),
+        )
+        .first;
+    final filter = tester.widget<BackdropFilter>(filterFinder);
+    expect(filter.blendMode, BlendMode.src);
+    expect(
+      find.ancestor(of: filterFinder, matching: find.byType(BackdropGroup)),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('点击流水打开详情', (tester) async {
     final session = await sessionWith(sampleOps());
     await pumpHome(tester, session);
@@ -1694,6 +1758,26 @@ void main() {
     await tester.longPress(find.text('总资产').first);
     await tester.pump(const Duration(milliseconds: 200));
     expect(none, isEmpty);
+  });
+
+  testWidgets('设置页长按列表卡片编辑卡片而不是列表项', (tester) async {
+    final session = await sessionWith(sampleOps());
+    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
+    await prefs.load();
+    final captured = <(ThemePageKind, ThemeComponentKind?)>[];
+    await pumpHome(
+      tester,
+      session,
+      uiPrefs: prefs,
+      onStartThemeEdit: (page, kind) => captured.add((page, kind)),
+    );
+    await tester.tap(find.byKey(const ValueKey('tray-tab-settings')));
+    await tester.pumpAndSettle();
+
+    await tester.longPress(find.text('应用背景'));
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(captured, [(ThemePageKind.settings, ThemeComponentKind.card)]);
   });
 
   testWidgets('背景编辑沿用就地编辑：整页显示，面板换成背景面板', (tester) async {

@@ -47,7 +47,9 @@ class _EditableComponentState extends State<EditableComponent> {
       onTap: session == null ? null : () => _select(context, session),
       child: editing ? AbsorbPointer(absorbing: true, child: content) : content,
     );
-    if (editing) framed = _InsideTarget(child: framed);
+    // 嵌套目标始终由最外层视觉单元接管命中；否则普通态长按外层卡片时，
+    // 内层列表项会抢走手势并进入错误的组件编辑。
+    framed = _InsideTarget(child: framed);
     // 取景预览时页面就是最终效果，不叠编辑用的选中描边。
     if (!selected || (session?.isPreviewing ?? false)) return framed;
 

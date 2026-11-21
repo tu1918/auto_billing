@@ -1291,12 +1291,14 @@ class _HomePageState extends State<HomePage>
           _reconcileId == null &&
           widget.onStartThemeEdit != null,
       onStart: _startCustomize,
-      child: PopScope(
-        canPop: false,
-        onPopInvokedWithResult: (didPop, _) {
-          if (!didPop) _handleBack();
-        },
-        child: content,
+      child: BackdropGroup(
+        child: PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) _handleBack();
+          },
+          child: content,
+        ),
       ),
     );
   }
@@ -1742,14 +1744,15 @@ class _AssetsCard extends EditableComponent {
       (sum, txn) => sum + txn.countedExpenseCentsUnder(basis),
     );
     final colors = theme.colorScheme;
+    final colorRoles = context.ledgerColorRoles;
     final style = context.ledgerComponentStyle(ThemeComponentKind.assetsCard);
     final image = context.ledgerComponentImage(ThemeComponentKind.assetsCard);
     final foreground = style?.foreground == null
-        ? colors.onPrimary
+        ? colorRoles.onTheme
         : Color(style!.foreground!);
     final muted = foreground.withValues(alpha: 0.72);
     final background = style?.background == null
-        ? colors.primary
+        ? colorRoles.theme
         : Color(style!.background!);
     final radius = style?.radius == null
         ? context.ledgerShapes.panel

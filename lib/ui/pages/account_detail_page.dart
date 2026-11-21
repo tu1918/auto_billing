@@ -385,8 +385,8 @@ class _BalanceCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final muted = colors.onPrimary.withValues(alpha: 0.72);
+    final colorRoles = context.ledgerColorRoles;
+    final muted = colorRoles.onTheme.withValues(alpha: 0.72);
     final amount = account.isLiability
         ? balanceCents <= 0
               ? '负债 ¥ ${Money(balanceCents.abs())}'
@@ -394,7 +394,7 @@ class _BalanceCard extends StatelessWidget {
         : '¥ ${Money(balanceCents)}';
 
     return LedgerGlassCard(
-      color: colors.primary,
+      color: colorRoles.theme,
       child: Padding(
         padding: const EdgeInsets.all(24),
         child: Column(
@@ -405,14 +405,14 @@ class _BalanceCard extends StatelessWidget {
                 Icon(
                   accountIconOf(account.type),
                   size: 20,
-                  color: colors.onPrimary,
+                  color: colorRoles.onTheme,
                 ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     accountTypeLabel(account.type),
                     style: theme.textTheme.titleSmall?.copyWith(
-                      color: colors.onPrimary,
+                      color: colorRoles.onTheme,
                     ),
                   ),
                 ),
@@ -420,7 +420,7 @@ class _BalanceCard extends StatelessWidget {
                   Text(
                     '未注册',
                     style: theme.textTheme.labelMedium?.copyWith(
-                      color: colors.onPrimary.withValues(alpha: 0.8),
+                      color: colorRoles.onTheme.withValues(alpha: 0.8),
                     ),
                   ),
               ],
@@ -436,7 +436,7 @@ class _BalanceCard extends StatelessWidget {
               style: ledgerMoneyStyle(
                 context,
                 size: 34,
-                color: colors.onPrimary,
+                color: colorRoles.onTheme,
               ),
             ),
             const SizedBox(height: 8),
@@ -449,7 +449,7 @@ class _BalanceCard extends StatelessWidget {
               Text(
                 '净投入 ¥ ${Money(netInvestedCents)} · 累计收益 ¥ ${Money(totalYieldCents)}',
                 style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.onPrimary,
+                  color: colorRoles.onTheme,
                 ),
               ),
               const SizedBox(height: 2),
@@ -462,8 +462,8 @@ class _BalanceCard extends StatelessWidget {
             FilledButton.icon(
               onPressed: busy ? null : onCalibrate,
               style: FilledButton.styleFrom(
-                backgroundColor: colors.onPrimary,
-                foregroundColor: colors.primary,
+                backgroundColor: colorRoles.onTheme,
+                foregroundColor: colorRoles.theme,
               ),
               icon: const Icon(Icons.tune),
               label: Text(account.claimed ? '校准余额' : '注册并登记余额'),

@@ -10,9 +10,12 @@ import 'package:flowledger/application/usecases/import_bill.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/op.dart';
+import 'package:flowledger/domain/theme/theme_tokens.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/infra/text/text_decoder.dart';
 import 'package:flowledger/ui/pages/account_detail_page.dart';
+import 'package:flowledger/ui/theme/ledger_theme.dart';
+import 'package:flowledger/ui/widgets/ledger_glass_card.dart';
 
 final t0 = DateTime(2026, 12, 1, 12);
 
@@ -45,6 +48,53 @@ Future<LedgerSession> importedSession() async {
 }
 
 void main() {
+  testWidgets('账户余额主卡使用主题种子色而不是生成的重点色', (tester) async {
+    const source = '''
+{
+  "schema": 1,
+  "id": "semantic-colors",
+  "name": "颜色角色",
+  "version": 1,
+  "light": {
+    "seed": "#6EB0E8",
+    "primary": "#3B6187",
+    "onPrimary": "#FFFFFF"
+  }
+}
+''';
+    final theme = buildLedgerTheme(Brightness.light, parseThemeTokens(source));
+    final session = await importedSession();
+    final claim = ClaimAccountUseCase(session: session);
+    await claim(
+      accountId: 'acct:零钱',
+      name: '微信零钱',
+      type: AccountType.wechatWallet,
+      openingBalanceCents: 10000,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: theme,
+        home: AccountDetailPage(
+          session: session,
+          claim: claim,
+          accountId: 'acct:零钱',
+        ),
+      ),
+    );
+
+    final card = tester.widget<LedgerGlassCard>(
+      find
+          .ancestor(
+            of: find.text('当前余额'),
+            matching: find.byType(LedgerGlassCard),
+          )
+          .first,
+    );
+    expect(theme.colorScheme.primary, const Color(0xFF3B6187));
+    expect(card.color, const Color(0xFF6EB0E8));
+  });
+
   testWidgets('账户视图显示余额、待补回和这个账户的流水', (tester) async {
     final session = await importedSession();
     final claim = ClaimAccountUseCase(session: session);

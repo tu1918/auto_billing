@@ -18,6 +18,28 @@ abstract final class LedgerColors {
   static const amber = Color(0xFF9A681C);
 }
 
+/// Android 的 stretch 回弹会给整棵滚动内容加 shader 离屏层，导致其中的
+/// [BackdropFilter] 在拉伸帧丢失。改用 glow 后卡片模糊可以稳定合成。
+final class LedgerScrollBehavior extends MaterialScrollBehavior {
+  const LedgerScrollBehavior();
+
+  @override
+  Widget buildOverscrollIndicator(
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
+  ) {
+    if (getPlatform(context) != TargetPlatform.android) {
+      return super.buildOverscrollIndicator(context, child, details);
+    }
+    return GlowingOverscrollIndicator(
+      axisDirection: details.direction,
+      color: Theme.of(context).colorScheme.primary,
+      child: child,
+    );
+  }
+}
+
 /// 账户下拉最多显示约 6 项，超出后菜单内部滚动。
 const double accountMenuMaxHeight = 320;
 
@@ -133,6 +155,14 @@ ThemeData _buildLedgerTheme(
           surfaceTint: Colors.transparent,
         )
       : _schemeFromPalette(palette, brightness);
+  final themeColor = palette?.seed == null
+      ? colors.primary
+      : Color(palette!.seed);
+  final onThemeColor =
+      ThemeData.estimateBrightnessForColor(themeColor) == Brightness.dark
+      ? Colors.white
+      : LedgerColors.ink;
+  final colorRoles = LedgerColorRoles(theme: themeColor, onTheme: onThemeColor);
   final themeShape = tokens?.shape ?? const ThemeShape();
   final shapes = LedgerShapes.from(themeShape);
   final components = tokens?.components ?? const ThemeComponents();
@@ -275,6 +305,7 @@ ThemeData _buildLedgerTheme(
       shapes,
       effects,
       LedgerTypeScale(scale: textScale),
+      colorRoles,
       LedgerBrandColors.from(tokens?.brand),
       LedgerComponents.from(components),
       LedgerMotif.from(
@@ -392,15 +423,13 @@ ThemeData _buildLedgerTheme(
               vertical: buttonStyle?.paddingY ?? components.buttonPaddingY,
             ),
             backgroundColor: buttonStyle?.background == null
-                ? (buttonStyle?.opacity == null
-                      ? null
-                      : withOpacity(colors.primary, buttonStyle!.opacity))
+                ? withOpacity(colorRoles.theme, buttonStyle?.opacity)
                 : withOpacity(
                     Color(buttonStyle!.background!),
                     buttonStyle.opacity,
                   ),
             foregroundColor: buttonStyle?.foreground == null
-                ? null
+                ? (buttonStyle?.background == null ? colorRoles.onTheme : null)
                 : Color(buttonStyle!.foreground!),
             side: componentSide(buttonStyle),
             shape: RoundedRectangleBorder(borderRadius: radius),
@@ -1207,7 +1236,43 @@ final class LedgerBrandColors extends ThemeExtension<LedgerBrandColors> {
       t < 0.5 || other == null ? this : other;
 }
 
+/// 主题色与重点色的语义边界。
+///
+/// [theme] 是用户选定的主题种子色，可直接作为主卡片与主按钮底色；
+/// 重点色仍是 Material 色板生成的 `ColorScheme.primary`，
+/// 用于选中态、开关和状态强调。
+@immutable
+final class LedgerColorRoles extends ThemeExtension<LedgerColorRoles> {
+  const LedgerColorRoles({required this.theme, required this.onTheme});
+
+  const LedgerColorRoles.fallback()
+    : theme = LedgerColors.green,
+      onTheme = Colors.white;
+
+  final Color theme;
+  final Color onTheme;
+
+  @override
+  LedgerColorRoles copyWith({Color? theme, Color? onTheme}) => LedgerColorRoles(
+    theme: theme ?? this.theme,
+    onTheme: onTheme ?? this.onTheme,
+  );
+
+  @override
+  LedgerColorRoles lerp(covariant LedgerColorRoles? other, double t) {
+    if (other == null) return this;
+    return LedgerColorRoles(
+      theme: Color.lerp(theme, other.theme, t)!,
+      onTheme: Color.lerp(onTheme, other.onTheme, t)!,
+    );
+  }
+}
+
 extension LedgerThemeContext on BuildContext {
+  LedgerColorRoles get ledgerColorRoles =>
+      Theme.of(this).extension<LedgerColorRoles>() ??
+      const LedgerColorRoles.fallback();
+
   LedgerShapes get ledgerShapes =>
       Theme.of(this).extension<LedgerShapes>() ?? const LedgerShapes.fallback();
 

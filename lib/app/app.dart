@@ -452,6 +452,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
       locale: const Locale('zh', 'CN'),
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
+      scrollBehavior: const LedgerScrollBehavior(),
       scaffoldMessengerKey: _messengerKey,
       theme: buildLedgerThemeWithBackground(
         Brightness.light,

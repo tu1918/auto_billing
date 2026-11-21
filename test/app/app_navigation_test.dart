@@ -203,6 +203,22 @@ Future<BootData> testBootData({
 }
 
 void main() {
+  testWidgets('顶部回弹不使用会吞掉玻璃卡片的 stretch shader', (tester) async {
+    usePhoneHeight(tester);
+    final data = await testBootData();
+    await tester.pumpWidget(FlowLedgerApp(boot: () async => data));
+    await tester.pumpAndSettle();
+
+    final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
+    expect(app.scrollBehavior, isNotNull);
+    final indicator = app.scrollBehavior!.buildOverscrollIndicator(
+      tester.element(find.text('总资产').first),
+      const SizedBox(),
+      const ScrollableDetails.vertical(),
+    );
+    expect(indicator, isNot(isA<StretchingOverscrollIndicator>()));
+  });
+
   testWidgets('进入默认主题编辑不改变组件配色', (tester) async {
     usePhoneHeight(tester);
     final data = await testBootData();
