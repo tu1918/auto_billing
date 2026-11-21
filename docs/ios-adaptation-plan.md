@@ -1,7 +1,7 @@
 # iOS 数据来源适配计划
 
 - 日期：2026-11-15
-- 状态：待评审
+- 状态：M0 基础功能已实现，模拟器验收完成；真实快捷指令自动化与第三方 App 支付页仍待真机验收
 - 范围：只覆盖「数据来源层」与「用户引导」。账本、派生、解析规则、导入、备份不动；Flutter 工程与 UI 适配只作为前置依赖列出，不展开。
 - 前置条件：macOS + Xcode 26、真机 iPhone（模拟器验证不了快捷指令自动化）、Apple Developer 账号。目前没有 iOS 环境；§6 的 L0 可以先行，不需要这些。
 
@@ -222,11 +222,16 @@ final watcher = Platform.isAndroid
 
 ### M0 iOS 基础可跑（需要 Mac + 真机，1.5–2.5 周）
 
-- iOS 工程；在真机上验证 L0 的队列与 `pageKind` 契约（Swift 侧负责填 `meta.pageKind`）。
-- `RecordPaymentScreenshotIntent` + Vision OCR + 粗筛；App 内「导入截图」。
-- `LogBankSmsIntent`。
-- 本地通知、设置页渠道状态（最小版）。
-- 验收：真机截一张微信支付成功页 → 快捷指令运行 → 通知「已记录 1 笔」→ 账本出现待确认流水；同一张重复截图不重复入账；密码页不产生任何正文。
+- [x] iOS 工程；Swift 侧填 `meta.pageKind`，Flutter 通过 `IosFileBillingWatcher` drain/ack。
+- [x] `RecordPaymentScreenshotIntent` + Vision OCR + 粗筛；App 内「从相册导入截图」。
+- [x] `LogBankSmsIntent` 与可选的 `LogAppActivityIntent`。
+- [x] 本地通知、设置页渠道状态（最小版）、快捷指令/本 App 设置入口。
+- [x] 模拟器验收：iOS fixture 从 `capture/page/pending` 移入 `processed`，诊断记录 `newTxns: 1`，账本生成 2300 分待确认流水；App 包包含三个 App Intent 的元数据。
+- [ ] 真机验收：截一张微信支付成功页 → 快捷指令运行 → 通知「已记录 1 笔」→ 账本出现待确认流水；同一张重复截图不重复入账；密码页不产生任何正文。
+
+2026-11-21 实现验证：Flutter 3.50.1 / Xcode 27.2 下 `flutter test` 全绿，iOS 模拟器 debug 构建与启动通过；`tool/ios_capture_self_check.swift` 覆盖页面分类、隐私拦截、队列格式与 10 分钟图片去重。`flutter analyze` 无 error/warning，仍有仓库既有 `material.dart` / `cupertino.dart` 弃用 info。
+
+剩余真机项：真实快捷指令与短信自动化、通知权限弹窗与点击回流、微信/支付宝真机截图 OCR 准确率、强退后的 Intent 行为和锁屏回前台补 drain。模拟器不能证明这些系统集成行为。
 
 ### M1 引导与来源提示（1–1.5 周）
 

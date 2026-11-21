@@ -78,7 +78,7 @@ void main() {
   });
 
   test('解压码通知通过 iOS 通知通道发送', () async {
-    final notifier = IosBillPasswordNotifier();
+    const notifier = IosBillPasswordNotifier();
 
     expect(
       await notifier.notify(title: '识别到 1 个解压码', body: '微信 · 123456'),
