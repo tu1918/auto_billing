@@ -21,7 +21,25 @@ void main() {
       reports.colorScheme.primary.toARGB32(),
       isNot(txns.colorScheme.primary.toARGB32()),
     );
-    expect(themes.themeFor(ThemePageKind.reports, Brightness.light), same(reports));
+    expect(
+      themes.themeFor(ThemePageKind.reports, Brightness.light),
+      same(reports),
+    );
+  });
+
+  test('全局调色板带显式角色时，页面种子仍改变该页主色', () {
+    final tokens = parseThemeTokens('''
+{
+  "schema": 4, "id": "paged-explicit", "name": "分页显式", "version": 1,
+  "light": {"seed": "#123E35", "primary": "#123E35"},
+  "pages": {"reports": {"light": {"seed": "#3557A8"}}}
+}
+''');
+    final themes = LedgerPageThemes(tokens: tokens);
+    final reports = themes.themeFor(ThemePageKind.reports, Brightness.light);
+    final txns = themes.themeFor(ThemePageKind.transactions, Brightness.light);
+
+    expect(reports.colorScheme.primary, isNot(txns.colorScheme.primary));
   });
 
   test('页面声明背景图时 themeFor 用页面背景参数，未声明用全局', () {

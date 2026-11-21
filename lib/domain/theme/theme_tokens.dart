@@ -230,10 +230,10 @@ final class ThemeTokens {
     return copyWith(
       light: override.lightSeed == null || light == null
           ? light
-          : light!.copyWith(seed: override.lightSeed),
+          : ThemePalette(seed: override.lightSeed!),
       dark: override.darkSeed == null || dark == null
           ? dark
-          : dark!.copyWith(seed: override.darkSeed),
+          : ThemePalette(seed: override.darkSeed!),
       lightComponentStyles: override.lightComponentStyles.isEmpty
           ? null
           : {...lightComponentStyles, ...override.lightComponentStyles},

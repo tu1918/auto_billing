@@ -125,6 +125,56 @@ void main() {
     expect(session.draft.tokens.dark!.seed, 0xFF336699);
   });
 
+  testWidgets('自动配色会用背景主色替换已有显式主色', (tester) async {
+    final session = ThemeEditSession(
+      initial: const ThemeDraft(
+        tokens: ThemeTokens(
+          id: 'custom',
+          name: '我的主题',
+          version: 1,
+          light: ThemePalette(seed: 0xFF123E35, primary: 0xFF123E35),
+          dark: ThemePalette(seed: 0xFF9BD4BD, primary: 0xFF9BD4BD),
+          background: ThemeBackground(color: 0xFFB3472E),
+        ),
+      ),
+      editingBrightness: Brightness.light,
+    );
+    await _pumpPanel(tester, session, FakeDeviceBridge());
+
+    final toggle = find.byKey(const ValueKey('background-auto-palette'));
+    await tester.ensureVisible(toggle);
+    await tester.tap(toggle);
+    await tester.pump();
+
+    final theme = buildLedgerTheme(Brightness.light, session.draft.tokens);
+    expect(theme.colorScheme.primary, isNot(const Color(0xFF123E35)));
+  });
+
+  testWidgets('壁纸色已写入种子但显式主色残留时仍会重算', (tester) async {
+    final session = ThemeEditSession(
+      initial: const ThemeDraft(
+        tokens: ThemeTokens(
+          id: 'custom',
+          name: '我的主题',
+          version: 1,
+          light: ThemePalette(seed: 0xFFB3472E, primary: 0xFF123E35),
+          dark: ThemePalette(seed: 0xFFB3472E, primary: 0xFF123E35),
+          background: ThemeBackground(color: 0xFFB3472E),
+        ),
+      ),
+      editingBrightness: Brightness.light,
+    );
+    await _pumpPanel(tester, session, FakeDeviceBridge());
+
+    final toggle = find.byKey(const ValueKey('background-auto-palette'));
+    await tester.ensureVisible(toggle);
+    await tester.tap(toggle);
+    await tester.pump();
+
+    final theme = buildLedgerTheme(Brightness.light, session.draft.tokens);
+    expect(theme.colorScheme.primary, isNot(const Color(0xFF123E35)));
+  });
+
   testWidgets('自动配色关闭时换图不改配色，开启后跟随背景主色', (tester) async {
     final session = ThemeEditSession(
       initial: _draft(),

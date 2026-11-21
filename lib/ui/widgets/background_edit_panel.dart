@@ -75,8 +75,6 @@ class _BackgroundEditPanelState extends State<BackgroundEditPanel> {
   }
 
   void _applyAutoPalette(int argb) {
-    final tokens = session.draft.tokens;
-    if (argb == tokens.light?.seed && argb == tokens.dark?.seed) return;
     session.applyBackgroundSeed(argb);
     _message('已按背景主色重设整套配色');
   }

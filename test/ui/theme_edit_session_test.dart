@@ -253,6 +253,30 @@ void main() {
     );
   });
 
+  test('applyBackgroundSeed 清除页面种子，避免页面继续沿用旧主色', () {
+    final session = ThemeEditSession(
+      initial: ThemeDraft(
+        tokens: _draft().tokens.copyWith(
+          pages: {
+            ThemePageKind.transactions: const ThemePageTokens(
+              lightSeed: 0xFF3557A8,
+              darkSeed: 0xFF1A2B53,
+              background: ThemeBackground(color: 0xFFEEEEEE),
+            ),
+          },
+        ),
+      ),
+      editingBrightness: Brightness.light,
+    );
+
+    session.applyBackgroundSeed(0xFFB3472E);
+
+    final page = session.draft.tokens.pages[ThemePageKind.transactions]!;
+    expect(page.lightSeed, isNull);
+    expect(page.darkSeed, isNull);
+    expect(page.background?.color, 0xFFEEEEEE);
+  });
+
   test('页面背景图与全局背景图分别设置、清除', () {
     final session = ThemeEditSession(
       initial: _draft(),

@@ -476,13 +476,13 @@ final class ThemeEditSession extends ChangeNotifier {
     );
   }
 
-  /// 按背景主色重设整套配色：亮/暗种子都换成主色，组件级颜色覆盖
-  /// （全局与所有页面）清空，圆角等非颜色字段保留，页面背景不动。
+  /// 按背景主色重设整套配色：亮/暗种子都换成主色，页面种子与组件级颜色
+  /// 覆盖清空，圆角等非颜色字段保留，页面背景不动。
   void applyBackgroundSeed(int argb) {
     final tokens = draft.tokens;
     var next = tokens.copyWith(
-      light: tokens.light?.copyWith(seed: argb),
-      dark: tokens.dark?.copyWith(seed: argb),
+      light: tokens.light == null ? null : ThemePalette(seed: argb),
+      dark: tokens.dark == null ? null : ThemePalette(seed: argb),
     );
     next = _withoutStyleColors(next);
     _commit(_draftWith(tokens: next), coalesceKey: 'imageSeed');
@@ -688,7 +688,7 @@ final class ThemeEditSession extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 清掉全局与所有页面组件样式里的颜色字段，保留圆角等非颜色字段。
+  /// 清掉页面种子与所有组件样式里的颜色字段，保留圆角等非颜色字段。
   ThemeTokens _withoutStyleColors(ThemeTokens tokens) {
     Map<ThemeComponentKind, ThemeComponentStyle> strip(
       Map<ThemeComponentKind, ThemeComponentStyle> styles,
@@ -706,6 +706,8 @@ final class ThemeEditSession extends ChangeNotifier {
     final pagesNext = <ThemePageKind, ThemePageTokens>{};
     for (final entry in tokens.pages.entries) {
       final page = entry.value.copyWith(
+        clearLightSeed: true,
+        clearDarkSeed: true,
         lightComponentStyles: strip(entry.value.lightComponentStyles),
         darkComponentStyles: strip(entry.value.darkComponentStyles),
       );

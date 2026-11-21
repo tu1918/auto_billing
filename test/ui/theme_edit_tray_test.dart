@@ -59,6 +59,52 @@ Widget _tray(
 }
 
 void main() {
+  testWidgets('手机宽度切换种子色并保存时工具条不溢出', (tester) async {
+    tester.view.physicalSize = const Size(1125, 2442);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final session = _session();
+    final saving = ValueNotifier(false);
+    addTearDown(saving.dispose);
+    await tester.pumpWidget(
+      AnimatedBuilder(
+        animation: Listenable.merge([session, saving]),
+        builder: (context, _) => MaterialApp(
+          theme: buildLedgerTheme(Brightness.light, session.renderDraft.tokens),
+          home: ThemeEditScope(
+            notifier: session,
+            child: Scaffold(
+              body: Align(
+                alignment: Alignment.bottomCenter,
+                child: ThemeEditTray(
+                  session: session,
+                  device: FakeDeviceBridge(),
+                  height: 350,
+                  onDragBy: (_) {},
+                  onDragEnd: () {},
+                  onCancel: () {},
+                  onConfirm: () => saving.value = true,
+                  saving: saving.value,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final seed = find.byKey(const ValueKey('theme-page-seed-1'));
+    await tester.ensureVisible(seed);
+    await tester.pump();
+    await tester.tap(seed);
+    await tester.pump();
+    await tester.tap(find.text('确认'));
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('托盘按选中组件直接列出全部配置', (tester) async {
     tester.view.physicalSize = const Size(800, 1600);
     tester.view.devicePixelRatio = 1;
