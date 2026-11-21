@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -43,10 +44,7 @@ Future<ui.Image> _quadrants(int width, int height) async {
   return image;
 }
 
-Future<Color> _pixelAt(
-  RenderRepaintBoundary boundary,
-  Offset point,
-) async {
+Future<Color> _pixelAt(RenderRepaintBoundary boundary, Offset point) async {
   final image = await boundary.toImage(pixelRatio: 1);
   final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
   final offset = (point.dy.round() * image.width + point.dx.round()) * 4;
@@ -75,6 +73,55 @@ void _expectHue(Color color, String channel) {
 }
 
 void main() {
+  testWidgets('同路径背景文件被覆盖后重建使用新图片', (tester) async {
+    tester.view.physicalSize = const Size(100, 100);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final directory = Directory.systemTemp.createTempSync(
+      'ledger_backdrop_reload',
+    );
+    addTearDown(() {
+      if (directory.existsSync()) directory.deleteSync(recursive: true);
+    });
+    final file = File(
+      '${directory.path}${Platform.pathSeparator}background.png',
+    );
+    file.writeAsBytesSync(solidRedPng, flush: true);
+
+    ThemeTokens themeTokens(int version) => parseThemeTokens('''
+{
+  "schema": 2, "id": "reload", "name": "刷新", "version": $version,
+  "light": {"seed": "#123E35"},
+  "background": {"image": "background.png", "scrimOpacity": 0}
+}
+''');
+    ThemeData theme(int version) => buildLedgerThemeWithBackground(
+      Brightness.light,
+      themeTokens(version),
+      null,
+      backgroundImagePath: file.path,
+    );
+    Widget app(int version) => MaterialApp(
+      theme: theme(version),
+      themeAnimationDuration: Duration.zero,
+      home: const LedgerBackdrop(child: SizedBox.expand()),
+    );
+
+    await tester.pumpWidget(app(1));
+    await tester.pump();
+    final imageFinder = find.byKey(const ValueKey('ledger-backdrop-image'));
+    final before = tester.widget<Image>(imageFinder).image;
+
+    file.writeAsBytesSync(solidGrayPng, flush: true);
+    await tester.pumpWidget(app(2));
+    await tester.pump();
+
+    final after = tester.widget<Image>(imageFinder).image;
+    expect(after, isNot(equals(before)));
+  });
+
   testWidgets('原始图预览直接画到背景层，清掉后回到普通背景', (tester) async {
     final session = _session();
     addTearDown(session.dispose);
@@ -85,10 +132,7 @@ void main() {
       codec.dispose();
     });
 
-    session.previewGlobalBackgroundRaw(
-      image,
-      const Rect.fromLTWH(0, 0, 1, 1),
-    );
+    session.previewGlobalBackgroundRaw(image, const Rect.fromLTWH(0, 0, 1, 1));
     await tester.pumpWidget(
       MaterialApp(
         theme: buildLedgerTheme(),
@@ -145,8 +189,9 @@ void main() {
     );
     await tester.pump();
 
-    final boundary =
-        tester.renderObject<RenderRepaintBoundary>(find.byKey(key));
+    final boundary = tester.renderObject<RenderRepaintBoundary>(
+      find.byKey(key),
+    );
     late Map<String, Color> colors;
     await tester.runAsync(() async {
       colors = {

@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../domain/theme/theme_tokens.dart';
@@ -165,13 +166,86 @@ final class LedgerBackdrop extends StatelessWidget {
         errorBuilder: fallback,
       );
     }
-    return Image.file(
-      File(motif.imagePath!),
+    return Image(
+      image: _RevisionedFileImage(
+        File(motif.imagePath!),
+        themeRevision: motif.imageRevision,
+      ),
       key: const ValueKey('ledger-backdrop-image'),
       fit: fit,
       errorBuilder: fallback,
     );
   }
+}
+
+/// 文件图片的缓存键带文件版本，避免覆盖同一路径后继续命中旧图。
+///
+/// Flutter 自带的 [FileImage] 只用路径作为缓存键。主题保存会原子替换
+/// `background.png` 等固定文件名，内容变了但路径没变，普通 `Image.file`
+/// 会一直显示内存缓存里的旧图片。
+@immutable
+final class _RevisionedFileImage extends ImageProvider<_RevisionedFileImage> {
+  _RevisionedFileImage(this.file, {required this.themeRevision})
+    : fileRevision = _revisionOf(file);
+
+  final File file;
+  final int themeRevision;
+  final String fileRevision;
+
+  static String _revisionOf(File file) {
+    try {
+      final stat = file.statSync();
+      return '${stat.changed.microsecondsSinceEpoch}:'
+          '${stat.modified.microsecondsSinceEpoch}:${stat.size}';
+    } on FileSystemException {
+      return 'missing';
+    }
+  }
+
+  @override
+  Future<_RevisionedFileImage> obtainKey(ImageConfiguration configuration) =>
+      SynchronousFuture<_RevisionedFileImage>(this);
+
+  @override
+  ImageStreamCompleter loadImage(
+    _RevisionedFileImage key,
+    ImageDecoderCallback decode,
+  ) {
+    return MultiFrameImageStreamCompleter(
+      codec: _loadAsync(key, decode),
+      scale: 1,
+      debugLabel: '${key.file.path}@v$themeRevision:$fileRevision',
+      informationCollector: () => [
+        ErrorDescription('Path: ${key.file.path}'),
+        ErrorDescription('Theme revision: $themeRevision'),
+        ErrorDescription('File revision: $fileRevision'),
+      ],
+    );
+  }
+
+  Future<ui.Codec> _loadAsync(
+    _RevisionedFileImage key,
+    ImageDecoderCallback decode,
+  ) async {
+    final length = await key.file.length();
+    if (length == 0) {
+      PaintingBinding.instance.imageCache.evict(key);
+      throw StateError(
+        '${key.file} is empty and cannot be loaded as an image.',
+      );
+    }
+    return decode(await ui.ImmutableBuffer.fromFilePath(key.file.path));
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is _RevisionedFileImage &&
+      other.file.path == file.path &&
+      other.themeRevision == themeRevision &&
+      other.fileRevision == fileRevision;
+
+  @override
+  int get hashCode => Object.hash(file.path, themeRevision, fileRevision);
 }
 
 /// 裁切预览层：按取景框对应的原图区域直接绘制，不重新编码。

@@ -281,6 +281,7 @@ ThemeData _buildLedgerTheme(
         tokens?.background,
         imagePath: backgroundImagePath,
         imageBytes: backgroundImageBytes,
+        imageRevision: tokens?.version ?? 0,
       ),
       LedgerComponentStyles(styles: componentStyles),
       componentImages,
@@ -895,6 +896,7 @@ final class LedgerMotif extends ThemeExtension<LedgerMotif> {
     this.gradientStrength = 1,
     this.imagePath,
     this.imageBytes,
+    this.imageRevision = 0,
     this.imageFit = ThemeImageFit.cover,
     this.imageOpacity = 1,
     this.scrim,
@@ -907,6 +909,7 @@ final class LedgerMotif extends ThemeExtension<LedgerMotif> {
     ThemeBackground? background, {
     String? imagePath,
     Uint8List? imageBytes,
+    int imageRevision = 0,
   }) => LedgerMotif(
     motif: background?.motif ?? ThemeMotif.none,
     opacity: background?.opacity ?? 1,
@@ -915,6 +918,7 @@ final class LedgerMotif extends ThemeExtension<LedgerMotif> {
     gradientStrength: background?.gradientStrength ?? 1,
     imagePath: imagePath,
     imageBytes: imageBytes,
+    imageRevision: imageRevision,
     imageFit: background?.imageFit ?? ThemeImageFit.cover,
     imageOpacity: background?.imageOpacity ?? 1,
     scrim: background?.scrim == null ? null : Color(background!.scrim!),
@@ -928,6 +932,7 @@ final class LedgerMotif extends ThemeExtension<LedgerMotif> {
   final double gradientStrength;
   final String? imagePath;
   final Uint8List? imageBytes;
+  final int imageRevision;
   final ThemeImageFit imageFit;
   final double imageOpacity;
   final Color? scrim;
@@ -948,6 +953,7 @@ final class LedgerMotif extends ThemeExtension<LedgerMotif> {
     double? gradientStrength,
     String? imagePath,
     Uint8List? imageBytes,
+    int? imageRevision,
     ThemeImageFit? imageFit,
     double? imageOpacity,
     Color? scrim,
@@ -965,6 +971,7 @@ final class LedgerMotif extends ThemeExtension<LedgerMotif> {
     gradientStrength: gradientStrength ?? this.gradientStrength,
     imagePath: clearImagePath ? null : imagePath ?? this.imagePath,
     imageBytes: clearImageBytes ? null : imageBytes ?? this.imageBytes,
+    imageRevision: imageRevision ?? this.imageRevision,
     imageFit: imageFit ?? this.imageFit,
     imageOpacity: imageOpacity ?? this.imageOpacity,
     scrim: clearScrim ? null : scrim ?? this.scrim,
