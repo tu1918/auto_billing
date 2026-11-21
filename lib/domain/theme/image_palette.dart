@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'package:material_color_utilities/material_color_utilities.dart' as mcu;
+
 /// 彩色候选的最低饱和度；低于它的色块只参与无彩色兜底。
 const _chromaticSaturation = 0.1;
 
@@ -19,21 +21,19 @@ bool isChromaticColor(int argb, {double minSaturation = _chromaticSaturation}) {
 /// 只把饱和度足够的色块当作彩色候选，避免大面积米白底盖住真正的强调色；
 /// 图片没有彩色候选时（黑白线稿、灰度图），退回所有不透明像素的平均色，
 /// 保证导入背景图总能拿到一个可用的中性种子色。
-List<int> dominantImageColors(
+Future<List<int>> dominantImageColors(
   Uint8List rgba, {
   required int width,
   required int height,
   int maxColors = 5,
-}) {
+}) async {
   if (width <= 0 || height <= 0 || maxColors <= 0) return const [];
   final pixelCount = width * height;
   if (rgba.length < pixelCount * 4) return const [];
 
-  final counts = <int, int>{};
-  final sumR = <int, int>{};
-  final sumG = <int, int>{};
-  final sumB = <int, int>{};
+  final opaquePixels = <int>[];
   var opaqueCount = 0;
+  var hasChromatic = false;
   var totalR = 0;
   var totalG = 0;
   var totalB = 0;
@@ -48,16 +48,9 @@ List<int> dominantImageColors(
     totalR += r;
     totalG += g;
     totalB += b;
-    final maxChannel = [r, g, b].reduce((a, b) => a > b ? a : b);
-    final minChannel = [r, g, b].reduce((a, b) => a < b ? a : b);
-    if (maxChannel > 245 && minChannel > 245) continue;
-    if (maxChannel < 16) continue;
-
-    final bin = (r >> 3) << 10 | (g >> 3) << 5 | (b >> 3);
-    counts[bin] = (counts[bin] ?? 0) + 1;
-    sumR[bin] = (sumR[bin] ?? 0) + r;
-    sumG[bin] = (sumG[bin] ?? 0) + g;
-    sumB[bin] = (sumB[bin] ?? 0) + b;
+    final argb = 0xFF000000 | (r << 16) | (g << 8) | b;
+    opaquePixels.add(argb);
+    hasChromatic = hasChromatic || isChromaticColor(argb);
   }
 
   if (opaqueCount == 0) return const [];
@@ -68,58 +61,17 @@ List<int> dominantImageColors(
       (averageOf(totalR) << 16) |
       (averageOf(totalG) << 8) |
       averageOf(totalB);
-  if (counts.isEmpty) return [average];
+  if (!hasChromatic) return [average];
 
-  final ranked =
-      counts.entries.map((entry) {
-        final bin = entry.key;
-        final count = entry.value;
-        final r = sumR[bin]! / count;
-        final g = sumG[bin]! / count;
-        final b = sumB[bin]! / count;
-        final maxChannel = [r, g, b].reduce((a, b) => a > b ? a : b);
-        final minChannel = [r, g, b].reduce((a, b) => a < b ? a : b);
-        final saturation = maxChannel <= 0
-            ? 0.0
-            : (maxChannel - minChannel) / maxChannel;
-        return (
-          bin: bin,
-          count: count,
-          r: r.round(),
-          g: g.round(),
-          b: b.round(),
-          saturation: saturation,
-          score: count * (0.5 + saturation),
-        );
-      }).toList()..sort((left, right) {
-        final score = right.score.compareTo(left.score);
-        if (score != 0) return score;
-        final count = right.count.compareTo(left.count);
-        if (count != 0) return count;
-        return left.bin.compareTo(right.bin);
-      });
-
-  final chromatic = [
-    for (final candidate in ranked)
-      if (candidate.saturation >= _chromaticSaturation) candidate,
+  final quantized = await mcu.QuantizerCelebi().quantize(opaquePixels, 128);
+  final scored = mcu.Score.score(
+    quantized.colorToCount,
+    desired: maxColors,
+    fallbackColorARGB: 0,
+  );
+  final colors = [
+    for (final color in scored)
+      if (color != 0) color,
   ];
-  if (chromatic.isEmpty) return [average];
-
-  final selected = <(int, int, int)>[];
-  for (final candidate in chromatic) {
-    final tooClose = selected.any((color) {
-      final dr = color.$1 - candidate.r;
-      final dg = color.$2 - candidate.g;
-      final db = color.$3 - candidate.b;
-      return dr * dr + dg * dg + db * db < 48 * 48;
-    });
-    if (tooClose) continue;
-    selected.add((candidate.r, candidate.g, candidate.b));
-    if (selected.length >= maxColors) break;
-  }
-
-  return [
-    for (final color in selected)
-      0xFF000000 | (color.$1 << 16) | (color.$2 << 8) | color.$3,
-  ];
+  return colors.isEmpty ? [average] : colors;
 }

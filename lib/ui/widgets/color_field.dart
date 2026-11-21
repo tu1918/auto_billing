@@ -222,7 +222,7 @@ final class ColorPickerBodyState extends State<ColorPickerBody> {
           value: _hsv.hue,
           min: 0,
           max: 359,
-          divisions: 359,
+          divisions: null,
           onChanged: (value) => _updateHsv(_hsv.withHue(value)),
         ),
         _slider(
@@ -231,7 +231,8 @@ final class ColorPickerBodyState extends State<ColorPickerBody> {
           value: _hsv.saturation,
           min: 0,
           max: 1,
-          divisions: 100,
+          divisions: null,
+          decimals: 2,
           onChanged: (value) => _updateHsv(_hsv.withSaturation(value)),
         ),
         _slider(
@@ -240,7 +241,8 @@ final class ColorPickerBodyState extends State<ColorPickerBody> {
           value: _hsv.value,
           min: 0,
           max: 1,
-          divisions: 100,
+          divisions: null,
+          decimals: 2,
           onChanged: (value) => _updateHsv(_hsv.withValue(value)),
         ),
         const SizedBox(height: 8),
@@ -298,7 +300,8 @@ final class ColorPickerBodyState extends State<ColorPickerBody> {
     required double value,
     required double min,
     required double max,
-    required int divisions,
+    required int? divisions,
+    int decimals = 0,
     required ValueChanged<double> onChanged,
   }) {
     final theme = Theme.of(context);
@@ -311,14 +314,14 @@ final class ColorPickerBodyState extends State<ColorPickerBody> {
             min: min,
             max: max,
             divisions: divisions,
-            label: value.toStringAsFixed(divisions > 1 ? 0 : 2),
+            label: value.toStringAsFixed(decimals),
             onChanged: onChanged,
           ),
         ),
         SizedBox(
           width: 44,
           child: Text(
-            value.toStringAsFixed(divisions > 1 ? 0 : 2),
+            value.toStringAsFixed(decimals),
             style: theme.settingsCaption,
             textAlign: TextAlign.end,
           ),

@@ -133,7 +133,7 @@ void main() {
     expect(dialog.onPreview, isNull);
   });
 
-  testWidgets('种子色板点按写页面覆盖，重置本页清空且按钮禁用态正确', (tester) async {
+  testWidgets('自定义种子色写页面覆盖，重置本页清空且按钮禁用态正确', (tester) async {
     tester.view.physicalSize = const Size(800, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -150,8 +150,11 @@ void main() {
     );
     expect(resetButton().enabled, isFalse);
 
-    await tester.tap(find.byKey(const ValueKey('theme-page-seed-1')));
-    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('theme-page-seed-custom')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('color-hex')), '3557A8');
+    await tester.tap(find.byKey(const ValueKey('color-confirm')));
+    await tester.pumpAndSettle();
     expect(
       session.draft.tokens.pages[ThemePageKind.transactions]!.lightSeed,
       0xFF3557A8,

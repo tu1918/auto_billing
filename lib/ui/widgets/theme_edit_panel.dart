@@ -5,6 +5,7 @@ import '../../domain/theme/theme_tokens.dart';
 import '../../ports/device_bridge.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/theme_edit_session.dart';
+import 'color_field.dart';
 import 'theme_component_controls.dart';
 import 'theme_image_picker.dart';
 
@@ -23,17 +24,6 @@ const _pageLabels = {
   ThemePageKind.reports: '报表',
   ThemePageKind.settings: '设置',
 };
-
-const _presetSeeds = [
-  0xFF123E35,
-  0xFF3557A8,
-  0xFF7B4DAB,
-  0xFFB3472E,
-  0xFF2E6E4E,
-  0xFF8A6D3B,
-  0xFF37474F,
-  0xFF5D4037,
-];
 
 /// 编辑态底部面板：未选中时给「本页」卡片（种子色、本页与全局背景、重置）；
 /// 选中后先给背景图、背景色、毛玻璃，其余字段收在“更多”里。
@@ -97,6 +87,18 @@ class _ThemeEditPanelState extends State<ThemeEditPanel> {
       ..showSnackBar(SnackBar(content: Text(text)));
   }
 
+  Future<void> _pickPageSeed(int initial) async {
+    final choice = await showColorPickerDialog(
+      context,
+      title: '本页种子色',
+      initial: initial,
+      showPresets: false,
+    );
+    if (!mounted || choice == null || !choice.confirmed) return;
+    final color = choice.color;
+    if (color != null) session.updatePageSeed(color);
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -143,22 +145,54 @@ class _ThemeEditPanelState extends State<ThemeEditPanel> {
           const SizedBox(height: 2),
           Text('种子色只影响这一页', style: theme.settingsCaption),
           const SizedBox(height: 8),
-          Wrap(
-            spacing: 10,
-            runSpacing: 8,
-            children: [
-              for (var i = 0; i < _presetSeeds.length; i++)
-                _SeedSwatch(
-                  key: ValueKey('theme-page-seed-$i'),
-                  color: _presetSeeds[i],
-                  selected: currentSeed == _presetSeeds[i],
-                  onTap: () => session.updatePageSeed(_presetSeeds[i]),
-                ),
-            ],
-          ),
+          _seedCustomizer(theme, currentSeed),
           const SizedBox(height: 6),
           Text('背景在设置页「应用背景」里单独配置', style: theme.settingsCaption),
         ],
+      ),
+    );
+  }
+
+  Widget _seedCustomizer(ThemeData theme, int? currentSeed) {
+    final color = currentSeed ?? 0xFF123E35;
+    final radius = context.ledgerShapes.circular(14);
+    return Material(
+      color: theme.colorScheme.surfaceContainerLow,
+      borderRadius: radius,
+      child: InkWell(
+        key: const ValueKey('theme-page-seed-custom'),
+        borderRadius: radius,
+        onTap: () => _pickPageSeed(color),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: Color(color),
+                  shape: BoxShape.circle,
+                  border: Border.all(color: theme.colorScheme.outlineVariant),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('自定义种子色', style: theme.textTheme.labelLarge),
+                    Text('连续调节色相、饱和度、明度，或输入 HEX', style: theme.settingsCaption),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(colorHex(color), style: theme.settingsCaption),
+              const SizedBox(width: 4),
+              const Icon(Icons.chevron_right, size: 18),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -285,41 +319,4 @@ class _ThemeEditPanelState extends State<ThemeEditPanel> {
     ThemeComponentKind.navigation => Icons.space_dashboard_outlined,
     _ => Icons.widgets_outlined,
   };
-}
-
-final class _SeedSwatch extends StatelessWidget {
-  const _SeedSwatch({
-    super.key,
-    required this.color,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final int color;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return InkWell(
-      onTap: onTap,
-      customBorder: const CircleBorder(),
-      child: Container(
-        width: 44,
-        height: 44,
-        decoration: BoxDecoration(
-          color: Color(color),
-          shape: BoxShape.circle,
-          border: Border.all(
-            color: selected ? colors.tertiary : colors.outlineVariant,
-            width: selected ? 3 : 1,
-          ),
-        ),
-        child: selected
-            ? Icon(Icons.check, size: 18, color: colors.onTertiary)
-            : null,
-      ),
-    );
-  }
 }

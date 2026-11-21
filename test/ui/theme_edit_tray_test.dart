@@ -59,7 +59,7 @@ Widget _tray(
 }
 
 void main() {
-  testWidgets('手机宽度切换种子色并保存时工具条不溢出', (tester) async {
+  testWidgets('手机宽度自定义种子色并保存时工具条不溢出', (tester) async {
     tester.view.physicalSize = const Size(1125, 2442);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.resetPhysicalSize);
@@ -94,15 +94,52 @@ void main() {
       ),
     );
 
-    final seed = find.byKey(const ValueKey('theme-page-seed-1'));
+    final seed = find.byKey(const ValueKey('theme-page-seed-custom'));
     await tester.ensureVisible(seed);
     await tester.pump();
     await tester.tap(seed);
-    await tester.pump();
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('color-hex')), '2F7DF6');
+    await tester.tap(find.byKey(const ValueKey('color-confirm')));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('确认'));
     await tester.pump();
 
     expect(tester.takeException(), isNull);
+    expect(
+      session.draft.tokens.pages[ThemePageKind.transactions]!.lightSeed,
+      0xFF2F7DF6,
+    );
+  });
+
+  testWidgets('本页种子色使用无级自定义调色而非固定预设', (tester) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final session = _session();
+    await tester.pumpWidget(_tray(session, onDragBy: (_) {}, onDragEnd: () {}));
+
+    expect(find.byKey(const ValueKey('theme-page-seed-0')), findsNothing);
+    final custom = find.byKey(const ValueKey('theme-page-seed-custom'));
+    expect(custom, findsOneWidget);
+    await tester.tap(custom);
+    await tester.pumpAndSettle();
+
+    expect(find.text('色相'), findsOneWidget);
+    expect(find.text('饱和度'), findsOneWidget);
+    expect(find.text('明度'), findsOneWidget);
+    expect(find.text('常用颜色'), findsNothing);
+
+    await tester.enterText(find.byKey(const ValueKey('color-hex')), '2F7DF6');
+    await tester.tap(find.byKey(const ValueKey('color-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(
+      session.draft.tokens.pages[ThemePageKind.transactions]!.lightSeed,
+      0xFF2F7DF6,
+    );
+    expect(find.text('#2F7DF6'), findsOneWidget);
   });
 
   testWidgets('托盘按选中组件直接列出全部配置', (tester) async {

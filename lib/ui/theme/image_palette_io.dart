@@ -15,7 +15,7 @@ Future<List<int>> imagePaletteFromBytes(Uint8List bytes) async {
     final height = frame.image.height;
     final colors = data == null
         ? const <int>[]
-        : dominantImageColors(
+        : await dominantImageColors(
             data.buffer.asUint8List(),
             width: width,
             height: height,
