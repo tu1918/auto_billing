@@ -1,9 +1,12 @@
 import 'category.dart';
 import 'draft.dart';
+import 'financial_effect.dart';
 import 'payment_path.dart';
 import 'receivable_party.dart';
 import 'time_window.dart';
 import 'wechat_transfer.dart';
+
+export 'financial_effect.dart';
 
 enum TxnSource { csv, sms, notify, manual, pouch, marketplace, page }
 
@@ -52,9 +55,6 @@ enum AdvanceState {
   writtenOff,
   cancelled,
 }
-
-/// 统计口径。默认经济实质；现金流视图下垫付 / 结算按实际进出计入。
-enum StatsBasis { economic, cashFlow }
 
 enum GapKind { noData, balanceMismatch }
 
@@ -260,13 +260,9 @@ final class Txn {
   /// 关闭的流水不影响余额；垫付原始支出本身仍照常动余额。
   final bool affectsBalance;
 
-  bool get countsAsIncome =>
-      isEffective &&
-      // 借入的本金不是收入；还钱时也不构成支出。
-      !(advanceRole == AdvanceRole.origin &&
-          advanceKind == AdvanceKind.debt) &&
-      countedIncomeCents > 0 &&
-      (flow == FlowKind.income || flow == FlowKind.yieldIncome);
+  TxnEffects get effects => txnEffectsOf(this);
+
+  bool get countsAsIncome => effects.economicIncomeCents > 0;
 
   /// 这笔流水里算作收入的金额。收回垫付只把溢余算收入，结清部分是
   /// 自己的钱回到账户，不构成收入。
@@ -280,32 +276,13 @@ final class Txn {
   int get countedExpenseCents =>
       advanceRole == AdvanceRole.origin ? personalExpenseCents : amountCents;
 
-  bool get countsAsExpense =>
-      isEffective && flow == FlowKind.expense && countedExpenseCents > 0;
+  bool get countsAsExpense => effects.economicExpenseCents > 0;
 
-  bool countsAsIncomeUnder(StatsBasis basis) => switch (basis) {
-    StatsBasis.economic => countsAsIncome,
-    StatsBasis.cashFlow =>
-      isEffective &&
-          affectsBalance &&
-          (flow == FlowKind.income || flow == FlowKind.yieldIncome),
-  };
+  bool countsAsIncomeUnder(StatsBasis basis) => effects.incomeUnder(basis) > 0;
 
-  int countedIncomeCentsUnder(StatsBasis basis) => switch (basis) {
-    // 经济实质：收回垫付只算溢余。
-    StatsBasis.economic => countsAsIncome ? countedIncomeCents : 0,
-    // 现金流：收到多少算多少，垫付收回也是实际进账。
-    StatsBasis.cashFlow =>
-      countsAsIncomeUnder(basis) ? amountCents : 0,
-  };
+  int countedIncomeCentsUnder(StatsBasis basis) => effects.incomeUnder(basis);
 
-  int countedExpenseCentsUnder(StatsBasis basis) => switch (basis) {
-    StatsBasis.economic => countsAsExpense ? countedExpenseCents : 0,
-    StatsBasis.cashFlow =>
-      isEffective && affectsBalance && flow == FlowKind.expense
-          ? amountCents
-          : 0,
-  };
+  int countedExpenseCentsUnder(StatsBasis basis) => effects.expenseUnder(basis);
 
   /// 账户视图里的收支：资金转移的端点腿按方向算作这个账户的收入 / 支出。
   /// 账本合计（[LedgerView.incomeCents] / [LedgerView.expenseCents]）不计
@@ -627,8 +604,7 @@ final class LedgerView {
   /// 已登记的信用卡与花呗欠款合计。正余额（多还了）不算负债。
   int get liabilitiesCents => accounts
       .where(
-        (account) =>
-            account.claimed && !account.deleted && account.isLiability,
+        (account) => account.claimed && !account.deleted && account.isLiability,
       )
       .fold(0, (sum, account) {
         final balance = balancesCents[account.id] ?? 0;
@@ -674,7 +650,7 @@ final class LedgerView {
   int incomeCents(DateTime month, {StatsBasis basis = StatsBasis.economic}) =>
       txns
           .where((txn) => _inMonth(txn.occurredAt, month))
-          .fold(0, (sum, txn) => sum + txn.countedIncomeCentsUnder(basis));
+          .fold(0, (sum, txn) => sum + txn.effects.incomeUnder(basis));
 
   /// 收入里由理财产生的那部分。
   int yieldCents(DateTime month) => txns
@@ -689,5 +665,55 @@ final class LedgerView {
   int expenseCents(DateTime month, {StatsBasis basis = StatsBasis.economic}) =>
       txns
           .where((txn) => _inMonth(txn.occurredAt, month))
-          .fold(0, (sum, txn) => sum + txn.countedExpenseCentsUnder(basis));
+          .fold(0, (sum, txn) => sum + txn.effects.expenseUnder(basis));
+}
+
+TxnEffects txnEffectsOf(Txn txn) {
+  final effective = txn.isEffective;
+  final balanceAffects =
+      !txn.isClosed && !txn.isAccountUnread && txn.affectsBalance;
+  final accountDelta = balanceAffects
+      ? (txn.direction == Direction.inflow ? txn.amountCents : -txn.amountCents)
+      : 0;
+
+  final incomeAfterSettlement = txn.amountCents - txn.advanceSettledCents;
+  final countedIncome = txn.advanceRole != AdvanceRole.settlement
+      ? txn.amountCents
+      : incomeAfterSettlement < 0
+      ? 0
+      : incomeAfterSettlement;
+  final countedExpense = txn.advanceRole == AdvanceRole.origin
+      ? txn.personalExpenseCents
+      : txn.amountCents;
+
+  final economicIncome =
+      effective &&
+          !(txn.advanceRole == AdvanceRole.origin &&
+              txn.advanceKind == AdvanceKind.debt) &&
+          (txn.flow == FlowKind.income || txn.flow == FlowKind.yieldIncome) &&
+          countedIncome > 0
+      ? countedIncome
+      : 0;
+  final economicExpense =
+      effective && txn.flow == FlowKind.expense && countedExpense > 0
+      ? countedExpense
+      : 0;
+  final cashIncome =
+      effective &&
+          txn.affectsBalance &&
+          (txn.flow == FlowKind.income || txn.flow == FlowKind.yieldIncome)
+      ? txn.amountCents
+      : 0;
+  final cashExpense =
+      effective && txn.affectsBalance && txn.flow == FlowKind.expense
+      ? txn.amountCents
+      : 0;
+
+  return TxnEffects(
+    accountDeltaCents: accountDelta,
+    economicIncomeCents: economicIncome,
+    economicExpenseCents: economicExpense,
+    cashIncomeCents: cashIncome,
+    cashExpenseCents: cashExpense,
+  );
 }

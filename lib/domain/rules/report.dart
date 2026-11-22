@@ -105,8 +105,7 @@ final class ReportCategoryShare {
   final String label;
   final int cents;
 
-  double shareOf(int totalCents) =>
-      totalCents == 0 ? 0 : cents / totalCents;
+  double shareOf(int totalCents) => totalCents == 0 ? 0 : cents / totalCents;
 }
 
 final class ReportAccountShare {
@@ -120,8 +119,7 @@ final class ReportAccountShare {
   final String name;
   final int cents;
 
-  double shareOf(int totalCents) =>
-      totalCents == 0 ? 0 : cents / totalCents;
+  double shareOf(int totalCents) => totalCents == 0 ? 0 : cents / totalCents;
 }
 
 final class ReportTrendPoint {
@@ -182,12 +180,15 @@ LedgerReport buildLedgerReport(
   final byCategory = <String?, int>{};
   final byAccount = <String, int>{};
   for (final txn in inPeriod) {
-    if (txn.countsAsIncome || txn.countsAsExpense) counted++;
-    income += txn.countedIncomeCentsUnder(StatsBasis.economic);
+    final effects = txn.effects;
+    if (effects.economicIncomeCents > 0 || effects.economicExpenseCents > 0) {
+      counted++;
+    }
+    income += effects.incomeUnder(StatsBasis.economic);
     if (txn.flow == FlowKind.yieldIncome && txn.isEffective) {
       yield += txn.amountCents;
     }
-    final expenseCents = txn.countedExpenseCentsUnder(StatsBasis.economic);
+    final expenseCents = effects.expenseUnder(StatsBasis.economic);
     if (expenseCents <= 0) continue;
     expense += expenseCents;
     byCategory.update(
@@ -230,8 +231,8 @@ LedgerReport buildLedgerReport(
     var periodExpense = 0;
     for (final txn in view.txns) {
       if (!target.contains(txn.occurredAt)) continue;
-      periodIncome += txn.countedIncomeCentsUnder(StatsBasis.economic);
-      periodExpense += txn.countedExpenseCentsUnder(StatsBasis.economic);
+      periodIncome += txn.effects.incomeUnder(StatsBasis.economic);
+      periodExpense += txn.effects.expenseUnder(StatsBasis.economic);
     }
     trend.add(
       ReportTrendPoint(
