@@ -5,6 +5,7 @@ import '../../application/usecases/planning.dart';
 import '../../core/money.dart';
 import '../../domain/model/planning.dart';
 import '../../domain/rules/plan_match.dart';
+import '../theme/page_themes.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/planning_entry_dialog.dart';
@@ -61,6 +62,37 @@ class _PlanningPageState extends State<PlanningPage> {
 
   Future<void> _cancel(FutureFlow flow) =>
       _run(() => _usecase.cancelFutureFlow(flow.spec.id));
+
+  Future<void> _chooseSettlement(FutureFlow flow) async {
+    final candidates = settlementCandidates(
+      flow: flow,
+      txns: widget.session.view.txns,
+    );
+    if (candidates.isEmpty) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('没有匹配的真实流水')));
+      return;
+    }
+    final choice = await showLedgerModalBottomSheet<_SettlementChoice>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      useSafeArea: true,
+      builder: (_) => _SettlementSheet(
+        flow: flow,
+        candidates: candidates,
+        session: widget.session,
+      ),
+    );
+    if (choice == null) return;
+    await _run(
+      () => _usecase.linkSettlement(
+        futureFlowId: flow.spec.id,
+        txnId: choice.txnId,
+        amountCents: choice.amountCents,
+      ),
+    );
+  }
 
   Future<void> _run(Future<void> Function() action) async {
     if (_busy) return;
@@ -184,6 +216,7 @@ class _PlanningPageState extends State<PlanningPage> {
             session: widget.session,
             onSkip: _skip,
             onCancel: _cancel,
+            onLink: _chooseSettlement,
           ),
           _FlowSection(
             title: '日期未定',
@@ -192,6 +225,7 @@ class _PlanningPageState extends State<PlanningPage> {
             session: widget.session,
             onSkip: _skip,
             onCancel: _cancel,
+            onLink: _chooseSettlement,
           ),
           _FlowSection(
             title: '已结算 / 已跳过',
@@ -200,6 +234,7 @@ class _PlanningPageState extends State<PlanningPage> {
             session: widget.session,
             onSkip: _skip,
             onCancel: _cancel,
+            onLink: _chooseSettlement,
           ),
         ],
       ),
@@ -224,6 +259,7 @@ class _FlowSection extends StatelessWidget {
     required this.session,
     required this.onSkip,
     required this.onCancel,
+    required this.onLink,
   });
 
   final String title;
@@ -232,6 +268,7 @@ class _FlowSection extends StatelessWidget {
   final LedgerSession session;
   final Future<void> Function(FutureFlow flow) onSkip;
   final Future<void> Function(FutureFlow flow) onCancel;
+  final Future<void> Function(FutureFlow flow) onLink;
 
   @override
   Widget build(BuildContext context) {
@@ -265,6 +302,7 @@ class _FlowSection extends StatelessWidget {
                       session: session,
                       onSkip: onSkip,
                       onCancel: onCancel,
+                      onLink: onLink,
                     ),
                     if (index != flows.length - 1)
                       Divider(
@@ -289,12 +327,14 @@ class _FlowRow extends StatelessWidget {
     required this.session,
     required this.onSkip,
     required this.onCancel,
+    required this.onLink,
   });
 
   final FutureFlow flow;
   final LedgerSession session;
   final Future<void> Function(FutureFlow flow) onSkip;
   final Future<void> Function(FutureFlow flow) onCancel;
+  final Future<void> Function(FutureFlow flow) onLink;
 
   @override
   Widget build(BuildContext context) {
@@ -351,11 +391,13 @@ class _FlowRow extends StatelessWidget {
             onSelected: (value) {
               if (value == 'skip') onSkip(flow);
               if (value == 'cancel') onCancel(flow);
+              if (value == 'link') onLink(flow);
             },
             itemBuilder: (_) => [
               const PopupMenuItem(value: 'skip', child: Text('跳过')),
               const PopupMenuItem(value: 'cancel', child: Text('取消')),
               PopupMenuItem(
+                value: 'link',
                 enabled: candidates.isNotEmpty,
                 child: Text(
                   candidates.isEmpty
@@ -369,6 +411,181 @@ class _FlowRow extends StatelessWidget {
       ),
     );
   }
+}
+
+final class _SettlementChoice {
+  const _SettlementChoice({required this.txnId, required this.amountCents});
+
+  final String txnId;
+  final int amountCents;
+}
+
+class _SettlementSheet extends StatefulWidget {
+  const _SettlementSheet({
+    required this.flow,
+    required this.candidates,
+    required this.session,
+  });
+
+  final FutureFlow flow;
+  final List<SettlementCandidate> candidates;
+  final LedgerSession session;
+
+  @override
+  State<_SettlementSheet> createState() => _SettlementSheetState();
+}
+
+class _SettlementSheetState extends State<_SettlementSheet> {
+  final _amountController = TextEditingController();
+  String? _selectedTxnId;
+  String? _amountError;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.candidates.length == 1) {
+      _select(widget.candidates.single);
+    }
+  }
+
+  @override
+  void dispose() {
+    _amountController.dispose();
+    super.dispose();
+  }
+
+  SettlementCandidate? get _selected {
+    for (final candidate in widget.candidates) {
+      if (candidate.txn.id == _selectedTxnId) return candidate;
+    }
+    return null;
+  }
+
+  void _select(SettlementCandidate candidate) {
+    setState(() {
+      _selectedTxnId = candidate.txn.id;
+      _amountController.text = Money(candidate.txn.amountCents).toString();
+      _amountError = null;
+    });
+  }
+
+  void _submit() {
+    final candidate = _selected;
+    if (candidate == null) return;
+    final money = Money.tryParse(_amountController.text);
+    if (money == null || money.cents <= 0) {
+      setState(() => _amountError = '请输入有效金额');
+      return;
+    }
+    if (money.cents > candidate.txn.amountCents) {
+      setState(() => _amountError = '不能超过实际流水金额');
+      return;
+    }
+    Navigator.of(
+      context,
+    ).pop(_SettlementChoice(txnId: candidate.txn.id, amountCents: money.cents));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final accountNames = {
+      for (final account in widget.session.view.accounts)
+        account.id: account.displayName,
+    };
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        16,
+        0,
+        16,
+        16 + MediaQuery.viewInsetsOf(context).bottom,
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('关联真实流水', style: theme.textTheme.titleLarge),
+            const SizedBox(height: 8),
+            Text(
+              widget.candidates.length == 1
+                  ? '找到 1 条接近的记录，请确认后建立关联。'
+                  : '找到 ${widget.candidates.length} 条接近的记录，请手动选择。',
+              style: theme.textTheme.bodySmall,
+            ),
+            const SizedBox(height: 10),
+            RadioGroup<String>(
+              groupValue: _selectedTxnId,
+              onChanged: (value) {
+                if (value == null) return;
+                final candidate = widget.candidates.firstWhere(
+                  (item) => item.txn.id == value,
+                );
+                _select(candidate);
+              },
+              child: Column(
+                children: [
+                  for (final candidate in widget.candidates)
+                    RadioListTile<String>(
+                      value: candidate.txn.id,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        '${widget.flow.spec.title} · '
+                        '${Money(candidate.txn.amountCents)}',
+                      ),
+                      subtitle: Text(
+                        [
+                          _dateText(candidate.txn.occurredAt),
+                          accountNames[candidate.txn.accountId] ??
+                              candidate.txn.accountId.replaceFirst('acct:', ''),
+                          _differenceLabel(candidate, widget.flow),
+                        ].join(' · '),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              key: const ValueKey('planning-settlement-amount'),
+              controller: _amountController,
+              enabled: _selected != null,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: InputDecoration(
+                labelText: '关联金额',
+                prefixText: '¥ ',
+                errorText: _amountError,
+              ),
+              onChanged: (_) {
+                if (_amountError != null) {
+                  setState(() => _amountError = null);
+                }
+              },
+            ),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerRight,
+              child: FilledButton(
+                key: const ValueKey('planning-confirm-settlement'),
+                onPressed: _selected == null ? null : _submit,
+                child: const Text('确认关联'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+String _differenceLabel(SettlementCandidate candidate, FutureFlow flow) {
+  if (candidate.sameAmount) return '同额';
+  final difference =
+      (candidate.txn.amountCents - flow.spec.amount.expectedCents).abs();
+  return '差额 ¥ ${Money(difference)}';
 }
 
 class _SummaryValue extends StatelessWidget {

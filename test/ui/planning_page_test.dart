@@ -51,4 +51,21 @@ void main() {
     );
     expect(find.text('未来收支'), findsOneWidget);
   });
+
+  testWidgets('PP-03 到期流水显示匹配候选，点击后建立关联', (tester) async {
+    usePhoneHeight(tester);
+    final (session, _) = await planningSessionWithExpense(520000);
+    final flowId = session.planning.flows.single.spec.id;
+    await tester.pumpWidget(MaterialApp(home: PlanningPage(session: session)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(ValueKey('planning-flow-menu:$flowId')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('关联流水'));
+    await tester.pumpAndSettle();
+    expect(find.text('房租 · 5200.00'), findsOneWidget);
+    await tester.tap(find.text('确认关联'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('已结算'), findsWidgets);
+    expect(session.view.txns.single.amountCents, 520000);
+  });
 }
