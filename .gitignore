@@ -49,3 +49,6 @@ app.*.map.json
 
 # 真机账本样本只在本地用，不进仓库
 test/fixtures/real/
+
+output/
+tmp/
