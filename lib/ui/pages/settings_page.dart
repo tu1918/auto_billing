@@ -27,6 +27,7 @@ import '../theme/page_themes.dart';
 import 'categories_page.dart';
 import 'fab_settings_page.dart';
 import 'ios_onboarding_page.dart';
+import 'planning_page.dart';
 import 'privacy_consent_page.dart';
 import 'privacy_policy_page.dart';
 import '../widgets/ledger_controls.dart';
@@ -275,6 +276,22 @@ final class SettingsPage extends StatelessWidget {
                   MaterialPageRoute<void>(
                     builder: (_) =>
                         CategoriesPage(session: session!, onChanged: onChanged),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            LedgerGlassCard(
+              child: LedgerListTile(
+                key: const ValueKey('settings-planning'),
+                leading: const Icon(Icons.event_repeat_outlined),
+                title: Text('未来收支', style: theme.settingsCardTitle),
+                subtitle: Text('周期账单、预计收入与未来现金流', style: theme.settingsCaption),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        PlanningPage(session: session!, onChanged: onChanged),
                   ),
                 ),
               ),
