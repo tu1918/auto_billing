@@ -7,6 +7,8 @@ final class DerivationConfig {
     this.pendingThreshold = 0.5,
     this.appDefaultAccounts = const {},
     this.historyImportInProgress = false,
+    this.planningPastMonths = 12,
+    this.planningAheadMonths = 24,
   });
 
   /// 弱匹配键（同账户、同金额、同方向）的时间窗。强键 `externalId`
@@ -24,6 +26,8 @@ final class DerivationConfig {
   /// 初始化导入正在逐份写入。导入完成前，账单覆盖区间里的空白日也可能
   /// 只是还没轮到导入，派生层先不报「整天无流水」缺口。
   final bool historyImportInProgress;
+  final int planningPastMonths;
+  final int planningAheadMonths;
 
   DerivationConfig copyWith({
     Duration? mergeWindow,
@@ -33,15 +37,18 @@ final class DerivationConfig {
     double? pendingThreshold,
     Map<String, String>? appDefaultAccounts,
     bool? historyImportInProgress,
-  }) =>
-      DerivationConfig(
-        mergeWindow: mergeWindow ?? this.mergeWindow,
-        pairWindow: pairWindow ?? this.pairWindow,
-        repayWindow: repayWindow ?? this.repayWindow,
-        autoThreshold: autoThreshold ?? this.autoThreshold,
-        pendingThreshold: pendingThreshold ?? this.pendingThreshold,
-        appDefaultAccounts: appDefaultAccounts ?? this.appDefaultAccounts,
-        historyImportInProgress:
-            historyImportInProgress ?? this.historyImportInProgress,
-      );
+    int? planningPastMonths,
+    int? planningAheadMonths,
+  }) => DerivationConfig(
+    mergeWindow: mergeWindow ?? this.mergeWindow,
+    pairWindow: pairWindow ?? this.pairWindow,
+    repayWindow: repayWindow ?? this.repayWindow,
+    autoThreshold: autoThreshold ?? this.autoThreshold,
+    pendingThreshold: pendingThreshold ?? this.pendingThreshold,
+    appDefaultAccounts: appDefaultAccounts ?? this.appDefaultAccounts,
+    historyImportInProgress:
+        historyImportInProgress ?? this.historyImportInProgress,
+    planningPastMonths: planningPastMonths ?? this.planningPastMonths,
+    planningAheadMonths: planningAheadMonths ?? this.planningAheadMonths,
+  );
 }
