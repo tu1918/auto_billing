@@ -3,6 +3,7 @@ import 'package:flowledger/domain/model/category.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
+import 'package:flowledger/domain/model/planning.dart';
 import 'package:flowledger/domain/model/wechat_transfer.dart';
 
 final t = DateTime(2026, 11, 5, 12, 0);
@@ -276,12 +277,90 @@ List<Op> allOps() => [
     partyId: 'p1',
     archived: true,
   ),
+  RecurringRuleCreated(
+    id: 'plan-rule-created',
+    deviceId: 'dev',
+    recordedAt: t,
+    ruleId: 'rule:rent',
+    version: RecurringRuleVersion(
+      effectiveFrom: DateTime(2026, 12, 1),
+      direction: PlanDirection.outflow,
+      title: '房租',
+      amount: AmountPolicy.fixed(500000),
+      recurrence: const RecurrenceSpec(interval: 1, unit: RecurrenceUnit.month),
+      timingCertainty: TimingCertainty.fixed,
+      commitment: CommitmentKind.committed,
+    ),
+  ),
+  RecurringRuleRevised(
+    id: 'plan-rule-revised',
+    deviceId: 'dev',
+    recordedAt: t,
+    ruleId: 'rule:rent',
+    version: RecurringRuleVersion(
+      effectiveFrom: DateTime(2027, 1, 1),
+      direction: PlanDirection.outflow,
+      title: '房租',
+      amount: AmountPolicy.fixed(550000),
+      recurrence: const RecurrenceSpec(interval: 1, unit: RecurrenceUnit.month),
+      timingCertainty: TimingCertainty.fixed,
+      commitment: CommitmentKind.committed,
+    ),
+  ),
+  RecurringRuleStopped(
+    id: 'plan-rule-stopped',
+    deviceId: 'dev',
+    recordedAt: t,
+    ruleId: 'rule:rent',
+    effectiveFrom: DateTime(2027, 12, 1),
+  ),
+  FutureFlowAdded(
+    id: 'plan-flow-added',
+    deviceId: 'dev',
+    recordedAt: t,
+    spec: PlannedFlowSpec(
+      id: 'future:one',
+      direction: PlanDirection.inflow,
+      title: '奖金',
+      amount: AmountPolicy.fixed(100000),
+      timingCertainty: TimingCertainty.likely,
+      commitment: CommitmentKind.discretionary,
+      expectedAt: DateTime(2026, 12, 20),
+    ),
+  ),
+  FutureFlowSkipped(
+    id: 'plan-flow-skipped',
+    deviceId: 'dev',
+    recordedAt: t,
+    futureFlowId: 'future:one',
+  ),
+  FutureFlowCancelled(
+    id: 'plan-flow-cancelled',
+    deviceId: 'dev',
+    recordedAt: t,
+    futureFlowId: 'future:one',
+  ),
+  FutureFlowSettlementLinked(
+    id: 'plan-flow-linked',
+    deviceId: 'dev',
+    recordedAt: t,
+    futureFlowId: 'future:one',
+    txnId: 'txn:a:14',
+    amountCents: 100000,
+  ),
+  FutureFlowSettlementUnlinked(
+    id: 'plan-flow-unlinked',
+    deviceId: 'dev',
+    recordedAt: t,
+    futureFlowId: 'future:one',
+    txnId: 'txn:a:14',
+  ),
 ];
 
 void main() {
-  test('O-01 三十四种 op 都能 JSON 往返', () {
+  test('O-01 四十二种 op 都能 JSON 往返', () {
     final ops = allOps();
-    expect(ops, hasLength(34));
+    expect(ops, hasLength(42));
     for (final op in ops) {
       expect(
         Op.fromJson(op.toJson()).toJson(),

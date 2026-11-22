@@ -1,6 +1,7 @@
 import 'category.dart';
 import 'draft.dart';
 import 'ledger_view.dart';
+import 'planning.dart';
 import 'wechat_transfer.dart';
 
 /// op 结构版本。语义只增不改。
@@ -43,6 +44,14 @@ enum OpKind {
   partyAdded,
   partyRenamed,
   partyArchived,
+  recurringRuleCreated,
+  recurringRuleRevised,
+  recurringRuleStopped,
+  futureFlowAdded,
+  futureFlowSkipped,
+  futureFlowCancelled,
+  futureFlowSettlementLinked,
+  futureFlowSettlementUnlinked,
 }
 
 /// 证据层的一步。只追加，不可修改。
@@ -115,6 +124,17 @@ sealed class Op {
       OpKind.partyAdded => PartyAdded.fromJson(json),
       OpKind.partyRenamed => PartyRenamed.fromJson(json),
       OpKind.partyArchived => PartyArchived.fromJson(json),
+      OpKind.recurringRuleCreated => RecurringRuleCreated.fromJson(json),
+      OpKind.recurringRuleRevised => RecurringRuleRevised.fromJson(json),
+      OpKind.recurringRuleStopped => RecurringRuleStopped.fromJson(json),
+      OpKind.futureFlowAdded => FutureFlowAdded.fromJson(json),
+      OpKind.futureFlowSkipped => FutureFlowSkipped.fromJson(json),
+      OpKind.futureFlowCancelled => FutureFlowCancelled.fromJson(json),
+      OpKind.futureFlowSettlementLinked => FutureFlowSettlementLinked.fromJson(
+        json,
+      ),
+      OpKind.futureFlowSettlementUnlinked =>
+        FutureFlowSettlementUnlinked.fromJson(json),
     };
   }
 }
@@ -215,10 +235,7 @@ final class RawPurged extends Op {
   OpKind get kind => OpKind.rawPurged;
 
   @override
-  Map<String, Object?> fields() => {
-    'rawId': rawId,
-    'payloadHash': payloadHash,
-  };
+  Map<String, Object?> fields() => {'rawId': rawId, 'payloadHash': payloadHash};
 
   factory RawPurged.fromJson(Map<String, Object?> json) => RawPurged(
     id: json['id']! as String,
@@ -606,9 +623,7 @@ final class Borrowed extends Op {
     toAccountId: json['toAccountId'] as String?,
     amountCents: json['amountCents']! as int,
     dueAt: json['dueAt'] == null ? null : _time(json, 'dueAt'),
-    borrowedAt: json['borrowedAt'] == null
-        ? null
-        : _time(json, 'borrowedAt'),
+    borrowedAt: json['borrowedAt'] == null ? null : _time(json, 'borrowedAt'),
     reason: json['reason']! as String,
     advanceKind:
         AdvanceKind.values.asNameMap()[json['advanceKind']] ??
@@ -1503,10 +1518,7 @@ final class PartyArchived extends Op {
   OpKind get kind => OpKind.partyArchived;
 
   @override
-  Map<String, Object?> fields() => {
-    'partyId': partyId,
-    'archived': archived,
-  };
+  Map<String, Object?> fields() => {'partyId': partyId, 'archived': archived};
 
   factory PartyArchived.fromJson(Map<String, Object?> json) => PartyArchived(
     id: json['id']! as String,
@@ -1515,4 +1527,242 @@ final class PartyArchived extends Op {
     partyId: json['partyId']! as String,
     archived: json['archived'] as bool? ?? true,
   );
+}
+
+final class RecurringRuleCreated extends Op {
+  const RecurringRuleCreated({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.ruleId,
+    required this.version,
+  });
+
+  final String ruleId;
+  final RecurringRuleVersion version;
+
+  @override
+  OpKind get kind => OpKind.recurringRuleCreated;
+
+  @override
+  Map<String, Object?> fields() => {
+    'ruleId': ruleId,
+    'version': version.toJson(),
+  };
+
+  factory RecurringRuleCreated.fromJson(Map<String, Object?> json) =>
+      RecurringRuleCreated(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        ruleId: json['ruleId']! as String,
+        version: RecurringRuleVersion.fromJson(
+          json['version']! as Map<String, Object?>,
+        ),
+      );
+}
+
+final class RecurringRuleRevised extends Op {
+  const RecurringRuleRevised({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.ruleId,
+    required this.version,
+  });
+
+  final String ruleId;
+  final RecurringRuleVersion version;
+
+  @override
+  OpKind get kind => OpKind.recurringRuleRevised;
+
+  @override
+  Map<String, Object?> fields() => {
+    'ruleId': ruleId,
+    'version': version.toJson(),
+  };
+
+  factory RecurringRuleRevised.fromJson(Map<String, Object?> json) =>
+      RecurringRuleRevised(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        ruleId: json['ruleId']! as String,
+        version: RecurringRuleVersion.fromJson(
+          json['version']! as Map<String, Object?>,
+        ),
+      );
+}
+
+final class RecurringRuleStopped extends Op {
+  const RecurringRuleStopped({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.ruleId,
+    required this.effectiveFrom,
+  });
+
+  final String ruleId;
+  final DateTime effectiveFrom;
+
+  @override
+  OpKind get kind => OpKind.recurringRuleStopped;
+
+  @override
+  Map<String, Object?> fields() => {
+    'ruleId': ruleId,
+    'effectiveFrom': effectiveFrom.toIso8601String(),
+  };
+
+  factory RecurringRuleStopped.fromJson(Map<String, Object?> json) =>
+      RecurringRuleStopped(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        ruleId: json['ruleId']! as String,
+        effectiveFrom: _time(json, 'effectiveFrom'),
+      );
+}
+
+final class FutureFlowAdded extends Op {
+  const FutureFlowAdded({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.spec,
+  });
+
+  final PlannedFlowSpec spec;
+
+  @override
+  OpKind get kind => OpKind.futureFlowAdded;
+
+  @override
+  Map<String, Object?> fields() => {'spec': spec.toJson()};
+
+  factory FutureFlowAdded.fromJson(Map<String, Object?> json) =>
+      FutureFlowAdded(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        spec: PlannedFlowSpec.fromJson(json['spec']! as Map<String, Object?>),
+      );
+}
+
+final class FutureFlowSkipped extends Op {
+  const FutureFlowSkipped({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.futureFlowId,
+  });
+
+  final String futureFlowId;
+
+  @override
+  OpKind get kind => OpKind.futureFlowSkipped;
+
+  @override
+  Map<String, Object?> fields() => {'futureFlowId': futureFlowId};
+
+  factory FutureFlowSkipped.fromJson(Map<String, Object?> json) =>
+      FutureFlowSkipped(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        futureFlowId: json['futureFlowId']! as String,
+      );
+}
+
+final class FutureFlowCancelled extends Op {
+  const FutureFlowCancelled({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.futureFlowId,
+  });
+
+  final String futureFlowId;
+
+  @override
+  OpKind get kind => OpKind.futureFlowCancelled;
+
+  @override
+  Map<String, Object?> fields() => {'futureFlowId': futureFlowId};
+
+  factory FutureFlowCancelled.fromJson(Map<String, Object?> json) =>
+      FutureFlowCancelled(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        futureFlowId: json['futureFlowId']! as String,
+      );
+}
+
+final class FutureFlowSettlementLinked extends Op {
+  const FutureFlowSettlementLinked({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.futureFlowId,
+    required this.txnId,
+    required this.amountCents,
+  });
+
+  final String futureFlowId;
+  final String txnId;
+  final int amountCents;
+
+  @override
+  OpKind get kind => OpKind.futureFlowSettlementLinked;
+
+  @override
+  Map<String, Object?> fields() => {
+    'futureFlowId': futureFlowId,
+    'txnId': txnId,
+    'amountCents': amountCents,
+  };
+
+  factory FutureFlowSettlementLinked.fromJson(Map<String, Object?> json) =>
+      FutureFlowSettlementLinked(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        futureFlowId: json['futureFlowId']! as String,
+        txnId: json['txnId']! as String,
+        amountCents: json['amountCents']! as int,
+      );
+}
+
+final class FutureFlowSettlementUnlinked extends Op {
+  const FutureFlowSettlementUnlinked({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.futureFlowId,
+    required this.txnId,
+  });
+
+  final String futureFlowId;
+  final String txnId;
+
+  @override
+  OpKind get kind => OpKind.futureFlowSettlementUnlinked;
+
+  @override
+  Map<String, Object?> fields() => {
+    'futureFlowId': futureFlowId,
+    'txnId': txnId,
+  };
+
+  factory FutureFlowSettlementUnlinked.fromJson(Map<String, Object?> json) =>
+      FutureFlowSettlementUnlinked(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        futureFlowId: json['futureFlowId']! as String,
+        txnId: json['txnId']! as String,
+      );
 }
