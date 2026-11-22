@@ -2,10 +2,13 @@ import 'dart:async';
 
 import '../../core/clock.dart';
 import '../../domain/derive.dart';
+import '../../domain/derive_planning.dart';
 import '../../domain/fold.dart';
+import '../../domain/forecast.dart';
 import '../../domain/model/evidence.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/op.dart';
+import '../../domain/model/planning_view.dart';
 import '../../ports/ledger_store.dart';
 
 /// 一次写入里可用的上下文。append 接收构造闭包，
@@ -59,15 +62,21 @@ final class LedgerSession {
 
   Evidence _evidence = Evidence.empty();
   LedgerView _view = LedgerView.empty();
+  PlanningView _planning = PlanningView.empty;
   Future<void> _tail = Future.value();
 
   Evidence get evidence => _evidence;
 
   LedgerView get view => _view;
 
+  PlanningView get planning => _planning;
+
   DerivationConfig get config => _config;
 
   DateTime get now => _clock.now();
+
+  ForecastView forecast(DateTime from, DateTime to) =>
+      deriveForecast(ledger: _view, planning: _planning, from: from, to: to);
 
   /// 应用默认账户变了之后重跑派生：未读流水要按新的默认账户显示。
   Future<void> setAppDefaults(Map<String, String> defaults) async {
@@ -86,7 +95,7 @@ final class LedgerSession {
 
   Future<void> load() async {
     _evidence = fold(await _store.readAll());
-    _view = derive(_evidence, _config);
+    _rebuildViews();
   }
 
   /// 调试用：重新读全部 op 并重跑派生。规则改了之后不必重启，就能让历史
@@ -98,7 +107,7 @@ final class LedgerSession {
     await previous;
     try {
       _evidence = fold(await _store.readAll());
-      _view = derive(_evidence, _config);
+      _rebuildViews();
     } finally {
       gate.complete();
     }
@@ -119,7 +128,7 @@ final class LedgerSession {
       }
       await _store.rewrite(after);
       _evidence = fold(after);
-      _view = derive(_evidence, _config);
+      _rebuildViews();
     } finally {
       gate.complete();
     }
@@ -162,5 +171,16 @@ final class LedgerSession {
     } finally {
       gate.complete();
     }
+  }
+
+  void _rebuildViews() {
+    final now = _clock.now();
+    _view = derive(_evidence, _config);
+    _planning = derivePlanning(
+      _evidence,
+      now: now,
+      pastMonths: _config.planningPastMonths,
+      aheadMonths: _config.planningAheadMonths,
+    );
   }
 }
