@@ -1,3 +1,4 @@
+import 'budget.dart';
 import 'category.dart';
 import 'draft.dart';
 import 'ledger_view.dart';
@@ -52,6 +53,9 @@ enum OpKind {
   futureFlowCancelled,
   futureFlowSettlementLinked,
   futureFlowSettlementUnlinked,
+  budgetPlanCreated,
+  budgetPlanRevised,
+  budgetPlanClosed,
 }
 
 /// 证据层的一步。只追加，不可修改。
@@ -135,6 +139,9 @@ sealed class Op {
       ),
       OpKind.futureFlowSettlementUnlinked =>
         FutureFlowSettlementUnlinked.fromJson(json),
+      OpKind.budgetPlanCreated => BudgetPlanCreated.fromJson(json),
+      OpKind.budgetPlanRevised => BudgetPlanRevised.fromJson(json),
+      OpKind.budgetPlanClosed => BudgetPlanClosed.fromJson(json),
     };
   }
 }
@@ -1764,5 +1771,110 @@ final class FutureFlowSettlementUnlinked extends Op {
         recordedAt: _time(json, 'recordedAt'),
         futureFlowId: json['futureFlowId']! as String,
         txnId: json['txnId']! as String,
+      );
+}
+
+final class BudgetPlanCreated extends Op {
+  const BudgetPlanCreated({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.planId,
+    required this.period,
+    required this.anchorDate,
+    required this.version,
+  });
+
+  final String planId;
+  final BudgetPeriodUnit period;
+  final DateTime anchorDate;
+  final BudgetPlanVersion version;
+
+  @override
+  OpKind get kind => OpKind.budgetPlanCreated;
+
+  @override
+  Map<String, Object?> fields() => {
+    'planId': planId,
+    'period': period.name,
+    'anchorDate': anchorDate.toIso8601String(),
+    'version': version.toJson(),
+  };
+
+  factory BudgetPlanCreated.fromJson(Map<String, Object?> json) =>
+      BudgetPlanCreated(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        planId: json['planId']! as String,
+        period: BudgetPeriodUnit.values.byName(json['period']! as String),
+        anchorDate: _time(json, 'anchorDate'),
+        version: BudgetPlanVersion.fromJson(
+          json['version']! as Map<String, Object?>,
+        ),
+      );
+}
+
+final class BudgetPlanRevised extends Op {
+  const BudgetPlanRevised({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.planId,
+    required this.version,
+  });
+
+  final String planId;
+  final BudgetPlanVersion version;
+
+  @override
+  OpKind get kind => OpKind.budgetPlanRevised;
+
+  @override
+  Map<String, Object?> fields() => {
+    'planId': planId,
+    'version': version.toJson(),
+  };
+
+  factory BudgetPlanRevised.fromJson(Map<String, Object?> json) =>
+      BudgetPlanRevised(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        planId: json['planId']! as String,
+        version: BudgetPlanVersion.fromJson(
+          json['version']! as Map<String, Object?>,
+        ),
+      );
+}
+
+final class BudgetPlanClosed extends Op {
+  const BudgetPlanClosed({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.planId,
+    required this.effectiveFrom,
+  });
+
+  final String planId;
+  final DateTime effectiveFrom;
+
+  @override
+  OpKind get kind => OpKind.budgetPlanClosed;
+
+  @override
+  Map<String, Object?> fields() => {
+    'planId': planId,
+    'effectiveFrom': effectiveFrom.toIso8601String(),
+  };
+
+  factory BudgetPlanClosed.fromJson(Map<String, Object?> json) =>
+      BudgetPlanClosed(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        planId: json['planId']! as String,
+        effectiveFrom: _time(json, 'effectiveFrom'),
       );
 }
