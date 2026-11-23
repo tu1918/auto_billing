@@ -84,9 +84,8 @@ class _BudgetEntryDialogState extends State<_BudgetEntryDialog> {
   void _submit() {
     if (!_formKey.currentState!.validate()) return;
     if (_scope == BudgetScope.category && _categoryId == null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('请选择预算类目')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('请选择预算类目')));
       return;
     }
     final money = Money.tryParse(_amountController.text);
@@ -159,10 +158,7 @@ class _BudgetEntryDialogState extends State<_BudgetEntryDialog> {
                 const SizedBox(height: 16),
                 SegmentedButton<BudgetScope>(
                   segments: const [
-                    ButtonSegment(
-                      value: BudgetScope.total,
-                      label: Text('总预算'),
-                    ),
+                    ButtonSegment(value: BudgetScope.total, label: Text('总预算')),
                     ButtonSegment(
                       value: BudgetScope.category,
                       label: Text('类目预算'),

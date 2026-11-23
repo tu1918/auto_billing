@@ -66,9 +66,7 @@ final class BudgetUseCase {
     final nextScope = scope ?? current.scope;
     final nextAllocated = allocatedCents ?? current.allocatedCents;
     final hasCategoryArgument = categoryId != null;
-    final nextCategory = hasCategoryArgument
-        ? categoryId
-        : current.categoryId;
+    final nextCategory = hasCategoryArgument ? categoryId : current.categoryId;
     final category = _validateVersionInput(
       direction: nextDirection,
       scope: nextScope,
@@ -153,23 +151,20 @@ final class BudgetUseCase {
     for (final op in session.evidence.decisions) {
       switch (op) {
         case BudgetPlanCreated(
-          planId: final opPlanId,
-          period: final opPeriod,
-          anchorDate: final opAnchorDate,
-          :final version,
-        ) when opPlanId == planId:
+              planId: final opPlanId,
+              period: final opPeriod,
+              anchorDate: final opAnchorDate,
+              :final version,
+            )
+            when opPlanId == planId:
           period ??= opPeriod;
           anchorDate ??= opAnchorDate;
           versions.add(version);
-        case BudgetPlanRevised(
-          planId: final opPlanId,
-          :final version,
-        ) when opPlanId == planId:
+        case BudgetPlanRevised(planId: final opPlanId, :final version)
+            when opPlanId == planId:
           versions.add(version);
-        case BudgetPlanClosed(
-          planId: final opPlanId,
-          :final effectiveFrom,
-        ) when opPlanId == planId:
+        case BudgetPlanClosed(planId: final opPlanId, :final effectiveFrom)
+            when opPlanId == planId:
           stoppedFrom = effectiveFrom;
         default:
           break;
@@ -195,10 +190,8 @@ final class BudgetUseCase {
   }
 }
 
-BudgetPlanVersion _versionAt(
-  List<BudgetPlanVersion> versions,
-  DateTime at,
-) => versions.lastWhere(
-  (version) => !version.effectiveFrom.isAfter(at),
-  orElse: () => versions.first,
-);
+BudgetPlanVersion _versionAt(List<BudgetPlanVersion> versions, DateTime at) =>
+    versions.lastWhere(
+      (version) => !version.effectiveFrom.isAfter(at),
+      orElse: () => versions.first,
+    );

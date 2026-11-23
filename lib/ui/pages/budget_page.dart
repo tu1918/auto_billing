@@ -7,6 +7,7 @@ import '../../core/money.dart';
 import '../../domain/model/budget.dart';
 import '../../domain/model/budget_view.dart';
 import '../../domain/model/planning.dart';
+import '../theme/ledger_theme.dart';
 import '../widgets/budget_entry_dialog.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_glass_card.dart';
@@ -64,10 +65,7 @@ class _BudgetPageState extends State<BudgetPage> {
     );
     if (confirmed != true) return;
     await _run(
-      () => _usecase.close(
-        envelope.planId,
-        effectiveFrom: widget.session.now,
-      ),
+      () => _usecase.close(envelope.planId, effectiveFrom: widget.session.now),
     );
   }
 
@@ -81,9 +79,8 @@ class _BudgetPageState extends State<BudgetPage> {
       widget.onChanged?.call();
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('保存失败：$error')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('保存失败：$error')));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -158,6 +155,8 @@ class _BudgetCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final shapes =
+        theme.extension<LedgerShapes>() ?? const LedgerShapes.fallback();
     final over = envelope.availableCents < 0;
     final category = envelope.scope == BudgetScope.category
         ? session.view.categories.pathOf(envelope.categoryId) ?? '未分类'
@@ -202,7 +201,7 @@ class _BudgetCard extends StatelessWidget {
             ),
             const SizedBox(height: 14),
             ClipRRect(
-              borderRadius: BorderRadius.circular(999),
+              borderRadius: shapes.chipRadius,
               child: LinearProgressIndicator(
                 minHeight: 8,
                 value: envelope.progress.clamp(0, 1).toDouble(),

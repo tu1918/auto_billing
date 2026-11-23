@@ -143,10 +143,7 @@ List<BudgetPlan> _plansOf(Evidence evidence) {
         break;
     }
   }
-  return [
-    for (final builder in builders.values)
-      builder.build(),
-  ];
+  return [for (final builder in builders.values) builder.build()];
 }
 
 final class _BudgetPlanBuilder {
