@@ -24,6 +24,7 @@ import '../widgets/page_extension_card.dart';
 import '../widgets/theme_pack_card.dart';
 import '../../domain/model/fab_settings.dart';
 import '../theme/page_themes.dart';
+import 'budget_page.dart';
 import 'categories_page.dart';
 import 'fab_settings_page.dart';
 import 'ios_onboarding_page.dart';
@@ -292,6 +293,22 @@ final class SettingsPage extends StatelessWidget {
                   MaterialPageRoute<void>(
                     builder: (_) =>
                         PlanningPage(session: session!, onChanged: onChanged),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            LedgerGlassCard(
+              child: LedgerListTile(
+                key: const ValueKey('settings-budget'),
+                leading: const Icon(Icons.savings_outlined),
+                title: Text('预算', style: theme.settingsCardTitle),
+                subtitle: Text('按日、周、月、年设置额度', style: theme.settingsCaption),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        BudgetPage(session: session!, onChanged: onChanged),
                   ),
                 ),
               ),
