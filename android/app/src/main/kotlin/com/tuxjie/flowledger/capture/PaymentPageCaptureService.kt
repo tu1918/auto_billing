@@ -12,7 +12,7 @@ import android.view.accessibility.AccessibilityEvent
 class PaymentPageCaptureService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
-        connected = true
+        CaptureServiceControl.setConnected(CaptureServiceKind.PAGE, true)
         // 服务可能比 Flutter 引擎先起来，词表与悬浮球开关都从落盘副本读回。
         PageGateWords.load(this)
         PasswordBall.load(this)
@@ -64,16 +64,9 @@ class PaymentPageCaptureService : AccessibilityService() {
 
     private fun disconnected() {
         PasswordBall.detach()
-        if (!connected) return
-        connected = false
+        if (!CaptureServiceControl.isConnected(CaptureServiceKind.PAGE)) return
         WatcherRegistry.page.stop(this)
+        CaptureServiceControl.setConnected(CaptureServiceKind.PAGE, false)
         CaptureLog.log(this, "warning", "capture.page_service_disconnected")
-    }
-
-    companion object {
-        /** 服务是否已连上；与用户在设置里的开关不是一回事，见 PageWatcher.status。 */
-        @Volatile
-        var connected: Boolean = false
-            private set
     }
 }

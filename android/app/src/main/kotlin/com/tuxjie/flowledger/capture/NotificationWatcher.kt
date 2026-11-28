@@ -1,10 +1,6 @@
 package com.tuxjie.flowledger.capture
 
-import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
-import android.os.Build
-import android.provider.Settings
 
 /**
  * 微信 / 支付宝支付通知来源。只在传输层做关键词粗筛，
@@ -13,51 +9,6 @@ import android.provider.Settings
  */
 object NotificationWatcher : BillingWatcher {
     override val id = "notify"
-
-    override fun status(context: Context): Map<String, Any?> {
-        val permissionGranted = accessEnabled(context)
-        return mapOf(
-            "running" to permissionGranted,
-            "permissionGranted" to permissionGranted,
-            "pending" to CaptureStore.pendingCount(context, id),
-        )
-    }
-
-    override fun requestPermission(context: Context) {
-        val component = ComponentName(
-            context,
-            NotificationCaptureService::class.java,
-        ).flattenToString()
-        val candidates = buildList {
-            // Android 11+ 可以直接打开本应用的「通知使用权」详情页。
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                add(
-                    Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
-                        .putExtra(
-                            Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
-                            component,
-                        ),
-                )
-            }
-            add(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-            add(Intent(Settings.ACTION_SETTINGS))
-        }
-        for (candidate in candidates) {
-            try {
-                context.startActivity(
-                    Intent(candidate).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                )
-                return
-            } catch (error: Exception) {
-                CaptureLog.log(
-                    context,
-                    "warning",
-                    "capture.open_notification_settings_failed",
-                    mapOf("error" to error.message),
-                )
-            }
-        }
-    }
 
     override fun enqueue(
         context: Context,
@@ -106,17 +57,6 @@ object NotificationWatcher : BillingWatcher {
             occurredAtMs = occurredAtMs,
             meta = meta,
         )
-    }
-
-    private fun accessEnabled(context: Context): Boolean {
-        val enabled = Settings.Secure.getString(
-            context.contentResolver,
-            "enabled_notification_listeners",
-        ) ?: return false
-        val expected = ComponentName(context, NotificationCaptureService::class.java)
-        return enabled.split(':').any {
-            ComponentName.unflattenFromString(it) == expected
-        }
     }
 
     private fun looksLikePayment(source: String, title: String, body: String): Boolean {

@@ -13,7 +13,7 @@ const List<({String title, String body})> privacyPolicySections = [
   (
     title: '一、我们是谁',
     body:
-        '流水账本是一款本地离线的自动记账工具，由流水账本开发者提供。'
+        '寄己记是一款本地离线的自动记账工具，由寄己记开发者提供。'
         '我们不设立账号体系，不运营接收你账本数据的服务器。'
         '个人信息保护相关事宜可通过$privacyContact联系我们。',
   ),

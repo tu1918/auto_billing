@@ -111,7 +111,7 @@ final class IosCapturePlugin: NSObject {
             let txnId = args["txnId"] as? String
             post(
                 title: "发现 \(count) 笔新流水",
-                body: "打开流水账本确认",
+                body: "打开寄己记确认",
                 txnId: txnId,
                 result: result
             )
@@ -120,7 +120,7 @@ final class IosCapturePlugin: NSObject {
             let txnId = args["txnId"] as? String
             post(
                 title: "有 \(count) 笔流水待补账户",
-                body: "打开流水账本选择出账账户",
+                body: "打开寄己记选择出账账户",
                 txnId: txnId,
                 result: result
             )

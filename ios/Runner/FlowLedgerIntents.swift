@@ -76,7 +76,7 @@ struct LogAppActivityIntent: AppIntent {
     func perform() async throws -> some IntentResult & ProvidesDialog {
         guard LocalConsentGate.shareAllowed() else {
             return .result(
-                dialog: IntentDialog(stringLiteral: "请先在流水账本内同意隐私政策")
+                dialog: IntentDialog(stringLiteral: "请先在寄己记内同意隐私政策")
             )
         }
         try CaptureEventStore().appendActivity(

@@ -34,7 +34,7 @@ class _IosOnboardingPageState extends State<IosOnboardingPage> {
     _OnboardingStep(
       title: 'iOS 上的自动记账',
       body:
-          'iOS 不允许 App 读取其他 App 的通知或屏幕。流水账本不会在后台偷看；'
+          'iOS 不允许 App 读取其他 App 的通知或屏幕。寄己记不会在后台偷看；'
           '只有你截图、或短信到达时，系统才会把那一份内容交给它。',
       bullets: [
         '支付截图：识别后先进入待确认，不会直接改账',

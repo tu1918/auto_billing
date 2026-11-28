@@ -9,12 +9,6 @@ import android.content.Context
 interface BillingWatcher {
     val id: String
 
-    fun status(context: Context): Map<String, Any?>
-
-    fun requestPermission(context: Context)
-
-    fun start(context: Context) {}
-
     fun stop(context: Context) {}
 
     /**

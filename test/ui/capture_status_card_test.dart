@@ -65,7 +65,9 @@ final class FakeWatcher implements BillingWatcher {
   WatcherStatus watcherStatus;
 
   int permissionCount = 0;
+  int startCount = 0;
   int ackCount = 0;
+  VoidCallback? onStart;
 
   @override
   int get parserVersion => 1;
@@ -80,7 +82,10 @@ final class FakeWatcher implements BillingWatcher {
   Future<void> ack() async => ackCount++;
 
   @override
-  Future<void> start() async {}
+  Future<void> start() async {
+    startCount++;
+    onStart?.call();
+  }
 
   @override
   Future<void> stop() async {}
@@ -237,6 +242,93 @@ void main() {
     await tester.tap(find.text('导出'));
     await tester.pumpAndSettle();
     expect(device.sharedPath, '/tmp/diagnostics.json');
+  });
+
+  testWidgets('已授权但服务未连接时不显示为正常', (tester) async {
+    final notify = FakeWatcher(
+      source: TxnSource.notify,
+      watcherStatus: const WatcherStatus(
+        source: TxnSource.notify,
+        running: false,
+        permissionGranted: true,
+      ),
+    );
+    final sms = FakeWatcher(
+      source: TxnSource.sms,
+      watcherStatus: const WatcherStatus(
+        source: TxnSource.sms,
+        running: true,
+        permissionGranted: true,
+      ),
+    );
+    final page = FakeWatcher(
+      source: TxnSource.page,
+      watcherStatus: const WatcherStatus(
+        source: TxnSource.page,
+        running: true,
+        permissionGranted: true,
+      ),
+    );
+
+    await tester.pumpWidget(card(await runnerWith([notify, sms, page])));
+    await tester.pumpAndSettle();
+
+    expect(find.text('1/3 未运行'), findsOneWidget);
+    expect(find.text('服务未连接'), findsOneWidget);
+    expect(rowAction(TxnSource.notify, '重新连接'), findsOneWidget);
+  });
+
+  testWidgets('重新连接会启动已授权但掉线的采集来源', (tester) async {
+    final notify = FakeWatcher(
+      source: TxnSource.notify,
+      watcherStatus: const WatcherStatus(
+        source: TxnSource.notify,
+        running: false,
+        permissionGranted: true,
+      ),
+    );
+    notify.onStart = () {
+      notify.watcherStatus = const WatcherStatus(
+        source: TxnSource.notify,
+        running: true,
+        permissionGranted: true,
+      );
+    };
+
+    await tester.pumpWidget(card(await runnerWith([notify])));
+    await tester.pumpAndSettle();
+    await tester.tap(rowAction(TxnSource.notify, '重新连接'));
+    await tester.pump(const Duration(milliseconds: 800));
+    await tester.pumpAndSettle();
+
+    expect(notify.startCount, 1);
+    expect(find.text('已重新连接'), findsOneWidget);
+    expect(notify.permissionCount, 0);
+  });
+
+  testWidgets('系统忽略自动重连时引导重新授权', (tester) async {
+    final notify = FakeWatcher(
+      source: TxnSource.notify,
+      watcherStatus: const WatcherStatus(
+        source: TxnSource.notify,
+        running: false,
+        permissionGranted: true,
+      ),
+    );
+
+    await tester.pumpWidget(card(await runnerWith([notify])));
+    await tester.pumpAndSettle();
+    await tester.tap(rowAction(TxnSource.notify, '重新连接'));
+    await tester.pump(const Duration(milliseconds: 800));
+    await tester.pumpAndSettle();
+
+    expect(find.text('自动重连失败'), findsOneWidget);
+    expect(find.textContaining('关闭再开启'), findsOneWidget);
+
+    await tester.tap(find.text('去重新授权'));
+    await tester.pump();
+
+    expect(notify.permissionCount, 1);
   });
 
   testWidgets('默认收起，点标题后展开来源', (tester) async {

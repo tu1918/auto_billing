@@ -12,11 +12,12 @@ import android.os.Process
 import androidx.core.content.FileProvider
 import com.tuxjie.flowledger.capture.CaptureEventsChannel
 import com.tuxjie.flowledger.capture.CaptureLog
+import com.tuxjie.flowledger.capture.CaptureServiceControl
+import com.tuxjie.flowledger.capture.CaptureServiceKind
 import com.tuxjie.flowledger.capture.CaptureStore
 import com.tuxjie.flowledger.capture.DeviceHealthBridge
 import com.tuxjie.flowledger.capture.PageGateWords
 import com.tuxjie.flowledger.capture.PasswordBall
-import com.tuxjie.flowledger.capture.SmsWatcher
 import com.tuxjie.flowledger.capture.WatcherRegistry
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -103,11 +104,12 @@ class MainActivity : FlutterActivity() {
                 }
                 "requestPermission" -> {
                     val queue = queueOf(call)
-                    if (queue == SmsWatcher.id) {
+                    if (CaptureServiceControl.requiresRuntimePermission(this, queue)) {
                         requestSmsPermission(result)
                     } else {
-                        WatcherRegistry.byId(queue)?.requestPermission(this)
-                        result.success(null)
+                        result.success(
+                            CaptureServiceControl.requestPermission(this, queue),
+                        )
                     }
                 }
                 "start" -> {
@@ -118,8 +120,7 @@ class MainActivity : FlutterActivity() {
                         "capture.start_requested",
                         mapOf("queue" to queue),
                     )
-                    WatcherRegistry.byId(queue)?.start(this)
-                    result.success(null)
+                    result.success(CaptureServiceControl.maintain(this, queue))
                 }
                 "stop" -> {
                     val queue = queueOf(call)
@@ -243,6 +244,12 @@ class MainActivity : FlutterActivity() {
         captureOpenTxn(intent, dispatch = true)
     }
 
+    override fun onResume() {
+        super.onResume()
+        // 厂商清理进程后，NotificationListenerService 可能保留授权但不自动重连。
+        CaptureServiceControl.maintain(this, CaptureServiceKind.NOTIFICATION.queue)
+    }
+
     /// 通知带的是流水 id；Activity 已在栈里时推给 Dart，冷启动时留给 Dart 主动取。
     private fun captureOpenTxn(intent: Intent?, dispatch: Boolean) {
         val txnId = intent?.getStringExtra(TxnNotifications.EXTRA_OPEN_TXN)
@@ -280,12 +287,13 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun requestSmsPermission(result: MethodChannel.Result) {
-        if (SmsWatcher.isGranted(this)) {
+        val queue = CaptureServiceKind.SMS.queue
+        if (!CaptureServiceControl.requiresRuntimePermission(this, queue)) {
             result.success(null)
             return
         }
         pendingSmsResults.add(result)
-        SmsWatcher.requestPermission(this)
+        CaptureServiceControl.requestPermission(this, queue)
     }
 
     private fun requestNotificationPermission(result: MethodChannel.Result) {
@@ -316,12 +324,7 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun status(queue: String): Map<String, Any?> =
-        WatcherRegistry.byId(queue)?.status(this)
-            ?: mapOf(
-                "running" to false,
-                "permissionGranted" to false,
-                "pending" to CaptureStore.pendingCount(this, queue),
-            )
+        CaptureServiceControl.status(this, queue)
 
     override fun onRequestPermissionsResult(
         requestCode: Int,
@@ -334,7 +337,7 @@ class MainActivity : FlutterActivity() {
             pendingNotifyResult = null
             return
         }
-        if (requestCode != SmsWatcher.SMS_PERMISSION_REQUEST) return
+        if (requestCode != CaptureServiceControl.SMS_PERMISSION_REQUEST) return
         val granted =
             grantResults.isNotEmpty() &&
                 grantResults[0] == PackageManager.PERMISSION_GRANTED

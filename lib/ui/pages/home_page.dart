@@ -1013,7 +1013,7 @@ class _HomePageState extends State<HomePage>
     1 => '账户',
     2 => '报表',
     3 => '设置',
-    _ => '流水账本',
+    _ => '寄己记',
   };
 
   /// 骨架来自界面偏好，不跟随主题包。

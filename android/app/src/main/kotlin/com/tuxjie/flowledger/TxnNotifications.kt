@@ -70,7 +70,7 @@ object TxnNotifications {
         val text = "识别到 $count 笔新流水"
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_ledger)
-            .setContentTitle("流水账本")
+            .setContentTitle("寄己记")
             .setContentText(text)
             .setContentIntent(pending)
             .setAutoCancel(true)

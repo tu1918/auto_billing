@@ -54,6 +54,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     // 空树页截图识别：中文模型随 APK 打包，不依赖 Google Play 服务、不联网。
     implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
+    testImplementation("junit:junit:4.13.2")
 }
 
 kotlin {

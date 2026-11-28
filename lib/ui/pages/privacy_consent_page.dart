@@ -105,7 +105,7 @@ class _PrivacyConsentPageState extends State<PrivacyConsentPage> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      '流水账本，下称此产品，以尊重隐私、全程无广、免费自动记账为初衷，'
+                      '寄己记，下称此产品，以尊重隐私、全程无广、免费自动记账为初衷，'
                       '并承诺在用户同意隐私政策前，不会读取本机任何通知、短信、屏幕内容等'
                       '受限用户隐私内容或主动申请开启相关权限。',
                       style: body,

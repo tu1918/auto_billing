@@ -7,8 +7,8 @@ import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
 import 'ledger_glass_card.dart';
 
-/// 采集状态卡：按来源列出权限与待写入数量，并提供刷新状态与诊断导出。
-/// 默认收起，标题下用「x/y 未开启」或「已开启」概括来源权限。
+/// 采集状态卡：按来源列出权限、服务连接与待写入数量，并提供刷新状态与诊断导出。
+/// 默认收起，标题下用「x/y 未开启」「x/y 未运行」或「已开启」概括。
 final class CaptureStatusCard extends StatefulWidget {
   const CaptureStatusCard({
     super.key,
@@ -27,6 +27,7 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
     with WidgetsBindingObserver {
   CaptureOverview? _status;
   bool _busy = false;
+  final _reconnecting = <TxnSource>{};
   late bool _expanded = widget.startExpanded;
 
   @override
@@ -75,6 +76,48 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
     await widget.runner.poll();
     await _refresh();
     if (mounted) setState(() => _busy = false);
+  }
+
+  Future<void> _reconnect(WatcherStatus status, BillingWatcher watcher) async {
+    if (_reconnecting.contains(status.source)) return;
+    setState(() => _reconnecting.add(status.source));
+    try {
+      await watcher.start();
+      // requestRebind() 在部分厂商 ROM 上会返回成功但不真正绑定，需要等系统
+      // 完成一次连接后再判断，并在失败时给出可操作的恢复入口。
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      final latest = await watcher.status();
+      if (!mounted) return;
+      if (latest.running) {
+        await _refresh();
+        if (!mounted) return;
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('已重新连接')));
+        return;
+      }
+      final reauthorize = await showLedgerDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('自动重连失败'),
+          content: Text(_reconnectHint(status.source)),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('稍后再试'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('去重新授权'),
+            ),
+          ],
+        ),
+      );
+      if (reauthorize == true) {
+        await watcher.requestPermission();
+      }
+    } finally {
+      if (mounted) setState(() => _reconnecting.remove(status.source));
+    }
   }
 
   Future<bool> _confirmDiagnostics() async {
@@ -146,9 +189,11 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final overview = _status;
-    final allGranted =
+    final allReady =
         overview != null &&
-        overview.watchers.every((item) => item.permissionGranted);
+        overview.watchers.every(
+          (item) => item.permissionGranted && item.running,
+        );
 
     return LedgerGlassCard(
       child: Column(
@@ -171,7 +216,7 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
                         Text(
                           _summary(overview),
                           style: theme.settingsCaption?.copyWith(
-                            color: overview != null && !allGranted
+                            color: overview != null && !allReady
                                 ? colors.tertiary
                                 : colors.onSurfaceVariant,
                           ),
@@ -244,6 +289,8 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final granted = status.permissionGranted;
+    final disconnected = granted && !status.running;
+    final ready = granted && status.running;
     final unsupported = status.setupHint == SetupHint.none;
     final watcher = widget.runner.registry.bySource(status.source);
     return Padding(
@@ -254,13 +301,13 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
           Icon(
             unsupported
                 ? Icons.remove_circle_outline
-                : granted
+                : ready
                 ? Icons.check_circle_outline
                 : Icons.error_outline,
             size: 18,
             color: unsupported
                 ? colors.onSurfaceVariant
-                : granted
+                : ready
                 ? colors.primary
                 : colors.error,
           ),
@@ -275,6 +322,10 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
           ),
           if (status.pending > 0)
             Text('待写入 ${status.pending} 条', style: theme.settingsCaption),
+          if (disconnected) ...[
+            const SizedBox(width: 6),
+            Text('服务未连接', style: theme.settingsCaption),
+          ],
           if (status.lastEventAt != null) ...[
             const SizedBox(width: 6),
             Text(
@@ -288,7 +339,17 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
             const SizedBox(width: 6),
             Text('未收到事件', style: theme.settingsCaption),
           ],
-          if (!granted && !unsupported && watcher != null) ...[
+          if (disconnected && watcher != null) ...[
+            const SizedBox(width: 4),
+            TextButton(
+              onPressed: _reconnecting.contains(status.source)
+                  ? null
+                  : () => _reconnect(status, watcher),
+              child: Text(
+                _reconnecting.contains(status.source) ? '连接中…' : '重新连接',
+              ),
+            ),
+          ] else if (!granted && !unsupported && watcher != null) ...[
             const SizedBox(width: 4),
             TextButton(
               onPressed: () => watcher.requestPermission(),
@@ -317,9 +378,15 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
       return '已收到 $received/$supported 个渠道$pendingText';
     }
     final granted = overview.watchers
-        .where((item) => item.permissionGranted)
+        .where((item) => item.permissionGranted && item.running)
         .length;
     if (total > 0 && granted == total) return '已开启$pendingText';
+    final disconnected = overview.watchers
+        .where((item) => item.permissionGranted && !item.running)
+        .length;
+    if (disconnected > 0) {
+      return '$disconnected/$total 未运行$pendingText';
+    }
     return '${total - granted}/$total 未开启$pendingText';
   }
 }
@@ -336,4 +403,10 @@ String _labelOf(TxnSource source) => switch (source) {
   TxnSource.sms => '短信自动记账',
   TxnSource.page => '支付页面记账',
   _ => source.name,
+};
+
+String _reconnectHint(TxnSource source) => switch (source) {
+  TxnSource.notify => '系统没有恢复通知采集连接。请到“通知使用权”中关闭再开启“寄己记通知采集”。',
+  TxnSource.page => '系统没有恢复页面采集连接。请到“无障碍”中关闭再开启“寄己记页面识别”。',
+  _ => '系统没有恢复采集连接，请到系统权限设置中关闭再重新开启对应权限。',
 };

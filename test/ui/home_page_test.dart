@@ -355,7 +355,7 @@ void main() {
     final session = await sessionWith(sampleOps());
     await pumpHome(tester, session);
 
-    expect(find.text('流水账本'), findsOneWidget);
+    expect(find.text('寄己记'), findsOneWidget);
     expect(find.text('总资产'), findsOneWidget);
     expect(find.text('¥ 300.00'), findsOneWidget);
     expect(find.text('张三'), findsOneWidget);

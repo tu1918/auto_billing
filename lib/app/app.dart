@@ -448,7 +448,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
     _pageThemesBackgroundPath = backgroundPath;
     _pageThemesBackgroundBytes = backgroundBytes;
     return MaterialApp(
-      title: '流水账本',
+      title: '寄己记',
       locale: const Locale('zh', 'CN'),
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       supportedLocales: const [Locale('zh', 'CN'), Locale('en')],

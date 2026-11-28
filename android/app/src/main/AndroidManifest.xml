@@ -8,7 +8,7 @@
     <!-- 首次启动时直接弹系统的电池优化豁免框，避免用户自己翻设置。 -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
     <application
-        android:label="flowledger"
+        android:label="寄己记"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -50,7 +50,7 @@
         <service
             android:name=".capture.NotificationCaptureService"
             android:exported="false"
-            android:label="流水账本通知采集"
+            android:label="寄己记通知采集"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService"/>

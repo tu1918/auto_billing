@@ -52,7 +52,11 @@ object DeviceHealthBridge {
     fun health(context: Context): Map<String, Any?> {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         return mapOf(
-            "accessibilityEnabled" to accessibilityEnabled(context),
+            "accessibilityEnabled" to
+                CaptureServiceControl.permissionGranted(
+                    context,
+                    CaptureServiceKind.PAGE.queue,
+                ),
             "batteryOptimizationIgnored" to batteryOptimizationIgnored(context),
             "autoStartConfirmedAt" to prefs.getLong(AUTO_START_CONFIRMED_AT, 0L).isoOrNull(),
             "recentTaskLockedConfirmedAt" to
@@ -61,11 +65,7 @@ object DeviceHealthBridge {
     }
 
     fun openAccessibilitySettings(context: Context): Boolean =
-        openFirst(
-            context,
-            "accessibility",
-            listOf(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)),
-        )
+        CaptureServiceControl.requestPermission(context, CaptureServiceKind.PAGE.queue)
 
     /** 只打开系统的电池优化列表，不申请 REQUEST_IGNORE_BATTERY_OPTIMIZATIONS。 */
     fun openBatteryOptimizationSettings(context: Context): Boolean =
@@ -106,25 +106,6 @@ object DeviceHealthBridge {
 
     fun confirmRecentTaskLocked(context: Context) {
         confirm(context, RECENT_TASK_LOCKED_CONFIRMED_AT)
-    }
-
-    fun accessibilityEnabled(context: Context): Boolean {
-        // 列表里有本服务不等于服务在跑：无障碍总开关关掉时列表仍然保留。
-        val masterEnabled = Settings.Secure.getInt(
-            context.contentResolver,
-            Settings.Secure.ACCESSIBILITY_ENABLED,
-            0,
-        ) == 1
-        if (!masterEnabled) return false
-        val enabled = Settings.Secure.getString(
-            context.contentResolver,
-            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
-        ) ?: return false
-        val expected = ComponentName(context, PaymentPageCaptureService::class.java)
-        return enabled
-            .split(':')
-            .mapNotNull { ComponentName.unflattenFromString(it) }
-            .any { it == expected }
     }
 
     private fun batteryOptimizationIgnored(context: Context): Boolean {

@@ -11,12 +11,20 @@ import android.service.notification.StatusBarNotification
 class NotificationCaptureService : NotificationListenerService() {
     override fun onListenerConnected() {
         super.onListenerConnected()
+        CaptureServiceControl.setConnected(CaptureServiceKind.NOTIFICATION, true)
         CaptureLog.log(this, "info", "capture.listener_connected")
     }
 
     override fun onListenerDisconnected() {
+        CaptureServiceControl.setConnected(CaptureServiceKind.NOTIFICATION, false)
         super.onListenerDisconnected()
         CaptureLog.log(this, "warning", "capture.listener_disconnected")
+        CaptureServiceControl.maintain(this, CaptureServiceKind.NOTIFICATION.queue)
+    }
+
+    override fun onDestroy() {
+        CaptureServiceControl.setConnected(CaptureServiceKind.NOTIFICATION, false)
+        super.onDestroy()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {

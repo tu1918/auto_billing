@@ -2,10 +2,8 @@ package com.tuxjie.flowledger.capture
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
-import android.content.Intent
 import android.os.Handler
 import android.os.Looper
-import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -121,37 +119,6 @@ object PageWatcher : BillingWatcher {
             lastReadAt[windowId] = now
             true
         }
-
-    override fun status(context: Context): Map<String, Any?> {
-        val permissionGranted = DeviceHealthBridge.accessibilityEnabled(context)
-        return mapOf(
-            "running" to PaymentPageCaptureService.connected,
-            "permissionGranted" to permissionGranted,
-            "pending" to CaptureStore.pendingCount(context, id),
-        )
-    }
-
-    override fun requestPermission(context: Context) {
-        val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        try {
-            context.startActivity(intent)
-        } catch (error: Exception) {
-            CaptureLog.log(
-                context,
-                "error",
-                "capture.open_accessibility_settings_failed",
-                mapOf("error" to error.message),
-            )
-            try {
-                context.startActivity(
-                    Intent(Settings.ACTION_SETTINGS)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                )
-            } catch (_: Exception) {
-            }
-        }
-    }
 
     override fun stop(context: Context) {
         target = null
