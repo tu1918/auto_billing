@@ -759,6 +759,21 @@ void main() {
     expect(draft.accountInferred, isTrue);
   });
 
+  test('P-31 第三方收银台的支付宝渠道名按默认占位账户登记', () {
+    final result = parsePaymentPage(
+      const PaymentPageText(
+        packageName: 'com.sankuai.meituan',
+        activity: 'com.meituan.android.hybridcashier.HybridCashierActivity',
+        lines: ['支付方式', '支付宝', '支付成功', '¥37.00'],
+      ),
+      recordedAt: t0,
+    );
+
+    final draft = result.drafts.single;
+    expect(draft.accountHint, '美团余额');
+    expect(draft.accountInferred, isTrue);
+  });
+
   test('P-29 未在 page_rules 登记的来源直接拒绝', () {
     final result = parsePaymentPage(
       const PaymentPageText(

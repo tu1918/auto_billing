@@ -343,6 +343,160 @@ void main() {
     expect(txn.amountCents, 10000);
   });
 
+  test('RP-03c 第三方收银台渠道占位账户并入明确账户', () async {
+    final notifyAt = DateTime(2026, 11, 28, 18, 44, 13, 534);
+    final alipayAt = DateTime(2026, 11, 28, 18, 44, 14, 257);
+    final meituanAt = DateTime(2026, 11, 28, 18, 44, 16, 513);
+    final session = await sessionWith([
+      RawCaptured(
+        id: 'raw:37-notify',
+        deviceId: 'dev',
+        recordedAt: notifyAt,
+        source: CaptureKind.alipayNotify,
+        payload: '交易提醒\n你有一笔37.00元的支出，点击领取15个支付宝积分。',
+        occurredAt: notifyAt,
+        meta: const {
+          'package': 'com.eg.android.AlipayGphone',
+          'title': '交易提醒',
+        },
+      ),
+      Parsed(
+        id: 'parsed:37-notify',
+        deviceId: 'dev',
+        recordedAt: notifyAt,
+        rawId: 'raw:37-notify',
+        parserVersion: 1,
+        drafts: [
+          TxnDraft(
+            accountHint: '支付宝余额',
+            occurredAt: notifyAt,
+            timeWindow: TimeWindow(
+              notifyAt.subtract(const Duration(minutes: 5)),
+              notifyAt,
+            ),
+            amountCents: 3700,
+            direction: Direction.outflow,
+            counterparty: '',
+            description: '支付宝通知',
+            externalId: null,
+            status: TxnStatus.ok,
+            flowHint: FlowHint.none,
+            rowIndex: 0,
+            accountInferred: true,
+            channel: 'alipay',
+          ),
+        ],
+        issues: const [],
+      ),
+      RawCaptured(
+        id: 'raw:37-alipay-page',
+        deviceId: 'dev',
+        recordedAt: alipayAt,
+        source: CaptureKind.alipayPage,
+        payload: [
+          '完成',
+          '美团',
+          '¥',
+          '37.00',
+          '支付成功￥37.00',
+          '美团',
+          '付款方式',
+          '支付宝小荷包(小猫基金🐈（400）)',
+        ].join('\n'),
+        occurredAt: alipayAt,
+        meta: const {
+          'package': 'com.eg.android.AlipayGphone',
+          'activity': 'com.alipay.android.msp.ui.views.MspContainerActivity',
+          'pageKind': 'result',
+        },
+      ),
+      Parsed(
+        id: 'parsed:37-alipay-page',
+        deviceId: 'dev',
+        recordedAt: alipayAt,
+        rawId: 'raw:37-alipay-page',
+        parserVersion: 14 * 1000000000000,
+        drafts: [
+          TxnDraft(
+            accountHint: '支付宝小荷包(小猫基金🐈（400）)',
+            occurredAt: alipayAt,
+            timeWindow: TimeWindow(
+              alipayAt.subtract(const Duration(minutes: 10)),
+              alipayAt,
+            ),
+            amountCents: 3700,
+            direction: Direction.outflow,
+            counterparty: '美团',
+            description: '美团',
+            externalId: null,
+            status: TxnStatus.ok,
+            flowHint: FlowHint.none,
+            rowIndex: 0,
+            channel: 'alipay',
+          ),
+        ],
+        issues: const [],
+      ),
+      RawCaptured(
+        id: 'raw:37-meituan-page',
+        deviceId: 'dev',
+        recordedAt: meituanAt,
+        source: CaptureKind.page,
+        payload: '支付方式\n支付宝\n支付成功\n¥37.00',
+        occurredAt: meituanAt,
+        meta: const {
+          'package': 'com.sankuai.meituan',
+          'activity': 'com.meituan.android.hybridcashier.HybridCashierActivity',
+          'pageKind': 'result',
+        },
+      ),
+      Parsed(
+        id: 'parsed:37-meituan-page',
+        deviceId: 'dev',
+        recordedAt: meituanAt,
+        rawId: 'raw:37-meituan-page',
+        parserVersion: 14 * 1000000000000,
+        drafts: [
+          TxnDraft(
+            accountHint: '支付宝',
+            occurredAt: meituanAt,
+            timeWindow: TimeWindow(
+              meituanAt.subtract(const Duration(minutes: 10)),
+              meituanAt,
+            ),
+            amountCents: 3700,
+            direction: Direction.outflow,
+            counterparty: '',
+            description: '美团页面',
+            externalId: null,
+            status: TxnStatus.ok,
+            flowHint: FlowHint.none,
+            rowIndex: 0,
+            channel: 'meituan',
+          ),
+        ],
+        issues: const [],
+      ),
+    ]);
+    expect(session.view.txns, hasLength(2));
+
+    final replayed = await ReplayParsedUseCase(
+      session: session,
+      parsers: {
+        TxnSource.page: const ReplaySpec(
+          version: paymentPageParserVersion * 1000000000000,
+          parse: parsePaymentPageEvent,
+        ),
+      },
+    )();
+
+    expect(replayed, 2);
+    final txn = session.view.txns.single;
+    expect(txn.accountId, 'acct:支付宝小荷包(小猫基金🐈（400）)');
+    expect(txn.sources, {TxnSource.notify, TxnSource.page});
+    expect(txn.amountCents, 3700);
+  });
+
   test('RP-07 页面重放不覆盖微信转账 raw 的旧 JSON 结果', () async {
     final session = await sessionWith([
       RawCaptured(

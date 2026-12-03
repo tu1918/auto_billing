@@ -477,7 +477,7 @@ String? _paymentMethodOf(
   if (token == null || token.isEmpty) {
     return (hint: fallback, inferred: true);
   }
-  if (isChannelOnlyPaymentMethod(token, channel: channel)) {
+  if (isChannelOnlyPaymentMethod(token)) {
     return (hint: fallback, inferred: true);
   }
   if (extension.account.alipayFunding && channel == 'alipay') {

@@ -8,7 +8,7 @@ import 'alipay_payment_method.dart';
 import 'csv_result.dart';
 import 'page_rules.dart';
 
-const paymentPageParserVersion = 14;
+const paymentPageParserVersion = 15;
 
 /// 支付页、密码页、历史账单页都会出现金额，只有结果页才允许记账。
 const _rejectWords = [
@@ -605,7 +605,7 @@ CsvParseResult parsePaymentPage(
       : methodToken;
   final funding =
       fundingMethod == null ||
-          isChannelOnlyPaymentMethod(fundingMethod, channel: source.channel)
+          isChannelOnlyPaymentMethod(fundingMethod)
       ? null
       : fundingMethod;
   final accountHint = balanceRecharge ? fallback : (funding ?? fallback);
