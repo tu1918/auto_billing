@@ -49,7 +49,7 @@ Android 设备连在 **Windows 侧**，WSL 里的 `adb` 看不到 USB 设备；�
   ```
   大包可 `adb push flow.apk /data/local/tmp/flow.apk` 后 `pm install -r`。
 - 这台机器装的是 **debug 签名包**，直接装 release 包会因签名不一致失败；要保留数据，先把 release APK 用 debug 证书重签（命令见下面的无线调试小节）。
-- 该设备上的 `com.tuxjie.flowledger` 已有本地数据，调试时不要卸载；覆盖安装不会丢数据。
+- 该设备上旧的 `com.tuxjie.flowledger` 已有本地数据；重命名为 `online.jjji.flowledger` 后属于另一个应用，调试时不要卸载旧包。
 - 荣耀息屏后会掉 USB adb（`adb devices` 在 `device` 和 `connecting` 之间抖）。安装前要打开「充电时保持亮屏」：
   ```bash
   ./adb.exe -s AXGE022504000238 shell \
@@ -103,8 +103,8 @@ $ADB connect 192.168.0.107:41485
 - 手动恢复（脚本不可用时）要先停再写，否则可能停在「设置里有、实际没绑定」：
   ```bash
   $ADB -s <IP>:<端口> shell \
-    "am force-stop com.tuxjie.flowledger; \
-     settings put secure enabled_accessibility_services com.tuxjie.flowledger/com.tuxjie.flowledger.capture.PaymentPageCaptureService; \
+    "am force-stop online.jjji.flowledger; \
+     settings put secure enabled_accessibility_services online.jjji.flowledger/online.jjji.flowledger.capture.PaymentPageCaptureService; \
      settings put secure accessibility_enabled 1"
   ```
   校验看 `dumpsys accessibility` 的 `Bound services` 里有没有 `PaymentPageCaptureService`，只看设置值不够。

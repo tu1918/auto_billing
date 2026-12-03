@@ -717,6 +717,48 @@ void main() {
     expect(draft.counterpartyExplicit, isTrue);
   });
 
+  test('P-30 支付方式只写渠道时按默认占位账户登记', () {
+    final result = parsePaymentPage(
+      const PaymentPageText(
+        packageName: 'com.eg.android.AlipayGphone',
+        activity: 'com.alipay.mobile.nebulax.xriver.activity.XRiverActivity',
+        lines: [
+          '聚合收款',
+          '付款成功',
+          '¥',
+          '100.00',
+          '交易时间：',
+          '2026-11-30 09:43:03',
+          '支付方式：',
+          '支付宝',
+          '交易单号：',
+          '100426113009430394631851',
+        ],
+      ),
+      recordedAt: t0,
+    );
+
+    final draft = result.drafts.single;
+    expect(draft.accountHint, '支付宝余额');
+    expect(draft.accountInferred, isTrue);
+    expect(draft.externalId, '100426113009430394631851');
+  });
+
+  test('P-30b 微信支付渠道名同样按默认占位账户登记', () {
+    final result = parsePaymentPage(
+      const PaymentPageText(
+        packageName: 'com.tencent.mm',
+        activity: _wechatActivity,
+        lines: ['支付成功', '¥12.00', '支付方式', '微信支付'],
+      ),
+      recordedAt: t0,
+    );
+
+    final draft = result.drafts.single;
+    expect(draft.accountHint, '零钱');
+    expect(draft.accountInferred, isTrue);
+  });
+
   test('P-29 未在 page_rules 登记的来源直接拒绝', () {
     final result = parsePaymentPage(
       const PaymentPageText(

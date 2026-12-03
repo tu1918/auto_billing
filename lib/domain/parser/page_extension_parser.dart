@@ -1,4 +1,5 @@
 import '../../core/money.dart';
+import '../accounts.dart';
 import '../model/draft.dart';
 import '../model/page_text.dart';
 import '../model/time_window.dart';
@@ -454,7 +455,8 @@ String? _paymentMethodOf(
   for (final line in lines) {
     for (final token in extension.account.knownTokens) {
       if (line == token || line.startsWith('$token ') ||
-          line.startsWith('$token(') || line.startsWith('$token（')) {
+          line.startsWith('$token(') ||
+          line.startsWith('$token（')) {
         return line.startsWith('$token(') || line.startsWith('$token（')
             ? line
             : token;
@@ -473,6 +475,9 @@ String? _paymentMethodOf(
   final fallback = extension.account.defaultAccount;
   final token = method?.split(RegExp(r'\s+')).first.trim();
   if (token == null || token.isEmpty) {
+    return (hint: fallback, inferred: true);
+  }
+  if (isChannelOnlyPaymentMethod(token, channel: channel)) {
     return (hint: fallback, inferred: true);
   }
   if (extension.account.alipayFunding && channel == 'alipay') {

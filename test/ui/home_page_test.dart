@@ -333,7 +333,7 @@ Future<void> pumpHome(
     linkPaths: LinkPathsUseCase(session: session),
     addTxn: AddTxnUseCase(session: session),
     deleteTxn: DeleteTxnUseCase(session: session),
-    dataDirectory: '/data/user/0/com.tuxjie.flowledger/files/ledger',
+    dataDirectory: '/data/user/0/online.jjji.flowledger/files/ledger',
     device: FakeDeviceBridge(),
     onImport: onImport,
     capture: capture,
@@ -713,7 +713,7 @@ void main() {
     expect(find.text('op 记录 0 条'), findsOneWidget);
     expect(find.text('重新处理流水'), findsOneWidget);
     expect(
-      find.text('/data/user/0/com.tuxjie.flowledger/files/ledger'),
+      find.text('/data/user/0/online.jjji.flowledger/files/ledger'),
       findsOneWidget,
     );
   });

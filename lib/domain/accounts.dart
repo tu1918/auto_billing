@@ -36,6 +36,17 @@ AccountType accountTypeOf(String hint) {
 
 String accountIdOf(String hint) => 'acct:$hint';
 
+/// 页面只写了支付渠道、没有写实际出资位置时，不能把它当成明确账户。
+/// 明确账户（银行卡、余额、花呗等）合并时优先于这类默认占位账户。
+bool isChannelOnlyPaymentMethod(String hint, {required String channel}) {
+  final text = hint.trim();
+  return switch (channel) {
+    'alipay' => text == '支付宝' || text == '支付宝支付',
+    'wechat' => text == '微信支付' || text == '微信',
+    _ => false,
+  };
+}
+
 /// 账单里的支付方式会带优惠后缀（如「工商银行储蓄卡(5590)&红包」），
 /// 也会用「账户余额」「余额」「支付宝余额」指同一个位置。账户身份按
 /// 规范化后的文本生成，避免一笔优惠造出一个新账户。

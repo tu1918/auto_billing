@@ -7,6 +7,7 @@ import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
+import 'package:flowledger/domain/model/time_window.dart';
 import 'package:flowledger/domain/parser/payment_page.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 
@@ -218,6 +219,128 @@ void main() {
       lessThanOrEqualTo(1),
     );
     expect(txn.externalId, '2026110923001496371429032916');
+  });
+
+  test('RP-03b 升级后重放同次支付的两个结果页并合并为一笔', () async {
+    final cardAt = DateTime(2026, 11, 30, 9, 43, 25, 219);
+    final receiptAt = DateTime(2026, 11, 30, 9, 43, 31, 528);
+    final receiptTime = DateTime(2026, 11, 30, 9, 43, 3);
+    final session = await sessionWith([
+      RawCaptured(
+        id: 'raw:card-result',
+        deviceId: 'dev',
+        recordedAt: cardAt,
+        source: CaptureKind.alipayPage,
+        payload: [
+          '完成',
+          '杭州深度求索',
+          '¥',
+          '100.00',
+          '付款成功',
+          '工商银行',
+          '储蓄卡(5590)',
+          '支付成功￥100.00',
+          '杭州深度求索',
+          '付款方式',
+          '工商银行储蓄卡(5590)',
+        ].join('\n'),
+        occurredAt: cardAt,
+        meta: const {
+          'package': 'com.eg.android.AlipayGphone',
+          'activity': 'com.alipay.android.msp.ui.views.MspContainerActivity',
+          'pageKind': 'result',
+        },
+      ),
+      Parsed(
+        id: 'parsed:card-result',
+        deviceId: 'dev',
+        recordedAt: cardAt,
+        rawId: 'raw:card-result',
+        parserVersion: 13 * 1000000000000,
+        drafts: [
+          TxnDraft(
+            accountHint: '工商银行储蓄卡(5590)',
+            occurredAt: cardAt,
+            amountCents: 10000,
+            direction: Direction.outflow,
+            counterparty: '杭州深度求索',
+            description: '杭州深度求索',
+            externalId: null,
+            status: TxnStatus.ok,
+            flowHint: FlowHint.none,
+            rowIndex: 0,
+          ),
+        ],
+        issues: const [],
+      ),
+      RawCaptured(
+        id: 'raw:receipt',
+        deviceId: 'dev',
+        recordedAt: receiptAt,
+        source: CaptureKind.alipayPage,
+        payload: [
+          '聚合收款',
+          '付款成功',
+          '¥',
+          '100.00',
+          '交易时间：',
+          '2026-11-30 09:43:03',
+          '支付方式：',
+          '支付宝',
+          '交易单号：',
+          '100426113009430394631851',
+        ].join('\n'),
+        occurredAt: receiptAt,
+        meta: const {
+          'package': 'com.eg.android.AlipayGphone',
+          'activity':
+              'com.alipay.mobile.nebulax.xriver.activity.XRiverActivity',
+          'pageKind': 'result',
+          'orderId': '100426113009430394631851',
+        },
+      ),
+      Parsed(
+        id: 'parsed:receipt',
+        deviceId: 'dev',
+        recordedAt: receiptAt,
+        rawId: 'raw:receipt',
+        parserVersion: 13 * 1000000000000,
+        drafts: [
+          TxnDraft(
+            accountHint: '支付宝',
+            occurredAt: receiptTime,
+            timeWindow: TimeWindow.point(receiptTime),
+            amountCents: 10000,
+            direction: Direction.outflow,
+            counterparty: '',
+            description: '支付宝页面',
+            externalId: '100426113009430394631851',
+            status: TxnStatus.ok,
+            flowHint: FlowHint.none,
+            rowIndex: 0,
+            timeExplicit: true,
+          ),
+        ],
+        issues: const [],
+      ),
+    ]);
+    expect(session.view.txns, hasLength(2));
+
+    final replayed = await ReplayParsedUseCase(
+      session: session,
+      parsers: {
+        TxnSource.page: const ReplaySpec(
+          version: paymentPageParserVersion * 1000000000000,
+          parse: parsePaymentPageEvent,
+        ),
+      },
+    )();
+    expect(replayed, 2);
+
+    final txn = session.view.txns.single;
+    expect(txn.accountId, 'acct:工商银行储蓄卡(5590)');
+    expect(txn.externalId, '100426113009430394631851');
+    expect(txn.amountCents, 10000);
   });
 
   test('RP-07 页面重放不覆盖微信转账 raw 的旧 JSON 结果', () async {

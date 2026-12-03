@@ -255,6 +255,25 @@ void main() {
     expect(draft.description, '公共服务平台餐厅');
   });
 
+  test('X-05b 扩展解析的支付方式只写渠道时按默认占位账户登记', () {
+    final result = parseWithPageExtension(
+      alipayPage([
+        '转账成功',
+        '转账金额 100.00',
+        '支付方式',
+        '支付宝',
+        '收款人',
+        '杭州深度求索',
+      ]),
+      builtins(),
+      recordedAt: t0,
+    );
+
+    final draft = result!.drafts.single;
+    expect(draft.accountHint, '支付宝余额');
+    expect(draft.accountInferred, isTrue);
+  });
+
   test('X-06 同一页命中多份扩展时高优先级生效', () {
     final result = parseWithPageExtension(
       alipayPage([

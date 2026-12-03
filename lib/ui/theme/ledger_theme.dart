@@ -573,7 +573,23 @@ ThemeData _buildLedgerTheme(
               TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
             },
           )
-        : null,
+        : const PageTransitionsTheme(
+            builders: {
+              // Flutter 3.50 的 Android 默认转场会在新旧路由之间铺一层
+              // surface 色。透明后仍保留预测返回，同时让全局背景持续可见。
+              TargetPlatform.android: PredictiveBackPageTransitionsBuilder(
+                fallbackColor: Colors.transparent,
+              ),
+              TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+              TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+              TargetPlatform.windows: ZoomPageTransitionsBuilder(
+                backgroundColor: Colors.transparent,
+              ),
+              TargetPlatform.linux: ZoomPageTransitionsBuilder(
+                backgroundColor: Colors.transparent,
+              ),
+            },
+          ),
     switchTheme: SwitchThemeData(
       thumbColor: WidgetStateProperty.resolveWith((states) {
         return states.contains(WidgetState.selected)

@@ -20,7 +20,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-PACKAGE="com.tuxjie.flowledger"
+PACKAGE="online.jjji.flowledger"
 ACCESSIBILITY_SERVICE="$PACKAGE/$PACKAGE.capture.PaymentPageCaptureService"
 APK="build/app/outputs/flutter-apk/app-debug.apk"
 

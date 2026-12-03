@@ -132,7 +132,7 @@ Future<(LedgerSession, QueueWatcher, CaptureRunner)> pumpHome(
         linkPaths: LinkPathsUseCase(session: session),
         addTxn: AddTxnUseCase(session: session),
         deleteTxn: DeleteTxnUseCase(session: session),
-        dataDirectory: '/data/user/0/com.tuxjie.flowledger/files/ledger',
+        dataDirectory: '/data/user/0/online.jjji.flowledger/files/ledger',
         device: FakeDeviceBridge(),
         capture: runner,
       ),
