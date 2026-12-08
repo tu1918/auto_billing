@@ -123,20 +123,13 @@ void main() {
     );
   });
 
-  test('内置主题资源都能通过校验，且使用不同间距', () async {
+  test('唯一内置主题资源能通过校验', () async {
     TestWidgetsFlutterBinding.ensureInitialized();
-    final scales = <double>{};
+    expect(builtinThemeAssets, ['assets/themes/ios.json']);
     for (final asset in builtinThemeAssets) {
       final text = await rootBundle.loadString(asset);
-      late final ThemeTokens tokens;
-      expect(
-        () => tokens = parseThemeTokens(text),
-        returnsNormally,
-        reason: asset,
-      );
-      scales.add(tokens.spacing?.scale ?? 1);
+      expect(() => parseThemeTokens(text), returnsNormally, reason: asset);
     }
-    expect(scales.length, greaterThan(1));
   });
 
   test('内置主题都提供明暗两套调色板', () async {

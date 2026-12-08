@@ -22,12 +22,7 @@ const _componentImageKinds = {
   ThemeComponentKind.navigation,
 };
 
-const builtinThemeAssets = [
-  'assets/themes/paper.json',
-  'assets/themes/night.json',
-  'assets/themes/ios.json',
-  'assets/themes/deep-whale.json',
-];
+const builtinThemeAssets = ['assets/themes/ios.json'];
 
 /// 主题包自带字体的上限；原生选择器总上限是 12MB。
 const maxThemeFontBytes = 8 * 1024 * 1024;
@@ -525,8 +520,9 @@ final class ThemeExtensionStore implements ThemeExtensionRepository {
         if (path == null || !File(path).existsSync()) return null;
       }
       final pageImages = <String, String>{
-        for (final entry in target.tokens?.pages.entries ??
-            const <MapEntry<ThemePageKind, ThemePageTokens>>[])
+        for (final entry
+            in target.tokens?.pages.entries ??
+                const <MapEntry<ThemePageKind, ThemePageTokens>>[])
           if (entry.value.background?.image != null)
             entry.value.background!.image!:
                 target.pageBackgroundPaths[entry.key] ?? '',
@@ -701,7 +697,11 @@ final class ThemeExtensionStore implements ThemeExtensionRepository {
       final bytes = pageBackgroundImages[entry.key];
       if (bytes == null) continue;
       final extension = _canonicalImageName(declared).split('.').last;
-      final targetImage = _pageBackgroundFileFor(tokens.id, entry.key, extension);
+      final targetImage = _pageBackgroundFileFor(
+        tokens.id,
+        entry.key,
+        extension,
+      );
       final temporary = File('${targetImage.path}.tmp');
       temporary.writeAsBytesSync(bytes, flush: true);
       temporary.renameSync(targetImage.path);
@@ -757,11 +757,14 @@ final class ThemeExtensionStore implements ThemeExtensionRepository {
     }
   }
 
-  File _pageBackgroundFileFor(String id, ThemePageKind page, String extension) =>
-      File(
-        '${directory.path}${Platform.pathSeparator}'
-        '${id}_page_${page.name}.$extension',
-      );
+  File _pageBackgroundFileFor(
+    String id,
+    ThemePageKind page,
+    String extension,
+  ) => File(
+    '${directory.path}${Platform.pathSeparator}'
+    '${id}_page_${page.name}.$extension',
+  );
 
   void _deletePageBackgrounds(String id, {Set<String> keep = const {}}) {
     for (final page in ThemePageKind.values) {
