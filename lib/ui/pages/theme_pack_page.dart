@@ -10,7 +10,7 @@ import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_app_bar.dart';
 
-/// 主题包管理：默认外观、内置与导入主题、预览、导入、分享与删除。
+/// 主题包管理：内置默认主题、导入主题、预览、导入、分享与删除。
 /// 应用成功的主题由外部持久化，页面只维护当前显示状态。
 final class ThemePackPage extends StatefulWidget {
   const ThemePackPage({
@@ -53,8 +53,8 @@ class _ThemePackPageState extends State<ThemePackPage> {
   bool get _canShare =>
       widget.dataDirectory != null && widget.dataDirectory!.isNotEmpty;
 
-  Future<void> _openPreview(ThemeEntry? entry) async {
-    if (_busy || entry?.error != null) return;
+  Future<void> _openPreview(ThemeEntry entry) async {
+    if (_busy || entry.error != null) return;
     final apply = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -62,7 +62,7 @@ class _ThemePackPageState extends State<ThemePackPage> {
           _ThemePreviewSheet(entry: entry, resolveFont: widget.resolveFont),
     );
     if (apply != true || !mounted) return;
-    await _apply(entry?.id);
+    await _apply(entry.id);
   }
 
   Future<void> _apply(String? id) async {
@@ -182,6 +182,7 @@ class _ThemePackPageState extends State<ThemePackPage> {
     final theme = Theme.of(context);
     final spacing = context.ledgerSpacing;
     final entries = widget.service.entries;
+    final activeThemeId = _currentId ?? defaultThemeId;
     return Scaffold(
       backgroundColor: theme.colorScheme.surface,
       appBar: const LedgerAppBar(title: Text('主题包')),
@@ -196,16 +197,14 @@ class _ThemePackPageState extends State<ThemePackPage> {
           LedgerGlassCard(
             child: Column(
               children: [
-                _DefaultThemeTile(
-                  selected: _currentId == null,
-                  onTap: _busy ? null : () => _openPreview(null),
-                ),
                 for (final entry in entries)
                   _ThemeEntryTile(
                     entry: entry,
-                    selected: _currentId != null && entry.id == _currentId,
+                    selected: entry.id == activeThemeId,
                     canShare: _canShare && !entry.builtin,
-                    onTap: _busy ? null : () => _openPreview(entry),
+                    onTap: _busy || entry.error != null
+                        ? null
+                        : () => _openPreview(entry),
                     onShare: _busy ? null : () => _share(entry),
                     onDelete: _busy ? null : () => _delete(entry),
                   ),
@@ -250,28 +249,6 @@ class _ThemePackPageState extends State<ThemePackPage> {
           ],
         ],
       ),
-    );
-  }
-}
-
-final class _DefaultThemeTile extends StatelessWidget {
-  const _DefaultThemeTile({required this.selected, this.onTap});
-
-  final bool selected;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return LedgerListTile(
-      key: const ValueKey('theme-pack-default'),
-      leading: Icon(Icons.palette_outlined, color: theme.colorScheme.primary),
-      title: Text('默认外观', style: theme.settingsCardTitle),
-      subtitle: Text('应用内置配色', style: theme.settingsCaption),
-      trailing: selected
-          ? Icon(Icons.check_circle, color: theme.colorScheme.primary)
-          : null,
-      onTap: onTap,
     );
   }
 }
@@ -379,7 +356,7 @@ class _ThemePreviewSheetState extends State<_ThemePreviewSheet> {
     final entry = widget.entry;
     final outer = Theme.of(context);
     final tokens = entry?.tokens;
-    final name = entry?.label ?? '默认外观';
+    final name = entry?.label ?? '默认主题';
     return SafeArea(
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),

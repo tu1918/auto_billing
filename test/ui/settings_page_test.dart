@@ -277,7 +277,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('主题包'), findsOneWidget);
-    expect(find.text('默认外观'), findsOneWidget);
+    expect(find.text('默认主题'), findsOneWidget);
     expect(find.text('管理'), findsOneWidget);
   });
 

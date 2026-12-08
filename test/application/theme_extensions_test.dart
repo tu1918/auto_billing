@@ -17,9 +17,26 @@ const sample = '''
 }
 ''';
 
+const defaultSample = '''
+{
+  "schema": 1,
+  "id": "ios",
+  "name": "默认主题",
+  "version": 1,
+  "light": {"seed": "#007AFF"}
+}
+''';
+
 final class _FakeRepository implements ThemeExtensionRepository {
   ThemeCatalog catalog = ThemeCatalog(
     entries: [
+      ThemeEntry(
+        source: 'assets/themes/ios.json',
+        label: '默认主题',
+        text: defaultSample,
+        tokens: parseThemeTokens(defaultSample),
+        builtin: true,
+      ),
       ThemeEntry(
         source: 'assets/themes/ink.json',
         label: '水墨',
@@ -61,12 +78,12 @@ final class _FakeRepository implements ThemeExtensionRepository {
 }
 
 void main() {
-  test('tokensOf 只返回已加载的包，未知 id 回落 null', () async {
+  test('空 id 使用默认主题，未知 id 回落 null', () async {
     final service = ThemeExtensionService(store: _FakeRepository());
     await service.load();
     expect(service.tokensOf('ink'), isNotNull);
     expect(service.tokensOf('missing'), isNull);
-    expect(service.tokensOf(null), isNull);
+    expect(service.tokensOf(null)?.id, defaultThemeId);
   });
 
   test('导入与删除后刷新内存缓存并转发仓库', () async {

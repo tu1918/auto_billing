@@ -30,7 +30,7 @@ abstract interface class UiPrefsStore {
 
   Future<void> saveTheme(ThemePreference theme);
 
-  /// 当前主题包 id；null 表示默认外观。
+  /// 当前主题包 id；null 表示内置默认主题。
   Future<String?> loadThemeId();
 
   Future<void> saveThemeId(String? id);

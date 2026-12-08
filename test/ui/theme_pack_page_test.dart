@@ -12,13 +12,13 @@ import 'package:flowledger/ui/theme/ledger_theme.dart';
 
 import 'fake_device_bridge.dart';
 
-const _paper = '''
+const _defaultTheme = '''
 {
   "schema": 1,
-  "id": "paper",
-  "name": "纸白",
+  "id": "ios",
+  "name": "默认主题",
   "version": 1,
-  "light": {"seed": "#123E35"}
+  "light": {"seed": "#007AFF"}
 }
 ''';
 
@@ -37,10 +37,10 @@ final class _FakeRepository implements ThemeExtensionRepository {
     : catalog = ThemeCatalog(
         entries: [
           ThemeEntry(
-            source: 'assets/themes/paper.json',
-            label: '纸白',
-            text: _paper,
-            tokens: parseThemeTokens(_paper),
+            source: 'assets/themes/ios.json',
+            label: '默认主题',
+            text: _defaultTheme,
+            tokens: parseThemeTokens(_defaultTheme),
             builtin: true,
           ),
         ],
@@ -120,7 +120,7 @@ Widget _page({
 );
 
 void main() {
-  testWidgets('列出默认与内置主题，应用后回调 id', (tester) async {
+  testWidgets('列出唯一内置默认主题，应用后回调 id', (tester) async {
     String? picked;
     String? resolved;
     final service = ThemeExtensionService(store: _FakeRepository());
@@ -136,27 +136,26 @@ void main() {
         },
         resolveFont: (entry) async {
           resolved = entry?.id;
-          return 'flowledger-theme-paper';
+          return 'flowledger-theme-ios';
         },
       ),
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('默认外观'), findsOneWidget);
-    expect(find.text('纸白'), findsOneWidget);
+    expect(find.text('默认主题'), findsOneWidget);
 
-    await tester.tap(find.text('纸白'));
+    await tester.tap(find.text('默认主题'));
     await tester.pumpAndSettle();
     expect(find.text('应用'), findsOneWidget);
-    expect(resolved, 'paper');
+    expect(resolved, 'ios');
     final money = tester.widget<Text>(
       find.byKey(const ValueKey('theme-preview-money')).first,
     );
-    expect(money.style?.fontFamily, 'flowledger-theme-paper');
+    expect(money.style?.fontFamily, 'flowledger-theme-ios');
 
     await tester.tap(find.text('应用'));
     await tester.pumpAndSettle();
-    expect(picked, 'paper');
+    expect(picked, 'ios');
   });
 
   testWidgets('主题预览里的示例卡片铺满预览内容宽度', (tester) async {
@@ -167,7 +166,7 @@ void main() {
       _page(service: service, device: FakeDeviceBridge()),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('纸白'));
+    await tester.tap(find.text('默认主题'));
     await tester.pumpAndSettle();
 
     final card = find.byKey(const ValueKey('theme-preview-card-light'));

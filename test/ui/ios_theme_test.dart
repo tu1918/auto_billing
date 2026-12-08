@@ -24,15 +24,16 @@ RoundedRectangleBorder _cardShape(ThemeData theme) =>
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('iOS 主题包通过校验并随包内置', () async {
+  test('iOS 主题包通过校验并作为唯一内置默认主题', () async {
     final text = await rootBundle.loadString(_asset);
     final tokens = parseThemeTokens(text);
     expect(tokens.id, 'ios');
+    expect(tokens.name, '默认主题');
     expect(tokens.light!.primary, 0xFF007AFF);
     expect(tokens.dark!.primary, 0xFF0A84FF);
     expect(tokens.shape.cardRadius, 10);
     expect(tokens.typography!.titleWeight, 600);
-    expect(builtinThemeAssets, contains(_asset));
+    expect(builtinThemeAssets, [_asset]);
   });
 
   test('亮色主题呈现 iOS 分组背景、白卡片与系统圆角', () async {
@@ -67,10 +68,7 @@ void main() {
     expect(effects.surfaceOpacity, 1);
     expect(effects.navigationSurfaceOpacity, 0.94);
     expect(effects.navigationBlurSigma, 10);
-    expect(
-      theme.extension<LedgerComponents>()!.usesCupertinoControls,
-      isTrue,
-    );
+    expect(theme.extension<LedgerComponents>()!.usesCupertinoControls, isTrue);
   });
 
   test('暗色主题使用 iOS 纯黑背景与 1C1C1E 卡片', () async {
@@ -118,10 +116,7 @@ void main() {
               Card(
                 child: Column(
                   children: [
-                    const ListTile(
-                      title: Text('微信'),
-                      subtitle: Text('零钱'),
-                    ),
+                    const ListTile(title: Text('微信'), subtitle: Text('零钱')),
                     Switch(value: true, onChanged: (_) {}),
                   ],
                 ),

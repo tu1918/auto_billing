@@ -3,6 +3,9 @@ import 'dart:typed_data';
 import '../../domain/theme/theme_tokens.dart';
 import '../../ports/theme_extensions.dart';
 
+/// 主包唯一的默认内置主题。主题 id 为空时始终使用这份主题包。
+const defaultThemeId = 'ios';
+
 /// 主题包的运行时入口：启动时加载，设置页只操作内存缓存与仓库。
 final class ThemeExtensionService {
   ThemeExtensionService({required this.store});
@@ -20,9 +23,9 @@ final class ThemeExtensionService {
   }
 
   ThemeEntry? entryOf(String? id) {
-    if (id == null || id.isEmpty) return null;
+    final resolvedId = id == null || id.isEmpty ? defaultThemeId : id;
     for (final entry in _catalog.entries) {
-      if (entry.tokens != null && entry.id == id) return entry;
+      if (entry.tokens != null && entry.id == resolvedId) return entry;
     }
     return null;
   }
@@ -71,7 +74,7 @@ final class ThemeExtensionService {
 }
 
 /// 已保存的主题 id 只有仍能解析时才生效；主题包被删除或导入文件损坏时
-/// 回到默认外观，避免启动时拿着一份不存在的主题。
+/// 回到内置默认主题，避免启动时拿着一份不存在的主题。
 String? resolveThemeId(String? saved, ThemeExtensionService? themes) {
   if (saved == null) return null;
   return themes?.tokensOf(saved) == null ? null : saved;

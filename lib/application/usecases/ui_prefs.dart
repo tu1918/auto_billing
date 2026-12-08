@@ -45,7 +45,7 @@ final class UiPrefsUseCase {
 
   ThemePreference get theme => _theme;
 
-  /// 当前主题包 id；null 表示默认外观。
+  /// 当前主题包 id；null 表示内置默认主题。
   String? get themeId => _themeId;
 
   /// 首页骨架；与外观主题无关。
