@@ -1,0 +1,93 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flowledger/domain/model/draft.dart';
+import 'package:flowledger/domain/model/ledger_view.dart';
+import 'package:flowledger/ui/widgets/add_txn_dialog.dart';
+
+void main() {
+  testWidgets('通知补记预填金额、时间和说明，并要求选择账户', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => showAddTxnDialog(
+                context,
+                view: LedgerView.empty(),
+                now: DateTime(2026, 12, 9, 21),
+                defaults: ManualTxnDefaults(
+                  flow: FlowKind.expense,
+                  amountCents: 100,
+                  occurredAt: DateTime(2026, 12, 9, 20, 4, 31),
+                  description: '微信转账',
+                  requireAccountChoice: true,
+                ),
+              ),
+              child: const Text('打开'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('1.00'), findsOneWidget);
+    expect(find.text('微信转账'), findsOneWidget);
+    expect(find.text('20:04'), findsOneWidget);
+    final accountFields = tester
+        .widgetList<TextFormField>(find.byType(TextFormField))
+        .where((field) => field.controller?.text.isNotEmpty ?? false)
+        .map((field) => field.controller!.text);
+    expect(accountFields, isNot(contains('现金')));
+  });
+
+  testWidgets('已有账户时仍不默认选择第一个账户', (tester) async {
+    const account = Account(
+      id: 'acct:零钱',
+      displayName: '微信零钱',
+      type: AccountType.wechatWallet,
+      claimed: true,
+      openingBalanceCents: 0,
+      countsAsAsset: true,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => showAddTxnDialog(
+                context,
+                view: const LedgerView(
+                  accounts: [account],
+                  txns: [],
+                  groups: [],
+                  pending: [],
+                  gaps: [],
+                  borrows: [],
+                  balancesCents: {},
+                  netInvestedCents: {},
+                ),
+                now: DateTime(2026, 12, 9, 21),
+                defaults: const ManualTxnDefaults(
+                  flow: FlowKind.expense,
+                  amountCents: 100,
+                  requireAccountChoice: true,
+                ),
+              ),
+              child: const Text('打开'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('微信零钱'), findsNothing);
+    expect(find.text('请选择账户'), findsWidgets);
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(find.text('请选择账户'), findsWidgets);
+  });
+}

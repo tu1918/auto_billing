@@ -77,3 +77,35 @@ final class IgnoreWechatTransferUseCase {
     });
   }
 }
+
+/// 用户把一组未匹配通知补记成了普通流水，之后不再显示这组通知。
+final class HandleWechatTransferUseCase {
+  const HandleWechatTransferUseCase({required this.session});
+
+  final LedgerSession session;
+
+  Future<void> call({
+    required List<String> sourceRawIds,
+    required String txnId,
+  }) async {
+    final raws = {
+      for (final rawId in sourceRawIds)
+        if (rawId.trim().isNotEmpty) rawId,
+    };
+    final txn = txnId.trim();
+    if (raws.isEmpty || txn.isEmpty) {
+      throw ArgumentError('处理关联信息不完整');
+    }
+    await session.run((tx) async {
+      tx.append(
+        (opId, now) => WechatTransferHandled(
+          id: opId,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          sourceRawIds: raws.toList(),
+          txnId: txn,
+        ),
+      );
+    });
+  }
+}

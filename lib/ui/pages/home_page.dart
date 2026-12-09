@@ -798,6 +798,9 @@ class _HomePageState extends State<HomePage>
         );
         _refresh();
       },
+      onAdd: (notice) async {
+        await _addWechatTransferNotice(notice);
+      },
       onIgnore: (sourceRawId) async {
         await IgnoreWechatTransferUseCase(session: widget.session)(
           sourceRawId: sourceRawId,
@@ -807,6 +810,58 @@ class _HomePageState extends State<HomePage>
       onTxnTap: _openTxnDetail,
     );
     if (mounted) _refresh();
+  }
+
+  Future<void> _addWechatTransferNotice(WechatTransferNotice notice) async {
+    final result = await showAddTxnDialog(
+      context,
+      view: widget.session.view,
+      now: widget.session.now,
+      autoFocusAmount: notice.amountCents == null,
+      defaults: ManualTxnDefaults(
+        flow: FlowKind.expense,
+        amountCents: notice.amountCents,
+        occurredAt: notice.receivedAt ?? notice.occurredAt,
+        description: '微信转账',
+        requireAccountChoice: true,
+      ),
+    );
+    if (result is! AddTxnEntry || !mounted) return;
+    final input = result.input;
+    String? txnId;
+    try {
+      txnId = await widget.addTxn(
+        accountHint: input.accountHint,
+        amountCents: input.amountCents,
+        flow: input.flow,
+        direction: input.direction,
+        occurredAt: input.occurredAt,
+        description: input.description,
+        categoryId: input.categoryId,
+        transferFromAccountHint: input.transfer?.fromAccountHint,
+        transferToAccountHint: input.transfer?.toAccountHint,
+        transferAmountCents: input.transfer?.amountCents,
+        transferNeedsRepay: input.transfer?.needsRepay ?? false,
+      );
+    } catch (error) {
+      if (mounted) _showMessage('添加流水失败：$error');
+      return;
+    }
+    if (!mounted) return;
+
+    if (txnId != null &&
+        input.flow == FlowKind.expense &&
+        input.transfer == null) {
+      await HandleWechatTransferUseCase(session: widget.session)(
+        sourceRawIds: notice.sourceRawIds.isEmpty
+            ? [notice.sourceRawId]
+            : notice.sourceRawIds,
+        txnId: txnId,
+      );
+    }
+    if (!mounted) return;
+    _showMessage('已保存流水');
+    _refresh();
   }
 
   Future<void> _reviewPending(PendingItem item) async {
@@ -1128,10 +1183,7 @@ class _HomePageState extends State<HomePage>
         onChanged: _refresh,
         onImport: widget.onImport,
       ),
-      ReportPage(
-        session: widget.session,
-        editTxn: widget.editTxn,
-      ),
+      ReportPage(session: widget.session, editTxn: widget.editTxn),
       SettingsPage(
         capture: widget.capture,
         notifier: widget.notifier,

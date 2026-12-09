@@ -30,13 +30,18 @@ WechatTransferNotice notice({
   List<String> candidates = const ['raw:a', 'raw:b'],
   String counterparty = '',
   int? amountCents,
+  DateTime? occurredAt,
+  DateTime? receivedAt,
+  String rawId = 'raw:notice',
 }) => WechatTransferNotice(
   kind: kind,
-  sourceRawId: 'raw:notice',
+  sourceRawId: rawId,
   recordedAt: t0,
+  occurredAt: occurredAt ?? t0,
   counterparty: counterparty,
   amountCents: amountCents,
   candidateTransferIds: candidates,
+  receivedAt: receivedAt,
 );
 
 void main() {
@@ -131,11 +136,7 @@ void main() {
                   ),
                   candidates: [
                     transfer(id: 'raw:a', counterparty: '方晶'),
-                    transfer(
-                      id: 'raw:b',
-                      counterparty: '李四',
-                      amountCents: 200,
-                    ),
+                    transfer(id: 'raw:b', counterparty: '李四', amountCents: 200),
                   ],
                 );
               },
@@ -247,9 +248,11 @@ void main() {
 
   testWidgets('U-05 独立区块显示三个桶的条数，全空时不显示', (tester) async {
     await tester.pumpWidget(
-      const MaterialApp(home: Scaffold(body: WechatTransferCard(
-        inbox: WechatTransferState.empty(),
-      ))),
+      const MaterialApp(
+        home: Scaffold(
+          body: WechatTransferCard(inbox: WechatTransferState.empty()),
+        ),
+      ),
     );
     expect(find.text('微信转账'), findsNothing);
 
@@ -258,7 +261,10 @@ void main() {
         home: Scaffold(
           body: WechatTransferCard(
             inbox: WechatTransferState(
-              transfers: [transfer(), transfer(id: 'raw:init2')],
+              transfers: [
+                transfer(),
+                transfer(id: 'raw:init2'),
+              ],
               received: [notice()],
               refunded: [notice(kind: WechatTransferEventKind.refunded)],
               refunds: const [],
@@ -294,6 +300,7 @@ void main() {
                 onAssignAccount: (_) async {},
                 onAssignAccountHint: (transfer, hint) async {},
                 onMatch: (_) async {},
+                onAdd: (_) async {},
                 onIgnore: (_) async {},
                 onTxnTap: (_) {},
               ),
@@ -332,6 +339,7 @@ void main() {
                   assigned.add('${target.transferId}|$hint');
                 },
                 onMatch: (_) async {},
+                onAdd: (_) async {},
                 onIgnore: (_) async {},
                 onTxnTap: (_) {},
               ),
@@ -352,5 +360,201 @@ void main() {
 
     expect(assigned, ['raw:init|零钱']);
     expect(find.textContaining('方晶 · ¥1.00'), findsNothing);
+  });
+
+  testWidgets('U-08 已收款记录显示实际收款时间，不显示采集时间', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => showWechatTransferInboxSheet(
+                context,
+                inbox: WechatTransferState(
+                  transfers: const [],
+                  received: [
+                    notice(
+                      counterparty: '方筱艳',
+                      amountCents: 100,
+                      occurredAt: DateTime(2026, 12, 9, 20, 0, 29),
+                      receivedAt: DateTime(2026, 12, 9, 20, 4, 31),
+                    ),
+                  ],
+                  refunded: const [],
+                  refunds: const [],
+                  intents: const [],
+                ),
+                txnsById: const {},
+                accounts: const [],
+                onAssignAccount: (_) async {},
+                onAssignAccountHint: (transfer, hint) async {},
+                onMatch: (_) async {},
+                onAdd: (_) async {},
+                onIgnore: (_) async {},
+                onTxnTap: (_) {},
+              ),
+              child: const Text('打开'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('已收款时间 2026-12-09 20:04:31'), findsOneWidget);
+    expect(find.textContaining('2026-11-14 10:30:00'), findsNothing);
+  });
+
+  testWidgets('U-09 已收款记录的三项操作合并在行尾菜单', (tester) async {
+    String? addedRawId;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => showWechatTransferInboxSheet(
+                context,
+                inbox: WechatTransferState(
+                  transfers: const [],
+                  received: [notice(amountCents: 100)],
+                  refunded: const [],
+                  refunds: const [],
+                  intents: const [],
+                ),
+                txnsById: const {},
+                accounts: const [],
+                onAssignAccount: (_) async {},
+                onAssignAccountHint: (transfer, hint) async {},
+                onMatch: (_) async {},
+                onAdd: (value) async {
+                  addedRawId = value.sourceRawId;
+                },
+                onIgnore: (_) async {},
+                onTxnTap: (_) {},
+              ),
+              child: const Text('打开'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('匹配'), findsNothing);
+    expect(find.text('添加'), findsNothing);
+    expect(find.text('忽略'), findsNothing);
+
+    await tester.tap(find.byTooltip('更多操作'));
+    await tester.pumpAndSettle();
+    expect(find.text('匹配转账'), findsOneWidget);
+    expect(find.text('添加流水'), findsOneWidget);
+    expect(find.text('忽略'), findsOneWidget);
+
+    await tester.tap(find.text('添加流水'));
+    await tester.pumpAndSettle();
+
+    expect(addedRawId, 'raw:notice');
+  });
+
+  testWidgets('U-10 checklist 进入多选并可批量忽略', (tester) async {
+    final ignored = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => showWechatTransferInboxSheet(
+                context,
+                inbox: WechatTransferState(
+                  transfers: const [],
+                  received: [
+                    notice(amountCents: 100, rawId: 'raw:100'),
+                    notice(
+                      amountCents: 200,
+                      candidates: const [],
+                      rawId: 'raw:200',
+                    ),
+                  ],
+                  refunded: const [],
+                  refunds: const [],
+                  intents: const [],
+                ),
+                txnsById: const {},
+                accounts: const [],
+                onAssignAccount: (_) async {},
+                onAssignAccountHint: (transfer, hint) async {},
+                onMatch: (_) async {},
+                onAdd: (_) async {},
+                onIgnore: (rawId) async => ignored.add(rawId),
+                onTxnTap: (_) {},
+              ),
+              child: const Text('打开'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('批量操作'));
+    await tester.pumpAndSettle();
+    expect(find.byType(Checkbox), findsNWidgets(2));
+    expect(find.byTooltip('更多操作'), findsNothing);
+
+    await tester.tap(find.byType(Checkbox).at(0));
+    await tester.tap(find.byType(Checkbox).at(1));
+    await tester.pumpAndSettle();
+    expect(find.text('已选 2 条'), findsOneWidget);
+
+    await tester.tap(find.text('忽略所选'));
+    await tester.pumpAndSettle();
+    expect(ignored, ['raw:100', 'raw:200']);
+  });
+
+  testWidgets('U-11 选择模式的右上角图标可全选', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => showWechatTransferInboxSheet(
+                context,
+                inbox: WechatTransferState(
+                  transfers: const [],
+                  received: [
+                    notice(amountCents: 100, rawId: 'raw:100'),
+                    notice(amountCents: 200, rawId: 'raw:200'),
+                  ],
+                  refunded: const [],
+                  refunds: const [],
+                  intents: const [],
+                ),
+                txnsById: const {},
+                accounts: const [],
+                onAssignAccount: (_) async {},
+                onAssignAccountHint: (transfer, hint) async {},
+                onMatch: (_) async {},
+                onAdd: (_) async {},
+                onIgnore: (_) async {},
+                onTxnTap: (_) {},
+              ),
+              child: const Text('打开'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('批量操作'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('全选或取消全选'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('已选 2 条'), findsOneWidget);
   });
 }

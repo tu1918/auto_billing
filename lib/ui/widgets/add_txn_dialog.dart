@@ -74,18 +74,40 @@ final class AddOpenItemEntry extends AddTxnResult {
   final OpenItemInput input;
 }
 
+/// 从采集通知等入口打开“记一笔”时的预填值。
+final class ManualTxnDefaults {
+  const ManualTxnDefaults({
+    required this.flow,
+    this.amountCents,
+    this.occurredAt,
+    this.description = '',
+    this.requireAccountChoice = false,
+  });
+
+  final FlowKind flow;
+  final int? amountCents;
+  final DateTime? occurredAt;
+  final String description;
+  final bool requireAccountChoice;
+}
+
 Future<AddTxnResult?> showAddTxnDialog(
   BuildContext context, {
   required LedgerView view,
   required DateTime now,
   bool autoFocusAmount = false,
+  ManualTxnDefaults? defaults,
 }) {
   return showLedgerModalBottomSheet<AddTxnResult>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    builder: (_) =>
-        _AddTxnDialog(view: view, now: now, autoFocusAmount: autoFocusAmount),
+    builder: (_) => _AddTxnDialog(
+      view: view,
+      now: now,
+      autoFocusAmount: autoFocusAmount,
+      defaults: defaults,
+    ),
   );
 }
 
@@ -107,11 +129,13 @@ class _AddTxnDialog extends StatefulWidget {
     required this.view,
     required this.now,
     this.autoFocusAmount = false,
+    this.defaults,
   });
 
   final LedgerView view;
   final DateTime now;
   final bool autoFocusAmount;
+  final ManualTxnDefaults? defaults;
 
   @override
   State<_AddTxnDialog> createState() => _AddTxnDialogState();
@@ -119,6 +143,7 @@ class _AddTxnDialog extends StatefulWidget {
 
 class _AddTxnDialogState extends State<_AddTxnDialog> {
   static const _newAccount = '__new__';
+  static const _unselectedAccount = '__unselected__';
   static const _noAccount = '';
   static const _trayHeight = 640.0;
 
@@ -131,13 +156,10 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
 
   late final List<Account> _accounts = [...widget.view.accounts]
     ..sort((a, b) => a.displayName.compareTo(b.displayName));
-  late final bool _startsWithAccount = _accounts.isNotEmpty;
-  late String _accountId = _startsWithAccount
-      ? _accounts.first.id
-      : _newAccount;
+  late String _accountId;
   String _openItemAccountId = _noAccount;
-  late DateTime _occurredAt = widget.now;
-  _EntryGroup _group = _EntryGroup.expense;
+  late DateTime _occurredAt;
+  late _EntryGroup _group;
   _EntryVariant _variant = _EntryVariant.standard;
   String? _categoryId;
   String? _party;
@@ -159,8 +181,7 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
   bool get _payable => _variant == _EntryVariant.payable;
 
   bool get _isOpenItem =>
-      _variant == _EntryVariant.receivable ||
-      _variant == _EntryVariant.payable;
+      _variant == _EntryVariant.receivable || _variant == _EntryVariant.payable;
 
   bool get _isTransfer => _variant == _EntryVariant.transfer;
 
@@ -170,9 +191,8 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
     return _income ? FlowKind.income : FlowKind.expense;
   }
 
-  CategoryKind get _categoryKind => _group == _EntryGroup.income
-      ? CategoryKind.income
-      : CategoryKind.expense;
+  CategoryKind get _categoryKind =>
+      _group == _EntryGroup.income ? CategoryKind.income : CategoryKind.expense;
 
   String get _categoryLabel =>
       widget.view.categories.pathOf(_categoryId) ?? '未分类';
@@ -249,6 +269,22 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
   @override
   void initState() {
     super.initState();
+    final defaults = widget.defaults;
+    _occurredAt = defaults?.occurredAt ?? widget.now;
+    _group = switch (defaults?.flow) {
+      FlowKind.income => _EntryGroup.income,
+      FlowKind.excluded || FlowKind.transfer => _EntryGroup.excluded,
+      _ => _EntryGroup.expense,
+    };
+    _accountId = _accounts.isEmpty
+        ? _newAccount
+        : defaults?.requireAccountChoice == true
+        ? _unselectedAccount
+        : _accounts.first.id;
+    if (defaults?.amountCents case final cents?) {
+      _amountController.text = Money(cents).toString();
+    }
+    _descriptionController.text = defaults?.description ?? '';
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (widget.autoFocusAmount) {
@@ -258,7 +294,9 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
       }
     });
     if (_accounts.isEmpty) {
-      _accountController.text = '现金';
+      if (defaults?.requireAccountChoice != true) {
+        _accountController.text = '现金';
+      }
       _transferFromId = '';
       _transferToId = '';
     } else {
@@ -424,9 +462,8 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
     ManualTransferInput? transfer;
     if (isTransfer) {
       if (!_canTransfer) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('资金转移至少需要两个账户')),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('资金转移至少需要两个账户')));
         return;
       }
       if (_transferFromId == _transferToId) return;
@@ -598,26 +635,14 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
     final variants = switch (_group) {
       _EntryGroup.expense => const [
         (value: _EntryVariant.receivable, label: '待收', enabled: true),
-        (
-          value: _EntryVariant.recurringExpense,
-          label: '周期性支出',
-          enabled: true,
-        ),
+        (value: _EntryVariant.recurringExpense, label: '周期性支出', enabled: true),
       ],
       _EntryGroup.income => const [
         (value: _EntryVariant.payable, label: '待还', enabled: true),
-        (
-          value: _EntryVariant.recurringIncome,
-          label: '周期性收入',
-          enabled: true,
-        ),
+        (value: _EntryVariant.recurringIncome, label: '周期性收入', enabled: true),
       ],
       _EntryGroup.excluded => [
-        (
-          value: _EntryVariant.transfer,
-          label: '资金转移',
-          enabled: true,
-        ),
+        (value: _EntryVariant.transfer, label: '资金转移', enabled: true),
       ],
     };
     return Column(
@@ -723,8 +748,7 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
             if (value == null) return;
             setState(() => _transferFromId = value);
           },
-          validator: (value) =>
-              value == _transferToId ? '不能与转入账户相同' : null,
+          validator: (value) => value == _transferToId ? '不能与转入账户相同' : null,
         ),
         const SizedBox(height: 8),
         DropdownButtonFormField<String>(
@@ -737,8 +761,7 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
             if (value == null) return;
             setState(() => _transferToId = value);
           },
-          validator: (value) =>
-              value == _transferFromId ? '不能与转出账户相同' : null,
+          validator: (value) => value == _transferFromId ? '不能与转出账户相同' : null,
         ),
         CheckboxListTile(
           contentPadding: EdgeInsets.zero,
@@ -762,9 +785,7 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
           menuMaxHeight: accountMenuMaxHeight,
           decoration: InputDecoration(
             labelText: _payable ? '到账账户（可选）' : '出账账户（可选）',
-            helperText: _payable
-                ? '选了账户会记一笔借入，但不计入收入'
-                : '选了账户会记一笔借出，但不计入支出',
+            helperText: _payable ? '选了账户会记一笔借入，但不计入收入' : '选了账户会记一笔借出，但不计入支出',
           ),
           items: [
             DropdownMenuItem(
@@ -786,8 +807,7 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
             labelText: '账户',
             hintText: '例如 现金、招商银行储蓄卡(1234)',
           ),
-          validator: (value) =>
-              (value ?? '').trim().isEmpty ? '请输入账户名称' : null,
+          validator: (value) => (value ?? '').trim().isEmpty ? '请输入账户名称' : null,
         ),
       ];
     }
@@ -798,16 +818,19 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
         menuMaxHeight: accountMenuMaxHeight,
         decoration: const InputDecoration(labelText: '账户'),
         items: [
-          for (final account in _accounts) _accountMenuItem(account),
           const DropdownMenuItem(
-            value: _newAccount,
-            child: Text('其他（手动输入）'),
+            value: _unselectedAccount,
+            enabled: false,
+            child: Text('请选择账户'),
           ),
+          for (final account in _accounts) _accountMenuItem(account),
+          const DropdownMenuItem(value: _newAccount, child: Text('其他（手动输入）')),
         ],
         onChanged: (value) {
           if (value == null) return;
           setState(() => _accountId = value);
         },
+        validator: (value) => value == _unselectedAccount ? '请选择账户' : null,
       ),
       if (!_customAccount && _selectedAccount?.isLiability == true)
         Padding(
@@ -822,8 +845,7 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
             labelText: '账户名称',
             hintText: '例如 现金、招商银行储蓄卡(1234)',
           ),
-          validator: (value) =>
-              (value ?? '').trim().isEmpty ? '请输入账户名称' : null,
+          validator: (value) => (value ?? '').trim().isEmpty ? '请输入账户名称' : null,
         ),
       ],
     ];
@@ -846,8 +868,7 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
         ),
       ];
     }
-    if (_group == _EntryGroup.excluded ||
-        _variant != _EntryVariant.standard) {
+    if (_group == _EntryGroup.excluded || _variant != _EntryVariant.standard) {
       return const [];
     }
     return [

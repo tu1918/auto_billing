@@ -68,4 +68,19 @@ void main() {
       'raw:other',
     );
   });
+
+  test('U-02 添加流水后记录整组来源与流水 id', () async {
+    final session = await emptySession();
+
+    await HandleWechatTransferUseCase(session: session)(
+      sourceRawIds: const ['raw:a', 'raw:b'],
+      txnId: 'txn:manual:1',
+    );
+
+    final handled = session.evidence.decisions
+        .whereType<WechatTransferHandled>()
+        .single;
+    expect(handled.sourceRawIds, ['raw:a', 'raw:b']);
+    expect(handled.txnId, 'txn:manual:1');
+  });
 }

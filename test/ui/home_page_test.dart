@@ -23,6 +23,7 @@ import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/domain/model/page_shell.dart';
+import 'package:flowledger/domain/model/wechat_transfer.dart';
 import 'package:flowledger/domain/parser/csv_result.dart';
 import 'package:flowledger/domain/theme/theme_tokens.dart';
 import 'package:flowledger/infra/store/account_prefs_store.dart';
@@ -1290,10 +1291,7 @@ void main() {
     expect(find.text('资金转移'), findsNothing);
     expect(find.text('同时记录资金转移'), findsNothing);
     final recurringExpense = tester.widget<ChoiceChip>(
-      find.ancestor(
-        of: find.text('周期性支出'),
-        matching: find.byType(ChoiceChip),
-      ),
+      find.ancestor(of: find.text('周期性支出'), matching: find.byType(ChoiceChip)),
     );
     expect(recurringExpense.onSelected, isNotNull);
     expect(recurringExpense.selected, isFalse);
@@ -2178,6 +2176,47 @@ void main() {
 
     expect(cancelled, isTrue);
     expect(find.text('再按一次返回键退出应用'), findsNothing);
+  });
+
+  testWidgets('未匹配收款可从行尾菜单添加流水并消掉通知', (tester) async {
+    final session = await sessionWith([
+      WechatTransferEvent(
+        id: 'transfer-notice',
+        deviceId: 'dev',
+        recordedAt: t0,
+        eventKind: WechatTransferEventKind.confirmed,
+        direction: WechatTransferDirection.outgoing,
+        amountCents: 100,
+        counterparty: '方筱艳',
+        occurredAt: DateTime(2026, 11, 5, 11, 59, 50),
+        receivedAt: DateTime(2026, 11, 5, 12),
+        sourceRawId: 'raw:confirm',
+        parserVersion: 1,
+      ),
+    ]);
+    await pumpHome(tester, session);
+
+    await tester.tap(find.text('微信转账').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('更多操作'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('添加流水'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('记一笔'), findsOneWidget);
+    expect(find.text('1.00'), findsOneWidget);
+    final account = find.widgetWithText(TextFormField, '账户');
+    await tester.ensureVisible(account);
+    await tester.enterText(account, '零钱');
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+
+    final handled = session.evidence.decisions
+        .whereType<WechatTransferHandled>()
+        .single;
+    expect(handled.sourceRawIds, ['raw:confirm']);
+    expect(session.view.txns.single.description, '微信转账');
+    expect(session.view.txns.single.amountCents, 100);
   });
 }
 

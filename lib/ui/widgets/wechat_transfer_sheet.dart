@@ -113,6 +113,7 @@ Future<void> showWechatTransferInboxSheet(
   )
   onAssignAccountHint,
   required Future<void> Function(WechatTransferNotice notice) onMatch,
+  required Future<void> Function(WechatTransferNotice notice) onAdd,
   required Future<void> Function(String sourceRawId) onIgnore,
   required void Function(Txn txn) onTxnTap,
 }) {
@@ -127,6 +128,7 @@ Future<void> showWechatTransferInboxSheet(
       onAssignAccount: onAssignAccount,
       onAssignAccountHint: onAssignAccountHint,
       onMatch: onMatch,
+      onAdd: onAdd,
       onIgnore: onIgnore,
       onTxnTap: onTxnTap,
     ),
@@ -141,6 +143,7 @@ class _WechatTransferInboxSheet extends StatefulWidget {
     required this.onAssignAccount,
     required this.onAssignAccountHint,
     required this.onMatch,
+    required this.onAdd,
     required this.onIgnore,
     required this.onTxnTap,
   });
@@ -152,6 +155,7 @@ class _WechatTransferInboxSheet extends StatefulWidget {
   final Future<void> Function(WechatTransferView transfer, String accountHint)
   onAssignAccountHint;
   final Future<void> Function(WechatTransferNotice notice) onMatch;
+  final Future<void> Function(WechatTransferNotice notice) onAdd;
   final Future<void> Function(String sourceRawId) onIgnore;
   final void Function(Txn txn) onTxnTap;
 
@@ -163,7 +167,10 @@ class _WechatTransferInboxSheet extends StatefulWidget {
 class _WechatTransferInboxSheetState extends State<_WechatTransferInboxSheet> {
   /// 刚在面板里指定过账户的转账：不等父页面刷新，先把这行移出待确认。
   final _resolved = <String>{};
+  final _handledNotices = <String>{};
+  final _selectedNotices = <String>{};
   bool _assigning = false;
+  bool _selecting = false;
 
   Future<void> _assign(WechatTransferView transfer, String hint) async {
     if (_assigning) return;
@@ -189,6 +196,58 @@ class _WechatTransferInboxSheetState extends State<_WechatTransferInboxSheet> {
     return names;
   }
 
+  List<WechatTransferNotice> _visibleNotices(
+    List<WechatTransferNotice> notices,
+  ) => [
+    for (final notice in notices)
+      if (!_handledNotices.contains(notice.sourceRawId)) notice,
+  ];
+
+  void _toggleSelectionMode() {
+    final notices = [
+      ..._visibleNotices(widget.inbox.received),
+      ..._visibleNotices(widget.inbox.refunded),
+    ];
+    setState(() {
+      if (!_selecting) {
+        _selecting = true;
+        return;
+      }
+      final all = notices.map((notice) => notice.sourceRawId).toSet();
+      if (all.isNotEmpty && _selectedNotices.containsAll(all)) {
+        _selectedNotices.clear();
+      } else {
+        _selectedNotices
+          ..clear()
+          ..addAll(all);
+      }
+    });
+  }
+
+  void _exitSelection() {
+    setState(() {
+      _selecting = false;
+      _selectedNotices.clear();
+    });
+  }
+
+  Future<void> _ignoreSelected() async {
+    final notices = [
+      ..._visibleNotices(widget.inbox.received),
+      ..._visibleNotices(widget.inbox.refunded),
+    ].where((notice) => _selectedNotices.contains(notice.sourceRawId)).toList();
+    if (notices.isEmpty) return;
+    for (final notice in notices) {
+      await widget.onIgnore(notice.sourceRawId);
+    }
+    if (!mounted) return;
+    setState(() {
+      _handledNotices.addAll(notices.map((notice) => notice.sourceRawId));
+      _selectedNotices.clear();
+      _selecting = false;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -202,106 +261,196 @@ class _WechatTransferInboxSheetState extends State<_WechatTransferInboxSheet> {
                   transfer.amountMissing),
         )
         .toList();
+    final received = _visibleNotices(inbox.received);
+    final refunded = _visibleNotices(inbox.refunded);
+    final noticeCount = received.length + refunded.length;
     return SafeArea(
       child: ConstrainedBox(
         constraints: BoxConstraints(
           maxHeight: MediaQuery.sizeOf(context).height * 0.85,
         ),
-        child: ListView(
-          shrinkWrap: true,
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Text('微信转账', style: theme.textTheme.titleLarge),
-            const SizedBox(height: 8),
-            if (inbox.transfers.isEmpty &&
-                inbox.received.isEmpty &&
-                inbox.refunded.isEmpty)
-              const Text('没有需要处理的微信转账'),
-            if (waiting.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              _SectionTitle('待确认', waiting.length),
-              for (final transfer in waiting) ...[
-                LedgerListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(
-                    '${transfer.counterparty} · ${_amountText(transfer.amountCents)}',
-                  ),
-                  subtitle: Text(
-                    '${_dateTimeText(transfer.occurredAt)}'
-                    ' · ${_stateLabel(transfer.state)}'
-                    ' · ${transfer.accountMissing
-                        ? '未确认出账账户'
-                        : transfer.accountInferred
-                        ? '${transfer.accountHint}（页面推断）'
-                        : transfer.accountHint}',
-                  ),
-                  onTap: () async {
-                    if (transfer.accountMissing) return;
-                    Navigator.of(context).pop();
-                    final txn = widget.txnsById[transfer.originalTxnId];
-                    if (txn != null) widget.onTxnTap(txn);
-                  },
-                  trailing: transfer.amountMissing
-                      ? TextButton(
-                          onPressed: () async {
-                            Navigator.of(context).pop();
-                            await widget.onIgnore(transfer.sourceRawId);
-                          },
-                          child: const Text('忽略'),
-                        )
-                      : const Icon(Icons.chevron_right),
-                ),
-                if (transfer.accountMissing)
-                  Padding(
-                    padding: const EdgeInsets.only(left: 2, bottom: 8),
-                    child: Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
-                      children: [
-                        for (final name in _quickAccounts())
-                          ActionChip(
-                            label: Text(name),
-                            onPressed: _assigning
-                                ? null
-                                : () => _assign(transfer, name),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text('微信转账', style: theme.textTheme.titleLarge),
+                      ),
+                      if (noticeCount > 0)
+                        IconButton(
+                          key: const ValueKey('wechat-transfer-selection-mode'),
+                          tooltip: _selecting ? '全选或取消全选' : '批量操作',
+                          onPressed: _toggleSelectionMode,
+                          icon: Icon(
+                            _selecting
+                                ? _selectedNotices.length == noticeCount
+                                      ? Icons.deselect_outlined
+                                      : Icons.checklist_outlined
+                                : Icons.checklist_outlined,
                           ),
-                        ActionChip(
-                          avatar: const Icon(Icons.edit_outlined, size: 16),
-                          label: const Text('其他'),
-                          onPressed: _assigning
-                              ? null
-                              : () async {
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  if (inbox.transfers.isEmpty &&
+                      noticeCount == 0 &&
+                      waiting.isEmpty)
+                    const Text('没有需要处理的微信转账'),
+                  if (waiting.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    _SectionTitle('待确认', waiting.length),
+                    for (final transfer in waiting) ...[
+                      LedgerListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          '${transfer.counterparty} · ${_amountText(transfer.amountCents)}',
+                        ),
+                        subtitle: Text(
+                          '${_dateTimeText(transfer.occurredAt)}'
+                          ' · ${_stateLabel(transfer.state)}'
+                          ' · ${transfer.accountMissing
+                              ? '未确认出账账户'
+                              : transfer.accountInferred
+                              ? '${transfer.accountHint}（页面推断）'
+                              : transfer.accountHint}',
+                        ),
+                        onTap: () async {
+                          if (transfer.accountMissing) return;
+                          Navigator.of(context).pop();
+                          final txn = widget.txnsById[transfer.originalTxnId];
+                          if (txn != null) widget.onTxnTap(txn);
+                        },
+                        trailing: transfer.amountMissing
+                            ? TextButton(
+                                onPressed: () async {
                                   Navigator.of(context).pop();
-                                  await widget.onAssignAccount(transfer);
+                                  await widget.onIgnore(transfer.sourceRawId);
                                 },
+                                child: const Text('忽略'),
+                              )
+                            : const Icon(Icons.chevron_right),
+                      ),
+                      if (transfer.accountMissing)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 2, bottom: 8),
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            children: [
+                              for (final name in _quickAccounts())
+                                ActionChip(
+                                  label: Text(name),
+                                  onPressed: _assigning
+                                      ? null
+                                      : () => _assign(transfer, name),
+                                ),
+                              ActionChip(
+                                avatar: const Icon(
+                                  Icons.edit_outlined,
+                                  size: 16,
+                                ),
+                                label: const Text('其他'),
+                                onPressed: _assigning
+                                    ? null
+                                    : () async {
+                                        Navigator.of(context).pop();
+                                        await widget.onAssignAccount(transfer);
+                                      },
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ],
+                  if (received.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    _SectionTitle('对方已收款待匹配', received.length),
+                    for (final notice in received)
+                      _NoticeTile(
+                        notice: notice,
+                        label: '对方已收款',
+                        allowAdd: true,
+                        selectable: _selecting,
+                        selected: _selectedNotices.contains(notice.sourceRawId),
+                        onSelect: (selected) {
+                          setState(() {
+                            if (selected) {
+                              _selectedNotices.add(notice.sourceRawId);
+                            } else {
+                              _selectedNotices.remove(notice.sourceRawId);
+                            }
+                          });
+                        },
+                        onMatch: widget.onMatch,
+                        onAdd: widget.onAdd,
+                        onIgnore: widget.onIgnore,
+                      ),
+                  ],
+                  if (refunded.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    _SectionTitle('已退还·过期待匹配', refunded.length),
+                    for (final notice in refunded)
+                      _NoticeTile(
+                        notice: notice,
+                        label: _stateLabel(notice.kind),
+                        allowAdd: false,
+                        selectable: _selecting,
+                        selected: _selectedNotices.contains(notice.sourceRawId),
+                        onSelect: (selected) {
+                          setState(() {
+                            if (selected) {
+                              _selectedNotices.add(notice.sourceRawId);
+                            } else {
+                              _selectedNotices.remove(notice.sourceRawId);
+                            }
+                          });
+                        },
+                        onMatch: widget.onMatch,
+                        onAdd: widget.onAdd,
+                        onIgnore: widget.onIgnore,
+                      ),
+                  ],
+                ],
+              ),
+            ),
+            if (_selecting)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                child: Material(
+                  color: theme.colorScheme.surfaceContainerHigh,
+                  borderRadius: context.ledgerShapes.tileRadius,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 8, 10, 10),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '已选 ${_selectedNotices.length} 条',
+                            style: theme.textTheme.bodyMedium,
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: _exitSelection,
+                          child: const Text('取消'),
+                        ),
+                        const SizedBox(width: 4),
+                        FilledButton(
+                          onPressed: _selectedNotices.isEmpty
+                              ? null
+                              : _ignoreSelected,
+                          child: const Text('忽略所选'),
                         ),
                       ],
                     ),
                   ),
-              ],
-            ],
-            if (inbox.received.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              _SectionTitle('对方已收款待匹配', inbox.received.length),
-              for (final notice in inbox.received)
-                _NoticeTile(
-                  notice: notice,
-                  label: '对方已收款',
-                  onMatch: widget.onMatch,
-                  onIgnore: widget.onIgnore,
                 ),
-            ],
-            if (inbox.refunded.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              _SectionTitle('已退还·过期待匹配', inbox.refunded.length),
-              for (final notice in inbox.refunded)
-                _NoticeTile(
-                  notice: notice,
-                  label: _stateLabel(notice.kind),
-                  onMatch: widget.onMatch,
-                  onIgnore: widget.onIgnore,
-                ),
-            ],
+              ),
           ],
         ),
       ),
@@ -334,43 +483,110 @@ class _NoticeTile extends StatelessWidget {
   const _NoticeTile({
     required this.notice,
     required this.label,
+    required this.allowAdd,
+    required this.selectable,
+    required this.selected,
+    required this.onSelect,
     required this.onMatch,
+    required this.onAdd,
     required this.onIgnore,
   });
 
   final WechatTransferNotice notice;
   final String label;
+  final bool allowAdd;
+  final bool selectable;
+  final bool selected;
+  final ValueChanged<bool> onSelect;
   final Future<void> Function(WechatTransferNotice notice) onMatch;
+  final Future<void> Function(WechatTransferNotice notice) onAdd;
   final Future<void> Function(String sourceRawId) onIgnore;
 
   @override
   Widget build(BuildContext context) {
     final noIdentity =
         notice.counterparty.trim().isEmpty && notice.amountCents == null;
+    final actualAt = notice.receivedAt ?? notice.occurredAt;
+    final timeText = notice.kind == WechatTransferEventKind.confirmed
+        ? '已收款时间 ${_dateTimeText(actualAt)}'
+        : _dateTimeText(actualAt);
     return LedgerListTile(
       contentPadding: EdgeInsets.zero,
+      leading: selectable
+          ? Checkbox(
+              key: ValueKey('wechat-notice-select-${notice.sourceRawId}'),
+              value: selected,
+              onChanged: (value) => onSelect(value ?? false),
+            )
+          : null,
       title: Text(label),
       subtitle: Text(
         noIdentity
-            ? '${_dateTimeText(notice.recordedAt)} · 通知未带对方与金额'
-            : '${_dateTimeText(notice.recordedAt)}'
+            ? '$timeText · 通知未带对方与金额'
+            : '$timeText'
                   '${notice.amountCents == null ? '' : ' · ${_amountText(notice.amountCents)}'}'
                   '${notice.candidateTransferIds.isEmpty ? '' : ' · ${notice.candidateTransferIds.length} 个候选'}',
       ),
       onTap: () async {
+        if (selectable) {
+          onSelect(!selected);
+          return;
+        }
         Navigator.of(context).pop();
         await onMatch(notice);
       },
-      trailing: TextButton(
-        onPressed: () async {
-          Navigator.of(context).pop();
-          await onIgnore(notice.sourceRawId);
-        },
-        child: const Text('忽略'),
-      ),
+      trailing: selectable
+          ? null
+          : PopupMenuButton<_NoticeAction>(
+              tooltip: '更多操作',
+              icon: const Icon(Icons.more_vert, size: 18),
+              onSelected: (action) async {
+                Navigator.of(context).pop();
+                switch (action) {
+                  case _NoticeAction.match:
+                    await onMatch(notice);
+                  case _NoticeAction.add:
+                    await onAdd(notice);
+                  case _NoticeAction.ignore:
+                    await onIgnore(notice.sourceRawId);
+                }
+              },
+              itemBuilder: (context) => [
+                const PopupMenuItem(
+                  value: _NoticeAction.match,
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    leading: Icon(Icons.call_merge, size: 20),
+                    title: Text('匹配转账'),
+                  ),
+                ),
+                if (allowAdd)
+                  const PopupMenuItem(
+                    value: _NoticeAction.add,
+                    child: ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      leading: Icon(Icons.add, size: 20),
+                      title: Text('添加流水'),
+                    ),
+                  ),
+                const PopupMenuItem(
+                  value: _NoticeAction.ignore,
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    leading: Icon(Icons.visibility_off_outlined, size: 20),
+                    title: Text('忽略'),
+                  ),
+                ),
+              ],
+            ),
     );
   }
 }
+
+enum _NoticeAction { match, add, ignore }
 
 /// 给某笔转账指定出账账户：已注册账户 + 常见钱包/银行卡文本输入。
 Future<String?> showWechatTransferAccountSheet(
