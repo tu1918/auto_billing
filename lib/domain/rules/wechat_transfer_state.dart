@@ -11,7 +11,8 @@ final class _Transfer {
       sourceRawId = event.sourceRawId,
       accountHint = event.accountHint,
       accountInferred = event.accountInferred,
-      timeInferred = event.timeInferred;
+      timeInferred = event.timeInferred,
+      receivedAt = event.receivedAt;
 
   final String transferId;
   WechatTransferEventKind state;
@@ -22,6 +23,7 @@ final class _Transfer {
   String? accountHint;
   bool accountInferred;
   bool timeInferred;
+  DateTime? receivedAt;
   String? refundTxnId;
   String? refundAccountHint;
 
@@ -44,7 +46,36 @@ final class _Transfer {
     originalTxnId: wechatTransferTxnId(transferId),
     refundTxnId: refundTxnId,
     refundAccountHint: refundAccountHint,
+    receivedAt: receivedAt,
   );
+}
+
+final class _EventGroup {
+  _EventGroup(this.events);
+
+  final List<WechatTransferEvent> events;
+
+  List<String> get rawIds {
+    final seen = <String>{};
+    return [
+      for (final event in events)
+        if (seen.add(event.sourceRawId)) event.sourceRawId,
+    ];
+  }
+
+  WechatTransferEvent get representative {
+    for (final event in events.reversed) {
+      if (event.receivedAt != null) return event;
+    }
+    return events.last;
+  }
+
+  DateTime? get receivedAt {
+    for (final event in events.reversed) {
+      if (event.receivedAt != null) return event.receivedAt;
+    }
+    return null;
+  }
 }
 
 /// 页面写的时间只到秒；带毫秒的只能是截图时刻，是占位时间。
@@ -65,6 +96,18 @@ DateTime _second(DateTime at) =>
 bool _sameSecond(DateTime left, DateTime right) =>
     _second(left) == _second(right);
 
+String _eventGroupKey(WechatTransferEvent event) {
+  final terminal =
+      event.eventKind != WechatTransferEventKind.initiated &&
+      event.eventKind != WechatTransferEventKind.intent;
+  // 页面实际转账时间 + 金额是同一笔的明确证据。通知没有这两项时各自保留。
+  if (terminal && event.amountCents != null) {
+    return '${event.eventKind.name}|'
+        '${event.occurredAt.toIso8601String()}|${event.amountCents}';
+  }
+  return '${event.sourceRawId}\u0000${event.eventKind.name}';
+}
+
 /// 账户一边没读到不算冲突；两边都写了才比较。
 bool _sameAccount(String? left, String? right) {
   final a = (left ?? '').trim();
@@ -74,10 +117,10 @@ bool _sameAccount(String? left, String? right) {
 
 bool _expiryHit(_Transfer transfer, DateTime recordedAt) =>
     (transfer.occurredAt
-                .add(wechatTransferExpiry)
-                .difference(recordedAt)
-                .abs() <=
-            wechatTransferExpiryTolerance);
+        .add(wechatTransferExpiry)
+        .difference(recordedAt)
+        .abs() <=
+    wechatTransferExpiryTolerance);
 
 bool _withinDuplicateWindow(_Transfer transfer, DateTime recordedAt) {
   if (transfer.occurredAt.isAfter(recordedAt)) return false;
@@ -88,6 +131,7 @@ bool _withinDuplicateWindow(_Transfer transfer, DateTime recordedAt) {
 WechatTransferState resolveWechatTransfers(Iterable<Op> decisions) {
   final eventsByKey = <String, WechatTransferEvent>{};
   final ignoredRawIds = <String>{};
+  final handledRawIds = <String>{};
   final assignments = <String, WechatTransferAccountAssigned>{};
   final manualMatches = <String, WechatTransferMatched>{};
 
@@ -101,6 +145,8 @@ WechatTransferState resolveWechatTransfers(Iterable<Op> decisions) {
         }
       case WechatTransferIgnored():
         ignoredRawIds.add(op.sourceRawId);
+      case WechatTransferHandled():
+        handledRawIds.addAll(op.sourceRawIds);
       case WechatTransferAccountAssigned():
         final existing = assignments[op.transferId];
         if (existing == null || _isLater(op, existing)) {
@@ -116,13 +162,31 @@ WechatTransferState resolveWechatTransfers(Iterable<Op> decisions) {
     }
   }
 
-  final events = eventsByKey.values
-      .where((event) => !ignoredRawIds.contains(event.sourceRawId))
-      .toList()
+  final rawEvents = eventsByKey.values.toList()
     ..sort((left, right) {
       final byTime = left.recordedAt.compareTo(right.recordedAt);
       return byTime != 0 ? byTime : left.id.compareTo(right.id);
     });
+  final byGroup = <String, List<WechatTransferEvent>>{};
+  for (final event in rawEvents) {
+    byGroup.putIfAbsent(_eventGroupKey(event), () => []).add(event);
+  }
+  final groups = <_EventGroup>[];
+  for (final group in byGroup.values) {
+    if (group.any(
+      (event) =>
+          ignoredRawIds.contains(event.sourceRawId) ||
+          handledRawIds.contains(event.sourceRawId),
+    )) {
+      continue;
+    }
+    groups.add(_EventGroup(group));
+  }
+  final groupByRaw = <String, _EventGroup>{
+    for (final group in groups)
+      for (final rawId in group.rawIds) rawId: group,
+  };
+  final events = [for (final group in groups) group.representative];
 
   final intents = <WechatTransferIntent>[
     for (final event in events)
@@ -142,7 +206,10 @@ WechatTransferState resolveWechatTransfers(Iterable<Op> decisions) {
   /// 支付成功页用观察时刻占位，详情页带真实转账时间；两者按对方、金额与
   /// 时间窗认成同一笔，只保留一条并把推断时间校正为真实时间。
   _Transfer? inferredPeer(WechatTransferEvent event) {
-    final eventPlaceholder = _isPlaceholder(event.occurredAt, event.timeInferred);
+    final eventPlaceholder = _isPlaceholder(
+      event.occurredAt,
+      event.timeInferred,
+    );
     final candidates = <_Transfer>[
       for (final transfer in transfers.values)
         if (transfer.timeIsPlaceholder != eventPlaceholder &&
@@ -250,6 +317,7 @@ WechatTransferState resolveWechatTransfers(Iterable<Op> decisions) {
   void applyTerminal(_Transfer transfer, WechatTransferEvent event) {
     final kind = event.eventKind;
     transfer.state = kind;
+    transfer.receivedAt = event.receivedAt ?? transfer.receivedAt;
     if (kind == WechatTransferEventKind.refunded ||
         kind == WechatTransferEventKind.expired) {
       final refundHint = event.accountHint;
@@ -269,17 +337,19 @@ WechatTransferState resolveWechatTransfers(Iterable<Op> decisions) {
     }
   }
 
-  void addNotice(
-    WechatTransferEvent event, {
-    List<String> candidates = const [],
-  }) {
+  void addNotice(_EventGroup group, {List<String> candidates = const []}) {
+    final event = group.representative;
+    final rawIds = List<String>.unmodifiable(group.rawIds);
     final notice = WechatTransferNotice(
       kind: event.eventKind,
-      sourceRawId: event.sourceRawId,
+      sourceRawId: rawIds.first,
       recordedAt: event.recordedAt,
+      occurredAt: event.occurredAt,
       amountCents: event.amountCents,
       counterparty: event.counterparty,
       candidateTransferIds: List.unmodifiable(candidates),
+      receivedAt: group.receivedAt,
+      sourceRawIds: rawIds,
     );
     if (event.eventKind == WechatTransferEventKind.confirmed) {
       received.add(notice);
@@ -290,34 +360,30 @@ WechatTransferState resolveWechatTransfers(Iterable<Op> decisions) {
 
   /// 页面事件已经匹配成功时，桶里更早的同终态无身份通知是同一事件的
   /// 重复证据：按时间顺序消费一条。桶里剩下的不再因为等待桶变少而改配。
-  void consumeOlderNotice(
-    _Transfer transfer,
-    WechatTransferEvent event,
-  ) {
+  void consumeOlderNotice(_Transfer transfer, WechatTransferEvent event) {
     final bucket = event.eventKind == WechatTransferEventKind.confirmed
         ? received
         : refunded;
-    final candidates = bucket
-        .where(
-          (notice) =>
-              notice.kind == event.eventKind &&
-              notice.counterparty.trim().isEmpty &&
-              notice.amountCents == null &&
-              !notice.recordedAt.isAfter(event.recordedAt) &&
-              (event.eventKind == WechatTransferEventKind.expired
-                  ? _expiryHit(transfer, notice.recordedAt)
-                  : _withinDuplicateWindow(transfer, notice.recordedAt)),
-        )
-        .toList()
-      ..sort((left, right) => left.recordedAt.compareTo(right.recordedAt));
+    final candidates =
+        bucket
+            .where(
+              (notice) =>
+                  notice.kind == event.eventKind &&
+                  notice.counterparty.trim().isEmpty &&
+                  notice.amountCents == null &&
+                  !notice.recordedAt.isAfter(event.recordedAt) &&
+                  (event.eventKind == WechatTransferEventKind.expired
+                      ? _expiryHit(transfer, notice.recordedAt)
+                      : _withinDuplicateWindow(transfer, notice.recordedAt)),
+            )
+            .toList()
+          ..sort((left, right) => left.recordedAt.compareTo(right.recordedAt));
     if (candidates.isNotEmpty) bucket.remove(candidates.first);
   }
 
   /// 无身份通知落桶前先看同终态转账：恰好一笔时视为页面已经处理过的
   /// 同一事件并消费，避免页面 + 通知各记一次。
-  bool consumedAsDuplicate(
-    WechatTransferEvent event,
-  ) {
+  bool consumedAsDuplicate(WechatTransferEvent event) {
     final matches = transfers.values
         .where(
           (transfer) =>
@@ -336,15 +402,20 @@ WechatTransferState resolveWechatTransfers(Iterable<Op> decisions) {
       continue;
     }
 
-    final manual = manualMatches[event.sourceRawId];
+    final group = groupByRaw[event.sourceRawId]!;
+    WechatTransferMatched? manual;
+    for (final rawId in group.rawIds) {
+      manual = manualMatches[rawId];
+      if (manual != null) break;
+    }
     if (manual != null) {
       final transfer = transfers[manual.transferId];
       if (transfer == null) {
-        addNotice(event);
+        addNotice(group);
       } else if (transfer.state == WechatTransferEventKind.initiated) {
         applyTerminal(transfer, event);
       } else if (!isMatched(transfer, event.eventKind)) {
-        addNotice(event);
+        addNotice(group);
       }
       continue;
     }
@@ -365,10 +436,10 @@ WechatTransferState resolveWechatTransfers(Iterable<Op> decisions) {
       if (candidates.length == 1) {
         applyTerminal(candidates.single, event);
       } else if (candidates.isEmpty) {
-        if (!consumedAsDuplicate(event)) addNotice(event);
+        if (!consumedAsDuplicate(event)) addNotice(group);
       } else {
         addNotice(
-          event,
+          group,
           candidates: [for (final transfer in candidates) transfer.transferId],
         );
       }
@@ -386,10 +457,10 @@ WechatTransferState resolveWechatTransfers(Iterable<Op> decisions) {
       if (candidates.length == 1) {
         applyTerminal(candidates.single, event);
       } else if (candidates.isEmpty) {
-        if (!consumedAsDuplicate(event)) addNotice(event);
+        if (!consumedAsDuplicate(event)) addNotice(group);
       } else {
         addNotice(
-          event,
+          group,
           candidates: [for (final transfer in candidates) transfer.transferId],
         );
       }
@@ -420,9 +491,7 @@ WechatTransferState resolveWechatTransfers(Iterable<Op> decisions) {
                 (event.amountCents == null ||
                     transfer.amountCents == null ||
                     transfer.amountCents == event.amountCents) &&
-                transfer.occurredAt
-                        .difference(event.occurredAt)
-                        .abs() <=
+                transfer.occurredAt.difference(event.occurredAt).abs() <=
                     wechatTransferResultWindow,
           )
           .toList();
@@ -436,7 +505,7 @@ WechatTransferState resolveWechatTransfers(Iterable<Op> decisions) {
 
     if (candidates.length != 1) {
       addNotice(
-        event,
+        group,
         candidates: [for (final transfer in candidates) transfer.transferId],
       );
       continue;
@@ -447,17 +516,24 @@ WechatTransferState resolveWechatTransfers(Iterable<Op> decisions) {
       applyTerminal(transfer, event);
       consumeOlderNotice(transfer, event);
     } else if (!isMatched(transfer, event.eventKind)) {
-      addNotice(event);
+      addNotice(group);
     }
   }
 
-  final transferViews = transfers.values.map((transfer) => transfer.toView()).toList()
-    ..sort((left, right) {
-      final byTime = right.occurredAt.compareTo(left.occurredAt);
-      return byTime != 0 ? byTime : left.transferId.compareTo(right.transferId);
-    });
-  received.sort((left, right) => right.recordedAt.compareTo(left.recordedAt));
-  refunded.sort((left, right) => right.recordedAt.compareTo(left.recordedAt));
+  final transferViews =
+      transfers.values.map((transfer) => transfer.toView()).toList()
+        ..sort((left, right) {
+          final byTime = right.occurredAt.compareTo(left.occurredAt);
+          return byTime != 0
+              ? byTime
+              : left.transferId.compareTo(right.transferId);
+        });
+  int byActualTime(WechatTransferNotice left, WechatTransferNotice right) =>
+      (right.receivedAt ?? right.occurredAt).compareTo(
+        left.receivedAt ?? left.occurredAt,
+      );
+  received.sort(byActualTime);
+  refunded.sort(byActualTime);
 
   return WechatTransferState(
     transfers: transferViews,

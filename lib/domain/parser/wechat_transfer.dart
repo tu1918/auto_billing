@@ -20,6 +20,7 @@ final class WechatTransferObservation {
     this.accountHint,
     this.accountInferred = false,
     this.timeInferred = false,
+    this.receivedAt,
   });
 
   final WechatTransferEventKind kind;
@@ -34,6 +35,9 @@ final class WechatTransferObservation {
 
   /// 支付成功页没有转账时间，先用观察时刻占位。
   final bool timeInferred;
+
+  /// 对方收款页写明的实际收款时间；转账匹配仍使用 [occurredAt]。
+  final DateTime? receivedAt;
 }
 
 sealed class WechatTransferPageResult {
@@ -253,6 +257,7 @@ WechatTransferObservation _observation({
   String? accountHint,
   bool accountInferred = false,
   bool timeInferred = false,
+  DateTime? receivedAt,
 }) => WechatTransferObservation(
   kind: kind,
   direction: WechatTransferDirection.outgoing,
@@ -262,6 +267,7 @@ WechatTransferObservation _observation({
   accountHint: accountHint,
   accountInferred: accountInferred,
   timeInferred: timeInferred,
+  receivedAt: receivedAt,
 );
 
 WechatTransferPageResult _incomeOf(
@@ -391,6 +397,7 @@ WechatTransferPageResult parseWechatTransferPage(
   final amountCents = _amountOf(lines);
   final account = _accountOf(lines);
   final transferTime = _transferTimeOf(lines);
+  final receivedAt = _receivedAtOf(lines);
 
   WechatTransferEventKind? kind;
   if (expired) {
@@ -414,6 +421,9 @@ WechatTransferPageResult parseWechatTransferPage(
         amountCents: amountCents,
         accountHint: account.hint,
         accountInferred: account.inferred,
+        receivedAt: kind == WechatTransferEventKind.confirmed
+            ? receivedAt
+            : null,
       ),
     );
   }

@@ -298,6 +298,7 @@ final class CaptureEventsUseCase {
                 accountHint: observation.accountHint,
                 accountInferred: observation.accountInferred,
                 timeInferred: observation.timeInferred,
+                receivedAt: observation.receivedAt,
                 sourceRawId: _rawIdOf(event),
                 parserVersion: item.parserVersion,
               ),

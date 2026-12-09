@@ -15,12 +15,19 @@ WechatTransferEvent event(
   int recordedOffsetMinutes = 0,
   int recordedOffsetSeconds = 0,
   bool timeInferred = false,
+  DateTime? receivedAt,
+  DateTime? recordedAt,
 }) => WechatTransferEvent(
   id: raw,
   deviceId: 'dev',
-  recordedAt: t0.add(
-    Duration(minutes: recordedOffsetMinutes, seconds: recordedOffsetSeconds),
-  ),
+  recordedAt:
+      recordedAt ??
+      t0.add(
+        Duration(
+          minutes: recordedOffsetMinutes,
+          seconds: recordedOffsetSeconds,
+        ),
+      ),
   eventKind: kind,
   direction: WechatTransferDirection.outgoing,
   amountCents: amount,
@@ -28,6 +35,7 @@ WechatTransferEvent event(
   occurredAt: at ?? t0,
   accountHint: account,
   timeInferred: timeInferred,
+  receivedAt: receivedAt,
   sourceRawId: raw,
   parserVersion: 1,
 );
@@ -165,9 +173,7 @@ void main() {
     ]);
     expect(matched.received, isEmpty);
     expect(
-      matched.transfers
-          .firstWhere((t) => t.transferId == 'raw:b')
-          .state,
+      matched.transfers.firstWhere((t) => t.transferId == 'raw:b').state,
       WechatTransferEventKind.confirmed,
     );
 
@@ -254,15 +260,11 @@ void main() {
     ]);
     expect(state.refunded, isEmpty);
     expect(
-      state.transfers
-          .firstWhere((t) => t.transferId == 'raw:a')
-          .state,
+      state.transfers.firstWhere((t) => t.transferId == 'raw:a').state,
       WechatTransferEventKind.expired,
     );
     expect(
-      state.transfers
-          .firstWhere((t) => t.transferId == 'raw:b')
-          .state,
+      state.transfers.firstWhere((t) => t.transferId == 'raw:b').state,
       WechatTransferEventKind.initiated,
     );
   });
@@ -321,15 +323,11 @@ void main() {
     ]);
     expect(state.refunded, isEmpty);
     expect(
-      state.transfers
-          .firstWhere((t) => t.transferId == 'raw:a')
-          .state,
+      state.transfers.firstWhere((t) => t.transferId == 'raw:a').state,
       WechatTransferEventKind.expired,
     );
     expect(
-      state.transfers
-          .firstWhere((t) => t.transferId == 'raw:b')
-          .state,
+      state.transfers.firstWhere((t) => t.transferId == 'raw:b').state,
       WechatTransferEventKind.expired,
     );
   });
@@ -361,20 +359,15 @@ void main() {
       ),
     ]);
     expect(
-      state.transfers
-          .firstWhere((t) => t.transferId == 'raw:a')
-          .state,
+      state.transfers.firstWhere((t) => t.transferId == 'raw:a').state,
       WechatTransferEventKind.confirmed,
     );
     expect(
-      state.transfers
-          .firstWhere((t) => t.transferId == 'raw:b')
-          .state,
+      state.transfers.firstWhere((t) => t.transferId == 'raw:b').state,
       WechatTransferEventKind.initiated,
     );
     expect(state.received, isEmpty);
   });
-
 
   test('S-15 支付成功页的推断时间被详情页的真实转账时间校正，只留一条', () {
     final state = resolveWechatTransfers([
@@ -475,7 +468,9 @@ void main() {
     ]);
     expect(state.received, hasLength(1));
     expect(
-      state.transfers.where((t) => t.state == WechatTransferEventKind.confirmed),
+      state.transfers.where(
+        (t) => t.state == WechatTransferEventKind.confirmed,
+      ),
       isEmpty,
     );
   });
@@ -517,8 +512,9 @@ void main() {
     expect(transfer.state, WechatTransferEventKind.confirmed);
     expect(transfer.occurredAt, DateTime(2026, 11, 14, 22, 49, 25));
     expect(
-      state.transfers
-          .where((t) => t.state == WechatTransferEventKind.initiated),
+      state.transfers.where(
+        (t) => t.state == WechatTransferEventKind.initiated,
+      ),
       isEmpty,
     );
   });
@@ -545,5 +541,109 @@ void main() {
     ]);
     expect(state.transfers, hasLength(1));
     expect(state.transfers.single.transferId, 'raw:a');
+  });
+
+  test('S-17 同一收款页重复打开只留一条，并保留实际收款时间', () {
+    final transferAt = DateTime(2026, 12, 9, 20, 0, 29);
+    final receivedAt = DateTime(2026, 12, 9, 20, 4, 31);
+    final state = resolveWechatTransfers([
+      for (final at in [
+        DateTime(2026, 12, 9, 20, 10, 37),
+        DateTime(2026, 12, 9, 20, 10, 38),
+        DateTime(2026, 12, 9, 20, 10, 44),
+      ])
+        event(
+          'raw:${at.second}',
+          WechatTransferEventKind.confirmed,
+          amount: 100,
+          counterparty: '方筱艳',
+          at: transferAt,
+          recordedAt: at,
+          receivedAt: receivedAt,
+          account: null,
+        ),
+    ]);
+    expect(state.received, hasLength(1));
+    expect(state.received.single.occurredAt, transferAt);
+    expect(state.received.single.receivedAt, receivedAt);
+    expect(state.received.single.sourceRawIds, hasLength(3));
+  });
+
+  test('S-18 忽略重复观察中的任一 raw 会隐藏整条记录', () {
+    final transferAt = DateTime(2026, 12, 9, 20, 0, 29);
+    final receivedAt = DateTime(2026, 12, 9, 20, 4, 31);
+    final state = resolveWechatTransfers([
+      for (final second in [37, 38, 44])
+        event(
+          'raw:$second',
+          WechatTransferEventKind.confirmed,
+          amount: 100,
+          counterparty: '方筱艳',
+          at: transferAt,
+          recordedAt: DateTime(2026, 12, 9, 20, 10, second),
+          receivedAt: receivedAt,
+          account: null,
+        ),
+      WechatTransferIgnored(
+        id: 'ignored',
+        deviceId: 'dev',
+        recordedAt: DateTime(2026, 12, 9, 20, 11),
+        sourceRawId: 'raw:38',
+      ),
+    ]);
+    expect(state.received, isEmpty);
+  });
+
+  test('S-19 没有明确身份证据的通知不与收款页合并', () {
+    final transferAt = DateTime(2026, 12, 9, 20, 0, 29);
+    final receivedAt = DateTime(2026, 12, 9, 20, 4, 31);
+    final state = resolveWechatTransfers([
+      event(
+        'raw:page',
+        WechatTransferEventKind.confirmed,
+        amount: 100,
+        counterparty: '方筱艳',
+        at: transferAt,
+        recordedAt: DateTime(2026, 12, 9, 20, 10, 37),
+        receivedAt: receivedAt,
+        account: null,
+      ),
+      event(
+        'raw:notify',
+        WechatTransferEventKind.confirmed,
+        amount: null,
+        counterparty: '',
+        at: DateTime(2026, 12, 9, 20, 4, 32),
+        recordedAt: DateTime(2026, 12, 9, 20, 4, 32),
+        account: null,
+      ),
+    ]);
+    expect(state.received, hasLength(2));
+  });
+
+  test('S-20 补记流水后隐藏对应逻辑通知组', () {
+    final transferAt = DateTime(2026, 12, 9, 20, 0, 29);
+    final receivedAt = DateTime(2026, 12, 9, 20, 4, 31);
+    final state = resolveWechatTransfers([
+      for (final second in [37, 38])
+        event(
+          'raw:$second',
+          WechatTransferEventKind.confirmed,
+          amount: 100,
+          counterparty: '方筱艳',
+          at: transferAt,
+          recordedAt: DateTime(2026, 12, 9, 20, 10, second),
+          receivedAt: receivedAt,
+          account: null,
+        ),
+      WechatTransferHandled(
+        id: 'handled',
+        deviceId: 'dev',
+        recordedAt: DateTime(2026, 12, 9, 20, 11),
+        sourceRawIds: const ['raw:37', 'raw:38'],
+        txnId: 'txn:manual:1',
+      ),
+    ]);
+    expect(state.received, isEmpty);
   });
 }

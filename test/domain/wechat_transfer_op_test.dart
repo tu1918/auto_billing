@@ -20,6 +20,7 @@ void main() {
       accountHint: '零钱',
       accountInferred: true,
       timeInferred: true,
+      receivedAt: DateTime(2026, 11, 14, 10, 8),
       sourceRawId: 'raw:r1',
       parserVersion: 1,
     );
@@ -28,6 +29,7 @@ void main() {
     expect(back.amountCents, 100);
     expect(back.accountInferred, isTrue);
     expect(back.timeInferred, isTrue);
+    expect(back.receivedAt, DateTime(2026, 11, 14, 10, 8));
     expect(back.sourceRawId, 'raw:r1');
   });
 
@@ -93,5 +95,18 @@ void main() {
     ]) {
       expect(Op.fromJson(op.toJson()).kind, op.kind);
     }
+  });
+
+  test('O-04 添加流水后的处理关联可往返', () {
+    final op = WechatTransferHandled(
+      id: 'h',
+      deviceId: 'dev',
+      recordedAt: t0,
+      sourceRawIds: const ['raw:a', 'raw:b'],
+      txnId: 'txn:manual:1',
+    );
+    final back = Op.fromJson(op.toJson()) as WechatTransferHandled;
+    expect(back.sourceRawIds, ['raw:a', 'raw:b']);
+    expect(back.txnId, 'txn:manual:1');
   });
 }

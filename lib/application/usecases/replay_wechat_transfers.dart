@@ -60,6 +60,7 @@ final class ReplayWechatTransfersUseCase {
             accountHint: observation.accountHint,
             accountInferred: observation.accountInferred,
             timeInferred: observation.timeInferred,
+            receivedAt: observation.receivedAt,
             sourceRawId: raw.id,
             parserVersion: wechatTransferParserVersion,
           ),

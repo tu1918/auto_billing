@@ -9,10 +9,7 @@ enum WechatTransferEventKind { intent, initiated, confirmed, refunded, expired }
 /// 原支出与退款到账两条流水的关系。退款折叠与详情跳转都从这里来，
 /// 不复用 `TransferGroup`（同账户两条腿会被配对逻辑跳过）。
 final class RefundLink {
-  const RefundLink({
-    required this.originalTxnId,
-    required this.refundTxnId,
-  });
+  const RefundLink({required this.originalTxnId, required this.refundTxnId});
 
   final String originalTxnId;
   final String refundTxnId;
@@ -32,6 +29,7 @@ final class WechatTransferView {
     this.originalTxnId,
     this.refundTxnId,
     this.refundAccountHint,
+    this.receivedAt,
   });
 
   final String transferId;
@@ -55,6 +53,9 @@ final class WechatTransferView {
   /// 退还页写明的到账账户（「退还至 / 到账账户」）；为空时按原路退回。
   final String? refundAccountHint;
 
+  /// 对方收款页写明的实际收款时间。
+  final DateTime? receivedAt;
+
   bool get accountMissing => (accountHint ?? '').isEmpty;
   bool get amountMissing => amountCents == null;
 }
@@ -65,17 +66,34 @@ final class WechatTransferNotice {
     required this.kind,
     required this.sourceRawId,
     required this.recordedAt,
+    required this.occurredAt,
     this.amountCents,
     this.counterparty = '',
     this.candidateTransferIds = const [],
+    this.receivedAt,
+    this.sourceRawIds = const [],
   });
 
   final WechatTransferEventKind kind;
+
+  /// 用户操作的稳定主来源；重复打开页面的其他 raw 见 [sourceRawIds]。
   final String sourceRawId;
+
+  /// 采集时间，只用于去重时间窗，不直接展示为实际事件时间。
   final DateTime recordedAt;
+
+  /// 页面写明的实际转账时间。
+  final DateTime occurredAt;
+
+  /// 页面写明的实际收款时间；通知没有该字段。
+  final DateTime? receivedAt;
+
   final int? amountCents;
   final String counterparty;
   final List<String> candidateTransferIds;
+
+  /// 同一页面被重复打开产生的所有 raw；包含 [sourceRawId]。
+  final List<String> sourceRawIds;
 }
 
 /// 转账前确认页观察到的账户与意图，只用于注册账户和补发起页账户。

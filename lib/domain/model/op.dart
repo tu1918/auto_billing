@@ -36,6 +36,7 @@ enum OpKind {
   wechatTransferMatched,
   wechatTransferAccountAssigned,
   wechatTransferIgnored,
+  wechatTransferHandled,
   categoryAdded,
   categoryRenamed,
   categoryArchived,
@@ -116,6 +117,7 @@ sealed class Op {
       OpKind.wechatTransferAccountAssigned =>
         WechatTransferAccountAssigned.fromJson(json),
       OpKind.wechatTransferIgnored => WechatTransferIgnored.fromJson(json),
+      OpKind.wechatTransferHandled => WechatTransferHandled.fromJson(json),
       OpKind.categoryAdded => CategoryAdded.fromJson(json),
       OpKind.categoryRenamed => CategoryRenamed.fromJson(json),
       OpKind.categoryArchived => CategoryArchived.fromJson(json),
@@ -1070,6 +1072,7 @@ final class WechatTransferEvent extends Op {
     this.accountHint,
     this.accountInferred = false,
     this.timeInferred = false,
+    this.receivedAt,
   });
 
   /// 与 `Op.kind` 同名会冲突，Dart 字段用 eventKind；JSON 键也是 eventKind。
@@ -1090,6 +1093,9 @@ final class WechatTransferEvent extends Op {
   /// 支付成功页没有转账时间，先用观察时刻占位；详情页到达后校正。
   final bool timeInferred;
 
+  /// 对方收款页写明的实际收款时间。
+  final DateTime? receivedAt;
+
   /// 首次观察到这笔转账的原始记录 id，同时也是 transferId。
   final String sourceRawId;
   final int parserVersion;
@@ -1107,6 +1113,7 @@ final class WechatTransferEvent extends Op {
     if (accountHint != null) 'accountHint': accountHint,
     'accountInferred': accountInferred,
     if (timeInferred) 'timeInferred': true,
+    if (receivedAt != null) 'receivedAt': receivedAt!.toIso8601String(),
     'sourceRawId': sourceRawId,
     'parserVersion': parserVersion,
   };
@@ -1128,6 +1135,9 @@ final class WechatTransferEvent extends Op {
         accountHint: json['accountHint'] as String?,
         accountInferred: json['accountInferred'] as bool? ?? false,
         timeInferred: json['timeInferred'] as bool? ?? false,
+        receivedAt: json['receivedAt'] == null
+            ? null
+            : _time(json, 'receivedAt'),
         sourceRawId: json['sourceRawId']! as String,
         parserVersion: json['parserVersion']! as int,
       );
@@ -1220,6 +1230,38 @@ final class WechatTransferIgnored extends Op {
         deviceId: json['deviceId']! as String,
         recordedAt: _time(json, 'recordedAt'),
         sourceRawId: json['sourceRawId']! as String,
+      );
+}
+
+/// 用户把一组终态通知补记成了一笔普通流水。
+final class WechatTransferHandled extends Op {
+  const WechatTransferHandled({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.sourceRawIds,
+    required this.txnId,
+  });
+
+  final List<String> sourceRawIds;
+  final String txnId;
+
+  @override
+  OpKind get kind => OpKind.wechatTransferHandled;
+
+  @override
+  Map<String, Object?> fields() => {
+    'sourceRawIds': sourceRawIds,
+    'txnId': txnId,
+  };
+
+  factory WechatTransferHandled.fromJson(Map<String, Object?> json) =>
+      WechatTransferHandled(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        sourceRawIds: (json['sourceRawIds']! as List<Object?>).cast<String>(),
+        txnId: json['txnId']! as String,
       );
 }
 

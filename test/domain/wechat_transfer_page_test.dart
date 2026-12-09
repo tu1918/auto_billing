@@ -137,11 +137,7 @@ void main() {
 
   test('W-02e 收款页金额读不出来 → 记解析问题，不生成流水', () {
     final result = parseWechatTransferPage(
-      page(const [
-        '你已收款,资金已存入零钱',
-        '收款时间',
-        '2026年11月14日 22:32:00',
-      ]),
+      page(const ['你已收款,资金已存入零钱', '收款时间', '2026年11月14日 22:32:00']),
       recordedAt: t0,
     );
     expect(result, isA<WechatTransferIssue>());
@@ -202,13 +198,7 @@ void main() {
 
   test('W-05 详情页没有金额也给出状态观察', () {
     final result = parseWechatTransferPage(
-      page(const [
-        '转账给 方晶',
-        '已收款',
-        '零钱',
-        '转账时间',
-        '2026年11月14日 10:05:21',
-      ]),
+      page(const ['转账给 方晶', '已收款', '零钱', '转账时间', '2026年11月14日 10:05:21']),
       recordedAt: t0,
     );
     final observation = (result as WechatTransferObserve).observation;
@@ -218,20 +208,15 @@ void main() {
 
   test('W-06 没有账户行 / 非转账页', () {
     final noAccount = parseWechatTransferPage(
-      page(const [
-        '转账给 方晶',
-        '1.00',
-        '转账时间',
-        '2026年11月14日 10:05:21',
-      ]),
+      page(const ['转账给 方晶', '1.00', '转账时间', '2026年11月14日 10:05:21']),
       recordedAt: t0,
     );
-    expect((noAccount as WechatTransferObserve).observation.accountHint, isNull);
     expect(
-      parseWechatTransferPage(
-        page(const ['支付成功', '¥12.00']),
-        recordedAt: t0,
-      ),
+      (noAccount as WechatTransferObserve).observation.accountHint,
+      isNull,
+    );
+    expect(
+      parseWechatTransferPage(page(const ['支付成功', '¥12.00']), recordedAt: t0),
       isA<NotWechatTransfer>(),
     );
   });
@@ -403,6 +388,8 @@ void main() {
         '0.01',
         '转账时间',
         '2026年11月14日 22:20:44',
+        '收款时间',
+        '2026年11月14日 22:23:54',
         '账单详情',
       ]),
       recordedAt: t0,
@@ -410,6 +397,7 @@ void main() {
     final observation = (result as WechatTransferObserve).observation;
     expect(observation.kind, WechatTransferEventKind.confirmed);
     expect(observation.amountCents, 1);
+    expect(observation.receivedAt, DateTime(2026, 11, 14, 22, 23, 54));
   });
 
   test('W-18 对方已收款页行序打乱：转账时间取较早的那条', () {

@@ -9,6 +9,7 @@ import '../application/capture/watcher_parsers.dart';
 import '../application/capture/watcher_registry.dart';
 import '../application/session/ledger_session.dart';
 import '../application/usecases/account_prefs.dart';
+import '../application/usecases/backfill_wechat_transfer_received_at.dart';
 import '../application/usecases/bill_archive.dart';
 import '../application/usecases/bill_password_feedback.dart';
 import '../application/usecases/bill_passwords.dart';
@@ -260,6 +261,14 @@ Future<BootData> bootstrap() async {
         : 0;
     if (replayed > 0) {
       diagnostics.log(LogLevel.info, 'parsed_replayed', {'raws': replayed});
+    }
+    final backfilledTransfers = uiPrefs.privacyAccepted
+        ? await BackfillWechatTransferReceivedAtUseCase(session: session)()
+        : 0;
+    if (backfilledTransfers > 0) {
+      diagnostics.log(LogLevel.info, 'wechat_transfer_received_at_backfilled', {
+        'events': backfilledTransfers,
+      });
     }
     final opCount = await store.version();
     diagnostics.log(LogLevel.info, 'ledger_loaded', {'ops': opCount});

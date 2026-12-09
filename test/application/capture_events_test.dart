@@ -421,8 +421,7 @@ void main() {
           occurredAt: t0,
           meta: const {
             'package': 'com.tencent.mm',
-            'activity':
-                'com.tencent.mm.framework.app.UIPageFragmentActivity',
+            'activity': 'com.tencent.mm.framework.app.UIPageFragmentActivity',
           },
         ),
       ],
@@ -434,5 +433,41 @@ void main() {
         .single;
     expect(event.timeInferred, isTrue);
     expect(event.occurredAt, t0);
+  });
+
+  test('C-04c 收款页的实际收款时间写进事件 op', () async {
+    final session = await emptySession();
+    final watcher = FakeWatcher(
+      source: TxnSource.page,
+      parser: parsePaymentPageEvent,
+      events: [
+        CapturedEvent(
+          id: 'e-confirm',
+          kind: CaptureKind.wechatPage,
+          payload: [
+            '方筱艳已收款',
+            '1.00',
+            '转账时间',
+            '2026年12月09日 20:00:29',
+            '收款时间',
+            '2026年12月09日 20:04:31',
+            '账单详情',
+          ].join('\n'),
+          occurredAt: t0,
+          meta: const {
+            'package': 'com.tencent.mm',
+            'activity':
+                'com.tencent.mm.plugin.remittance.ui.RemittanceDetailUI',
+          },
+        ),
+      ],
+    );
+    await useCaseWith(session, watcher, RecordingDiagnostics())();
+
+    final event = session.evidence.decisions
+        .whereType<WechatTransferEvent>()
+        .single;
+    expect(event.occurredAt, DateTime(2026, 12, 9, 20, 0, 29));
+    expect(event.receivedAt, DateTime(2026, 12, 9, 20, 4, 31));
   });
 }
