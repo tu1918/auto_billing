@@ -147,6 +147,14 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
                   dueAt: dueAt,
                   reason: reason,
                 ),
+        markPayable:
+            ({required txnId, required externalParty, dueAt, reason}) =>
+                advances.markPayable(
+                  txnId: txnId,
+                  externalParty: externalParty,
+                  dueAt: dueAt,
+                  reason: reason,
+                ),
         settle: ({required borrowId, required amountCents, txnId}) => advances
             .settle(borrowId: borrowId, amountCents: amountCents, txnId: txnId),
         close: (borrowId) => advances.close(borrowId),

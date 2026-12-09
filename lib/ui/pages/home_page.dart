@@ -188,6 +188,13 @@ class _HomePageState extends State<HomePage>
               dueAt: dueAt,
               reason: reason,
             ),
+    markPayable: ({required txnId, required externalParty, dueAt, reason}) =>
+        _advances.markPayable(
+          txnId: txnId,
+          externalParty: externalParty,
+          dueAt: dueAt,
+          reason: reason,
+        ),
     settle: ({required borrowId, required amountCents, txnId}) => _advances
         .settle(borrowId: borrowId, amountCents: amountCents, txnId: txnId),
     close: (borrowId) => _advances.close(borrowId),

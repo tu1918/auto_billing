@@ -519,7 +519,11 @@ void main() {
     await tester.tap(find.text('张三'));
     await tester.pumpAndSettle();
 
-    expect(find.text('流水详情'), findsOneWidget);
+    expect(find.text('流水详情'), findsNothing);
+    expect(
+      find.byKey(const ValueKey('txn-classification-button')),
+      findsOneWidget,
+    );
     expect(find.text('微信零钱'), findsWidgets);
     expect(find.text('2026-11-06 09:00'), findsOneWidget);
     expect(find.text('更多信息'), findsOneWidget);
@@ -1462,7 +1466,7 @@ void main() {
     await tester.tap(find.text('招商银行储蓄卡 → 零钱'));
     await tester.pumpAndSettle();
 
-    expect(find.text('资金转移详情'), findsOneWidget);
+    expect(find.text('资金转移详情'), findsNothing);
     // 标题是两个账户的页签，正文里不再重复双方列表。
     expect(
       find.byKey(const ValueKey('transfer-tab-acct:招商银行储蓄卡')),
@@ -1472,9 +1476,10 @@ void main() {
     expect(find.text('资金转移双方'), findsNothing);
     expect(find.text('-¥ 500.00'), findsOneWidget);
     expect(find.text('+¥ 500.00'), findsNothing);
-    // 和普通流水详情一样有编辑入口和收支切换。
-    expect(find.byKey(const ValueKey('txn-edit-toggle')), findsOneWidget);
-    expect(find.byKey(const ValueKey('txn-edit-flow')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('txn-classification-button')),
+      findsOneWidget,
+    );
 
     await tester.tap(find.byKey(const ValueKey('transfer-tab-acct:零钱')));
     await tester.pumpAndSettle();
@@ -1502,11 +1507,11 @@ void main() {
     await tester.tap(find.text('招商银行储蓄卡 → 零钱'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const ValueKey('txn-edit-toggle')));
+    await tester.tap(find.byKey(const ValueKey('txn-classification-button')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('txn-edit-flow')));
+    await tester.tap(find.widgetWithText(ChoiceChip, '支出'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('支出'));
+    await tester.tap(find.widgetWithText(FilledButton, '确定'));
     await tester.pumpAndSettle();
 
     final out = session.view.txns.firstWhere(
@@ -1514,7 +1519,7 @@ void main() {
     );
     expect(out.flow, FlowKind.expense);
     // 这一侧已不再是资金转移，视角页签收起，标题回到普通流水详情。
-    expect(find.text('流水详情'), findsOneWidget);
+    expect(find.text('流水详情'), findsNothing);
     expect(
       find.byKey(const ValueKey('transfer-tab-acct:招商银行储蓄卡')),
       findsNothing,
@@ -1653,12 +1658,11 @@ void main() {
     await scrollHomeTo(tester, find.text('张三'));
     await tester.tap(find.text('张三'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('txn-edit-toggle')));
+    await tester.tap(find.byKey(const ValueKey('txn-classification-button')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('txn-edit-flow')));
+    await tester.tap(find.widgetWithText(ChoiceChip, '支出'));
     await tester.pumpAndSettle();
-
-    await tester.tap(find.widgetWithText(ListTile, '支出'));
+    await tester.tap(find.widgetWithText(FilledButton, '确定'));
     await tester.pumpAndSettle();
 
     expect(session.view.txns.single.flow, FlowKind.expense);

@@ -130,9 +130,7 @@ final class AdvanceUseCase {
           amountCents: amountCents,
           borrowedAt: occurredAt,
           dueAt: dueAt,
-          reason: reasonText.isEmpty
-              ? (payable ? '借入' : '借出')
-              : reasonText,
+          reason: reasonText.isEmpty ? (payable ? '借入' : '借出') : reasonText,
           advanceKind: advanceKind,
           originTxnId: manualId == null ? null : 'manual:$manualId',
           externalParty: party,
@@ -185,6 +183,51 @@ final class AdvanceUseCase {
     return created;
   }
 
+  /// 把一笔已到账的收入标记为借入：保留账户余额，移出收入统计，
+  /// 同时在「待还」里建一条同额欠款。
+  Future<String> markPayable({
+    required String txnId,
+    required String externalParty,
+    DateTime? dueAt,
+    String? reason,
+  }) async {
+    final txn = session.view.txns.where((item) => item.id == txnId).firstOrNull;
+    if (txn == null) throw ArgumentError('流水不存在');
+    if (!txn.isEffective || txn.direction != Direction.inflow) {
+      throw ArgumentError('只有有效的入账流水可以标记为待还');
+    }
+    if (txn.flow != FlowKind.income) {
+      throw ArgumentError('资金转移、理财与不计入流水不能标记为待还');
+    }
+    if (txn.advanceId != null) throw ArgumentError('这笔流水已经是往来');
+    final party = externalParty.trim();
+    if (party.isEmpty) throw ArgumentError('请填写还款对象');
+    final due = dueAt ?? session.now.add(const Duration(days: 30));
+    final reasonText = reason?.trim() ?? '';
+
+    var created = '';
+    await session.run((tx) async {
+      tx.append((opId, now) {
+        created = opId;
+        return Borrowed(
+          id: opId,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          fromAccountId: null,
+          toAccountId: txn.accountId,
+          amountCents: txn.amountCents,
+          borrowedAt: txn.occurredAt,
+          dueAt: due,
+          reason: reasonText.isEmpty ? '借入' : reasonText,
+          advanceKind: AdvanceKind.debt,
+          originTxnId: txn.id,
+          externalParty: party,
+        );
+      });
+    });
+    return created;
+  }
+
   /// 记录一笔收回或还款。`txnId` 为空时由派生层补一条资金腿。
   Future<void> settle({
     required String borrowId,
@@ -207,13 +250,9 @@ final class AdvanceUseCase {
           .where((item) => item.id == linked)
           .firstOrNull;
       if (txn == null) throw ArgumentError('关联流水不存在');
-      final expected = borrow.isPayable
-          ? Direction.outflow
-          : Direction.inflow;
+      final expected = borrow.isPayable ? Direction.outflow : Direction.inflow;
       if (txn.direction != expected) {
-        throw ArgumentError(
-          borrow.isPayable ? '还款只能关联出账流水' : '收回只能关联入账流水',
-        );
+        throw ArgumentError(borrow.isPayable ? '还款只能关联出账流水' : '收回只能关联入账流水');
       }
       if (txn.amountCents < amountCents) {
         throw ArgumentError('关联流水金额不能小于结算金额');

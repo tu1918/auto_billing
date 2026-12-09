@@ -154,7 +154,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('张三'));
     await tester.pumpAndSettle();
-    expect(find.text('流水详情'), findsOneWidget);
+    expect(find.text('流水详情'), findsNothing);
+    expect(
+      find.byKey(const ValueKey('txn-classification-button')),
+      findsOneWidget,
+    );
     expect(find.text('+¥ 200.00'), findsWidgets);
   });
 

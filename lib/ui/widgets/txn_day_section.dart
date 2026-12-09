@@ -1,14 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../../core/money.dart';
-import '../../domain/model/category.dart';
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/theme/theme_tokens.dart';
 import '../advance_labels.dart';
-import '../category_visuals.dart';
 import '../theme/ledger_theme.dart';
 import 'source_badge.dart';
+import 'txn_visuals.dart';
 import './ledger_list_tile.dart';
 
 typedef TxnDay = ({DateTime day, List<Txn> txns});
@@ -572,8 +571,8 @@ class _TransferGroupTile extends StatelessWidget {
         ),
       ),
       child: LedgerListTile(
-      kind: ThemeComponentKind.txnRow,
-      styleKind: ThemeComponentKind.txnRow,
+        kind: ThemeComponentKind.txnRow,
+        styleKind: ThemeComponentKind.txnRow,
         key: ObjectKey(group.id),
         tileColor: highlighted ? colors.primary.withValues(alpha: 0.09) : null,
         onTap: onTxnTap == null ? null : () => onTxnTap!(anchor),
@@ -944,8 +943,8 @@ class _TxnTile extends StatelessWidget {
       child: KeyedSubtree(
         key: ValueKey('txn-row-${txn.id}'),
         child: LedgerListTile(
-      kind: ThemeComponentKind.txnRow,
-      styleKind: ThemeComponentKind.txnRow,
+          kind: ThemeComponentKind.txnRow,
+          styleKind: ThemeComponentKind.txnRow,
           onTap: onTxnTap == null ? null : () => onTxnTap!(txn),
           tileColor: current
               ? colors.primaryContainer.withValues(alpha: 0.22)
@@ -966,7 +965,7 @@ class _TxnTile extends StatelessWidget {
               borderRadius: context.ledgerShapes.circular(10),
             ),
             child: Icon(
-              _iconOf(txn),
+              txnIconOf(txn),
               size: 18,
               color: amountColor ?? colors.onSurface,
             ),
@@ -1205,32 +1204,3 @@ String? _flowLabel(Txn txn) => switch (txn.flow) {
   FlowKind.excluded => '不计入',
   FlowKind.income || FlowKind.expense => null,
 };
-
-IconData? _categoryIconOf(Txn txn) {
-  final path = txn.categoryPath?.trim();
-  if (path == null || path.isEmpty) return null;
-  final leaf = path.split(' / ').last.trim();
-  if (leaf.isEmpty) return null;
-  final kind = switch (txn.flow) {
-    FlowKind.income || FlowKind.yieldIncome => CategoryKind.income,
-    _ => CategoryKind.expense,
-  };
-  return categoryIconOfName(leaf, kind: kind);
-}
-
-IconData _iconOf(Txn txn) {
-  if (txn.flow == FlowKind.expense || txn.flow == FlowKind.income) {
-    return _categoryIconOf(txn) ??
-        (txn.direction == Direction.inflow
-            ? Icons.south_west
-            : Icons.north_east);
-  }
-  return switch (txn.flow) {
-    FlowKind.transfer => Icons.swap_horiz,
-    FlowKind.investmentIn || FlowKind.investmentOut => Icons.trending_up,
-    FlowKind.yieldIncome => Icons.savings_outlined,
-    FlowKind.adjustment => Icons.tune,
-    FlowKind.excluded => Icons.remove_circle_outline,
-    FlowKind.income || FlowKind.expense => Icons.north_east,
-  };
-}

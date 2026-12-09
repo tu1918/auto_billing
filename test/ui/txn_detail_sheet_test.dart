@@ -152,6 +152,7 @@ Future<void> pumpSheet(
   );
   await tester.tap(find.text('打开详情'));
   await tester.pumpAndSettle();
+  await tester.pump(const Duration(milliseconds: 350));
 }
 
 void main() {
@@ -206,12 +207,12 @@ void main() {
 
     await pumpSheet(tester, txn: leg, view: view);
 
-    expect(find.text('流水详情'), findsOneWidget);
+    expect(find.text('流水详情'), findsNothing);
     expect(find.text('便利店'), findsWidgets);
     expect(find.text('-¥ 12.00'), findsWidgets);
     expect(find.text('微信零钱'), findsWidgets);
     expect(find.text('2026-11-09 12:05'), findsOneWidget);
-    expect(find.text('支出'), findsOneWidget);
+    expect(find.text('支出 · 未分类'), findsOneWidget);
     expect(find.text('同一次支付'), findsOneWidget);
     expect(find.text('齐全'), findsOneWidget);
     expect(find.textContaining('美团外卖'), findsOneWidget);
@@ -238,7 +239,7 @@ void main() {
 
     await pumpSheet(tester, txn: leg, view: viewWith([leg]));
 
-    expect(find.text('流水详情'), findsOneWidget);
+    expect(find.text('流水详情'), findsNothing);
     expect(find.text('同一次支付'), findsNothing);
   });
 
@@ -281,13 +282,14 @@ void main() {
 
     expect(find.text('账户、收支与对方可点击修改'), findsNothing);
     expect(find.text('点击下拉选择账户'), findsNothing);
-    expect(find.byKey(const ValueKey('txn-edit-flow')), findsOneWidget);
+    expect(find.byKey(const ValueKey('txn-account-dropdown')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('txn-classification-button')),
+      findsOneWidget,
+    );
     expect(find.byKey(const ValueKey('txn-edit-counterparty')), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('txn-edit-toggle')));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.byKey(const ValueKey('txn-edit-account')));
+    await tester.tap(find.byKey(const ValueKey('txn-account-dropdown')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('招商银行'));
     await tester.pumpAndSettle();
@@ -295,9 +297,11 @@ void main() {
     expect(accountId, bankAccount.id);
     expect(find.text('招商银行'), findsWidgets);
 
-    await tester.tap(find.byKey(const ValueKey('txn-edit-flow')));
+    await tester.tap(find.byKey(const ValueKey('txn-classification-button')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('收入'));
+    await tester.tap(find.widgetWithText(ChoiceChip, '收入'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '确定'));
     await tester.pumpAndSettle();
 
     expect(flow, FlowKind.income);
@@ -355,11 +359,11 @@ void main() {
       ),
     );
 
-    await tester.tap(find.byKey(const ValueKey('txn-edit-toggle')));
+    await tester.tap(find.byKey(const ValueKey('txn-classification-button')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('txn-edit-flow')));
+    await tester.tap(find.widgetWithText(ChoiceChip, '资金转移'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('资金转移'));
+    await tester.tap(find.widgetWithText(FilledButton, '确定'));
     await tester.pumpAndSettle();
 
     expect(find.text('改为资金转移'), findsOneWidget);
@@ -411,8 +415,6 @@ void main() {
       ),
     );
 
-    await tester.tap(find.byKey(const ValueKey('txn-edit-toggle')));
-    await tester.pumpAndSettle();
     await tester.ensureVisible(
       find.byKey(const ValueKey('txn-edit-counterparty')),
     );
@@ -427,7 +429,7 @@ void main() {
     expect(counterparty, '招商银行');
   });
 
-  testWidgets('详情默认只读，点编辑后可以改标题、金额与说明', (tester) async {
+  testWidgets('详情里可以直接修改标题、金额与说明', (tester) async {
     String? savedTitle;
     int? savedAmountCents;
     String? savedDescription;
@@ -465,30 +467,34 @@ void main() {
       ),
     );
 
-    expect(find.byKey(const ValueKey('txn-edit-title')), findsNothing);
-    expect(find.byKey(const ValueKey('txn-edit-amount')), findsNothing);
-    expect(find.byKey(const ValueKey('txn-edit-description')), findsNothing);
+    expect(find.byKey(const ValueKey('txn-edit-title')), findsOneWidget);
+    expect(find.byKey(const ValueKey('txn-edit-amount')), findsOneWidget);
+    expect(find.byKey(const ValueKey('txn-edit-description')), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('txn-edit-toggle')));
+    await tester.tap(find.byKey(const ValueKey('txn-edit-title')));
     await tester.pumpAndSettle();
-
-    await tester.enterText(
-      find.byKey(const ValueKey('txn-edit-title')),
-      '街角咖啡',
-    );
-    await tester.enterText(
-      find.byKey(const ValueKey('txn-edit-amount')),
-      '88.80',
-    );
-    await tester.enterText(
-      find.byKey(const ValueKey('txn-edit-description')),
-      '和朋友',
-    );
-    await tester.tap(find.text('完成'));
+    await tester.enterText(find.byType(TextField).last, '街角咖啡');
+    await tester.tap(find.widgetWithText(FilledButton, '保存'));
     await tester.pumpAndSettle();
-
     expect(savedTitle, '街角咖啡');
+
+    await tester.tap(find.byKey(const ValueKey('txn-edit-amount')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, '88.80');
+    await tester.tap(find.widgetWithText(FilledButton, '保存'));
+    await tester.pumpAndSettle();
     expect(savedAmountCents, 8880);
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('txn-edit-description')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('txn-edit-description')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, '和朋友');
+    await tester.tap(find.widgetWithText(FilledButton, '保存'));
+    await tester.pumpAndSettle();
+
     expect(savedDescription, '和朋友');
     expect(find.text('街角咖啡'), findsWidgets);
     expect(find.text('-¥ 88.80'), findsWidgets);
@@ -589,7 +595,7 @@ void main() {
       transferMembers: [out, incoming],
     );
 
-    expect(find.text('资金转移详情'), findsOneWidget);
+    expect(find.text('资金转移详情'), findsNothing);
     // 标题是账户 A → 账户 B 的页签，正文里不再重复双方列表。
     expect(find.byKey(const ValueKey('transfer-tab-acct:银行卡')), findsOneWidget);
     expect(find.byKey(const ValueKey('transfer-tab-acct:零钱')), findsOneWidget);
@@ -597,13 +603,16 @@ void main() {
     expect(find.text('-¥ 500.00'), findsOneWidget);
     expect(find.text('+¥ 500.00'), findsNothing);
     expect(find.text('资金转移（支出）'), findsOneWidget);
-    expect(find.byKey(const ValueKey('txn-edit-toggle')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('txn-classification-button')),
+      findsOneWidget,
+    );
 
     await tester.tap(find.byKey(const ValueKey('transfer-tab-acct:零钱')));
     await tester.pumpAndSettle();
 
     // 仍在同一张详情里，金额与收支换成了转入侧视角。
-    expect(find.text('资金转移详情'), findsOneWidget);
+    expect(find.text('资金转移详情'), findsNothing);
     expect(find.text('+¥ 500.00'), findsOneWidget);
     expect(find.text('-¥ 500.00'), findsNothing);
     expect(find.text('资金转移（收入）'), findsOneWidget);
@@ -652,15 +661,15 @@ void main() {
       transferMembers: [out, incoming],
     );
 
-    await tester.tap(find.byKey(const ValueKey('txn-edit-toggle')));
+    await tester.tap(find.byKey(const ValueKey('txn-classification-button')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('txn-edit-flow')));
+    await tester.tap(find.widgetWithText(ChoiceChip, '支出'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('支出'));
+    await tester.tap(find.widgetWithText(FilledButton, '确定'));
     await tester.pumpAndSettle();
 
     expect(changed, FlowKind.expense);
-    expect(find.text('流水详情'), findsOneWidget);
+    expect(find.text('流水详情'), findsNothing);
     expect(find.byKey(const ValueKey('transfer-tab-acct:银行卡')), findsNothing);
     expect(find.text('已改为支出'), findsOneWidget);
   });
@@ -745,11 +754,7 @@ void main() {
       ),
     );
 
-    await tester.tap(find.byKey(const ValueKey('txn-edit-toggle')));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.byKey(const ValueKey('txn-edit-category')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('txn-edit-category')));
+    await tester.tap(find.byKey(const ValueKey('txn-classification-button')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('餐饮'));
     await tester.pumpAndSettle();
@@ -796,6 +801,12 @@ void main() {
       actions: noopActions(),
       advanceActions: AdvanceActions(
         markReimbursable: ({
+          required txnId,
+          required externalParty,
+          dueAt,
+          reason,
+        }) async {},
+        markPayable: ({
           required txnId,
           required externalParty,
           dueAt,

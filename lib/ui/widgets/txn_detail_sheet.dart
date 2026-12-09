@@ -8,15 +8,21 @@ import '../../domain/model/payment_path.dart';
 import '../advance_labels.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
-import 'category_picker_sheet.dart';
+import 'account_visuals.dart';
+import 'category_grid.dart';
 import 'party_picker.dart';
 import 'source_badge.dart';
 import 'transfer_mark_dialog.dart';
 import 'txn_day_section.dart';
+import 'txn_visuals.dart';
 import './ledger_list_tile.dart';
 
 /// 详情弹层里的写操作。调用方已经绑定好当前流水。
 typedef _TransferPerspective = ({String accountId, String name, Txn txn});
+
+const double _detailCardInset = 16;
+const double _detailCardLabelWidth = 48;
+const double _detailSectionGap = 32;
 
 typedef TxnDetailActions = ({
   Future<void> Function(FlowKind flow) setFlow,
@@ -39,6 +45,7 @@ typedef TxnDetailActions = ({
 final class AdvanceActions {
   const AdvanceActions({
     required this.markReimbursable,
+    required this.markPayable,
     required this.settle,
     required this.close,
     required this.cancel,
@@ -52,6 +59,13 @@ final class AdvanceActions {
     String? reason,
   })
   markReimbursable;
+  final Future<void> Function({
+    required String txnId,
+    required String externalParty,
+    DateTime? dueAt,
+    String? reason,
+  })
+  markPayable;
   final Future<void> Function({
     required String borrowId,
     required int amountCents,
@@ -78,19 +92,22 @@ Future<void> showTxnDetailSheet(
   AdvanceActions? advanceActions,
   void Function(Txn txn)? onOpenTxn,
 }) {
-  return showLedgerModalBottomSheet<void>(
-    context: context,
-    showDragHandle: true,
-    isScrollControlled: true,
-    builder: (context) => _TxnDetailSheet(
-      txn: txn,
-      view: view,
-      transferGroup: transferGroup,
-      transferMembers: transferMembers,
-      actions: actions,
-      actionsFor: actionsFor,
-      advanceActions: advanceActions,
-      onOpenTxn: onOpenTxn,
+  final pageTheme = ledgerPageThemeOf(context);
+  return Navigator.of(context, rootNavigator: true).push<void>(
+    MaterialPageRoute<void>(
+      builder: (_) {
+        final page = _TxnDetailSheet(
+          txn: txn,
+          view: view,
+          transferGroup: transferGroup,
+          transferMembers: transferMembers,
+          actions: actions,
+          actionsFor: actionsFor,
+          advanceActions: advanceActions,
+          onOpenTxn: onOpenTxn,
+        );
+        return pageTheme == null ? page : Theme(data: pageTheme, child: page);
+      },
     ),
   );
 }
@@ -127,68 +144,31 @@ class _TxnDetailSheet extends StatefulWidget {
 class _TxnDetailSheetState extends State<_TxnDetailSheet> {
   late Txn _txn = widget.txn;
   bool _busy = false;
-  bool _editing = false;
 
   /// 用户把这一侧的收支从「资金转移」改成支出 / 收入 / 不计入后，
   /// 这条流水已经不属于原来的转账组，双方区块也随之收起。
   bool _leftTransfer = false;
-  late final TextEditingController _titleController = TextEditingController(
-    text: _txn.displayTitle,
-  );
-  late final TextEditingController _amountController = TextEditingController(
-    text: Money(_txn.amountCents).toString(),
-  );
-  late final TextEditingController _descriptionController =
-      TextEditingController(text: _txn.description);
-
-  @override
-  void dispose() {
-    _titleController.dispose();
-    _amountController.dispose();
-    _descriptionController.dispose();
-    super.dispose();
-  }
-
-  void _startEditing() {
-    _titleController.text = _txn.displayTitle;
-    _amountController.text = Money(_txn.amountCents).toString();
-    _descriptionController.text = _txn.description;
-    setState(() => _editing = true);
-  }
-
-  Future<void> _saveEdits() async {
+  Future<void> _saveDetails({
+    String? title,
+    int? amountCents,
+    String? description,
+  }) async {
     final actions = _actions;
     if (actions == null || _busy) return;
-    final title = _titleController.text.trim();
-    final amount = Money.tryParse(_amountController.text);
-    if (amount == null || amount.cents <= 0) {
-      _message('金额需要大于 0');
-      return;
-    }
-    final description = _descriptionController.text.trim();
-    final titleChanged = title != _txn.displayTitle;
-    final amountChanged = amount.cents != _txn.amountCents;
-    final descriptionChanged = description != _txn.description;
-    if (!titleChanged && !amountChanged && !descriptionChanged) {
-      setState(() => _editing = false);
-      return;
-    }
-
     setState(() => _busy = true);
     try {
       await actions.setDetails(
-        title: titleChanged ? title : null,
-        amountCents: amountChanged ? amount.cents : null,
-        description: descriptionChanged ? description : null,
+        title: title,
+        amountCents: amountCents,
+        description: description,
       );
       if (!mounted) return;
       setState(() {
         _txn = _txn.copyWith(
-          title: titleChanged ? title : null,
-          amountCents: amountChanged ? amount.cents : null,
-          description: descriptionChanged ? description : null,
+          title: title,
+          amountCents: amountCents,
+          description: description,
         );
-        _editing = false;
       });
       actions.onChanged?.call();
       _message('已保存修改');
@@ -197,6 +177,76 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _editTitle() async {
+    final value = await _showTextFieldSheet(
+      title: '修改标题',
+      label: '标题',
+      initial: _txn.displayTitle,
+      hint: '这笔流水的标题',
+    );
+    if (value == null || value == _txn.displayTitle) return;
+    await _saveDetails(title: value);
+  }
+
+  Future<void> _editAmount() async {
+    final value = await _showTextFieldSheet(
+      title: '修改金额',
+      label: '金额（元）',
+      initial: Money(_txn.amountCents).toString(),
+      hint: '例如 12.50',
+      prefixText: '¥ ',
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+    );
+    if (value == null) return;
+    final amount = Money.tryParse(value);
+    if (amount == null || amount.cents <= 0) {
+      _message('金额需要大于 0');
+      return;
+    }
+    if (amount.cents == _txn.amountCents) return;
+    await _saveDetails(amountCents: amount.cents);
+  }
+
+  Future<void> _editDescription() async {
+    final value = await _showTextFieldSheet(
+      title: '修改说明',
+      label: '说明',
+      initial: _txn.description,
+      hint: '可选',
+      minLines: 3,
+      maxLines: 5,
+    );
+    if (value == null || value == _txn.description) return;
+    await _saveDetails(description: value);
+  }
+
+  Future<String?> _showTextFieldSheet({
+    required String title,
+    required String label,
+    required String initial,
+    required String hint,
+    String? prefixText,
+    TextInputType? keyboardType,
+    int minLines = 1,
+    int maxLines = 1,
+  }) {
+    return showLedgerModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => _SingleFieldEditSheet(
+        title: title,
+        label: label,
+        initial: initial,
+        hint: hint,
+        prefixText: prefixText,
+        keyboardType: keyboardType,
+        minLines: minLines,
+        maxLines: maxLines,
+      ),
+    );
   }
 
   /// 本次弹层里刚保存的资金转移设置。父视图刷新前，再次打开对话框时
@@ -211,7 +261,6 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
     if (txn.id == _txn.id || _busy) return;
     setState(() {
       _txn = txn;
-      _editing = false;
       _leftTransfer = false;
       _lastTransfer = null;
     });
@@ -250,70 +299,6 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
-  }
-
-  Future<void> _pickAccount() async {
-    if (_actions == null || _busy) return;
-    final accounts = widget.view.accounts.toList()
-      ..sort((a, b) => a.displayName.compareTo(b.displayName));
-    final picked = await showLedgerModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      builder: (sheetContext) {
-        final theme = Theme.of(sheetContext);
-        return SafeArea(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.6,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
-                  child: Text('修改账户', style: theme.textTheme.titleMedium),
-                ),
-                Flexible(
-                  child: ListView(
-                    shrinkWrap: true,
-                    children: [
-                      for (final item in accounts)
-                        LedgerListTile(
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 20,
-                          ),
-                          title: Text(item.displayName),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (!item.claimed)
-                                Text(
-                                  '未注册',
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    color: theme.colorScheme.onSurfaceVariant,
-                                  ),
-                                ),
-                              if (item.id == _txn.accountId) ...[
-                                const SizedBox(width: 8),
-                                const Icon(Icons.check, size: 20),
-                              ],
-                            ],
-                          ),
-                          onTap: () => Navigator.of(sheetContext).pop(item.id),
-                        ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 8),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-    if (picked == null || picked == _txn.accountId) return;
-    await _setAccount(picked);
   }
 
   Future<void> _markTransfer() async {
@@ -402,79 +387,65 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
     }
   }
 
-  Future<void> _pickFlow() async {
-    if (_actions == null) return;
-    final current = _manualFlowOf(_txn.flow);
-    final picked = await showLedgerModalBottomSheet<FlowKind>(
+  Future<void> _openClassification() async {
+    final actions = _actions;
+    if (actions == null || _busy) return;
+    final choice = await showLedgerModalBottomSheet<_ClassificationChoice>(
       context: context,
       showDragHandle: true,
-      builder: (context) {
-        final theme = Theme.of(context);
-        return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
-                child: Text('修改收支', style: theme.textTheme.titleMedium),
-              ),
-              for (final flow in const [
-                FlowKind.expense,
-                FlowKind.income,
-                FlowKind.excluded,
-                FlowKind.transfer,
-              ])
-                LedgerListTile(
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-                  title: Text(_flowLabel(flow)),
-                  trailing: current == flow ? const Icon(Icons.check) : null,
-                  onTap: () => Navigator.of(context).pop(flow),
-                ),
-              const SizedBox(height: 8),
-            ],
-          ),
-        );
-      },
+      isScrollControlled: true,
+      builder: (_) => _ClassificationSheet(
+        tree: widget.view.categories,
+        initialFlow: _editableFlowOf(_txn.flow),
+        initialCategoryId: _txn.categoryId,
+      ),
     );
-    if (picked == FlowKind.transfer) {
-      await _markTransfer();
-    } else if (picked != null && picked != _txn.flow) {
-      await _setFlow(picked);
+    if (choice == null || !mounted) return;
+    if (choice.flow == FlowKind.transfer) {
+      if (_txn.flow != FlowKind.transfer) await _markTransfer();
+      return;
+    }
+    final flowChanged = _manualFlowOf(_txn.flow) != choice.flow;
+    if (flowChanged) {
+      await _setFlow(choice.flow);
+      if (!mounted) return;
+    }
+    final categoryChanged =
+        choice.categoryId != _txn.categoryId ||
+        (choice.categoryId == null &&
+            choice.clearCategory &&
+            _txn.categoryId != null);
+    if (categoryChanged) {
+      await _setCategoryChoice(
+        choice.categoryId,
+        clear: choice.categoryId == null,
+      );
     }
   }
 
-  Future<void> _pickCategory() async {
+  Future<void> _setCategoryChoice(
+    String? categoryId, {
+    required bool clear,
+  }) async {
     final actions = _actions;
     if (actions == null || _busy) return;
-    final kind = switch (_txn.flow) {
-      FlowKind.income || FlowKind.yieldIncome => CategoryKind.income,
-      _ => CategoryKind.expense,
-    };
-    final choice = await showCategoryPicker(
-      context,
-      tree: widget.view.categories,
-      kind: kind,
-      selectedId: _txn.categoryId,
-    );
-    if (choice == null || !mounted) return;
     setState(() => _busy = true);
     try {
-      await actions.setCategory(choice.clear ? null : choice.id);
+      await actions.setCategory(clear ? null : categoryId);
       if (!mounted) return;
-      final path = widget.view.categories.pathOf(choice.id);
+      final path = widget.view.categories.pathOf(categoryId);
       setState(() {
         _txn = _txn.copyWith(
-          categoryId: choice.clear ? null : choice.id,
-          clearCategory: choice.clear,
+          categoryId: categoryId,
+          clearCategory: clear,
           categoryPath: path,
           categorySource: CategorySource.user,
         );
       });
       actions.onChanged?.call();
-      _message(choice.clear ? '已设为未分类' : '类目已改为「$path」');
+      _message(clear ? '已设为未分类' : '分类已改为「$path」');
     } catch (error) {
-      if (mounted) _message('修改类目失败：$error');
+      if (mounted) _message('修改分类失败：$error');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -494,7 +465,7 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
         : path;
   }
 
-  Future<void> _markReimbursable() async {
+  Future<void> _markAdvance({required bool payable}) async {
     final actions = widget.advanceActions;
     final txnActions = _actions;
     if (actions == null || _busy) return;
@@ -504,14 +475,18 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
     final confirmed = await showLedgerDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('标记为可报销垫付'),
+        title: Text(payable ? '标记为待还' : '标记为可报销垫付'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             LedgerListTile(
               contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.badge_outlined),
-              title: const Text('报销对象'),
+              leading: Icon(
+                payable
+                    ? Icons.assignment_return_outlined
+                    : Icons.badge_outlined,
+              ),
+              title: Text(payable ? '还款对象' : '报销对象'),
               subtitle: Text(selection.name),
             ),
             TextField(
@@ -523,7 +498,9 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
             ),
             const SizedBox(height: 8),
             Text(
-              '垫付期间不计消费支出；收回时也不计收入；结束垫付时未收回部分才计为个人支出。',
+              payable
+                  ? '借入期间不计收入；还款时也不计支出。'
+                  : '垫付期间不计消费支出；收回时也不计收入；结束垫付时未收回部分才计为个人支出。',
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ],
@@ -546,17 +523,25 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
       if (selection.isNew) {
         await actions.createParty?.call(selection.name);
       }
-      await actions.markReimbursable(
-        txnId: _txn.id,
-        externalParty: selection.name,
-        reason: reason.text.trim(),
-      );
+      if (payable) {
+        await actions.markPayable(
+          txnId: _txn.id,
+          externalParty: selection.name,
+          reason: reason.text.trim(),
+        );
+      } else {
+        await actions.markReimbursable(
+          txnId: _txn.id,
+          externalParty: selection.name,
+          reason: reason.text.trim(),
+        );
+      }
       txnActions?.onChanged?.call();
       if (!mounted) return;
-      _message('已标记为可报销垫付');
+      _message(payable ? '已标记为待还' : '已标记为可报销垫付');
       Navigator.of(context).pop();
     } catch (error) {
-      if (mounted) _message('标记垫付失败：$error');
+      if (mounted) _message('${payable ? '标记待还' : '标记垫付'}失败：$error');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -944,6 +929,23 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
         .where((item) => item.id == _txn.accountId)
         .firstOrNull;
     final accountName = account?.displayName ?? _txn.accountId;
+    final classificationColor = switch (_txn.flow) {
+      FlowKind.income || FlowKind.yieldIncome => colors.primary,
+      FlowKind.expense => colors.error,
+      FlowKind.transfer => colors.secondary,
+      _ => colors.onSurfaceVariant,
+    };
+    final classificationBackground = switch (_txn.flow) {
+      FlowKind.income || FlowKind.yieldIncome => colors.primaryContainer,
+      FlowKind.expense => colors.errorContainer,
+      FlowKind.transfer => colors.secondaryContainer,
+      _ => colors.surfaceContainerHigh,
+    };
+    final classificationOnColor =
+        ThemeData.estimateBrightnessForColor(classificationColor) ==
+            Brightness.dark
+        ? colors.onPrimary
+        : colors.onSurface;
     final path = widget.view.paths
         .where((item) => item.txnIds.contains(_txn.id))
         .firstOrNull;
@@ -990,310 +992,668 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
       }
     }
 
-    return SafeArea(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.85,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+    return Scaffold(
+      backgroundColor: colors.surface,
+      body: SafeArea(
+        child: SizedBox.expand(
+          child: Column(
+            mainAxisSize: MainAxisSize.max,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        IconButton(
+                          key: const ValueKey('txn-close'),
+                          tooltip: '关闭',
+                          onPressed: () => Navigator.of(context).pop(),
+                          iconSize: 22,
+                          style: IconButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.all(8),
+                          ),
+                          icon: const Icon(Icons.close),
+                        ),
+                        const Spacer(),
+                        if (_txn.status != TxnStatus.ok)
+                          _StatusPill(
+                            label: _statusLabel(_txn.status),
+                            color: _txn.status == TxnStatus.pending
+                                ? colors.tertiary
+                                : colors.error,
+                          ),
+                      ],
+                    ),
+                    if (_busy) ...[
+                      const SizedBox(height: 8),
+                      const LinearProgressIndicator(),
+                    ],
+                  ],
+                ),
+              ),
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        isTransfer ? '资金转移详情' : '流水详情',
-                        style: theme.textTheme.labelLarge,
+                      const SizedBox(height: 4),
+                      Center(
+                        child: Column(
+                          children: [
+                            Semantics(
+                              button: true,
+                              label: '修改分类',
+                              child: InkWell(
+                                key: const ValueKey(
+                                  'txn-classification-button',
+                                ),
+                                onTap: _actions == null || _busy
+                                    ? null
+                                    : _openClassification,
+                                borderRadius: context.ledgerShapes.circular(20),
+                                child: Container(
+                                  width: 64,
+                                  height: 64,
+                                  decoration: BoxDecoration(
+                                    color: classificationBackground,
+                                    borderRadius: context.ledgerShapes.circular(
+                                      20,
+                                    ),
+                                  ),
+                                  child: Stack(
+                                    clipBehavior: Clip.none,
+                                    children: [
+                                      Center(
+                                        child: Icon(
+                                          txnIconOf(_txn),
+                                          size: 27,
+                                          color: classificationColor,
+                                        ),
+                                      ),
+                                      if (_actions != null)
+                                        Positioned(
+                                          right: 5,
+                                          bottom: 5,
+                                          child: Container(
+                                            width: 22,
+                                            height: 22,
+                                            decoration: BoxDecoration(
+                                              color: classificationColor,
+                                              shape: BoxShape.circle,
+                                              border: Border.all(
+                                                color: colors.surface,
+                                                width: 2,
+                                              ),
+                                            ),
+                                            child: Icon(
+                                              Icons.edit_outlined,
+                                              size: 11,
+                                              color: classificationOnColor,
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              [
+                                _txnFlowLabel(_txn),
+                                if (_txn.flow == FlowKind.expense ||
+                                    _txn.flow == FlowKind.income)
+                                  _categoryLabel(),
+                              ].join(' · '),
+                              textAlign: TextAlign.center,
+                              style: theme.textTheme.labelLarge?.copyWith(
+                                color: colors.onSurfaceVariant,
+                                fontSize: context.ledgerType(10.5),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            if (perspectives.isNotEmpty)
+                              _TransferTitleTabs(
+                                perspectives: perspectives,
+                                currentAccountId: _txn.accountId,
+                                enabled: !_busy,
+                                onSelect: _selectPerspective,
+                              )
+                            else
+                              InkWell(
+                                key: const ValueKey('txn-edit-title'),
+                                onTap: _actions == null || _busy
+                                    ? null
+                                    : _editTitle,
+                                borderRadius: context.ledgerShapes.smallRadius,
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 2,
+                                  ),
+                                  child: Text(
+                                    _titleOf(_txn),
+                                    textAlign: TextAlign.center,
+                                    style: theme.textTheme.titleSmall?.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: context.ledgerType(14),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            const SizedBox(height: 4),
+                            InkWell(
+                              key: const ValueKey('txn-edit-amount'),
+                              onTap: _actions == null || _busy
+                                  ? null
+                                  : _editAmount,
+                              borderRadius: context.ledgerShapes.smallRadius,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 2,
+                                ),
+                                child: Text(
+                                  txnAmountText(_txn),
+                                  style: ledgerMoneyStyle(
+                                    context,
+                                    size: 28,
+                                    color: txnAmountColor(_txn, colors),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              _dateTimeText(_txn.occurredAt),
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                fontSize: context.ledgerType(10.5),
+                              ),
+                            ),
+                            if (platforms.isNotEmpty) ...[
+                              const SizedBox(height: 8),
+                              Wrap(
+                                alignment: WrapAlignment.center,
+                                spacing: 6,
+                                runSpacing: 4,
+                                children: [
+                                  for (final platform in platforms)
+                                    _PlatformPill(
+                                      label: txnPlatformLabel(platform),
+                                      color: txnPlatformColor(
+                                        platform,
+                                        colors,
+                                        context.ledgerBrands,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ],
+                        ),
                       ),
-                      const Spacer(),
-                      if (_txn.status != TxnStatus.ok)
-                        _StatusPill(
-                          label: _statusLabel(_txn.status),
-                          color: _txn.status == TxnStatus.pending
-                              ? colors.tertiary
-                              : colors.error,
+                      if (_txn.isAccountUnread) ...[
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.info_outline,
+                              size: 14,
+                              color: colors.tertiary,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                '账户未识别，暂按默认账户显示',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: colors.tertiary,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      if (_actions != null) ...[
-                        const SizedBox(width: 4),
-                        TextButton(
-                          key: const ValueKey('txn-edit-toggle'),
-                          onPressed: _busy
+                      ],
+                      const SizedBox(height: 20),
+                      IgnorePointer(
+                        ignoring: _busy,
+                        child: Column(
+                          children: [
+                            Container(
+                              decoration: BoxDecoration(
+                                color: colors.surfaceContainerLowest,
+                                borderRadius: context.ledgerShapes.cardRadius,
+                                border: Border.all(
+                                  color: colors.outlineVariant,
+                                ),
+                              ),
+                              child: PopupMenuButton<String>(
+                                key: const ValueKey('txn-account-dropdown'),
+                                enabled: _actions != null && !_busy,
+                                tooltip: '修改账户',
+                                onSelected: _setAccount,
+                                color: colors.surfaceContainerLowest,
+                                surfaceTintColor: colors.surface.withValues(
+                                  alpha: 0,
+                                ),
+                                elevation: 10,
+                                shadowColor: colors.shadow.withValues(
+                                  alpha: 0.22,
+                                ),
+                                position: PopupMenuPosition.under,
+                                offset: const Offset(0, 4),
+                                menuPadding: const EdgeInsets.all(7),
+                                constraints: BoxConstraints.tightFor(
+                                  width: MediaQuery.sizeOf(context).width - 40,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: context.ledgerShapes.circular(
+                                    20,
+                                  ),
+                                  side: BorderSide(
+                                    color: colors.outlineVariant.withValues(
+                                      alpha: 0.75,
+                                    ),
+                                  ),
+                                ),
+                                itemBuilder: (context) {
+                                  final accounts = widget.view.accounts.toList()
+                                    ..sort(
+                                      (a, b) => a.displayName.compareTo(
+                                        b.displayName,
+                                      ),
+                                    );
+                                  return [
+                                    for (final item in accounts)
+                                      PopupMenuItem<String>(
+                                        value: item.id,
+                                        height: 60,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 4,
+                                          vertical: 3,
+                                        ),
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 9,
+                                            vertical: 8,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: item.id == _txn.accountId
+                                                ? colors.primaryContainer
+                                                : colors.surface.withValues(
+                                                    alpha: 0,
+                                                  ),
+                                            borderRadius: context.ledgerShapes
+                                                .circular(14),
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              Container(
+                                                width: 34,
+                                                height: 34,
+                                                decoration: BoxDecoration(
+                                                  color: colors.surface,
+                                                  borderRadius: context
+                                                      .ledgerShapes
+                                                      .circular(10),
+                                                ),
+                                                child: Icon(
+                                                  accountIconOf(item.type),
+                                                  size: 18,
+                                                  color:
+                                                      item.id == _txn.accountId
+                                                      ? colors.primary
+                                                      : colors.onSurfaceVariant,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 11),
+                                              Expanded(
+                                                child: Column(
+                                                  mainAxisAlignment:
+                                                      MainAxisAlignment.center,
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: [
+                                                    Text(
+                                                      item.displayName,
+                                                      style: theme
+                                                          .textTheme
+                                                          .bodyMedium
+                                                          ?.copyWith(
+                                                            fontWeight:
+                                                                FontWeight.w600,
+                                                          ),
+                                                    ),
+                                                    Text(
+                                                      [
+                                                        accountTypeLabel(
+                                                          item.type,
+                                                        ),
+                                                        if (!item.claimed)
+                                                          '未注册',
+                                                      ].join(' · '),
+                                                      style: theme
+                                                          .textTheme
+                                                          .labelSmall
+                                                          ?.copyWith(
+                                                            color: colors
+                                                                .onSurfaceVariant,
+                                                          ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                              if (item.id == _txn.accountId)
+                                                Icon(
+                                                  Icons.check_circle,
+                                                  size: 19,
+                                                  color: colors.primary,
+                                                ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                  ];
+                                },
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: _detailCardInset,
+                                    vertical: 12,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Container(
+                                        key: const ValueKey(
+                                          'txn-account-leading',
+                                        ),
+                                        width: 36,
+                                        height: 36,
+                                        decoration: BoxDecoration(
+                                          color: colors.surfaceContainerHigh,
+                                          borderRadius: context.ledgerShapes
+                                              .circular(11),
+                                        ),
+                                        child: Icon(
+                                          accountIconOf(
+                                            account?.type ?? AccountType.other,
+                                          ),
+                                          size: 18,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              accountName,
+                                              style: theme.textTheme.bodyLarge
+                                                  ?.copyWith(
+                                                    fontSize: context
+                                                        .ledgerType(15),
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              [
+                                                accountTypeLabel(
+                                                  account?.type ??
+                                                      AccountType.other,
+                                                ),
+                                                account?.claimed == true
+                                                    ? '已登记'
+                                                    : '未登记',
+                                              ].join(' · '),
+                                              style: theme.textTheme.labelSmall
+                                                  ?.copyWith(
+                                                    color:
+                                                        colors.onSurfaceVariant,
+                                                    fontSize: context
+                                                        .ledgerType(9.5),
+                                                  ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      if (_actions != null)
+                                        Icon(
+                                          Icons.keyboard_arrow_down,
+                                          size: 18,
+                                          color: colors.onSurfaceVariant,
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            Container(
+                              clipBehavior: Clip.antiAlias,
+                              decoration: BoxDecoration(
+                                color: colors.surfaceContainerLowest,
+                                borderRadius: context.ledgerShapes.cardRadius,
+                                border: Border.all(
+                                  color: colors.outlineVariant,
+                                ),
+                              ),
+                              child: Column(
+                                children: [
+                                  _EditableDetailRow(
+                                    label: '对方',
+                                    value: _txn.counterparty.trim().isEmpty
+                                        ? '添加对方'
+                                        : _txn.counterparty,
+                                    onTap: _actions == null
+                                        ? null
+                                        : _editCounterparty,
+                                    editKey: const ValueKey(
+                                      'txn-edit-counterparty',
+                                    ),
+                                    labelKey: const ValueKey(
+                                      'txn-edit-counterparty-label',
+                                    ),
+                                  ),
+                                  Divider(
+                                    height: 1,
+                                    color: colors.outlineVariant,
+                                  ),
+                                  _EditableDetailRow(
+                                    label: '说明',
+                                    value: _txn.description.trim().isEmpty
+                                        ? '添加说明'
+                                        : _txn.description,
+                                    onTap: _actions == null
+                                        ? null
+                                        : _editDescription,
+                                    editKey: const ValueKey(
+                                      'txn-edit-description',
+                                    ),
+                                    labelKey: const ValueKey(
+                                      'txn-edit-description-label',
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Divider(height: _detailSectionGap),
+                      Text(
+                        '更多信息',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: colors.onSurfaceVariant,
+                          fontSize: context.ledgerType(12),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      if (sourceLabel.isNotEmpty)
+                        _DetailRow(label: '来源', value: sourceLabel),
+                      if (platforms.isNotEmpty)
+                        _DetailRow(
+                          label: '平台',
+                          value: platforms.map(txnPlatformLabel).join(' · '),
+                        ),
+                      _DetailRow(
+                        label: '账户状态',
+                        value: account?.claimed == true ? '已登记' : '未登记',
+                      ),
+                      if (_txn.categorySource != CategorySource.none)
+                        _DetailRow(
+                          label: '归类来源',
+                          value: categorySourceLabel(_txn.categorySource),
+                        ),
+                      if (externalId.isNotEmpty)
+                        _DetailRow(label: '单号', value: externalId),
+                      if (hasChannel)
+                        _DetailRow(
+                          label: '渠道',
+                          value: _channelLabel(_txn.channel),
+                        ),
+                      if (_txn.rowIndex > 0)
+                        _DetailRow(
+                          label: '账单行号',
+                          value: '第 ${_txn.rowIndex} 行',
+                        ),
+                      if (_advance != null) _advanceSection(context, theme),
+                      if (linkedTxn != null)
+                        LedgerListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('关联流水'),
+                          subtitle: Text(isOriginalLeg ? '退款到账' : '原支出'),
+                          trailing: widget.onOpenTxn == null
                               ? null
-                              : _editing
-                              ? _saveEdits
-                              : _startEditing,
-                          child: Text(_editing ? '完成' : '编辑'),
+                              : const Text('查看'),
+                          onTap: widget.onOpenTxn == null
+                              ? null
+                              : () {
+                                  final target = linkedTxn;
+                                  Navigator.of(context).pop();
+                                  widget.onOpenTxn!(target);
+                                },
                         ),
+                      if (path != null && pathTxns.length > 1) ...[
+                        const Divider(height: _detailSectionGap),
+                        Text('同一次支付', style: theme.textTheme.titleSmall),
+                        const SizedBox(height: 4),
+                        Text(
+                          _pathStateLabel(path.state),
+                          style: theme.textTheme.bodySmall,
+                        ),
+                        const SizedBox(height: 8),
+                        for (final member in pathTxns)
+                          _RelatedTxnRow(
+                            txn: member.id == _txn.id ? _txn : member,
+                            account: widget.view.accounts
+                                .where((item) => item.id == member.accountId)
+                                .firstOrNull,
+                            isCurrent: member.id == _txn.id,
+                            onTap:
+                                widget.onOpenTxn == null || member.id == _txn.id
+                                ? null
+                                : () {
+                                    final open = widget.onOpenTxn;
+                                    Navigator.of(context).pop();
+                                    open!(member);
+                                  },
+                          ),
                       ],
                     ],
                   ),
-                  if (_busy) ...[
-                    const SizedBox(height: 8),
-                    const LinearProgressIndicator(),
-                  ],
-                ],
-              ),
-            ),
-            Flexible(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (platforms.isNotEmpty)
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        children: [
-                          for (final platform in platforms)
-                            _PlatformPill(
-                              label: txnPlatformLabel(platform),
-                              color: txnPlatformColor(
-                                platform,
-                                colors,
-                                context.ledgerBrands,
-                              ),
-                            ),
-                        ],
-                      ),
-                    const SizedBox(height: 8),
-                    if (_editing)
-                      TextField(
-                        key: const ValueKey('txn-edit-title'),
-                        controller: _titleController,
-                        style: theme.textTheme.titleLarge,
-                        textInputAction: TextInputAction.next,
-                        decoration: const InputDecoration(
-                          labelText: '标题',
-                          hintText: '这笔流水的标题',
-                        ),
-                      )
-                    else if (perspectives.isNotEmpty)
-                      _TransferTitleTabs(
-                        perspectives: perspectives,
-                        currentAccountId: _txn.accountId,
-                        enabled: !_busy,
-                        onSelect: _selectPerspective,
-                      )
-                    else
-                      Text(_titleOf(_txn), style: theme.textTheme.titleLarge),
-                    const SizedBox(height: 8),
-                    if (_editing)
-                      TextField(
-                        key: const ValueKey('txn-edit-amount'),
-                        controller: _amountController,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        style: ledgerMoneyStyle(
-                          context,
-                          size: 34,
-                          color: txnAmountColor(_txn, colors),
-                        ),
-                        decoration: const InputDecoration(
-                          labelText: '金额（元）',
-                          hintText: '例如 12.50',
-                          prefixText: '¥ ',
-                        ),
-                      )
-                    else
-                      Text(
-                        txnAmountText(_txn),
-                        style: ledgerMoneyStyle(
-                          context,
-                          size: 34,
-                          color: txnAmountColor(_txn, colors),
-                        ),
-                      ),
-                    const SizedBox(height: 4),
-                    Text(
-                      _dateTimeText(_txn.occurredAt),
-                      style: theme.textTheme.bodySmall,
-                    ),
-                    if (_txn.isAccountUnread) ...[
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.info_outline,
-                            size: 14,
-                            color: colors.tertiary,
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              '账户未识别，暂按默认账户显示',
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: colors.tertiary,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                    const Divider(height: 32),
-                    IgnorePointer(
-                      ignoring: _busy,
-                      child: Column(
-                        children: [
-                          _EditableDetailRow(
-                            label: '账户',
-                            value: accountName,
-                            onTap: _editing ? _pickAccount : null,
-                            editKey: const ValueKey('txn-edit-account'),
-                          ),
-                          _EditableDetailRow(
-                            label: '收支',
-                            value: _txnFlowLabel(_txn),
-                            onTap: _editing ? _pickFlow : null,
-                            editKey: const ValueKey('txn-edit-flow'),
-                          ),
-                          if (_txn.flow == FlowKind.expense ||
-                              _txn.advanceRole != AdvanceRole.none)
-                            _EditableDetailRow(
-                              label: '账单类型',
-                              value: _advanceTypeLabel(_txn),
-                              onTap:
-                                  _txn.advanceId == null &&
-                                      _txn.flow == FlowKind.expense &&
-                                      widget.advanceActions != null &&
-                                      !_busy
-                                  ? _markReimbursable
-                                  : null,
-                              editKey: const ValueKey('txn-edit-advance'),
-                            ),
-                          _EditableDetailRow(
-                            label: '类目',
-                            value: _categoryLabel(),
-                            onTap: _editing ? _pickCategory : null,
-                            editKey: const ValueKey('txn-edit-category'),
-                          ),
-                          if (_editing || _txn.counterparty.trim().isNotEmpty)
-                            _EditableDetailRow(
-                              label: '对方',
-                              value: _txn.counterparty.trim().isEmpty
-                                  ? '添加对方'
-                                  : _txn.counterparty,
-                              onTap: _editing ? _editCounterparty : null,
-                              editKey: const ValueKey('txn-edit-counterparty'),
-                            ),
-                          if (_editing)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 6),
-                              child: TextField(
-                                key: const ValueKey('txn-edit-description'),
-                                controller: _descriptionController,
-                                minLines: 1,
-                                maxLines: 3,
-                                decoration: const InputDecoration(
-                                  labelText: '说明',
-                                  hintText: '可选',
-                                ),
-                              ),
-                            )
-                          else if (_txn.description.trim().isNotEmpty)
-                            _DetailRow(label: '说明', value: _txn.description),
-                        ],
-                      ),
-                    ),
-                    if (_advance != null) _advanceSection(context, theme),
-                    if (linkedTxn != null)
-                      LedgerListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('关联流水'),
-                        subtitle: Text(isOriginalLeg ? '退款到账' : '原支出'),
-                        trailing: widget.onOpenTxn == null
-                            ? null
-                            : const Text('查看'),
-                        onTap: widget.onOpenTxn == null
-                            ? null
-                            : () {
-                                final target = linkedTxn;
-                                Navigator.of(context).pop();
-                                widget.onOpenTxn!(target);
-                              },
-                      ),
-                    if (path != null && pathTxns.length > 1) ...[
-                      const Divider(height: 32),
-                      Text('同一次支付', style: theme.textTheme.titleSmall),
-                      const SizedBox(height: 4),
-                      Text(
-                        _pathStateLabel(path.state),
-                        style: theme.textTheme.bodySmall,
-                      ),
-                      const SizedBox(height: 8),
-                      for (final member in pathTxns)
-                        _RelatedTxnRow(
-                          txn: member.id == _txn.id ? _txn : member,
-                          account: widget.view.accounts
-                              .where((item) => item.id == member.accountId)
-                              .firstOrNull,
-                          isCurrent: member.id == _txn.id,
-                          onTap:
-                              widget.onOpenTxn == null || member.id == _txn.id
-                              ? null
-                              : () {
-                                  final open = widget.onOpenTxn;
-                                  Navigator.of(context).pop();
-                                  open!(member);
-                                },
-                        ),
-                    ],
-                    const Divider(height: 32),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 2),
-                      child: Text('更多信息', style: theme.textTheme.bodyMedium),
-                    ),
-                    const SizedBox(height: 4),
-                    if (sourceLabel.isNotEmpty)
-                      _DetailRow(label: '来源', value: sourceLabel),
-                    if ((_txn.billCategoryHint?.trim() ?? '').isNotEmpty)
-                      _DetailRow(
-                        label: '账单分类',
-                        value: _txn.billCategoryHint!.trim(),
-                      ),
-                    if (_txn.categorySource != CategorySource.none)
-                      _DetailRow(
-                        label: '归类来源',
-                        value: categorySourceLabel(_txn.categorySource),
-                      ),
-                    if (externalId.isNotEmpty)
-                      _DetailRow(label: '单号', value: externalId),
-
-                    if (hasChannel)
-                      _DetailRow(
-                        label: '渠道',
-                        value: _channelLabel(_txn.channel),
-                      ),
-                    if (_txn.rowIndex > 0)
-                      _DetailRow(label: '账单行号', value: '第 ${_txn.rowIndex} 行'),
-                  ],
                 ),
               ),
-            ),
-            if (_actions != null && _txn.advanceRole != AdvanceRole.settlement)
-              Container(
-                width: double.infinity,
-                decoration: BoxDecoration(
-                  border: Border(top: BorderSide(color: colors.outlineVariant)),
-                ),
-                padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
-                child: OutlinedButton.icon(
-                  key: const ValueKey('txn-delete'),
-                  onPressed: _busy ? null : _delete,
-                  icon: const Icon(Icons.delete_outline),
-                  label: Text(isTransfer ? '删除这笔资金转移' : '删除这笔流水'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: colors.error,
+              if (_actions != null &&
+                  _txn.advanceRole != AdvanceRole.settlement)
+                Container(
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    border: Border(
+                      top: BorderSide(color: colors.outlineVariant),
+                    ),
+                  ),
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+                  child: Row(
+                    children: [
+                      if (_advance == null &&
+                          widget.advanceActions != null &&
+                          (_txn.flow == FlowKind.expense ||
+                              _txn.flow == FlowKind.income)) ...[
+                        Expanded(
+                          child: FilledButton.tonalIcon(
+                            key: ValueKey(
+                              _txn.flow == FlowKind.income
+                                  ? 'txn-mark-payable'
+                                  : 'txn-mark-receivable',
+                            ),
+                            onPressed: _busy
+                                ? null
+                                : () => _markAdvance(
+                                    payable: _txn.flow == FlowKind.income,
+                                  ),
+                            icon: Icon(
+                              _txn.flow == FlowKind.income
+                                  ? Icons.assignment_return_outlined
+                                  : Icons.call_received_outlined,
+                              size: 18,
+                            ),
+                            label: Text(
+                              _txn.flow == FlowKind.income ? '标记为待还' : '标记为待收',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelLarge?.copyWith(
+                                fontSize: context.ledgerType(12),
+                              ),
+                            ),
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size.fromHeight(46),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: context.ledgerShapes.circular(14),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                      ],
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          key: const ValueKey('txn-delete'),
+                          onPressed: _busy ? null : _delete,
+                          icon: const Icon(Icons.delete_outline, size: 18),
+                          label: Text(
+                            isTransfer ? '删除资金转移' : '删除流水',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              fontSize: context.ledgerType(12),
+                            ),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: colors.error,
+                            minimumSize: const Size.fromHeight(46),
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            side: BorderSide(
+                              color: colors.error.withValues(alpha: 0.48),
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: context.ledgerShapes.circular(14),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -1320,10 +1680,18 @@ class _DetailRow extends StatelessWidget {
               label,
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
+                fontSize: context.ledgerType(10),
               ),
             ),
           ),
-          Expanded(child: Text(value, style: theme.textTheme.bodyMedium)),
+          Expanded(
+            child: Text(
+              value,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontSize: context.ledgerType(12),
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -1336,12 +1704,14 @@ class _EditableDetailRow extends StatelessWidget {
     required this.value,
     required this.onTap,
     required this.editKey,
+    required this.labelKey,
   });
 
   final String label;
   final String value;
   final VoidCallback? onTap;
   final Key editKey;
+  final Key labelKey;
 
   @override
   Widget build(BuildContext context) {
@@ -1355,12 +1725,14 @@ class _EditableDetailRow extends StatelessWidget {
           label: label,
           value: value,
           enabled: onTap != null,
+          labelKey: labelKey,
           trailing: onTap == null
               ? null
               : Icon(
                   Icons.edit_outlined,
                   size: 16,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant
+                      .withValues(alpha: 0.7),
                 ),
         ),
       ),
@@ -1373,12 +1745,14 @@ class _EditableRowBody extends StatelessWidget {
     required this.label,
     required this.value,
     required this.enabled,
+    required this.labelKey,
     required this.trailing,
   });
 
   final String label;
   final String value;
   final bool enabled;
+  final Key labelKey;
   final Widget? trailing;
 
   @override
@@ -1386,32 +1760,272 @@ class _EditableRowBody extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.symmetric(
+        horizontal: _detailCardInset,
+        vertical: 13,
+      ),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           SizedBox(
-            width: 72,
+            width: _detailCardLabelWidth,
             child: Text(
               label,
-              style: theme.textTheme.bodySmall?.copyWith(
+              key: labelKey,
+              style: theme.textTheme.labelSmall?.copyWith(
                 color: colors.onSurfaceVariant,
+                fontSize: context.ledgerType(12),
+                fontWeight: FontWeight.w500,
               ),
             ),
           ),
           Expanded(
             child: Text(
               value,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: enabled ? colors.primary : null,
-                decoration: enabled ? TextDecoration.underline : null,
-                decorationStyle: TextDecorationStyle.dotted,
-                decorationColor: colors.primary.withValues(alpha: 0.45),
+              style: theme.textTheme.bodyLarge?.copyWith(
+                color: enabled ? colors.onSurface : colors.onSurfaceVariant,
+                fontSize: context.ledgerType(16),
+                fontWeight: FontWeight.w500,
               ),
             ),
           ),
-          if (trailing != null) ...[const SizedBox(width: 4), trailing!],
+          if (trailing != null) ...[const SizedBox(width: 8), trailing!],
         ],
+      ),
+    );
+  }
+}
+
+typedef _ClassificationChoice = ({
+  FlowKind flow,
+  String? categoryId,
+  bool clearCategory,
+});
+
+class _ClassificationSheet extends StatefulWidget {
+  const _ClassificationSheet({
+    required this.tree,
+    required this.initialFlow,
+    required this.initialCategoryId,
+  });
+
+  final CategoryTree tree;
+  final FlowKind initialFlow;
+  final String? initialCategoryId;
+
+  @override
+  State<_ClassificationSheet> createState() => _ClassificationSheetState();
+}
+
+class _ClassificationSheetState extends State<_ClassificationSheet> {
+  late FlowKind _flow = widget.initialFlow;
+  late String? _categoryId = _initialCategory();
+
+  String? _initialCategory() {
+    if (_flow != FlowKind.expense && _flow != FlowKind.income) return null;
+    final node = widget.tree.byId(widget.initialCategoryId);
+    if (node == null || widget.tree.isArchived(node.id)) return null;
+    final kind = _flow == FlowKind.income
+        ? CategoryKind.income
+        : CategoryKind.expense;
+    return node.kind == kind ? node.id : null;
+  }
+
+  CategoryKind? get _categoryKind => switch (_flow) {
+    FlowKind.expense => CategoryKind.expense,
+    FlowKind.income => CategoryKind.income,
+    _ => null,
+  };
+
+  void _setFlow(FlowKind flow) {
+    if (flow == _flow) return;
+    setState(() {
+      _flow = flow;
+      _categoryId = null;
+    });
+  }
+
+  void _confirm() {
+    Navigator.of(context).pop((
+      flow: _flow,
+      categoryId: _categoryKind == null ? null : _categoryId,
+      clearCategory: _categoryId == null,
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final kind = _categoryKind;
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.82,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('修改分类', style: theme.textTheme.titleMedium),
+                  const SizedBox(height: 4),
+                  Text('先选交易类型，再选下级分类', style: theme.textTheme.bodySmall),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final flow in const [
+                    FlowKind.expense,
+                    FlowKind.income,
+                    FlowKind.transfer,
+                    FlowKind.excluded,
+                  ])
+                    ChoiceChip(
+                      label: Text(_flowLabel(flow)),
+                      selected: _flow == flow,
+                      onSelected: (_) => _setFlow(flow),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            if (kind == null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+                child: Text(
+                  _flow == FlowKind.transfer
+                      ? '资金转移不用分类；确定后继续选择转出与转入账户。'
+                      : '不计入会保留流水，但不参与收支统计。',
+                  style: theme.textTheme.bodySmall,
+                ),
+              )
+            else
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+                  child: CategoryGrid(
+                    tree: widget.tree,
+                    kind: kind,
+                    selectedId: _categoryId,
+                    onSelected: (id) => setState(() => _categoryId = id),
+                  ),
+                ),
+              ),
+            Container(
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: colors.outlineVariant)),
+              ),
+              padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
+              child: Row(
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('取消'),
+                  ),
+                  const Spacer(),
+                  FilledButton(onPressed: _confirm, child: const Text('确定')),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SingleFieldEditSheet extends StatefulWidget {
+  const _SingleFieldEditSheet({
+    required this.title,
+    required this.label,
+    required this.initial,
+    required this.hint,
+    this.prefixText,
+    this.keyboardType,
+    this.minLines = 1,
+    this.maxLines = 1,
+  });
+
+  final String title;
+  final String label;
+  final String initial;
+  final String hint;
+  final String? prefixText;
+  final TextInputType? keyboardType;
+  final int minLines;
+  final int maxLines;
+
+  @override
+  State<_SingleFieldEditSheet> createState() => _SingleFieldEditSheetState();
+}
+
+class _SingleFieldEditSheetState extends State<_SingleFieldEditSheet> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initial,
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final insets = MediaQuery.viewInsetsOf(context);
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.only(bottom: insets.bottom),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(widget.title, style: theme.textTheme.titleMedium),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _controller,
+                autofocus: true,
+                keyboardType: widget.keyboardType,
+                minLines: widget.minLines,
+                maxLines: widget.maxLines,
+                decoration: InputDecoration(
+                  labelText: widget.label,
+                  hintText: widget.hint,
+                  prefixText: widget.prefixText,
+                ),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('取消'),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed: () =>
+                        Navigator.of(context).pop(_controller.text.trim()),
+                    child: const Text('保存'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -1559,7 +2173,9 @@ class _TransferTitleTabs extends StatelessWidget {
           decoration: BoxDecoration(
             border: Border(
               bottom: BorderSide(
-                color: active ? colors.primary : Colors.transparent,
+                color: active
+                    ? colors.primary
+                    : colors.primary.withValues(alpha: 0),
                 width: 2,
               ),
             ),
@@ -1711,6 +2327,13 @@ FlowKind? _manualFlowOf(FlowKind flow) => switch (flow) {
   _ => null,
 };
 
+FlowKind _editableFlowOf(FlowKind flow) => switch (flow) {
+  FlowKind.income || FlowKind.yieldIncome => FlowKind.income,
+  FlowKind.excluded => FlowKind.excluded,
+  FlowKind.transfer => FlowKind.transfer,
+  _ => FlowKind.expense,
+};
+
 String _flowLabel(FlowKind flow) => switch (flow) {
   FlowKind.income => '收入',
   FlowKind.expense => '支出',
@@ -1731,16 +2354,6 @@ String _txnFlowLabel(Txn txn) => switch (txn.flow) {
   },
   _ => _flowLabel(txn.flow),
 };
-
-String _advanceTypeLabel(Txn txn) {
-  final kind = txn.advanceKind ?? AdvanceKind.reimbursement;
-  return switch (txn.advanceRole) {
-    AdvanceRole.origin =>
-      '${advanceKindLabel(kind)} · ${advanceStateLabel(kind, txn.advanceState)}',
-    AdvanceRole.settlement => advanceRoleLabel(txn.advanceRole, kind),
-    AdvanceRole.none => '普通支出',
-  };
-}
 
 String _statusLabel(TxnStatus status) => switch (status) {
   TxnStatus.ok => '正常',

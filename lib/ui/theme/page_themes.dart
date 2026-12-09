@@ -42,8 +42,7 @@ final class LedgerPageThemes {
     if (tokens == null) {
       return buildLedgerThemeWithBackground(brightness, null, fontFamily);
     }
-    final declaresOwnBackground =
-        tokens.pages[page]?.background?.image != null;
+    final declaresOwnBackground = tokens.pages[page]?.background?.image != null;
     return buildLedgerThemeWithBackground(
       brightness,
       tokens.resolveForPage(page),
@@ -86,6 +85,9 @@ ThemeData? _pageThemeOf(BuildContext context) {
   return scope.themes.themeFor(scope.kind, Theme.of(context).brightness);
 }
 
+/// 二级页面沿用来源主页签的页面主题。
+ThemeData? ledgerPageThemeOf(BuildContext context) => _pageThemeOf(context);
+
 Widget Function(BuildContext) _wrapPageTheme(
   BuildContext context,
   Widget Function(BuildContext) builder,
@@ -94,8 +96,10 @@ Widget Function(BuildContext) _wrapPageTheme(
   if (theme == null) return builder;
   // 用 Theme 内部的 Builder 重新发上下文：用户的 builder 拿到的
   // context 必须在页面 Theme 之内，Theme.of 才能取到页面配色。
-  return (routeContext) =>
-      Theme(data: theme, child: Builder(builder: builder));
+  return (routeContext) => Theme(
+    data: theme,
+    child: Builder(builder: builder),
+  );
 }
 
 /// 页面感知的对话框：四个主页签内容里弹出时用所在页配色，

@@ -6,6 +6,7 @@ import 'package:flowledger/application/usecases/claim_account.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
+import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 
 final t0 = DateTime(2026, 11, 18, 12);
@@ -113,10 +114,7 @@ void main() {
     final (session, _) = await sessionWithCash();
     final advances = AdvanceUseCase(session: session);
 
-    await advances.createReceivable(
-      externalParty: '小王',
-      amountCents: 20000,
-    );
+    await advances.createReceivable(externalParty: '小王', amountCents: 20000);
     await advances.createPayable(externalParty: '小李', amountCents: 8000);
 
     expect(session.view.receivablesCents, 20000);
@@ -134,5 +132,40 @@ void main() {
 
     expect(borrow.state, AdvanceState.claimable);
     expect(borrow.advanceKind, AdvanceKind.debt);
+  });
+
+  test('收入流水可标记为待还，原始入账不再计收入', () async {
+    final (session, clock) = await sessionWithCash();
+    await session.run((tx) async {
+      tx.append(
+        (id, now) => TxnAdded(
+          id: id,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          accountHint: '零钱',
+          occurredAt: t0,
+          amountCents: 50000,
+          direction: Direction.inflow,
+          flow: FlowKind.income,
+          counterparty: '小李',
+          description: '临时周转',
+        ),
+      );
+    });
+    final txn = session.view.txns.single;
+    clock.value = t0.add(const Duration(minutes: 1));
+
+    final id = await AdvanceUseCase(session: session)
+        .markPayable(txnId: txn.id, externalParty: '小李', reason: '临时周转');
+
+    final origin = session.view.txns.single;
+    final borrow = session.view.borrows.single;
+    expect(borrow.id, id);
+    expect(borrow.isPayable, isTrue);
+    expect(borrow.toAccountId, 'acct:零钱');
+    expect(origin.advanceId, borrow.id);
+    expect(origin.advanceRole, AdvanceRole.origin);
+    expect(session.view.externalPayablesCents, 50000);
+    expect(session.view.incomeCents(DateTime(2026, 11)), 0);
   });
 }
