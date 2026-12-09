@@ -1,3 +1,5 @@
+import 'payment_method.dart';
+
 /// 页面类型。由系统适配层判定后随事件传入；核心层不再用包名或 Activity
 /// 推断页面类型。`null` 表示旧事件没有携带，解析器按原有规则回退。
 enum PageKind {
@@ -26,6 +28,7 @@ final class PaymentPageText {
     this.orderId,
     this.pageKind,
     this.enrichment = false,
+    this.paymentMethodHint,
   });
 
   /// 页面所属应用包名，用来区分微信与支付宝。
@@ -55,4 +58,7 @@ final class PaymentPageText {
 
   /// 详情页、展开后的同一结果页只补充字段，不生成新流水。
   final bool enrichment;
+
+  /// 最近一次识别到的付款方式；结果页没有显式方式时用来补账户。
+  final PaymentMethodObservation? paymentMethodHint;
 }

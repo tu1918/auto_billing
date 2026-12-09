@@ -50,7 +50,7 @@ TxnSource sourceOf(CaptureKind kind) => switch (kind) {
   CaptureKind.bankSms => TxnSource.sms,
   CaptureKind.wechatNotify || CaptureKind.alipayNotify => TxnSource.notify,
   CaptureKind.wechatPage || CaptureKind.alipayPage => TxnSource.page,
-  CaptureKind.page => TxnSource.page,
+  CaptureKind.page || CaptureKind.paymentMethod => TxnSource.page,
 };
 
 /// 账单原文写的是真实商品/用途；通知、短信、页面只有模板文案。
@@ -82,7 +82,7 @@ TxnPlatform? platformOf(CaptureKind? kind) => switch (kind) {
   CaptureKind.wechatPage => TxnPlatform.wechat,
   CaptureKind.alipayPage => TxnPlatform.alipay,
   // 其它来源的平台标记等页面扩展落地后再补。
-  CaptureKind.page => null,
+  CaptureKind.page || CaptureKind.paymentMethod => null,
   null => null,
 };
 
@@ -404,9 +404,7 @@ LedgerView derive(
         transferMarks.add(decision);
       case TxnMergeConfirmed():
         final key = mergeKeyOf(decision.txnIds);
-        mergeDecisions.removeWhere(
-          (item) => mergeKeyOf(item.txnIds) == key,
-        );
+        mergeDecisions.removeWhere((item) => mergeKeyOf(item.txnIds) == key);
         mergeDecisions.add(
           MergeDecision(
             txnIds: decision.txnIds,
@@ -417,17 +415,13 @@ LedgerView derive(
         );
       case TxnMergeRejected():
         final key = mergeKeyOf(decision.txnIds);
-        mergeDecisions.removeWhere(
-          (item) => mergeKeyOf(item.txnIds) == key,
-        );
+        mergeDecisions.removeWhere((item) => mergeKeyOf(item.txnIds) == key);
         mergeDecisions.add(
           MergeDecision(txnIds: decision.txnIds, merged: false),
         );
       case TxnMergeSplit():
         final key = mergeKeyOf(decision.txnIds);
-        mergeDecisions.removeWhere(
-          (item) => mergeKeyOf(item.txnIds) == key,
-        );
+        mergeDecisions.removeWhere((item) => mergeKeyOf(item.txnIds) == key);
       case PathLinked():
         confirmedPaths.add(decision);
       case PathRejected():
@@ -929,8 +923,7 @@ LedgerView derive(
       advanceKind: txn.advanceKind,
       advanceState: txn.advanceState,
       // 手动「不计入」原本不动余额；用户把它改成支出 / 收入后要恢复影响余额。
-      affectsBalance:
-          lockedFlow != null && lockedFlow != FlowKind.excluded
+      affectsBalance: lockedFlow != null && lockedFlow != FlowKind.excluded
           ? true
           : txn.affectsBalance,
     );
@@ -1947,20 +1940,21 @@ List<ReconciliationTodo> _reconciliationTodosOf({
       final txn = byId[id];
       // 已经被自动合并吸收，说明这笔已有结论。
       if (txn == null) continue;
-      final candidates = [
-        for (final other in txns)
-          if (other.id != id &&
-              other.amountCents == txn.amountCents &&
-              other.direction == txn.direction &&
-              _timeCompatibleForReconcile(txn, other))
-            other,
-      ]..sort((a, b) {
-        final byDelta = a.occurredAt
-            .difference(txn.occurredAt)
-            .abs()
-            .compareTo(b.occurredAt.difference(txn.occurredAt).abs());
-        return byDelta != 0 ? byDelta : a.id.compareTo(b.id);
-      });
+      final candidates =
+          [
+            for (final other in txns)
+              if (other.id != id &&
+                  other.amountCents == txn.amountCents &&
+                  other.direction == txn.direction &&
+                  _timeCompatibleForReconcile(txn, other))
+                other,
+          ]..sort((a, b) {
+            final byDelta = a.occurredAt
+                .difference(txn.occurredAt)
+                .abs()
+                .compareTo(b.occurredAt.difference(txn.occurredAt).abs());
+            return byDelta != 0 ? byDelta : a.id.compareTo(b.id);
+          });
       rows.add(
         ReconciliationRow(
           txnId: id,
@@ -1987,8 +1981,7 @@ List<ReconciliationTodo> _reconciliationTodosOf({
   for (final gap in gaps) {
     todos.add(
       ReconciliationTodo(
-        id:
-            'gap:${gap.accountId}:${gap.day.millisecondsSinceEpoch}:${gap.kind.name}',
+        id: 'gap:${gap.accountId}:${gap.day.millisecondsSinceEpoch}:${gap.kind.name}',
         kind: ReconciliationTodoKind.gap,
         at: gap.day,
         title: switch (gap.kind) {
@@ -2054,12 +2047,7 @@ List<RefundLink> _refundLinksOf(List<Txn> txns) {
     if (original.accountId != refund.accountId) continue;
     if (original.amountCents != refund.amountCents) continue;
     if (!linkedOriginals.add(original.id)) continue;
-    links.add(
-      RefundLink(
-        originalTxnId: original.id,
-        refundTxnId: refund.id,
-      ),
-    );
+    links.add(RefundLink(originalTxnId: original.id, refundTxnId: refund.id));
   }
   return links;
 }

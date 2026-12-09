@@ -41,6 +41,9 @@ enum CaptureKind {
 
   /// 其它平台的支付结果页；平台信息在 meta.package 里。
   page,
+
+  /// 用户切换付款方式时产生的独立观察事件。
+  paymentMethod,
 }
 
 final class TxnDraft {

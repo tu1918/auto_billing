@@ -31,4 +31,23 @@ final class PaymentMethodObservation {
   final DateTime occurredAt;
   final String packageName;
   final String activity;
+
+  Map<String, Object?> toJson() => {
+    'platform': platform.name,
+    'method': method,
+    'occurredAt': occurredAt.toIso8601String(),
+    'packageName': packageName,
+    'activity': activity,
+  };
+
+  factory PaymentMethodObservation.fromJson(Map<String, Object?> json) =>
+      PaymentMethodObservation(
+        platform: PaymentMethodPlatform.values.byName(
+          json['platform']! as String,
+        ),
+        method: json['method']! as String,
+        occurredAt: DateTime.parse(json['occurredAt']! as String),
+        packageName: json['packageName']! as String,
+        activity: json['activity']! as String,
+      );
 }

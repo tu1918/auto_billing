@@ -45,10 +45,7 @@ CsvParseResult? parseWithPageExtension(
   ]..sort(_byPriority);
   if (matched.isEmpty) return null;
   if (matched.length > 1 && matched[0].priority == matched[1].priority) {
-    return _issue(
-      '页面',
-      '页面匹配到多个扩展：${matched[0].id}、${matched[1].id}',
-    );
+    return _issue('页面', '页面匹配到多个扩展：${matched[0].id}、${matched[1].id}');
   }
   final extension = matched.first;
 
@@ -90,7 +87,10 @@ CsvParseResult? parseWithPageExtension(
   }
 
   final inflow = _directionOf(lines, extension.direction);
-  final method = _paymentMethodOf(lines, extension, allLabels);
+  final explicitMethod = _paymentMethodOf(lines, extension, allLabels);
+  final hintMethod = page.paymentMethodHint?.method;
+  final method = explicitMethod ?? hintMethod;
+  final usedHint = explicitMethod == null && hintMethod != null;
   final account = _accountOf(method, extension, source?.channel ?? '');
   final accountHint = account.hint;
   final timeHit =
@@ -129,7 +129,7 @@ CsvParseResult? parseWithPageExtension(
         rowIndex: 0,
         timeExplicit: explicitTime != null,
         counterpartyExplicit: counterparty.isNotEmpty,
-        accountInferred: account.inferred,
+        accountInferred: account.inferred || usedHint,
         layer: extension.layer,
         channel: extension.channel ?? source?.channel,
         visitId: page.visitId,
@@ -175,9 +175,7 @@ final _bareAmount = RegExp(r'([0-9][0-9,]*(?:\.[0-9]{1,2})?)');
 final _bareAmountLine = RegExp(r'^[+\-−－]?[0-9][0-9,]*\.[0-9]{1,2}$');
 final _currencyOnlyLine = RegExp(r'[¥￥]$');
 final _orderIdValue = RegExp(r'[A-Za-z0-9][A-Za-z0-9_-]*');
-final _bankCardLine = RegExp(
-  r'^[^\s]+(?:储蓄卡|信用卡|银行卡)(?:\([^)]*\)|（[^）]*）)?$',
-);
+final _bankCardLine = RegExp(r'^[^\s]+(?:储蓄卡|信用卡|银行卡)(?:\([^)]*\)|（[^）]*）)?$');
 const _labelSeparators = {':', '：', '·', '•'};
 
 final _dateTime = RegExp(
@@ -237,11 +235,7 @@ String _stripSeparators(String text) {
   return rest.trim();
 }
 
-bool _isBoundary(
-  String line,
-  PageExtension extension,
-  Set<String> allLabels,
-) =>
+bool _isBoundary(String line, PageExtension extension, Set<String> allLabels) =>
     extension.amount.noiseWords.any(line.contains) ||
     _anyContains([line], extension.successWords) ||
     _safetyRejectWords.any(line.contains) ||
@@ -454,7 +448,8 @@ String? _paymentMethodOf(
   }
   for (final line in lines) {
     for (final token in extension.account.knownTokens) {
-      if (line == token || line.startsWith('$token ') ||
+      if (line == token ||
+          line.startsWith('$token ') ||
           line.startsWith('$token(') ||
           line.startsWith('$token（')) {
         return line.startsWith('$token(') || line.startsWith('$token（')
@@ -517,11 +512,7 @@ String _counterpartyOf(
     if (merchant.isNotEmpty) return merchant;
   }
   if (rules.merchantBeforeDateTime) {
-    final merchant = _merchantBeforeDateTime(
-      lines,
-      extension,
-      allLabels,
-    );
+    final merchant = _merchantBeforeDateTime(lines, extension, allLabels);
     if (merchant.isNotEmpty) return merchant;
   }
   if (rules.merchantBeforeAmount) {
@@ -540,9 +531,7 @@ const _regexValueMaxLength = 40;
 String? _regexCounterpartyOf(List<String> lines, List<String> patterns) {
   if (patterns.isEmpty) return null;
   final clock = Stopwatch()..start();
-  final compiled = <RegExp>[
-    for (final pattern in patterns) RegExp(pattern),
-  ];
+  final compiled = <RegExp>[for (final pattern in patterns) RegExp(pattern)];
   for (final pattern in compiled) {
     for (final line in lines) {
       if (clock.elapsed >= _counterpartyRegexBudget) return null;
@@ -753,7 +742,8 @@ TimeWindow? _windowOf(
 ) {
   if (hit != null) {
     if (hit.created) return TimeWindow(hit.at, hit.at.add(createdToPaid));
-    if (hit.band > Duration.zero) return TimeWindow(hit.at, hit.at.add(hit.band));
+    if (hit.band > Duration.zero)
+      return TimeWindow(hit.at, hit.at.add(hit.band));
     return TimeWindow.point(hit.at);
   }
   if (page.enrichment ||

@@ -3,10 +3,12 @@ import '../../domain/model/bill_password.dart';
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/op.dart';
+import '../../domain/model/payment_method.dart';
 import '../../domain/parser/bill_password_extract.dart';
 import '../../domain/parser/csv_result.dart';
 import '../../ports/billing_watcher.dart';
 import '../../ports/diagnostics.dart';
+import '../capture/watcher_parsers.dart';
 import '../capture/watcher_registry.dart';
 import '../session/ledger_session.dart';
 import 'bill_passwords.dart';
@@ -169,6 +171,7 @@ final class CaptureEventsUseCase {
     });
 
     final fresh = <_FreshCapture>[];
+    final paymentMethods = _latestPaymentMethods();
     var skipped = 0;
     final skippedBySource = <TxnSource, int>{};
     for (final batch in batches) {
@@ -193,7 +196,9 @@ final class CaptureEventsUseCase {
 
         CsvParseResult parsed;
         try {
-          parsed = batch.watcher.parser(event);
+          parsed = batch.watcher.parser(
+            _eventWithPaymentMethodHint(event, paymentMethods),
+          );
         } catch (error, stack) {
           diagnostics.log(LogLevel.error, 'capture.watcher_failed', {
             'source': source.name,
@@ -208,6 +213,10 @@ final class CaptureEventsUseCase {
               ParseIssue(rowIndex: 0, field: '采集', message: '解析异常：$error'),
             ],
           );
+        }
+        final paymentMethod = parsed.paymentMethod;
+        if (paymentMethod != null) {
+          paymentMethods[paymentMethod.platform] = paymentMethod;
         }
 
         diagnostics.log(LogLevel.info, 'capture.event', {
@@ -271,6 +280,7 @@ final class CaptureEventsUseCase {
               parserVersion: item.parserVersion,
               drafts: parsed.drafts,
               issues: parsed.issues,
+              paymentMethod: parsed.paymentMethod,
             ),
           );
           final observation = parsed.wechatTransfer;
@@ -349,4 +359,48 @@ final class CaptureEventsUseCase {
   }
 
   String _rawIdOf(CapturedEvent event) => 'raw:${event.id}';
+
+  Map<PaymentMethodPlatform, PaymentMethodObservation> _latestPaymentMethods() {
+    final latest = <PaymentMethodPlatform, PaymentMethodObservation>{};
+    for (final parsed in session.evidence.parsedByRaw.values) {
+      final observation = parsed.paymentMethod;
+      if (observation == null) continue;
+      final existing = latest[observation.platform];
+      if (existing == null ||
+          observation.occurredAt.isAfter(existing.occurredAt)) {
+        latest[observation.platform] = observation;
+      }
+    }
+    return latest;
+  }
+
+  CapturedEvent _eventWithPaymentMethodHint(
+    CapturedEvent event,
+    Map<PaymentMethodPlatform, PaymentMethodObservation> latest,
+  ) {
+    if (event.kind != CaptureKind.wechatPage &&
+        event.kind != CaptureKind.alipayPage &&
+        event.kind != CaptureKind.page) {
+      return event;
+    }
+    final packageName = event.meta['package'] ?? '';
+    final activity = event.meta['activity'] ?? '';
+    for (final recognizer in defaultPaymentMethodRecognizers) {
+      if (!recognizer.matches(packageName, activity)) continue;
+      final observation = latest[recognizer.platform];
+      if (observation == null) return event;
+      return CapturedEvent(
+        id: event.id,
+        kind: event.kind,
+        payload: event.payload,
+        occurredAt: event.occurredAt,
+        meta: {
+          ...event.meta,
+          'paymentMethodHint': observation.method,
+          'paymentMethodPlatform': observation.platform.name,
+        },
+      );
+    }
+    return event;
+  }
 }

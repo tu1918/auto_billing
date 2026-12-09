@@ -1,14 +1,18 @@
 import '../../domain/model/draft.dart';
 import '../../domain/model/page_text.dart';
+import '../../domain/model/payment_method.dart';
 import '../../domain/parser/csv_result.dart';
 import '../../domain/parser/notify.dart';
 import '../../domain/parser/page_extension.dart';
 import '../../domain/parser/page_extension_parser.dart';
 import '../../domain/parser/page_recognition.dart';
+import '../../domain/parser/payment_method.dart';
 import '../../domain/parser/payment_page.dart';
 import '../../domain/parser/sms.dart';
 import '../../domain/parser/wechat_transfer.dart';
 import '../../domain/parser/wechat_transfer_notify.dart';
+import '../../infra/capture/alipay_payment_method_recognizer.dart';
+import '../../infra/capture/wechat_payment_method_recognizer.dart';
 import '../../ports/billing_watcher.dart';
 
 /// 每个采集来源的解析函数。按来源绑定解析器，避免在 use case 里按 kind 分支。
@@ -27,6 +31,42 @@ CsvParseResult parseNotifyEvent(CapturedEvent event) {
 
 CsvParseResult parseSmsEvent(CapturedEvent event) =>
     parseBankSms(event.payload, recordedAt: event.occurredAt);
+
+/// 默认的付款方式识别器。按软件族拆开，后续新增平台时只加实现。
+const defaultPaymentMethodRecognizers = [
+  WechatPaymentMethodRecognizer(),
+  AlipayPaymentMethodRecognizer(),
+];
+
+/// 用户切换付款方式时产生的独立事件：只解析观察，不生成流水。
+CsvParseResult parsePaymentMethodEvent(CapturedEvent event) {
+  if (event.kind != CaptureKind.paymentMethod) {
+    return CsvParseResult(
+      issues: [
+        ParseIssue(
+          rowIndex: 0,
+          field: '来源',
+          message: '不支持的来源 ${event.kind.name}',
+        ),
+      ],
+    );
+  }
+
+  final observation = recognizePaymentMethod(
+    PaymentMethodEvent(
+      packageName: event.meta['package'] ?? '',
+      activity: event.meta['activity'] ?? '',
+      lines: [
+        for (final line in event.payload.split('\n'))
+          if (line.trim().isNotEmpty) line.trim(),
+      ],
+      occurredAt: event.occurredAt,
+    ),
+    recognizers: defaultPaymentMethodRecognizers,
+  );
+  if (observation == null) return const CsvParseResult();
+  return CsvParseResult(paymentMethod: observation);
+}
 
 /// 页面来源：Kotlin 只把可见文字按行放进 payload，包名与页面信息在 meta 里。
 /// 先按载入的适配文件解析；没有扩展命中时退回通用解析器。
@@ -53,6 +93,8 @@ CsvParseResult parsePaymentPageEvent(
   final hidden = event.meta['hidden'];
   final packageName = event.meta['package'] ?? '';
   final lines = event.payload.split('\n');
+  final hintPlatform = event.meta['paymentMethodPlatform'];
+  final hintMethod = event.meta['paymentMethodHint'];
   final page = PaymentPageText(
     packageName: packageName,
     activity: event.meta['activity'] ?? '',
@@ -71,6 +113,15 @@ CsvParseResult parsePaymentPageEvent(
     orderId: event.meta['orderId'],
     pageKind: PageKind.fromName(event.meta['pageKind']),
     enrichment: event.meta['enrichment'] == 'true',
+    paymentMethodHint: hintMethod == null || hintPlatform == null
+        ? null
+        : PaymentMethodObservation(
+            platform: PaymentMethodPlatform.values.byName(hintPlatform),
+            method: hintMethod,
+            occurredAt: event.occurredAt,
+            packageName: packageName,
+            activity: event.meta['activity'] ?? '',
+          ),
   );
   // 转账组被停用时不能再跑状态机，否则页面关了仍会生成待确认转账。
   final transferDisabled = disabledExtensions.any(

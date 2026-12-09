@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/page_text.dart';
+import 'package:flowledger/domain/model/payment_method.dart';
 import 'package:flowledger/domain/parser/page_extension.dart';
 import 'package:flowledger/domain/parser/page_extension_parser.dart';
 import 'package:flowledger/domain/parser/payment_page.dart';
@@ -257,20 +258,36 @@ void main() {
 
   test('X-05b 扩展解析的支付方式只写渠道时按默认占位账户登记', () {
     final result = parseWithPageExtension(
-      alipayPage([
-        '转账成功',
-        '转账金额 100.00',
-        '支付方式',
-        '支付宝',
-        '收款人',
-        '杭州深度求索',
-      ]),
+      alipayPage(['转账成功', '转账金额 100.00', '支付方式', '支付宝', '收款人', '杭州深度求索']),
       builtins(),
       recordedAt: t0,
     );
 
     final draft = result!.drafts.single;
     expect(draft.accountHint, '支付宝余额');
+    expect(draft.accountInferred, isTrue);
+  });
+
+  test('X-05c 扩展结果页缺少付款方式时使用最近一次付款方式观察', () {
+    final result = parseWithPageExtension(
+      PaymentPageText(
+        packageName: 'com.eg.android.AlipayGphone',
+        activity: 'com.alipay.android.msp.ui.views.MspContainerActivity',
+        lines: const ['支付成功', '支付金额 89.90 元', '收款方 便利店'],
+        paymentMethodHint: PaymentMethodObservation(
+          platform: PaymentMethodPlatform.alipay,
+          method: '招商银行信用卡(8388)',
+          occurredAt: t0,
+          packageName: 'com.eg.android.AlipayGphone',
+          activity: 'com.alipay.android.msp.ui.views.MspContainerActivity',
+        ),
+      ),
+      builtins(),
+      recordedAt: t0,
+    );
+
+    final draft = result!.drafts.single;
+    expect(draft.accountHint, '招商银行信用卡(8388)');
     expect(draft.accountInferred, isTrue);
   });
 
@@ -705,7 +722,8 @@ void main() {
   });
 
   test('X-41 appName 不是字符串或过长时整份拒绝', () {
-    String json(String appName) => '''
+    String json(String appName) =>
+        '''
 {
   "schema": 1,
   "id": "demo.bad",

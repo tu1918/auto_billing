@@ -486,7 +486,8 @@ TimeWindow? _windowOf(
 ) {
   if (hit != null) {
     if (hit.created) return TimeWindow(hit.at, hit.at.add(createdToPaid));
-    if (hit.band > Duration.zero) return TimeWindow(hit.at, hit.at.add(hit.band));
+    if (hit.band > Duration.zero)
+      return TimeWindow(hit.at, hit.at.add(hit.band));
     return TimeWindow.point(hit.at);
   }
   if (page.enrichment ||
@@ -589,6 +590,11 @@ CsvParseResult parsePaymentPage(
   // 节点里常把按钮文案和账户挤在一起（「花呗 查看扣款顺序」），
   // 账户只取第一段，避免同一种支付方式被拆成两个账户。
   final methodToken = method?.split(RegExp(r'\s+')).first.trim();
+  final hintToken = page.paymentMethodHint?.method
+      .split(RegExp(r'\s+'))
+      .first
+      .trim();
+  final usedHint = methodToken == null && hintToken != null;
   // 余额充值页通常不写「交易对方」：入账目标是支付宝余额，付款方式就是资金来源。
   // 没有显式对方时用付款卡补上，详情才不会只剩「未提供」，也便于与银行卡流水配对。
   final effectiveCounterparty = counterparty.isNotEmpty
@@ -598,18 +604,20 @@ CsvParseResult parsePaymentPage(
       : '';
   final fallback = source.defaultAccount;
   // 充值的付款方式只是出资来源，入账目标是支付宝余额。
-  final fundingMethod = methodToken == null || methodToken.isEmpty
+  final selectedToken = methodToken == null || methodToken.isEmpty
+      ? hintToken
+      : methodToken;
+  final fundingMethod = selectedToken == null || selectedToken.isEmpty
       ? null
       : isAlipay
-      ? alipayFundingAccountOf(methodToken)
-      : methodToken;
+      ? alipayFundingAccountOf(selectedToken)
+      : selectedToken;
   final funding =
-      fundingMethod == null ||
-          isChannelOnlyPaymentMethod(fundingMethod)
+      fundingMethod == null || isChannelOnlyPaymentMethod(fundingMethod)
       ? null
       : fundingMethod;
   final accountHint = balanceRecharge ? fallback : (funding ?? fallback);
-  final accountInferred = !balanceRecharge && funding == null;
+  final accountInferred = !balanceRecharge && (funding == null || usedHint);
   // 提现到银行卡是户间转移，不是支出。
   final withdrawal = lines.any(
     (line) => line.contains('提现到') || line.contains('提现说明'),

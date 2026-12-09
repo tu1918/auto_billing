@@ -1,4 +1,5 @@
 import '../model/draft.dart';
+import '../model/payment_method.dart';
 import 'wechat_transfer.dart';
 
 final class CsvParseResult {
@@ -9,6 +10,7 @@ final class CsvParseResult {
     this.balanceCents,
     this.verified = false,
     this.wechatTransfer,
+    this.paymentMethod,
   });
 
   final List<TxnDraft> drafts;
@@ -23,6 +25,9 @@ final class CsvParseResult {
 
   /// 微信转账页/通知观察到的生命周期状态。非空时由应用层写成证据 op。
   final WechatTransferObservation? wechatTransfer;
+
+  /// 用户切换付款方式时观察到的账户；只补证据，不直接生成流水。
+  final PaymentMethodObservation? paymentMethod;
 }
 
 final class ParseFormatException implements Exception {

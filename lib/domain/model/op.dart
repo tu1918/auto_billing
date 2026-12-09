@@ -1,5 +1,6 @@
 import 'category.dart';
 import 'draft.dart';
+import 'payment_method.dart';
 import 'ledger_view.dart';
 import 'planning.dart';
 import 'wechat_transfer.dart';
@@ -255,12 +256,16 @@ final class Parsed extends Op {
     required this.parserVersion,
     required this.drafts,
     required this.issues,
+    this.paymentMethod,
   });
 
   final String rawId;
   final int parserVersion;
   final List<TxnDraft> drafts;
   final List<ParseIssue> issues;
+
+  /// 付款方式观察；只随 Parsed 保存，不生成流水。
+  final PaymentMethodObservation? paymentMethod;
 
   @override
   OpKind get kind => OpKind.parsed;
@@ -271,6 +276,7 @@ final class Parsed extends Op {
     'parserVersion': parserVersion,
     'drafts': drafts.map((d) => d.toJson()).toList(),
     'issues': issues.map((i) => i.toJson()).toList(),
+    if (paymentMethod != null) 'paymentMethod': paymentMethod!.toJson(),
   };
 
   factory Parsed.fromJson(Map<String, Object?> json) => Parsed(
@@ -285,6 +291,11 @@ final class Parsed extends Op {
     issues: (json['issues']! as List<Object?>)
         .map((i) => ParseIssue.fromJson(i! as Map<String, Object?>))
         .toList(),
+    paymentMethod: json['paymentMethod'] == null
+        ? null
+        : PaymentMethodObservation.fromJson(
+            json['paymentMethod']! as Map<String, Object?>,
+          ),
   );
 }
 
