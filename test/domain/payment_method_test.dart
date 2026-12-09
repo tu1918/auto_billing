@@ -2,8 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/domain/model/payment_method.dart';
 import 'package:flowledger/domain/parser/payment_method.dart';
-import 'package:flowledger/infra/capture/alipay_payment_method_recognizer.dart';
-import 'package:flowledger/infra/capture/wechat_payment_method_recognizer.dart';
+import 'package:flowledger/domain/parser/payment_method_recognizers.dart';
 
 void main() {
   test('Alipay recognizer parses a payment-method click event', () {

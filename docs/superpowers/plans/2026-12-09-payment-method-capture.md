@@ -26,8 +26,7 @@
 
 - Create: `lib/domain/model/payment_method.dart`
 - Create: `lib/domain/parser/payment_method.dart`
-- Create: `lib/infra/capture/alipay_payment_method_recognizer.dart`
-- Create: `lib/infra/capture/wechat_payment_method_recognizer.dart`
+- Create: `lib/domain/parser/payment_method_recognizers.dart`
 - Test: `test/domain/payment_method_test.dart`
 
 **Interfaces:**
@@ -77,8 +76,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/domain/model/payment_method.dart';
 import 'package:flowledger/domain/parser/payment_method.dart';
-import 'package:flowledger/infra/capture/alipay_payment_method_recognizer.dart';
-import 'package:flowledger/infra/capture/wechat_payment_method_recognizer.dart';
+import 'package:flowledger/domain/parser/payment_method_recognizers.dart';
 
 void main() {
   test('Alipay recognizer parses a payment-method click event', () {
@@ -184,8 +182,7 @@ PaymentMethodObservation? recognizePaymentMethod(
 }
 ```
 
-Create `lib/infra/capture/alipay_payment_method_recognizer.dart` and
-`lib/infra/capture/wechat_payment_method_recognizer.dart` with app-specific text parsing.
+Create `lib/domain/parser/payment_method_recognizers.dart` with app-specific text parsing.
 
 - [ ] **Step 4: Run the tests and verify they pass**
 
@@ -202,8 +199,7 @@ Expected: all three tests pass.
 ```bash
 git add lib/domain/model/payment_method.dart \
   lib/domain/parser/payment_method.dart \
-  lib/infra/capture/alipay_payment_method_recognizer.dart \
-  lib/infra/capture/wechat_payment_method_recognizer.dart \
+  lib/domain/parser/payment_method_recognizers.dart \
   test/domain/payment_method_test.dart
 git commit -m "feat: add payment method recognizers"
 ```

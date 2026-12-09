@@ -97,7 +97,7 @@ CapturedEvent paymentMethodEvent() => CapturedEvent(
 
 void main() {
   test('payment-method events parse into observations without drafts', () {
-    final result = parsePaymentMethodEvent(paymentMethodEvent());
+    final result = parsePaymentPageEvent(paymentMethodEvent());
 
     expect(result.drafts, isEmpty);
     expect(result.issues, isEmpty);

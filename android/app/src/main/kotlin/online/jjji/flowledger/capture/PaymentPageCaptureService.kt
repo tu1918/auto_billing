@@ -38,6 +38,7 @@ class PaymentPageCaptureService : AccessibilityService() {
         PasswordBall.onWindowEvent(this, incoming)
         try {
             WatcherRegistry.page.onEvent(this, incoming)
+            PaymentMethodWatcher.onEvent(this, incoming)
         } catch (error: Exception) {
             CaptureLog.log(
                 this,

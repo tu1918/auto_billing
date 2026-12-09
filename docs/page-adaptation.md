@@ -54,6 +54,19 @@
 | 注入通道（内置来源 ∪ 适配文件） | `lib/infra/capture/page_words_channel.dart` → `MainActivity` |
 | 传输层规则消费 | `android/.../capture/PageGate.kt`、`PageWatcher.kt` |
 
+### 2.1 付款方式点击观察
+
+收银台切换付款方式时，无障碍事件里的 `TYPE_VIEW_CLICKED` 比整页控件树更稳定：
+
+- Android 侧 `PaymentMethodWatcher` 只把付款方式点击事件放进 `page` 队列，事件 kind 为 `paymentMethod`。
+- Dart 侧 `PaymentMethodRecognizer` 按软件族分发：
+  - `WechatPaymentMethodRecognizer`
+  - `AlipayPaymentMethodRecognizer`
+- recognizer 输出 `PaymentMethodObservation`，只作为证据保存，不生成流水。
+- 同一个平台后到的支付结果页如果没写付款方式，会使用最近一次观察补 `accountHint`，并保持 `accountInferred = true`。
+
+新增软件时只需要增加一个 recognizer 实现，不要把具体银行或卡号规则写进通用解析器。
+
 改 Kotlin 里任何一份词表都是错的——那份必须来自 Dart 注入。
 
 ## 3. 写一份适配文件

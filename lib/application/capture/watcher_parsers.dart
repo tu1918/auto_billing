@@ -7,12 +7,11 @@ import '../../domain/parser/page_extension.dart';
 import '../../domain/parser/page_extension_parser.dart';
 import '../../domain/parser/page_recognition.dart';
 import '../../domain/parser/payment_method.dart';
+import '../../domain/parser/payment_method_recognizers.dart';
 import '../../domain/parser/payment_page.dart';
 import '../../domain/parser/sms.dart';
 import '../../domain/parser/wechat_transfer.dart';
 import '../../domain/parser/wechat_transfer_notify.dart';
-import '../../infra/capture/alipay_payment_method_recognizer.dart';
-import '../../infra/capture/wechat_payment_method_recognizer.dart';
 import '../../ports/billing_watcher.dart';
 
 /// 每个采集来源的解析函数。按来源绑定解析器，避免在 use case 里按 kind 分支。
@@ -76,6 +75,9 @@ CsvParseResult parsePaymentPageEvent(
   List<PageExtension> disabledExtensions = const [],
   bool packageTreeDisabled = false,
 }) {
+  if (event.kind == CaptureKind.paymentMethod) {
+    return parsePaymentMethodEvent(event);
+  }
   if (event.kind != CaptureKind.wechatPage &&
       event.kind != CaptureKind.alipayPage &&
       event.kind != CaptureKind.page) {
