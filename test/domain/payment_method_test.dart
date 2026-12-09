@@ -73,4 +73,23 @@ void main() {
       isNull,
     );
   });
+
+  test('Alipay dialog activity still matches by package', () {
+    final event = PaymentMethodEvent(
+      packageName: 'com.taobao.taobao',
+      activity: 'android.app.Dialog',
+      lines: const ['招商银行信用卡(8388)'],
+      occurredAt: DateTime(2026, 12, 9, 18, 36),
+    );
+
+    final observation = recognizePaymentMethod(
+      event,
+      recognizers: const [
+        WechatPaymentMethodRecognizer(),
+        AlipayPaymentMethodRecognizer(),
+      ],
+    );
+
+    expect(observation?.method, '招商银行信用卡(8388)');
+  });
 }

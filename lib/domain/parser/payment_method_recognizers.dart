@@ -35,6 +35,7 @@ final class AlipayPaymentMethodRecognizer
   bool matches(String packageName, String activity) {
     if (!_packages.contains(packageName)) return false;
     final lower = activity.toLowerCase();
+    if (lower.isEmpty || lower == 'android.app.dialog') return true;
     return lower.contains('com.alipay.') ||
         lower.contains('mspcontaineractivity');
   }
@@ -139,6 +140,7 @@ final class WechatPaymentMethodRecognizer
   bool matches(String packageName, String activity) {
     if (packageName != 'com.tencent.mm') return false;
     final lower = activity.toLowerCase();
+    if (lower.isEmpty || lower == 'android.app.dialog') return true;
     return lower.contains('.remittance.') ||
         lower.contains('uipagefragmentactivity') ||
         lower.contains('.wallet.') ||
