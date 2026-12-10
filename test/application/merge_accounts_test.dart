@@ -10,6 +10,7 @@ import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
+import 'package:flowledger/ports/ledger_store.dart';
 import 'package:flowledger/infra/text/text_decoder.dart';
 
 final t0 = DateTime(2026, 12, 1, 12);
@@ -39,6 +40,52 @@ Future<LedgerSession> importedSession() async {
     rangeStart: DateTime(2026, 10, 1),
     rangeEnd: DateTime(2026, 11, 30),
   );
+  return session;
+}
+
+Future<LedgerSession> claimedAccountsSession() async {
+  final session = LedgerSession(
+    store: MemoryStore(),
+    clock: FixedClock(),
+    idGen: SeqIdGen(),
+    deviceId: 'dev',
+  );
+  await session.load();
+  await session.run((tx) async {
+    tx.append(
+      (id, now) => AccountClaimed(
+        id: id,
+        deviceId: tx.deviceId,
+        recordedAt: now,
+        accountId: 'acct:a',
+        name: 'A',
+        type: AccountType.wechatWallet,
+        openingBalanceCents: 100,
+      ),
+    );
+    tx.append(
+      (id, now) => AccountClaimed(
+        id: id,
+        deviceId: tx.deviceId,
+        recordedAt: now,
+        accountId: 'acct:b',
+        name: 'B',
+        type: AccountType.wechatWallet,
+        openingBalanceCents: 200,
+      ),
+    );
+    tx.append(
+      (id, now) => AccountClaimed(
+        id: id,
+        deviceId: tx.deviceId,
+        recordedAt: now,
+        accountId: 'acct:c',
+        name: 'C',
+        type: AccountType.wechatWallet,
+        openingBalanceCents: 300,
+      ),
+    );
+  });
   return session;
 }
 
@@ -82,6 +129,76 @@ void main() {
     expect(account.displayName, '新小荷包');
     expect(account.openingBalanceCents, 20000);
     expect(session.view.assetsCents, 20000);
+  });
+
+  test('批量合并多个来源到同一个保留账户', () async {
+    final session = await claimedAccountsSession();
+    await MergeAccountsUseCase(
+      session: session,
+    ).callMany(fromAccountIds: {'acct:a', 'acct:b'}, intoAccountId: 'acct:c');
+
+    expect(
+      session.view.accounts
+          .where((account) => !account.deleted)
+          .map((a) => a.id),
+      ['acct:c'],
+    );
+    expect(session.evidence.decisions.whereType<AccountMerged>(), hasLength(2));
+  });
+
+  test('批量合并源列表为空时不写证据', () async {
+    final session = await claimedAccountsSession();
+    await MergeAccountsUseCase(session: session)
+        .callMany(fromAccountIds: const {}, intoAccountId: 'acct:c');
+    expect(session.evidence.decisions.whereType<AccountMerged>(), isEmpty);
+  });
+
+  test('批量合并不能把目标包含在来源里', () async {
+    final session = await claimedAccountsSession();
+    await expectLater(
+      MergeAccountsUseCase(
+        session: session,
+      ).callMany(fromAccountIds: {'acct:a', 'acct:c'}, intoAccountId: 'acct:c'),
+      throwsArgumentError,
+    );
+    expect(session.evidence.decisions.whereType<AccountMerged>(), isEmpty);
+  });
+
+  test('批量合并写入失败时不产生部分合并', () async {
+    final store = MemoryStore(
+      failOn: (ops) => ops.whereType<AccountMerged>().length > 1,
+    );
+    final session = LedgerSession(
+      store: store,
+      clock: FixedClock(),
+      idGen: SeqIdGen(),
+      deviceId: 'dev',
+    );
+    await session.load();
+    await session.run((tx) async {
+      for (final accountId in ['acct:a', 'acct:b', 'acct:c']) {
+        tx.append(
+          (id, now) => AccountClaimed(
+            id: id,
+            deviceId: tx.deviceId,
+            recordedAt: now,
+            accountId: accountId,
+            name: accountId,
+            type: AccountType.wechatWallet,
+            openingBalanceCents: 0,
+          ),
+        );
+      }
+    });
+
+    await expectLater(
+      MergeAccountsUseCase(
+        session: session,
+      ).callMany(fromAccountIds: {'acct:a', 'acct:b'}, intoAccountId: 'acct:c'),
+      throwsA(isA<StoreFailure>()),
+    );
+    expect(session.evidence.decisions.whereType<AccountMerged>(), isEmpty);
+    expect(session.view.accounts, hasLength(3));
   });
 
   test('不能把账户合并到它自己', () async {

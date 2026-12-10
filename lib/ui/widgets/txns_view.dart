@@ -40,6 +40,10 @@ final class TxnsView extends StatefulWidget {
     this.onReconciliationExit,
     this.onReconcileDrop,
     this.onReconcileDelete,
+    this.batchMode = false,
+    this.onBatchExit,
+    this.onBatchSetFlow,
+    this.onBatchDelete,
   });
 
   final LedgerView view;
@@ -98,6 +102,12 @@ final class TxnsView extends StatefulWidget {
   /// 对账拖拽：把待对账行拖到左右边缘删除。
   final void Function(String draggedId)? onReconcileDelete;
 
+  /// 右上角工具栏启动的批量模式。
+  final bool batchMode;
+  final VoidCallback? onBatchExit;
+  final Future<void> Function(Set<String> ids, FlowKind flow)? onBatchSetFlow;
+  final Future<void> Function(Set<String> ids)? onBatchDelete;
+
   @override
   State<TxnsView> createState() => _TxnsViewState();
 }
@@ -119,6 +129,8 @@ class _TxnsViewState extends State<TxnsView> {
   GlobalKey? _reconcileRowKey;
   Set<String> _highlightIds = const {};
   bool _revealScrolling = false;
+  bool _batchBusy = false;
+  Set<String> _batchSelected = {};
 
   static const _reconciliationBannerExtent = 64.0;
 
@@ -149,6 +161,9 @@ class _TxnsViewState extends State<TxnsView> {
   @override
   void didUpdateWidget(TxnsView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!widget.batchMode && oldWidget.batchMode) {
+      _batchSelected = {};
+    }
     final reconciliation = widget.reconciliation;
     final signature = reconciliation == null
         ? null
@@ -741,6 +756,13 @@ class _TxnsViewState extends State<TxnsView> {
         onPathTap: widget.onPathTap,
         onSetFlow: widget.onSetFlow,
         onMergeWith: widget.onMergeWith,
+        batchMode: widget.batchMode && !_reconciling,
+        selectedTxnIds: _batchSelected,
+        onBatchSelect: widget.batchMode
+            ? (id) => setState(() {
+                if (!_batchSelected.add(id)) _batchSelected.remove(id);
+              })
+            : null,
       );
     }
 
@@ -819,13 +841,22 @@ class _TxnsViewState extends State<TxnsView> {
                   ),
             ],
           if (widget.footer != null) SliverToBoxAdapter(child: widget.footer),
-          SliverToBoxAdapter(child: SizedBox(height: _reconciling ? 88 : 24)),
+          SliverToBoxAdapter(
+            child: SizedBox(height: _reconciling || widget.batchMode ? 88 : 24),
+          ),
         ],
       ),
     );
     return Stack(
       children: [
         Positioned.fill(child: scrollView),
+        if (widget.batchMode && !_reconciling)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 80,
+            child: _batchBar(context, filtered),
+          ),
         if (_reconciling) ...[
           Positioned(
             top: 0,
@@ -996,6 +1027,152 @@ class _TxnsViewState extends State<TxnsView> {
                 )
               else
                 const SizedBox(width: 96),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _setBatchFlow() async {
+    if (_batchSelected.isEmpty || _batchBusy) return;
+    final flow = await showLedgerModalBottomSheet<FlowKind>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('批量改类型', style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 8),
+              ListTile(
+                key: const ValueKey('txn-batch-flow-expense'),
+                leading: const Icon(Icons.north_east),
+                title: const Text('支出'),
+                onTap: () => Navigator.of(context).pop(FlowKind.expense),
+              ),
+              ListTile(
+                key: const ValueKey('txn-batch-flow-income'),
+                leading: const Icon(Icons.south_west),
+                title: const Text('收入'),
+                onTap: () => Navigator.of(context).pop(FlowKind.income),
+              ),
+              ListTile(
+                key: const ValueKey('txn-batch-flow-excluded'),
+                leading: const Icon(Icons.block_outlined),
+                title: const Text('不计收支'),
+                onTap: () => Navigator.of(context).pop(FlowKind.excluded),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (flow == null || !mounted) return;
+    setState(() => _batchBusy = true);
+    try {
+      await widget.onBatchSetFlow?.call({..._batchSelected}, flow);
+      if (mounted) setState(_batchSelected.clear);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text('批量改类型失败：\$error')));
+      }
+    } finally {
+      if (mounted) setState(() => _batchBusy = false);
+    }
+  }
+
+  Future<void> _deleteBatch() async {
+    if (_batchSelected.isEmpty || _batchBusy) return;
+    final confirmed = await showLedgerDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('删除 ${_batchSelected.length} 笔流水？'),
+        content: const Text('删除后这些流水不再显示。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            key: const ValueKey('txn-batch-delete-confirm'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _batchBusy = true);
+    try {
+      await widget.onBatchDelete?.call({..._batchSelected});
+      if (mounted) setState(_batchSelected.clear);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text('批量删除失败：\$error')));
+      }
+    } finally {
+      if (mounted) setState(() => _batchBusy = false);
+    }
+  }
+
+  Widget _batchBar(BuildContext context, List<Txn> filtered) {
+    final colors = Theme.of(context).colorScheme;
+    final allSelected =
+        filtered.isNotEmpty &&
+        filtered.every((txn) => _batchSelected.contains(txn.id));
+    return SafeArea(
+      top: false,
+      child: Material(
+        elevation: 8,
+        color: colors.surfaceContainerHigh,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+          child: Row(
+            children: [
+              IconButton(
+                key: const ValueKey('txn-batch-exit'),
+                tooltip: '退出批量操作',
+                onPressed: widget.onBatchExit,
+                icon: const Icon(Icons.close, size: 20),
+              ),
+              Text('已选 ${_batchSelected.length} 笔'),
+              const Spacer(),
+              TextButton(
+                onPressed: filtered.isEmpty
+                    ? null
+                    : () => setState(() {
+                        if (allSelected) {
+                          _batchSelected.clear();
+                        } else {
+                          _batchSelected
+                            ..clear()
+                            ..addAll(filtered.map((txn) => txn.id));
+                        }
+                      }),
+                child: Text(allSelected ? '取消全选' : '全选'),
+              ),
+              FilledButton(
+                key: const ValueKey('txn-batch-flow'),
+                onPressed: _batchSelected.isEmpty || _batchBusy
+                    ? null
+                    : _setBatchFlow,
+                child: const Text('改类型'),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton(
+                key: const ValueKey('txn-batch-delete'),
+                onPressed: _batchSelected.isEmpty || _batchBusy
+                    ? null
+                    : _deleteBatch,
+                child: const Text('删除'),
+              ),
             ],
           ),
         ),

@@ -1,4 +1,5 @@
 import '../../domain/model/fab_settings.dart';
+import '../../domain/model/home_toolbar.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/page_shell.dart';
 import '../../domain/model/privacy.dart';
@@ -32,7 +33,6 @@ final class UiPrefsUseCase {
   DateTime? _iosOnboardingCompletedAt;
   DateTime? _androidPermissionSetupCompletedAt;
   bool _autoRecognizePasswords = true;
-  bool _longPressToEditEnabled = true;
   int _billArchiveRecoveryVersion = 0;
   PrivacyConsent? _privacyConsent;
   String? _privacyDeclinedVersion;
@@ -40,6 +40,7 @@ final class UiPrefsUseCase {
   bool _pageOcrEnabled = false;
   Set<String> _readTodoIds = {};
   FabSettings _fabSettings = const FabSettings();
+  HomeToolbarSettings _homeToolbar = HomeToolbarSettings.defaultSettings;
 
   Set<TxnNotifyType> get notifications => {..._notifications};
 
@@ -59,9 +60,6 @@ final class UiPrefsUseCase {
       _androidPermissionSetupCompletedAt != null;
 
   bool get autoRecognizePasswords => _autoRecognizePasswords;
-
-  /// 长按组件或空白处进入外观编辑；默认开启。
-  bool get longPressToEditEnabled => _longPressToEditEnabled;
 
   int get billArchiveRecoveryVersion => _billArchiveRecoveryVersion;
 
@@ -83,6 +81,8 @@ final class UiPrefsUseCase {
 
   FabSettings get fabSettings => _fabSettings;
 
+  HomeToolbarSettings get homeToolbar => _homeToolbar;
+
   bool isTodoUnread(String id) => !_readTodoIds.contains(id);
 
   bool isNotificationEnabled(TxnNotifyType type) =>
@@ -98,7 +98,6 @@ final class UiPrefsUseCase {
     _androidPermissionSetupCompletedAt = await store
         .loadAndroidPermissionSetupCompletedAt();
     _autoRecognizePasswords = await store.loadAutoRecognizePasswords();
-    _longPressToEditEnabled = await store.loadLongPressToEditEnabled();
     _billArchiveRecoveryVersion = await store.loadBillArchiveRecoveryVersion();
     _privacyConsent = await store.loadPrivacyConsent();
     _privacyDeclinedVersion = await store.loadPrivacyDeclinedVersion();
@@ -106,6 +105,7 @@ final class UiPrefsUseCase {
     _pageOcrEnabled = await store.loadPageOcrEnabled();
     _readTodoIds = await store.loadReadTodoIds();
     _fabSettings = await store.loadFabSettings();
+    _homeToolbar = await store.loadHomeToolbar();
     await _syncPrivacyMarker();
   }
 
@@ -141,6 +141,11 @@ final class UiPrefsUseCase {
     _statsBasis = basis;
   }
 
+  Future<void> setHomeToolbar(HomeToolbarSettings settings) async {
+    await store.saveHomeToolbar(settings);
+    _homeToolbar = settings;
+  }
+
   Future<void> setFabSettings(FabSettings settings) async {
     await store.saveFabSettings(settings);
     _fabSettings = settings;
@@ -158,11 +163,6 @@ final class UiPrefsUseCase {
     }
     await store.saveNotificationTypes(next);
     _notifications = next;
-  }
-
-  Future<void> setLongPressToEditEnabled(bool enabled) async {
-    await store.saveLongPressToEditEnabled(enabled);
-    _longPressToEditEnabled = enabled;
   }
 
   Future<void> setAutoRecognizePasswords(bool enabled) async {

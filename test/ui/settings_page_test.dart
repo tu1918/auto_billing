@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/application/usecases/theme_extensions.dart';
 import 'package:flowledger/application/usecases/ui_prefs.dart';
+import 'package:flowledger/domain/model/home_toolbar.dart';
 import 'package:flowledger/domain/model/page_shell.dart';
 import 'package:flowledger/domain/model/privacy.dart';
 import 'package:flowledger/domain/theme/theme_tokens.dart';
@@ -306,7 +307,6 @@ void main() {
       tester.getRect(themeChoice).right,
       greaterThan(tester.getRect(card).center.dx),
     );
-    expect(find.text('纯色、图片，支持单页覆盖'), findsOneWidget);
   });
 
   testWidgets('导航栏可在外观分组单独选择，立即保存', (tester) async {
@@ -354,18 +354,40 @@ void main() {
     expect(find.text('底部页签'), findsNothing);
   });
 
-  testWidgets('外观分组提供长按编辑开关，默认开启', (tester) async {
+  testWidgets('设置里可隐藏、排序并切换工具栏布局', (tester) async {
     final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
     await prefs.load();
     await tester.pumpWidget(settings(showMaintenance: false, prefs: prefs));
-    final tile = find.byKey(const ValueKey('settings-long-press-toggle'));
-    expect(tile, findsOneWidget);
-    final toggle = tester.widget<Switch>(
-      find.descendant(of: tile, matching: find.byType(Switch)),
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('settings-home-toolbar')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('settings-long-press-toggle')),
+      findsNothing,
     );
-    expect(toggle.value, isTrue);
-    await tester.tap(find.descendant(of: tile, matching: find.byType(Switch)));
-    await tester.pump();
-    expect(prefs.longPressToEditEnabled, isFalse);
+
+    await tester.tap(
+      find.byKey(const ValueKey('home-toolbar-toggle-recurring')),
+    );
+    await tester.pumpAndSettle();
+    expect(prefs.homeToolbar.items, [
+      HomeToolbarItem.notifications,
+      HomeToolbarItem.themeEdit,
+      HomeToolbarItem.batch,
+    ]);
+
+    await tester.tap(find.byKey(const ValueKey('home-toolbar-move-batch-up')));
+    await tester.pumpAndSettle();
+    expect(prefs.homeToolbar.items, [
+      HomeToolbarItem.notifications,
+      HomeToolbarItem.batch,
+      HomeToolbarItem.themeEdit,
+    ]);
+
+    await tester.tap(
+      find.byKey(const ValueKey('settings-home-toolbar-layout-flat')),
+    );
+    await tester.pumpAndSettle();
+    expect(prefs.homeToolbar.layout, HomeToolbarLayout.flat);
   });
 }

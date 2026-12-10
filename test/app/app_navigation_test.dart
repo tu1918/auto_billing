@@ -241,48 +241,6 @@ void main() {
     expect(assetsSurface().color, const Color(0xFF123E35));
   });
 
-  testWidgets('长按总资产卡片进入就地编辑，取消退出', (tester) async {
-    usePhoneHeight(tester);
-    final data = await testBootData();
-    await tester.pumpWidget(FlowLedgerApp(boot: () async => data));
-    await tester.pumpAndSettle();
-    await tester.longPress(find.text('总资产').first);
-    await tester.pumpAndSettle();
-
-    expect(find.text('总资产卡片'), findsOneWidget);
-    // 就地编辑：页面与下托盘并存，不再用整页卡片流替换首页。
-    expect(find.byKey(const ValueKey('tray-tab-accounts')), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('theme-edit-tray-handle')),
-      findsOneWidget,
-    );
-    expect(
-      tester
-          .widget<MaterialApp>(find.byType(MaterialApp))
-          .themeAnimationDuration,
-      Duration.zero,
-    );
-    expect(tester.takeException(), isNull);
-
-    await tester.tap(find.text('背景色'));
-    await tester.pumpAndSettle();
-    expect(
-      tester
-          .widget<OutlinedButton>(
-            find.byKey(const ValueKey('color-eyedropper')),
-          )
-          .onPressed,
-      isNotNull,
-    );
-    await tester.tap(find.text('取消').last);
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('取消'));
-    await tester.pumpAndSettle();
-    expect(find.text('总资产卡片'), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
-
   testWidgets('未同意隐私政策时先进入同意页，拒绝后进入账本', (tester) async {
     usePhoneHeight(tester);
     final data = await testBootData(consented: false);
@@ -393,6 +351,12 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('tray-tab-settings')));
     await tester.pumpAndSettle();
+    await tester.dragUntilVisible(
+      find.text('账单导入'),
+      find.byType(ListView).first,
+      const Offset(0, -300),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.text('账单导入'));
     await tester.pumpAndSettle();
 
@@ -459,6 +423,12 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('tray-tab-settings')));
     await tester.pumpAndSettle();
+    await tester.dragUntilVisible(
+      find.text('账单导入'),
+      find.byType(ListView).first,
+      const Offset(0, -300),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.text('账单导入'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('未处理的账单'));
@@ -482,21 +452,6 @@ void main() {
     await tester.pump(const Duration(seconds: 16));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('txn-reveal-txn:r1:1')), findsNothing);
-  });
-
-  testWidgets('从设置页签长按空白进入编辑时默认编辑设置页', (tester) async {
-    usePhoneHeight(tester);
-    final data = await testBootData();
-    await tester.pumpWidget(FlowLedgerApp(boot: () async => data));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('tray-tab-settings')));
-    await tester.pumpAndSettle();
-    final body = tester.getRect(find.byType(TabBarView));
-    await tester.longPressAt(Offset(body.left + 4, body.center.dy));
-    await tester.pumpAndSettle();
-    expect(find.text('本页：设置'), findsOneWidget);
-    await tester.tap(find.text('取消'));
-    await tester.pumpAndSettle();
   });
 
   testWidgets('应用内容保留整页快照边界供颜色吸管使用', (tester) async {

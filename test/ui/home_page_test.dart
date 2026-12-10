@@ -1731,12 +1731,51 @@ void main() {
     expect(find.byKey(const ValueKey('txn-reveal-txn:r1:1')), findsNothing);
   });
 
+  testWidgets('流水批量模式可改类型并删除', (tester) async {
+    final session = await sessionWith(sampleOps());
+    await pumpHome(tester, session);
+    const txnId = 'txn:r1:1';
+
+    await tester.tap(find.byKey(const ValueKey('home-toolbar-trigger')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('home-toolbar-item-batch')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(ValueKey('txn-batch-select-$txnId')));
+    await tester.pumpAndSettle();
+    expect(find.text('已选 1 笔'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('txn-batch-flow')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('txn-batch-flow-expense')));
+    await tester.pumpAndSettle();
+    expect(
+      session.view.txns.singleWhere((txn) => txn.id == txnId).flow,
+      FlowKind.expense,
+    );
+
+    await tester.tap(find.byKey(ValueKey('txn-batch-select-$txnId')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('txn-batch-delete')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('txn-batch-delete-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(session.view.txns.where((txn) => txn.id == txnId), isEmpty);
+    expect(find.byKey(ValueKey('txn-batch-select-$txnId')), findsNothing);
+    expect(find.text('已选 1 笔'), findsNothing);
+  });
+
   testWidgets('待办入口显示未读并进入对账模式', (tester) async {
     final session = await sessionWith(reconcileOps());
     await pumpHome(tester, session);
 
-    expect(find.byKey(const ValueKey('reconcile-todo-entry')), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('reconcile-todo-entry')));
+    expect(find.byKey(const ValueKey('home-toolbar-trigger')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('home-toolbar-trigger')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('home-toolbar-item-notifications')),
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('待办'), findsOneWidget);
@@ -1786,13 +1825,17 @@ void main() {
 
     Badge badge() => tester.widget<Badge>(
       find.descendant(
-        of: find.byKey(const ValueKey('reconcile-todo-entry')),
+        of: find.byKey(const ValueKey('home-toolbar-trigger')),
         matching: find.byType(Badge),
       ),
     );
     expect(badge().isLabelVisible, isTrue);
 
-    await tester.tap(find.byKey(const ValueKey('reconcile-todo-entry')));
+    await tester.tap(find.byKey(const ValueKey('home-toolbar-trigger')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('home-toolbar-item-notifications')),
+    );
     await tester.pumpAndSettle();
     expect(find.text('全部已读'), findsOneWidget);
 
@@ -1815,7 +1858,11 @@ void main() {
   testWidgets('对账模式长按拖动到另一条流水上合并', (tester) async {
     final session = await sessionWith(reconcileOps());
     await pumpHome(tester, session);
-    await tester.tap(find.byKey(const ValueKey('reconcile-todo-entry')));
+    await tester.tap(find.byKey(const ValueKey('home-toolbar-trigger')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('home-toolbar-item-notifications')),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('微信账单'));
     await tester.pumpAndSettle();
@@ -1840,7 +1887,11 @@ void main() {
   testWidgets('对账模式拖到屏幕边缘删除，可撤销恢复', (tester) async {
     final session = await sessionWith(reconcileOps());
     await pumpHome(tester, session);
-    await tester.tap(find.byKey(const ValueKey('reconcile-todo-entry')));
+    await tester.tap(find.byKey(const ValueKey('home-toolbar-trigger')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('home-toolbar-item-notifications')),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('微信账单'));
     await tester.pumpAndSettle();
@@ -1861,7 +1912,28 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('撤销'));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('reconcile-todo-entry')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-toolbar-trigger')), findsOneWidget);
+  });
+
+  testWidgets('右上角工具栏可以打开主题编辑', (tester) async {
+    final session = await sessionWith(sampleOps());
+    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
+    await prefs.load();
+    final captured = <(ThemePageKind, ThemeComponentKind?)>[];
+    await pumpHome(
+      tester,
+      session,
+      uiPrefs: prefs,
+      onStartThemeEdit: (page, kind) => captured.add((page, kind)),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('home-toolbar-trigger')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('home-toolbar-item-themeEdit')));
+    await tester.pumpAndSettle();
+
+    expect(captured, [(ThemePageKind.transactions, null)]);
+    expect(find.byKey(const ValueKey('home-toolbar-trigger')), findsOneWidget);
   });
 
   testWidgets('托盘页签读取 navigation 覆盖', (tester) async {
@@ -1904,39 +1976,7 @@ void main() {
     final icon = tester.widget<Icon>(find.byIcon(Icons.receipt_long_outlined));
     expect(icon.size, 26);
   });
-  testWidgets('长按开关控制编辑入口，长按组件带上组件类别', (tester) async {
-    final session = await sessionWith(sampleOps());
-    final enabled = UiPrefsUseCase(store: MemoryUiPrefsStore());
-    await enabled.load();
-    final captured = <(ThemePageKind, ThemeComponentKind?)>[];
-    await pumpHome(
-      tester,
-      session,
-      uiPrefs: enabled,
-      onStartThemeEdit: (page, kind) => captured.add((page, kind)),
-    );
-    await tester.longPress(find.text('总资产').first);
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(captured, [
-      (ThemePageKind.transactions, ThemeComponentKind.assetsCard),
-    ]);
-
-    final disabled = UiPrefsUseCase(store: MemoryUiPrefsStore());
-    await disabled.load();
-    await disabled.setLongPressToEditEnabled(false);
-    final none = <ThemePageKind>[];
-    await pumpHome(
-      tester,
-      session,
-      uiPrefs: disabled,
-      onStartThemeEdit: (page, kind) => none.add(page),
-    );
-    await tester.longPress(find.text('总资产').first);
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(none, isEmpty);
-  });
-
-  testWidgets('设置页长按列表卡片编辑卡片而不是列表项', (tester) async {
+  testWidgets('长按组件和空白不再进入外观编辑', (tester) async {
     final session = await sessionWith(sampleOps());
     final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
     await prefs.load();
@@ -1947,13 +1987,17 @@ void main() {
       uiPrefs: prefs,
       onStartThemeEdit: (page, kind) => captured.add((page, kind)),
     );
+
+    await tester.longPress(find.text('总资产').first);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(captured, isEmpty);
+
     await tester.tap(find.byKey(const ValueKey('tray-tab-settings')));
     await tester.pumpAndSettle();
-
-    await tester.longPress(find.text('应用背景'));
+    final body = tester.getRect(find.byType(TabBarView));
+    await tester.longPressAt(Offset(body.left + 4, body.center.dy));
     await tester.pump(const Duration(milliseconds: 200));
-
-    expect(captured, [(ThemePageKind.settings, ThemeComponentKind.card)]);
+    expect(captured, isEmpty);
   });
 
   testWidgets('背景编辑沿用就地编辑：整页显示，面板换成背景面板', (tester) async {
@@ -2073,33 +2117,6 @@ void main() {
     final tabs = tester.widget<TabBarView>(find.byType(TabBarView));
     expect(tabs.controller!.index, 2);
     expect(edit.page, ThemePageKind.reports);
-  });
-
-  testWidgets('长按空白处进入时把当前页签交给编辑会话', (tester) async {
-    final session = await sessionWith(sampleOps());
-    final enabled = UiPrefsUseCase(store: MemoryUiPrefsStore());
-    await enabled.load();
-    final captured = <ThemePageKind>[];
-    var called = false;
-    ThemeComponentKind? started;
-    await pumpHome(
-      tester,
-      session,
-      uiPrefs: enabled,
-      onStartThemeEdit: (page, kind) {
-        captured.add(page);
-        called = true;
-        started = kind;
-      },
-    );
-    await tester.tap(find.byKey(const ValueKey('tray-tab-settings')));
-    await tester.pumpAndSettle();
-    final body = tester.getRect(find.byType(TabBarView));
-    await tester.longPressAt(Offset(body.left + 4, body.center.dy));
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(captured, [ThemePageKind.settings]);
-    expect(called, isTrue);
-    expect(started, isNull);
   });
 
   testWidgets('首页按返回先提示，再按一次才退出应用', (tester) async {

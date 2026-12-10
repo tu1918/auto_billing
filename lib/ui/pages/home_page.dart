@@ -24,6 +24,7 @@ import '../../application/usecases/ui_prefs.dart';
 import '../../application/usecases/wechat_transfers.dart';
 import '../../core/money.dart';
 import '../../domain/model/fab_settings.dart';
+import '../../domain/model/home_toolbar.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/page_shell.dart';
 import '../../domain/theme/theme_tokens.dart';
@@ -40,8 +41,10 @@ import '../widgets/add_txn_dialog.dart';
 import '../widgets/ledger_backdrop.dart';
 import '../widgets/ledger_fab.dart';
 import '../widgets/ledger_glass_surface.dart';
+import '../widgets/home_toolbar.dart';
 import '../widgets/ledger_money_text.dart';
 import '../widgets/manual_merge_sheet.dart';
+import '../widgets/monthly_recurring_sheet.dart';
 import '../widgets/merge_candidate_sheet.dart';
 import '../widgets/page_capture_alert_card.dart';
 import '../widgets/payment_path_sheet.dart';
@@ -57,7 +60,6 @@ import 'report_page.dart';
 import 'settings_page.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
-import '../theme/theme_customize_scope.dart';
 import '../theme/theme_edit_scope.dart';
 import '../widgets/background_edit_panel.dart';
 import '../widgets/theme_edit_tray.dart';
@@ -165,6 +167,7 @@ class _HomePageState extends State<HomePage>
   StreamSubscription<CaptureReport>? _captureSub;
   StreamSubscription<String>? _openTxnSub;
   bool _reloading = false;
+  bool _batchMode = false;
   bool _addTxnOpened = false;
   bool _amountsHidden = false;
   bool _pageAlertDismissed = false;
@@ -174,7 +177,6 @@ class _HomePageState extends State<HomePage>
   String? _reconcileId;
   final _trayFraction = ValueNotifier<double>(0.42);
   final _pageViewportKey = GlobalKey();
-  BuildContext? _pendingEditAnchor;
   DateTime? _lastBackAt;
 
   AdvanceUseCase get _advances => AdvanceUseCase(session: widget.session);
@@ -1023,6 +1025,44 @@ class _HomePageState extends State<HomePage>
     _refresh();
   }
 
+  Future<void> _batchSetFlow(Set<String> ids, FlowKind flow) async {
+    var done = 0;
+    for (final id in ids) {
+      try {
+        await widget.editTxn(txnId: id, flow: flow);
+        done++;
+      } catch (error) {
+        if (mounted) {
+          _showMessage('批量改类型失败：\$error');
+          break;
+        }
+      }
+    }
+    if (done > 0 && mounted) {
+      _showMessage('已改类型 \$done 笔');
+      _refresh();
+    }
+  }
+
+  Future<void> _batchDelete(Set<String> ids) async {
+    var done = 0;
+    for (final id in ids) {
+      try {
+        await widget.deleteTxn(id);
+        done++;
+      } catch (error) {
+        if (mounted) {
+          _showMessage('批量删除失败：\$error');
+          break;
+        }
+      }
+    }
+    if (done > 0 && mounted) {
+      _showMessage('已删除 \$done 笔');
+      _refresh();
+    }
+  }
+
   void _showMessage(String message) {
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(message)));
@@ -1126,6 +1166,10 @@ class _HomePageState extends State<HomePage>
         onMergeTap: _resolveMerge,
         onMergeWith: _mergeWith,
         onPathTap: _resolvePath,
+        batchMode: _batchMode,
+        onBatchExit: () => setState(() => _batchMode = false),
+        onBatchSetFlow: _batchSetFlow,
+        onBatchDelete: _batchDelete,
         onAddTxn: _addTxn,
         onImport: widget.onImport,
         onOpenReceivables: _openItems,
@@ -1189,8 +1233,14 @@ class _HomePageState extends State<HomePage>
         merge: widget.merge,
         onChanged: _refresh,
         onImport: widget.onImport,
+        batchMode: _batchMode,
+        onBatchExit: () => setState(() => _batchMode = false),
       ),
-      ReportPage(session: widget.session, editTxn: widget.editTxn),
+      ReportPage(
+        session: widget.session,
+        editTxn: widget.editTxn,
+        batchMode: _batchMode,
+      ),
       SettingsPage(
         capture: widget.capture,
         notifier: widget.notifier,
@@ -1277,18 +1327,6 @@ class _HomePageState extends State<HomePage>
       bottomNavigationBar: _buildBottomBar(context),
     );
 
-    if (edit != null) {
-      final anchor = _pendingEditAnchor;
-      _pendingEditAnchor = null;
-      if (anchor != null) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted || !anchor.mounted) return;
-          edit.setSelectionAnchor(anchor);
-          if (edit.selected != null) unawaited(edit.revealSelection());
-        });
-      }
-    }
-
     final screenHeight = MediaQuery.sizeOf(context).height;
     final trayHeight = (screenHeight * _trayFraction.value)
         .clamp(screenHeight * 0.24, screenHeight * 0.72)
@@ -1341,35 +1379,34 @@ class _HomePageState extends State<HomePage>
           ),
       ],
     );
-    final entryEnabled = widget.uiPrefs?.longPressToEditEnabled ?? true;
-    return ThemeCustomizeScope(
-      enabled:
-          !editing &&
-          entryEnabled &&
-          _reconcileId == null &&
-          widget.onStartThemeEdit != null,
-      onStart: _startCustomize,
-      child: BackdropGroup(
-        child: PopScope(
-          canPop: false,
-          onPopInvokedWithResult: (didPop, _) {
-            if (!didPop) _handleBack();
-          },
-          child: content,
-        ),
+    return BackdropGroup(
+      child: PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _handleBack();
+        },
+        child: content,
       ),
     );
   }
 
-  void _startCustomize(ThemeComponentKind? kind, BuildContext anchor) {
-    _enterThemeEdit(kind: kind, anchor: anchor);
+  void _handleToolbarAction(HomeToolbarItem item) {
+    switch (item) {
+      case HomeToolbarItem.notifications:
+        unawaited(_openReconcileTodos());
+      case HomeToolbarItem.themeEdit:
+        _enterThemeEdit();
+      case HomeToolbarItem.recurring:
+        unawaited(showMonthlyRecurringSheet(context, session: widget.session));
+      case HomeToolbarItem.batch:
+        setState(() => _batchMode = !_batchMode);
+    }
   }
 
-  void _enterThemeEdit({ThemeComponentKind? kind, BuildContext? anchor}) {
+  void _enterThemeEdit({ThemeComponentKind? kind}) {
     final start = widget.onStartThemeEdit;
     if (start == null) return;
     HapticFeedback.mediumImpact();
-    _pendingEditAnchor = anchor;
     start(ThemePageKind.values[_tabs.index], kind);
   }
 
@@ -1448,17 +1485,13 @@ class _HomePageState extends State<HomePage>
             )
           : Text(_tabTitle),
       actions: [
-        if (todos.isNotEmpty)
-          IconButton(
-            key: const ValueKey('reconcile-todo-entry'),
-            tooltip: unreadTodos > 0 ? '待办 $unreadTodos 条' : '待办',
-            onPressed: _openReconcileTodos,
-            icon: Badge(
-              isLabelVisible: unreadTodos > 0,
-              label: Text(unreadTodos > 99 ? '99+' : '$unreadTodos'),
-              child: const Icon(Icons.fact_check_outlined),
-            ),
-          ),
+        HomeToolbar(
+          settings:
+              widget.uiPrefs?.homeToolbar ??
+              HomeToolbarSettings.defaultSettings,
+          unreadCount: unreadTodos,
+          onAction: _handleToolbarAction,
+        ),
         if (shell == PageShell.ios)
           IconButton(
             key: const ValueKey('shell-add'),

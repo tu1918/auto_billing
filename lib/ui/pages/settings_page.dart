@@ -33,6 +33,7 @@ import 'privacy_policy_page.dart';
 import '../widgets/ledger_controls.dart';
 import '../widgets/ledger_fab.dart';
 import '../widgets/ledger_app_bar.dart';
+import '../widgets/home_toolbar.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
 
@@ -197,6 +198,10 @@ final class SettingsPage extends StatelessWidget {
                 ],
               ),
             ),
+          if (uiPrefs != null) ...[
+            const SizedBox(height: 12),
+            HomeToolbarSettingsCard(prefs: uiPrefs!, onChanged: onChanged),
+          ],
           if (onStartThemeEdit != null) ...[
             const SizedBox(height: 12),
             LedgerGlassCard(
@@ -214,6 +219,10 @@ final class SettingsPage extends StatelessWidget {
               ),
             ),
           ],
+          if (uiPrefs != null) ...[
+            const SizedBox(height: 12),
+            _FabSettingsCard(prefs: uiPrefs!, onChanged: onChanged),
+          ],
           if (themePacks != null) ...[
             const SizedBox(height: 12),
             ThemePackCard(
@@ -226,30 +235,6 @@ final class SettingsPage extends StatelessWidget {
               onChanged: onChanged,
               onCustomize: onStartThemeEdit,
             ),
-          ],
-          if (uiPrefs != null) ...[
-            const SizedBox(height: 12),
-            const SizedBox(height: 12),
-            LedgerGlassCard(
-              child: LedgerListTile(
-                key: const ValueKey('settings-long-press-toggle'),
-                leading: Icon(
-                  Icons.touch_app_outlined,
-                  color: theme.colorScheme.primary,
-                ),
-                title: Text('长按进入外观编辑', style: theme.settingsCardTitle),
-                subtitle: Text('长按组件或空白处调整外观', style: theme.settingsCaption),
-                trailing: Switch(
-                  value: uiPrefs!.longPressToEditEnabled,
-                  onChanged: (value) async {
-                    await uiPrefs!.setLongPressToEditEnabled(value);
-                    onChanged?.call();
-                  },
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            _FabSettingsCard(prefs: uiPrefs!, onChanged: onChanged),
           ],
           if (onImport != null) ...[
             const _SectionHeader('账单'),

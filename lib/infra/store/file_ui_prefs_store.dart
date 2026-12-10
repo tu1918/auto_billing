@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../../domain/model/fab_settings.dart';
+import '../../domain/model/home_toolbar.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/page_shell.dart';
 import '../../domain/model/privacy.dart';
@@ -134,22 +135,6 @@ final class FileUiPrefsStore implements UiPrefsStore {
   }
 
   @override
-  Future<bool> loadLongPressToEditEnabled() async {
-    final raw = await _read();
-    final value = raw['longPressToEditEnabled'];
-    if (value is bool) return value;
-    // 旧版本存的是 pinchToEditEnabled，沿用用户已经保存的选择。
-    return _readBool('pinchToEditEnabled', true);
-  }
-
-  @override
-  Future<void> saveLongPressToEditEnabled(bool enabled) async {
-    final raw = await _read();
-    raw['longPressToEditEnabled'] = enabled;
-    await _write(raw);
-  }
-
-  @override
   Future<bool> loadAutoRecognizePasswords() async =>
       _readBool('autoRecognizePasswords', true);
 
@@ -267,6 +252,20 @@ final class FileUiPrefsStore implements UiPrefsStore {
   }
 
   @override
+  Future<HomeToolbarSettings> loadHomeToolbar() async {
+    final value = (await _read())['homeToolbar'];
+    if (value is! Map) return HomeToolbarSettings.defaultSettings;
+    return HomeToolbarSettings.fromJson(Map<String, Object?>.from(value));
+  }
+
+  @override
+  Future<void> saveHomeToolbar(HomeToolbarSettings settings) async {
+    final raw = await _read();
+    raw['homeToolbar'] = settings.toJson();
+    await _write(raw);
+  }
+
+  @override
   Future<FabSettings> loadFabSettings() async {
     final raw = await _read();
     final value = raw['fabSettings'];
@@ -366,7 +365,6 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
   bool _pageOcrEnabled;
 
   bool autoRecognizePasswords = true;
-  bool longPressToEditEnabled = true;
   int billArchiveRecoveryVersion = 0;
   DateTime? androidPermissionSetupCompletedAt;
 
@@ -424,13 +422,6 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
       androidPermissionSetupCompletedAt = at;
 
   @override
-  Future<bool> loadLongPressToEditEnabled() async => longPressToEditEnabled;
-
-  @override
-  Future<void> saveLongPressToEditEnabled(bool enabled) async =>
-      longPressToEditEnabled = enabled;
-
-  @override
   Future<bool> loadAutoRecognizePasswords() async => autoRecognizePasswords;
 
   @override
@@ -482,6 +473,14 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
   Future<void> saveReadTodoIds(Set<String> ids) async => readTodoIds = {...ids};
 
   FabSettings fabSettings = const FabSettings();
+  HomeToolbarSettings homeToolbar = HomeToolbarSettings.defaultSettings;
+
+  @override
+  Future<HomeToolbarSettings> loadHomeToolbar() async => homeToolbar;
+
+  @override
+  Future<void> saveHomeToolbar(HomeToolbarSettings settings) async =>
+      homeToolbar = settings;
 
   @override
   Future<FabSettings> loadFabSettings() async => fabSettings;

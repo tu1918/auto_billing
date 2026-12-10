@@ -1,4 +1,5 @@
 import '../domain/model/fab_settings.dart';
+import '../domain/model/home_toolbar.dart';
 import '../domain/model/ledger_view.dart';
 import '../domain/model/page_shell.dart';
 import '../domain/model/privacy.dart';
@@ -55,11 +56,6 @@ abstract interface class UiPrefsStore {
 
   Future<void> saveAndroidPermissionSetupCompletedAt(DateTime at);
 
-  /// 长按组件或空白处进入外观编辑；未配置过时开启。
-  Future<bool> loadLongPressToEditEnabled();
-
-  Future<void> saveLongPressToEditEnabled(bool enabled);
-
   /// 是否显示解压码悬浮球；未配置过时开启。
   Future<bool> loadAutoRecognizePasswords();
 
@@ -94,6 +90,11 @@ abstract interface class UiPrefsStore {
   Future<Set<String>> loadReadTodoIds();
 
   Future<void> saveReadTodoIds(Set<String> ids);
+
+  /// 首页右上角工具栏；未配置过时按默认顺序下拉显示。
+  Future<HomeToolbarSettings> loadHomeToolbar();
+
+  Future<void> saveHomeToolbar(HomeToolbarSettings settings);
 
   /// 右下角记一笔浮动按钮；未配置过时跟随页面骨架。
   Future<FabSettings> loadFabSettings();

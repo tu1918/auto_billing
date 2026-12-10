@@ -65,6 +65,9 @@ class TxnDaySection extends StatefulWidget {
     this.onPathTap,
     this.onSetFlow,
     this.onMergeWith,
+    this.batchMode = false,
+    this.selectedTxnIds = const {},
+    this.onBatchSelect,
   });
 
   final DateTime day;
@@ -124,6 +127,10 @@ class TxnDaySection extends StatefulWidget {
 
   /// 行内「与其他流水合并…」选中后回调；为空时不显示合并项。
   final void Function(Txn txn)? onMergeWith;
+
+  final bool batchMode;
+  final Set<String> selectedTxnIds;
+  final void Function(String txnId)? onBatchSelect;
 
   @override
   State<TxnDaySection> createState() => _TxnDaySectionState();
@@ -237,6 +244,9 @@ Widget _buildTxnRow(BuildContext context, TxnDaySection widget, Txn txn) {
     onPathTap: widget.onPathTap,
     onSetFlow: widget.onSetFlow,
     onMergeWith: widget.onMergeWith,
+    batchMode: widget.batchMode,
+    selected: widget.selectedTxnIds.contains(txn.id),
+    onBatchSelect: widget.onBatchSelect,
   );
 
   Widget marked(Widget child) =>
@@ -765,6 +775,9 @@ class _TxnTile extends StatelessWidget {
     this.onPathTap,
     this.onSetFlow,
     this.onMergeWith,
+    this.batchMode = false,
+    this.selected = false,
+    this.onBatchSelect,
   });
 
   final Txn txn;
@@ -780,6 +793,9 @@ class _TxnTile extends StatelessWidget {
   final void Function(List<List<String>> candidatePaths)? onPathTap;
   final void Function(Txn txn, FlowKind flow)? onSetFlow;
   final void Function(Txn txn)? onMergeWith;
+  final bool batchMode;
+  final bool selected;
+  final void Function(String txnId)? onBatchSelect;
 
   @override
   Widget build(BuildContext context) {
@@ -945,7 +961,9 @@ class _TxnTile extends StatelessWidget {
         child: LedgerListTile(
           kind: ThemeComponentKind.txnRow,
           styleKind: ThemeComponentKind.txnRow,
-          onTap: onTxnTap == null ? null : () => onTxnTap!(txn),
+          onTap: batchMode
+              ? (onBatchSelect == null ? null : () => onBatchSelect!(txn.id))
+              : (onTxnTap == null ? null : () => onTxnTap!(txn)),
           tileColor: current
               ? colors.primaryContainer.withValues(alpha: 0.22)
               : highlighted
@@ -957,19 +975,27 @@ class _TxnTile extends StatelessWidget {
           contentPadding: const EdgeInsets.only(left: 10, right: 4),
           horizontalTitleGap: 10,
           minLeadingWidth: 34,
-          leading: Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(
-              color: colors.surfaceContainerHigh,
-              borderRadius: context.ledgerShapes.circular(10),
-            ),
-            child: Icon(
-              txnIconOf(txn),
-              size: 18,
-              color: amountColor ?? colors.onSurface,
-            ),
-          ),
+          leading: batchMode
+              ? Checkbox(
+                  key: ValueKey('txn-batch-select-${txn.id}'),
+                  value: selected,
+                  onChanged: onBatchSelect == null
+                      ? null
+                      : (_) => onBatchSelect!(txn.id),
+                )
+              : Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: colors.surfaceContainerHigh,
+                    borderRadius: context.ledgerShapes.circular(10),
+                  ),
+                  child: Icon(
+                    txnIconOf(txn),
+                    size: 18,
+                    color: amountColor ?? colors.onSurface,
+                  ),
+                ),
           title: Text(
             title,
             maxLines: 1,

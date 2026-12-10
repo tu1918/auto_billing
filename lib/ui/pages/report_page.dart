@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../application/session/ledger_session.dart';
@@ -22,10 +24,14 @@ final class ReportPage extends StatefulWidget {
     super.key,
     required this.session,
     this.editTxn,
+    this.batchMode = false,
   });
 
   final LedgerSession session;
   final EditTxnUseCase? editTxn;
+
+  /// 首页工具栏启动的批量模式；报表页只进入收支类型归类。
+  final bool batchMode;
 
   @override
   State<ReportPage> createState() => _ReportPageState();
@@ -35,6 +41,7 @@ enum _ReportSection { summary, classify, advances }
 
 class _ReportPageState extends State<ReportPage> {
   _ReportSection _section = _ReportSection.summary;
+  bool _batchBusy = false;
 
   ReportPeriodUnit _unit = ReportPeriodUnit.month;
   late ReportPeriod _period = ReportPeriod.covering(widget.session.now, _unit);
@@ -43,6 +50,20 @@ class _ReportPageState extends State<ReportPage> {
 
   CategoryKind _classifyKind = CategoryKind.expense;
   final Set<String> _classifySelected = {};
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.batchMode) _section = _ReportSection.classify;
+  }
+
+  @override
+  void didUpdateWidget(covariant ReportPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.batchMode && !oldWidget.batchMode) {
+      _section = _ReportSection.classify;
+    }
+  }
 
   LedgerView get _view => widget.session.view;
 
@@ -363,6 +384,36 @@ class _ReportPageState extends State<ReportPage> {
                               }
                             })
                           : null,
+                      secondary: DropdownButtonHideUnderline(
+                        child: DropdownButton<String>(
+                          key: ValueKey('report-classify-dropdown-${txn.id}'),
+                          value: _view.categories.isSelectable(txn.categoryId)
+                              ? txn.categoryId
+                              : null,
+                          hint: Text(
+                            _view.categories.pathOf(txn.categoryId) ?? '未分类',
+                          ),
+                          isDense: true,
+                          items: [
+                            for (final category
+                                in _view.categories.selectableOf(_classifyKind))
+                              DropdownMenuItem(
+                                value: category.id,
+                                child: Text(
+                                  _view.categories.pathOf(category.id) ??
+                                      category.name,
+                                ),
+                              ),
+                          ],
+                          onChanged: haveEdit && !_batchBusy
+                              ? (value) {
+                                  if (value != null) {
+                                    unawaited(_setRowCategory(txn, value));
+                                  }
+                                }
+                              : null,
+                        ),
+                      ),
                       title: Text(
                         txn.displayTitle,
                         maxLines: 1,
@@ -406,6 +457,24 @@ class _ReportPageState extends State<ReportPage> {
     CategoryKind.income =>
       txn.flow == FlowKind.income || txn.flow == FlowKind.yieldIncome,
   };
+
+  Future<void> _setRowCategory(Txn txn, String categoryId) async {
+    final edit = widget.editTxn;
+    if (edit == null || _batchBusy) return;
+    setState(() => _batchBusy = true);
+    try {
+      await edit(txnId: txn.id, categoryId: categoryId);
+      if (mounted) setState(() => _classifySelected.remove(txn.id));
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text('归类失败：\$error')));
+      }
+    } finally {
+      if (mounted) setState(() => _batchBusy = false);
+    }
+  }
 
   Future<void> _applyCategory() async {
     final edit = widget.editTxn;
