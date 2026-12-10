@@ -982,14 +982,16 @@ void main() {
     expect(find.text('午饭'), findsNothing);
   });
 
-  testWidgets('底部记一笔打开弹层并保存流水', (tester) async {
+  testWidgets('记一笔打开全屏页并保存流水', (tester) async {
     final session = await sessionWith(const []);
     await pumpHome(tester, session);
 
     expect(find.byTooltip('记一笔'), findsOneWidget);
     await tester.tap(find.byTooltip('记一笔'));
     await tester.pumpAndSettle();
-    expect(find.byType(BottomSheet), findsOneWidget);
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.byKey(const ValueKey('add-txn-page')), findsOneWidget);
+    expect(find.byTooltip('返回'), findsOneWidget);
     expect(find.text('记一笔'), findsOneWidget);
 
     await tester.enterText(
@@ -1022,7 +1024,7 @@ void main() {
       isTrue,
     );
 
-    await tester.tap(find.byTooltip('关闭'));
+    await tester.tap(find.byTooltip('返回'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('记一笔'));
     await tester.pumpAndSettle();
@@ -1196,21 +1198,24 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('记一笔托盘高度固定，内容超出可滚动', (tester) async {
+  testWidgets('记一笔全屏内容可滚动且底栏不透明', (tester) async {
     final session = await sessionWith(twoAccountOps());
     await pumpHome(tester, session);
 
     await tester.tap(find.byTooltip('记一笔'));
     await tester.pumpAndSettle();
 
-    final sheet = find.byType(BottomSheet);
-    final flowHeight = tester.getSize(sheet).height;
+    final page = find.byKey(const ValueKey('add-txn-page'));
+    final footer = find.byKey(const ValueKey('add-txn-footer'));
     final scrollbar = find.descendant(
-      of: sheet,
+      of: page,
       matching: find.byType(Scrollbar),
     );
     expect(scrollbar, findsOneWidget);
     expect(tester.widget<Scrollbar>(scrollbar).thumbVisibility, isTrue);
+    expect(footer, findsOneWidget);
+    final footerSurface = tester.widget<Material>(footer);
+    expect(footerSurface.color?.a, 1);
     expect(
       find.ancestor(
         of: find.widgetWithText(FilledButton, '保存'),
@@ -1223,13 +1228,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('资金转移'));
     await tester.pumpAndSettle();
-    expect(tester.getSize(sheet).height, flowHeight);
-
-    await tester.tap(find.text('支出'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('待收'));
-    await tester.pumpAndSettle();
-    expect(tester.getSize(sheet).height, flowHeight);
+    expect(find.text('转出账户'), findsOneWidget);
   });
 
   testWidgets('记一笔直接显示日期与时间，不藏在更多选项里', (tester) async {
@@ -1509,7 +1508,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('txn-classification-button')));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(ChoiceChip, '支出'));
+    await tester.tap(find.text('支出'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, '确定'));
     await tester.pumpAndSettle();
@@ -1660,7 +1659,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('txn-classification-button')));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(ChoiceChip, '支出'));
+    await tester.tap(find.text('支出'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, '确定'));
     await tester.pumpAndSettle();

@@ -115,7 +115,7 @@ Future<void> _pumpSheet(
 }
 
 void main() {
-  testWidgets('D-01 页面不显示流水详情标题，顶部图标可以直接打开分类', (tester) async {
+  testWidgets('D-01 分类页与记一笔共用收支分组，资金转移归入不计入', (tester) async {
     await _pumpSheet(tester, actions: _actions());
 
     expect(find.text('流水详情'), findsNothing);
@@ -129,8 +129,28 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('修改分类'), findsOneWidget);
+    expect(find.byKey(const ValueKey('entry-primary-group')), findsOneWidget);
     expect(find.text('收入'), findsOneWidget);
+    expect(find.text('待收'), findsOneWidget);
+    expect(find.text('周期性支出'), findsOneWidget);
+    expect(find.text('资金转移'), findsNothing);
+    expect(
+      tester
+          .widget<ChoiceChip>(
+            find.byKey(const ValueKey('entry-variant-receivable')),
+          )
+          .selected,
+      isFalse,
+    );
+
+    await tester.tap(find.text('不计入'));
+    await tester.pumpAndSettle();
     expect(find.text('资金转移'), findsOneWidget);
+
+    await tester.tap(find.text('收入'));
+    await tester.pumpAndSettle();
+    expect(find.text('待还'), findsOneWidget);
+    expect(find.text('周期性收入'), findsOneWidget);
   });
 
   testWidgets('D-02 账户行直接展开下拉并保存选择', (tester) async {

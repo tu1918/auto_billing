@@ -6,7 +6,11 @@ import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/payment_path.dart';
 import 'package:flowledger/domain/rules/category_classify.dart';
+import 'package:flowledger/domain/theme/theme_tokens.dart';
+import 'package:flowledger/ui/theme/page_themes.dart';
 import 'package:flowledger/ui/widgets/txn_detail_sheet.dart';
+
+import '../fixtures/test_images.dart';
 
 const account = Account(
   id: 'acct:零钱',
@@ -156,6 +160,74 @@ Future<void> pumpSheet(
 }
 
 void main() {
+  testWidgets('详情路由沿用页面背景图且不遮住背景', (tester) async {
+    final tokens = parseThemeTokens('''
+{
+  "schema": 4, "id": "detail-bg", "name": "详情背景", "version": 1,
+  "light": {"seed": "#123E35"},
+  "pages": {
+    "transactions": {
+      "background": {"image": "transactions.png", "scrimOpacity": 0}
+    }
+  }
+}
+''');
+    final themes = LedgerPageThemes(
+      tokens: tokens,
+      pageBackgroundBytes: {ThemePageKind.transactions: solidRedPng},
+    );
+    final item = txn(
+      id: 'backgrounded',
+      counterparty: '便利店',
+      description: '咖啡',
+      amountCents: 1200,
+      flow: FlowKind.expense,
+      layer: PaymentLayer.order,
+    );
+    final view = viewWith([item]);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) {
+            final theme = themes.themeFor(
+              ThemePageKind.transactions,
+              Theme.of(context).brightness,
+            );
+            return Theme(
+              data: theme,
+              child: LedgerPageThemeScope(
+                kind: ThemePageKind.transactions,
+                themes: themes,
+                child: Scaffold(
+                  body: Center(
+                    child: Builder(
+                      builder: (buttonContext) => TextButton(
+                        onPressed: () => showTxnDetailSheet(
+                          buttonContext,
+                          txn: item,
+                          view: view,
+                        ),
+                        child: const Text('打开详情'),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开详情'));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 350));
+
+    expect(find.byKey(const ValueKey('ledger-backdrop-image')), findsOneWidget);
+    final sheetScaffold = tester.widget<Scaffold>(find.byType(Scaffold).last);
+    expect(sheetScaffold.backgroundColor, anyOf(isNull, Colors.transparent));
+  });
+
   testWidgets('详情展示完整字段与同一次支付', (tester) async {
     final order = txn(
       id: 'order',
@@ -299,7 +371,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('txn-classification-button')));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(ChoiceChip, '收入'));
+    await tester.tap(find.text('收入'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, '确定'));
     await tester.pumpAndSettle();
@@ -360,6 +432,8 @@ void main() {
     );
 
     await tester.tap(find.byKey(const ValueKey('txn-classification-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('不计入'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(ChoiceChip, '资金转移'));
     await tester.pumpAndSettle();
@@ -663,7 +737,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('txn-classification-button')));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(ChoiceChip, '支出'));
+    await tester.tap(find.text('支出'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, '确定'));
     await tester.pumpAndSettle();

@@ -8,8 +8,11 @@ import '../../domain/model/payment_path.dart';
 import '../advance_labels.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
+import 'account_picker.dart';
 import 'account_visuals.dart';
 import 'category_grid.dart';
+import 'entry_mode_selector.dart';
+import 'ledger_backdrop.dart';
 import 'party_picker.dart';
 import 'source_badge.dart';
 import 'transfer_mark_dialog.dart';
@@ -106,7 +109,12 @@ Future<void> showTxnDetailSheet(
           advanceActions: advanceActions,
           onOpenTxn: onOpenTxn,
         );
-        return pageTheme == null ? page : Theme(data: pageTheme, child: page);
+        return pageTheme == null
+            ? page
+            : Theme(
+                data: pageTheme,
+                child: LedgerBackdrop(child: page),
+              );
       },
     ),
   );
@@ -401,8 +409,19 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
       ),
     );
     if (choice == null || !mounted) return;
-    if (choice.flow == FlowKind.transfer) {
+    if (choice.action == _ClassificationAction.transfer) {
       if (_txn.flow != FlowKind.transfer) await _markTransfer();
+      return;
+    }
+    if (choice.action == _ClassificationAction.receivable ||
+        choice.action == _ClassificationAction.payable) {
+      if (_txn.flow != choice.flow) {
+        await _setFlow(choice.flow);
+        if (!mounted || _txn.flow != choice.flow) return;
+      }
+      await _markAdvance(
+        payable: choice.action == _ClassificationAction.payable,
+      );
       return;
     }
     final flowChanged = _manualFlowOf(_txn.flow) != choice.flow;
@@ -993,7 +1012,6 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
     }
 
     return Scaffold(
-      backgroundColor: colors.surface,
       body: SafeArea(
         child: SizedBox.expand(
           child: Column(
@@ -1223,214 +1241,32 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
                         ignoring: _busy,
                         child: Column(
                           children: [
-                            Container(
-                              decoration: BoxDecoration(
-                                color: colors.surfaceContainerLowest,
-                                borderRadius: context.ledgerShapes.cardRadius,
-                                border: Border.all(
-                                  color: colors.outlineVariant,
-                                ),
+                            LedgerAccountPicker(
+                              controlKey: const ValueKey(
+                                'txn-account-dropdown',
                               ),
-                              child: PopupMenuButton<String>(
-                                key: const ValueKey('txn-account-dropdown'),
-                                enabled: _actions != null && !_busy,
-                                tooltip: '修改账户',
-                                onSelected: _setAccount,
-                                color: colors.surfaceContainerLowest,
-                                surfaceTintColor: colors.surface.withValues(
-                                  alpha: 0,
-                                ),
-                                elevation: 10,
-                                shadowColor: colors.shadow.withValues(
-                                  alpha: 0.22,
-                                ),
-                                position: PopupMenuPosition.under,
-                                offset: const Offset(0, 4),
-                                menuPadding: const EdgeInsets.all(7),
-                                constraints: BoxConstraints.tightFor(
-                                  width: MediaQuery.sizeOf(context).width - 40,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: context.ledgerShapes.circular(
-                                    20,
-                                  ),
-                                  side: BorderSide(
-                                    color: colors.outlineVariant.withValues(
-                                      alpha: 0.75,
-                                    ),
-                                  ),
-                                ),
-                                itemBuilder: (context) {
-                                  final accounts = widget.view.accounts.toList()
-                                    ..sort(
+                              leadingKey: const ValueKey('txn-account-leading'),
+                              enabled: _actions != null && !_busy,
+                              value: _txn.accountId,
+                              options: [
+                                for (final item
+                                    in widget.view.accounts.toList()..sort(
                                       (a, b) => a.displayName.compareTo(
                                         b.displayName,
                                       ),
-                                    );
-                                  return [
-                                    for (final item in accounts)
-                                      PopupMenuItem<String>(
-                                        value: item.id,
-                                        height: 60,
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 4,
-                                          vertical: 3,
-                                        ),
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 9,
-                                            vertical: 8,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: item.id == _txn.accountId
-                                                ? colors.primaryContainer
-                                                : colors.surface.withValues(
-                                                    alpha: 0,
-                                                  ),
-                                            borderRadius: context.ledgerShapes
-                                                .circular(14),
-                                          ),
-                                          child: Row(
-                                            children: [
-                                              Container(
-                                                width: 34,
-                                                height: 34,
-                                                decoration: BoxDecoration(
-                                                  color: colors.surface,
-                                                  borderRadius: context
-                                                      .ledgerShapes
-                                                      .circular(10),
-                                                ),
-                                                child: Icon(
-                                                  accountIconOf(item.type),
-                                                  size: 18,
-                                                  color:
-                                                      item.id == _txn.accountId
-                                                      ? colors.primary
-                                                      : colors.onSurfaceVariant,
-                                                ),
-                                              ),
-                                              const SizedBox(width: 11),
-                                              Expanded(
-                                                child: Column(
-                                                  mainAxisAlignment:
-                                                      MainAxisAlignment.center,
-                                                  crossAxisAlignment:
-                                                      CrossAxisAlignment.start,
-                                                  children: [
-                                                    Text(
-                                                      item.displayName,
-                                                      style: theme
-                                                          .textTheme
-                                                          .bodyMedium
-                                                          ?.copyWith(
-                                                            fontWeight:
-                                                                FontWeight.w600,
-                                                          ),
-                                                    ),
-                                                    Text(
-                                                      [
-                                                        accountTypeLabel(
-                                                          item.type,
-                                                        ),
-                                                        if (!item.claimed)
-                                                          '未注册',
-                                                      ].join(' · '),
-                                                      style: theme
-                                                          .textTheme
-                                                          .labelSmall
-                                                          ?.copyWith(
-                                                            color: colors
-                                                                .onSurfaceVariant,
-                                                          ),
-                                                    ),
-                                                  ],
-                                                ),
-                                              ),
-                                              if (item.id == _txn.accountId)
-                                                Icon(
-                                                  Icons.check_circle,
-                                                  size: 19,
-                                                  color: colors.primary,
-                                                ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                  ];
-                                },
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: _detailCardInset,
-                                    vertical: 12,
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      Container(
-                                        key: const ValueKey(
-                                          'txn-account-leading',
-                                        ),
-                                        width: 36,
-                                        height: 36,
-                                        decoration: BoxDecoration(
-                                          color: colors.surfaceContainerHigh,
-                                          borderRadius: context.ledgerShapes
-                                              .circular(11),
-                                        ),
-                                        child: Icon(
-                                          accountIconOf(
-                                            account?.type ?? AccountType.other,
-                                          ),
-                                          size: 18,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 12),
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              accountName,
-                                              style: theme.textTheme.bodyLarge
-                                                  ?.copyWith(
-                                                    fontSize: context
-                                                        .ledgerType(15),
-                                                    fontWeight: FontWeight.w600,
-                                                  ),
-                                            ),
-                                            const SizedBox(height: 2),
-                                            Text(
-                                              [
-                                                accountTypeLabel(
-                                                  account?.type ??
-                                                      AccountType.other,
-                                                ),
-                                                account?.claimed == true
-                                                    ? '已登记'
-                                                    : '未登记',
-                                              ].join(' · '),
-                                              style: theme.textTheme.labelSmall
-                                                  ?.copyWith(
-                                                    color:
-                                                        colors.onSurfaceVariant,
-                                                    fontSize: context
-                                                        .ledgerType(9.5),
-                                                  ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      if (_actions != null)
-                                        Icon(
-                                          Icons.keyboard_arrow_down,
-                                          size: 18,
-                                          color: colors.onSurfaceVariant,
-                                        ),
-                                    ],
-                                  ),
-                                ),
-                              ),
+                                    ))
+                                  LedgerAccountOption.account(item),
+                              ],
+                              unselectedLabel: accountName.isEmpty
+                                  ? '选择账户'
+                                  : accountName,
+                              unselectedSubtitle: account == null
+                                  ? '账户信息缺失'
+                                  : [
+                                      accountTypeLabel(account.type),
+                                      account.claimed ? '已登记' : '未登记',
+                                    ].join(' · '),
+                              onChanged: _setAccount,
                             ),
                             const SizedBox(height: 12),
                             Container(
@@ -1800,7 +1636,10 @@ typedef _ClassificationChoice = ({
   FlowKind flow,
   String? categoryId,
   bool clearCategory,
+  _ClassificationAction action,
 });
+
+enum _ClassificationAction { applyFlow, receivable, payable, transfer }
 
 class _ClassificationSheet extends StatefulWidget {
   const _ClassificationSheet({
@@ -1818,8 +1657,24 @@ class _ClassificationSheet extends StatefulWidget {
 }
 
 class _ClassificationSheetState extends State<_ClassificationSheet> {
-  late FlowKind _flow = widget.initialFlow;
+  late LedgerEntryGroup _group = _groupOf(widget.initialFlow);
+  late LedgerEntryVariant _variant = widget.initialFlow == FlowKind.transfer
+      ? LedgerEntryVariant.transfer
+      : LedgerEntryVariant.standard;
   late String? _categoryId = _initialCategory();
+
+  LedgerEntryGroup _groupOf(FlowKind flow) => switch (flow) {
+    FlowKind.income => LedgerEntryGroup.income,
+    FlowKind.excluded || FlowKind.transfer => LedgerEntryGroup.excluded,
+    _ => LedgerEntryGroup.expense,
+  };
+
+  FlowKind get _flow => switch ((_group, _variant)) {
+    (_, LedgerEntryVariant.transfer) => FlowKind.transfer,
+    (LedgerEntryGroup.excluded, _) => FlowKind.excluded,
+    (LedgerEntryGroup.income, _) => FlowKind.income,
+    _ => FlowKind.expense,
+  };
 
   String? _initialCategory() {
     if (_flow != FlowKind.expense && _flow != FlowKind.income) return null;
@@ -1832,24 +1687,50 @@ class _ClassificationSheetState extends State<_ClassificationSheet> {
   }
 
   CategoryKind? get _categoryKind => switch (_flow) {
+    _ when _variant != LedgerEntryVariant.standard => null,
     FlowKind.expense => CategoryKind.expense,
     FlowKind.income => CategoryKind.income,
     _ => null,
   };
 
-  void _setFlow(FlowKind flow) {
-    if (flow == _flow) return;
+  void _setGroup(LedgerEntryGroup group) {
+    if (group == _group) return;
     setState(() {
-      _flow = flow;
+      _group = group;
+      _variant = LedgerEntryVariant.standard;
+      _categoryId = null;
+    });
+  }
+
+  void _setVariant(LedgerEntryVariant variant) {
+    if (variant == LedgerEntryVariant.recurringExpense ||
+        variant == LedgerEntryVariant.recurringIncome) {
+      final label = variant == LedgerEntryVariant.recurringExpense
+          ? '周期性支出'
+          : '周期性收入';
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text('$label暂未开放')));
+      return;
+    }
+    setState(() {
+      _variant = _variant == variant ? LedgerEntryVariant.standard : variant;
       _categoryId = null;
     });
   }
 
   void _confirm() {
+    final action = switch (_variant) {
+      LedgerEntryVariant.receivable => _ClassificationAction.receivable,
+      LedgerEntryVariant.payable => _ClassificationAction.payable,
+      LedgerEntryVariant.transfer => _ClassificationAction.transfer,
+      _ => _ClassificationAction.applyFlow,
+    };
     Navigator.of(context).pop((
       flow: _flow,
       categoryId: _categoryKind == null ? null : _categoryId,
       clearCategory: _categoryId == null,
+      action: action,
     ));
   }
 
@@ -1880,22 +1761,11 @@ class _ClassificationSheetState extends State<_ClassificationSheet> {
             ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final flow in const [
-                    FlowKind.expense,
-                    FlowKind.income,
-                    FlowKind.transfer,
-                    FlowKind.excluded,
-                  ])
-                    ChoiceChip(
-                      label: Text(_flowLabel(flow)),
-                      selected: _flow == flow,
-                      onSelected: (_) => _setFlow(flow),
-                    ),
-                ],
+              child: LedgerEntryModeSelector(
+                group: _group,
+                variant: _variant,
+                onGroupChanged: _setGroup,
+                onVariantChanged: _setVariant,
               ),
             ),
             const SizedBox(height: 12),
@@ -1903,8 +1773,12 @@ class _ClassificationSheetState extends State<_ClassificationSheet> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
                 child: Text(
-                  _flow == FlowKind.transfer
+                  _variant == LedgerEntryVariant.transfer
                       ? '资金转移不用分类；确定后继续选择转出与转入账户。'
+                      : _variant == LedgerEntryVariant.receivable
+                      ? '确定后选择待收对象，这笔支出会转为垫付。'
+                      : _variant == LedgerEntryVariant.payable
+                      ? '确定后选择还款对象，这笔收入会转为待还。'
                       : '不计入会保留流水，但不参与收支统计。',
                   style: theme.textTheme.bodySmall,
                 ),

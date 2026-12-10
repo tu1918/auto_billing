@@ -90,4 +90,51 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('请选择账户'), findsWidgets);
   });
+
+  testWidgets('账户选择使用与流水详情一致的账户卡片菜单', (tester) async {
+    const account = Account(
+      id: 'acct:零钱',
+      displayName: '微信零钱',
+      type: AccountType.wechatWallet,
+      claimed: true,
+      openingBalanceCents: 0,
+      countsAsAsset: true,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => showAddTxnDialog(
+                context,
+                view: const LedgerView(
+                  accounts: [account],
+                  txns: [],
+                  groups: [],
+                  pending: [],
+                  gaps: [],
+                  borrows: [],
+                  balancesCents: {},
+                  netInvestedCents: {},
+                ),
+                now: DateTime(2026, 12, 9, 21),
+              ),
+              child: const Text('打开'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+
+    final picker = find.byKey(const ValueKey('add-txn-account-picker'));
+    expect(picker, findsOneWidget);
+    await tester.tap(picker);
+    await tester.pumpAndSettle();
+
+    expect(find.text('微信零钱'), findsWidgets);
+    expect(find.text('微信零钱 · 已登记'), findsWidgets);
+    expect(find.text('其他（手动输入）'), findsOneWidget);
+  });
 }

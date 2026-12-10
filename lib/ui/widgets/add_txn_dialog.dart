@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
@@ -7,12 +5,11 @@ import '../../core/money.dart';
 import '../../domain/model/category.dart';
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
-import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
-import 'ledger_controls.dart';
-import 'account_visuals.dart';
+import 'account_picker.dart';
 import 'add_open_item_dialog.dart';
 import 'category_grid.dart';
+import 'entry_mode_selector.dart';
 import 'party_picker.dart';
 
 /// 手动补记时可选附带的一笔自己账户之间的资金转移。
@@ -98,30 +95,20 @@ Future<AddTxnResult?> showAddTxnDialog(
   bool autoFocusAmount = false,
   ManualTxnDefaults? defaults,
 }) {
-  return showLedgerModalBottomSheet<AddTxnResult>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    builder: (_) => _AddTxnDialog(
-      view: view,
-      now: now,
-      autoFocusAmount: autoFocusAmount,
-      defaults: defaults,
+  final pageTheme = ledgerPageThemeOf(context);
+  return Navigator.of(context, rootNavigator: true).push<AddTxnResult>(
+    MaterialPageRoute<AddTxnResult>(
+      builder: (_) {
+        final page = _AddTxnDialog(
+          view: view,
+          now: now,
+          autoFocusAmount: autoFocusAmount,
+          defaults: defaults,
+        );
+        return pageTheme == null ? page : Theme(data: pageTheme, child: page);
+      },
     ),
   );
-}
-
-/// 托盘第一行的大类。
-enum _EntryGroup { expense, income, excluded }
-
-/// 大类下面的具体记法。周期性收支作为后续模块的占位，暂不可选。
-enum _EntryVariant {
-  standard,
-  receivable,
-  payable,
-  recurringExpense,
-  recurringIncome,
-  transfer,
 }
 
 class _AddTxnDialog extends StatefulWidget {
@@ -145,7 +132,6 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
   static const _newAccount = '__new__';
   static const _unselectedAccount = '__unselected__';
   static const _noAccount = '';
-  static const _trayHeight = 640.0;
 
   final _formKey = GlobalKey<FormState>();
   final _amountFocus = FocusNode();
@@ -159,8 +145,8 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
   late String _accountId;
   String _openItemAccountId = _noAccount;
   late DateTime _occurredAt;
-  late _EntryGroup _group;
-  _EntryVariant _variant = _EntryVariant.standard;
+  late LedgerEntryGroup _group;
+  LedgerEntryVariant _variant = LedgerEntryVariant.standard;
   String? _categoryId;
   String? _party;
   bool _partyIsNew = false;
@@ -176,31 +162,33 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
 
   bool get _canTransfer => _accounts.length >= 2;
 
-  bool get _income => _group == _EntryGroup.income;
+  bool get _income => _group == LedgerEntryGroup.income;
 
-  bool get _payable => _variant == _EntryVariant.payable;
+  bool get _payable => _variant == LedgerEntryVariant.payable;
 
   bool get _isOpenItem =>
-      _variant == _EntryVariant.receivable || _variant == _EntryVariant.payable;
+      _variant == LedgerEntryVariant.receivable ||
+      _variant == LedgerEntryVariant.payable;
 
-  bool get _isTransfer => _variant == _EntryVariant.transfer;
+  bool get _isTransfer => _variant == LedgerEntryVariant.transfer;
 
   FlowKind get _flow {
-    if (_variant == _EntryVariant.transfer) return FlowKind.transfer;
-    if (_group == _EntryGroup.excluded) return FlowKind.excluded;
+    if (_variant == LedgerEntryVariant.transfer) return FlowKind.transfer;
+    if (_group == LedgerEntryGroup.excluded) return FlowKind.excluded;
     return _income ? FlowKind.income : FlowKind.expense;
   }
 
-  CategoryKind get _categoryKind =>
-      _group == _EntryGroup.income ? CategoryKind.income : CategoryKind.expense;
+  CategoryKind get _categoryKind => _group == LedgerEntryGroup.income
+      ? CategoryKind.income
+      : CategoryKind.expense;
 
   String get _categoryLabel =>
       widget.view.categories.pathOf(_categoryId) ?? '未分类';
 
   String get _amountLabel => switch (_variant) {
-    _EntryVariant.transfer => '转移金额（元）',
-    _EntryVariant.receivable => '借出金额（元）',
-    _EntryVariant.payable => '借入金额（元）',
+    LedgerEntryVariant.transfer => '转移金额（元）',
+    LedgerEntryVariant.receivable => '借出金额（元）',
+    LedgerEntryVariant.payable => '借入金额（元）',
     _ => '金额（元）',
   };
 
@@ -216,19 +204,19 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
     return '${at.year}-$month-$date';
   }
 
-  void _setGroup(_EntryGroup group) {
+  void _setGroup(LedgerEntryGroup group) {
     setState(() {
       _group = group;
-      _variant = _EntryVariant.standard;
+      _variant = LedgerEntryVariant.standard;
       _categoryId = null;
       _pruneCategory();
     });
   }
 
-  void _selectVariant(_EntryVariant variant) {
-    if (variant == _EntryVariant.recurringExpense ||
-        variant == _EntryVariant.recurringIncome) {
-      final label = variant == _EntryVariant.recurringExpense
+  void _selectVariant(LedgerEntryVariant variant) {
+    if (variant == LedgerEntryVariant.recurringExpense ||
+        variant == LedgerEntryVariant.recurringIncome) {
+      final label = variant == LedgerEntryVariant.recurringExpense
           ? '周期性支出'
           : '周期性收入';
       ScaffoldMessenger.of(context)
@@ -237,14 +225,14 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
       return;
     }
     setState(() {
-      _variant = _variant == variant ? _EntryVariant.standard : variant;
+      _variant = _variant == variant ? LedgerEntryVariant.standard : variant;
       _pruneCategory();
     });
   }
 
   /// 收支方向换了以后，已经不是同一侧的类目不能继续选中。
   void _pruneCategory() {
-    if (_variant != _EntryVariant.standard) {
+    if (_variant != LedgerEntryVariant.standard) {
       _categoryId = null;
       return;
     }
@@ -272,9 +260,9 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
     final defaults = widget.defaults;
     _occurredAt = defaults?.occurredAt ?? widget.now;
     _group = switch (defaults?.flow) {
-      FlowKind.income => _EntryGroup.income,
-      FlowKind.excluded || FlowKind.transfer => _EntryGroup.excluded,
-      _ => _EntryGroup.expense,
+      FlowKind.income => LedgerEntryGroup.income,
+      FlowKind.excluded || FlowKind.transfer => LedgerEntryGroup.excluded,
+      _ => LedgerEntryGroup.expense,
     };
     _accountId = _accounts.isEmpty
         ? _newAccount
@@ -424,26 +412,21 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
   String _accountNameOf(String accountId) =>
       _accounts.firstWhere((account) => account.id == accountId).displayName;
 
-  DropdownMenuItem<String> _accountMenuItem(Account account) =>
-      DropdownMenuItem(
-        value: account.id,
-        child: Row(
-          children: [
-            Icon(accountIconOf(account.type), size: 18),
-            const SizedBox(width: 8),
-            Flexible(
-              child: Text(
-                account.displayName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
-        ),
-      );
+  List<LedgerAccountOption> get _accountOptions => [
+    for (final account in _accounts) LedgerAccountOption.account(account),
+  ];
 
   void _submit() {
     if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (!_isTransfer &&
+        !_isOpenItem &&
+        _accounts.isNotEmpty &&
+        _accountId == _unselectedAccount) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('请选择账户')));
+      return;
+    }
     final money = Money.tryParse(_amountController.text);
     if (money == null || money.cents <= 0) return;
 
@@ -463,10 +446,16 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
     if (isTransfer) {
       if (!_canTransfer) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('资金转移至少需要两个账户')));
+          ..hideCurrentSnackBar()
+          ..showSnackBar(const SnackBar(content: Text('资金转移至少需要两个账户')));
         return;
       }
-      if (_transferFromId == _transferToId) return;
+      if (_transferFromId == _transferToId) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(const SnackBar(content: Text('转出与转入账户不能相同')));
+        return;
+      }
       transfer = ManualTransferInput(
         fromAccountHint: _accountHintOf(_transferFromId),
         toAccountHint: _accountHintOf(_transferToId),
@@ -530,70 +519,63 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final insets = MediaQuery.viewInsetsOf(context).bottom;
-    return Padding(
-      padding: EdgeInsets.only(bottom: insets),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          // 固定高度：切换大类或展开类目时托盘不再跟着内容涨缩，
-          // 放不下的部分交给中间区域滚动。
-          final available = constraints.hasBoundedHeight
-              ? constraints.maxHeight
-              : MediaQuery.sizeOf(context).height;
-          final height = math.min(available * 0.94, _trayHeight);
-          final detail = _detailSection(theme);
-          return SizedBox(
-            height: height,
-            child: Column(
-              children: [
-                _header(theme),
-                Expanded(
-                  child: Scrollbar(
-                    controller: _scrollController,
-                    thumbVisibility: true,
-                    child: SingleChildScrollView(
-                      controller: _scrollController,
-                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
-                      child: Form(
-                        key: _formKey,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            _entryModelSelector(),
-                            const SizedBox(height: 10),
-                            _timeRow(theme),
-                            const SizedBox(height: 16),
-                            _amountField(),
-                            const SizedBox(height: 16),
-                            ..._accountSection(theme),
-                            if (detail.isNotEmpty) ...[
-                              const SizedBox(height: 16),
-                              ...detail,
-                            ],
-                            if (!_isTransfer) ...[
-                              const SizedBox(height: 16),
-                              TextFormField(
-                                controller: _descriptionController,
-                                textInputAction: TextInputAction.done,
-                                decoration: const InputDecoration(
-                                  labelText: '备注（可选）',
-                                  hintText: '例如 午饭、朋友代付',
-                                ),
-                                onFieldSubmitted: (_) => _submit(),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
+    final pageColor = Color.alphaBlend(
+      theme.colorScheme.surface,
+      theme.colorScheme.surfaceContainerLowest,
+    );
+    final detail = _detailSection(theme);
+    return Scaffold(
+      key: const ValueKey('add-txn-page'),
+      backgroundColor: pageColor,
+      body: SafeArea(
+        child: Column(
+          children: [
+            _header(theme),
+            Expanded(
+              child: Scrollbar(
+                controller: _scrollController,
+                thumbVisibility: true,
+                child: SingleChildScrollView(
+                  controller: _scrollController,
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+                  child: Form(
+                    key: _formKey,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _entryModelSelector(),
+                        const SizedBox(height: 10),
+                        _timeRow(theme),
+                        const SizedBox(height: 16),
+                        _amountField(),
+                        const SizedBox(height: 16),
+                        ..._accountSection(theme),
+                        if (detail.isNotEmpty) ...[
+                          const SizedBox(height: 16),
+                          ...detail,
+                        ],
+                        if (!_isTransfer) ...[
+                          const SizedBox(height: 16),
+                          TextFormField(
+                            controller: _descriptionController,
+                            textInputAction: TextInputAction.done,
+                            decoration: const InputDecoration(
+                              labelText: '备注（可选）',
+                              hintText: '例如 午饭、朋友代付',
+                            ),
+                            onFieldSubmitted: (_) => _submit(),
+                          ),
+                        ],
+                      ],
                     ),
                   ),
                 ),
-                _footer(),
-              ],
+              ),
             ),
-          );
-        },
+            _footer(theme),
+          ],
+        ),
       ),
     );
   }
@@ -603,85 +585,54 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
       padding: const EdgeInsets.fromLTRB(20, 4, 12, 8),
       child: Row(
         children: [
-          Expanded(child: Text('记一笔', style: theme.textTheme.titleLarge)),
           IconButton(
             onPressed: _close,
-            tooltip: '关闭',
-            icon: const Icon(Icons.close),
+            tooltip: '返回',
+            icon: const Icon(Icons.arrow_back),
           ),
+          const SizedBox(width: 4),
+          Expanded(child: Text('记一笔', style: theme.textTheme.titleLarge)),
         ],
       ),
     );
   }
 
-  Widget _footer() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-      child: Row(
-        children: [
-          TextButton(onPressed: _close, child: const Text('取消')),
-          const Spacer(),
-          FilledButton.icon(
-            onPressed: _submit,
-            icon: const Icon(Icons.check, size: 18),
-            label: const Text('保存'),
+  Widget _footer(ThemeData theme) {
+    final footerColor = Color.alphaBlend(
+      theme.colorScheme.surface,
+      theme.colorScheme.surfaceContainerLowest,
+    );
+    return Material(
+      key: const ValueKey('add-txn-footer'),
+      color: footerColor,
+      child: Container(
+        decoration: BoxDecoration(
+          border: Border(
+            top: BorderSide(color: theme.colorScheme.outlineVariant),
           ),
-        ],
+        ),
+        padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
+        child: Row(
+          children: [
+            TextButton(onPressed: _close, child: const Text('取消')),
+            const Spacer(),
+            FilledButton.icon(
+              onPressed: _submit,
+              icon: const Icon(Icons.check, size: 18),
+              label: const Text('保存'),
+            ),
+          ],
+        ),
       ),
     );
   }
 
   Widget _entryModelSelector() {
-    final variants = switch (_group) {
-      _EntryGroup.expense => const [
-        (value: _EntryVariant.receivable, label: '待收', enabled: true),
-        (value: _EntryVariant.recurringExpense, label: '周期性支出', enabled: true),
-      ],
-      _EntryGroup.income => const [
-        (value: _EntryVariant.payable, label: '待还', enabled: true),
-        (value: _EntryVariant.recurringIncome, label: '周期性收入', enabled: true),
-      ],
-      _EntryGroup.excluded => [
-        (value: _EntryVariant.transfer, label: '资金转移', enabled: true),
-      ],
-    };
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        LedgerSegmentedButton<_EntryGroup>(
-          key: const ValueKey('entry-primary-group'),
-          showSelectedIcon: false,
-          style: const ButtonStyle(
-            visualDensity: VisualDensity.compact,
-            padding: WidgetStatePropertyAll(
-              EdgeInsets.symmetric(horizontal: 6),
-            ),
-          ),
-          segments: const [
-            ButtonSegment(value: _EntryGroup.expense, label: Text('支出')),
-            ButtonSegment(value: _EntryGroup.income, label: Text('收入')),
-            ButtonSegment(value: _EntryGroup.excluded, label: Text('不计入')),
-          ],
-          selected: {_group},
-          onSelectionChanged: (selection) => _setGroup(selection.first),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 4,
-          children: [
-            for (final item in variants)
-              ChoiceChip(
-                key: ValueKey('entry-variant-${item.value.name}'),
-                label: Text(item.label),
-                selected: _variant == item.value,
-                onSelected: item.enabled
-                    ? (_) => _selectVariant(item.value)
-                    : null,
-              ),
-          ],
-        ),
-      ],
+    return LedgerEntryModeSelector(
+      group: _group,
+      variant: _variant,
+      onGroupChanged: _setGroup,
+      onVariantChanged: _selectVariant,
     );
   }
 
@@ -738,30 +689,20 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
         ];
       }
       return [
-        DropdownButtonFormField<String>(
-          initialValue: _transferFromId,
-          isExpanded: true,
-          menuMaxHeight: accountMenuMaxHeight,
-          decoration: const InputDecoration(labelText: '转出账户'),
-          items: [for (final account in _accounts) _accountMenuItem(account)],
-          onChanged: (value) {
-            if (value == null) return;
-            setState(() => _transferFromId = value);
-          },
-          validator: (value) => value == _transferToId ? '不能与转入账户相同' : null,
+        LedgerAccountPicker(
+          controlKey: const ValueKey('add-txn-transfer-from'),
+          fieldLabel: '转出账户',
+          value: _transferFromId,
+          options: _accountOptions,
+          onChanged: (value) => setState(() => _transferFromId = value),
         ),
-        const SizedBox(height: 8),
-        DropdownButtonFormField<String>(
-          initialValue: _transferToId,
-          isExpanded: true,
-          menuMaxHeight: accountMenuMaxHeight,
-          decoration: const InputDecoration(labelText: '转入账户'),
-          items: [for (final account in _accounts) _accountMenuItem(account)],
-          onChanged: (value) {
-            if (value == null) return;
-            setState(() => _transferToId = value);
-          },
-          validator: (value) => value == _transferFromId ? '不能与转出账户相同' : null,
+        const SizedBox(height: 12),
+        LedgerAccountPicker(
+          controlKey: const ValueKey('add-txn-transfer-to'),
+          fieldLabel: '转入账户',
+          value: _transferToId,
+          options: _accountOptions,
+          onChanged: (value) => setState(() => _transferToId = value),
         ),
         CheckboxListTile(
           contentPadding: EdgeInsets.zero,
@@ -779,23 +720,21 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
     if (_isOpenItem) {
       if (_accounts.isEmpty) return const [];
       return [
-        DropdownButtonFormField<String>(
-          initialValue: _openItemAccountId,
-          isExpanded: true,
-          menuMaxHeight: accountMenuMaxHeight,
-          decoration: InputDecoration(
-            labelText: _payable ? '到账账户（可选）' : '出账账户（可选）',
-            helperText: _payable ? '选了账户会记一笔借入，但不计入收入' : '选了账户会记一笔借出，但不计入支出',
-          ),
-          items: [
-            DropdownMenuItem(
+        LedgerAccountPicker(
+          controlKey: const ValueKey('add-txn-open-item-account'),
+          fieldLabel: _payable ? '到账账户（可选）' : '出账账户（可选）',
+          helperText: _payable ? '选了账户会记一笔借入，但不计入收入' : '选了账户会记一笔借出，但不计入支出',
+          value: _openItemAccountId,
+          options: [
+            LedgerAccountOption(
               value: _noAccount,
-              child: Text(_payable ? '不指定，只记欠条' : '不指定，只记应收'),
+              label: _payable ? '不指定，只记欠条' : '不指定，只记应收',
+              subtitle: '不创建账户流水',
+              icon: Icons.receipt_long_outlined,
             ),
-            for (final account in _accounts) _accountMenuItem(account),
+            ..._accountOptions,
           ],
-          onChanged: (value) =>
-              setState(() => _openItemAccountId = value ?? _noAccount),
+          onChanged: (value) => setState(() => _openItemAccountId = value),
         ),
       ];
     }
@@ -812,25 +751,19 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
       ];
     }
     return [
-      DropdownButtonFormField<String>(
-        initialValue: _accountId,
-        isExpanded: true,
-        menuMaxHeight: accountMenuMaxHeight,
-        decoration: const InputDecoration(labelText: '账户'),
-        items: [
-          const DropdownMenuItem(
-            value: _unselectedAccount,
-            enabled: false,
-            child: Text('请选择账户'),
+      LedgerAccountPicker(
+        controlKey: const ValueKey('add-txn-account-picker'),
+        value: _accountId,
+        options: [
+          ..._accountOptions,
+          const LedgerAccountOption(
+            value: _newAccount,
+            label: '其他（手动输入）',
+            subtitle: '填写账单里的账户名称',
+            icon: Icons.edit_outlined,
           ),
-          for (final account in _accounts) _accountMenuItem(account),
-          const DropdownMenuItem(value: _newAccount, child: Text('其他（手动输入）')),
         ],
-        onChanged: (value) {
-          if (value == null) return;
-          setState(() => _accountId = value);
-        },
-        validator: (value) => value == _unselectedAccount ? '请选择账户' : null,
+        onChanged: (value) => setState(() => _accountId = value),
       ),
       if (!_customAccount && _selectedAccount?.isLiability == true)
         Padding(
@@ -868,7 +801,8 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
         ),
       ];
     }
-    if (_group == _EntryGroup.excluded || _variant != _EntryVariant.standard) {
+    if (_group == LedgerEntryGroup.excluded ||
+        _variant != LedgerEntryVariant.standard) {
       return const [];
     }
     return [
