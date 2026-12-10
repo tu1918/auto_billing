@@ -148,3 +148,10 @@ Flutter 不在默认 `PATH` 里，用绝对路径 `/home/tutu/flutter/bin/flutte
 - `auto_billing-account-mgmt`：`feature/account-management`
 - `auto_billing-wechat-transfer`：`feature/wechat-transfer-state-machine`（微信转账状态机与相关弹层）
 - `auto_billing-retention-report`：`feature/retention-reports`（采集保留期与报表页）
+
+## 开发流程规范
+
+- 开始开发前，先用 `git status` 确认工作区状态是否干净。
+- 工作区干净：继续在当前基线上开发。
+- 工作区不干净：先询问用户如何处理未提交改动（提交还是暂存/搁置），再询问本次开发是用新工作树，还是直接在主线上进行，得到答复后再开始。
+- 开发完成并验收通过后，提交本次改动。
