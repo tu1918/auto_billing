@@ -81,6 +81,32 @@ void main() {
     expect(effects.cashIncomeCents, 6000);
   });
 
+  test('FE-06 还款流水只把利息算支出，冲本金不进支出', () {
+    // 月供 6800，每期本金 3800：支出只有利息 3000，现金流按整笔 6800。
+    final effects = txnEffectsOf(
+      txn(
+        amountCents: 680000,
+        flow: FlowKind.expense,
+        advanceRole: AdvanceRole.settlement,
+        advanceSettledCents: 380000,
+      ),
+    );
+    expect(effects.accountDeltaCents, -680000);
+    expect(effects.economicExpenseCents, 300000);
+    expect(effects.cashExpenseCents, 680000);
+
+    // 整笔都是本金（免息分期）时支出为 0，与「还款不计支出」一致。
+    final interestFree = txnEffectsOf(
+      txn(
+        amountCents: 500000,
+        flow: FlowKind.expense,
+        advanceRole: AdvanceRole.settlement,
+        advanceSettledCents: 500000,
+      ),
+    );
+    expect(interestFree.economicExpenseCents, 0);
+  });
+
   test('FE-05 不计入且不影响余额的备忘记录没有任何效果', () {
     final effects = txnEffectsOf(
       txn(amountCents: 3000, flow: FlowKind.excluded, affectsBalance: false),

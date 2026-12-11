@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../application/session/ledger_session.dart';
 import '../../application/usecases/advances.dart';
 import '../../application/usecases/parties.dart';
+import '../../application/usecases/planning.dart';
 import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
 import '../advance_labels.dart';
@@ -11,6 +12,7 @@ import '../widgets/add_open_item_dialog.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_app_bar.dart';
+import '../widgets/planning_entry_dialog.dart';
 
 /// 往来：待收（应收）与待还（应付）。
 /// 待收的对外往来可以多选批量收回或结束；待还展示信贷负债与账户间待归还。
@@ -43,6 +45,8 @@ class _OpenItemsPageState extends State<OpenItemsPage>
   bool _busy = false;
 
   AdvanceUseCase get _advances => AdvanceUseCase(session: widget.session);
+
+  PlanningUseCase get _planning => PlanningUseCase(session: widget.session);
 
   @override
   void initState() {
@@ -624,6 +628,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
       if (borrow.reason.trim().isNotEmpty) borrow.reason,
       if (origin != null) '来源 ${origin.displayTitle}',
       accountNote,
+      if (_planSummaryLine(borrow) != null) _planSummaryLine(borrow)!,
     ];
     return Card(
       key: ValueKey('payable-borrow-${borrow.id}'),
@@ -648,6 +653,19 @@ class _OpenItemsPageState extends State<OpenItemsPage>
                 tooltip: '记还款',
                 onPressed: _busy ? null : () => _settleBorrow(borrow),
                 icon: const Icon(Icons.payments_outlined, size: 20),
+              ),
+            if (external)
+              PopupMenuButton<String>(
+                key: ValueKey('payable-plan-${borrow.id}'),
+                tooltip: '归还计划',
+                enabled: !_busy,
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'once', child: Text('记一笔计划归还')),
+                  PopupMenuItem(value: 'installments', child: Text('设分期计划')),
+                ],
+                onSelected: (value) =>
+                    _openPlanEntry(borrow, repeat: value == 'installments'),
+                icon: const Icon(Icons.event_repeat, size: 20),
               ),
           ],
         ),
@@ -687,6 +705,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
       if (borrow.reason.trim().isNotEmpty) borrow.reason,
       if (origin != null) '来源 ${origin.displayTitle}',
       if (!borrow.isInternal && fromId == null) '只记欠条，未指定账户',
+      if (_planSummaryLine(borrow) != null) _planSummaryLine(borrow)!,
     ];
     final selected = _selected.contains(borrow.id);
     final openable = !borrow.isInternal && origin == null
@@ -730,6 +749,19 @@ class _OpenItemsPageState extends State<OpenItemsPage>
                 onPressed: _busy ? null : () => _settleBorrow(borrow),
                 icon: const Icon(Icons.payments_outlined, size: 20),
               ),
+            if (!borrow.isInternal)
+              PopupMenuButton<String>(
+                key: ValueKey('receivable-plan-${borrow.id}'),
+                tooltip: '归还计划',
+                enabled: !_busy,
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'once', child: Text('记一笔计划归还')),
+                  PopupMenuItem(value: 'installments', child: Text('设分期计划')),
+                ],
+                onSelected: (value) =>
+                    _openPlanEntry(borrow, repeat: value == 'installments'),
+                icon: const Icon(Icons.event_repeat, size: 20),
+              ),
           ],
         ),
         onTap: _busy
@@ -745,6 +777,82 @@ class _OpenItemsPageState extends State<OpenItemsPage>
             : () => _settleBorrow(borrow),
       ),
     );
+  }
+
+  /// 欠条行上的归还计划摘要，比如「下一期 1月15日 · 还剩 58 期」。
+  /// 内部欠条没有归还计划（补回走资金转移，见后续阶段），返回空。
+  String? _planSummaryLine(Borrow borrow) {
+    if (borrow.isInternal) return null;
+    return _planSummaryOf(borrow);
+  }
+
+  String? _planSummaryOf(Borrow borrow) {
+    final summary = widget.session.planning.borrowPlanSummary(
+      borrow.id,
+      borrows: widget.session.view.borrows,
+    );
+    if (summary == null || summary.openCount == 0) return null;
+    final next = summary.nextFirstDay;
+    return [
+      if (next != null) '下一期 ${_dateText(next)}',
+      '还剩 ${summary.openCount} 期',
+      '合计 ¥ ${Money(summary.remainingCents)}',
+      if (summary.principalCents != summary.remainingCents)
+        '每期冲本金 ¥ ${Money(summary.principalCents ~/ summary.openCount)}',
+      if (summary.inconsistent)
+        '计划合计与未结 ¥ ${Money(summary.borrowOutstandingCents)} 不一致',
+    ].join(' · ');
+  }
+
+  /// 记一笔计划归还 / 设分期计划：入口预设欠条，方向跟着欠条走。
+  Future<void> _openPlanEntry(Borrow borrow, {required bool repeat}) async {
+    final party = borrow.externalParty?.trim();
+    final input = await showPlanningEntryDialog(
+      context,
+      view: widget.session.view,
+      now: widget.session.now,
+      initialAdvanceId: borrow.id,
+      initialTitle:
+          party != null && party.isNotEmpty ? party : '归还欠款',
+      initialAmountCents: borrow.outstandingCents,
+      initialRepeat: repeat,
+    );
+    if (input == null) return;
+    try {
+      if (input.repeat) {
+        await _planning.createRecurring(
+          kind: input.kind,
+          title: input.title,
+          amountCents: input.amountCents,
+          firstDueAt: input.firstDueAt,
+          recurrence: input.recurrence,
+          endDate: input.endDate,
+          windowDays: input.windowDays,
+          accountId: input.accountId,
+          advanceId: input.advanceId,
+          principalCents: input.principalCents,
+        );
+      } else {
+        await _planning.addFutureFlow(
+          kind: input.kind,
+          title: input.title,
+          amountCents: input.amountCents,
+          expectedAt: input.firstDueAt,
+          windowDays: input.windowDays,
+          accountId: input.accountId,
+          advanceId: input.advanceId,
+          principalCents: input.principalCents,
+        );
+      }
+      if (mounted) setState(() {});
+      widget.onChanged?.call();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('保存失败：$error')));
+      }
+    }
   }
 
   Txn? _originOf(Borrow borrow) => widget.session.view.txns

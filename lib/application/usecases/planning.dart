@@ -361,6 +361,32 @@ final class PlanningUseCase {
       throw ArgumentError('关联金额不能超过真实流水金额');
     }
 
+    // 往来归还的关联是一次确认、两个 op：期次关联 + BorrowRepaid，
+    // 金额取每期本金。只写计划 op 不动账本；欠条未结金额的变化
+    // 来自账本 op。BorrowRepaid 没有撤销 op，必须整期关联，
+    // 关联的流水不能再挂别的往来。
+    String? repaymentBorrowId;
+    var repaymentPrincipalCents = 0;
+    if (spec.advanceId != null) {
+      if (flow.settledCents != 0) {
+        throw ArgumentError('往来归还必须整期关联，部分归还请在往来页记还款');
+      }
+      if (amountCents != spec.amount.expectedCents) {
+        throw ArgumentError('往来归还必须整期关联');
+      }
+      final borrow = session.view.borrows
+          .where((item) => item.id == spec.advanceId)
+          .firstOrNull;
+      if (borrow == null) throw ArgumentError('欠条不存在');
+      if (borrow.cancelled) throw ArgumentError('欠条已取消');
+      if (borrow.isSettled) throw ArgumentError('欠条已结清');
+      if (txn.advanceId != null) {
+        throw ArgumentError('这笔流水已经关联到其他往来');
+      }
+      repaymentBorrowId = borrow.id;
+      repaymentPrincipalCents = spec.principalOf(spec.amount.expectedCents);
+    }
+
     await session.run((tx) async {
       tx.append(
         (id, now) => FutureFlowSettlementLinked(
@@ -372,6 +398,20 @@ final class PlanningUseCase {
           amountCents: amountCents,
         ),
       );
+      final borrowId = repaymentBorrowId;
+      if (borrowId != null) {
+        tx.append(
+          (id, now) => BorrowRepaid(
+            id: id,
+            deviceId: tx.deviceId,
+            recordedAt: now,
+            borrowId: borrowId,
+            amountCents: repaymentPrincipalCents,
+            txnId: txnId,
+            settledAt: now,
+          ),
+        );
+      }
     });
   }
 
@@ -379,6 +419,12 @@ final class PlanningUseCase {
     required String futureFlowId,
     required String txnId,
   }) async {
+    final flow = _requireFlow(futureFlowId);
+    // 往来归还的关联等于一次还款（写了 BorrowRepaid），没有撤销 op，
+    // 不能解除；挂了欠条的转移补回同理。
+    if (flow.spec.advanceId != null) {
+      throw ArgumentError('挂了欠条的计划归还不能解除关联');
+    }
     final active = _activeLinks().any(
       (link) => link.futureFlowId == futureFlowId && link.txnId == txnId,
     );

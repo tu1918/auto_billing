@@ -257,9 +257,8 @@ final class AdvanceUseCase {
       if (txn.amountCents < amountCents) {
         throw ArgumentError('关联流水金额不能小于结算金额');
       }
-      if (borrow.isPayable && txn.amountCents != amountCents) {
-        throw ArgumentError('还款金额不能超过未结金额');
-      }
+      // 冲本金可以小于流水金额：月供里超出本金的部分是利息，
+      // 由还款侧的本金口径在派生层拆出来，不再要求两者相等。
       if (txn.advanceId != null) {
         throw ArgumentError('这笔流水已经关联到其他往来');
       }

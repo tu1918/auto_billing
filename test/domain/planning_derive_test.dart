@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flowledger/domain/derive_planning.dart';
 import 'package:flowledger/domain/fold.dart';
+import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/domain/model/planning.dart';
 
@@ -15,9 +16,12 @@ RecurringRuleVersion rentVersion(
   ),
   int windowDays = 0,
   DateTime? endDate,
+  PlanKind kind = PlanKind.expense,
+  String? advanceId,
+  int? principalCents,
 }) => RecurringRuleVersion(
   effectiveFrom: effectiveFrom,
-  kind: PlanKind.expense,
+  kind: kind,
   title: '房租',
   amount: AmountPolicy.fixed(cents),
   recurrence: recurrence,
@@ -25,6 +29,8 @@ RecurringRuleVersion rentVersion(
   commitment: CommitmentKind.committed,
   windowDays: windowDays,
   endDate: endDate,
+  advanceId: advanceId,
+  principalCents: principalCents,
 );
 
 void main() {
@@ -318,6 +324,113 @@ void main() {
           .state,
       FutureFlowState.overdue,
     );
+  });
+
+  test('PD-09 欠条结清后，未结清的期次派生为已取消', () {
+    List<FutureFlowState> repayStates(int repaidCents) => derivePlanning(
+      fold([
+        Borrowed(
+          id: 'borrow:mortgage',
+          deviceId: 'dev',
+          recordedAt: now,
+          fromAccountId: null,
+          toAccountId: null,
+          amountCents: 2000000,
+          reason: '借入',
+          advanceKind: AdvanceKind.debt,
+          externalParty: '银行',
+        ),
+        RecurringRuleCreated(
+          id: 'rule:repay',
+          deviceId: 'dev',
+          recordedAt: now,
+          ruleId: 'rule:repay',
+          version: rentVersion(
+            DateTime(2026, 12, 15),
+            680000,
+            kind: PlanKind.payable,
+            advanceId: 'borrow:mortgage',
+            principalCents: 380000,
+          ),
+        ),
+        if (repaidCents > 0)
+          BorrowRepaid(
+            id: 'repay:1',
+            deviceId: 'dev',
+            recordedAt: now,
+            borrowId: 'borrow:mortgage',
+            amountCents: repaidCents,
+          ),
+      ]),
+      now: now,
+    ).flows.map((flow) => flow.state).toSet().toList();
+
+    // 欠条还有未结金额：期次照常排期。
+    expect(repayStates(380000), isNot(contains(FutureFlowState.cancelled)));
+    // 欠条一次性提前还清：剩余未结清的期次全部取消。
+    expect(repayStates(2000000), [FutureFlowState.cancelled]);
+  });
+
+  test('PD-10 欠条摘要：未结期次数、下一期、合计与本金', () {
+    final view = derivePlanning(
+      fold([
+        Borrowed(
+          id: 'borrow:mortgage',
+          deviceId: 'dev',
+          recordedAt: now,
+          fromAccountId: null,
+          toAccountId: null,
+          amountCents: 62000000,
+          reason: '房贷',
+          advanceKind: AdvanceKind.debt,
+          externalParty: '银行',
+        ),
+        RecurringRuleCreated(
+          id: 'rule:repay',
+          deviceId: 'dev',
+          recordedAt: now,
+          ruleId: 'rule:repay',
+          version: rentVersion(
+            DateTime(2026, 12, 15),
+            680000,
+            kind: PlanKind.payable,
+            advanceId: 'borrow:mortgage',
+            principalCents: 380000,
+          ),
+        ),
+      ]),
+      now: now,
+    );
+    final borrow = view.flows.isEmpty
+        ? null
+        : Borrow(
+            id: 'borrow:mortgage',
+            fromAccountId: null,
+            toAccountId: null,
+            amountCents: 62000000,
+            borrowedAt: now,
+            dueAt: DateTime(2051, 12, 15),
+            reason: '房贷',
+            repaidCents: 0,
+          );
+    final summary = view.borrowPlanSummary(
+      'borrow:mortgage',
+      borrows: [?borrow],
+    );
+    expect(summary, isNotNull);
+    expect(summary!.openCount, greaterThan(0));
+    expect(summary.nextFirstDay, DateTime(2026, 12, 15));
+    final monthly = 680000;
+    expect(
+      summary.remainingCents,
+      summary.openCount * monthly,
+    );
+    expect(
+      summary.principalCents,
+      summary.openCount * 380000,
+    );
+    expect(summary.borrowOutstandingCents, 62000000);
+    expect(summary.inconsistent, isTrue);
   });
 
   test('PD-08 endDate 含当天：落在结束日的期次也生成', () {

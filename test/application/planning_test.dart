@@ -146,6 +146,97 @@ void main() {
     expect(forecast.expectedExpenseCents, 0);
   });
 
+  test('PU-07 房贷月供：关联扣款写还款 op，流水只计利息', () async {
+    final (session, _) = await planningSession();
+    // 应付欠条：房贷 62 万。
+    await session.run((tx) async {
+      tx.append(
+        (id, now) => Borrowed(
+          id: 'borrow:mortgage',
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          fromAccountId: null,
+          toAccountId: null,
+          amountCents: 62000000,
+          dueAt: DateTime(2051, 12, 15),
+          reason: '房贷',
+          advanceKind: AdvanceKind.debt,
+          externalParty: '银行',
+        ),
+      );
+    });
+    final add = AddTxnUseCase(session: session);
+    await add.call(
+      accountHint: '零钱',
+      amountCents: 10000000,
+      flow: FlowKind.income,
+      direction: Direction.inflow,
+      occurredAt: DateTime(2026, 12, 1),
+      counterparty: '',
+      description: 'seed',
+    );
+    // 真实扣款：12 月 15 日扣 6800。
+    await add.call(
+      accountHint: '零钱',
+      amountCents: 680000,
+      flow: FlowKind.expense,
+      direction: Direction.outflow,
+      occurredAt: DateTime(2026, 12, 15),
+      counterparty: '银行',
+      description: '房贷扣款',
+    );
+    final txnId = session.view.txns
+        .lastWhere((item) => item.direction == Direction.outflow)
+        .id;
+    final usecase = PlanningUseCase(session: session);
+    final flowId = await usecase.addFutureFlow(
+      kind: PlanKind.payable,
+      title: '房贷月供',
+      amountCents: 680000,
+      expectedAt: DateTime(2026, 12, 15),
+      accountId: 'acct:零钱',
+      advanceId: 'borrow:mortgage',
+      principalCents: 380000,
+    );
+
+    // 必须整期关联，部分归还走往来页的记还款。
+    await expectLater(
+      usecase.linkSettlement(
+        futureFlowId: flowId,
+        txnId: txnId,
+        amountCents: 100000,
+      ),
+      throwsArgumentError,
+    );
+
+    // 整期关联：同一个事务写期次关联和 BorrowRepaid。
+    await usecase.linkSettlement(
+      futureFlowId: flowId,
+      txnId: txnId,
+      amountCents: 680000,
+    );
+    final repayment = session.evidence.decisions.whereType<BorrowRepaid>().single;
+    expect(repayment.borrowId, 'borrow:mortgage');
+    // 还款金额取每期本金。
+    expect(repayment.amountCents, 380000);
+    expect(repayment.txnId, txnId);
+
+    // 欠条未结金额减少本金部分。
+    final borrow = session.view.borrows.single;
+    expect(borrow.outstandingCents, 62000000 - 380000);
+    // 那笔扣款只把利息 3000 计支出；现金流仍按整笔 6800。
+    final debit = session.view.txns.firstWhere((item) => item.id == txnId);
+    expect(debit.advanceRole, AdvanceRole.settlement);
+    expect(debit.effects.economicExpenseCents, 300000);
+    expect(debit.effects.cashExpenseCents, 680000);
+
+    // 往来归还的关联不能解除。
+    await expectLater(
+      usecase.unlinkSettlement(futureFlowId: flowId, txnId: txnId),
+      throwsArgumentError,
+    );
+  });
+
   test('PU-06 周期规则带浮动天数，期次带范围', () async {
     final (session, _) = await planningSession();
     final usecase = PlanningUseCase(session: session);

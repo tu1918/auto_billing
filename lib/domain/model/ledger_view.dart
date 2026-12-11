@@ -272,9 +272,19 @@ final class Txn {
     return left < 0 ? 0 : left;
   }
 
-  /// 这笔流水里算作个人消费的金额。普通流水就是整笔金额。
-  int get countedExpenseCents =>
-      advanceRole == AdvanceRole.origin ? personalExpenseCents : amountCents;
+  /// 这笔流水里算作个人消费的金额。普通流水就是整笔金额；
+  /// 往来的结算流水冲本金不进支出，只有利息部分算。
+  int get countedExpenseCents {
+    switch (advanceRole) {
+      case AdvanceRole.origin:
+        return personalExpenseCents;
+      case AdvanceRole.settlement:
+        final left = amountCents - advanceSettledCents;
+        return left < 0 ? 0 : left;
+      case AdvanceRole.none:
+        return amountCents;
+    }
+  }
 
   bool get countsAsExpense => effects.economicExpenseCents > 0;
 
@@ -682,9 +692,20 @@ TxnEffects txnEffectsOf(Txn txn) {
       : incomeAfterSettlement < 0
       ? 0
       : incomeAfterSettlement;
-  final countedExpense = txn.advanceRole == AdvanceRole.origin
-      ? txn.personalExpenseCents
-      : txn.amountCents;
+  // 收支口径跟着类型走，两侧对称：
+  // - 垫付原始支出按个人承担额；
+  // - 往来的结算流水冲本金不进收支：收回的溢余才是收入（上面），
+  //   还款里超出本金的部分（利息）才是支出（下面）。
+  final int countedExpense;
+  switch (txn.advanceRole) {
+    case AdvanceRole.origin:
+      countedExpense = txn.personalExpenseCents;
+    case AdvanceRole.settlement:
+      final left = txn.amountCents - txn.advanceSettledCents;
+      countedExpense = left < 0 ? 0 : left;
+    case AdvanceRole.none:
+      countedExpense = txn.amountCents;
+  }
 
   final economicIncome =
       effective &&

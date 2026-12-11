@@ -1,4 +1,29 @@
+import 'ledger_view.dart';
 import 'planning.dart';
+
+/// 挂了期次的欠条的归还计划摘要：未结清的期次数、下一期首日、
+/// 未结清期次的金额合计和其中冲本金的部分。
+/// 欠条的未结金额和它下面的归还期次是同一笔钱的两种看法，不相加；
+/// 两者对不上时只提示，不自动改排期。
+final class BorrowPlanSummary {
+  const BorrowPlanSummary({
+    required this.openCount,
+    required this.nextFirstDay,
+    required this.remainingCents,
+    required this.principalCents,
+    required this.borrowOutstandingCents,
+  });
+
+  final int openCount;
+  final DateTime? nextFirstDay;
+  final int remainingCents;
+  final int principalCents;
+  final int borrowOutstandingCents;
+
+  /// 计划合计与欠条未结金额对不上（比如多还了一笔，或利息估少了）。
+  bool get inconsistent =>
+      openCount > 0 && remainingCents != borrowOutstandingCents;
+}
 
 final class PlanningView {
   const PlanningView({required this.rules, required this.flows});
@@ -20,7 +45,55 @@ final class PlanningView {
       if (_scheduledAt(flow.spec) case final at?)
         if (!at.isBefore(start) && at.isBefore(end)) flow,
   ];
+
+  /// 某条欠条的归还计划摘要；没有挂期次且欠条不存在时为空。
+  BorrowPlanSummary? borrowPlanSummary(
+    String advanceId, {
+    required List<Borrow> borrows,
+  }) {
+    final open = flows
+        .where(
+          (flow) =>
+              flow.spec.advanceId == advanceId &&
+              _openPlanStates.contains(flow.state),
+        )
+        .toList()
+      ..sort((a, b) {
+        final at = _scheduledAt(a.spec);
+        final bt = _scheduledAt(b.spec);
+        if (at == null && bt == null) return a.spec.id.compareTo(b.spec.id);
+        if (at == null) return 1;
+        if (bt == null) return -1;
+        return at.compareTo(bt);
+      });
+    final borrow = borrows
+        .where((item) => item.id == advanceId)
+        .firstOrNull;
+    if (open.isEmpty && borrow == null) return null;
+    var remaining = 0;
+    var principal = 0;
+    for (final flow in open) {
+      remaining += flow.remainingCents;
+      principal += flow.spec.principalOf(flow.remainingCents);
+    }
+    return BorrowPlanSummary(
+      openCount: open.length,
+      nextFirstDay: open.isEmpty
+          ? null
+          : _scheduledAt(open.first.spec),
+      remainingCents: remaining,
+      principalCents: principal,
+      borrowOutstandingCents: borrow?.outstandingCents ?? 0,
+    );
+  }
 }
+
+const _openPlanStates = {
+  FutureFlowState.planned,
+  FutureFlowState.due,
+  FutureFlowState.overdue,
+  FutureFlowState.partiallySettled,
+};
 
 DateTime? _scheduledAt(PlannedFlowSpec spec) =>
     spec.expectedAt ?? spec.expectedWindow?.from;

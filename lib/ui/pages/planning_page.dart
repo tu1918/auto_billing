@@ -47,6 +47,7 @@ class _PlanningPageState extends State<PlanningPage> {
           fromAccountId: input.fromAccountId,
           toAccountId: input.toAccountId,
           advanceId: input.advanceId,
+          principalCents: input.principalCents,
         );
       } else {
         await _usecase.addFutureFlow(
@@ -60,6 +61,7 @@ class _PlanningPageState extends State<PlanningPage> {
           fromAccountId: input.fromAccountId,
           toAccountId: input.toAccountId,
           advanceId: input.advanceId,
+          principalCents: input.principalCents,
         );
       }
     });
@@ -94,11 +96,47 @@ class _PlanningPageState extends State<PlanningPage> {
       ),
     );
     if (choice == null) return;
+    // 往来归还的关联等于一次还款，写了 BorrowRepaid 后不能撤销：
+    // 确认框里写明欠条未结金额会从多少变成多少。
+    final advanceId = flow.spec.advanceId;
+    if (advanceId != null) {
+      final borrow = widget.session.view.borrows
+          .where((item) => item.id == advanceId)
+          .firstOrNull;
+      if (borrow != null) {
+        final principal = flow.spec.principalOf(flow.spec.amount.expectedCents);
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('确认归还关联'),
+            content: Text(
+              '将同时记一笔还款 ¥ ${Money(principal)}，'
+              '欠条未结金额从 ¥ ${Money(borrow.outstandingCents)} '
+              '变为 ¥ ${Money((borrow.outstandingCents - principal) < 0 ? 0 : borrow.outstandingCents - principal)}，'
+              '关联后不能撤销。',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(dialogContext).pop(true),
+                child: const Text('确认关联'),
+              ),
+            ],
+          ),
+        );
+        if (confirmed != true) return;
+      }
+    }
     await _run(
       () => _usecase.linkSettlement(
         futureFlowId: flow.spec.id,
         txnId: choice.txnId,
-        amountCents: choice.amountCents,
+        amountCents: advanceId != null
+            ? flow.spec.amount.expectedCents
+            : choice.amountCents,
       ),
     );
   }

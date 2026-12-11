@@ -20,6 +20,13 @@ PlanningView derivePlanning(
   final cancelled = <String>{};
   final settlementAmounts = <String, Map<String, int>>{};
 
+  // 欠条的未结金额，用来折出挂欠条期次的状态：
+  // 欠条已结清或已取消时，它下面还没结清的期次派生为 cancelled。
+  final borrowedAmounts = <String, int>{};
+  final repaidByBorrow = <String, int>{};
+  final writtenOffByBorrow = <String, int>{};
+  final cancelledBorrows = <String>{};
+
   for (var order = 0; order < evidence.decisions.length; order++) {
     final op = evidence.decisions[order];
     switch (op) {
@@ -47,9 +54,32 @@ PlanningView derivePlanning(
         (settlementAmounts[futureFlowId] ??= {})[txnId] = amountCents;
       case FutureFlowSettlementUnlinked(:final futureFlowId, :final txnId):
         settlementAmounts[futureFlowId]?.remove(txnId);
+      case Borrowed(:final id, :final amountCents):
+        borrowedAmounts[id] = amountCents;
+      case BorrowRepaid(:final borrowId, :final amountCents):
+        repaidByBorrow[borrowId] = (repaidByBorrow[borrowId] ?? 0) + amountCents;
+      case BorrowWrittenOff(:final borrowId, :final amountCents):
+        writtenOffByBorrow[borrowId] =
+            (writtenOffByBorrow[borrowId] ?? 0) + amountCents;
+      case BorrowCancelled(:final borrowId):
+        cancelledBorrows.add(borrowId);
       default:
         break;
     }
+  }
+
+  int? borrowOutstandingOf(String advanceId) {
+    final amount = borrowedAmounts[advanceId];
+    if (amount == null) return null;
+    final repaid = repaidByBorrow[advanceId] ?? 0;
+    final writtenOff = writtenOffByBorrow[advanceId] ?? 0;
+    if (cancelledBorrows.contains(advanceId) &&
+        repaid == 0 &&
+        writtenOff == 0) {
+      return 0;
+    }
+    final left = amount - repaid - writtenOff;
+    return left < 0 ? 0 : left;
   }
 
   final generated = <String, PlannedFlowSpec>{};
@@ -152,6 +182,8 @@ PlanningView derivePlanning(
           cancelled: cancelled.contains(spec.id),
           skipped: skipped.contains(spec.id),
           settledCents: _settledOf(spec.id, settlementAmounts),
+          advanceId: spec.advanceId,
+          borrowOutstandingOf: borrowOutstandingOf,
         ),
         settledCents: _settledOf(spec.id, settlementAmounts),
       ),
@@ -202,6 +234,8 @@ FutureFlowState _stateOf(
   required bool cancelled,
   required bool skipped,
   required int settledCents,
+  String? advanceId,
+  required int? Function(String advanceId) borrowOutstandingOf,
 }) {
   if (cancelled) return FutureFlowState.cancelled;
   if (skipped) return FutureFlowState.skipped;
@@ -210,6 +244,11 @@ FutureFlowState _stateOf(
   }
   if (settledCents > 0) return FutureFlowState.partiallySettled;
   if (isSuperseded) return FutureFlowState.superseded;
+  // 挂欠条的期次：欠条已结清或已取消时，还没结清的期次跟着取消。
+  if (advanceId != null) {
+    final outstanding = borrowOutstandingOf(advanceId);
+    if (outstanding == 0) return FutureFlowState.cancelled;
+  }
   // 跳过、取消、结算优先于日期状态；日期按自然日比较。
   final first = spec.expectedAt ?? spec.expectedWindow?.from;
   if (first == null) return FutureFlowState.planned;

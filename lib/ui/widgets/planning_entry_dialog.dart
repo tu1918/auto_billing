@@ -23,7 +23,11 @@ final class PlanningEntryInput {
     this.fromAccountId,
     this.toAccountId,
     this.advanceId,
+    this.principalCents,
   });
+
+  /// 每期本金，仅归还计划；金额减本金是利息。
+  final int? principalCents;
 
   final PlanKind kind;
   final String title;
@@ -52,16 +56,42 @@ Future<PlanningEntryInput?> showPlanningEntryDialog(
   BuildContext context, {
   required LedgerView view,
   required DateTime now,
+  PlanKind? initialKind,
+  String? initialAdvanceId,
+  String? initialTitle,
+  int? initialAmountCents,
+  bool initialRepeat = false,
 }) => showDialog<PlanningEntryInput>(
   context: context,
-  builder: (_) => _PlanningEntryDialog(view: view, now: now),
+  builder: (_) => _PlanningEntryDialog(
+    view: view,
+    now: now,
+    initialKind: initialKind,
+    initialAdvanceId: initialAdvanceId,
+    initialTitle: initialTitle,
+    initialAmountCents: initialAmountCents,
+    initialRepeat: initialRepeat,
+  ),
 );
 
 class _PlanningEntryDialog extends StatefulWidget {
-  const _PlanningEntryDialog({required this.view, required this.now});
+  const _PlanningEntryDialog({
+    required this.view,
+    required this.now,
+    this.initialKind,
+    this.initialAdvanceId,
+    this.initialTitle,
+    this.initialAmountCents,
+    this.initialRepeat = false,
+  });
 
   final LedgerView view;
   final DateTime now;
+  final PlanKind? initialKind;
+  final String? initialAdvanceId;
+  final String? initialTitle;
+  final int? initialAmountCents;
+  final bool initialRepeat;
 
   @override
   State<_PlanningEntryDialog> createState() => _PlanningEntryDialogState();
@@ -105,6 +135,7 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
   String _fromAccountId = _noAccount;
   String _toAccountId = _noAccount;
   String? _advanceId;
+  final _principalController = TextEditingController();
   bool _repeat = false;
   int _repeatIndex = 1;
 
@@ -127,6 +158,28 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
   void initState() {
     super.initState();
     _firstDueAt = DateTime(widget.now.year, widget.now.month, widget.now.day);
+    final presetTitle = widget.initialTitle?.trim();
+    if (presetTitle != null && presetTitle.isNotEmpty) {
+      _titleController.text = presetTitle;
+    }
+    final presetAmount = widget.initialAmountCents;
+    if (presetAmount != null && presetAmount > 0) {
+      _amountController.text = Money(presetAmount).toString();
+    }
+    _repeat = widget.initialRepeat;
+    final presetAdvanceId = widget.initialAdvanceId;
+    if (presetAdvanceId != null) {
+      // 归还方向跟着欠条走：别人借给我的是应付，其余是对外应收。
+      final borrow = widget.view.borrows
+          .where((item) => item.id == presetAdvanceId)
+          .firstOrNull;
+      if (borrow != null) {
+        _kind = borrow.isPayable ? PlanKind.payable : PlanKind.receivable;
+        _advanceId = borrow.id;
+      }
+    } else if (widget.initialKind != null) {
+      _kind = widget.initialKind!;
+    }
   }
 
   @override
@@ -134,6 +187,7 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
     _titleController.dispose();
     _amountController.dispose();
     _occurrencesController.dispose();
+    _principalController.dispose();
     super.dispose();
   }
 
@@ -232,8 +286,18 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
         fromAccountId: _isTransfer ? _fromAccountId : null,
         toAccountId: _isTransfer ? _toAccountId : null,
         advanceId: advance?.id,
+        principalCents: _principalTextCents,
       ),
     );
+  }
+
+  /// 每期本金输入框的金额；不填或无效时为空（整笔都是本金）。
+  int? get _principalTextCents {
+    if (!_isRepay) return null;
+    final text = _principalController.text.trim();
+    if (text.isEmpty) return null;
+    final money = Money.tryParse(text);
+    return money == null || money.cents <= 0 ? null : money.cents;
   }
 
   @override
@@ -278,7 +342,8 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
                       icon: Icon(Icons.handshake_outlined),
                     ),
                   ],
-                  selected: {_kind},
+                  // 应付与应收共用「归还」一段，实际方向由欠条决定。
+                  selected: {_kind == PlanKind.payable ? PlanKind.receivable : _kind},
                   onSelectionChanged: (values) => _setKind(values.single),
                 ),
                 const SizedBox(height: 14),
@@ -331,6 +396,18 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
                         setState(() => _advanceId = value ?? _advanceId),
                     validator: (value) =>
                         value == null || value.isEmpty ? '请选择欠条' : null,
+                  ),
+                  const SizedBox(height: 8),
+                  TextFormField(
+                    key: const ValueKey('planning-principal'),
+                    controller: _principalController,
+                    decoration: const InputDecoration(
+                      labelText: '每期本金（可选）',
+                      hintText: '不填表示整笔都是本金；金额减本金是利息',
+                    ),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
                   ),
                   const SizedBox(height: 8),
                 ],
