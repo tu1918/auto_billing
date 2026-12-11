@@ -600,13 +600,14 @@ class _TransferGroupTile extends StatelessWidget {
         key: ObjectKey(group.id),
         tileColor: highlighted ? colors.primary.withValues(alpha: 0.09) : null,
         onTap: onTxnTap == null ? null : () => onTxnTap!(anchor),
-        onLongPress: rowActions == null
+        onLongPressAt: rowActions == null
             ? null
-            : () => showTxnRowActionSheet(
+            : (position) => showTxnRowActionMenu(
                 context,
                 txn: anchor,
                 actions: rowActions!,
                 group: group,
+                globalPosition: position,
               ),
         dense: true,
         visualDensity: VisualDensity.compact,
@@ -1007,13 +1008,14 @@ class _TxnTile extends StatelessWidget {
           onTap: batchMode
               ? (onBatchSelect == null ? null : () => onBatchSelect!(txn.id))
               : (onTxnTap == null ? null : () => onTxnTap!(txn)),
-          onLongPress: batchMode || rowActions == null
+          onLongPressAt: batchMode || rowActions == null
               ? null
-              : () => showTxnRowActionSheet(
+              : (position) => showTxnRowActionMenu(
                   context,
                   txn: txn,
                   actions: rowActions!,
                   group: group,
+                  globalPosition: position,
                 ),
           tileColor: current
               ? colors.primaryContainer.withValues(alpha: 0.22)

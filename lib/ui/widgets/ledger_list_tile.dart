@@ -7,7 +7,7 @@ import 'theme_edit_target.dart';
 
 /// 与 [ListTile] 同参的列表项。主题给列表项配了背景 / 组件图 / 毛玻璃时，
 /// 在文字和点击层下面铺一层表面；没有覆盖时行为与原生完全一致。
-final class LedgerListTile extends StatelessWidget {
+final class LedgerListTile extends StatefulWidget {
   const LedgerListTile({
     super.key,
     this.title,
@@ -15,6 +15,7 @@ final class LedgerListTile extends StatelessWidget {
     this.trailing,
     this.onTap,
     this.onLongPress,
+    this.onLongPressAt,
     this.leading,
     this.contentPadding,
     this.dense,
@@ -34,6 +35,11 @@ final class LedgerListTile extends StatelessWidget {
   final Widget? trailing;
   final GestureTapCallback? onTap;
   final GestureLongPressCallback? onLongPress;
+
+  /// 带按下坐标的长按回调，下拉菜单按它定位；传入后替代 [onLongPress]。
+  /// 坐标是按下时的全局位置，长按触发时用来锚定弹出菜单。
+  final void Function(Offset? globalPosition)? onLongPressAt;
+
   final Widget? leading;
   final EdgeInsetsGeometry? contentPadding;
   final bool? dense;
@@ -54,16 +60,24 @@ final class LedgerListTile extends StatelessWidget {
   final ThemeComponentKind? styleKind;
 
   @override
+  State<LedgerListTile> createState() => _LedgerListTileState();
+}
+
+class _LedgerListTileState extends State<LedgerListTile> {
+  /// 最近一次按下的全局坐标；长按回调里用它当菜单锚点。
+  Offset? _pointerDownPosition;
+
+  @override
   Widget build(BuildContext context) {
-    final styleKind = this.styleKind ?? kind;
+    final styleKind = widget.styleKind ?? widget.kind;
     final style = styleKind == null
         ? null
         : context.ledgerComponentStyle(styleKind);
-    final image = themed && kind != null && styleKind != null
+    final image = widget.themed && widget.kind != null && styleKind != null
         ? context.ledgerComponentImage(styleKind)
         : null;
     final hasSurface =
-        kind != null &&
+        widget.kind != null &&
         (image != null ||
             (style != null &&
                 (style.background != null ||
@@ -75,22 +89,24 @@ final class LedgerListTile extends StatelessWidget {
         ? null
         : Color(style!.foreground!);
     final tile = ListTile(
-      title: title,
-      subtitle: subtitle,
-      trailing: trailing,
-      onTap: onTap,
-      onLongPress: onLongPress,
-      leading: leading,
-      contentPadding: contentPadding,
-      dense: dense,
-      visualDensity: visualDensity,
-      isThreeLine: isThreeLine,
-      tileColor: hasSurface ? Colors.transparent : tileColor,
+      title: widget.title,
+      subtitle: widget.subtitle,
+      trailing: widget.trailing,
+      onTap: widget.onTap,
+      onLongPress: widget.onLongPressAt == null
+          ? widget.onLongPress
+          : () => widget.onLongPressAt!(_pointerDownPosition),
+      leading: widget.leading,
+      contentPadding: widget.contentPadding,
+      dense: widget.dense,
+      visualDensity: widget.visualDensity,
+      isThreeLine: widget.isThreeLine,
+      tileColor: hasSurface ? Colors.transparent : widget.tileColor,
       textColor: foreground,
       iconColor: foreground,
-      minVerticalPadding: minVerticalPadding,
-      horizontalTitleGap: horizontalTitleGap,
-      minLeadingWidth: minLeadingWidth,
+      minVerticalPadding: widget.minVerticalPadding,
+      horizontalTitleGap: widget.horizontalTitleGap,
+      minLeadingWidth: widget.minLeadingWidth,
     );
     final Widget content;
     if (!hasSurface) {
@@ -121,14 +137,19 @@ final class LedgerListTile extends StatelessWidget {
         opacity: style?.opacity ?? 1,
         blurSigma: style?.blur ?? 0,
         image: image,
-        imageKind: kind == null ? null : styleKind,
+        imageKind: widget.kind == null ? null : styleKind,
         border: side,
         child: Material(type: MaterialType.transparency, child: tile),
       );
     }
-    final themedContent = kind == null
+    final themedContent = widget.kind == null
         ? content
-        : ThemeEditTarget(kind: kind!, child: content);
-    return themedContent;
+        : ThemeEditTarget(kind: widget.kind!, child: content);
+    if (widget.onLongPressAt == null) return themedContent;
+    // 只记录按下坐标，不参与手势竞争：长按仍由 ListTile 自己识别（保留按压反馈）。
+    return Listener(
+      onPointerDown: (event) => _pointerDownPosition = event.position,
+      child: themedContent,
+    );
   }
 }

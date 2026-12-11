@@ -4,6 +4,7 @@ import '../../core/money.dart';
 import '../../domain/model/category.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/planning.dart';
+import '../theme/ledger_theme.dart' show kLedgerMenuMaxHeight;
 import '../theme/page_themes.dart';
 import 'category_grid.dart';
 import 'entry_mode_selector.dart';
@@ -920,13 +921,17 @@ final class TxnRowActions {
   final RecurringRule? Function(Txn txn)? recurringRuleOf;
 }
 
-/// 长按流水行弹出的操作：待收 / 待还、周期事件、删除。
-Future<void> showTxnRowActionSheet(
+/// 长按流水行弹出的下拉操作：待收 / 待还、周期事件、删除。
+///
+/// 菜单以长按点的全局坐标 [globalPosition] 为锚点向右下展开，
+/// 不再用底部弹层，也不固定在行尾。取不到坐标时才退回整行右下角。
+Future<void> showTxnRowActionMenu(
   BuildContext context, {
   required Txn txn,
   required TxnRowActions actions,
   TransferGroup? group,
-}) {
+  Offset? globalPosition,
+}) async {
   final theme = Theme.of(context);
   final colors = theme.colorScheme;
   final payable = txn.flow == FlowKind.income;
@@ -935,69 +940,114 @@ Future<void> showTxnRowActionSheet(
       !advanceMarked &&
       (txn.flow == FlowKind.expense || txn.flow == FlowKind.income);
   final canRecur = txnRecurrenceEditable(txn, group, actions);
-  if (!canMarkAdvance && !canRecur) return Future<void>.value();
-  return showLedgerModalBottomSheet(
-    context: context,
-    showDragHandle: true,
-    builder: (sheetContext) {
-      return SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Text(
-                [
-                  txn.displayTitle.isEmpty ? '这笔流水' : txn.displayTitle,
-                  txnAmountText(txn),
-                ].join(' · '),
-                style: theme.textTheme.titleMedium,
-              ),
-            ),
-            if (canMarkAdvance)
-              ListTile(
-                key: ValueKey('txn-row-advance-${txn.id}'),
-                leading: Icon(
-                  payable
-                      ? Icons.assignment_return_outlined
-                      : Icons.call_received_outlined,
-                ),
-                title: Text(payable ? '待还' : '待收'),
-                subtitle: Text(payable ? '选还款对象，借入期间不计收入' : '选报销对象，收回前不计支出'),
-                onTap: () {
-                  Navigator.of(sheetContext).pop();
-                  actions.markAdvance(txn);
-                },
-              ),
-            if (canRecur)
-              ListTile(
-                key: ValueKey('txn-row-recurring-${txn.id}'),
-                leading: const Icon(Icons.event_repeat_outlined),
-                title: const Text('周期事件'),
-                subtitle: const Text('以这笔流水为模板，按频率生成之后的期次'),
-                onTap: () {
-                  Navigator.of(sheetContext).pop();
-                  actions.recurring(txn, group);
-                },
-              ),
-            ListTile(
-              key: ValueKey('txn-row-delete-${txn.id}'),
-              leading: Icon(Icons.delete_outline, color: colors.error),
-              title: Text('删除', style: TextStyle(color: colors.error)),
-              subtitle: group != null ? const Text('转出与转入两侧一起删除') : null,
-              onTap: () {
-                Navigator.of(sheetContext).pop();
-                actions.delete(txn, group);
-              },
-            ),
-            const SizedBox(height: 8),
-          ],
-        ),
+  if (!canMarkAdvance && !canRecur) return;
+
+  final overlayBox =
+      Navigator.of(context).overlay?.context.findRenderObject() as RenderBox?;
+  var position = const RelativeRect.fromLTRB(16, 200, 16, 200);
+  if (overlayBox != null) {
+    if (globalPosition != null) {
+      final anchor = overlayBox.globalToLocal(globalPosition);
+      // 零宽锚点落在长按处：常规情况下菜单从按点往右下展开。
+      position = RelativeRect.fromRect(
+        Rect.fromLTWH(anchor.dx, anchor.dy, 0, 0),
+        Offset.zero & overlayBox.size,
       );
-    },
+    } else {
+      final rowBox = context.findRenderObject();
+      if (rowBox is RenderBox && rowBox.attached) {
+        // 退回行尾：行容器含外边距时会横跨整屏，取零宽锚点而不是整行矩形。
+        final rowRect = Rect.fromPoints(
+          rowBox.localToGlobal(Offset.zero, ancestor: overlayBox),
+          rowBox.localToGlobal(
+            rowBox.size.bottomRight(Offset.zero),
+            ancestor: overlayBox,
+          ),
+        );
+        position = RelativeRect.fromRect(
+          Rect.fromLTRB(
+            rowRect.right,
+            rowRect.bottom,
+            rowRect.right,
+            rowRect.bottom,
+          ),
+          Offset.zero & overlayBox.size,
+        );
+      }
+    }
+  }
+
+  PopupMenuItem<_TxnRowActionChoice> item({
+    required _TxnRowActionChoice value,
+    required Key key,
+    required IconData icon,
+    required String label,
+    Color? color,
+  }) {
+    return PopupMenuItem<_TxnRowActionChoice>(
+      key: key,
+      value: value,
+      height: 44,
+      child: Row(
+        children: [
+          Icon(icon, size: 20, color: color),
+          const SizedBox(width: 12),
+          Text(
+            label,
+            style: color == null ? null : TextStyle(color: color),
+          ),
+        ],
+      ),
+    );
+  }
+
+  final choice = await showMenu<_TxnRowActionChoice>(
+    context: context,
+    position: position,
+    constraints: const BoxConstraints(
+      minWidth: 168,
+      maxHeight: kLedgerMenuMaxHeight,
+    ),
+    items: [
+      if (canMarkAdvance)
+        item(
+          value: _TxnRowActionChoice.advance,
+          key: ValueKey('txn-row-advance-${txn.id}'),
+          icon: payable
+              ? Icons.assignment_return_outlined
+              : Icons.call_received_outlined,
+          label: payable ? '待还' : '待收',
+        ),
+      if (canRecur)
+        item(
+          value: _TxnRowActionChoice.recurring,
+          key: ValueKey('txn-row-recurring-${txn.id}'),
+          icon: Icons.event_repeat_outlined,
+          label: '周期事件',
+        ),
+      if (canMarkAdvance || canRecur) const PopupMenuDivider(height: 8),
+      item(
+        value: _TxnRowActionChoice.delete,
+        key: ValueKey('txn-row-delete-${txn.id}'),
+        icon: Icons.delete_outline,
+        label: '删除',
+        color: colors.error,
+      ),
+    ],
   );
+  switch (choice) {
+    case _TxnRowActionChoice.advance:
+      await actions.markAdvance(txn);
+    case _TxnRowActionChoice.recurring:
+      await actions.recurring(txn, group);
+    case _TxnRowActionChoice.delete:
+      await actions.delete(txn, group);
+    case null:
+      break;
+  }
 }
+
+enum _TxnRowActionChoice { advance, recurring, delete }
 
 /// 这条流水能否在行内发起周期事件编辑。
 bool txnRecurrenceEditable(
