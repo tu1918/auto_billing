@@ -54,6 +54,7 @@ class _PlanningPageState extends State<PlanningPage> {
           title: input.title,
           amountCents: input.amountCents,
           expectedAt: input.firstDueAt,
+          windowDays: input.windowDays,
           categoryId: input.categoryId,
           accountId: input.accountId,
           fromAccountId: input.fromAccountId,
@@ -130,13 +131,19 @@ class _PlanningPageState extends State<PlanningPage> {
         .where(
           (flow) =>
               _openStates.contains(flow.state) &&
+              flow.state != FutureFlowState.overdue &&
               _scheduledAt(flow.spec) != null,
         )
+        .toList();
+    // 到了该确认的时候：首日已过、末日也过了仍未结清。
+    final overdue = planning.flows
+        .where((flow) => flow.state == FutureFlowState.overdue)
         .toList();
     final unknown = planning.flows
         .where(
           (flow) =>
               _openStates.contains(flow.state) &&
+              flow.state != FutureFlowState.overdue &&
               _scheduledAt(flow.spec) == null,
         )
         .toList();
@@ -247,6 +254,15 @@ class _PlanningPageState extends State<PlanningPage> {
             onLink: _chooseSettlement,
           ),
           _FlowSection(
+            title: '待确认',
+            empty: '暂无待确认项目',
+            flows: overdue,
+            session: widget.session,
+            onSkip: _skip,
+            onCancel: _cancel,
+            onLink: _chooseSettlement,
+          ),
+          _FlowSection(
             title: '日期未定',
             empty: '暂无日期未定的项目',
             flows: unknown,
@@ -273,6 +289,7 @@ class _PlanningPageState extends State<PlanningPage> {
 const _openStates = {
   FutureFlowState.planned,
   FutureFlowState.due,
+  FutureFlowState.overdue,
   FutureFlowState.partiallySettled,
 };
 
@@ -690,7 +707,8 @@ String _stateLabel(FutureFlow flow) {
   }
   return switch (flow.state) {
     FutureFlowState.planned => '计划中',
-    FutureFlowState.due => '待确认',
+    FutureFlowState.due => '到期',
+    FutureFlowState.overdue => '待确认',
     FutureFlowState.partiallySettled =>
       '部分结算 · 已关联 ¥ ${Money(flow.settledCents)}',
     FutureFlowState.settled => '已结算',

@@ -13,6 +13,8 @@ final class PlanningUseCase {
 
   /// 建一条一次性计划。类型决定字段：
   /// 收支填单账户与类目；转移必填两个不同账户；归还必填欠条。
+  /// [windowDays] 是可选的浮动天数：> 0 时计划时间是
+  /// 首日到首日 + N 天的一个范围。
   Future<String> addFutureFlow({
     required PlanKind kind,
     required String title,
@@ -20,6 +22,7 @@ final class PlanningUseCase {
     DateTime? expectedAt,
     DateTime? expectedFrom,
     DateTime? expectedTo,
+    int windowDays = 0,
     String? categoryId,
     String? accountId,
     String? fromAccountId,
@@ -31,6 +34,7 @@ final class PlanningUseCase {
     CommitmentKind commitment = CommitmentKind.discretionary,
   }) async {
     final cleanTitle = _validateTitleAmount(title, amountCents);
+    if (windowDays < 0) throw ArgumentError('浮动天数不能为负');
     _validateKind(
       kind: kind,
       amountCents: amountCents,
@@ -46,7 +50,16 @@ final class PlanningUseCase {
     final from = _optional(fromAccountId);
     final to = _optional(toAccountId);
     final advance = _optional(advanceId);
-    final window = _windowOf(expectedFrom, expectedTo);
+    var window = _windowOf(expectedFrom, expectedTo);
+    if (windowDays > 0) {
+      if (window != null) throw ArgumentError('浮动天数与预期时间窗不能同时填');
+      if (expectedAt == null) throw ArgumentError('浮动天数需要先有首日');
+      final day = DateTime(expectedAt.year, expectedAt.month, expectedAt.day);
+      window = TimeWindow(
+        day,
+        DateTime(day.year, day.month, day.day + windowDays + 1),
+      );
+    }
     if (window != null &&
         expectedAt != null &&
         (expectedAt.isBefore(window.from) || !expectedAt.isBefore(window.to))) {
@@ -91,6 +104,7 @@ final class PlanningUseCase {
     required DateTime firstDueAt,
     required RecurrenceSpec recurrence,
     DateTime? endDate,
+    int windowDays = 0,
     String? categoryId,
     String? accountId,
     String? fromAccountId,
@@ -103,6 +117,7 @@ final class PlanningUseCase {
     CommitmentKind commitment = CommitmentKind.committed,
   }) async {
     final cleanTitle = _validateTitleAmount(title, amountCents);
+    if (windowDays < 0) throw ArgumentError('浮动天数不能为负');
     _validateKind(
       kind: kind,
       amountCents: amountCents,
@@ -146,6 +161,7 @@ final class PlanningUseCase {
             counterparty: counterparty.trim(),
             autoDebit: autoDebit,
             endDate: endDate,
+            windowDays: windowDays,
           ),
         );
       });
@@ -161,6 +177,7 @@ final class PlanningUseCase {
     required int amountCents,
     required RecurrenceSpec recurrence,
     DateTime? endDate,
+    int windowDays = 0,
     String? categoryId,
     String? accountId,
     String? fromAccountId,
@@ -176,6 +193,7 @@ final class PlanningUseCase {
       throw ArgumentError('周期规则不存在');
     }
     final cleanTitle = _validateTitleAmount(title, amountCents);
+    if (windowDays < 0) throw ArgumentError('浮动天数不能为负');
     _validateKind(
       kind: kind,
       amountCents: amountCents,
@@ -221,6 +239,7 @@ final class PlanningUseCase {
             counterparty: counterparty.trim(),
             autoDebit: autoDebit,
             endDate: endDate,
+            windowDays: windowDays,
           ),
         ),
       );

@@ -21,14 +21,23 @@ final class SettlementCandidate {
 /// 按类型筛候选：
 /// - 收支 / 归还：出账或入账流水，期次指定了账户时账户要一致；
 /// - 转移：转账组，转出腿在转出账户上，组的另一端是转入账户。
+/// 日期范围是「首日前 3 天到末日后 3 天」，金额容差不变。
 /// 候选只建议，不自动应用。
 List<SettlementCandidate> settlementCandidates({
   required FutureFlow flow,
   required Iterable<Txn> txns,
   required List<TransferGroup> groups,
 }) {
-  final expectedAt = flow.spec.expectedAt ?? flow.spec.expectedWindow?.from;
-  if (expectedAt == null) return const [];
+  final firstDay = flow.spec.expectedAt ?? flow.spec.expectedWindow?.from;
+  if (firstDay == null) return const [];
+  final first = DateTime(firstDay.year, firstDay.month, firstDay.day);
+  // 窗口的 to 是末日后一天 0 点（左闭右开），退一天是末日。
+  final lastRaw = flow.spec.expectedWindow?.to.subtract(const Duration(days: 1));
+  final last = lastRaw == null || lastRaw.isBefore(first)
+      ? first
+      : DateTime(lastRaw.year, lastRaw.month, lastRaw.day);
+  final rangeStart = first.subtract(const Duration(days: 3));
+  final rangeEnd = last.add(const Duration(days: 3));
 
   final spec = flow.spec;
   final expectedCents = spec.amount.expectedCents;
@@ -60,8 +69,13 @@ List<SettlementCandidate> settlementCandidates({
           PlanKind.receivable:
         if (spec.accountId != null && spec.accountId != txn.accountId) continue;
     }
-    final dayDistance = _naturalDayDistance(expectedAt, txn.occurredAt);
-    if (dayDistance > 3) continue;
+    final txnDay = DateTime(
+      txn.occurredAt.year,
+      txn.occurredAt.month,
+      txn.occurredAt.day,
+    );
+    if (txnDay.isBefore(rangeStart) || txnDay.isAfter(rangeEnd)) continue;
+    final dayDistance = _rangeDayDistance(txnDay, first, last);
     final difference = (txn.amountCents - expectedCents).abs();
     if (difference > tolerance) continue;
     candidates.add(
@@ -87,10 +101,11 @@ List<SettlementCandidate> settlementCandidates({
   return List.unmodifiable(candidates);
 }
 
-int _naturalDayDistance(DateTime a, DateTime b) {
-  final dayA = DateTime(a.year, a.month, a.day);
-  final dayB = DateTime(b.year, b.month, b.day);
-  return dayA.difference(dayB).inDays.abs();
+/// 流水日期到期次范围的距离：落在范围内是 0，外面算到最近一端。
+int _rangeDayDistance(DateTime txnDay, DateTime first, DateTime last) {
+  if (txnDay.isBefore(first)) return first.difference(txnDay).inDays;
+  if (txnDay.isAfter(last)) return txnDay.difference(last).inDays;
+  return 0;
 }
 
 bool _related(FutureFlow flow, Txn txn) {

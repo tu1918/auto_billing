@@ -200,6 +200,7 @@ final class _MonthlyRecurringSheet extends StatelessWidget {
   String _state(FutureFlowState state) => switch (state) {
     FutureFlowState.planned => '计划中',
     FutureFlowState.due => '到期',
+    FutureFlowState.overdue => '待确认',
     FutureFlowState.partiallySettled => '部分结算',
     FutureFlowState.settled => '已结算',
     FutureFlowState.skipped => '已跳过',

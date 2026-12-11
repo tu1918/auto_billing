@@ -8,6 +8,9 @@ export 'model/forecast_view.dart';
 const _countedStates = {
   FutureFlowState.planned,
   FutureFlowState.due,
+
+  /// 逾期的期次在结清、跳过、取消之前仍然进预测。
+  FutureFlowState.overdue,
   FutureFlowState.partiallySettled,
 };
 

@@ -402,4 +402,44 @@ void main() {
     expect(forecast.unplacedExpenseCents, 0);
     expect(forecast.accounts, isEmpty);
   });
+  test('FC-10 逾期的期次在结清之前仍然进预测', () {
+    final ledger = derive(
+      fold([claim('c1', 'acct:零钱', AccountType.wechatWallet, 100000)]),
+    );
+    // 首日 11-10、范围到 11-16，今天是 11-22：已过末日、未结清 → 待确认。
+    final planning = derivePlanning(
+      fold([
+        FutureFlowAdded(
+          id: 'rent',
+          deviceId: 'dev',
+          recordedAt: DateTime(2026, 11, 1),
+          spec: PlannedFlowSpec(
+            id: 'rent',
+            kind: PlanKind.expense,
+            title: '房租',
+            accountId: 'acct:零钱',
+            amount: AmountPolicy.fixed(500000),
+            timingCertainty: TimingCertainty.fixed,
+            commitment: CommitmentKind.committed,
+            expectedAt: DateTime(2026, 11, 10),
+            expectedWindow: TimeWindow(
+              DateTime(2026, 11, 10),
+              DateTime(2026, 11, 17),
+            ),
+          ),
+        ),
+      ]),
+      now: now,
+    );
+    expect(planning.flows.single.state, FutureFlowState.overdue);
+    final forecast = deriveForecast(
+      ledger: ledger,
+      planning: planning,
+      from: DateTime(2026, 11, 1),
+      to: DateTime(2026, 12, 22),
+    );
+    expect(forecast.expectedExpenseCents, 500000);
+    expect(forecast.accounts.single.minimumBalanceCents, -400000);
+  });
+
 }

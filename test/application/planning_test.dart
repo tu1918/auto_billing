@@ -146,6 +146,36 @@ void main() {
     expect(forecast.expectedExpenseCents, 0);
   });
 
+  test('PU-06 周期规则带浮动天数，期次带范围', () async {
+    final (session, _) = await planningSession();
+    final usecase = PlanningUseCase(session: session);
+    final ruleId = await usecase.createRecurring(
+      kind: PlanKind.income,
+      title: '工资',
+      amountCents: 1000000,
+      firstDueAt: DateTime(2026, 12, 10),
+      recurrence: const RecurrenceSpec(interval: 1, unit: RecurrenceUnit.month),
+      windowDays: 3,
+    );
+    expect(session.planning.ruleById(ruleId), isNotNull);
+    final occurrence = session.planning.flows
+        .firstWhere((flow) => flow.spec.expectedAt == DateTime(2026, 12, 10));
+    expect(occurrence.spec.expectedWindow!.from, DateTime(2026, 12, 10));
+    expect(occurrence.spec.expectedWindow!.to, DateTime(2026, 12, 14));
+
+    await expectLater(
+      usecase.createRecurring(
+        kind: PlanKind.income,
+        title: '错误',
+        amountCents: 100,
+        firstDueAt: DateTime(2026, 12, 10),
+        recurrence: const RecurrenceSpec(interval: 1, unit: RecurrenceUnit.month),
+        windowDays: -1,
+      ),
+      throwsArgumentError,
+    );
+  });
+
   test('PU-05 归还计划必须挂有效且方向匹配的欠条', () async {
     final (session, _) = await planningSession();
     await AddTxnUseCase(session: session).call(

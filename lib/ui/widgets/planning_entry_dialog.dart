@@ -5,6 +5,7 @@ import '../../core/money.dart';
 import '../../domain/model/category.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/planning.dart';
+import '../../domain/rules/recurrence.dart';
 import 'category_picker_sheet.dart';
 
 final class PlanningEntryInput {
@@ -16,6 +17,7 @@ final class PlanningEntryInput {
     required this.repeat,
     required this.recurrence,
     this.endDate,
+    this.windowDays = 0,
     this.categoryId,
     this.accountId,
     this.fromAccountId,
@@ -30,6 +32,9 @@ final class PlanningEntryInput {
   final bool repeat;
   final RecurrenceSpec recurrence;
   final DateTime? endDate;
+
+  /// 浮动天数：> 0 时时间是一个范围（首日到首日 + N 天）。
+  final int windowDays;
   final String? categoryId;
 
   /// 单账户：支出 / 应付是付款账户，收入 / 应收是到账账户。
@@ -90,9 +95,11 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
   final _formKey = GlobalKey<FormState>();
   final _titleController = TextEditingController();
   final _amountController = TextEditingController();
+  final _occurrencesController = TextEditingController();
   PlanKind _kind = PlanKind.expense;
   DateTime _firstDueAt = DateTime.now();
   DateTime? _endDate;
+  int _windowDays = 0;
   String? _categoryId;
   String _accountId = _noAccount;
   String _fromAccountId = _noAccount;
@@ -126,6 +133,7 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
   void dispose() {
     _titleController.dispose();
     _amountController.dispose();
+    _occurrencesController.dispose();
     super.dispose();
   }
 
@@ -177,6 +185,23 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
     }
   }
 
+  /// 「共 N 期」换算成结束日：第 N 期就是结束日（endDate 含当天）。
+  DateTime? get _effectiveEndDate {
+    if (!_repeat) return null;
+    final text = _occurrencesController.text.trim();
+    if (text.isNotEmpty) {
+      final total = int.tryParse(text);
+      if (total != null && total >= 1) {
+        return occurrenceAt(
+          _firstDueAt,
+          total - 1,
+          _repeatOptions[_repeatIndex].recurrence,
+        );
+      }
+    }
+    return _endDate;
+  }
+
   void _submit() {
     if (!_formKey.currentState!.validate()) return;
     final money = Money.tryParse(_amountController.text);
@@ -198,7 +223,8 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
         firstDueAt: _firstDueAt,
         repeat: _repeat,
         recurrence: _repeatOptions[_repeatIndex].recurrence,
-        endDate: _repeat ? _endDate : null,
+        endDate: _effectiveEndDate,
+        windowDays: _windowDays,
         categoryId: _isIncomeExpense ? _categoryId : null,
         accountId: _isIncomeExpense && _accountId != _noAccount
             ? _accountId
@@ -312,7 +338,29 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
                   key: const ValueKey('planning-date'),
                   onPressed: _pickDate,
                   icon: const Icon(Icons.calendar_today_outlined),
-                  label: Text(_dateText(_firstDueAt)),
+                  label: Text(
+                    _windowDays == 0
+                        ? _dateText(_firstDueAt)
+                        : '${_dateText(_firstDueAt)} 起约 $_windowDays 天',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<int>(
+                  key: const ValueKey('planning-window-days'),
+                  initialValue: _windowDays,
+                  decoration: const InputDecoration(
+                    labelText: '大约几天（可选）',
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 0, child: Text('就在当天')),
+                    DropdownMenuItem(value: 1, child: Text('起 1 天内')),
+                    DropdownMenuItem(value: 2, child: Text('起 2 天内')),
+                    DropdownMenuItem(value: 3, child: Text('起 3 天内')),
+                    DropdownMenuItem(value: 5, child: Text('起 5 天内')),
+                    DropdownMenuItem(value: 7, child: Text('起 7 天内')),
+                  ],
+                  onChanged: (value) =>
+                      setState(() => _windowDays = value ?? 0),
                 ),
                 const SizedBox(height: 8),
                 if (_isTransfer) ...[
@@ -411,11 +459,31 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
                         setState(() => _repeatIndex = value ?? 1),
                   ),
                   const SizedBox(height: 8),
+                  TextFormField(
+                    key: const ValueKey('planning-occurrences'),
+                    controller: _occurrencesController,
+                    decoration: const InputDecoration(
+                      labelText: '共 N 期（可选）',
+                      hintText: '填了以后结束日按期数换算',
+                    ),
+                    keyboardType: const TextInputType.numberWithOptions(),
+                    validator: (value) {
+                      final text = value?.trim();
+                      if (text == null || text.isEmpty) return null;
+                      final total = int.tryParse(text);
+                      if (total == null || total < 1) return '请输入期数';
+                      return null;
+                    },
+                    onChanged: (_) => setState(() {}),
+                  ),
+                  const SizedBox(height: 8),
                   OutlinedButton.icon(
                     onPressed: _pickEndDate,
                     icon: const Icon(Icons.event_busy_outlined),
                     label: Text(
-                      _endDate == null ? '重复结束日（可选）' : _dateText(_endDate!),
+                      _effectiveEndDate == null
+                          ? '重复结束日（可选）'
+                          : '重复到 ${_dateText(_effectiveEndDate!)}',
                     ),
                   ),
                   const SizedBox(height: 8),

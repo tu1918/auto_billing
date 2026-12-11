@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/planning.dart';
+import 'package:flowledger/domain/model/time_window.dart';
 import 'package:flowledger/domain/rules/plan_match.dart';
 
 FutureFlow futureRent({required int expectedCents, required DateTime at}) =>
@@ -175,6 +176,59 @@ void main() {
       groups: const [],
     );
     expect(lone, isEmpty);
+  });
+
+  test('PMT-05 带范围的期次按首日前 3 天到末日后 3 天匹配', () {
+    // 工资 10 日起、浮动 5 天：范围 10–16 日，候选窗 7–19 日。
+    final flow = FutureFlow(
+      spec: PlannedFlowSpec(
+        id: 'future:salary',
+        kind: PlanKind.income,
+        title: '工资',
+        accountId: 'acct:银行卡',
+        amount: AmountPolicy.fixed(1000000),
+        timingCertainty: TimingCertainty.likely,
+        commitment: CommitmentKind.committed,
+        expectedAt: DateTime(2026, 12, 10),
+        expectedWindow: TimeWindow(
+          DateTime(2026, 12, 10),
+          DateTime(2026, 12, 16),
+        ),
+      ),
+      state: FutureFlowState.due,
+    );
+    Txn inflow(String id, DateTime at) => Txn(
+      id: id,
+      accountId: 'acct:银行卡',
+      occurredAt: at,
+      amountCents: 1000000,
+      direction: Direction.inflow,
+      counterparty: '公司',
+      description: '工资',
+      externalId: null,
+      status: TxnStatus.ok,
+      flow: FlowKind.income,
+      sources: const {TxnSource.manual},
+      groupId: null,
+      rawId: '',
+      rowIndex: 0,
+    );
+
+    final candidates = settlementCandidates(
+      flow: flow,
+      txns: [
+        inflow('in-range', DateTime(2026, 12, 15)),
+        inflow('range-end', DateTime(2026, 12, 18)),
+        inflow('too-early', DateTime(2026, 12, 6)),
+        inflow('too-late', DateTime(2026, 12, 20)),
+      ],
+      groups: const [],
+    );
+    // 15 号到账的流水能匹配上；窗口外太早太晚的都不匹配。
+    expect(candidates.map((candidate) => candidate.txn.id), [
+      'in-range',
+      'range-end',
+    ]);
   });
 
   test('PMT-04 应付期次匹配出账流水，账户不一致不匹配', () {

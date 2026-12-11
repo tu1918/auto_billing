@@ -41,6 +41,10 @@ enum RecurrenceUnit { week, month, year }
 enum FutureFlowState {
   planned,
   due,
+
+  /// 首日已过、末日也过了仍未结清：到了该确认的时候。
+  /// 只标记，不产生费用、不改口径、也不转往来。
+  overdue,
   partiallySettled,
   settled,
   skipped,
@@ -314,6 +318,7 @@ final class RecurringRuleVersion {
     this.counterparty = '',
     this.autoDebit = false,
     this.endDate,
+    this.windowDays = 0,
   }) : assert(
          kind == PlanKind.transfer ||
              (fromAccountId == null && toAccountId == null),
@@ -374,6 +379,11 @@ final class RecurringRuleVersion {
   final bool autoDebit;
   final DateTime? endDate;
 
+  /// 浮动天数：0 = 一个点（首日当天）；N = 首日到首日 + N 天之间。
+  /// 期次身份仍是 ruleId@首日，浮动天数不参与身份，
+  /// 改它不会让已有的跳过、取消、关联失效。
+  final int windowDays;
+
   /// 流入 / 流出，由 [kind] 推出；转移没有方向。
   PlanDirection? get direction => kind.direction;
 
@@ -396,6 +406,7 @@ final class RecurringRuleVersion {
     'counterparty': counterparty,
     'autoDebit': autoDebit,
     if (endDate != null) 'endDate': endDate!.toIso8601String(),
+    if (windowDays != 0) 'windowDays': windowDays,
   };
 
   factory RecurringRuleVersion.fromJson(Map<String, Object?> json) {
@@ -426,6 +437,7 @@ final class RecurringRuleVersion {
       counterparty: json['counterparty'] as String? ?? '',
       autoDebit: json['autoDebit'] as bool? ?? false,
       endDate: _parseOptionalTime(json['endDate']),
+      windowDays: json['windowDays'] as int? ?? 0,
     );
   }
 }

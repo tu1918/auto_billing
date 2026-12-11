@@ -158,6 +158,38 @@ void main() {
     );
   });
 
+  test('PM-09 浮动天数往返，旧数据默认 0', () {
+    final version = RecurringRuleVersion(
+      effectiveFrom: DateTime(2026, 12, 10),
+      kind: PlanKind.income,
+      title: '工资',
+      amount: AmountPolicy.fixed(1000000),
+      recurrence: const RecurrenceSpec(interval: 1, unit: RecurrenceUnit.month),
+      timingCertainty: TimingCertainty.likely,
+      commitment: CommitmentKind.committed,
+      windowDays: 5,
+    );
+    final json = version.toJson();
+    expect(json['windowDays'], 5);
+    final decoded = RecurringRuleVersion.fromJson(
+      jsonDecode(jsonEncode(json)) as Map<String, Object?>,
+    );
+    expect(decoded.windowDays, 5);
+    // 旧数据没有 windowDays：默认 0，行为不变。
+    expect(
+      RecurringRuleVersion.fromJson({
+        'effectiveFrom': '2026-12-01T00:00:00.000',
+        'direction': 'outflow',
+        'title': '房租',
+        'amount': {'expectedCents': 500000},
+        'recurrence': {'interval': 1, 'unit': 'month'},
+        'timingCertainty': 'fixed',
+        'commitment': 'committed',
+      }).windowDays,
+      0,
+    );
+  });
+
   test('PM-08 每期本金用于拆分归还与利息', () {
     final spec = PlannedFlowSpec(
       id: 'plan:mortgage',

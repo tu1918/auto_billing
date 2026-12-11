@@ -69,4 +69,26 @@ void main() {
     expect(find.textContaining('已结算'), findsWidgets);
     expect(session.view.txns.single.amountCents, 520000);
   });
+
+  testWidgets('PP-04 已过末日的期次进入待确认分组', (tester) async {
+    usePhoneHeight(tester);
+    final (session, clock) = await planningSession();
+    // 今天是 11-22，这笔房租 11-10 到期、末日 11-15 已过且未结清。
+    await PlanningUseCase(session: session).addFutureFlow(
+      kind: PlanKind.expense,
+      title: '上月房租',
+      amountCents: 500000,
+      expectedAt: DateTime(2026, 11, 10),
+      expectedFrom: DateTime(2026, 11, 10),
+      expectedTo: DateTime(2026, 11, 16),
+    );
+    expect(session.planning.flows.single.state, FutureFlowState.overdue);
+    clock.value = DateTime(2026, 11, 22, 12);
+    await tester.pumpWidget(MaterialApp(home: PlanningPage(session: session)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('待确认'), findsWidgets);
+    expect(find.text('上月房租'), findsOneWidget);
+    expect(find.textContaining('待确认'), findsWidgets);
+  });
 }

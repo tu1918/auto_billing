@@ -2,6 +2,7 @@ import 'model/evidence.dart';
 import 'model/op.dart';
 import 'model/planning.dart';
 import 'model/planning_view.dart';
+import 'model/time_window.dart';
 import 'rules/recurrence.dart';
 
 PlanningView derivePlanning(
@@ -71,7 +72,13 @@ PlanningView derivePlanning(
       final segmentEnd = index + 1 < entries.length
           ? entries[index + 1].version.effectiveFrom
           : windowEnd;
-      final hardEnd = _earliest([segmentEnd, windowEnd, version.endDate, stop]);
+      // endDate 含当天：结束日恰好落在某一期的规则也要生成那一期。
+      final hardEnd = _earliest([
+        segmentEnd,
+        windowEnd,
+        _inclusiveEnd(version.endDate),
+        stop,
+      ]);
       if (hardEnd == null) continue;
       final start = version.effectiveFrom.isAfter(windowStart)
           ? version.effectiveFrom
@@ -92,7 +99,7 @@ PlanningView derivePlanning(
     final candidates = <String, PlannedFlowSpec>{};
     for (final candidateEntry in entries) {
       final version = candidateEntry.version;
-      final end = _earliest([windowEnd, version.endDate, stop]);
+      final end = _earliest([windowEnd, _inclusiveEnd(version.endDate), stop]);
       if (end == null) continue;
       final start = version.effectiveFrom.isAfter(windowStart)
           ? version.effectiveFrom
@@ -177,6 +184,13 @@ PlannedFlowSpec _specOf(
   principalCents: version.principalCents,
   counterparty: version.counterparty,
   expectedAt: date,
+  // 浮动天数 > 0 时带整段范围：首日 0 点到首日 + N + 1 天 0 点，左闭右开。
+  expectedWindow: version.windowDays > 0
+      ? TimeWindow(
+          DateTime(date.year, date.month, date.day),
+          DateTime(date.year, date.month, date.day + version.windowDays + 1),
+        )
+      : null,
   sourceRuleId: ruleId,
   occurrenceKey: key,
 );
@@ -196,10 +210,18 @@ FutureFlowState _stateOf(
   }
   if (settledCents > 0) return FutureFlowState.partiallySettled;
   if (isSuperseded) return FutureFlowState.superseded;
-  final at = spec.expectedAt ?? spec.expectedWindow?.from;
-  return at != null && !at.isAfter(now)
-      ? FutureFlowState.due
-      : FutureFlowState.planned;
+  // 跳过、取消、结算优先于日期状态；日期按自然日比较。
+  final first = spec.expectedAt ?? spec.expectedWindow?.from;
+  if (first == null) return FutureFlowState.planned;
+  final firstDay = DateTime(first.year, first.month, first.day);
+  final last = spec.expectedWindow != null
+      // 窗口的 to 是末日后一天 0 点（左闭右开），退一天是末日 0 点。
+      ? spec.expectedWindow!.to.subtract(const Duration(days: 1))
+      : firstDay;
+  final today = DateTime(now.year, now.month, now.day);
+  if (today.isBefore(firstDay)) return FutureFlowState.planned;
+  if (!today.isAfter(last)) return FutureFlowState.due;
+  return FutureFlowState.overdue;
 }
 
 int _settledOf(
@@ -220,6 +242,11 @@ DateTime? _earliest(Iterable<DateTime?> values) {
   }
   return result;
 }
+
+/// endDate 含当天：边界挪到次日凌晨，让落在结束日当天的期次也能生成。
+DateTime? _inclusiveEnd(DateTime? date) => date == null
+    ? null
+    : DateTime(date.year, date.month, date.day + 1);
 
 int _compareFlows(FutureFlow a, FutureFlow b) {
   final at = a.spec.expectedAt;
