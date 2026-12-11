@@ -723,7 +723,8 @@ class _AccountsViewState extends State<AccountsView> {
       onLongPressAt: onLongPressAt,
       visualDensity: VisualDensity.standard,
       minVerticalPadding: 10,
-      contentPadding: EdgeInsets.zero,
+      // 行内左右留白与上下一致（10），图标和金额不再贴着行边缘。
+      contentPadding: const EdgeInsets.symmetric(horizontal: 10),
       horizontalTitleGap: 14,
       minLeadingWidth: 38,
       leading: leading,
