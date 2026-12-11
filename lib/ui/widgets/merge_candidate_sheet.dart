@@ -7,6 +7,7 @@ import 'source_badge.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
 import './ledger_list_tile.dart';
+import './ledger_help_tip.dart';
 
 /// 用户对「疑似同一笔」的处理结果。保留时带上要留下的流水 id。
 final class MergeCandidateChoice {
@@ -80,12 +81,23 @@ class _MergeCandidateSheetState extends State<_MergeCandidateSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('疑似同一笔', style: theme.textTheme.titleLarge),
+            Row(
+              children: [
+                Expanded(
+                  child: Text('疑似同一笔', style: theme.textTheme.titleLarge),
+                ),
+                if (widget.mergeable)
+                  const LedgerHelpTip(
+                    message:
+                        '这些流水的金额、账户与方向一致；'
+                        '其余流水会被移除，不再重复计入',
+                  ),
+              ],
+            ),
             const SizedBox(height: 8),
             Text(
               widget.mergeable
-                  ? '下面 ${widget.candidates.length} 条流水的金额、账户与方向一致。'
-                        '选择要保留的一条，其余流水会被移除，不再重复计入。'
+                  ? '选择要保留的一条，其余会被移除。'
                   : '下面 ${widget.candidates.length} 条流水的账户、金额、方向或时间'
                         '对不上，只保留一条会丢掉真实记录，只能分别保留。',
               style: theme.textTheme.bodySmall,

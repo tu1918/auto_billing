@@ -4,6 +4,7 @@ import '../../core/money.dart';
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
 import '../theme/page_themes.dart';
+import './ledger_help_tip.dart';
 
 /// 用户对「路径待确认」的处理结果：确认某一组，或判定它们不是同一次支付。
 final class PathCandidateChoice {
@@ -64,13 +65,20 @@ class _PaymentPathSheetState extends State<_PaymentPathSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('路径待确认', style: theme.textTheme.titleLarge),
-            const SizedBox(height: 8),
-            Text(
-              '下面几条流水金额相同、时间接近，可能是同一次支付的订单、支付与扣款。'
-              '请选一条真正的同一次支付；不是的话点「不是同一次」。',
-              style: theme.textTheme.bodySmall,
+            Row(
+              children: [
+                Expanded(
+                  child: Text('路径待确认', style: theme.textTheme.titleLarge),
+                ),
+                const LedgerHelpTip(
+                  message:
+                      '这些流水金额相同、时间接近，'
+                      '可能是同一次支付的订单、支付与扣款',
+                ),
+              ],
             ),
+            const SizedBox(height: 8),
+            Text('选一条真正的同一次支付；不是的话点「不是同一次」。', style: theme.textTheme.bodySmall),
             const SizedBox(height: 12),
             ConstrainedBox(
               constraints: const BoxConstraints(maxHeight: 320),

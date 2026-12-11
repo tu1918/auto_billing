@@ -13,6 +13,7 @@ import 'party_picker.dart';
 import 'recurring_params_dialog.dart';
 import 'txn_visuals.dart';
 import './ledger_form_dialog.dart';
+import './ledger_help_tip.dart';
 
 /// 流水编辑的共享入口：分类（记法 + 类目）、金额、垫付、周期事件与删除。
 /// 详情弹层与流水行的点按 / 长按操作都走这里，避免两处各写一套流程。
@@ -657,17 +658,28 @@ Future<TxnRecurringEditResult?> editTxnRecurring(
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              child: Row(
                 children: [
-                  Text('周期事件', style: theme.textTheme.titleMedium),
-                  const SizedBox(height: 4),
-                  Text(
-                    hasRule
-                        ? '这笔流水已经挂在周期事件上'
-                        : '账单本身是一次性的；以它为模板创建周期事件，之后的期次自动生成',
-                    style: theme.textTheme.bodySmall,
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('周期事件', style: theme.textTheme.titleMedium),
+                        const SizedBox(height: 4),
+                        if (hasRule)
+                          Text(
+                            '这笔流水已经挂在周期事件上',
+                            style: theme.textTheme.bodySmall,
+                          ),
+                      ],
+                    ),
                   ),
+                  if (!hasRule)
+                    const LedgerHelpTip(
+                      message:
+                          '账单本身是一次性的；以它为模板创建周期事件，'
+                          '之后的期次自动生成',
+                    ),
                 ],
               ),
             ),

@@ -14,6 +14,7 @@ import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_dropdown.dart';
 import '../theme/page_themes.dart';
 import '../widgets/ledger_form_dialog.dart';
+import '../widgets/ledger_help_tip.dart';
 
 final class BudgetPage extends StatefulWidget {
   const BudgetPage({super.key, required this.session, this.onChanged});
@@ -86,7 +87,16 @@ class _BudgetPageState extends State<BudgetPage> {
     final theme = Theme.of(context);
     final view = widget.session.budgetNow;
     return Scaffold(
-      appBar: const LedgerAppBar(title: Text('预算')),
+      appBar: LedgerAppBar(
+        title: const Text('预算'),
+        actions: const [
+          LedgerHelpTip(
+            message:
+                '预算只统计实际流水；未来计划单独列为已承诺和预计，'
+                '不会重复计入已用',
+          ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         key: const ValueKey('budget-add'),
         onPressed: _busy ? null : _add,
@@ -96,17 +106,6 @@ class _BudgetPageState extends State<BudgetPage> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 112),
         children: [
-          LedgerGlassCard(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(
-                '预算只统计实际流水；未来计划单独列为已承诺和预计，不会重复计入已用。',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ),
-          ),
           if (view.envelopes.isEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 20),

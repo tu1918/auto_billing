@@ -490,7 +490,6 @@ class _HomePageState extends State<HomePage>
             confirmLabel: '配对',
             onConfirm: () => Navigator.of(context).pop(true),
             cancelLabel: '不是',
-            child: const Text('两条流水金额相同、方向相反、账户不同，可能是同一笔转账的两端。'),
           ),
         );
         if (pair == true && mounted) {

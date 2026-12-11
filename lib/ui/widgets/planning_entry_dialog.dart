@@ -10,6 +10,7 @@ import 'category_picker_sheet.dart';
 import 'ledger_dropdown.dart';
 import '../theme/page_themes.dart';
 import 'ledger_form_dialog.dart';
+import './ledger_help_tip.dart';
 
 final class PlanningEntryInput {
   const PlanningEntryInput({
@@ -410,7 +411,8 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
                   controller: _principalController,
                   decoration: const InputDecoration(
                     labelText: '每期本金（可选）',
-                    hintText: '不填表示整笔都是本金；金额减本金是利息',
+                    hintText: '0.00',
+                    suffixIcon: LedgerHelpTip(message: '不填表示整笔都是本金；金额减本金是利息'),
                   ),
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
@@ -528,7 +530,10 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
               if (_repeat) ...[
                 LedgerSelect<int>(
                   initialValue: _repeatIndex,
-                  decoration: const InputDecoration(labelText: '重复频率'),
+                  decoration: const InputDecoration(
+                    labelText: '重复频率',
+                    suffixIcon: LedgerHelpTip(message: '首次发生按上面的日期，之后按本地日历推进'),
+                  ),
                   items: [
                     for (var i = 0; i < _repeatOptions.length; i++)
                       DropdownMenuItem(
@@ -568,12 +573,6 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                Text(
-                  '首次发生按上面的日期，之后按本地日历推进。',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
               ],
             ],
           ),

@@ -13,7 +13,7 @@ final class LedgerFormDialog extends StatelessWidget {
     super.key,
     required this.title,
     required this.confirmLabel,
-    required this.child,
+    this.child,
     this.confirmKey,
     this.onConfirm,
     this.cancelLabel = '取消',
@@ -23,7 +23,9 @@ final class LedgerFormDialog extends StatelessWidget {
   });
 
   final Widget title;
-  final Widget child;
+
+  /// 确认/取消问句本身已表意时可不传内容。
+  final Widget? child;
 
   final String confirmLabel;
   final Key? confirmKey;
@@ -48,12 +50,14 @@ final class LedgerFormDialog extends StatelessWidget {
       // Material 祖先会直接渲染成错误块；透明 Material 补上祖先且不改外观。
       return CupertinoAlertDialog(
         title: title,
-        content: Material(
-          type: MaterialType.transparency,
-          child: contentWidth == null
-              ? child
-              : SizedBox(width: contentWidth, child: child),
-        ),
+        content: child == null
+            ? null
+            : Material(
+                type: MaterialType.transparency,
+                child: contentWidth == null
+                    ? child
+                    : SizedBox(width: contentWidth, child: child),
+              ),
         actions: [
           CupertinoDialogAction(
             onPressed: onConfirm,
