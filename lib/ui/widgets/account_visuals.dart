@@ -45,16 +45,9 @@ String accountBalanceText(Account account, int cents) {
   return '¥ ${Money(cents)}';
 }
 
-/// 账户卡片副标题里的状态：是否登记、理财口径与待补回。
-/// 校准时间只在账户详情里显示。
-String accountStatusText(Account account, {int pendingCents = 0}) {
-  final parts = [
-    if (!account.claimed) '未注册',
-    if (account.isInvestment) '现金成本口径',
-    if (pendingCents > 0)
-      '需要补入 ¥ ${Money(pendingCents)}'
-    else if (pendingCents < 0)
-      '需要补出 ¥ ${Money(-pendingCents)}',
-  ];
-  return parts.join(' · ');
+/// 账户行副标题：只保留需要处理的待补回金额；类型与注册状态由分区和图标表达。
+String? accountPendingText(int pendingCents) {
+  if (pendingCents > 0) return '需要补入 ¥ ${Money(pendingCents)}';
+  if (pendingCents < 0) return '需要补出 ¥ ${Money(-pendingCents)}';
+  return null;
 }

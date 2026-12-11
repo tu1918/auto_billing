@@ -216,8 +216,11 @@ void main() {
     await tester.pumpWidget(accountsView(session));
     await tester.pumpAndSettle();
 
-    expect(find.text('2 个账户'), findsOneWidget);
-    expect(find.text('2 个未注册账户'), findsOneWidget);
+    expect(find.byKey(const ValueKey('account-row-acct:零钱')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('account-row-acct:招商银行储蓄卡(1234)')),
+      findsOneWidget,
+    );
     expect(find.text('未注册账户'), findsOneWidget);
     expect(find.text('我的账户'), findsNothing);
     expect(find.text('管理'), findsNothing);
@@ -245,7 +248,8 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
 
-    expect(find.text('1 个未注册账户'), findsOneWidget);
+    expect(find.text('1 个未注册账户'), findsNothing);
+    expect(find.text('未注册账户'), findsOneWidget);
     expect(find.text('我的账户'), findsOneWidget);
     expect(
       tester.getTopLeft(find.text('未注册账户')).dy,
@@ -261,7 +265,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('1 个未注册账户'), findsOneWidget);
+    expect(find.text('未注册账户'), findsOneWidget);
     expect(find.text('已忽略账户'), findsOneWidget);
     expect(find.text('零钱'), findsOneWidget);
     expect(find.text('恢复'), findsOneWidget);
@@ -275,7 +279,7 @@ void main() {
 
     expect(await store.loadIgnored(), isEmpty);
     expect(find.text('已忽略账户'), findsNothing);
-    expect(find.text('2 个未注册账户'), findsOneWidget);
+    expect(find.text('未注册账户'), findsOneWidget);
   });
 
   testWidgets('金额不合法时留在对话框里提示', (tester) async {
@@ -379,7 +383,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('账户数量下方显示总负债', (tester) async {
+  testWidgets('负债账户归到「待还」并显示欠款', (tester) async {
     final session = LedgerSession(
       store: MemoryStore(),
       clock: MutableClock(t0),
@@ -396,7 +400,7 @@ void main() {
     await tester.pumpWidget(accountsView(session));
     await tester.pumpAndSettle();
 
-    expect(find.text('总负债 ¥ 100.00'), findsOneWidget);
+    expect(find.text('总负债 ¥ 100.00'), findsNothing);
     expect(find.text('我的账户'), findsNothing);
     expect(find.text('待还'), findsOneWidget);
     expect(find.text('负债 ¥ 100.00'), findsOneWidget);
@@ -432,8 +436,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('待收'), findsOneWidget);
+    expect(find.text('未计入总资产'), findsOneWidget);
     expect(find.text('示例公司'), findsOneWidget);
-    expect(find.text('1 笔待收 · 未计入总资产'), findsOneWidget);
     expect(find.text('待还'), findsNothing);
 
     await tester.tap(find.text('管理对象'));
@@ -494,7 +498,11 @@ void main() {
     final session = await importedSession();
     await tester.pumpWidget(accountsView(session));
 
-    expect(find.text('2 个账户'), findsOneWidget);
+    expect(find.byKey(const ValueKey('account-row-acct:零钱')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('account-row-acct:招商银行储蓄卡(1234)')),
+      findsOneWidget,
+    );
     expect(find.text('添加'), findsNothing);
     expect(find.text('合并'), findsNothing);
 
@@ -509,7 +517,14 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, '合并'));
     await tester.pumpAndSettle();
 
-    expect(find.text('1 个账户'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('account-row-acct:招商银行储蓄卡(1234)')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('account-row-acct:零钱')),
+      findsNothing,
+    );
     expect(find.textContaining('已合并到'), findsOneWidget);
 
     final view = session.view;

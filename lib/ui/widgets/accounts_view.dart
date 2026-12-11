@@ -467,7 +467,6 @@ class _AccountsViewState extends State<AccountsView> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final view = widget.session.view;
     final accounts = view.accounts.where((account) => !account.deleted).toList()
       ..sort(_byName);
@@ -480,67 +479,22 @@ class _AccountsViewState extends State<AccountsView> {
     final ignored = accounts
         .where((account) => !account.claimed && _ignored.contains(account.id))
         .toList();
-    final parties = _partyBalances(view);
-    final internalPending = view.borrows
-        .where(
-          (borrow) =>
-              borrow.isInternal &&
-              !borrow.isSettled &&
-              !borrow.cancelled &&
-              borrow.outstandingCents > 0,
-        )
-        .fold(0, (sum, borrow) => sum + borrow.outstandingCents);
+    final receivables = _partyBalances(view, payable: false);
+    final payableParties = _partyBalances(view, payable: true);
 
     final listView = ListView(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 168),
       children: [
         if (widget.header != null) ...[
           widget.header!,
-          const SizedBox(height: 12),
+          const SizedBox(height: 4),
         ],
         if (_busy) const LinearProgressIndicator(),
         if (_error != null) ...[
           _ErrorCard(message: _error!),
-          const SizedBox(height: 12),
+          const SizedBox(height: 4),
         ],
-        Text('${accounts.length} 个账户', style: theme.textTheme.titleMedium),
-        if (view.liabilitiesCents > 0 || unregistered.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Text(
-              [
-                if (view.liabilitiesCents > 0)
-                  '总负债 ¥ ${Money(view.liabilitiesCents)}',
-                if (unregistered.isNotEmpty) '${unregistered.length} 个未注册账户',
-              ].join(' · '),
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-        const SizedBox(height: 12),
-        if (accounts.isNotEmpty)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                FilledButton.tonalIcon(
-                  onPressed: _busy ? null : _addAccount,
-                  icon: const Icon(Icons.add, size: 18),
-                  label: const Text('添加账户'),
-                ),
-                OutlinedButton.icon(
-                  key: const ValueKey('accounts-open-items'),
-                  onPressed: _busy ? null : _openItems,
-                  icon: const Icon(Icons.swap_horiz, size: 18),
-                  label: const Text('待收 / 待还'),
-                ),
-              ],
-            ),
-          ),
-        const SizedBox(height: 20),
+        if (accounts.isNotEmpty) _actionsRow(),
         if (accounts.isEmpty)
           LedgerEmptyState(
             icon: Icons.account_balance_wallet_outlined,
@@ -566,62 +520,58 @@ class _AccountsViewState extends State<AccountsView> {
             ],
           )
         else ...[
-          if (unregistered.isNotEmpty) ...[
-            const _SectionHeader(title: '未注册账户', caption: '登记当前余额后才计入总资产'),
-            const SizedBox(height: 8),
-            for (final account in unregistered)
-              _accountTile(account, accountCount: accounts.length),
-          ],
-          if (mine.isNotEmpty) ...[
-            if (unregistered.isNotEmpty) const SizedBox(height: 16),
-            const _SectionHeader(title: '我的账户'),
-            const SizedBox(height: 8),
-            for (final account in mine)
-              _accountTile(account, accountCount: accounts.length),
-          ],
-          if (view.parties.parties.isNotEmpty ||
-              parties.isNotEmpty ||
-              internalPending > 0) ...[
-            const SizedBox(height: 16),
-            _SectionHeader(
+          if (unregistered.isNotEmpty)
+            _section(
+              title: '未注册账户',
+              children: [
+                for (final account in unregistered)
+                  _accountRow(account, accountCount: accounts.length),
+              ],
+            ),
+          if (mine.isNotEmpty)
+            _section(
+              title: '我的账户',
+              children: [
+                for (final account in mine)
+                  _accountRow(account, accountCount: accounts.length),
+              ],
+            ),
+          if (receivables.isNotEmpty)
+            _section(
               title: '待收',
-              caption: '对外垫付 / 借出，未计入总资产',
+              note: '未计入总资产',
               action: TextButton(
                 key: const ValueKey('accounts-manage-parties'),
                 onPressed: _openParties,
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  minimumSize: const Size(0, 28),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
                 child: const Text('管理对象'),
               ),
+              children: [
+                for (final party in receivables)
+                  _partyRow(party, payable: false),
+              ],
             ),
-            const SizedBox(height: 8),
-            for (final party in parties) _partyTile(party),
-            if (internalPending > 0)
-              _pendingTransferTile(
-                title: '账户间待补回',
-                caption: '合并看净资产时相互抵消',
-                cents: internalPending,
-                initialTab: 0,
-              ),
-          ],
-          if (payables.isNotEmpty || internalPending > 0) ...[
-            const SizedBox(height: 16),
-            const _SectionHeader(title: '待还', caption: '欠款与账户间待归还'),
-            const SizedBox(height: 8),
-            for (final account in payables)
-              _accountTile(account, accountCount: accounts.length),
-            if (internalPending > 0)
-              _pendingTransferTile(
-                title: '账户间待归还',
-                caption: '与待收成对，不计入净资产',
-                cents: internalPending,
-                initialTab: 1,
-              ),
-          ],
-          if (ignored.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            const _SectionHeader(title: '已忽略账户', caption: '不影响账本，可以随时恢复'),
-            const SizedBox(height: 8),
-            for (final account in ignored) _ignoredTile(account),
-          ],
+          if (payables.isNotEmpty || payableParties.isNotEmpty)
+            _section(
+              title: '待还',
+              note: '不计入总资产',
+              children: [
+                for (final account in payables)
+                  _accountRow(account, accountCount: accounts.length),
+                for (final party in payableParties)
+                  _partyRow(party, payable: true),
+              ],
+            ),
+          if (ignored.isNotEmpty)
+            _section(
+              title: '已忽略账户',
+              children: [for (final account in ignored) _ignoredRow(account)],
+            ),
         ],
       ],
     );
@@ -634,13 +584,90 @@ class _AccountsViewState extends State<AccountsView> {
     );
   }
 
-  List<_PartyBalance> _partyBalances(LedgerView view) {
-    final byName = <String, _PartyBalance>{
-      for (final party in view.parties.selectable)
-        party.name: _PartyBalance(name: party.name, cents: 0, count: 0),
-    };
+  /// 页面级操作：两个轻量文字按钮，不再占一整块主按钮。
+  Widget _actionsRow() {
+    return Row(
+      children: [
+        TextButton.icon(
+          onPressed: _busy ? null : _addAccount,
+          icon: const Icon(Icons.add, size: 18),
+          label: const Text('添加账户'),
+          style: TextButton.styleFrom(
+            visualDensity: VisualDensity.compact,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+          ),
+        ),
+        const SizedBox(width: 4),
+        TextButton.icon(
+          key: const ValueKey('accounts-open-items'),
+          onPressed: _busy ? null : _openItems,
+          icon: const Icon(Icons.swap_horiz, size: 18),
+          label: const Text('待收 / 待还'),
+          style: TextButton.styleFrom(
+            visualDensity: VisualDensity.compact,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _section({
+    required String title,
+    String? note,
+    Widget? action,
+    required List<Widget> children,
+  }) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(top: 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // 固定标题行高度：带「管理对象」的区块和不带的分区，正文起点一致。
+          SizedBox(
+            height: 28,
+            child: Row(
+              children: [
+                Text(
+                  title,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                if (note != null) ...[
+                  const SizedBox(width: 8),
+                  Text(
+                    note,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+                const Spacer(),
+                ?action,
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          for (var i = 0; i < children.length; i++) ...[
+            if (i > 0) const SizedBox(height: 6),
+            children[i],
+          ],
+        ],
+      ),
+    );
+  }
+
+  List<_PartyBalance> _partyBalances(
+    LedgerView view, {
+    required bool payable,
+  }) {
+    final byName = <String, _PartyBalance>{};
     for (final borrow in view.borrows) {
-      if (!borrow.isExternalReceivable ||
+      final matches = payable ? borrow.isPayable : borrow.isExternalReceivable;
+      if (!matches ||
           borrow.isSettled ||
           borrow.cancelled ||
           borrow.outstandingCents <= 0) {
@@ -652,7 +679,6 @@ class _AccountsViewState extends State<AccountsView> {
       byName[name] = _PartyBalance(
         name: name,
         cents: (current?.cents ?? 0) + borrow.outstandingCents,
-        count: (current?.count ?? 0) + 1,
       );
     }
     final list = byName.values.toList()
@@ -663,253 +689,183 @@ class _AccountsViewState extends State<AccountsView> {
     return list;
   }
 
-  Widget _partyTile(_PartyBalance party) {
-    final theme = Theme.of(context);
-    return LedgerGlassCard(
-      kind: ThemeComponentKind.accountRow,
-      margin: const EdgeInsets.only(bottom: 10),
-      child: LedgerListTile(
-        kind: null,
-        styleKind: ThemeComponentKind.accountRow,
-        onTap: () => _openItems(),
-        contentPadding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
-        leading: Container(
-          width: 42,
-          height: 42,
-          decoration: BoxDecoration(
-            color: theme.colorScheme.tertiaryContainer,
-            borderRadius: context.ledgerShapes.circular(14),
-          ),
-          child: Icon(
-            Icons.badge_outlined,
-            color: theme.colorScheme.onTertiaryContainer,
-          ),
-        ),
-        title: Text(party.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-        subtitle: Text(
-          party.count == 0 ? '暂无待收' : '${party.count} 笔待收 · 未计入总资产',
-          style: theme.textTheme.bodySmall,
-        ),
-        trailing: Text(
-          '¥ ${Money(party.cents)}',
-          style: theme.textTheme.labelLarge?.copyWith(
-            fontFeatures: const [FontFeature.tabularFigures()],
-          ),
-        ),
+  Widget _partyRow(_PartyBalance party, {required bool payable}) {
+    final colors = Theme.of(context).colorScheme;
+    return _rowTile(
+      onTap: () => _openItems(initialTab: payable ? 1 : 0),
+      leading: _iconTile(
+        payable ? Icons.receipt_long_outlined : Icons.badge_outlined,
       ),
-    );
-  }
-
-  Widget _pendingTransferTile({
-    required String title,
-    required String caption,
-    required int cents,
-    required int initialTab,
-  }) {
-    final theme = Theme.of(context);
-    return LedgerGlassCard(
-      kind: ThemeComponentKind.accountRow,
-      margin: const EdgeInsets.only(bottom: 10),
-      child: LedgerListTile(
-        kind: null,
-        styleKind: ThemeComponentKind.accountRow,
-        onTap: () => _openItems(initialTab: initialTab),
-        contentPadding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
-        leading: Icon(
-          Icons.swap_horiz,
-          color: theme.colorScheme.onSurfaceVariant,
-        ),
-        title: Text(title),
-        subtitle: Text(caption, style: theme.textTheme.bodySmall),
-        trailing: Text(
-          '¥ ${Money(cents)}',
-          style: theme.textTheme.labelLarge?.copyWith(
-            fontFeatures: const [FontFeature.tabularFigures()],
-          ),
-        ),
+      title: _rowTitle(party.name),
+      trailing: _rowAmount(
+        '¥ ${Money(party.cents)}',
+        color: colors.onSurface,
       ),
     );
   }
 
   int _byName(Account a, Account b) => a.displayName.compareTo(b.displayName);
 
-  Widget _accountTile(Account account, {required int accountCount}) {
+  /// 账户、往来与忽略账户共用同一套行距、图标尺寸和标题层级。
+  Widget _rowTile({
+    Key? key,
+    Widget? leading,
+    required Widget title,
+    Widget? subtitle,
+    Widget? trailing,
+    VoidCallback? onTap,
+    void Function(Offset?)? onLongPressAt,
+  }) {
+    return LedgerListTile(
+      kind: ThemeComponentKind.accountRow,
+      key: key,
+      onTap: onTap,
+      onLongPressAt: onLongPressAt,
+      visualDensity: VisualDensity.standard,
+      minVerticalPadding: 10,
+      contentPadding: EdgeInsets.zero,
+      horizontalTitleGap: 14,
+      minLeadingWidth: 38,
+      leading: leading,
+      title: title,
+      subtitle: subtitle,
+      trailing: trailing,
+    );
+  }
+
+  TextStyle _rowTitleStyle() => TextStyle(
+    fontSize: context.ledgerType(15),
+    fontWeight: FontWeight.w500,
+    color: Theme.of(context).colorScheme.onSurface,
+  );
+
+  TextStyle? _rowSubtitleStyle() {
+    final theme = Theme.of(context);
+    return theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+  }
+
+  Widget _rowTitle(String text) => Text(
+    text,
+    maxLines: 1,
+    overflow: TextOverflow.ellipsis,
+    style: _rowTitleStyle(),
+  );
+
+  Widget _rowSubtitle(String text) => Text(text, style: _rowSubtitleStyle());
+
+  Widget _rowAmount(String text, {required Color color}) => Text(
+    text,
+    style: ledgerMoneyStyle(
+      context,
+      size: 15,
+      color: color,
+      weight: FontWeight.w600,
+    ),
+  );
+
+  /// 与流水行一致的 38×38 中性图标块；不再给每一行铺一张卡片。
+  Widget _iconTile(IconData icon, {bool muted = false}) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      width: 38,
+      height: 38,
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerHigh,
+        borderRadius: context.ledgerShapes.circular(11),
+      ),
+      child: Icon(
+        icon,
+        size: 20,
+        color: muted
+            ? colors.onSurfaceVariant.withValues(alpha: 0.7)
+            : colors.onSurfaceVariant,
+      ),
+    );
+  }
+
+  Widget _batchLeading(Account account) {
+    return Checkbox(
+      key: ValueKey('account-batch-select-${account.id}'),
+      value: _batchSelected.contains(account.id),
+      onChanged: (_) => _toggleBatch(account.id),
+    );
+  }
+
+  Widget _accountRow(Account account, {required int accountCount}) {
     final view = widget.session.view;
     final position = view.borrowPositionsCents[account.id] ?? 0;
     final balance = view.balancesCents[account.id] ?? 0;
-    final status = accountStatusText(account, pendingCents: position);
-    final theme = Theme.of(context);
+    final pending = accountPendingText(position);
+    final colors = Theme.of(context).colorScheme;
 
-    return LedgerGlassCard(
-      kind: ThemeComponentKind.accountRow,
-      margin: const EdgeInsets.only(bottom: 10),
-      child: LedgerListTile(
-        kind: null,
-        styleKind: ThemeComponentKind.accountRow,
-        key: ValueKey('account-row-${account.id}'),
-        onTap: widget.batchMode
-            ? () => _toggleBatch(account.id)
-            : () => _openDetail(account),
-        onLongPressAt: widget.batchMode
-            ? null
-            : (position) => _showAccountActionMenu(
-                account,
-                accountCount: accountCount,
-                globalPosition: position,
-              ),
-        contentPadding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
-        leading: widget.batchMode
-            ? Checkbox(
-                key: ValueKey('account-batch-select-${account.id}'),
-                value: _batchSelected.contains(account.id),
-                onChanged: (_) => _toggleBatch(account.id),
-              )
-            : Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.primaryContainer,
-                  borderRadius: context.ledgerShapes.circular(14),
-                ),
-                child: Icon(
-                  accountIconOf(account.type),
-                  color: theme.colorScheme.primary,
-                ),
-              ),
-        title: Text(
-          account.displayName,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const SizedBox(height: 3),
-            Text(
-              accountTypeLabel(account.type),
-              style: theme.textTheme.bodySmall,
+    return _rowTile(
+      key: ValueKey('account-row-${account.id}'),
+      onTap: widget.batchMode
+          ? () => _toggleBatch(account.id)
+          : () => _openDetail(account),
+      onLongPressAt: widget.batchMode
+          ? null
+          : (pressPosition) => _showAccountActionMenu(
+              account,
+              accountCount: accountCount,
+              globalPosition: pressPosition,
             ),
-            if (status.isNotEmpty)
-              Text(
-                status,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall,
-              ),
-          ],
-        ),
-        isThreeLine: status.isNotEmpty,
-        trailing: Text(
-          accountBalanceText(account, balance),
-          style: theme.textTheme.labelLarge?.copyWith(
-            fontFeatures: const [FontFeature.tabularFigures()],
-          ),
-        ),
+      leading: widget.batchMode
+          ? _batchLeading(account)
+          : _iconTile(accountIconOf(account.type)),
+      title: _rowTitle(account.displayName),
+      subtitle: pending == null ? null : _rowSubtitle(pending),
+      trailing: _rowAmount(
+        accountBalanceText(account, balance),
+        color: account.isLiability ? colors.error : colors.onSurface,
       ),
     );
   }
 
-  Widget _ignoredTile(Account account) {
-    final theme = Theme.of(context);
-    return LedgerGlassCard(
-      kind: ThemeComponentKind.accountRow,
-      margin: const EdgeInsets.only(bottom: 10),
-      child: LedgerListTile(
-        kind: null,
-        styleKind: ThemeComponentKind.accountRow,
-        onTap: widget.batchMode
-            ? () => _toggleBatch(account.id)
-            : () => _openDetail(account),
-        contentPadding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
-        leading: widget.batchMode
-            ? Checkbox(
-                key: ValueKey('account-batch-select-${account.id}'),
-                value: _batchSelected.contains(account.id),
-                onChanged: (_) => _toggleBatch(account.id),
-              )
-            : Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.surfaceContainerHighest,
-                  borderRadius: context.ledgerShapes.circular(14),
-                ),
-                child: Icon(
-                  accountIconOf(account.type),
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-        title: Text(
-          account.displayName,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        subtitle: Text(
-          '${accountTypeLabel(account.type)} · 已忽略',
-          style: theme.textTheme.bodySmall,
-        ),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextButton(
-              onPressed: _busy
-                  ? null
-                  : () => _setIgnored(account, ignored: false),
-              child: const Text('恢复'),
+  Widget _ignoredRow(Account account) {
+    final colors = Theme.of(context).colorScheme;
+    return _rowTile(
+      onTap: widget.batchMode
+          ? () => _toggleBatch(account.id)
+          : () => _openDetail(account),
+      leading: widget.batchMode
+          ? _batchLeading(account)
+          : _iconTile(accountIconOf(account.type), muted: true),
+      title: _rowTitle(account.displayName),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextButton(
+            onPressed: _busy ? null : () => _setIgnored(account, ignored: false),
+            style: TextButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              minimumSize: const Size(0, 32),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
             ),
-            IconButton(
-              tooltip: '删除「${account.displayName}」',
-              onPressed: _busy ? null : () => _deleteAccount(account),
-              icon: const Icon(Icons.delete_outline, size: 20),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _SectionHeader extends StatelessWidget {
-  const _SectionHeader({required this.title, this.caption, this.action});
-
-  final String title;
-  final String? caption;
-  final Widget? action;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(title, style: theme.textTheme.titleMedium),
-              if (caption != null) ...[
-                const SizedBox(height: 2),
-                Text(caption!, style: theme.textTheme.bodySmall),
-              ],
-            ],
+            child: const Text('恢复'),
           ),
-        ),
-        ?action,
-      ],
+          IconButton(
+            tooltip: '删除「${account.displayName}」',
+            onPressed: _busy ? null : () => _deleteAccount(account),
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+            icon: Icon(Icons.delete_outline, size: 20, color: colors.error),
+          ),
+        ],
+      ),
     );
   }
 }
 
 final class _PartyBalance {
-  const _PartyBalance({
-    required this.name,
-    required this.cents,
-    required this.count,
-  });
+  const _PartyBalance({required this.name, required this.cents});
 
   final String name;
   final int cents;
-  final int count;
 }
 
 class _ErrorCard extends StatelessWidget {

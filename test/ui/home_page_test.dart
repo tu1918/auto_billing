@@ -834,7 +834,6 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')));
     await tester.pumpAndSettle();
 
-    expect(find.text('1 个账户'), findsOneWidget);
     expect(find.text('微信零钱'), findsWidgets);
     expect(find.text('我的账户'), findsOneWidget);
     expect(find.text('校准'), findsNothing);
@@ -851,7 +850,6 @@ void main() {
     await tester.fling(find.byType(TabBarView), const Offset(-400, 0), 1000);
     await tester.pumpAndSettle();
 
-    expect(find.text('1 个账户'), findsOneWidget);
     expect(find.text('微信零钱'), findsWidgets);
   });
 
@@ -869,7 +867,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')));
     await tester.pumpAndSettle();
     expect(find.text('总资产'), findsOneWidget);
-    expect(find.text('1 个账户'), findsOneWidget);
+    expect(find.text('我的账户'), findsOneWidget);
   });
 
   testWidgets('待确认卡片的「去处理」直接打开候选弹层', (tester) async {
@@ -1524,7 +1522,7 @@ void main() {
     await tester.fling(find.byType(TabBarView), const Offset(-400, 0), 1000);
     await tester.pumpAndSettle();
 
-    expect(find.text('1 个账户'), findsOneWidget);
+    expect(find.text('我的账户'), findsOneWidget);
     expect(find.byTooltip('记一笔'), findsOneWidget);
     expect(find.text('添加账户'), findsOneWidget);
   });
@@ -2127,14 +2125,14 @@ void main() {
     await pumpHome(tester, session);
     await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')));
     await tester.pumpAndSettle();
-    expect(find.text('1 个账户'), findsOneWidget);
+    expect(find.text('总资产'), findsOneWidget);
 
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
 
     expect(find.text('本月收支'), findsOneWidget);
     expect(find.text('总资产'), findsNothing);
-    expect(find.text('1 个账户'), findsNothing);
+    expect(find.text('我的账户'), findsNothing);
     expect(find.text('再按一次返回键退出应用'), findsNothing);
   });
 

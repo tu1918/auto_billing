@@ -23,7 +23,6 @@ import '../../application/usecases/planning.dart';
 import '../../application/usecases/theme_extensions.dart';
 import '../../application/usecases/ui_prefs.dart';
 import '../../application/usecases/wechat_transfers.dart';
-import '../../core/money.dart';
 import '../../domain/derive_window_dues.dart';
 import '../../domain/model/fab_settings.dart';
 import '../../domain/model/home_strips.dart';
@@ -1415,14 +1414,9 @@ class _HomePageState extends State<HomePage>
         onBatchExit: () => setState(() => _batchMode = false),
         header: _AssetsCard(
           view: view,
-          now: now,
-          basis: widget.statsBasis,
           obscured: _amountsHidden,
-          showMonthTotals: false,
           onToggleObscured: () =>
               setState(() => _amountsHidden = !_amountsHidden),
-          onOpenReceivables: _openItems,
-          onOpenPayables: () => _openItems(initialTab: 1),
         ),
       ),
       // 报表：报表与支出分类（已发生的口径）。
@@ -2074,44 +2068,17 @@ String _flowName(FlowKind flow) => switch (flow) {
 class _AssetsCard extends EditableComponent {
   const _AssetsCard({
     required this.view,
-    required this.now,
-    required this.basis,
     required this.obscured,
-    this.showMonthTotals = true,
     required this.onToggleObscured,
-    required this.onOpenReceivables,
-    required this.onOpenPayables,
   }) : super(kind: ThemeComponentKind.assetsCard);
 
   final LedgerView view;
-  final DateTime now;
-  final StatsBasis basis;
   final bool obscured;
-
-  /// 是否附带本月收支两列；总资产卡迁到账户页后不再带，
-  /// 本月收支由首页的 [_MonthCard] 负责。
-  final bool showMonthTotals;
   final VoidCallback onToggleObscured;
-  final VoidCallback onOpenReceivables;
-  final VoidCallback onOpenPayables;
 
   @override
   Widget buildContent(BuildContext context) {
     final theme = Theme.of(context);
-    final monthTxns = view.txns.where(
-      (txn) =>
-          txn.isEffective &&
-          txn.occurredAt.year == now.year &&
-          txn.occurredAt.month == now.month,
-    );
-    final income = monthTxns.fold<int>(
-      0,
-      (sum, txn) => sum + txn.countedIncomeCentsUnder(basis),
-    );
-    final expense = monthTxns.fold<int>(
-      0,
-      (sum, txn) => sum + txn.countedExpenseCentsUnder(basis),
-    );
     final colors = theme.colorScheme;
     final colorRoles = context.ledgerColorRoles;
     final style = context.ledgerComponentStyle(ThemeComponentKind.assetsCard);
@@ -2142,7 +2109,7 @@ class _AssetsCard extends EditableComponent {
       image: image,
       imageKind: ThemeComponentKind.assetsCard,
       border: border,
-      padding: const EdgeInsets.fromLTRB(24, 20, 16, 20),
+      padding: const EdgeInsets.fromLTRB(24, 16, 16, 18),
       child: DefaultTextStyle.merge(
         style: TextStyle(color: foreground),
         child: IconTheme.merge(
@@ -2177,55 +2144,6 @@ class _AssetsCard extends EditableComponent {
                 size: 38,
                 color: foreground,
               ),
-              if (view.receivablesCents > 0)
-                _AssetsLink(
-                  text: obscured
-                      ? '待收 · 未计入总资产'
-                      : '待收 ¥ ${Money(view.receivablesCents)}（未计入总资产）',
-                  color: muted,
-                  onTap: onOpenReceivables,
-                ),
-              if (view.liabilitiesCents + view.externalPayablesCents > 0)
-                _AssetsLink(
-                  text: obscured
-                      ? '待还 · 不计入总资产'
-                      : '待还 ¥ ${Money(view.liabilitiesCents + view.externalPayablesCents)}（不计入总资产）',
-                  color: muted,
-                  onTap: onOpenPayables,
-                ),
-              if (showMonthTotals) ...[
-                const SizedBox(height: 8),
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 18),
-                  child: Divider(color: foreground.withValues(alpha: 0.18)),
-                ),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _MonthAmount(
-                        label: '本月收入',
-                        cents: income,
-                        obscured: obscured,
-                        color: foreground,
-                      ),
-                    ),
-                    Container(
-                      width: 1,
-                      height: 42,
-                      color: foreground.withValues(alpha: 0.18),
-                    ),
-                    const SizedBox(width: 20),
-                    Expanded(
-                      child: _MonthAmount(
-                        label: '本月支出',
-                        cents: expense,
-                        obscured: obscured,
-                        color: foreground,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
             ],
           ),
         ),
@@ -2417,41 +2335,6 @@ class _PendingCard extends StatelessWidget {
               ],
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _AssetsLink extends StatelessWidget {
-  const _AssetsLink({
-    required this.text,
-    required this.color,
-    required this.onTap,
-  });
-
-  final String text;
-  final Color color;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return InkWell(
-      onTap: onTap,
-      borderRadius: context.ledgerShapes.circular(8),
-      child: Padding(
-        padding: const EdgeInsets.only(top: 6, bottom: 2),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                text,
-                style: theme.textTheme.bodySmall?.copyWith(color: color),
-              ),
-            ),
-            Icon(Icons.chevron_right, size: 16, color: color),
-          ],
         ),
       ),
     );
