@@ -234,6 +234,18 @@ void main() {
     );
   });
 
+  test('ADV-08 未指定约定日期时不生成默认到期日', () async {
+    final session = await sessionWithExpense(10000);
+    final advances = AdvanceUseCase(session: session);
+
+    await advances.markReimbursable(
+      txnId: 'txn:raw-expense:1',
+      externalParty: '示例公司',
+    );
+
+    expect(session.view.borrows.single.dueAt, isNull);
+  });
+
   test('ADV-07 非支出流水不能标记为可报销', () async {
     final session = LedgerSession(
       store: MemoryStore(),

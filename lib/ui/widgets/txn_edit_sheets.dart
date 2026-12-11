@@ -495,6 +495,27 @@ void _snack(BuildContext context, String text) {
 // 垫付：待收 / 待还标记。
 // ---------------------------------------------------------------------------
 
+String _advanceDateText(DateTime at) =>
+    '${at.year.toString().padLeft(4, '0')}-${at.month.toString().padLeft(2, '0')}-${at.day.toString().padLeft(2, '0')}';
+
+Future<void> _pickAdvanceDate(
+  BuildContext context, {
+  required bool payable,
+  required DateTime? current,
+  required void Function(DateTime value) onChanged,
+}) async {
+  final picked = await showDatePicker(
+    context: context,
+    initialDate: current ?? DateTime.now(),
+    firstDate: DateTime(2000),
+    lastDate: DateTime(2100),
+    helpText: payable ? '选择约定还款日期' : '选择约定归还日期',
+  );
+  if (picked != null) {
+    onChanged(DateTime(picked.year, picked.month, picked.day, 12));
+  }
+}
+
 /// 标记待收（支出）或待还（收入）：选对象、填备注后落库。
 /// 成功返回 true；详情弹层借此关闭自己，流水行只刷新。
 Future<bool> markTxnAdvance(
@@ -508,33 +529,54 @@ Future<bool> markTxnAdvance(
   final selection = await showPartyPicker(context, view: view);
   if (selection == null || !context.mounted) return false;
   final reason = TextEditingController();
+  DateTime? dueAt;
   final confirmed = await showLedgerDialog<bool>(
     context: context,
     builder: (dialogContext) => AlertDialog(
       title: Text(payable ? '标记为待还' : '标记为可报销垫付'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          LedgerListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(
-              payable ? Icons.assignment_return_outlined : Icons.badge_outlined,
+      content: StatefulBuilder(
+        builder: (dialogContext, setDialogState) => Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            LedgerListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(
+                payable
+                    ? Icons.assignment_return_outlined
+                    : Icons.badge_outlined,
+              ),
+              title: Text(payable ? '还款对象' : '报销对象'),
+              subtitle: Text(selection.name),
             ),
-            title: Text(payable ? '还款对象' : '报销对象'),
-            subtitle: Text(selection.name),
-          ),
-          TextField(
-            controller: reason,
-            decoration: const InputDecoration(labelText: '备注', hintText: '可选'),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            payable
-                ? '借入期间不计收入；还款时也不计支出。'
-                : '垫付期间不计消费支出；收回时也不计收入；结束垫付时未收回部分才计为个人支出。',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-        ],
+            TextField(
+              controller: reason,
+              decoration: const InputDecoration(
+                labelText: '备注',
+                hintText: '可选',
+              ),
+            ),
+            LedgerListTile(
+              key: const ValueKey('txn-advance-due-date'),
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.event_outlined),
+              title: Text(payable ? '约定还款日期' : '约定归还日期'),
+              subtitle: Text(dueAt == null ? '未设置' : _advanceDateText(dueAt!)),
+              trailing: dueAt == null
+                  ? const Icon(Icons.chevron_right)
+                  : IconButton(
+                      tooltip: '取消日期',
+                      onPressed: () => setDialogState(() => dueAt = null),
+                      icon: const Icon(Icons.close, size: 18),
+                    ),
+              onTap: () => _pickAdvanceDate(
+                dialogContext,
+                payable: payable,
+                current: dueAt,
+                onChanged: (value) => setDialogState(() => dueAt = value),
+              ),
+            ),
+          ],
+        ),
       ),
       actions: [
         TextButton(
@@ -557,12 +599,14 @@ Future<bool> markTxnAdvance(
       await advanceActions.markPayable(
         txnId: txn.id,
         externalParty: selection.name,
+        dueAt: dueAt,
         reason: reason.text.trim(),
       );
     } else {
       await advanceActions.markReimbursable(
         txnId: txn.id,
         externalParty: selection.name,
+        dueAt: dueAt,
         reason: reason.text.trim(),
       );
     }

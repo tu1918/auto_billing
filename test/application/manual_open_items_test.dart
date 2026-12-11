@@ -132,6 +132,7 @@ void main() {
 
     expect(borrow.state, AdvanceState.claimable);
     expect(borrow.advanceKind, AdvanceKind.debt);
+    expect(borrow.dueAt, isNull);
   });
 
   test('收入流水可标记为待还，原始入账不再计收入', () async {

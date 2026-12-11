@@ -9,6 +9,7 @@ import 'package:flowledger/domain/rules/category_classify.dart';
 import 'package:flowledger/domain/rules/recurrence.dart';
 import 'package:flowledger/ui/widgets/recurring_params_dialog.dart';
 import 'package:flowledger/ui/widgets/txn_detail_sheet.dart';
+import 'package:flowledger/ui/widgets/txn_edit_sheets.dart';
 
 const _wechat = Account(
   id: 'acct:零钱',
@@ -136,6 +137,56 @@ RecurringActions _recurringActions({
   },
   ruleOf: ruleOf,
 );
+
+AdvanceActions _advanceActions({
+  void Function(DateTime? dueAt)? onMarkReimbursable,
+  void Function(DateTime? dueAt)? onMarkPayable,
+}) => AdvanceActions(
+  markReimbursable:
+      ({required txnId, required externalParty, dueAt, reason}) async {
+        onMarkReimbursable?.call(dueAt);
+      },
+  markPayable: ({required txnId, required externalParty, dueAt, reason}) async {
+    onMarkPayable?.call(dueAt);
+  },
+  settle: ({required borrowId, required amountCents, txnId}) async {},
+  close: (_) async {},
+  cancel: (_) async {},
+);
+
+Future<void> _pumpMarkAdvance(
+  WidgetTester tester, {
+  required bool payable,
+  required AdvanceActions advanceActions,
+}) async {
+  await tester.pumpWidget(
+    MaterialApp(
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: Center(
+            child: TextButton(
+              onPressed: () => markTxnAdvance(
+                context,
+                txn: _txn(),
+                view: _view(),
+                payable: payable,
+                advanceActions: advanceActions,
+                onChanged: null,
+              ),
+              child: const Text('打开标记'),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.tap(find.text('打开标记'));
+  await tester.pumpAndSettle();
+  await tester.enterText(find.byType(TextField).last, '示例公司');
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('party-create')));
+  await tester.pumpAndSettle();
+}
 
 void main() {
   testWidgets('D-01 分类页与记一笔共用收支分组，资金转移归入不计入', (tester) async {
@@ -296,6 +347,50 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(markedTxn, income.id);
+  });
+
+  testWidgets('M-01 标记待收不设日期时不传默认到期日', (tester) async {
+    DateTime? savedDueAt;
+    await _pumpMarkAdvance(
+      tester,
+      payable: false,
+      advanceActions: _advanceActions(
+        onMarkReimbursable: (dueAt) => savedDueAt = dueAt,
+      ),
+    );
+
+    expect(find.textContaining('垫付期间不计消费支出'), findsNothing);
+    expect(find.byKey(const ValueKey('txn-advance-due-date')), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(FilledButton, '标记'));
+    await tester.pumpAndSettle();
+
+    expect(savedDueAt, isNull);
+  });
+
+  testWidgets('M-02 标记待收可以选择约定归还日期', (tester) async {
+    DateTime? savedDueAt;
+    await _pumpMarkAdvance(
+      tester,
+      payable: false,
+      advanceActions: _advanceActions(
+        onMarkReimbursable: (dueAt) => savedDueAt = dueAt,
+      ),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('txn-advance-due-date')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('15'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('-12-15'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(FilledButton, '标记'));
+    await tester.pumpAndSettle();
+
+    final now = DateTime.now();
+    expect(savedDueAt, DateTime(now.year, now.month, 15, 12));
   });
 
   testWidgets('R-01 底部按钮是「周期」动作，选周期后弹参数窗并创建规则', (tester) async {

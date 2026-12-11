@@ -157,7 +157,7 @@ final class AdvanceUseCase {
     if (txn.advanceId != null) throw ArgumentError('这笔流水已经是垫付');
     final party = externalParty.trim();
     if (party.isEmpty) throw ArgumentError('请填写报销对象');
-    final due = dueAt ?? session.now.add(const Duration(days: 30));
+    final due = dueAt;
     final reasonText = reason?.trim() ?? '';
 
     var created = '';
@@ -202,7 +202,7 @@ final class AdvanceUseCase {
     if (txn.advanceId != null) throw ArgumentError('这笔流水已经是往来');
     final party = externalParty.trim();
     if (party.isEmpty) throw ArgumentError('请填写还款对象');
-    final due = dueAt ?? session.now.add(const Duration(days: 30));
+    final due = dueAt;
     final reasonText = reason?.trim() ?? '';
 
     var created = '';
