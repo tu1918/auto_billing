@@ -2,10 +2,12 @@ import 'dart:async';
 
 import '../../core/clock.dart';
 import '../../domain/derive.dart';
+import '../../domain/derive_budget.dart';
 import '../../domain/derive_planning.dart';
 import '../../domain/fold.dart';
 import '../../domain/forecast.dart';
 import '../../domain/model/evidence.dart';
+import '../../domain/model/budget_view.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/op.dart';
 import '../../domain/model/planning_view.dart';
@@ -70,6 +72,13 @@ final class LedgerSession {
   LedgerView get view => _view;
 
   PlanningView get planning => _planning;
+
+  BudgetView get budgetNow => deriveBudgetView(
+    evidence: _evidence,
+    ledger: _view,
+    planning: _planning,
+    at: now,
+  );
 
   DerivationConfig get config => _config;
 

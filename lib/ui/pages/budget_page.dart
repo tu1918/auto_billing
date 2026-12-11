@@ -1,0 +1,307 @@
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+
+import '../../application/session/ledger_session.dart';
+import '../../application/usecases/budget.dart';
+import '../../core/money.dart';
+import '../../domain/model/budget.dart';
+import '../../domain/model/budget_view.dart';
+import '../../domain/model/planning.dart';
+import '../theme/ledger_theme.dart';
+import '../widgets/budget_entry_dialog.dart';
+import '../widgets/ledger_app_bar.dart';
+import '../widgets/ledger_glass_card.dart';
+
+final class BudgetPage extends StatefulWidget {
+  const BudgetPage({super.key, required this.session, this.onChanged});
+
+  final LedgerSession session;
+  final VoidCallback? onChanged;
+
+  @override
+  State<BudgetPage> createState() => _BudgetPageState();
+}
+
+class _BudgetPageState extends State<BudgetPage> {
+  bool _busy = false;
+
+  BudgetUseCase get _usecase => BudgetUseCase(session: widget.session);
+
+  Future<void> _add() async {
+    final input = await showBudgetEntryDialog(
+      context,
+      view: widget.session.view,
+    );
+    if (input == null) return;
+    await _run(
+      () => _usecase.create(
+        direction: input.direction,
+        period: input.period,
+        scope: input.scope,
+        allocatedCents: input.allocatedCents,
+        categoryId: input.categoryId,
+        anchorDate: widget.session.now,
+      ),
+    );
+  }
+
+  Future<void> _close(BudgetEnvelope envelope) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('关闭预算？'),
+        content: const Text('关闭后，新周期不再生成这条预算；已经发生的流水不会变化。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('关闭'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await _run(
+      () => _usecase.close(envelope.planId, effectiveFrom: widget.session.now),
+    );
+  }
+
+  Future<void> _run(Future<Object?> Function() action) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await action();
+      if (!mounted) return;
+      setState(() {});
+      widget.onChanged?.call();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('保存失败：$error')));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final view = widget.session.budgetNow;
+    return Scaffold(
+      appBar: const LedgerAppBar(title: Text('预算')),
+      floatingActionButton: FloatingActionButton.extended(
+        key: const ValueKey('budget-add'),
+        onPressed: _busy ? null : _add,
+        icon: const Icon(Icons.add),
+        label: const Text('添加预算'),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 112),
+        children: [
+          LedgerGlassCard(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(
+                '预算只统计实际流水；未来计划单独列为已承诺和预计，不会重复计入已用。',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ),
+          if (view.envelopes.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 20),
+              child: LedgerGlassCard(
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Text(
+                    '还没有预算。先设置一个总预算或类目预算。',
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                ),
+              ),
+            )
+          else
+            for (final envelope in view.envelopes)
+              Padding(
+                padding: const EdgeInsets.only(top: 16),
+                child: _BudgetCard(
+                  envelope: envelope,
+                  session: widget.session,
+                  onClose: () => _close(envelope),
+                ),
+              ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BudgetCard extends StatelessWidget {
+  const _BudgetCard({
+    required this.envelope,
+    required this.session,
+    required this.onClose,
+  });
+
+  final BudgetEnvelope envelope;
+  final LedgerSession session;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final shapes =
+        theme.extension<LedgerShapes>() ?? const LedgerShapes.fallback();
+    final over = envelope.availableCents < 0;
+    final category = envelope.scope == BudgetScope.category
+        ? session.view.categories.pathOf(envelope.categoryId) ?? '未分类'
+        : null;
+    final title = category == null
+        ? '${_periodName(envelope.period)}总${_directionName(envelope.direction)}'
+        : '${_periodName(envelope.period)} $category';
+
+    return LedgerGlassCard(
+      key: ValueKey('budget-plan:${envelope.planId}'),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title, style: theme.textTheme.titleMedium),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${_dateRange(envelope.periodStart, envelope.periodEnd)}'
+                        ' · 额度 ¥ ${Money(envelope.allocatedCents)}',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                PopupMenuButton<String>(
+                  key: ValueKey('budget-menu:${envelope.planId}'),
+                  onSelected: (_) => onClose(),
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'close', child: Text('关闭预算')),
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            ClipRRect(
+              borderRadius: shapes.chipRadius,
+              child: LinearProgressIndicator(
+                minHeight: 8,
+                value: envelope.progress.clamp(0, 1).toDouble(),
+                color: over
+                    ? theme.colorScheme.error
+                    : theme.colorScheme.primary,
+                backgroundColor: theme.colorScheme.surfaceContainerHighest,
+              ),
+            ),
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 20,
+              runSpacing: 12,
+              children: [
+                _Metric(label: '已用', cents: envelope.actualCents),
+                _Metric(label: '已承诺', cents: envelope.committedCents),
+                _Metric(label: '预计', cents: envelope.forecastCents),
+                _Metric(
+                  label: '可用',
+                  cents: envelope.availableCents,
+                  color: over ? theme.colorScheme.error : null,
+                ),
+                _Metric(
+                  label: '扣除承诺后可用',
+                  cents: envelope.freeAfterCommittedCents,
+                  color: envelope.freeAfterCommittedCents < 0
+                      ? theme.colorScheme.error
+                      : null,
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Metric extends StatelessWidget {
+  const _Metric({required this.label, required this.cents, this.color});
+
+  final String label;
+  final int cents;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return SizedBox(
+      width: 96,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            '¥ ${Money(cents)}',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: color,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+String _periodName(BudgetPeriodUnit period) => switch (period) {
+  BudgetPeriodUnit.day => '今日',
+  BudgetPeriodUnit.week => '本周',
+  BudgetPeriodUnit.month => '本月',
+  BudgetPeriodUnit.year => '今年',
+};
+
+String _directionName(PlanDirection direction) =>
+    direction == PlanDirection.inflow ? '收入' : '支出';
+
+String _dateRange(DateTime start, DateTime end) {
+  final last = DateTime(
+    end.year,
+    end.month,
+    end.day,
+  ).subtract(const Duration(days: 1));
+  if (start.year == last.year &&
+      start.month == last.month &&
+      start.day == last.day) {
+    return '${start.month}月${start.day}日';
+  }
+  if (start.year == last.year && start.month == last.month) {
+    return '${start.month}月${start.day}日–${last.day}日';
+  }
+  if (start.year == last.year) {
+    return '${start.month}月${start.day}日–${last.month}月${last.day}日';
+  }
+  return '${start.year}年${start.month}月${start.day}日'
+      '–${last.year}年${last.month}月${last.day}日';
+}
