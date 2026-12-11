@@ -1,0 +1,4 @@
+app_identifier("online.jjji.flowledger")
+
+# 付费开发者账号开通后填入（或通过环境变量 FASTLANE_TEAM_ID 提供）
+team_id(ENV["FASTLANE_TEAM_ID"]) if ENV["FASTLANE_TEAM_ID"]

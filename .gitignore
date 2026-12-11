@@ -52,3 +52,7 @@ test/fixtures/real/
 
 output/
 tmp/
+
+# fastlane 上传凭证
+ios/fastlane/*.json
+ios/fastlane/*.p8

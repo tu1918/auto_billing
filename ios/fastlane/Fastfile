@@ -1,0 +1,52 @@
+default_platform(:ios)
+
+platform :ios do
+  desc "构建 release 包并上传到 TestFlight"
+  lane :beta do |options|
+    Dir.chdir(repo_root) do
+      sh("#{flutter_bin} build ipa --release --export-method app-store")
+    end
+
+    ipa = Dir[File.join(repo_root, "build/ios/ipa/*.ipa")].max
+    UI.user_error!("没有找到 ipa，构建可能失败了") unless ipa
+
+    upload_to_testflight(
+      ipa: ipa,
+      api_key: app_store_connect_api_key_from_env,
+      groups: options[:groups],
+      changelog: options[:changelog] || "测试版"
+    )
+  end
+
+  desc "上传已构建好的 ipa（默认取 build/ios/ipa 下最新的）"
+  lane :upload do |options|
+    ipa = options[:ipa] || Dir[File.join(repo_root, "build/ios/ipa/*.ipa")].max
+    UI.user_error!("没有找到 ipa，请先运行 beta lane 或传 ipa: 路径") unless ipa
+
+    upload_to_testflight(
+      ipa: ipa,
+      api_key: app_store_connect_api_key_from_env,
+      groups: options[:groups],
+      changelog: options[:changelog] || "测试版"
+    )
+  end
+end
+
+def repo_root
+  File.expand_path("../..", __dir__)
+end
+
+def flutter_bin
+  ENV.fetch("FLUTTER_BIN", "flutter")
+end
+
+def app_store_connect_api_key_from_env
+  return nil unless ENV["ASC_KEY_ID"] && ENV["ASC_ISSUER_ID"] && ENV["ASC_KEY_PATH"]
+
+  app_store_connect_api_key(
+    key_id: ENV["ASC_KEY_ID"],
+    issuer_id: ENV["ASC_ISSUER_ID"],
+    key_filepath: ENV["ASC_KEY_PATH"],
+    duration: 1200
+  )
+end
