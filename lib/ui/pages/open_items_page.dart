@@ -16,6 +16,7 @@ import '../widgets/ledger_app_bar.dart';
 import '../theme/page_themes.dart';
 import '../widgets/planning_entry_dialog.dart';
 import '../widgets/ledger_dropdown.dart';
+import '../widgets/tab_swipe_physics.dart';
 
 /// 往来：待收（应收）与待还（应付）。
 /// 待收的对外往来可以多选批量收回或结束；待还展示信贷负债与账户间待归还。
@@ -364,6 +365,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
       ),
       body: TabBarView(
         controller: _tabs,
+        physics: ledgerTabSwipePhysics,
         children: [
           _receivablesTab(context, theme),
           _payablesTab(context, theme),

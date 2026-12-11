@@ -53,6 +53,7 @@ import '../widgets/monthly_recurring_sheet.dart';
 import '../widgets/merge_candidate_sheet.dart';
 import '../widgets/page_capture_alert_card.dart';
 import '../widgets/payment_path_sheet.dart';
+import '../widgets/tab_swipe_physics.dart';
 import '../widgets/reconciliation_todo_sheet.dart';
 import '../widgets/transfer_mark_dialog.dart';
 import '../widgets/theme_edit_target.dart';
@@ -1483,6 +1484,7 @@ class _HomePageState extends State<HomePage>
                       key: _pageViewportKey,
                       child: TabBarView(
                         controller: _tabs,
+                        physics: ledgerTabSwipePhysics,
                         children: [
                           for (var i = 0; i < tabPages.length; i++)
                             _themedPage(

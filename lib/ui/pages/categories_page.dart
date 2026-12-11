@@ -7,6 +7,7 @@ import '../advance_labels.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_dropdown.dart';
+import '../widgets/tab_swipe_physics.dart';
 
 /// 收支类型的类目树维护：支出 / 收入两个 tab，大类下挂小类。
 final class CategoriesPage extends StatefulWidget {
@@ -301,6 +302,7 @@ class _CategoriesPageState extends State<CategoriesPage>
       ),
       body: TabBarView(
         controller: _tabs,
+        physics: ledgerTabSwipePhysics,
         children: [
           _tabBody(CategoryKind.expense),
           _tabBody(CategoryKind.income),
