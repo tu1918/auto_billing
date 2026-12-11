@@ -5,6 +5,7 @@ import '../../application/usecases/claim_account.dart';
 import '../../application/usecases/advances.dart';
 import '../../application/usecases/delete_txn.dart';
 import '../../application/usecases/edit_txn.dart';
+import '../../application/usecases/planning.dart';
 import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
 import '../advance_labels.dart';
@@ -18,6 +19,7 @@ import '../widgets/txn_month_section.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_app_bar.dart';
+import '../widgets/recurring_params_dialog.dart';
 
 /// 账户视图：余额与校准时间、待补回、理财口径，以及这个账户的流水。
 final class AccountDetailPage extends StatefulWidget {
@@ -160,8 +162,52 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
         close: (borrowId) => advances.close(borrowId),
         cancel: (borrowId) => advances.cancel(borrowId),
       ),
+      recurringActions: _recurringActions(),
     );
     if (mounted) setState(() {});
+  }
+
+  /// 详情弹层里「记为周期性」的写操作，落到计划层的周期规则。
+  RecurringActions _recurringActions() {
+    final usecase = PlanningUseCase(session: widget.session);
+    return RecurringActions(
+      createFromTxn: (input) => usecase.createRecurring(
+        kind: input.kind,
+        title: input.title,
+        amountCents: input.amountCents,
+        firstDueAt: input.firstDueAt,
+        recurrence: input.recurrence,
+        endDate: input.endDate,
+        categoryId: input.categoryId,
+        accountId: input.accountId,
+        fromAccountId: input.fromAccountId,
+        toAccountId: input.toAccountId,
+        sourceTxnId: input.sourceTxnId,
+      ),
+      revise: (ruleId, input) => usecase.reviseRecurring(
+        ruleId: ruleId,
+        effectiveFrom: input.firstDueAt,
+        kind: input.kind,
+        title: input.title,
+        amountCents: input.amountCents,
+        recurrence: input.recurrence,
+        endDate: input.endDate,
+        categoryId: input.categoryId,
+        accountId: input.accountId,
+        fromAccountId: input.fromAccountId,
+        toAccountId: input.toAccountId,
+        sourceTxnId: input.sourceTxnId,
+      ),
+      stop: (ruleId, {required effectiveFrom}) =>
+          usecase.stopRecurring(ruleId, effectiveFrom: effectiveFrom),
+      ruleOf: (txn) => widget.session.planning.rules
+          .where(
+            (rule) =>
+                rule.stoppedFrom == null &&
+                rule.versions.any((version) => version.sourceTxnId == txn.id),
+          )
+          .firstOrNull,
+    );
   }
 
   Future<void> _openAdvance(Borrow borrow) async {

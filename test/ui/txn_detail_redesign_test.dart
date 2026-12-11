@@ -4,7 +4,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flowledger/domain/model/category.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
+import 'package:flowledger/domain/model/planning.dart';
 import 'package:flowledger/domain/rules/category_classify.dart';
+import 'package:flowledger/domain/rules/recurrence.dart';
+import 'package:flowledger/ui/widgets/recurring_params_dialog.dart';
 import 'package:flowledger/ui/widgets/txn_detail_sheet.dart';
 
 const _wechat = Account(
@@ -88,6 +91,7 @@ Future<void> _pumpSheet(
   required TxnDetailActions actions,
   Txn? txn,
   AdvanceActions? advanceActions,
+  RecurringActions? recurringActions,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
@@ -101,6 +105,7 @@ Future<void> _pumpSheet(
                 view: _view(),
                 actions: actions,
                 advanceActions: advanceActions,
+                recurringActions: recurringActions,
               ),
               child: const Text('打开详情'),
             ),
@@ -113,6 +118,24 @@ Future<void> _pumpSheet(
   await tester.pumpAndSettle();
   await tester.pump(const Duration(milliseconds: 350));
 }
+
+RecurringActions _recurringActions({
+  RecurringFromTxn? Function()? onCreate,
+  List<RecurringFromTxn> created = const [],
+  void Function(String ruleId, DateTime effectiveFrom)? onStop,
+  RecurringRule? Function(Txn txn)? ruleOf,
+}) => RecurringActions(
+  createFromTxn: (input) async {
+    onCreate?.call();
+    created.add(input);
+    return 'rule-new';
+  },
+  revise: (_, __) async {},
+  stop: (ruleId, {required effectiveFrom}) async {
+    onStop?.call(ruleId, effectiveFrom);
+  },
+  ruleOf: ruleOf,
+);
 
 void main() {
   testWidgets('D-01 分类页与记一笔共用收支分组，资金转移归入不计入', (tester) async {
@@ -257,7 +280,7 @@ void main() {
 
     final mark = find.byKey(const ValueKey('txn-mark-payable'));
     final delete = find.byKey(const ValueKey('txn-delete'));
-    expect(find.text('标记为待还'), findsOneWidget);
+    expect(find.text('待还'), findsOneWidget);
     expect(tester.widget(mark), isA<FilledButton>());
     expect(tester.widget(delete), isA<OutlinedButton>());
     expect(tester.getSize(mark).height, greaterThanOrEqualTo(44));
@@ -273,5 +296,103 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(markedTxn, income.id);
+  });
+
+  testWidgets('R-01 底部默认一次性，选周期后弹参数窗并创建规则', (tester) async {
+    final created = <RecurringFromTxn>[];
+    await _pumpSheet(
+      tester,
+      actions: _actions(),
+      recurringActions: _recurringActions(created: created),
+    );
+
+    // 中间的周期记法默认显示一次性，删除按钮不再写「删除流水」。
+    final recurring = find.byKey(const ValueKey('txn-recurring'));
+    expect(find.text('一次性'), findsOneWidget);
+    expect(find.text('删除'), findsOneWidget);
+
+    // 点开向上展开的记法弹层，选周期。
+    await tester.tap(recurring);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('txn-recurring-period')));
+    await tester.pumpAndSettle();
+
+    // 参数窗：默认每月、首期推到下一期，保存后规则带上来源流水。
+    await tester.tap(find.byKey(const ValueKey('recurring-save')));
+    await tester.pumpAndSettle();
+
+    expect(created, hasLength(1));
+    final input = created.single;
+    expect(input.kind, PlanKind.expense);
+    expect(input.amountCents, 12860);
+    expect(input.sourceTxnId, 'txn');
+    expect(input.recurrence.interval, 1);
+    expect(input.recurrence.unit, RecurrenceUnit.month);
+    expect(input.accountId, 'acct:零钱');
+    expect(input.categoryId, 'cat:expense.food.lunch');
+    expect(input.firstDueAt, DateTime(2027, 1, 9));
+
+    // 创建后按钮显示频率标签，再点开是修改与停止。
+    expect(find.text('每月'), findsOneWidget);
+    // 等创建提示的 SnackBar 自动消失，别挡住底部按钮。
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('txn-recurring')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('txn-recurring-edit')), findsOneWidget);
+    expect(find.byKey(const ValueKey('txn-recurring-stop')), findsOneWidget);
+  });
+
+  testWidgets('R-02 分期固定期数，规则挂在流水上后显示期数并可停止', (tester) async {
+    final created = <RecurringFromTxn>[];
+    String? stoppedRuleId;
+    final rule = RecurringRule(
+      id: 'rule-1',
+      anchorDate: DateTime(2026, 12, 9),
+      versions: [
+        RecurringRuleVersion(
+          effectiveFrom: DateTime(2027, 1, 9),
+          kind: PlanKind.expense,
+          title: '盒马鲜生',
+          amount: AmountPolicy.fixed(12860),
+          recurrence: RecurrenceSpec(interval: 1, unit: RecurrenceUnit.month),
+          timingCertainty: TimingCertainty.fixed,
+          commitment: CommitmentKind.committed,
+          accountId: _wechat.id,
+          endDate: DateTime(2027, 12, 9),
+          sourceTxnId: 'txn',
+        ),
+      ],
+    );
+    await _pumpSheet(
+      tester,
+      actions: _actions(),
+      recurringActions: _recurringActions(
+        created: created,
+        onStop: (ruleId, _) => stoppedRuleId = ruleId,
+        ruleOf: (txn) => rule,
+      ),
+    );
+
+    // 打开详情就知道这笔已经挂在周期规则上：每月 · 12期。
+    expect(find.text('一次性'), findsNothing);
+    expect(find.text('每月 · 12期'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('txn-recurring')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('txn-recurring-stop')));
+    await tester.pumpAndSettle();
+
+    expect(stoppedRuleId, 'rule-1');
+    expect(find.text('一次性'), findsOneWidget);
+  });
+
+  testWidgets('R-03 不计入的流水不提供周期记法', (tester) async {
+    await _pumpSheet(
+      tester,
+      actions: _actions(),
+      txn: _txn().copyWith(flow: FlowKind.excluded),
+    );
+    expect(find.byKey(const ValueKey('txn-recurring')), findsNothing);
   });
 }

@@ -115,6 +115,7 @@ final class PlanningUseCase {
     bool autoDebit = false,
     TimingCertainty timingCertainty = TimingCertainty.fixed,
     CommitmentKind commitment = CommitmentKind.committed,
+    String? sourceTxnId,
   }) async {
     final cleanTitle = _validateTitleAmount(title, amountCents);
     if (windowDays < 0) throw ArgumentError('浮动天数不能为负');
@@ -162,6 +163,7 @@ final class PlanningUseCase {
             autoDebit: autoDebit,
             endDate: endDate,
             windowDays: windowDays,
+            sourceTxnId: sourceTxnId,
           ),
         );
       });
@@ -188,6 +190,7 @@ final class PlanningUseCase {
     bool autoDebit = false,
     TimingCertainty timingCertainty = TimingCertainty.fixed,
     CommitmentKind commitment = CommitmentKind.committed,
+    String? sourceTxnId,
   }) async {
     if (session.planning.ruleById(ruleId) == null) {
       throw ArgumentError('周期规则不存在');
@@ -240,6 +243,7 @@ final class PlanningUseCase {
             autoDebit: autoDebit,
             endDate: endDate,
             windowDays: windowDays,
+            sourceTxnId: sourceTxnId,
           ),
         ),
       );

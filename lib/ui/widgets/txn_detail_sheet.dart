@@ -5,6 +5,7 @@ import '../../domain/model/category.dart';
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/payment_path.dart';
+import '../../domain/model/planning.dart';
 import '../advance_labels.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
@@ -14,6 +15,7 @@ import 'category_grid.dart';
 import 'entry_mode_selector.dart';
 import 'ledger_backdrop.dart';
 import 'party_picker.dart';
+import 'recurring_params_dialog.dart';
 import 'source_badge.dart';
 import 'transfer_mark_dialog.dart';
 import 'txn_day_section.dart';
@@ -22,6 +24,9 @@ import './ledger_list_tile.dart';
 
 /// 详情弹层里的写操作。调用方已经绑定好当前流水。
 typedef _TransferPerspective = ({String accountId, String name, Txn txn});
+
+/// 周期记法弹层里的选项。
+enum _RecurringChoice { period, installment, edit, stop }
 
 const double _detailCardInset = 16;
 const double _detailCardLabelWidth = 48;
@@ -84,6 +89,7 @@ final class AdvanceActions {
 
 /// 一笔流水的全部可见信息，以及它在同一次支付里的其他记录。
 /// 传入 [actions] 时账户、收支、对方可改，底部出现删除入口。
+/// 传入 [recurringActions] 时底部出现周期记法，可把流水展开成周期 / 分期。
 Future<void> showTxnDetailSheet(
   BuildContext context, {
   required Txn txn,
@@ -93,6 +99,7 @@ Future<void> showTxnDetailSheet(
   TxnDetailActions? actions,
   TxnDetailActions Function(Txn txn)? actionsFor,
   AdvanceActions? advanceActions,
+  RecurringActions? recurringActions,
   void Function(Txn txn)? onOpenTxn,
 }) {
   final pageTheme = ledgerPageThemeOf(context);
@@ -107,6 +114,7 @@ Future<void> showTxnDetailSheet(
           actions: actions,
           actionsFor: actionsFor,
           advanceActions: advanceActions,
+          recurringActions: recurringActions,
           onOpenTxn: onOpenTxn,
         );
         return pageTheme == null
@@ -129,6 +137,7 @@ class _TxnDetailSheet extends StatefulWidget {
     this.actions,
     this.actionsFor,
     this.advanceActions,
+    this.recurringActions,
     this.onOpenTxn,
   });
 
@@ -143,6 +152,7 @@ class _TxnDetailSheet extends StatefulWidget {
   /// 按当前视角流水绑定写操作；切换转账的另一侧后仍然改这一侧。
   final TxnDetailActions Function(Txn txn)? actionsFor;
   final AdvanceActions? advanceActions;
+  final RecurringActions? recurringActions;
   final void Function(Txn txn)? onOpenTxn;
 
   @override
@@ -153,9 +163,36 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
   late Txn _txn = widget.txn;
   bool _busy = false;
 
+  /// 这条流水已经挂的周期规则版本；null 表示一次性。
+  /// 创建 / 修改 / 停止后先在本地同步，弹层关闭后由调用方统一刷新。
+  String? _recurringRuleId;
+  RecurringRuleVersion? _recurringVersion;
+
   /// 用户把这一侧的收支从「资金转移」改成支出 / 收入 / 不计入后，
   /// 这条流水已经不属于原来的转账组，双方区块也随之收起。
   bool _leftTransfer = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final rule = widget.recurringActions?.ruleOf?.call(widget.txn);
+    if (rule != null && rule.stoppedFrom == null) {
+      _recurringRuleId = rule.id;
+      _recurringVersion = rule.versionAt(widget.txn.occurredAt);
+    }
+  }
+
+  /// 周期记法只给普通收支与资金转移：垫付 / 借出的周期归往来的分期计划管，
+  /// 不计入的流水没有对应的计划类型。
+  bool get _canRecur {
+    if (widget.recurringActions == null) return false;
+    if (_advance != null) return false;
+    final kind = planKindOfTxnFlow(_txn.flow);
+    if (kind == null) return false;
+    // 转移要从整组拿转出与转入账户；组不存在时组不成转移。
+    if (kind == PlanKind.transfer && widget.transferGroup == null) return false;
+    return true;
+  }
   Future<void> _saveDetails({
     String? title,
     int? amountCents,
@@ -821,6 +858,232 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
     }
   }
 
+  /// 底部操作栏中间的周期记法：默认一次性，向上展开为周期 / 分期。
+  Future<void> _openRecurringSheet() async {
+    final actions = widget.recurringActions;
+    if (actions == null || _busy) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    final hasRule = _recurringVersion != null;
+    final choice = await showLedgerModalBottomSheet<_RecurringChoice>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        final theme = Theme.of(sheetContext);
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('记为周期性', style: theme.textTheme.titleMedium),
+                    const SizedBox(height: 4),
+                    Text(
+                      hasRule
+                          ? '这笔流水已经挂在周期规则上'
+                          : '这笔流水默认是一次性，可以展开成周期或分期',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+              if (!hasRule) ...[
+                ListTile(
+                  key: const ValueKey('txn-recurring-period'),
+                  leading: const Icon(Icons.event_repeat_outlined),
+                  title: const Text('周期'),
+                  subtitle: const Text('按频率重复，直到结束日或手动停止'),
+                  onTap: () =>
+                      Navigator.of(sheetContext).pop(_RecurringChoice.period),
+                ),
+                ListTile(
+                  key: const ValueKey('txn-recurring-installment'),
+                  leading: const Icon(Icons.view_timeline_outlined),
+                  title: const Text('分期'),
+                  subtitle: const Text('固定期数，到日期自动结束'),
+                  onTap: () => Navigator.of(
+                    sheetContext,
+                  ).pop(_RecurringChoice.installment),
+                ),
+              ] else ...[
+                ListTile(
+                  key: const ValueKey('txn-recurring-edit'),
+                  leading: const Icon(Icons.tune),
+                  title: Text(
+                    '修改周期（${recurringRuleLabel(_recurringVersion!)}）',
+                  ),
+                  subtitle: const Text('调整频率、期数或结束日'),
+                  onTap: () =>
+                      Navigator.of(sheetContext).pop(_RecurringChoice.edit),
+                ),
+                ListTile(
+                  key: const ValueKey('txn-recurring-stop'),
+                  leading: Icon(
+                    Icons.event_busy_outlined,
+                    color: theme.colorScheme.error,
+                  ),
+                  title: Text(
+                    '停止周期',
+                    style: TextStyle(color: theme.colorScheme.error),
+                  ),
+                  subtitle: const Text('之后的期次不再生成'),
+                  onTap: () =>
+                      Navigator.of(sheetContext).pop(_RecurringChoice.stop),
+                ),
+              ],
+              const SizedBox(height: 8),
+            ],
+          ),
+        );
+      },
+    );
+    if (choice == null || !mounted) return;
+    switch (choice) {
+      case _RecurringChoice.period:
+        await _applyRecurring(RecurringPlanMode.period);
+      case _RecurringChoice.installment:
+        await _applyRecurring(RecurringPlanMode.installment);
+      case _RecurringChoice.edit:
+        await _applyRecurring(
+          _recurringVersion?.endDate == null
+              ? RecurringPlanMode.period
+              : RecurringPlanMode.installment,
+          edit: true,
+        );
+      case _RecurringChoice.stop:
+        await _stopRecurring();
+    }
+  }
+
+  /// 收集周期参数并写入计划层；流水本身保持不变。
+  Future<void> _applyRecurring(
+    RecurringPlanMode mode, {
+    bool edit = false,
+  }) async {
+    final actions = widget.recurringActions;
+    if (actions == null || _busy) return;
+    final current = _recurringVersion;
+    final params = await showRecurringParamsDialog(
+      context,
+      mode: mode,
+      anchor: _txn.occurredAt,
+      now: DateTime.now(),
+      initial: current == null
+          ? null
+          : RecurringParamsInput(
+              recurrence: current.recurrence,
+              firstDueAt: current.effectiveFrom,
+              endDate: current.endDate,
+            ),
+    );
+    if (params == null || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final input = _recurringFromTxn(params);
+      if (edit && _recurringRuleId != null) {
+        await actions.revise(_recurringRuleId!, input);
+        if (!mounted) return;
+        setState(() {
+          _recurringVersion = RecurringRuleVersion(
+            effectiveFrom: params.firstDueAt,
+            kind: input.kind,
+            title: input.title,
+            amount: AmountPolicy.fixed(input.amountCents),
+            recurrence: params.recurrence,
+            timingCertainty: TimingCertainty.fixed,
+            commitment: CommitmentKind.committed,
+            categoryId: input.categoryId,
+            accountId: input.accountId,
+            fromAccountId: input.fromAccountId,
+            toAccountId: input.toAccountId,
+            endDate: params.endDate,
+            sourceTxnId: input.sourceTxnId,
+          );
+        });
+        _message('已更新周期：${recurringRuleLabel(_recurringVersion!)}');
+      } else {
+        final ruleId = await actions.createFromTxn(input);
+        if (!mounted) return;
+        setState(() {
+          _recurringRuleId = ruleId;
+          _recurringVersion = RecurringRuleVersion(
+            effectiveFrom: params.firstDueAt,
+            kind: input.kind,
+            title: input.title,
+            amount: AmountPolicy.fixed(input.amountCents),
+            recurrence: params.recurrence,
+            timingCertainty: TimingCertainty.fixed,
+            commitment: CommitmentKind.committed,
+            categoryId: input.categoryId,
+            accountId: input.accountId,
+            fromAccountId: input.fromAccountId,
+            toAccountId: input.toAccountId,
+            endDate: params.endDate,
+            sourceTxnId: input.sourceTxnId,
+          );
+        });
+        _message('已创建周期计划：${recurringRuleLabel(_recurringVersion!)}');
+      }
+      _actions?.onChanged?.call();
+    } catch (error) {
+      if (mounted) _message('${edit ? '更新' : '创建'}周期失败：$error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _stopRecurring() async {
+    final actions = widget.recurringActions;
+    final ruleId = _recurringRuleId;
+    if (actions == null || ruleId == null || _busy) return;
+    setState(() => _busy = true);
+    try {
+      await actions.stop(ruleId, effectiveFrom: DateTime.now());
+      if (!mounted) return;
+      setState(() {
+        _recurringRuleId = null;
+        _recurringVersion = null;
+      });
+      _message('已停止周期，这笔流水回到一次性');
+      _actions?.onChanged?.call();
+    } catch (error) {
+      if (mounted) _message('停止周期失败：$error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  RecurringFromTxn _recurringFromTxn(RecurringParamsInput params) {
+    final kind = planKindOfTxnFlow(_txn.flow)!;
+    final title = _txn.displayTitle.trim();
+    return RecurringFromTxn(
+      kind: kind,
+      title: title.isNotEmpty
+          ? title
+          : switch (kind) {
+              PlanKind.income => '周期收入',
+              PlanKind.transfer => '周期转移',
+              _ => '周期支出',
+            },
+      amountCents: _txn.amountCents,
+      sourceTxnId: _txn.id,
+      firstDueAt: params.firstDueAt,
+      recurrence: params.recurrence,
+      endDate: params.endDate,
+      categoryId: kind == PlanKind.transfer ? null : _txn.categoryId,
+      accountId: kind == PlanKind.transfer ? null : _txn.accountId,
+      fromAccountId: kind == PlanKind.transfer
+          ? widget.transferGroup?.fromAccountId
+          : null,
+      toAccountId: kind == PlanKind.transfer
+          ? widget.transferGroup?.toAccountId
+          : null,
+    );
+  }
+
   Widget _advanceSection(BuildContext context, ThemeData theme) {
     final advance = _advance!;
     final colors = theme.colorScheme;
@@ -1439,7 +1702,7 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
                               size: 18,
                             ),
                             label: Text(
-                              _txn.flow == FlowKind.income ? '标记为待还' : '标记为待收',
+                              _txn.flow == FlowKind.income ? '待还' : '待收',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: theme.textTheme.labelLarge?.copyWith(
@@ -1459,13 +1722,45 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
                         ),
                         const SizedBox(width: 12),
                       ],
+                      if (_canRecur) ...[
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            key: const ValueKey('txn-recurring'),
+                            onPressed: _busy ? null : _openRecurringSheet,
+                            icon: const Icon(
+                              Icons.event_repeat_outlined,
+                              size: 18,
+                            ),
+                            label: Text(
+                              _recurringVersion == null
+                                  ? '一次性'
+                                  : recurringRuleLabel(_recurringVersion!),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelLarge?.copyWith(
+                                fontSize: context.ledgerType(12),
+                              ),
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size.fromHeight(46),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: context.ledgerShapes.circular(14),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                      ],
                       Expanded(
                         child: OutlinedButton.icon(
                           key: const ValueKey('txn-delete'),
                           onPressed: _busy ? null : _delete,
                           icon: const Icon(Icons.delete_outline, size: 18),
                           label: Text(
-                            isTransfer ? '删除资金转移' : '删除流水',
+                            '删除',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.labelLarge?.copyWith(

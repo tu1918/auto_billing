@@ -319,6 +319,7 @@ final class RecurringRuleVersion {
     this.autoDebit = false,
     this.endDate,
     this.windowDays = 0,
+    this.sourceTxnId,
   }) : assert(
          kind == PlanKind.transfer ||
              (fromAccountId == null && toAccountId == null),
@@ -384,6 +385,10 @@ final class RecurringRuleVersion {
   /// 改它不会让已有的跳过、取消、关联失效。
   final int windowDays;
 
+  /// 来源流水的 id。从流水详情「记为周期性」创建时回填，
+  /// 用于在详情里显示这条流水已经挂了周期规则、避免重复创建。
+  final String? sourceTxnId;
+
   /// 流入 / 流出，由 [kind] 推出；转移没有方向。
   PlanDirection? get direction => kind.direction;
 
@@ -407,6 +412,7 @@ final class RecurringRuleVersion {
     'autoDebit': autoDebit,
     if (endDate != null) 'endDate': endDate!.toIso8601String(),
     if (windowDays != 0) 'windowDays': windowDays,
+    if (sourceTxnId != null) 'sourceTxnId': sourceTxnId,
   };
 
   factory RecurringRuleVersion.fromJson(Map<String, Object?> json) {
@@ -438,6 +444,7 @@ final class RecurringRuleVersion {
       autoDebit: json['autoDebit'] as bool? ?? false,
       endDate: _parseOptionalTime(json['endDate']),
       windowDays: json['windowDays'] as int? ?? 0,
+      sourceTxnId: json['sourceTxnId'] as String?,
     );
   }
 }

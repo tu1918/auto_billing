@@ -19,6 +19,7 @@ import '../../application/usecases/merge_accounts.dart';
 import '../../application/usecases/merge_txns.dart';
 import '../../application/usecases/page_extensions.dart';
 import '../../application/usecases/parties.dart';
+import '../../application/usecases/planning.dart';
 import '../../application/usecases/theme_extensions.dart';
 import '../../application/usecases/ui_prefs.dart';
 import '../../application/usecases/wechat_transfers.dart';
@@ -45,6 +46,7 @@ import '../widgets/ledger_fab.dart';
 import '../widgets/ledger_glass_surface.dart';
 import '../widgets/home_toolbar.dart';
 import '../widgets/home_strips_section.dart';
+import '../widgets/recurring_params_dialog.dart';
 import '../widgets/ledger_money_text.dart';
 import '../widgets/manual_merge_sheet.dart';
 import '../widgets/monthly_recurring_sheet.dart';
@@ -222,6 +224,49 @@ class _HomePageState extends State<HomePage>
     cancel: (borrowId) => _advances.cancel(borrowId),
     createParty: (name) => PartyUseCase(session: widget.session).add(name),
   );
+
+  /// 详情弹层里「记为周期性」的写操作，落到计划层的周期规则。
+  RecurringActions get _recurringActions {
+    final usecase = PlanningUseCase(session: widget.session);
+    return RecurringActions(
+      createFromTxn: (input) => usecase.createRecurring(
+        kind: input.kind,
+        title: input.title,
+        amountCents: input.amountCents,
+        firstDueAt: input.firstDueAt,
+        recurrence: input.recurrence,
+        endDate: input.endDate,
+        categoryId: input.categoryId,
+        accountId: input.accountId,
+        fromAccountId: input.fromAccountId,
+        toAccountId: input.toAccountId,
+        sourceTxnId: input.sourceTxnId,
+      ),
+      revise: (ruleId, input) => usecase.reviseRecurring(
+        ruleId: ruleId,
+        effectiveFrom: input.firstDueAt,
+        kind: input.kind,
+        title: input.title,
+        amountCents: input.amountCents,
+        recurrence: input.recurrence,
+        endDate: input.endDate,
+        categoryId: input.categoryId,
+        accountId: input.accountId,
+        fromAccountId: input.fromAccountId,
+        toAccountId: input.toAccountId,
+        sourceTxnId: input.sourceTxnId,
+      ),
+      stop: (ruleId, {required effectiveFrom}) =>
+          usecase.stopRecurring(ruleId, effectiveFrom: effectiveFrom),
+      ruleOf: (txn) => widget.session.planning.rules
+          .where(
+            (rule) =>
+                rule.stoppedFrom == null &&
+                rule.versions.any((version) => version.sourceTxnId == txn.id),
+          )
+          .firstOrNull,
+    );
+  }
 
   /// 高亮保留一段时间，够用户扫一眼；之后自动恢复平铺列表。
   static const _revealDuration = Duration(seconds: 15);
@@ -750,6 +795,7 @@ class _HomePageState extends State<HomePage>
         onChanged: _refresh,
       ),
       advanceActions: _advanceActions,
+      recurringActions: _recurringActions,
       onOpenTxn: _openTxnDetail,
     );
     if (mounted) _refresh();
