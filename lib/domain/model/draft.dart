@@ -123,6 +123,30 @@ final class TxnDraft {
   /// 只用于展示与自动归类，不反推收支方向。
   final String? categoryHint;
 
+  TxnDraft copyWith({String? accountHint, bool? accountInferred}) => TxnDraft(
+    accountHint: accountHint ?? this.accountHint,
+    occurredAt: occurredAt,
+    amountCents: amountCents,
+    direction: direction,
+    counterparty: counterparty,
+    description: description,
+    externalId: externalId,
+    status: status,
+    flowHint: flowHint,
+    rowIndex: rowIndex,
+    timeExplicit: timeExplicit,
+    timeWindow: timeWindow,
+    counterpartyExplicit: counterpartyExplicit,
+    accountInferred: accountInferred ?? this.accountInferred,
+    layer: layer,
+    matchTime: matchTime,
+    parentExternalId: parentExternalId,
+    channel: channel,
+    visitId: visitId,
+    enrichmentOnly: enrichmentOnly,
+    categoryHint: categoryHint,
+  );
+
   Map<String, Object?> toJson() => {
     'accountHint': accountHint,
     'occurredAt': occurredAt.toIso8601String(),

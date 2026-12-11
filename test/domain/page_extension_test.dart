@@ -288,7 +288,9 @@ void main() {
 
     final draft = result!.drafts.single;
     expect(draft.accountHint, '招商银行信用卡(8388)');
-    expect(draft.accountInferred, isTrue);
+    // 用户亲自选的付款方式，支付成功直接应用。
+    expect(draft.accountInferred, isFalse);
+    expect(result.paymentOutcome?.outcome, PaymentOutcome.success);
   });
 
   test('X-06 同一页命中多份扩展时高优先级生效', () {

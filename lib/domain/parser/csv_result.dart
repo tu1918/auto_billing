@@ -11,6 +11,7 @@ final class CsvParseResult {
     this.verified = false,
     this.wechatTransfer,
     this.paymentMethod,
+    this.paymentOutcome,
   });
 
   final List<TxnDraft> drafts;
@@ -28,6 +29,9 @@ final class CsvParseResult {
 
   /// 用户切换付款方式时观察到的账户；只补证据，不直接生成流水。
   final PaymentMethodObservation? paymentMethod;
+
+  /// 一次支付尝试的结果；成功时消费已识别的账户，取消时清空。
+  final PaymentOutcomeObservation? paymentOutcome;
 }
 
 final class ParseFormatException implements Exception {

@@ -60,6 +60,8 @@ class MainActivity : FlutterActivity() {
                 "injectPageWords" -> {
                     val version = call.argument<Int>("version") ?: 0
                     val prompts = call.argument<List<String>>("prompts") ?: emptyList()
+                    val cancelPrompts =
+                        call.argument<List<String>>("cancelPrompts") ?: emptyList()
                     val privacy = call.argument<List<String>>("privacy") ?: emptyList()
                     val detailTitles =
                         call.argument<List<String>>("detailTitles") ?: emptyList()
@@ -85,6 +87,7 @@ class MainActivity : FlutterActivity() {
                         this,
                         version,
                         prompts,
+                        cancelPrompts,
                         privacy,
                         detailTitles,
                         historyActivity,
@@ -100,6 +103,14 @@ class MainActivity : FlutterActivity() {
                             "sources" to sources.size,
                         ),
                     )
+                    result.success(null)
+                }
+                "logCapture" -> {
+                    val event = call.argument<String>("event")
+                    val fields = call.argument<Map<String, Any?>>("fields")
+                    if (!event.isNullOrBlank()) {
+                        CaptureLog.log(this, "info", event, fields ?: emptyMap())
+                    }
                     result.success(null)
                 }
                 "requestPermission" -> {

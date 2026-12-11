@@ -259,6 +259,7 @@ final class Parsed extends Op {
     required this.drafts,
     required this.issues,
     this.paymentMethod,
+    this.paymentOutcome,
   });
 
   final String rawId;
@@ -268,6 +269,9 @@ final class Parsed extends Op {
 
   /// 付款方式观察；只随 Parsed 保存，不生成流水。
   final PaymentMethodObservation? paymentMethod;
+
+  /// 支付尝试的成功 / 取消结果；只用来维护已识别的账户。
+  final PaymentOutcomeObservation? paymentOutcome;
 
   @override
   OpKind get kind => OpKind.parsed;
@@ -279,6 +283,7 @@ final class Parsed extends Op {
     'drafts': drafts.map((d) => d.toJson()).toList(),
     'issues': issues.map((i) => i.toJson()).toList(),
     if (paymentMethod != null) 'paymentMethod': paymentMethod!.toJson(),
+    if (paymentOutcome != null) 'paymentOutcome': paymentOutcome!.toJson(),
   };
 
   factory Parsed.fromJson(Map<String, Object?> json) => Parsed(
@@ -297,6 +302,11 @@ final class Parsed extends Op {
         ? null
         : PaymentMethodObservation.fromJson(
             json['paymentMethod']! as Map<String, Object?>,
+          ),
+    paymentOutcome: json['paymentOutcome'] == null
+        ? null
+        : PaymentOutcomeObservation.fromJson(
+            json['paymentOutcome']! as Map<String, Object?>,
           ),
   );
 }

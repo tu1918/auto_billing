@@ -2,11 +2,13 @@ import '../../core/money.dart';
 import '../accounts.dart';
 import '../model/draft.dart';
 import '../model/page_text.dart';
+import '../model/payment_method.dart';
 import '../model/time_window.dart';
 import 'alipay_balance_recharge.dart';
 import 'alipay_payment_method.dart';
 import 'csv_result.dart';
 import 'page_rules.dart';
+import 'payment_method_recognizers.dart';
 
 const paymentPageParserVersion = 15;
 
@@ -509,6 +511,29 @@ String? _explicitOrderIdOf(List<String> lines) {
   return null;
 }
 
+/// 取消付款的结果页：不生成流水，只把这次支付尝试标成取消，
+/// 让采集层清空「当前识别的账户」。
+CsvParseResult? paymentCancelResult(PaymentPageText page) {
+  if (page.enrichment) return null;
+  // 页面类型由传输层明确标成 cancel 时直接采信；旧事件没有 pageKind
+  // 才按文字判断。同时带成功词的页面仍按成功页处理，避免吞掉正常流水。
+  if (page.pageKind != PageKind.cancel) {
+    if (!isPaymentCancelPage(page.lines)) return null;
+    if (_hasSuccessWord(page.lines)) return null;
+  }
+  final platform =
+      paymentPlatformOfPage(page.packageName, page.activity) ??
+      paymentPlatformOfChannel(pageSourceOf(page.packageName)?.channel);
+  return CsvParseResult(
+    paymentOutcome: platform == null
+        ? null
+        : PaymentOutcomeObservation(
+            platform: platform,
+            outcome: PaymentOutcome.cancel,
+          ),
+  );
+}
+
 CsvParseResult parsePaymentPage(
   PaymentPageText page, {
   required DateTime recordedAt,
@@ -517,6 +542,8 @@ CsvParseResult parsePaymentPage(
   if (source == null) {
     return _issue('来源', '不支持的页面来源「${page.packageName}」');
   }
+  final cancel = paymentCancelResult(page);
+  if (cancel != null) return cancel;
   final isAlipay = source.channel == 'alipay';
 
   // 历史/详情页也会显示金额甚至成功字样，先按页面类型排除。
@@ -594,7 +621,6 @@ CsvParseResult parsePaymentPage(
       .split(RegExp(r'\s+'))
       .first
       .trim();
-  final usedHint = methodToken == null && hintToken != null;
   // 余额充值页通常不写「交易对方」：入账目标是支付宝余额，付款方式就是资金来源。
   // 没有显式对方时用付款卡补上，详情才不会只剩「未提供」，也便于与银行卡流水配对。
   final effectiveCounterparty = counterparty.isNotEmpty
@@ -617,12 +643,17 @@ CsvParseResult parsePaymentPage(
       ? null
       : fundingMethod;
   final accountHint = balanceRecharge ? fallback : (funding ?? fallback);
-  final accountInferred = !balanceRecharge && (funding == null || usedHint);
+  // 付款方式由用户在收银台亲自选择（点击或页面默认展示），支付成功后
+  // 直接落到该账户；只有完全没识别到方式时才退回默认账户并保持未读。
+  final accountInferred = !balanceRecharge && funding == null;
   // 提现到银行卡是户间转移，不是支出。
   final withdrawal = lines.any(
     (line) => line.contains('提现到') || line.contains('提现说明'),
   );
 
+  final platform =
+      paymentPlatformOfPage(page.packageName, page.activity) ??
+      paymentPlatformOfChannel(source.channel);
   return CsvParseResult(
     drafts: [
       TxnDraft(
@@ -648,5 +679,12 @@ CsvParseResult parsePaymentPage(
         enrichmentOnly: page.enrichment,
       ),
     ],
+    // 成功页消费掉收银台上识别的账户，避免套用到下一笔支付。
+    paymentOutcome: page.enrichment || platform == null
+        ? null
+        : PaymentOutcomeObservation(
+            platform: platform,
+            outcome: PaymentOutcome.success,
+          ),
   );
 }

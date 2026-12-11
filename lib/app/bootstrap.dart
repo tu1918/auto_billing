@@ -47,6 +47,7 @@ import '../infra/device/android_device_bridge.dart';
 import '../infra/device/ios_device_bridge.dart';
 import '../infra/device/unsupported_device_bridge.dart';
 import '../infra/diag/file_diagnostics.dart';
+import '../infra/diag/capture_trace.dart';
 import '../infra/mail/file_bill_inbox.dart';
 import '../infra/mail/imap_mailbox_source.dart';
 import '../infra/mail/zip_bill_unpacker.dart';
@@ -392,6 +393,7 @@ Future<BootData> bootstrap() async {
         session: session,
         registry: registry,
         diagnostics: diagnostics,
+        trace: ChannelCaptureTrace(),
         passwords: billPasswords,
         onNewPasswords: (platform, codes) async {
           BillAutoUnpackReport? unpack;

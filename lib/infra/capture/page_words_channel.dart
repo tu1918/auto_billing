@@ -12,7 +12,7 @@ final class PageWordsChannel {
     : _channel = channel ?? const MethodChannel('flowledger/capture');
 
   /// 规则结构变化时递增，Kotlin 侧据此判断注入的是哪一版。
-  static const version = 9;
+  static const version = 10;
 
   final MethodChannel _channel;
 
@@ -24,6 +24,7 @@ final class PageWordsChannel {
   }) => _channel.invokeMethod<void>('injectPageWords', {
     'version': version,
     'prompts': _promptsOf(extensions, disabledTree, disabledOcr),
+    'cancelPrompts': paymentCancelPrompts,
     'privacy': pagePrivacyWords,
     'detailTitles': pageDetailTitles,
     'historyActivity': pageHistoryActivityPattern,
@@ -204,7 +205,8 @@ Set<String> _blockedActivities(
   Set<String> disabledOcr,
 ) {
   final rowSource =
-      source != null && !disabledTree.contains(packagePageKey(source.packageName))
+      source != null &&
+          !disabledTree.contains(packagePageKey(source.packageName))
       ? source
       : null;
   if (rowSource != null && rowSource.allowAnyActivity) return <String>{};

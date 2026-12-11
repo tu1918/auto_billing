@@ -251,6 +251,21 @@ object PageWatcher : BillingWatcher {
             }
 
             val reason = PageGate.rejectReason(snapshot)
+            // 取消付款页没有成功词，但页面本身要通过同样的包名 / Activity /
+            // 隐私检查；它只用来清空收银台上识别的账户，不生成流水。
+            if (reason == PageGate.REASON_SUCCESS_WORD &&
+                PageGate.isCancelPage(snapshot)
+            ) {
+                enqueueSnapshot(
+                    current.service,
+                    snapshot,
+                    visitId = null,
+                    enrichment = false,
+                    detail = false,
+                    cancel = true,
+                )
+                return
+            }
             if (reason == null) {
                 val claim = PageClaim.claim(snapshot)
                 when (claim.kind) {
@@ -288,10 +303,12 @@ object PageWatcher : BillingWatcher {
         enrichment: Boolean,
         detail: Boolean,
         ocr: Boolean = false,
+        cancel: Boolean = false,
     ) {
         val hidden = sanitizeHidden(snapshot.hiddenLines)
         // 页面类型由传输层判定：Dart 不再用包名/Activity 推断页面类型。
         val pageKind = when {
+            cancel -> "cancel"
             detail -> "detail"
             snapshot.activity.contains(".remittance.") ||
                 snapshot.activity.contains(".luckymoney.") -> "transferDetail"

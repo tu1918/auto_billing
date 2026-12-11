@@ -7,6 +7,7 @@ enum PageKind {
   transferDetail,
   detail,
   history,
+  cancel,
   unknown;
 
   static PageKind? fromName(String? name) {

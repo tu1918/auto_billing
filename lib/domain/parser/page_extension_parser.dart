@@ -2,11 +2,13 @@ import '../../core/money.dart';
 import '../accounts.dart';
 import '../model/draft.dart';
 import '../model/page_text.dart';
+import '../model/payment_method.dart';
 import '../model/time_window.dart';
 import 'alipay_payment_method.dart';
 import 'csv_result.dart';
 import 'page_extension.dart';
 import 'page_rules.dart';
+import 'payment_method_recognizers.dart';
 
 /// 扩展解释器。命中的页面完全按扩展里的声明解析；没命中返回 `null`，
 /// 由调用方退回通用解析器。扩展只描述「怎么读」，不执行任何代码。
@@ -90,7 +92,6 @@ CsvParseResult? parseWithPageExtension(
   final explicitMethod = _paymentMethodOf(lines, extension, allLabels);
   final hintMethod = page.paymentMethodHint?.method;
   final method = explicitMethod ?? hintMethod;
-  final usedHint = explicitMethod == null && hintMethod != null;
   final account = _accountOf(method, extension, source?.channel ?? '');
   final accountHint = account.hint;
   final timeHit =
@@ -111,6 +112,10 @@ CsvParseResult? parseWithPageExtension(
               page.orderId)
           ?.trim();
 
+  final channel = extension.channel ?? source?.channel;
+  final platform =
+      paymentPlatformOfPage(page.packageName, page.activity) ??
+      paymentPlatformOfChannel(channel);
   return CsvParseResult(
     drafts: [
       TxnDraft(
@@ -129,13 +134,20 @@ CsvParseResult? parseWithPageExtension(
         rowIndex: 0,
         timeExplicit: explicitTime != null,
         counterpartyExplicit: counterparty.isNotEmpty,
-        accountInferred: account.inferred || usedHint,
+        accountInferred: account.inferred,
         layer: extension.layer,
-        channel: extension.channel ?? source?.channel,
+        channel: channel,
         visitId: page.visitId,
         enrichmentOnly: page.enrichment,
       ),
     ],
+    // 成功页消费掉收银台上识别的账户，避免套用到下一笔支付。
+    paymentOutcome: page.enrichment || platform == null
+        ? null
+        : PaymentOutcomeObservation(
+            platform: platform,
+            outcome: PaymentOutcome.success,
+          ),
   );
 }
 

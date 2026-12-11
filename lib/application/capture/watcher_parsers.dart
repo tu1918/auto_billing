@@ -31,12 +31,6 @@ CsvParseResult parseNotifyEvent(CapturedEvent event) {
 CsvParseResult parseSmsEvent(CapturedEvent event) =>
     parseBankSms(event.payload, recordedAt: event.occurredAt);
 
-/// 默认的付款方式识别器。按软件族拆开，后续新增平台时只加实现。
-const defaultPaymentMethodRecognizers = [
-  WechatPaymentMethodRecognizer(),
-  AlipayPaymentMethodRecognizer(),
-];
-
 /// 用户切换付款方式时产生的独立事件：只解析观察，不生成流水。
 CsvParseResult parsePaymentMethodEvent(CapturedEvent event) {
   if (event.kind != CaptureKind.paymentMethod) {
@@ -125,6 +119,10 @@ CsvParseResult parsePaymentPageEvent(
             activity: event.meta['activity'] ?? '',
           ),
   );
+  // 取消页优先于转账状态机与扩展解析：它不生成流水，只清空
+  // 收银台上当前识别的账户。
+  final cancel = paymentCancelResult(page);
+  if (cancel != null) return cancel;
   // 转账组被停用时不能再跑状态机，否则页面关了仍会生成待确认转账。
   final transferDisabled = disabledExtensions.any(
     (extension) => wechatTransferPageIds.contains(extension.id),

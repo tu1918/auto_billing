@@ -57,7 +57,21 @@ object PageGate {
 
     /** 内容变化事件自带的文本里出现提示词时，才值得去读整页。 */
     fun looksRelevant(text: String): Boolean =
-        PageGateWords.current?.prompts?.any { text.contains(it) } == true
+        PageGateWords.current?.prompts?.any { text.contains(it) } == true ||
+            isCancelText(text)
+
+    /** 取消付款的结果页：没有成功词，但仍要读出来清空当前识别的账户。 */
+    fun isCancelPage(snapshot: PageSnapshot): Boolean {
+        val rules = PageGateWords.current ?: return false
+        return snapshot.lines.any { line ->
+            rules.cancelPrompts.any { line.contains(it) }
+        }
+    }
+
+    private fun isCancelText(text: String): Boolean {
+        val rules = PageGateWords.current ?: return false
+        return rules.cancelPrompts.any { text.contains(it) }
+    }
 
     fun hasDetailTitle(snapshot: PageSnapshot): Boolean {
         val rules = PageGateWords.current ?: return false

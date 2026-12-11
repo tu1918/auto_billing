@@ -76,6 +76,26 @@ const pagePrompts = [
   '充值成功',
 ];
 
+/// 用户取消付款的结果页。这类页面没有成功词，传输层单独放行，
+/// 解析层只用来清空「当前识别的账户」，不生成流水。
+const paymentCancelPrompts = [
+  '支付已取消',
+  '已取消支付',
+  '支付取消',
+  '付款已取消',
+  '已取消付款',
+  '交易已取消',
+  '交易取消',
+  '交易已关闭',
+  '交易关闭',
+];
+
+bool isPaymentCancelText(String text) =>
+    paymentCancelPrompts.any(text.contains);
+
+bool isPaymentCancelPage(Iterable<String> lines) =>
+    lines.any(isPaymentCancelText);
+
 /// 密码、验证码页面不采正文。业务性的「支付失败」「待支付」留给
 /// `parsePaymentPage` 判断，不在传输层拦，避免两边规则漂移。
 const pagePrivacyWords = ['密码', '验证码'];

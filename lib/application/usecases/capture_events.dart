@@ -6,9 +6,11 @@ import '../../domain/model/op.dart';
 import '../../domain/model/payment_method.dart';
 import '../../domain/parser/bill_password_extract.dart';
 import '../../domain/parser/csv_result.dart';
+import '../../domain/parser/payment_method_recognizers.dart';
+import '../../domain/rules/account_name_matcher.dart';
 import '../../ports/billing_watcher.dart';
+import '../../ports/capture_trace.dart';
 import '../../ports/diagnostics.dart';
-import '../capture/watcher_parsers.dart';
 import '../capture/watcher_registry.dart';
 import '../session/ledger_session.dart';
 import 'bill_passwords.dart';
@@ -74,11 +76,15 @@ final class CaptureEventsUseCase {
     required this.diagnostics,
     this.passwords,
     this.onNewPasswords,
+    this.trace,
   });
 
   final LedgerSession session;
   final WatcherRegistry registry;
   final Diagnostics diagnostics;
+
+  /// 关键识别节点同时写一份到 logcat；不传时只写诊断文件。
+  final CaptureTrace? trace;
 
   /// 页面 / 通知里读到的解压码进这个密码本；不传时只采集流水。
   final BillPasswords? passwords;
@@ -171,7 +177,9 @@ final class CaptureEventsUseCase {
     });
 
     final fresh = <_FreshCapture>[];
-    final paymentMethods = _latestPaymentMethods();
+    final paymentMethods = _activePaymentMethods();
+    // 用户登记的账户名是识别依据；页面文案各家格式不同，不能写死银行名。
+    final accountMatcher = AccountNameMatcher(session.view.accounts);
     var skipped = 0;
     final skippedBySource = <TxnSource, int>{};
     for (final batch in batches) {
@@ -194,11 +202,10 @@ final class CaptureEventsUseCase {
         // 不当成支付页解析，也不写进账本。
         if (event.meta['passwordPage'] == 'true') continue;
 
+        final hinted = _eventWithPaymentMethodHint(event, paymentMethods);
         CsvParseResult parsed;
         try {
-          parsed = batch.watcher.parser(
-            _eventWithPaymentMethodHint(event, paymentMethods),
-          );
+          parsed = batch.watcher.parser(hinted);
         } catch (error, stack) {
           diagnostics.log(LogLevel.error, 'capture.watcher_failed', {
             'source': source.name,
@@ -214,9 +221,45 @@ final class CaptureEventsUseCase {
             ],
           );
         }
+        parsed = await _withAccountNames(parsed, event, accountMatcher);
         final paymentMethod = parsed.paymentMethod;
         if (paymentMethod != null) {
           paymentMethods[paymentMethod.platform] = paymentMethod;
+          await _trace('capture.payment_method_observed', {
+            'platform': paymentMethod.platform.name,
+            'method': paymentMethod.method,
+            'eventId': event.id,
+            'package': event.meta['package'],
+            'activity': event.meta['activity'],
+          });
+        }
+        final paymentOutcome = parsed.paymentOutcome;
+        if (paymentOutcome != null) {
+          paymentMethods.remove(paymentOutcome.platform);
+          await _trace('capture.payment_outcome', {
+            'platform': paymentOutcome.platform.name,
+            'outcome': paymentOutcome.outcome.name,
+            'eventId': event.id,
+          });
+        }
+        if (source == TxnSource.page &&
+            (event.kind == CaptureKind.wechatPage ||
+                event.kind == CaptureKind.alipayPage ||
+                event.kind == CaptureKind.page)) {
+          final hint = hinted.meta['paymentMethodHint'];
+          for (final draft in parsed.drafts) {
+            if (draft.enrichmentOnly) continue;
+            await _trace('capture.page_draft', {
+              'eventId': event.id,
+              'package': event.meta['package'],
+              'activity': event.meta['activity'],
+              'accountHint': draft.accountHint,
+              'accountInferred': draft.accountInferred,
+              'amountCents': draft.amountCents,
+              'direction': draft.direction.name,
+              'methodHint': hint,
+            });
+          }
         }
 
         diagnostics.log(LogLevel.info, 'capture.event', {
@@ -281,6 +324,7 @@ final class CaptureEventsUseCase {
               drafts: parsed.drafts,
               issues: parsed.issues,
               paymentMethod: parsed.paymentMethod,
+              paymentOutcome: parsed.paymentOutcome,
             ),
           );
           final observation = parsed.wechatTransfer;
@@ -361,19 +405,122 @@ final class CaptureEventsUseCase {
 
   String _rawIdOf(CapturedEvent event) => 'raw:${event.id}';
 
-  Map<PaymentMethodPlatform, PaymentMethodObservation> _latestPaymentMethods() {
-    final latest = <PaymentMethodPlatform, PaymentMethodObservation>{};
-    for (final parsed in session.evidence.parsedByRaw.values) {
-      final observation = parsed.paymentMethod;
-      if (observation == null) continue;
-      final existing = latest[observation.platform];
-      if (existing == null ||
-          observation.occurredAt.isAfter(existing.occurredAt)) {
-        latest[observation.platform] = observation;
+  /// 页面文字里命中用户账户名时，把识别结果规范到该账户。
+  /// 付款方式观察和结果页流水都走同一套贪婪匹配（最长账户名优先）。
+  Future<CsvParseResult> _withAccountNames(
+    CsvParseResult parsed,
+    CapturedEvent event,
+    AccountNameMatcher matcher,
+  ) async {
+    if (matcher.isEmpty) return parsed;
+    var result = parsed;
+
+    final observation = parsed.paymentMethod;
+    if (observation != null) {
+      // 识别器可能把「工商银行 / 储蓄卡(5590)」两行拼成一个账户，
+      // 原始 payload 里不连续；两处一起交给贪婪匹配。
+      final match = matcher.match('${event.payload}\n${observation.method}');
+      if (match != null && match.accountHint != observation.method) {
+        result = _replaceParsed(
+          result,
+          paymentMethod: PaymentMethodObservation(
+            platform: observation.platform,
+            method: match.accountHint,
+            occurredAt: observation.occurredAt,
+            packageName: observation.packageName,
+            activity: observation.activity,
+          ),
+        );
+        await _trace('capture.payment_account_matched', {
+          'eventId': event.id,
+          'platform': observation.platform.name,
+          'raw': observation.method,
+          'account': match.name,
+        });
       }
     }
-    return latest;
+
+    if (result.drafts.isEmpty ||
+        (event.kind != CaptureKind.wechatPage &&
+            event.kind != CaptureKind.alipayPage &&
+            event.kind != CaptureKind.page)) {
+      return result;
+    }
+
+    var changed = false;
+    final drafts = <TxnDraft>[];
+    for (final draft in result.drafts) {
+      if (draft.enrichmentOnly) {
+        drafts.add(draft);
+        continue;
+      }
+      final match =
+          matcher.match(draft.accountHint) ??
+          (draft.accountInferred ? matcher.match(event.payload) : null);
+      if (match == null || match.accountHint == draft.accountHint) {
+        drafts.add(draft);
+        continue;
+      }
+      drafts.add(
+        draft.copyWith(accountHint: match.accountHint, accountInferred: false),
+      );
+      changed = true;
+      await _trace('capture.page_account_matched', {
+        'eventId': event.id,
+        'raw': draft.accountHint,
+        'account': match.name,
+        'accountHint': match.accountHint,
+      });
+    }
+    return changed ? _replaceParsed(result, drafts: drafts) : result;
   }
+
+  CsvParseResult _replaceParsed(
+    CsvParseResult source, {
+    List<TxnDraft>? drafts,
+    PaymentMethodObservation? paymentMethod,
+  }) => CsvParseResult(
+    drafts: drafts ?? source.drafts,
+    issues: source.issues,
+    headerColumns: source.headerColumns,
+    balanceCents: source.balanceCents,
+    verified: source.verified,
+    wechatTransfer: source.wechatTransfer,
+    paymentMethod: paymentMethod ?? source.paymentMethod,
+    paymentOutcome: source.paymentOutcome,
+  );
+
+  Future<void> _trace(String event, Map<String, Object?> fields) async {
+    diagnostics.log(LogLevel.info, event, fields);
+    try {
+      await trace?.log(event, fields);
+    } catch (_) {}
+  }
+
+  /// 收银台上「当前识别的账户」：按事件发生顺序重放付款方式观察，
+  /// 取消清空、成功消费掉，避免把上一次的选择套到下一笔支付。
+  Map<PaymentMethodPlatform, PaymentMethodObservation> _activePaymentMethods() {
+    final active = <PaymentMethodPlatform, PaymentMethodObservation>{};
+    final entries = session.evidence.parsedByRaw.values.toList()
+      ..sort((a, b) {
+        final aAt = session.evidence.raws[a.rawId]?.occurredAt ?? a.recordedAt;
+        final bAt = session.evidence.raws[b.rawId]?.occurredAt ?? b.recordedAt;
+        final byTime = aAt.compareTo(bAt);
+        if (byTime != 0) return byTime;
+        final byRecorded = a.recordedAt.compareTo(b.recordedAt);
+        return byRecorded != 0 ? byRecorded : a.id.compareTo(b.id);
+      });
+    for (final parsed in entries) {
+      final observation = parsed.paymentMethod;
+      if (observation != null) active[observation.platform] = observation;
+      final outcome = parsed.paymentOutcome;
+      if (outcome != null) active.remove(outcome.platform);
+    }
+    return active;
+  }
+
+  /// 付款方式只在一次支付尝试内有效；超过这个窗口就不再补账户。
+  static const _paymentMethodHintWindow = Duration(minutes: 30);
 
   CapturedEvent _eventWithPaymentMethodHint(
     CapturedEvent event,
@@ -390,6 +537,11 @@ final class CaptureEventsUseCase {
       if (!recognizer.matches(packageName, activity)) continue;
       final observation = latest[recognizer.platform];
       if (observation == null) return event;
+      if (observation.occurredAt.isAfter(event.occurredAt)) return event;
+      if (event.occurredAt.difference(observation.occurredAt) >
+          _paymentMethodHintWindow) {
+        return event;
+      }
       return CapturedEvent(
         id: event.id,
         kind: event.kind,

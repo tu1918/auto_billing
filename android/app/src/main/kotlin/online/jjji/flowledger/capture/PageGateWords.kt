@@ -15,6 +15,7 @@ import org.json.JSONObject
 object PageGateWords {
     private const val PREFS = "page_gate"
     private const val KEY_PROMPTS = "prompts"
+    private const val KEY_CANCEL_PROMPTS = "cancel_prompts"
     private const val KEY_PRIVACY = "privacy"
     private const val KEY_DETAIL_TITLES = "detail_titles"
     private const val KEY_HISTORY = "history_activity"
@@ -52,6 +53,7 @@ object PageGateWords {
     /** 一次注入的全部页面规则。 */
     final class Rules(
         val prompts: List<String>,
+        val cancelPrompts: List<String>,
         val privacy: List<String>,
         val detailTitles: List<String>,
         val historyActivity: Regex?,
@@ -78,6 +80,7 @@ object PageGateWords {
         context: Context,
         version: Int,
         prompts: List<String>,
+        cancelPrompts: List<String>,
         privacy: List<String>,
         detailTitles: List<String>,
         historyActivity: String?,
@@ -85,6 +88,7 @@ object PageGateWords {
     ) {
         val rules = Rules(
             prompts = prompts.filter { it.isNotBlank() },
+            cancelPrompts = cancelPrompts.filter { it.isNotBlank() },
             privacy = privacy.filter { it.isNotBlank() },
             detailTitles = detailTitles.filter { it.isNotBlank() },
             historyActivity = historyActivity
@@ -97,6 +101,7 @@ object PageGateWords {
         // 无障碍服务可能比 Flutter 引擎活得久，落盘后服务重连也能读到。
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(KEY_PROMPTS, rules.prompts.joinToString("\n"))
+            .putString(KEY_CANCEL_PROMPTS, rules.cancelPrompts.joinToString("\n"))
             .putString(KEY_PRIVACY, rules.privacy.joinToString("\n"))
             .putString(KEY_DETAIL_TITLES, rules.detailTitles.joinToString("\n"))
             .putString(KEY_HISTORY, historyActivity)
@@ -112,6 +117,10 @@ object PageGateWords {
         val prompts = prefs.getString(KEY_PROMPTS, null) ?: return
         loaded = Rules(
             prompts = prompts.lines().filter { it.isNotBlank() },
+            cancelPrompts = prefs.getString(KEY_CANCEL_PROMPTS, null)
+                ?.lines()
+                ?.filter { it.isNotBlank() }
+                ?: emptyList(),
             privacy = prefs.getString(KEY_PRIVACY, null)
                 ?.lines()
                 ?.filter { it.isNotBlank() }
