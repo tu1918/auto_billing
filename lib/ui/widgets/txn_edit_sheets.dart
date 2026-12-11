@@ -4,10 +4,10 @@ import '../../core/money.dart';
 import '../../domain/model/category.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/planning.dart';
-import '../theme/ledger_theme.dart' show kLedgerMenuMaxHeight;
 import '../theme/page_themes.dart';
 import 'category_grid.dart';
 import 'entry_mode_selector.dart';
+import './ledger_dropdown.dart';
 import './ledger_list_tile.dart';
 import 'party_picker.dart';
 import 'recurring_params_dialog.dart';
@@ -921,7 +921,7 @@ final class TxnRowActions {
   final RecurringRule? Function(Txn txn)? recurringRuleOf;
 }
 
-/// 长按流水行弹出的下拉操作：待收 / 待还、周期事件、删除。
+/// 长按流水行弹出的下拉操作：修改状态（资金转移行）、待收 / 待还、周期事件、删除。
 ///
 /// 菜单以长按点的全局坐标 [globalPosition] 为锚点向右下展开，
 /// 不再用底部弹层，也不固定在行尾。取不到坐标时才退回整行右下角。
@@ -931,6 +931,7 @@ Future<void> showTxnRowActionMenu(
   required TxnRowActions actions,
   TransferGroup? group,
   Offset? globalPosition,
+  void Function(Txn txn, FlowKind flow)? onSetFlow,
 }) async {
   final theme = Theme.of(context);
   final colors = theme.colorScheme;
@@ -940,42 +941,10 @@ Future<void> showTxnRowActionMenu(
       !advanceMarked &&
       (txn.flow == FlowKind.expense || txn.flow == FlowKind.income);
   final canRecur = txnRecurrenceEditable(txn, group, actions);
-  if (!canMarkAdvance && !canRecur) return;
+  final canSetFlow = onSetFlow != null;
+  if (!canMarkAdvance && !canRecur && !canSetFlow) return;
 
-  final overlayBox =
-      Navigator.of(context).overlay?.context.findRenderObject() as RenderBox?;
-  var position = const RelativeRect.fromLTRB(16, 200, 16, 200);
-  if (overlayBox != null) {
-    if (globalPosition != null) {
-      final anchor = overlayBox.globalToLocal(globalPosition);
-      // 零宽锚点落在长按处：常规情况下菜单从按点往右下展开。
-      position = RelativeRect.fromRect(
-        Rect.fromLTWH(anchor.dx, anchor.dy, 0, 0),
-        Offset.zero & overlayBox.size,
-      );
-    } else {
-      final rowBox = context.findRenderObject();
-      if (rowBox is RenderBox && rowBox.attached) {
-        // 退回行尾：行容器含外边距时会横跨整屏，取零宽锚点而不是整行矩形。
-        final rowRect = Rect.fromPoints(
-          rowBox.localToGlobal(Offset.zero, ancestor: overlayBox),
-          rowBox.localToGlobal(
-            rowBox.size.bottomRight(Offset.zero),
-            ancestor: overlayBox,
-          ),
-        );
-        position = RelativeRect.fromRect(
-          Rect.fromLTRB(
-            rowRect.right,
-            rowRect.bottom,
-            rowRect.right,
-            rowRect.bottom,
-          ),
-          Offset.zero & overlayBox.size,
-        );
-      }
-    }
-  }
+  final position = ledgerMenuAnchor(context, globalPosition);
 
   PopupMenuItem<_TxnRowActionChoice> item({
     required _TxnRowActionChoice value,
@@ -1001,6 +970,27 @@ Future<void> showTxnRowActionMenu(
     );
   }
 
+  PopupMenuItem<_TxnRowActionChoice> flowItem(
+    FlowKind flow,
+    _TxnRowActionChoice value,
+  ) {
+    final selected = _manualFlowOf(txn) == flow;
+    return PopupMenuItem<_TxnRowActionChoice>(
+      value: value,
+      height: 40,
+      child: Row(
+        children: [
+          SizedBox(
+            width: 20,
+            child: selected ? const Icon(Icons.check, size: 18) : null,
+          ),
+          const SizedBox(width: 12),
+          Text(_flowMenuLabel(flow)),
+        ],
+      ),
+    );
+  }
+
   final choice = await showMenu<_TxnRowActionChoice>(
     context: context,
     position: position,
@@ -1009,6 +999,19 @@ Future<void> showTxnRowActionMenu(
       maxHeight: kLedgerMenuMaxHeight,
     ),
     items: [
+      if (canSetFlow) ...[
+        const PopupMenuItem<_TxnRowActionChoice>(
+          enabled: false,
+          height: 36,
+          child: Text('修改状态'),
+        ),
+        flowItem(FlowKind.expense, _TxnRowActionChoice.flowExpense),
+        flowItem(FlowKind.income, _TxnRowActionChoice.flowIncome),
+        flowItem(FlowKind.excluded, _TxnRowActionChoice.flowExcluded),
+        flowItem(FlowKind.transfer, _TxnRowActionChoice.flowTransfer),
+      ],
+      if (canSetFlow && (canMarkAdvance || canRecur))
+        const PopupMenuDivider(height: 8),
       if (canMarkAdvance)
         item(
           value: _TxnRowActionChoice.advance,
@@ -1036,6 +1039,14 @@ Future<void> showTxnRowActionMenu(
     ],
   );
   switch (choice) {
+    case _TxnRowActionChoice.flowExpense:
+      onSetFlow?.call(txn, FlowKind.expense);
+    case _TxnRowActionChoice.flowIncome:
+      onSetFlow?.call(txn, FlowKind.income);
+    case _TxnRowActionChoice.flowExcluded:
+      onSetFlow?.call(txn, FlowKind.excluded);
+    case _TxnRowActionChoice.flowTransfer:
+      onSetFlow?.call(txn, FlowKind.transfer);
     case _TxnRowActionChoice.advance:
       await actions.markAdvance(txn);
     case _TxnRowActionChoice.recurring:
@@ -1047,7 +1058,32 @@ Future<void> showTxnRowActionMenu(
   }
 }
 
-enum _TxnRowActionChoice { advance, recurring, delete }
+enum _TxnRowActionChoice {
+  flowExpense,
+  flowIncome,
+  flowExcluded,
+  flowTransfer,
+  advance,
+  recurring,
+  delete,
+}
+
+/// 菜单里的手动状态；理财申赎等仍由自动分类给出，不显示勾选。
+FlowKind? _manualFlowOf(Txn txn) => switch (txn.flow) {
+  FlowKind.expense => FlowKind.expense,
+  FlowKind.income || FlowKind.yieldIncome => FlowKind.income,
+  FlowKind.excluded => FlowKind.excluded,
+  FlowKind.transfer => FlowKind.transfer,
+  _ => null,
+};
+
+String _flowMenuLabel(FlowKind flow) => switch (flow) {
+  FlowKind.expense => '支出',
+  FlowKind.income => '收入',
+  FlowKind.excluded => '不计入',
+  FlowKind.transfer => '资金转移',
+  _ => flow.name,
+};
 
 /// 这条流水能否在行内发起周期事件编辑。
 bool txnRecurrenceEditable(

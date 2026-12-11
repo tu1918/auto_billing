@@ -10,7 +10,6 @@ import 'source_badge.dart';
 import 'txn_edit_sheets.dart';
 import 'txn_visuals.dart';
 import './ledger_list_tile.dart';
-import 'ledger_dropdown.dart';
 
 typedef TxnDay = ({DateTime day, List<Txn> txns});
 
@@ -600,6 +599,7 @@ class _TransferGroupTile extends StatelessWidget {
                 actions: rowActions!,
                 group: group,
                 globalPosition: position,
+                onSetFlow: onSetFlow,
               ),
         dense: true,
         visualDensity: VisualDensity.compact,
@@ -636,21 +636,14 @@ class _TransferGroupTile extends StatelessWidget {
             fontSize: context.ledgerType(11.5),
           ),
         ),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              '¥ ${Money(amount)}',
-              style: ledgerMoneyStyle(
-                context,
-                size: 15,
-                color: colors.onSurfaceVariant,
-                weight: FontWeight.w600,
-              ),
-            ),
-            if (onSetFlow != null)
-              _TxnRowMenu(txn: anchor, onSetFlow: onSetFlow),
-          ],
+        trailing: Text(
+          '¥ ${Money(amount)}',
+          style: ledgerMoneyStyle(
+            context,
+            size: 15,
+            color: colors.onSurfaceVariant,
+            weight: FontWeight.w600,
+          ),
         ),
       ),
     );
@@ -1210,87 +1203,6 @@ class _TxnIconBadge extends StatelessWidget {
     );
   }
 }
-
-/// 行尾的三点菜单。资金转移行以这里修改状态，以转出侧为操作对象。
-class _TxnRowMenu extends StatelessWidget {
-  const _TxnRowMenu({required this.txn, this.onSetFlow});
-
-  final Txn txn;
-  final void Function(Txn txn, FlowKind flow)? onSetFlow;
-
-  @override
-  Widget build(BuildContext context) {
-    final current = _manualFlowOf(txn);
-    PopupMenuItem<_TxnRowAction> flowItem(FlowKind flow, _TxnRowAction action) {
-      final selected = current == flow;
-      return PopupMenuItem<_TxnRowAction>(
-        value: action,
-        height: 40,
-        child: Row(
-          children: [
-            SizedBox(
-              width: 20,
-              child: selected ? const Icon(Icons.check, size: 18) : null,
-            ),
-            const SizedBox(width: 8),
-            Text(_flowMenuLabel(flow)),
-          ],
-        ),
-      );
-    }
-
-    return LedgerPopupMenu<_TxnRowAction>(
-      tooltip: '更多操作',
-      icon: const Icon(Icons.more_vert, size: 16),
-      iconSize: 16,
-      padding: EdgeInsets.zero,
-      onSelected: (action) {
-        switch (action) {
-          case _TxnRowAction.flowExpense:
-            onSetFlow?.call(txn, FlowKind.expense);
-          case _TxnRowAction.flowIncome:
-            onSetFlow?.call(txn, FlowKind.income);
-          case _TxnRowAction.flowExcluded:
-            onSetFlow?.call(txn, FlowKind.excluded);
-          case _TxnRowAction.flowTransfer:
-            onSetFlow?.call(txn, FlowKind.transfer);
-        }
-      },
-      itemBuilder: (context) => [
-        if (onSetFlow != null) ...[
-          const PopupMenuItem<_TxnRowAction>(
-            enabled: false,
-            height: 36,
-            child: Text('修改状态'),
-          ),
-          flowItem(FlowKind.expense, _TxnRowAction.flowExpense),
-          flowItem(FlowKind.income, _TxnRowAction.flowIncome),
-          flowItem(FlowKind.excluded, _TxnRowAction.flowExcluded),
-          flowItem(FlowKind.transfer, _TxnRowAction.flowTransfer),
-        ],
-      ],
-    );
-  }
-}
-
-enum _TxnRowAction { flowExpense, flowIncome, flowExcluded, flowTransfer }
-
-/// 菜单里的手动状态；理财申赎等仍由自动分类给出，不显示勾选。
-FlowKind? _manualFlowOf(Txn txn) => switch (txn.flow) {
-  FlowKind.expense => FlowKind.expense,
-  FlowKind.income || FlowKind.yieldIncome => FlowKind.income,
-  FlowKind.excluded => FlowKind.excluded,
-  FlowKind.transfer => FlowKind.transfer,
-  _ => null,
-};
-
-String _flowMenuLabel(FlowKind flow) => switch (flow) {
-  FlowKind.expense => '支出',
-  FlowKind.income => '收入',
-  FlowKind.excluded => '不计入',
-  FlowKind.transfer => '资金转移',
-  _ => flow.name,
-};
 
 String _weekdayLabel(DateTime day) {
   const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];

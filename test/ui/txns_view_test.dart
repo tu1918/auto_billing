@@ -913,7 +913,7 @@ void main() {
     expect(find.textContaining('转入'), findsNothing);
   });
 
-  testWidgets('转账行也有三点菜单，修改状态作用于转出侧', (tester) async {
+  testWidgets('转账行长按修改状态，作用于转出侧', (tester) async {
     Txn? picked;
     FlowKind? pickedFlow;
     await pumpTxns(
@@ -923,10 +923,11 @@ void main() {
         picked = txn;
         pickedFlow = flow;
       },
+      rowActions: rowActionsFor(),
     );
 
-    expect(find.byTooltip('更多操作'), findsOneWidget);
-    await tester.tap(find.byTooltip('更多操作'));
+    expect(find.byTooltip('更多操作'), findsNothing);
+    await tester.longPress(find.text('零钱 → 支付宝余额'));
     await tester.pumpAndSettle();
     expect(find.text('修改状态'), findsOneWidget);
 

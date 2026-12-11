@@ -57,6 +57,38 @@ final class LedgerSelect<T extends Object?> extends StatelessWidget {
   }
 }
 
+/// 长按列表项弹出菜单的锚点。
+///
+/// 优先用按下处的全局坐标 [globalPosition]，菜单从按点向下展开；
+/// 取不到坐标时退回 [context] 所在行的右下角。行容器含外边距时会
+/// 横跨整屏，所以用零宽锚点而不是整行矩形。
+RelativeRect ledgerMenuAnchor(BuildContext context, Offset? globalPosition) {
+  const fallback = RelativeRect.fromLTRB(16, 200, 16, 200);
+  final overlayBox =
+      Navigator.of(context).overlay?.context.findRenderObject() as RenderBox?;
+  if (overlayBox == null) return fallback;
+  if (globalPosition != null) {
+    final anchor = overlayBox.globalToLocal(globalPosition);
+    return RelativeRect.fromRect(
+      Rect.fromLTWH(anchor.dx, anchor.dy, 0, 0),
+      Offset.zero & overlayBox.size,
+    );
+  }
+  final rowBox = context.findRenderObject();
+  if (rowBox is! RenderBox || !rowBox.attached) return fallback;
+  final rowRect = Rect.fromPoints(
+    rowBox.localToGlobal(Offset.zero, ancestor: overlayBox),
+    rowBox.localToGlobal(
+      rowBox.size.bottomRight(Offset.zero),
+      ancestor: overlayBox,
+    ),
+  );
+  return RelativeRect.fromRect(
+    Rect.fromLTRB(rowRect.right, rowRect.bottom, rowRect.right, rowRect.bottom),
+    Offset.zero & overlayBox.size,
+  );
+}
+
 /// 统一的动作菜单，替代直接使用 [PopupMenuButton]。
 ///
 /// 菜单默认从控件下方弹出（[PopupMenuPosition.under]），高度受控、

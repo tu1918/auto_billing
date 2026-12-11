@@ -474,7 +474,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('现金'), findsWidgets);
 
-    await tester.tap(find.byTooltip('管理「现金」'));
+    await tester.longPress(
+      find.byKey(const ValueKey('account-row-acct:现金')),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('删除账户…'));
     await tester.pumpAndSettle();
@@ -496,7 +498,9 @@ void main() {
     expect(find.text('添加'), findsNothing);
     expect(find.text('合并'), findsNothing);
 
-    await tester.tap(find.byTooltip('管理「零钱」'));
+    await tester.longPress(
+      find.byKey(const ValueKey('account-row-acct:零钱')),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('合并到其他账户…'));
     await tester.pumpAndSettle();

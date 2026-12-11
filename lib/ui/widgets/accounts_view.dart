@@ -109,6 +109,73 @@ class _AccountsViewState extends State<AccountsView> {
     }
   }
 
+  /// 长按账户行弹出的操作，和流水行一样以按下点为锚点。
+  Future<void> _showAccountActionMenu(
+    Account account, {
+    required int accountCount,
+    Offset? globalPosition,
+  }) async {
+    if (_busy) return;
+    final colors = Theme.of(context).colorScheme;
+    final action = await showMenu<_AccountAction>(
+      context: context,
+      position: ledgerMenuAnchor(context, globalPosition),
+      constraints: const BoxConstraints(
+        minWidth: 168,
+        maxHeight: kLedgerMenuMaxHeight,
+      ),
+      items: [
+        if (accountCount >= 2)
+          const PopupMenuItem(
+            value: _AccountAction.merge,
+            height: 44,
+            child: Row(
+              children: [
+                Icon(Icons.call_merge, size: 20),
+                SizedBox(width: 12),
+                Text('合并到其他账户…'),
+              ],
+            ),
+          ),
+        if (!account.claimed)
+          const PopupMenuItem(
+            value: _AccountAction.ignore,
+            height: 44,
+            child: Row(
+              children: [
+                Icon(Icons.visibility_off_outlined, size: 20),
+                SizedBox(width: 12),
+                Text('暂时忽略'),
+              ],
+            ),
+          ),
+        const PopupMenuDivider(height: 8),
+        PopupMenuItem(
+          value: _AccountAction.delete,
+          height: 44,
+          child: Row(
+            children: [
+              Icon(Icons.delete_outline, size: 20, color: colors.error),
+              const SizedBox(width: 12),
+              Text('删除账户…', style: TextStyle(color: colors.error)),
+            ],
+          ),
+        ),
+      ],
+    );
+    if (!mounted) return;
+    switch (action) {
+      case _AccountAction.merge:
+        await _merge(fromAccountId: account.id);
+      case _AccountAction.ignore:
+        await _setIgnored(account, ignored: true);
+      case _AccountAction.delete:
+        await _deleteAccount(account);
+      case null:
+        break;
+    }
+  }
+
   Future<void> _addAccount() async {
     try {
       final name = await addAccountWithDialog(context, claim: widget.claim);
@@ -679,9 +746,17 @@ class _AccountsViewState extends State<AccountsView> {
       child: LedgerListTile(
         kind: null,
         styleKind: ThemeComponentKind.accountRow,
+        key: ValueKey('account-row-${account.id}'),
         onTap: widget.batchMode
             ? () => _toggleBatch(account.id)
             : () => _openDetail(account),
+        onLongPressAt: widget.batchMode
+            ? null
+            : (position) => _showAccountActionMenu(
+                account,
+                accountCount: accountCount,
+                globalPosition: position,
+              ),
         contentPadding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
         leading: widget.batchMode
             ? Checkbox(
@@ -724,43 +799,11 @@ class _AccountsViewState extends State<AccountsView> {
           ],
         ),
         isThreeLine: status.isNotEmpty,
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              accountBalanceText(account, balance),
-              style: theme.textTheme.labelLarge?.copyWith(
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-            LedgerPopupMenu<_AccountAction>(
-              tooltip: '管理「${account.displayName}」',
-              enabled: !_busy,
-              padding: EdgeInsets.zero,
-              iconSize: 20,
-              onSelected: (action) => switch (action) {
-                _AccountAction.merge => _merge(fromAccountId: account.id),
-                _AccountAction.ignore => _setIgnored(account, ignored: true),
-                _AccountAction.delete => _deleteAccount(account),
-              },
-              itemBuilder: (_) => [
-                if (accountCount >= 2)
-                  const PopupMenuItem(
-                    value: _AccountAction.merge,
-                    child: Text('合并到其他账户…'),
-                  ),
-                if (!account.claimed)
-                  const PopupMenuItem(
-                    value: _AccountAction.ignore,
-                    child: Text('暂时忽略'),
-                  ),
-                const PopupMenuItem(
-                  value: _AccountAction.delete,
-                  child: Text('删除账户…'),
-                ),
-              ],
-            ),
-          ],
+        trailing: Text(
+          accountBalanceText(account, balance),
+          style: theme.textTheme.labelLarge?.copyWith(
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
         ),
       ),
     );
