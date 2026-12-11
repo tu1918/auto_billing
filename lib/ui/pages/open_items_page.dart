@@ -4,18 +4,18 @@ import '../../application/session/ledger_session.dart';
 import '../../application/usecases/advances.dart';
 import '../../domain/model/draft.dart';
 import '../../application/usecases/parties.dart';
-import '../../application/usecases/planning.dart';
 import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
 import '../advance_labels.dart';
 import '../widgets/account_visuals.dart';
 import '../widgets/add_open_item_dialog.dart';
+import '../widgets/advance_plan_menu.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../theme/page_themes.dart';
-import '../widgets/planning_entry_dialog.dart';
 import '../widgets/ledger_dropdown.dart';
+import '../widgets/settle_open_item_dialog.dart';
 import '../widgets/tab_swipe_physics.dart';
 
 /// 往来：待收（应收）与待还（应付）。
@@ -49,8 +49,6 @@ class _OpenItemsPageState extends State<OpenItemsPage>
   bool _busy = false;
 
   AdvanceUseCase get _advances => AdvanceUseCase(session: widget.session);
-
-  PlanningUseCase get _planning => PlanningUseCase(session: widget.session);
 
   @override
   void initState() {
@@ -295,10 +293,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
   Future<void> _settleBorrow(Borrow borrow) async {
     if (_busy) return;
     final payable = borrow.isPayable;
-    final amount = await showDialog<int>(
-      context: context,
-      builder: (_) => _SettleOpenItemDialog(borrow: borrow),
-    );
+    final amount = await showSettleOpenItemDialog(context, borrow: borrow);
     if (amount == null || !mounted) return;
 
     setState(() => _busy = true);
@@ -818,53 +813,15 @@ class _OpenItemsPageState extends State<OpenItemsPage>
 
   /// 记一笔计划归还 / 设分期计划：入口预设欠条，方向跟着欠条走。
   Future<void> _openPlanEntry(Borrow borrow, {required bool repeat}) async {
-    final party = borrow.externalParty?.trim();
-    final input = await showPlanningEntryDialog(
+    final saved = await openAdvancePlanEntry(
       context,
-      view: widget.session.view,
-      now: widget.session.now,
-      initialAdvanceId: borrow.id,
-      initialTitle:
-          party != null && party.isNotEmpty ? party : '归还欠款',
-      initialAmountCents: borrow.outstandingCents,
-      initialRepeat: repeat,
+      session: widget.session,
+      borrow: borrow,
+      repeat: repeat,
     );
-    if (input == null) return;
-    try {
-      if (input.repeat) {
-        await _planning.createRecurring(
-          kind: input.kind,
-          title: input.title,
-          amountCents: input.amountCents,
-          firstDueAt: input.firstDueAt,
-          recurrence: input.recurrence,
-          endDate: input.endDate,
-          windowDays: input.windowDays,
-          accountId: input.accountId,
-          advanceId: input.advanceId,
-          principalCents: input.principalCents,
-        );
-      } else {
-        await _planning.addFutureFlow(
-          kind: input.kind,
-          title: input.title,
-          amountCents: input.amountCents,
-          expectedAt: input.firstDueAt,
-          windowDays: input.windowDays,
-          accountId: input.accountId,
-          advanceId: input.advanceId,
-          principalCents: input.principalCents,
-        );
-      }
-      if (mounted) setState(() {});
-      widget.onChanged?.call();
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('保存失败：$error')));
-      }
-    }
+    if (!saved || !mounted) return;
+    setState(() {});
+    widget.onChanged?.call();
   }
 
   /// 账户间欠条记补回：候选是欠条待收回那一侧、还没挂别的往来的
@@ -966,9 +923,8 @@ class _OpenItemsPageState extends State<OpenItemsPage>
       widget.onChanged?.call();
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('记补回失败：$error')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('记补回失败：$error')));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -1037,69 +993,3 @@ class _OpenItemsPageState extends State<OpenItemsPage>
 }
 
 String _dateText(DateTime at) => '${at.month}月${at.day}日';
-
-class _SettleOpenItemDialog extends StatefulWidget {
-  const _SettleOpenItemDialog({required this.borrow});
-
-  final Borrow borrow;
-
-  @override
-  State<_SettleOpenItemDialog> createState() => _SettleOpenItemDialogState();
-}
-
-class _SettleOpenItemDialogState extends State<_SettleOpenItemDialog> {
-  late final TextEditingController _controller = TextEditingController(
-    text: Money(widget.borrow.outstandingCents).toString(),
-  );
-
-  bool get _payable => widget.borrow.isPayable;
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    final money = Money.tryParse(_controller.text);
-    if (money == null || money.cents <= 0) return;
-    Navigator.of(context).pop(money.cents);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final borrow = widget.borrow;
-    final party = borrow.externalParty?.trim() ?? '';
-    return AlertDialog(
-      title: Text(_payable ? '记还款' : '记收回'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '${party.isEmpty ? '对方' : party} · 未结 ¥ ${Money(borrow.outstandingCents)}',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _controller,
-            autofocus: true,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: InputDecoration(
-              labelText: _payable ? '还款金额（元）' : '收回金额（元）',
-              prefixText: '¥ ',
-            ),
-            onSubmitted: (_) => _submit(),
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(onPressed: _submit, child: Text(_payable ? '记还款' : '记收回')),
-      ],
-    );
-  }
-}

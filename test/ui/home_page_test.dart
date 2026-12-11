@@ -1482,7 +1482,7 @@ void main() {
     expect(find.text('已改为支出'), findsOneWidget);
   });
 
-  testWidgets('账户页保留记一笔并提供独立添加账户入口', (tester) async {
+  testWidgets('账户页保留记一笔并在底部提供添加入口', (tester) async {
     final session = await sessionWith(const []);
     await pumpHome(tester, session);
 
@@ -1490,25 +1490,27 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byTooltip('记一笔'), findsOneWidget);
-    expect(find.text('添加账户'), findsWidgets);
+    expect(find.byKey(const ValueKey('accounts-add-entry')), findsOneWidget);
 
-    await tester.tap(find.text('添加账户').first);
+    await tester.tap(find.byKey(const ValueKey('accounts-add-entry')));
     await tester.pumpAndSettle();
     expect(find.text('添加账户'), findsWidgets);
 
+    await tester.tap(find.text('信贷账户'));
+    await tester.pumpAndSettle();
     await tester.enterText(find.widgetWithText(TextFormField, '账户名称'), '零钱通');
     await tester.enterText(
-      find.widgetWithText(TextFormField, '当前余额（元）'),
+      find.widgetWithText(TextFormField, '当前欠款（元）'),
       '500.00',
     );
-    await tester.tap(find.widgetWithText(FilledButton, '添加'));
+    await tester.tap(find.byKey(const ValueKey('add-account-submit')));
     await tester.pumpAndSettle();
 
     expect(session.view.txns, isEmpty);
     expect(session.view.accounts, hasLength(1));
     expect(session.view.accounts.single.id, 'acct:零钱通');
-    expect(session.view.assetsCents, 50000);
-    expect(find.text('已添加「零钱通」'), findsOneWidget);
+    expect(session.view.accounts.single.type, AccountType.creditCard);
+    expect(find.text('已添加信贷账户「零钱通」'), findsOneWidget);
   });
 
   testWidgets('滑到账户页后记一笔与添加账户都可达', (tester) async {

@@ -42,6 +42,8 @@ final class RecurringFromTxn {
     this.accountId,
     this.fromAccountId,
     this.toAccountId,
+    this.advanceId,
+    this.principalCents,
   });
 
   final PlanKind kind;
@@ -59,6 +61,12 @@ final class RecurringFromTxn {
   /// 转移的转出与转入账户。
   final String? fromAccountId;
   final String? toAccountId;
+
+  /// 归还期次挂的欠条。只有待收 / 待还的流水会带上它。
+  final String? advanceId;
+
+  /// 每期本金，仅归还期次；为空表示整笔都是本金。
+  final int? principalCents;
 }
 
 /// 详情弹层里「记为周期性」的写操作。调用方把用例绑到这里。
@@ -77,10 +85,7 @@ final class RecurringActions {
   final Future<void> Function(String ruleId, RecurringFromTxn input) revise;
 
   /// 停止规则，[effectiveFrom] 之后的期次不再生成。
-  final Future<void> Function(
-    String ruleId, {
-    required DateTime effectiveFrom,
-  })
+  final Future<void> Function(String ruleId, {required DateTime effectiveFrom})
   stop;
 
   /// 这条流水已经挂的周期规则；没有返回 null。
@@ -136,14 +141,25 @@ String recurringRuleLabel(RecurringRuleVersion version) {
 }
 
 /// 固定结束日的规则一共多少期（结束日当天含在内）。
-int recurringOccurrenceCount(RecurringRuleVersion version) {
-  final end = version.endDate;
-  if (end == null) return 0;
-  final endExclusive = DateTime(end.year, end.month, end.day + 1);
+int recurringOccurrenceCount(RecurringRuleVersion version) =>
+    recurringPeriodCount(
+      firstDueAt: version.effectiveFrom,
+      recurrence: version.recurrence,
+      endDate: version.endDate,
+    );
+
+/// 首期到结束日（含当天）之间的期数；没有结束日时返回 0（不限期数）。
+int recurringPeriodCount({
+  required DateTime firstDueAt,
+  required RecurrenceSpec recurrence,
+  required DateTime? endDate,
+}) {
+  if (endDate == null) return 0;
+  final endExclusive = DateTime(endDate.year, endDate.month, endDate.day + 1);
   return occurrencesBetween(
-    anchor: version.effectiveFrom,
-    spec: version.recurrence,
-    start: version.effectiveFrom,
+    anchor: firstDueAt,
+    spec: recurrence,
+    start: firstDueAt,
     end: endExclusive,
   ).length;
 }
@@ -247,8 +263,11 @@ class _RecurringParamsDialogState extends State<_RecurringParamsDialog> {
 
   /// 锚点的下一期：每月记法默认从下个月同一天开始，
   /// 这笔流水本身已经记过账，不再重复生成当期。
-  DateTime _nextAnchor(DateTime anchor) =>
-      occurrenceAt(DateTime(anchor.year, anchor.month, anchor.day), 1, _recurrence);
+  DateTime _nextAnchor(DateTime anchor) => occurrenceAt(
+    DateTime(anchor.year, anchor.month, anchor.day),
+    1,
+    _recurrence,
+  );
 
   void _setFrequency(int index) {
     setState(() {

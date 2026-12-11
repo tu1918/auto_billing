@@ -303,7 +303,7 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('手动添加只有余额的账户后会计入资产', (tester) async {
+  testWidgets('列表底部的添加入口可以创建待还信贷账户', (tester) async {
     final session = LedgerSession(
       store: MemoryStore(),
       clock: MutableClock(t0),
@@ -314,24 +314,32 @@ void main() {
 
     await tester.pumpWidget(accountsView(session));
 
-    await tester.tap(find.text('添加账户'));
+    final addEntry = find.byKey(const ValueKey('accounts-add-entry'));
+    await tester.ensureVisible(addEntry);
+    await tester.pumpAndSettle();
+    await tester.tap(addEntry);
     await tester.pumpAndSettle();
 
-    await tester.enterText(find.byType(TextFormField).at(0), '零钱通');
-    await tester.enterText(find.byType(TextFormField).at(1), '500.00');
-    await tester.tap(find.widgetWithText(FilledButton, '添加'));
+    await tester.tap(find.text('信贷账户'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextFormField, '账户名称'), '招行信用卡');
+    await tester.enterText(
+      find.widgetWithText(TextFormField, '当前欠款（元）'),
+      '100.00',
+    );
+    await tester.tap(find.byKey(const ValueKey('add-account-submit')));
     await tester.pumpAndSettle();
 
     final account = session.view.accounts.single;
-    expect(account.id, 'acct:零钱通');
+    expect(account.id, 'acct:招行信用卡');
     expect(account.claimed, isTrue);
-    expect(account.type, AccountType.wechatWallet);
-    expect(session.view.balancesCents['acct:零钱通'], 50000);
-    expect(session.view.assetsCents, 50000);
-    expect(find.text('零钱通'), findsOneWidget);
+    expect(account.type, AccountType.creditCard);
+    expect(session.view.balancesCents['acct:招行信用卡'], -10000);
+    expect(find.text('待还'), findsOneWidget);
+    expect(find.text('负债 ¥ 100.00'), findsOneWidget);
   });
 
-  testWidgets('添加账户可以按图标选择类型并填负数余额', (tester) async {
+  testWidgets('待还信贷账户可以按图标选择负债类型', (tester) async {
     final session = LedgerSession(
       store: MemoryStore(),
       clock: MutableClock(t0),
@@ -342,16 +350,23 @@ void main() {
 
     await tester.pumpWidget(accountsView(session));
 
-    await tester.tap(find.text('添加账户'));
+    final addEntry = find.byKey(const ValueKey('accounts-add-entry'));
+    await tester.ensureVisible(addEntry);
+    await tester.pumpAndSettle();
+    await tester.tap(addEntry);
     await tester.pumpAndSettle();
 
-    await tester.enterText(find.byType(TextFormField).at(0), '花呗');
+    await tester.tap(find.text('信贷账户'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextFormField, '账户名称'), '花呗');
     await tester.tap(find.widgetWithText(ChoiceChip, '花呗'));
     await tester.pumpAndSettle();
-    expect(find.text('欠款填负数，例如 -1234.56'), findsOneWidget);
 
-    await tester.enterText(find.byType(TextFormField).at(1), '-100.00');
-    await tester.tap(find.widgetWithText(FilledButton, '添加'));
+    await tester.enterText(
+      find.widgetWithText(TextFormField, '当前欠款（元）'),
+      '100.00',
+    );
+    await tester.tap(find.byKey(const ValueKey('add-account-submit')));
     await tester.pumpAndSettle();
 
     final account = session.view.accounts.single;
@@ -360,7 +375,7 @@ void main() {
     expect(session.view.balancesCents['acct:花呗'], -10000);
   });
 
-  testWidgets('添加账户的类型图标在窄屏下不溢出', (tester) async {
+  testWidgets('添加信贷账户的类型图标在窄屏下不溢出', (tester) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.resetPhysicalSize);
@@ -375,10 +390,15 @@ void main() {
     await session.load();
 
     await tester.pumpWidget(accountsView(session));
-    await tester.tap(find.text('添加账户'));
+    final addEntry = find.byKey(const ValueKey('accounts-add-entry'));
+    await tester.ensureVisible(addEntry);
+    await tester.pumpAndSettle();
+    await tester.tap(addEntry);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('信贷账户'));
     await tester.pumpAndSettle();
 
-    expect(find.text('账户类型'), findsOneWidget);
+    expect(find.text('负债类型'), findsOneWidget);
     expect(find.widgetWithText(ChoiceChip, '花呗'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -423,7 +443,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('外部垫付按对象汇总到「待收」，对象在账户页管理', (tester) async {
+  testWidgets('外部垫付按对象汇总到「待收」，点开是对象详情', (tester) async {
     final session = await importedSession();
     final expense = session.view.txns.firstWhere(
       (txn) => txn.flow == FlowKind.expense && txn.amountCents > 0,
@@ -439,24 +459,47 @@ void main() {
     expect(find.text('未计入总资产'), findsOneWidget);
     expect(find.text('示例公司'), findsOneWidget);
     expect(find.text('待还'), findsNothing);
+    expect(find.text('管理对象'), findsNothing);
 
-    await tester.tap(find.text('管理对象'));
+    final row = find.byKey(const ValueKey('party-row-示例公司'));
+    await tester.ensureVisible(row);
     await tester.pumpAndSettle();
-    expect(find.text('待收对象'), findsOneWidget);
-    expect(find.text('示例公司'), findsOneWidget);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+
+    expect(find.text('待收合计'), findsOneWidget);
+    expect(find.text('这个对象的流水'), findsOneWidget);
+    expect(find.byKey(const ValueKey('party-add')), findsOneWidget);
   });
 
-  testWidgets('没有往来数据时也能进入往来页手动添加', (tester) async {
+  testWidgets('没有往来数据时也能从底部创建待收对象', (tester) async {
     final session = await importedSession();
     await tester.pumpWidget(accountsView(session));
     await tester.pumpAndSettle();
 
     expect(session.view.borrows, isEmpty);
-    await tester.tap(find.text('待收 / 待还'));
+    final addEntry = find.byKey(const ValueKey('accounts-add-entry'));
+    await tester.ensureVisible(addEntry);
+    await tester.pumpAndSettle();
+    await tester.tap(addEntry);
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.widgetWithText(TextFormField, '对象名称'), '示例公司');
+    await tester.tap(find.byKey(const ValueKey('add-account-submit')));
+    await tester.pumpAndSettle();
+
+    expect(session.view.parties.byName('示例公司'), isNotNull);
+    expect(find.text('示例公司'), findsOneWidget);
+    expect(find.text('¥ 0.00'), findsOneWidget);
+
+    final row = find.byKey(const ValueKey('party-row-示例公司'));
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    await tester.tap(row);
     await tester.pumpAndSettle();
 
     expect(find.text('待收合计'), findsOneWidget);
-    expect(find.byKey(const ValueKey('open-items-add')), findsOneWidget);
+    expect(find.text('没有待收款项'), findsOneWidget);
   });
 
   testWidgets('没有流水的账户可以从菜单删除', (tester) async {
@@ -478,9 +521,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('现金'), findsWidgets);
 
-    await tester.longPress(
-      find.byKey(const ValueKey('account-row-acct:现金')),
-    );
+    await tester.longPress(find.byKey(const ValueKey('account-row-acct:现金')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('删除账户…'));
     await tester.pumpAndSettle();
@@ -506,9 +547,7 @@ void main() {
     expect(find.text('添加'), findsNothing);
     expect(find.text('合并'), findsNothing);
 
-    await tester.longPress(
-      find.byKey(const ValueKey('account-row-acct:零钱')),
-    );
+    await tester.longPress(find.byKey(const ValueKey('account-row-acct:零钱')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('合并到其他账户…'));
     await tester.pumpAndSettle();
@@ -521,10 +560,7 @@ void main() {
       find.byKey(const ValueKey('account-row-acct:招商银行储蓄卡(1234)')),
       findsOneWidget,
     );
-    expect(
-      find.byKey(const ValueKey('account-row-acct:零钱')),
-      findsNothing,
-    );
+    expect(find.byKey(const ValueKey('account-row-acct:零钱')), findsNothing);
     expect(find.textContaining('已合并到'), findsOneWidget);
 
     final view = session.view;

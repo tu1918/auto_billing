@@ -1097,7 +1097,7 @@ class _TxnTile extends StatelessWidget {
           key: ValueKey('txn-badge-recurring-${txn.id}'),
           icon: Icons.event_repeat_outlined,
           color: colors.secondary,
-          tooltip: '周期事件',
+          tooltip: txnIsExternalAdvance(txn) ? '分期 / 周期事件' : '周期事件',
         ),
       );
     }

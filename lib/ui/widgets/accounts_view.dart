@@ -5,12 +5,12 @@ import '../../application/usecases/account_prefs.dart';
 import '../../application/usecases/claim_account.dart';
 import '../../application/usecases/delete_account.dart';
 import '../../application/usecases/merge_accounts.dart';
+import '../../application/usecases/parties.dart';
 import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/theme/theme_tokens.dart';
 import '../pages/account_detail_page.dart';
-import '../pages/open_items_page.dart';
-import '../pages/receivable_parties_page.dart';
+import '../pages/party_detail_page.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
 import 'account_visuals.dart';
@@ -178,14 +178,36 @@ class _AccountsViewState extends State<AccountsView> {
 
   Future<void> _addAccount() async {
     try {
-      final name = await addAccountWithDialog(context, claim: widget.claim);
-      if (name == null || !mounted) return;
+      final input = await showAddAccountDialog(context);
+      if (input == null || !mounted) return;
+      if (input.isReceivable) {
+        if (widget.session.view.parties.byName(input.name) != null) {
+          setState(() => _error = '已经有同名待收对象「${input.name}」');
+          return;
+        }
+        await PartyUseCase(session: widget.session)
+            .add(input.name, note: input.note);
+      } else {
+        await widget.claim(
+          name: input.name,
+          type: input.type!,
+          openingBalanceCents: -input.cents,
+        );
+      }
+      if (!mounted) return;
       setState(() => _error = null);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('已添加「$name」')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            input.isReceivable
+                ? '已添加待收对象「${input.name}」'
+                : '已添加信贷账户「${input.name}」',
+          ),
+        ),
+      );
       _refresh();
     } catch (error) {
-      if (mounted) setState(() => _error = '添加账户失败：$error');
+      if (mounted) setState(() => _error = '添加失败：$error');
     }
   }
 
@@ -281,30 +303,18 @@ class _AccountsViewState extends State<AccountsView> {
     if (mounted) _refresh();
   }
 
-  Future<void> _openItems({int initialTab = 0}) async {
+  Future<void> _openParty(String name, {required bool payable}) async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => OpenItemsPage(
+        builder: (_) => PartyDetailPage(
           session: widget.session,
-          initialTab: initialTab,
-          onOpenAccount: _openDetail,
+          partyName: name,
+          payable: payable,
           onChanged: _refresh,
         ),
       ),
     );
-    if (mounted) setState(() {});
-  }
-
-  Future<void> _openParties() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => ReceivablePartiesPage(
-          session: widget.session,
-          onChanged: widget.onChanged,
-        ),
-      ),
-    );
-    if (mounted) setState(() {});
+    if (mounted) _refresh();
   }
 
   void _toggleBatch(String accountId) {
@@ -481,6 +491,10 @@ class _AccountsViewState extends State<AccountsView> {
         .toList();
     final receivables = _partyBalances(view, payable: false);
     final payableParties = _partyBalances(view, payable: true);
+    final hasEntries =
+        accounts.isNotEmpty ||
+        receivables.isNotEmpty ||
+        payableParties.isNotEmpty;
 
     final listView = ListView(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 168),
@@ -494,12 +508,11 @@ class _AccountsViewState extends State<AccountsView> {
           _ErrorCard(message: _error!),
           const SizedBox(height: 4),
         ],
-        if (accounts.isNotEmpty) _actionsRow(),
-        if (accounts.isEmpty)
+        if (!hasEntries)
           LedgerEmptyState(
             icon: Icons.account_balance_wallet_outlined,
             title: '还没有账户',
-            message: '先导入账单，或手动添加一个只有余额的账户。',
+            message: '先导入账单，或添加一个待收对象 / 信贷账户。',
             actions: [
               if (widget.onImport != null)
                 FilledButton.icon(
@@ -508,14 +521,10 @@ class _AccountsViewState extends State<AccountsView> {
                   label: const Text('导入账单'),
                 ),
               OutlinedButton.icon(
+                key: const ValueKey('accounts-add-entry'),
                 onPressed: _addAccount,
                 icon: const Icon(Icons.add),
-                label: const Text('添加账户'),
-              ),
-              OutlinedButton.icon(
-                onPressed: _openItems,
-                icon: const Icon(Icons.swap_horiz),
-                label: const Text('待收 / 待还'),
+                label: const Text('添加'),
               ),
             ],
           )
@@ -540,17 +549,6 @@ class _AccountsViewState extends State<AccountsView> {
             _section(
               title: '待收',
               note: '未计入总资产',
-              action: TextButton(
-                key: const ValueKey('accounts-manage-parties'),
-                onPressed: _openParties,
-                style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  minimumSize: const Size(0, 28),
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                ),
-                child: const Text('管理对象'),
-              ),
               children: [
                 for (final party in receivables)
                   _partyRow(party, payable: false),
@@ -572,6 +570,7 @@ class _AccountsViewState extends State<AccountsView> {
               title: '已忽略账户',
               children: [for (final account in ignored) _ignoredRow(account)],
             ),
+          _addEntry(),
         ],
       ],
     );
@@ -584,38 +583,25 @@ class _AccountsViewState extends State<AccountsView> {
     );
   }
 
-  /// 页面级操作：两个轻量文字按钮，不再占一整块主按钮。
-  Widget _actionsRow() {
-    return Row(
-      children: [
-        TextButton.icon(
-          onPressed: _busy ? null : _addAccount,
-          icon: const Icon(Icons.add, size: 18),
-          label: const Text('添加账户'),
-          style: TextButton.styleFrom(
-            visualDensity: VisualDensity.compact,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-          ),
-        ),
-        const SizedBox(width: 4),
-        TextButton.icon(
-          key: const ValueKey('accounts-open-items'),
-          onPressed: _busy ? null : _openItems,
-          icon: const Icon(Icons.swap_horiz, size: 18),
-          label: const Text('待收 / 待还'),
-          style: TextButton.styleFrom(
-            visualDensity: VisualDensity.compact,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-          ),
-        ),
-      ],
+  /// 列表最底部的添加入口：同一个弹层里选待收对象或信贷账户。
+  Widget _addEntry() {
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(top: 20),
+      child: _rowTile(
+        key: const ValueKey('accounts-add-entry'),
+        onTap: _busy ? null : _addAccount,
+        leading: _iconTile(Icons.add),
+        title: _rowTitle('添加账户'),
+        subtitle: _rowSubtitle('待收对象或信贷账户'),
+        trailing: Icon(Icons.chevron_right, color: colors.onSurfaceVariant),
+      ),
     );
   }
 
   Widget _section({
     required String title,
     String? note,
-    Widget? action,
     required List<Widget> children,
   }) {
     final theme = Theme.of(context);
@@ -625,7 +611,6 @@ class _AccountsViewState extends State<AccountsView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 固定标题行高度：带「管理对象」的区块和不带的分区，正文起点一致。
           SizedBox(
             height: 28,
             child: Row(
@@ -645,8 +630,6 @@ class _AccountsViewState extends State<AccountsView> {
                     ),
                   ),
                 ],
-                const Spacer(),
-                ?action,
               ],
             ),
           ),
@@ -660,25 +643,36 @@ class _AccountsViewState extends State<AccountsView> {
     );
   }
 
-  List<_PartyBalance> _partyBalances(
-    LedgerView view, {
-    required bool payable,
-  }) {
+  /// 待收对象：先列出账本里登记过的对象（余额可能为 0），再把欠条里的
+  /// 历史名称并进来，旧数据不迁移也能继续显示。
+  List<_PartyBalance> _partyBalances(LedgerView view, {required bool payable}) {
     final byName = <String, _PartyBalance>{};
+    if (!payable) {
+      for (final party in view.parties.parties) {
+        if (party.archived) continue;
+        byName[party.name] = _PartyBalance(name: party.name, cents: 0);
+      }
+    }
     for (final borrow in view.borrows) {
-      final matches = payable ? borrow.isPayable : borrow.isExternalReceivable;
-      if (!matches ||
-          borrow.isSettled ||
+      if (borrow.isSettled ||
           borrow.cancelled ||
           borrow.outstandingCents <= 0) {
         continue;
       }
       final raw = borrow.externalParty?.trim() ?? '';
       final name = raw.isEmpty ? '外部' : raw;
+      if (payable) {
+        if (!borrow.isPayable) continue;
+      } else {
+        // 待收对象只承载对外应收；账户间往来与历史借记不走这里。
+        if (!borrow.isExternalReceivable) continue;
+      }
       final current = byName[name];
+      // 已登记对象即使没有欠条也保留；欠条里的名称按金额汇总。
       byName[name] = _PartyBalance(
         name: name,
         cents: (current?.cents ?? 0) + borrow.outstandingCents,
+        note: current?.note ?? '',
       );
     }
     final list = byName.values.toList()
@@ -692,15 +686,15 @@ class _AccountsViewState extends State<AccountsView> {
   Widget _partyRow(_PartyBalance party, {required bool payable}) {
     final colors = Theme.of(context).colorScheme;
     return _rowTile(
-      onTap: () => _openItems(initialTab: payable ? 1 : 0),
+      key: ValueKey('party-row-${party.name}'),
+      // 待收 / 待还对象都有自己的详情页与流水。
+      onTap: () => _openParty(party.name, payable: payable),
       leading: _iconTile(
         payable ? Icons.receipt_long_outlined : Icons.badge_outlined,
       ),
       title: _rowTitle(party.name),
-      trailing: _rowAmount(
-        '¥ ${Money(party.cents)}',
-        color: colors.onSurface,
-      ),
+      subtitle: party.note.isEmpty ? null : _rowSubtitle(party.note),
+      trailing: _rowAmount('¥ ${Money(party.cents)}', color: colors.onSurface),
     );
   }
 
@@ -839,7 +833,9 @@ class _AccountsViewState extends State<AccountsView> {
         mainAxisSize: MainAxisSize.min,
         children: [
           TextButton(
-            onPressed: _busy ? null : () => _setIgnored(account, ignored: false),
+            onPressed: _busy
+                ? null
+                : () => _setIgnored(account, ignored: false),
             style: TextButton.styleFrom(
               visualDensity: VisualDensity.compact,
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -863,10 +859,15 @@ class _AccountsViewState extends State<AccountsView> {
 }
 
 final class _PartyBalance {
-  const _PartyBalance({required this.name, required this.cents});
+  const _PartyBalance({
+    required this.name,
+    required this.cents,
+    this.note = '',
+  });
 
   final String name;
   final int cents;
+  final String note;
 }
 
 class _ErrorCard extends StatelessWidget {

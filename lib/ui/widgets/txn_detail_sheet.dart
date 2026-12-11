@@ -125,17 +125,20 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
     }
   }
 
-  /// 周期记法只给普通收支与资金转移：垫付 / 借出的周期归往来的分期计划管，
-  /// 不计入的流水没有对应的计划类型。
+  /// 周期记法给普通收支、资金转移，以及待收 / 待还的流水。
+  /// 待收 / 待还会落到欠条的归还期次上；不计入的普通流水没有对应的计划类型。
   bool get _canRecur {
     if (widget.recurringActions == null) return false;
-    if (_advance != null) return false;
+    if (txnIsExternalAdvance(_txn)) return true;
     final kind = planKindOfTxnFlow(_txn.flow);
     if (kind == null) return false;
     // 转移要从整组拿转出与转入账户；组不存在时组不成转移。
     if (kind == PlanKind.transfer && widget.transferGroup == null) return false;
     return true;
   }
+
+  /// 分期只给待收 / 待还：挂了欠条的流水，或负债账户（待还）的流水。
+  bool get _canInstallment => txnAllowsInstallment(widget.view, _txn);
 
   Future<void> _saveDetails({
     String? title,
@@ -683,6 +686,7 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
       existingRuleId: _recurringRuleId,
       existingVersion: _recurringVersion,
       onChanged: () => _actions?.onChanged?.call(),
+      allowInstallment: _canInstallment,
     );
     if (result == null || !mounted) return;
     setState(() {
@@ -1342,7 +1346,7 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
                               // 「一次性」是账单本身的状态，不是可选项；
                               // 这里只出现动作：创建周期事件或已有规则的标签。
                               _recurringVersion == null
-                                  ? '周期'
+                                  ? (_canInstallment ? '分期 / 周期' : '周期')
                                   : recurringRuleLabel(_recurringVersion!),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,

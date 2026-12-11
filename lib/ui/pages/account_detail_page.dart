@@ -185,6 +185,8 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
         accountId: input.accountId,
         fromAccountId: input.fromAccountId,
         toAccountId: input.toAccountId,
+        advanceId: input.advanceId,
+        principalCents: input.principalCents,
         sourceTxnId: input.sourceTxnId,
       ),
       revise: (ruleId, input) => usecase.reviseRecurring(
@@ -199,6 +201,8 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
         accountId: input.accountId,
         fromAccountId: input.fromAccountId,
         toAccountId: input.toAccountId,
+        advanceId: input.advanceId,
+        principalCents: input.principalCents,
         sourceTxnId: input.sourceTxnId,
       ),
       stop: (ruleId, {required effectiveFrom}) =>
@@ -362,6 +366,7 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
           existingRuleId: rule?.id,
           existingVersion: rule == null ? null : rule.versionAt(txn.occurredAt),
           onChanged: _refresh,
+          allowInstallment: txnAllowsInstallment(widget.session.view, txn),
         );
       },
       delete: (txn, group) => confirmDeleteTxn(

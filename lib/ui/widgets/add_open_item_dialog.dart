@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
-import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
 import 'account_visuals.dart';
 import 'party_picker.dart';
@@ -29,13 +28,19 @@ Future<OpenItemInput?> showAddOpenItemDialog(
   required OpenItemKind kind,
   required LedgerView view,
   required DateTime now,
+  String? initialParty,
 }) {
   return showLedgerModalBottomSheet<OpenItemInput>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
     showDragHandle: true,
-    builder: (_) => _AddOpenItemDialog(kind: kind, view: view, now: now),
+    builder: (_) => _AddOpenItemDialog(
+      kind: kind,
+      view: view,
+      now: now,
+      initialParty: initialParty,
+    ),
   );
 }
 
@@ -44,11 +49,13 @@ class _AddOpenItemDialog extends StatefulWidget {
     required this.kind,
     required this.view,
     required this.now,
+    this.initialParty,
   });
 
   final OpenItemKind kind;
   final LedgerView view;
   final DateTime now;
+  final String? initialParty;
 
   @override
   State<_AddOpenItemDialog> createState() => _AddOpenItemDialogState();
@@ -75,6 +82,16 @@ class _AddOpenItemDialogState extends State<_AddOpenItemDialog> {
   bool _partyIsNew = false;
 
   bool get _payable => widget.kind == OpenItemKind.payable;
+
+  /// 从对象详情进来时对象已经确定，不再允许改选。
+  bool get _partyLocked => (widget.initialParty?.trim() ?? '').isNotEmpty;
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = widget.initialParty?.trim();
+    if (initial != null && initial.isNotEmpty) _party = initial;
+  }
 
   @override
   void dispose() {
@@ -194,9 +211,15 @@ class _AddOpenItemDialogState extends State<_AddOpenItemDialog> {
                         contentPadding: EdgeInsets.zero,
                         leading: const Icon(Icons.person_outline),
                         title: Text(_party ?? (_payable ? '选择还款对象' : '选择待收对象')),
-                        subtitle: Text(_payable ? '钱是向谁借的' : '钱借给了谁 / 替谁垫付'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: _pickParty,
+                        subtitle: Text(
+                          _partyLocked
+                              ? '这笔往来固定记在这个对象下'
+                              : (_payable ? '钱是向谁借的' : '钱借给了谁 / 替谁垫付'),
+                        ),
+                        trailing: _partyLocked
+                            ? null
+                            : const Icon(Icons.chevron_right),
+                        onTap: _partyLocked ? null : _pickParty,
                       ),
                       const SizedBox(height: 8),
                       TextFormField(

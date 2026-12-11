@@ -315,6 +315,11 @@ void main() {
     // 点开向上展开的记法弹层，选周期。
     await tester.tap(recurring);
     await tester.pumpAndSettle();
+    // 正常账户的流水已经发生，不提供分期。
+    expect(
+      find.byKey(const ValueKey('txn-recurring-installment')),
+      findsNothing,
+    );
     await tester.tap(find.byKey(const ValueKey('txn-recurring-period')));
     await tester.pumpAndSettle();
 
@@ -342,6 +347,48 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('txn-recurring-edit')), findsOneWidget);
     expect(find.byKey(const ValueKey('txn-recurring-stop')), findsOneWidget);
+  });
+
+  testWidgets('R-04 待收流水可以设分期，规则挂欠条并按期数均摊', (tester) async {
+    final created = <RecurringFromTxn>[];
+    final advanceTxn = _txn().copyWith(
+      advanceId: 'borrow-1',
+      advanceRole: AdvanceRole.origin,
+      advanceKind: AdvanceKind.reimbursement,
+      advanceState: AdvanceState.claimable,
+    );
+    await _pumpSheet(
+      tester,
+      actions: _actions(),
+      txn: advanceTxn,
+      recurringActions: _recurringActions(created: created),
+    );
+
+    // 待收的流水同时提供分期与周期。
+    expect(find.text('分期 / 周期'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('txn-recurring')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('txn-recurring-installment')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('txn-recurring-installment')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const ValueKey('recurring-occurrences')),
+      '12',
+    );
+    await tester.tap(find.byKey(const ValueKey('recurring-save')));
+    await tester.pumpAndSettle();
+
+    expect(created, hasLength(1));
+    final input = created.single;
+    expect(input.kind, PlanKind.receivable);
+    expect(input.advanceId, 'borrow-1');
+    // 128.60 元分 12 期，每期向上取整到分。
+    expect(input.amountCents, (12860 / 12).ceil());
+    expect(input.endDate, isNotNull);
   });
 
   testWidgets('R-02 分期固定期数，规则挂在流水上后显示期数并可停止', (tester) async {

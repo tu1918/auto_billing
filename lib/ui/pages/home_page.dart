@@ -241,6 +241,8 @@ class _HomePageState extends State<HomePage>
         accountId: input.accountId,
         fromAccountId: input.fromAccountId,
         toAccountId: input.toAccountId,
+        advanceId: input.advanceId,
+        principalCents: input.principalCents,
         sourceTxnId: input.sourceTxnId,
       ),
       revise: (ruleId, input) => usecase.reviseRecurring(
@@ -255,6 +257,8 @@ class _HomePageState extends State<HomePage>
         accountId: input.accountId,
         fromAccountId: input.fromAccountId,
         toAccountId: input.toAccountId,
+        advanceId: input.advanceId,
+        principalCents: input.principalCents,
         sourceTxnId: input.sourceTxnId,
       ),
       stop: (ruleId, {required effectiveFrom}) =>
@@ -844,6 +848,7 @@ class _HomePageState extends State<HomePage>
         existingRuleId: rule?.id,
         existingVersion: rule == null ? null : rule.versionAt(txn.occurredAt),
         onChanged: _refresh,
+        allowInstallment: txnAllowsInstallment(widget.session.view, txn),
       );
     },
     delete: (txn, group) => confirmDeleteTxn(
@@ -1618,11 +1623,7 @@ class _HomePageState extends State<HomePage>
   Widget _themedPage(int index, Widget body) {
     final themes = widget.pageThemes;
     if (themes == null) return body;
-    return _PageTheme(
-      themes: themes,
-      kind: _tabPageKinds[index],
-      child: body,
-    );
+    return _PageTheme(themes: themes, kind: _tabPageKinds[index], child: body);
   }
 
   /// 只套当前页配色的轻量包装，不画页面背景；给浮在页面上的加号用。
@@ -1630,10 +1631,7 @@ class _HomePageState extends State<HomePage>
     final themes = widget.pageThemes;
     if (themes == null) return child;
     return Theme(
-      data: themes.themeFor(
-        _tabPageKinds[index],
-        Theme.of(context).brightness,
-      ),
+      data: themes.themeFor(_tabPageKinds[index], Theme.of(context).brightness),
       child: child,
     );
   }

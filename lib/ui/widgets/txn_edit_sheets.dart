@@ -594,6 +594,9 @@ final class TxnRecurringEditResult {
 
 /// 以这笔流水为模板创建 / 修改 / 停止周期事件；流水本身保持不变。
 /// 返回编辑后的规则状态，供调用方同步本地展示；取消返回 null。
+///
+/// [allowInstallment] 为 false 时只提供「周期」：正常账户的流水已经发生，
+/// 不再拆期；待收 / 待还的流水才同时提供「分期」。
 Future<TxnRecurringEditResult?> editTxnRecurring(
   BuildContext context, {
   required Txn txn,
@@ -602,6 +605,7 @@ Future<TxnRecurringEditResult?> editTxnRecurring(
   required String? existingRuleId,
   required RecurringRuleVersion? existingVersion,
   required void Function()? onChanged,
+  bool allowInstallment = true,
 }) async {
   final hasRule = existingVersion != null;
   final choice = await showLedgerModalBottomSheet<_RecurringChoice>(
@@ -639,15 +643,16 @@ Future<TxnRecurringEditResult?> editTxnRecurring(
                 onTap: () =>
                     Navigator.of(sheetContext).pop(_RecurringChoice.period),
               ),
-              ListTile(
-                key: const ValueKey('txn-recurring-installment'),
-                leading: const Icon(Icons.view_timeline_outlined),
-                title: const Text('分期'),
-                subtitle: const Text('固定期数，到日期自动结束'),
-                onTap: () =>
-                    Navigator.of(sheetContext)
-                        .pop(_RecurringChoice.installment),
-              ),
+              if (allowInstallment)
+                ListTile(
+                  key: const ValueKey('txn-recurring-installment'),
+                  leading: const Icon(Icons.view_timeline_outlined),
+                  title: const Text('分期'),
+                  subtitle: const Text('固定期数，到日期自动结束'),
+                  onTap: () =>
+                      Navigator.of(sheetContext)
+                          .pop(_RecurringChoice.installment),
+                ),
             ] else ...[
               ListTile(
                 key: const ValueKey('txn-recurring-edit'),
@@ -752,7 +757,17 @@ Future<TxnRecurringEditResult?> _applyRecurring(
           ),
   );
   if (params == null || !context.mounted) return null;
-  final input = _recurringFromTxn(txn, transferGroup, params);
+  // 分期是固定期数的拆分：每期金额由总金额除以期数得到，而不是把整笔
+  // 重复 N 次。周期事件仍按期复制这笔流水。
+  final amountCents = mode == RecurringPlanMode.installment
+      ? _installmentAmountCents(txn.amountCents, params)
+      : txn.amountCents;
+  final input = _recurringFromTxn(
+    txn,
+    transferGroup,
+    params,
+    amountCents: amountCents,
+  );
   final version = RecurringRuleVersion(
     effectiveFrom: params.firstDueAt,
     kind: input.kind,
@@ -765,6 +780,8 @@ Future<TxnRecurringEditResult?> _applyRecurring(
     accountId: input.accountId,
     fromAccountId: input.fromAccountId,
     toAccountId: input.toAccountId,
+    advanceId: input.advanceId,
+    principalCents: input.principalCents,
     endDate: params.endDate,
     sourceTxnId: input.sourceTxnId,
   );
@@ -806,12 +823,34 @@ Future<TxnRecurringEditResult?> _stopRecurring(
   }
 }
 
+/// 分期每期金额：总金额按期数均摊，向上取整到分；
+/// 只有一期或没有固定结束日时，仍然按整笔金额。
+int _installmentAmountCents(int totalCents, RecurringParamsInput params) {
+  final count = recurringPeriodCount(
+    firstDueAt: params.firstDueAt,
+    recurrence: params.recurrence,
+    endDate: params.endDate,
+  );
+  if (count <= 1) return totalCents;
+  return (totalCents / count).ceil();
+}
+
 RecurringFromTxn _recurringFromTxn(
   Txn txn,
   TransferGroup? transferGroup,
-  RecurringParamsInput params,
-) {
-  final kind = planKindOfTxnFlow(txn.flow)!;
+  RecurringParamsInput params, {
+  required int amountCents,
+}) {
+  final advanceId = txn.advanceId;
+  // 待收 / 待还的流水落到归还期次上：方向跟着欠条走，分期冲的是欠条本金。
+  // 账户之间的补回腿仍按资金转移处理，不挂归还期次。
+  final externalAdvance = txnIsExternalAdvance(txn);
+  final kind = externalAdvance
+      ? (txn.advanceKind == AdvanceKind.debt
+            ? PlanKind.payable
+            : PlanKind.receivable)
+      : planKindOfTxnFlow(txn.flow)!;
+  final isTransfer = kind == PlanKind.transfer;
   final title = txn.displayTitle.trim();
   return RecurringFromTxn(
     kind: kind,
@@ -820,19 +859,20 @@ RecurringFromTxn _recurringFromTxn(
         : switch (kind) {
             PlanKind.income => '周期收入',
             PlanKind.transfer => '周期转移',
+            PlanKind.receivable || PlanKind.payable => '归还',
             _ => '周期支出',
           },
-    amountCents: txn.amountCents,
+    amountCents: amountCents,
     sourceTxnId: txn.id,
     firstDueAt: params.firstDueAt,
     recurrence: params.recurrence,
     endDate: params.endDate,
-    categoryId: kind == PlanKind.transfer ? null : txn.categoryId,
-    accountId: kind == PlanKind.transfer ? null : txn.accountId,
-    fromAccountId: kind == PlanKind.transfer
-        ? transferGroup?.fromAccountId
-        : null,
-    toAccountId: kind == PlanKind.transfer ? transferGroup?.toAccountId : null,
+    categoryId: kind.isIncomeExpense ? txn.categoryId : null,
+    // 归还期次不预设收付账户，由往来计划里再选；转移用整组的两端。
+    accountId: isTransfer || kind.isAdvance ? null : txn.accountId,
+    fromAccountId: isTransfer ? transferGroup?.fromAccountId : null,
+    toAccountId: isTransfer ? transferGroup?.toAccountId : null,
+    advanceId: kind.isAdvance ? advanceId : null,
   );
 }
 
@@ -961,10 +1001,7 @@ Future<void> showTxnRowActionMenu(
         children: [
           Icon(icon, size: 20, color: color),
           const SizedBox(width: 12),
-          Text(
-            label,
-            style: color == null ? null : TextStyle(color: color),
-          ),
+          Text(label, style: color == null ? null : TextStyle(color: color)),
         ],
       ),
     );
@@ -1026,7 +1063,7 @@ Future<void> showTxnRowActionMenu(
           value: _TxnRowActionChoice.recurring,
           key: ValueKey('txn-row-recurring-${txn.id}'),
           icon: Icons.event_repeat_outlined,
-          label: '周期事件',
+          label: txnIsExternalAdvance(txn) ? '分期 / 周期事件' : '周期事件',
         ),
       if (canMarkAdvance || canRecur) const PopupMenuDivider(height: 8),
       item(
@@ -1085,6 +1122,13 @@ String _flowMenuLabel(FlowKind flow) => switch (flow) {
   _ => flow.name,
 };
 
+/// 这条流水是否挂在对外待收 / 待还的欠条上。
+/// 账户之间的补回腿也带 advanceId，但它们按资金转移处理。
+bool txnIsExternalAdvance(Txn txn) =>
+    txn.advanceId != null &&
+    txn.advanceKind != null &&
+    txn.advanceKind != AdvanceKind.internalTransfer;
+
 /// 这条流水能否在行内发起周期事件编辑。
 bool txnRecurrenceEditable(
   Txn txn,
@@ -1092,12 +1136,23 @@ bool txnRecurrenceEditable(
   TxnRowActions? actions,
 ) {
   if (actions == null) return false;
-  if (txn.advanceId != null) return false;
+  // 待收 / 待还的流水直接挂到欠条的归还期次上，不受流水类型限制。
+  if (txnIsExternalAdvance(txn)) return true;
   final kind = planKindOfTxnFlow(txn.flow);
   if (kind == null) return false;
   // 转移要从整组拿转出与转入账户；组不存在时组不成转移。
   if (kind == PlanKind.transfer && group == null) return false;
   return true;
+}
+
+/// 待收 / 待还的流水可以记分期：挂在对外欠条上的流水，或负债账户（待还）的流水。
+/// 正常账户的流水已经发生，只能创建周期事件。
+bool txnAllowsInstallment(LedgerView view, Txn txn) {
+  if (txnIsExternalAdvance(txn)) return true;
+  final account = view.accounts
+      .where((item) => item.id == txn.accountId)
+      .firstOrNull;
+  return account?.isLiability ?? false;
 }
 
 /// 这条流水是否已挂在未停止的周期规则上。

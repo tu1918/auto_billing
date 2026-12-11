@@ -1,0 +1,710 @@
+import 'package:flutter/material.dart';
+
+import '../../application/session/ledger_session.dart';
+import '../../application/usecases/advances.dart';
+import '../../application/usecases/delete_txn.dart';
+import '../../application/usecases/edit_txn.dart';
+import '../../application/usecases/parties.dart';
+import '../../application/usecases/planning.dart';
+import '../../core/money.dart';
+import '../../domain/model/ledger_view.dart';
+import '../../domain/model/planning.dart';
+import '../advance_labels.dart';
+import '../widgets/add_open_item_dialog.dart';
+import '../widgets/advance_plan_menu.dart';
+import '../widgets/ledger_app_bar.dart';
+import '../widgets/ledger_empty_state.dart';
+import '../widgets/ledger_glass_card.dart';
+import '../widgets/ledger_list_tile.dart';
+import '../widgets/ledger_dropdown.dart';
+import '../widgets/recurring_params_dialog.dart';
+import '../widgets/settle_open_item_dialog.dart';
+import '../widgets/txn_day_section.dart';
+import '../widgets/txn_detail_sheet.dart';
+import '../widgets/txn_edit_sheets.dart';
+import '../widgets/txn_month_section.dart';
+import '../widgets/transfer_mark_dialog.dart';
+
+/// 待收 / 待还对象：像账户一样有自己的余额、记录与流水。
+/// 流水由对象名下的欠条（垫付、借出、借入）及其收付记录派生。
+final class PartyDetailPage extends StatefulWidget {
+  const PartyDetailPage({
+    super.key,
+    required this.session,
+    required this.partyName,
+    this.payable = false,
+    this.onChanged,
+  });
+
+  final LedgerSession session;
+  final String partyName;
+
+  /// true 表示待还（我欠对方），false 表示待收（对方欠我）。
+  final bool payable;
+  final VoidCallback? onChanged;
+
+  @override
+  State<PartyDetailPage> createState() => _PartyDetailPageState();
+}
+
+class _PartyDetailPageState extends State<PartyDetailPage> {
+  bool _busy = false;
+  final Set<DateTime> _collapsedMonths = {};
+
+  AdvanceUseCase get _advances => AdvanceUseCase(session: widget.session);
+
+  void _toggleMonth(DateTime month) {
+    setState(() {
+      if (!_collapsedMonths.remove(month)) _collapsedMonths.add(month);
+    });
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
+    widget.onChanged?.call();
+  }
+
+  void _showMessage(String text) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  /// 这个对象名下的全部欠条（含已结清，流水要保留历史）。
+  List<Borrow> _partyBorrows(LedgerView view) {
+    final name = widget.partyName.trim();
+    return [
+      for (final borrow in view.borrows)
+        if ((widget.payable ? borrow.isPayable : borrow.isExternalReceivable) &&
+            (borrow.externalParty?.trim() ?? '') == name)
+          borrow,
+    ];
+  }
+
+  List<Txn> _partyTxns(LedgerView view, List<Borrow> borrows) {
+    final ids = {for (final borrow in borrows) borrow.id};
+    return [
+      for (final txn in view.txns)
+        if (txn.advanceId != null && ids.contains(txn.advanceId)) txn,
+    ];
+  }
+
+  Future<void> _addOpenItem() async {
+    final input = await showAddOpenItemDialog(
+      context,
+      kind: widget.payable ? OpenItemKind.payable : OpenItemKind.receivable,
+      view: widget.session.view,
+      now: widget.session.now,
+      initialParty: widget.partyName,
+    );
+    if (input == null || !mounted) return;
+
+    setState(() => _busy = true);
+    try {
+      if (input.partyIsNew) {
+        try {
+          await PartyUseCase(session: widget.session).add(input.party);
+        } catch (_) {
+          // 同名对象已经存在时不用再写一次。
+        }
+      }
+      if (widget.payable) {
+        await _advances.createPayable(
+          externalParty: input.party,
+          amountCents: input.amountCents,
+          borrowedAt: input.borrowedAt,
+          dueAt: input.dueAt,
+          reason: input.reason,
+          accountId: input.accountId,
+        );
+      } else {
+        await _advances.createReceivable(
+          externalParty: input.party,
+          amountCents: input.amountCents,
+          borrowedAt: input.borrowedAt,
+          dueAt: input.dueAt,
+          reason: input.reason,
+          accountId: input.accountId,
+        );
+      }
+      if (!mounted) return;
+      _refresh();
+      _showMessage(widget.payable ? '已添加待还' : '已添加待收');
+    } catch (error) {
+      if (mounted) _showMessage('添加失败：$error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _settleBorrow(Borrow borrow) async {
+    if (_busy) return;
+    final amount = await showSettleOpenItemDialog(context, borrow: borrow);
+    if (amount == null || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await _advances.settle(borrowId: borrow.id, amountCents: amount);
+      if (!mounted) return;
+      _refresh();
+      _showMessage(borrow.isPayable ? '已记还款' : '已记收回');
+    } catch (error) {
+      if (mounted) _showMessage('$error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _openPlanEntry(Borrow borrow, {required bool repeat}) async {
+    final saved = await openAdvancePlanEntry(
+      context,
+      session: widget.session,
+      borrow: borrow,
+      repeat: repeat,
+    );
+    if (!saved || !mounted) return;
+    _refresh();
+  }
+
+  /// 这条流水已经挂的周期规则；徽标与「修改周期」用。
+  RecurringRule? _recurringRuleOf(Txn txn) => widget.session.planning.rules
+      .where(
+        (rule) =>
+            rule.stoppedFrom == null &&
+            rule.versions.any((version) => version.sourceTxnId == txn.id),
+      )
+      .firstOrNull;
+
+  RecurringActions _recurringActions() {
+    final usecase = PlanningUseCase(session: widget.session);
+    return RecurringActions(
+      createFromTxn: (input) => usecase.createRecurring(
+        kind: input.kind,
+        title: input.title,
+        amountCents: input.amountCents,
+        firstDueAt: input.firstDueAt,
+        recurrence: input.recurrence,
+        endDate: input.endDate,
+        categoryId: input.categoryId,
+        accountId: input.accountId,
+        fromAccountId: input.fromAccountId,
+        toAccountId: input.toAccountId,
+        advanceId: input.advanceId,
+        principalCents: input.principalCents,
+        sourceTxnId: input.sourceTxnId,
+      ),
+      revise: (ruleId, input) => usecase.reviseRecurring(
+        ruleId: ruleId,
+        effectiveFrom: input.firstDueAt,
+        kind: input.kind,
+        title: input.title,
+        amountCents: input.amountCents,
+        recurrence: input.recurrence,
+        endDate: input.endDate,
+        categoryId: input.categoryId,
+        accountId: input.accountId,
+        fromAccountId: input.fromAccountId,
+        toAccountId: input.toAccountId,
+        advanceId: input.advanceId,
+        principalCents: input.principalCents,
+        sourceTxnId: input.sourceTxnId,
+      ),
+      stop: (ruleId, {required effectiveFrom}) =>
+          usecase.stopRecurring(ruleId, effectiveFrom: effectiveFrom),
+      ruleOf: _recurringRuleOf,
+    );
+  }
+
+  AdvanceActions get _advanceActions {
+    return AdvanceActions(
+      markReimbursable:
+          ({required txnId, required externalParty, dueAt, reason}) =>
+              _advances.markReimbursable(
+                txnId: txnId,
+                externalParty: externalParty,
+                dueAt: dueAt,
+                reason: reason,
+              ),
+      markPayable: ({required txnId, required externalParty, dueAt, reason}) =>
+          _advances.markPayable(
+            txnId: txnId,
+            externalParty: externalParty,
+            dueAt: dueAt,
+            reason: reason,
+          ),
+      settle: ({required borrowId, required amountCents, txnId}) => _advances
+          .settle(borrowId: borrowId, amountCents: amountCents, txnId: txnId),
+      close: (borrowId) => _advances.close(borrowId),
+      cancel: (borrowId) => _advances.cancel(borrowId),
+      createParty: (name) => PartyUseCase(session: widget.session).add(name),
+    );
+  }
+
+  TxnRowActions get _rowActions {
+    final edit = EditTxnUseCase(session: widget.session);
+    return TxnRowActions(
+      classify: (txn) async {
+        await classifyTxnEntry(
+          context,
+          txn: txn,
+          tree: widget.session.view.categories,
+          setFlow: (flow) => edit(txnId: txn.id, flow: flow),
+          setCategory: (categoryId) => edit(
+            txnId: txn.id,
+            categoryId: categoryId,
+            clearCategory: categoryId == null,
+          ),
+          // 资金转移同样可以从这里标记；组不存在时先在候选里选两端。
+          markTransfer: () => _markTransfer(txn),
+          markAdvance: (payable) => markTxnAdvance(
+            context,
+            txn: txn,
+            view: widget.session.view,
+            payable: payable,
+            advanceActions: _advanceActions,
+            onChanged: _refresh,
+          ),
+        );
+        _refresh();
+      },
+      editAmount: (txn) => editTxnAmountViaSheet(
+        context,
+        txn: txn,
+        setDetails: ({title, amountCents, description}) => edit(
+          txnId: txn.id,
+          title: title,
+          amountCents: amountCents,
+          description: description,
+        ),
+        onChanged: _refresh,
+      ),
+      markAdvance: (txn) => markTxnAdvance(
+        context,
+        txn: txn,
+        view: widget.session.view,
+        payable: txn.flow == FlowKind.income,
+        advanceActions: _advanceActions,
+        onChanged: _refresh,
+      ),
+      recurring: (txn, group) {
+        final rule = _recurringRuleOf(txn);
+        return editTxnRecurring(
+          context,
+          txn: txn,
+          transferGroup: group,
+          recurringActions: _recurringActions(),
+          existingRuleId: rule?.id,
+          existingVersion: rule == null ? null : rule.versionAt(txn.occurredAt),
+          onChanged: _refresh,
+          // 对象的流水都挂在欠条上，分期与周期都可以记。
+          allowInstallment: true,
+        );
+      },
+      delete: (txn, group) => confirmDeleteTxn(
+        context,
+        txn: txn,
+        isTransfer: group != null,
+        delete: () => _deleteTxnOrTransfer(txn),
+        onChanged: _refresh,
+      ),
+      recurringRuleOf: _recurringRuleOf,
+    );
+  }
+
+  /// 把流水改成资金转移；返回是否完成。
+  Future<bool> _markTransfer(Txn txn) async {
+    final edit = EditTxnUseCase(session: widget.session);
+    final current = widget.session.view.borrows
+        .where((borrow) => borrow.id == 'transferMark:${txn.id}')
+        .firstOrNull;
+    final input = await showTransferMarkDialog(
+      context,
+      txn: txn,
+      accounts: widget.session.view.accounts,
+      current: current,
+    );
+    if (input == null || !mounted) return false;
+    try {
+      await edit(
+        txnId: txn.id,
+        flow: FlowKind.transfer,
+        transferFromAccountId: input.fromAccountId,
+        transferToAccountId: input.toAccountId,
+        transferNeedsRepay: input.needsRepay,
+      );
+      _refresh();
+      return true;
+    } catch (error) {
+      if (mounted) _showMessage('修改状态失败：$error');
+      return false;
+    }
+  }
+
+  Future<void> _deleteTxnOrTransfer(Txn txn) async {
+    final view = widget.session.view;
+    final txnsById = {for (final item in view.txns) item.id: item};
+    final group = view.groups
+        .where(
+          (item) =>
+              item.txnIds.contains(txn.id) &&
+              item.txnIds.every(
+                (id) => txnsById[id]?.flow == FlowKind.transfer,
+              ),
+        )
+        .firstOrNull;
+    final delete = DeleteTxnUseCase(session: widget.session);
+    for (final id in (group?.txnIds ?? [txn.id]).toSet()) {
+      await delete(id);
+    }
+  }
+
+  Future<void> _openTxnDetail(Txn txn) async {
+    final edit = EditTxnUseCase(session: widget.session);
+    final view = widget.session.view;
+    final txnsById = {for (final item in view.txns) item.id: item};
+    final group = view.groups
+        .where(
+          (item) =>
+              item.txnIds.contains(txn.id) &&
+              item.txnIds.every(
+                (id) => txnsById[id]?.flow == FlowKind.transfer,
+              ),
+        )
+        .firstOrNull;
+    final members = group == null
+        ? const <Txn>[]
+        : [for (final id in group.txnIds) ?txnsById[id]];
+
+    await showTxnDetailSheet(
+      context,
+      txn: txn,
+      view: view,
+      transferGroup: group,
+      transferMembers: members,
+      actionsFor: (target) => (
+        setFlow: (flow) => edit(txnId: target.id, flow: flow),
+        setTransfer:
+            ({
+              String? fromAccountId,
+              String? toAccountId,
+              required bool needsRepay,
+            }) => edit(
+              txnId: target.id,
+              flow: FlowKind.transfer,
+              transferFromAccountId: fromAccountId,
+              transferToAccountId: toAccountId,
+              transferNeedsRepay: needsRepay,
+            ),
+        setAccount: (accountId) => edit(txnId: target.id, accountId: accountId),
+        setCounterparty: (counterparty) =>
+            edit(txnId: target.id, counterparty: counterparty),
+        setDetails: ({String? title, int? amountCents, String? description}) =>
+            edit(
+              txnId: target.id,
+              title: title,
+              amountCents: amountCents,
+              description: description,
+            ),
+        setCategory: (categoryId) => edit(
+          txnId: target.id,
+          categoryId: categoryId,
+          clearCategory: categoryId == null,
+        ),
+        delete: () => _deleteTxnOrTransfer(target),
+        onChanged: _refresh,
+      ),
+      advanceActions: _advanceActions,
+      recurringActions: _recurringActions(),
+    );
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final view = widget.session.view;
+    final party = view.parties.byName(widget.partyName);
+    final borrows = _partyBorrows(view);
+    final outstanding = [
+      for (final borrow in borrows)
+        if (!borrow.isSettled &&
+            !borrow.cancelled &&
+            borrow.outstandingCents > 0)
+          borrow,
+    ];
+    final total = outstanding.fold(
+      0,
+      (sum, borrow) => sum + borrow.outstandingCents,
+    );
+    final txns = _partyTxns(view, borrows);
+    final months = groupTxnsByMonth(txns);
+    final accountNames = {
+      for (final account in view.accounts) account.id: account.displayName,
+    };
+
+    return Scaffold(
+      appBar: LedgerAppBar(title: Text(widget.partyName)),
+      floatingActionButton: FloatingActionButton.extended(
+        key: const ValueKey('party-add'),
+        onPressed: _busy ? null : _addOpenItem,
+        icon: const Icon(Icons.add),
+        label: Text(widget.payable ? '记一笔待还' : '记一笔待收'),
+      ),
+      body: CustomScrollView(
+        slivers: [
+          SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_busy) const LinearProgressIndicator(),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                  child: _SummaryCard(
+                    payable: widget.payable,
+                    totalCents: total,
+                    note: party?.note ?? '',
+                    openCount: outstanding.length,
+                  ),
+                ),
+                if (outstanding.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                    child: _AdvanceRecords(
+                      payable: widget.payable,
+                      borrows: outstanding,
+                      accountNames: accountNames,
+                      busy: _busy,
+                      onSettle: _settleBorrow,
+                      onPlan: _openPlanEntry,
+                    ),
+                  ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 24, 16, 4),
+                  child: Row(
+                    children: [
+                      Text(
+                        '这个对象的流水',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      const Spacer(),
+                      Text(
+                        '${txns.length} 笔',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
+                if (txns.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
+                    child: LedgerGlassCard(
+                      child: LedgerEmptyState(
+                        compact: true,
+                        icon: Icons.receipt_long_outlined,
+                        title: '这个对象还没有流水。',
+                        message: '记一笔待收或待还后会出现在这里。',
+                        padding: EdgeInsets.all(20),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          for (final month in months) ...[
+            SliverPersistentHeader(
+              pinned: true,
+              delegate: TxnMonthHeaderDelegate(
+                extent: txnMonthHeaderExtent(context),
+                child: TxnMonthHeader(
+                  key: ValueKey(
+                    'party-txn-month-${month.month.year}-${month.month.month}',
+                  ),
+                  month: month.month,
+                  totals: txnTotals(month.txns, includeTransfers: true),
+                  dayCount: month.days.length,
+                  txnCount: month.txns.length,
+                  expanded: !_collapsedMonths.contains(month.month),
+                  onTap: () => _toggleMonth(month.month),
+                ),
+              ),
+            ),
+            if (!_collapsedMonths.contains(month.month))
+              SliverList.builder(
+                itemCount: month.days.length,
+                itemBuilder: (context, index) {
+                  final entry = month.days[index];
+                  return TxnDaySection(
+                    key: ValueKey('party-day-${entry.day}'),
+                    day: entry.day,
+                    txns: entry.txns,
+                    accountNames: accountNames,
+                    showAccountName: true,
+                    includeTransfersInTotals: true,
+                    onTxnTap: _openTxnDetail,
+                    rowActions: _rowActions,
+                  );
+                },
+              ),
+          ],
+          const SliverToBoxAdapter(child: SizedBox(height: 96)),
+        ],
+      ),
+    );
+  }
+}
+
+class _SummaryCard extends StatelessWidget {
+  const _SummaryCard({
+    required this.payable,
+    required this.totalCents,
+    required this.note,
+    required this.openCount,
+  });
+
+  final bool payable;
+  final int totalCents;
+  final String note;
+  final int openCount;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return LedgerGlassCard(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(payable ? '待还合计' : '待收合计', style: theme.textTheme.labelLarge),
+            const SizedBox(height: 4),
+            Text(
+              '¥ ${Money(totalCents)}',
+              key: ValueKey(
+                payable ? 'party-payable-total' : 'party-receivable-total',
+              ),
+              style: theme.textTheme.headlineMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              totalCents == 0
+                  ? (payable ? '没有待还款项' : '没有待收款项')
+                  : [
+                      openCount > 0 ? '$openCount 笔未结' : null,
+                      payable ? '对外欠款，不计入总资产' : '对外垫付 / 借出，未计入总资产',
+                    ].whereType<String>().join(' · '),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+            if (note.trim().isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                note.trim(),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AdvanceRecords extends StatelessWidget {
+  const _AdvanceRecords({
+    required this.payable,
+    required this.borrows,
+    required this.accountNames,
+    required this.busy,
+    required this.onSettle,
+    required this.onPlan,
+  });
+
+  final bool payable;
+  final List<Borrow> borrows;
+  final Map<String, String> accountNames;
+  final bool busy;
+  final void Function(Borrow borrow) onSettle;
+  final void Function(Borrow borrow, {required bool repeat}) onPlan;
+
+  String _dateText(DateTime at) => '${at.month}月${at.day}日';
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
+          child: Text(
+            payable ? '待还记录' : '待收记录',
+            style: theme.textTheme.titleSmall,
+          ),
+        ),
+        for (final borrow in borrows)
+          Card(
+            key: ValueKey('party-advance-${borrow.id}'),
+            margin: const EdgeInsets.only(bottom: 8),
+            child: LedgerListTile(
+              leading: Icon(
+                payable ? Icons.call_received : Icons.request_quote_outlined,
+              ),
+              title: Text(
+                borrow.reason.trim().isEmpty
+                    ? (payable ? '借入' : '借出')
+                    : borrow.reason,
+              ),
+              subtitle: Text(
+                [
+                  advanceStateLabel(borrow.advanceKind, borrow.state),
+                  if (borrow.dueAt != null) '约定 ${_dateText(borrow.dueAt!)}',
+                  if (borrow.fromAccountId != null)
+                    '出账 ${accountNames[borrow.fromAccountId] ?? borrow.fromAccountId}',
+                  if (borrow.toAccountId != null)
+                    '到账 ${accountNames[borrow.toAccountId] ?? borrow.toAccountId}',
+                ].join(' · '),
+              ),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '¥ ${Money(borrow.outstandingCents)}',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  IconButton(
+                    key: ValueKey('party-settle-${borrow.id}'),
+                    tooltip: payable ? '记还款' : '记收回',
+                    onPressed: busy ? null : () => onSettle(borrow),
+                    icon: const Icon(Icons.payments_outlined, size: 20),
+                  ),
+                  LedgerPopupMenu<String>(
+                    key: ValueKey('party-plan-${borrow.id}'),
+                    tooltip: '归还计划',
+                    enabled: !busy,
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(value: 'once', child: Text('记一笔计划归还')),
+                      PopupMenuItem(
+                        value: 'installments',
+                        child: Text('设分期计划'),
+                      ),
+                    ],
+                    onSelected: (value) =>
+                        onPlan(borrow, repeat: value == 'installments'),
+                    icon: const Icon(Icons.event_repeat, size: 20),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
