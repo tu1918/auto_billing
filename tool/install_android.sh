@@ -147,7 +147,7 @@ tap_installer_prompt() {
   read -r x1 y1 x2 y2 <<<"$bounds"
   "$adb" shell input tap "$(((x1 + x2) / 2))" "$(((y1 + y2) / 2))" \
     >/dev/null 2>&1 || true
-  echo "==> 已点安装确认「$label」"
+  echo "==> 已点安装确认「${label}」"
 }
 
 # adb install 会被 ROM 的确认框挡住；后台跑安装，前台轮询并点掉弹框。
@@ -198,6 +198,18 @@ install_with_windows_adb() {
   rm -f "$win_apk"
 }
 
+# 本机原生 adb（macOS / Linux 直连 USB），不经过 Windows 侧。
+install_with_local_adb() {
+  local adb="$1"
+  if ! wait_for_device "$adb"; then
+    echo "本机 adb 看不到设备：$adb devices -l" >&2
+    return 1
+  fi
+  echo "==> adb install -r -d（本机 adb）"
+  keep_screen_awake
+  install_with_prompts "$APK"
+}
+
 install_with_wsl_adb() {
   local adb="$1"
   if [ -z "$(first_device "$adb")" ]; then
@@ -240,7 +252,11 @@ report_accessibility() {
 }
 
 adb=""
-if [ "${USE_WSL_ADB:-}" = "1" ]; then
+USE_LOCAL_ADB=0
+if [ -n "${ADB:-}" ] && [ -x "$ADB" ] && [ "${ADB##*.}" != "exe" ]; then
+  adb="$ADB"
+  USE_LOCAL_ADB=1
+elif [ "${USE_WSL_ADB:-}" = "1" ]; then
   adb="$(find_wsl_adb || true)"
   [ -n "$adb" ] || { echo "找不到 WSL adb。" >&2; exit 1; }
 else
@@ -265,7 +281,9 @@ if [ -n "${ANDROID_SERIAL:-}" ]; then
 fi
 build_apk
 
-if [ "${USE_WSL_ADB:-}" = "1" ]; then
+if [ "$USE_LOCAL_ADB" = "1" ]; then
+  install_with_local_adb "$adb"
+elif [ "${USE_WSL_ADB:-}" = "1" ]; then
   install_with_wsl_adb "$adb"
 else
   install_with_windows_adb "$adb"

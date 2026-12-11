@@ -77,10 +77,7 @@ void main() {
     expect(find.byType(BackdropFilter), findsNothing);
     final box = tester.widget<DecoratedBox>(
       find
-          .ancestor(
-            of: find.text('卡片'),
-            matching: find.byType(DecoratedBox),
-          )
+          .ancestor(of: find.text('卡片'), matching: find.byType(DecoratedBox))
           .last,
     );
     final color = (box.decoration as BoxDecoration).color!;
@@ -92,9 +89,7 @@ void main() {
       theme: buildLedgerTheme(Brightness.light, parseThemeTokens(_deepWhale)),
       home: MediaQuery(
         data: MediaQueryData(highContrast: reduce),
-        child: Scaffold(
-          body: LedgerBackdrop(child: const Text('内容')),
-        ),
+        child: Scaffold(body: LedgerBackdrop(child: const Text('内容'))),
       ),
     );
     await tester.pumpWidget(page(reduce: false));
@@ -133,6 +128,44 @@ void main() {
     expect(find.byType(AlertDialog), findsNothing);
     expect(find.text('保存'), findsOneWidget);
     expect(find.text('取消'), findsOneWidget);
+  });
+
+  testWidgets('F-11 Cupertino 分支为 Material 内容提供祖先', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildLedgerTheme(Brightness.light, parseThemeTokens(_cupertino)),
+        home: const Scaffold(
+          body: Center(
+            child: LedgerFormDialog(
+              title: Text('测试对话框'),
+              confirmLabel: '保存',
+              onConfirm: _noop,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(decoration: InputDecoration(labelText: '金额')),
+                  ListTile(
+                    leading: Icon(Icons.event_outlined),
+                    title: Text('日期'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    // Material 组件在 CupertinoAlertDialog 里正常构建（无 No Material 祖先错误）
+    expect(tester.takeException(), isNull);
+    expect(find.byType(TextField), findsOneWidget);
+    expect(find.byType(ListTile), findsOneWidget);
+    // 内容被透明 Material 包裹，保持 Cupertino 外观
+    final material = tester.widget<Material>(
+      find
+          .ancestor(of: find.byType(TextField), matching: find.byType(Material))
+          .first,
+    );
+    expect(material.type, MaterialType.transparency);
   });
 
   testWidgets('F-08 Cupertino 下 onConfirm 为空时确认动作禁用', (tester) async {

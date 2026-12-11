@@ -44,11 +44,16 @@ final class LedgerFormDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (context.ledgerComponents.usesCupertinoControls) {
+      // 内容常是 Material 组件（TextField 等），CupertinoAlertDialog 没有
+      // Material 祖先会直接渲染成错误块；透明 Material 补上祖先且不改外观。
       return CupertinoAlertDialog(
         title: title,
-        content: contentWidth == null
-            ? child
-            : SizedBox(width: contentWidth, child: child),
+        content: Material(
+          type: MaterialType.transparency,
+          child: contentWidth == null
+              ? child
+              : SizedBox(width: contentWidth, child: child),
+        ),
         actions: [
           CupertinoDialogAction(
             onPressed: onConfirm,
