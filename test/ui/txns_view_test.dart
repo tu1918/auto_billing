@@ -677,7 +677,7 @@ void main() {
     expect(find.textContaining('通知自动记账'), findsNothing);
   });
 
-  testWidgets('V-14 折叠的来源通过提示展示完整列表', (tester) async {
+  testWidgets('V-14 折叠的来源只写在副标题里，不再挂长按提示', (tester) async {
     await pumpDaySection(tester, [
       txnWithSources(
         id: 't1',
@@ -690,17 +690,31 @@ void main() {
       ),
     ]);
 
-    expect(find.textContaining('+1'), findsOneWidget);
-
-    const full = '手动记账+账单导入+支付页面记账+通知自动记账';
-    final tooltip = tester.widget<Tooltip>(
+    expect(find.textContaining('手动记账+账单导入+支付页面记账+1'), findsOneWidget);
+    // 副标题挂 Tooltip 后，移动端长按会弹出「手动记账」之类的来源提示，
+    // 并吃掉整行的长按操作。完整来源在详情页里看。
+    expect(
       find.descendant(
         of: find.byType(ListTile),
         matching: find.byType(Tooltip),
       ),
+      findsNothing,
     );
-    expect(tooltip.message, full);
-    expect(find.byTooltip(full), findsOneWidget);
+  });
+
+  testWidgets('长按副标题的时间、账户文字也能打开行操作单', (tester) async {
+    Txn? deleted;
+    await pumpDaySectionWith(tester, [
+      txnWithSources(id: 't1', sources: const {TxnSource.manual}),
+    ], rowActions: rowActionsFor(delete: (txn, _) => deleted = txn));
+
+    await tester.longPress(find.textContaining('12:00'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('删除'), findsOneWidget);
+    await tester.tap(find.text('删除'));
+    await tester.pumpAndSettle();
+    expect(deleted?.id, 't1');
   });
 
   test('V-13 来源文案', () {

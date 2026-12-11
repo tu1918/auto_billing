@@ -889,7 +889,10 @@ class _TxnTile extends StatelessWidget {
     ];
 
     final amountColor = txnAmountColor(txn, colors);
-    Widget subtitleText = Text(
+    // 不要给副标题挂 Tooltip：移动端 Tooltip 靠长按触发，会吃掉这一行的
+    // 长按操作（待收 / 周期事件 / 删除），并在时间、账户文字下面弹出一条
+    // 与副标题重复的来源说明。完整来源在详情页里列。
+    final subtitleText = Text(
       details.join(' · '),
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
@@ -897,10 +900,6 @@ class _TxnTile extends StatelessWidget {
         fontSize: context.ledgerType(11.5),
       ),
     );
-    final fullSources = fullSourcesLabel(txn.sources);
-    if (fullSources.isNotEmpty) {
-      subtitleText = Tooltip(message: fullSources, child: subtitleText);
-    }
     final meta = Row(
       children: [
         if (platformLabel != null) ...[
