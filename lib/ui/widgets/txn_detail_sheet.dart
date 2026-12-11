@@ -1703,16 +1703,6 @@ class _ClassificationSheetState extends State<_ClassificationSheet> {
   }
 
   void _setVariant(LedgerEntryVariant variant) {
-    if (variant == LedgerEntryVariant.recurringExpense ||
-        variant == LedgerEntryVariant.recurringIncome) {
-      final label = variant == LedgerEntryVariant.recurringExpense
-          ? '周期性支出'
-          : '周期性收入';
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text('$label暂未开放')));
-      return;
-    }
     setState(() {
       _variant = _variant == variant ? LedgerEntryVariant.standard : variant;
       _categoryId = null;

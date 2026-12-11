@@ -50,6 +50,7 @@ class _AddAccountDialogState extends State<_AddAccountDialog> {
     AccountType.savingsPouch,
     AccountType.creditCard,
     AccountType.huabei,
+    AccountType.othersAdvance,
     AccountType.investment,
     AccountType.jdWallet,
     AccountType.meituanWallet,
@@ -63,7 +64,9 @@ class _AddAccountDialogState extends State<_AddAccountDialog> {
   AccountType _type = AccountType.wechatWallet;
 
   String get _balanceHint => switch (_type) {
-    AccountType.creditCard || AccountType.huabei => '欠款填负数，例如 -1234.56',
+    AccountType.creditCard ||
+    AccountType.huabei ||
+    AccountType.othersAdvance => '欠款填负数，例如 -1234.56',
     _ => '只填当前余额，之后的流水会自动加减',
   };
 

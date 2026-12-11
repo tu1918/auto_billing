@@ -42,10 +42,14 @@ List<SettlementCandidate> settlementCandidates({
   final spec = flow.spec;
   final expectedCents = spec.amount.expectedCents;
   final tolerance = math.max(10000, expectedCents * 5 ~/ 100);
+  // 挂欠条的分期补回看转入腿（钱回到欠条待收回的一侧），
+  // 普通转移看转出腿。
   final Direction? expectedDirection = switch (spec.kind) {
     PlanKind.expense || PlanKind.payable => Direction.outflow,
     PlanKind.income || PlanKind.receivable => Direction.inflow,
-    PlanKind.transfer => Direction.outflow,
+    PlanKind.transfer => spec.advanceId != null
+        ? Direction.inflow
+        : Direction.outflow,
   };
   final groupByTxnId = {
     for (final group in groups)
@@ -61,6 +65,10 @@ List<SettlementCandidate> settlementCandidates({
         if (group == null) continue;
         if (group.fromAccountId != spec.fromAccountId ||
             group.toAccountId != spec.toAccountId) {
+          continue;
+        }
+        // 分期补回的入账腿要落在转入账户上。
+        if (spec.advanceId != null && txn.accountId != spec.toAccountId) {
           continue;
         }
       case PlanKind.expense ||

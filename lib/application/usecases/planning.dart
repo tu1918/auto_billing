@@ -322,9 +322,17 @@ final class PlanningUseCase {
     final spec = flow.spec;
     switch (spec.kind) {
       case PlanKind.transfer:
-        // 转移关联的是转账组的转出腿，组的两端要与计划一致。
-        if (txn.direction != Direction.outflow) {
-          throw ArgumentError('关联流水必须是转出腿');
+        // 普通转移关联转出腿；挂欠条的分期补回关联转入腿，
+        // 那是钱回到欠条待收回一侧的证据。组的两端都要与计划一致。
+        final expectIn = spec.advanceId != null;
+        if (txn.direction != (expectIn ? Direction.inflow : Direction.outflow)) {
+          throw ArgumentError(expectIn ? '关联流水必须是转入腿' : '关联流水必须是转出腿');
+        }
+        if (!expectIn && txn.accountId != spec.fromAccountId) {
+          throw ArgumentError('转出腿要落在计划的转出账户上');
+        }
+        if (expectIn && txn.accountId != spec.toAccountId) {
+          throw ArgumentError('补回腿要落在欠条待收回的账户上');
         }
         final group = session.view.groups
             .where((item) => item.txnIds.contains(txnId))

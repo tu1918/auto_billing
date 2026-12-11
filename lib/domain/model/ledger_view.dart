@@ -129,9 +129,11 @@ final class Account {
 
   bool get isInvestment => type == AccountType.investment;
 
-  /// 花呗与信用卡是欠款，不是自己的钱。
+  /// 花呗、信用卡与他人垫付是欠款，不是自己的钱。
   bool get isLiability =>
-      type == AccountType.huabei || type == AccountType.creditCard;
+      type == AccountType.huabei ||
+      type == AccountType.creditCard ||
+      type == AccountType.othersAdvance;
 }
 
 final class Txn {

@@ -229,14 +229,22 @@ final class AdvanceUseCase {
   }
 
   /// 记录一笔收回或还款。`txnId` 为空时由派生层补一条资金腿。
+  ///
+  /// 账户间欠条（内部）必须关联一条真实流水才能补回：
+  /// 入账的资金转移腿、落在欠条里待收回的那一侧、
+  /// 金额不超过未结、没有挂别的往来。派生层给这条腿挂上
+  /// advanceId，不改它的收支口径。
   Future<void> settle({
     required String borrowId,
     required int amountCents,
     String? txnId,
   }) async {
     final borrow = _require(borrowId);
+    final linked = txnId?.trim();
     if (borrow.isInternal) {
-      throw ArgumentError('内部垫付请用补回资金转移结清');
+      if (linked == null || linked.isEmpty) {
+        throw ArgumentError('账户间欠条的补回必须关联一条真实流水');
+      }
     }
     if (borrow.isSettled) throw ArgumentError('这笔往来已经结清');
     if (amountCents <= 0) throw ArgumentError('结算金额需要大于 0');
@@ -244,7 +252,6 @@ final class AdvanceUseCase {
       throw ArgumentError('结算金额不能超过未结金额');
     }
 
-    final linked = txnId?.trim();
     if (linked != null && linked.isNotEmpty) {
       final txn = session.view.txns
           .where((item) => item.id == linked)
@@ -253,6 +260,15 @@ final class AdvanceUseCase {
       final expected = borrow.isPayable ? Direction.outflow : Direction.inflow;
       if (txn.direction != expected) {
         throw ArgumentError(borrow.isPayable ? '还款只能关联出账流水' : '收回只能关联入账流水');
+      }
+      if (borrow.isInternal) {
+        // 补回落在欠条里待收回的一侧：入账的资金转移腿。
+        if (txn.flow != FlowKind.transfer) {
+          throw ArgumentError('补回只能关联资金转移腿');
+        }
+        if (txn.accountId != borrow.fromAccountId) {
+          throw ArgumentError('补回的账户要和欠条里待收回的一侧一致');
+        }
       }
       if (txn.amountCents < amountCents) {
         throw ArgumentError('关联流水金额不能小于结算金额');

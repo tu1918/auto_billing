@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../application/session/ledger_session.dart';
 import '../../application/usecases/advances.dart';
+import '../../domain/model/draft.dart';
 import '../../application/usecases/parties.dart';
 import '../../application/usecases/planning.dart';
 import '../../core/money.dart';
@@ -12,6 +13,7 @@ import '../widgets/add_open_item_dialog.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_app_bar.dart';
+import '../theme/page_themes.dart';
 import '../widgets/planning_entry_dialog.dart';
 
 /// 往来：待收（应收）与待还（应付）。
@@ -521,7 +523,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  total == 0 ? '没有待还款项' : '信贷欠款与对外借入，不计入总资产',
+                  total == 0 ? '没有待还款项' : '账户欠款与对外借入，不计入总资产',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -552,7 +554,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
         if (empty) _emptyState(theme, '没有待还款项'),
         if (creditAccounts.isNotEmpty) ...[
           const SizedBox(height: 20),
-          _sectionHeader(theme, '信贷待还', creditAccounts.length),
+          _sectionHeader(theme, '账户欠款', creditAccounts.length),
           for (final account in creditAccounts) _creditTile(theme, account),
         ],
         if (external.isNotEmpty) ...[
@@ -665,6 +667,13 @@ class _OpenItemsPageState extends State<OpenItemsPage>
                 ],
                 onSelected: (value) =>
                     _openPlanEntry(borrow, repeat: value == 'installments'),
+                icon: const Icon(Icons.event_repeat, size: 20),
+              ),
+            if (!external)
+              IconButton(
+                key: ValueKey('internal-repay-${borrow.id}'),
+                tooltip: '记补回',
+                onPressed: _busy ? null : () => _repayInternal(borrow),
                 icon: const Icon(Icons.event_repeat, size: 20),
               ),
           ],
@@ -852,6 +861,114 @@ class _OpenItemsPageState extends State<OpenItemsPage>
           context,
         ).showSnackBar(SnackBar(content: Text('保存失败：$error')));
       }
+    }
+  }
+
+  /// 账户间欠条记补回：候选是欠条待收回那一侧、还没挂别的往来的
+  /// 入账转移腿。候选只建议，不自动应用；关联后欠条按关联金额减少。
+  Future<void> _repayInternal(Borrow borrow) async {
+    final recentLimit = widget.session.now.subtract(const Duration(days: 90));
+    final candidates =
+        widget.session.view.txns
+            .where(
+              (txn) =>
+                  txn.isEffective &&
+                  txn.direction == Direction.inflow &&
+                  txn.flow == FlowKind.transfer &&
+                  txn.accountId == borrow.fromAccountId &&
+                  txn.advanceId == null &&
+                  txn.occurredAt.isAfter(recentLimit),
+            )
+            .toList()
+          ..sort((a, b) => b.occurredAt.compareTo(a.occurredAt));
+    if (candidates.isEmpty) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text('没有可关联的补回流水，先记一笔转到待收回账户的资金转移')),
+        );
+      return;
+    }
+    final accountNames = _accountNames();
+    final picked = await showLedgerModalBottomSheet<Txn>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      useSafeArea: true,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('记补回', style: Theme.of(sheetContext).textTheme.titleLarge),
+              const SizedBox(height: 6),
+              Text(
+                '选一条转回 '
+                '${accountNames[borrow.fromAccountId] ?? borrow.fromAccountId} '
+                '的资金转移，关联后欠条按补回金额减少。',
+                style: Theme.of(sheetContext).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 10),
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: candidates.length,
+                  separatorBuilder: (_, _) => const Divider(height: 1),
+                  itemBuilder: (context, index) {
+                    final txn = candidates[index];
+                    final repayCents = txn.amountCents > borrow.outstandingCents
+                        ? borrow.outstandingCents
+                        : txn.amountCents;
+                    return ListTile(
+                      key: ValueKey('internal-repay-candidate-${txn.id}'),
+                      title: Text(
+                        '${Money(txn.amountCents)}'
+                        '${repayCents == txn.amountCents ? '' : '（按未结补 ${Money(repayCents)}）'}',
+                      ),
+                      subtitle: Text(
+                        [
+                          _dateText(txn.occurredAt),
+                          accountNames[txn.accountId] ??
+                              txn.accountId.replaceFirst('acct:', ''),
+                          if (txn.counterparty.trim().isNotEmpty)
+                            txn.counterparty.trim(),
+                        ].join(' · '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      onTap: () => Navigator.of(sheetContext).pop(txn),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (picked == null || _busy) return;
+    setState(() => _busy = true);
+    try {
+      final repayCents = picked.amountCents > borrow.outstandingCents
+          ? borrow.outstandingCents
+          : picked.amountCents;
+      await _advances.settle(
+        borrowId: borrow.id,
+        amountCents: repayCents,
+        txnId: picked.id,
+      );
+      if (mounted) setState(() {});
+      widget.onChanged?.call();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('记补回失败：$error')));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 

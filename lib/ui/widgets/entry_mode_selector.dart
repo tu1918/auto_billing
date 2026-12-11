@@ -5,13 +5,12 @@ import 'ledger_controls.dart';
 /// 记一笔与修改分类共用的大类。
 enum LedgerEntryGroup { expense, income, excluded }
 
-/// 大类下的具体记法。
+/// 大类下的具体记法。周期是方式不是类型：周期性收支在计划层建
+/// （未来收支弹窗），不再作为记一笔的并列选项。
 enum LedgerEntryVariant {
   standard,
   receivable,
   payable,
-  recurringExpense,
-  recurringIncome,
   transfer,
 }
 
@@ -21,11 +20,9 @@ List<LedgerEntryVariantOption> ledgerEntryVariantsFor(LedgerEntryGroup group) =>
     switch (group) {
       LedgerEntryGroup.expense => const [
         (value: LedgerEntryVariant.receivable, label: '待收'),
-        (value: LedgerEntryVariant.recurringExpense, label: '周期性支出'),
       ],
       LedgerEntryGroup.income => const [
         (value: LedgerEntryVariant.payable, label: '待还'),
-        (value: LedgerEntryVariant.recurringIncome, label: '周期性收入'),
       ],
       LedgerEntryGroup.excluded => const [
         (value: LedgerEntryVariant.transfer, label: '资金转移'),

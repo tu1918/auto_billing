@@ -6,6 +6,7 @@ import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/domain/model/planning.dart';
 
+
 import '../support/planning_test_support.dart';
 
 void main() {
@@ -235,6 +236,157 @@ void main() {
       usecase.unlinkSettlement(futureFlowId: flowId, txnId: txnId),
       throwsArgumentError,
     );
+  });
+
+  test('PU-08 挪了小荷包之后分期补回，补完结清', () async {
+    final (session, _) = await planningSession();
+    final add = AddTxnUseCase(session: session);
+    await add.call(
+      accountHint: '应急金',
+      amountCents: 2000000,
+      flow: FlowKind.income,
+      direction: Direction.inflow,
+      occurredAt: DateTime(2026, 11, 1),
+      counterparty: '',
+      description: 'seed',
+    );
+    await add.call(
+      accountHint: '小荷包',
+      amountCents: 2000000,
+      flow: FlowKind.income,
+      direction: Direction.inflow,
+      occurredAt: DateTime(2026, 11, 1),
+      counterparty: '',
+      description: 'seed',
+    );
+    // 内部欠条：应急金挪去小荷包 1 万，待补回。
+    await session.run((tx) async {
+      tx.append(
+        (id, now) => Borrowed(
+          id: 'borrow:pouch',
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          fromAccountId: 'acct:应急金',
+          toAccountId: 'acct:小荷包',
+          amountCents: 1000000,
+          reason: '挪到小荷包',
+          advanceKind: AdvanceKind.internalTransfer,
+        ),
+      );
+    });
+    // 一笔真实的补回转移：小荷包 → 应急金 2000。
+    await add.call(
+      accountHint: '应急金',
+      amountCents: 200000,
+      flow: FlowKind.transfer,
+      direction: Direction.inflow,
+      occurredAt: DateTime(2026, 12, 1),
+      counterparty: '',
+      description: '补回',
+      transferFromAccountHint: '小荷包',
+      transferToAccountHint: '应急金',
+      transferAmountCents: 200000,
+    );
+    final leg = session.view.txns.firstWhere(
+      (item) =>
+          item.direction == Direction.inflow && item.flow == FlowKind.transfer,
+    );
+    final usecase = PlanningUseCase(session: session);
+    // 分期补回是一条挂了内部欠条的转移规则。
+    await usecase.createRecurring(
+      kind: PlanKind.transfer,
+      title: '补回小荷包',
+      amountCents: 200000,
+      firstDueAt: DateTime(2026, 12, 1),
+      recurrence: const RecurrenceSpec(interval: 1, unit: RecurrenceUnit.month),
+      fromAccountId: 'acct:小荷包',
+      toAccountId: 'acct:应急金',
+      advanceId: 'borrow:pouch',
+    );
+    final occurrence = session.planning.flows
+        .firstWhere((flow) => flow.spec.expectedAt == DateTime(2026, 12, 1));
+
+    await usecase.linkSettlement(
+      futureFlowId: occurrence.spec.id,
+      txnId: leg.id,
+      amountCents: 200000,
+    );
+
+    // 关联时同样写 BorrowRepaid，欠条减少补回金额。
+    final repayment = session.evidence.decisions
+        .whereType<BorrowRepaid>()
+        .single;
+    expect(repayment.borrowId, 'borrow:pouch');
+    expect(repayment.amountCents, 200000);
+    expect(session.view.borrows.single.outstandingCents, 800000);
+    // 补回腿挂上欠条，收支口径不变：转移不进收支。
+    final legAfter = session.view.txns.firstWhere((item) => item.id == leg.id);
+    expect(legAfter.advanceId, 'borrow:pouch');
+    expect(legAfter.effects.economicExpenseCents, 0);
+    expect(legAfter.effects.economicIncomeCents, 0);
+  });
+
+  test('PU-09 家人垫付：支出进报表，还钱不计支出', () async {
+    final (session, _) = await planningSession();
+    await session.run((tx) async {
+      tx.append(
+        (id, now) => AccountClaimed(
+          id: id,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          accountId: 'acct:家人垫付',
+          name: '家人垫付',
+          type: AccountType.othersAdvance,
+          openingBalanceCents: 0,
+        ),
+      );
+    });
+    final add = AddTxnUseCase(session: session);
+    await add.call(
+      accountHint: '零钱',
+      amountCents: 300000,
+      flow: FlowKind.income,
+      direction: Direction.inflow,
+      occurredAt: DateTime(2026, 11, 1),
+      counterparty: '',
+      description: 'seed',
+    );
+    // 学费 3000 记在他人垫付账户：支出进报表，账户欠款增加。
+    final tuition = await add.call(
+      accountHint: '家人垫付',
+      amountCents: 300000,
+      flow: FlowKind.expense,
+      direction: Direction.outflow,
+      occurredAt: DateTime(2026, 11, 23),
+      counterparty: '学校',
+      description: '学费',
+    );
+    final account = session.view.accounts
+        .firstWhere((item) => item.id == 'acct:家人垫付');
+    expect(account.isLiability, isTrue);
+    expect(session.view.balancesCents['acct:家人垫付'], -300000);
+    // 还钱是一笔资金转移：不计支出，欠款清零。
+    await add.call(
+      accountHint: '零钱',
+      amountCents: 300000,
+      flow: FlowKind.transfer,
+      direction: Direction.outflow,
+      occurredAt: DateTime(2026, 11, 25),
+      counterparty: '',
+      description: '还垫付',
+      transferFromAccountHint: '零钱',
+      transferToAccountHint: '家人垫付',
+      transferAmountCents: 300000,
+    );
+    expect(session.view.balancesCents['acct:家人垫付'], 0);
+    final repayLeg = session.view.txns.firstWhere(
+      (item) =>
+          item.direction == Direction.inflow &&
+          item.accountId == 'acct:家人垫付',
+    );
+    expect(repayLeg.effects.economicExpenseCents, 0);
+    expect(repayLeg.effects.economicIncomeCents, 0);
+    expect(tuition, isNotNull);
   });
 
   test('PU-06 周期规则带浮动天数，期次带范围', () async {

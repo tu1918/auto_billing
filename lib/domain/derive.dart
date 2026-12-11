@@ -1530,9 +1530,31 @@ LedgerView derive(
   final advanceIssues = <PendingItem>[];
 
   /// 对外往来：原始流水挂 advanceId，收回 / 还款时补一条资金腿。
-  /// 内部垫付（资金流转需补回）沿用 Borrow / BorrowRepaid，不补资金腿。
+  /// 内部欠条（账户间待补回）不补资金腿：补回就是真实的资金转移，
+  /// 只给关联的那条入账转移腿挂 advanceId，不改它的收支口径。
   for (final borrow in borrows) {
-    if (borrow.isInternal) continue;
+    if (borrow.isInternal) {
+      for (final event in repayEventsById[borrow.id] ?? const <BorrowRepaid>[]) {
+        final linkedId = event.txnId;
+        if (linkedId == null || linkedId.isEmpty) continue;
+        final targetId = survivorId(linkedId);
+        final index = txns.indexWhere((txn) => txn.id == targetId);
+        if (index < 0) continue;
+        final txn = txns[index];
+        if (txn.direction != Direction.inflow || txn.advanceId != null) {
+          continue;
+        }
+        if (txn.accountId != borrow.fromAccountId) continue;
+        txns[index] = txn.copyWith(
+          advanceId: borrow.id,
+          advanceRole: AdvanceRole.settlement,
+          advanceKind: borrow.advanceKind,
+          advanceState: borrow.state,
+          advanceSettledCents: event.amountCents,
+        );
+      }
+      continue;
+    }
     final isPayable = borrow.isPayable;
     final effectiveCancelled =
         borrow.cancelled &&

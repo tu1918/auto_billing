@@ -1289,32 +1289,20 @@ void main() {
     expect(find.text('不计入'), findsOneWidget);
     expect(find.text('普通支出'), findsNothing);
     expect(find.text('待收'), findsOneWidget);
-    expect(find.text('周期性支出'), findsOneWidget);
+    // 周期是方式不是类型：记一笔里不再有方式型的选项，
+    // 周期性收支去计划层建。
+    expect(find.text('周期性支出'), findsNothing);
     expect(find.text('周期性收入'), findsNothing);
     expect(find.text('资金转移'), findsNothing);
     expect(find.text('同时记录资金转移'), findsNothing);
-    final recurringExpense = tester.widget<ChoiceChip>(
-      find.ancestor(of: find.text('周期性支出'), matching: find.byType(ChoiceChip)),
-    );
-    expect(recurringExpense.onSelected, isNotNull);
-    expect(recurringExpense.selected, isFalse);
-
-    await tester.tap(find.text('周期性支出'));
-    await tester.pumpAndSettle();
-    expect(find.text('周期性支出暂未开放'), findsOneWidget);
     expect(find.text('金额（元）'), findsOneWidget);
 
     await tester.tap(find.text('收入'));
     await tester.pumpAndSettle();
     expect(find.text('普通收入'), findsNothing);
     expect(find.text('待还'), findsOneWidget);
-    expect(find.text('周期性收入'), findsOneWidget);
+    expect(find.text('周期性收入'), findsNothing);
     expect(find.text('周期性支出'), findsNothing);
-
-    await tester.tap(find.text('周期性收入'));
-    await tester.pumpAndSettle();
-    expect(find.text('周期性收入暂未开放'), findsOneWidget);
-    expect(find.text('金额（元）'), findsOneWidget);
 
     // 不计入本身是默认记法，资金转移只是可选项。
     await tester.tap(find.text('不计入'));

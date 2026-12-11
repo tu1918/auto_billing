@@ -17,6 +17,11 @@ enum AccountType {
   bankCard,
   creditCard,
   huabei,
+
+  /// 他人垫付：别人替我先垫着的钱。记支出选它，支出进报表，
+  /// 这个账户的欠款增加；还钱是一笔转到它的资金转移，不计支出。
+  /// 不参与账户名关键词推断。
+  othersAdvance,
   investment,
   savingsPouch,
   cash,

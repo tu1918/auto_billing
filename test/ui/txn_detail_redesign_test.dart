@@ -132,7 +132,8 @@ void main() {
     expect(find.byKey(const ValueKey('entry-primary-group')), findsOneWidget);
     expect(find.text('收入'), findsOneWidget);
     expect(find.text('待收'), findsOneWidget);
-    expect(find.text('周期性支出'), findsOneWidget);
+    // 周期是方式不是类型：修改分类的记法里不再有方式型选项。
+    expect(find.text('周期性支出'), findsNothing);
     expect(find.text('资金转移'), findsNothing);
     expect(
       tester
@@ -150,7 +151,7 @@ void main() {
     await tester.tap(find.text('收入'));
     await tester.pumpAndSettle();
     expect(find.text('待还'), findsOneWidget);
-    expect(find.text('周期性收入'), findsOneWidget);
+    expect(find.text('周期性收入'), findsNothing);
   });
 
   testWidgets('D-02 账户行直接展开下拉并保存选择', (tester) async {

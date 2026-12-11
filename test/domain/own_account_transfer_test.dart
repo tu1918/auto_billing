@@ -91,6 +91,42 @@ Account account(String id, AccountType type, {String? name}) => Account(
 );
 
 void main() {
+  test('他人垫付账户不参与账户名推断：同名对方不会被认成自己的账户', () {
+    // 设计约束：他人垫付类型不进关键词推断表。家人转钱给我时，
+    // 对方名字就算与这个账户相同，也不会被当成内部转移。
+    final accounts = {
+      'acct:家人垫付': Account(
+        id: 'acct:家人垫付',
+        displayName: '家人垫付',
+        type: AccountType.othersAdvance,
+        claimed: true,
+        openingBalanceCents: 0,
+        countsAsAsset: false,
+      ),
+    };
+    final txn = Txn(
+      id: 'txn:x',
+      accountId: 'acct:零钱',
+      occurredAt: t0,
+      amountCents: 300000,
+      direction: Direction.inflow,
+      counterparty: '家人垫付',
+      description: '转账',
+      externalId: null,
+      status: TxnStatus.ok,
+      flow: FlowKind.transfer,
+      sources: const {TxnSource.manual},
+      groupId: null,
+      rawId: '',
+      rowIndex: 0,
+    );
+    expect(
+      ownAccountOf(txn, accounts, (id) => id),
+      isNull,
+      reason: '他人垫付不在推断表里，按名字不会被认成自己的账户',
+    );
+  });
+
   group('自有账户之间的转账', () {
     test('T-01 小荷包→小荷包：主账单与两侧明细合成一组，两端互相填对方', () {
       final view = derive(
