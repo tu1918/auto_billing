@@ -81,6 +81,7 @@ final class LedgerBackdrop extends StatelessWidget {
         children: [
           Positioned.fill(
             child: _effectLayer(
+              context,
               opacity: motif.opacity,
               blur: motif.blur,
               child: visual,
@@ -95,6 +96,7 @@ final class LedgerBackdrop extends StatelessWidget {
       children: [
         Positioned.fill(
           child: _effectLayer(
+            context,
             opacity: motif.opacity,
             blur: motif.blur,
             child: motif.isDeepWhale
@@ -126,11 +128,18 @@ final class LedgerBackdrop extends StatelessWidget {
     );
   }
 
-  Widget _effectLayer({
+  Widget _effectLayer(
+    BuildContext context, {
     required double opacity,
     required double blur,
     required Widget child,
   }) {
+    // 高对比度（=减弱透明度代理）时背景层不模糊、恢复完全Opacity。
+    final reduceEffects = MediaQuery.highContrastOf(context);
+    if (reduceEffects) {
+      blur = 0;
+      opacity = 1;
+    }
     Widget layer = RepaintBoundary(child: child);
     if (blur > 0) {
       layer = ImageFiltered(

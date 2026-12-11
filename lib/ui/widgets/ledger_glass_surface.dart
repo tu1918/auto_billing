@@ -66,14 +66,19 @@ final class LedgerGlassSurface extends StatelessWidget {
 
   Widget _buildSurface(BuildContext context, ThemeComponentPreview? preview) {
     final effects = context.ledgerEffects;
-    final effectiveOpacity =
-        opacity ??
-        (navigation
-            ? effects.navigationSurfaceOpacity
-            : effects.surfaceOpacity);
-    final effectiveBlur =
-        blurSigma ??
-        (navigation ? effects.navigationBlurSigma : effects.blurSigma);
+    // Flutter 读不到系统「减弱透明度」开关，用「增强对比度」作代理信号：
+    // 高对比度时玻璃退化为不透明纯色，保证内容可读。
+    final reduceEffects = MediaQuery.highContrastOf(context);
+    final effectiveOpacity = reduceEffects
+        ? 1.0
+        : opacity ??
+              (navigation
+                  ? effects.navigationSurfaceOpacity
+                  : effects.surfaceOpacity);
+    final effectiveBlur = reduceEffects
+        ? 0.0
+        : blurSigma ??
+              (navigation ? effects.navigationBlurSigma : effects.blurSigma);
     final borderRadius = BorderRadius.circular(radius);
     final paddedChild = padding == null
         ? child
@@ -128,12 +133,10 @@ final class LedgerGlassSurface extends StatelessWidget {
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [
-                    Theme.of(context).colorScheme.surfaceBright.withValues(
-                      alpha: 0.14,
-                    ),
-                    Theme.of(
-                      context,
-                    ).colorScheme.surfaceBright.withValues(alpha: 0),
+                    Theme.of(context).colorScheme.surfaceBright
+                        .withValues(alpha: 0.14),
+                    Theme.of(context).colorScheme.surfaceBright
+                        .withValues(alpha: 0),
                   ],
                   stops: const [0, 0.5],
                 ),

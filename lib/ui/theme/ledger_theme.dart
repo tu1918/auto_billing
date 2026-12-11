@@ -12,10 +12,9 @@ abstract final class LedgerColors {
   static const paper = Color(0xFFF4F6F2);
   static const ink = Color(0xFF17231F);
   static const green = Color(0xFF123E35);
-  static const jade = Color(0xFF80B9A4);
   static const mist = Color(0xFFE2EAE4);
-  static const clay = Color(0xFFB6543E);
-  static const amber = Color(0xFF9A681C);
+  static const clay = Color(0xFFAD503B);
+  static const amber = Color(0xFF92631B);
 }
 
 /// Android 的 stretch 回弹会给整棵滚动内容加 shader 离屏层，导致其中的

@@ -1,4 +1,8 @@
+import 'package:flutter/cupertino.dart'
+    show CupertinoAlertDialog, CupertinoDialogAction;
 import 'package:flutter/material.dart';
+
+import '../theme/ledger_theme.dart';
 
 /// 统一表单对话框骨架：标题 + 表单内容 + 取消/确认按钮行。
 ///
@@ -31,6 +35,25 @@ final class LedgerFormDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (context.ledgerComponents.usesCupertinoControls) {
+      return CupertinoAlertDialog(
+        title: title,
+        content: contentWidth == null
+            ? child
+            : SizedBox(width: contentWidth, child: child),
+        actions: [
+          CupertinoDialogAction(
+            onPressed: onConfirm,
+            isDefaultAction: true,
+            child: Text(confirmLabel),
+          ),
+          CupertinoDialogAction(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(cancelLabel),
+          ),
+        ],
+      );
+    }
     return AlertDialog(
       title: title,
       content: contentWidth == null
