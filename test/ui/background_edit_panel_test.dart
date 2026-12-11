@@ -135,8 +135,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(session.page, ThemePageKind.reports);
-    expect(selected, ThemePageKind.reports);
+    expect(session.page, ThemePageKind.planning);
+    expect(selected, ThemePageKind.planning);
     expect(find.text('正在预览规划页：沿用整个应用背景'), findsOneWidget);
   });
 
@@ -223,7 +223,7 @@ void main() {
     final pages = find.byKey(const ValueKey('background-page-selector'));
     expect(
       find.descendant(of: pages, matching: find.byType(ChoiceChip)),
-      findsNWidgets(5),
+      findsNWidgets(6),
     );
     expect(
       tester
@@ -240,9 +240,10 @@ void main() {
       of: pages,
       matching: find.byType(ChoiceChip),
     );
+    // 六个页签在手机宽度下最多折两行；单个 chip 保持紧凑（宽度见上）。
     expect(
-      {for (var i = 0; i < 4; i++) tester.getCenter(pageChips.at(i)).dy}.length,
-      1,
+      {for (var i = 0; i < 6; i++) tester.getCenter(pageChips.at(i)).dy}.length,
+      lessThanOrEqualTo(2),
     );
   });
 

@@ -59,7 +59,8 @@ import '../widgets/txns_view.dart';
 import '../widgets/wechat_transfer_sheet.dart';
 import 'account_detail_page.dart';
 import 'open_items_page.dart';
-import 'planning_hub_page.dart';
+import 'planning_overview_page.dart';
+import 'report_page.dart';
 import 'settings_page.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
@@ -68,7 +69,18 @@ import '../widgets/background_edit_panel.dart';
 import '../widgets/theme_edit_tray.dart';
 import '../widgets/ledger_app_bar.dart';
 
-/// 首页：流水、账户、报表与设置通过底部页签或左右滑动切换，中间始终用于记一笔。
+/// 页签顺序与 ThemePageKind 的对应；回顾与规划各占一个页签，
+/// 主题面板按这里的 kind 取页面覆盖段。
+const List<ThemePageKind> _tabPageKinds = [
+  ThemePageKind.home,
+  ThemePageKind.transactions,
+  ThemePageKind.accounts,
+  ThemePageKind.reports,
+  ThemePageKind.planning,
+  ThemePageKind.settings,
+];
+
+/// 首页：流水、账户、回顾、规划与设置通过底部页签或左右滑动切换，中间始终用于记一笔。
 final class HomePage extends StatefulWidget {
   const HomePage({
     super.key,
@@ -166,7 +178,10 @@ final class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-  late final TabController _tabs = TabController(length: 5, vsync: this);
+  late final TabController _tabs = TabController(
+    length: _tabPageKinds.length,
+    vsync: this,
+  );
   StreamSubscription<CaptureReport>? _captureSub;
   StreamSubscription<String>? _openTxnSub;
   bool _reloading = false;
@@ -234,7 +249,7 @@ class _HomePageState extends State<HomePage>
     // 编辑态换页签就换编辑目标页，否则第一笔改动会写到进入时的页面。
     final edit = context.getInheritedWidgetOfExactType<ThemeEditScope>();
     if (edit != null) {
-      edit.notifier?.page = ThemePageKind.values[_tabs.index];
+      edit.notifier?.page = _tabPageKinds[_tabs.index];
     }
     setState(() {});
   }
@@ -1117,10 +1132,17 @@ class _HomePageState extends State<HomePage>
   String get _tabTitle => switch (_tabs.index) {
     1 => '流水',
     2 => '账户',
-    3 => '规划',
-    4 => '设置',
+    3 => '回顾',
+    4 => '规划',
+    5 => '设置',
     _ => '寄己记',
   };
+
+  /// 按页面语义跳页签；回顾/规划拆成两页后不再写死下标。
+  void _gotoTabPage(ThemePageKind kind) {
+    final index = _tabPageKinds.indexOf(kind);
+    if (index >= 0) _tabs.animateTo(index);
+  }
 
   /// 首页提示条的编辑弹层；配置落在界面偏好里，口径不跟着变。
   Future<void> _editHomeStrips() async {
@@ -1239,7 +1261,8 @@ class _HomePageState extends State<HomePage>
                 onEdit: widget.uiPrefs == null ? null : _editHomeStrips,
                 onOpenReceivables: _openItems,
                 onOpenPayables: () => _openItems(initialTab: 1),
-                onOpenPlannedTransfers: () => _tabs.animateTo(3),
+                onOpenPlannedTransfers: () =>
+                    _gotoTabPage(ThemePageKind.planning),
               ),
               if (widget.capture != null &&
                   (widget.uiPrefs?.privacyAccepted ?? true))
@@ -1250,7 +1273,7 @@ class _HomePageState extends State<HomePage>
                     prefs: widget.uiPrefs,
                     onEnable: () =>
                         unawaited(widget.device.openAccessibilitySettings()),
-                    onOpenSettings: () => _tabs.animateTo(4),
+                    onOpenSettings: () => _gotoTabPage(ThemePageKind.settings),
                     dismissed: _pageAlertDismissed,
                     onDismiss: () => setState(() => _pageAlertDismissed = true),
                   ),
@@ -1321,13 +1344,14 @@ class _HomePageState extends State<HomePage>
           onOpenPayables: () => _openItems(initialTab: 1),
         ),
       ),
-      // 规划：回顾（报表、分类）与规划（预算、未来收支）。
-      PlanningHubPage(
+      // 回顾：报表与支出分类（已发生的口径）。
+      ReportPage(
         session: widget.session,
         editTxn: widget.editTxn,
         batchMode: _batchMode,
-        onChanged: _refresh,
       ),
+      // 规划：预算与未来收支（计划的口径）。
+      PlanningOverviewPage(session: widget.session, onChanged: _refresh),
       SettingsPage(
         capture: widget.capture,
         notifier: widget.notifier,
@@ -1458,7 +1482,7 @@ class _HomePageState extends State<HomePage>
                         session: edit,
                         device: widget.device,
                         pageViewport: _pageViewportRect,
-                        onPageSelected: (page) => _tabs.animateTo(page.index),
+                        onPageSelected: (page) => _gotoTabPage(page),
                       )
                     : null,
               ),
@@ -1494,7 +1518,7 @@ class _HomePageState extends State<HomePage>
     final start = widget.onStartThemeEdit;
     if (start == null) return;
     HapticFeedback.mediumImpact();
-    start(ThemePageKind.values[_tabs.index], kind);
+    start(_tabPageKinds[_tabs.index], kind);
   }
 
   /// 当前页签可视区域在屏幕上的矩形；页面背景的取景框按它定位。
@@ -1520,7 +1544,7 @@ class _HomePageState extends State<HomePage>
     if (themes == null) return body;
     return _PageTheme(
       themes: themes,
-      kind: ThemePageKind.values[index],
+      kind: _tabPageKinds[index],
       child: body,
     );
   }
@@ -1531,7 +1555,7 @@ class _HomePageState extends State<HomePage>
     if (themes == null) return child;
     return Theme(
       data: themes.themeFor(
-        ThemePageKind.values[index],
+        _tabPageKinds[index],
         Theme.of(context).brightness,
       ),
       child: child,
@@ -1595,6 +1619,7 @@ class _HomePageState extends State<HomePage>
                 Tab(text: '首页'),
                 Tab(text: '流水'),
                 Tab(text: '账户'),
+                Tab(text: '回顾'),
                 Tab(text: '规划'),
                 Tab(text: '设置'),
               ],
@@ -1606,7 +1631,7 @@ class _HomePageState extends State<HomePage>
   LedgerColorRoles _seedRolesForPage(int index, BuildContext context) {
     final theme =
         widget.pageThemes?.themeFor(
-          ThemePageKind.values[index],
+          _tabPageKinds[index],
           Theme.of(context).brightness,
         ) ??
         Theme.of(context);
@@ -1707,6 +1732,21 @@ class _HomePageState extends State<HomePage>
                         onTap: () => _tabs.animateTo(2),
                       ),
                     ),
+                    Expanded(
+                      // 回顾：报表与支出分类；主题 kind 沿用 reports。
+                      child: _TrayTab(
+                        key: const ValueKey('tray-tab-reports'),
+                        selected: _tabs.index == 3,
+                        icon: Icons.bar_chart_outlined,
+                        label: '回顾',
+                        iconSize: navStyle?.iconSize,
+                        fontSize: navStyle?.fontSize,
+                        foreground: navStyle?.foreground == null
+                            ? null
+                            : Color(navStyle!.foreground!),
+                        onTap: () => _tabs.animateTo(3),
+                      ),
+                    ),
                     Center(
                       // 托盘中间的加号直接使用当前页种子色。
                       child: Builder(
@@ -1731,8 +1771,8 @@ class _HomePageState extends State<HomePage>
                     ),
                     Expanded(
                       child: _TrayTab(
-                        key: const ValueKey('tray-tab-reports'),
-                        selected: _tabs.index == 3,
+                        key: const ValueKey('tray-tab-planning'),
+                        selected: _tabs.index == 4,
                         icon: Icons.insights_outlined,
                         label: '规划',
                         iconSize: navStyle?.iconSize,
@@ -1740,13 +1780,13 @@ class _HomePageState extends State<HomePage>
                         foreground: navStyle?.foreground == null
                             ? null
                             : Color(navStyle!.foreground!),
-                        onTap: () => _tabs.animateTo(3),
+                        onTap: () => _tabs.animateTo(4),
                       ),
                     ),
                     Expanded(
                       child: _TrayTab(
                         key: const ValueKey('tray-tab-settings'),
-                        selected: _tabs.index == 4,
+                        selected: _tabs.index == 5,
                         icon: Icons.settings_outlined,
                         label: '设置',
                         iconSize: navStyle?.iconSize,
@@ -1754,7 +1794,7 @@ class _HomePageState extends State<HomePage>
                         foreground: navStyle?.foreground == null
                             ? null
                             : Color(navStyle!.foreground!),
-                        onTap: () => _tabs.animateTo(4),
+                        onTap: () => _tabs.animateTo(5),
                       ),
                     ),
                   ],
@@ -1811,6 +1851,10 @@ class _HomePageState extends State<HomePage>
         BottomNavigationBarItem(
           icon: Icon(Icons.account_balance_wallet_outlined, size: iconSize),
           label: '账户',
+        ),
+        BottomNavigationBarItem(
+          icon: Icon(Icons.bar_chart_outlined, size: iconSize),
+          label: '回顾',
         ),
         BottomNavigationBarItem(
           icon: Icon(Icons.insights_outlined, size: iconSize),

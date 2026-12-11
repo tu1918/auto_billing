@@ -498,6 +498,15 @@ void main() {
     expect(markColor(), reportsSeed);
     expect(selectedTabColor(const ValueKey('tray-tab-reports')), reportsSeed);
     expect(materialColor(const ValueKey('tray-add')), reportsSeed);
+
+    // 拆出来的规划页签有自己的种子色。
+    await tester.tap(find.byKey(const ValueKey('tray-tab-planning')));
+    await tester.pumpAndSettle();
+    final planningSeed = seedOf(ThemePageKind.planning);
+    expect(planningSeed, isNot(reportsSeed));
+    expect(markColor(), planningSeed);
+    expect(selectedTabColor(const ValueKey('tray-tab-planning')), planningSeed);
+    expect(materialColor(const ValueKey('tray-add')), planningSeed);
   });
 
   testWidgets('卡片模糊共享背景层并使用直接混合，避免顶部拉伸丢失表面', (tester) async {
@@ -580,7 +589,20 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('规划'), findsWidgets);
+    expect(find.text('预算'), findsOneWidget);
+    expect(find.byKey(const ValueKey('plan-open-budget')), findsOneWidget);
+
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('shell-top-tabs')),
+        matching: find.text('回顾'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('report-section-summary')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('隐藏浮动加号后顶部页签骨架不再显示记一笔按钮', (tester) async {
@@ -762,7 +784,7 @@ void main() {
     );
   });
 
-  testWidgets('底栏提供首页、流水、账户、规划、设置五个页签', (tester) async {
+  testWidgets('底栏提供首页、流水、账户、回顾、规划、设置六个页签', (tester) async {
     final session = await sessionWith(sampleOps());
     await pumpHome(tester, session);
 
@@ -770,14 +792,16 @@ void main() {
     expect(find.byKey(const ValueKey('tray-tab-txns')), findsOneWidget);
     expect(find.byKey(const ValueKey('tray-tab-accounts')), findsOneWidget);
     expect(find.byKey(const ValueKey('tray-tab-reports')), findsOneWidget);
+    expect(find.byKey(const ValueKey('tray-tab-planning')), findsOneWidget);
     expect(find.byKey(const ValueKey('tray-tab-settings')), findsOneWidget);
     expect(find.text('首页'), findsOneWidget);
     expect(find.text('流水'), findsOneWidget);
     expect(find.text('账户'), findsOneWidget);
+    expect(find.text('回顾'), findsOneWidget);
     expect(find.text('规划'), findsOneWidget);
     expect(find.text('设置'), findsOneWidget);
 
-    // 规划页签默认落在回顾段，报表汇总还在。
+    // 回顾页签直接落在报表页。
     await tester.tap(find.byKey(const ValueKey('tray-tab-reports')));
     await tester.pumpAndSettle();
     expect(
@@ -790,7 +814,7 @@ void main() {
     );
   });
 
-  testWidgets('窄屏下五个页签与中间记一笔不溢出', (tester) async {
+  testWidgets('窄屏下六个页签与中间记一笔不溢出', (tester) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.resetPhysicalSize);
@@ -2160,8 +2184,8 @@ void main() {
     await tester.pumpAndSettle();
 
     final tabs = tester.widget<TabBarView>(find.byType(TabBarView));
-    expect(tabs.controller!.index, 3);
-    expect(edit.page, ThemePageKind.reports);
+    expect(tabs.controller!.index, 4);
+    expect(edit.page, ThemePageKind.planning);
   });
 
   testWidgets('首页按返回先提示，再按一次才退出应用', (tester) async {

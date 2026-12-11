@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../application/session/ledger_session.dart';
-import '../../application/usecases/edit_txn.dart';
 import '../../core/money.dart';
 import '../../domain/model/budget.dart';
 import '../../domain/model/budget_view.dart';
@@ -11,88 +10,13 @@ import '../theme/ledger_theme.dart';
 import '../widgets/ledger_glass_card.dart';
 import 'budget_page.dart';
 import 'planning_page.dart';
-import 'report_page.dart';
 
-/// 规划页：回顾（报表、支出分类）与规划（预算、未来收支）一个页签。
+/// 规划页：预算与未来收支的总览入口。
 ///
-/// 回顾是「已发生」的口径，规划是「计划」的口径；两者共用类目与周期，
-/// 用顶部分段切换，互不混算。
-final class PlanningHubPage extends StatefulWidget {
-  const PlanningHubPage({
-    super.key,
-    required this.session,
-    this.editTxn,
-    this.batchMode = false,
-    this.onChanged,
-  });
-
-  final LedgerSession session;
-
-  /// 回顾里批量编辑流水用；与流水页签共享同一个批量模式状态。
-  final EditTxnUseCase? editTxn;
-  final bool batchMode;
-  final VoidCallback? onChanged;
-
-  @override
-  State<PlanningHubPage> createState() => _PlanningHubPageState();
-}
-
-class _PlanningHubPageState extends State<PlanningHubPage> {
-  int _section = 0;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
-          child: Row(
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: ChoiceChip(
-                  key: const ValueKey('hub-segment-review'),
-                  label: const Text('回顾'),
-                  selected: _section == 0,
-                  showCheckmark: false,
-                  onSelected: (_) => setState(() => _section = 0),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: ChoiceChip(
-                  key: const ValueKey('hub-segment-plan'),
-                  label: const Text('规划'),
-                  selected: _section == 1,
-                  showCheckmark: false,
-                  onSelected: (_) => setState(() => _section = 1),
-                ),
-              ),
-            ],
-          ),
-        ),
-        Expanded(
-          child: IndexedStack(
-            index: _section,
-            children: [
-              ReportPage(
-                session: widget.session,
-                editTxn: widget.editTxn,
-                batchMode: widget.batchMode,
-              ),
-              _PlanPane(session: widget.session, onChanged: widget.onChanged),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _PlanPane extends StatelessWidget {
-  const _PlanPane({required this.session, this.onChanged});
+/// 规划是「计划」的口径，与回顾（已发生）的报表页签分开；
+/// 两者共用类目与周期，但互不混算。
+final class PlanningOverviewPage extends StatelessWidget {
+  const PlanningOverviewPage({super.key, required this.session, this.onChanged});
 
   final LedgerSession session;
   final VoidCallback? onChanged;
@@ -123,7 +47,7 @@ class _PlanPane extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         OutlinedButton.icon(
-          key: const ValueKey('hub-open-planning'),
+          key: const ValueKey('plan-open-planning'),
           onPressed: () => _openPlanning(context),
           icon: const Icon(Icons.event_repeat_outlined),
           label: const Text('管理未来收支与周期规则'),
@@ -190,7 +114,7 @@ class _BudgetCard extends StatelessWidget {
               ),
             const SizedBox(height: 12),
             OutlinedButton.icon(
-              key: const ValueKey('hub-open-budget'),
+              key: const ValueKey('plan-open-budget'),
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
                   builder: (_) =>
