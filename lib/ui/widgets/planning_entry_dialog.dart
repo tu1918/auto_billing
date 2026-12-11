@@ -9,6 +9,7 @@ import '../../domain/rules/recurrence.dart';
 import 'category_picker_sheet.dart';
 import 'ledger_dropdown.dart';
 import '../theme/page_themes.dart';
+import 'ledger_form_dialog.dart';
 
 final class PlanningEntryInput {
   const PlanningEntryInput({
@@ -310,285 +311,274 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
     final borrows = _repayableBorrows;
     final advanceValid = borrows.any((item) => item.id == _advanceId);
 
-    return AlertDialog(
+    return LedgerFormDialog(
       title: const Text('添加未来收支'),
-      content: SizedBox(
-        width: 440,
-        child: Form(
-          key: _formKey,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SegmentedButton<PlanKind>(
-                  segments: const [
-                    ButtonSegment(
-                      value: PlanKind.expense,
-                      label: Text('支出'),
-                      icon: Icon(Icons.arrow_upward),
-                    ),
-                    ButtonSegment(
-                      value: PlanKind.income,
-                      label: Text('收入'),
-                      icon: Icon(Icons.arrow_downward),
-                    ),
-                    ButtonSegment(
-                      value: PlanKind.transfer,
-                      label: Text('转移'),
-                      icon: Icon(Icons.swap_horiz),
-                    ),
-                    ButtonSegment(
-                      value: PlanKind.receivable,
-                      label: Text('归还'),
-                      icon: Icon(Icons.handshake_outlined),
-                    ),
+      confirmLabel: '保存',
+      confirmKey: const ValueKey('planning-save'),
+      onConfirm: _submit,
+      contentWidth: 440,
+      child: Form(
+        key: _formKey,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SegmentedButton<PlanKind>(
+                segments: const [
+                  ButtonSegment(
+                    value: PlanKind.expense,
+                    label: Text('支出'),
+                    icon: Icon(Icons.arrow_upward),
+                  ),
+                  ButtonSegment(
+                    value: PlanKind.income,
+                    label: Text('收入'),
+                    icon: Icon(Icons.arrow_downward),
+                  ),
+                  ButtonSegment(
+                    value: PlanKind.transfer,
+                    label: Text('转移'),
+                    icon: Icon(Icons.swap_horiz),
+                  ),
+                  ButtonSegment(
+                    value: PlanKind.receivable,
+                    label: Text('归还'),
+                    icon: Icon(Icons.handshake_outlined),
+                  ),
+                ],
+                // 应付与应收共用「归还」一段，实际方向由欠条决定。
+                selected: {
+                  _kind == PlanKind.payable ? PlanKind.receivable : _kind,
+                },
+                onSelectionChanged: (values) => _setKind(values.single),
+              ),
+              const SizedBox(height: 14),
+              TextFormField(
+                key: const ValueKey('planning-title'),
+                controller: _titleController,
+                decoration: const InputDecoration(labelText: '名称'),
+                textInputAction: TextInputAction.next,
+                validator: (value) =>
+                    value == null || value.trim().isEmpty ? '请输入名称' : null,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                key: const ValueKey('planning-amount'),
+                controller: _amountController,
+                decoration: InputDecoration(
+                  labelText: '金额',
+                  prefixText: '¥ ',
+                  helperText: _isRepay ? '归还不进收支，只冲减欠条' : null,
+                ),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                validator: (value) {
+                  final money = Money.tryParse(value ?? '');
+                  return money == null || money.cents <= 0 ? '请输入有效金额' : null;
+                },
+              ),
+              const SizedBox(height: 12),
+              if (_isRepay) ...[
+                LedgerSelect<String>(
+                  controlKey: const ValueKey('planning-advance'),
+                  initialValue: advanceValid ? _advanceId : null,
+                  decoration: const InputDecoration(
+                    labelText: '欠条',
+                    hintText: '选择要归还的欠条',
+                  ),
+                  items: [
+                    for (final borrow in borrows)
+                      DropdownMenuItem(
+                        value: borrow.id,
+                        child: Text(
+                          '${_borrowLabel(borrow)} · '
+                          '未结 ¥ ${Money(borrow.outstandingCents)}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
                   ],
-                  // 应付与应收共用「归还」一段，实际方向由欠条决定。
-                  selected: {
-                    _kind == PlanKind.payable ? PlanKind.receivable : _kind,
-                  },
-                  onSelectionChanged: (values) => _setKind(values.single),
-                ),
-                const SizedBox(height: 14),
-                TextFormField(
-                  key: const ValueKey('planning-title'),
-                  controller: _titleController,
-                  decoration: const InputDecoration(labelText: '名称'),
-                  textInputAction: TextInputAction.next,
+                  onChanged: (value) =>
+                      setState(() => _advanceId = value ?? _advanceId),
                   validator: (value) =>
-                      value == null || value.trim().isEmpty ? '请输入名称' : null,
+                      value == null || value.isEmpty ? '请选择欠条' : null,
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 8),
                 TextFormField(
-                  key: const ValueKey('planning-amount'),
-                  controller: _amountController,
-                  decoration: InputDecoration(
-                    labelText: '金额',
-                    prefixText: '¥ ',
-                    helperText: _isRepay ? '归还不进收支，只冲减欠条' : null,
+                  key: const ValueKey('planning-principal'),
+                  controller: _principalController,
+                  decoration: const InputDecoration(
+                    labelText: '每期本金（可选）',
+                    hintText: '不填表示整笔都是本金；金额减本金是利息',
                   ),
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
-                  validator: (value) {
-                    final money = Money.tryParse(value ?? '');
-                    return money == null || money.cents <= 0 ? '请输入有效金额' : null;
-                  },
-                ),
-                const SizedBox(height: 12),
-                if (_isRepay) ...[
-                  LedgerSelect<String>(
-                    controlKey: const ValueKey('planning-advance'),
-                    initialValue: advanceValid ? _advanceId : null,
-                    decoration: const InputDecoration(
-                      labelText: '欠条',
-                      hintText: '选择要归还的欠条',
-                    ),
-                    items: [
-                      for (final borrow in borrows)
-                        DropdownMenuItem(
-                          value: borrow.id,
-                          child: Text(
-                            '${_borrowLabel(borrow)} · '
-                            '未结 ¥ ${Money(borrow.outstandingCents)}',
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                    ],
-                    onChanged: (value) =>
-                        setState(() => _advanceId = value ?? _advanceId),
-                    validator: (value) =>
-                        value == null || value.isEmpty ? '请选择欠条' : null,
-                  ),
-                  const SizedBox(height: 8),
-                  TextFormField(
-                    key: const ValueKey('planning-principal'),
-                    controller: _principalController,
-                    decoration: const InputDecoration(
-                      labelText: '每期本金（可选）',
-                      hintText: '不填表示整笔都是本金；金额减本金是利息',
-                    ),
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                ],
-                OutlinedButton.icon(
-                  key: const ValueKey('planning-date'),
-                  onPressed: _pickDate,
-                  icon: const Icon(Icons.calendar_today_outlined),
-                  label: Text(
-                    _windowDays == 0
-                        ? _dateText(_firstDueAt)
-                        : '${_dateText(_firstDueAt)} 起约 $_windowDays 天',
-                  ),
                 ),
                 const SizedBox(height: 8),
-                LedgerSelect<int>(
-                  controlKey: const ValueKey('planning-window-days'),
-                  initialValue: _windowDays,
-                  decoration: const InputDecoration(labelText: '大约几天（可选）'),
-                  items: const [
-                    DropdownMenuItem(value: 0, child: Text('就在当天')),
-                    DropdownMenuItem(value: 1, child: Text('起 1 天内')),
-                    DropdownMenuItem(value: 2, child: Text('起 2 天内')),
-                    DropdownMenuItem(value: 3, child: Text('起 3 天内')),
-                    DropdownMenuItem(value: 5, child: Text('起 5 天内')),
-                    DropdownMenuItem(value: 7, child: Text('起 7 天内')),
+              ],
+              OutlinedButton.icon(
+                key: const ValueKey('planning-date'),
+                onPressed: _pickDate,
+                icon: const Icon(Icons.calendar_today_outlined),
+                label: Text(
+                  _windowDays == 0
+                      ? _dateText(_firstDueAt)
+                      : '${_dateText(_firstDueAt)} 起约 $_windowDays 天',
+                ),
+              ),
+              const SizedBox(height: 8),
+              LedgerSelect<int>(
+                controlKey: const ValueKey('planning-window-days'),
+                initialValue: _windowDays,
+                decoration: const InputDecoration(labelText: '大约几天（可选）'),
+                items: const [
+                  DropdownMenuItem(value: 0, child: Text('就在当天')),
+                  DropdownMenuItem(value: 1, child: Text('起 1 天内')),
+                  DropdownMenuItem(value: 2, child: Text('起 2 天内')),
+                  DropdownMenuItem(value: 3, child: Text('起 3 天内')),
+                  DropdownMenuItem(value: 5, child: Text('起 5 天内')),
+                  DropdownMenuItem(value: 7, child: Text('起 7 天内')),
+                ],
+                onChanged: (value) => setState(() => _windowDays = value ?? 0),
+              ),
+              const SizedBox(height: 8),
+              if (_isTransfer) ...[
+                LedgerSelect<String>(
+                  controlKey: const ValueKey('planning-from-account'),
+                  initialValue: _fromAccountId,
+                  decoration: const InputDecoration(labelText: '转出账户'),
+                  items: [
+                    for (final account in accounts)
+                      DropdownMenuItem(
+                        value: account.id,
+                        child: Text(
+                          account.displayName,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
                   ],
                   onChanged: (value) =>
-                      setState(() => _windowDays = value ?? 0),
+                      setState(() => _fromAccountId = value ?? _noAccount),
+                  validator: (value) =>
+                      value == null || value == _noAccount ? '请选择转出账户' : null,
                 ),
                 const SizedBox(height: 8),
-                if (_isTransfer) ...[
-                  LedgerSelect<String>(
-                    controlKey: const ValueKey('planning-from-account'),
-                    initialValue: _fromAccountId,
-                    decoration: const InputDecoration(labelText: '转出账户'),
-                    items: [
-                      for (final account in accounts)
-                        DropdownMenuItem(
-                          value: account.id,
-                          child: Text(
-                            account.displayName,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                LedgerSelect<String>(
+                  controlKey: const ValueKey('planning-to-account'),
+                  initialValue: _toAccountId,
+                  decoration: const InputDecoration(labelText: '转入账户'),
+                  items: [
+                    for (final account in accounts)
+                      DropdownMenuItem(
+                        value: account.id,
+                        child: Text(
+                          account.displayName,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                    ],
-                    onChanged: (value) =>
-                        setState(() => _fromAccountId = value ?? _noAccount),
-                    validator: (value) =>
-                        value == null || value == _noAccount ? '请选择转出账户' : null,
-                  ),
-                  const SizedBox(height: 8),
-                  LedgerSelect<String>(
-                    controlKey: const ValueKey('planning-to-account'),
-                    initialValue: _toAccountId,
-                    decoration: const InputDecoration(labelText: '转入账户'),
-                    items: [
-                      for (final account in accounts)
-                        DropdownMenuItem(
-                          value: account.id,
-                          child: Text(
-                            account.displayName,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                    ],
-                    onChanged: (value) =>
-                        setState(() => _toAccountId = value ?? _noAccount),
-                    validator: (value) {
-                      if (value == null || value == _noAccount) {
-                        return '请选择转入账户';
-                      }
-                      if (value == _fromAccountId) return '转入账户不能与转出相同';
-                      return null;
-                    },
-                  ),
-                ] else if (_isIncomeExpense) ...[
-                  LedgerSelect<String>(
-                    initialValue: _accountId,
-                    decoration: const InputDecoration(labelText: '账户'),
-                    items: [
-                      const DropdownMenuItem(
-                        value: _noAccount,
-                        child: Text('暂不指定'),
                       ),
-                      for (final account in accounts)
-                        DropdownMenuItem(
-                          value: account.id,
-                          child: Text(
-                            account.displayName,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                    ],
-                    onChanged: (value) =>
-                        setState(() => _accountId = value ?? _noAccount),
-                  ),
-                  const SizedBox(height: 6),
-                  OutlinedButton.icon(
-                    key: const ValueKey('planning-category'),
-                    onPressed: _pickCategory,
-                    icon: const Icon(Icons.category_outlined),
-                    label: Text(categoryLabel),
-                  ),
-                ],
-                const SizedBox(height: 4),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('重复'),
-                  value: _repeat,
-                  onChanged: (value) => setState(() => _repeat = value),
+                  ],
+                  onChanged: (value) =>
+                      setState(() => _toAccountId = value ?? _noAccount),
+                  validator: (value) {
+                    if (value == null || value == _noAccount) {
+                      return '请选择转入账户';
+                    }
+                    if (value == _fromAccountId) return '转入账户不能与转出相同';
+                    return null;
+                  },
                 ),
-                if (_repeat) ...[
-                  LedgerSelect<int>(
-                    initialValue: _repeatIndex,
-                    decoration: const InputDecoration(labelText: '重复频率'),
-                    items: [
-                      for (var i = 0; i < _repeatOptions.length; i++)
-                        DropdownMenuItem(
-                          value: i,
-                          child: Text(_repeatOptions[i].label),
+              ] else if (_isIncomeExpense) ...[
+                LedgerSelect<String>(
+                  initialValue: _accountId,
+                  decoration: const InputDecoration(labelText: '账户'),
+                  items: [
+                    const DropdownMenuItem(
+                      value: _noAccount,
+                      child: Text('暂不指定'),
+                    ),
+                    for (final account in accounts)
+                      DropdownMenuItem(
+                        value: account.id,
+                        child: Text(
+                          account.displayName,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                    ],
-                    onChanged: (value) =>
-                        setState(() => _repeatIndex = value ?? 1),
-                  ),
-                  const SizedBox(height: 8),
-                  TextFormField(
-                    key: const ValueKey('planning-occurrences'),
-                    controller: _occurrencesController,
-                    decoration: const InputDecoration(
-                      labelText: '共 N 期（可选）',
-                      hintText: '填了以后结束日按期数换算',
-                    ),
-                    keyboardType: const TextInputType.numberWithOptions(),
-                    validator: (value) {
-                      final text = value?.trim();
-                      if (text == null || text.isEmpty) return null;
-                      final total = int.tryParse(text);
-                      if (total == null || total < 1) return '请输入期数';
-                      return null;
-                    },
-                    onChanged: (_) => setState(() {}),
-                  ),
-                  const SizedBox(height: 8),
-                  OutlinedButton.icon(
-                    onPressed: _pickEndDate,
-                    icon: const Icon(Icons.event_busy_outlined),
-                    label: Text(
-                      _effectiveEndDate == null
-                          ? '重复结束日（可选）'
-                          : '重复到 ${_dateText(_effectiveEndDate!)}',
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    '首次发生按上面的日期，之后按本地日历推进。',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
+                      ),
+                  ],
+                  onChanged: (value) =>
+                      setState(() => _accountId = value ?? _noAccount),
+                ),
+                const SizedBox(height: 6),
+                OutlinedButton.icon(
+                  key: const ValueKey('planning-category'),
+                  onPressed: _pickCategory,
+                  icon: const Icon(Icons.category_outlined),
+                  label: Text(categoryLabel),
+                ),
               ],
-            ),
+              const SizedBox(height: 4),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('重复'),
+                value: _repeat,
+                onChanged: (value) => setState(() => _repeat = value),
+              ),
+              if (_repeat) ...[
+                LedgerSelect<int>(
+                  initialValue: _repeatIndex,
+                  decoration: const InputDecoration(labelText: '重复频率'),
+                  items: [
+                    for (var i = 0; i < _repeatOptions.length; i++)
+                      DropdownMenuItem(
+                        value: i,
+                        child: Text(_repeatOptions[i].label),
+                      ),
+                  ],
+                  onChanged: (value) =>
+                      setState(() => _repeatIndex = value ?? 1),
+                ),
+                const SizedBox(height: 8),
+                TextFormField(
+                  key: const ValueKey('planning-occurrences'),
+                  controller: _occurrencesController,
+                  decoration: const InputDecoration(
+                    labelText: '共 N 期（可选）',
+                    hintText: '填了以后结束日按期数换算',
+                  ),
+                  keyboardType: const TextInputType.numberWithOptions(),
+                  validator: (value) {
+                    final text = value?.trim();
+                    if (text == null || text.isEmpty) return null;
+                    final total = int.tryParse(text);
+                    if (total == null || total < 1) return '请输入期数';
+                    return null;
+                  },
+                  onChanged: (_) => setState(() {}),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: _pickEndDate,
+                  icon: const Icon(Icons.event_busy_outlined),
+                  label: Text(
+                    _effectiveEndDate == null
+                        ? '重复结束日（可选）'
+                        : '重复到 ${_dateText(_effectiveEndDate!)}',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '首次发生按上面的日期，之后按本地日历推进。',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          key: const ValueKey('planning-save'),
-          onPressed: _submit,
-          child: const Text('保存'),
-        ),
-      ],
     );
   }
 

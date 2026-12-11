@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
 import '../theme/page_themes.dart';
+import 'ledger_form_dialog.dart';
 
 /// 记一笔收回 / 还款：默认填未结金额，返回金额（分）；取消返回 null。
 Future<int?> showSettleOpenItemDialog(
@@ -47,9 +48,11 @@ class _SettleOpenItemDialogState extends State<_SettleOpenItemDialog> {
   Widget build(BuildContext context) {
     final borrow = widget.borrow;
     final party = borrow.externalParty?.trim() ?? '';
-    return AlertDialog(
+    return LedgerFormDialog(
       title: Text(_payable ? '记还款' : '记收回'),
-      content: Column(
+      confirmLabel: _payable ? '记还款' : '记收回',
+      onConfirm: _submit,
+      child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -70,13 +73,6 @@ class _SettleOpenItemDialogState extends State<_SettleOpenItemDialog> {
           ),
         ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(onPressed: _submit, child: Text(_payable ? '记还款' : '记收回')),
-      ],
     );
   }
 }

@@ -6,6 +6,7 @@ import '../../domain/model/ledger_view.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
 import 'ledger_dropdown.dart';
+import 'ledger_form_dialog.dart';
 
 /// 把已有流水标成资金转移时用户填写的内容。
 final class TransferMarkInput {
@@ -138,9 +139,11 @@ class _TransferMarkDialogState extends State<_TransferMarkDialog> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final side = widget.txn.direction == Direction.outflow ? '转出' : '转入';
-    return AlertDialog(
+    return LedgerFormDialog(
       title: const Text('改为资金转移'),
-      content: SingleChildScrollView(
+      confirmLabel: '保存',
+      onConfirm: _submit,
+      child: SingleChildScrollView(
         child: Form(
           key: _formKey,
           child: Column(
@@ -218,13 +221,6 @@ class _TransferMarkDialogState extends State<_TransferMarkDialog> {
           ),
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(onPressed: _submit, child: const Text('保存')),
-      ],
     );
   }
 }

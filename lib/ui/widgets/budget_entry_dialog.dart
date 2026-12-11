@@ -9,6 +9,7 @@ import '../../domain/model/planning.dart';
 import 'category_picker_sheet.dart';
 import 'ledger_dropdown.dart';
 import '../theme/page_themes.dart';
+import 'ledger_form_dialog.dart';
 
 final class BudgetEntryInput {
   const BudgetEntryInput({
@@ -106,116 +107,103 @@ class _BudgetEntryDialogState extends State<_BudgetEntryDialog> {
   @override
   Widget build(BuildContext context) {
     final categoryLabel = widget.view.categories.pathOf(_categoryId) ?? '选择类目';
-    return AlertDialog(
+    return LedgerFormDialog(
       title: const Text('添加预算'),
-      content: SizedBox(
-        width: 440,
-        child: Form(
-          key: _formKey,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SegmentedButton<PlanDirection>(
-                  segments: const [
-                    ButtonSegment(
-                      value: PlanDirection.outflow,
-                      label: Text('支出'),
-                    ),
-                    ButtonSegment(
-                      value: PlanDirection.inflow,
-                      label: Text('收入'),
-                    ),
-                  ],
-                  selected: {_direction},
-                  onSelectionChanged: (value) => _setDirection(value.single),
-                ),
-                const SizedBox(height: 16),
-                LedgerSelect<BudgetPeriodUnit>(
-                  initialValue: _period,
-                  decoration: const InputDecoration(labelText: '周期'),
-                  items: const [
-                    DropdownMenuItem(
-                      value: BudgetPeriodUnit.day,
-                      child: Text('每日'),
-                    ),
-                    DropdownMenuItem(
-                      value: BudgetPeriodUnit.week,
-                      child: Text('每周'),
-                    ),
-                    DropdownMenuItem(
-                      value: BudgetPeriodUnit.month,
-                      child: Text('每月'),
-                    ),
-                    DropdownMenuItem(
-                      value: BudgetPeriodUnit.year,
-                      child: Text('每年'),
-                    ),
-                  ],
-                  onChanged: (value) {
-                    if (value != null) setState(() => _period = value);
-                  },
-                ),
-                const SizedBox(height: 16),
-                SegmentedButton<BudgetScope>(
-                  segments: const [
-                    ButtonSegment(value: BudgetScope.total, label: Text('总预算')),
-                    ButtonSegment(
-                      value: BudgetScope.category,
-                      label: Text('类目预算'),
-                    ),
-                  ],
-                  selected: {_scope},
-                  onSelectionChanged: (value) =>
-                      setState(() => _scope = value.single),
-                ),
-                if (_scope == BudgetScope.category) ...[
-                  const SizedBox(height: 12),
-                  OutlinedButton.icon(
-                    key: const ValueKey('budget-category'),
-                    onPressed: _pickCategory,
-                    icon: const Icon(Icons.category_outlined),
-                    label: Text(categoryLabel),
+      confirmLabel: '保存',
+      confirmKey: const ValueKey('budget-save'),
+      onConfirm: _submit,
+      contentWidth: 440,
+      child: Form(
+        key: _formKey,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SegmentedButton<PlanDirection>(
+                segments: const [
+                  ButtonSegment(
+                    value: PlanDirection.outflow,
+                    label: Text('支出'),
+                  ),
+                  ButtonSegment(value: PlanDirection.inflow, label: Text('收入')),
+                ],
+                selected: {_direction},
+                onSelectionChanged: (value) => _setDirection(value.single),
+              ),
+              const SizedBox(height: 16),
+              LedgerSelect<BudgetPeriodUnit>(
+                initialValue: _period,
+                decoration: const InputDecoration(labelText: '周期'),
+                items: const [
+                  DropdownMenuItem(
+                    value: BudgetPeriodUnit.day,
+                    child: Text('每日'),
+                  ),
+                  DropdownMenuItem(
+                    value: BudgetPeriodUnit.week,
+                    child: Text('每周'),
+                  ),
+                  DropdownMenuItem(
+                    value: BudgetPeriodUnit.month,
+                    child: Text('每月'),
+                  ),
+                  DropdownMenuItem(
+                    value: BudgetPeriodUnit.year,
+                    child: Text('每年'),
                   ),
                 ],
-                const SizedBox(height: 16),
-                TextFormField(
-                  key: const ValueKey('budget-amount'),
-                  controller: _amountController,
-                  autofocus: true,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
+                onChanged: (value) {
+                  if (value != null) setState(() => _period = value);
+                },
+              ),
+              const SizedBox(height: 16),
+              SegmentedButton<BudgetScope>(
+                segments: const [
+                  ButtonSegment(value: BudgetScope.total, label: Text('总预算')),
+                  ButtonSegment(
+                    value: BudgetScope.category,
+                    label: Text('类目预算'),
                   ),
-                  decoration: const InputDecoration(
-                    labelText: '本期额度',
-                    hintText: '0.00',
-                    prefixText: '¥ ',
-                  ),
-                  validator: (raw) {
-                    final money = Money.tryParse(raw ?? '');
-                    if (money == null || money.cents < 0) {
-                      return '请输入不小于 0 的金额';
-                    }
-                    return null;
-                  },
+                ],
+                selected: {_scope},
+                onSelectionChanged: (value) =>
+                    setState(() => _scope = value.single),
+              ),
+              if (_scope == BudgetScope.category) ...[
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  key: const ValueKey('budget-category'),
+                  onPressed: _pickCategory,
+                  icon: const Icon(Icons.category_outlined),
+                  label: Text(categoryLabel),
                 ),
               ],
-            ),
+              const SizedBox(height: 16),
+              TextFormField(
+                key: const ValueKey('budget-amount'),
+                controller: _amountController,
+                autofocus: true,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(
+                  labelText: '本期额度',
+                  hintText: '0.00',
+                  prefixText: '¥ ',
+                ),
+                validator: (raw) {
+                  final money = Money.tryParse(raw ?? '');
+                  if (money == null || money.cents < 0) {
+                    return '请输入不小于 0 的金额';
+                  }
+                  return null;
+                },
+              ),
+            ],
           ),
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          key: const ValueKey('budget-save'),
-          onPressed: _submit,
-          child: const Text('保存'),
-        ),
-      ],
     );
   }
 }

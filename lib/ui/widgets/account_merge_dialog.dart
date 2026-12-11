@@ -5,6 +5,7 @@ import '../../domain/model/ledger_view.dart';
 import '../theme/ledger_theme.dart';
 import 'account_visuals.dart';
 import '../theme/page_themes.dart';
+import 'ledger_form_dialog.dart';
 
 /// 批量合并账户的选择结果。
 final class AccountMergeSelection {
@@ -116,103 +117,90 @@ class _AccountMergeDialogState extends State<_AccountMergeDialog> {
     };
     final target = accountById[_intoId];
 
-    return AlertDialog(
+    return LedgerFormDialog(
       title: const Text('合并账户'),
-      content: SizedBox(
-        width: 560,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              '将合并 ${_fromIds.length} 个账户 → 保留 1 个账户'
-              '${target == null ? '' : '：${target.displayName}'}',
-              style: theme.textTheme.titleSmall,
+      confirmLabel: '合并',
+      confirmKey: const ValueKey('account-merge-confirm'),
+      onConfirm: _fromIds.isEmpty
+          ? null
+          : () => Navigator.of(context).pop(
+              AccountMergeSelection(fromIds: {..._fromIds}, intoId: _intoId),
             ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: _MergePane(
-                    title: '待合并账户',
-                    children: [
-                      for (final account in _sources)
-                        CheckboxListTile(
-                          key: ValueKey('account-merge-from-${account.id}'),
-                          dense: true,
-                          value: _fromIds.contains(account.id),
-                          onChanged: (_) => _toggleSource(account.id),
-                          title: Text(account.displayName),
-                          subtitle: Text(
-                            '${accountTypeLabel(account.type)} · '
-                            '余额 ${Money(account.openingBalanceCents)}',
-                          ),
+      contentWidth: 560,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '将合并 ${_fromIds.length} 个账户 → 保留 1 个账户'
+            '${target == null ? '' : '：${target.displayName}'}',
+            style: theme.textTheme.titleSmall,
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: _MergePane(
+                  title: '待合并账户',
+                  children: [
+                    for (final account in _sources)
+                      CheckboxListTile(
+                        key: ValueKey('account-merge-from-${account.id}'),
+                        dense: true,
+                        value: _fromIds.contains(account.id),
+                        onChanged: (_) => _toggleSource(account.id),
+                        title: Text(account.displayName),
+                        subtitle: Text(
+                          '${accountTypeLabel(account.type)} · '
+                          '余额 ${Money(account.openingBalanceCents)}',
                         ),
-                      if (_sources.isEmpty)
-                        const Padding(
-                          padding: EdgeInsets.all(16),
-                          child: Text('没有可合并账户'),
+                      ),
+                    if (_sources.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.all(16),
+                        child: Text('没有可合并账户'),
+                      ),
+                  ],
+                ),
+              ),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 4),
+                child: Icon(Icons.arrow_forward_rounded),
+              ),
+              Expanded(
+                child: _MergePane(
+                  title: '保留账户',
+                  children: [
+                    for (final account in _targets)
+                      ListTile(
+                        key: ValueKey('account-merge-into-${account.id}'),
+                        dense: true,
+                        selected: account.id == _intoId,
+                        onTap: () => _chooseTarget(account.id),
+                        leading: Icon(
+                          account.id == _intoId
+                              ? Icons.check_circle
+                              : Icons.radio_button_unchecked,
                         ),
-                    ],
-                  ),
-                ),
-                const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 4),
-                  child: Icon(Icons.arrow_forward_rounded),
-                ),
-                Expanded(
-                  child: _MergePane(
-                    title: '保留账户',
-                    children: [
-                      for (final account in _targets)
-                        ListTile(
-                          key: ValueKey('account-merge-into-${account.id}'),
-                          dense: true,
-                          selected: account.id == _intoId,
-                          onTap: () => _chooseTarget(account.id),
-                          leading: Icon(
-                            account.id == _intoId
-                                ? Icons.check_circle
-                                : Icons.radio_button_unchecked,
-                          ),
-                          title: Text(account.displayName),
-                          subtitle: Text(
-                            '${accountTypeLabel(account.type)} · '
-                            '余额 ${Money(account.openingBalanceCents)}',
-                          ),
+                        title: Text(account.displayName),
+                        subtitle: Text(
+                          '${accountTypeLabel(account.type)} · '
+                          '余额 ${Money(account.openingBalanceCents)}',
                         ),
-                    ],
-                  ),
+                      ),
+                  ],
                 ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '合并后原账户的流水会归到保留账户；余额不会自动相加，'
-              '目标账户有校准记录时以目标账户为准。合并不可撤销，建议合并后校准一次。',
-              style: theme.textTheme.bodySmall?.copyWith(color: colors.error),
-            ),
-          ],
-        ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '合并后原账户的流水会归到保留账户；余额不会自动相加，'
+            '目标账户有校准记录时以目标账户为准。合并不可撤销，建议合并后校准一次。',
+            style: theme.textTheme.bodySmall?.copyWith(color: colors.error),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          key: const ValueKey('account-merge-confirm'),
-          onPressed: _fromIds.isEmpty
-              ? null
-              : () => Navigator.of(context).pop(
-                  AccountMergeSelection(
-                    fromIds: {..._fromIds},
-                    intoId: _intoId,
-                  ),
-                ),
-          child: const Text('合并'),
-        ),
-      ],
     );
   }
 }

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
 import '../theme/page_themes.dart';
+import 'ledger_form_dialog.dart';
 
 /// 注册（第一次）或校准（之后）一个账户的余额。
 /// 返回用户输入的金额（分）；取消返回 null。
@@ -81,13 +82,15 @@ class _BalanceDialogState extends State<_BalanceDialog> {
   Widget build(BuildContext context) {
     final account = widget.account;
     final theme = Theme.of(context);
-    return AlertDialog(
+    return LedgerFormDialog(
       title: Text(
         widget.claiming
             ? '登记「${account.displayName}」的当前余额'
             : '校准「${account.displayName}」',
       ),
-      content: Form(
+      confirmLabel: widget.claiming ? '注册' : '保存',
+      onConfirm: _submit,
+      child: Form(
         key: _formKey,
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -129,16 +132,6 @@ class _BalanceDialogState extends State<_BalanceDialog> {
           ],
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          onPressed: _submit,
-          child: Text(widget.claiming ? '注册' : '保存'),
-        ),
-      ],
     );
   }
 }

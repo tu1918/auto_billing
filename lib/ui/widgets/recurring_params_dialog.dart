@@ -6,6 +6,7 @@ import '../../domain/model/planning.dart';
 import '../../domain/rules/recurrence.dart';
 import 'ledger_dropdown.dart';
 import '../theme/page_themes.dart';
+import 'ledger_form_dialog.dart';
 
 /// 周期记法的两种形态。
 enum RecurringPlanMode {
@@ -330,9 +331,12 @@ class _RecurringParamsDialogState extends State<_RecurringParamsDialog> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return AlertDialog(
+    return LedgerFormDialog(
       title: Text(_isInstallment ? '设分期' : '设周期'),
-      content: SizedBox(
+      confirmLabel: '保存',
+      confirmKey: const ValueKey('recurring-save'),
+      onConfirm: _submit,
+      child: SizedBox(
         width: 360,
         child: Form(
           key: _formKey,
@@ -423,17 +427,6 @@ class _RecurringParamsDialogState extends State<_RecurringParamsDialog> {
           ),
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          key: const ValueKey('recurring-save'),
-          onPressed: _submit,
-          child: const Text('保存'),
-        ),
-      ],
     );
   }
 
