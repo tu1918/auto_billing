@@ -8,19 +8,12 @@ import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
 import './ledger_list_tile.dart';
 
-/// 用户对「疑似同一笔」的处理结果。合并时带上明确选择保留的流水 id。
+/// 用户对「疑似同一笔」的处理结果。保留时带上要留下的流水 id。
 final class MergeCandidateChoice {
-  const MergeCandidateChoice({
-    required this.merge,
-    this.keepTxnId,
-    this.txnIds = const [],
-  });
+  const MergeCandidateChoice({required this.merge, this.keepTxnId});
 
   final bool merge;
   final String? keepTxnId;
-
-  /// 本次只合并这些流水；未勾选的候选留到下一轮确认。
-  final List<String> txnIds;
 }
 
 /// 「疑似同一笔」候选列表。返回 null 表示用户直接关掉弹层。
@@ -74,35 +67,12 @@ class _MergeCandidateSheet extends StatefulWidget {
 
 class _MergeCandidateSheetState extends State<_MergeCandidateSheet> {
   late String _keepId = widget.candidates.first.id;
-  late final Set<String> _selectedIds = {
-    for (final txn in widget.candidates) txn.id,
-  };
 
-  void _toggleSelected(String id, bool selected) {
-    setState(() {
-      if (selected) {
-        _selectedIds.add(id);
-        if (!_selectedIds.contains(_keepId)) _keepId = id;
-      } else {
-        _selectedIds.remove(id);
-        if (_keepId == id && _selectedIds.isNotEmpty) {
-          _keepId = _selectedIds.first;
-        }
-      }
-    });
-  }
-
-  void _selectKeep(String id) {
-    setState(() {
-      _keepId = id;
-      _selectedIds.add(id);
-    });
-  }
+  void _selectKeep(String id) => setState(() => _keepId = id);
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final selectedCount = _selectedIds.length;
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -115,10 +85,9 @@ class _MergeCandidateSheetState extends State<_MergeCandidateSheet> {
             Text(
               widget.mergeable
                   ? '下面 ${widget.candidates.length} 条流水的金额、账户与方向一致。'
-                        '勾选属于同一笔的流水；未勾选的会留到下一轮确认。'
-                        '合并后只保留你选中的一笔，来源合并，不再重复计入。'
+                        '选择要保留的一条，其余流水会被移除，不再重复计入。'
                   : '下面 ${widget.candidates.length} 条流水的账户、金额、方向或时间'
-                        '对不上，合并会丢掉一条真实记录，只能分别保留。',
+                        '对不上，只保留一条会丢掉真实记录，只能分别保留。',
               style: theme.textTheme.bodySmall,
             ),
             const SizedBox(height: 12),
@@ -138,26 +107,12 @@ class _MergeCandidateSheetState extends State<_MergeCandidateSheet> {
                                 key: ValueKey('merge-candidate-row-${txn.id}'),
                                 contentPadding: EdgeInsets.zero,
                                 visualDensity: VisualDensity.compact,
-                                leading: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Checkbox(
-                                      key: ValueKey(
-                                        'merge-candidate-select-${txn.id}',
-                                      ),
-                                      value: _selectedIds.contains(txn.id),
-                                      onChanged: (value) => _toggleSelected(
-                                        txn.id,
-                                        value ?? false,
-                                      ),
-                                    ),
-                                    Radio<String>(
-                                      key: ValueKey(
-                                        'merge-candidate-keep-${txn.id}',
-                                      ),
-                                      value: txn.id,
-                                    ),
-                                  ],
+                                onTap: () => _selectKeep(txn.id),
+                                leading: Radio<String>(
+                                  key: ValueKey(
+                                    'merge-candidate-keep-${txn.id}',
+                                  ),
+                                  value: txn.id,
                                 ),
                                 title: Text(
                                   _titleOf(txn),
@@ -181,12 +136,7 @@ class _MergeCandidateSheetState extends State<_MergeCandidateSheet> {
                                       style: theme.textTheme.titleSmall,
                                     ),
                                     const SizedBox(height: 4),
-                                    _MergeStateBadge(
-                                      keep:
-                                          txn.id == _keepId &&
-                                          _selectedIds.contains(txn.id),
-                                      selected: _selectedIds.contains(txn.id),
-                                    ),
+                                    _MergeStateBadge(keep: txn.id == _keepId),
                                   ],
                                 ),
                               ),
@@ -217,22 +167,10 @@ class _MergeCandidateSheetState extends State<_MergeCandidateSheet> {
                 const SizedBox(width: 8),
                 if (widget.mergeable)
                   FilledButton(
-                    onPressed: selectedCount < 2
-                        ? null
-                        : () => Navigator.of(context).pop(
-                            MergeCandidateChoice(
-                              merge: true,
-                              keepTxnId: _keepId,
-                              txnIds: _selectedIds.toList()..sort(),
-                            ),
-                          ),
-                    child: Text(
-                      selectedCount < 2
-                          ? '至少选 2 条'
-                          : selectedCount == widget.candidates.length
-                          ? '合并为一笔'
-                          : '合并选中的 $selectedCount 条',
+                    onPressed: () => Navigator.of(context).pop(
+                      MergeCandidateChoice(merge: true, keepTxnId: _keepId),
                     ),
+                    child: const Text('保留这一条'),
                   ),
               ],
             ),
@@ -244,39 +182,24 @@ class _MergeCandidateSheetState extends State<_MergeCandidateSheet> {
 }
 
 class _MergeStateBadge extends StatelessWidget {
-  const _MergeStateBadge({required this.keep, required this.selected});
+  const _MergeStateBadge({required this.keep});
 
   final bool keep;
-  final bool selected;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final background = keep
-        ? colors.primaryContainer
-        : selected
-        ? colors.tertiaryContainer
-        : colors.surfaceContainerHighest;
-    final foreground = keep
-        ? colors.onPrimaryContainer
-        : selected
-        ? colors.onTertiaryContainer
-        : colors.onSurfaceVariant;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
-        color: background,
+        color: keep ? colors.primaryContainer : colors.surfaceContainerHighest,
         borderRadius: context.ledgerShapes.smallRadius,
       ),
       child: Text(
-        keep
-            ? '保留'
-            : selected
-            ? '将合并'
-            : '不合并',
+        keep ? '保留' : '移除',
         style: theme.textTheme.labelSmall?.copyWith(
-          color: foreground,
+          color: keep ? colors.onPrimaryContainer : colors.onSurfaceVariant,
           fontWeight: FontWeight.w600,
         ),
       ),

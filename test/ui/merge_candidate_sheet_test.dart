@@ -24,10 +24,7 @@ Txn _candidate(int index) => Txn(
   rowIndex: index,
 );
 
-Future<void> _openSheet(
-  WidgetTester tester, {
-  void Function(MergeCandidateChoice?)? onDone,
-}) async {
+Future<void> _openSheet(WidgetTester tester) async {
   final candidates = [for (var i = 0; i < 4; i++) _candidate(i)];
   await tester.pumpWidget(
     MaterialApp(
@@ -35,12 +32,11 @@ Future<void> _openSheet(
         builder: (context) => Scaffold(
           body: TextButton(
             onPressed: () async {
-              final choice = await showMergeCandidateSheet(
+              await showMergeCandidateSheet(
                 context,
                 candidates: candidates,
                 accountNames: const {'acct:支付宝小荷包(生活费)': '支付宝小荷包(生活费)'},
               );
-              onDone?.call(choice);
             },
             child: const Text('打开'),
           ),
@@ -63,38 +59,10 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.text('不是同一笔'), findsOneWidget);
-    expect(find.text('合并为一笔'), findsOneWidget);
+    expect(find.text('保留这一条'), findsOneWidget);
   });
 
-  testWidgets('可以取消部分候选，只合并选中的子集', (tester) async {
-    tester.view.physicalSize = const Size(1080, 2358);
-    tester.view.devicePixelRatio = 3;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
-    MergeCandidateChoice? choice;
-    await _openSheet(tester, onDone: (value) => choice = value);
-
-    for (final id in ['txn:2', 'txn:3']) {
-      final checkbox = find.byKey(ValueKey('merge-candidate-select-$id'));
-      await tester.ensureVisible(checkbox);
-      await tester.tap(checkbox);
-      await tester.pumpAndSettle();
-    }
-
-    expect(find.text('将合并'), findsOneWidget);
-    expect(find.text('不合并'), findsNWidgets(2));
-    expect(find.text('合并选中的 2 条'), findsOneWidget);
-
-    await tester.tap(find.text('合并选中的 2 条'));
-    await tester.pumpAndSettle();
-
-    expect(choice, isNotNull);
-    expect(choice!.merge, isTrue);
-    expect(choice!.keepTxnId, 'txn:0');
-  });
-
-  testWidgets('候选流水明确标出保留与将合并，并随选择切换', (tester) async {
+  testWidgets('候选流水明确标出保留与移除，并随选择切换', (tester) async {
     tester.view.physicalSize = const Size(1080, 2358);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.resetPhysicalSize);
@@ -103,7 +71,7 @@ void main() {
     await _openSheet(tester);
 
     expect(find.text('保留'), findsOneWidget);
-    expect(find.text('将合并'), findsNWidgets(3));
+    expect(find.text('移除'), findsNWidgets(3));
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('merge-candidate-row-txn:0')),
@@ -118,7 +86,7 @@ void main() {
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('merge-candidate-row-txn:0')),
-        matching: find.text('将合并'),
+        matching: find.text('移除'),
       ),
       findsOneWidget,
     );

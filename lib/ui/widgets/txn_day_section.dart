@@ -66,7 +66,6 @@ class TxnDaySection extends StatefulWidget {
     this.onMergeTap,
     this.onPathTap,
     this.onSetFlow,
-    this.onMergeWith,
     this.rowActions,
     this.batchMode = false,
     this.selectedTxnIds = const {},
@@ -127,9 +126,6 @@ class TxnDaySection extends StatefulWidget {
 
   /// 行内「修改状态」菜单选中后回调；为空时不显示状态项。
   final void Function(Txn txn, FlowKind flow)? onSetFlow;
-
-  /// 行内「与其他流水合并…」选中后回调；为空时不显示合并项。
-  final void Function(Txn txn)? onMergeWith;
 
   /// 行内直接操作：点 icon 改类型、点金额改金额、长按待收/周期/删除。
   /// 为空时退回纯展示与单击进详情。
@@ -215,7 +211,6 @@ class _TxnDaySectionState extends State<TxnDaySection> {
                               ),
                               onTxnTap: widget.onTxnTap,
                               onSetFlow: widget.onSetFlow,
-                              onMergeWith: widget.onMergeWith,
                               rowActions: widget.rowActions,
                             ),
                           TxnRefundEntry(:final original, :final refund) =>
@@ -253,7 +248,6 @@ Widget _buildTxnRow(BuildContext context, TxnDaySection widget, Txn txn) {
     onMergeTap: widget.onMergeTap,
     onPathTap: widget.onPathTap,
     onSetFlow: widget.onSetFlow,
-    onMergeWith: widget.onMergeWith,
     rowActions: widget.rowActions,
     group: group,
     batchMode: widget.batchMode,
@@ -545,7 +539,6 @@ class _TransferGroupTile extends StatelessWidget {
     this.highlighted = false,
     this.onTxnTap,
     this.onSetFlow,
-    this.onMergeWith,
     this.rowActions,
   });
 
@@ -555,7 +548,6 @@ class _TransferGroupTile extends StatelessWidget {
   final bool highlighted;
   final void Function(Txn txn)? onTxnTap;
   final void Function(Txn txn, FlowKind flow)? onSetFlow;
-  final void Function(Txn txn)? onMergeWith;
   final TxnRowActions? rowActions;
 
   String _nameOf(Txn txn) =>
@@ -656,12 +648,8 @@ class _TransferGroupTile extends StatelessWidget {
                 weight: FontWeight.w600,
               ),
             ),
-            if (onSetFlow != null || onMergeWith != null)
-              _TxnRowMenu(
-                txn: anchor,
-                onSetFlow: onSetFlow,
-                onMergeWith: onMergeWith,
-              ),
+            if (onSetFlow != null)
+              _TxnRowMenu(txn: anchor, onSetFlow: onSetFlow),
           ],
         ),
       ),
@@ -801,7 +789,6 @@ class _TxnTile extends StatelessWidget {
     this.onMergeTap,
     this.onPathTap,
     this.onSetFlow,
-    this.onMergeWith,
     this.rowActions,
     this.group,
     this.batchMode = false,
@@ -821,7 +808,6 @@ class _TxnTile extends StatelessWidget {
   final void Function(List<Txn> candidates)? onMergeTap;
   final void Function(List<List<String>> candidatePaths)? onPathTap;
   final void Function(Txn txn, FlowKind flow)? onSetFlow;
-  final void Function(Txn txn)? onMergeWith;
   final TxnRowActions? rowActions;
 
   /// 这笔流水所属的资金转移组；长按删除 / 周期事件要用。
@@ -1087,14 +1073,6 @@ class _TxnTile extends StatelessWidget {
                   ),
                 ),
               ),
-              // 改类型已挪到点主 icon；这里只保留合并等次要入口。
-              if (onMergeWith != null)
-                _TxnRowMenu(
-                  txn: txn,
-                  onSetFlow: onSetFlow,
-                  onMergeWith: onMergeWith,
-                  flows: false,
-                ),
             ],
           ),
         ),
@@ -1233,20 +1211,12 @@ class _TxnIconBadge extends StatelessWidget {
   }
 }
 
-/// 行尾的三点菜单。普通流水只保留合并入口（改类型走点 icon、长按走操作单）；
-/// 资金转移行仍以这里修改状态，以转出侧为操作对象。
+/// 行尾的三点菜单。资金转移行以这里修改状态，以转出侧为操作对象。
 class _TxnRowMenu extends StatelessWidget {
-  const _TxnRowMenu({
-    required this.txn,
-    this.onSetFlow,
-    this.onMergeWith,
-    this.flows = true,
-  });
+  const _TxnRowMenu({required this.txn, this.onSetFlow});
 
   final Txn txn;
   final void Function(Txn txn, FlowKind flow)? onSetFlow;
-  final void Function(Txn txn)? onMergeWith;
-  final bool flows;
 
   @override
   Widget build(BuildContext context) {
@@ -1284,12 +1254,10 @@ class _TxnRowMenu extends StatelessWidget {
             onSetFlow?.call(txn, FlowKind.excluded);
           case _TxnRowAction.flowTransfer:
             onSetFlow?.call(txn, FlowKind.transfer);
-          case _TxnRowAction.mergeWith:
-            onMergeWith?.call(txn);
         }
       },
       itemBuilder: (context) => [
-        if (flows && onSetFlow != null) ...[
+        if (onSetFlow != null) ...[
           const PopupMenuItem<_TxnRowAction>(
             enabled: false,
             height: 36,
@@ -1300,32 +1268,12 @@ class _TxnRowMenu extends StatelessWidget {
           flowItem(FlowKind.excluded, _TxnRowAction.flowExcluded),
           flowItem(FlowKind.transfer, _TxnRowAction.flowTransfer),
         ],
-        if (flows && onSetFlow != null && onMergeWith != null)
-          const PopupMenuDivider(),
-        if (onMergeWith != null)
-          const PopupMenuItem<_TxnRowAction>(
-            value: _TxnRowAction.mergeWith,
-            height: 44,
-            child: Row(
-              children: [
-                SizedBox(width: 20, child: Icon(Icons.call_merge, size: 18)),
-                SizedBox(width: 8),
-                Text('与其他流水合并…'),
-              ],
-            ),
-          ),
       ],
     );
   }
 }
 
-enum _TxnRowAction {
-  mergeWith,
-  flowExpense,
-  flowIncome,
-  flowExcluded,
-  flowTransfer,
-}
+enum _TxnRowAction { flowExpense, flowIncome, flowExcluded, flowTransfer }
 
 /// 菜单里的手动状态；理财申赎等仍由自动分类给出，不显示勾选。
 FlowKind? _manualFlowOf(Txn txn) => switch (txn.flow) {

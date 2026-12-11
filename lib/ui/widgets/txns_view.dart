@@ -32,7 +32,6 @@ final class TxnsView extends StatefulWidget {
     this.onTxnTap,
     this.onSetFlow,
     this.onMergeTap,
-    this.onMergeWith,
     this.onPathTap,
     this.rowActions,
     this.onAddTxn,
@@ -85,9 +84,6 @@ final class TxnsView extends StatefulWidget {
 
   /// 点「疑似同一笔」时把整组候选交给调用方。
   final void Function(List<Txn> candidates)? onMergeTap;
-
-  /// 行内「与其他流水合并…」选中后把当前流水交给调用方。
-  final void Function(Txn txn)? onMergeWith;
 
   /// 点「路径待确认」时把整组候选路径交给调用方。
   final void Function(List<List<String>> candidatePaths)? onPathTap;
@@ -776,7 +772,6 @@ class _TxnsViewState extends State<TxnsView> {
         onMergeTap: widget.onMergeTap,
         onPathTap: widget.onPathTap,
         onSetFlow: widget.onSetFlow,
-        onMergeWith: widget.onMergeWith,
         rowActions: _reconciling ? null : widget.rowActions,
         batchMode: widget.batchMode && !_reconciling,
         selectedTxnIds: _batchSelected,

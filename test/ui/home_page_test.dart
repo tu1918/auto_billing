@@ -879,7 +879,7 @@ void main() {
     await tester.tap(find.text('去处理'));
     await tester.pumpAndSettle();
 
-    expect(find.text('合并为一笔'), findsOneWidget);
+    expect(find.text('保留这一条'), findsOneWidget);
   });
 
   testWidgets('路径待确认的「去处理」直接打开路径选择弹层', (tester) async {
@@ -893,7 +893,7 @@ void main() {
     expect(find.text('确认这条路径'), findsOneWidget);
   });
 
-  testWidgets('疑似同一笔可以合并为一笔', (tester) async {
+  testWidgets('疑似同一笔可以保留一条', (tester) async {
     final session = await sessionWith(duplicateOps());
     await pumpHome(tester, session);
 
@@ -902,9 +902,9 @@ void main() {
     expect(find.text('疑似同一笔'), findsNWidgets(2));
     await tester.tap(find.widgetWithText(ActionChip, '疑似同一笔').first);
     await tester.pumpAndSettle();
-    expect(find.text('合并为一笔'), findsOneWidget);
+    expect(find.text('保留这一条'), findsOneWidget);
 
-    await tester.tap(find.text('合并为一笔'));
+    await tester.tap(find.text('保留这一条'));
     await tester.pumpAndSettle();
 
     expect(find.text('疑似同一笔'), findsNothing);
@@ -923,48 +923,11 @@ void main() {
       find.byKey(const ValueKey('merge-candidate-keep-txn:r1:2')),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('合并为一笔'));
+    await tester.tap(find.text('保留这一条'));
     await tester.pumpAndSettle();
 
     expect(session.view.txns, hasLength(1));
     expect(session.view.txns.single.id, 'txn:r1:2');
-  });
-
-  testWidgets('疑似同一笔可以只合并选中的子集，剩下的再处理', (tester) async {
-    final session = await sessionWith(duplicateOps(count: 4));
-    await pumpHome(tester, session);
-
-    await tester.tap(find.text('去处理'));
-    await tester.pumpAndSettle();
-    for (final id in ['txn:r1:3', 'txn:r1:4']) {
-      final checkbox = find.byKey(ValueKey('merge-candidate-select-$id'));
-      await tester.ensureVisible(checkbox);
-      await tester.tap(checkbox);
-      await tester.pumpAndSettle();
-    }
-    await tester.tap(find.text('合并选中的 2 条'));
-    await tester.pumpAndSettle();
-
-    expect(session.view.txns, hasLength(3));
-    expect(
-      session.view.pending.where(
-        (item) => item.kind == PendingKind.mergeCandidate,
-      ),
-      hasLength(1),
-    );
-
-    await tester.tap(find.text('去处理'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('合并为一笔'));
-    await tester.pumpAndSettle();
-
-    expect(session.view.txns, hasLength(2));
-    expect(
-      session.view.pending.where(
-        (item) => item.kind == PendingKind.mergeCandidate,
-      ),
-      isEmpty,
-    );
   });
 
   testWidgets('疑似同一笔可以拒绝合并', (tester) async {
@@ -980,75 +943,6 @@ void main() {
     expect(find.text('疑似同一笔'), findsNothing);
     expect(session.view.txns, hasLength(2));
     expect(find.text('午饭'), findsNWidgets(2));
-  });
-
-  testWidgets('可以任选两笔手动合并，并确认保留哪一笔', (tester) async {
-    final session = await sessionWith([
-      Parsed(
-        id: 'p1',
-        deviceId: 'dev',
-        recordedAt: t0,
-        rawId: 'r1',
-        parserVersion: 1,
-        drafts: [
-          TxnDraft(
-            accountHint: '零钱',
-            occurredAt: DateTime(2026, 11, 9, 12),
-            amountCents: 1200,
-            direction: Direction.outflow,
-            counterparty: '',
-            description: '午饭',
-            externalId: null,
-            status: TxnStatus.ok,
-            flowHint: FlowHint.none,
-            rowIndex: 1,
-          ),
-          TxnDraft(
-            accountHint: '零钱',
-            occurredAt: DateTime(2026, 11, 9, 18),
-            amountCents: 2500,
-            direction: Direction.outflow,
-            counterparty: '',
-            description: '晚饭',
-            externalId: null,
-            status: TxnStatus.ok,
-            flowHint: FlowHint.none,
-            rowIndex: 2,
-          ),
-        ],
-        issues: const [],
-      ),
-    ]);
-    await pumpHome(tester, session);
-    expect(find.text('午饭'), findsOneWidget);
-    expect(find.text('晚饭'), findsOneWidget);
-
-    // 流水按时间倒序显示，最后一行是较早的「午饭」。
-    await scrollHomeTo(tester, find.byTooltip('更多操作').last);
-    await tester.tap(find.byTooltip('更多操作').last);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('与其他流水合并…'));
-    await tester.pumpAndSettle();
-
-    // 选择另一笔「晚饭」。
-    final pick = find.byKey(const ValueKey('merge-pick-txn:r1:2'));
-    await tester.ensureVisible(pick);
-    await tester.tap(pick);
-    await tester.pumpAndSettle();
-
-    // 二次确认里选择保留「晚饭」。
-    final keep = find.byKey(const ValueKey('merge-keep-txn:r1:2'));
-    await tester.ensureVisible(keep);
-    await tester.tap(keep);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('确认合并'));
-    await tester.pumpAndSettle();
-
-    expect(session.view.txns, hasLength(1));
-    expect(session.view.txns.single.description, '晚饭');
-    expect(session.view.txns.single.amountCents, 2500);
-    expect(find.text('晚饭'), findsOneWidget);
-    expect(find.text('午饭'), findsNothing);
   });
 
   testWidgets('记一笔打开全屏页并保存流水', (tester) async {
@@ -1874,7 +1768,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('txn-reveal-txn:raw:bill:1')));
     await tester.pumpAndSettle();
     expect(find.text('疑似同一笔'), findsOneWidget);
-    await tester.tap(find.text('合并为一笔'));
+    await tester.tap(find.text('保留这一条'));
     await tester.pumpAndSettle();
 
     expect(find.text('对账完成'), findsOneWidget);

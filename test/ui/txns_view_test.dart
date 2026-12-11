@@ -352,7 +352,6 @@ Future<void> pumpTxns(
   void Function(Txn txn)? onTxnTap,
   void Function(Txn txn, FlowKind flow)? onSetFlow,
   void Function(List<Txn> candidates)? onMergeTap,
-  void Function(Txn txn)? onMergeWith,
   void Function(List<List<String>> candidatePaths)? onPathTap,
   TxnRowActions? rowActions,
   VoidCallback? onAddTxn,
@@ -371,7 +370,6 @@ Future<void> pumpTxns(
           onTxnTap: onTxnTap,
           onSetFlow: onSetFlow,
           onMergeTap: onMergeTap,
-          onMergeWith: onMergeWith,
           onPathTap: onPathTap,
           rowActions: rowActions,
           onAddTxn: onAddTxn,
@@ -807,23 +805,6 @@ void main() {
       find.byKey(const ValueKey('txn-badge-recurring-t1')),
       findsOneWidget,
     );
-  });
-
-  testWidgets('行内菜单可以把当前流水交给人工合并', (tester) async {
-    Txn? picked;
-    await pumpTxns(
-      tester,
-      sampleView(),
-      onSetFlow: (_, _) {},
-      onMergeWith: (txn) => picked = txn,
-    );
-
-    await tester.tap(find.byTooltip('更多操作').first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('与其他流水合并…'));
-    await tester.pumpAndSettle();
-
-    expect(picked, isNotNull);
   });
 
   testWidgets('不计入用中性金额并显式标注', (tester) async {

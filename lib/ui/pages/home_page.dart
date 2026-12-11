@@ -49,7 +49,6 @@ import '../widgets/home_toolbar.dart';
 import '../widgets/home_strips_section.dart';
 import '../widgets/recurring_params_dialog.dart';
 import '../widgets/ledger_money_text.dart';
-import '../widgets/manual_merge_sheet.dart';
 import '../widgets/monthly_recurring_sheet.dart';
 import '../widgets/merge_candidate_sheet.dart';
 import '../widgets/page_capture_alert_card.dart';
@@ -573,59 +572,17 @@ class _HomePageState extends State<HomePage>
     final ids = [for (final txn in candidates) txn.id];
     try {
       if (choice.merge) {
-        await widget.confirmMerge(choice.txnIds, keepTxnId: choice.keepTxnId);
+        await widget.confirmMerge(ids, keepTxnId: choice.keepTxnId);
         if (!mounted) return;
-        _showMessage(
-          choice.txnIds.length == ids.length ? '已合并为一笔' : '已合并选中的流水',
-        );
+        _showMessage('已保留一条');
       } else {
         await widget.rejectMerge(ids);
         if (!mounted) return;
-        _showMessage('已按两笔保留');
+        _showMessage('已分别保留');
       }
       _refresh();
     } catch (error) {
       if (mounted) _showMessage('处理疑似同一笔失败：$error');
-    }
-  }
-
-  /// 任选另一笔流水，二次确认后合并为一笔，并明确保留哪一笔。
-  Future<void> _mergeWith(Txn source) async {
-    final view = widget.session.view;
-    final candidates = [
-      for (final txn in view.txns)
-        if (txn.id != source.id) txn,
-    ];
-    if (candidates.isEmpty) {
-      _showMessage('没有可以合并的另一笔流水');
-      return;
-    }
-    final accountNames = {
-      for (final account in view.accounts) account.id: account.displayName,
-    };
-
-    final target = await showTxnPickerSheet(
-      context,
-      candidates: candidates,
-      accountNames: accountNames,
-    );
-    if (target == null || !mounted) return;
-
-    final keepId = await showManualMergeConfirm(
-      context,
-      first: source,
-      second: target,
-      accountNames: accountNames,
-    );
-    if (keepId == null || !mounted) return;
-
-    try {
-      await widget.confirmMerge([source.id, target.id], keepTxnId: keepId);
-      if (!mounted) return;
-      _showMessage('已合并为一笔');
-      _refresh();
-    } catch (error) {
-      if (mounted) _showMessage('合并失败：$error');
     }
   }
 
@@ -1341,7 +1298,6 @@ class _HomePageState extends State<HomePage>
         onTxnTap: _openTxnDetail,
         onSetFlow: _setFlow,
         onMergeTap: _resolveMerge,
-        onMergeWith: _mergeWith,
         onPathTap: _resolvePath,
         rowActions: _rowActions,
         onAddTxn: _addTxn,
@@ -1435,7 +1391,6 @@ class _HomePageState extends State<HomePage>
         onTxnTap: _openTxnDetail,
         onSetFlow: _setFlow,
         onMergeTap: _resolveMerge,
-        onMergeWith: _mergeWith,
         onPathTap: _resolvePath,
         rowActions: _rowActions,
         batchMode: _batchMode,
