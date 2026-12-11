@@ -69,7 +69,7 @@ import '../widgets/background_edit_panel.dart';
 import '../widgets/theme_edit_tray.dart';
 import '../widgets/ledger_app_bar.dart';
 
-/// 页签顺序与 ThemePageKind 的对应；回顾与规划各占一个页签，
+/// 页签顺序与 ThemePageKind 的对应；报表与规划各占一个页签，
 /// 主题面板按这里的 kind 取页面覆盖段。
 const List<ThemePageKind> _tabPageKinds = [
   ThemePageKind.home,
@@ -80,7 +80,8 @@ const List<ThemePageKind> _tabPageKinds = [
   ThemePageKind.settings,
 ];
 
-/// 首页：流水、账户、回顾、规划与设置通过底部页签或左右滑动切换，中间始终用于记一笔。
+/// 首页：流水、账户、报表、规划与设置通过底部页签或左右滑动切换；
+/// 记一笔只保留右下角的悬浮加号，可在设置里开关。
 final class HomePage extends StatefulWidget {
   const HomePage({
     super.key,
@@ -1132,13 +1133,13 @@ class _HomePageState extends State<HomePage>
   String get _tabTitle => switch (_tabs.index) {
     1 => '流水',
     2 => '账户',
-    3 => '回顾',
+    3 => '报表',
     4 => '规划',
     5 => '设置',
     _ => '寄己记',
   };
 
-  /// 按页面语义跳页签；回顾/规划拆成两页后不再写死下标。
+  /// 按页面语义跳页签；报表/规划拆成两页后不再写死下标。
   void _gotoTabPage(ThemePageKind kind) {
     final index = _tabPageKinds.indexOf(kind);
     if (index >= 0) _tabs.animateTo(index);
@@ -1185,11 +1186,7 @@ class _HomePageState extends State<HomePage>
     }
     final fab = widget.uiPrefs?.fabSettings ?? const FabSettings();
     final editSession = ThemeEditScope.maybeOf(context);
-    final showFab = switch (fab.visibility) {
-      FabVisibility.always => true,
-      FabVisibility.hidden => false,
-      FabVisibility.followShell => _shell == PageShell.topTabs,
-    };
+    final showFab = fab.enabled;
     // 提示条数字：待收 / 待还是债务的时间窗切片，预计转移来自计划层，
     // 两套口径分开算，永不合计。
     final strips =
@@ -1344,7 +1341,7 @@ class _HomePageState extends State<HomePage>
           onOpenPayables: () => _openItems(initialTab: 1),
         ),
       ),
-      // 回顾：报表与支出分类（已发生的口径）。
+      // 报表：报表与支出分类（已发生的口径）。
       ReportPage(
         session: widget.session,
         editTxn: widget.editTxn,
@@ -1603,13 +1600,6 @@ class _HomePageState extends State<HomePage>
           unreadCount: unreadTodos,
           onAction: _handleToolbarAction,
         ),
-        if (shell == PageShell.ios)
-          IconButton(
-            key: const ValueKey('shell-add'),
-            tooltip: '记一笔',
-            onPressed: _addTxn,
-            icon: const Icon(Icons.add_rounded),
-          ),
       ],
       bottom: shell == PageShell.topTabs
           ? TabBar(
@@ -1619,7 +1609,7 @@ class _HomePageState extends State<HomePage>
                 Tab(text: '首页'),
                 Tab(text: '流水'),
                 Tab(text: '账户'),
-                Tab(text: '回顾'),
+                Tab(text: '报表'),
                 Tab(text: '规划'),
                 Tab(text: '设置'),
               ],
@@ -1654,6 +1644,8 @@ class _HomePageState extends State<HomePage>
     final navStyle = context.ledgerComponentStyle(
       ThemeComponentKind.navigation,
     );
+    // 液态玻璃：默认半透明底 + 背景模糊 + 顶部高光；
+    // 主题包显式给过值时完全跟随主题包。
     final navColor = navStyle?.background == null
         ? colors.surfaceContainerLowest
         : Color(navStyle!.background!);
@@ -1663,12 +1655,12 @@ class _HomePageState extends State<HomePage>
     return ThemeEditTarget(
       kind: ThemeComponentKind.navigation,
       child: BottomAppBar(
-        height: navStyle?.height ?? 82 * spacing.scale,
+        height: navStyle?.height ?? 80 * spacing.scale,
         padding: EdgeInsets.fromLTRB(
           spacing.pagePadding,
-          10 * spacing.scale,
+          8 * spacing.scale,
           spacing.pagePadding,
-          12 * spacing.scale,
+          10 * spacing.scale,
         ),
         color: Colors.transparent,
         elevation: 0,
@@ -1676,8 +1668,8 @@ class _HomePageState extends State<HomePage>
           navigation: true,
           color: navColor,
           radius: navRadius,
-          opacity: navStyle?.opacity,
-          blurSigma: navStyle?.blur,
+          opacity: navStyle?.opacity ?? 0.72,
+          blurSigma: navStyle?.blur ?? 24,
           image: context.ledgerComponentImage(ThemeComponentKind.navigation),
           imageKind: ThemeComponentKind.navigation,
           padding: EdgeInsets.all(5 * spacing.scale),
@@ -1687,6 +1679,30 @@ class _HomePageState extends State<HomePage>
             Stack(
               children: [
                 const Positioned.fill(child: LedgerLaceEdge()),
+                // 玻璃顶部高光：上亮下透明，让托盘有液态体积感。
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(
+                          (navRadius - 5 * spacing.scale).clamp(
+                            0.0,
+                            double.infinity,
+                          ),
+                        ),
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Colors.white.withValues(alpha: 0.14),
+                            Colors.white.withValues(alpha: 0),
+                          ],
+                          stops: const [0, 0.5],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -1733,40 +1749,18 @@ class _HomePageState extends State<HomePage>
                       ),
                     ),
                     Expanded(
-                      // 回顾：报表与支出分类；主题 kind 沿用 reports。
+                      // 报表：已发生的统计与分类；主题 kind 沿用 reports。
                       child: _TrayTab(
                         key: const ValueKey('tray-tab-reports'),
                         selected: _tabs.index == 3,
                         icon: Icons.bar_chart_outlined,
-                        label: '回顾',
+                        label: '报表',
                         iconSize: navStyle?.iconSize,
                         fontSize: navStyle?.fontSize,
                         foreground: navStyle?.foreground == null
                             ? null
                             : Color(navStyle!.foreground!),
                         onTap: () => _tabs.animateTo(3),
-                      ),
-                    ),
-                    Center(
-                      // 托盘中间的加号直接使用当前页种子色。
-                      child: Builder(
-                        builder: (context) {
-                          final seed = context.ledgerColorRoles;
-                          return IconButton.filled(
-                            key: const ValueKey('tray-add'),
-                            onPressed: _addTxn,
-                            tooltip: '记一笔',
-                            icon: const Icon(Icons.add_rounded, size: 26),
-                            style: IconButton.styleFrom(
-                              backgroundColor: seed.theme,
-                              foregroundColor: seed.onTheme,
-                              fixedSize: const Size(46, 46),
-                              minimumSize: const Size(46, 46),
-                              padding: EdgeInsets.zero,
-                              shape: const CircleBorder(),
-                            ),
-                          );
-                        },
                       ),
                     ),
                     Expanded(
@@ -1854,7 +1848,7 @@ class _HomePageState extends State<HomePage>
         ),
         BottomNavigationBarItem(
           icon: Icon(Icons.bar_chart_outlined, size: iconSize),
-          label: '回顾',
+          label: '报表',
         ),
         BottomNavigationBarItem(
           icon: Icon(Icons.insights_outlined, size: iconSize),
@@ -1898,7 +1892,8 @@ class _HomePageState extends State<HomePage>
   }
 }
 
-/// 托盘里的页签：选中时铺满主色圆角块，和原来的 TabBar 指示器一致。
+/// 托盘里的页签：液态玻璃底上的单项。
+/// 激活时主题色高亮 + 主题色下划线 + 显示文案；未激活只留灰色图标。
 class _TrayTab extends StatelessWidget {
   const _TrayTab({
     super.key,
@@ -1922,38 +1917,84 @@ class _TrayTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final seed = context.ledgerColorRoles;
-    final foreground = selected
-        ? seed.onTheme
-        : this.foreground ?? colors.onSurfaceVariant;
+    final spacing = context.ledgerSpacing;
+    final shapes = context.ledgerShapes;
+    final scale = spacing.scale;
+    // 激活色优先取当前页种子色；主题包显式给了前景色时跟随主题包。
+    final activeColor = foreground ?? context.ledgerColorRoles.theme;
+    final inactiveColor = foreground == null
+        ? colors.onSurfaceVariant
+        : foreground!.withValues(alpha: 0.5);
+    final color = selected ? activeColor : inactiveColor;
     return Semantics(
       button: true,
       selected: selected,
+      // 未激活不显示文案，但保留读屏可用。
+      label: label,
       child: InkWell(
         onTap: onTap,
-        borderRadius: context.ledgerShapes.circular(22),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOut,
-          decoration: BoxDecoration(
-            color: selected ? seed.theme : Colors.transparent,
-            borderRadius: context.ledgerShapes.circular(22),
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, size: iconSize ?? 20, color: foreground),
-              const SizedBox(height: 2),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: context.ledgerType(fontSize ?? 11),
-                  fontWeight: FontWeight.w600,
-                  color: foreground,
+        borderRadius: shapes.circular(14),
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Padding(
+              padding: EdgeInsets.symmetric(vertical: 4 * scale),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 180),
+                    switchInCurve: Curves.easeOut,
+                    switchOutCurve: Curves.easeIn,
+                    child: Icon(
+                      icon,
+                      // 未选中灰色、选中主题色，切换时图标淡入淡出。
+                      key: ValueKey('tray-icon-${selected ? 'on' : 'off'}'),
+                      size: iconSize ?? 22 * scale,
+                      color: color,
+                    ),
+                  ),
+                  // 文案只在激活页签渲染；收起时高度动画，不占布局。
+                  AnimatedSize(
+                    duration: const Duration(milliseconds: 180),
+                    curve: Curves.easeOut,
+                    child: selected
+                        ? Padding(
+                            padding: EdgeInsets.only(top: 2 * scale),
+                            child: Text(
+                              label,
+                              maxLines: 1,
+                              style: TextStyle(
+                                fontSize: context.ledgerType(fontSize ?? 11),
+                                fontWeight: FontWeight.w600,
+                                color: color,
+                              ),
+                            ),
+                          )
+                        : const SizedBox(width: double.infinity),
+                  ),
+                ],
+              ),
+            ),
+            // 主题色下划线：贴着玻璃底边的页签指示条。
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 2 * scale,
+              child: Center(
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  curve: Curves.easeOut,
+                  height: 3,
+                  width: selected ? 24 * scale : 0,
+                  decoration: BoxDecoration(
+                    color: color,
+                    borderRadius: shapes.circular(2),
+                  ),
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

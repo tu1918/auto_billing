@@ -10,7 +10,7 @@ import 'package:flowledger/ui/theme/ledger_theme.dart';
 import 'package:flowledger/ui/widgets/ledger_fab.dart';
 
 void main() {
-  testWidgets('切换显示方式、图标与位置后保存到偏好', (tester) async {
+  testWidgets('关闭显示开关、换图标并拖动位置后保存到偏好', (tester) async {
     final store = MemoryUiPrefsStore();
     final prefs = UiPrefsUseCase(store: store);
     await prefs.load();
@@ -23,7 +23,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('隐藏'));
+    await tester.tap(find.byKey(const ValueKey('fab-enabled')));
     await tester.pumpAndSettle();
 
     final fab = find.byType(LedgerFab);
@@ -53,7 +53,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final saved = prefs.fabSettings;
-    expect(saved.visibility, FabVisibility.hidden);
+    expect(saved.enabled, isFalse);
     expect(saved.icon, 'payments_rounded');
     expect(saved.x, lessThan(1));
     expect(saved.y, lessThan(1));
@@ -62,7 +62,7 @@ void main() {
   testWidgets('恢复默认会把位置与外观一起复位', (tester) async {
     final store = MemoryUiPrefsStore()
       ..fabSettings = const FabSettings(
-        visibility: FabVisibility.always,
+        enabled: false,
         x: 0.2,
         y: 0.3,
         icon: 'paid_rounded',
@@ -94,7 +94,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final saved = prefs.fabSettings;
-    expect(saved.visibility, FabVisibility.followShell);
+    expect(saved.enabled, isTrue);
     expect(saved.icon, 'add_rounded');
     expect(saved.size, 56);
     expect(saved.x, 1);

@@ -127,13 +127,10 @@ void main() {
     addTearDown(() => directory.delete(recursive: true));
 
     final store = FileUiPrefsStore(directory: directory);
-    expect(
-      (await store.loadFabSettings()).visibility,
-      FabVisibility.followShell,
-    );
+    expect((await store.loadFabSettings()).enabled, isTrue);
 
     const settings = FabSettings(
-      visibility: FabVisibility.always,
+      enabled: false,
       x: 0.35,
       y: 0.72,
       icon: 'payments_rounded',
@@ -144,12 +141,38 @@ void main() {
 
     final reopened = FileUiPrefsStore(directory: directory);
     final loaded = await reopened.loadFabSettings();
-    expect(loaded.visibility, FabVisibility.always);
+    expect(loaded.enabled, isFalse);
     expect(loaded.x, closeTo(0.35, 0.0001));
     expect(loaded.y, closeTo(0.72, 0.0001));
     expect(loaded.icon, 'payments_rounded');
     expect(loaded.size, 72);
     expect(loaded.shape, FabShape.rounded);
+  });
+
+  test('旧数据里的 visibility 枚举迁移为 enabled 开关', () async {
+    final directory = await Directory.systemTemp.createTemp('ui_prefs_fab_legacy');
+    addTearDown(() => directory.delete(recursive: true));
+
+    Future<void> writeVisibility(String visibility) async {
+      final file = File('${directory.path}/ui_prefs.json');
+      await file.writeAsString('''
+{
+  "fabSettings": {"visibility": "$visibility", "x": 1, "y": 1}
+}
+''');
+    }
+
+    await writeVisibility('hidden');
+    expect(
+      (await FileUiPrefsStore(directory: directory).loadFabSettings()).enabled,
+      isFalse,
+    );
+
+    await writeVisibility('always');
+    expect(
+      (await FileUiPrefsStore(directory: directory).loadFabSettings()).enabled,
+      isTrue,
+    );
   });
 
   test('页面骨架默认底部托盘，切换后能被新实例读回', () async {

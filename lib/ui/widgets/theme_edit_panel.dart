@@ -22,7 +22,7 @@ const _pageLabels = {
   ThemePageKind.home: '首页',
   ThemePageKind.transactions: '流水',
   ThemePageKind.accounts: '账户',
-  ThemePageKind.reports: '回顾',
+  ThemePageKind.reports: '报表',
   ThemePageKind.planning: '规划',
   ThemePageKind.settings: '设置',
 };

@@ -283,14 +283,18 @@ final class FileUiPrefsStore implements UiPrefsStore {
     final raw = await _read();
     final value = raw['fabSettings'];
     if (value is! Map) return const FabSettings();
-    final visibility = FabVisibility.values.asNameMap()[value['visibility']];
     final shape = FabShape.values.asNameMap()[value['shape']];
     final icon = value['icon'];
     final size = value['size'];
     final x = value['x'];
     final y = value['y'];
+    // 旧数据存的是 visibility 枚举：hidden 视为关闭，其余视为开启。
+    final legacyEnabled = value['visibility'] != 'hidden';
+    final enabled = value['enabled'] is bool
+        ? value['enabled'] as bool
+        : legacyEnabled;
     return FabSettings(
-      visibility: visibility ?? FabVisibility.followShell,
+      enabled: enabled,
       x: x is num ? x.toDouble() : 1,
       y: y is num ? y.toDouble() : 1,
       icon: icon is String && icon.trim().isNotEmpty ? icon : 'add_rounded',
@@ -303,7 +307,7 @@ final class FileUiPrefsStore implements UiPrefsStore {
   Future<void> saveFabSettings(FabSettings settings) async {
     final raw = await _read();
     raw['fabSettings'] = {
-      'visibility': settings.visibility.name,
+      'enabled': settings.enabled,
       'x': settings.x,
       'y': settings.y,
       'icon': settings.icon,

@@ -13,7 +13,7 @@ import 'planning_page.dart';
 
 /// 规划页：预算与未来收支的总览入口。
 ///
-/// 规划是「计划」的口径，与回顾（已发生）的报表页签分开；
+/// 规划是「计划」的口径，与报表（已发生）的报表页签分开；
 /// 两者共用类目与周期，但互不混算。
 final class PlanningOverviewPage extends StatelessWidget {
   const PlanningOverviewPage({super.key, required this.session, this.onChanged});

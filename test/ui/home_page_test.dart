@@ -414,9 +414,8 @@ void main() {
     expect(surface.color, const Color(0xFF6EB0E8));
   });
 
-  testWidgets('托盘激活、左上角标记与记一笔按钮都使用页面种子色', (tester) async {
-    final store = MemoryUiPrefsStore()
-      ..fabSettings = const FabSettings(visibility: FabVisibility.always);
+  testWidgets('托盘激活、左上角标记与悬浮加号都使用页面种子色', (tester) async {
+    final store = MemoryUiPrefsStore()..fabSettings = const FabSettings();
     final prefs = UiPrefsUseCase(store: store);
     await prefs.load();
     final session = await sessionWith(sampleOps());
@@ -480,7 +479,6 @@ void main() {
     final homeSeed = seedOf(ThemePageKind.home);
     expect(markColor(), homeSeed);
     expect(selectedTabColor(const ValueKey('tray-tab-home')), homeSeed);
-    expect(materialColor(const ValueKey('tray-add')), homeSeed);
     expect(materialColor(const ValueKey('shell-add')), homeSeed);
 
     // 切到流水页签后，整套种子色跟着换。
@@ -488,7 +486,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(markColor(), txnSeed);
     expect(selectedTabColor(const ValueKey('tray-tab-txns')), txnSeed);
-    expect(materialColor(const ValueKey('tray-add')), txnSeed);
     expect(materialColor(const ValueKey('shell-add')), txnSeed);
 
     await tester.tap(find.byKey(const ValueKey('tray-tab-reports')));
@@ -497,7 +494,7 @@ void main() {
     expect(reportsSeed, const Color(0xFF3568B8));
     expect(markColor(), reportsSeed);
     expect(selectedTabColor(const ValueKey('tray-tab-reports')), reportsSeed);
-    expect(materialColor(const ValueKey('tray-add')), reportsSeed);
+    expect(materialColor(const ValueKey('shell-add')), reportsSeed);
 
     // 拆出来的规划页签有自己的种子色。
     await tester.tap(find.byKey(const ValueKey('tray-tab-planning')));
@@ -506,7 +503,7 @@ void main() {
     expect(planningSeed, isNot(reportsSeed));
     expect(markColor(), planningSeed);
     expect(selectedTabColor(const ValueKey('tray-tab-planning')), planningSeed);
-    expect(materialColor(const ValueKey('tray-add')), planningSeed);
+    expect(materialColor(const ValueKey('shell-add')), planningSeed);
   });
 
   testWidgets('卡片模糊共享背景层并使用直接混合，避免顶部拉伸丢失表面', (tester) async {
@@ -595,7 +592,7 @@ void main() {
     await tester.tap(
       find.descendant(
         of: find.byKey(const ValueKey('shell-top-tabs')),
-        matching: find.text('回顾'),
+        matching: find.text('报表'),
       ),
     );
     await tester.pumpAndSettle();
@@ -605,10 +602,10 @@ void main() {
     );
   });
 
-  testWidgets('隐藏浮动加号后顶部页签骨架不再显示记一笔按钮', (tester) async {
+  testWidgets('隐藏悬浮加号后任何骨架都不再显示记一笔入口', (tester) async {
     final store = MemoryUiPrefsStore()
       ..pageShell = PageShell.topTabs
-      ..fabSettings = const FabSettings(visibility: FabVisibility.hidden);
+      ..fabSettings = const FabSettings(enabled: false);
     final prefs = UiPrefsUseCase(store: store);
     await prefs.load();
     final session = await sessionWith(sampleOps());
@@ -618,10 +615,10 @@ void main() {
     expect(find.byTooltip('记一笔'), findsNothing);
   });
 
-  testWidgets('自定义加号可以换图标并在非紧凑骨架显示', (tester) async {
+  testWidgets('自定义加号可以换图标并显示在右下区域', (tester) async {
     final store = MemoryUiPrefsStore()
       ..fabSettings = const FabSettings(
-        visibility: FabVisibility.always,
+        enabled: true,
         x: 0.5,
         y: 0.4,
         icon: 'payments_rounded',
@@ -639,9 +636,8 @@ void main() {
     expect(fab.dx, greaterThan(300));
   });
 
-  testWidgets('浮动加号与托盘加号都使用当前页种子色', (tester) async {
-    final store = MemoryUiPrefsStore()
-      ..fabSettings = const FabSettings(visibility: FabVisibility.always);
+  testWidgets('悬浮加号跟随当前页种子色', (tester) async {
+    final store = MemoryUiPrefsStore()..fabSettings = const FabSettings();
     final prefs = UiPrefsUseCase(store: store);
     await prefs.load();
     final session = await sessionWith(sampleOps());
@@ -673,12 +669,8 @@ void main() {
     );
     expect(material.color, expected);
 
-    final trayAdd = find.byKey(const ValueKey('tray-add'));
-    expect(trayAdd, findsOneWidget);
-    final trayMaterial = tester.widget<Material>(
-      find.descendant(of: trayAdd, matching: find.byType(Material)).first,
-    );
-    expect(trayMaterial.color, expected);
+    // 托盘中间的记一笔加号已移除，悬浮加号是唯一入口。
+    expect(find.byKey(const ValueKey('tray-add')), findsNothing);
   });
 
   testWidgets('iOS 骨架使用底部 Cupertino 页签与 AppBar 记一笔', (tester) async {
@@ -784,7 +776,7 @@ void main() {
     );
   });
 
-  testWidgets('底栏提供首页、流水、账户、回顾、规划、设置六个页签', (tester) async {
+  testWidgets('底栏提供首页、流水、账户、报表、规划、设置六个页签', (tester) async {
     final session = await sessionWith(sampleOps());
     await pumpHome(tester, session);
 
@@ -794,16 +786,23 @@ void main() {
     expect(find.byKey(const ValueKey('tray-tab-reports')), findsOneWidget);
     expect(find.byKey(const ValueKey('tray-tab-planning')), findsOneWidget);
     expect(find.byKey(const ValueKey('tray-tab-settings')), findsOneWidget);
-    expect(find.text('首页'), findsOneWidget);
-    expect(find.text('流水'), findsOneWidget);
-    expect(find.text('账户'), findsOneWidget);
-    expect(find.text('回顾'), findsOneWidget);
-    expect(find.text('规划'), findsOneWidget);
-    expect(find.text('设置'), findsOneWidget);
 
-    // 回顾页签直接落在报表页。
+    // 文案只在激活页签显示，未激活页签只留灰色图标。
+    bool tabLabel(String label, Key key) => find
+        .descendant(of: find.byKey(key), matching: find.text(label))
+        .evaluate()
+        .isNotEmpty;
+    expect(tabLabel('首页', const ValueKey('tray-tab-home')), isTrue);
+    expect(tabLabel('流水', const ValueKey('tray-tab-txns')), isFalse);
+    expect(tabLabel('账户', const ValueKey('tray-tab-accounts')), isFalse);
+    expect(tabLabel('报表', const ValueKey('tray-tab-reports')), isFalse);
+    expect(tabLabel('规划', const ValueKey('tray-tab-planning')), isFalse);
+    expect(tabLabel('设置', const ValueKey('tray-tab-settings')), isFalse);
+
+    // 报表页签直接落在报表页。
     await tester.tap(find.byKey(const ValueKey('tray-tab-reports')));
     await tester.pumpAndSettle();
+    expect(tabLabel('报表', const ValueKey('tray-tab-reports')), isTrue);
     expect(
       find.byKey(const ValueKey('report-section-summary')),
       findsOneWidget,

@@ -406,11 +406,7 @@ class _FabSettingsCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final fab = prefs.fabSettings;
-    final status = switch (fab.visibility) {
-      FabVisibility.followShell => '跟随导航栏',
-      FabVisibility.always => '始终显示',
-      FabVisibility.hidden => '隐藏',
-    };
+    final status = fab.enabled ? '悬浮加号' : '已隐藏';
     return LedgerGlassCard(
       child: LedgerListTile(
         key: const ValueKey('fab-settings-entry'),

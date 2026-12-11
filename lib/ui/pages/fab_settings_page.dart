@@ -3,11 +3,12 @@ import 'package:flutter/material.dart';
 import '../../application/usecases/ui_prefs.dart';
 import '../../domain/model/fab_settings.dart';
 import '../theme/ledger_theme.dart';
+import '../widgets/ledger_controls.dart';
 import '../widgets/ledger_fab.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_app_bar.dart';
 
-/// 右下角记一笔按钮：显示方式、拖动位置预览、图标与外观。
+/// 右下角记一笔按钮：显示开关、拖动位置预览、图标与外观。
 final class FabSettingsPage extends StatefulWidget {
   const FabSettingsPage({super.key, required this.prefs, this.onSaved});
 
@@ -71,32 +72,15 @@ class _FabSettingsPageState extends State<FabSettingsPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text('显示方式', style: theme.settingsCardTitle),
-                  const SizedBox(height: 6),
-                  Text(
-                    '跟随骨架时，紧凑骨架显示浮动加号，托盘与 iOS 骨架使用自带入口。',
-                    style: theme.settingsCaption,
-                  ),
                   const SizedBox(height: 12),
-                  SegmentedButton<FabVisibility>(
-                    key: const ValueKey('fab-visibility'),
-                    showSelectedIcon: false,
-                    segments: const [
-                      ButtonSegment(
-                        value: FabVisibility.followShell,
-                        label: Text('跟随骨架'),
-                      ),
-                      ButtonSegment(
-                        value: FabVisibility.always,
-                        label: Text('始终显示'),
-                      ),
-                      ButtonSegment(
-                        value: FabVisibility.hidden,
-                        label: Text('隐藏'),
-                      ),
-                    ],
-                    selected: {_draft.visibility},
-                    onSelectionChanged: (selection) =>
-                        _update(_draft.copyWith(visibility: selection.first)),
+                  LedgerSwitchListTile(
+                    controlKey: const ValueKey('fab-enabled'),
+                    contentPadding: EdgeInsets.zero,
+                    value: _draft.enabled,
+                    onChanged: (value) =>
+                        _update(_draft.copyWith(enabled: value)),
+                    title: const Text('显示记一笔悬浮加号'),
+                    subtitle: const Text('关闭后首页不再显示悬浮加号。'),
                   ),
                 ],
               ),

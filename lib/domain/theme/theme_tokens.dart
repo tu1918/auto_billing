@@ -29,7 +29,7 @@ enum ThemeComponentKind {
 }
 
 /// 页面覆盖段的键；与底部主页签一一对应。
-/// `home` 是后来加的首页页签；`reports` 覆盖回顾页签，
+/// `home` 是后来加的首页页签；`reports` 覆盖报表页签，
 /// 枚举名保持不变以兼容旧的主题包数据；`planning` 是规划页签拆出后新加的。
 enum ThemePageKind { home, transactions, accounts, reports, planning, settings }
 
