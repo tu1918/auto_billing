@@ -284,7 +284,7 @@ List<Op> allOps() => [
     ruleId: 'rule:rent',
     version: RecurringRuleVersion(
       effectiveFrom: DateTime(2026, 12, 1),
-      direction: PlanDirection.outflow,
+      kind: PlanKind.expense,
       title: '房租',
       amount: AmountPolicy.fixed(500000),
       recurrence: const RecurrenceSpec(interval: 1, unit: RecurrenceUnit.month),
@@ -299,7 +299,7 @@ List<Op> allOps() => [
     ruleId: 'rule:rent',
     version: RecurringRuleVersion(
       effectiveFrom: DateTime(2027, 1, 1),
-      direction: PlanDirection.outflow,
+      kind: PlanKind.expense,
       title: '房租',
       amount: AmountPolicy.fixed(550000),
       recurrence: const RecurrenceSpec(interval: 1, unit: RecurrenceUnit.month),
@@ -320,7 +320,7 @@ List<Op> allOps() => [
     recordedAt: t,
     spec: PlannedFlowSpec(
       id: 'future:one',
-      direction: PlanDirection.inflow,
+      kind: PlanKind.income,
       title: '奖金',
       amount: AmountPolicy.fixed(100000),
       timingCertainty: TimingCertainty.likely,

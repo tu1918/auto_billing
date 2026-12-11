@@ -9,7 +9,7 @@ import 'category_picker_sheet.dart';
 
 final class PlanningEntryInput {
   const PlanningEntryInput({
-    required this.direction,
+    required this.kind,
     required this.title,
     required this.amountCents,
     required this.firstDueAt,
@@ -18,9 +18,12 @@ final class PlanningEntryInput {
     this.endDate,
     this.categoryId,
     this.accountId,
+    this.fromAccountId,
+    this.toAccountId,
+    this.advanceId,
   });
 
-  final PlanDirection direction;
+  final PlanKind kind;
   final String title;
   final int amountCents;
   final DateTime firstDueAt;
@@ -28,7 +31,16 @@ final class PlanningEntryInput {
   final RecurrenceSpec recurrence;
   final DateTime? endDate;
   final String? categoryId;
+
+  /// 单账户：支出 / 应付是付款账户，收入 / 应收是到账账户。
   final String? accountId;
+
+  /// 转移的转出与转入账户。
+  final String? fromAccountId;
+  final String? toAccountId;
+
+  /// 归还挂的欠条。
+  final String? advanceId;
 }
 
 Future<PlanningEntryInput?> showPlanningEntryDialog(
@@ -78,13 +90,31 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
   final _formKey = GlobalKey<FormState>();
   final _titleController = TextEditingController();
   final _amountController = TextEditingController();
-  PlanDirection _direction = PlanDirection.outflow;
+  PlanKind _kind = PlanKind.expense;
   DateTime _firstDueAt = DateTime.now();
   DateTime? _endDate;
   String? _categoryId;
   String _accountId = _noAccount;
+  String _fromAccountId = _noAccount;
+  String _toAccountId = _noAccount;
+  String? _advanceId;
   bool _repeat = false;
   int _repeatIndex = 1;
+
+  bool get _isIncomeExpense =>
+      _kind == PlanKind.expense || _kind == PlanKind.income;
+  bool get _isTransfer => _kind == PlanKind.transfer;
+  bool get _isRepay => _kind.isAdvance;
+
+  /// 归还可以挂的欠条：对外待收（垫付、借出）与应付（别人借给我），
+  /// 未结清、未取消。账户间欠条用资金转移补回，不在这里。
+  List<Borrow> get _repayableBorrows => [
+    for (final borrow in widget.view.borrows)
+      if (!borrow.cancelled &&
+          !borrow.isSettled &&
+          (borrow.isPayable || borrow.isExternalReceivable))
+        borrow,
+  ];
 
   @override
   void initState() {
@@ -97,6 +127,19 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
     _titleController.dispose();
     _amountController.dispose();
     super.dispose();
+  }
+
+  void _setKind(PlanKind kind) {
+    setState(() {
+      _kind = kind;
+      if (!_isIncomeExpense) _categoryId = null;
+      if (_isTransfer) _accountId = _noAccount;
+      if (!_isTransfer) {
+        _fromAccountId = _noAccount;
+        _toAccountId = _noAccount;
+      }
+      if (!_isRepay) _advanceId = null;
+    });
   }
 
   Future<void> _pickDate() async {
@@ -120,7 +163,7 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
   }
 
   Future<void> _pickCategory() async {
-    final kind = _direction == PlanDirection.inflow
+    final kind = _kind == PlanKind.income
         ? CategoryKind.income
         : CategoryKind.expense;
     final choice = await showCategoryPicker(
@@ -134,34 +177,35 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
     }
   }
 
-  void _setDirection(PlanDirection direction) {
-    final category = widget.view.categories.byId(_categoryId);
-    final expectedKind = direction == PlanDirection.inflow
-        ? CategoryKind.income
-        : CategoryKind.expense;
-    setState(() {
-      _direction = direction;
-      if (category != null && category.kind != expectedKind) {
-        _categoryId = null;
-      }
-    });
-  }
-
   void _submit() {
     if (!_formKey.currentState!.validate()) return;
     final money = Money.tryParse(_amountController.text);
     if (money == null || money.cents <= 0) return;
+    final advance = _isRepay
+        ? _repayableBorrows.where((item) => item.id == _advanceId).firstOrNull
+        : null;
+    if (_isRepay && advance == null) return;
     Navigator.of(context).pop(
       PlanningEntryInput(
-        direction: _direction,
+        kind: switch (_kind) {
+          // 归还的方向跟着欠条走：别人借给我的是应付，其余是对外应收。
+          PlanKind.receivable || PlanKind.payable =>
+            advance!.isPayable ? PlanKind.payable : PlanKind.receivable,
+          _ => _kind,
+        },
         title: _titleController.text.trim(),
         amountCents: money.cents,
         firstDueAt: _firstDueAt,
         repeat: _repeat,
         recurrence: _repeatOptions[_repeatIndex].recurrence,
         endDate: _repeat ? _endDate : null,
-        categoryId: _categoryId,
-        accountId: _accountId == _noAccount ? null : _accountId,
+        categoryId: _isIncomeExpense ? _categoryId : null,
+        accountId: _isIncomeExpense && _accountId != _noAccount
+            ? _accountId
+            : null,
+        fromAccountId: _isTransfer ? _fromAccountId : null,
+        toAccountId: _isTransfer ? _toAccountId : null,
+        advanceId: advance?.id,
       ),
     );
   }
@@ -171,6 +215,8 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
     final theme = Theme.of(context);
     final accounts = widget.view.accounts.where((account) => !account.deleted);
     final categoryLabel = widget.view.categories.pathOf(_categoryId) ?? '未分类';
+    final borrows = _repayableBorrows;
+    final advanceValid = borrows.any((item) => item.id == _advanceId);
 
     return AlertDialog(
       title: const Text('添加未来收支'),
@@ -183,21 +229,31 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                SegmentedButton<PlanDirection>(
+                SegmentedButton<PlanKind>(
                   segments: const [
                     ButtonSegment(
-                      value: PlanDirection.outflow,
+                      value: PlanKind.expense,
                       label: Text('支出'),
                       icon: Icon(Icons.arrow_upward),
                     ),
                     ButtonSegment(
-                      value: PlanDirection.inflow,
+                      value: PlanKind.income,
                       label: Text('收入'),
                       icon: Icon(Icons.arrow_downward),
                     ),
+                    ButtonSegment(
+                      value: PlanKind.transfer,
+                      label: Text('转移'),
+                      icon: Icon(Icons.swap_horiz),
+                    ),
+                    ButtonSegment(
+                      value: PlanKind.receivable,
+                      label: Text('归还'),
+                      icon: Icon(Icons.handshake_outlined),
+                    ),
                   ],
-                  selected: {_direction},
-                  onSelectionChanged: (values) => _setDirection(values.single),
+                  selected: {_kind},
+                  onSelectionChanged: (values) => _setKind(values.single),
                 ),
                 const SizedBox(height: 14),
                 TextFormField(
@@ -212,9 +268,10 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
                 TextFormField(
                   key: const ValueKey('planning-amount'),
                   controller: _amountController,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: '金额',
                     prefixText: '¥ ',
+                    helperText: _isRepay ? '归还不进收支，只冲减欠条' : null,
                   ),
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
@@ -225,6 +282,32 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
                   },
                 ),
                 const SizedBox(height: 12),
+                if (_isRepay) ...[
+                  DropdownButtonFormField<String>(
+                    key: const ValueKey('planning-advance'),
+                    initialValue: advanceValid ? _advanceId : null,
+                    decoration: const InputDecoration(
+                      labelText: '欠条',
+                      hintText: '选择要归还的欠条',
+                    ),
+                    items: [
+                      for (final borrow in borrows)
+                        DropdownMenuItem(
+                          value: borrow.id,
+                          child: Text(
+                            '${_borrowLabel(borrow)} · '
+                            '未结 ¥ ${Money(borrow.outstandingCents)}',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: (value) =>
+                        setState(() => _advanceId = value ?? _advanceId),
+                    validator: (value) =>
+                        value == null || value.isEmpty ? '请选择欠条' : null,
+                  ),
+                  const SizedBox(height: 8),
+                ],
                 OutlinedButton.icon(
                   key: const ValueKey('planning-date'),
                   onPressed: _pickDate,
@@ -232,33 +315,80 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
                   label: Text(_dateText(_firstDueAt)),
                 ),
                 const SizedBox(height: 8),
-                DropdownButtonFormField<String>(
-                  initialValue: _accountId,
-                  decoration: const InputDecoration(labelText: '账户'),
-                  items: [
-                    const DropdownMenuItem(
-                      value: _noAccount,
-                      child: Text('暂不指定'),
-                    ),
-                    for (final account in accounts)
-                      DropdownMenuItem(
-                        value: account.id,
-                        child: Text(
-                          account.displayName,
-                          overflow: TextOverflow.ellipsis,
+                if (_isTransfer) ...[
+                  DropdownButtonFormField<String>(
+                    key: const ValueKey('planning-from-account'),
+                    initialValue: _fromAccountId,
+                    decoration: const InputDecoration(labelText: '转出账户'),
+                    items: [
+                      for (final account in accounts)
+                        DropdownMenuItem(
+                          value: account.id,
+                          child: Text(
+                            account.displayName,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
+                    ],
+                    onChanged: (value) =>
+                        setState(() => _fromAccountId = value ?? _noAccount),
+                    validator: (value) =>
+                        value == null || value == _noAccount ? '请选择转出账户' : null,
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    key: const ValueKey('planning-to-account'),
+                    initialValue: _toAccountId,
+                    decoration: const InputDecoration(labelText: '转入账户'),
+                    items: [
+                      for (final account in accounts)
+                        DropdownMenuItem(
+                          value: account.id,
+                          child: Text(
+                            account.displayName,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: (value) =>
+                        setState(() => _toAccountId = value ?? _noAccount),
+                    validator: (value) {
+                      if (value == null || value == _noAccount) {
+                        return '请选择转入账户';
+                      }
+                      if (value == _fromAccountId) return '转入账户不能与转出相同';
+                      return null;
+                    },
+                  ),
+                ] else if (_isIncomeExpense) ...[
+                  DropdownButtonFormField<String>(
+                    initialValue: _accountId,
+                    decoration: const InputDecoration(labelText: '账户'),
+                    items: [
+                      const DropdownMenuItem(
+                        value: _noAccount,
+                        child: Text('暂不指定'),
                       ),
-                  ],
-                  onChanged: (value) =>
-                      setState(() => _accountId = value ?? _noAccount),
-                ),
-                const SizedBox(height: 6),
-                OutlinedButton.icon(
-                  key: const ValueKey('planning-category'),
-                  onPressed: _pickCategory,
-                  icon: const Icon(Icons.category_outlined),
-                  label: Text(categoryLabel),
-                ),
+                      for (final account in accounts)
+                        DropdownMenuItem(
+                          value: account.id,
+                          child: Text(
+                            account.displayName,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: (value) =>
+                        setState(() => _accountId = value ?? _noAccount),
+                  ),
+                  const SizedBox(height: 6),
+                  OutlinedButton.icon(
+                    key: const ValueKey('planning-category'),
+                    onPressed: _pickCategory,
+                    icon: const Icon(Icons.category_outlined),
+                    label: Text(categoryLabel),
+                  ),
+                ],
                 const SizedBox(height: 4),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
@@ -288,8 +418,6 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
                       _endDate == null ? '重复结束日（可选）' : _dateText(_endDate!),
                     ),
                   ),
-                ],
-                if (_repeat) ...[
                   const SizedBox(height: 8),
                   Text(
                     '首次发生按上面的日期，之后按本地日历推进。',
@@ -315,6 +443,13 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
         ),
       ],
     );
+  }
+
+  String _borrowLabel(Borrow borrow) {
+    final name = borrow.isPayable
+        ? (borrow.externalParty ?? '应付')
+        : (borrow.reason.isNotEmpty ? borrow.reason : '待收');
+    return name;
   }
 }
 

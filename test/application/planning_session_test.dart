@@ -20,7 +20,7 @@ void main() {
           recordedAt: recordedAt,
           spec: PlannedFlowSpec(
             id: id,
-            direction: PlanDirection.inflow,
+            kind: PlanKind.income,
             title: '奖金',
             amount: AmountPolicy.fixed(100000),
             timingCertainty: TimingCertainty.likely,

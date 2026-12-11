@@ -33,6 +33,10 @@ Future<void> showMonthlyRecurringSheet(
     builder: (context) => _MonthlyRecurringSheet(
       month: start,
       flows: flows,
+      accountNames: {
+        for (final account in session.view.accounts)
+          account.id: account.displayName,
+      },
       onManageAll: () {
         Navigator.of(context).pop();
         Navigator.of(context).push(
@@ -52,22 +56,27 @@ final class _MonthlyRecurringSheet extends StatelessWidget {
   const _MonthlyRecurringSheet({
     required this.month,
     required this.flows,
+    required this.accountNames,
     required this.onManageAll,
   });
 
   final DateTime month;
   final List<FutureFlow> flows;
+
+  /// 账户 id → 显示名，用于转移行的「转出 → 转入」。
+  final Map<String, String> accountNames;
   final VoidCallback onManageAll;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    // 汇总按类型分开：资金转移和归还的本金不并入收入、支出。
     final income = flows.fold<int>(
       0,
       (sum, flow) =>
           sum +
-          (flow.spec.direction == PlanDirection.inflow
+          (flow.spec.kind == PlanKind.income
               ? flow.spec.amount.expectedCents
               : 0),
     );
@@ -75,9 +84,23 @@ final class _MonthlyRecurringSheet extends StatelessWidget {
       0,
       (sum, flow) =>
           sum +
-          (flow.spec.direction == PlanDirection.outflow
+          (flow.spec.kind == PlanKind.expense
               ? flow.spec.amount.expectedCents
               : 0),
+    );
+    final transfer = flows.fold<int>(
+      0,
+      (sum, flow) =>
+          sum +
+          (flow.spec.kind == PlanKind.transfer
+              ? flow.spec.amount.expectedCents
+              : 0),
+    );
+    final repayment = flows.fold<int>(
+      0,
+      (sum, flow) => sum + (flow.spec.kind.isAdvance
+          ? flow.spec.principalOf(flow.spec.amount.expectedCents)
+          : 0),
     );
 
     return SafeArea(
@@ -97,7 +120,9 @@ final class _MonthlyRecurringSheet extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              '${month.year} 年 ${month.month} 月 · 收入 ¥ ${Money(income)} · 支出 ¥ ${Money(expense)}',
+              '${month.year} 年 ${month.month} 月 · '
+              '收入 ¥ ${Money(income)} · 支出 ¥ ${Money(expense)} · '
+              '转移 ¥ ${Money(transfer)} · 归还 ¥ ${Money(repayment)}',
               style: theme.textTheme.bodySmall,
             ),
             const SizedBox(height: 12),
@@ -119,18 +144,26 @@ final class _MonthlyRecurringSheet extends StatelessWidget {
                     final flow = flows[index];
                     final spec = flow.spec;
                     final at = _scheduledAt(spec);
-                    final inflow = spec.direction == PlanDirection.inflow;
+                    final kind = spec.kind;
+                    final neutral = kind == PlanKind.transfer || kind.isAdvance;
+                    final icon = switch (kind) {
+                      PlanKind.income || PlanKind.receivable => Icons.south_west,
+                      PlanKind.expense || PlanKind.payable => Icons.north_east,
+                      PlanKind.transfer => Icons.swap_horiz,
+                    };
+                    final amountColor = neutral
+                        ? colors.onSurface
+                        : kind == PlanKind.income
+                        ? colors.primary
+                        : colors.error;
                     return ListTile(
                       key: ValueKey('monthly-recurring-${spec.id}'),
-                      leading: CircleAvatar(
-                        child: Icon(
-                          inflow ? Icons.south_west : Icons.north_east,
-                        ),
-                      ),
+                      leading: CircleAvatar(child: Icon(icon)),
                       title: Text(spec.title, maxLines: 1),
                       subtitle: Text(
                         [
                           at == null ? '日期未定' : _date(at),
+                          if (kind == PlanKind.transfer) _transferRoute(spec),
                           _state(flow.state),
                           if (flow.settledCents > 0)
                             '已关联 ¥ ${Money(flow.settledCents)}',
@@ -140,7 +173,9 @@ final class _MonthlyRecurringSheet extends StatelessWidget {
                       ),
                       trailing: Text(
                         '¥ ${Money(spec.amount.expectedCents)}',
-                        style: theme.textTheme.labelLarge,
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: amountColor,
+                        ),
                       ),
                     );
                   },
@@ -150,6 +185,12 @@ final class _MonthlyRecurringSheet extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  String _transferRoute(PlannedFlowSpec spec) {
+    String name(String? id) =>
+        id == null ? '?' : accountNames[id] ?? id.replaceFirst('acct:', '');
+    return '${name(spec.fromAccountId)} → ${name(spec.toAccountId)}';
   }
 
   String _date(DateTime at) =>

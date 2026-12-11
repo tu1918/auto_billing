@@ -10,7 +10,7 @@ void main() {
   test('PO-01 周期创建与修订可往返', () {
     final version = RecurringRuleVersion(
       effectiveFrom: DateTime(2026, 12, 1),
-      direction: PlanDirection.outflow,
+      kind: PlanKind.expense,
       title: '房租',
       amount: AmountPolicy.fixed(500000),
       recurrence: const RecurrenceSpec(interval: 1, unit: RecurrenceUnit.month),
@@ -34,7 +34,7 @@ void main() {
   test('PO-02 未来流水与结算关联可往返', () {
     final spec = PlannedFlowSpec(
       id: 'plan:rent',
-      direction: PlanDirection.outflow,
+      kind: PlanKind.expense,
       title: '房租',
       amount: AmountPolicy.range(
         expectedCents: 500000,

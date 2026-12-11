@@ -2,6 +2,34 @@ import 'time_window.dart';
 
 enum PlanDirection { inflow, outflow }
 
+/// 计划的类型：转移 / 收支 / 往来的归还腿。
+///
+/// 类型 × 时间 × 方式是唯一的分类轴，周期是方式，不进这个枚举。
+/// 口径跟着类型走：只有收支类进收支合计，转移与归还的本金都不进。
+enum PlanKind { expense, income, transfer, receivable, payable }
+
+extension PlanKindGeometry on PlanKind {
+  /// 流入 / 流出，由类型推出；转移没有方向。
+  /// 旧字段已并入 [PlanKind]，这里只读，不再单独保存语义。
+  PlanDirection? get direction => switch (this) {
+    PlanKind.expense || PlanKind.payable => PlanDirection.outflow,
+    PlanKind.income || PlanKind.receivable => PlanDirection.inflow,
+    PlanKind.transfer => null,
+  };
+
+  /// 收支类：进收支合计；转移与归还腿的本金都不进。
+  bool get isIncomeExpense =>
+      this == PlanKind.expense || this == PlanKind.income;
+
+  /// 往来的归还腿（应收 / 应付）：必须挂在欠条上，
+  /// 金额里超出每期本金的部分是利息。
+  bool get isAdvance => this == PlanKind.receivable || this == PlanKind.payable;
+}
+
+/// 旧数据只有方向：流入按收入、流出按支出恢复类型。
+PlanKind planKindOfLegacyDirection(PlanDirection direction) =>
+    direction == PlanDirection.inflow ? PlanKind.income : PlanKind.expense;
+
 enum TimingCertainty { fixed, likely, unknown }
 
 enum AmountCertainty { fixed, range, unknown }
@@ -125,45 +153,111 @@ final class AmountPolicy {
 final class PlannedFlowSpec {
   const PlannedFlowSpec({
     required this.id,
-    required this.direction,
+    required this.kind,
     required this.title,
     required this.amount,
     required this.timingCertainty,
     required this.commitment,
     this.categoryId,
     this.accountId,
+    this.fromAccountId,
+    this.toAccountId,
+    this.advanceId,
+    this.principalCents,
     this.counterparty = '',
     this.expectedAt,
     this.expectedWindow,
     this.sourceRuleId,
     this.occurrenceKey,
-  });
+  }) : assert(
+         kind == PlanKind.transfer ||
+             (fromAccountId == null && toAccountId == null),
+         '只有资金转移使用双账户',
+       ),
+       assert(
+         kind != PlanKind.transfer ||
+             (fromAccountId != null &&
+                 toAccountId != null &&
+                 fromAccountId != toAccountId),
+         '资金转移必须指定不同的转出与转入账户',
+       ),
+       assert(
+         (kind == PlanKind.expense || kind == PlanKind.income) || categoryId == null,
+         '只有收支类可以有类目',
+       ),
+       assert(
+         kind != PlanKind.expense && kind != PlanKind.income || advanceId == null,
+         '收支类不能挂欠条',
+       ),
+       assert(
+         kind != PlanKind.receivable && kind != PlanKind.payable || advanceId != null,
+         '应收 / 应付期次必须挂欠条',
+       ),
+       assert(
+         principalCents == null ||
+             ((kind == PlanKind.receivable || kind == PlanKind.payable) &&
+                 // ignore: unnecessary_cast
+                 (principalCents as int) > 0),
+         '每期本金只属于应收 / 应付，且必须大于 0；不超过期次金额由用例层校验',
+       );
 
   final String id;
-  final PlanDirection direction;
+  final PlanKind kind;
   final String title;
   final AmountPolicy amount;
   final TimingCertainty timingCertainty;
   final CommitmentKind commitment;
+
+  /// 类目，仅收支类允许。
   final String? categoryId;
+
+  /// 单账户：支出 / 应付是付款账户，收入 / 应收是到账账户。
+  /// 转移不用它。
   final String? accountId;
+
+  /// 转出账户、转入账户，仅转移使用，都必须指定且不同。
+  final String? fromAccountId;
+  final String? toAccountId;
+
+  /// 挂的欠条。应收 / 应付必填；转移可挂内部欠条（逐期补回）。
+  final String? advanceId;
+
+  /// 每期本金，仅应收 / 应付。为空表示整笔都是本金（如免息分期）；
+  /// 金额减本金是利息：应付的利息进支出，应收的利息进收入。
+  final int? principalCents;
   final String counterparty;
   final DateTime? expectedAt;
   final TimeWindow? expectedWindow;
   final String? sourceRuleId;
   final String? occurrenceKey;
 
+  /// 流入 / 流出，由 [kind] 推出；转移没有方向。
+  PlanDirection? get direction => kind.direction;
+
   bool get hasKnownDate => expectedAt != null || expectedWindow != null;
+
+  /// 这一期的归还里冲本金的部分。没声明每期本金时整笔都是本金。
+  int principalOf(int remainingCents) {
+    final declared = principalCents;
+    if (declared == null || declared > remainingCents) return remainingCents;
+    return declared;
+  }
 
   Map<String, Object?> toJson() => {
     'id': id,
-    'direction': direction.name,
+    // direction 仅为旧版本写出；新版本一律以 kind 为准。
+    if (direction != null) 'direction': direction!.name,
+    'kind': kind.name,
     'title': title,
     'amount': amount.toJson(),
     'timingCertainty': timingCertainty.name,
     'commitment': commitment.name,
     if (categoryId != null) 'categoryId': categoryId,
     if (accountId != null) 'accountId': accountId,
+    if (fromAccountId != null) 'fromAccountId': fromAccountId,
+    if (toAccountId != null) 'toAccountId': toAccountId,
+    if (advanceId != null) 'advanceId': advanceId,
+    if (principalCents != null) 'principalCents': principalCents,
     'counterparty': counterparty,
     if (expectedAt != null) 'expectedAt': expectedAt!.toIso8601String(),
     if (expectedWindow != null) 'expectedWindow': expectedWindow!.toJson(),
@@ -171,30 +265,41 @@ final class PlannedFlowSpec {
     if (occurrenceKey != null) 'occurrenceKey': occurrenceKey,
   };
 
-  factory PlannedFlowSpec.fromJson(Map<String, Object?> json) =>
-      PlannedFlowSpec(
-        id: json['id']! as String,
-        direction: PlanDirection.values.byName(json['direction']! as String),
-        title: json['title']! as String,
-        amount: AmountPolicy.fromJson(json['amount']! as Map<String, Object?>),
-        timingCertainty: TimingCertainty.values.byName(
-          json['timingCertainty']! as String,
-        ),
-        commitment: CommitmentKind.values.byName(json['commitment']! as String),
-        categoryId: json['categoryId'] as String?,
-        accountId: json['accountId'] as String?,
-        counterparty: json['counterparty'] as String? ?? '',
-        expectedAt: _parseOptionalTime(json['expectedAt']),
-        expectedWindow: TimeWindow.fromJson(json['expectedWindow']),
-        sourceRuleId: json['sourceRuleId'] as String?,
-        occurrenceKey: json['occurrenceKey'] as String?,
-      );
+  factory PlannedFlowSpec.fromJson(Map<String, Object?> json) {
+    final kindName = json['kind'];
+    final kind = kindName is String
+        ? PlanKind.values.byName(kindName)
+        : planKindOfLegacyDirection(
+            PlanDirection.values.byName(json['direction']! as String),
+          );
+    return PlannedFlowSpec(
+      id: json['id']! as String,
+      kind: kind,
+      title: json['title']! as String,
+      amount: AmountPolicy.fromJson(json['amount']! as Map<String, Object?>),
+      timingCertainty: TimingCertainty.values.byName(
+        json['timingCertainty']! as String,
+      ),
+      commitment: CommitmentKind.values.byName(json['commitment']! as String),
+      categoryId: json['categoryId'] as String?,
+      accountId: json['accountId'] as String?,
+      fromAccountId: json['fromAccountId'] as String?,
+      toAccountId: json['toAccountId'] as String?,
+      advanceId: json['advanceId'] as String?,
+      principalCents: json['principalCents'] as int?,
+      counterparty: json['counterparty'] as String? ?? '',
+      expectedAt: _parseOptionalTime(json['expectedAt']),
+      expectedWindow: TimeWindow.fromJson(json['expectedWindow']),
+      sourceRuleId: json['sourceRuleId'] as String?,
+      occurrenceKey: json['occurrenceKey'] as String?,
+    );
+  }
 }
 
 final class RecurringRuleVersion {
   const RecurringRuleVersion({
     required this.effectiveFrom,
-    required this.direction,
+    required this.kind,
     required this.title,
     required this.amount,
     required this.recurrence,
@@ -202,27 +307,81 @@ final class RecurringRuleVersion {
     required this.commitment,
     this.categoryId,
     this.accountId,
+    this.fromAccountId,
+    this.toAccountId,
+    this.advanceId,
+    this.principalCents,
     this.counterparty = '',
     this.autoDebit = false,
     this.endDate,
-  });
+  }) : assert(
+         kind == PlanKind.transfer ||
+             (fromAccountId == null && toAccountId == null),
+         '只有资金转移使用双账户',
+       ),
+       assert(
+         kind != PlanKind.transfer ||
+             (fromAccountId != null &&
+                 toAccountId != null &&
+                 fromAccountId != toAccountId),
+         '资金转移必须指定不同的转出与转入账户',
+       ),
+       assert(
+         (kind == PlanKind.expense || kind == PlanKind.income) || categoryId == null,
+         '只有收支类可以有类目',
+       ),
+       assert(
+         kind != PlanKind.expense && kind != PlanKind.income || advanceId == null,
+         '收支类不能挂欠条',
+       ),
+       assert(
+         kind != PlanKind.receivable && kind != PlanKind.payable || advanceId != null,
+         '应收 / 应付期次必须挂欠条',
+       ),
+       assert(
+         principalCents == null ||
+             ((kind == PlanKind.receivable || kind == PlanKind.payable) &&
+                 // ignore: unnecessary_cast
+                 (principalCents as int) > 0),
+         '每期本金只属于应收 / 应付，且必须大于 0；不超过期次金额由用例层校验',
+       );
 
   final DateTime effectiveFrom;
-  final PlanDirection direction;
+  final PlanKind kind;
   final String title;
   final AmountPolicy amount;
   final RecurrenceSpec recurrence;
   final TimingCertainty timingCertainty;
   final CommitmentKind commitment;
+
+  /// 类目，仅收支类允许。
   final String? categoryId;
+
+  /// 单账户：支出 / 应付是付款账户，收入 / 应收是到账账户。转移不用它。
   final String? accountId;
+
+  /// 转出账户、转入账户，仅转移使用，都必须指定且不同。
+  final String? fromAccountId;
+  final String? toAccountId;
+
+  /// 挂的欠条。应收 / 应付必填；转移可挂内部欠条（逐期补回）。
+  final String? advanceId;
+
+  /// 每期本金，仅应收 / 应付。为空表示整笔都是本金；
+  /// 金额减本金是利息：应付的利息进支出，应收的利息进收入。
+  final int? principalCents;
   final String counterparty;
   final bool autoDebit;
   final DateTime? endDate;
 
+  /// 流入 / 流出，由 [kind] 推出；转移没有方向。
+  PlanDirection? get direction => kind.direction;
+
   Map<String, Object?> toJson() => {
     'effectiveFrom': effectiveFrom.toIso8601String(),
-    'direction': direction.name,
+    // direction 仅为旧版本写出；新版本一律以 kind 为准。
+    if (direction != null) 'direction': direction!.name,
+    'kind': kind.name,
     'title': title,
     'amount': amount.toJson(),
     'recurrence': recurrence.toJson(),
@@ -230,30 +389,45 @@ final class RecurringRuleVersion {
     'commitment': commitment.name,
     if (categoryId != null) 'categoryId': categoryId,
     if (accountId != null) 'accountId': accountId,
+    if (fromAccountId != null) 'fromAccountId': fromAccountId,
+    if (toAccountId != null) 'toAccountId': toAccountId,
+    if (advanceId != null) 'advanceId': advanceId,
+    if (principalCents != null) 'principalCents': principalCents,
     'counterparty': counterparty,
     'autoDebit': autoDebit,
     if (endDate != null) 'endDate': endDate!.toIso8601String(),
   };
 
-  factory RecurringRuleVersion.fromJson(Map<String, Object?> json) =>
-      RecurringRuleVersion(
-        effectiveFrom: DateTime.parse(json['effectiveFrom']! as String),
-        direction: PlanDirection.values.byName(json['direction']! as String),
-        title: json['title']! as String,
-        amount: AmountPolicy.fromJson(json['amount']! as Map<String, Object?>),
-        recurrence: RecurrenceSpec.fromJson(
-          json['recurrence']! as Map<String, Object?>,
-        ),
-        timingCertainty: TimingCertainty.values.byName(
-          json['timingCertainty']! as String,
-        ),
-        commitment: CommitmentKind.values.byName(json['commitment']! as String),
-        categoryId: json['categoryId'] as String?,
-        accountId: json['accountId'] as String?,
-        counterparty: json['counterparty'] as String? ?? '',
-        autoDebit: json['autoDebit'] as bool? ?? false,
-        endDate: _parseOptionalTime(json['endDate']),
-      );
+  factory RecurringRuleVersion.fromJson(Map<String, Object?> json) {
+    final kindName = json['kind'];
+    final kind = kindName is String
+        ? PlanKind.values.byName(kindName)
+        : planKindOfLegacyDirection(
+            PlanDirection.values.byName(json['direction']! as String),
+          );
+    return RecurringRuleVersion(
+      effectiveFrom: DateTime.parse(json['effectiveFrom']! as String),
+      kind: kind,
+      title: json['title']! as String,
+      amount: AmountPolicy.fromJson(json['amount']! as Map<String, Object?>),
+      recurrence: RecurrenceSpec.fromJson(
+        json['recurrence']! as Map<String, Object?>,
+      ),
+      timingCertainty: TimingCertainty.values.byName(
+        json['timingCertainty']! as String,
+      ),
+      commitment: CommitmentKind.values.byName(json['commitment']! as String),
+      categoryId: json['categoryId'] as String?,
+      accountId: json['accountId'] as String?,
+      fromAccountId: json['fromAccountId'] as String?,
+      toAccountId: json['toAccountId'] as String?,
+      advanceId: json['advanceId'] as String?,
+      principalCents: json['principalCents'] as int?,
+      counterparty: json['counterparty'] as String? ?? '',
+      autoDebit: json['autoDebit'] as bool? ?? false,
+      endDate: _parseOptionalTime(json['endDate']),
+    );
+  }
 }
 
 final class RecurringRule {

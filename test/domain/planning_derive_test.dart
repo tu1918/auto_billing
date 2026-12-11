@@ -15,7 +15,7 @@ RecurringRuleVersion rentVersion(
   ),
 }) => RecurringRuleVersion(
   effectiveFrom: effectiveFrom,
-  direction: PlanDirection.outflow,
+  kind: PlanKind.expense,
   title: '房租',
   amount: AmountPolicy.fixed(cents),
   recurrence: recurrence,
@@ -85,7 +85,7 @@ void main() {
           recordedAt: now,
           spec: PlannedFlowSpec(
             id: 'flow:report',
-            direction: PlanDirection.inflow,
+            kind: PlanKind.income,
             title: '报销',
             amount: AmountPolicy.fixed(80000),
             timingCertainty: TimingCertainty.unknown,

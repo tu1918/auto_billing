@@ -51,7 +51,7 @@ Future<(LedgerSession, PlanningTestClock)> planningSessionWithExpense(
     description: '房租',
   );
   await PlanningUseCase(session: session).addFutureFlow(
-    direction: PlanDirection.outflow,
+    kind: PlanKind.expense,
     title: '房租',
     amountCents: 500000,
     expectedAt: DateTime(2026, 12, 5),

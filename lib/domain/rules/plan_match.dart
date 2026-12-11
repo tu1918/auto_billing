@@ -18,25 +18,48 @@ final class SettlementCandidate {
   final int dayDistance;
 }
 
+/// 按类型筛候选：
+/// - 收支 / 归还：出账或入账流水，期次指定了账户时账户要一致；
+/// - 转移：转账组，转出腿在转出账户上，组的另一端是转入账户。
+/// 候选只建议，不自动应用。
 List<SettlementCandidate> settlementCandidates({
   required FutureFlow flow,
   required Iterable<Txn> txns,
+  required List<TransferGroup> groups,
 }) {
   final expectedAt = flow.spec.expectedAt ?? flow.spec.expectedWindow?.from;
   if (expectedAt == null) return const [];
 
-  final expectedDirection = flow.spec.direction == PlanDirection.inflow
-      ? Direction.inflow
-      : Direction.outflow;
-  final expectedCents = flow.spec.amount.expectedCents;
+  final spec = flow.spec;
+  final expectedCents = spec.amount.expectedCents;
   final tolerance = math.max(10000, expectedCents * 5 ~/ 100);
+  final Direction? expectedDirection = switch (spec.kind) {
+    PlanKind.expense || PlanKind.payable => Direction.outflow,
+    PlanKind.income || PlanKind.receivable => Direction.inflow,
+    PlanKind.transfer => Direction.outflow,
+  };
+  final groupByTxnId = {
+    for (final group in groups)
+      for (final txnId in group.txnIds) txnId: group,
+  };
   final candidates = <SettlementCandidate>[];
 
   for (final txn in txns) {
     if (!txn.isEffective || txn.direction != expectedDirection) continue;
-    final sameAccount =
-        flow.spec.accountId == null || flow.spec.accountId == txn.accountId;
-    if (!sameAccount) continue;
+    switch (spec.kind) {
+      case PlanKind.transfer:
+        final group = groupByTxnId[txn.id];
+        if (group == null) continue;
+        if (group.fromAccountId != spec.fromAccountId ||
+            group.toAccountId != spec.toAccountId) {
+          continue;
+        }
+      case PlanKind.expense ||
+          PlanKind.payable ||
+          PlanKind.income ||
+          PlanKind.receivable:
+        if (spec.accountId != null && spec.accountId != txn.accountId) continue;
+    }
     final dayDistance = _naturalDayDistance(expectedAt, txn.occurredAt);
     if (dayDistance > 3) continue;
     final difference = (txn.amountCents - expectedCents).abs();
@@ -44,7 +67,7 @@ List<SettlementCandidate> settlementCandidates({
     candidates.add(
       SettlementCandidate(
         txn: txn,
-        sameAccount: sameAccount,
+        sameAccount: spec.accountId == null || spec.accountId == txn.accountId,
         sameAmount: difference == 0,
         dayDistance: dayDistance,
       ),

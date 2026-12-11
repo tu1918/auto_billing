@@ -36,7 +36,7 @@ class _PlanningPageState extends State<PlanningPage> {
     await _run(() async {
       if (input.repeat) {
         await _usecase.createRecurring(
-          direction: input.direction,
+          kind: input.kind,
           title: input.title,
           amountCents: input.amountCents,
           firstDueAt: input.firstDueAt,
@@ -44,15 +44,21 @@ class _PlanningPageState extends State<PlanningPage> {
           endDate: input.endDate,
           categoryId: input.categoryId,
           accountId: input.accountId,
+          fromAccountId: input.fromAccountId,
+          toAccountId: input.toAccountId,
+          advanceId: input.advanceId,
         );
       } else {
         await _usecase.addFutureFlow(
-          direction: input.direction,
+          kind: input.kind,
           title: input.title,
           amountCents: input.amountCents,
           expectedAt: input.firstDueAt,
           categoryId: input.categoryId,
           accountId: input.accountId,
+          fromAccountId: input.fromAccountId,
+          toAccountId: input.toAccountId,
+          advanceId: input.advanceId,
         );
       }
     });
@@ -68,6 +74,7 @@ class _PlanningPageState extends State<PlanningPage> {
     final candidates = settlementCandidates(
       flow: flow,
       txns: widget.session.view.txns,
+      groups: widget.session.view.groups,
     );
     if (candidates.isEmpty) {
       ScaffoldMessenger.of(context)
@@ -183,6 +190,26 @@ class _PlanningPageState extends State<PlanningPage> {
                           label: '预计支出',
                           value: '¥ ${Money(forecast.expectedExpenseCents)}',
                           color: theme.colorScheme.error,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _SummaryValue(
+                          label: '资金转移',
+                          value: '¥ ${Money(forecast.expectedTransferCents)}',
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _SummaryValue(
+                          label: '归还本金',
+                          value: '¥ ${Money(forecast.expectedRepaymentCents)}',
+                          color: theme.colorScheme.onSurfaceVariant,
                         ),
                       ),
                     ],
@@ -342,34 +369,69 @@ class _FlowRow extends StatelessWidget {
     final theme = Theme.of(context);
     final spec = flow.spec;
     final scheduledAt = _scheduledAt(spec);
-    final accountName = spec.accountId == null
-        ? null
-        : session.view.accounts
-              .where((account) => account.id == spec.accountId)
-              .firstOrNull
-              ?.displayName;
-    final categoryName = spec.categoryId == null
-        ? null
-        : session.view.categories.pathOf(spec.categoryId);
-    final meta = [?accountName, ?categoryName].join(' · ');
+    final accountNames = {
+      for (final account in session.view.accounts)
+        account.id: account.displayName,
+    };
+    final metaParts = <String>[];
+    switch (spec.kind) {
+      case PlanKind.transfer:
+        // 转移显示「转出 → 转入」。
+        metaParts.add(
+          [
+            ?spec.fromAccountId,
+            ?spec.toAccountId,
+          ].map((id) => accountNames[id] ?? id.replaceFirst('acct:', '')).join(' → '),
+        );
+      case PlanKind.expense ||
+          PlanKind.income ||
+          PlanKind.receivable ||
+          PlanKind.payable:
+        if (spec.accountId != null) {
+          metaParts.add(
+            accountNames[spec.accountId] ??
+                spec.accountId!.replaceFirst('acct:', ''),
+          );
+        }
+        final categoryName = spec.categoryId == null
+            ? null
+            : session.view.categories.pathOf(spec.categoryId);
+        if (categoryName != null) metaParts.add(categoryName);
+    }
     final candidates = settlementCandidates(
       flow: flow,
       txns: session.view.txns,
+      groups: session.view.groups,
     );
     final open = _openStates.contains(flow.state);
+    final kind = spec.kind;
+    final neutral = kind == PlanKind.transfer || kind.isAdvance;
     final income = spec.direction == PlanDirection.inflow;
+    final amountColor = neutral
+        ? theme.colorScheme.onSurface
+        : income
+        ? theme.colorScheme.primary
+        : theme.colorScheme.error;
+    final amountSign = switch (kind) {
+      PlanKind.income => '+',
+      PlanKind.expense => '-',
+      PlanKind.transfer || PlanKind.receivable || PlanKind.payable => '',
+    };
+    final icon = switch (kind) {
+      PlanKind.income || PlanKind.receivable => Icons.south_west,
+      PlanKind.expense || PlanKind.payable => Icons.north_east,
+      PlanKind.transfer => Icons.swap_horiz,
+    };
     final amount = Money(spec.amount.expectedCents);
 
     return ListTile(
       key: ValueKey('planning-flow:${spec.id}'),
-      leading: CircleAvatar(
-        child: Icon(income ? Icons.south_west : Icons.north_east, size: 18),
-      ),
+      leading: CircleAvatar(child: Icon(icon, size: 18)),
       title: Text(spec.title),
       subtitle: Text(
         [
           scheduledAt == null ? '日期未定' : _dateText(scheduledAt),
-          if (meta.isNotEmpty) meta,
+          ...metaParts,
           _stateLabel(flow),
         ].join('\n'),
       ),
@@ -379,12 +441,8 @@ class _FlowRow extends StatelessWidget {
         spacing: 4,
         children: [
           Text(
-            '${income ? '+' : '-'} ¥ $amount',
-            style: theme.textTheme.titleSmall?.copyWith(
-              color: income
-                  ? theme.colorScheme.primary
-                  : theme.colorScheme.error,
-            ),
+            '$amountSign ¥ $amount',
+            style: theme.textTheme.titleSmall?.copyWith(color: amountColor),
           ),
           PopupMenuButton<String>(
             key: ValueKey('planning-flow-menu:${spec.id}'),

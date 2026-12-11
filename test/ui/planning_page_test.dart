@@ -15,7 +15,7 @@ void main() {
     usePhoneHeight(tester);
     final (session, _) = await planningSession();
     await PlanningUseCase(session: session).addFutureFlow(
-      direction: PlanDirection.outflow,
+      kind: PlanKind.expense,
       title: '下月房租',
       amountCents: 500000,
       expectedAt: DateTime(2026, 12, 5),

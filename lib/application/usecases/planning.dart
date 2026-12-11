@@ -1,5 +1,6 @@
 import '../../domain/model/category.dart';
 import '../../domain/model/draft.dart';
+import '../../domain/model/ledger_view.dart';
 import '../../domain/model/op.dart';
 import '../../domain/model/planning.dart';
 import '../../domain/model/time_window.dart';
@@ -10,8 +11,10 @@ final class PlanningUseCase {
 
   final LedgerSession session;
 
+  /// 建一条一次性计划。类型决定字段：
+  /// 收支填单账户与类目；转移必填两个不同账户；归还必填欠条。
   Future<String> addFutureFlow({
-    required PlanDirection direction,
+    required PlanKind kind,
     required String title,
     required int amountCents,
     DateTime? expectedAt,
@@ -19,19 +22,30 @@ final class PlanningUseCase {
     DateTime? expectedTo,
     String? categoryId,
     String? accountId,
+    String? fromAccountId,
+    String? toAccountId,
+    String? advanceId,
+    int? principalCents,
     String counterparty = '',
     TimingCertainty timingCertainty = TimingCertainty.likely,
     CommitmentKind commitment = CommitmentKind.discretionary,
   }) async {
-    final cleanTitle = _validateCommon(
-      direction: direction,
-      title: title,
+    final cleanTitle = _validateTitleAmount(title, amountCents);
+    _validateKind(
+      kind: kind,
       amountCents: amountCents,
       categoryId: categoryId,
       accountId: accountId,
+      fromAccountId: fromAccountId,
+      toAccountId: toAccountId,
+      advanceId: advanceId,
+      principalCents: principalCents,
     );
     final category = _optional(categoryId);
     final account = _optional(accountId);
+    final from = _optional(fromAccountId);
+    final to = _optional(toAccountId);
+    final advance = _optional(advanceId);
     final window = _windowOf(expectedFrom, expectedTo);
     if (window != null &&
         expectedAt != null &&
@@ -49,13 +63,17 @@ final class PlanningUseCase {
           recordedAt: now,
           spec: PlannedFlowSpec(
             id: id,
-            direction: direction,
+            kind: kind,
             title: cleanTitle,
             amount: AmountPolicy.fixed(amountCents),
             timingCertainty: timingCertainty,
             commitment: commitment,
             categoryId: category,
             accountId: account,
+            fromAccountId: from,
+            toAccountId: to,
+            advanceId: advance,
+            principalCents: principalCents,
             counterparty: counterparty.trim(),
             expectedAt: expectedAt,
             expectedWindow: window,
@@ -67,7 +85,7 @@ final class PlanningUseCase {
   }
 
   Future<String> createRecurring({
-    required PlanDirection direction,
+    required PlanKind kind,
     required String title,
     required int amountCents,
     required DateTime firstDueAt,
@@ -75,21 +93,32 @@ final class PlanningUseCase {
     DateTime? endDate,
     String? categoryId,
     String? accountId,
+    String? fromAccountId,
+    String? toAccountId,
+    String? advanceId,
+    int? principalCents,
     String counterparty = '',
     bool autoDebit = false,
     TimingCertainty timingCertainty = TimingCertainty.fixed,
     CommitmentKind commitment = CommitmentKind.committed,
   }) async {
-    final cleanTitle = _validateCommon(
-      direction: direction,
-      title: title,
+    final cleanTitle = _validateTitleAmount(title, amountCents);
+    _validateKind(
+      kind: kind,
       amountCents: amountCents,
       categoryId: categoryId,
       accountId: accountId,
+      fromAccountId: fromAccountId,
+      toAccountId: toAccountId,
+      advanceId: advanceId,
+      principalCents: principalCents,
     );
     _validateRecurrence(recurrence, firstDueAt: firstDueAt, endDate: endDate);
     final category = _optional(categoryId);
     final account = _optional(accountId);
+    final from = _optional(fromAccountId);
+    final to = _optional(toAccountId);
+    final advance = _optional(advanceId);
 
     late String ruleId;
     await session.run((tx) async {
@@ -102,7 +131,7 @@ final class PlanningUseCase {
           ruleId: id,
           version: RecurringRuleVersion(
             effectiveFrom: firstDueAt,
-            direction: direction,
+            kind: kind,
             title: cleanTitle,
             amount: AmountPolicy.fixed(amountCents),
             recurrence: recurrence,
@@ -110,6 +139,10 @@ final class PlanningUseCase {
             commitment: commitment,
             categoryId: category,
             accountId: account,
+            fromAccountId: from,
+            toAccountId: to,
+            advanceId: advance,
+            principalCents: principalCents,
             counterparty: counterparty.trim(),
             autoDebit: autoDebit,
             endDate: endDate,
@@ -123,13 +156,17 @@ final class PlanningUseCase {
   Future<void> reviseRecurring({
     required String ruleId,
     required DateTime effectiveFrom,
-    required PlanDirection direction,
+    required PlanKind kind,
     required String title,
     required int amountCents,
     required RecurrenceSpec recurrence,
     DateTime? endDate,
     String? categoryId,
     String? accountId,
+    String? fromAccountId,
+    String? toAccountId,
+    String? advanceId,
+    int? principalCents,
     String counterparty = '',
     bool autoDebit = false,
     TimingCertainty timingCertainty = TimingCertainty.fixed,
@@ -138,12 +175,16 @@ final class PlanningUseCase {
     if (session.planning.ruleById(ruleId) == null) {
       throw ArgumentError('周期规则不存在');
     }
-    final cleanTitle = _validateCommon(
-      direction: direction,
-      title: title,
+    final cleanTitle = _validateTitleAmount(title, amountCents);
+    _validateKind(
+      kind: kind,
       amountCents: amountCents,
       categoryId: categoryId,
       accountId: accountId,
+      fromAccountId: fromAccountId,
+      toAccountId: toAccountId,
+      advanceId: advanceId,
+      principalCents: principalCents,
     );
     _validateRecurrence(
       recurrence,
@@ -152,6 +193,9 @@ final class PlanningUseCase {
     );
     final category = _optional(categoryId);
     final account = _optional(accountId);
+    final from = _optional(fromAccountId);
+    final to = _optional(toAccountId);
+    final advance = _optional(advanceId);
 
     await session.run((tx) async {
       tx.append(
@@ -162,7 +206,7 @@ final class PlanningUseCase {
           ruleId: ruleId,
           version: RecurringRuleVersion(
             effectiveFrom: effectiveFrom,
-            direction: direction,
+            kind: kind,
             title: cleanTitle,
             amount: AmountPolicy.fixed(amountCents),
             recurrence: recurrence,
@@ -170,6 +214,10 @@ final class PlanningUseCase {
             commitment: commitment,
             categoryId: category,
             accountId: account,
+            fromAccountId: from,
+            toAccountId: to,
+            advanceId: advance,
+            principalCents: principalCents,
             counterparty: counterparty.trim(),
             autoDebit: autoDebit,
             endDate: endDate,
@@ -252,11 +300,34 @@ final class PlanningUseCase {
     }
     final txn = session.view.txns.where((item) => item.id == txnId).firstOrNull;
     if (txn == null || !txn.isEffective) throw ArgumentError('真实流水不存在');
-    final expectedDirection = flow.spec.direction == PlanDirection.inflow
-        ? Direction.inflow
-        : Direction.outflow;
-    if (txn.direction != expectedDirection) {
-      throw ArgumentError('真实流水方向与计划不一致');
+    final spec = flow.spec;
+    switch (spec.kind) {
+      case PlanKind.transfer:
+        // 转移关联的是转账组的转出腿，组的两端要与计划一致。
+        if (txn.direction != Direction.outflow) {
+          throw ArgumentError('关联流水必须是转出腿');
+        }
+        final group = session.view.groups
+            .where((item) => item.txnIds.contains(txnId))
+            .firstOrNull;
+        if (group == null ||
+            group.fromAccountId != spec.fromAccountId ||
+            group.toAccountId != spec.toAccountId) {
+          throw ArgumentError('转账流水与计划的两端不一致');
+        }
+      case PlanKind.expense || PlanKind.payable:
+        if (txn.direction != Direction.outflow) {
+          throw ArgumentError('真实流水方向与计划不一致');
+        }
+      case PlanKind.income || PlanKind.receivable:
+        if (txn.direction != Direction.inflow) {
+          throw ArgumentError('真实流水方向与计划不一致');
+        }
+    }
+    if (spec.kind != PlanKind.transfer &&
+        spec.accountId != null &&
+        spec.accountId != txn.accountId) {
+      throw ArgumentError('真实流水账户与计划不一致');
     }
 
     final links = _activeLinks();
@@ -314,35 +385,99 @@ final class PlanningUseCase {
     return flow;
   }
 
-  String _validateCommon({
-    required PlanDirection direction,
-    required String title,
-    required int amountCents,
-    String? categoryId,
-    String? accountId,
-  }) {
+  String _validateTitleAmount(String title, int amountCents) {
     final cleanTitle = title.trim();
     if (cleanTitle.isEmpty) throw ArgumentError('名称不能为空');
     if (amountCents <= 0) throw ArgumentError('金额必须大于 0');
-    final category = _optional(categoryId);
-    if (category != null) {
-      final node = session.view.categories.byId(category);
-      if (node == null || session.view.categories.isArchived(category)) {
-        throw ArgumentError('类目不存在或已停用');
-      }
-      final expected = direction == PlanDirection.inflow
-          ? CategoryKind.income
-          : CategoryKind.expense;
-      if (node.kind != expected) throw ArgumentError('类目方向不一致');
+    return cleanTitle;
+  }
+
+  /// 校验按类型：字段有没有意义、指向的东西存不存在、方向对不对。
+  void _validateKind({
+    required PlanKind kind,
+    required int amountCents,
+    required String? categoryId,
+    required String? accountId,
+    required String? fromAccountId,
+    required String? toAccountId,
+    required String? advanceId,
+    required int? principalCents,
+  }) {
+    switch (kind) {
+      case PlanKind.expense || PlanKind.income:
+        if (fromAccountId != null || toAccountId != null) {
+          throw ArgumentError('收支计划不使用双账户');
+        }
+        if (advanceId != null || principalCents != null) {
+          throw ArgumentError('收支计划不挂欠条');
+        }
+        if (categoryId != null) {
+          final node = session.view.categories.byId(categoryId);
+          final expected = kind == PlanKind.income
+              ? CategoryKind.income
+              : CategoryKind.expense;
+          if (node == null ||
+              session.view.categories.isArchived(categoryId) ||
+              node.kind != expected) {
+            throw ArgumentError('类目不存在、已停用或方向不一致');
+          }
+        }
+        _requireAccount(accountId);
+      case PlanKind.transfer:
+        if (categoryId != null) throw ArgumentError('资金转移不使用类目');
+        if (accountId != null || principalCents != null) {
+          throw ArgumentError('资金转移只填转出与转入账户');
+        }
+        if (fromAccountId == null || toAccountId == null) {
+          throw ArgumentError('资金转移必须指定转出与转入账户');
+        }
+        if (fromAccountId == toAccountId) {
+          throw ArgumentError('转出与转入账户不能相同');
+        }
+        _requireAccount(fromAccountId);
+        _requireAccount(toAccountId);
+        if (advanceId != null) {
+          final borrow = _requireBorrow(advanceId);
+          if (!borrow.isInternal) {
+            throw ArgumentError('资金转移只能挂账户间欠条');
+          }
+        }
+      case PlanKind.receivable || PlanKind.payable:
+        if (categoryId != null) throw ArgumentError('归还计划不使用类目');
+        _requireAccount(accountId);
+        if (principalCents != null &&
+            (principalCents <= 0 || principalCents > amountCents)) {
+          throw ArgumentError('每期本金必须大于 0 且不超过期次金额');
+        }
+        final borrow = _requireBorrow(advanceId);
+        if (kind == PlanKind.payable) {
+          if (!borrow.isPayable) throw ArgumentError('应付归还必须挂应付欠条');
+        } else if (!borrow.isExternalReceivable) {
+          throw ArgumentError('应收归还必须挂对外欠条，账户间欠条用资金转移补回');
+        }
     }
-    final account = _optional(accountId);
-    if (account != null &&
-        !session.view.accounts.any(
-          (item) => item.id == account && !item.deleted,
-        )) {
+  }
+
+  void _requireAccount(String? accountId) {
+    if (accountId == null) return;
+    if (!session.view.accounts.any(
+      (item) => item.id == accountId && !item.deleted,
+    )) {
       throw ArgumentError('账户不存在');
     }
-    return cleanTitle;
+  }
+
+  Borrow _requireBorrow(String? advanceId) {
+    if (advanceId == null || advanceId.isEmpty) {
+      throw ArgumentError('归还计划必须挂欠条');
+    }
+    final borrow = session.view.borrows
+        .where((item) => item.id == advanceId)
+        .firstOrNull;
+    if (borrow == null) throw ArgumentError('欠条不存在');
+    if (borrow.cancelled) throw ArgumentError('欠条已取消');
+    if (borrow.isSettled) throw ArgumentError('欠条已结清');
+    return borrow;
   }
 
   void _validateRecurrence(

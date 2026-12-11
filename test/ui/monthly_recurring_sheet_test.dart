@@ -13,7 +13,7 @@ void main() {
   testWidgets('展示本月周期性收支与汇总', (tester) async {
     final (session, _) = await planningSession();
     await PlanningUseCase(session: session).createRecurring(
-      direction: PlanDirection.outflow,
+      kind: PlanKind.expense,
       title: '房租',
       amountCents: 500000,
       firstDueAt: DateTime(2026, 11, 5),

@@ -1,5 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flowledger/application/usecases/add_txn.dart';
 import 'package:flowledger/application/usecases/planning.dart';
+import 'package:flowledger/domain/model/draft.dart';
+import 'package:flowledger/domain/model/ledger_view.dart';
+import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/domain/model/planning.dart';
 
 import '../support/planning_test_support.dart';
@@ -9,7 +13,7 @@ void main() {
     final (session, _) = await planningSession();
     final usecase = PlanningUseCase(session: session);
     await usecase.addFutureFlow(
-      direction: PlanDirection.outflow,
+      kind: PlanKind.expense,
       title: '保险',
       amountCents: 120000,
       expectedAt: DateTime(2026, 12, 20),
@@ -21,7 +25,7 @@ void main() {
 
     await expectLater(
       usecase.addFutureFlow(
-        direction: PlanDirection.outflow,
+        kind: PlanKind.expense,
         title: '错误',
         amountCents: 100,
         expectedAt: DateTime(2026, 12, 21),
@@ -35,7 +39,7 @@ void main() {
     final (session, clock) = await planningSession();
     final usecase = PlanningUseCase(session: session);
     final id = await usecase.createRecurring(
-      direction: PlanDirection.outflow,
+      kind: PlanKind.expense,
       title: '房租',
       amountCents: 500000,
       firstDueAt: DateTime(2026, 12, 5),
@@ -46,7 +50,7 @@ void main() {
     await usecase.reviseRecurring(
       ruleId: id,
       effectiveFrom: DateTime(2027, 1, 1),
-      direction: PlanDirection.outflow,
+      kind: PlanKind.expense,
       title: '房租',
       amountCents: 550000,
       recurrence: const RecurrenceSpec(interval: 1, unit: RecurrenceUnit.month),
@@ -85,5 +89,148 @@ void main() {
     );
     expect(session.planning.flows.single.state, FutureFlowState.settled);
     expect(session.planning.flows.single.settledCents, 520000);
+  });
+
+  test('PU-04 周期转移计划可建，预测两腿落账户、不进支出', () async {
+    final (session, _) = await planningSession();
+    final add = AddTxnUseCase(session: session);
+    await add.call(
+      accountHint: '零钱',
+      amountCents: 1000000,
+      flow: FlowKind.expense,
+      direction: Direction.outflow,
+      occurredAt: DateTime(2026, 11, 1),
+      counterparty: '',
+      description: 'seed',
+    );
+    await add.call(
+      accountHint: '基金',
+      amountCents: 1000000,
+      flow: FlowKind.income,
+      direction: Direction.inflow,
+      occurredAt: DateTime(2026, 11, 1),
+      counterparty: '',
+      description: 'seed',
+    );
+    final usecase = PlanningUseCase(session: session);
+    final ruleId = await usecase.createRecurring(
+      kind: PlanKind.transfer,
+      title: '定投',
+      amountCents: 200000,
+      firstDueAt: DateTime(2026, 12, 12),
+      recurrence: const RecurrenceSpec(interval: 1, unit: RecurrenceUnit.month),
+      fromAccountId: 'acct:零钱',
+      toAccountId: 'acct:基金',
+    );
+    final spec = session.planning.flows
+        .firstWhere((flow) => flow.spec.sourceRuleId == ruleId)
+        .spec;
+    expect(spec.kind, PlanKind.transfer);
+    expect(spec.fromAccountId, 'acct:零钱');
+    expect(spec.toAccountId, 'acct:基金');
+
+    // 同一账户不能既转出又转入。
+    await expectLater(
+      usecase.addFutureFlow(
+        kind: PlanKind.transfer,
+        title: '错误',
+        amountCents: 100,
+        fromAccountId: 'acct:零钱',
+        toAccountId: 'acct:零钱',
+      ),
+      throwsArgumentError,
+    );
+
+    final forecast = session.forecast(DateTime(2026, 12, 1), DateTime(2027, 1, 1));
+    expect(forecast.expectedTransferCents, 200000);
+    expect(forecast.expectedExpenseCents, 0);
+  });
+
+  test('PU-05 归还计划必须挂有效且方向匹配的欠条', () async {
+    final (session, _) = await planningSession();
+    await AddTxnUseCase(session: session).call(
+      accountHint: '零钱',
+      amountCents: 1000000,
+      flow: FlowKind.expense,
+      direction: Direction.outflow,
+      occurredAt: DateTime(2026, 11, 1),
+      counterparty: '',
+      description: 'seed',
+    );
+    await session.run((tx) async {
+      tx.append(
+        (id, now) => Borrowed(
+          id: 'borrow:debt',
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          fromAccountId: null,
+          toAccountId: null,
+          amountCents: 500000,
+          dueAt: DateTime(2027, 1, 1),
+          reason: '借款',
+          advanceKind: AdvanceKind.debt,
+          externalParty: '朋友',
+        ),
+      );
+    });
+    final usecase = PlanningUseCase(session: session);
+
+    await usecase.addFutureFlow(
+      kind: PlanKind.payable,
+      title: '还朋友',
+      amountCents: 100000,
+      expectedAt: DateTime(2026, 12, 20),
+      accountId: 'acct:零钱',
+      advanceId: 'borrow:debt',
+    );
+    final flow = session.planning.flows.single;
+    expect(flow.spec.kind, PlanKind.payable);
+    expect(flow.spec.advanceId, 'borrow:debt');
+
+    // 应收不能挂应付欠条。
+    await expectLater(
+      usecase.addFutureFlow(
+        kind: PlanKind.receivable,
+        title: '错误',
+        amountCents: 100000,
+        expectedAt: DateTime(2026, 12, 21),
+        advanceId: 'borrow:debt',
+      ),
+      throwsArgumentError,
+    );
+    // 没挂欠条。
+    await expectLater(
+      usecase.addFutureFlow(
+        kind: PlanKind.payable,
+        title: '错误',
+        amountCents: 100000,
+        expectedAt: DateTime(2026, 12, 22),
+        advanceId: null,
+      ),
+      throwsArgumentError,
+    );
+    // 欠条不存在。
+    await expectLater(
+      usecase.addFutureFlow(
+        kind: PlanKind.payable,
+        title: '错误',
+        amountCents: 100000,
+        expectedAt: DateTime(2026, 12, 23),
+        advanceId: 'borrow:none',
+      ),
+      throwsArgumentError,
+    );
+    // 每期本金不能超过期次金额。
+    await expectLater(
+      usecase.addFutureFlow(
+        kind: PlanKind.payable,
+        title: '错误',
+        amountCents: 100000,
+        expectedAt: DateTime(2026, 12, 24),
+        advanceId: 'borrow:debt',
+        principalCents: 100001,
+      ),
+      throwsArgumentError,
+    );
   });
 }
