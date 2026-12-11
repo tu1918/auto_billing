@@ -15,6 +15,7 @@ import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_dropdown.dart';
 import '../theme/page_themes.dart';
+import '../widgets/ledger_form_dialog.dart';
 
 /// 无障碍识别管理：按页面文字 / 截图识别两个区块，按应用聚合页面，
 /// 可以停用整个应用、单页或整种识别方式。改动只落盘，重启后生效。
@@ -107,22 +108,14 @@ class _PageExtensionManagePageState extends State<PageExtensionManagePage> {
   Future<bool?> _confirmDuplicate(PageExtensionImport result) {
     return showLedgerDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => LedgerFormDialog(
         title: const Text('适配规则重复'),
-        content: Text(
+        confirmLabel: '仍然导入',
+        onConfirm: () => Navigator.of(context).pop(true),
+        child: Text(
           '已有规则处理同一页面：\n${result.duplicates.join('\n')}\n\n'
           '仍要导入这份文件吗？',
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('仍然导入'),
-          ),
-        ],
       ),
     );
   }
@@ -141,19 +134,11 @@ class _PageExtensionManagePageState extends State<PageExtensionManagePage> {
   Future<void> _delete(PageExtensionEntry entry) async {
     final confirmed = await showLedgerDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => LedgerFormDialog(
         title: const Text('删除这份适配规则？'),
-        content: Text('删除「${entry.label}」后，重启应用生效。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('删除'),
-          ),
-        ],
+        confirmLabel: '删除',
+        onConfirm: () => Navigator.of(context).pop(true),
+        child: Text('删除「${entry.label}」后，重启应用生效。'),
       ),
     );
     if (confirmed != true || !mounted) return;
@@ -172,19 +157,11 @@ class _PageExtensionManagePageState extends State<PageExtensionManagePage> {
   Future<void> _restart() async {
     final confirmed = await showLedgerDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => LedgerFormDialog(
         title: const Text('重启应用？'),
-        content: const Text('重启后会重新加载识别规则，当前页面会关闭。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('重启'),
-          ),
-        ],
+        confirmLabel: '重启',
+        onConfirm: () => Navigator.of(context).pop(true),
+        child: const Text('重启后会重新加载识别规则，当前页面会关闭。'),
       ),
     );
     if (confirmed != true || !mounted) return;
@@ -198,9 +175,12 @@ class _PageExtensionManagePageState extends State<PageExtensionManagePage> {
   void _showHelp() {
     showLedgerDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => LedgerFormDialog(
         title: const Text('说明'),
-        content: const SingleChildScrollView(
+        confirmLabel: '知道了',
+        showCancel: false,
+        onConfirm: () => Navigator.of(context).pop(),
+        child: const SingleChildScrollView(
           child: Text(
             '页面文字识别：读取支付结果页的无障碍节点文字。\n'
             '截图识别：无障碍树为空时截当前窗口并在本机识别，图片不保存。\n\n'
@@ -211,12 +191,6 @@ class _PageExtensionManagePageState extends State<PageExtensionManagePage> {
             '改动保存后，重启应用生效；关闭不会改动已记入的流水。',
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('知道了'),
-          ),
-        ],
       ),
     );
   }

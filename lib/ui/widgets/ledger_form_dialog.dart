@@ -17,6 +17,8 @@ final class LedgerFormDialog extends StatelessWidget {
     this.confirmKey,
     this.onConfirm,
     this.cancelLabel = '取消',
+    this.showCancel = true,
+    this.destructive = false,
     this.contentWidth,
   });
 
@@ -29,6 +31,12 @@ final class LedgerFormDialog extends StatelessWidget {
   /// 为空时确认按钮禁用（如必填项未选完）。
   final VoidCallback? onConfirm;
   final String cancelLabel;
+
+  /// 纯信息提示弹窗可关掉取消键，只留确认键。
+  final bool showCancel;
+
+  /// 破坏性确认（删除、清空）：确认键用错误色标记。
+  final bool destructive;
 
   /// 桌面/宽屏下限制表单内容的最大宽度。
   final double? contentWidth;
@@ -44,13 +52,15 @@ final class LedgerFormDialog extends StatelessWidget {
         actions: [
           CupertinoDialogAction(
             onPressed: onConfirm,
-            isDefaultAction: true,
+            isDefaultAction: !destructive,
+            isDestructiveAction: destructive,
             child: Text(confirmLabel),
           ),
-          CupertinoDialogAction(
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text(cancelLabel),
-          ),
+          if (showCancel)
+            CupertinoDialogAction(
+              onPressed: () => Navigator.of(context).pop(),
+              child: Text(cancelLabel),
+            ),
         ],
       );
     }
@@ -60,13 +70,20 @@ final class LedgerFormDialog extends StatelessWidget {
           ? child
           : SizedBox(width: contentWidth, child: child),
       actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(cancelLabel),
-        ),
+        if (showCancel)
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(cancelLabel),
+          ),
         FilledButton(
           key: confirmKey,
           onPressed: onConfirm,
+          style: destructive
+              ? FilledButton.styleFrom(
+                  backgroundColor: Theme.of(context).colorScheme.error,
+                  foregroundColor: Theme.of(context).colorScheme.onError,
+                )
+              : null,
           child: Text(confirmLabel),
         ),
       ],

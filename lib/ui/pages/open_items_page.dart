@@ -17,6 +17,7 @@ import '../theme/page_themes.dart';
 import '../widgets/ledger_dropdown.dart';
 import '../widgets/settle_open_item_dialog.dart';
 import '../widgets/tab_swipe_physics.dart';
+import '../widgets/ledger_form_dialog.dart';
 
 /// 往来：待收（应收）与待还（应付）。
 /// 待收的对外往来可以多选批量收回或结束；待还展示信贷负债与账户间待归还。
@@ -181,21 +182,13 @@ class _OpenItemsPageState extends State<OpenItemsPage>
     final total = _selectedTotal;
     final confirmed = await showLedgerDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
+      builder: (dialogContext) => LedgerFormDialog(
         title: const Text('批量记收回？'),
-        content: Text(
+        confirmLabel: '记收回',
+        onConfirm: () => Navigator.of(dialogContext).pop(true),
+        child: Text(
           '${targets.length} 笔共 ¥ ${Money(total)}，按每笔未收金额记收回；收回不计收入。',
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('记收回'),
-          ),
-        ],
       ),
     );
     if (confirmed != true || !mounted) return;
@@ -210,19 +203,12 @@ class _OpenItemsPageState extends State<OpenItemsPage>
     if (targets.isEmpty || _busy) return;
     final confirmed = await showLedgerDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
+      builder: (dialogContext) => LedgerFormDialog(
         title: Text('结束这 ${targets.length} 笔待收？'),
-        content: const Text('没收回的直接撤销垫付；部分收回的，剩余部分转为个人支出。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('继续等'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('结束'),
-          ),
-        ],
+        confirmLabel: '结束',
+        onConfirm: () => Navigator.of(dialogContext).pop(true),
+        cancelLabel: '继续等',
+        child: const Text('没收回的直接撤销垫付；部分收回的，剩余部分转为个人支出。'),
       ),
     );
     if (confirmed != true || !mounted) return;

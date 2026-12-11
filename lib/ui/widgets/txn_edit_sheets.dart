@@ -12,6 +12,7 @@ import './ledger_list_tile.dart';
 import 'party_picker.dart';
 import 'recurring_params_dialog.dart';
 import 'txn_visuals.dart';
+import './ledger_form_dialog.dart';
 
 /// 流水编辑的共享入口：分类（记法 + 类目）、金额、垫付、周期事件与删除。
 /// 详情弹层与流水行的点按 / 长按操作都走这里，避免两处各写一套流程。
@@ -532,9 +533,11 @@ Future<bool> markTxnAdvance(
   DateTime? dueAt;
   final confirmed = await showLedgerDialog<bool>(
     context: context,
-    builder: (dialogContext) => AlertDialog(
+    builder: (dialogContext) => LedgerFormDialog(
       title: Text(payable ? '标记为待还' : '标记为可报销垫付'),
-      content: StatefulBuilder(
+      confirmLabel: '标记',
+      onConfirm: () => Navigator.of(dialogContext).pop(true),
+      child: StatefulBuilder(
         builder: (dialogContext, setDialogState) => Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -578,16 +581,6 @@ Future<bool> markTxnAdvance(
           ],
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(dialogContext).pop(false),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(dialogContext).pop(true),
-          child: const Text('标记'),
-        ),
-      ],
     ),
   );
   if (confirmed != true || !context.mounted) return false;
@@ -934,28 +927,17 @@ Future<bool> confirmDeleteTxn(
 }) async {
   final confirmed = await showLedgerDialog<bool>(
     context: context,
-    builder: (dialogContext) => AlertDialog(
+    builder: (dialogContext) => LedgerFormDialog(
       title: Text(isTransfer ? '删除这笔资金转移？' : '删除这笔流水？'),
-      content: Text(
+      confirmLabel: '删除',
+      destructive: true,
+      onConfirm: () => Navigator.of(dialogContext).pop(true),
+      child: Text(
         isTransfer
             ? '转出与转入两侧会一起删除，原账单不受影响。'
             : '${txn.displayTitle.isEmpty ? '这笔流水' : txn.displayTitle} · ${txnAmountText(txn)}\n'
                   '删除后不可恢复，原账单不受影响。',
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(dialogContext).pop(false),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(dialogContext).pop(true),
-          style: FilledButton.styleFrom(
-            backgroundColor: Theme.of(context).colorScheme.error,
-            foregroundColor: Theme.of(context).colorScheme.onError,
-          ),
-          child: const Text('删除'),
-        ),
-      ],
     ),
   );
   if (confirmed != true || !context.mounted) return false;

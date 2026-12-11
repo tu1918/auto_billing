@@ -7,6 +7,7 @@ import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
 import 'ledger_glass_card.dart';
 import 'ledger_dropdown.dart';
+import './ledger_form_dialog.dart';
 
 /// 采集状态卡：按来源列出权限、服务连接与待写入数量，并提供刷新状态与诊断导出。
 /// 默认收起，标题下用「x/y 未开启」「x/y 未运行」或「已开启」概括。
@@ -98,19 +99,12 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
       }
       final reauthorize = await showLedgerDialog<bool>(
         context: context,
-        builder: (context) => AlertDialog(
+        builder: (context) => LedgerFormDialog(
           title: const Text('自动重连失败'),
-          content: Text(_reconnectHint(status.source)),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('稍后再试'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('去重新授权'),
-            ),
-          ],
+          confirmLabel: '去重新授权',
+          onConfirm: () => Navigator.of(context).pop(true),
+          cancelLabel: '稍后再试',
+          child: Text(_reconnectHint(status.source)),
         ),
       );
       if (reauthorize == true) {
@@ -124,22 +118,14 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
   Future<bool> _confirmDiagnostics() async {
     final confirmed = await showLedgerDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => LedgerFormDialog(
         title: const Text('导出诊断包？'),
-        content: const Text(
+        confirmLabel: '导出',
+        onConfirm: () => Navigator.of(context).pop(true),
+        child: const Text(
           '诊断包可能包含：未识别页面的文字样本、采集日志元数据、解析错误与设备信息。'
           '短信与支付通知正文不会写入诊断日志。请只保存或分享给你信任的人。',
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('导出'),
-          ),
-        ],
       ),
     );
     return confirmed ?? false;

@@ -5,6 +5,7 @@ import '../../core/mail_provider.dart';
 import '../../ports/mailbox.dart';
 import 'ledger_dropdown.dart';
 import '../theme/page_themes.dart';
+import './ledger_form_dialog.dart';
 
 /// 邮箱配置编辑托盘的结果：保存了新配置，或清空了已保存的配置。
 final class MailAccountSheetResult {
@@ -140,19 +141,11 @@ class _MailAccountSheetState extends State<_MailAccountSheet> {
   Future<void> _clear() async {
     final confirmed = await showLedgerDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => LedgerFormDialog(
         title: const Text('清空邮箱配置'),
-        content: const Text('会删除本机保存的邮箱授权码；已获取的账单与流水不受影响。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('清空'),
-          ),
-        ],
+        confirmLabel: '清空',
+        onConfirm: () => Navigator.of(context).pop(true),
+        child: const Text('会删除本机保存的邮箱授权码；已获取的账单与流水不受影响。'),
       ),
     );
     if (confirmed != true) return;

@@ -20,6 +20,7 @@ import 'ledger_empty_state.dart';
 import 'ledger_glass_card.dart';
 import './ledger_list_tile.dart';
 import 'ledger_dropdown.dart';
+import './ledger_form_dialog.dart';
 
 enum _AccountAction { merge, ignore, delete }
 
@@ -214,22 +215,14 @@ class _AccountsViewState extends State<AccountsView> {
   Future<void> _deleteAccount(Account account) async {
     final confirmed = await showLedgerDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
+      builder: (dialogContext) => LedgerFormDialog(
         title: Text('删除「${account.displayName}」？'),
-        content: const Text(
+        confirmLabel: '删除',
+        onConfirm: () => Navigator.of(dialogContext).pop(true),
+        child: const Text(
           '只删除账户本身，不会删除流水。这些流水会保留在账本里并继续计入收支统计，'
           '只是账户不再出现在账户列表。删除后可以用同名账户重新添加。',
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('删除'),
-          ),
-        ],
       ),
     );
     if (confirmed != true || !mounted) return;
@@ -355,20 +348,12 @@ class _AccountsViewState extends State<AccountsView> {
     if (ids.isEmpty || _busy) return;
     final confirmed = await showLedgerDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
+      builder: (dialogContext) => LedgerFormDialog(
         title: Text('删除 ${ids.length} 个账户？'),
-        content: const Text('只删除账户本身，不会删除流水。流水仍保留并继续计入收支统计。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            key: const ValueKey('account-batch-delete-confirm'),
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('删除'),
-          ),
-        ],
+        confirmLabel: '删除',
+        confirmKey: const ValueKey('account-batch-delete-confirm'),
+        onConfirm: () => Navigator.of(dialogContext).pop(true),
+        child: const Text('只删除账户本身，不会删除流水。流水仍保留并继续计入收支统计。'),
       ),
     );
     if (confirmed != true || !mounted) return;

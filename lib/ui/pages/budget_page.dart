@@ -13,6 +13,7 @@ import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_dropdown.dart';
 import '../theme/page_themes.dart';
+import '../widgets/ledger_form_dialog.dart';
 
 final class BudgetPage extends StatefulWidget {
   const BudgetPage({super.key, required this.session, this.onChanged});
@@ -50,19 +51,11 @@ class _BudgetPageState extends State<BudgetPage> {
   Future<void> _close(BudgetEnvelope envelope) async {
     final confirmed = await showLedgerDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => LedgerFormDialog(
         title: const Text('关闭预算？'),
-        content: const Text('关闭后，新周期不再生成这条预算；已经发生的流水不会变化。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('关闭'),
-          ),
-        ],
+        confirmLabel: '关闭',
+        onConfirm: () => Navigator.of(context).pop(true),
+        child: const Text('关闭后，新周期不再生成这条预算；已经发生的流水不会变化。'),
       ),
     );
     if (confirmed != true) return;

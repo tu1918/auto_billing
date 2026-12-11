@@ -13,6 +13,7 @@ import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_dropdown.dart';
 import '../theme/page_themes.dart';
+import '../widgets/ledger_form_dialog.dart';
 
 /// 导入历史：解析成功的账单带着当时的解压码与流水明细留档。
 /// 删除 / 清空只动归档记录，原始附件与已导入流水不受影响。
@@ -32,22 +33,14 @@ class _BillArchivePageState extends State<BillArchivePage> {
   Future<void> _delete(BillArchiveEntry entry) async {
     final confirmed = await showLedgerDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => LedgerFormDialog(
         title: const Text('删除这条导入记录？'),
-        content: Text(
+        confirmLabel: '删除',
+        onConfirm: () => Navigator.of(context).pop(true),
+        child: Text(
           '「${entry.fileName}」的历史记录会被移除，'
           '原始账单与已导入流水不受影响。',
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('删除'),
-          ),
-        ],
       ),
     );
     if (confirmed != true) return;
@@ -68,19 +61,11 @@ class _BillArchivePageState extends State<BillArchivePage> {
   Future<void> _clear() async {
     final confirmed = await showLedgerDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => LedgerFormDialog(
         title: const Text('清空导入历史？'),
-        content: const Text('只清空导入历史，原始账单与已导入流水不受影响。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('清空'),
-          ),
-        ],
+        confirmLabel: '清空',
+        onConfirm: () => Navigator.of(context).pop(true),
+        child: const Text('只清空导入历史，原始账单与已导入流水不受影响。'),
       ),
     );
     if (confirmed != true) return;

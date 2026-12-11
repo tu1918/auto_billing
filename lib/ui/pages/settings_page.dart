@@ -36,6 +36,7 @@ import '../widgets/home_toolbar.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_dropdown.dart';
+import '../widgets/ledger_form_dialog.dart';
 
 /// 设置：按「自动记账 / 高级 / 本地数据」分组。
 /// 维护与诊断入口只在 debug 包出现，release 包不展示给普通用户。
@@ -793,19 +794,11 @@ class _WechatTransferReplayCardState extends State<_WechatTransferReplayCard> {
     if (_busy) return;
     final confirmed = await showLedgerDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => LedgerFormDialog(
         title: const Text('重新解析历史微信转账？'),
-        content: const Text('历史转出可能暂时离开流水，补上出账账户后会重新入账。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('重新解析'),
-          ),
-        ],
+        confirmLabel: '重新解析',
+        onConfirm: () => Navigator.of(context).pop(true),
+        child: const Text('历史转出可能暂时离开流水，补上出账账户后会重新入账。'),
       ),
     );
     if (confirmed != true || !mounted) return;
@@ -933,22 +926,14 @@ class _PrivacyCardState extends State<_PrivacyCard> {
     if (prefs == null || _busy) return;
     final confirmed = await showLedgerDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => LedgerFormDialog(
         title: const Text('撤回同意并关闭自动记账？'),
-        content: const Text(
+        confirmLabel: '撤回',
+        onConfirm: () => Navigator.of(context).pop(true),
+        child: const Text(
           '撤回后立即停止读取通知、短信与页面内容；已记入的流水保留。'
           '系统里的通知使用权与无障碍开关仍需在系统设置中关闭。',
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('撤回'),
-          ),
-        ],
       ),
     );
     if (confirmed != true || !mounted) return;
@@ -974,18 +959,15 @@ class _PrivacyCardState extends State<_PrivacyCard> {
   void _showContact() {
     showLedgerDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => LedgerFormDialog(
         title: const Text('投诉与联系'),
-        content: const Text(
+        confirmLabel: '知道了',
+        showCancel: false,
+        onConfirm: () => Navigator.of(context).pop(),
+        child: const Text(
           '个人信息保护相关事宜可通过$privacyContact联系我们。\n\n'
           '也可以向网信、工信或市场监管部门投诉举报。',
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('知道了'),
-          ),
-        ],
       ),
     );
   }
@@ -1068,22 +1050,14 @@ class _DataManagementCardState extends State<_DataManagementCard> {
     if (_busy) return;
     final confirmed = await showLedgerDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => LedgerFormDialog(
         title: const Text('导出账本数据？'),
-        content: const Text(
+        confirmLabel: '导出',
+        onConfirm: () => Navigator.of(context).pop(true),
+        child: const Text(
           '导出的是完整 op_log，包含采集原文（通知、短信与页面文字）与流水。'
           '只保存到你信任的位置；导出文件不会自动上传。',
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('导出'),
-          ),
-        ],
       ),
     );
     if (confirmed != true || !mounted) return;

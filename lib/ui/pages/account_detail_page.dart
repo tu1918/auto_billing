@@ -24,6 +24,7 @@ import '../widgets/ledger_app_bar.dart';
 import '../widgets/recurring_params_dialog.dart';
 import '../widgets/transfer_mark_dialog.dart';
 import '../theme/page_themes.dart';
+import '../widgets/ledger_form_dialog.dart';
 
 /// 账户视图：余额与校准时间、待补回、理财口径，以及这个账户的流水。
 final class AccountDetailPage extends StatefulWidget {
@@ -236,9 +237,12 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
     if (!mounted) return;
     await showLedgerDialog<void>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
+      builder: (dialogContext) => LedgerFormDialog(
         title: Text(advanceKindLabel(borrow.advanceKind)),
-        content: Text(
+        confirmLabel: '知道了',
+        showCancel: false,
+        onConfirm: () => Navigator.of(dialogContext).pop(),
+        child: Text(
           [
             advanceStateLabel(borrow.advanceKind, borrow.state),
             '垫付 ¥ ${Money(borrow.amountCents)}',
@@ -248,12 +252,6 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
             if (borrow.reason.trim().isNotEmpty) borrow.reason,
           ].join('\n'),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('知道了'),
-          ),
-        ],
       ),
     );
   }

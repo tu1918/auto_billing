@@ -71,6 +71,7 @@ import '../theme/theme_edit_scope.dart';
 import '../widgets/background_edit_panel.dart';
 import '../widgets/theme_edit_tray.dart';
 import '../widgets/ledger_app_bar.dart';
+import '../widgets/ledger_form_dialog.dart';
 
 /// 页签顺序与 ThemePageKind 的对应；报表与规划各占一个页签，
 /// 主题面板按这里的 kind 取页面覆盖段。
@@ -484,19 +485,12 @@ class _HomePageState extends State<HomePage>
           dragged.accountId != target.accountId) {
         final pair = await showLedgerDialog<bool>(
           context: context,
-          builder: (context) => AlertDialog(
+          builder: (context) => LedgerFormDialog(
             title: const Text('配对为资金转移？'),
-            content: const Text('两条流水金额相同、方向相反、账户不同，可能是同一笔转账的两端。'),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(false),
-                child: const Text('不是'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.of(context).pop(true),
-                child: const Text('配对'),
-              ),
-            ],
+            confirmLabel: '配对',
+            onConfirm: () => Navigator.of(context).pop(true),
+            cancelLabel: '不是',
+            child: const Text('两条流水金额相同、方向相反、账户不同，可能是同一笔转账的两端。'),
           ),
         );
         if (pair == true && mounted) {

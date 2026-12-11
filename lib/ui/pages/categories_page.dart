@@ -9,6 +9,7 @@ import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_dropdown.dart';
 import '../widgets/tab_swipe_physics.dart';
 import '../theme/page_themes.dart';
+import '../widgets/ledger_form_dialog.dart';
 
 /// 收支类型的类目树维护：支出 / 收入两个 tab，大类下挂小类。
 final class CategoriesPage extends StatefulWidget {
@@ -70,26 +71,18 @@ class _CategoriesPageState extends State<CategoriesPage>
     final controller = TextEditingController(text: initial);
     return showLedgerDialog<String>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
+      builder: (dialogContext) => LedgerFormDialog(
         title: Text(title),
-        content: TextField(
+        confirmLabel: '保存',
+        onConfirm: () =>
+            Navigator.of(dialogContext).pop(controller.text.trim()),
+        child: TextField(
           controller: controller,
           autofocus: true,
           maxLength: 12,
           decoration: const InputDecoration(labelText: '名称'),
           onSubmitted: (value) => Navigator.of(dialogContext).pop(value.trim()),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () =>
-                Navigator.of(dialogContext).pop(controller.text.trim()),
-            child: const Text('保存'),
-          ),
-        ],
       ),
     );
   }
@@ -130,19 +123,11 @@ class _CategoriesPageState extends State<CategoriesPage>
     if (archived) {
       final confirmed = await showLedgerDialog<bool>(
         context: context,
-        builder: (dialogContext) => AlertDialog(
+        builder: (dialogContext) => LedgerFormDialog(
           title: const Text('停用类目？'),
-          content: Text('「${category.name}」停用后不再出现在选择器里，历史流水继续显示原名。'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('停用'),
-            ),
-          ],
+          confirmLabel: '停用',
+          onConfirm: () => Navigator.of(dialogContext).pop(true),
+          child: Text('「${category.name}」停用后不再出现在选择器里，历史流水继续显示原名。'),
         ),
       );
       if (confirmed != true || !mounted) return;

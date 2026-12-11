@@ -10,6 +10,7 @@ import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../theme/page_themes.dart';
+import '../widgets/ledger_form_dialog.dart';
 
 /// 主题包管理：内置默认主题、导入主题、预览、导入、分享与删除。
 /// 应用成功的主题由外部持久化，页面只维护当前显示状态。
@@ -137,19 +138,11 @@ class _ThemePackPageState extends State<ThemePackPage> {
     if (_busy || id == null || entry.builtin) return;
     final confirmed = await showLedgerDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => LedgerFormDialog(
         title: const Text('删除这份主题包？'),
-        content: Text('删除「${entry.label}」后，文件会从本机移除。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('删除'),
-          ),
-        ],
+        confirmLabel: '删除',
+        onConfirm: () => Navigator.of(context).pop(true),
+        child: Text('删除「${entry.label}」后，文件会从本机移除。'),
       ),
     );
     if (confirmed != true || !mounted) return;

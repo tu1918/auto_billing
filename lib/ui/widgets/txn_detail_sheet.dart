@@ -19,6 +19,7 @@ import 'txn_day_section.dart';
 import 'txn_edit_sheets.dart';
 import 'txn_visuals.dart';
 import './ledger_list_tile.dart';
+import './ledger_form_dialog.dart';
 
 /// 详情弹层与流水行共用同一套写操作契约，保留从详情模块导入的路径。
 export 'txn_edit_sheets.dart' show AdvanceActions, TxnDetailActions;
@@ -468,9 +469,11 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
     final confirmed = await showLedgerDialog<bool>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
-        builder: (dialogContext, setDialogState) => AlertDialog(
+        builder: (dialogContext, setDialogState) => LedgerFormDialog(
           title: const Text('记一笔收回'),
-          content: Column(
+          confirmLabel: '确认',
+          onConfirm: () => Navigator.of(dialogContext).pop(true),
+          child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               TextField(
@@ -530,16 +533,6 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
                 ),
             ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('确认'),
-            ),
-          ],
         ),
       ),
     );
@@ -574,23 +567,16 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
     final outstanding = advance.outstandingCents;
     final confirmed = await showLedgerDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
+      builder: (dialogContext) => LedgerFormDialog(
         title: const Text('结束垫付？'),
-        content: Text(
+        confirmLabel: '结束垫付',
+        onConfirm: () => Navigator.of(dialogContext).pop(true),
+        cancelLabel: '继续等',
+        child: Text(
           outstanding >= advance.amountCents
               ? '原始支出会恢复为普通支出，按原月份计入。'
               : '剩下 ¥ ${Money(outstanding)} 不再等收回，会按原支出月份计为个人支出。',
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('继续等'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('结束垫付'),
-          ),
-        ],
       ),
     );
     if (confirmed != true || !mounted) return;
@@ -614,19 +600,12 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
     if (actions == null || advance == null || _busy) return;
     final confirmed = await showLedgerDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
+      builder: (dialogContext) => LedgerFormDialog(
         title: const Text('取消补回要求？'),
-        content: const Text('这笔资金流转恢复成普通转移，不再记待补回。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('保留'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('取消补回'),
-          ),
-        ],
+        confirmLabel: '取消补回',
+        onConfirm: () => Navigator.of(dialogContext).pop(true),
+        cancelLabel: '保留',
+        child: const Text('这笔资金流转恢复成普通转移，不再记待补回。'),
       ),
     );
     if (confirmed != true || !mounted) return;

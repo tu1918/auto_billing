@@ -11,6 +11,7 @@ import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/planning_entry_dialog.dart';
 import '../widgets/ledger_dropdown.dart';
+import '../widgets/ledger_form_dialog.dart';
 
 final class PlanningPage extends StatefulWidget {
   const PlanningPage({super.key, required this.session, this.onChanged});
@@ -108,24 +109,16 @@ class _PlanningPageState extends State<PlanningPage> {
         final principal = flow.spec.principalOf(flow.spec.amount.expectedCents);
         final confirmed = await showLedgerDialog<bool>(
           context: context,
-          builder: (dialogContext) => AlertDialog(
+          builder: (dialogContext) => LedgerFormDialog(
             title: const Text('确认归还关联'),
-            content: Text(
+            confirmLabel: '确认关联',
+            onConfirm: () => Navigator.of(dialogContext).pop(true),
+            child: Text(
               '将同时记一笔还款 ¥ ${Money(principal)}，'
               '欠条未结金额从 ¥ ${Money(borrow.outstandingCents)} '
               '变为 ¥ ${Money((borrow.outstandingCents - principal) < 0 ? 0 : borrow.outstandingCents - principal)}，'
               '关联后不能撤销。',
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(false),
-                child: const Text('取消'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.of(dialogContext).pop(true),
-                child: const Text('确认关联'),
-              ),
-            ],
           ),
         );
         if (confirmed != true) return;

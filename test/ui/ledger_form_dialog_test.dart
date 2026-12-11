@@ -39,6 +39,74 @@ Future<void> _pumpDialog(
 }
 
 void main() {
+  testWidgets('F-10 destructive 确认键用错误色', (tester) async {
+    late BuildContext captured;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) {
+              captured = context;
+              return Center(
+                child: TextButton(
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    builder: (_) => LedgerFormDialog(
+                      title: const Text('删除？'),
+                      confirmLabel: '删除',
+                      destructive: true,
+                      onConfirm: _noop,
+                      child: const Text('内容'),
+                    ),
+                  ),
+                  child: const Text('open'),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    final theme = Theme.of(captured);
+    final button = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, '删除'),
+    );
+    final bg = button.style?.backgroundColor?.resolve({});
+    expect(bg, theme.colorScheme.error);
+  });
+
+  testWidgets('F-09 showCancel 为 false 时只剩确认键', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => Center(
+              child: TextButton(
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => const LedgerFormDialog(
+                    title: Text('提示'),
+                    confirmLabel: '知道了',
+                    showCancel: false,
+                    onConfirm: _noop,
+                    child: Text('说明内容'),
+                  ),
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(find.text('知道了'), findsOneWidget);
+    expect(find.text('取消'), findsNothing);
+  });
+
   testWidgets('F-01 渲染标题、表单内容与取消/确认按钮', (tester) async {
     await _pumpDialog(tester, confirmLabel: '记还款');
     expect(find.text('测试对话框'), findsOneWidget);
@@ -104,11 +172,15 @@ void main() {
   testWidgets('F-06 contentWidth 限制内容宽度', (tester) async {
     await _pumpDialog(tester, contentWidth: 440);
     final sizedBox = tester.widget<SizedBox>(
-      find.ancestor(
-        of: find.byKey(const ValueKey('form-field')),
-        matching: find.byType(SizedBox),
-      ).first,
+      find
+          .ancestor(
+            of: find.byKey(const ValueKey('form-field')),
+            matching: find.byType(SizedBox),
+          )
+          .first,
     );
     expect(sizedBox.width, 440);
   });
 }
+
+void _noop() {}

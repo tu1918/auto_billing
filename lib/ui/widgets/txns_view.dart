@@ -13,6 +13,7 @@ import 'ledger_empty_state.dart';
 import 'txn_day_section.dart';
 import 'txn_edit_sheets.dart';
 import 'txn_month_section.dart';
+import './ledger_form_dialog.dart';
 
 enum TxnRangePreset { all, thisMonth, lastMonth, recent90, custom }
 
@@ -375,19 +376,12 @@ class _TxnsViewState extends State<TxnsView> {
     }
     final leave = await showLedgerDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => LedgerFormDialog(
         title: Text('还有 $remaining 条未对账'),
-        content: const Text('退出后这些流水仍留在待办里，可以稍后再处理。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('继续处理'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('退出'),
-          ),
-        ],
+        confirmLabel: '退出',
+        onConfirm: () => Navigator.of(context).pop(true),
+        cancelLabel: '继续处理',
+        child: const Text('退出后这些流水仍留在待办里，可以稍后再处理。'),
       ),
     );
     if (leave == true && mounted) _exitReconciliation();
@@ -397,15 +391,12 @@ class _TxnsViewState extends State<TxnsView> {
     if (!mounted) return;
     showLedgerDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => LedgerFormDialog(
         title: const Text('对账完成'),
-        content: Text('这批账单的 $total 条待对账已全部处理。'),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('完成'),
-          ),
-        ],
+        confirmLabel: '完成',
+        showCancel: false,
+        onConfirm: () => Navigator.of(context).pop(),
+        child: Text('这批账单的 $total 条待对账已全部处理。'),
       ),
     );
   }
@@ -1111,20 +1102,12 @@ class _TxnsViewState extends State<TxnsView> {
     if (_batchSelected.isEmpty || _batchBusy) return;
     final confirmed = await showLedgerDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => LedgerFormDialog(
         title: Text('删除 ${_batchSelected.length} 笔流水？'),
-        content: const Text('删除后这些流水不再显示。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            key: const ValueKey('txn-batch-delete-confirm'),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('删除'),
-          ),
-        ],
+        confirmLabel: '删除',
+        confirmKey: const ValueKey('txn-batch-delete-confirm'),
+        onConfirm: () => Navigator.of(context).pop(true),
+        child: const Text('删除后这些流水不再显示。'),
       ),
     );
     if (confirmed != true || !mounted) return;

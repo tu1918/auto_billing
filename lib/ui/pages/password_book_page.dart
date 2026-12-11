@@ -8,6 +8,7 @@ import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_dropdown.dart';
 import '../theme/page_themes.dart';
+import '../widgets/ledger_form_dialog.dart';
 
 /// 解压码管理：按应用分桶列出读到过的码，显示申请时间与是否用过，
 /// 支持手改、删除与手动补充。
@@ -54,21 +55,13 @@ class _PasswordBookPageState extends State<PasswordBookPage> {
   Future<void> _delete(BillPassword item) async {
     final confirmed = await showLedgerDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => LedgerFormDialog(
         title: const Text('删除这个解压码？'),
-        content: Text(
+        confirmLabel: '删除',
+        onConfirm: () => Navigator.of(context).pop(true),
+        child: Text(
           '「${item.code}」将从${billPasswordPlatformLabel(item.platform)}的分组里移除。',
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('删除'),
-          ),
-        ],
       ),
     );
     if (confirmed != true) return;
@@ -268,9 +261,11 @@ class _CodeDialogState extends State<_CodeDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return LedgerFormDialog(
       title: Text(widget.title),
-      content: Column(
+      confirmLabel: '保存',
+      onConfirm: _submit,
+      child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (widget.withPlatform)
@@ -297,13 +292,6 @@ class _CodeDialogState extends State<_CodeDialog> {
           ),
         ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(onPressed: _submit, child: const Text('保存')),
-      ],
     );
   }
 }

@@ -28,6 +28,7 @@ import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_dropdown.dart';
 import '../theme/page_themes.dart';
+import '../widgets/ledger_form_dialog.dart';
 
 final class ImportPage extends StatefulWidget {
   const ImportPage({
@@ -460,19 +461,12 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
           mounted) {
         final go = await showLedgerDialog<bool>(
           context: context,
-          builder: (context) => AlertDialog(
+          builder: (context) => LedgerFormDialog(
             title: Text('还有 ${result.pending} 条待对账'),
-            content: const Text('这批账单里有拿不准的流水，去对账可以逐条合并、删除或确认。'),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(false),
-                child: const Text('稍后'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.of(context).pop(true),
-                child: const Text('去对账'),
-              ),
-            ],
+            confirmLabel: '去对账',
+            onConfirm: () => Navigator.of(context).pop(true),
+            cancelLabel: '稍后',
+            child: const Text('这批账单里有拿不准的流水，去对账可以逐条合并、删除或确认。'),
           ),
         );
         if (go == true && mounted) {
@@ -527,21 +521,18 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
 
   Future<void> _showAutoRecognizeHelp() => showLedgerDialog<void>(
     context: context,
-    builder: (context) => AlertDialog(
+    builder: (context) => LedgerFormDialog(
       title: const Text('自动识别解压密码'),
-      content: const Text(
+      confirmLabel: '知道了',
+      showCancel: false,
+      onConfirm: () => Navigator.of(context).pop(),
+      child: const Text(
         '开启后，任何界面都会显示一个「码」悬浮球。\n\n'
         '账单需要解压时，在微信 / 支付宝里点一下悬浮球识别页面上的解压码；'
         '长按悬浮球 1 秒可关闭。\n\n'
         '悬浮球需要 Android 14 及以上；系统版本过低时开关不可用。\n\n'
         '解压码只用于在本机解压账单。',
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('知道了'),
-        ),
-      ],
     ),
   );
 
@@ -1084,9 +1075,11 @@ class _PasswordDialogState extends State<_PasswordDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) => LedgerFormDialog(
     title: Text(widget.title),
-    content: Column(
+    confirmLabel: '解析',
+    onConfirm: () => Navigator.of(context).pop(_controller.text.trim()),
+    child: Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1103,16 +1096,6 @@ class _PasswordDialogState extends State<_PasswordDialog> {
         ),
       ],
     ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: const Text('取消'),
-      ),
-      FilledButton(
-        onPressed: () => Navigator.of(context).pop(_controller.text.trim()),
-        child: const Text('解析'),
-      ),
-    ],
   );
 }
 
