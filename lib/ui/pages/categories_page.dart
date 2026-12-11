@@ -6,6 +6,7 @@ import '../../domain/model/category.dart';
 import '../advance_labels.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_app_bar.dart';
+import '../widgets/ledger_dropdown.dart';
 
 /// 收支类型的类目树维护：支出 / 收入两个 tab，大类下挂小类。
 final class CategoriesPage extends StatefulWidget {
@@ -173,7 +174,7 @@ class _CategoriesPageState extends State<CategoriesPage>
               children.isEmpty ? '没有小类' : '${children.length} 个小类',
               style: theme.textTheme.bodySmall,
             ),
-            trailing: PopupMenuButton<String>(
+            trailing: LedgerPopupMenu<String>(
               onSelected: (value) {
                 switch (value) {
                   case 'child':
@@ -217,7 +218,7 @@ class _CategoriesPageState extends State<CategoriesPage>
                       ],
                     ],
                   ),
-                  trailing: PopupMenuButton<String>(
+                  trailing: LedgerPopupMenu<String>(
                     onSelected: (value) {
                       switch (value) {
                         case 'rename':

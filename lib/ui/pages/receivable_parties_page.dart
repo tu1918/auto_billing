@@ -6,6 +6,7 @@ import '../../domain/model/receivable_party.dart';
 import '../widgets/ledger_empty_state.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_app_bar.dart';
+import '../widgets/ledger_dropdown.dart';
 
 /// 待收对象维护：标记报销垫付时从这里选，也允许临时新建。
 final class ReceivablePartiesPage extends StatefulWidget {
@@ -187,7 +188,7 @@ class _ReceivablePartiesPageState extends State<ReceivablePartiesPage> {
                         ? '已停用${party.note.isEmpty ? '' : ' · ${party.note}'}'
                         : (party.note.isEmpty ? '　' : party.note),
                   ),
-                  trailing: PopupMenuButton<String>(
+                  trailing: LedgerPopupMenu<String>(
                     onSelected: (action) {
                       if (action == 'rename') _rename(party);
                       if (action == 'archive') _toggleArchived(party);

@@ -11,6 +11,7 @@ import '../theme/ledger_theme.dart';
 import '../widgets/budget_entry_dialog.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_glass_card.dart';
+import '../widgets/ledger_dropdown.dart';
 
 final class BudgetPage extends StatefulWidget {
   const BudgetPage({super.key, required this.session, this.onChanged});
@@ -190,7 +191,7 @@ class _BudgetCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                PopupMenuButton<String>(
+                LedgerPopupMenu<String>(
                   key: ValueKey('budget-menu:${envelope.planId}'),
                   onSelected: (_) => onClose(),
                   itemBuilder: (_) => const [

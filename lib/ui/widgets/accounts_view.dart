@@ -19,6 +19,7 @@ import 'add_account_dialog.dart';
 import 'ledger_empty_state.dart';
 import 'ledger_glass_card.dart';
 import './ledger_list_tile.dart';
+import 'ledger_dropdown.dart';
 
 enum _AccountAction { merge, ignore, delete }
 
@@ -732,7 +733,7 @@ class _AccountsViewState extends State<AccountsView> {
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
-            PopupMenuButton<_AccountAction>(
+            LedgerPopupMenu<_AccountAction>(
               tooltip: '管理「${account.displayName}」',
               enabled: !_busy,
               padding: EdgeInsets.zero,

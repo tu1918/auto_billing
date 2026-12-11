@@ -22,6 +22,7 @@ final class LedgerGlassSurface extends StatelessWidget {
     this.blurSigma,
     this.image,
     this.imageKind,
+    this.sheen = false,
     required this.child,
   });
 
@@ -42,6 +43,10 @@ final class LedgerGlassSurface extends StatelessWidget {
 
   /// 编辑态用于匹配实时裁切预览的组件类别。
   final ThemeComponentKind? imageKind;
+
+  /// 液态玻璃高光：沿表面顶部画一条弱高光渐变，给托盘这类
+  /// 常驻表面体积感。颜色走 surfaceBright，明暗主题都成立。
+  final bool sheen;
 
   final Widget child;
 
@@ -114,7 +119,28 @@ final class LedgerGlassSurface extends StatelessWidget {
         border: border,
         boxShadow: effects.shadows(Theme.of(context).colorScheme.shadow),
       ),
-      child: layeredChild,
+      child: sheen
+          ? DecoratedBox(
+              position: DecorationPosition.foreground,
+              decoration: BoxDecoration(
+                borderRadius: borderRadius,
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Theme.of(context).colorScheme.surfaceBright.withValues(
+                      alpha: 0.14,
+                    ),
+                    Theme.of(
+                      context,
+                    ).colorScheme.surfaceBright.withValues(alpha: 0),
+                  ],
+                  stops: const [0, 0.5],
+                ),
+              ),
+              child: layeredChild,
+            )
+          : layeredChild,
     );
     if (effectiveBlur <= 0) return content;
     return ClipRRect(

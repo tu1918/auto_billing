@@ -7,6 +7,7 @@ import '../../domain/model/category.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/planning.dart';
 import 'category_picker_sheet.dart';
+import 'ledger_dropdown.dart';
 
 final class BudgetEntryInput {
   const BudgetEntryInput({
@@ -130,7 +131,7 @@ class _BudgetEntryDialogState extends State<_BudgetEntryDialog> {
                   onSelectionChanged: (value) => _setDirection(value.single),
                 ),
                 const SizedBox(height: 16),
-                DropdownButtonFormField<BudgetPeriodUnit>(
+                LedgerSelect<BudgetPeriodUnit>(
                   initialValue: _period,
                   decoration: const InputDecoration(labelText: '周期'),
                   items: const [

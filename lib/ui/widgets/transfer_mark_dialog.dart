@@ -5,6 +5,7 @@ import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
+import 'ledger_dropdown.dart';
 
 /// 把已有流水标成资金转移时用户填写的内容。
 final class TransferMarkInput {
@@ -158,10 +159,9 @@ class _TransferMarkDialogState extends State<_TransferMarkDialog> {
                   style: theme.textTheme.bodySmall,
                 ),
               ] else ...[
-                DropdownButtonFormField<String>(
+                LedgerSelect<String>(
                   initialValue: _fromId,
                   isExpanded: true,
-                  menuMaxHeight: accountMenuMaxHeight,
                   decoration: const InputDecoration(labelText: '转出账户'),
                   items: [
                     for (final account in _accounts)
@@ -181,10 +181,9 @@ class _TransferMarkDialogState extends State<_TransferMarkDialog> {
                   validator: (value) => value == _toId ? '不能与转入账户相同' : null,
                 ),
                 const SizedBox(height: 8),
-                DropdownButtonFormField<String>(
+                LedgerSelect<String>(
                   initialValue: _toId,
                   isExpanded: true,
-                  menuMaxHeight: accountMenuMaxHeight,
                   decoration: const InputDecoration(labelText: '转入账户'),
                   items: [
                     for (final account in _accounts)

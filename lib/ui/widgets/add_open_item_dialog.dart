@@ -7,6 +7,7 @@ import '../theme/page_themes.dart';
 import 'account_visuals.dart';
 import 'party_picker.dart';
 import './ledger_list_tile.dart';
+import 'ledger_dropdown.dart';
 
 enum OpenItemKind { receivable, payable }
 
@@ -262,10 +263,9 @@ class _AddOpenItemDialogState extends State<_AddOpenItemDialog> {
                       ),
                       const SizedBox(height: 8),
                       if (_accounts.isNotEmpty)
-                        DropdownButtonFormField<String>(
+                        LedgerSelect<String>(
                           initialValue: _accountId,
                           isExpanded: true,
-                          menuMaxHeight: accountMenuMaxHeight,
                           decoration: InputDecoration(
                             labelText: _payable ? '到账账户（可选）' : '出账账户（可选）',
                             helperText: _payable

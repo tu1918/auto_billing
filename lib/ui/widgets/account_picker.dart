@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../domain/model/ledger_view.dart';
 import '../theme/ledger_theme.dart';
 import 'account_visuals.dart';
+import 'ledger_dropdown.dart';
 
 /// 账户下拉里的一项。普通账户与“只记欠条 / 手动输入”等特殊项共用同一视觉。
 final class LedgerAccountOption {
@@ -68,7 +69,7 @@ final class LedgerAccountPicker extends StatelessWidget {
         borderRadius: context.ledgerShapes.cardRadius,
         border: Border.all(color: colors.outlineVariant),
       ),
-      child: PopupMenuButton<String>(
+      child: LedgerPopupMenu<String>(
         key: controlKey,
         enabled: enabled,
         tooltip: fieldLabel ?? '选择账户',
@@ -77,7 +78,6 @@ final class LedgerAccountPicker extends StatelessWidget {
         surfaceTintColor: colors.surface.withValues(alpha: 0),
         elevation: 10,
         shadowColor: colors.shadow.withValues(alpha: 0.22),
-        position: PopupMenuPosition.under,
         offset: const Offset(0, 4),
         menuPadding: const EdgeInsets.all(7),
         constraints: BoxConstraints.tightFor(

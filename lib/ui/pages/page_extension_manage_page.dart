@@ -13,6 +13,7 @@ import '../widgets/ledger_controls.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_app_bar.dart';
+import '../widgets/ledger_dropdown.dart';
 
 /// 无障碍识别管理：按页面文字 / 截图识别两个区块，按应用聚合页面，
 /// 可以停用整个应用、单页或整种识别方式。改动只落盘，重启后生效。
@@ -423,7 +424,7 @@ class _PageExtensionManagePageState extends State<PageExtensionManagePage> {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (entry != null && entry.editable)
-            PopupMenuButton<String>(
+            LedgerPopupMenu<String>(
               tooltip: '更多',
               enabled: !_busy,
               onSelected: (value) {

@@ -11,6 +11,7 @@ import '../theme/ledger_theme.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_app_bar.dart';
+import '../widgets/ledger_dropdown.dart';
 
 /// 导入历史：解析成功的账单带着当时的解压码与流水明细留档。
 /// 删除 / 清空只动归档记录，原始附件与已导入流水不受影响。
@@ -240,7 +241,7 @@ class _ArchiveTile extends StatelessWidget {
                 size: 20,
                 color: theme.colorScheme.outline,
               ),
-              PopupMenuButton<String>(
+              LedgerPopupMenu<String>(
                 tooltip: '更多操作',
                 onSelected: (value) {
                   if (value == 'copy') onCopy?.call();

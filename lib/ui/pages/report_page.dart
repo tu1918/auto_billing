@@ -15,6 +15,7 @@ import '../../domain/theme/theme_tokens.dart';
 import '../advance_labels.dart';
 import '../theme/ledger_theme.dart';
 import '../widgets/category_picker_sheet.dart';
+import '../widgets/ledger_dropdown.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/report_charts.dart';
 
@@ -384,16 +385,23 @@ class _ReportPageState extends State<ReportPage> {
                               }
                             })
                           : null,
-                      secondary: DropdownButtonHideUnderline(
-                        child: DropdownButton<String>(
-                          key: ValueKey('report-classify-dropdown-${txn.id}'),
-                          value: _view.categories.isSelectable(txn.categoryId)
+                      secondary: IntrinsicWidth(
+                        child: LedgerSelect<String>(
+                          controlKey: ValueKey('report-classify-dropdown-${txn.id}'),
+                          initialValue:
+                              _view.categories.isSelectable(txn.categoryId)
                               ? txn.categoryId
                               : null,
-                          hint: Text(
-                            _view.categories.pathOf(txn.categoryId) ?? '未分类',
+                          decoration: InputDecoration(
+                            isDense: true,
+                            border: InputBorder.none,
+                            contentPadding: EdgeInsets.zero,
+                            hintText:
+                                _view.categories.pathOf(txn.categoryId) ??
+                                '未分类',
                           ),
                           isDense: true,
+                          isExpanded: false,
                           items: [
                             for (final category
                                 in _view.categories.selectableOf(_classifyKind))

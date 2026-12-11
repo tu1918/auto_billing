@@ -9,6 +9,7 @@ import '../theme/ledger_theme.dart';
 import 'source_badge.dart';
 import 'txn_visuals.dart';
 import './ledger_list_tile.dart';
+import 'ledger_dropdown.dart';
 
 typedef TxnDay = ({DateTime day, List<Txn> txns});
 
@@ -1069,7 +1070,7 @@ class _TxnRowMenu extends StatelessWidget {
       );
     }
 
-    return PopupMenuButton<_TxnRowAction>(
+    return LedgerPopupMenu<_TxnRowAction>(
       tooltip: '更多操作',
       icon: const Icon(Icons.more_vert, size: 16),
       iconSize: 16,

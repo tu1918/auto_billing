@@ -5,6 +5,7 @@ import '../../domain/model/home_toolbar.dart';
 import '../theme/ledger_theme.dart';
 import 'ledger_controls.dart';
 import 'ledger_glass_card.dart';
+import 'ledger_dropdown.dart';
 
 /// 首页右上角工具栏：默认下拉，设置里可切换为平铺。
 final class HomeToolbar extends StatelessWidget {
@@ -61,7 +62,7 @@ final class HomeToolbar extends StatelessWidget {
       );
 
   Widget _buildDropdown() {
-    return PopupMenuButton<HomeToolbarItem>(
+    return LedgerPopupMenu<HomeToolbarItem>(
       key: const ValueKey('home-toolbar-trigger'),
       tooltip: '工具栏',
       onSelected: (item) => onAction(item),
@@ -96,7 +97,7 @@ final class HomeToolbar extends StatelessWidget {
             icon: _icon(item),
           ),
         if (overflow.isNotEmpty)
-          PopupMenuButton<HomeToolbarItem>(
+          LedgerPopupMenu<HomeToolbarItem>(
             key: const ValueKey('home-toolbar-flat-overflow'),
             tooltip: '更多工具',
             onSelected: (item) => onAction(item),

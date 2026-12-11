@@ -10,6 +10,7 @@ import '../theme/page_themes.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/planning_entry_dialog.dart';
+import '../widgets/ledger_dropdown.dart';
 
 final class PlanningPage extends StatefulWidget {
   const PlanningPage({super.key, required this.session, this.onChanged});
@@ -499,7 +500,7 @@ class _FlowRow extends StatelessWidget {
             '$amountSign ¥ $amount',
             style: theme.textTheme.titleSmall?.copyWith(color: amountColor),
           ),
-          PopupMenuButton<String>(
+          LedgerPopupMenu<String>(
             key: ValueKey('planning-flow-menu:${spec.id}'),
             enabled: open,
             onSelected: (value) {

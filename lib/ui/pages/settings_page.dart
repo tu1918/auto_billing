@@ -35,6 +35,7 @@ import '../widgets/ledger_app_bar.dart';
 import '../widgets/home_toolbar.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
+import '../widgets/ledger_dropdown.dart';
 
 /// 设置：按「自动记账 / 高级 / 本地数据」分组。
 /// 维护与诊断入口只在 debug 包出现，release 包不展示给普通用户。
@@ -579,7 +580,7 @@ final class _InlineChoicePill<T extends Object> extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final label = options[value] ?? value.toString();
-    return PopupMenuButton<T>(
+    return LedgerPopupMenu<T>(
       key: controlKey,
       enabled: enabled,
       initialValue: value,

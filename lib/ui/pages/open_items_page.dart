@@ -15,6 +15,7 @@ import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../theme/page_themes.dart';
 import '../widgets/planning_entry_dialog.dart';
+import '../widgets/ledger_dropdown.dart';
 
 /// 往来：待收（应收）与待还（应付）。
 /// 待收的对外往来可以多选批量收回或结束；待还展示信贷负债与账户间待归还。
@@ -657,7 +658,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
                 icon: const Icon(Icons.payments_outlined, size: 20),
               ),
             if (external)
-              PopupMenuButton<String>(
+              LedgerPopupMenu<String>(
                 key: ValueKey('payable-plan-${borrow.id}'),
                 tooltip: '归还计划',
                 enabled: !_busy,
@@ -759,7 +760,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
                 icon: const Icon(Icons.payments_outlined, size: 20),
               ),
             if (!borrow.isInternal)
-              PopupMenuButton<String>(
+              LedgerPopupMenu<String>(
                 key: ValueKey('receivable-plan-${borrow.id}'),
                 tooltip: '归还计划',
                 enabled: !_busy,

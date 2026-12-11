@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/mail_account.dart';
 import '../../core/mail_provider.dart';
 import '../../ports/mailbox.dart';
+import 'ledger_dropdown.dart';
 
 /// 邮箱配置编辑托盘的结果：保存了新配置，或清空了已保存的配置。
 final class MailAccountSheetResult {
@@ -186,7 +187,7 @@ class _MailAccountSheetState extends State<_MailAccountSheet> {
             const SizedBox(height: 4),
             Text('授权码不经过任何第三方，无泄露风险。', style: theme.textTheme.bodySmall),
             const SizedBox(height: 16),
-            DropdownButtonFormField<String>(
+            LedgerSelect<String>(
               initialValue: _providerId,
               decoration: const InputDecoration(labelText: '邮箱服务商'),
               items: [

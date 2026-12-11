@@ -26,6 +26,7 @@ import '../theme/ledger_theme.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_app_bar.dart';
+import '../widgets/ledger_dropdown.dart';
 
 final class ImportPage extends StatefulWidget {
   const ImportPage({
@@ -609,7 +610,7 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
             const SizedBox(height: 4),
             Text('授权码不经过任何第三方，无泄露风险。', style: theme.textTheme.bodySmall),
             const SizedBox(height: 16),
-            DropdownButtonFormField<String>(
+            LedgerSelect<String>(
               initialValue: _providerId,
               decoration: const InputDecoration(labelText: '邮箱服务商'),
               items: [

@@ -6,6 +6,7 @@ import '../../domain/model/wechat_transfer.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
 import './ledger_list_tile.dart';
+import 'ledger_dropdown.dart';
 
 String _two(int value) => value.toString().padLeft(2, '0');
 
@@ -537,7 +538,7 @@ class _NoticeTile extends StatelessWidget {
       },
       trailing: selectable
           ? null
-          : PopupMenuButton<_NoticeAction>(
+          : LedgerPopupMenu<_NoticeAction>(
               tooltip: '更多操作',
               icon: const Icon(Icons.more_vert, size: 18),
               onSelected: (action) async {

@@ -6,6 +6,7 @@ import '../theme/ledger_theme.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_app_bar.dart';
+import '../widgets/ledger_dropdown.dart';
 
 /// 解压码管理：按应用分桶列出读到过的码，显示申请时间与是否用过，
 /// 支持手改、删除与手动补充。
@@ -204,7 +205,7 @@ class _CodeTile extends StatelessWidget {
         ],
       ),
       subtitle: Text('$label ${_formatTime(item.shownAt)}'),
-      trailing: PopupMenuButton<String>(
+      trailing: LedgerPopupMenu<String>(
         tooltip: '更多操作',
         onSelected: (value) {
           if (value == 'edit') onEdit();
@@ -272,7 +273,7 @@ class _CodeDialogState extends State<_CodeDialog> {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (widget.withPlatform)
-            DropdownButtonFormField<BillPasswordPlatform>(
+            LedgerSelect<BillPasswordPlatform>(
               initialValue: _platform,
               decoration: const InputDecoration(labelText: '应用'),
               items: [

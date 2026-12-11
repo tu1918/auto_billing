@@ -7,6 +7,7 @@ import '../../domain/model/ledger_view.dart';
 import '../../domain/model/planning.dart';
 import '../../domain/rules/recurrence.dart';
 import 'category_picker_sheet.dart';
+import 'ledger_dropdown.dart';
 
 final class PlanningEntryInput {
   const PlanningEntryInput({
@@ -374,8 +375,8 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
                 ),
                 const SizedBox(height: 12),
                 if (_isRepay) ...[
-                  DropdownButtonFormField<String>(
-                    key: const ValueKey('planning-advance'),
+                  LedgerSelect<String>(
+                    controlKey: const ValueKey('planning-advance'),
                     initialValue: advanceValid ? _advanceId : null,
                     decoration: const InputDecoration(
                       labelText: '欠条',
@@ -422,8 +423,8 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                DropdownButtonFormField<int>(
-                  key: const ValueKey('planning-window-days'),
+                LedgerSelect<int>(
+                  controlKey: const ValueKey('planning-window-days'),
                   initialValue: _windowDays,
                   decoration: const InputDecoration(
                     labelText: '大约几天（可选）',
@@ -441,8 +442,8 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
                 ),
                 const SizedBox(height: 8),
                 if (_isTransfer) ...[
-                  DropdownButtonFormField<String>(
-                    key: const ValueKey('planning-from-account'),
+                  LedgerSelect<String>(
+                    controlKey: const ValueKey('planning-from-account'),
                     initialValue: _fromAccountId,
                     decoration: const InputDecoration(labelText: '转出账户'),
                     items: [
@@ -461,8 +462,8 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
                         value == null || value == _noAccount ? '请选择转出账户' : null,
                   ),
                   const SizedBox(height: 8),
-                  DropdownButtonFormField<String>(
-                    key: const ValueKey('planning-to-account'),
+                  LedgerSelect<String>(
+                    controlKey: const ValueKey('planning-to-account'),
                     initialValue: _toAccountId,
                     decoration: const InputDecoration(labelText: '转入账户'),
                     items: [
@@ -486,7 +487,7 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
                     },
                   ),
                 ] else if (_isIncomeExpense) ...[
-                  DropdownButtonFormField<String>(
+                  LedgerSelect<String>(
                     initialValue: _accountId,
                     decoration: const InputDecoration(labelText: '账户'),
                     items: [
@@ -522,7 +523,7 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
                   onChanged: (value) => setState(() => _repeat = value),
                 ),
                 if (_repeat) ...[
-                  DropdownButtonFormField<int>(
+                  LedgerSelect<int>(
                     initialValue: _repeatIndex,
                     decoration: const InputDecoration(labelText: '重复频率'),
                     items: [

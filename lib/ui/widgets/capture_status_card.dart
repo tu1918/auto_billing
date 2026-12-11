@@ -6,6 +6,7 @@ import '../../ports/billing_watcher.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
 import 'ledger_glass_card.dart';
+import 'ledger_dropdown.dart';
 
 /// 采集状态卡：按来源列出权限、服务连接与待写入数量，并提供刷新状态与诊断导出。
 /// 默认收起，标题下用「x/y 未开启」「x/y 未运行」或「已开启」概括。
@@ -224,7 +225,7 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
                       ],
                     ),
                   ),
-                  PopupMenuButton<String>(
+                  LedgerPopupMenu<String>(
                     tooltip: '诊断',
                     enabled: !_busy,
                     icon: Icon(

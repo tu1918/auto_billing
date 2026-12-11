@@ -40,8 +40,11 @@ final class LedgerScrollBehavior extends MaterialScrollBehavior {
   }
 }
 
-/// 账户下拉最多显示约 6 项，超出后菜单内部滚动。
-const double accountMenuMaxHeight = 320;
+/// 全应用统一的下拉弹出规格：
+/// 弹层锚定在触发控件附近、高度受控，不会一路顶到屏幕最上方。
+/// 组件实现见 `widgets/ledger_dropdown.dart`。
+const double kLedgerMenuMaxHeight = 320;
+const double kLedgerMenuRadius = 14;
 
 /// 既有调用方使用位置参数；Dart 不允许「可选位置参数 + 命名参数」并存，
 /// 因此背景图参数走同签名的伴生函数，避免改动所有调用点。
@@ -509,6 +512,23 @@ ThemeData _buildLedgerTheme(
       dividerColor: Colors.transparent,
       labelStyle: text.labelLarge,
       unselectedLabelStyle: text.labelLarge,
+    ),
+    popupMenuTheme: PopupMenuThemeData(
+      // 所有弹层菜单（含 LedgerPopupMenu）统一圆角、底色与投影；
+      // 弹出位置默认贴控件下方，高度由组件约束。
+      color: effects.surface(
+        dark ? colors.surfaceContainerLow : colors.surfaceContainerLowest,
+      ),
+      elevation: 4,
+      shadowColor: colors.shadow.withValues(
+        alpha: effects.shadowOpacity > 0 ? effects.shadowOpacity : 0.18,
+      ),
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(kLedgerMenuRadius),
+      ),
+      position: PopupMenuPosition.under,
+      labelTextStyle: WidgetStatePropertyAll(text.bodyMedium),
     ),
     dialogTheme: DialogThemeData(
       backgroundColor: dialogStyle?.background == null

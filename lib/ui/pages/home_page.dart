@@ -1672,6 +1672,7 @@ class _HomePageState extends State<HomePage>
           blurSigma: navStyle?.blur ?? 24,
           image: context.ledgerComponentImage(ThemeComponentKind.navigation),
           imageKind: ThemeComponentKind.navigation,
+          sheen: true,
           padding: EdgeInsets.all(5 * spacing.scale),
           border: Border.all(color: colors.outlineVariant),
           child: _pageColors(
@@ -1679,30 +1680,6 @@ class _HomePageState extends State<HomePage>
             Stack(
               children: [
                 const Positioned.fill(child: LedgerLaceEdge()),
-                // 玻璃顶部高光：上亮下透明，让托盘有液态体积感。
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(
-                          (navRadius - 5 * spacing.scale).clamp(
-                            0.0,
-                            double.infinity,
-                          ),
-                        ),
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            Colors.white.withValues(alpha: 0.14),
-                            Colors.white.withValues(alpha: 0),
-                          ],
-                          stops: const [0, 0.5],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [

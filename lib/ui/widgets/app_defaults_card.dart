@@ -8,6 +8,7 @@ import '../../domain/parser/page_extension.dart';
 import '../theme/ledger_theme.dart';
 import 'ledger_glass_card.dart';
 import './ledger_list_tile.dart';
+import 'ledger_dropdown.dart';
 
 /// 设置里的「按应用设置默认账户」：没识别到账户的流水先按这里的账户显示，
 /// 用户读过之后才落账户锁并计入余额。
@@ -138,15 +139,10 @@ class _AppDefaultsCardState extends State<AppDefaultsCard> {
                         overflow: TextOverflow.ellipsis,
                         style: theme.settingsCaption,
                       ),
-                      trailing: PopupMenuButton<String>(
+                      trailing: LedgerPopupMenu<String>(
                         key: ValueKey('app-default-${entry.key}'),
                         tooltip: '选择默认账户',
                         enabled: !_busy,
-                        constraints: const BoxConstraints(
-                          minWidth: 200,
-                          maxWidth: 320,
-                          maxHeight: accountMenuMaxHeight,
-                        ),
                         onSelected: (value) =>
                             _setDefault(entry, value.isEmpty ? null : value),
                         itemBuilder: (context) => [
