@@ -8,6 +8,7 @@ import '../../application/usecases/edit_txn.dart';
 import '../../application/usecases/planning.dart';
 import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
+import '../../domain/model/planning.dart';
 import '../advance_labels.dart';
 import '../theme/ledger_theme.dart';
 import '../widgets/account_visuals.dart';
@@ -15,11 +16,13 @@ import '../widgets/balance_dialog.dart';
 import '../widgets/ledger_empty_state.dart';
 import '../widgets/txn_day_section.dart';
 import '../widgets/txn_detail_sheet.dart';
+import '../widgets/txn_edit_sheets.dart';
 import '../widgets/txn_month_section.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/recurring_params_dialog.dart';
+import '../widgets/transfer_mark_dialog.dart';
 
 /// 账户视图：余额与校准时间、待补回、理财口径，以及这个账户的流水。
 final class AccountDetailPage extends StatefulWidget {
@@ -269,6 +272,148 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
     }
   }
 
+  /// 这条流水已经挂的周期事件规则；徽标与「修改周期」用。
+  RecurringRule? _recurringRuleOf(Txn txn) => widget.session.planning.rules
+      .where(
+        (rule) =>
+            rule.stoppedFrom == null &&
+            rule.versions.any((version) => version.sourceTxnId == txn.id),
+      )
+      .firstOrNull;
+
+  AdvanceActions get _advanceActions {
+    final advances = AdvanceUseCase(session: widget.session);
+    return AdvanceActions(
+      markReimbursable:
+          ({required txnId, required externalParty, dueAt, reason}) =>
+              advances.markReimbursable(
+                txnId: txnId,
+                externalParty: externalParty,
+                dueAt: dueAt,
+                reason: reason,
+              ),
+      markPayable: ({required txnId, required externalParty, dueAt, reason}) =>
+          advances.markPayable(
+            txnId: txnId,
+            externalParty: externalParty,
+            dueAt: dueAt,
+            reason: reason,
+          ),
+      settle: ({required borrowId, required amountCents, txnId}) => advances
+          .settle(borrowId: borrowId, amountCents: amountCents, txnId: txnId),
+      close: (borrowId) => advances.close(borrowId),
+      cancel: (borrowId) => advances.cancel(borrowId),
+    );
+  }
+
+  /// 流水行的直接操作：点 icon 改类型、点金额改金额、长按待收/周期/删除。
+  TxnRowActions get _rowActions {
+    final edit = EditTxnUseCase(session: widget.session);
+    return TxnRowActions(
+      classify: (txn) async {
+        await classifyTxnEntry(
+          context,
+          txn: txn,
+          tree: widget.session.view.categories,
+          setFlow: (flow) => edit(txnId: txn.id, flow: flow),
+          setCategory: (categoryId) => edit(
+            txnId: txn.id,
+            categoryId: categoryId,
+            clearCategory: categoryId == null,
+          ),
+          markTransfer: () => _markTransfer(txn),
+          markAdvance: (payable) => markTxnAdvance(
+            context,
+            txn: txn,
+            view: widget.session.view,
+            payable: payable,
+            advanceActions: _advanceActions,
+            onChanged: _refresh,
+          ),
+        );
+        _refresh();
+      },
+      editAmount: (txn) => editTxnAmountViaSheet(
+        context,
+        txn: txn,
+        setDetails: ({title, amountCents, description}) => edit(
+          txnId: txn.id,
+          title: title,
+          amountCents: amountCents,
+          description: description,
+        ),
+        onChanged: _refresh,
+      ),
+      markAdvance: (txn) => markTxnAdvance(
+        context,
+        txn: txn,
+        view: widget.session.view,
+        payable: txn.flow == FlowKind.income,
+        advanceActions: _advanceActions,
+        onChanged: _refresh,
+      ),
+      recurring: (txn, group) {
+        final rule = _recurringRuleOf(txn);
+        return editTxnRecurring(
+          context,
+          txn: txn,
+          transferGroup: group,
+          recurringActions: _recurringActions(),
+          existingRuleId: rule?.id,
+          existingVersion: rule == null ? null : rule.versionAt(txn.occurredAt),
+          onChanged: _refresh,
+        );
+      },
+      delete: (txn, group) => confirmDeleteTxn(
+        context,
+        txn: txn,
+        isTransfer: group != null,
+        delete: () => _deleteTxnOrTransfer(txn),
+        onChanged: _refresh,
+      ),
+      recurringRuleOf: _recurringRuleOf,
+    );
+  }
+
+  /// 把流水改成资金转移；返回是否完成。
+  Future<bool> _markTransfer(Txn txn) async {
+    final edit = EditTxnUseCase(session: widget.session);
+    final current = widget.session.view.borrows
+        .where((borrow) => borrow.id == 'transferMark:${txn.id}')
+        .firstOrNull;
+    final input = await showTransferMarkDialog(
+      context,
+      txn: txn,
+      accounts: widget.session.view.accounts,
+      current: current,
+    );
+    if (input == null || !mounted) return false;
+    try {
+      await edit(
+        txnId: txn.id,
+        flow: FlowKind.transfer,
+        transferFromAccountId: input.fromAccountId,
+        transferToAccountId: input.toAccountId,
+        transferNeedsRepay: input.needsRepay,
+      );
+      _refresh();
+      return true;
+    } catch (error) {
+      if (mounted) _showMessage('修改状态失败：$error');
+      return false;
+    }
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
+
+  void _showMessage(String text) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text)));
+  }
+
   @override
   Widget build(BuildContext context) {
     final view = widget.session.view;
@@ -408,6 +553,7 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
                     showAccountName: false,
                     includeTransfersInTotals: true,
                     onTxnTap: _openTxnDetail,
+                    rowActions: _rowActions,
                   );
                 },
               ),

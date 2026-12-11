@@ -1485,14 +1485,21 @@ void main() {
     expect(find.text('已保存资金转移'), findsOneWidget);
   });
 
-  testWidgets('行内菜单可以把现有流水改成资金转移并设置补回', (tester) async {
+  testWidgets('点主 icon 可以把现有流水改成资金转移并设置补回', (tester) async {
     final session = await sessionWith(twoAccountOps());
     await pumpHome(tester, session);
 
-    await scrollHomeTo(tester, find.byTooltip('更多操作').first);
-    await tester.tap(find.byTooltip('更多操作').first);
+    final icon = find.byKey(const ValueKey('txn-tap-icon-txn:r1:1'));
+    await scrollHomeTo(tester, icon);
+    await tester.tap(icon);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('资金转移'));
+
+    // 修改分类弹层：先切到「不计入」，再选资金转移。
+    await tester.tap(find.text('不计入'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('entry-variant-transfer')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '确定'));
     await tester.pumpAndSettle();
 
     expect(find.text('改为资金转移'), findsOneWidget);

@@ -7,6 +7,7 @@ import '../../domain/theme/theme_tokens.dart';
 import '../advance_labels.dart';
 import '../theme/ledger_theme.dart';
 import 'source_badge.dart';
+import 'txn_edit_sheets.dart';
 import 'txn_visuals.dart';
 import './ledger_list_tile.dart';
 import 'ledger_dropdown.dart';
@@ -66,6 +67,7 @@ class TxnDaySection extends StatefulWidget {
     this.onPathTap,
     this.onSetFlow,
     this.onMergeWith,
+    this.rowActions,
     this.batchMode = false,
     this.selectedTxnIds = const {},
     this.onBatchSelect,
@@ -128,6 +130,10 @@ class TxnDaySection extends StatefulWidget {
 
   /// 行内「与其他流水合并…」选中后回调；为空时不显示合并项。
   final void Function(Txn txn)? onMergeWith;
+
+  /// 行内直接操作：点 icon 改类型、点金额改金额、长按待收/周期/删除。
+  /// 为空时退回纯展示与单击进详情。
+  final TxnRowActions? rowActions;
 
   final bool batchMode;
   final Set<String> selectedTxnIds;
@@ -210,6 +216,7 @@ class _TxnDaySectionState extends State<TxnDaySection> {
                               onTxnTap: widget.onTxnTap,
                               onSetFlow: widget.onSetFlow,
                               onMergeWith: widget.onMergeWith,
+                              rowActions: widget.rowActions,
                             ),
                           TxnRefundEntry(:final original, :final refund) =>
                             _RefundGroupTile(
@@ -218,6 +225,7 @@ class _TxnDaySectionState extends State<TxnDaySection> {
                               accountNames: widget.accountNames,
                               showAccountName: widget.showAccountName,
                               onTxnTap: widget.onTxnTap,
+                              rowActions: widget.rowActions,
                             ),
                         },
                     ],
@@ -231,6 +239,7 @@ class _TxnDaySectionState extends State<TxnDaySection> {
 }
 
 Widget _buildTxnRow(BuildContext context, TxnDaySection widget, Txn txn) {
+  final group = widget.transferGroups[txn.id];
   final tile = _TxnTile(
     txn: txn,
     accountName: widget.showAccountName
@@ -245,6 +254,8 @@ Widget _buildTxnRow(BuildContext context, TxnDaySection widget, Txn txn) {
     onPathTap: widget.onPathTap,
     onSetFlow: widget.onSetFlow,
     onMergeWith: widget.onMergeWith,
+    rowActions: widget.rowActions,
+    group: group,
     batchMode: widget.batchMode,
     selected: widget.selectedTxnIds.contains(txn.id),
     onBatchSelect: widget.onBatchSelect,
@@ -535,6 +546,7 @@ class _TransferGroupTile extends StatelessWidget {
     this.onTxnTap,
     this.onSetFlow,
     this.onMergeWith,
+    this.rowActions,
   });
 
   final TransferGroup group;
@@ -544,6 +556,7 @@ class _TransferGroupTile extends StatelessWidget {
   final void Function(Txn txn)? onTxnTap;
   final void Function(Txn txn, FlowKind flow)? onSetFlow;
   final void Function(Txn txn)? onMergeWith;
+  final TxnRowActions? rowActions;
 
   String _nameOf(Txn txn) =>
       accountNames[txn.accountId] ?? txn.accountId.replaceFirst('acct:', '');
@@ -587,6 +600,14 @@ class _TransferGroupTile extends StatelessWidget {
         key: ObjectKey(group.id),
         tileColor: highlighted ? colors.primary.withValues(alpha: 0.09) : null,
         onTap: onTxnTap == null ? null : () => onTxnTap!(anchor),
+        onLongPress: rowActions == null
+            ? null
+            : () => showTxnRowActionSheet(
+                context,
+                txn: anchor,
+                actions: rowActions!,
+                group: group,
+              ),
         dense: true,
         visualDensity: VisualDensity.compact,
         minVerticalPadding: 6,
@@ -655,6 +676,7 @@ class _RefundGroupTile extends StatefulWidget {
     required this.accountNames,
     required this.showAccountName,
     this.onTxnTap,
+    this.rowActions,
   });
 
   final Txn original;
@@ -662,6 +684,7 @@ class _RefundGroupTile extends StatefulWidget {
   final Map<String, String> accountNames;
   final bool showAccountName;
   final void Function(Txn txn)? onTxnTap;
+  final TxnRowActions? rowActions;
 
   @override
   State<_RefundGroupTile> createState() => _RefundGroupTileState();
@@ -747,11 +770,13 @@ class _RefundGroupTileState extends State<_RefundGroupTile> {
                       txn: widget.original,
                       accountName: accountName,
                       onTxnTap: widget.onTxnTap,
+                      rowActions: widget.rowActions,
                     ),
                     _TxnTile(
                       txn: widget.refund,
                       accountName: accountName,
                       onTxnTap: widget.onTxnTap,
+                      rowActions: widget.rowActions,
                     ),
                   ],
                 ),
@@ -776,6 +801,8 @@ class _TxnTile extends StatelessWidget {
     this.onPathTap,
     this.onSetFlow,
     this.onMergeWith,
+    this.rowActions,
+    this.group,
     this.batchMode = false,
     this.selected = false,
     this.onBatchSelect,
@@ -794,6 +821,10 @@ class _TxnTile extends StatelessWidget {
   final void Function(List<List<String>> candidatePaths)? onPathTap;
   final void Function(Txn txn, FlowKind flow)? onSetFlow;
   final void Function(Txn txn)? onMergeWith;
+  final TxnRowActions? rowActions;
+
+  /// 这笔流水所属的资金转移组；长按删除 / 周期事件要用。
+  final TransferGroup? group;
   final bool batchMode;
   final bool selected;
   final void Function(String txnId)? onBatchSelect;
@@ -816,7 +847,24 @@ class _TxnTile extends StatelessWidget {
         : '无对方信息';
 
     final flow = _flowLabel(txn);
-    final sources = sourcesLabel(txn.sources);
+    final platforms = txn.platforms.toList()
+      ..sort((a, b) => a.index.compareTo(b.index));
+    final platformLabel = platforms.isEmpty
+        ? null
+        : platforms.map(txnPlatformLabel).join('+');
+    // 记录方式（来源）与平台标签重复时去掉：手动流水前面已经有「手动」，
+    // 副标题末尾再写「手动记账」是同一信息。
+    final platformLabels = {
+      for (final platform in platforms) txnPlatformLabel(platform),
+    };
+    final visibleSources = txn.sources
+        .where(
+          (source) => !platformLabels.any(
+            (label) => sourceLabel(source).startsWith(label),
+          ),
+        )
+        .toSet();
+    final sources = sourcesLabel(visibleSources);
     final details = [
       _timeLabel(txn.occurredAt),
       if (subject != null && subject.isNotEmpty)
@@ -841,11 +889,6 @@ class _TxnTile extends StatelessWidget {
     ];
 
     final amountColor = txnAmountColor(txn, colors);
-    final platforms = txn.platforms.toList()
-      ..sort((a, b) => a.index.compareTo(b.index));
-    final platformLabel = platforms.isEmpty
-        ? null
-        : platforms.map(txnPlatformLabel).join('+');
     Widget subtitleText = Text(
       details.join(' · '),
       maxLines: 1,
@@ -965,6 +1008,14 @@ class _TxnTile extends StatelessWidget {
           onTap: batchMode
               ? (onBatchSelect == null ? null : () => onBatchSelect!(txn.id))
               : (onTxnTap == null ? null : () => onTxnTap!(txn)),
+          onLongPress: batchMode || rowActions == null
+              ? null
+              : () => showTxnRowActionSheet(
+                  context,
+                  txn: txn,
+                  actions: rowActions!,
+                  group: group,
+                ),
           tileColor: current
               ? colors.primaryContainer.withValues(alpha: 0.22)
               : highlighted
@@ -984,18 +1035,13 @@ class _TxnTile extends StatelessWidget {
                       ? null
                       : (_) => onBatchSelect!(txn.id),
                 )
-              : Container(
-                  width: 34,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    color: colors.surfaceContainerHigh,
-                    borderRadius: context.ledgerShapes.circular(10),
-                  ),
-                  child: Icon(
-                    txnIconOf(txn),
-                    size: 18,
-                    color: amountColor ?? colors.onSurface,
-                  ),
+              : _TxnLeadingIcon(
+                  txn: txn,
+                  iconColor: amountColor ?? colors.onSurface,
+                  onTap: rowActions == null
+                      ? null
+                      : () => rowActions!.classify(txn),
+                  badges: _rowBadges(context),
                 ),
           title: Text(
             title,
@@ -1013,25 +1059,40 @@ class _TxnTile extends StatelessWidget {
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                txnAmountText(txn),
-                style:
-                    ledgerMoneyStyle(
-                      context,
-                      size: 15,
-                      color: amountColor,
-                      weight: FontWeight.w600,
-                    ).copyWith(
-                      decoration: txn.isEffective
-                          ? null
-                          : TextDecoration.lineThrough,
-                    ),
+              InkWell(
+                key: ValueKey('txn-tap-amount-${txn.id}'),
+                onTap: rowActions == null
+                    ? null
+                    : () => rowActions!.editAmount(txn),
+                borderRadius: context.ledgerShapes.smallRadius,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 2,
+                  ),
+                  child: Text(
+                    txnAmountText(txn),
+                    style:
+                        ledgerMoneyStyle(
+                          context,
+                          size: 15,
+                          color: amountColor,
+                          weight: FontWeight.w600,
+                        ).copyWith(
+                          decoration: txn.isEffective
+                              ? null
+                              : TextDecoration.lineThrough,
+                        ),
+                  ),
+                ),
               ),
-              if (onSetFlow != null || onMergeWith != null)
+              // 改类型已挪到点主 icon；这里只保留合并等次要入口。
+              if (onMergeWith != null)
                 _TxnRowMenu(
                   txn: txn,
                   onSetFlow: onSetFlow,
                   onMergeWith: onMergeWith,
+                  flows: false,
                 ),
             ],
           ),
@@ -1039,15 +1100,152 @@ class _TxnTile extends StatelessWidget {
       ),
     );
   }
+
+  /// 主 icon 下横排的副 icon：垫付与周期事件。
+  List<Widget> _rowBadges(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final badges = <Widget>[];
+    if (txn.advanceId != null) {
+      final payable =
+          txn.advanceKind == AdvanceKind.debt || txn.flow == FlowKind.income;
+      badges.add(
+        _TxnIconBadge(
+          key: ValueKey('txn-badge-advance-${txn.id}'),
+          icon: payable
+              ? Icons.assignment_return_outlined
+              : Icons.call_received_outlined,
+          color: colors.tertiary,
+          tooltip: payable ? '待还' : '待收',
+        ),
+      );
+    }
+    if (txnHasRecurringRule(txn, rowActions)) {
+      badges.add(
+        _TxnIconBadge(
+          key: ValueKey('txn-badge-recurring-${txn.id}'),
+          icon: Icons.event_repeat_outlined,
+          color: colors.secondary,
+          tooltip: '周期事件',
+        ),
+      );
+    }
+    return badges;
+  }
 }
 
-/// 行尾的三点菜单。普通流水与资金转移行共用，资金转移以转出侧为操作对象。
+/// 主 icon（可点改类型）+ 下方横排的副 icon 徽标。
+class _TxnLeadingIcon extends StatelessWidget {
+  const _TxnLeadingIcon({
+    required this.txn,
+    required this.iconColor,
+    required this.onTap,
+    required this.badges,
+  });
+
+  final Txn txn;
+  final Color iconColor;
+  final VoidCallback? onTap;
+  final List<Widget> badges;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final icon = Container(
+      width: 34,
+      height: 34,
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerHigh,
+        borderRadius: context.ledgerShapes.circular(10),
+      ),
+      child: Icon(txnIconOf(txn), size: 18, color: iconColor),
+    );
+    final tappable = onTap == null
+        ? icon
+        : Semantics(
+            button: true,
+            label: '修改类型',
+            child: InkWell(
+              key: ValueKey('txn-tap-icon-${txn.id}'),
+              onTap: onTap,
+              borderRadius: context.ledgerShapes.circular(10),
+              child: icon,
+            ),
+          );
+    if (badges.isEmpty) return tappable;
+    // 副 icon 横排挂在主 icon 下沿，像详情页图标角落的编辑徽标。
+    return SizedBox(
+      width: 34,
+      height: 34,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned.fill(child: tappable),
+          Positioned(
+            left: 0,
+            bottom: -4,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: colors.surface.withValues(alpha: 0.85),
+                borderRadius: context.ledgerShapes.circular(8),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 1),
+                child: Row(mainAxisSize: MainAxisSize.min, children: badges),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 详情页大 icon 上那枚小编辑徽标的同款：深色圆底 + 白色细图标。
+class _TxnIconBadge extends StatelessWidget {
+  const _TxnIconBadge({
+    super.key,
+    required this.icon,
+    required this.color,
+    required this.tooltip,
+  });
+
+  final IconData icon;
+  final Color color;
+  final String tooltip;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Tooltip(
+      message: tooltip,
+      child: Container(
+        width: 12,
+        height: 12,
+        decoration: BoxDecoration(
+          color: color,
+          shape: BoxShape.circle,
+          border: Border.all(color: colors.surface, width: 1.2),
+        ),
+        child: Icon(icon, size: 6.5, color: colors.onPrimary),
+      ),
+    );
+  }
+}
+
+/// 行尾的三点菜单。普通流水只保留合并入口（改类型走点 icon、长按走操作单）；
+/// 资金转移行仍以这里修改状态，以转出侧为操作对象。
 class _TxnRowMenu extends StatelessWidget {
-  const _TxnRowMenu({required this.txn, this.onSetFlow, this.onMergeWith});
+  const _TxnRowMenu({
+    required this.txn,
+    this.onSetFlow,
+    this.onMergeWith,
+    this.flows = true,
+  });
 
   final Txn txn;
   final void Function(Txn txn, FlowKind flow)? onSetFlow;
   final void Function(Txn txn)? onMergeWith;
+  final bool flows;
 
   @override
   Widget build(BuildContext context) {
@@ -1090,7 +1288,7 @@ class _TxnRowMenu extends StatelessWidget {
         }
       },
       itemBuilder: (context) => [
-        if (onSetFlow != null) ...[
+        if (flows && onSetFlow != null) ...[
           const PopupMenuItem<_TxnRowAction>(
             enabled: false,
             height: 36,
@@ -1101,7 +1299,8 @@ class _TxnRowMenu extends StatelessWidget {
           flowItem(FlowKind.excluded, _TxnRowAction.flowExcluded),
           flowItem(FlowKind.transfer, _TxnRowAction.flowTransfer),
         ],
-        if (onSetFlow != null && onMergeWith != null) const PopupMenuDivider(),
+        if (flows && onSetFlow != null && onMergeWith != null)
+          const PopupMenuDivider(),
         if (onMergeWith != null)
           const PopupMenuItem<_TxnRowAction>(
             value: _TxnRowAction.mergeWith,
@@ -1153,45 +1352,6 @@ String _timeLabel(DateTime at) {
   final hour = at.hour.toString().padLeft(2, '0');
   final minute = at.minute.toString().padLeft(2, '0');
   return '$hour:$minute';
-}
-
-String txnAmountText(Txn txn) {
-  final amount = Money(txn.amountCents);
-  if (txn.flow == FlowKind.transfer) {
-    return switch (txn.statFlow) {
-      FlowKind.income => '+¥ $amount',
-      FlowKind.expense => '-¥ $amount',
-      _ => '¥ $amount',
-    };
-  }
-  if (txn.flow == FlowKind.investmentIn ||
-      txn.flow == FlowKind.investmentOut ||
-      txn.flow == FlowKind.adjustment ||
-      txn.flow == FlowKind.excluded) {
-    return '¥ $amount';
-  }
-  return txn.direction == Direction.inflow ? '+¥ $amount' : '-¥ $amount';
-}
-
-Color? txnAmountColor(Txn txn, ColorScheme colors) {
-  if (!txn.isEffective) return colors.onSurfaceVariant;
-  if (txn.flow == FlowKind.transfer) {
-    return switch (txn.statFlow) {
-      FlowKind.income => colors.primary,
-      FlowKind.expense => null,
-      _ => colors.onSurfaceVariant,
-    };
-  }
-  if (txn.flow == FlowKind.income || txn.flow == FlowKind.yieldIncome) {
-    return colors.primary;
-  }
-  if (txn.flow == FlowKind.investmentIn ||
-      txn.flow == FlowKind.investmentOut ||
-      txn.flow == FlowKind.adjustment ||
-      txn.flow == FlowKind.excluded) {
-    return colors.onSurfaceVariant;
-  }
-  return null;
 }
 
 String txnPlatformLabel(TxnPlatform platform) => switch (platform) {

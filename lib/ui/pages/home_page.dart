@@ -30,6 +30,7 @@ import '../../domain/model/home_strips.dart';
 import '../../domain/model/home_toolbar.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/page_shell.dart';
+import '../../domain/model/planning.dart';
 import '../../domain/theme/theme_tokens.dart';
 import '../../domain/model/wechat_transfer.dart';
 import '../../ports/device_bridge.dart';
@@ -57,6 +58,7 @@ import '../widgets/reconciliation_todo_sheet.dart';
 import '../widgets/transfer_mark_dialog.dart';
 import '../widgets/theme_edit_target.dart';
 import '../widgets/txn_detail_sheet.dart';
+import '../widgets/txn_edit_sheets.dart';
 import '../widgets/txns_view.dart';
 import '../widgets/wechat_transfer_sheet.dart';
 import 'account_detail_page.dart';
@@ -819,6 +821,84 @@ class _HomePageState extends State<HomePage>
     }
   }
 
+  /// 这条流水已经挂的周期事件规则；徽标与「修改周期」用。
+  RecurringRule? _recurringRuleOf(Txn txn) => widget.session.planning.rules
+      .where(
+        (rule) =>
+            rule.stoppedFrom == null &&
+            rule.versions.any((version) => version.sourceTxnId == txn.id),
+      )
+      .firstOrNull;
+
+  /// 流水行的直接操作：点 icon 改类型、点金额改金额、长按待收/周期/删除。
+  TxnRowActions get _rowActions => TxnRowActions(
+    classify: (txn) async {
+      await classifyTxnEntry(
+        context,
+        txn: txn,
+        tree: widget.session.view.categories,
+        setFlow: (flow) => _setFlow(txn, flow),
+        setCategory: (categoryId) => widget.editTxn(
+          txnId: txn.id,
+          categoryId: categoryId,
+          clearCategory: categoryId == null,
+        ),
+        markTransfer: () async {
+          await _markTransfer(txn);
+          return true;
+        },
+        markAdvance: (payable) => markTxnAdvance(
+          context,
+          txn: txn,
+          view: widget.session.view,
+          payable: payable,
+          advanceActions: _advanceActions,
+          onChanged: _refresh,
+        ),
+      );
+      _refresh();
+    },
+    editAmount: (txn) => editTxnAmountViaSheet(
+      context,
+      txn: txn,
+      setDetails: ({title, amountCents, description}) => widget.editTxn(
+        txnId: txn.id,
+        title: title,
+        amountCents: amountCents,
+        description: description,
+      ),
+      onChanged: _refresh,
+    ),
+    markAdvance: (txn) => markTxnAdvance(
+      context,
+      txn: txn,
+      view: widget.session.view,
+      payable: txn.flow == FlowKind.income,
+      advanceActions: _advanceActions,
+      onChanged: _refresh,
+    ),
+    recurring: (txn, group) {
+      final rule = _recurringRuleOf(txn);
+      return editTxnRecurring(
+        context,
+        txn: txn,
+        transferGroup: group,
+        recurringActions: _recurringActions,
+        existingRuleId: rule?.id,
+        existingVersion: rule == null ? null : rule.versionAt(txn.occurredAt),
+        onChanged: _refresh,
+      );
+    },
+    delete: (txn, group) => confirmDeleteTxn(
+      context,
+      txn: txn,
+      isTransfer: group != null,
+      delete: () => _deleteTxnOrTransfer(txn),
+      onChanged: _refresh,
+    ),
+    recurringRuleOf: _recurringRuleOf,
+  );
+
   Future<void> _openWechatTransfers() async {
     final view = widget.session.view;
     final inbox = view.wechatTransferInbox;
@@ -1263,6 +1343,7 @@ class _HomePageState extends State<HomePage>
         onMergeTap: _resolveMerge,
         onMergeWith: _mergeWith,
         onPathTap: _resolvePath,
+        rowActions: _rowActions,
         onAddTxn: _addTxn,
         onImport: widget.onImport,
         onOpenReceivables: _openItems,
@@ -1356,6 +1437,7 @@ class _HomePageState extends State<HomePage>
         onMergeTap: _resolveMerge,
         onMergeWith: _mergeWith,
         onPathTap: _resolvePath,
+        rowActions: _rowActions,
         batchMode: _batchMode,
         onBatchExit: () => setState(() => _batchMode = false),
         onBatchSetFlow: _batchSetFlow,

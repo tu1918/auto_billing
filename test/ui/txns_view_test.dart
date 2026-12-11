@@ -6,9 +6,12 @@ import 'package:flowledger/domain/fold.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
+import 'package:flowledger/domain/model/planning.dart';
+import 'package:flowledger/domain/rules/recurrence.dart';
 import 'package:flowledger/ui/ledger_reveal.dart';
 import 'package:flowledger/ui/widgets/source_badge.dart';
 import 'package:flowledger/ui/widgets/txn_day_section.dart';
+import 'package:flowledger/ui/widgets/txn_edit_sheets.dart';
 import 'package:flowledger/ui/widgets/txns_view.dart';
 
 final now = DateTime(2026, 11, 8, 12);
@@ -351,6 +354,7 @@ Future<void> pumpTxns(
   void Function(List<Txn> candidates)? onMergeTap,
   void Function(Txn txn)? onMergeWith,
   void Function(List<List<String>> candidatePaths)? onPathTap,
+  TxnRowActions? rowActions,
   VoidCallback? onAddTxn,
   VoidCallback? onImport,
   LedgerReveal? reveal,
@@ -369,6 +373,7 @@ Future<void> pumpTxns(
           onMergeTap: onMergeTap,
           onMergeWith: onMergeWith,
           onPathTap: onPathTap,
+          rowActions: rowActions,
           onAddTxn: onAddTxn,
           onImport: onImport,
           reveal: reveal,
@@ -410,6 +415,14 @@ Txn txnWithSources({
 );
 
 Future<void> pumpDaySection(WidgetTester tester, List<Txn> txns) async {
+  await pumpDaySectionWith(tester, txns, rowActions: null);
+}
+
+Future<void> pumpDaySectionWith(
+  WidgetTester tester,
+  List<Txn> txns, {
+  TxnRowActions? rowActions,
+}) async {
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
@@ -417,11 +430,29 @@ Future<void> pumpDaySection(WidgetTester tester, List<Txn> txns) async {
           day: DateTime(2026, 11, 9),
           txns: txns,
           accountNames: const {'acct:零钱': '零钱'},
+          rowActions: rowActions,
         ),
       ),
     ),
   );
 }
+
+/// 行内直接操作的桩：默认什么都不做，只有传入的回调会被记录。
+TxnRowActions rowActionsFor({
+  void Function(Txn txn)? classify,
+  void Function(Txn txn)? editAmount,
+  void Function(Txn txn)? markAdvance,
+  void Function(Txn txn, TransferGroup? group)? recurring,
+  void Function(Txn txn, TransferGroup? group)? delete,
+  RecurringRule? Function(Txn txn)? recurringRuleOf,
+}) => TxnRowActions(
+  classify: (txn) async => classify?.call(txn),
+  editAmount: (txn) async => editAmount?.call(txn),
+  markAdvance: (txn) async => markAdvance?.call(txn),
+  recurring: (txn, group) async => recurring?.call(txn, group),
+  delete: (txn, group) async => delete?.call(txn, group),
+  recurringRuleOf: recurringRuleOf ?? (_) => null,
+);
 
 void main() {
   testWidgets('常用时间直接可见，平台筛选默认收起', (tester) async {
@@ -682,38 +713,86 @@ void main() {
     expect(sourceLabel(TxnSource.manual), '手动记账');
   });
 
-  testWidgets('行内菜单可以把状态改为不计入', (tester) async {
-    FlowKind? picked;
-    String? pickedId;
-    await pumpTxns(
-      tester,
-      sampleView(),
-      onSetFlow: (txn, flow) {
-        pickedId = txn.id;
-        picked = flow;
-      },
-    );
+  testWidgets('点主 icon 直接打开修改类型', (tester) async {
+    Txn? picked;
+    await pumpDaySectionWith(tester, [
+      txnWithSources(id: 't1', sources: const {TxnSource.manual}),
+    ], rowActions: rowActionsFor(classify: (txn) => picked = txn));
 
-    await tester.tap(find.byTooltip('更多操作').first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('不计入'));
+    await tester.tap(find.byKey(const ValueKey('txn-tap-icon-t1')));
     await tester.pumpAndSettle();
 
-    expect(picked, FlowKind.excluded);
-    expect(pickedId, isNotNull);
+    expect(picked?.id, 't1');
   });
 
-  testWidgets('行内菜单可以改为资金转移', (tester) async {
-    FlowKind? picked;
-    await pumpTxns(tester, sampleView(), onSetFlow: (_, flow) => picked = flow);
+  testWidgets('点金额直接修改金额', (tester) async {
+    Txn? picked;
+    await pumpDaySectionWith(tester, [
+      txnWithSources(id: 't1', sources: const {TxnSource.manual}),
+    ], rowActions: rowActionsFor(editAmount: (txn) => picked = txn));
 
-    await tester.tap(find.byTooltip('更多操作').first);
-    await tester.pumpAndSettle();
-    expect(find.text('资金转移'), findsOneWidget);
-    await tester.tap(find.text('资金转移'));
+    await tester.tap(find.byKey(const ValueKey('txn-tap-amount-t1')));
     await tester.pumpAndSettle();
 
-    expect(picked, FlowKind.transfer);
+    expect(picked?.id, 't1');
+  });
+
+  testWidgets('长按流水弹出待收、周期事件与删除', (tester) async {
+    Txn? deleted;
+    await pumpDaySectionWith(tester, [
+      txnWithSources(id: 't1', sources: const {TxnSource.manual}),
+    ], rowActions: rowActionsFor(delete: (txn, _) => deleted = txn));
+
+    await tester.longPress(find.byKey(const ValueKey('txn-row-t1')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('待收'), findsOneWidget);
+    expect(find.text('周期事件'), findsOneWidget);
+
+    await tester.tap(find.text('删除'));
+    await tester.pumpAndSettle();
+
+    expect(deleted?.id, 't1');
+  });
+
+  testWidgets('已标记垫付与周期事件的流水在主 icon 下显示副 icon', (tester) async {
+    final txn = txnWithSources(
+      id: 't1',
+      sources: const {TxnSource.manual},
+    ).copyWith(advanceId: 'advance:t1');
+    await pumpDaySectionWith(
+      tester,
+      [txn],
+      rowActions: rowActionsFor(
+        recurringRuleOf: (item) => item.id == 't1'
+            ? RecurringRule(
+                id: 'rule:t1',
+                anchorDate: DateTime(2026, 11, 1),
+                versions: [
+                  RecurringRuleVersion(
+                    effectiveFrom: DateTime(2026, 11, 1),
+                    kind: PlanKind.expense,
+                    title: '午饭',
+                    amount: AmountPolicy.fixed(1200),
+                    recurrence: const RecurrenceSpec(
+                      interval: 1,
+                      unit: RecurrenceUnit.month,
+                    ),
+                    timingCertainty: TimingCertainty.fixed,
+                    commitment: CommitmentKind.committed,
+                    sourceTxnId: 't1',
+                  ),
+                ],
+              )
+            : null,
+      ),
+    );
+
+    expect(find.byKey(const ValueKey('txn-badge-advance-t1')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('txn-badge-recurring-t1')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('行内菜单可以把当前流水交给人工合并', (tester) async {

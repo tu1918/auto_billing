@@ -298,7 +298,7 @@ void main() {
     expect(markedTxn, income.id);
   });
 
-  testWidgets('R-01 底部默认一次性，选周期后弹参数窗并创建规则', (tester) async {
+  testWidgets('R-01 底部按钮是「周期」动作，选周期后弹参数窗并创建规则', (tester) async {
     final created = <RecurringFromTxn>[];
     await _pumpSheet(
       tester,
@@ -306,9 +306,10 @@ void main() {
       recurringActions: _recurringActions(created: created),
     );
 
-    // 中间的周期记法默认显示一次性，删除按钮不再写「删除流水」。
+    // 一次性是账单本身的状态，不再作为按钮出现；底部只有创建周期事件的入口。
     final recurring = find.byKey(const ValueKey('txn-recurring'));
-    expect(find.text('一次性'), findsOneWidget);
+    expect(find.text('一次性'), findsNothing);
+    expect(find.text('周期'), findsOneWidget);
     expect(find.text('删除'), findsOneWidget);
 
     // 点开向上展开的记法弹层，选周期。
@@ -384,7 +385,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(stoppedRuleId, 'rule-1');
-    expect(find.text('一次性'), findsOneWidget);
+    // 停止后按钮回到「周期」动作，不再出现「一次性」这个伪选项。
+    expect(find.text('一次性'), findsNothing);
+    expect(find.text('周期'), findsOneWidget);
   });
 
   testWidgets('R-03 不计入的流水不提供周期记法', (tester) async {

@@ -11,6 +11,7 @@ import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
 import 'ledger_empty_state.dart';
 import 'txn_day_section.dart';
+import 'txn_edit_sheets.dart';
 import 'txn_month_section.dart';
 
 enum TxnRangePreset { all, thisMonth, lastMonth, recent90, custom }
@@ -33,6 +34,7 @@ final class TxnsView extends StatefulWidget {
     this.onMergeTap,
     this.onMergeWith,
     this.onPathTap,
+    this.rowActions,
     this.onAddTxn,
     this.onImport,
     this.onOpenReceivables,
@@ -89,6 +91,9 @@ final class TxnsView extends StatefulWidget {
 
   /// 点「路径待确认」时把整组候选路径交给调用方。
   final void Function(List<List<String>> candidatePaths)? onPathTap;
+
+  /// 流水行的直接操作：点 icon 改类型、点金额改金额、长按待收/周期/删除。
+  final TxnRowActions? rowActions;
 
   final VoidCallback? onAddTxn;
   final VoidCallback? onImport;
@@ -772,6 +777,7 @@ class _TxnsViewState extends State<TxnsView> {
         onPathTap: widget.onPathTap,
         onSetFlow: widget.onSetFlow,
         onMergeWith: widget.onMergeWith,
+        rowActions: _reconciling ? null : widget.rowActions,
         batchMode: widget.batchMode && !_reconciling,
         selectedTxnIds: _batchSelected,
         onBatchSelect: widget.batchMode

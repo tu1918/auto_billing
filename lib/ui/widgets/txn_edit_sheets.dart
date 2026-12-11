@@ -1,0 +1,1023 @@
+import 'package:flutter/material.dart';
+
+import '../../core/money.dart';
+import '../../domain/model/category.dart';
+import '../../domain/model/ledger_view.dart';
+import '../../domain/model/planning.dart';
+import '../theme/page_themes.dart';
+import 'category_grid.dart';
+import 'entry_mode_selector.dart';
+import './ledger_list_tile.dart';
+import 'party_picker.dart';
+import 'recurring_params_dialog.dart';
+import 'txn_visuals.dart';
+
+/// 流水编辑的共享入口：分类（记法 + 类目）、金额、垫付、周期事件与删除。
+/// 详情弹层与流水行的点按 / 长按操作都走这里，避免两处各写一套流程。
+
+// ---------------------------------------------------------------------------
+// 写操作契约：由页面把用例绑到这里。
+// ---------------------------------------------------------------------------
+
+/// 详情弹层与流水行共用的写操作。调用方已经绑定好当前流水。
+typedef TxnDetailActions = ({
+  Future<void> Function(FlowKind flow) setFlow,
+  Future<void> Function({
+    String? fromAccountId,
+    String? toAccountId,
+    required bool needsRepay,
+  })
+  setTransfer,
+  Future<void> Function(String accountId) setAccount,
+  Future<void> Function(String counterparty) setCounterparty,
+  Future<void> Function({String? title, int? amountCents, String? description})
+  setDetails,
+  Future<void> Function(String? categoryId) setCategory,
+  Future<void> Function() delete,
+  void Function()? onChanged,
+});
+
+/// 垫付动作。调用方把 usecase 绑到这里，编辑入口只负责收集参数。
+final class AdvanceActions {
+  const AdvanceActions({
+    required this.markReimbursable,
+    required this.markPayable,
+    required this.settle,
+    required this.close,
+    required this.cancel,
+    this.createParty,
+  });
+
+  final Future<void> Function({
+    required String txnId,
+    required String externalParty,
+    DateTime? dueAt,
+    String? reason,
+  })
+  markReimbursable;
+  final Future<void> Function({
+    required String txnId,
+    required String externalParty,
+    DateTime? dueAt,
+    String? reason,
+  })
+  markPayable;
+  final Future<void> Function({
+    required String borrowId,
+    required int amountCents,
+    String? txnId,
+  })
+  settle;
+  final Future<void> Function(String borrowId) close;
+  final Future<void> Function(String borrowId) cancel;
+
+  /// 选择器里临时新建的对象，先存成可复用名称再标记垫付。
+  final Future<void> Function(String name)? createParty;
+}
+
+// ---------------------------------------------------------------------------
+// 分类：先选记法（支出 / 收入 / 不计入及其变体），再选下级分类。
+// ---------------------------------------------------------------------------
+
+typedef TxnClassificationChoice = ({
+  FlowKind flow,
+  String? categoryId,
+  bool clearCategory,
+  TxnClassificationAction action,
+});
+
+enum TxnClassificationAction { applyFlow, receivable, payable, transfer }
+
+/// 分类弹层；详情弹层的大 icon 与流水行的主 icon 都打开它。
+Future<TxnClassificationChoice?> showTxnClassificationChoice(
+  BuildContext context, {
+  required CategoryTree tree,
+  required FlowKind initialFlow,
+  required String? initialCategoryId,
+}) {
+  return showLedgerModalBottomSheet<TxnClassificationChoice>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (_) => TxnClassificationSheet(
+      tree: tree,
+      initialFlow: initialFlow,
+      initialCategoryId: initialCategoryId,
+    ),
+  );
+}
+
+FlowKind? manualFlowOf(FlowKind flow) => switch (flow) {
+  FlowKind.expense => FlowKind.expense,
+  FlowKind.income || FlowKind.yieldIncome => FlowKind.income,
+  FlowKind.excluded => FlowKind.excluded,
+  _ => null,
+};
+
+FlowKind editableFlowOf(FlowKind flow) => switch (flow) {
+  FlowKind.income || FlowKind.yieldIncome => FlowKind.income,
+  FlowKind.excluded => FlowKind.excluded,
+  FlowKind.transfer => FlowKind.transfer,
+  _ => FlowKind.expense,
+};
+
+/// 分类入口的统一编排：展示弹层后按选择落库。
+/// [markTransfer] / [markAdvance] 返回是否完成；详情弹层借此在
+/// 标记成功后关闭自己，流水行则只刷新列表。
+Future<void> classifyTxnEntry(
+  BuildContext context, {
+  required Txn txn,
+  required CategoryTree tree,
+  required Future<void> Function(FlowKind flow) setFlow,
+  required Future<void> Function(String? categoryId) setCategory,
+  required Future<bool> Function() markTransfer,
+  required Future<bool> Function(bool payable) markAdvance,
+}) async {
+  final choice = await showTxnClassificationChoice(
+    context,
+    tree: tree,
+    initialFlow: editableFlowOf(txn.flow),
+    initialCategoryId: txn.categoryId,
+  );
+  if (choice == null || !context.mounted) return;
+  if (choice.action == TxnClassificationAction.transfer) {
+    if (txn.flow != FlowKind.transfer) await markTransfer();
+    return;
+  }
+  if (choice.action == TxnClassificationAction.receivable ||
+      choice.action == TxnClassificationAction.payable) {
+    if (txn.flow != choice.flow) await setFlow(choice.flow);
+    await markAdvance(choice.action == TxnClassificationAction.payable);
+    return;
+  }
+  if (manualFlowOf(txn.flow) != choice.flow) {
+    await setFlow(choice.flow);
+    if (!context.mounted) return;
+  }
+  if (choice.categoryId != txn.categoryId) {
+    await setCategory(choice.categoryId);
+  }
+}
+
+class TxnClassificationSheet extends StatefulWidget {
+  const TxnClassificationSheet({
+    super.key,
+    required this.tree,
+    required this.initialFlow,
+    required this.initialCategoryId,
+  });
+
+  final CategoryTree tree;
+  final FlowKind initialFlow;
+  final String? initialCategoryId;
+
+  @override
+  State<TxnClassificationSheet> createState() => _TxnClassificationSheetState();
+}
+
+class _TxnClassificationSheetState extends State<TxnClassificationSheet> {
+  late LedgerEntryGroup _group = _groupOf(widget.initialFlow);
+  late LedgerEntryVariant _variant = widget.initialFlow == FlowKind.transfer
+      ? LedgerEntryVariant.transfer
+      : LedgerEntryVariant.standard;
+  late String? _categoryId = _initialCategory();
+
+  LedgerEntryGroup _groupOf(FlowKind flow) => switch (flow) {
+    FlowKind.income => LedgerEntryGroup.income,
+    FlowKind.excluded || FlowKind.transfer => LedgerEntryGroup.excluded,
+    _ => LedgerEntryGroup.expense,
+  };
+
+  FlowKind get _flow => switch ((_group, _variant)) {
+    (_, LedgerEntryVariant.transfer) => FlowKind.transfer,
+    (LedgerEntryGroup.excluded, _) => FlowKind.excluded,
+    (LedgerEntryGroup.income, _) => FlowKind.income,
+    _ => FlowKind.expense,
+  };
+
+  String? _initialCategory() {
+    if (_flow != FlowKind.expense && _flow != FlowKind.income) return null;
+    final node = widget.tree.byId(widget.initialCategoryId);
+    if (node == null || widget.tree.isArchived(node.id)) return null;
+    final kind = _flow == FlowKind.income
+        ? CategoryKind.income
+        : CategoryKind.expense;
+    return node.kind == kind ? node.id : null;
+  }
+
+  CategoryKind? get _categoryKind => switch (_flow) {
+    _ when _variant != LedgerEntryVariant.standard => null,
+    FlowKind.expense => CategoryKind.expense,
+    FlowKind.income => CategoryKind.income,
+    _ => null,
+  };
+
+  void _setGroup(LedgerEntryGroup group) {
+    if (group == _group) return;
+    setState(() {
+      _group = group;
+      _variant = LedgerEntryVariant.standard;
+      _categoryId = null;
+    });
+  }
+
+  void _setVariant(LedgerEntryVariant variant) {
+    setState(() {
+      _variant = _variant == variant ? LedgerEntryVariant.standard : variant;
+      _categoryId = null;
+    });
+  }
+
+  void _confirm() {
+    final action = switch (_variant) {
+      LedgerEntryVariant.receivable => TxnClassificationAction.receivable,
+      LedgerEntryVariant.payable => TxnClassificationAction.payable,
+      LedgerEntryVariant.transfer => TxnClassificationAction.transfer,
+      _ => TxnClassificationAction.applyFlow,
+    };
+    Navigator.of(context).pop((
+      flow: _flow,
+      categoryId: _categoryKind == null ? null : _categoryId,
+      clearCategory: _categoryId == null,
+      action: action,
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final kind = _categoryKind;
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.82,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('修改分类', style: theme.textTheme.titleMedium),
+                  const SizedBox(height: 4),
+                  Text('先选交易类型，再选下级分类', style: theme.textTheme.bodySmall),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: LedgerEntryModeSelector(
+                group: _group,
+                variant: _variant,
+                onGroupChanged: _setGroup,
+                onVariantChanged: _setVariant,
+              ),
+            ),
+            const SizedBox(height: 12),
+            if (kind == null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+                child: Text(
+                  _variant == LedgerEntryVariant.transfer
+                      ? '资金转移不用分类；确定后继续选择转出与转入账户。'
+                      : _variant == LedgerEntryVariant.receivable
+                      ? '确定后选择待收对象，这笔支出会转为垫付。'
+                      : _variant == LedgerEntryVariant.payable
+                      ? '确定后选择还款对象，这笔收入会转为待还。'
+                      : '不计入会保留流水，但不参与收支统计。',
+                  style: theme.textTheme.bodySmall,
+                ),
+              )
+            else
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+                  child: CategoryGrid(
+                    tree: widget.tree,
+                    kind: kind,
+                    selectedId: _categoryId,
+                    onSelected: (id) => setState(() => _categoryId = id),
+                  ),
+                ),
+              ),
+            Container(
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: colors.outlineVariant)),
+              ),
+              padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
+              child: Row(
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('取消'),
+                  ),
+                  const Spacer(),
+                  FilledButton(onPressed: _confirm, child: const Text('确定')),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 单字段编辑与金额。
+// ---------------------------------------------------------------------------
+
+/// 修改标题 / 金额 / 说明共用的单字段弹层。
+class TxnSingleFieldSheet extends StatefulWidget {
+  const TxnSingleFieldSheet({
+    super.key,
+    required this.title,
+    required this.label,
+    required this.initial,
+    required this.hint,
+    this.prefixText,
+    this.keyboardType,
+    this.minLines = 1,
+    this.maxLines = 1,
+  });
+
+  final String title;
+  final String label;
+  final String initial;
+  final String hint;
+  final String? prefixText;
+  final TextInputType? keyboardType;
+  final int minLines;
+  final int maxLines;
+
+  @override
+  State<TxnSingleFieldSheet> createState() => _TxnSingleFieldSheetState();
+}
+
+class _TxnSingleFieldSheetState extends State<TxnSingleFieldSheet> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initial,
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final insets = MediaQuery.viewInsetsOf(context);
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.only(bottom: insets.bottom),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(widget.title, style: theme.textTheme.titleMedium),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _controller,
+                autofocus: true,
+                keyboardType: widget.keyboardType,
+                minLines: widget.minLines,
+                maxLines: widget.maxLines,
+                decoration: InputDecoration(
+                  labelText: widget.label,
+                  hintText: widget.hint,
+                  prefixText: widget.prefixText,
+                ),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('取消'),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed: () =>
+                        Navigator.of(context).pop(_controller.text.trim()),
+                    child: const Text('保存'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+Future<String?> showTxnTextFieldSheet(
+  BuildContext context, {
+  required String title,
+  required String label,
+  required String initial,
+  required String hint,
+  String? prefixText,
+  TextInputType? keyboardType,
+  int minLines = 1,
+  int maxLines = 1,
+}) {
+  return showLedgerModalBottomSheet<String>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (_) => TxnSingleFieldSheet(
+      title: title,
+      label: label,
+      initial: initial,
+      hint: hint,
+      prefixText: prefixText,
+      keyboardType: keyboardType,
+      minLines: minLines,
+      maxLines: maxLines,
+    ),
+  );
+}
+
+/// 直接改金额：弹出单字段弹层，校验后写回。
+/// 返回保存后的金额（分）；取消或失败返回 null。
+Future<int?> editTxnAmountViaSheet(
+  BuildContext context, {
+  required Txn txn,
+  required Future<void> Function({int? amountCents}) setDetails,
+  required void Function()? onChanged,
+}) async {
+  final value = await showTxnTextFieldSheet(
+    context,
+    title: '修改金额',
+    label: '金额（元）',
+    initial: Money(txn.amountCents).toString(),
+    hint: '例如 12.50',
+    prefixText: '¥ ',
+    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+  );
+  if (value == null || !context.mounted) return null;
+  final amount = Money.tryParse(value);
+  if (amount == null || amount.cents <= 0) {
+    _snack(context, '金额需要大于 0');
+    return null;
+  }
+  if (amount.cents == txn.amountCents) return null;
+  try {
+    await setDetails(amountCents: amount.cents);
+    onChanged?.call();
+    if (!context.mounted) return amount.cents;
+    _snack(context, '已保存修改');
+    return amount.cents;
+  } catch (error) {
+    if (context.mounted) _snack(context, '保存修改失败：$error');
+    return null;
+  }
+}
+
+void _snack(BuildContext context, String text) {
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(text)));
+}
+
+// ---------------------------------------------------------------------------
+// 垫付：待收 / 待还标记。
+// ---------------------------------------------------------------------------
+
+/// 标记待收（支出）或待还（收入）：选对象、填备注后落库。
+/// 成功返回 true；详情弹层借此关闭自己，流水行只刷新。
+Future<bool> markTxnAdvance(
+  BuildContext context, {
+  required Txn txn,
+  required LedgerView view,
+  required bool payable,
+  required AdvanceActions advanceActions,
+  required void Function()? onChanged,
+}) async {
+  final selection = await showPartyPicker(context, view: view);
+  if (selection == null || !context.mounted) return false;
+  final reason = TextEditingController();
+  final confirmed = await showLedgerDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: Text(payable ? '标记为待还' : '标记为可报销垫付'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          LedgerListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(
+              payable ? Icons.assignment_return_outlined : Icons.badge_outlined,
+            ),
+            title: Text(payable ? '还款对象' : '报销对象'),
+            subtitle: Text(selection.name),
+          ),
+          TextField(
+            controller: reason,
+            decoration: const InputDecoration(labelText: '备注', hintText: '可选'),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            payable
+                ? '借入期间不计收入；还款时也不计支出。'
+                : '垫付期间不计消费支出；收回时也不计收入；结束垫付时未收回部分才计为个人支出。',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(false),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(dialogContext).pop(true),
+          child: const Text('标记'),
+        ),
+      ],
+    ),
+  );
+  if (confirmed != true || !context.mounted) return false;
+  try {
+    if (selection.isNew) {
+      await advanceActions.createParty?.call(selection.name);
+    }
+    if (payable) {
+      await advanceActions.markPayable(
+        txnId: txn.id,
+        externalParty: selection.name,
+        reason: reason.text.trim(),
+      );
+    } else {
+      await advanceActions.markReimbursable(
+        txnId: txn.id,
+        externalParty: selection.name,
+        reason: reason.text.trim(),
+      );
+    }
+    onChanged?.call();
+    if (!context.mounted) return true;
+    _snack(context, payable ? '已标记为待还' : '已标记为可报销垫付');
+    return true;
+  } catch (error) {
+    if (context.mounted)
+      _snack(context, '${payable ? '标记待还' : '标记垫付'}失败：$error');
+    return false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 周期事件：账单本身没有周期性；这里以流水为模板创建 / 修改计划层的周期规则。
+// ---------------------------------------------------------------------------
+
+/// 周期事件弹层里的选项。
+enum _RecurringChoice { period, installment, edit, stop }
+
+/// 一次周期事件编辑后的状态：ruleId / version 为 null 表示已停止。
+final class TxnRecurringEditResult {
+  const TxnRecurringEditResult({this.ruleId, this.version});
+
+  final String? ruleId;
+  final RecurringRuleVersion? version;
+}
+
+/// 以这笔流水为模板创建 / 修改 / 停止周期事件；流水本身保持不变。
+/// 返回编辑后的规则状态，供调用方同步本地展示；取消返回 null。
+Future<TxnRecurringEditResult?> editTxnRecurring(
+  BuildContext context, {
+  required Txn txn,
+  required TransferGroup? transferGroup,
+  required RecurringActions recurringActions,
+  required String? existingRuleId,
+  required RecurringRuleVersion? existingVersion,
+  required void Function()? onChanged,
+}) async {
+  final hasRule = existingVersion != null;
+  final choice = await showLedgerModalBottomSheet<_RecurringChoice>(
+    context: context,
+    showDragHandle: true,
+    builder: (sheetContext) {
+      final theme = Theme.of(sheetContext);
+      return SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('周期事件', style: theme.textTheme.titleMedium),
+                  const SizedBox(height: 4),
+                  Text(
+                    hasRule
+                        ? '这笔流水已经挂在周期事件上'
+                        : '账单本身是一次性的；以它为模板创建周期事件，之后的期次自动生成',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+            if (!hasRule) ...[
+              ListTile(
+                key: const ValueKey('txn-recurring-period'),
+                leading: const Icon(Icons.event_repeat_outlined),
+                title: const Text('周期'),
+                subtitle: const Text('按频率重复，直到结束日或手动停止'),
+                onTap: () =>
+                    Navigator.of(sheetContext).pop(_RecurringChoice.period),
+              ),
+              ListTile(
+                key: const ValueKey('txn-recurring-installment'),
+                leading: const Icon(Icons.view_timeline_outlined),
+                title: const Text('分期'),
+                subtitle: const Text('固定期数，到日期自动结束'),
+                onTap: () =>
+                    Navigator.of(sheetContext)
+                        .pop(_RecurringChoice.installment),
+              ),
+            ] else ...[
+              ListTile(
+                key: const ValueKey('txn-recurring-edit'),
+                leading: const Icon(Icons.tune),
+                title: Text('修改周期（${recurringRuleLabel(existingVersion)}）'),
+                subtitle: const Text('调整频率、期数或结束日'),
+                onTap: () =>
+                    Navigator.of(sheetContext).pop(_RecurringChoice.edit),
+              ),
+              ListTile(
+                key: const ValueKey('txn-recurring-stop'),
+                leading: Icon(
+                  Icons.event_busy_outlined,
+                  color: theme.colorScheme.error,
+                ),
+                title: Text(
+                  '停止周期',
+                  style: TextStyle(color: theme.colorScheme.error),
+                ),
+                subtitle: const Text('之后的期次不再生成'),
+                onTap: () =>
+                    Navigator.of(sheetContext).pop(_RecurringChoice.stop),
+              ),
+            ],
+            const SizedBox(height: 8),
+          ],
+        ),
+      );
+    },
+  );
+  if (choice == null || !context.mounted) return null;
+  switch (choice) {
+    case _RecurringChoice.period:
+      return _applyRecurring(
+        context,
+        txn: txn,
+        transferGroup: transferGroup,
+        recurringActions: recurringActions,
+        existingRuleId: existingRuleId,
+        existingVersion: existingVersion,
+        onChanged: onChanged,
+        mode: RecurringPlanMode.period,
+      );
+    case _RecurringChoice.installment:
+      return _applyRecurring(
+        context,
+        txn: txn,
+        transferGroup: transferGroup,
+        recurringActions: recurringActions,
+        existingRuleId: existingRuleId,
+        existingVersion: existingVersion,
+        onChanged: onChanged,
+        mode: RecurringPlanMode.installment,
+      );
+    case _RecurringChoice.edit:
+      return _applyRecurring(
+        context,
+        txn: txn,
+        transferGroup: transferGroup,
+        recurringActions: recurringActions,
+        existingRuleId: existingRuleId,
+        existingVersion: existingVersion,
+        onChanged: onChanged,
+        mode: existingVersion?.endDate == null
+            ? RecurringPlanMode.period
+            : RecurringPlanMode.installment,
+        edit: true,
+      );
+    case _RecurringChoice.stop:
+      return _stopRecurring(
+        context,
+        ruleId: existingRuleId,
+        recurringActions: recurringActions,
+        onChanged: onChanged,
+      );
+  }
+}
+
+Future<TxnRecurringEditResult?> _applyRecurring(
+  BuildContext context, {
+  required Txn txn,
+  required TransferGroup? transferGroup,
+  required RecurringActions recurringActions,
+  required String? existingRuleId,
+  required RecurringRuleVersion? existingVersion,
+  required void Function()? onChanged,
+  required RecurringPlanMode mode,
+  bool edit = false,
+}) async {
+  final current = existingVersion;
+  final params = await showRecurringParamsDialog(
+    context,
+    mode: mode,
+    anchor: txn.occurredAt,
+    now: DateTime.now(),
+    initial: current == null
+        ? null
+        : RecurringParamsInput(
+            recurrence: current.recurrence,
+            firstDueAt: current.effectiveFrom,
+            endDate: current.endDate,
+          ),
+  );
+  if (params == null || !context.mounted) return null;
+  final input = _recurringFromTxn(txn, transferGroup, params);
+  final version = RecurringRuleVersion(
+    effectiveFrom: params.firstDueAt,
+    kind: input.kind,
+    title: input.title,
+    amount: AmountPolicy.fixed(input.amountCents),
+    recurrence: params.recurrence,
+    timingCertainty: TimingCertainty.fixed,
+    commitment: CommitmentKind.committed,
+    categoryId: input.categoryId,
+    accountId: input.accountId,
+    fromAccountId: input.fromAccountId,
+    toAccountId: input.toAccountId,
+    endDate: params.endDate,
+    sourceTxnId: input.sourceTxnId,
+  );
+  try {
+    if (edit && existingRuleId != null) {
+      await recurringActions.revise(existingRuleId, input);
+      onChanged?.call();
+      if (!context.mounted) return null;
+      _snack(context, '已更新周期：${recurringRuleLabel(version)}');
+      return TxnRecurringEditResult(ruleId: existingRuleId, version: version);
+    }
+    final ruleId = await recurringActions.createFromTxn(input);
+    onChanged?.call();
+    if (!context.mounted) return null;
+    _snack(context, '已创建周期计划：${recurringRuleLabel(version)}');
+    return TxnRecurringEditResult(ruleId: ruleId, version: version);
+  } catch (error) {
+    if (context.mounted) _snack(context, '${edit ? '更新' : '创建'}周期失败：$error');
+    return null;
+  }
+}
+
+Future<TxnRecurringEditResult?> _stopRecurring(
+  BuildContext context, {
+  required String? ruleId,
+  required RecurringActions recurringActions,
+  required void Function()? onChanged,
+}) async {
+  if (ruleId == null) return null;
+  try {
+    await recurringActions.stop(ruleId, effectiveFrom: DateTime.now());
+    onChanged?.call();
+    if (!context.mounted) return null;
+    _snack(context, '已停止周期，这笔流水回到一次性');
+    return const TxnRecurringEditResult();
+  } catch (error) {
+    if (context.mounted) _snack(context, '停止周期失败：$error');
+    return null;
+  }
+}
+
+RecurringFromTxn _recurringFromTxn(
+  Txn txn,
+  TransferGroup? transferGroup,
+  RecurringParamsInput params,
+) {
+  final kind = planKindOfTxnFlow(txn.flow)!;
+  final title = txn.displayTitle.trim();
+  return RecurringFromTxn(
+    kind: kind,
+    title: title.isNotEmpty
+        ? title
+        : switch (kind) {
+            PlanKind.income => '周期收入',
+            PlanKind.transfer => '周期转移',
+            _ => '周期支出',
+          },
+    amountCents: txn.amountCents,
+    sourceTxnId: txn.id,
+    firstDueAt: params.firstDueAt,
+    recurrence: params.recurrence,
+    endDate: params.endDate,
+    categoryId: kind == PlanKind.transfer ? null : txn.categoryId,
+    accountId: kind == PlanKind.transfer ? null : txn.accountId,
+    fromAccountId: kind == PlanKind.transfer
+        ? transferGroup?.fromAccountId
+        : null,
+    toAccountId: kind == PlanKind.transfer ? transferGroup?.toAccountId : null,
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 删除。
+// ---------------------------------------------------------------------------
+
+/// 删除前的确认框；确认并删除成功返回 true。
+Future<bool> confirmDeleteTxn(
+  BuildContext context, {
+  required Txn txn,
+  required bool isTransfer,
+  required Future<void> Function() delete,
+  required void Function()? onChanged,
+}) async {
+  final confirmed = await showLedgerDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: Text(isTransfer ? '删除这笔资金转移？' : '删除这笔流水？'),
+      content: Text(
+        isTransfer
+            ? '转出与转入两侧会一起删除，原账单不受影响。'
+            : '${txn.displayTitle.isEmpty ? '这笔流水' : txn.displayTitle} · ${txnAmountText(txn)}\n'
+                  '删除后不可恢复，原账单不受影响。',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(false),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(dialogContext).pop(true),
+          style: FilledButton.styleFrom(
+            backgroundColor: Theme.of(context).colorScheme.error,
+            foregroundColor: Theme.of(context).colorScheme.onError,
+          ),
+          child: const Text('删除'),
+        ),
+      ],
+    ),
+  );
+  if (confirmed != true || !context.mounted) return false;
+  try {
+    await delete();
+    onChanged?.call();
+    if (!context.mounted) return true;
+    _snack(context, '已删除');
+    return true;
+  } catch (error) {
+    if (context.mounted) _snack(context, '删除失败：$error');
+    return false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 流水行的直接操作入口。
+// ---------------------------------------------------------------------------
+
+/// 流水行的直接编辑动作；为空的成员不显示对应入口。
+final class TxnRowActions {
+  const TxnRowActions({
+    required this.classify,
+    required this.editAmount,
+    required this.markAdvance,
+    required this.recurring,
+    required this.delete,
+    this.recurringRuleOf,
+  });
+
+  /// 点主 icon：改记法与分类。
+  final Future<void> Function(Txn txn) classify;
+
+  /// 点金额：直接改金额。
+  final Future<void> Function(Txn txn) editAmount;
+
+  /// 标记待收（支出）或待还（收入）；仅普通收支可标记。
+  final Future<void> Function(Txn txn) markAdvance;
+
+  /// 创建 / 修改这条流水挂的周期事件。
+  final Future<void> Function(Txn txn, TransferGroup? group) recurring;
+
+  /// 删除（资金转移两侧一起删）。
+  final Future<void> Function(Txn txn, TransferGroup? group) delete;
+
+  /// 这条流水已挂的周期规则；徽标亮起用。
+  final RecurringRule? Function(Txn txn)? recurringRuleOf;
+}
+
+/// 长按流水行弹出的操作：待收 / 待还、周期事件、删除。
+Future<void> showTxnRowActionSheet(
+  BuildContext context, {
+  required Txn txn,
+  required TxnRowActions actions,
+  TransferGroup? group,
+}) {
+  final theme = Theme.of(context);
+  final colors = theme.colorScheme;
+  final payable = txn.flow == FlowKind.income;
+  final advanceMarked = txn.advanceId != null;
+  final canMarkAdvance =
+      !advanceMarked &&
+      (txn.flow == FlowKind.expense || txn.flow == FlowKind.income);
+  final canRecur = txnRecurrenceEditable(txn, group, actions);
+  if (!canMarkAdvance && !canRecur) return Future<void>.value();
+  return showLedgerModalBottomSheet(
+    context: context,
+    showDragHandle: true,
+    builder: (sheetContext) {
+      return SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Text(
+                [
+                  txn.displayTitle.isEmpty ? '这笔流水' : txn.displayTitle,
+                  txnAmountText(txn),
+                ].join(' · '),
+                style: theme.textTheme.titleMedium,
+              ),
+            ),
+            if (canMarkAdvance)
+              ListTile(
+                key: ValueKey('txn-row-advance-${txn.id}'),
+                leading: Icon(
+                  payable
+                      ? Icons.assignment_return_outlined
+                      : Icons.call_received_outlined,
+                ),
+                title: Text(payable ? '待还' : '待收'),
+                subtitle: Text(payable ? '选还款对象，借入期间不计收入' : '选报销对象，收回前不计支出'),
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  actions.markAdvance(txn);
+                },
+              ),
+            if (canRecur)
+              ListTile(
+                key: ValueKey('txn-row-recurring-${txn.id}'),
+                leading: const Icon(Icons.event_repeat_outlined),
+                title: const Text('周期事件'),
+                subtitle: const Text('以这笔流水为模板，按频率生成之后的期次'),
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  actions.recurring(txn, group);
+                },
+              ),
+            ListTile(
+              key: ValueKey('txn-row-delete-${txn.id}'),
+              leading: Icon(Icons.delete_outline, color: colors.error),
+              title: Text('删除', style: TextStyle(color: colors.error)),
+              subtitle: group != null ? const Text('转出与转入两侧一起删除') : null,
+              onTap: () {
+                Navigator.of(sheetContext).pop();
+                actions.delete(txn, group);
+              },
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      );
+    },
+  );
+}
+
+/// 这条流水能否在行内发起周期事件编辑。
+bool txnRecurrenceEditable(
+  Txn txn,
+  TransferGroup? group,
+  TxnRowActions? actions,
+) {
+  if (actions == null) return false;
+  if (txn.advanceId != null) return false;
+  final kind = planKindOfTxnFlow(txn.flow);
+  if (kind == null) return false;
+  // 转移要从整组拿转出与转入账户；组不存在时组不成转移。
+  if (kind == PlanKind.transfer && group == null) return false;
+  return true;
+}
+
+/// 这条流水是否已挂在未停止的周期规则上。
+bool txnHasRecurringRule(Txn txn, TxnRowActions? actions) {
+  final ruleOf = actions?.recurringRuleOf;
+  if (ruleOf == null) return false;
+  final rule = ruleOf(txn);
+  return rule != null && rule.stoppedFrom == null;
+}

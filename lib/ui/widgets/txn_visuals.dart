@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/money.dart';
 import '../../domain/model/category.dart';
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
@@ -34,4 +35,44 @@ IconData? _categoryIconOf(Txn txn) {
     _ => CategoryKind.expense,
   };
   return categoryIconOfName(leaf, kind: kind);
+}
+
+/// 金额前的正负号：资金转移端点腿按统计口径决定符号，其余按方向。
+String txnAmountText(Txn txn) {
+  final amount = Money(txn.amountCents);
+  if (txn.flow == FlowKind.transfer) {
+    return switch (txn.statFlow) {
+      FlowKind.income => '+¥ $amount',
+      FlowKind.expense => '-¥ $amount',
+      _ => '¥ $amount',
+    };
+  }
+  if (txn.flow == FlowKind.investmentIn ||
+      txn.flow == FlowKind.investmentOut ||
+      txn.flow == FlowKind.adjustment ||
+      txn.flow == FlowKind.excluded) {
+    return '¥ $amount';
+  }
+  return txn.direction == Direction.inflow ? '+¥ $amount' : '-¥ $amount';
+}
+
+Color? txnAmountColor(Txn txn, ColorScheme colors) {
+  if (!txn.isEffective) return colors.onSurfaceVariant;
+  if (txn.flow == FlowKind.transfer) {
+    return switch (txn.statFlow) {
+      FlowKind.income => colors.primary,
+      FlowKind.expense => null,
+      _ => colors.onSurfaceVariant,
+    };
+  }
+  if (txn.flow == FlowKind.income || txn.flow == FlowKind.yieldIncome) {
+    return colors.primary;
+  }
+  if (txn.flow == FlowKind.investmentIn ||
+      txn.flow == FlowKind.investmentOut ||
+      txn.flow == FlowKind.adjustment ||
+      txn.flow == FlowKind.excluded) {
+    return colors.onSurfaceVariant;
+  }
+  return null;
 }

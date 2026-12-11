@@ -14,6 +14,7 @@ final class LedgerListTile extends StatelessWidget {
     this.subtitle,
     this.trailing,
     this.onTap,
+    this.onLongPress,
     this.leading,
     this.contentPadding,
     this.dense,
@@ -32,6 +33,7 @@ final class LedgerListTile extends StatelessWidget {
   final Widget? subtitle;
   final Widget? trailing;
   final GestureTapCallback? onTap;
+  final GestureLongPressCallback? onLongPress;
   final Widget? leading;
   final EdgeInsetsGeometry? contentPadding;
   final bool? dense;
@@ -77,6 +79,7 @@ final class LedgerListTile extends StatelessWidget {
       subtitle: subtitle,
       trailing: trailing,
       onTap: onTap,
+      onLongPress: onLongPress,
       leading: leading,
       contentPadding: contentPadding,
       dense: dense,
