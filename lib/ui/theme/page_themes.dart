@@ -136,6 +136,7 @@ Future<T?> showLedgerModalBottomSheet<T>({
   ShapeBorder? shape,
   bool isDismissible = true,
   bool enableDrag = true,
+  Color? barrierColor,
 }) => showModalBottomSheet<T>(
   context: context,
   builder: _wrapPageTheme(context, builder),
@@ -146,4 +147,5 @@ Future<T?> showLedgerModalBottomSheet<T>({
   shape: shape,
   isDismissible: isDismissible,
   enableDrag: enableDrag,
+  barrierColor: barrierColor,
 );

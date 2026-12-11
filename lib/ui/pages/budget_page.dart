@@ -12,6 +12,7 @@ import '../widgets/budget_entry_dialog.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_dropdown.dart';
+import '../theme/page_themes.dart';
 
 final class BudgetPage extends StatefulWidget {
   const BudgetPage({super.key, required this.session, this.onChanged});
@@ -47,7 +48,7 @@ class _BudgetPageState extends State<BudgetPage> {
   }
 
   Future<void> _close(BudgetEnvelope envelope) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showLedgerDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('关闭预算？'),

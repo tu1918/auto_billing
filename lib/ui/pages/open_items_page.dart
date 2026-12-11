@@ -179,7 +179,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
     final targets = _selectedBorrows();
     if (targets.isEmpty || _busy) return;
     final total = _selectedTotal;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showLedgerDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('批量记收回？'),
@@ -208,7 +208,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
   Future<void> _closeSelected() async {
     final targets = _selectedBorrows();
     if (targets.isEmpty || _busy) return;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showLedgerDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text('结束这 ${targets.length} 笔待收？'),

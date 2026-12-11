@@ -4,6 +4,7 @@ import '../../core/money.dart';
 import '../../domain/model/home_strips.dart';
 import '../../domain/derive_window_dues.dart';
 import '../theme/ledger_theme.dart';
+import '../theme/page_themes.dart';
 
 /// 首页提示条：只承担「提醒数字 + 跳转」，不承担操作。
 ///
@@ -129,7 +130,9 @@ class HomeStripsSection extends StatelessWidget {
               if (index > 0 || onEdit != null)
                 Divider(
                   height: 1,
-                  color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
+                  color: theme.colorScheme.outlineVariant.withValues(
+                    alpha: 0.5,
+                  ),
                 ),
               row,
             ],
@@ -206,11 +209,10 @@ Future<HomeStripsSettings?> showHomeStripsEditSheet(
   BuildContext context, {
   required HomeStripsSettings settings,
 }) {
-  return showModalBottomSheet<HomeStripsSettings>(
+  return showLedgerModalBottomSheet<HomeStripsSettings>(
     context: context,
     showDragHandle: true,
-    builder: (sheetContext) =>
-        _HomeStripsEditSheet(initial: settings),
+    builder: (sheetContext) => _HomeStripsEditSheet(initial: settings),
   );
 }
 
@@ -243,8 +245,9 @@ class _HomeStripsEditSheetState extends State<_HomeStripsEditSheet> {
             key: const ValueKey('strip-toggle-month-receivable'),
             title: const Text('本月待收'),
             value: _value.monthReceivable,
-            onChanged: (value) =>
-                setState(() => _value = _value.copyWith(monthReceivable: value)),
+            onChanged: (value) => setState(
+              () => _value = _value.copyWith(monthReceivable: value),
+            ),
           ),
           SwitchListTile(
             key: const ValueKey('strip-toggle-month-payable'),

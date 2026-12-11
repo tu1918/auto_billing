@@ -106,7 +106,7 @@ class _PlanningPageState extends State<PlanningPage> {
           .firstOrNull;
       if (borrow != null) {
         final principal = flow.spec.principalOf(flow.spec.amount.expectedCents);
-        final confirmed = await showDialog<bool>(
+        final confirmed = await showLedgerDialog<bool>(
           context: context,
           builder: (dialogContext) => AlertDialog(
             title: const Text('确认归还关联'),
@@ -434,10 +434,9 @@ class _FlowRow extends StatelessWidget {
       case PlanKind.transfer:
         // 转移显示「转出 → 转入」。
         metaParts.add(
-          [
-            ?spec.fromAccountId,
-            ?spec.toAccountId,
-          ].map((id) => accountNames[id] ?? id.replaceFirst('acct:', '')).join(' → '),
+          [?spec.fromAccountId, ?spec.toAccountId]
+              .map((id) => accountNames[id] ?? id.replaceFirst('acct:', ''))
+              .join(' → '),
         );
       case PlanKind.expense ||
           PlanKind.income ||

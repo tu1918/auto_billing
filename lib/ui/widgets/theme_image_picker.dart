@@ -7,6 +7,7 @@ import '../../domain/theme/image_resource.dart';
 import '../../ports/device_bridge.dart';
 import '../theme/theme_edit_session.dart';
 import 'image_crop_dialog.dart';
+import '../theme/page_themes.dart';
 
 /// 背景图与组件图共用的选图流程：选文件、校验体积与格式、实时裁切预览、
 /// 再返回裁切结果。取景期间隐藏托盘，页面本身就是预览画布。
@@ -70,7 +71,7 @@ Future<Uint8List?> _crop({
 }) async {
   session.setChromeHidden(true);
   try {
-    return await showDialog<Uint8List>(
+    return await showLedgerDialog<Uint8List>(
       context: context,
       barrierDismissible: false,
       barrierColor: Colors.transparent,

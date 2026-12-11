@@ -7,6 +7,7 @@ import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_dropdown.dart';
+import '../theme/page_themes.dart';
 
 /// 解压码管理：按应用分桶列出读到过的码，显示申请时间与是否用过，
 /// 支持手改、删除与手动补充。
@@ -39,7 +40,7 @@ class _PasswordBookPageState extends State<PasswordBookPage> {
   }
 
   Future<void> _edit(BillPassword item) async {
-    final code = await showDialog<String>(
+    final code = await showLedgerDialog<String>(
       context: context,
       builder: (_) =>
           _CodeDialog(title: '修改解压码', initial: item.code, withPlatform: false),
@@ -51,7 +52,7 @@ class _PasswordBookPageState extends State<PasswordBookPage> {
   }
 
   Future<void> _delete(BillPassword item) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showLedgerDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('删除这个解压码？'),
@@ -75,7 +76,7 @@ class _PasswordBookPageState extends State<PasswordBookPage> {
   }
 
   Future<void> _add() async {
-    final input = await showDialog<_NewCode>(
+    final input = await showLedgerDialog<_NewCode>(
       context: context,
       builder: (_) =>
           const _CodeDialog(title: '添加解压码', initial: '', withPlatform: true),

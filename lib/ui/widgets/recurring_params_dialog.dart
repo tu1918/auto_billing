@@ -5,6 +5,7 @@ import '../../domain/model/ledger_view.dart';
 import '../../domain/model/planning.dart';
 import '../../domain/rules/recurrence.dart';
 import 'ledger_dropdown.dart';
+import '../theme/page_themes.dart';
 
 /// 周期记法的两种形态。
 enum RecurringPlanMode {
@@ -179,7 +180,7 @@ Future<RecurringParamsInput?> showRecurringParamsDialog(
   required DateTime now,
   RecurringParamsInput? initial,
 }) {
-  return showDialog<RecurringParamsInput>(
+  return showLedgerDialog<RecurringParamsInput>(
     context: context,
     builder: (_) => _RecurringParamsDialog(
       mode: mode,

@@ -9,6 +9,7 @@ import '../widgets/ledger_backdrop.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_app_bar.dart';
+import '../theme/page_themes.dart';
 
 /// 主题包管理：内置默认主题、导入主题、预览、导入、分享与删除。
 /// 应用成功的主题由外部持久化，页面只维护当前显示状态。
@@ -55,7 +56,7 @@ class _ThemePackPageState extends State<ThemePackPage> {
 
   Future<void> _openPreview(ThemeEntry entry) async {
     if (_busy || entry.error != null) return;
-    final apply = await showModalBottomSheet<bool>(
+    final apply = await showLedgerModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       builder: (context) =>
@@ -134,7 +135,7 @@ class _ThemePackPageState extends State<ThemePackPage> {
   Future<void> _delete(ThemeEntry entry) async {
     final id = entry.id;
     if (_busy || id == null || entry.builtin) return;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showLedgerDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('删除这份主题包？'),

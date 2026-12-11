@@ -23,6 +23,7 @@ import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/recurring_params_dialog.dart';
 import '../widgets/transfer_mark_dialog.dart';
+import '../theme/page_themes.dart';
 
 /// 账户视图：余额与校准时间、待补回、理财口径，以及这个账户的流水。
 final class AccountDetailPage extends StatefulWidget {
@@ -233,7 +234,7 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
       return;
     }
     if (!mounted) return;
-    await showDialog<void>(
+    await showLedgerDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(advanceKindLabel(borrow.advanceKind)),

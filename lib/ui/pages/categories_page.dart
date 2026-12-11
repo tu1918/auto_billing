@@ -8,6 +8,7 @@ import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_dropdown.dart';
 import '../widgets/tab_swipe_physics.dart';
+import '../theme/page_themes.dart';
 
 /// 收支类型的类目树维护：支出 / 收入两个 tab，大类下挂小类。
 final class CategoriesPage extends StatefulWidget {
@@ -67,7 +68,7 @@ class _CategoriesPageState extends State<CategoriesPage>
 
   Future<String?> _askName({required String title, String initial = ''}) {
     final controller = TextEditingController(text: initial);
-    return showDialog<String>(
+    return showLedgerDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(title),
@@ -127,7 +128,7 @@ class _CategoriesPageState extends State<CategoriesPage>
 
   Future<void> _setArchived(Category category, bool archived) async {
     if (archived) {
-      final confirmed = await showDialog<bool>(
+      final confirmed = await showLedgerDialog<bool>(
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: const Text('停用类目？'),

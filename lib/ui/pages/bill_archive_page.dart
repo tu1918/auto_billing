@@ -12,6 +12,7 @@ import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_dropdown.dart';
+import '../theme/page_themes.dart';
 
 /// 导入历史：解析成功的账单带着当时的解压码与流水明细留档。
 /// 删除 / 清空只动归档记录，原始附件与已导入流水不受影响。
@@ -29,7 +30,7 @@ class _BillArchivePageState extends State<BillArchivePage> {
   String? _expandedId;
 
   Future<void> _delete(BillArchiveEntry entry) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showLedgerDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('删除这条导入记录？'),
@@ -65,7 +66,7 @@ class _BillArchivePageState extends State<BillArchivePage> {
   }
 
   Future<void> _clear() async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showLedgerDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('清空导入历史？'),

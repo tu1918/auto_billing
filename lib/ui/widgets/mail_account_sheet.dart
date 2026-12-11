@@ -4,6 +4,7 @@ import '../../core/mail_account.dart';
 import '../../core/mail_provider.dart';
 import '../../ports/mailbox.dart';
 import 'ledger_dropdown.dart';
+import '../theme/page_themes.dart';
 
 /// 邮箱配置编辑托盘的结果：保存了新配置，或清空了已保存的配置。
 final class MailAccountSheetResult {
@@ -22,7 +23,7 @@ Future<MailAccountSheetResult?> showMailAccountSheet(
   required Future<void> Function(MailboxAccount account) verify,
   required Future<void> Function(MailSettings settings) save,
   required Future<void> Function() clear,
-}) => showModalBottomSheet<MailAccountSheetResult>(
+}) => showLedgerModalBottomSheet<MailAccountSheetResult>(
   context: context,
   isScrollControlled: true,
   useSafeArea: true,
@@ -137,7 +138,7 @@ class _MailAccountSheetState extends State<_MailAccountSheet> {
   }
 
   Future<void> _clear() async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showLedgerDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('清空邮箱配置'),

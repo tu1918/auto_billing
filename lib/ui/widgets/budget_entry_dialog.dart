@@ -8,6 +8,7 @@ import '../../domain/model/ledger_view.dart';
 import '../../domain/model/planning.dart';
 import 'category_picker_sheet.dart';
 import 'ledger_dropdown.dart';
+import '../theme/page_themes.dart';
 
 final class BudgetEntryInput {
   const BudgetEntryInput({
@@ -28,7 +29,7 @@ final class BudgetEntryInput {
 Future<BudgetEntryInput?> showBudgetEntryDialog(
   BuildContext context, {
   required LedgerView view,
-}) => showDialog<BudgetEntryInput>(
+}) => showLedgerDialog<BudgetEntryInput>(
   context: context,
   builder: (_) => _BudgetEntryDialog(view: view),
 );

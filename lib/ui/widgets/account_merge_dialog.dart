@@ -4,6 +4,7 @@ import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
 import '../theme/ledger_theme.dart';
 import 'account_visuals.dart';
+import '../theme/page_themes.dart';
 
 /// 批量合并账户的选择结果。
 final class AccountMergeSelection {
@@ -31,7 +32,7 @@ Future<AccountMergeSelection?> showAccountMergeDialog(
   String? initialIntoId,
 }) {
   final live = accounts.where((account) => !account.deleted).toList();
-  return showDialog<AccountMergeSelection>(
+  return showLedgerDialog<AccountMergeSelection>(
     context: context,
     builder: (_) => _AccountMergeDialog(
       accounts: live,

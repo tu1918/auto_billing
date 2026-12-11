@@ -8,6 +8,7 @@ import '../../domain/model/planning.dart';
 import '../../domain/rules/recurrence.dart';
 import 'category_picker_sheet.dart';
 import 'ledger_dropdown.dart';
+import '../theme/page_themes.dart';
 
 final class PlanningEntryInput {
   const PlanningEntryInput({
@@ -62,7 +63,7 @@ Future<PlanningEntryInput?> showPlanningEntryDialog(
   String? initialTitle,
   int? initialAmountCents,
   bool initialRepeat = false,
-}) => showDialog<PlanningEntryInput>(
+}) => showLedgerDialog<PlanningEntryInput>(
   context: context,
   builder: (_) => _PlanningEntryDialog(
     view: view,
@@ -344,7 +345,9 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
                     ),
                   ],
                   // 应付与应收共用「归还」一段，实际方向由欠条决定。
-                  selected: {_kind == PlanKind.payable ? PlanKind.receivable : _kind},
+                  selected: {
+                    _kind == PlanKind.payable ? PlanKind.receivable : _kind,
+                  },
                   onSelectionChanged: (values) => _setKind(values.single),
                 ),
                 const SizedBox(height: 14),
@@ -426,9 +429,7 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
                 LedgerSelect<int>(
                   controlKey: const ValueKey('planning-window-days'),
                   initialValue: _windowDays,
-                  decoration: const InputDecoration(
-                    labelText: '大约几天（可选）',
-                  ),
+                  decoration: const InputDecoration(labelText: '大约几天（可选）'),
                   items: const [
                     DropdownMenuItem(value: 0, child: Text('就在当天')),
                     DropdownMenuItem(value: 1, child: Text('起 1 天内')),

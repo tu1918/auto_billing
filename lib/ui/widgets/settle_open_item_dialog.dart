@@ -2,13 +2,14 @@ import 'package:flutter/material.dart';
 
 import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
+import '../theme/page_themes.dart';
 
 /// 记一笔收回 / 还款：默认填未结金额，返回金额（分）；取消返回 null。
 Future<int?> showSettleOpenItemDialog(
   BuildContext context, {
   required Borrow borrow,
 }) {
-  return showDialog<int>(
+  return showLedgerDialog<int>(
     context: context,
     builder: (_) => _SettleOpenItemDialog(borrow: borrow),
   );

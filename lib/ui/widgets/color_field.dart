@@ -8,6 +8,7 @@ import 'package:flutter/rendering.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/picker_colors.dart';
 import './ledger_list_tile.dart';
+import '../theme/page_themes.dart';
 
 /// 颜色选择结果：`color == null` 表示恢复为“跟随主题 / 自动”。
 final class ColorChoice {
@@ -115,7 +116,7 @@ Future<ColorChoice?> showColorPickerDialog(
   bool showPresets = true,
 }) {
   final pageImage = _capturePageForEyedropper(context);
-  return showDialog<ColorChoice>(
+  return showLedgerDialog<ColorChoice>(
     context: context,
     builder: (context) => _ColorPickerDialog(
       title: title,
@@ -387,7 +388,7 @@ Future<int?> showColorEyedropperDialog(
   required ui.Image image,
   required int initial,
 }) {
-  return showDialog<int>(
+  return showLedgerDialog<int>(
     context: context,
     useSafeArea: false,
     barrierColor: PickerColors.black54,
@@ -841,7 +842,7 @@ Future<ColorChoice?> showLiveColorPickerSheet(
 }) {
   final key = GlobalKey<ColorPickerBodyState>();
   final pageImage = _capturePageForEyedropper(context);
-  return showModalBottomSheet<ColorChoice>(
+  return showLedgerModalBottomSheet<ColorChoice>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,

@@ -14,6 +14,7 @@ import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_dropdown.dart';
+import '../theme/page_themes.dart';
 
 /// 无障碍识别管理：按页面文字 / 截图识别两个区块，按应用聚合页面，
 /// 可以停用整个应用、单页或整种识别方式。改动只落盘，重启后生效。
@@ -104,7 +105,7 @@ class _PageExtensionManagePageState extends State<PageExtensionManagePage> {
   }
 
   Future<bool?> _confirmDuplicate(PageExtensionImport result) {
-    return showDialog<bool>(
+    return showLedgerDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('适配规则重复'),
@@ -138,7 +139,7 @@ class _PageExtensionManagePageState extends State<PageExtensionManagePage> {
   }
 
   Future<void> _delete(PageExtensionEntry entry) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showLedgerDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('删除这份适配规则？'),
@@ -169,7 +170,7 @@ class _PageExtensionManagePageState extends State<PageExtensionManagePage> {
   }
 
   Future<void> _restart() async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showLedgerDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('重启应用？'),
@@ -195,7 +196,7 @@ class _PageExtensionManagePageState extends State<PageExtensionManagePage> {
   }
 
   void _showHelp() {
-    showDialog<void>(
+    showLedgerDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('说明'),

@@ -27,6 +27,7 @@ import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_dropdown.dart';
+import '../theme/page_themes.dart';
 
 final class ImportPage extends StatefulWidget {
   const ImportPage({
@@ -410,7 +411,7 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
     final auto = await _parse(bill);
     if (!mounted || auto?.status == BillParseStatus.parsed) return;
 
-    final value = await showDialog<String>(
+    final value = await showLedgerDialog<String>(
       context: context,
       builder: (_) => _PasswordDialog(title: '${bill.sourceLabel}账单解压密码'),
     );
@@ -457,7 +458,7 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
       if (result.status == BillParseStatus.parsed &&
           result.pending > 0 &&
           mounted) {
-        final go = await showDialog<bool>(
+        final go = await showLedgerDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
             title: Text('还有 ${result.pending} 条待对账'),
@@ -524,7 +525,7 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
     });
   }
 
-  Future<void> _showAutoRecognizeHelp() => showDialog<void>(
+  Future<void> _showAutoRecognizeHelp() => showLedgerDialog<void>(
     context: context,
     builder: (context) => AlertDialog(
       title: const Text('自动识别解压密码'),
