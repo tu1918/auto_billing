@@ -28,11 +28,13 @@ enum ThemeComponentKind {
   money,
 }
 
-/// 页面覆盖段的键；与底部四个主页签一一对应。
-enum ThemePageKind { transactions, accounts, reports, settings }
+/// 页面覆盖段的键；与底部主页签一一对应。
+/// `home` 是后来加的首页页签；`reports` 覆盖规划页签（回顾 + 规划），
+/// 枚举名保持不变以兼容旧的主题包数据。
+enum ThemePageKind { home, transactions, accounts, reports, settings }
 
 /// 单个主页签的覆盖段：种子色、组件样式与背景层。
-/// `appBar` / `navigation` 挂在 Scaffold 层横跨四页，不参与页面覆盖。
+/// `appBar` / `navigation` 挂在 Scaffold 层横跨各页，不参与页面覆盖。
 final class ThemePageTokens {
   const ThemePageTokens({
     this.lightSeed,

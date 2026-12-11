@@ -25,6 +25,9 @@ final class TxnsView extends StatefulWidget {
     this.basis = StatsBasis.economic,
     this.header,
     this.footer,
+    this.initialPreset = TxnRangePreset.all,
+    this.showFilters = true,
+    this.onShowAll,
     this.onTxnTap,
     this.onSetFlow,
     this.onMergeTap,
@@ -59,6 +62,18 @@ final class TxnsView extends StatefulWidget {
 
   /// 列表末尾的附加信息，例如调试用的 op 记录与数据目录。
   final Widget? footer;
+
+  /// 初始区间；首页嵌的小视图用「本月」，完整流水页保持「全部」。
+  final TxnRangePreset initialPreset;
+
+  /// 是否显示区间切换与筛选区；首页的月视图隐藏它们，保持干净。
+  /// 隐藏时行内仍然保留「疑似同一笔」等可操作标记。
+  final bool showFilters;
+
+  /// 「没有流水」空态里点「看全部」时的回调；提供后替代本视图内部的
+  /// 重置（首页用它跳到完整流水页）。为空且 [showFilters] 为 false 时
+  /// 隐藏该按钮，避免用户切到无法切回的区间。
+  final VoidCallback? onShowAll;
 
   /// 点一行流水时交给调用方查看详情；为空时行不可点。
   final void Function(Txn txn)? onTxnTap;
@@ -146,6 +161,7 @@ class _TxnsViewState extends State<TxnsView> {
   @override
   void initState() {
     super.initState();
+    _preset = widget.initialPreset;
     final reveal = widget.reveal;
     if (reveal != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _applyReveal(reveal));
@@ -772,33 +788,37 @@ class _TxnsViewState extends State<TxnsView> {
         controller: _scroll,
         slivers: [
           if (widget.header != null) SliverToBoxAdapter(child: widget.header),
-          SliverToBoxAdapter(
-            child: _filterSummary(
-              context,
-              theme,
-              count: shownCount,
-              range: range,
-              income: income,
-              expense: expense,
-              unreadCount: unreadCount,
+          if (widget.showFilters) ...[
+            SliverToBoxAdapter(
+              child: _filterSummary(
+                context,
+                theme,
+                count: shownCount,
+                range: range,
+                income: income,
+                expense: expense,
+                unreadCount: unreadCount,
+              ),
             ),
-          ),
-          SliverToBoxAdapter(child: _quickRangeChips(context)),
-          if (_filtersExpanded)
-            SliverToBoxAdapter(child: _filterChips(context)),
+            SliverToBoxAdapter(child: _quickRangeChips(context)),
+            if (_filtersExpanded)
+              SliverToBoxAdapter(child: _filterChips(context)),
+          ],
           if (months.isEmpty)
             SliverToBoxAdapter(
               child: _EmptyTxns(
                 hasAny: widget.view.txns.isNotEmpty,
                 onAddTxn: widget.onAddTxn,
                 onImport: widget.onImport,
-                onShowAll: () => setState(() {
-                  _preset = TxnRangePreset.all;
-                  _custom = null;
-                  _platform = null;
-                  _categoryId = null;
-                  _advanceState = null;
-                }),
+                onShowAll: widget.showFilters
+                    ? () => setState(() {
+                        _preset = TxnRangePreset.all;
+                        _custom = null;
+                        _platform = null;
+                        _categoryId = null;
+                        _advanceState = null;
+                      })
+                    : widget.onShowAll,
               ),
             )
           else
@@ -1471,13 +1491,15 @@ String _shortDate(DateTime date) {
 class _EmptyTxns extends StatelessWidget {
   const _EmptyTxns({
     required this.hasAny,
-    required this.onShowAll,
+    this.onShowAll,
     this.onAddTxn,
     this.onImport,
   });
 
   final bool hasAny;
-  final VoidCallback onShowAll;
+
+  /// 为空时不显示「清除筛选」：筛选区隐藏的嵌入视图自己决定跳转。
+  final VoidCallback? onShowAll;
   final VoidCallback? onAddTxn;
   final VoidCallback? onImport;
 
@@ -1486,14 +1508,19 @@ class _EmptyTxns extends StatelessWidget {
     return LedgerEmptyState(
       icon: Icons.receipt_long_outlined,
       title: hasAny ? '没有符合条件的流水' : '还没有流水',
-      message: hasAny ? '换一个时间范围或平台试试。' : '先在首页导入微信、支付宝、京东或美团账单。',
+      message: hasAny
+          ? onShowAll == null
+                ? '这个时间范围里还没有流水，去「流水」页看全部。'
+                : '换一个时间范围或平台试试。'
+          : '先在首页导入微信、支付宝、京东或美团账单。',
       actions: hasAny
           ? [
-              FilledButton.tonalIcon(
-                onPressed: onShowAll,
-                icon: const Icon(Icons.filter_alt_off_outlined),
-                label: const Text('清除筛选'),
-              ),
+              if (onShowAll != null)
+                FilledButton.tonalIcon(
+                  onPressed: onShowAll,
+                  icon: const Icon(Icons.filter_alt_off_outlined),
+                  label: const Text('清除筛选'),
+                ),
             ]
           : [
               if (onImport != null)

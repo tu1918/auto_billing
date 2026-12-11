@@ -130,14 +130,14 @@ void main() {
     await tester.tap(
       find.descendant(
         of: find.byKey(const ValueKey('background-page-selector')),
-        matching: find.text('报表'),
+        matching: find.text('规划'),
       ),
     );
     await tester.pumpAndSettle();
 
     expect(session.page, ThemePageKind.reports);
     expect(selected, ThemePageKind.reports);
-    expect(find.text('正在预览报表页：沿用整个应用背景'), findsOneWidget);
+    expect(find.text('正在预览规划页：沿用整个应用背景'), findsOneWidget);
   });
 
   testWidgets('查看整页效果会收起编辑面板', (tester) async {
@@ -223,7 +223,7 @@ void main() {
     final pages = find.byKey(const ValueKey('background-page-selector'));
     expect(
       find.descendant(of: pages, matching: find.byType(ChoiceChip)),
-      findsNWidgets(4),
+      findsNWidgets(5),
     );
     expect(
       tester

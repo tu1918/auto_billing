@@ -13,9 +13,10 @@ import 'settings_control_rows.dart';
 import 'theme_image_picker.dart';
 
 const _pageLabels = {
+  ThemePageKind.home: '首页',
   ThemePageKind.transactions: '流水',
   ThemePageKind.accounts: '账户',
-  ThemePageKind.reports: '报表',
+  ThemePageKind.reports: '规划',
   ThemePageKind.settings: '设置',
 };
 

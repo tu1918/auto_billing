@@ -1,4 +1,5 @@
 import '../../domain/model/fab_settings.dart';
+import '../../domain/model/home_strips.dart';
 import '../../domain/model/home_toolbar.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/page_shell.dart';
@@ -41,6 +42,7 @@ final class UiPrefsUseCase {
   Set<String> _readTodoIds = {};
   FabSettings _fabSettings = const FabSettings();
   HomeToolbarSettings _homeToolbar = HomeToolbarSettings.defaultSettings;
+  HomeStripsSettings _homeStrips = const HomeStripsSettings.fallback();
 
   Set<TxnNotifyType> get notifications => {..._notifications};
 
@@ -83,6 +85,9 @@ final class UiPrefsUseCase {
 
   HomeToolbarSettings get homeToolbar => _homeToolbar;
 
+  /// 首页提示条的显示配置。
+  HomeStripsSettings get homeStrips => _homeStrips;
+
   bool isTodoUnread(String id) => !_readTodoIds.contains(id);
 
   bool isNotificationEnabled(TxnNotifyType type) =>
@@ -106,6 +111,8 @@ final class UiPrefsUseCase {
     _readTodoIds = await store.loadReadTodoIds();
     _fabSettings = await store.loadFabSettings();
     _homeToolbar = await store.loadHomeToolbar();
+    final rawStrips = await store.loadHomeStrips();
+    if (rawStrips != null) _homeStrips = HomeStripsSettings.fromJsonString(rawStrips);
     await _syncPrivacyMarker();
   }
 
@@ -144,6 +151,11 @@ final class UiPrefsUseCase {
   Future<void> setHomeToolbar(HomeToolbarSettings settings) async {
     await store.saveHomeToolbar(settings);
     _homeToolbar = settings;
+  }
+
+  Future<void> setHomeStrips(HomeStripsSettings settings) async {
+    await store.saveHomeStrips(settings.toJsonString());
+    _homeStrips = settings;
   }
 
   Future<void> setFabSettings(FabSettings settings) async {

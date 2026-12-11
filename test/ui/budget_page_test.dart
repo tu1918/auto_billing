@@ -8,9 +8,8 @@ import 'package:flowledger/domain/model/budget.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/planning.dart';
-import 'package:flowledger/infra/device/unsupported_device_bridge.dart';
 import 'package:flowledger/ui/pages/budget_page.dart';
-import 'package:flowledger/ui/pages/settings_page.dart';
+import 'package:flowledger/ui/pages/planning_hub_page.dart';
 
 import '../support/planning_test_support.dart';
 import 'phone_viewport.dart';
@@ -66,27 +65,22 @@ void main() {
     expect(find.byKey(const ValueKey('budget-add')), findsOneWidget);
   });
 
-  testWidgets('BP-02 设置账本区显示预算入口', (tester) async {
+  testWidgets('BP-02 预算入口在规划页签的规划段里', (tester) async {
     usePhoneHeight(tester);
     final (session, _) = await planningSession();
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: SettingsPage(
-            opCount: 0,
-            dataDirectory: '/tmp/ledger',
-            device: const UnsupportedDeviceBridge(),
-            session: session,
-            showAppBar: false,
-          ),
+          body: PlanningHubPage(session: session),
         ),
       ),
     );
-    await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('settings-budget')),
-      300,
-    );
+    await tester.pumpAndSettle();
 
+    // 默认落在回顾段；切到规划段看预算入口。
+    await tester.tap(find.byKey(const ValueKey('hub-segment-plan')));
+    await tester.pumpAndSettle();
     expect(find.text('预算'), findsOneWidget);
+    expect(find.byKey(const ValueKey('hub-open-budget')), findsOneWidget);
   });
 }

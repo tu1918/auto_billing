@@ -266,6 +266,19 @@ final class FileUiPrefsStore implements UiPrefsStore {
   }
 
   @override
+  Future<String?> loadHomeStrips() async {
+    final value = (await _read())['homeStrips'];
+    return value is String && value.isNotEmpty ? value : null;
+  }
+
+  @override
+  Future<void> saveHomeStrips(String json) async {
+    final raw = await _read();
+    raw['homeStrips'] = json;
+    await _write(raw);
+  }
+
+  @override
   Future<FabSettings> loadFabSettings() async {
     final raw = await _read();
     final value = raw['fabSettings'];
@@ -474,6 +487,7 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
 
   FabSettings fabSettings = const FabSettings();
   HomeToolbarSettings homeToolbar = HomeToolbarSettings.defaultSettings;
+  String? homeStripsJson;
 
   @override
   Future<HomeToolbarSettings> loadHomeToolbar() async => homeToolbar;
@@ -481,6 +495,12 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
   @override
   Future<void> saveHomeToolbar(HomeToolbarSettings settings) async =>
       homeToolbar = settings;
+
+  @override
+  Future<String?> loadHomeStrips() async => homeStripsJson;
+
+  @override
+  Future<void> saveHomeStrips(String json) async => homeStripsJson = json;
 
   @override
   Future<FabSettings> loadFabSettings() async => fabSettings;

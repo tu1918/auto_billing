@@ -31,6 +31,7 @@ final class AccountsView extends StatefulWidget {
     required this.claim,
     required this.accountPrefs,
     required this.merge,
+    this.header,
     this.onChanged,
     this.onImport,
     this.batchMode = false,
@@ -41,6 +42,9 @@ final class AccountsView extends StatefulWidget {
   final ClaimAccountUseCase claim;
   final AccountPrefsUseCase accountPrefs;
   final MergeAccountsUseCase merge;
+
+  /// 列表顶部的固定内容，例如总资产卡片。
+  final Widget? header;
   final VoidCallback? onChanged;
   final VoidCallback? onImport;
 
@@ -422,6 +426,10 @@ class _AccountsViewState extends State<AccountsView> {
     final listView = ListView(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 168),
       children: [
+        if (widget.header != null) ...[
+          widget.header!,
+          const SizedBox(height: 12),
+        ],
         if (_busy) const LinearProgressIndicator(),
         if (_error != null) ...[
           _ErrorCard(message: _error!),

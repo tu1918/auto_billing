@@ -23,7 +23,9 @@ import '../../application/usecases/theme_extensions.dart';
 import '../../application/usecases/ui_prefs.dart';
 import '../../application/usecases/wechat_transfers.dart';
 import '../../core/money.dart';
+import '../../domain/derive_window_dues.dart';
 import '../../domain/model/fab_settings.dart';
+import '../../domain/model/home_strips.dart';
 import '../../domain/model/home_toolbar.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/page_shell.dart';
@@ -42,6 +44,7 @@ import '../widgets/ledger_backdrop.dart';
 import '../widgets/ledger_fab.dart';
 import '../widgets/ledger_glass_surface.dart';
 import '../widgets/home_toolbar.dart';
+import '../widgets/home_strips_section.dart';
 import '../widgets/ledger_money_text.dart';
 import '../widgets/manual_merge_sheet.dart';
 import '../widgets/monthly_recurring_sheet.dart';
@@ -56,7 +59,7 @@ import '../widgets/txns_view.dart';
 import '../widgets/wechat_transfer_sheet.dart';
 import 'account_detail_page.dart';
 import 'open_items_page.dart';
-import 'report_page.dart';
+import 'planning_hub_page.dart';
 import 'settings_page.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
@@ -163,7 +166,7 @@ final class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-  late final TabController _tabs = TabController(length: 4, vsync: this);
+  late final TabController _tabs = TabController(length: 5, vsync: this);
   StreamSubscription<CaptureReport>? _captureSub;
   StreamSubscription<String>? _openTxnSub;
   bool _reloading = false;
@@ -226,8 +229,8 @@ class _HomePageState extends State<HomePage>
 
   void _onTabChanged() {
     if (!mounted) return;
-    // 用户自己切到别的页签就结束高亮；去对账时的 animateTo(0) 不会误伤。
-    if (_reveal != null && _tabs.index != 0) _clearReveal();
+    // 用户自己切到别的页签就结束高亮；去对账时的 animateTo(1) 不会误伤。
+    if (_reveal != null && _tabs.index != 1) _clearReveal();
     // 编辑态换页签就换编辑目标页，否则第一笔改动会写到进入时的页面。
     final edit = context.getInheritedWidgetOfExactType<ThemeEditScope>();
     if (edit != null) {
@@ -264,13 +267,13 @@ class _HomePageState extends State<HomePage>
     _revealTimer = null;
     switch (todo.kind) {
       case ReconciliationTodoKind.importBatch:
-        _tabs.animateTo(0);
+        _tabs.animateTo(1);
         setState(() {
           _reveal = null;
           _reconcileId = todo.id;
         });
       case ReconciliationTodoKind.gap:
-        _tabs.animateTo(0);
+        _tabs.animateTo(1);
         final day = todo.day;
         setState(() {
           _reconcileId = null;
@@ -283,7 +286,7 @@ class _HomePageState extends State<HomePage>
   }
 
   void _startReveal(LedgerReveal request) {
-    _tabs.animateTo(0);
+    _tabs.animateTo(1);
     if (request.reconcileLatest) {
       final view = widget.session.view;
       final todo = view.reconciliationTodos
@@ -566,7 +569,7 @@ class _HomePageState extends State<HomePage>
   /// 通知点开后按 id 找到流水；数据还没读回来时补一次 reload。
   Future<void> _openTxnById(String txnId) async {
     if (!mounted) return;
-    _tabs.animateTo(0);
+    _tabs.animateTo(1);
     var txn = widget.session.view.txns
         .where((item) => item.id == txnId)
         .firstOrNull;
@@ -1068,7 +1071,7 @@ class _HomePageState extends State<HomePage>
         .showSnackBar(SnackBar(content: Text(message)));
   }
 
-  /// 系统返回：先结束编辑、回到流水页签，停在首页时连按两次才退出应用。
+  /// 系统返回：先结束编辑、回到首页页签，已在首页时连按两次才退出应用。
   void _handleBack() {
     if (context.getInheritedWidgetOfExactType<ThemeEditScope>() != null) {
       widget.onCancelThemeEdit?.call();
@@ -1112,11 +1115,25 @@ class _HomePageState extends State<HomePage>
   }
 
   String get _tabTitle => switch (_tabs.index) {
-    1 => '账户',
-    2 => '报表',
-    3 => '设置',
+    1 => '流水',
+    2 => '账户',
+    3 => '规划',
+    4 => '设置',
     _ => '寄己记',
   };
+
+  /// 首页提示条的编辑弹层；配置落在界面偏好里，口径不跟着变。
+  Future<void> _editHomeStrips() async {
+    final prefs = widget.uiPrefs;
+    if (prefs == null) return;
+    final result = await showHomeStripsEditSheet(
+      context,
+      settings: prefs.homeStrips,
+    );
+    if (result == null) return;
+    await prefs.setHomeStrips(result);
+    if (mounted) setState(() {});
+  }
 
   /// 骨架来自界面偏好，不跟随主题包。
   PageShell get _shell => widget.uiPrefs?.pageShell ?? PageShell.tray;
@@ -1124,6 +1141,7 @@ class _HomePageState extends State<HomePage>
   @override
   Widget build(BuildContext context) {
     final view = widget.session.view;
+    final now = widget.session.now;
     final pending = view.pending
         .where(
           (item) =>
@@ -1150,30 +1168,50 @@ class _HomePageState extends State<HomePage>
       FabVisibility.hidden => false,
       FabVisibility.followShell => _shell == PageShell.topTabs,
     };
+    // 提示条数字：待收 / 待还是债务的时间窗切片，预计转移来自计划层，
+    // 两套口径分开算，永不合计。
+    final strips =
+        widget.uiPrefs?.homeStrips ?? const HomeStripsSettings.fallback();
+    final monthDues = deriveWindowDues(
+      view: view,
+      planning: widget.session.planning,
+      start: DateTime(now.year, now.month, 1),
+      end: DateTime(now.year, now.month + 1, 1),
+    );
+    final upcomingDues = deriveWindowDues(
+      view: view,
+      planning: widget.session.planning,
+      start: DateTime(now.year, now.month, now.day),
+      end: DateTime(now.year, now.month, now.day + strips.upcomingDays),
+    );
+
     final tabPages = <Widget>[
+      // 首页：本月收支 + 提示条 + 行动卡 + 本月明细，保持干净。
       TxnsView(
         view: view,
-        now: widget.session.now,
+        now: now,
         basis: widget.statsBasis,
-        reveal: _reveal,
-        onRevealDismiss: _clearReveal,
-        reconciliation: reconciliation,
-        onReconciliationExit: () => setState(() => _reconcileId = null),
-        onReconcileDrop: _reconcileDrop,
-        onReconcileDelete: _reconcileDelete,
+        initialPreset: TxnRangePreset.thisMonth,
+        showFilters: false,
         onTxnTap: _openTxnDetail,
         onSetFlow: _setFlow,
         onMergeTap: _resolveMerge,
         onMergeWith: _mergeWith,
         onPathTap: _resolvePath,
-        batchMode: _batchMode,
-        onBatchExit: () => setState(() => _batchMode = false),
-        onBatchSetFlow: _batchSetFlow,
-        onBatchDelete: _batchDelete,
         onAddTxn: _addTxn,
         onImport: widget.onImport,
         onOpenReceivables: _openItems,
         onOpenPayables: () => _openItems(initialTab: 1),
+        onShowAll: () => _tabs.animateTo(1),
+        footer: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: TextButton.icon(
+            key: const ValueKey('home-view-all'),
+            onPressed: () => _tabs.animateTo(1),
+            icon: const Icon(Icons.unfold_more_rounded),
+            label: const Text('看全部流水'),
+          ),
+        ),
         header: Padding(
           padding: EdgeInsets.fromLTRB(
             context.ledgerSpacing.pagePadding,
@@ -1183,15 +1221,25 @@ class _HomePageState extends State<HomePage>
           ),
           child: Column(
             children: [
-              _AssetsCard(
+              _MonthCard(
                 view: view,
-                now: widget.session.now,
+                now: now,
                 basis: widget.statsBasis,
                 obscured: _amountsHidden,
                 onToggleObscured: () =>
                     setState(() => _amountsHidden = !_amountsHidden),
+              ),
+              const SizedBox(height: 12),
+              HomeStripsSection(
+                month: monthDues,
+                upcoming: upcomingDues,
+                settings: strips,
+                upcomingLabel: '未来 ${strips.upcomingDays} 天',
+                obscured: _amountsHidden,
+                onEdit: widget.uiPrefs == null ? null : _editHomeStrips,
                 onOpenReceivables: _openItems,
                 onOpenPayables: () => _openItems(initialTab: 1),
+                onOpenPlannedTransfers: () => _tabs.animateTo(3),
               ),
               if (widget.capture != null &&
                   (widget.uiPrefs?.privacyAccepted ?? true))
@@ -1202,7 +1250,7 @@ class _HomePageState extends State<HomePage>
                     prefs: widget.uiPrefs,
                     onEnable: () =>
                         unawaited(widget.device.openAccessibilitySettings()),
-                    onOpenSettings: () => _tabs.animateTo(3),
+                    onOpenSettings: () => _tabs.animateTo(4),
                     dismissed: _pageAlertDismissed,
                     onDismiss: () => setState(() => _pageAlertDismissed = true),
                   ),
@@ -1226,6 +1274,32 @@ class _HomePageState extends State<HomePage>
           ),
         ),
       ),
+      // 流水：完整浏览、筛选、批量与对账。
+      TxnsView(
+        view: view,
+        now: now,
+        basis: widget.statsBasis,
+        reveal: _reveal,
+        onRevealDismiss: _clearReveal,
+        reconciliation: reconciliation,
+        onReconciliationExit: () => setState(() => _reconcileId = null),
+        onReconcileDrop: _reconcileDrop,
+        onReconcileDelete: _reconcileDelete,
+        onTxnTap: _openTxnDetail,
+        onSetFlow: _setFlow,
+        onMergeTap: _resolveMerge,
+        onMergeWith: _mergeWith,
+        onPathTap: _resolvePath,
+        batchMode: _batchMode,
+        onBatchExit: () => setState(() => _batchMode = false),
+        onBatchSetFlow: _batchSetFlow,
+        onBatchDelete: _batchDelete,
+        onAddTxn: _addTxn,
+        onImport: widget.onImport,
+        onOpenReceivables: _openItems,
+        onOpenPayables: () => _openItems(initialTab: 1),
+      ),
+      // 账户：总资产、待收、待还与账户列表。
       AccountsView(
         session: widget.session,
         claim: widget.claim,
@@ -1235,11 +1309,24 @@ class _HomePageState extends State<HomePage>
         onImport: widget.onImport,
         batchMode: _batchMode,
         onBatchExit: () => setState(() => _batchMode = false),
+        header: _AssetsCard(
+          view: view,
+          now: now,
+          basis: widget.statsBasis,
+          obscured: _amountsHidden,
+          showMonthTotals: false,
+          onToggleObscured: () =>
+              setState(() => _amountsHidden = !_amountsHidden),
+          onOpenReceivables: _openItems,
+          onOpenPayables: () => _openItems(initialTab: 1),
+        ),
       ),
-      ReportPage(
+      // 规划：回顾（报表、分类）与规划（预算、未来收支）。
+      PlanningHubPage(
         session: widget.session,
         editTxn: widget.editTxn,
         batchMode: _batchMode,
+        onChanged: _refresh,
       ),
       SettingsPage(
         capture: widget.capture,
@@ -1505,9 +1592,10 @@ class _HomePageState extends State<HomePage>
               key: const ValueKey('shell-top-tabs'),
               controller: _tabs,
               tabs: const [
+                Tab(text: '首页'),
                 Tab(text: '流水'),
                 Tab(text: '账户'),
-                Tab(text: '报表'),
+                Tab(text: '规划'),
                 Tab(text: '设置'),
               ],
             )
@@ -1579,10 +1667,10 @@ class _HomePageState extends State<HomePage>
                   children: [
                     Expanded(
                       child: _TrayTab(
-                        key: const ValueKey('tray-tab-txns'),
+                        key: const ValueKey('tray-tab-home'),
                         selected: _tabs.index == 0,
-                        icon: Icons.receipt_long_outlined,
-                        label: '流水',
+                        icon: Icons.cottage_outlined,
+                        label: '首页',
                         iconSize: navStyle?.iconSize,
                         fontSize: navStyle?.fontSize,
                         foreground: navStyle?.foreground == null
@@ -1593,8 +1681,22 @@ class _HomePageState extends State<HomePage>
                     ),
                     Expanded(
                       child: _TrayTab(
-                        key: const ValueKey('tray-tab-accounts'),
+                        key: const ValueKey('tray-tab-txns'),
                         selected: _tabs.index == 1,
+                        icon: Icons.receipt_long_outlined,
+                        label: '流水',
+                        iconSize: navStyle?.iconSize,
+                        fontSize: navStyle?.fontSize,
+                        foreground: navStyle?.foreground == null
+                            ? null
+                            : Color(navStyle!.foreground!),
+                        onTap: () => _tabs.animateTo(1),
+                      ),
+                    ),
+                    Expanded(
+                      child: _TrayTab(
+                        key: const ValueKey('tray-tab-accounts'),
+                        selected: _tabs.index == 2,
                         icon: Icons.account_balance_wallet_outlined,
                         label: '账户',
                         iconSize: navStyle?.iconSize,
@@ -1602,7 +1704,7 @@ class _HomePageState extends State<HomePage>
                         foreground: navStyle?.foreground == null
                             ? null
                             : Color(navStyle!.foreground!),
-                        onTap: () => _tabs.animateTo(1),
+                        onTap: () => _tabs.animateTo(2),
                       ),
                     ),
                     Center(
@@ -1630,21 +1732,21 @@ class _HomePageState extends State<HomePage>
                     Expanded(
                       child: _TrayTab(
                         key: const ValueKey('tray-tab-reports'),
-                        selected: _tabs.index == 2,
+                        selected: _tabs.index == 3,
                         icon: Icons.insights_outlined,
-                        label: '报表',
+                        label: '规划',
                         iconSize: navStyle?.iconSize,
                         fontSize: navStyle?.fontSize,
                         foreground: navStyle?.foreground == null
                             ? null
                             : Color(navStyle!.foreground!),
-                        onTap: () => _tabs.animateTo(2),
+                        onTap: () => _tabs.animateTo(3),
                       ),
                     ),
                     Expanded(
                       child: _TrayTab(
                         key: const ValueKey('tray-tab-settings'),
-                        selected: _tabs.index == 3,
+                        selected: _tabs.index == 4,
                         icon: Icons.settings_outlined,
                         label: '设置',
                         iconSize: navStyle?.iconSize,
@@ -1652,7 +1754,7 @@ class _HomePageState extends State<HomePage>
                         foreground: navStyle?.foreground == null
                             ? null
                             : Color(navStyle!.foreground!),
-                        onTap: () => _tabs.animateTo(3),
+                        onTap: () => _tabs.animateTo(4),
                       ),
                     ),
                   ],
@@ -1699,6 +1801,10 @@ class _HomePageState extends State<HomePage>
       onTap: (index) => _tabs.animateTo(index),
       items: [
         BottomNavigationBarItem(
+          icon: Icon(Icons.cottage_outlined, size: iconSize),
+          label: '首页',
+        ),
+        BottomNavigationBarItem(
           icon: Icon(Icons.receipt_long_outlined, size: iconSize),
           label: '流水',
         ),
@@ -1708,7 +1814,7 @@ class _HomePageState extends State<HomePage>
         ),
         BottomNavigationBarItem(
           icon: Icon(Icons.insights_outlined, size: iconSize),
-          label: '报表',
+          label: '规划',
         ),
         BottomNavigationBarItem(
           icon: Icon(Icons.settings_outlined, size: iconSize),
@@ -1824,6 +1930,7 @@ class _AssetsCard extends EditableComponent {
     required this.now,
     required this.basis,
     required this.obscured,
+    this.showMonthTotals = true,
     required this.onToggleObscured,
     required this.onOpenReceivables,
     required this.onOpenPayables,
@@ -1833,6 +1940,10 @@ class _AssetsCard extends EditableComponent {
   final DateTime now;
   final StatsBasis basis;
   final bool obscured;
+
+  /// 是否附带本月收支两列；总资产卡迁到账户页后不再带，
+  /// 本月收支由首页的 [_MonthCard] 负责。
+  final bool showMonthTotals;
   final VoidCallback onToggleObscured;
   final VoidCallback onOpenReceivables;
   final VoidCallback onOpenPayables;
@@ -1935,37 +2046,39 @@ class _AssetsCard extends EditableComponent {
                   color: muted,
                   onTap: onOpenPayables,
                 ),
-              const SizedBox(height: 8),
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 18),
-                child: Divider(color: foreground.withValues(alpha: 0.18)),
-              ),
-              Row(
-                children: [
-                  Expanded(
-                    child: _MonthAmount(
-                      label: '本月收入',
-                      cents: income,
-                      obscured: obscured,
-                      color: foreground,
+              if (showMonthTotals) ...[
+                const SizedBox(height: 8),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 18),
+                  child: Divider(color: foreground.withValues(alpha: 0.18)),
+                ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _MonthAmount(
+                        label: '本月收入',
+                        cents: income,
+                        obscured: obscured,
+                        color: foreground,
+                      ),
                     ),
-                  ),
-                  Container(
-                    width: 1,
-                    height: 42,
-                    color: foreground.withValues(alpha: 0.18),
-                  ),
-                  const SizedBox(width: 20),
-                  Expanded(
-                    child: _MonthAmount(
-                      label: '本月支出',
-                      cents: expense,
-                      obscured: obscured,
-                      color: foreground,
+                    Container(
+                      width: 1,
+                      height: 42,
+                      color: foreground.withValues(alpha: 0.18),
                     ),
-                  ),
-                ],
-              ),
+                    const SizedBox(width: 20),
+                    Expanded(
+                      child: _MonthAmount(
+                        label: '本月支出',
+                        cents: expense,
+                        obscured: obscured,
+                        color: foreground,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),
@@ -1974,8 +2087,119 @@ class _AssetsCard extends EditableComponent {
   }
 }
 
+/// 首页的本月收支卡：只回答「这个月收了多少、花了多少」，不含资产；
+/// 总资产、待收、待还在账户页。
+class _MonthCard extends StatelessWidget {
+  const _MonthCard({
+    required this.view,
+    required this.now,
+    required this.basis,
+    required this.obscured,
+    required this.onToggleObscured,
+  });
+
+  final LedgerView view;
+  final DateTime now;
+  final StatsBasis basis;
+  final bool obscured;
+  final VoidCallback onToggleObscured;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final monthTxns = view.txns.where(
+      (txn) =>
+          txn.isEffective &&
+          txn.occurredAt.year == now.year &&
+          txn.occurredAt.month == now.month,
+    );
+    final income = monthTxns.fold<int>(
+      0,
+      (sum, txn) => sum + txn.countedIncomeCentsUnder(basis),
+    );
+    final expense = monthTxns.fold<int>(
+      0,
+      (sum, txn) => sum + txn.countedExpenseCentsUnder(basis),
+    );
+    final balance = income - expense;
+    final muted = colors.onSurfaceVariant;
+    return Material(
+      key: const ValueKey('home-month-card'),
+      color: colors.surfaceContainerLow,
+      borderRadius: context.ledgerShapes.tileRadius,
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 8, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Text('本月收支', style: theme.textTheme.labelLarge),
+                const SizedBox(width: 8),
+                Text(
+                  '${now.year} 年 ${now.month} 月',
+                  style: theme.textTheme.labelSmall?.copyWith(color: muted),
+                ),
+                const Spacer(),
+                IconButton(
+                  onPressed: onToggleObscured,
+                  tooltip: obscured ? '显示金额' : '隐藏金额',
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(
+                    obscured
+                        ? Icons.visibility_off_outlined
+                        : Icons.visibility_outlined,
+                    size: 20,
+                    color: muted,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: _MonthAmount(
+                    key: const ValueKey('home-month-income'),
+                    label: '收入',
+                    cents: income,
+                    obscured: obscured,
+                    color: theme.colorScheme.primary,
+                  ),
+                ),
+                Expanded(
+                  child: _MonthAmount(
+                    key: const ValueKey('home-month-expense'),
+                    label: '支出',
+                    cents: expense,
+                    obscured: obscured,
+                    color: theme.colorScheme.error,
+                  ),
+                ),
+                Expanded(
+                  child: _MonthAmount(
+                    key: const ValueKey('home-month-balance'),
+                    label: '结余',
+                    cents: balance,
+                    obscured: obscured,
+                    color: colors.onSurface,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _MonthAmount extends StatelessWidget {
   const _MonthAmount({
+    super.key,
     required this.label,
     required this.cents,
     required this.obscured,

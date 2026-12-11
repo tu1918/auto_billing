@@ -352,16 +352,20 @@ Future<void> pumpHome(
 }
 
 void main() {
-  testWidgets('默认显示总资产与流水，筛选默认收起', (tester) async {
+  testWidgets('首页只放本月收支与明细，总资产在账户页签，筛选在流水页签', (tester) async {
     final session = await sessionWith(sampleOps());
     await pumpHome(tester, session);
 
     expect(find.text('寄己记'), findsOneWidget);
-    expect(find.text('总资产'), findsOneWidget);
-    expect(find.text('¥ 300.00'), findsOneWidget);
+    expect(find.text('本月收支'), findsOneWidget);
     expect(find.text('张三'), findsOneWidget);
     expect(find.text('自动记账采集'), findsNothing);
+    expect(find.text('总资产'), findsNothing);
+    expect(find.byKey(const ValueKey('home-view-all')), findsOneWidget);
 
+    // 流水页签：区间切换与筛选收在摘要卡里，默认收起。
+    await tester.tap(find.byKey(const ValueKey('tray-tab-txns')));
+    await tester.pumpAndSettle();
     expect(find.text('筛选'), findsOneWidget);
     expect(find.widgetWithText(ChoiceChip, '本月'), findsOneWidget);
     expect(find.widgetWithText(ChoiceChip, '全部平台'), findsNothing);
@@ -369,6 +373,13 @@ void main() {
     await tester.tap(find.text('筛选'));
     await tester.pumpAndSettle();
     expect(find.widgetWithText(ChoiceChip, '全部平台'), findsOneWidget);
+
+    // 账户页签：总资产卡搬到这里。
+    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')));
+    await tester.pumpAndSettle();
+    expect(find.text('总资产'), findsOneWidget);
+    // 首页保活时提示条也会出现同样的数字，所以放宽到「至少一处」。
+    expect(find.text('¥ 300.00'), findsWidgets);
   });
 
   testWidgets('总资产主卡使用主题种子色而不是生成的重点色', (tester) async {
@@ -388,6 +399,8 @@ void main() {
     final theme = buildLedgerTheme(Brightness.light, parseThemeTokens(source));
     final session = await sessionWith(sampleOps());
     await pumpHome(tester, session, theme: theme);
+    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')));
+    await tester.pumpAndSettle();
 
     final surface = tester.widget<LedgerGlassSurface>(
       find
@@ -463,6 +476,16 @@ void main() {
           .primary,
       isNot(txnSeed),
     );
+    // 打开时在首页页签：没有单独覆盖，用全局种子色。
+    final homeSeed = seedOf(ThemePageKind.home);
+    expect(markColor(), homeSeed);
+    expect(selectedTabColor(const ValueKey('tray-tab-home')), homeSeed);
+    expect(materialColor(const ValueKey('tray-add')), homeSeed);
+    expect(materialColor(const ValueKey('shell-add')), homeSeed);
+
+    // 切到流水页签后，整套种子色跟着换。
+    await tester.tap(find.byKey(const ValueKey('tray-tab-txns')));
+    await tester.pumpAndSettle();
     expect(markColor(), txnSeed);
     expect(selectedTabColor(const ValueKey('tray-tab-txns')), txnSeed);
     expect(materialColor(const ValueKey('tray-add')), txnSeed);
@@ -491,6 +514,8 @@ void main() {
     final theme = buildLedgerTheme(Brightness.light, parseThemeTokens(source));
     final session = await sessionWith(sampleOps());
     await pumpHome(tester, session, theme: theme);
+    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')));
+    await tester.pumpAndSettle();
 
     final filterFinder = find
         .descendant(
@@ -551,11 +576,11 @@ void main() {
     await tester.tap(
       find.descendant(
         of: find.byKey(const ValueKey('shell-top-tabs')),
-        matching: find.text('报表'),
+        matching: find.text('规划'),
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('报表'), findsWidgets);
+    expect(find.text('规划'), findsWidgets);
   });
 
   testWidgets('隐藏浮动加号后顶部页签骨架不再显示记一笔按钮', (tester) async {
@@ -611,6 +636,9 @@ void main() {
     );
     await pumpHome(tester, session, uiPrefs: prefs, pageThemes: themes);
 
+    // 记一笔按钮浮在页面上，配色跟着当前页走；先切到流水页签再断言。
+    await tester.tap(find.byKey(const ValueKey('tray-tab-txns')));
+    await tester.pumpAndSettle();
     final expected = themes
         .themeFor(ThemePageKind.transactions, Brightness.light)
         .extension<LedgerColorRoles>()!
@@ -675,21 +703,32 @@ void main() {
     expect(find.byKey(const ValueKey('shell-ios-tabs')), findsNothing);
   });
 
-  testWidgets('可以隐藏首页资产与本月收支', (tester) async {
+  testWidgets('可以隐藏首页本月收支，账户页的总资产受同一开关', (tester) async {
     final session = await sessionWith(sampleOps());
     await pumpHome(tester, session);
 
-    expect(find.text('本月收入'), findsOneWidget);
-    expect(find.text('本月支出'), findsOneWidget);
+    expect(find.text('收入'), findsOneWidget);
+    expect(find.text('支出'), findsOneWidget);
+    expect(find.text('结余'), findsOneWidget);
     await tester.tap(find.byTooltip('隐藏金额'));
     await tester.pump();
 
-    expect(find.text('¥ ••••••'), findsNWidgets(3));
-    expect(find.text('¥ 300.00'), findsNothing);
+    expect(find.text('¥ ••••••'), findsWidgets);
     expect(session.view.assetsCents, 30000);
     await tester.tap(find.byTooltip('显示金额'));
     await tester.pump();
-    expect(find.text('¥ 300.00'), findsOneWidget);
+    expect(find.text('¥ ••••••'), findsNothing);
+
+    // 账户页的总资产卡与首页共用同一个隐藏开关。
+    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')));
+    await tester.pumpAndSettle();
+    expect(find.text('总资产'), findsOneWidget);
+    await tester.tap(find.byTooltip('隐藏金额'));
+    await tester.pump();
+    expect(find.text('¥ ••••••'), findsWidgets);
+    await tester.tap(find.byTooltip('显示金额'));
+    await tester.pump();
+    expect(find.text('¥ ••••••'), findsNothing);
   });
 
   testWidgets('顶栏不再放导入、设置与调试按钮，入口收进设置页', (tester) async {
@@ -723,19 +762,22 @@ void main() {
     );
   });
 
-  testWidgets('底栏提供流水、账户、报表、设置四个页签', (tester) async {
+  testWidgets('底栏提供首页、流水、账户、规划、设置五个页签', (tester) async {
     final session = await sessionWith(sampleOps());
     await pumpHome(tester, session);
 
+    expect(find.byKey(const ValueKey('tray-tab-home')), findsOneWidget);
     expect(find.byKey(const ValueKey('tray-tab-txns')), findsOneWidget);
     expect(find.byKey(const ValueKey('tray-tab-accounts')), findsOneWidget);
     expect(find.byKey(const ValueKey('tray-tab-reports')), findsOneWidget);
     expect(find.byKey(const ValueKey('tray-tab-settings')), findsOneWidget);
+    expect(find.text('首页'), findsOneWidget);
     expect(find.text('流水'), findsOneWidget);
     expect(find.text('账户'), findsOneWidget);
-    expect(find.text('报表'), findsOneWidget);
+    expect(find.text('规划'), findsOneWidget);
     expect(find.text('设置'), findsOneWidget);
 
+    // 规划页签默认落在回顾段，报表汇总还在。
     await tester.tap(find.byKey(const ValueKey('tray-tab-reports')));
     await tester.pumpAndSettle();
     expect(
@@ -748,7 +790,7 @@ void main() {
     );
   });
 
-  testWidgets('窄屏下四个页签与中间记一笔不溢出', (tester) async {
+  testWidgets('窄屏下五个页签与中间记一笔不溢出', (tester) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.resetPhysicalSize);
@@ -780,6 +822,9 @@ void main() {
     final session = await sessionWith(sampleOps());
     await pumpHome(tester, session);
 
+    // 首页 → 流水 → 账户，连滑两页。
+    await tester.fling(find.byType(TabBarView), const Offset(-400, 0), 1000);
+    await tester.pumpAndSettle();
     await tester.fling(find.byType(TabBarView), const Offset(-400, 0), 1000);
     await tester.pumpAndSettle();
 
@@ -796,10 +841,11 @@ void main() {
     final session = await sessionWith(sampleOps());
     await pumpHome(tester, session);
 
-    expect(find.text('总资产'), findsOneWidget);
+    expect(find.text('本月收支'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')));
     await tester.pumpAndSettle();
+    expect(find.text('总资产'), findsOneWidget);
     expect(find.text('1 个账户'), findsOneWidget);
   });
 
@@ -1548,6 +1594,9 @@ void main() {
     await pumpHome(tester, session);
     expect(find.byTooltip('记一笔'), findsOneWidget);
 
+    // 首页 → 流水 → 账户，连滑两页。
+    await tester.fling(find.byType(TabBarView), const Offset(-400, 0), 1000);
+    await tester.pumpAndSettle();
     await tester.fling(find.byType(TabBarView), const Offset(-400, 0), 1000);
     await tester.pumpAndSettle();
 
@@ -1699,9 +1748,9 @@ void main() {
     final session = await sessionWith(sampleOps());
     await pumpHome(tester, session);
 
-    await tester.tap(find.text('账户'));
+    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')));
     await tester.pumpAndSettle();
-    expect(find.text('总资产'), findsNothing);
+    expect(find.text('总资产'), findsOneWidget);
 
     await pumpHome(
       tester,
@@ -1710,7 +1759,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('总资产'), findsOneWidget);
+    // 去对账落在流水页签：筛选摘要在、总资产卡不在。
+    expect(find.text('筛选'), findsOneWidget);
+    expect(find.text('总资产'), findsNothing);
     expect(find.byKey(const ValueKey('txn-reveal-txn:r1:1')), findsOneWidget);
 
     // 等自动取消高亮的计时器走完，避免测试结束时报 pending timer。
@@ -1724,6 +1775,9 @@ void main() {
     await pumpHome(tester, session);
     const txnId = 'txn:r1:1';
 
+    // 批量模式作用于流水页签，先切过去。
+    await tester.tap(find.byKey(const ValueKey('tray-tab-txns')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('home-toolbar-trigger')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('home-toolbar-item-batch')));
@@ -1920,7 +1974,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('home-toolbar-item-themeEdit')));
     await tester.pumpAndSettle();
 
-    expect(captured, [(ThemePageKind.transactions, null)]);
+    expect(captured, [(ThemePageKind.home, null)]);
     expect(find.byKey(const ValueKey('home-toolbar-trigger')), findsOneWidget);
   });
 
@@ -1976,6 +2030,9 @@ void main() {
       onStartThemeEdit: (page, kind) => captured.add((page, kind)),
     );
 
+    // 总资产卡在账户页签；先切过去再长按组件。
+    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')));
+    await tester.pumpAndSettle();
     await tester.longPress(find.text('总资产').first);
     await tester.pump(const Duration(milliseconds: 200));
     expect(captured, isEmpty);
@@ -2015,12 +2072,12 @@ void main() {
     expect(find.text('应用背景'), findsOneWidget);
     expect(find.text('取消'), findsOneWidget);
     // 页面本身仍是首页整页，不是缩小的卡片。
-    expect(find.text('总资产'), findsOneWidget);
+    expect(find.text('本月收支'), findsOneWidget);
 
     // 左右滑动页面换页签时，编辑目标页跟着走（编辑态底栏被冻结）。
     await tester.fling(find.byType(TabBarView), const Offset(-400, 0), 1000);
     await tester.pumpAndSettle();
-    expect(edit.page, ThemePageKind.accounts);
+    expect(edit.page, ThemePageKind.transactions);
 
     // 收起只留工具条；取景时整个托盘让位，页面完整露出。
     edit.setChromeCollapsed(true);
@@ -2060,7 +2117,7 @@ void main() {
     );
     await tester.pump();
 
-    await tester.tap(find.text('总资产'), warnIfMissed: false);
+    await tester.tap(find.text('本月收支'), warnIfMissed: false);
     await tester.pump();
     expect(edit.selected, isNull);
   });
@@ -2097,13 +2154,13 @@ void main() {
     await tester.tap(
       find.descendant(
         of: find.byKey(const ValueKey('background-page-selector')),
-        matching: find.text('报表'),
+        matching: find.text('规划'),
       ),
     );
     await tester.pumpAndSettle();
 
     final tabs = tester.widget<TabBarView>(find.byType(TabBarView));
-    expect(tabs.controller!.index, 2);
+    expect(tabs.controller!.index, 3);
     expect(edit.page, ThemePageKind.reports);
   });
 
@@ -2141,7 +2198,7 @@ void main() {
     );
   });
 
-  testWidgets('其他页签按返回先回到流水页签，不退出应用', (tester) async {
+  testWidgets('其他页签按返回先回到首页页签，不退出应用', (tester) async {
     final session = await sessionWith(sampleOps());
     await pumpHome(tester, session);
     await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')));
@@ -2151,7 +2208,8 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
 
-    expect(find.text('总资产'), findsOneWidget);
+    expect(find.text('本月收支'), findsOneWidget);
+    expect(find.text('总资产'), findsNothing);
     expect(find.text('1 个账户'), findsNothing);
     expect(find.text('再按一次返回键退出应用'), findsNothing);
   });

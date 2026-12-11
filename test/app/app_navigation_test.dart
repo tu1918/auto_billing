@@ -212,7 +212,7 @@ void main() {
     final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
     expect(app.scrollBehavior, isNotNull);
     final indicator = app.scrollBehavior!.buildOverscrollIndicator(
-      tester.element(find.text('总资产').first),
+      tester.element(find.text('本月收支').first),
       const SizedBox(),
       const ScrollableDetails.vertical(),
     );
@@ -223,6 +223,9 @@ void main() {
     usePhoneHeight(tester);
     final data = await testBootData();
     await tester.pumpWidget(FlowLedgerApp(boot: () async => data));
+    await tester.pumpAndSettle();
+    // 总资产卡在账户页签。
+    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')));
     await tester.pumpAndSettle();
 
     LedgerGlassSurface assetsSurface() => tester.widget<LedgerGlassSurface>(
@@ -445,7 +448,8 @@ void main() {
 
     // 导入页与导入历史一起关闭，直接回到流水页并高亮这一笔。
     expect(find.text('邮箱配置'), findsNothing);
-    expect(find.text('总资产'), findsOneWidget);
+    expect(find.text('总资产'), findsNothing);
+    expect(find.text('筛选'), findsOneWidget);
     expect(find.byKey(const ValueKey('txn-reveal-txn:r1:1')), findsOneWidget);
 
     // 等高亮计时器结束，避免测试结束时报 pending timer。
