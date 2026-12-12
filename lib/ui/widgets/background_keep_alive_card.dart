@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../ports/device_bridge.dart';
 import '../theme/ledger_theme.dart';
+import 'ledger_glass_button.dart';
 import 'ledger_glass_card.dart';
 
 /// 保活提示卡：无障碍与电池优化可直接读状态，自启动与最近任务锁定只能手动确认。
@@ -91,6 +92,13 @@ class _BackgroundKeepAliveCardState extends State<BackgroundKeepAliveCard>
     final batteryOn = health?.batteryOptimizationIgnored ?? false;
     final autoStartAt = health?.autoStartConfirmedAt;
     final recentTaskAt = health?.recentTaskLockedConfirmedAt;
+    Widget action(String label, {VoidCallback? onPressed}) => LedgerGlassButton(
+      onPressed: onPressed,
+      height: 38,
+      variant: LedgerGlassButtonVariant.transparent,
+      foregroundColor: colors.primary,
+      child: Text(label),
+    );
     return LedgerGlassCard(
       child: Column(
         children: [
@@ -143,13 +151,13 @@ class _BackgroundKeepAliveCardState extends State<BackgroundKeepAliveCard>
                     value: _flagText(accessibilityOn, on: '已开启', off: '未开启'),
                     actions: [
                       if (!accessibilityOn)
-                        TextButton(
+                        action(
+                          '去开启',
                           onPressed: _busy
                               ? null
                               : () => _run(
                                   widget.bridge.openAccessibilitySettings,
                                 ),
-                          child: const Text('去开启'),
                         ),
                     ],
                   ),
@@ -160,13 +168,13 @@ class _BackgroundKeepAliveCardState extends State<BackgroundKeepAliveCard>
                     value: _flagText(batteryOn, on: '已加入白名单', off: '未加入白名单'),
                     actions: [
                       if (!batteryOn)
-                        TextButton(
+                        action(
+                          '去设置',
                           onPressed: _busy
                               ? null
                               : () => _run(
                                   widget.bridge.openBatteryOptimizationSettings,
                                 ),
-                          child: const Text('去设置'),
                         ),
                     ],
                   ),
@@ -180,21 +188,21 @@ class _BackgroundKeepAliveCardState extends State<BackgroundKeepAliveCard>
                     title: '自启动 / 后台管理',
                     value: _confirmedText(autoStartAt),
                     actions: [
-                      TextButton(
+                      action(
+                        '去管理',
                         onPressed: _busy
                             ? null
                             : () => _run(widget.bridge.openAutoStartSettings),
-                        child: const Text('去管理'),
                       ),
                       if (autoStartAt == null)
-                        TextButton(
+                        action(
+                          '我已设置',
                           onPressed: _busy
                               ? null
                               : () => _run(
                                   widget.bridge.confirmAutoStart,
                                   refresh: true,
                                 ),
-                          child: const Text('我已设置'),
                         ),
                     ],
                   ),
@@ -209,14 +217,14 @@ class _BackgroundKeepAliveCardState extends State<BackgroundKeepAliveCard>
                     value: _confirmedText(recentTaskAt),
                     actions: [
                       if (recentTaskAt == null)
-                        TextButton(
+                        action(
+                          '我已锁定',
                           onPressed: _busy
                               ? null
                               : () => _run(
                                   widget.bridge.confirmRecentTaskLocked,
                                   refresh: true,
                                 ),
-                          child: const Text('我已锁定'),
                         ),
                     ],
                   ),

@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'package:flowledger/ports/ui_prefs.dart';
 import 'package:flowledger/ui/theme/ledger_theme.dart';
 import 'package:flowledger/ui/widgets/glass_effect.dart';
 import 'package:flowledger/ui/widgets/ledger_dropdown.dart';
-import 'package:flowledger/ui/widgets/ledger_glass_surface.dart';
 
 Widget _page({
   GlassEffectMode mode = GlassEffectMode.regular,
@@ -21,6 +21,7 @@ Widget _page({
           child: SizedBox(
             width: 220,
             child: LedgerSelect<int>(
+              controlKey: const ValueKey('ledger-select'),
               initialValue: 1,
               onChanged: (_) {},
               items: const [
@@ -38,9 +39,10 @@ Widget _page({
 void main() {
   testWidgets('下拉触发器不受底部托盘玻璃档位影响', (tester) async {
     await tester.pumpWidget(_page());
-    final offSize = tester.getSize(find.byType(LedgerGlassSurface));
-    expect(find.byType(LedgerGlassSurface), findsOneWidget);
-    expect(find.byType(DropdownButtonFormField<int>), findsOneWidget);
+    final control = find.byKey(const ValueKey('ledger-select'));
+    final offSize = tester.getSize(control);
+    expect(find.byType(GlassPopover), findsOneWidget);
+    expect(find.byType(GlassButton), findsOneWidget);
 
     await tester.pumpWidget(
       _page(
@@ -50,7 +52,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(tester.getSize(find.byType(LedgerGlassSurface)), offSize);
+    expect(tester.getSize(control), offSize);
     expect(find.byType(BackdropFilter), findsNothing);
   });
 
@@ -72,7 +74,7 @@ void main() {
       ),
     );
 
-    await tester.tap(find.byType(DropdownButtonFormField<int>));
+    await tester.tap(find.text('一周'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('两周').last);
     await tester.pumpAndSettle();

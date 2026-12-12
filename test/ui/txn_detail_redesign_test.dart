@@ -311,8 +311,10 @@ void main() {
     expect(counterparty, findsOneWidget);
     expect(description, findsOneWidget);
     final left = tester.getTopLeft(icon).dx;
-    expect(tester.getTopLeft(counterparty).dx, left);
-    expect(tester.getTopLeft(description).dx, left);
+    // GlassButton keeps its spring transform at rest; allow sub-pixel matrix
+    // rounding without weakening the shared-baseline check.
+    expect(tester.getTopLeft(counterparty).dx, closeTo(left, 0.01));
+    expect(tester.getTopLeft(description).dx, closeTo(left, 0.01));
   });
 
   testWidgets('D-06 收入底部提供待还主按钮和删除描边按钮', (tester) async {

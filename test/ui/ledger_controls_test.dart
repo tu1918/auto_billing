@@ -1,14 +1,12 @@
-import 'package:flutter/cupertino.dart'
-    show CupertinoSlidingSegmentedControl, CupertinoSwitch;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'package:flowledger/domain/theme/theme_tokens.dart';
 import 'package:flowledger/ports/ui_prefs.dart';
 import 'package:flowledger/ui/theme/ledger_theme.dart';
 import 'package:flowledger/ui/widgets/glass_effect.dart';
 import 'package:flowledger/ui/widgets/ledger_controls.dart';
-import 'package:flowledger/ui/widgets/ledger_glass_surface.dart';
 
 const _cupertino = '''
 {
@@ -64,11 +62,10 @@ Widget _page(
 void main() {
   testWidgets('开关几何不受底部托盘玻璃档位影响', (tester) async {
     await tester.pumpWidget(_page(buildLedgerTheme()));
-    expect(find.byType(CupertinoSwitch), findsNWidgets(2));
+    expect(find.byType(GlassSwitch), findsNWidgets(2));
     expect(find.byType(Switch), findsNothing);
     expect(find.byType(SwitchListTile), findsNothing);
-    expect(find.byType(LedgerGlassSurface), findsNWidgets(2));
-    expect(find.byType(SegmentedButton<int>), findsOneWidget);
+    expect(find.byType(GlassSegmentedControl), findsOneWidget);
 
     final offSize = tester.getSize(find.byType(LedgerSwitch).first);
     await tester.pumpWidget(
@@ -80,16 +77,15 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(tester.getSize(find.byType(LedgerSwitch).first), offSize);
-    expect(find.byType(LedgerGlassSurface), findsNWidgets(2));
     expect(find.byType(BackdropFilter), findsNothing);
   });
 
-  testWidgets('Cupertino 控件 token 只切换分段控件', (tester) async {
+  testWidgets('主题控件 token 不再改变玻璃开关与分段控件', (tester) async {
     await tester.pumpWidget(
       _page(buildLedgerTheme(Brightness.light, parseThemeTokens(_cupertino))),
     );
-    expect(find.byType(CupertinoSwitch), findsNWidgets(2));
-    expect(find.byType(CupertinoSlidingSegmentedControl<int>), findsOneWidget);
+    expect(find.byType(GlassSwitch), findsNWidgets(2));
+    expect(find.byType(GlassSegmentedControl), findsOneWidget);
     expect(find.byType(SegmentedButton<int>), findsNothing);
     expect(find.byKey(const ValueKey('switch')), findsOneWidget);
     expect(find.byKey(const ValueKey('switch-tile')), findsOneWidget);
@@ -159,5 +155,27 @@ void main() {
     await tester.pumpAndSettle();
     expect(value, isFalse);
     expect(calls, 2);
+  });
+
+  testWidgets('液态模式使用完整质量并保留独立按压层', (tester) async {
+    await tester.pumpWidget(
+      _page(buildLedgerTheme(), mode: GlassEffectMode.liquid),
+    );
+    await tester.pumpAndSettle();
+
+    final switches = tester
+        .widgetList<GlassSwitch>(find.byType(GlassSwitch))
+        .toList();
+    expect(switches, hasLength(2));
+    expect(
+      switches.every((item) => item.quality == GlassQuality.premium),
+      isTrue,
+    );
+
+    final segments = tester.widget<GlassSegmentedControl>(
+      find.byType(GlassSegmentedControl),
+    );
+    expect(segments.quality, GlassQuality.premium);
+    expect(segments.useOwnLayer, isTrue);
   });
 }

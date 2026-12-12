@@ -1,21 +1,21 @@
-import 'package:flutter/material.dart';
+import 'dart:math' as math;
 
-import '../../domain/theme/theme_tokens.dart';
+import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+
 import '../theme/ledger_theme.dart';
-import 'ledger_glass_surface.dart';
+import 'ledger_glass_adaptation.dart';
 
 export '../theme/ledger_theme.dart'
     show kLedgerMenuMaxHeight, kLedgerMenuRadius;
 
-/// 统一的取值下拉，替代直接使用 [DropdownButtonFormField] /
-/// [DropdownButton]。
+/// 统一的取值下拉。
 ///
-/// 触发器始终使用同一套输入框圆角、内边距和表面层级。
-/// 菜单高度默认受控（[kLedgerMenuMaxHeight]），圆角
-/// 跟随主题缩放；其余参数与 [DropdownButtonFormField] 一致。
-/// 不指定 [decoration] 时按内联紧凑形态渲染（无下划线）。
-final class LedgerSelect<T extends Object?> extends StatelessWidget {
+/// Trigger 和弹出菜单都使用 `liquid_glass_widgets`。液态模式使用完整光学
+/// 参数；常规模式保留同一套按压、弹簧和形变，但关闭折射、模糊和光照。
+final class LedgerSelect<T extends Object?> extends StatefulWidget {
   const LedgerSelect({
+    super.key,
     this.controlKey,
     required this.items,
     this.initialValue,
@@ -27,7 +27,7 @@ final class LedgerSelect<T extends Object?> extends StatelessWidget {
     this.menuMaxHeight = kLedgerMenuMaxHeight,
   });
 
-  /// 落在内层表单控件上的测试/无障碍标识，避免包装层重复命中。
+  /// 落在触发器上的测试/无障碍标识。
   final Key? controlKey;
   final List<DropdownMenuItem<T>> items;
   final T? initialValue;
@@ -39,87 +39,379 @@ final class LedgerSelect<T extends Object?> extends StatelessWidget {
   final double menuMaxHeight;
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final inline = decoration == null;
-    final sourceDecoration = decoration ?? const InputDecoration(isDense: true);
-    final style = context.ledgerComponentStyle(ThemeComponentKind.input);
-    final radius = style?.radius == null
-        ? context.ledgerShapes.input
-        : style!.radius! * context.ledgerShapes.scale;
-    final borderRadius = context.ledgerShapes.exact(radius);
-    final baseColor = style?.background != null
-        ? Color(style!.background!)
-        : theme.brightness == Brightness.dark
-        ? colors.surfaceContainer
-        : colors.surfaceContainerLowest;
-    final side = style?.border == null && style?.borderWidth == null
-        ? Border.all(
-            color: colors.outlineVariant.withValues(alpha: 0.72),
-            width: 0.75,
-          )
-        : Border.all(
-            color: style?.border == null
-                ? colors.outlineVariant
-                : Color(style!.border!),
-            width: style?.borderWidth ?? 1,
-          );
-    final plainBorder = OutlineInputBorder(
-      borderRadius: borderRadius,
-      borderSide: BorderSide.none,
-    );
-    final contentPadding =
-        sourceDecoration.contentPadding ??
-        EdgeInsets.symmetric(
-          horizontal: style?.paddingX ?? (inline ? 12 : 16),
-          vertical: style?.paddingY ?? (inline ? 7 : 14),
-        );
-    final fieldDecoration = sourceDecoration.copyWith(
-      filled: false,
-      fillColor: Colors.transparent,
-      contentPadding: contentPadding,
-      border: plainBorder,
-      enabledBorder: plainBorder,
-      focusedBorder: plainBorder.copyWith(
-        borderSide: BorderSide(color: colors.primary, width: 1.25),
-      ),
-      errorBorder: plainBorder.copyWith(
-        borderSide: BorderSide(color: colors.error),
-      ),
-      focusedErrorBorder: plainBorder.copyWith(
-        borderSide: BorderSide(color: colors.error, width: 1.25),
-      ),
-    );
+  State<LedgerSelect<T>> createState() => _LedgerSelectState<T>();
+}
 
-    return LedgerGlassSurface(
-      color: baseColor,
-      radius: radius,
-      border: side,
-      child: DropdownButtonFormField<T>(
-        key: controlKey,
-        initialValue: initialValue,
-        items: items,
-        onChanged: onChanged,
-        validator: validator,
-        decoration: fieldDecoration,
-        isExpanded: isExpanded,
-        isDense: isDense ?? inline,
-        menuMaxHeight: menuMaxHeight,
-        dropdownColor: baseColor,
-        elevation: 3,
-        borderRadius: context.ledgerShapes.circular(kLedgerMenuRadius),
-        iconEnabledColor: colors.onSurfaceVariant,
+class _LedgerSelectState<T extends Object?> extends State<LedgerSelect<T>> {
+  late T? _value = widget.initialValue;
+
+  @override
+  void didUpdateWidget(covariant LedgerSelect<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialValue != widget.initialValue) {
+      _value = widget.initialValue;
+    }
+  }
+
+  DropdownMenuItem<T>? get _selected {
+    for (final item in widget.items) {
+      if (item.value == _value) return item;
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final inline = widget.decoration == null;
+    return FormField<T>(
+      initialValue: _value,
+      validator: widget.validator,
+      builder: (field) {
+        final colors = Theme.of(context).colorScheme;
+        final liquid = ledgerUsesLiquidGlass(context);
+        final selected = _selected;
+        final label = widget.decoration?.labelText;
+        final hint = widget.decoration?.hintText;
+        final content =
+            selected?.child ??
+            Text(
+              hint ?? label ?? '',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: colors.onSurfaceVariant),
+            );
+        final trigger = GlassPopover(
+          popoverWidth: _popoverWidth(),
+          popoverBorderRadius: kLedgerMenuRadius,
+          quality: ledgerGlassQualityOf(context),
+          settings: ledgerGlassSettingsOf(
+            context,
+            tint: colors.surfaceContainerLow,
+          ),
+          glowIntensity: ledgerUsesLiquidGlass(context) ? 0.35 : 0,
+          triggerBuilder: (context, toggle) => GlassButton.custom(
+            key: widget.controlKey,
+            onTap: toggle,
+            enabled: widget.onChanged != null,
+            width: widget.isExpanded ? double.infinity : null,
+            height: inline ? 36 : null,
+            style: GlassButtonStyle.filled,
+            surfaceStyle: ledgerGlassButtonStyleOf(context),
+            color: liquid ? null : colors.surfaceContainerLow,
+            tintColor: colors.primary,
+            quality: liquid ? ledgerGlassQualityOf(context) : null,
+            useOwnLayer: liquid,
+            settings: liquid
+                ? ledgerGlassSettingsOf(
+                    context,
+                    tint: colors.surfaceContainerLow,
+                  )
+                : null,
+            stretch: liquid ? 0.32 : 0.16,
+            interactionScale: liquid ? 1.03 : 1.015,
+            child: InputDecorator(
+              isEmpty: selected == null,
+              decoration: (widget.decoration ?? const InputDecoration())
+                  .copyWith(
+                    filled: false,
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    errorBorder: InputBorder.none,
+                    focusedErrorBorder: InputBorder.none,
+                    errorText: field.errorText,
+                    contentPadding: inline
+                        ? const EdgeInsets.symmetric(horizontal: 12)
+                        : const EdgeInsets.fromLTRB(14, 8, 10, 8),
+                    suffixIcon: Icon(
+                      Icons.expand_more_rounded,
+                      size: 20,
+                      color: colors.primary,
+                    ),
+                  ),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: content,
+              ),
+            ),
+          ),
+          contentBuilder: (context, close) => Material(
+            type: MaterialType.transparency,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: widget.menuMaxHeight),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final item in widget.items)
+                      _LedgerPopoverOption(
+                        key: item.key,
+                        enabled: item.enabled,
+                        selected: item.value == _value,
+                        onTap: () {
+                          if (!item.enabled) return;
+                          item.onTap?.call();
+                          setState(() => _value = item.value);
+                          field.didChange(item.value);
+                          widget.onChanged?.call(item.value);
+                          close();
+                        },
+                        child: item.child,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        if (widget.onChanged == null) {
+          return Opacity(opacity: 0.55, child: trigger);
+        }
+        return trigger;
+      },
+    );
+  }
+
+  double _popoverWidth() {
+    final available = MediaQuery.sizeOf(context).width - 24;
+    return math.min(math.max(220.0, available), 360.0);
+  }
+}
+
+/// 统一的动作菜单。
+///
+/// 保留现有 `PopupMenuItem` 的自定义内容，但触发器和菜单表面、开合形变
+/// 改由 `liquid_glass_widgets` 提供。
+final class LedgerPopupMenu<T extends Object?> extends StatelessWidget {
+  const LedgerPopupMenu({
+    super.key,
+    required this.itemBuilder,
+    this.initialValue,
+    this.onSelected,
+    this.enabled,
+    this.tooltip,
+    this.icon,
+    this.iconSize,
+    this.padding,
+    this.child,
+    this.offset,
+    this.color,
+    this.shape,
+    this.elevation,
+    this.shadowColor,
+    this.surfaceTintColor,
+    this.menuPadding,
+    this.constraints,
+    this.menuMaxHeight = kLedgerMenuMaxHeight,
+  });
+
+  final PopupMenuItemBuilder<T> itemBuilder;
+  final T? initialValue;
+  final PopupMenuItemSelected<T>? onSelected;
+  final bool? enabled;
+  final String? tooltip;
+  final Widget? icon;
+  final double? iconSize;
+  final EdgeInsetsGeometry? padding;
+  final Widget? child;
+  final Offset? offset;
+  final Color? color;
+  final ShapeBorder? shape;
+  final double? elevation;
+  final Color? shadowColor;
+  final Color? surfaceTintColor;
+  final EdgeInsetsGeometry? menuPadding;
+  final BoxConstraints? constraints;
+  final double menuMaxHeight;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final liquid = ledgerUsesLiquidGlass(context);
+    final width = constraints?.maxWidth;
+    final popoverColor = color ?? colors.surfaceContainerLow;
+    final roundedShape = shape;
+    final popoverRadius =
+        roundedShape is RoundedRectangleBorder &&
+            roundedShape.borderRadius is BorderRadius
+        ? (roundedShape.borderRadius as BorderRadius).topLeft.x
+        : kLedgerMenuRadius;
+    final screenPadding = switch (menuPadding) {
+      final EdgeInsets value => value,
+      _ => const EdgeInsets.all(12),
+    };
+    final triggerPadding =
+        padding ?? (child != null ? EdgeInsets.zero : const EdgeInsets.all(8));
+    final triggerChild =
+        child ??
+        IconTheme.merge(
+          data: IconThemeData(size: iconSize),
+          child: icon ?? const Icon(Icons.more_horiz),
+        );
+    final button = GlassPopover(
+      popoverWidth: width != null && width.isFinite
+          ? width.clamp(148.0, 360.0)
+          : 248,
+      popoverBorderRadius: popoverRadius,
+      screenPadding: screenPadding,
+      quality: ledgerGlassQualityOf(context),
+      settings: ledgerGlassSettingsOf(context, tint: popoverColor),
+      glowIntensity: ledgerUsesLiquidGlass(context) ? 0.35 : 0,
+      triggerBuilder: (context, toggle) => GlassButton.custom(
+        onTap: toggle,
+        enabled: enabled ?? true,
+        style: GlassButtonStyle.transparent,
+        surfaceStyle: ledgerGlassButtonStyleOf(context),
+        color: liquid ? null : Colors.transparent,
+        tintColor: popoverColor,
+        quality: liquid ? ledgerGlassQualityOf(context) : null,
+        useOwnLayer: liquid,
+        settings: liquid
+            ? ledgerGlassSettingsOf(context, tint: popoverColor)
+            : null,
+        stretch: liquid ? 0.24 : 0.12,
+        interactionScale: liquid ? 1.03 : 1.015,
+        child: Padding(padding: triggerPadding, child: triggerChild),
+      ),
+      contentBuilder: (context, close) {
+        final items = itemBuilder(context);
+        return Material(
+          type: MaterialType.transparency,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: menuMaxHeight),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final item in items)
+                    if (item is PopupMenuItem<T>)
+                      _LedgerPopoverOption(
+                        key: item.key,
+                        enabled: item.enabled,
+                        selected: item.value == initialValue,
+                        showCheck: false,
+                        height: item.height,
+                        padding: item.padding,
+                        onTap: () {
+                          if (!item.enabled) return;
+                          item.onTap?.call();
+                          onSelected?.call(item.value as T);
+                          close();
+                        },
+                        child: item.child ?? const SizedBox.shrink(),
+                      )
+                    else if (item is PopupMenuDivider)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        child: Divider(
+                          height: item.height,
+                          color: colors.outlineVariant.withValues(alpha: 0.5),
+                        ),
+                      ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    final labelled = tooltip == null
+        ? button
+        : Tooltip(message: tooltip!, child: button);
+    if (enabled ?? true) return labelled;
+    return Opacity(opacity: 0.55, child: labelled);
+  }
+}
+
+final class _LedgerPopoverOption extends StatefulWidget {
+  const _LedgerPopoverOption({
+    super.key,
+    required this.enabled,
+    required this.selected,
+    required this.onTap,
+    required this.child,
+    this.height,
+    this.padding,
+    this.showCheck = true,
+  });
+
+  final bool enabled;
+  final bool selected;
+  final VoidCallback onTap;
+  final Widget child;
+  final double? height;
+  final EdgeInsetsGeometry? padding;
+  final bool showCheck;
+
+  @override
+  State<_LedgerPopoverOption> createState() => _LedgerPopoverOptionState();
+}
+
+class _LedgerPopoverOptionState extends State<_LedgerPopoverOption> {
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final radius = context.ledgerShapes.circular(16);
+    return AnimatedScale(
+      scale: _pressed && !reduceMotion ? 0.985 : 1,
+      duration: const Duration(milliseconds: 120),
+      curve: Curves.easeOutCubic,
+      child: Material(
+        color: widget.selected
+            ? colors.primary.withValues(alpha: 0.1)
+            : Colors.transparent,
+        borderRadius: radius,
+        child: InkWell(
+          onTap: widget.enabled ? widget.onTap : null,
+          onTapDown: widget.enabled
+              ? (_) => setState(() => _pressed = true)
+              : null,
+          onTapCancel: widget.enabled
+              ? () => setState(() => _pressed = false)
+              : null,
+          onTapUp: widget.enabled
+              ? (_) => setState(() => _pressed = false)
+              : null,
+          borderRadius: radius,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: widget.height ?? 44),
+            child: Padding(
+              padding:
+                  widget.padding ??
+                  const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: Opacity(
+                opacity: widget.enabled ? 1 : 0.5,
+                child: Row(
+                  children: [
+                    Expanded(child: widget.child),
+                    if (widget.selected && widget.showCheck) ...[
+                      const SizedBox(width: 8),
+                      Icon(
+                        Icons.check_rounded,
+                        size: 18,
+                        color: colors.primary,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
 }
 
 /// 长按列表项弹出菜单的锚点。
-///
-/// 优先用按下处的全局坐标 [globalPosition]，菜单从按点向下展开；
-/// 取不到坐标时退回 [context] 所在行的右下角。行容器含外边距时会
-/// 横跨整屏，所以用零宽锚点而不是整行矩形。
 RelativeRect ledgerMenuAnchor(BuildContext context, Offset? globalPosition) {
   const fallback = RelativeRect.fromLTRB(16, 200, 16, 200);
   final overlayBox =
@@ -145,105 +437,4 @@ RelativeRect ledgerMenuAnchor(BuildContext context, Offset? globalPosition) {
     Rect.fromLTRB(rowRect.right, rowRect.bottom, rowRect.right, rowRect.bottom),
     Offset.zero & overlayBox.size,
   );
-}
-
-/// 统一的动作菜单，替代直接使用 [PopupMenuButton]。
-///
-/// 菜单默认从控件下方弹出（[PopupMenuPosition.under]），高度受控、
-/// 超出可滚动；圆角、底色走全局 [PopupMenuThemeData]。
-/// 实际 [PopupMenuButton] 使用调用方传入的 key，按类型取控件继续可用。
-final class LedgerPopupMenu<T extends Object?> extends StatelessWidget {
-  const LedgerPopupMenu({
-    Key? key,
-    required this.itemBuilder,
-    this.initialValue,
-    this.onSelected,
-    this.enabled,
-    this.tooltip,
-    this.icon,
-    this.iconSize,
-    this.padding,
-    this.child,
-    this.offset,
-    this.color,
-    this.shape,
-    this.elevation,
-    this.shadowColor,
-    this.surfaceTintColor,
-    this.menuPadding,
-    this.constraints,
-    this.menuMaxHeight = kLedgerMenuMaxHeight,
-  }) : _controlKey = key;
-
-  final Key? _controlKey;
-  final PopupMenuItemBuilder<T> itemBuilder;
-  final T? initialValue;
-  final PopupMenuItemSelected<T>? onSelected;
-  final bool? enabled;
-  final String? tooltip;
-  final Widget? icon;
-  final double? iconSize;
-  final EdgeInsetsGeometry? padding;
-  final Widget? child;
-  final Offset? offset;
-  final Color? color;
-  final ShapeBorder? shape;
-  final double? elevation;
-  final Color? shadowColor;
-  final Color? surfaceTintColor;
-  final EdgeInsetsGeometry? menuPadding;
-  final BoxConstraints? constraints;
-  final double menuMaxHeight;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final base =
-        color ??
-        theme.popupMenuTheme.color ??
-        (theme.brightness == Brightness.dark
-            ? colors.surfaceContainerLow
-            : colors.surfaceContainerLowest);
-    final menuShape =
-        shape ??
-        RoundedRectangleBorder(
-          borderRadius: context.ledgerShapes.circular(kLedgerMenuRadius),
-          side: BorderSide(
-            color: colors.outlineVariant.withValues(alpha: 0.72),
-            width: 0.75,
-          ),
-        );
-    return Theme(
-      data: theme.copyWith(
-        popupMenuTheme: theme.popupMenuTheme.copyWith(
-          color: base,
-          shape: menuShape,
-          surfaceTintColor: Colors.transparent,
-        ),
-      ),
-      child: PopupMenuButton<T>(
-        key: _controlKey,
-        itemBuilder: itemBuilder,
-        initialValue: initialValue,
-        onSelected: onSelected,
-        enabled: enabled ?? true,
-        tooltip: tooltip,
-        icon: icon,
-        iconSize: iconSize,
-        padding: padding ?? const EdgeInsets.all(8),
-        offset: offset ?? Offset.zero,
-        color: color,
-        shape: shape,
-        elevation: elevation,
-        shadowColor: shadowColor,
-        surfaceTintColor: surfaceTintColor,
-        menuPadding: menuPadding,
-        constraints: (constraints ?? const BoxConstraints(minWidth: 148))
-            .copyWith(maxHeight: menuMaxHeight),
-        position: PopupMenuPosition.under,
-        child: child,
-      ),
-    );
-  }
 }

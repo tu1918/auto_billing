@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../theme/ledger_theme.dart';
 import 'ledger_dropdown.dart';
+import 'ledger_glass_adaptation.dart';
 
 /// 设置页里的滑块行；可显示「跟随主题」并提供单项重置。
 final class SliderRow extends StatelessWidget {
@@ -83,20 +85,27 @@ final class SliderRow extends StatelessWidget {
             ],
           ),
           SizedBox(
-            height: 32,
-            child: SliderTheme(
-              data: SliderTheme.of(context).copyWith(
-                trackHeight: 3,
-                overlayShape: SliderComponentShape.noOverlay,
-                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8),
+            height: 40,
+            child: GlassSlider(
+              value: value.clamp(min, max),
+              min: min,
+              max: max,
+              divisions: divisions,
+              label: label,
+              activeColor: theme.colorScheme.primary,
+              inactiveColor: theme.colorScheme.surfaceContainerHighest,
+              thumbColor: theme.colorScheme.surfaceBright,
+              trackHeight: 3,
+              thumbRadius: 8,
+              quality: ledgerGlassQualityOf(context),
+              useOwnLayer: ledgerUsesLiquidGlass(context),
+              settings: ledgerGlassSettingsOf(
+                context,
+                tint: theme.colorScheme.primary,
+                opaqueRegular: false,
               ),
-              child: Slider(
-                value: value.clamp(min, max),
-                min: min,
-                max: max,
-                divisions: divisions,
-                onChanged: onChanged,
-              ),
+              semanticFormatterCallback: format,
+              onChanged: onChanged,
             ),
           ),
         ],

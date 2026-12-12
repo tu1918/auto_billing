@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../domain/theme/theme_tokens.dart';
 import '../theme/ledger_theme.dart';
 import 'color_field.dart';
+import 'ledger_glass_button.dart';
 import 'settings_control_rows.dart';
 
 const componentKindLabels = <ThemeComponentKind, String>{
@@ -109,9 +110,12 @@ final class ThemeComponentControls extends StatelessWidget {
               ),
             ),
             if (value != null)
-              TextButton(
+              LedgerGlassButton(
                 key: _resetKey(field),
                 onPressed: () => _clear(field),
+                height: 40,
+                variant: LedgerGlassButtonVariant.transparent,
+                foregroundColor: theme.colorScheme.primary,
                 child: Text('跟随主题', style: theme.settingsCaption),
               ),
           ],

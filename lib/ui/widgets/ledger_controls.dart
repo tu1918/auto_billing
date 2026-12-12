@@ -1,16 +1,13 @@
-import 'package:flutter/cupertino.dart'
-    show CupertinoSlidingSegmentedControl, CupertinoSwitch;
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
-import '../theme/ledger_theme.dart';
-import 'ledger_glass_surface.dart';
+import 'ledger_glass_adaptation.dart';
 import './ledger_list_tile.dart';
 
 /// 全局统一的玻璃开关。
 ///
 /// 轨道在三种玻璃档位下始终使用同一尺寸、圆角、边框与滑块几何；
-/// 档位只替换轨道的材质参数。测试和无障碍标识仍落在内部的
-/// [CupertinoSwitch] 上。
+/// 档位只替换轨道的材质参数；按压、拖拽和回弹由包内控件负责。
 final class LedgerSwitch extends StatelessWidget {
   const LedgerSwitch({
     super.key,
@@ -29,35 +26,27 @@ final class LedgerSwitch extends StatelessWidget {
     final trackColor = value ? colors.primary : colors.surfaceContainerHighest;
     final thumbColor = value ? colors.onPrimary : colors.surfaceBright;
     return SizedBox(
-      width: 59,
+      width: 67,
       height: 44,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          SizedBox(
-            width: 51,
-            height: 31,
-            child: LedgerGlassSurface(
-              color: trackColor,
-              radius: 15.5,
-              border: Border.all(
-                color: (value ? colors.primary : colors.outlineVariant)
-                    .withValues(alpha: 0.52),
-                width: 0.75,
-              ),
-              child: const SizedBox.expand(),
-            ),
+      child: Center(
+        child: GlassSwitch(
+          key: controlKey,
+          value: value,
+          onChanged: onChanged,
+          width: 63,
+          height: 28,
+          activeColor: trackColor,
+          inactiveColor: colors.surfaceContainerHighest,
+          thumbColor: thumbColor,
+          quality: ledgerGlassQualityOf(context),
+          useOwnLayer: ledgerUsesLiquidGlass(context),
+          settings: ledgerGlassSettingsOf(
+            context,
+            tint: trackColor,
+            opaqueRegular: false,
           ),
-          CupertinoSwitch(
-            key: controlKey,
-            value: value,
-            onChanged: onChanged,
-            activeTrackColor: Colors.transparent,
-            inactiveTrackColor: Colors.transparent,
-            trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
-            thumbColor: thumbColor,
-          ),
-        ],
+          enableHaptics: true,
+        ),
       ),
     );
   }
@@ -125,35 +114,71 @@ final class LedgerSegmentedButton<T extends Object> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!context.ledgerComponents.usesCupertinoControls) {
-      return SegmentedButton<T>(
-        key: controlKey,
-        showSelectedIcon: showSelectedIcon,
-        style: style,
-        segments: segments,
-        selected: selected,
-        onSelectionChanged: onSelectionChanged,
-      );
-    }
-
     final theme = Theme.of(context);
-    final disabled = {
-      for (final segment in segments)
-        if (!segment.enabled) segment.value,
-    };
-    return CupertinoSlidingSegmentedControl<T>(
-      key: controlKey,
-      groupValue: selected.isEmpty ? null : selected.first,
-      backgroundColor: theme.colorScheme.surfaceContainerHighest,
-      thumbColor: theme.colorScheme.surface,
-      children: {
-        for (final segment in segments)
-          segment.value: segment.label ?? const SizedBox.shrink(),
-      },
-      onValueChanged: (value) {
-        if (value == null || disabled.contains(value)) return;
-        onSelectionChanged?.call({value});
-      },
+    final selectedIndex = segments.indexWhere(
+      (segment) => selected.contains(segment.value),
     );
+    final glassSegments = [
+      for (final segment in segments)
+        GlassSegment(
+          label: _segmentLabel(segment.label),
+          semanticLabel: _segmentLabel(segment.label),
+          enabled: segment.enabled,
+        ),
+    ];
+    final control = segments.length > 6
+        ? GlassSegmentedControl.scrollable(
+            key: controlKey,
+            segments: glassSegments,
+            selectedIndex: selectedIndex < 0 ? 0 : selectedIndex,
+            onSegmentSelected: onSelectionChanged == null
+                ? (_) {}
+                : (index) {
+                    if (!segments[index].enabled) return;
+                    onSelectionChanged!({segments[index].value});
+                  },
+            height: 36,
+            backgroundKey: null,
+            quality: ledgerGlassQualityOf(context),
+            useOwnLayer: ledgerUsesLiquidGlass(context),
+            enabled: onSelectionChanged != null,
+          )
+        : GlassSegmentedControl(
+            key: controlKey,
+            segments: glassSegments,
+            selectedIndex: selectedIndex < 0 ? 0 : selectedIndex,
+            onSegmentSelected: onSelectionChanged == null
+                ? (_) {}
+                : (index) {
+                    if (!segments[index].enabled) return;
+                    onSelectionChanged!({segments[index].value});
+                  },
+            height: 36,
+            backgroundColor: theme.colorScheme.surfaceContainerHighest,
+            indicatorColor: theme.colorScheme.surfaceBright,
+            activeSelectedColor: theme.colorScheme.onSurface,
+            quality: ledgerGlassQualityOf(context),
+            useOwnLayer: ledgerUsesLiquidGlass(context),
+            settings: ledgerGlassSettingsOf(
+              context,
+              tint: theme.colorScheme.surfaceContainerHighest,
+            ),
+            indicatorSettings: ledgerGlassSettingsOf(
+              context,
+              tint: theme.colorScheme.surfaceBright,
+            ),
+            enabled: onSelectionChanged != null,
+          );
+    if (selectedIndex < 0 || onSelectionChanged == null) {
+      return Opacity(opacity: 0.55, child: control);
+    }
+    return control;
+  }
+
+  String _segmentLabel(Widget? widget) {
+    if (widget is Text) {
+      return widget.data ?? widget.textSpan?.toPlainText() ?? '';
+    }
+    return '选项';
   }
 }

@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'package:flowledger/domain/theme/theme_tokens.dart';
 import 'package:flowledger/ui/theme/ledger_theme.dart';
@@ -448,17 +449,17 @@ void main() {
 
     final opacity = find.descendant(
       of: find.byKey(const ValueKey('background-page-opacity')),
-      matching: find.byType(Slider),
+      matching: find.byType(GlassSlider),
     );
     final blur = find.descendant(
       of: find.byKey(const ValueKey('background-page-blur')),
-      matching: find.byType(Slider),
+      matching: find.byType(GlassSlider),
     );
     expect(opacity, findsOneWidget);
     expect(blur, findsOneWidget);
 
-    tester.widget<Slider>(opacity).onChanged!(0.55);
-    tester.widget<Slider>(blur).onChanged!(16);
+    tester.widget<GlassSlider>(opacity).onChanged!(0.55);
+    tester.widget<GlassSlider>(blur).onChanged!(16);
     await tester.pump();
 
     final background =

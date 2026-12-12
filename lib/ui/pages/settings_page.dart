@@ -36,6 +36,7 @@ import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_dropdown.dart';
 import '../widgets/ledger_form_dialog.dart';
+import '../widgets/ledger_glass_button.dart';
 
 /// 设置：按「自动记账 / 高级 / 本地数据」分组。
 /// 维护与诊断入口只在 debug 包出现，release 包不展示给普通用户。
@@ -792,6 +793,7 @@ final class _InlineChoicePill<T extends Object> extends StatelessWidget {
       enabled: enabled,
       initialValue: value,
       tooltip: '更换$title',
+      padding: EdgeInsets.zero,
       onSelected: onSelected,
       itemBuilder: (context) => [
         for (final entry in options.entries)
@@ -806,45 +808,53 @@ final class _InlineChoicePill<T extends Object> extends StatelessWidget {
             ),
           ),
       ],
-      child: Container(
+      child: SizedBox(
         width: _inlineChoiceWidth,
-        height: 32,
-        decoration: BoxDecoration(
-          color: theme.colorScheme.primary.withValues(alpha: 0.08),
-          borderRadius: context.ledgerShapes.circular(999),
-          border: Border.all(
-            color: theme.colorScheme.primary.withValues(alpha: 0.24),
-          ),
-        ),
-        child: Row(
-          children: [
-            const SizedBox(width: 26),
-            Expanded(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.labelLarge?.copyWith(
-                  color: theme.colorScheme.primary,
-                ),
+        height: 44,
+        child: Center(
+          child: Container(
+            width: _inlineChoiceWidth,
+            height: 32,
+            decoration: BoxDecoration(
+              color: theme.colorScheme.primary.withValues(alpha: 0.08),
+              borderRadius: context.ledgerShapes.circular(999),
+              border: Border.all(
+                color: theme.colorScheme.primary.withValues(alpha: 0.24),
               ),
             ),
-            SizedBox(
-              width: 26,
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: Icon(
-                    Icons.expand_more,
-                    size: 18,
-                    color: theme.colorScheme.primary.withValues(alpha: 0.75),
+            child: Row(
+              children: [
+                const SizedBox(width: 26),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: theme.colorScheme.primary,
+                    ),
                   ),
                 ),
-              ),
+                SizedBox(
+                  width: 26,
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: Icon(
+                        Icons.expand_more,
+                        size: 18,
+                        color: theme.colorScheme.primary.withValues(
+                          alpha: 0.75,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -1048,8 +1058,9 @@ class _WechatTransferReplayCardState extends State<_WechatTransferReplayCard> {
           children: [
             Text('历史微信转账', style: theme.settingsCardTitle),
             const SizedBox(height: 12),
-            FilledButton.tonal(
+            LedgerGlassButton(
               onPressed: _busy ? null : _run,
+              height: 40,
               child: Text(_busy ? '正在解析…' : '重新解析'),
             ),
           ],
@@ -1099,8 +1110,10 @@ class _ConsentCtaCard extends StatelessWidget {
           children: [
             Text('自动记账未开启', style: theme.settingsCardTitle),
             const SizedBox(height: 12),
-            FilledButton.tonal(
+            LedgerGlassButton(
               onPressed: () => _open(context),
+              height: 40,
+              variant: LedgerGlassButtonVariant.prominent,
               child: const Text('阅读并同意'),
             ),
           ],
@@ -1289,15 +1302,19 @@ class _DataManagementCardState extends State<_DataManagementCard> {
           '应用会重启并重新进入首次同意页。',
         ),
         actions: [
-          TextButton(
+          LedgerGlassButton(
             onPressed: () => Navigator.of(context).pop(false),
+            height: 40,
+            variant: LedgerGlassButtonVariant.transparent,
+            foregroundColor: Theme.of(context).colorScheme.primary,
             child: const Text('取消'),
           ),
-          FilledButton(
+          LedgerGlassButton(
             onPressed: () => Navigator.of(context).pop(true),
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
-            ),
+            height: 40,
+            variant: LedgerGlassButtonVariant.prominent,
+            tintColor: Theme.of(context).colorScheme.error,
+            foregroundColor: Theme.of(context).colorScheme.onError,
             child: const Text('清除全部'),
           ),
         ],

@@ -4,8 +4,9 @@ import '../../application/usecases/ui_prefs.dart';
 import '../../ports/txn_notifier.dart';
 import '../../ports/ui_prefs.dart';
 import '../theme/ledger_theme.dart';
-import 'ledger_glass_card.dart';
 import 'ledger_controls.dart';
+import 'ledger_glass_button.dart';
+import 'ledger_glass_card.dart';
 
 /// 设置里的通知卡：默认收起，展开后按通知类型给开关。
 /// 系统通知权限单独处理；类型开关只决定应用要不要发。
@@ -180,18 +181,36 @@ class _NewTxnNotificationCardState extends State<NewTxnNotificationCard>
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
                       if (!granted)
-                        TextButton.icon(
+                        LedgerGlassButton(
                           onPressed: _busy ? null : _enable,
-                          icon: const Icon(
-                            Icons.notifications_active_outlined,
-                            size: 18,
+                          height: 40,
+                          variant: LedgerGlassButtonVariant.transparent,
+                          foregroundColor: theme.colorScheme.primary,
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.notifications_active_outlined,
+                                size: 18,
+                              ),
+                              SizedBox(width: 6),
+                              Text('开启通知'),
+                            ],
                           ),
-                          label: const Text('开启通知'),
                         ),
-                      TextButton.icon(
+                      LedgerGlassButton(
                         onPressed: _busy ? null : _openSettings,
-                        icon: const Icon(Icons.settings_outlined, size: 18),
-                        label: const Text('系统设置'),
+                        height: 40,
+                        variant: LedgerGlassButtonVariant.transparent,
+                        foregroundColor: theme.colorScheme.primary,
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.settings_outlined, size: 18),
+                            SizedBox(width: 6),
+                            Text('系统设置'),
+                          ],
+                        ),
                       ),
                     ],
                   ),

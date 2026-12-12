@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../application/usecases/ui_prefs.dart';
 import '../../domain/model/fab_settings.dart';
 import '../theme/ledger_theme.dart';
 import '../widgets/ledger_controls.dart';
 import '../widgets/ledger_fab.dart';
+import '../widgets/ledger_glass_adaptation.dart';
+import '../widgets/ledger_glass_button.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_app_bar.dart';
 
@@ -110,8 +113,7 @@ class _FabSettingsPageState extends State<FabSettingsPage> {
                   const SizedBox(height: 4),
                   Text('形状', style: theme.settingsItemTitle),
                   const SizedBox(height: 8),
-                  SegmentedButton<FabShape>(
-                    showSelectedIcon: false,
+                  LedgerSegmentedButton<FabShape>(
                     segments: const [
                       ButtonSegment(value: FabShape.circle, label: Text('圆形')),
                       ButtonSegment(value: FabShape.rounded, label: Text('圆角')),
@@ -128,11 +130,19 @@ class _FabSettingsPageState extends State<FabSettingsPage> {
             ),
           ),
           const SizedBox(height: 20),
-          OutlinedButton.icon(
+          LedgerGlassButton(
             key: const ValueKey('fab-reset'),
             onPressed: () => _update(const FabSettings()),
-            icon: const Icon(Icons.restart_alt_rounded),
-            label: const Text('恢复默认'),
+            variant: LedgerGlassButtonVariant.transparent,
+            foregroundColor: theme.colorScheme.primary,
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.restart_alt_rounded, size: 18),
+                SizedBox(width: 8),
+                Text('恢复默认'),
+              ],
+            ),
           ),
           const SizedBox(height: 10),
           Text(
@@ -219,11 +229,22 @@ final class _SliderRow extends StatelessWidget {
       children: [
         SizedBox(width: 58, child: Text(label, style: theme.settingsCaption)),
         Expanded(
-          child: Slider(
+          child: GlassSlider(
             value: value,
             min: min,
             max: max,
             divisions: divisions,
+            label: label,
+            activeColor: theme.colorScheme.primary,
+            inactiveColor: theme.colorScheme.surfaceContainerHighest,
+            thumbColor: theme.colorScheme.surfaceBright,
+            quality: ledgerGlassQualityOf(context),
+            useOwnLayer: ledgerUsesLiquidGlass(context),
+            settings: ledgerGlassSettingsOf(
+              context,
+              tint: theme.colorScheme.primary,
+              opaqueRegular: false,
+            ),
             onChanged: onChanged,
           ),
         ),

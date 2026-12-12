@@ -5,6 +5,7 @@ import '../../domain/model/ledger_view.dart';
 import '../../ports/billing_watcher.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
+import 'ledger_glass_button.dart';
 import 'ledger_glass_card.dart';
 import 'ledger_dropdown.dart';
 import './ledger_form_dialog.dart';
@@ -237,16 +238,26 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
                   const SizedBox(height: 4),
                   Align(
                     alignment: Alignment.centerRight,
-                    child: TextButton.icon(
+                    child: LedgerGlassButton(
                       onPressed: _busy ? null : _refreshStatus,
-                      icon: _busy
-                          ? const SizedBox(
+                      height: 38,
+                      variant: LedgerGlassButtonVariant.transparent,
+                      foregroundColor: colors.primary,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (_busy)
+                            const SizedBox(
                               width: 16,
                               height: 16,
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
-                          : const Icon(Icons.refresh, size: 18),
-                      label: Text(_busy ? '刷新中…' : '刷新状态'),
+                          else
+                            const Icon(Icons.refresh, size: 18),
+                          const SizedBox(width: 6),
+                          Text(_busy ? '刷新中…' : '刷新状态'),
+                        ],
+                      ),
                     ),
                   ),
                 ],
@@ -313,18 +324,24 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
           ],
           if (disconnected && watcher != null) ...[
             const SizedBox(width: 4),
-            TextButton(
+            LedgerGlassButton(
               onPressed: _reconnecting.contains(status.source)
                   ? null
                   : () => _reconnect(status, watcher),
+              height: 38,
+              variant: LedgerGlassButtonVariant.transparent,
+              foregroundColor: colors.primary,
               child: Text(
                 _reconnecting.contains(status.source) ? '连接中…' : '重新连接',
               ),
             ),
           ] else if (!granted && !unsupported && watcher != null) ...[
             const SizedBox(width: 4),
-            TextButton(
+            LedgerGlassButton(
               onPressed: () => watcher.requestPermission(),
+              height: 38,
+              variant: LedgerGlassButtonVariant.transparent,
+              foregroundColor: colors.primary,
               child: const Text('去开启'),
             ),
           ],

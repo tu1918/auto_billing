@@ -7,7 +7,6 @@ import 'package:flowledger/application/usecases/theme_extensions.dart';
 import 'package:flowledger/application/usecases/ui_prefs.dart';
 import 'package:flowledger/domain/model/home_toolbar.dart';
 import 'package:flowledger/domain/model/page_shell.dart';
-import 'package:flowledger/domain/model/privacy.dart';
 import 'package:flowledger/domain/theme/theme_tokens.dart';
 import 'package:flowledger/ports/theme_extensions.dart';
 import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
@@ -15,6 +14,7 @@ import 'package:flowledger/ports/local_data.dart';
 import 'package:flowledger/ports/ui_prefs.dart';
 import 'package:flowledger/ui/pages/home_toolbar_settings_page.dart';
 import 'package:flowledger/ui/widgets/glass_effect.dart';
+import 'package:flowledger/ui/widgets/ledger_dropdown.dart';
 import 'package:flowledger/ui/pages/settings_page.dart';
 import 'package:flowledger/ui/theme/ledger_theme.dart';
 
@@ -214,7 +214,7 @@ void main() {
     expect(picked, ThemePreference.dark);
     expect(
       tester
-          .widget<PopupMenuButton<ThemePreference>>(
+          .widget<LedgerPopupMenu<ThemePreference>>(
             find.byKey(const ValueKey('settings-theme-choice')),
           )
           .initialValue,
@@ -340,7 +340,7 @@ void main() {
     expect(find.text('导航栏'), findsOneWidget);
     expect(
       tester
-          .widget<PopupMenuButton<PageShell>>(
+          .widget<LedgerPopupMenu<PageShell>>(
             find.byKey(const ValueKey('settings-page-shell-choice')),
           )
           .initialValue,
@@ -371,7 +371,7 @@ void main() {
     expect(find.text('参数由主题包提供'), findsNothing);
     expect(
       tester
-          .widget<PopupMenuButton<GlassEffectMode>>(
+          .widget<LedgerPopupMenu<GlassEffectMode>>(
             find.byKey(const ValueKey('settings-glass-effect-choice')),
           )
           .initialValue,
@@ -396,7 +396,7 @@ void main() {
     expect(find.byKey(const ValueKey('liquid-preset-choice')), findsOneWidget);
     expect(
       tester
-          .widget<PopupMenuButton<LiquidGlassPreset>>(
+          .widget<LedgerPopupMenu<LiquidGlassPreset>>(
             find.byKey(const ValueKey('liquid-preset-choice')),
           )
           .initialValue,
