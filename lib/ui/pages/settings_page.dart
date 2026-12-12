@@ -739,21 +739,22 @@ class _GlassEffectCardState extends State<_GlassEffectCard> {
             ],
           ),
           if (value == GlassEffectMode.liquid) ...[
-            const SizedBox(height: 12),
-            Text('液态预设', style: theme.settingsCardTitle),
             const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
+            Row(
               children: [
-                for (final option in LiquidGlassPreset.values)
-                  _LiquidPresetPill(
-                    key: ValueKey('liquid-preset-${option.name}'),
-                    label: option.label,
-                    selected: option == preset,
-                    enabled: !_savingPreset,
-                    onTap: () => _selectPreset(option),
-                  ),
+                Text('液态预设', style: theme.settingsItemTitle),
+                const Spacer(),
+                _InlineChoicePill<LiquidGlassPreset>(
+                  controlKey: const ValueKey('liquid-preset-choice'),
+                  title: '液态预设',
+                  value: preset,
+                  options: {
+                    for (final option in LiquidGlassPreset.values)
+                      option: option.label,
+                  },
+                  enabled: !_savingPreset,
+                  onSelected: _selectPreset,
+                ),
               ],
             ),
           ],
@@ -763,56 +764,7 @@ class _GlassEffectCardState extends State<_GlassEffectCard> {
   }
 }
 
-final class _LiquidPresetPill extends StatelessWidget {
-  const _LiquidPresetPill({
-    super.key,
-    required this.label,
-    required this.selected,
-    required this.enabled,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final bool enabled;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Semantics(
-      button: true,
-      selected: selected,
-      child: InkWell(
-        onTap: enabled ? onTap : null,
-        borderRadius: context.ledgerShapes.circular(999),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-          decoration: BoxDecoration(
-            color: selected
-                ? theme.colorScheme.primary
-                : theme.colorScheme.primary.withValues(alpha: 0.08),
-            borderRadius: context.ledgerShapes.circular(999),
-            border: Border.all(
-              color: selected
-                  ? theme.colorScheme.primary
-                  : theme.colorScheme.primary.withValues(alpha: 0.24),
-            ),
-          ),
-          child: Text(
-            label,
-            style: theme.textTheme.labelLarge?.copyWith(
-              color: selected
-                  ? theme.colorScheme.onPrimary
-                  : theme.colorScheme.primary,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
+const _inlineChoiceWidth = 118.0;
 
 final class _InlineChoicePill<T extends Object> extends StatelessWidget {
   const _InlineChoicePill({
@@ -855,8 +807,8 @@ final class _InlineChoicePill<T extends Object> extends StatelessWidget {
           ),
       ],
       child: Container(
-        constraints: const BoxConstraints(minWidth: 92, maxWidth: 146),
-        padding: const EdgeInsets.fromLTRB(11, 5, 7, 5),
+        width: _inlineChoiceWidth,
+        height: 32,
         decoration: BoxDecoration(
           color: theme.colorScheme.primary.withValues(alpha: 0.08),
           borderRadius: context.ledgerShapes.circular(999),
@@ -864,24 +816,28 @@ final class _InlineChoicePill<T extends Object> extends StatelessWidget {
             color: theme.colorScheme.primary.withValues(alpha: 0.24),
           ),
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
+        child: Stack(
+          alignment: Alignment.center,
           children: [
-            Flexible(
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 26),
               child: Text(
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
                 style: theme.textTheme.labelLarge?.copyWith(
                   color: theme.colorScheme.primary,
                 ),
               ),
             ),
-            const SizedBox(width: 4),
-            Icon(
-              Icons.expand_more,
-              size: 18,
-              color: theme.colorScheme.primary.withValues(alpha: 0.75),
+            Positioned(
+              right: 8,
+              child: Icon(
+                Icons.expand_more,
+                size: 18,
+                color: theme.colorScheme.primary.withValues(alpha: 0.75),
+              ),
             ),
           ],
         ),

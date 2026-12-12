@@ -393,12 +393,52 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('liquid-glass-confirm')));
     await tester.pumpAndSettle();
     expect(prefs.glassEffectMode, GlassEffectMode.liquid);
-    expect(find.text('清透'), findsOneWidget);
-    expect(find.text('标准'), findsOneWidget);
-    expect(find.text('浓郁'), findsOneWidget);
+    expect(find.byKey(const ValueKey('liquid-preset-choice')), findsOneWidget);
+    expect(
+      tester
+          .widget<PopupMenuButton<LiquidGlassPreset>>(
+            find.byKey(const ValueKey('liquid-preset-choice')),
+          )
+          .initialValue,
+      LiquidGlassPreset.standard,
+    );
     expect(find.byType(Slider), findsNothing);
 
-    await tester.tap(find.byKey(const ValueKey('liquid-preset-rich')));
+    final effectChoice = find.byKey(
+      const ValueKey('settings-glass-effect-choice'),
+    );
+    final presetChoice = find.byKey(const ValueKey('liquid-preset-choice'));
+    expect(tester.getSize(effectChoice).width, 118);
+    expect(tester.getSize(presetChoice).width, 118);
+    for (final (choice, label) in [
+      (effectChoice, '液态玻璃'),
+      (presetChoice, '标准'),
+    ]) {
+      final text = find.descendant(of: choice, matching: find.text(label));
+      final arrow = find.descendant(
+        of: choice,
+        matching: find.byIcon(Icons.expand_more),
+      );
+      expect(
+        tester.getCenter(text).dx,
+        closeTo(tester.getCenter(choice).dx, 0.5),
+      );
+      expect(
+        tester.getCenter(arrow).dx,
+        closeTo(tester.getTopRight(choice).dx - 17, 1.5),
+      );
+    }
+    expect(
+      tester.getCenter(find.text('液态预设')).dx,
+      lessThan(tester.getCenter(presetChoice).dx),
+    );
+
+    await tester.tap(presetChoice);
+    await tester.pumpAndSettle();
+    expect(find.text('清透'), findsWidgets);
+    expect(find.text('标准'), findsWidgets);
+    expect(find.text('浓郁'), findsWidgets);
+    await tester.tap(find.text('浓郁').last);
     await tester.pumpAndSettle();
     expect(prefs.liquidGlassPreset, LiquidGlassPreset.rich);
   });
@@ -460,7 +500,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const ValueKey('liquid-preset-clear')));
+    await tester.tap(find.byKey(const ValueKey('liquid-preset-choice')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('清透').last);
     await tester.pumpAndSettle();
     expect(preset.value, LiquidGlassPreset.standard);
   });
@@ -480,12 +522,11 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('底部托盘'), findsOneWidget);
     expect(find.text('底部页签'), findsNothing);
-    expect(find.byKey(const ValueKey('liquid-preset-clear')), findsOneWidget);
+    expect(find.byKey(const ValueKey('liquid-preset-choice')), findsOneWidget);
     expect(
-      find.byKey(const ValueKey('liquid-preset-standard')),
-      findsOneWidget,
+      tester.getSize(find.byKey(const ValueKey('liquid-preset-choice'))).width,
+      118,
     );
-    expect(find.byKey(const ValueKey('liquid-preset-rich')), findsOneWidget);
   });
 
   testWidgets('工具栏编辑页可拖拽设置显隐与顺序', (tester) async {
