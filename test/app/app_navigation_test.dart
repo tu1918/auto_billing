@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -48,6 +49,7 @@ import 'package:flowledger/ports/diagnostics.dart';
 import 'package:flowledger/ports/local_data.dart';
 import 'package:flowledger/ports/mailbox.dart';
 import 'package:flowledger/ports/secure_store.dart';
+import 'package:flowledger/ui/pages/ios_onboarding_page.dart';
 import 'package:flowledger/ui/widgets/ledger_glass_surface.dart';
 
 import '../ui/phone_viewport.dart';
@@ -203,6 +205,21 @@ Future<BootData> testBootData({
 }
 
 void main() {
+  testWidgets('iOS 首次引导保留通知与快捷指令入口', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    usePhoneHeight(tester);
+    final data = await testBootData();
+    await tester.pumpWidget(FlowLedgerApp(boot: () async => data));
+    await tester.pumpAndSettle();
+
+    final page = tester.widget<IosOnboardingPage>(
+      find.byType(IosOnboardingPage),
+    );
+    expect(page.notifier, same(data.notifier));
+    expect(page.device, same(data.deviceBridge));
+  });
+
   testWidgets('顶部回弹不使用会吞掉玻璃卡片的 stretch shader', (tester) async {
     usePhoneHeight(tester);
     final data = await testBootData();

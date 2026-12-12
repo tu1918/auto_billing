@@ -549,6 +549,8 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
               !_iosOnboardingDone;
           if (needsIosOnboarding) {
             return IosOnboardingPage(
+              device: data.deviceBridge,
+              notifier: data.notifier,
               onDone: () async {
                 await data.uiPrefs.completeIosOnboarding();
                 if (mounted) setState(() => _iosOnboardingDone = true);
