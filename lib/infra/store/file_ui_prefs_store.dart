@@ -90,6 +90,21 @@ final class FileUiPrefsStore implements UiPrefsStore {
   }
 
   @override
+  Future<GlassEffectMode> loadGlassEffectMode() async {
+    final raw = await _read();
+    final name = raw['glassEffect'];
+    if (name is! String) return GlassEffectMode.off;
+    return GlassEffectMode.values.asNameMap()[name] ?? GlassEffectMode.off;
+  }
+
+  @override
+  Future<void> saveGlassEffectMode(GlassEffectMode mode) async {
+    final raw = await _read();
+    raw['glassEffect'] = mode.name;
+    await _write(raw);
+  }
+
+  @override
   Future<StatsBasis> loadStatsBasis() async {
     final raw = await _read();
     final name = raw['statsBasis'];
@@ -413,6 +428,15 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
 
   @override
   Future<void> savePageShell(PageShell shell) async => pageShell = shell;
+
+  GlassEffectMode glassEffectMode = GlassEffectMode.off;
+
+  @override
+  Future<GlassEffectMode> loadGlassEffectMode() async => glassEffectMode;
+
+  @override
+  Future<void> saveGlassEffectMode(GlassEffectMode mode) async =>
+      glassEffectMode = mode;
 
   StatsBasis statsBasis = StatsBasis.economic;
 

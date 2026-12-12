@@ -15,6 +15,7 @@ import '../../ports/local_data.dart';
 import '../../ports/theme_extensions.dart';
 import '../../ports/txn_notifier.dart';
 import '../../ports/ui_prefs.dart';
+import '../widgets/glass_effect.dart';
 import '../theme/ledger_theme.dart';
 import '../widgets/app_defaults_card.dart';
 import '../widgets/background_keep_alive_card.dart';
@@ -58,6 +59,7 @@ final class SettingsPage extends StatelessWidget {
     this.onStartThemeEdit,
     this.statsBasis = StatsBasis.economic,
     this.onStatsBasisChanged,
+    this.onGlassModeChanged,
     this.pageExtensions,
     this.session,
     this.accountPrefs,
@@ -87,6 +89,9 @@ final class SettingsPage extends StatelessWidget {
   final VoidCallback? onStartThemeEdit;
   final StatsBasis statsBasis;
   final ValueChanged<StatsBasis>? onStatsBasisChanged;
+
+  /// 玻璃档位三选一；null 时仍可切换，只改 Scope 不落盘（用于预览）。
+  final Future<bool> Function(GlassEffectMode)? onGlassModeChanged;
   final PageExtensionService? pageExtensions;
   final LedgerSession? session;
   final AccountPrefsUseCase? accountPrefs;
@@ -124,6 +129,31 @@ final class SettingsPage extends StatelessWidget {
       if (context.mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text('保存导航栏设置失败：$error')));
+      }
+      return false;
+    }
+  }
+
+  Future<bool> _changeGlassEffect(BuildContext context, GlassEffectMode mode) async {
+    // 没有 uiPrefs 时（未同意隐私的预览页）不做持久化，仅更新 Scope。
+    if (uiPrefs == null) {
+      GlassEffectScope.notifierOf(context)?.value = mode;
+      return true;
+    }
+    try {
+      // 有根部回调时由根部落盘；独立使用（测试 / 预览）时直接写偏好。
+      final saved = onGlassModeChanged == null
+          ? await uiPrefs!.setGlassEffectMode(mode).then((_) => true)
+          : await onGlassModeChanged!(mode);
+      if (!saved && context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('保存玻璃效果失败')));
+      }
+      return saved;
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('保存玻璃效果失败：$error')));
       }
       return false;
     }
@@ -194,6 +224,15 @@ final class SettingsPage extends StatelessWidget {
                   _PageShellCard(
                     value: uiPrefs!.pageShell,
                     onChanged: (value) => _changePageShell(context, value),
+                  ),
+                  Divider(
+                    height: 1,
+                    color: theme.colorScheme.outlineVariant.withValues(
+                      alpha: 0.5,
+                    ),
+                  ),
+                  _GlassEffectCard(
+                    onChanged: (value) => _changeGlassEffect(context, value),
                   ),
                 ],
               ),
@@ -565,6 +604,69 @@ class _PageShellCardState extends State<_PageShellCard> {
               PageShell.tray: '底部托盘',
               PageShell.topTabs: '顶部页签',
               PageShell.ios: '底部页签',
+            },
+            enabled: !_saving,
+            onSelected: (value) => _select(value),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 玻璃效果档位：关闭（默认）/ 液态玻璃 / 毛玻璃 / 透明度色块。
+/// 当前值从全局 Scope 读取，切换走乐观更新，保存失败回滚。
+class _GlassEffectCard extends StatefulWidget {
+  const _GlassEffectCard({required this.onChanged});
+
+  final Future<bool> Function(GlassEffectMode) onChanged;
+
+  @override
+  State<_GlassEffectCard> createState() => _GlassEffectCardState();
+}
+
+class _GlassEffectCardState extends State<_GlassEffectCard> {
+  GlassEffectMode? _optimistic;
+  bool _saving = false;
+
+  Future<void> _select(GlassEffectMode mode) async {
+    if (_saving) return;
+    final previous = GlassEffectScope.maybeOf(context);
+    if (mode == previous) return;
+    setState(() {
+      _saving = true;
+      _optimistic = mode;
+    });
+    GlassEffectScope.notifierOf(context)?.value = mode;
+    final saved = await widget.onChanged(mode);
+    if (!mounted) return;
+    setState(() {
+      _saving = false;
+      if (!saved) GlassEffectScope.notifierOf(context)?.value = previous;
+      _optimistic = null;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final value = _optimistic ?? GlassEffectScope.maybeOf(context);
+    return Padding(
+      key: const ValueKey('settings-glass-effect'),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+      child: Row(
+        children: [
+          Text('玻璃效果', style: theme.settingsCardTitle),
+          const Spacer(),
+          _InlineChoicePill<GlassEffectMode>(
+            controlKey: const ValueKey('settings-glass-effect-choice'),
+            title: '玻璃效果',
+            value: value,
+            options: const {
+              GlassEffectMode.off: '关闭',
+              GlassEffectMode.liquid: '液态玻璃',
+              GlassEffectMode.frosted: '毛玻璃',
+              GlassEffectMode.tint: '色块',
             },
             enabled: !_saving,
             onSelected: (value) => _select(value),

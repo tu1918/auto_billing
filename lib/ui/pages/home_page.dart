@@ -70,6 +70,7 @@ import '../theme/page_themes.dart';
 import '../theme/theme_edit_scope.dart';
 import '../widgets/background_edit_panel.dart';
 import '../widgets/theme_edit_tray.dart';
+import '../widgets/glass_effect.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_form_dialog.dart';
 
@@ -110,6 +111,7 @@ final class HomePage extends StatefulWidget {
     this.onThemeChanged,
     this.statsBasis = StatsBasis.economic,
     this.onStatsBasisChanged,
+    this.onGlassModeChanged,
     this.pageExtensions,
     this.themePacks,
     this.themeId,
@@ -151,6 +153,9 @@ final class HomePage extends StatefulWidget {
   final ValueChanged<ThemePreference>? onThemeChanged;
   final StatsBasis statsBasis;
   final ValueChanged<StatsBasis>? onStatsBasisChanged;
+
+  /// 玻璃档位三选一；null 表示当前入口不支持切换（如测试桩）。
+  final Future<bool> Function(GlassEffectMode)? onGlassModeChanged;
   final PageExtensionService? pageExtensions;
   final ThemeExtensionService? themePacks;
   final String? themeId;
@@ -1504,6 +1509,7 @@ class _HomePageState extends State<HomePage>
         onThemeChanged: widget.onThemeChanged,
         statsBasis: widget.statsBasis,
         onStatsBasisChanged: widget.onStatsBasisChanged,
+        onGlassModeChanged: widget.onGlassModeChanged,
         device: widget.device,
         session: widget.session,
         accountPrefs: widget.accountPrefs,
@@ -1528,14 +1534,24 @@ class _HomePageState extends State<HomePage>
     final editing = edit != null;
     // 背景编辑只预览：页面不再响应点击与长按，换页仍由外层 TabBarView 处理。
     final backgroundOnly = editing && widget.themeEditBackgroundOnly;
+    // 玻璃档位开启时让页面内容延伸到托盘后面，否则托盘的
+    // 半透明底与折射/模糊只能采到 Scaffold 纯色底，看起来仍不透明。
+    final glassOn = GlassEffectScope.maybeOf(context) != GlassEffectMode.off;
     final scaffold = Scaffold(
+      extendBody: glassOn,
       appBar: _buildAppBar(context, todos, unreadTodos),
       body: ThemeEditBackground(
         child: LayoutBuilder(
           builder: (context, constraints) {
             const inset = 16.0;
             final travelX = constraints.maxWidth - inset * 2 - fab.size;
-            final travelY = constraints.maxHeight - inset * 2 - fab.size;
+            // extendBody 后 body 变高，托盘高度经 MediaQuery.padding.bottom
+            // 上报；加号行程要扣掉这段，避免默认位置被压进托盘后面。
+            final bottomReserve = glassOn
+                ? MediaQuery.paddingOf(context).bottom
+                : 0.0;
+            final travelY =
+                constraints.maxHeight - inset * 2 - fab.size - bottomReserve;
             // 拖拽中用临时位置，结束并落盘后再切回偏好里的位置。
             final fabX = _fabDragX ?? fab.x;
             final fabY = _fabDragY ?? fab.y;

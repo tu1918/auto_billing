@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -20,6 +21,7 @@ import '../ui/theme/ledger_theme.dart';
 import '../ui/theme/page_themes.dart';
 import '../ui/theme/theme_edit_scope.dart';
 import '../ui/theme/theme_edit_session.dart';
+import '../ui/widgets/glass_effect.dart';
 import '../ui/widgets/ledger_backdrop.dart';
 import 'bootstrap.dart';
 
@@ -117,6 +119,9 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
   bool _iosOnboardingDone = false;
   bool _androidPermissionDone = false;
   bool _privacyDecided = false;
+  final ValueNotifier<GlassEffectMode> _glassMode = ValueNotifier(
+    GlassEffectMode.off,
+  );
   LedgerReveal? _reveal;
   BootData? _bootData;
   ThemeEditSession? _editSession;
@@ -145,8 +150,11 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
         _pageBackgroundPaths =
             data.themePacks?.pageBackgroundPathsOf(themeId) ?? const {};
         _statsBasis = data.uiPrefs.statsBasis;
+        _glassMode.value = data.uiPrefs.glassEffectMode;
       });
     }
+    // 液态玻璃 shader 后台编译，不阻塞启动；就绪前档位先按毛玻璃画。
+    unawaited(LiquidGlass.ensureLoaded());
     return data;
   }
 
@@ -158,6 +166,17 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
 
   void _retry() {
     setState(() => _boot = _load());
+  }
+
+  /// 玻璃档位三选一：视觉切换由 Scope 通知（设置卡片负责更新与回滚），
+  /// 这里只负责落盘。
+  Future<bool> _changeGlassMode(BootData data, GlassEffectMode mode) async {
+    try {
+      await data.uiPrefs.setGlassEffectMode(mode);
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<bool> _changeThemePack(BootData data, String? id) async {
@@ -493,7 +512,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
         // 颜色吸管在打开弹窗前截取这一层：包含当前页面与背景，不包含新弹窗。
         return RepaintBoundary(
           key: const ValueKey('color-sample-surface'),
-          child: content,
+          child: GlassEffectScope(notifier: _glassMode, child: content),
         );
       },
       home: FutureBuilder<BootData>(
@@ -575,6 +594,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
             onThemeChanged: (theme) => setState(() => _theme = theme),
             statsBasis: _statsBasis,
             onStatsBasisChanged: (basis) => setState(() => _statsBasis = basis),
+            onGlassModeChanged: (mode) => _changeGlassMode(data, mode),
             pageExtensions: data.pageExtensions,
             themePacks: data.themePacks,
             themeId: _themeId,

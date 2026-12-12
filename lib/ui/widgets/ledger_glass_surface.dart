@@ -1,12 +1,15 @@
 import 'dart:developer' as developer;
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
 import '../../domain/theme/theme_tokens.dart';
+import '../../ports/ui_prefs.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/theme_edit_scope.dart';
 import '../theme/theme_edit_session.dart';
+import 'glass_effect.dart';
 
 /// 可跟随主题效果变化的表面：默认就是普通纯色容器；
 /// 主题打开透明度 / 阴影 / 毛玻璃后才出现额外效果。
@@ -54,13 +57,30 @@ final class LedgerGlassSurface extends StatelessWidget {
   Widget build(BuildContext context) {
     final kind = imageKind;
     final session = kind == null ? null : ThemeEditScope.maybeOf(context);
-    if (session == null) return _buildSurface(context, null);
+    if (session == null) {
+      return _watchShaderReady(context, () => _buildSurface(context, null));
+    }
     return ValueListenableBuilder<ThemeComponentPreview?>(
       valueListenable: session.rawComponentPreview,
       builder: (context, preview, _) {
         final active = preview != null && preview.kind == kind ? preview : null;
-        return _buildSurface(context, active);
+        return _watchShaderReady(
+          context,
+          () => _buildSurface(context, active),
+        );
       },
+    );
+  }
+
+  /// 液态玻璃档位下监听 shader 就绪：后台加载完成前先按毛玻璃画，
+  /// 就绪通知后重建切到折射表现；其余档位直接构建。
+  Widget _watchShaderReady(BuildContext context, Widget Function() build) {
+    if (GlassEffectScope.maybeOf(context) != GlassEffectMode.liquid) {
+      return build();
+    }
+    return ValueListenableBuilder<bool>(
+      valueListenable: LiquidGlass.ready,
+      builder: (context, _, __) => build(),
     );
   }
 
@@ -69,16 +89,32 @@ final class LedgerGlassSurface extends StatelessWidget {
     // Flutter 读不到系统「减弱透明度」开关，用「增强对比度」作代理信号：
     // 高对比度时玻璃退化为不透明纯色，保证内容可读。
     final reduceEffects = MediaQuery.highContrastOf(context);
-    final effectiveOpacity = reduceEffects
+    // 玻璃档位三选一，默认关闭；高对比度时一律维持关闭表现。
+    final glassMode = reduceEffects
+        ? GlassEffectMode.off
+        : GlassEffectScope.maybeOf(context);
+    var effectiveOpacity = reduceEffects
         ? 1.0
         : opacity ??
               (navigation
                   ? effects.navigationSurfaceOpacity
                   : effects.surfaceOpacity);
-    final effectiveBlur = reduceEffects
+    var effectiveBlur = reduceEffects
         ? 0.0
         : blurSigma ??
               (navigation ? effects.navigationBlurSigma : effects.blurSigma);
+    if (glassMode != GlassEffectMode.off) {
+      // 玻璃档位下底色要比主题默认更透，否则看不到玻璃效果；
+      // 主题调得更透时保持用户设置的值。
+      effectiveOpacity = math.min(
+        effectiveOpacity,
+        LiquidGlass.maxSurfaceOpacity(glassMode),
+      );
+      // 色块档只要透明底色；毛玻璃 / 液态玻璃至少给默认模糊强度。
+      effectiveBlur = glassMode == GlassEffectMode.tint
+          ? 0.0
+          : math.max(effectiveBlur, LiquidGlass.defaultBlurSigma);
+    }
     final borderRadius = BorderRadius.circular(radius);
     final paddedChild = padding == null
         ? child
@@ -146,18 +182,39 @@ final class LedgerGlassSurface extends StatelessWidget {
           : layeredChild,
     );
     if (effectiveBlur <= 0) return content;
+    final glassFilter = _glassFilter(context, glassMode, effectiveBlur);
     return ClipRRect(
       borderRadius: borderRadius,
       child: BackdropFilter.grouped(
-        filter: ui.ImageFilter.blur(
-          sigmaX: effectiveBlur,
-          sigmaY: effectiveBlur,
-        ),
+        filter:
+            glassFilter ??
+            ui.ImageFilter.blur(
+              sigmaX: effectiveBlur,
+              sigmaY: effectiveBlur,
+            ),
         // Android 顶部拉伸会把滚动内容放进 shader 离屏层；默认 srcOver
         // 在该层里会丢掉整块背景模糊与半透明底色。
         blendMode: BlendMode.src,
         child: content,
       ),
+    );
+  }
+
+  /// 液态玻璃档位返回折射滤镜；shader 不可用时返回 null，
+  /// 外层会退回普通毛玻璃模糊。
+  ui.ImageFilter? _glassFilter(
+    BuildContext context,
+    GlassEffectMode mode,
+    double blurSigma,
+  ) {
+    if (mode != GlassEffectMode.liquid) return null;
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    return LiquidGlass.filter(
+      radiusPx: radius * dpr,
+      refractPx: 10 * dpr,
+      chroma: 0.12,
+      zonePx: 28 * dpr,
+      edgeGlow: 0.28,
     );
   }
 }

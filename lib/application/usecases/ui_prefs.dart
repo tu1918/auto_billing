@@ -30,6 +30,7 @@ final class UiPrefsUseCase {
   ThemePreference _theme;
   String? _themeId;
   PageShell _pageShell = PageShell.tray;
+  GlassEffectMode _glassEffectMode = GlassEffectMode.off;
   StatsBasis _statsBasis = StatsBasis.economic;
   DateTime? _iosOnboardingCompletedAt;
   DateTime? _androidPermissionSetupCompletedAt;
@@ -53,6 +54,9 @@ final class UiPrefsUseCase {
 
   /// 首页骨架；与外观主题无关。
   PageShell get pageShell => _pageShell;
+
+  /// 玻璃表面效果档位；默认关闭。
+  GlassEffectMode get glassEffectMode => _glassEffectMode;
 
   StatsBasis get statsBasis => _statsBasis;
 
@@ -98,6 +102,7 @@ final class UiPrefsUseCase {
     _theme = await store.loadTheme();
     _themeId = await store.loadThemeId();
     _pageShell = await store.loadPageShell();
+    _glassEffectMode = await store.loadGlassEffectMode();
     _statsBasis = await store.loadStatsBasis();
     _iosOnboardingCompletedAt = await store.loadIosOnboardingCompletedAt();
     _androidPermissionSetupCompletedAt = await store
@@ -141,6 +146,11 @@ final class UiPrefsUseCase {
   Future<void> setPageShell(PageShell shell) async {
     await store.savePageShell(shell);
     _pageShell = shell;
+  }
+
+  Future<void> setGlassEffectMode(GlassEffectMode mode) async {
+    await store.saveGlassEffectMode(mode);
+    _glassEffectMode = mode;
   }
 
   Future<void> setStatsBasis(StatsBasis basis) async {

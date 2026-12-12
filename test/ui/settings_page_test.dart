@@ -14,6 +14,7 @@ import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 import 'package:flowledger/ports/local_data.dart';
 import 'package:flowledger/ports/ui_prefs.dart';
 import 'package:flowledger/ui/pages/home_toolbar_settings_page.dart';
+import 'package:flowledger/ui/widgets/glass_effect.dart';
 import 'package:flowledger/ui/pages/settings_page.dart';
 import 'package:flowledger/ui/theme/ledger_theme.dart';
 
@@ -63,6 +64,7 @@ Widget settings({
   bool reloading = false,
   UiPrefsUseCase? prefs,
   LocalData? localData,
+  Future<bool> Function(GlassEffectMode)? onGlassModeChanged,
   ThemeExtensionService? themePacks,
   String? themeId,
   Future<bool> Function(String? id)? onThemePackChanged,
@@ -81,6 +83,7 @@ Widget settings({
     showMaintenance: showMaintenance,
     uiPrefs: prefs,
     localData: localData,
+    onGlassModeChanged: onGlassModeChanged,
     themePacks: themePacks,
     themeId: themeId,
     onThemePackChanged: onThemePackChanged,
@@ -337,6 +340,56 @@ void main() {
     await tester.tap(find.text('底部页签'));
     await tester.pumpAndSettle();
     expect(prefs.pageShell, PageShell.ios);
+  });
+
+  testWidgets('玻璃效果档位默认关闭，三档可自选并立即保存', (tester) async {
+    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
+    await prefs.load();
+    await tester.pumpWidget(settings(showMaintenance: false, prefs: prefs));
+    await tester.pumpAndSettle();
+
+    expect(find.text('玻璃效果'), findsOneWidget);
+    expect(
+      tester
+          .widget<PopupMenuButton<GlassEffectMode>>(
+            find.byKey(const ValueKey('settings-glass-effect-choice')),
+          )
+          .initialValue,
+      GlassEffectMode.off,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('settings-glass-effect-choice')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('毛玻璃').last);
+    await tester.pumpAndSettle();
+    expect(prefs.glassEffectMode, GlassEffectMode.frosted);
+
+    await tester.tap(find.byKey(const ValueKey('settings-glass-effect-choice')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('液态玻璃').last);
+    await tester.pumpAndSettle();
+    expect(prefs.glassEffectMode, GlassEffectMode.liquid);
+  });
+
+  testWidgets('玻璃效果保存失败时回滚到原档位', (tester) async {
+    final notifier = ValueNotifier<GlassEffectMode>(GlassEffectMode.off);
+    await tester.pumpWidget(
+      GlassEffectScope(
+        notifier: notifier,
+        child: settings(
+          showMaintenance: false,
+          prefs: UiPrefsUseCase(store: MemoryUiPrefsStore())..load(),
+          onGlassModeChanged: (mode) async => false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('settings-glass-effect-choice')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('色块').last);
+    await tester.pumpAndSettle();
+    expect(notifier.value, GlassEffectMode.off);
   });
 
   testWidgets('窄屏下导航栏选项不溢出', (tester) async {

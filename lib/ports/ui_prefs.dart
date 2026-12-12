@@ -7,6 +7,13 @@ import '../domain/model/privacy.dart';
 /// 界面主题：跟随系统、白昼或暗夜。
 enum ThemePreference { system, light, dark }
 
+/// 玻璃表面效果档位：三档由用户自选，默认关闭（维持主题原本的表现）。
+/// - off：不启用玻璃特效，表面按主题效果（纯色 / 主题毛玻璃）渲染；
+/// - liquid：液态玻璃，shader 对背后内容做边缘折射与色散；
+/// - frosted：毛玻璃，只做背景模糊；
+/// - tint：透明度色块，只有半透明底色。
+enum GlassEffectMode { off, liquid, frosted, tint }
+
 /// 可单独开关的系统通知类型。
 enum TxnNotifyType {
   /// 识别到流水但支出账户还没确定。
@@ -40,6 +47,11 @@ abstract interface class UiPrefsStore {
   Future<PageShell> loadPageShell();
 
   Future<void> savePageShell(PageShell shell);
+
+  /// 玻璃表面效果档位；未配置过时关闭。
+  Future<GlassEffectMode> loadGlassEffectMode();
+
+  Future<void> saveGlassEffectMode(GlassEffectMode mode);
 
   /// 账本合计口径；未配置过时为经济实质。
   Future<StatsBasis> loadStatsBasis();
