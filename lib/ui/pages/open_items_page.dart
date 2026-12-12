@@ -254,6 +254,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
           dueAt: input.dueAt,
           reason: input.reason,
           accountId: accountId,
+          settleToOrigin: input.settleToOrigin,
         );
       } else {
         await advances.createPayable(
@@ -263,6 +264,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
           dueAt: input.dueAt,
           reason: input.reason,
           accountId: accountId,
+          settleToOrigin: input.settleToOrigin,
         );
       }
       if (!mounted) return;

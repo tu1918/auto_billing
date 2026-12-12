@@ -599,6 +599,7 @@ final class Borrowed extends Op {
     this.originTxnId,
     this.externalParty,
     this.claimStatus = AdvanceClaimStatus.none,
+    this.settleToOrigin = true,
   });
 
   /// 钱从哪个资金位置挪出来：这一侧记「待收回」。
@@ -628,6 +629,10 @@ final class Borrowed extends Op {
   /// 报销申请状态；内部垫付恒为 none。
   final AdvanceClaimStatus claimStatus;
 
+  /// 无关联流水的收回 / 还款是否强制落回原账户。旧数据缺字段时按
+  /// 强制补回处理；置为 false 时不补资金腿，钱到哪由真实流水关联决定。
+  final bool settleToOrigin;
+
   @override
   OpKind get kind => OpKind.borrowed;
 
@@ -643,6 +648,7 @@ final class Borrowed extends Op {
     'originTxnId': originTxnId,
     'externalParty': externalParty,
     'claimStatus': claimStatus.name,
+    'settleToOrigin': settleToOrigin,
   };
 
   factory Borrowed.fromJson(Map<String, Object?> json) => Borrowed(
@@ -663,6 +669,7 @@ final class Borrowed extends Op {
     claimStatus:
         AdvanceClaimStatus.values.asNameMap()[json['claimStatus']] ??
         AdvanceClaimStatus.none,
+    settleToOrigin: json['settleToOrigin'] as bool? ?? true,
   );
 }
 

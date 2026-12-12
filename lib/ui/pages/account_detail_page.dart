@@ -147,21 +147,33 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
       ),
       advanceActions: AdvanceActions(
         markReimbursable:
-            ({required txnId, required externalParty, dueAt, reason}) =>
-                advances.markReimbursable(
-                  txnId: txnId,
-                  externalParty: externalParty,
-                  dueAt: dueAt,
-                  reason: reason,
-                ),
+            ({
+              required txnId,
+              required externalParty,
+              dueAt,
+              reason,
+              settleToOrigin = true,
+            }) => advances.markReimbursable(
+              txnId: txnId,
+              externalParty: externalParty,
+              dueAt: dueAt,
+              reason: reason,
+              settleToOrigin: settleToOrigin,
+            ),
         markPayable:
-            ({required txnId, required externalParty, dueAt, reason}) =>
-                advances.markPayable(
-                  txnId: txnId,
-                  externalParty: externalParty,
-                  dueAt: dueAt,
-                  reason: reason,
-                ),
+            ({
+              required txnId,
+              required externalParty,
+              dueAt,
+              reason,
+              settleToOrigin = true,
+            }) => advances.markPayable(
+              txnId: txnId,
+              externalParty: externalParty,
+              dueAt: dueAt,
+              reason: reason,
+              settleToOrigin: settleToOrigin,
+            ),
         settle: ({required borrowId, required amountCents, txnId}) => advances
             .settle(borrowId: borrowId, amountCents: amountCents, txnId: txnId),
         close: (borrowId) => advances.close(borrowId),
@@ -288,19 +300,32 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
     final advances = AdvanceUseCase(session: widget.session);
     return AdvanceActions(
       markReimbursable:
-          ({required txnId, required externalParty, dueAt, reason}) =>
-              advances.markReimbursable(
-                txnId: txnId,
-                externalParty: externalParty,
-                dueAt: dueAt,
-                reason: reason,
-              ),
-      markPayable: ({required txnId, required externalParty, dueAt, reason}) =>
-          advances.markPayable(
+          ({
+            required txnId,
+            required externalParty,
+            dueAt,
+            reason,
+            settleToOrigin = true,
+          }) => advances.markReimbursable(
             txnId: txnId,
             externalParty: externalParty,
             dueAt: dueAt,
             reason: reason,
+            settleToOrigin: settleToOrigin,
+          ),
+      markPayable:
+          ({
+            required txnId,
+            required externalParty,
+            dueAt,
+            reason,
+            settleToOrigin = true,
+          }) => advances.markPayable(
+            txnId: txnId,
+            externalParty: externalParty,
+            dueAt: dueAt,
+            reason: reason,
+            settleToOrigin: settleToOrigin,
           ),
       settle: ({required borrowId, required amountCents, txnId}) => advances
           .settle(borrowId: borrowId, amountCents: amountCents, txnId: txnId),

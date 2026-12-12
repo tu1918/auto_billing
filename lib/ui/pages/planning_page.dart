@@ -2,12 +2,15 @@
 import 'package:flutter/material.dart';
 
 import '../../application/session/ledger_session.dart';
+import '../../application/usecases/advances.dart';
 import '../../application/usecases/planning.dart';
 import '../../core/money.dart';
+import '../../domain/model/ledger_view.dart';
 import '../../domain/model/planning.dart';
 import '../../domain/rules/plan_match.dart';
 import '../theme/page_themes.dart';
 import '../widgets/ledger_app_bar.dart';
+import '../widgets/settle_open_item_dialog.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/planning_entry_dialog.dart';
 import '../widgets/ledger_dropdown.dart';
@@ -74,6 +77,24 @@ class _PlanningPageState extends State<PlanningPage> {
 
   Future<void> _cancel(FutureFlow flow) =>
       _run(() => _usecase.cancelFutureFlow(flow.spec.id));
+
+  /// 未排期往来的记收回 / 记还款：与待收页同一个对话框与用例。
+  Future<void> _settleBorrow(Borrow borrow) async {
+    final amount = await showSettleOpenItemDialog(context, borrow: borrow);
+    if (amount == null) return;
+    await _run(
+      () =>
+          AdvanceUseCase(session: widget.session)
+              .settle(borrowId: borrow.id, amountCents: amount),
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(borrow.isPayable ? '已记还款' : '已记收回')));
+  }
+
+  Future<void> _cancelBorrow(Borrow borrow) =>
+      _run(() => AdvanceUseCase(session: widget.session).cancel(borrow.id));
 
   Future<void> _chooseSettlement(FutureFlow flow) async {
     final candidates = settlementCandidates(
@@ -182,6 +203,11 @@ class _PlanningPageState extends State<PlanningPage> {
     final closed = planning.flows
         .where((flow) => !_openStates.contains(flow.state))
         .toList();
+    // 没挂期次、也没填到期日的未结往来：进不了时间窗，单独成桶，
+    // 显示为没有具体的结清时间。
+    final unscheduled = planning.unscheduledBorrows(
+      widget.session.view.borrows,
+    );
     final minimum = forecast.accounts.isEmpty
         ? null
         : forecast.accounts.reduce(
@@ -302,6 +328,13 @@ class _PlanningPageState extends State<PlanningPage> {
             onSkip: _skip,
             onCancel: _cancel,
             onLink: _chooseSettlement,
+          ),
+          _BorrowSection(
+            title: '未排期往来',
+            empty: '暂无未排期的往来',
+            borrows: unscheduled,
+            onSettle: _settleBorrow,
+            onCancel: _cancelBorrow,
           ),
           _FlowSection(
             title: '已结算 / 已跳过',
@@ -693,6 +726,135 @@ String _differenceLabel(SettlementCandidate candidate, FutureFlow flow) {
   final difference =
       (candidate.txn.amountCents - flow.spec.amount.expectedCents).abs();
   return '差额 ¥ ${Money(difference)}';
+}
+
+/// 未排期往来的分区与行：只列没挂期次、没填到期日的未结对外欠条。
+class _BorrowSection extends StatelessWidget {
+  const _BorrowSection({
+    required this.title,
+    required this.empty,
+    required this.borrows,
+    required this.onSettle,
+    required this.onCancel,
+  });
+
+  final String title;
+  final String empty;
+  final List<Borrow> borrows;
+  final Future<void> Function(Borrow borrow) onSettle;
+  final Future<void> Function(Borrow borrow) onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(title, style: theme.textTheme.titleSmall),
+          const SizedBox(height: 8),
+          if (borrows.isEmpty)
+            LedgerGlassCard(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(
+                  empty,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            )
+          else
+            LedgerGlassCard(
+              child: Column(
+                children: [
+                  for (var index = 0; index < borrows.length; index++) ...[
+                    _BorrowRow(
+                      borrow: borrows[index],
+                      onSettle: onSettle,
+                      onCancel: onCancel,
+                    ),
+                    if (index != borrows.length - 1)
+                      Divider(
+                        height: 1,
+                        color: theme.colorScheme.outlineVariant.withValues(
+                          alpha: 0.5,
+                        ),
+                      ),
+                  ],
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BorrowRow extends StatelessWidget {
+  const _BorrowRow({
+    required this.borrow,
+    required this.onSettle,
+    required this.onCancel,
+  });
+
+  final Borrow borrow;
+  final Future<void> Function(Borrow borrow) onSettle;
+  final Future<void> Function(Borrow borrow) onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final payable = borrow.isPayable;
+    final party = borrow.externalParty?.trim() ?? '';
+    final title = party.isEmpty
+        ? (borrow.reason.isEmpty ? (payable ? '待还' : '待收') : borrow.reason)
+        : party;
+    final subtitle = [
+      '没有具体的结清时间',
+      if (borrow.reason.isNotEmpty && party.isNotEmpty) borrow.reason,
+    ].join('\n');
+
+    return ListTile(
+      key: ValueKey('planning-borrow:${borrow.id}'),
+      leading: CircleAvatar(
+        child: Icon(payable ? Icons.north_east : Icons.south_west, size: 18),
+      ),
+      title: Text(title),
+      subtitle: Text(subtitle),
+      isThreeLine: subtitle.contains('\n'),
+      trailing: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 4,
+        children: [
+          Text(
+            '¥ ${Money(borrow.outstandingCents)}',
+            style: theme.textTheme.titleSmall,
+          ),
+          LedgerPopupMenu<String>(
+            key: ValueKey('planning-borrow-menu:${borrow.id}'),
+            onSelected: (value) {
+              if (value == 'settle') onSettle(borrow);
+              if (value == 'cancel') onCancel(borrow);
+            },
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                value: 'settle',
+                child: Text(payable ? '记还款' : '记收回'),
+              ),
+              PopupMenuItem(
+                value: 'cancel',
+                enabled: borrow.repaidCents == 0 && borrow.writtenOffCents == 0,
+                child: const Text('取消往来'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _SummaryValue extends StatelessWidget {

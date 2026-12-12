@@ -86,6 +86,23 @@ final class PlanningView {
       borrowOutstandingCents: borrow?.outstandingCents ?? 0,
     );
   }
+
+  /// 未排期的未结对外往来：没挂归还期次、也没填到期日，
+  /// 进不了任何时间窗，但仍然是悬着的债。在规划里单独列出，
+  /// 显示为「没有具体的结清时间」。已结清、已取消、内部往来除外。
+  List<Borrow> unscheduledBorrows(List<Borrow> borrows) => [
+    for (final borrow in borrows)
+      if (!borrow.isSettled &&
+          !borrow.cancelled &&
+          borrow.dueAt == null &&
+          (borrow.isExternalReceivable || borrow.isPayable) &&
+          !flows.any(
+            (flow) =>
+                flow.spec.advanceId == borrow.id &&
+                _openPlanStates.contains(flow.state),
+          ))
+        borrow,
+  ];
 }
 
 const _openPlanStates = {

@@ -143,12 +143,25 @@ AdvanceActions _advanceActions({
   void Function(DateTime? dueAt)? onMarkPayable,
 }) => AdvanceActions(
   markReimbursable:
-      ({required txnId, required externalParty, dueAt, reason}) async {
+      ({
+        required txnId,
+        required externalParty,
+        dueAt,
+        reason,
+        settleToOrigin = true,
+      }) async {
         onMarkReimbursable?.call(dueAt);
       },
-  markPayable: ({required txnId, required externalParty, dueAt, reason}) async {
-    onMarkPayable?.call(dueAt);
-  },
+  markPayable:
+      ({
+        required txnId,
+        required externalParty,
+        dueAt,
+        reason,
+        settleToOrigin = true,
+      }) async {
+        onMarkPayable?.call(dueAt);
+      },
   settle: ({required borrowId, required amountCents, txnId}) async {},
   close: (_) async {},
   cancel: (_) async {},
@@ -318,9 +331,16 @@ void main() {
           required externalParty,
           dueAt,
           reason,
+          settleToOrigin = true,
         }) async {},
         markPayable:
-            ({required txnId, required externalParty, dueAt, reason}) async {
+            ({
+              required txnId,
+              required externalParty,
+              dueAt,
+              reason,
+              settleToOrigin = true,
+            }) async {
               markedTxn = txnId;
             },
         settle: ({required borrowId, required amountCents, txnId}) async {},

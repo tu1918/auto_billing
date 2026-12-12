@@ -136,10 +136,7 @@ void main() {
     await tester.enterText(find.byType(TextFormField).first, '300');
     await tester.tap(find.byKey(const ValueKey('open-item-party')));
     await tester.pumpAndSettle();
-    await tester.enterText(
-      find.widgetWithText(TextField, '搜索或新建待收对象'),
-      '小王',
-    );
+    await tester.enterText(find.widgetWithText(TextField, '搜索或新建待收对象'), '小王');
     await tester.pumpAndSettle();
     await tester.tap(find.text('新建对象「小王」'));
     await tester.pumpAndSettle();
@@ -168,10 +165,7 @@ void main() {
     await tester.enterText(find.byType(TextFormField).first, '500');
     await tester.tap(find.byKey(const ValueKey('open-item-party')));
     await tester.pumpAndSettle();
-    await tester.enterText(
-      find.widgetWithText(TextField, '搜索或新建待收对象'),
-      '小李',
-    );
+    await tester.enterText(find.widgetWithText(TextField, '搜索或新建待收对象'), '小李');
     await tester.pumpAndSettle();
     await tester.tap(find.text('新建对象「小李」'));
     await tester.pumpAndSettle();

@@ -27,7 +27,8 @@ void main() {
   test('工具栏默认下拉并按完整顺序显示', () async {
     final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
     await prefs.load();
-    expect(prefs.homeToolbar.items, HomeToolbarItem.values);
+    expect(prefs.homeToolbar.collapsed, HomeToolbarItem.values);
+    expect(prefs.homeToolbar.pinned, isEmpty);
     expect(prefs.homeToolbar.layout, HomeToolbarLayout.dropdown);
   });
 
@@ -36,7 +37,9 @@ void main() {
     final prefs = UiPrefsUseCase(store: store);
     await prefs.load();
     const settings = HomeToolbarSettings(
-      items: [HomeToolbarItem.batch, HomeToolbarItem.notifications],
+      pinned: [HomeToolbarItem.batch],
+      collapsed: [HomeToolbarItem.notifications],
+      hidden: [HomeToolbarItem.themeEdit, HomeToolbarItem.recurring],
       layout: HomeToolbarLayout.flat,
     );
 

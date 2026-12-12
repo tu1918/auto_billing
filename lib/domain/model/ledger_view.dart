@@ -449,6 +449,7 @@ final class Borrow {
     this.originTxnId,
     this.externalParty,
     this.claimStatus = AdvanceClaimStatus.none,
+    this.settleToOrigin = true,
     this.writtenOffCents = 0,
     this.settlementTxnIds = const [],
     this.cancelled = false,
@@ -475,6 +476,10 @@ final class Borrow {
   /// 外部公司 / 保险 / 个人。`toAccountId == null` 时展示。
   final String? externalParty;
   final AdvanceClaimStatus claimStatus;
+
+  /// 没有关联流水的收回 / 还款是否强制落回原账户。false 时不补资金腿，
+  /// 账户余额不动；钱实际到哪由真实流水关联表达。
+  final bool settleToOrigin;
 
   /// 结束垫付时不再收回、转为自己承担的金额。不改余额。
   final int writtenOffCents;

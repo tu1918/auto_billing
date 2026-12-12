@@ -66,10 +66,7 @@ void main() {
 
     final id = await parties.add('示例公司', note: '差旅报销');
     expect(session.view.parties.byName('示例公司')?.note, '差旅报销');
-    expect(
-      () => parties.add('示例公司'),
-      throwsA(isA<ArgumentError>()),
-    );
+    expect(() => parties.add('示例公司'), throwsA(isA<ArgumentError>()));
 
     await parties.rename(partyId: id, name: '示例集团');
     expect(session.view.parties.byName('示例公司'), isNull);
@@ -90,10 +87,7 @@ void main() {
 
     final partyId = await parties.add('示例公司');
     final txnId = session.view.txns.single.id;
-    await advances.markReimbursable(
-      txnId: txnId,
-      externalParty: '示例公司',
-    );
+    await advances.markReimbursable(txnId: txnId, externalParty: '示例公司');
     expect(session.view.borrows.single.externalParty, '示例公司');
 
     await parties.rename(partyId: partyId, name: '示例集团');

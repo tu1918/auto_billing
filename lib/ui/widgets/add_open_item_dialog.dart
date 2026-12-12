@@ -22,6 +22,9 @@ typedef OpenItemInput = ({
   DateTime? dueAt,
   String reason,
   String? accountId,
+
+  /// 收回 / 还款是否强制落回上面选的账户。false 时不自动动该账户余额。
+  bool settleToOrigin,
 });
 
 Future<OpenItemInput?> showAddOpenItemDialog(
@@ -81,6 +84,10 @@ class _AddOpenItemDialogState extends State<_AddOpenItemDialog> {
   String _accountId = _noAccount;
   String? _party;
   bool _partyIsNew = false;
+
+  /// 日常收回的钱大多进了别的账户，默认不强制落回原账户；
+  /// 确定会原路补回（如内部资金位置）时再打开。
+  bool _settleToOrigin = false;
 
   bool get _payable => widget.kind == OpenItemKind.payable;
 
@@ -165,6 +172,7 @@ class _AddOpenItemDialogState extends State<_AddOpenItemDialog> {
       dueAt: _dueAt,
       reason: _reasonController.text.trim(),
       accountId: _accountId == _noAccount ? null : _accountId,
+      settleToOrigin: _settleToOrigin,
     ));
   }
 
@@ -302,6 +310,17 @@ class _AddOpenItemDialogState extends State<_AddOpenItemDialog> {
                 onChanged: (value) =>
                     setState(() => _accountId = value ?? _noAccount),
               ),
+            if (_accountId != _noAccount) ...[
+              const SizedBox(height: 4),
+              SwitchListTile(
+                key: const ValueKey('open-item-settle-origin'),
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text('绑定账户'),
+                value: _settleToOrigin,
+                onChanged: (value) => setState(() => _settleToOrigin = value),
+              ),
+            ],
             const SizedBox(height: 12),
             TextFormField(
               controller: _reasonController,

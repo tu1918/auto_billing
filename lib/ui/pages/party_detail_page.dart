@@ -116,6 +116,7 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
           dueAt: input.dueAt,
           reason: input.reason,
           accountId: input.accountId,
+          settleToOrigin: input.settleToOrigin,
         );
       } else {
         await _advances.createReceivable(
@@ -125,6 +126,7 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
           dueAt: input.dueAt,
           reason: input.reason,
           accountId: input.accountId,
+          settleToOrigin: input.settleToOrigin,
         );
       }
       if (!mounted) return;
@@ -217,19 +219,32 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
   AdvanceActions get _advanceActions {
     return AdvanceActions(
       markReimbursable:
-          ({required txnId, required externalParty, dueAt, reason}) =>
-              _advances.markReimbursable(
-                txnId: txnId,
-                externalParty: externalParty,
-                dueAt: dueAt,
-                reason: reason,
-              ),
-      markPayable: ({required txnId, required externalParty, dueAt, reason}) =>
-          _advances.markPayable(
+          ({
+            required txnId,
+            required externalParty,
+            dueAt,
+            reason,
+            settleToOrigin = true,
+          }) => _advances.markReimbursable(
             txnId: txnId,
             externalParty: externalParty,
             dueAt: dueAt,
             reason: reason,
+            settleToOrigin: settleToOrigin,
+          ),
+      markPayable:
+          ({
+            required txnId,
+            required externalParty,
+            dueAt,
+            reason,
+            settleToOrigin = true,
+          }) => _advances.markPayable(
+            txnId: txnId,
+            externalParty: externalParty,
+            dueAt: dueAt,
+            reason: reason,
+            settleToOrigin: settleToOrigin,
           ),
       settle: ({required borrowId, required amountCents, txnId}) => _advances
           .settle(borrowId: borrowId, amountCents: amountCents, txnId: txnId),

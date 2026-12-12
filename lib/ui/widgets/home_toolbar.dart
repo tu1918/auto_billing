@@ -71,21 +71,25 @@ final class HomeToolbar extends StatelessWidget {
         label: Text(unreadCount > 99 ? '99+' : '$unreadCount'),
         child: const Icon(Icons.keyboard_arrow_down_rounded),
       ),
-      itemBuilder: (_) => [for (final item in settings.items) _menuItem(item)],
+      itemBuilder: (_) => [
+        for (final item in settings.menuItems) _menuItem(item),
+      ],
     );
   }
 
   Widget _buildFlat(BuildContext context) {
-    // 手机宽度下一行最多保留三个直达图标，其余进入溢出菜单；
-    // 桌面/横屏宽度和项目数不超过三个时全部平铺。
+    // 常驻项直接显示；手机宽度放不下时，放不下的常驻项并入溢出菜单兜底。
     final width = MediaQuery.sizeOf(context).width;
     final maxDirect = width >= 480
-        ? settings.items.length
+        ? settings.pinned.length
         : width < 200
         ? 1
-        : settings.items.length.clamp(0, 3);
-    final direct = settings.items.take(maxDirect);
-    final overflow = settings.items.skip(maxDirect);
+        : settings.pinned.length.clamp(0, 3);
+    final direct = settings.pinned.take(maxDirect);
+    final overflow = [
+      ...settings.pinned.skip(maxDirect),
+      ...settings.collapsed,
+    ];
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -117,7 +121,7 @@ final class HomeToolbar extends StatelessWidget {
   }
 }
 
-/// 设置页里编辑首页右上角工具栏：显隐、顺序与布局。
+/// 设置页里编辑首页右上角工具栏：常驻 / 收起 / 不显示三组动作集合。
 final class HomeToolbarSettingsCard extends StatefulWidget {
   const HomeToolbarSettingsCard({
     super.key,
@@ -136,14 +140,6 @@ final class HomeToolbarSettingsCard extends StatefulWidget {
 class _HomeToolbarSettingsCardState extends State<HomeToolbarSettingsCard> {
   late HomeToolbarSettings _value = widget.prefs.homeToolbar;
   bool _saving = false;
-
-  List<HomeToolbarItem> get _editorItems {
-    final visible = List<HomeToolbarItem>.of(_value.items);
-    return [
-      ...visible,
-      ...HomeToolbarItem.values.where((item) => !visible.contains(item)),
-    ];
-  }
 
   Future<void> _save(HomeToolbarSettings value) async {
     if (_saving) return;
@@ -167,34 +163,150 @@ class _HomeToolbarSettingsCardState extends State<HomeToolbarSettingsCard> {
     }
   }
 
-  void _toggle(HomeToolbarItem item) {
-    final visible = List<HomeToolbarItem>.of(_value.items);
-    if (visible.contains(item)) {
-      visible.remove(item);
-    } else {
-      final editor = _editorItems;
-      editor.add(item);
-      visible
-        ..clear()
-        ..addAll(
-          editor.where(
-            (candidate) => candidate == item || visible.contains(candidate),
-          ),
-        );
-    }
-    _save(HomeToolbarSettings(items: visible, layout: _value.layout));
+  List<HomeToolbarItem> _bucket(HomeToolbarSlot slot) => switch (slot) {
+    HomeToolbarSlot.pinned => _value.pinned,
+    HomeToolbarSlot.collapsed => _value.collapsed,
+    HomeToolbarSlot.hidden => _value.hidden,
+  };
+
+  /// 把 [item] 移到 [slot] 桶末尾；已经在目标桶里时不重排。
+  void _moveTo(HomeToolbarItem item, HomeToolbarSlot slot) {
+    if (_slotOf(item) == slot) return;
+    final next = HomeToolbarSettings(
+      pinned: _without(_value.pinned, item),
+      collapsed: _without(_value.collapsed, item),
+      hidden: _without(_value.hidden, item),
+      layout: _value.layout,
+    );
+    _save(switch (slot) {
+      HomeToolbarSlot.pinned => HomeToolbarSettings(
+        pinned: [...next.pinned, item],
+        collapsed: next.collapsed,
+        hidden: next.hidden,
+        layout: _value.layout,
+      ),
+      HomeToolbarSlot.collapsed => HomeToolbarSettings(
+        pinned: next.pinned,
+        collapsed: [...next.collapsed, item],
+        hidden: next.hidden,
+        layout: _value.layout,
+      ),
+      HomeToolbarSlot.hidden => HomeToolbarSettings(
+        pinned: next.pinned,
+        collapsed: next.collapsed,
+        hidden: [...next.hidden, item],
+        layout: _value.layout,
+      ),
+    });
   }
 
   void _move(HomeToolbarItem item, int delta) {
-    final editor = _editorItems;
-    final index = editor.indexOf(item);
+    final slot = _slotOf(item);
+    final bucket = List<HomeToolbarItem>.of(_bucket(slot));
+    final index = bucket.indexOf(item);
     final target = index + delta;
-    if (index < 0 || target < 0 || target >= editor.length) return;
-    editor
+    if (index < 0 || target < 0 || target >= bucket.length) return;
+    bucket
       ..removeAt(index)
       ..insert(target, item);
-    final visible = editor.where(_value.items.contains).toList();
-    _save(HomeToolbarSettings(items: visible, layout: _value.layout));
+    _save(_withBucket(slot, bucket));
+  }
+
+  HomeToolbarSettings _withBucket(
+    HomeToolbarSlot slot,
+    List<HomeToolbarItem> bucket,
+  ) => HomeToolbarSettings(
+    pinned: slot == HomeToolbarSlot.pinned
+        ? bucket
+        : _value.pinned,
+    collapsed: slot == HomeToolbarSlot.collapsed
+        ? bucket
+        : _value.collapsed,
+    hidden: slot == HomeToolbarSlot.hidden ? bucket : _value.hidden,
+    layout: _value.layout,
+  );
+
+  HomeToolbarSlot _slotOf(HomeToolbarItem item) {
+    if (_value.pinned.contains(item)) return HomeToolbarSlot.pinned;
+    if (_value.collapsed.contains(item)) return HomeToolbarSlot.collapsed;
+    return HomeToolbarSlot.hidden;
+  }
+
+  static List<HomeToolbarItem> _without(
+    List<HomeToolbarItem> items,
+    HomeToolbarItem item,
+  ) => items.where((candidate) => candidate != item).toList();
+
+  static String _slotLabel(HomeToolbarSlot slot) => switch (slot) {
+    HomeToolbarSlot.pinned => '常驻',
+    HomeToolbarSlot.collapsed => '收起',
+    HomeToolbarSlot.hidden => '不显示',
+  };
+
+  Widget _section(
+    ThemeData theme,
+    String title,
+    HomeToolbarSlot slot, {
+    String? caption,
+  }) {
+    final bucket = _bucket(slot);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: theme.settingsItemTitle),
+        if (caption != null) ...[
+          const SizedBox(height: 2),
+          Text(caption, style: theme.settingsCaption),
+        ],
+        const SizedBox(height: 8),
+        if (bucket.isEmpty)
+          Text('空', style: theme.settingsCaption)
+        else
+          for (final item in bucket) ...[
+            Row(
+              children: [
+                Expanded(child: Text(HomeToolbar.labelOf(item),
+                    style: theme.settingsItemTitle)),
+                IconButton(
+                  key: ValueKey('home-toolbar-move-${item.name}-up'),
+                  tooltip: '上移',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: _saving ? null : () => _move(item, -1),
+                  icon: const Icon(Icons.keyboard_arrow_up_rounded),
+                ),
+                IconButton(
+                  key: ValueKey('home-toolbar-move-${item.name}-down'),
+                  tooltip: '下移',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: _saving ? null : () => _move(item, 1),
+                  icon: const Icon(Icons.keyboard_arrow_down_rounded),
+                ),
+                LedgerPopupMenu<HomeToolbarSlot>(
+                  key: ValueKey('home-toolbar-slot-${item.name}'),
+                  tooltip: _slotLabel(slot),
+                  onSelected: (target) {
+                    if (target != slot) _moveTo(item, target);
+                  },
+                  icon: const Icon(Icons.tune, size: 20),
+                  itemBuilder: (_) => [
+                    for (final target in HomeToolbarSlot.values)
+                      PopupMenuItem<HomeToolbarSlot>(
+                        key: ValueKey(
+                          'home-toolbar-slot-${item.name}-${target.name}',
+                        ),
+                        value: target,
+                        child: Text(_slotLabel(target)),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+            if (item != bucket.last)
+              Divider(height: 1, color: theme.colorScheme.outlineVariant),
+          ],
+        const SizedBox(height: 12),
+      ],
+    );
   }
 
   @override
@@ -209,42 +321,12 @@ class _HomeToolbarSettingsCardState extends State<HomeToolbarSettingsCard> {
           children: [
             Text('右上角工具栏', style: theme.settingsCardTitle),
             const SizedBox(height: 4),
-            Text('控制首页右上角显示哪些工具、顺序与布局', style: theme.settingsCaption),
+            Text('常驻的直接显示，收起的放进溢出菜单，不显示的彻底隐藏',
+                style: theme.settingsCaption),
             const SizedBox(height: 12),
-            for (final item in _editorItems) ...[
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      HomeToolbar.labelOf(item),
-                      style: theme.settingsItemTitle,
-                    ),
-                  ),
-                  IconButton(
-                    key: ValueKey('home-toolbar-move-${item.name}-up'),
-                    tooltip: '上移',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: _saving ? null : () => _move(item, -1),
-                    icon: const Icon(Icons.keyboard_arrow_up_rounded),
-                  ),
-                  IconButton(
-                    key: ValueKey('home-toolbar-move-${item.name}-down'),
-                    tooltip: '下移',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: _saving ? null : () => _move(item, 1),
-                    icon: const Icon(Icons.keyboard_arrow_down_rounded),
-                  ),
-                  Switch(
-                    key: ValueKey('home-toolbar-toggle-${item.name}'),
-                    value: _value.items.contains(item),
-                    onChanged: _saving ? null : (_) => _toggle(item),
-                  ),
-                ],
-              ),
-              if (item != _editorItems.last)
-                Divider(height: 1, color: theme.colorScheme.outlineVariant),
-            ],
-            const SizedBox(height: 12),
+            _section(theme, '常驻', HomeToolbarSlot.pinned),
+            _section(theme, '收起', HomeToolbarSlot.collapsed),
+            _section(theme, '不显示', HomeToolbarSlot.hidden),
             Text('显示方式', style: theme.settingsItemTitle),
             const SizedBox(height: 8),
             LedgerSegmentedButton<HomeToolbarLayout>(
@@ -269,7 +351,9 @@ class _HomeToolbarSettingsCardState extends State<HomeToolbarSettingsCard> {
               selected: {_value.layout},
               onSelectionChanged: (selection) => _save(
                 HomeToolbarSettings(
-                  items: _value.items,
+                  pinned: _value.pinned,
+                  collapsed: _value.collapsed,
+                  hidden: _value.hidden,
                   layout: selection.first,
                 ),
               ),

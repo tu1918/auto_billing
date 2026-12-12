@@ -538,6 +538,23 @@ void main() {
     expect(borrowed.claimStatus, AdvanceClaimStatus.none);
     expect(borrowed.originTxnId, isNull);
     expect(borrowed.externalParty, isNull);
+    expect(borrowed.settleToOrigin, true);
+
+    final source = Borrowed.fromJson(const {
+      'id': 'b2',
+      'deviceId': 'dev',
+      'recordedAt': '2026-11-05T12:00:00.000',
+      'fromAccountId': 'acct:零钱',
+      'toAccountId': null,
+      'amountCents': 20000,
+      'reason': '借出',
+      'settleToOrigin': false,
+    });
+    expect(source.settleToOrigin, false);
+    expect(
+      Borrowed.fromJson(source.toJson()).settleToOrigin,
+      false,
+    );
 
     final repaid = BorrowRepaid.fromJson(const {
       'id': 'r1',

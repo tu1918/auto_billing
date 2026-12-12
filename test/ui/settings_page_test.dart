@@ -366,24 +366,55 @@ void main() {
       findsNothing,
     );
 
+    // 默认全部收起：把「本月周期性收支」设为不显示。
+    await tester.tap(find.byKey(const ValueKey('home-toolbar-slot-recurring')));
+    await tester.pumpAndSettle();
     await tester.tap(
-      find.byKey(const ValueKey('home-toolbar-toggle-recurring')),
+      find.byKey(const ValueKey('home-toolbar-slot-recurring-hidden')),
     );
     await tester.pumpAndSettle();
-    expect(prefs.homeToolbar.items, [
+    expect(prefs.homeToolbar.hidden, [HomeToolbarItem.recurring]);
+    expect(prefs.homeToolbar.collapsed, [
       HomeToolbarItem.notifications,
       HomeToolbarItem.themeEdit,
       HomeToolbarItem.batch,
     ]);
 
-    await tester.tap(find.byKey(const ValueKey('home-toolbar-move-batch-up')));
+    // 常驻「批量操作」后常驻区内上移到第一位。
+    await tester.tap(find.byKey(const ValueKey('home-toolbar-slot-batch')));
     await tester.pumpAndSettle();
-    expect(prefs.homeToolbar.items, [
-      HomeToolbarItem.notifications,
+    await tester.tap(
+      find.byKey(const ValueKey('home-toolbar-slot-batch-pinned')),
+    );
+    await tester.pumpAndSettle();
+    expect(prefs.homeToolbar.pinned, [HomeToolbarItem.batch]);
+
+    await tester.tap(find.byKey(const ValueKey('home-toolbar-slot-notifications')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('home-toolbar-slot-notifications-pinned')),
+    );
+    await tester.pumpAndSettle();
+    expect(prefs.homeToolbar.pinned, [
       HomeToolbarItem.batch,
-      HomeToolbarItem.themeEdit,
+      HomeToolbarItem.notifications,
     ]);
 
+    await tester.tap(
+      find.byKey(const ValueKey('home-toolbar-move-notifications-up')),
+    );
+    await tester.pumpAndSettle();
+    expect(prefs.homeToolbar.pinned, [
+      HomeToolbarItem.notifications,
+      HomeToolbarItem.batch,
+    ]);
+
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('settings-home-toolbar-layout-flat')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     await tester.tap(
       find.byKey(const ValueKey('settings-home-toolbar-layout-flat')),
     );

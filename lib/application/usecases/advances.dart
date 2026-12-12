@@ -29,6 +29,7 @@ final class AdvanceUseCase {
     DateTime? dueAt,
     String reason = '',
     String? accountId,
+    bool settleToOrigin = true,
   }) => _create(
     advanceKind: AdvanceKind.loan,
     externalParty: externalParty,
@@ -37,6 +38,7 @@ final class AdvanceUseCase {
     dueAt: dueAt,
     reason: reason,
     accountId: accountId,
+    settleToOrigin: settleToOrigin,
   );
 
   /// 手动记一笔对外待还：别人借给我，等我还给对方。
@@ -48,6 +50,7 @@ final class AdvanceUseCase {
     DateTime? dueAt,
     String reason = '',
     String? accountId,
+    bool settleToOrigin = true,
   }) => _create(
     advanceKind: AdvanceKind.debt,
     externalParty: externalParty,
@@ -56,6 +59,7 @@ final class AdvanceUseCase {
     dueAt: dueAt,
     reason: reason,
     accountId: accountId,
+    settleToOrigin: settleToOrigin,
   );
 
   Future<String> _create({
@@ -66,6 +70,7 @@ final class AdvanceUseCase {
     required DateTime? dueAt,
     required String reason,
     required String? accountId,
+    required bool settleToOrigin,
   }) async {
     final party = externalParty.trim();
     if (party.isEmpty) throw ArgumentError('请填写往来对象');
@@ -134,6 +139,7 @@ final class AdvanceUseCase {
           advanceKind: advanceKind,
           originTxnId: manualId == null ? null : 'manual:$manualId',
           externalParty: party,
+          settleToOrigin: settleToOrigin,
         );
       });
     });
@@ -145,6 +151,7 @@ final class AdvanceUseCase {
     required String externalParty,
     DateTime? dueAt,
     String? reason,
+    bool settleToOrigin = true,
   }) async {
     final txn = session.view.txns.where((item) => item.id == txnId).firstOrNull;
     if (txn == null) throw ArgumentError('流水不存在');
@@ -177,6 +184,7 @@ final class AdvanceUseCase {
           originTxnId: txn.id,
           externalParty: party,
           claimStatus: AdvanceClaimStatus.none,
+          settleToOrigin: settleToOrigin,
         );
       });
     });
@@ -190,6 +198,7 @@ final class AdvanceUseCase {
     required String externalParty,
     DateTime? dueAt,
     String? reason,
+    bool settleToOrigin = true,
   }) async {
     final txn = session.view.txns.where((item) => item.id == txnId).firstOrNull;
     if (txn == null) throw ArgumentError('流水不存在');
@@ -222,6 +231,7 @@ final class AdvanceUseCase {
           advanceKind: AdvanceKind.debt,
           originTxnId: txn.id,
           externalParty: party,
+          settleToOrigin: settleToOrigin,
         );
       });
     });

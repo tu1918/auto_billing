@@ -56,6 +56,7 @@ final class AdvanceActions {
     required String externalParty,
     DateTime? dueAt,
     String? reason,
+    bool settleToOrigin,
   })
   markReimbursable;
   final Future<void> Function({
@@ -63,6 +64,7 @@ final class AdvanceActions {
     required String externalParty,
     DateTime? dueAt,
     String? reason,
+    bool settleToOrigin,
   })
   markPayable;
   final Future<void> Function({
@@ -532,6 +534,9 @@ Future<bool> markTxnAdvance(
   if (selection == null || !context.mounted) return false;
   final reason = TextEditingController();
   DateTime? dueAt;
+
+  /// 日常收回的钱大多进了别的账户：标记入口同样默认不强制补回。
+  var settleToOrigin = false;
   final confirmed = await showLedgerDialog<bool>(
     context: context,
     builder: (dialogContext) => LedgerFormDialog(
@@ -579,6 +584,15 @@ Future<bool> markTxnAdvance(
                 onChanged: (value) => setDialogState(() => dueAt = value),
               ),
             ),
+            SwitchListTile(
+              key: const ValueKey('txn-advance-settle-origin'),
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              title: const Text('绑定账户'),
+              value: settleToOrigin,
+              onChanged: (value) =>
+                  setDialogState(() => settleToOrigin = value),
+            ),
           ],
         ),
       ),
@@ -595,6 +609,7 @@ Future<bool> markTxnAdvance(
         externalParty: selection.name,
         dueAt: dueAt,
         reason: reason.text.trim(),
+        settleToOrigin: settleToOrigin,
       );
     } else {
       await advanceActions.markReimbursable(
@@ -602,6 +617,7 @@ Future<bool> markTxnAdvance(
         externalParty: selection.name,
         dueAt: dueAt,
         reason: reason.text.trim(),
+        settleToOrigin: settleToOrigin,
       );
     }
     onChanged?.call();

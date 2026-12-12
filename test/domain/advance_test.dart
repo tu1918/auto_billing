@@ -45,6 +45,7 @@ Borrowed reimbursable({
   int amount = 10000,
   String from = 'acct:零钱',
   String? origin = 'txn:r1:1',
+  bool settleToOrigin = true,
 }) => Borrowed(
   id: id,
   deviceId: 'dev',
@@ -57,6 +58,7 @@ Borrowed reimbursable({
   advanceKind: AdvanceKind.reimbursement,
   originTxnId: origin,
   externalParty: '示例公司',
+  settleToOrigin: settleToOrigin,
 );
 
 BorrowRepaid repaid({
@@ -101,6 +103,55 @@ void main() {
     expect(view.balancesCents['acct:零钱'], -10000);
     expect(view.receivablesCents, 10000);
     expect(view.borrows.single.state, AdvanceState.claimable);
+  });
+
+  test('A-11 settleToOrigin=false：无关联流水收回时不补资金腿，余额不动', () {
+    final view = derive(
+      fold([
+        parsed('r1', [
+          draft(
+            at: DateTime(2026, 11, 9, 12),
+            amount: 10000,
+            description: '差旅住宿',
+          ),
+        ]),
+        reimbursable(settleToOrigin: false),
+        repaid(amount: 10000),
+      ]),
+    );
+
+    final borrow = view.borrows.single;
+    expect(borrow.settleToOrigin, false);
+    expect(borrow.state, AdvanceState.settled);
+    expect(view.receivablesCents, 0);
+    // 原始支出还在，收回不再合成资金腿：欠条结清与账户余额解耦。
+    expect(
+      view.txns.where((txn) => txn.advanceRole == AdvanceRole.settlement),
+      isEmpty,
+    );
+    expect(view.balancesCents['acct:零钱'], -10000);
+  });
+
+  test('A-12 settleToOrigin=true：无关联流水收回仍补回原账户（旧行为）', () {
+    final view = derive(
+      fold([
+        parsed('r1', [
+          draft(
+            at: DateTime(2026, 11, 9, 12),
+            amount: 10000,
+            description: '差旅住宿',
+          ),
+        ]),
+        reimbursable(settleToOrigin: true),
+        repaid(amount: 10000),
+      ]),
+    );
+
+    final settlement = view.txns.singleWhere(
+      (txn) => txn.advanceRole == AdvanceRole.settlement,
+    );
+    expect(settlement.accountId, 'acct:零钱');
+    expect(view.balancesCents['acct:零钱'], 0);
   });
 
   test('A-02 标记待报销只是状态变化，不影响统计', () {

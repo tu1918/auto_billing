@@ -537,6 +537,7 @@ LedgerView derive(
                 op.claimStatus == AdvanceClaimStatus.pending
             ? AdvanceClaimStatus.pending
             : AdvanceClaimStatus.none,
+        settleToOrigin: op.settleToOrigin,
         writtenOffCents: writtenOffById[op.id] ?? 0,
         settlementTxnIds: settlementTxnIdsById[op.id] ?? const [],
         cancelled: cancelledBorrowIds.contains(op.id),
@@ -561,6 +562,7 @@ LedgerView derive(
           repaidCents: repaidById['transfer:${op.id}'] ?? 0,
           advanceKind: AdvanceKind.internalTransfer,
           originTxnId: 'transfer:${op.id}:out',
+          settleToOrigin: true,
           writtenOffCents: writtenOffById['transfer:${op.id}'] ?? 0,
           settlementTxnIds:
               settlementTxnIdsById['transfer:${op.id}'] ?? const [],
@@ -1284,6 +1286,7 @@ LedgerView derive(
         repaidCents: repaidById[borrowId] ?? 0,
         advanceKind: AdvanceKind.internalTransfer,
         originTxnId: entry.key,
+        settleToOrigin: true,
         writtenOffCents: writtenOffById[borrowId] ?? 0,
         settlementTxnIds: settlementTxnIdsById[borrowId] ?? const [],
         cancelled: cancelledBorrowIds.contains(borrowId),
@@ -1628,6 +1631,9 @@ LedgerView derive(
       final accountId = isPayable ? borrow.toAccountId : borrow.fromAccountId;
       // 只记欠条、没有指定账户时不补资金腿，账面余额不变。
       if (accountId == null) continue;
+      // 不要求补回原账户的欠条：收回 / 还款落在哪个账户由真实流水关联
+      // 表达，这里不再替用户动原账户的余额。
+      if (!borrow.settleToOrigin) continue;
       txns.add(
         Txn(
           id: 'advanceSettle:${event.id}',

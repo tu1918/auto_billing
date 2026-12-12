@@ -14,7 +14,7 @@ void main() {
             actions: [
               HomeToolbar(
                 settings: const HomeToolbarSettings(
-                  items: HomeToolbarItem.values,
+                  collapsed: HomeToolbarItem.values,
                 ),
                 unreadCount: 2,
                 onAction: actions.add,
@@ -35,7 +35,7 @@ void main() {
     expect(actions, [HomeToolbarItem.notifications]);
   });
 
-  testWidgets('平铺工具栏直接打开动作', (tester) async {
+  testWidgets('下拉工具栏不显示被隐藏的动作', (tester) async {
     final actions = <HomeToolbarItem>[];
     await tester.pumpWidget(
       MaterialApp(
@@ -44,7 +44,48 @@ void main() {
             actions: [
               HomeToolbar(
                 settings: const HomeToolbarSettings(
-                  items: [
+                  pinned: [HomeToolbarItem.notifications],
+                  hidden: [
+                    HomeToolbarItem.themeEdit,
+                    HomeToolbarItem.recurring,
+                    HomeToolbarItem.batch,
+                  ],
+                ),
+                onAction: actions.add,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('home-toolbar-trigger')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('home-toolbar-item-notifications')),
+      findsOne,
+    );
+    expect(
+      find.byKey(const ValueKey('home-toolbar-item-themeEdit')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('home-toolbar-item-recurring')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('平铺工具栏常驻项直接打开动作', (tester) async {
+    final actions = <HomeToolbarItem>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          appBar: AppBar(
+            actions: [
+              HomeToolbar(
+                settings: const HomeToolbarSettings(
+                  pinned: [
                     HomeToolbarItem.notifications,
                     HomeToolbarItem.themeEdit,
                   ],
@@ -64,7 +105,47 @@ void main() {
     expect(actions, [HomeToolbarItem.themeEdit]);
   });
 
-  testWidgets('平铺工具栏空间不足时保留溢出菜单', (tester) async {
+  testWidgets('平铺工具栏收起项进溢出菜单', (tester) async {
+    final actions = <HomeToolbarItem>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          appBar: AppBar(
+            actions: [
+              HomeToolbar(
+                settings: const HomeToolbarSettings(
+                  pinned: [HomeToolbarItem.notifications],
+                  collapsed: [
+                    HomeToolbarItem.recurring,
+                    HomeToolbarItem.batch,
+                  ],
+                  layout: HomeToolbarLayout.flat,
+                ),
+                onAction: actions.add,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    expect(
+      find.byKey(const ValueKey('home-toolbar-flat-notifications')),
+      findsOne,
+    );
+    expect(
+      find.byKey(const ValueKey('home-toolbar-flat-recurring')),
+      findsNothing,
+    );
+    await tester.tap(find.byKey(const ValueKey('home-toolbar-flat-overflow')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('home-toolbar-item-recurring')));
+    await tester.pumpAndSettle();
+
+    expect(actions, [HomeToolbarItem.recurring]);
+  });
+
+  testWidgets('平铺工具栏常驻过多时放不下的并入溢出菜单', (tester) async {
     final actions = <HomeToolbarItem>[];
     tester.view.physicalSize = const Size(140, 720);
     tester.view.devicePixelRatio = 1;
@@ -77,7 +158,7 @@ void main() {
             actions: [
               HomeToolbar(
                 settings: const HomeToolbarSettings(
-                  items: HomeToolbarItem.values,
+                  pinned: HomeToolbarItem.values,
                   layout: HomeToolbarLayout.flat,
                 ),
                 onAction: actions.add,
