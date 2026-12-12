@@ -17,8 +17,6 @@ import 'package:flowledger/infra/store/account_prefs_store.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/infra/text/text_decoder.dart';
 
-import 'dart:async';
-
 import 'package:flowledger/ui/widgets/account_merge_dialog.dart';
 import 'package:flowledger/ui/widgets/accounts_view.dart';
 
@@ -56,6 +54,23 @@ Future<LedgerSession> importedSession({Clock? clock}) async {
   return session;
 }
 
+Future<LedgerSession> importedSessionWithSecondCash() async {
+  final session = await importedSession();
+  await ClaimAccountUseCase(session: session)(
+    accountId: 'acct:零钱B',
+    name: '零钱B',
+    type: AccountType.wechatWallet,
+    openingBalanceCents: 1000,
+  );
+  await ClaimAccountUseCase(session: session)(
+    accountId: 'acct:花呗',
+    name: '花呗',
+    type: AccountType.huabei,
+    openingBalanceCents: -2000,
+  );
+  return session;
+}
+
 Widget accountsView(
   LedgerSession session, {
   AccountPrefsUseCase? prefs,
@@ -75,7 +90,7 @@ Widget accountsView(
 );
 
 void main() {
-  testWidgets('三栏合并弹层支持批量选择并返回保留账户', (tester) async {
+  testWidgets('合并弹层支持批量选择并返回保留账户', (tester) async {
     final session = await importedSession();
     final accounts = session.view.accounts;
     AccountMergeSelection? selection;
@@ -96,10 +111,7 @@ void main() {
     future.then((value) => selection = value);
     await tester.pumpAndSettle();
 
-    expect(find.text('待合并账户'), findsOneWidget);
-    expect(find.text('保留账户'), findsOneWidget);
-    expect(find.byIcon(Icons.arrow_forward_rounded), findsOneWidget);
-    expect(find.textContaining('将合并 1 个账户'), findsOneWidget);
+    expect(find.text('选择保留账户'), findsOneWidget);
 
     await tester.tap(find.text('合并'));
     await tester.pumpAndSettle();
@@ -109,7 +121,7 @@ void main() {
     expect(selection, same(result));
   });
 
-  testWidgets('三栏合并弹层可从初始全部来源中选择保留账户', (tester) async {
+  testWidgets('合并弹层可从初始全部来源中选择保留账户', (tester) async {
     final session = await importedSession();
     AccountMergeSelection? selection;
     await tester.pumpWidget(
@@ -131,7 +143,6 @@ void main() {
       find.byKey(const ValueKey('account-merge-into-acct:招商银行储蓄卡(1234)')),
     );
     await tester.pumpAndSettle();
-    expect(find.textContaining('将合并 1 个账户'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('account-merge-confirm')));
     final result = await future;
     expect(result?.intoId, 'acct:招商银行储蓄卡(1234)');
@@ -172,8 +183,8 @@ void main() {
     expect(await prefs.loadIgnored(), isEmpty);
   });
 
-  testWidgets('账户批量合并多个来源到保留账户', (tester) async {
-    final session = await importedSession();
+  testWidgets('批量模式只能合并已选的同大类账户', (tester) async {
+    final session = await importedSessionWithSecondCash();
     final prefs = AccountPrefsUseCase(store: MemoryAccountPrefsStore());
     await tester.pumpWidget(
       accountsView(session, prefs: prefs, batchMode: true),
@@ -185,30 +196,33 @@ void main() {
     );
     await tester.pump();
     await tester.tap(
-      find.byKey(const ValueKey('account-batch-select-acct:招商银行储蓄卡(1234)')),
+      find.byKey(const ValueKey('account-batch-select-acct:零钱B')),
     );
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('account-batch-merge')));
     await tester.pumpAndSettle();
 
-    expect(find.text('待合并账户'), findsOneWidget);
-    final target = find.byKey(
-      const ValueKey('account-merge-into-acct:招商银行储蓄卡(1234)'),
+    expect(find.text('选择保留账户'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('account-merge-into-acct:零钱B')),
+      findsOneWidget,
     );
-    await tester.ensureVisible(target);
+    expect(
+      find.byKey(const ValueKey('account-merge-into-acct:招商银行储蓄卡(1234)')),
+      findsNothing,
+    );
+    await tester.tap(find.byKey(const ValueKey('account-merge-into-acct:零钱B')));
     await tester.pumpAndSettle();
-    await tester.tap(target, warnIfMissed: false);
-    await tester.pumpAndSettle();
-    expect(find.textContaining('将合并 1 个账户'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('account-merge-confirm')));
     await tester.pumpAndSettle();
 
-    expect(
-      session.view.accounts
-          .where((account) => !account.deleted)
-          .map((a) => a.id),
-      ['acct:招商银行储蓄卡(1234)'],
-    );
+    final remaining = session.view.accounts
+        .where((account) => !account.deleted)
+        .map((account) => account.id)
+        .toSet();
+    expect(remaining.contains('acct:零钱B'), isTrue);
+    expect(remaining.contains('acct:零钱'), isFalse);
+    expect(remaining.contains('acct:招商银行储蓄卡(1234)'), isTrue);
   });
 
   testWidgets('注册在账户详情里完成，注册后移到「我的账户」', (tester) async {
@@ -535,40 +549,61 @@ void main() {
     expect(find.textContaining('已删除「现金」'), findsOneWidget);
   });
 
-  testWidgets('两个账户可以合并成一个逻辑账户', (tester) async {
-    final session = await importedSession();
+  testWidgets('长按合并先批量选同大类账户，再在已选中账户里选保留账户', (tester) async {
+    final session = await importedSessionWithSecondCash();
     await tester.pumpWidget(accountsView(session));
-
-    expect(find.byKey(const ValueKey('account-row-acct:零钱')), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('account-row-acct:招商银行储蓄卡(1234)')),
-      findsOneWidget,
-    );
-    expect(find.text('添加'), findsNothing);
-    expect(find.text('合并'), findsNothing);
+    await tester.pumpAndSettle();
 
     await tester.longPress(find.byKey(const ValueKey('account-row-acct:零钱')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('合并到其他账户…'));
     await tester.pumpAndSettle();
-    expect(find.text('合并账户'), findsOneWidget);
 
-    await tester.tap(find.widgetWithText(FilledButton, '合并'));
+    expect(find.text('选择合并账户'), findsOneWidget);
+    expect(find.textContaining('已选 1 个「我的账户」'), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const ValueKey('account-batch-select-acct:零钱B')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('已选 2 个「我的账户」'), findsOneWidget);
+
+    // 负债大类在资产账户合并选择态中禁用，不能混入合并集合。
+    await tester.tap(
+      find.byKey(const ValueKey('account-batch-select-acct:花呗')),
+      warnIfMissed: false,
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('已选 2 个「我的账户」'), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const ValueKey('account-merge-selection-confirm')),
+    );
     await tester.pumpAndSettle();
 
+    expect(find.text('选择保留账户'), findsOneWidget);
+
     expect(
-      find.byKey(const ValueKey('account-row-acct:招商银行储蓄卡(1234)')),
+      find.byKey(const ValueKey('account-merge-into-acct:零钱B')),
       findsOneWidget,
     );
-    expect(find.byKey(const ValueKey('account-row-acct:零钱')), findsNothing);
-    expect(find.textContaining('已合并到'), findsOneWidget);
-
-    final view = session.view;
-    expect(view.accounts, hasLength(1));
-    expect(view.accounts.single.id, 'acct:招商银行储蓄卡(1234)');
     expect(
-      view.txns.every((txn) => txn.accountId == 'acct:招商银行储蓄卡(1234)'),
-      isTrue,
+      find.byKey(const ValueKey('account-merge-into-acct:招商银行储蓄卡(1234)')),
+      findsNothing,
     );
+
+    await tester.tap(find.byKey(const ValueKey('account-merge-into-acct:零钱B')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('account-merge-confirm')));
+    await tester.pumpAndSettle();
+
+    final remaining = session.view.accounts
+        .where((account) => !account.deleted)
+        .map((account) => account.id)
+        .toSet();
+    expect(remaining.contains('acct:零钱B'), isTrue);
+    expect(remaining.contains('acct:零钱'), isFalse);
+    expect(remaining.contains('acct:招商银行储蓄卡(1234)'), isTrue);
+    expect(find.textContaining('已合并到'), findsOneWidget);
   });
 }

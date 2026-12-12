@@ -118,7 +118,7 @@ void main() {
     expect(find.text('转入账户'), findsOneWidget);
   });
 
-  testWidgets('合并账户弹窗窄屏上下堆叠', (tester) async {
+  testWidgets('合并账户弹层窄屏只显示保留账户单列表', (tester) async {
     useNarrowSurface(tester);
     await tester.pumpWidget(
       MaterialApp(
@@ -148,15 +148,12 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-
-    final sourcesRect = tester.getRect(find.text('待合并账户'));
-    final keepRect = tester.getRect(find.text('保留账户'));
-    expect(
-      keepRect.center.dx,
-      closeTo(sourcesRect.center.dx, 1),
-      reason: '窄屏下面板应上下堆叠（横向居中一致）',
-    );
-    expect(keepRect.top, greaterThan(sourcesRect.bottom), reason: '窄屏下面板应上下堆叠');
+    expect(find.byType(BottomSheet), findsOneWidget, reason: '合并应从底部弹出');
+    expect(find.text('待合并账户'), findsNothing);
+    expect(find.text('选择保留账户'), findsOneWidget);
+    for (final id in ['a', 'b', 'c']) {
+      expect(find.byKey(ValueKey('account-merge-into-$id')), findsOneWidget);
+    }
   });
 
   testWidgets('底部弹层固定操作区避开键盘与手势区', (tester) async {
@@ -258,9 +255,9 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
 
-    expect(tester.takeException(), isNull, reason: '超高弹窗内容应可滚动');
-    expect(find.text('待合并账户'), findsOneWidget);
-    expect(find.text('保留账户'), findsOneWidget);
+    expect(tester.takeException(), isNull, reason: '超高弹层内容应可滚动');
+    expect(find.byType(BottomSheet), findsOneWidget, reason: '合并应从底部弹出');
+    expect(find.text('选择保留账户'), findsOneWidget);
   });
 
   testWidgets('Cupertino 表单弹窗标题与字段标签不重叠', (tester) async {

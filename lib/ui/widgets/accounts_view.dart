@@ -65,6 +65,9 @@ class _AccountsViewState extends State<AccountsView> {
   Set<String> _ignored = const {};
   Set<String> _batchSelected = {};
 
+  /// 长按合并触发的专用选择态；区别于首页工具栏进入的通用批量模式。
+  String? _mergeOriginId;
+
   @override
   void initState() {
     super.initState();
@@ -75,6 +78,16 @@ class _AccountsViewState extends State<AccountsView> {
   void didUpdateWidget(covariant AccountsView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!widget.batchMode && oldWidget.batchMode) _batchSelected = {};
+    // 合并结果落库后，来源账户已删除；退出专用选择态，避免留下失效候选。
+    final originExists =
+        _mergeOriginId == null ||
+        widget.session.view.accounts.any(
+          (account) => !account.deleted && account.id == _mergeOriginId,
+        );
+    if (_mergeOriginId != null && !originExists) {
+      _mergeOriginId = null;
+      _batchSelected = {};
+    }
   }
 
   Future<void> _reloadIgnored() async {
@@ -118,6 +131,11 @@ class _AccountsViewState extends State<AccountsView> {
   }) async {
     if (_busy) return;
     final colors = Theme.of(context).colorScheme;
+    final mergeCandidates = widget.session.view.accounts
+        .where(
+          (candidate) => !candidate.deleted && candidate.type == account.type,
+        )
+        .length;
     final action = await showMenu<_AccountAction>(
       context: context,
       position: ledgerMenuAnchor(context, globalPosition),
@@ -126,6 +144,7 @@ class _AccountsViewState extends State<AccountsView> {
         maxHeight: kLedgerMenuMaxHeight,
       ),
       items: [
+        // 只要还有其他账户就保留入口；进入选择态后再解释为什么不能合并。
         if (accountCount >= 2)
           const PopupMenuItem(
             value: _AccountAction.merge,
@@ -167,7 +186,7 @@ class _AccountsViewState extends State<AccountsView> {
     if (!mounted) return;
     switch (action) {
       case _AccountAction.merge:
-        await _merge(fromAccountId: account.id);
+        _startMergeSelection(account);
       case _AccountAction.ignore:
         await _setIgnored(account, ignored: true);
       case _AccountAction.delete:
@@ -245,19 +264,79 @@ class _AccountsViewState extends State<AccountsView> {
     }
   }
 
-  Future<void> _merge({String? fromAccountId}) async {
+  /// 合并按账户大类分组：资产账户一组，负债 / 待还账户一组。
+  bool? get _mergeLiability {
+    final view = widget.session.view;
+    if (_mergeOriginId != null) {
+      return view.accounts
+          .where((account) => account.id == _mergeOriginId)
+          .firstOrNull
+          ?.isLiability;
+    }
+    final firstId = _batchSelected.firstOrNull;
+    return view.accounts
+        .where((account) => account.id == firstId)
+        .firstOrNull
+        ?.isLiability;
+  }
+
+  bool _canMergeSelection() {
+    final ids = _batchSelected
+        .where(
+          (id) => widget.session.view.accounts
+              .where((account) => !account.deleted)
+              .any((account) => account.id == id),
+        )
+        .toSet();
+    if (ids.length < 2) return false;
+    final liability = _mergeLiability;
+    return liability != null &&
+        ids.every(
+          (id) => widget.session.view.accounts
+              .where((account) => !account.deleted && account.id == id)
+              .every((account) => account.isLiability == liability),
+        );
+  }
+
+  void _startMergeSelection(Account account) {
+    if (_busy) return;
+    setState(() {
+      _mergeOriginId = account.id;
+      _batchSelected = {account.id};
+    });
+  }
+
+  void _cancelMergeSelection() {
+    setState(() {
+      _mergeOriginId = null;
+      _batchSelected = {};
+    });
+  }
+
+  Future<void> _confirmMergeSelection() async {
+    final ids = {..._batchSelected};
+    if (ids.length < 2 || !_canMergeSelection()) return;
+    final merged = await _mergeSelected(ids);
+    if (!mounted || !merged) return;
+    _cancelMergeSelection();
+  }
+
+  /// 打开合并弹层并执行结果；弹层取消时返回 false，让选择态保留给用户继续调整。
+  Future<bool> _mergeSelected(Set<String> fromIds) async {
     final liveAccounts =
         widget.session.view.accounts
-            .where((account) => !account.deleted)
+            .where(
+              (account) => !account.deleted && fromIds.contains(account.id),
+            )
             .toList()
           ..sort(_byName);
-    if (liveAccounts.length < 2) return;
+    if (liveAccounts.length < 2) return false;
     final choice = await showAccountMergeDialog(
       context,
       accounts: liveAccounts,
-      initialFromIds: fromAccountId == null ? const {} : {fromAccountId},
+      initialFromIds: fromIds,
     );
-    if (choice == null || !mounted) return;
+    if (choice == null || !mounted) return false;
     final target = liveAccounts
         .where((account) => account.id == choice.intoId)
         .firstOrNull;
@@ -271,13 +350,15 @@ class _AccountsViewState extends State<AccountsView> {
         fromAccountIds: choice.fromIds,
         intoAccountId: choice.intoId,
       );
-      if (!mounted) return;
+      if (!mounted) return false;
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text('已合并到「$targetName」')));
       await _reloadIgnored();
       _refresh();
+      return true;
     } catch (error) {
       if (mounted) _error = '合并账户失败：$error';
+      return false;
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -375,40 +456,88 @@ class _AccountsViewState extends State<AccountsView> {
   }
 
   Future<void> _batchMerge() async {
-    if (_batchSelected.length < 2 || _busy) return;
-    final liveAccounts =
-        widget.session.view.accounts
-            .where((account) => !account.deleted)
-            .toList()
-          ..sort(_byName);
-    final choice = await showAccountMergeDialog(
-      context,
-      accounts: liveAccounts,
-      initialFromIds: _batchSelected,
+    if (!_canMergeSelection() || _busy) return;
+    final merged = await _mergeSelected({..._batchSelected});
+    if (!mounted || !merged) return;
+    setState(() => _batchSelected = {});
+  }
+
+  Widget _mergeSelectionBar() {
+    final colors = Theme.of(context).colorScheme;
+    final liability = _mergeLiability;
+    final groupLabel = liability == null
+        ? '同大类'
+        : liability
+        ? '待还'
+        : '我的账户';
+    final candidateCount = widget.session.view.accounts
+        .where(
+          (account) =>
+              !account.deleted &&
+              liability != null &&
+              account.isLiability == liability,
+        )
+        .length;
+    final hasOtherCandidate = candidateCount >= 2;
+    return SafeArea(
+      top: false,
+      child: Material(
+        elevation: 8,
+        color: colors.surfaceContainerHigh,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 6, 12, 6),
+          child: Row(
+            children: [
+              IconButton(
+                key: const ValueKey('account-merge-selection-cancel'),
+                tooltip: '取消合并',
+                onPressed: _batchBusy ? null : _cancelMergeSelection,
+                icon: const Icon(Icons.close, size: 20),
+              ),
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '选择合并账户',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                    Text(
+                      hasOtherCandidate
+                          ? '已选 ${_batchSelected.length} 个「$groupLabel」'
+                          : '没有其他同大类账户可合并',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: hasOtherCandidate
+                            ? colors.onSurfaceVariant
+                            : colors.error,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              FilledButton(
+                key: const ValueKey('account-merge-selection-confirm'),
+                onPressed:
+                    _batchSelected.length < 2 || _busy || !_canMergeSelection()
+                    ? null
+                    : _confirmMergeSelection,
+                child: const Text('确定'),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
-    if (choice == null || !mounted) return;
-    setState(() => _batchBusy = true);
-    try {
-      await widget.merge.callMany(
-        fromAccountIds: choice.fromIds,
-        intoAccountId: choice.intoId,
-      );
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('已合并 ${choice.fromIds.length} 个账户')),
-      );
-      await _reloadIgnored();
-      _refresh();
-    } catch (error) {
-      if (mounted) _error = '批量合并账户失败：$error';
-    } finally {
-      if (mounted) setState(() => _batchBusy = false);
-    }
   }
 
   Widget _batchBar() {
     final colors = Theme.of(context).colorScheme;
-    final canMerge = _batchSelected.length >= 2;
+    final canMerge = _canMergeSelection();
     return SafeArea(
       top: false,
       child: Material(
@@ -579,6 +708,19 @@ class _AccountsViewState extends State<AccountsView> {
         ],
       ],
     );
+    if (_mergeOriginId != null) {
+      return Stack(
+        children: [
+          Positioned.fill(child: listView),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 96,
+            child: _mergeSelectionBar(),
+          ),
+        ],
+      );
+    }
     if (!widget.batchMode) return listView;
     return Stack(
       children: [
@@ -785,11 +927,17 @@ class _AccountsViewState extends State<AccountsView> {
     );
   }
 
+  bool _isMergeSelectable(Account account) {
+    final liability = _mergeLiability;
+    return liability != null && account.isLiability == liability;
+  }
+
   Widget _batchLeading(Account account) {
+    final mergeSelectable = _isMergeSelectable(account);
     return Checkbox(
       key: ValueKey('account-batch-select-${account.id}'),
       value: _batchSelected.contains(account.id),
-      onChanged: (_) => _toggleBatch(account.id),
+      onChanged: mergeSelectable ? (_) => _toggleBatch(account.id) : null,
     );
   }
 
@@ -802,17 +950,21 @@ class _AccountsViewState extends State<AccountsView> {
 
     return _rowTile(
       key: ValueKey('account-row-${account.id}'),
-      onTap: widget.batchMode
+      onTap: _mergeOriginId != null
+          ? (_isMergeSelectable(account)
+                ? () => _toggleBatch(account.id)
+                : null)
+          : widget.batchMode
           ? () => _toggleBatch(account.id)
           : () => _openDetail(account),
-      onLongPressAt: widget.batchMode
-          ? null
-          : (pressPosition) => _showAccountActionMenu(
+      onLongPressAt: _mergeOriginId == null && !widget.batchMode
+          ? (pressPosition) => _showAccountActionMenu(
               account,
               accountCount: accountCount,
               globalPosition: pressPosition,
-            ),
-      leading: widget.batchMode
+            )
+          : null,
+      leading: _mergeOriginId != null || widget.batchMode
           ? _batchLeading(account)
           : _iconTile(accountIconOf(account.type)),
       title: _rowTitle(account.displayName),
@@ -827,10 +979,12 @@ class _AccountsViewState extends State<AccountsView> {
   Widget _ignoredRow(Account account) {
     final colors = Theme.of(context).colorScheme;
     return _rowTile(
-      onTap: widget.batchMode
+      onTap: _mergeOriginId != null
+          ? null
+          : widget.batchMode
           ? () => _toggleBatch(account.id)
           : () => _openDetail(account),
-      leading: widget.batchMode
+      leading: _mergeOriginId != null || widget.batchMode
           ? _batchLeading(account)
           : _iconTile(accountIconOf(account.type), muted: true),
       title: _rowTitle(account.displayName),
