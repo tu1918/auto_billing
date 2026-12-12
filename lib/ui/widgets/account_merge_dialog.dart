@@ -127,21 +127,23 @@ class _AccountMergeDialogState extends State<_AccountMergeDialog> {
               AccountMergeSelection(fromIds: {..._fromIds}, intoId: _intoId),
             ),
       contentWidth: 560,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            '将合并 ${_fromIds.length} 个账户 → 保留 1 个账户'
-            '${target == null ? '' : '：${target.displayName}'}',
-            style: theme.textTheme.titleSmall,
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: _MergePane(
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              '将合并 ${_fromIds.length} 个账户 → 保留 1 个账户'
+              '${target == null ? '' : '：${target.displayName}'}',
+              style: theme.textTheme.titleSmall,
+            ),
+            const SizedBox(height: 12),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final stacked = constraints.maxWidth < 480;
+                final sourcesPane = _MergePane(
                   title: '待合并账户',
+                  maxHeight: stacked ? 180 : 240,
                   children: [
                     for (final account in _sources)
                       CheckboxListTile(
@@ -161,15 +163,10 @@ class _AccountMergeDialogState extends State<_AccountMergeDialog> {
                         child: Text('没有可合并账户'),
                       ),
                   ],
-                ),
-              ),
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 4),
-                child: Icon(Icons.arrow_forward_rounded),
-              ),
-              Expanded(
-                child: _MergePane(
+                );
+                final keepPane = _MergePane(
                   title: '保留账户',
+                  maxHeight: stacked ? 180 : 240,
                   children: [
                     for (final account in _targets)
                       ListTile(
@@ -189,33 +186,69 @@ class _AccountMergeDialogState extends State<_AccountMergeDialog> {
                         ),
                       ),
                   ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            '合并后原账户的流水会归到保留账户；余额不会自动相加，'
-            '目标账户有校准记录时以目标账户为准。合并不可撤销，建议合并后校准一次。',
-            style: theme.textTheme.bodySmall?.copyWith(color: colors.error),
-          ),
-        ],
+                );
+                if (stacked) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      sourcesPane,
+                      // 方向箭头只补充视觉含义，读屏语义由 ListTile 提供。
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 4),
+                        child: Center(
+                          child: ExcludeSemantics(
+                            child: Icon(Icons.arrow_downward_rounded),
+                          ),
+                        ),
+                      ),
+                      keepPane,
+                    ],
+                  );
+                }
+                return Row(
+                  children: [
+                    Expanded(child: sourcesPane),
+                    // 方向箭头只补充视觉含义，读屏语义由 ListTile 提供。
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 4),
+                      child: ExcludeSemantics(
+                        child: Icon(Icons.arrow_forward_rounded),
+                      ),
+                    ),
+                    Expanded(child: keepPane),
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '合并后原账户的流水会归到保留账户；余额不会自动相加，'
+              '目标账户有校准记录时以目标账户为准。合并不可撤销，建议合并后校准一次。',
+              style: theme.textTheme.bodySmall?.copyWith(color: colors.error),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
 final class _MergePane extends StatelessWidget {
-  const _MergePane({required this.title, required this.children});
+  const _MergePane({
+    required this.title,
+    required this.children,
+    this.maxHeight = 240,
+  });
 
   final String title;
   final List<Widget> children;
+  final double maxHeight;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return ConstrainedBox(
-      constraints: const BoxConstraints(maxHeight: 240),
+      constraints: BoxConstraints(maxHeight: maxHeight),
       child: DecoratedBox(
         decoration: BoxDecoration(
           border: Border.all(color: theme.colorScheme.outlineVariant),

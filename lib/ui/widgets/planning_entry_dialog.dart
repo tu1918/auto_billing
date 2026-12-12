@@ -306,7 +306,6 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final accounts = widget.view.accounts.where((account) => !account.deleted);
     final categoryLabel = widget.view.categories.pathOf(_categoryId) ?? '未分类';
     final borrows = _repayableBorrows;
@@ -354,7 +353,7 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
                 },
                 onSelectionChanged: (values) => _setKind(values.single),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 16),
               TextFormField(
                 key: const ValueKey('planning-title'),
                 controller: _titleController,
@@ -405,7 +404,7 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
                   validator: (value) =>
                       value == null || value.isEmpty ? '请选择欠条' : null,
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 16),
                 TextFormField(
                   key: const ValueKey('planning-principal'),
                   controller: _principalController,
@@ -418,7 +417,7 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
                     decimal: true,
                   ),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 16),
               ],
               OutlinedButton.icon(
                 key: const ValueKey('planning-date'),
@@ -430,7 +429,7 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
                       : '${_dateText(_firstDueAt)} 起约 $_windowDays 天',
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 16),
               LedgerSelect<int>(
                 controlKey: const ValueKey('planning-window-days'),
                 initialValue: _windowDays,
@@ -445,13 +444,17 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
                 ],
                 onChanged: (value) => setState(() => _windowDays = value ?? 0),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 16),
               if (_isTransfer) ...[
                 LedgerSelect<String>(
                   controlKey: const ValueKey('planning-from-account'),
                   initialValue: _fromAccountId,
                   decoration: const InputDecoration(labelText: '转出账户'),
                   items: [
+                    const DropdownMenuItem(
+                      value: _noAccount,
+                      child: Text('暂不指定'),
+                    ),
                     for (final account in accounts)
                       DropdownMenuItem(
                         value: account.id,
@@ -466,12 +469,16 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
                   validator: (value) =>
                       value == null || value == _noAccount ? '请选择转出账户' : null,
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 16),
                 LedgerSelect<String>(
                   controlKey: const ValueKey('planning-to-account'),
                   initialValue: _toAccountId,
                   decoration: const InputDecoration(labelText: '转入账户'),
                   items: [
+                    const DropdownMenuItem(
+                      value: _noAccount,
+                      child: Text('暂不指定'),
+                    ),
                     for (final account in accounts)
                       DropdownMenuItem(
                         value: account.id,
@@ -512,7 +519,7 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
                   onChanged: (value) =>
                       setState(() => _accountId = value ?? _noAccount),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 12),
                 OutlinedButton.icon(
                   key: const ValueKey('planning-category'),
                   onPressed: _pickCategory,
@@ -520,7 +527,7 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
                   label: Text(categoryLabel),
                 ),
               ],
-              const SizedBox(height: 4),
+              const SizedBox(height: 8),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('重复'),
@@ -544,7 +551,7 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
                   onChanged: (value) =>
                       setState(() => _repeatIndex = value ?? 1),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 16),
                 TextFormField(
                   key: const ValueKey('planning-occurrences'),
                   controller: _occurrencesController,
@@ -562,7 +569,7 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
                   },
                   onChanged: (_) => setState(() {}),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 12),
                 OutlinedButton.icon(
                   onPressed: _pickEndDate,
                   icon: const Icon(Icons.event_busy_outlined),

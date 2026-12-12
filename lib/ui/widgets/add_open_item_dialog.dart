@@ -7,6 +7,7 @@ import 'account_visuals.dart';
 import 'party_picker.dart';
 import './ledger_list_tile.dart';
 import 'ledger_dropdown.dart';
+import 'ledger_modal_sheet.dart';
 
 enum OpenItemKind { receivable, payable }
 
@@ -173,181 +174,143 @@ class _AddOpenItemDialogState extends State<_AddOpenItemDialog> {
     final title = _payable ? '添加待还' : '添加待收';
     final amountLabel = _payable ? '借入金额（元）' : '借出金额（元）';
 
-    return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.9,
-        ),
+    return LedgerModalSheet(
+      title: title,
+      footer: Row(
+        children: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('取消'),
+          ),
+          const Spacer(),
+          FilledButton(onPressed: _submit, child: Text(title)),
+        ],
+      ),
+      child: Form(
+        key: _formKey,
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 12, 4),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(title, style: theme.textTheme.titleLarge),
-                  ),
-                  IconButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    tooltip: '关闭',
-                    icon: const Icon(Icons.close),
-                  ),
-                ],
+            LedgerListTile(
+              key: const ValueKey('open-item-party'),
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.person_outline),
+              title: Text(_party ?? (_payable ? '选择还款对象' : '选择待收对象')),
+              subtitle: Text(
+                _partyLocked
+                    ? '这笔往来固定记在这个对象下'
+                    : (_payable ? '钱是向谁借的' : '钱借给了谁 / 替谁垫付'),
               ),
+              trailing: _partyLocked ? null : const Icon(Icons.chevron_right),
+              onTap: _partyLocked ? null : _pickParty,
             ),
-            Flexible(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-                child: Form(
-                  key: _formKey,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      LedgerListTile(
-                        key: const ValueKey('open-item-party'),
-                        contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.person_outline),
-                        title: Text(_party ?? (_payable ? '选择还款对象' : '选择待收对象')),
-                        subtitle: Text(
-                          _partyLocked
-                              ? '这笔往来固定记在这个对象下'
-                              : (_payable ? '钱是向谁借的' : '钱借给了谁 / 替谁垫付'),
-                        ),
-                        trailing: _partyLocked
-                            ? null
-                            : const Icon(Icons.chevron_right),
-                        onTap: _partyLocked ? null : _pickParty,
-                      ),
-                      const SizedBox(height: 8),
-                      TextFormField(
-                        controller: _amountController,
-                        autofocus: true,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        textInputAction: TextInputAction.next,
-                        decoration: InputDecoration(
-                          labelText: amountLabel,
-                          hintText: '例如 500.00',
-                          prefixText: '¥ ',
-                        ),
-                        validator: (value) {
-                          final money = Money.tryParse(value ?? '');
-                          if (money == null || money.cents <= 0) {
-                            return '请输入大于 0 的金额，例如 500.00';
-                          }
-                          return null;
-                        },
-                      ),
-                      const SizedBox(height: 16),
-                      Row(
-                        children: [
-                          Text(
-                            _payable ? '借入日期' : '借出日期',
-                            style: theme.textTheme.bodyMedium,
-                          ),
-                          const Spacer(),
-                          ActionChip(
-                            avatar: const Icon(Icons.calendar_today, size: 15),
-                            label: Text(_dateText(_borrowedAt)),
-                            onPressed: _pickBorrowedAt,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Text(
-                            _payable ? '约定还款日期' : '约定归还日期',
-                            style: theme.textTheme.bodyMedium,
-                          ),
-                          const Spacer(),
-                          if (_dueAt != null)
-                            ActionChip(
-                              avatar: const Icon(Icons.event, size: 15),
-                              label: Text(_dateText(_dueAt!)),
-                              onPressed: _pickDueAt,
-                            )
-                          else
-                            TextButton(
-                              onPressed: _pickDueAt,
-                              child: const Text('设置'),
-                            ),
-                          if (_dueAt != null)
-                            IconButton(
-                              tooltip: '取消日期',
-                              onPressed: () => setState(() => _dueAt = null),
-                              icon: const Icon(Icons.close, size: 18),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      if (_accounts.isNotEmpty)
-                        LedgerSelect<String>(
-                          initialValue: _accountId,
-                          isExpanded: true,
-                          decoration: InputDecoration(
-                            labelText: _payable ? '到账账户（可选）' : '出账账户（可选）',
-                            helperText: _payable
-                                ? '选了账户会记一笔借入，但不计入收入'
-                                : '选了账户会记一笔借出，但不计入支出',
-                          ),
-                          items: [
-                            DropdownMenuItem(
-                              value: _noAccount,
-                              child: Text(_payable ? '不指定，只记欠条' : '不指定，只记应收'),
-                            ),
-                            for (final account in _accounts)
-                              DropdownMenuItem(
-                                value: account.id,
-                                child: Row(
-                                  children: [
-                                    Icon(accountIconOf(account.type), size: 18),
-                                    const SizedBox(width: 8),
-                                    Flexible(
-                                      child: Text(
-                                        account.displayName,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                          ],
-                          onChanged: (value) =>
-                              setState(() => _accountId = value ?? _noAccount),
-                        ),
-                      const SizedBox(height: 12),
-                      TextFormField(
-                        controller: _reasonController,
-                        textInputAction: TextInputAction.done,
-                        decoration: const InputDecoration(
-                          labelText: '说明（可选）',
-                          hintText: '例如 周转、房租押金',
-                        ),
-                        onFieldSubmitted: (_) => _submit(),
-                      ),
-                    ],
-                  ),
+            const SizedBox(height: 8),
+            TextFormField(
+              controller: _amountController,
+              autofocus: true,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              textInputAction: TextInputAction.next,
+              decoration: InputDecoration(
+                labelText: amountLabel,
+                hintText: '例如 500.00',
+                prefixText: '¥ ',
+              ),
+              validator: (value) {
+                final money = Money.tryParse(value ?? '');
+                if (money == null || money.cents <= 0) {
+                  return '请输入大于 0 的金额，例如 500.00';
+                }
+                return null;
+              },
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Text(
+                  _payable ? '借入日期' : '借出日期',
+                  style: theme.textTheme.bodyMedium,
                 ),
-              ),
+                const Spacer(),
+                ActionChip(
+                  avatar: const Icon(Icons.calendar_today, size: 15),
+                  label: Text(_dateText(_borrowedAt)),
+                  onPressed: _pickBorrowedAt,
+                ),
+              ],
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-              child: Row(
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('取消'),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Text(
+                  _payable ? '约定还款日期' : '约定归还日期',
+                  style: theme.textTheme.bodyMedium,
+                ),
+                const Spacer(),
+                if (_dueAt != null)
+                  ActionChip(
+                    avatar: const Icon(Icons.event, size: 15),
+                    label: Text(_dateText(_dueAt!)),
+                    onPressed: _pickDueAt,
+                  )
+                else
+                  TextButton(onPressed: _pickDueAt, child: const Text('设置')),
+                if (_dueAt != null)
+                  IconButton(
+                    tooltip: '取消日期',
+                    onPressed: () => setState(() => _dueAt = null),
+                    icon: const Icon(Icons.close, size: 18),
                   ),
-                  const Spacer(),
-                  FilledButton(onPressed: _submit, child: Text(title)),
+              ],
+            ),
+            const SizedBox(height: 8),
+            if (_accounts.isNotEmpty)
+              LedgerSelect<String>(
+                initialValue: _accountId,
+                isExpanded: true,
+                decoration: InputDecoration(
+                  labelText: _payable ? '到账账户（可选）' : '出账账户（可选）',
+                  helperText: _payable
+                      ? '选了账户会记一笔借入，但不计入收入'
+                      : '选了账户会记一笔借出，但不计入支出',
+                ),
+                items: [
+                  DropdownMenuItem(
+                    value: _noAccount,
+                    child: Text(_payable ? '不指定，只记欠条' : '不指定，只记应收'),
+                  ),
+                  for (final account in _accounts)
+                    DropdownMenuItem(
+                      value: account.id,
+                      child: Row(
+                        children: [
+                          Icon(accountIconOf(account.type), size: 18),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              account.displayName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                 ],
+                onChanged: (value) =>
+                    setState(() => _accountId = value ?? _noAccount),
               ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _reasonController,
+              textInputAction: TextInputAction.done,
+              decoration: const InputDecoration(
+                labelText: '说明（可选）',
+                hintText: '例如 周转、房租押金',
+              ),
+              onFieldSubmitted: (_) => _submit(),
             ),
           ],
         ),

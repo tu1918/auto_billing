@@ -387,7 +387,9 @@ class _ReportPageState extends State<ReportPage> {
                           : null,
                       secondary: IntrinsicWidth(
                         child: LedgerSelect<String>(
-                          controlKey: ValueKey('report-classify-dropdown-${txn.id}'),
+                          controlKey: ValueKey(
+                            'report-classify-dropdown-${txn.id}',
+                          ),
                           initialValue:
                               _view.categories.isSelectable(txn.categoryId)
                               ? txn.categoryId
@@ -477,7 +479,7 @@ class _ReportPageState extends State<ReportPage> {
       if (mounted) {
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text('归类失败：\$error')));
+          ..showSnackBar(SnackBar(content: Text('归类失败：$error')));
       }
     } finally {
       if (mounted) setState(() => _batchBusy = false);
@@ -713,14 +715,17 @@ class _SummaryMetric extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 4),
-        Text(
-          '¥ ${Money(cents)}',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.titleMedium?.copyWith(
-            color: color,
-            fontWeight: FontWeight.w700,
-            fontFeatures: const [FontFeature.tabularFigures()],
+        // 长数值在窄屏下缩放显示，而不是被省略号截断。
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            '¥ ${Money(cents)}',
+            maxLines: 1,
+            style: theme.textTheme.titleMedium?.copyWith(
+              color: color,
+              fontWeight: FontWeight.w700,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
           ),
         ),
       ],

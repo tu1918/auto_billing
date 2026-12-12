@@ -424,34 +424,54 @@ class _AccountsViewState extends State<AccountsView> {
                 onPressed: widget.onBatchExit,
                 icon: const Icon(Icons.close, size: 20),
               ),
-              Text('已选 ${_batchSelected.length} 个账户'),
-              const Spacer(),
-              TextButton(
-                key: const ValueKey('account-batch-ignore'),
-                onPressed: _batchSelected.isEmpty || _batchBusy
-                    ? null
-                    : () => _batchIgnore({..._batchSelected}, ignored: true),
-                child: const Text('忽略'),
+              Flexible(
+                child: Text(
+                  '已选 ${_batchSelected.length} 个账户',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
-              TextButton(
-                key: const ValueKey('account-batch-restore'),
-                onPressed: _batchSelected.isEmpty || _batchBusy
-                    ? null
-                    : () => _batchIgnore({..._batchSelected}, ignored: false),
-                child: const Text('恢复'),
-              ),
-              OutlinedButton(
-                key: const ValueKey('account-batch-merge'),
-                onPressed: canMerge && !_batchBusy ? _batchMerge : null,
-                child: const Text('合并'),
-              ),
-              const SizedBox(width: 8),
-              OutlinedButton(
-                key: const ValueKey('account-batch-delete'),
-                onPressed: _batchSelected.isEmpty || _batchBusy
-                    ? null
-                    : () => _batchDelete({..._batchSelected}),
-                child: const Text('删除'),
+              // 窄屏放不下所有操作时横向滚动，而不是溢出。
+              Expanded(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  reverse: true,
+                  child: Row(
+                    children: [
+                      TextButton(
+                        key: const ValueKey('account-batch-ignore'),
+                        onPressed: _batchSelected.isEmpty || _batchBusy
+                            ? null
+                            : () => _batchIgnore({
+                                ..._batchSelected,
+                              }, ignored: true),
+                        child: const Text('忽略'),
+                      ),
+                      TextButton(
+                        key: const ValueKey('account-batch-restore'),
+                        onPressed: _batchSelected.isEmpty || _batchBusy
+                            ? null
+                            : () => _batchIgnore({
+                                ..._batchSelected,
+                              }, ignored: false),
+                        child: const Text('恢复'),
+                      ),
+                      OutlinedButton(
+                        key: const ValueKey('account-batch-merge'),
+                        onPressed: canMerge && !_batchBusy ? _batchMerge : null,
+                        child: const Text('合并'),
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton(
+                        key: const ValueKey('account-batch-delete'),
+                        onPressed: _batchSelected.isEmpty || _batchBusy
+                            ? null
+                            : () => _batchDelete({..._batchSelected}),
+                        child: const Text('删除'),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ],
           ),

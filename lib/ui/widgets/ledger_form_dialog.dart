@@ -50,26 +50,33 @@ final class LedgerFormDialog extends StatelessWidget {
       // Material 祖先会直接渲染成错误块；透明 Material 补上祖先且不改外观。
       return CupertinoAlertDialog(
         title: title,
+        // 内容首字段（有值/聚焦时）的浮动标签会向上占约一行高度，
+        // 额外留出顶部间距，避免标签压住弹窗标题。
         content: child == null
             ? null
             : Material(
                 type: MaterialType.transparency,
-                child: contentWidth == null
-                    ? child
-                    : SizedBox(width: contentWidth, child: child),
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: contentWidth == null
+                      ? child
+                      : SizedBox(width: contentWidth, child: child),
+                ),
               ),
+        // 与 Material 分支保持「取消在左、确认在右」的视觉与读屏顺序。
         actions: [
-          CupertinoDialogAction(
-            onPressed: onConfirm,
-            isDefaultAction: !destructive,
-            isDestructiveAction: destructive,
-            child: Text(confirmLabel),
-          ),
           if (showCancel)
             CupertinoDialogAction(
               onPressed: () => Navigator.of(context).pop(),
               child: Text(cancelLabel),
             ),
+          CupertinoDialogAction(
+            key: confirmKey,
+            onPressed: onConfirm,
+            isDefaultAction: !destructive,
+            isDestructiveAction: destructive,
+            child: Text(confirmLabel),
+          ),
         ],
       );
     }
@@ -81,6 +88,7 @@ final class LedgerFormDialog extends StatelessWidget {
       actions: [
         if (showCancel)
           TextButton(
+            key: const ValueKey('ledger-dialog-cancel'),
             onPressed: () => Navigator.of(context).pop(),
             child: Text(cancelLabel),
           ),

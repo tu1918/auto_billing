@@ -4,6 +4,7 @@ import '../../core/money.dart';
 import '../../domain/model/draft.dart';
 import '../theme/page_themes.dart';
 import 'account_visuals.dart';
+import 'ledger_modal_sheet.dart';
 
 /// 账户页底部「添加」的两种对象：
 /// - 待收：只建一个可复用的代收对象，钱还没借出去；
@@ -108,157 +109,119 @@ class _AddAccountDialogState extends State<_AddAccountDialog> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.86,
-        ),
+
+    return LedgerModalSheet(
+      title: '添加账户',
+      subtitle: _payable ? '建一个负债账户，欠款会出现在「待还」里。' : '只建一个代收对象，之后在对象详情里记借出与垫付。',
+      footer: Row(
+        children: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('取消'),
+          ),
+          const Spacer(),
+          FilledButton(
+            key: const ValueKey('add-account-submit'),
+            onPressed: _submit,
+            child: Text(_payable ? '添加账户' : '添加对象'),
+          ),
+        ],
+      ),
+      child: Form(
+        key: _formKey,
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 12, 4),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text('添加账户', style: theme.textTheme.titleLarge),
-                  ),
-                  IconButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    tooltip: '关闭',
-                    icon: const Icon(Icons.close),
-                  ),
-                ],
-              ),
-            ),
-            Flexible(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-                child: Form(
-                  key: _formKey,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SegmentedButton<AddAccountKind>(
-                        key: const ValueKey('add-account-kind'),
-                        segments: const [
-                          ButtonSegment(
-                            value: AddAccountKind.receivable,
-                            icon: Icon(Icons.badge_outlined),
-                            label: Text('待收对象'),
-                          ),
-                          ButtonSegment(
-                            value: AddAccountKind.payable,
-                            icon: Icon(Icons.credit_card),
-                            label: Text('信贷账户'),
-                          ),
-                        ],
-                        selected: {_kind},
-                        onSelectionChanged: (values) =>
-                            setState(() => _kind = values.single),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        _payable
-                            ? '建一个负债账户，欠款会出现在「待还」里。'
-                            : '只建一个代收对象，之后在对象详情里记借出与垫付。',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      TextFormField(
-                        controller: _nameController,
-                        autofocus: true,
-                        textInputAction: _payable
-                            ? TextInputAction.next
-                            : TextInputAction.done,
-                        decoration: InputDecoration(
-                          labelText: _payable ? '账户名称' : '对象名称',
-                          hintText: _payable ? '例如 招行信用卡' : '例如 示例公司',
-                          helperText: _payable
-                              ? '与账单里的支付方式一致，导入时才不会多出一个账户'
-                              : '之后在待收里按这个名字汇总',
-                        ),
-                        validator: (value) =>
-                            (value ?? '').trim().isEmpty ? '请输入名称' : null,
-                        onFieldSubmitted: (_) {
-                          if (!_payable) _submit();
-                        },
-                      ),
-                      if (_payable) ...[
-                        const SizedBox(height: 16),
-                        Text('负债类型', style: theme.textTheme.titleSmall),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            for (final type in _payableTypes)
-                              ChoiceChip(
-                                avatar: Icon(accountIconOf(type), size: 18),
-                                label: Text(accountTypeLabel(type)),
-                                selected: _type == type,
-                                onSelected: (_) => setState(() => _type = type),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 16),
-                        TextFormField(
-                          controller: _amountController,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          textInputAction: TextInputAction.done,
-                          decoration: const InputDecoration(
-                            labelText: '当前欠款（元）',
-                            hintText: '填正数，例如 1234.56',
-                            prefixText: '¥ ',
-                          ),
-                          validator: (value) {
-                            final money = Money.tryParse(value ?? '');
-                            return money == null || money.cents <= 0
-                                ? '请输入大于 0 的欠款金额'
-                                : null;
-                          },
-                          onFieldSubmitted: (_) => _submit(),
-                        ),
-                      ] else ...[
-                        const SizedBox(height: 16),
-                        TextFormField(
-                          controller: _noteController,
-                          textInputAction: TextInputAction.done,
-                          decoration: const InputDecoration(
-                            labelText: '别称 / 备注（可选）',
-                            hintText: '用来帮助搜索',
-                          ),
-                          onFieldSubmitted: (_) => _submit(),
-                        ),
-                      ],
-                    ],
-                  ),
+            SegmentedButton<AddAccountKind>(
+              key: const ValueKey('add-account-kind'),
+              segments: const [
+                ButtonSegment(
+                  value: AddAccountKind.receivable,
+                  icon: Icon(Icons.badge_outlined),
+                  label: Text('待收对象'),
                 ),
-              ),
+                ButtonSegment(
+                  value: AddAccountKind.payable,
+                  icon: Icon(Icons.credit_card),
+                  label: Text('信贷账户'),
+                ),
+              ],
+              selected: {_kind},
+              onSelectionChanged: (values) =>
+                  setState(() => _kind = values.single),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-              child: Row(
+            const SizedBox(height: 16),
+            TextFormField(
+              controller: _nameController,
+              autofocus: true,
+              textInputAction: _payable
+                  ? TextInputAction.next
+                  : TextInputAction.done,
+              decoration: InputDecoration(
+                labelText: _payable ? '账户名称' : '对象名称',
+                hintText: _payable ? '例如 招行信用卡' : '例如 示例公司',
+                helperText: _payable
+                    ? '与账单里的支付方式一致，导入时才不会多出一个账户'
+                    : '之后在待收里按这个名字汇总',
+                // 信贷账户的 helper 较长，窄屏单行会截断关键信息。
+                helperMaxLines: 2,
+              ),
+              validator: (value) =>
+                  (value ?? '').trim().isEmpty ? '请输入名称' : null,
+              onFieldSubmitted: (_) {
+                if (!_payable) _submit();
+              },
+            ),
+            if (_payable) ...[
+              const SizedBox(height: 16),
+              Text('负债类型', style: theme.textTheme.titleSmall),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
                 children: [
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('取消'),
-                  ),
-                  const Spacer(),
-                  FilledButton(
-                    key: const ValueKey('add-account-submit'),
-                    onPressed: _submit,
-                    child: Text(_payable ? '添加账户' : '添加对象'),
-                  ),
+                  for (final type in _payableTypes)
+                    ChoiceChip(
+                      avatar: Icon(accountIconOf(type), size: 18),
+                      label: Text(accountTypeLabel(type)),
+                      selected: _type == type,
+                      onSelected: (_) => setState(() => _type = type),
+                    ),
                 ],
               ),
-            ),
+              const SizedBox(height: 16),
+              TextFormField(
+                controller: _amountController,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                textInputAction: TextInputAction.done,
+                decoration: const InputDecoration(
+                  labelText: '当前欠款（元）',
+                  hintText: '填正数，例如 1234.56',
+                  prefixText: '¥ ',
+                ),
+                validator: (value) {
+                  final money = Money.tryParse(value ?? '');
+                  return money == null || money.cents <= 0
+                      ? '请输入大于 0 的欠款金额'
+                      : null;
+                },
+                onFieldSubmitted: (_) => _submit(),
+              ),
+            ] else ...[
+              const SizedBox(height: 16),
+              TextFormField(
+                controller: _noteController,
+                textInputAction: TextInputAction.done,
+                decoration: const InputDecoration(
+                  labelText: '别称 / 备注（可选）',
+                  hintText: '用来帮助搜索',
+                ),
+                onFieldSubmitted: (_) => _submit(),
+              ),
+            ],
           ],
         ),
       ),
