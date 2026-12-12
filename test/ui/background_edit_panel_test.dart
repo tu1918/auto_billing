@@ -9,7 +9,6 @@ import 'package:flowledger/ui/theme/ledger_theme.dart';
 import 'package:flowledger/ui/theme/theme_edit_scope.dart';
 import 'package:flowledger/ui/theme/theme_edit_session.dart';
 import 'package:flowledger/ui/widgets/background_edit_panel.dart';
-import 'package:flowledger/ui/widgets/ledger_controls.dart';
 
 import '../fixtures/test_images.dart';
 import 'fake_device_bridge.dart';
@@ -22,6 +21,13 @@ ThemeDraft _draft({ThemeBackground? background}) => ThemeDraft(
     light: const ThemePalette(seed: 0xFF123E35),
     dark: const ThemePalette(seed: 0xFF9BD4BD),
     background: background,
+  ),
+);
+
+Switch _autoPaletteSwitch(WidgetTester tester) => tester.widget<Switch>(
+  find.descendant(
+    of: find.byKey(const ValueKey('background-auto-palette')),
+    matching: find.byKey(const ValueKey('background-auto-palette-switch')),
   ),
 );
 
@@ -283,11 +289,10 @@ void main() {
     );
     await _pumpPanel(tester, session, FakeDeviceBridge());
 
-    final toggle = find.byKey(const ValueKey('background-auto-palette'));
-    final switchWidget = tester.widget<LedgerSwitchListTile>(toggle);
-    expect(switchWidget.value, isFalse);
-
-    switchWidget.onChanged!(true);
+    expect(_autoPaletteSwitch(tester).value, isFalse);
+    await tester.tap(
+      find.byKey(const ValueKey('background-auto-palette-switch')),
+    );
     await tester.pump();
 
     expect(session.draft.tokens.light!.seed, 0xFF336699);
@@ -310,8 +315,7 @@ void main() {
     );
     await _pumpPanel(tester, session, FakeDeviceBridge());
 
-    final toggle = find.byKey(const ValueKey('background-auto-palette'));
-    tester.widget<LedgerSwitchListTile>(toggle).onChanged!(true);
+    _autoPaletteSwitch(tester).onChanged!(true);
     await tester.pump();
 
     final theme = buildLedgerTheme(Brightness.light, session.draft.tokens);
@@ -334,8 +338,7 @@ void main() {
     );
     await _pumpPanel(tester, session, FakeDeviceBridge());
 
-    final toggle = find.byKey(const ValueKey('background-auto-palette'));
-    tester.widget<LedgerSwitchListTile>(toggle).onChanged!(true);
+    _autoPaletteSwitch(tester).onChanged!(true);
     await tester.pump();
 
     final theme = buildLedgerTheme(Brightness.light, session.draft.tokens);
@@ -369,8 +372,7 @@ void main() {
     expect(session.draft.tokens.light!.seed, 0xFF123E35);
     expect(session.draft.tokens.dark!.seed, 0xFF9BD4BD);
 
-    final toggle = find.byKey(const ValueKey('background-auto-palette'));
-    tester.widget<LedgerSwitchListTile>(toggle).onChanged!(true);
+    _autoPaletteSwitch(tester).onChanged!(true);
     await tester.pump();
 
     expect(session.draft.tokens.light!.seed, isNot(0xFF123E35));
