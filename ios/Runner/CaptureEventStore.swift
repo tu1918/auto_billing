@@ -138,12 +138,31 @@ final class CaptureEventStore {
 final class CaptureSignalCenter {
     static let shared = CaptureSignalCenter()
     private var handler: ((String) -> Void)?
+    private var bufferedQueues: [String] = []
+    private let lock = NSLock()
 
     func setHandler(_ handler: ((String) -> Void)?) {
+        lock.lock()
         self.handler = handler
+        let pending = bufferedQueues
+        bufferedQueues.removeAll()
+        lock.unlock()
+
+        // Flutter 事件通道晚于启动/回前台导入时，这里重放已发生的信号。
+        if let handler {
+            for queue in pending {
+                handler(queue)
+            }
+        }
     }
 
     func notify(queue: String) {
+        lock.lock()
+        let handler = self.handler
+        if handler == nil && !bufferedQueues.contains(queue) {
+            bufferedQueues.append(queue)
+        }
+        lock.unlock()
         handler?(queue)
     }
 }

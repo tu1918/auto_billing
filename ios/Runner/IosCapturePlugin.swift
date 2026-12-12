@@ -12,6 +12,7 @@ final class IosCapturePlugin: NSObject {
     private var pendingDocumentResult: FlutterResult?
     private var pendingDocumentMode: DocumentMode?
     private var pendingScreenshotResult: FlutterResult?
+    private let sharedScreenshotImporter = SharedScreenshotImporter()
 
     init(messenger: FlutterBinaryMessenger) {
         self.messenger = messenger
@@ -41,6 +42,21 @@ final class IosCapturePlugin: NSObject {
             self?.handleNotification(call, result: result)
         }
         UNUserNotificationCenter.current().delegate = self
+
+        observeSharedScreenshots()
+    }
+
+    private func observeSharedScreenshots() {
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(importSharedScreenshots),
+            name: UIApplication.didBecomeActiveNotification,
+            object: nil
+        )
+    }
+
+    @objc private func importSharedScreenshots() {
+        sharedScreenshotImporter.importPendingIfNeeded()
     }
 
     private func handleDevice(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -302,6 +318,7 @@ extension IosCapturePlugin: FlutterStreamHandler {
                 self?.eventSink?(["queue": queue])
             }
         }
+        sharedScreenshotImporter.importPendingIfNeeded()
         return nil
     }
 

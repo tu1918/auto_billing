@@ -8,6 +8,19 @@ struct CaptureOutcome {
     let accepted: Bool
     let duplicate: Bool
     let message: String
+    let requiresConsent: Bool
+
+    init(
+        accepted: Bool,
+        duplicate: Bool,
+        message: String,
+        requiresConsent: Bool = false
+    ) {
+        self.accepted = accepted
+        self.duplicate = duplicate
+        self.message = message
+        self.requiresConsent = requiresConsent
+    }
 }
 
 enum LocalConsentGate {
@@ -138,7 +151,8 @@ final class PageCaptureService {
             return CaptureOutcome(
                 accepted: false,
                 duplicate: false,
-                message: CaptureError.consentRequired.localizedDescription
+                message: CaptureError.consentRequired.localizedDescription,
+                requiresConsent: true
             )
         }
         guard let rules = PageWordRules.loadFromBundle() else {
