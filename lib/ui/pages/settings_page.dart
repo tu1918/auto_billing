@@ -742,7 +742,7 @@ class _GlassEffectCardState extends State<_GlassEffectCard> {
             const SizedBox(height: 8),
             Row(
               children: [
-                Text('液态预设', style: theme.settingsItemTitle),
+                Text('液态预设', style: theme.settingsCardTitle),
                 const Spacer(),
                 _InlineChoicePill<LiquidGlassPreset>(
                   controlKey: const ValueKey('liquid-preset-choice'),
@@ -816,11 +816,10 @@ final class _InlineChoicePill<T extends Object> extends StatelessWidget {
             color: theme.colorScheme.primary.withValues(alpha: 0.24),
           ),
         ),
-        child: Stack(
-          alignment: Alignment.center,
+        child: Row(
           children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 26),
+            const SizedBox(width: 26),
+            Expanded(
               child: Text(
                 label,
                 maxLines: 1,
@@ -831,12 +830,18 @@ final class _InlineChoicePill<T extends Object> extends StatelessWidget {
                 ),
               ),
             ),
-            Positioned(
-              right: 8,
-              child: Icon(
-                Icons.expand_more,
-                size: 18,
-                color: theme.colorScheme.primary.withValues(alpha: 0.75),
+            SizedBox(
+              width: 26,
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: Icon(
+                    Icons.expand_more,
+                    size: 18,
+                    color: theme.colorScheme.primary.withValues(alpha: 0.75),
+                  ),
+                ),
               ),
             ),
           ],

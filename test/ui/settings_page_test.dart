@@ -410,6 +410,11 @@ void main() {
     final presetChoice = find.byKey(const ValueKey('liquid-preset-choice'));
     expect(tester.getSize(effectChoice).width, 118);
     expect(tester.getSize(presetChoice).width, 118);
+    final sectionTitle = tester.widget<Text>(find.text('托盘玻璃'));
+    final presetTitle = tester.widget<Text>(find.text('液态预设'));
+    expect(presetTitle.style?.fontSize, sectionTitle.style?.fontSize);
+    expect(presetTitle.style?.fontWeight, sectionTitle.style?.fontWeight);
+    expect(presetTitle.style?.color, sectionTitle.style?.color);
     for (final (choice, label) in [
       (effectChoice, '液态玻璃'),
       (presetChoice, '标准'),
@@ -422,6 +427,12 @@ void main() {
       expect(
         tester.getCenter(text).dx,
         closeTo(tester.getCenter(choice).dx, 0.5),
+      );
+      final choiceRect = tester.getRect(choice);
+      final textRect = tester.getRect(text);
+      expect(
+        textRect.left - choiceRect.left,
+        closeTo(choiceRect.right - textRect.right, 0.5),
       );
       expect(
         tester.getCenter(arrow).dx,
