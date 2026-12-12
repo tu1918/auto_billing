@@ -504,6 +504,37 @@ final class ThemeEditSession extends ChangeNotifier {
     );
   }
 
+  /// 背景预设一键应用；null 表示回到主题默认（不画自定义背景层）。
+  void setBackground(
+    ThemeBackground? background, {
+    Uint8List? imageBytes,
+    bool clearPageBackgrounds = false,
+  }) {
+    final tokens = clearPageBackgrounds
+        ? draft.tokens.pages.entries.fold(
+            draft.tokens.copyWith(clearBackground: true),
+            (current, entry) => current.copyWith(
+              pages: {
+                ...current.pages,
+                entry.key: entry.value.copyWith(clearBackground: true),
+              },
+            ),
+          )
+        : draft.tokens;
+    final pageBytes = clearPageBackgrounds
+        ? <ThemePageKind, Uint8List>{}
+        : draft.pageBackgroundBytes;
+    _commit(
+      ThemeDraft(
+        tokens: tokens.copyWith(background: background),
+        backgroundBytes: background?.image == null ? null : imageBytes,
+        componentImageBytes: draft.componentImageBytes,
+        pageBackgroundBytes: pageBytes,
+      ),
+      coalesceKey: 'background.preset',
+    );
+  }
+
   void setBackgroundOpacity(double value) {
     final background = draft.tokens.background;
     if (background == null) return;
@@ -547,6 +578,38 @@ final class ThemeEditSession extends ChangeNotifier {
     _commit(
       _draftWith(tokens: draft.tokens.copyWith(pages: pages)),
       coalesceKey: 'pageBackground.${page.name}',
+    );
+  }
+
+  /// 单页应用背景预设；null 表示这一页回到全局背景，但保留本页其它覆盖。
+  void setPageBackground(
+    ThemePageKind page,
+    ThemeBackground? background, {
+    Uint8List? imageBytes,
+  }) {
+    final override = draft.tokens.pages[page] ?? const ThemePageTokens();
+    final updated = override.copyWith(
+      background: background,
+      clearBackground: background == null,
+    );
+    final pages = Map<ThemePageKind, ThemePageTokens>.of(draft.tokens.pages);
+    if (updated.isEmpty) {
+      pages.remove(page);
+    } else {
+      pages[page] = updated;
+    }
+    final pageBytes = Map<ThemePageKind, Uint8List>.of(
+      draft.pageBackgroundBytes,
+    )..remove(page);
+    if (background?.image != null && imageBytes != null) {
+      pageBytes[page] = imageBytes;
+    }
+    _commit(
+      _draftWith(
+        tokens: draft.tokens.copyWith(pages: pages),
+        pageBackgroundBytes: pageBytes,
+      ),
+      coalesceKey: 'background.preset.${page.name}',
     );
   }
 

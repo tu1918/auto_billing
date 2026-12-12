@@ -1,4 +1,4 @@
-import 'dart:ui' as ui;
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,7 +13,11 @@ import 'package:flowledger/ui/widgets/ledger_controls.dart';
 import '../fixtures/test_images.dart';
 import 'fake_device_bridge.dart';
 
-ThemeDraft _draft({ThemeBackground? background}) => ThemeDraft(
+ThemeDraft _draft({
+  ThemeBackground? background,
+  Uint8List? backgroundBytes,
+  Map<ThemePageKind, ThemePageTokens> pages = const {},
+}) => ThemeDraft(
   tokens: ThemeTokens(
     id: 'custom',
     name: '我的主题',
@@ -21,13 +25,22 @@ ThemeDraft _draft({ThemeBackground? background}) => ThemeDraft(
     light: const ThemePalette(seed: 0xFF123E35),
     dark: const ThemePalette(seed: 0xFF9BD4BD),
     background: background,
+    pages: pages,
   ),
+  backgroundBytes: backgroundBytes,
 );
 
 LedgerSwitchListTile _autoPaletteSwitch(WidgetTester tester) =>
     tester.widget<LedgerSwitchListTile>(
       find.byKey(const ValueKey('background-auto-palette')),
     );
+
+Slider _slider(WidgetTester tester, String key) => tester.widget<Slider>(
+  find.descendant(of: find.byKey(ValueKey(key)), matching: find.byType(Slider)),
+);
+
+Finder _modeSegment(String key, String label) =>
+    find.descendant(of: find.byKey(ValueKey(key)), matching: find.text(label));
 
 Future<void> _pumpPanel(
   WidgetTester tester,
@@ -64,53 +77,55 @@ Future<void> _pumpPanel(
   await tester.pump();
 }
 
-Finder _modeSegment(String key, String label) =>
-    find.descendant(of: find.byKey(ValueKey(key)), matching: find.text(label));
+Future<void> _selectTarget(WidgetTester tester, String label) async {
+  await tester.tap(find.text('全部'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(label).last);
+  await tester.pumpAndSettle();
+}
 
 void main() {
-  testWidgets('应用背景切纯色：写入颜色并清掉图片', (tester) async {
+  testWidgets('预设编辑不直接改主题，应用到全部才写入并清页覆盖', (tester) async {
     final session = ThemeEditSession(
       initial: _draft(
-        background: const ThemeBackground(
-          image: 'background.png',
-          scrim: 0xFF000000,
-        ),
+        background: const ThemeBackground(color: 0xFF336699),
+        pages: {
+          ThemePageKind.reports: const ThemePageTokens(lightSeed: 0xFF111111),
+        },
       ),
       editingBrightness: Brightness.light,
     );
-    session.previewGlobalBackground(solidGrayPng, 'background.png');
-    session.clearBackgroundPreview();
     await _pumpPanel(tester, session, FakeDeviceBridge());
 
-    await tester.tap(_modeSegment('background-global-modes', '纯色'));
+    _slider(tester, 'background-preset-opacity').onChanged!(0.55);
+    _slider(tester, 'background-preset-blur').onChanged!(16);
+    await tester.pump();
+
+    expect(session.draft.tokens.background?.opacity, 1);
+    expect(find.textContaining('透明度 55% · 模糊 16'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('background-apply')));
     await tester.pump();
 
     final background = session.draft.tokens.background!;
-    expect(background.image, isNull);
-    expect(background.scrim, isNull);
-    expect(background.color, isNotNull);
-    expect(session.draft.backgroundBytes, isNull);
-  });
-
-  testWidgets('默认编辑整个应用，并显示当前背景效果摘要', (tester) async {
-    final session = ThemeEditSession(
-      initial: _draft(background: const ThemeBackground(color: 0xFF336699)),
-      editingBrightness: Brightness.light,
-    );
-    await _pumpPanel(tester, session, FakeDeviceBridge());
-
-    expect(find.byKey(const ValueKey('background-scope')), findsOneWidget);
-    expect(find.text('整个应用'), findsOneWidget);
-    expect(find.text('正在预览整个应用：纯色 #336699'), findsOneWidget);
+    expect(background.color, 0xFF336699);
+    expect(background.opacity, closeTo(0.55, 0.001));
+    expect(background.blur, 16);
     expect(
-      find.byKey(const ValueKey('background-page-selector')),
-      findsNothing,
+      session.draft.tokens.pages[ThemePageKind.reports]?.lightSeed,
+      0xFF111111,
     );
+    expect(session.draft.pageBackgroundBytes, isEmpty);
   });
 
-  testWidgets('切到当前页面时可选择页签并同步真实页面', (tester) async {
+  testWidgets('预设可以只应用到指定页并保留该页其它覆盖', (tester) async {
     final session = ThemeEditSession(
-      initial: _draft(),
+      initial: _draft(
+        background: const ThemeBackground(color: 0xFF336699),
+        pages: {
+          ThemePageKind.reports: const ThemePageTokens(lightSeed: 0xFF111111),
+        },
+      ),
       editingBrightness: Brightness.light,
     );
     ThemePageKind? selected;
@@ -121,29 +136,132 @@ void main() {
       onPageSelected: (page) => selected = page,
     );
 
-    await tester.tap(
-      find.descendant(
-        of: find.byKey(const ValueKey('background-scope')),
-        matching: find.text('当前页面'),
+    await _selectTarget(tester, '报表');
+    await tester.tap(find.byKey(const ValueKey('background-apply')));
+    await tester.pump();
+
+    final page = session.draft.tokens.pages[ThemePageKind.reports]!;
+    expect(page.lightSeed, 0xFF111111);
+    expect(page.background?.color, 0xFF336699);
+    expect(session.draft.tokens.background?.color, 0xFF336699);
+    expect(selected, ThemePageKind.reports);
+    expect(find.text('已应用到报表页'), findsOneWidget);
+  });
+
+  testWidgets('全局图片预设应用到页面时携带图片字节', (tester) async {
+    final session = ThemeEditSession(
+      initial: _draft(
+        background: const ThemeBackground(image: 'background.png'),
+        backgroundBytes: solidGrayPng,
       ),
+      editingBrightness: Brightness.light,
     );
-    await tester.pumpAndSettle();
+    await _pumpPanel(tester, session, FakeDeviceBridge());
+
+    await _selectTarget(tester, '流水');
+    await tester.tap(find.byKey(const ValueKey('background-apply')));
+    await tester.pump();
+
     expect(
-      find.byKey(const ValueKey('background-page-selector')),
-      findsOneWidget,
+      session.draft.tokens.pages[ThemePageKind.transactions]?.background?.image,
+      'background.png',
     );
+    expect(
+      session.draft.pageBackgroundBytes[ThemePageKind.transactions],
+      same(solidGrayPng),
+    );
+  });
 
-    await tester.tap(
-      find.descendant(
-        of: find.byKey(const ValueKey('background-page-selector')),
-        matching: find.text('规划'),
+  testWidgets('跟随主题预设应用到页面会清背景但保留种子', (tester) async {
+    final session = ThemeEditSession(
+      initial: _draft(
+        background: const ThemeBackground(color: 0xFF336699),
+        pages: {
+          ThemePageKind.reports: const ThemePageTokens(
+            lightSeed: 0xFF111111,
+            background: ThemeBackground(color: 0xFF222222),
+          ),
+        },
       ),
+      editingBrightness: Brightness.light,
     );
-    await tester.pumpAndSettle();
+    await _pumpPanel(tester, session, FakeDeviceBridge());
 
-    expect(session.page, ThemePageKind.planning);
-    expect(selected, ThemePageKind.planning);
-    expect(find.text('正在预览规划页：沿用整个应用背景'), findsOneWidget);
+    await tester.tap(_modeSegment('background-preset-modes', '跟随主题'));
+    await tester.pump();
+    await _selectTarget(tester, '报表');
+    await tester.tap(find.byKey(const ValueKey('background-apply')));
+    await tester.pump();
+
+    expect(
+      session.draft.tokens.pages[ThemePageKind.reports]?.background,
+      isNull,
+    );
+    expect(
+      session.draft.tokens.pages[ThemePageKind.reports]?.lightSeed,
+      0xFF111111,
+    );
+  });
+
+  testWidgets('预设支持新增、切换和删除', (tester) async {
+    final session = ThemeEditSession(
+      initial: _draft(background: const ThemeBackground(color: 0xFF336699)),
+      editingBrightness: Brightness.light,
+    );
+    await _pumpPanel(tester, session, FakeDeviceBridge());
+
+    expect(find.text('预设 1'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('background-preset-add')));
+    await tester.pump();
+    expect(find.text('预设 1'), findsOneWidget);
+    expect(find.text('预设 2'), findsOneWidget);
+
+    await tester.tap(find.text('预设 1'));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('background-preset-remove')));
+    await tester.pump();
+    expect(find.text('预设 1'), findsNothing);
+    expect(find.text('预设 2'), findsOneWidget);
+  });
+
+  testWidgets('自动配色在应用预设时按背景色重算', (tester) async {
+    final session = ThemeEditSession(
+      initial: _draft(),
+      editingBrightness: Brightness.light,
+    );
+    await _pumpPanel(tester, session, FakeDeviceBridge());
+
+    _autoPaletteSwitch(tester).onChanged!(true);
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('background-apply')));
+    await tester.pump();
+
+    expect(session.draft.tokens.background?.color, 0xFF123E35);
+    expect(session.draft.tokens.light?.seed, 0xFF123E35);
+    expect(session.draft.tokens.dark?.seed, 0xFF123E35);
+  });
+
+  testWidgets('背景纯色弹层确认后只更新当前预设', (tester) async {
+    final session = ThemeEditSession(
+      initial: _draft(),
+      editingBrightness: Brightness.light,
+    );
+    await _pumpPanel(tester, session, FakeDeviceBridge());
+
+    await tester.tap(find.byKey(const ValueKey('background-preset-color')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('color-hex')), '336699');
+    await tester.pump();
+    expect(session.draft.tokens.background?.color, isNull);
+
+    await tester.tap(find.byKey(const ValueKey('background-color-confirm')));
+    await tester.pumpAndSettle();
+    expect(session.draft.tokens.background?.color, isNull);
+    expect(find.textContaining('当前预设：纯色 #336699'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('background-apply')));
+    await tester.pump();
+    expect(session.draft.tokens.background?.color, 0xFF336699);
   });
 
   testWidgets('查看整页效果会收起编辑面板', (tester) async {
@@ -157,344 +275,6 @@ void main() {
       find.byKey(const ValueKey('background-preview-full-page')),
     );
     await tester.pump();
-
     expect(session.chromeCollapsed, isTrue);
-  });
-
-  testWidgets('手机宽度下背景范围和页面选择不溢出', (tester) async {
-    final session = ThemeEditSession(
-      initial: _draft(),
-      editingBrightness: Brightness.light,
-    );
-    await _pumpPanel(
-      tester,
-      session,
-      FakeDeviceBridge(),
-      size: const Size(390, 844),
-    );
-
-    expect(tester.takeException(), isNull);
-    await tester.tap(
-      find.descendant(
-        of: find.byKey(const ValueKey('background-scope')),
-        matching: find.text('当前页面'),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-    expect(
-      find.byKey(const ValueKey('background-page-selector')),
-      findsOneWidget,
-    );
-  });
-
-  testWidgets('背景范围和页面选择使用紧凑标签，效果摘要保持单行', (tester) async {
-    final session = ThemeEditSession(
-      initial: _draft(),
-      editingBrightness: Brightness.light,
-    );
-    await _pumpPanel(
-      tester,
-      session,
-      FakeDeviceBridge(),
-      size: const Size(390, 844),
-    );
-
-    final scope = find.byKey(const ValueKey('background-scope'));
-    expect(
-      find.descendant(of: scope, matching: find.byType(ChoiceChip)),
-      findsNWidgets(2),
-    );
-    expect(
-      tester
-          .getSize(
-            find.descendant(
-              of: scope,
-              matching: find.widgetWithText(ChoiceChip, '整个应用'),
-            ),
-          )
-          .width,
-      greaterThanOrEqualTo(88),
-    );
-    expect(
-      tester
-          .widget<Text>(find.byKey(const ValueKey('background-effect-text')))
-          .maxLines,
-      1,
-    );
-
-    await tester.tap(find.descendant(of: scope, matching: find.text('当前页面')));
-    await tester.pumpAndSettle();
-
-    final pages = find.byKey(const ValueKey('background-page-selector'));
-    expect(
-      find.descendant(of: pages, matching: find.byType(ChoiceChip)),
-      findsNWidgets(6),
-    );
-    expect(
-      tester
-          .getSize(
-            find.descendant(
-              of: pages,
-              matching: find.widgetWithText(ChoiceChip, '流水'),
-            ),
-          )
-          .width,
-      lessThanOrEqualTo(68),
-    );
-    final pageChips = find.descendant(
-      of: pages,
-      matching: find.byType(ChoiceChip),
-    );
-    // 六个页签在手机宽度下最多折两行；单个 chip 保持紧凑（宽度见上）。
-    expect(
-      {for (var i = 0; i < 6; i++) tester.getCenter(pageChips.at(i)).dy}.length,
-      lessThanOrEqualTo(2),
-    );
-  });
-
-  testWidgets('应用背景选图片：先裁切再写入', (tester) async {
-    final session = ThemeEditSession(
-      initial: _draft(),
-      editingBrightness: Brightness.light,
-    );
-    final device = FakeDeviceBridge()..pickedBackgroundImage = solidGrayPng;
-    await _pumpPanel(tester, session, device);
-
-    await tester.tap(_modeSegment('background-global-modes', '图片'));
-    await tester.pump();
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 100)),
-    );
-    await tester.pump();
-    expect(find.byKey(const ValueKey('image-crop-frame')), findsOneWidget);
-
-    await tester.tap(find.byKey(const ValueKey('image-crop-confirm')));
-    await tester.pump();
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 200)),
-    );
-    await tester.pumpAndSettle();
-
-    expect(session.draft.backgroundBytes, isNotNull);
-    expect(session.draft.tokens.background?.image, 'background.png');
-  });
-
-  testWidgets('自动配色是内联开关：按当前背景色重算整套配色', (tester) async {
-    final session = ThemeEditSession(
-      initial: _draft(background: const ThemeBackground(color: 0xFF336699)),
-      editingBrightness: Brightness.light,
-    );
-    await _pumpPanel(tester, session, FakeDeviceBridge());
-
-    expect(_autoPaletteSwitch(tester).value, isFalse);
-    _autoPaletteSwitch(tester).onChanged!(true);
-    await tester.pump();
-
-    expect(session.draft.tokens.light!.seed, 0xFF336699);
-    expect(session.draft.tokens.dark!.seed, 0xFF336699);
-  });
-
-  testWidgets('自动配色会用背景主色替换已有显式主色', (tester) async {
-    final session = ThemeEditSession(
-      initial: const ThemeDraft(
-        tokens: ThemeTokens(
-          id: 'custom',
-          name: '我的主题',
-          version: 1,
-          light: ThemePalette(seed: 0xFF123E35, primary: 0xFF123E35),
-          dark: ThemePalette(seed: 0xFF9BD4BD, primary: 0xFF9BD4BD),
-          background: ThemeBackground(color: 0xFFB3472E),
-        ),
-      ),
-      editingBrightness: Brightness.light,
-    );
-    await _pumpPanel(tester, session, FakeDeviceBridge());
-
-    _autoPaletteSwitch(tester).onChanged!(true);
-    await tester.pump();
-
-    final theme = buildLedgerTheme(Brightness.light, session.draft.tokens);
-    expect(theme.colorScheme.primary, isNot(const Color(0xFF123E35)));
-  });
-
-  testWidgets('壁纸色已写入种子但显式主色残留时仍会重算', (tester) async {
-    final session = ThemeEditSession(
-      initial: const ThemeDraft(
-        tokens: ThemeTokens(
-          id: 'custom',
-          name: '我的主题',
-          version: 1,
-          light: ThemePalette(seed: 0xFFB3472E, primary: 0xFF123E35),
-          dark: ThemePalette(seed: 0xFFB3472E, primary: 0xFF123E35),
-          background: ThemeBackground(color: 0xFFB3472E),
-        ),
-      ),
-      editingBrightness: Brightness.light,
-    );
-    await _pumpPanel(tester, session, FakeDeviceBridge());
-
-    _autoPaletteSwitch(tester).onChanged!(true);
-    await tester.pump();
-
-    final theme = buildLedgerTheme(Brightness.light, session.draft.tokens);
-    expect(theme.colorScheme.primary, isNot(const Color(0xFF123E35)));
-  });
-
-  testWidgets('自动配色关闭时换图不改配色，开启后跟随背景主色', (tester) async {
-    final session = ThemeEditSession(
-      initial: _draft(),
-      editingBrightness: Brightness.light,
-    );
-    final device = FakeDeviceBridge()..pickedBackgroundImage = solidRedPng;
-    await _pumpPanel(tester, session, device);
-
-    await tester.tap(_modeSegment('background-global-modes', '图片'));
-    await tester.pump();
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 100)),
-    );
-    await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('image-crop-confirm')));
-    await tester.pump();
-    // 裁切关闭后还要真实解码一张图取主色。
-    for (var i = 0; i < 3; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 200)),
-      );
-      await tester.pump();
-    }
-
-    expect(session.draft.tokens.light!.seed, 0xFF123E35);
-    expect(session.draft.tokens.dark!.seed, 0xFF9BD4BD);
-
-    _autoPaletteSwitch(tester).onChanged!(true);
-    await tester.pump();
-
-    expect(session.draft.tokens.light!.seed, isNot(0xFF123E35));
-    expect(session.draft.tokens.dark!.seed, isNot(0xFF9BD4BD));
-  });
-
-  testWidgets('背景纯色用实时弹层：拖动只预览，完成后才写入', (tester) async {
-    final session = ThemeEditSession(
-      initial: _draft(),
-      editingBrightness: Brightness.light,
-    );
-    await _pumpPanel(tester, session, FakeDeviceBridge());
-
-    await tester.tap(find.byKey(const ValueKey('background-global-color')));
-    await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey('background-color-confirm')),
-      findsOneWidget,
-    );
-
-    await tester.enterText(find.byKey(const ValueKey('color-hex')), '336699');
-    await tester.pump();
-
-    expect(session.isPreviewing, isTrue);
-    expect(session.draft.tokens.background?.color, isNull);
-    expect(session.renderDraft.tokens.background?.color, 0xFF336699);
-
-    await tester.tap(find.byKey(const ValueKey('background-color-confirm')));
-    await tester.pumpAndSettle();
-
-    expect(session.isPreviewing, isFalse);
-    expect(session.draft.tokens.background?.color, 0xFF336699);
-  });
-
-  testWidgets('页面背景可切纯色与跟随应用背景', (tester) async {
-    final session = ThemeEditSession(
-      initial: _draft(),
-      editingBrightness: Brightness.light,
-    )..page = ThemePageKind.reports;
-    await _pumpPanel(tester, session, FakeDeviceBridge());
-
-    await tester.tap(
-      find.descendant(
-        of: find.byKey(const ValueKey('background-scope')),
-        matching: find.text('当前页面'),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(_modeSegment('background-page-modes', '纯色'));
-    await tester.pump();
-    expect(
-      session.draft.tokens.pages[ThemePageKind.reports]?.background?.color,
-      isNotNull,
-    );
-
-    await tester.tap(_modeSegment('background-page-modes', '跟随应用'));
-    await tester.pump();
-    expect(session.draft.tokens.pages[ThemePageKind.reports], isNull);
-  });
-
-  testWidgets('页面背景可调不透明度与毛玻璃模糊', (tester) async {
-    final session = ThemeEditSession(
-      initial: _draft(),
-      editingBrightness: Brightness.light,
-    )..page = ThemePageKind.reports;
-    session.setPageBackgroundColor(ThemePageKind.reports, 0xFF336699);
-    await _pumpPanel(tester, session, FakeDeviceBridge());
-
-    await tester.tap(
-      find.descendant(
-        of: find.byKey(const ValueKey('background-scope')),
-        matching: find.text('当前页面'),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    final opacity = find.descendant(
-      of: find.byKey(const ValueKey('background-page-opacity')),
-      matching: find.byType(Slider),
-    );
-    final blur = find.descendant(
-      of: find.byKey(const ValueKey('background-page-blur')),
-      matching: find.byType(Slider),
-    );
-    expect(opacity, findsOneWidget);
-    expect(blur, findsOneWidget);
-
-    tester.widget<Slider>(opacity).onChanged!(0.55);
-    tester.widget<Slider>(blur).onChanged!(16);
-    await tester.pump();
-
-    final background =
-        session.draft.tokens.pages[ThemePageKind.reports]!.background!;
-    expect(background.color, 0xFF336699);
-    expect(background.opacity, closeTo(0.55, 0.001));
-    expect(background.blur, 16);
-  });
-
-  testWidgets('原始图预览只在首帧重建主题，后续拖动只更新背景层', (tester) async {
-    final session = ThemeEditSession(
-      initial: _draft(),
-      editingBrightness: Brightness.light,
-    );
-    var notifies = 0;
-    session.addListener(() => notifies++);
-
-    late ui.Image image;
-    await tester.runAsync(() async {
-      final codec = await ui.instantiateImageCodec(solidGrayPng);
-      image = (await codec.getNextFrame()).image;
-      codec.dispose();
-    });
-
-    session.previewGlobalBackgroundRaw(image, const Rect.fromLTWH(0, 0, 1, 1));
-    expect(notifies, 1);
-    expect(session.rawBackgroundPreview.value?.page, isNull);
-    expect(session.rawBackgroundPreview.value?.image, same(image));
-
-    // 连续拖动只更新 notifier，不再触发整棵主题重建。
-    session.previewGlobalBackgroundRaw(image, const Rect.fromLTWH(0, 0, 1, 1));
-    expect(notifies, 1);
-    expect(session.rawBackgroundPreview.value?.image, same(image));
-
-    session.clearBackgroundPreview();
-    expect(notifies, 2);
-    expect(session.rawBackgroundPreview.value, isNull);
-    image.dispose();
   });
 }

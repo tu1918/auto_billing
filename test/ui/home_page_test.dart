@@ -2171,7 +2171,7 @@ void main() {
 
     expect(find.byType(ThemeEditTray), findsOneWidget);
     expect(find.byType(BackgroundEditPanel), findsOneWidget);
-    expect(find.text('应用背景'), findsOneWidget);
+    expect(find.text('背景预设'), findsOneWidget);
     expect(find.text('取消'), findsOneWidget);
     // 页面本身仍是首页整页，不是缩小的卡片。
     expect(find.text('本月收支'), findsOneWidget);
@@ -2246,19 +2246,13 @@ void main() {
     );
     await tester.pump();
 
-    await tester.tap(
-      find.descendant(
-        of: find.byKey(const ValueKey('background-scope')),
-        matching: find.text('当前页面'),
-      ),
-    );
+    await tester.ensureVisible(find.text('全部'));
     await tester.pumpAndSettle();
-    await tester.tap(
-      find.descendant(
-        of: find.byKey(const ValueKey('background-page-selector')),
-        matching: find.text('规划'),
-      ),
-    );
+    await tester.tap(find.text('全部'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('规划').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('background-apply')));
     await tester.pumpAndSettle();
 
     final tabs = tester.widget<TabBarView>(find.byType(TabBarView));
