@@ -74,7 +74,6 @@ void main() {
     await pumpCard(tester, notifier, prefs: prefs);
 
     expect(find.text('新流水提醒'), findsOneWidget);
-    expect(find.text('3/3 未开启'), findsOneWidget);
     expect(find.text('支出账户确认通知'), findsNothing);
 
     await tester.tap(find.text('新流水提醒'));
@@ -94,11 +93,11 @@ void main() {
     );
   });
 
-  testWidgets('全部开启且系统允许时显示已开启', (tester) async {
+  testWidgets('全部开启且系统允许时保留入口', (tester) async {
     final notifier = FakeNotifier(NotifyState.granted);
     await pumpCard(tester, notifier);
 
-    expect(find.text('已开启'), findsOneWidget);
+    expect(find.text('新流水提醒'), findsOneWidget);
   });
 
   testWidgets('系统通知关闭时可以开启，仍可打开系统设置', (tester) async {
@@ -117,16 +116,6 @@ void main() {
     await tester.tap(find.text('系统设置'));
     await tester.pumpAndSettle();
     expect(notifier.opens, 1);
-  });
-
-  testWidgets('关闭部分类型后显示未开启数量', (tester) async {
-    final prefs = UiPrefsUseCase(
-      store: MemoryUiPrefsStore(),
-      notifications: const {TxnNotifyType.newTxn},
-    );
-    await pumpCard(tester, FakeNotifier(NotifyState.granted), prefs: prefs);
-
-    expect(find.text('2/3 未开启'), findsOneWidget);
   });
 
   testWidgets('平台不支持通知时整张卡隐藏', (tester) async {

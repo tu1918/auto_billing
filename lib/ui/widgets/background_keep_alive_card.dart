@@ -91,8 +91,6 @@ class _BackgroundKeepAliveCardState extends State<BackgroundKeepAliveCard>
     final batteryOn = health?.batteryOptimizationIgnored ?? false;
     final autoStartAt = health?.autoStartConfirmedAt;
     final recentTaskAt = health?.recentTaskLockedConfirmedAt;
-    final allReady = _doneCount == 4;
-
     return LedgerGlassCard(
       child: Column(
         children: [
@@ -114,15 +112,6 @@ class _BackgroundKeepAliveCardState extends State<BackgroundKeepAliveCard>
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text('保持自动记账运行', style: theme.settingsCardTitle),
-                        const SizedBox(height: 2),
-                        Text(
-                          _summary,
-                          style: theme.settingsCaption?.copyWith(
-                            color: health != null && !allReady
-                                ? colors.tertiary
-                                : colors.onSurfaceVariant,
-                          ),
-                        ),
                       ],
                     ),
                   ),
@@ -237,26 +226,6 @@ class _BackgroundKeepAliveCardState extends State<BackgroundKeepAliveCard>
         ],
       ),
     );
-  }
-
-  int get _doneCount {
-    final health = _health;
-    if (health == null) return 0;
-    return [
-      health.accessibilityEnabled,
-      health.batteryOptimizationIgnored,
-      health.autoStartConfirmedAt != null,
-      health.recentTaskLockedConfirmedAt != null,
-    ].where((item) => item).length;
-  }
-
-  String get _summary {
-    if (_failed) return '无法读取系统状态，请手动检查';
-    final health = _health;
-    if (health == null) return '正在读取系统状态';
-    final done = _doneCount;
-    if (done == 4) return '已开启';
-    return '${4 - done}/4 未开启';
   }
 
   String _flagText(bool value, {required String on, required String off}) {

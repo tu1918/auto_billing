@@ -31,7 +31,6 @@ import 'privacy_consent_page.dart';
 import 'privacy_policy_page.dart';
 import 'home_toolbar_settings_page.dart';
 import '../widgets/ledger_controls.dart';
-import '../widgets/ledger_fab.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
@@ -134,7 +133,10 @@ final class SettingsPage extends StatelessWidget {
     }
   }
 
-  Future<bool> _changeGlassEffect(BuildContext context, GlassEffectMode mode) async {
+  Future<bool> _changeGlassEffect(
+    BuildContext context,
+    GlassEffectMode mode,
+  ) async {
     // 没有 uiPrefs 时（未同意隐私的预览页）不做持久化，仅更新 Scope。
     if (uiPrefs == null) {
       GlassEffectScope.notifierOf(context)?.value = mode;
@@ -268,7 +270,6 @@ final class SettingsPage extends StatelessWidget {
                   color: theme.colorScheme.primary,
                 ),
                 title: Text('应用背景', style: theme.settingsCardTitle),
-                subtitle: Text('纯色、图片，支持单页覆盖', style: theme.settingsCaption),
                 trailing: const Icon(Icons.chevron_right),
                 dense: true,
                 onTap: onStartThemeEdit,
@@ -298,7 +299,6 @@ final class SettingsPage extends StatelessWidget {
               child: LedgerListTile(
                 leading: const Icon(Icons.file_download_outlined),
                 title: Text('账单导入', style: theme.settingsCardTitle),
-                subtitle: Text('微信、支付宝、京东与美团账单', style: theme.settingsCaption),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: onImport,
               ),
@@ -311,7 +311,6 @@ final class SettingsPage extends StatelessWidget {
                 key: const ValueKey('settings-categories'),
                 leading: const Icon(Icons.category_outlined),
                 title: Text('收支类型', style: theme.settingsCardTitle),
-                subtitle: Text('大类、小类、自动归类与垫付应收', style: theme.settingsCaption),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
@@ -328,36 +327,30 @@ final class SettingsPage extends StatelessWidget {
             ),
           ],
           const _SectionHeader('自动记账'),
-          if (capture != null) ...[
+          if (capture != null &&
+              defaultTargetPlatform != TargetPlatform.iOS) ...[
             if (uiPrefs != null && !uiPrefs!.privacyAccepted)
               _ConsentCtaCard(
                 prefs: uiPrefs!,
                 capture: capture!,
                 onChanged: onChanged,
               )
-            else ...[
+            else
               CaptureStatusCard(runner: capture!),
-            ],
-          ] else
-            LedgerGlassCard(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text('当前平台不支持通知与短信采集。', style: theme.settingsCaption),
-              ),
-            ),
+          ],
           if (defaultTargetPlatform == TargetPlatform.iOS) ...[
             const SizedBox(height: 12),
             LedgerGlassCard(
               child: LedgerListTile(
                 leading: const Icon(Icons.phone_iphone_outlined),
-                title: Text('iOS 采集设置', style: theme.settingsCardTitle),
-                subtitle: Text('截图、银行短信与来源提示的引导', style: theme.settingsCaption),
+                title: Text('iOS 自动化进阶', style: theme.settingsCardTitle),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
                     builder: (_) => IosOnboardingPage(
                       device: device,
                       notifier: notifier,
+                      advancedSetup: true,
                       onDone: () async {
                         if (context.mounted) Navigator.of(context).pop();
                       },
@@ -389,7 +382,8 @@ final class SettingsPage extends StatelessWidget {
           ],
           if (showAdvanced) ...[
             const _SectionHeader('高级'),
-            if (pageExtensions != null)
+            if (pageExtensions != null &&
+                defaultTargetPlatform != TargetPlatform.iOS)
               PageExtensionCard(
                 service: pageExtensions!,
                 device: device,
@@ -419,7 +413,6 @@ final class SettingsPage extends StatelessWidget {
                 child: LedgerListTile(
                   leading: const Icon(Icons.refresh),
                   title: Text('重新处理流水', style: theme.settingsCardTitle),
-                  subtitle: Text('按当前规则重算全部历史流水', style: theme.settingsCaption),
                   trailing: reloading
                       ? const SizedBox(
                           width: 18,
@@ -461,8 +454,6 @@ class _FabSettingsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final fab = prefs.fabSettings;
-    final status = fab.enabled ? '悬浮加号' : '已隐藏';
     return LedgerGlassCard(
       child: LedgerListTile(
         key: const ValueKey('fab-settings-entry'),
@@ -471,11 +462,6 @@ class _FabSettingsCard extends StatelessWidget {
           color: theme.colorScheme.primary,
         ),
         title: Text('记一笔加号', style: theme.settingsCardTitle),
-        subtitle: Text(
-          '$status · 图标 ${fabIconLabelOf(fab.icon)} · '
-          '${fab.size.toStringAsFixed(0)}px',
-          style: theme.settingsCaption,
-        ),
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -949,8 +935,6 @@ class _WechatTransferReplayCardState extends State<_WechatTransferReplayCard> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text('历史微信转账', style: theme.settingsCardTitle),
-            const SizedBox(height: 6),
-            Text('旧记录按新规则重算。', style: theme.settingsCaption),
             const SizedBox(height: 12),
             FilledButton.tonal(
               onPressed: _busy ? null : _run,
@@ -1002,12 +986,6 @@ class _ConsentCtaCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text('自动记账未开启', style: theme.settingsCardTitle),
-            const SizedBox(height: 6),
-            Text(
-              '需要先阅读并同意隐私政策，才会读取支付通知、银行短信与支付页面。'
-              '账本、手动记账与账单导入不受影响。',
-              style: theme.settingsCaption,
-            ),
             const SizedBox(height: 12),
             FilledButton.tonal(
               onPressed: () => _open(context),
@@ -1094,8 +1072,6 @@ class _PrivacyCardState extends State<_PrivacyCard> {
     final theme = Theme.of(context);
     final prefs = widget.prefs;
     final accepted = prefs?.privacyAccepted ?? false;
-    final version = prefs?.privacyConsent?.policyVersion;
-    final status = accepted ? '已同意 · 政策版本 ${version ?? '-'}' : '未同意自动记账';
     return LedgerGlassCard(
       child: Column(
         children: [
@@ -1106,10 +1082,6 @@ class _PrivacyCardState extends State<_PrivacyCard> {
                   : Icons.description_outlined,
             ),
             title: Text('隐私政策', style: theme.settingsCardTitle),
-            subtitle: Text(
-              '$status\n处理清单、保留期、第三方组件与你的权利',
-              style: theme.settingsCaption,
-            ),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
@@ -1126,7 +1098,6 @@ class _PrivacyCardState extends State<_PrivacyCard> {
                 color: theme.colorScheme.error,
               ),
               title: Text('撤回同意并关闭自动记账', style: theme.settingsCardTitle),
-              subtitle: Text('立即停止后续采集；历史流水保留', style: theme.settingsCaption),
               onTap: _busy ? null : _revoke,
             ),
           ],
@@ -1134,7 +1105,6 @@ class _PrivacyCardState extends State<_PrivacyCard> {
           LedgerListTile(
             leading: const Icon(Icons.support_agent_outlined),
             title: Text('投诉与联系', style: theme.settingsCardTitle),
-            subtitle: Text(privacyContact, style: theme.settingsCaption),
             onTap: _showContact,
           ),
         ],
@@ -1247,17 +1217,12 @@ class _DataManagementCardState extends State<_DataManagementCard> {
         childrenPadding: EdgeInsets.zero,
         leading: const Icon(Icons.storage_outlined),
         title: Text('数据管理', style: theme.settingsCardTitle),
-        subtitle: Text('导出账本、清除本机数据', style: theme.settingsCaption),
         children: [
           const Divider(height: 1),
           LedgerListTile(
             key: const ValueKey('settings-export-ledger'),
             leading: const Icon(Icons.save_alt),
             title: Text('导出账本数据', style: theme.settingsCardTitle),
-            subtitle: Text(
-              '完整 op_log；含采集原文，请妥善保存',
-              style: theme.settingsCaption,
-            ),
             onTap: _busy ? null : _export,
           ),
           const Divider(height: 1),
@@ -1268,7 +1233,6 @@ class _DataManagementCardState extends State<_DataManagementCard> {
               color: theme.colorScheme.error,
             ),
             title: Text('清除本机全部数据', style: theme.settingsCardTitle),
-            subtitle: Text('账本、采集、账单、诊断、凭据与偏好', style: theme.settingsCaption),
             onTap: _busy ? null : _erase,
           ),
         ],

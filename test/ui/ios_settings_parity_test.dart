@@ -30,17 +30,18 @@ void main() {
     );
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
-      find.text('iOS 采集设置'),
+      find.text('iOS 自动化进阶'),
       300,
       scrollable: find.byType(Scrollable).first,
     );
 
-    expect(find.text('iOS 采集设置'), findsOneWidget);
-    expect(find.text('无障碍与电池优化'), findsNothing);
+    expect(find.text('iOS 自动化进阶'), findsOneWidget);
+    expect(find.text('自动记账采集'), findsNothing);
+    expect(find.text('无障碍识别管理'), findsNothing);
     expect(find.text('保持自动记账运行'), findsNothing);
 
-    await tester.tap(find.text('iOS 采集设置'));
+    await tester.tap(find.text('iOS 自动化进阶'));
     await tester.pumpAndSettle();
-    expect(find.text('第 1/6 步'), findsOneWidget);
+    expect(find.text('iOS 进阶设置 · 1/3'), findsOneWidget);
   });
 }

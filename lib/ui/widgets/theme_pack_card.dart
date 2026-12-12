@@ -33,8 +33,6 @@ final class ThemePackCard extends StatelessWidget {
   /// 主题包页里的「自定义主题」入口：收起主题包页后拉起就地编辑。
   final VoidCallback? onCustomize;
 
-  String get _currentName => service.entryOf(currentId)?.label ?? '默认主题';
-
   Future<void> _open(BuildContext context) async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
@@ -60,7 +58,6 @@ final class ThemePackCard extends StatelessWidget {
         key: const ValueKey('theme-pack-entry'),
         leading: Icon(Icons.palette_outlined, color: theme.colorScheme.primary),
         title: Text('主题包', style: theme.settingsCardTitle),
-        subtitle: Text(_currentName, style: theme.settingsCaption),
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [

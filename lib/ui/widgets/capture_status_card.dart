@@ -176,12 +176,6 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final overview = _status;
-    final allReady =
-        overview != null &&
-        overview.watchers.every(
-          (item) => item.permissionGranted && item.running,
-        );
-
     return LedgerGlassCard(
       child: Column(
         children: [
@@ -199,15 +193,6 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text('自动记账采集', style: theme.settingsCardTitle),
-                        const SizedBox(height: 2),
-                        Text(
-                          _summary(overview),
-                          style: theme.settingsCaption?.copyWith(
-                            color: overview != null && !allReady
-                                ? colors.tertiary
-                                : colors.onSurfaceVariant,
-                          ),
-                        ),
                       ],
                     ),
                   ),
@@ -346,35 +331,6 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
         ],
       ),
     );
-  }
-
-  String _summary(CaptureOverview? overview) {
-    if (overview == null) return '正在读取采集状态';
-    final total = overview.watchers.length;
-    final pending = overview.pending;
-    final pendingText = pending > 0 ? ' · $pending 条待写入' : '';
-    if (overview.watchers.any((item) => item.setupHint != null)) {
-      final supported = overview.watchers
-          .where((item) => item.setupHint != SetupHint.none)
-          .length;
-      final received = overview.watchers
-          .where((item) => item.lastEventAt != null)
-          .length;
-      if (supported == 0) return '当前平台没有可用的采集渠道$pendingText';
-      if (received == 0) return '还没有收到事件$pendingText';
-      return '已收到 $received/$supported 个渠道$pendingText';
-    }
-    final granted = overview.watchers
-        .where((item) => item.permissionGranted && item.running)
-        .length;
-    if (total > 0 && granted == total) return '已开启$pendingText';
-    final disconnected = overview.watchers
-        .where((item) => item.permissionGranted && !item.running)
-        .length;
-    if (disconnected > 0) {
-      return '$disconnected/$total 未运行$pendingText';
-    }
-    return '${total - granted}/$total 未开启$pendingText';
   }
 }
 

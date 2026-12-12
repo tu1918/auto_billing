@@ -139,10 +139,6 @@ void main() {
     await tester.drag(find.byType(ListView), const Offset(0, -600));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('隐私政策'));
-    expect(
-      find.textContaining('已同意 · 政策版本 $privacyPolicyVersion'),
-      findsOneWidget,
-    );
     expect(find.text('同意状态'), findsNothing);
 
     final theme = Theme.of(tester.element(find.byType(SettingsPage)));
@@ -282,7 +278,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('主题包'), findsOneWidget);
-    expect(find.text('默认主题'), findsOneWidget);
     expect(find.text('管理'), findsOneWidget);
   });
 
@@ -358,13 +353,17 @@ void main() {
       GlassEffectMode.off,
     );
 
-    await tester.tap(find.byKey(const ValueKey('settings-glass-effect-choice')));
+    await tester.tap(
+      find.byKey(const ValueKey('settings-glass-effect-choice')),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('毛玻璃').last);
     await tester.pumpAndSettle();
     expect(prefs.glassEffectMode, GlassEffectMode.frosted);
 
-    await tester.tap(find.byKey(const ValueKey('settings-glass-effect-choice')));
+    await tester.tap(
+      find.byKey(const ValueKey('settings-glass-effect-choice')),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('液态玻璃').last);
     await tester.pumpAndSettle();
@@ -385,7 +384,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const ValueKey('settings-glass-effect-choice')));
+    await tester.tap(
+      find.byKey(const ValueKey('settings-glass-effect-choice')),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('色块').last);
     await tester.pumpAndSettle();

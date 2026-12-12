@@ -39,8 +39,7 @@ final class _Repository implements PageExtensionRepository {
   final confirmations = <bool>[];
   final updates = <({String source, String text})>[];
   final deleted = <String>[];
-  final toggles =
-      <({PageMethod method, List<String> keys, bool enabled})>[];
+  final toggles = <({PageMethod method, List<String> keys, bool enabled})>[];
 
   @override
   Future<PageExtensionCatalog> load() async => catalog;
@@ -210,9 +209,7 @@ Future<void> _expandSection(WidgetTester tester, String method) async {
 }
 
 Future<void> _expandApp(WidgetTester tester, String packageName) async {
-  final finder = find.byKey(
-    ValueKey('page-app-tile-tree-$packageName'),
-  );
+  final finder = find.byKey(ValueKey('page-app-tile-tree-$packageName'));
   await tester.ensureVisible(finder);
   await tester.pumpAndSettle();
   await tester.tap(finder);
@@ -243,7 +240,6 @@ void main() {
     );
 
     expect(find.text('无障碍识别管理'), findsOneWidget);
-    expect(find.text('按应用管理页面文字与截图识别'), findsOneWidget);
     expect(find.text('页面适配'), findsNothing);
 
     await _openManage(tester);

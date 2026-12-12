@@ -8,7 +8,7 @@ import '../theme/ledger_theme.dart';
 import 'ledger_glass_card.dart';
 import './ledger_list_tile.dart';
 
-/// 设置里的无障碍识别入口：只显示标题与一句说明，点进去按应用与页面启停。
+/// 设置里的无障碍识别入口：点进去按应用与页面启停。
 final class PageExtensionCard extends StatefulWidget {
   const PageExtensionCard({
     super.key,
@@ -54,10 +54,6 @@ class _PageExtensionCardState extends State<PageExtensionCard> {
           color: theme.colorScheme.primary,
         ),
         title: Text('无障碍识别管理', style: theme.settingsCardTitle),
-        subtitle: Text(
-          widget.service.needsRestart ? '已保存，重启应用后生效' : '按应用管理页面文字与截图识别',
-          style: theme.settingsCaption,
-        ),
         trailing: const Icon(Icons.chevron_right),
         onTap: _open,
       ),

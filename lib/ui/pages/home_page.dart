@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/cupertino.dart' show CupertinoTabBar, CupertinoTheme;
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback, SystemNavigator;
 
@@ -1419,6 +1421,7 @@ class _HomePageState extends State<HomePage>
                     _gotoTabPage(ThemePageKind.planning),
               ),
               if (widget.capture != null &&
+                  defaultTargetPlatform != TargetPlatform.iOS &&
                   (widget.uiPrefs?.privacyAccepted ?? true))
                 ThemeEditTarget(
                   kind: ThemeComponentKind.card,

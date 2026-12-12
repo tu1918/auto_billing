@@ -111,12 +111,6 @@ class _NewTxnNotificationCardState extends State<NewTxnNotificationCard>
         ? TxnNotifyType.values.where(widget.prefs.isNotificationEnabled).length
         : 0;
     final allEnabled = granted && enabledCount == TxnNotifyType.values.length;
-    final status = _state == null
-        ? '检查中…'
-        : allEnabled
-        ? '已开启'
-        : '${TxnNotifyType.values.length - enabledCount}/'
-              '${TxnNotifyType.values.length} 未开启';
     final statusColor = allEnabled
         ? theme.colorScheme.primary
         : theme.colorScheme.tertiary;
@@ -142,16 +136,7 @@ class _NewTxnNotificationCardState extends State<NewTxnNotificationCard>
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('新流水提醒', style: theme.settingsCardTitle),
-                        const SizedBox(height: 2),
-                        Text(
-                          status,
-                          style: theme.settingsCaption?.copyWith(
-                            color: statusColor,
-                          ),
-                        ),
-                      ],
+                      children: [Text('新流水提醒', style: theme.settingsCardTitle)],
                     ),
                   ),
                   Icon(
@@ -179,10 +164,6 @@ class _NewTxnNotificationCardState extends State<NewTxnNotificationCard>
                       title: Text(
                         _labelOf(type),
                         style: theme.settingsItemTitle,
-                      ),
-                      subtitle: Text(
-                        _descriptionOf(type),
-                        style: theme.settingsCaption,
                       ),
                     ),
                   if (!granted) ...[
@@ -227,10 +208,4 @@ String _labelOf(TxnNotifyType type) => switch (type) {
   TxnNotifyType.accountConfirm => '支出账户确认通知',
   TxnNotifyType.newTxn => '新流水通知',
   TxnNotifyType.wechatTransfer => '微信转账通知',
-};
-
-String _descriptionOf(TxnNotifyType type) => switch (type) {
-  TxnNotifyType.accountConfirm => '流水已记下但支出账户未确定时提醒',
-  TxnNotifyType.newTxn => '只报条数，不带金额与商户',
-  TxnNotifyType.wechatTransfer => '转账发起、对方收款或缺出账账户时提醒',
 };

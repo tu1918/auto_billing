@@ -163,8 +163,6 @@ void main() {
     expect(find.text('通知自动记账'), findsOneWidget);
     expect(find.text('短信自动记账'), findsOneWidget);
     expect(find.text('支付页面记账'), findsOneWidget);
-    expect(find.text('2/3 未开启 · 1 条待写入'), findsOneWidget);
-    expect(find.textContaining('1 条待写入'), findsOneWidget);
     expect(find.text('待写入 1 条'), findsOneWidget);
   });
 
@@ -190,7 +188,6 @@ void main() {
     expect(find.text('短信自动记账'), findsOneWidget);
     expect(find.text('支付页面记账'), findsOneWidget);
     expect(find.text('去开启'), findsNWidgets(2));
-    expect(find.textContaining('1 条待写入'), findsOneWidget);
     expect(find.text('立即采集'), findsNothing);
     expect(find.text('刷新状态'), findsOneWidget);
 
@@ -203,7 +200,6 @@ void main() {
     await tester.tap(find.text('刷新状态'));
     await tester.pumpAndSettle();
 
-    expect(find.text('2/3 未开启 · 2 条待写入'), findsOneWidget);
     expect(find.text('待写入 2 条'), findsOneWidget);
   });
 
@@ -273,7 +269,6 @@ void main() {
     await tester.pumpWidget(card(await runnerWith([notify, sms, page])));
     await tester.pumpAndSettle();
 
-    expect(find.text('1/3 未运行'), findsOneWidget);
     expect(find.text('服务未连接'), findsOneWidget);
     expect(rowAction(TxnSource.notify, '重新连接'), findsOneWidget);
   });
@@ -344,7 +339,6 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('2/2 未开启'), findsOneWidget);
     expect(find.text('通知自动记账'), findsNothing);
 
     await tester.tap(find.text('自动记账采集'));
@@ -391,7 +385,6 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('已开启'), findsOneWidget);
     expect(find.text('通知自动记账'), findsNothing);
     expect(find.text('开启'), findsNothing);
 

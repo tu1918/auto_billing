@@ -86,7 +86,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('无障碍服务'), findsNothing);
-    expect(find.text('2/4 未开启'), findsOneWidget);
 
     await tester.tap(find.text('保持自动记账运行'));
     await tester.pumpAndSettle();

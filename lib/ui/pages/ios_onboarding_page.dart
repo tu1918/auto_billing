@@ -4,16 +4,17 @@ import '../../ports/device_bridge.dart';
 import '../../ports/txn_notifier.dart';
 import '../theme/ledger_theme.dart';
 
-/// iOS 采集引导。iOS 没有通知/无障碍采集，用户必须手动建快捷指令；
-/// 这里把「能做什么、要配什么、怎么验证」讲清楚，所有步骤都可跳过。
+/// iOS 采集引导。
 ///
-/// 纯 Flutter，不依赖任何 iOS API；权限与快捷指令的创建动作由用户在系统里完成。
+/// 首次引导只讲最快能用的路径：导入截图、本地识别、手动确认。
+/// 快捷指令、短信自动化与来源提示属于进阶配置，从设置页按需进入。
 final class IosOnboardingPage extends StatefulWidget {
   const IosOnboardingPage({
     super.key,
     required this.onDone,
     this.device,
     this.notifier,
+    this.advancedSetup = false,
   });
 
   /// 完成或跳过时调用；由调用方负责落盘完成标记与页面切换。
@@ -21,6 +22,9 @@ final class IosOnboardingPage extends StatefulWidget {
 
   final DeviceBridge? device;
   final TxnNotifier? notifier;
+
+  /// 设置页展示快捷指令与自动化配置；首次引导默认只保留两步。
+  final bool advancedSetup;
 
   @override
   State<IosOnboardingPage> createState() => _IosOnboardingPageState();
@@ -30,61 +34,66 @@ class _IosOnboardingPageState extends State<IosOnboardingPage> {
   int _index = 0;
   bool _busy = false;
 
-  static const _steps = [
+  static const _basicSteps = [
     _OnboardingStep(
-      title: 'iOS 上的自动记账',
+      title: '先记第一笔',
       body:
-          'iOS 不允许 App 读取其他 App 的通知或屏幕。寄己记不会在后台偷看；'
-          '只有你截图、或短信到达时，系统才会把那一份内容交给它。',
+          'iOS 不允许 App 读取其他 App 的通知或屏幕。先不用配置自动化：'
+          '从相册导入一张支付截图，寄己记会在本机识别并进入待确认。',
       bullets: [
-        '支付截图：识别后先进入待确认，不会直接改账',
-        '银行短信：由快捷指令把短信内容转给本 App',
-        '账单文件：继续用手动导入',
+        '从相册导入支付截图，识别不离开手机',
+        '识别结果先确认，不会直接改账',
+        '也可以先手动记账或导入账单',
+        '快捷指令自动化稍后可在设置里配置',
       ],
     ),
     _OnboardingStep(
-      title: '通知权限',
+      title: '新流水提醒',
       body: '识别到新流水时发一条本地通知，只报条数，不带金额、商户与账户。',
       bullets: ['稍后可以在系统设置里关闭通知', '通知不是采集权限，不影响记账'],
     ),
+  ];
+
+  static const _advancedSteps = [
     _OnboardingStep(
-      title: '支付截图',
-      body: '用快捷指令截屏并交给本 App，识别在本机完成。',
+      title: '支付截图快捷指令',
+      body: '配置后可以从支付成功页更快截屏并交给本 App，识别仍在手机本地完成。',
       bullets: [
         '在快捷指令里新建「记录支付截图」：先「截屏」，再添加本 App 的「记录支付截图」动作',
         '设置 → 辅助功能 → 触控 → 轻点背面 → 轻点两下 → 选择这条快捷指令',
         '打开微信/支付宝的支付成功页，轻点背面试一次',
+        '来源提示可以先留空，App 会根据截图内容识别',
         '图片只在本机识别，不保存、不上传',
       ],
     ),
     _OnboardingStep(
-      title: '银行短信（可选）',
-      body: '让快捷指令在收到银行短信时自动把正文交给本 App。',
+      title: '银行短信',
+      body: '让快捷指令在收到银行短信时自动把正文交给本 App。不常用银行短信可以先跳过。',
       bullets: [
         '快捷指令 → 自动化 → 信息，按发件人或关键词过滤',
         '添加本 App 的「记录银行短信」动作',
+        '把短信正文和发件人变量传给动作',
         '关闭「运行前询问」，否则每条短信都会弹确认',
       ],
       optional: true,
     ),
     _OnboardingStep(
-      title: '来源提示（可选）',
+      title: '来源提示',
       body:
           '为微信、支付宝各建一条「App」自动化，记录打开与关闭时间；'
           '截图进来时可以据此判断来自哪个 App。',
       bullets: [
-        '自动化 → App → 选择微信 → 打开/关闭 → 添加「记录应用活动」',
-        '支付宝同样建一条',
+        '自动化 → App → 选择微信 → 打开 → 添加「记录应用活动」，活动填 open',
+        '再建一条微信关闭自动化，活动填 close',
+        '支付宝同样建两条',
         '不建也能用，App 会按截图内容识别平台，只是准确率略低',
       ],
       optional: true,
     ),
-    _OnboardingStep(
-      title: '第一条流水',
-      body: '任选一种开始；跳过也没关系，账本、手动记账和账单导入仍然可用。',
-      bullets: ['去截一张支付页', '手动记一笔', '导入账单文件'],
-    ),
   ];
+
+  List<_OnboardingStep> get _steps =>
+      widget.advancedSetup ? _advancedSteps : _basicSteps;
 
   bool get _isLast => _index == _steps.length - 1;
 
@@ -173,7 +182,9 @@ class _IosOnboardingPageState extends State<IosOnboardingPage> {
               Row(
                 children: [
                   Text(
-                    '第 ${_index + 1}/${_steps.length} 步',
+                    widget.advancedSetup
+                        ? 'iOS 进阶设置 · ${_index + 1}/${_steps.length}'
+                        : '第 ${_index + 1}/${_steps.length} 步',
                     style: theme.textTheme.labelMedium?.copyWith(
                       color: colors.onSurfaceVariant,
                     ),
@@ -181,7 +192,7 @@ class _IosOnboardingPageState extends State<IosOnboardingPage> {
                   const Spacer(),
                   TextButton(
                     onPressed: _busy ? null : _finish,
-                    child: const Text('跳过'),
+                    child: Text(widget.advancedSetup ? '完成' : '跳过'),
                   ),
                 ],
               ),
@@ -284,15 +295,29 @@ class _IosOnboardingPageState extends State<IosOnboardingPage> {
   }
 
   Widget? _stepActions() {
+    if (!widget.advancedSetup) {
+      final actions = <Widget>[
+        if (_index == 0)
+          FilledButton.icon(
+            key: const ValueKey('ios-onboarding-import-screenshot'),
+            onPressed: _busy ? null : _importScreenshot,
+            icon: const Icon(Icons.photo_library_outlined),
+            label: const Text('从相册导入截图'),
+          ),
+        if (_index == 1)
+          OutlinedButton.icon(
+            key: const ValueKey('ios-onboarding-notify'),
+            onPressed: _busy ? null : _requestNotifications,
+            icon: const Icon(Icons.notifications_active_outlined),
+            label: const Text('允许通知'),
+          ),
+      ];
+      if (actions.isEmpty) return null;
+      return Wrap(spacing: 8, runSpacing: 8, children: actions);
+    }
+
     final actions = <Widget>[
-      if (_index == 1)
-        OutlinedButton.icon(
-          key: const ValueKey('ios-onboarding-notify'),
-          onPressed: _busy ? null : _requestNotifications,
-          icon: const Icon(Icons.notifications_active_outlined),
-          label: const Text('允许通知'),
-        ),
-      if (_index == 2) ...[
+      if (_index == 0) ...[
         FilledButton.icon(
           key: const ValueKey('ios-onboarding-shortcuts'),
           onPressed: _busy ? null : _openShortcuts,
@@ -306,21 +331,20 @@ class _IosOnboardingPageState extends State<IosOnboardingPage> {
           label: const Text('从相册导入截图'),
         ),
       ],
-      if (_index >= 1 && _index <= 4)
-        TextButton.icon(
-          key: const ValueKey('ios-onboarding-app-settings'),
-          onPressed: _busy ? null : _openAppSettings,
-          icon: const Icon(Icons.settings_outlined),
-          label: const Text('打开本 App 设置'),
-        ),
-      if (_index == 3 || _index == 4)
-        TextButton.icon(
+      if (_index > 0)
+        FilledButton.icon(
+          key: const ValueKey('ios-onboarding-shortcuts'),
           onPressed: _busy ? null : _openShortcuts,
           icon: const Icon(Icons.bolt_outlined),
           label: const Text('打开快捷指令'),
         ),
+      TextButton.icon(
+        key: const ValueKey('ios-onboarding-app-settings'),
+        onPressed: _busy ? null : _openAppSettings,
+        icon: const Icon(Icons.settings_outlined),
+        label: const Text('打开本 App 设置'),
+      ),
     ];
-    if (actions.isEmpty) return null;
     return Wrap(spacing: 8, runSpacing: 8, children: actions);
   }
 }

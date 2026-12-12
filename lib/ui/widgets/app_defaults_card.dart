@@ -103,13 +103,6 @@ class _AppDefaultsCardState extends State<AppDefaultsCard> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text('按应用设置默认账户', style: theme.settingsCardTitle),
-                        const SizedBox(height: 2),
-                        Text(
-                          '未识别账户的流水先记到这里。',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.settingsCaption,
-                        ),
                       ],
                     ),
                   ),
@@ -133,12 +126,6 @@ class _AppDefaultsCardState extends State<AppDefaultsCard> {
                       contentPadding: EdgeInsets.zero,
                       dense: true,
                       title: Text(entry.label, style: theme.settingsItemTitle),
-                      subtitle: Text(
-                        entry.packages.join(' · '),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.settingsCaption,
-                      ),
                       trailing: LedgerPopupMenu<String>(
                         key: ValueKey('app-default-${entry.key}'),
                         tooltip: '选择默认账户',
