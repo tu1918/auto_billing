@@ -62,7 +62,7 @@ Widget _page(
 );
 
 void main() {
-  testWidgets('Material 主题的开关与玻璃档位共用同一套几何', (tester) async {
+  testWidgets('开关几何不受底部托盘玻璃档位影响', (tester) async {
     await tester.pumpWidget(_page(buildLedgerTheme()));
     expect(find.byType(CupertinoSwitch), findsNWidgets(2));
     expect(find.byType(Switch), findsNothing);
@@ -81,6 +81,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.getSize(find.byType(LedgerSwitch).first), offSize);
     expect(find.byType(LedgerGlassSurface), findsNWidgets(2));
+    expect(find.byType(BackdropFilter), findsNothing);
   });
 
   testWidgets('Cupertino 控件 token 只切换分段控件', (tester) async {

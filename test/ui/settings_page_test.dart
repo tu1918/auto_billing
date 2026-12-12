@@ -311,7 +311,7 @@ void main() {
     expect(find.descendant(of: card, matching: themeChoice), findsOneWidget);
     expect(find.descendant(of: card, matching: shellChoice), findsOneWidget);
     // 关闭档现在也显示透明度滑杆；仍保持三行紧凑布局，不拆成多张卡片。
-    expect(tester.getSize(card).height, lessThan(230));
+    expect(tester.getSize(card).height, lessThan(240));
     expect(
       tester.getRect(themeChoice).left,
       greaterThan(tester.getRect(find.text('主题')).right),
@@ -357,7 +357,8 @@ void main() {
     await tester.pumpWidget(settings(showMaintenance: false, prefs: prefs));
     await tester.pumpAndSettle();
 
-    expect(find.text('玻璃效果'), findsOneWidget);
+    expect(find.text('托盘玻璃'), findsOneWidget);
+    expect(find.textContaining('仅影响底部托盘'), findsOneWidget);
     expect(
       tester
           .widget<PopupMenuButton<GlassEffectMode>>(

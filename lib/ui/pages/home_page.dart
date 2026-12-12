@@ -1540,9 +1540,17 @@ class _HomePageState extends State<HomePage>
     final editing = edit != null;
     // 背景编辑只预览：页面不再响应点击与长按，换页仍由外层 TabBarView 处理。
     final backgroundOnly = editing && widget.themeEditBackgroundOnly;
-    // 玻璃档位开启时让页面内容延伸到托盘后面，否则托盘的
-    // 半透明底与折射/模糊只能采到 Scaffold 纯色底，看起来仍不透明。
-    final glassOn = GlassEffectScope.maybeOf(context) != GlassEffectMode.off;
+    // 只有底部托盘会读取玻璃档位与参数。托盘有透明或模糊时，让页面
+    // 内容延伸到它后面，否则材质只能采到 Scaffold 的纯色底。
+    final trayEffects = context.ledgerEffects;
+    final trayTuning = GlassTuningScope.maybeOf(context);
+    final glassOn =
+        _shell == PageShell.tray &&
+        !MediaQuery.highContrastOf(context) &&
+        (GlassEffectScope.maybeOf(context) != GlassEffectMode.off ||
+            trayTuning.offTransparency > 0 ||
+            trayEffects.navigationSurfaceOpacity < 1 ||
+            trayEffects.hasNavigationBlur);
     final scaffold = Scaffold(
       extendBody: glassOn,
       appBar: _buildAppBar(context, todos, unreadTodos),
@@ -1817,132 +1825,26 @@ class _HomePageState extends State<HomePage>
   }
 
   Widget _buildTray(BuildContext context) {
-    // 所有玻璃档位都只替换表面材质；BottomAppBar / LedgerGlassSurface
-    // 的位置、尺寸、圆角和内容布局完全保持不变。
+    // 三个档位共用液态玻璃托盘的静态布局，只替换材质。
     final colors = Theme.of(context).colorScheme;
-    final glassMode = MediaQuery.highContrastOf(context)
-        ? GlassEffectMode.off
-        : GlassEffectScope.maybeOf(context);
-    if (glassMode == GlassEffectMode.liquid) {
-      return _buildLiquidTray(context);
-    }
+    final theme = Theme.of(context);
     final spacing = context.ledgerSpacing;
     final shapes = context.ledgerShapes;
+    final scale = spacing.scale;
+    final reduceEffects = MediaQuery.highContrastOf(context);
+    final mode = reduceEffects
+        ? GlassEffectMode.off
+        : GlassEffectScope.maybeOf(context);
+    final tuning = GlassTuningScope.maybeOf(context);
     final navStyle = context.ledgerComponentStyle(
       ThemeComponentKind.navigation,
     );
-    // 液态玻璃托盘固定走液态档位；主题包显式给值时仍完全跟随主题包。
     final navColor = navStyle?.background == null
         ? colors.surfaceContainerLowest
         : Color(navStyle!.background!);
-    final navRadius = navStyle?.radius == null
+    final barBorderRadius = navStyle?.radius == null
         ? shapes.navigation
         : navStyle!.radius! * shapes.scale;
-    final foreground = navStyle?.foreground == null
-        ? null
-        : Color(navStyle!.foreground!);
-
-    Widget trayTab({
-      required Key key,
-      required int index,
-      required IconData icon,
-      required String label,
-    }) {
-      return Expanded(
-        child: _TrayTab(
-          key: key,
-          selected: _tabs.index == index,
-          icon: icon,
-          label: label,
-          iconSize: navStyle?.iconSize,
-          fontSize: navStyle?.fontSize,
-          foreground: foreground,
-          onTap: () => _tabs.animateTo(index),
-        ),
-      );
-    }
-
-    return ThemeEditTarget(
-      kind: ThemeComponentKind.navigation,
-      child: BottomAppBar(
-        height: navStyle?.height ?? 72 * spacing.scale,
-        padding: EdgeInsets.fromLTRB(
-          spacing.pagePadding,
-          6 * spacing.scale,
-          spacing.pagePadding,
-          10 * spacing.scale,
-        ),
-        color: Colors.transparent,
-        elevation: 0,
-        child: LedgerGlassSurface(
-          navigation: true,
-          color: navColor,
-          radius: navRadius,
-          // 液态玻璃要能“透出”背景；白底页面上更厚的白雾只会吞掉边缘折射。
-          opacity: navStyle?.opacity ?? 0.40,
-          blurSigma: navStyle?.blur ?? 8,
-          image: context.ledgerComponentImage(ThemeComponentKind.navigation),
-          imageKind: ThemeComponentKind.navigation,
-          sheen: true,
-          padding: EdgeInsets.all(4 * spacing.scale),
-          border: Border.all(color: colors.outlineVariant),
-          child: _pageColors(
-            _tabs.index,
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                trayTab(
-                  key: const ValueKey('tray-tab-home'),
-                  index: 0,
-                  icon: Icons.home_outlined,
-                  label: '首页',
-                ),
-                trayTab(
-                  key: const ValueKey('tray-tab-txns'),
-                  index: 1,
-                  icon: Icons.receipt_long_outlined,
-                  label: '流水',
-                ),
-                trayTab(
-                  key: const ValueKey('tray-tab-accounts'),
-                  index: 2,
-                  icon: Icons.account_balance_wallet_outlined,
-                  label: '账户',
-                ),
-                trayTab(
-                  key: const ValueKey('tray-tab-reports'),
-                  index: 3,
-                  icon: Icons.bar_chart_outlined,
-                  label: '报表',
-                ),
-                trayTab(
-                  key: const ValueKey('tray-tab-planning'),
-                  index: 4,
-                  icon: Icons.insights_outlined,
-                  label: '规划',
-                ),
-                trayTab(
-                  key: const ValueKey('tray-tab-settings'),
-                  index: 5,
-                  icon: Icons.settings_outlined,
-                  label: '设置',
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildLiquidTray(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final shapes = context.ledgerShapes;
-    final navStyle = context.ledgerComponentStyle(
-      ThemeComponentKind.navigation,
-    );
-    final tuning = GlassTuningScope.maybeOf(context);
     final strength = tuning.liquidStrength;
     final active = navStyle?.foreground == null
         ? _seedRolesForPage(_tabs.index, context).theme
@@ -1950,16 +1852,16 @@ class _HomePageState extends State<HomePage>
     final inactive = navStyle?.foreground == null
         ? colors.onSurfaceVariant
         : Color(navStyle!.foreground!).withValues(alpha: 0.58);
-    final navColor = navStyle?.background == null
-        ? colors.surfaceContainerLowest
-        : Color(navStyle!.background!);
-    final barBorderRadius = navStyle?.radius == null
-        ? shapes.navigation
-        : navStyle!.radius! * shapes.scale;
     final labelStyle = theme.textTheme.labelSmall?.copyWith(
       fontSize: context.ledgerType(navStyle?.fontSize ?? 10),
       fontWeight: FontWeight.w600,
     );
+    const verticalPadding = 8.0;
+    final barHeight = navStyle?.height == null
+        ? 64 * scale
+        : (navStyle!.height! - verticalPadding * 2 * scale)
+              .clamp(44 * scale, double.infinity)
+              .toDouble();
 
     GlassTab tab({
       required Key key,
@@ -1974,7 +1876,7 @@ class _HomePageState extends State<HomePage>
     return ThemeEditTarget(
       kind: ThemeComponentKind.navigation,
       child: GlassTabBar.bottom(
-        key: const ValueKey('liquid-tray-control'),
+        key: const ValueKey('tray-control'),
         tabs: [
           tab(
             key: const ValueKey('tray-tab-home'),
@@ -2009,11 +1911,11 @@ class _HomePageState extends State<HomePage>
         ],
         selectedIndex: _tabs.index,
         onTabSelected: _tabs.animateTo,
-        horizontalPadding: 20,
-        verticalPadding: 8,
-        barHeight: 64,
+        horizontalPadding: 20 * scale,
+        verticalPadding: verticalPadding * scale,
+        barHeight: barHeight,
         barBorderRadius: barBorderRadius,
-        iconSize: navStyle?.iconSize ?? 22,
+        iconSize: navStyle?.iconSize ?? 22 * scale,
         labelFontSize: context.ledgerType(navStyle?.fontSize ?? 10),
         selectedIconColor: active,
         unselectedIconColor: inactive,
@@ -2027,24 +1929,93 @@ class _HomePageState extends State<HomePage>
           vertical: 4,
         ),
         indicatorPinchStrength: 0.58,
-        indicatorLens: IndicatorLensOptics.native.copyWith(
-          aberration: ui.lerpDouble(0.8, 2.7, strength),
-        ),
+        indicatorLens: mode == GlassEffectMode.liquid
+            ? IndicatorLensOptics.native.copyWith(
+                aberration: ui.lerpDouble(0.8, 2.7, strength),
+              )
+            : IndicatorLensOptics.disabled,
         magnification: 1.2,
-        quality: GlassQuality.premium,
-        backgroundQuality: GlassQuality.premium,
-        settings: LiquidGlassSettings.ios27(context).copyWith(
-          glassColor: navColor.withValues(alpha: 0.14),
-          thickness: ui.lerpDouble(24, 40, strength),
-          refractiveIndex: ui.lerpDouble(1.16, 1.34, strength),
-          chromaticAberration: ui.lerpDouble(0.04, 0.16, strength),
+        quality: mode == GlassEffectMode.liquid
+            ? GlassQuality.premium
+            : GlassQuality.minimal,
+        backgroundQuality: GlassQuality.minimal,
+        settings: _trayGlassSettings(
+          context,
+          mode: mode,
+          tuning: tuning,
+          navColor: navColor,
+          navStyleOpacity:
+              navStyle?.opacity ??
+              context.ledgerEffects.navigationSurfaceOpacity,
+          navStyleBlur:
+              navStyle?.blur ?? context.ledgerEffects.navigationBlurSigma,
+          reduceEffects: reduceEffects,
         ),
-        indicatorSettings: LiquidGlassSettings.ios27Indicator.copyWith(
-          thickness: ui.lerpDouble(22, 34, strength),
-          refractiveIndex: ui.lerpDouble(1.16, 1.38, strength),
-          chromaticAberration: ui.lerpDouble(0.35, 1.2, strength),
+        indicatorSettings: _trayIndicatorSettings(
+          mode: mode,
+          strength: strength,
         ),
       ),
+    );
+  }
+
+  LiquidGlassSettings _trayGlassSettings(
+    BuildContext context, {
+    required GlassEffectMode mode,
+    required GlassTuning tuning,
+    required Color navColor,
+    required double navStyleOpacity,
+    required double navStyleBlur,
+    required bool reduceEffects,
+  }) {
+    final base = LiquidGlassSettings.ios27(context);
+    final opacity = reduceEffects
+        ? 1.0
+        : (tuning.surfaceOpacity(mode) * navStyleOpacity).clamp(0.0, 1.0);
+    if (mode == GlassEffectMode.liquid) {
+      final strength = tuning.liquidStrength;
+      return base.copyWith(
+        glassColor: navColor.withValues(alpha: opacity.clamp(0.08, 0.72)),
+        thickness: ui.lerpDouble(24, 40, strength),
+        refractiveIndex: ui.lerpDouble(1.16, 1.34, strength),
+        chromaticAberration: ui.lerpDouble(0.04, 0.16, strength),
+      );
+    }
+    return base.copyWith(
+      glassColor: navColor.withValues(alpha: opacity),
+      thickness: 0,
+      blur: reduceEffects
+          ? 0
+          : mode == GlassEffectMode.frosted
+          ? ui.lerpDouble(4, 28, tuning.blurStrength)!
+          : navStyleBlur,
+      frost: 0,
+      chromaticAberration: 0,
+      refractiveIndex: 1,
+      lightIntensity: 0,
+      ambientStrength: 0,
+      fresnelStrength: 0,
+      shadowElevation: 0,
+      shadow: const <BoxShadow>[],
+    );
+  }
+
+  LiquidGlassSettings _trayIndicatorSettings({
+    required GlassEffectMode mode,
+    required double strength,
+  }) {
+    final base = LiquidGlassSettings.ios27Indicator;
+    if (mode == GlassEffectMode.liquid) {
+      return base.copyWith(
+        thickness: ui.lerpDouble(22, 34, strength),
+        refractiveIndex: ui.lerpDouble(1.16, 1.38, strength),
+        chromaticAberration: ui.lerpDouble(0.35, 1.2, strength),
+      );
+    }
+    return base.copyWith(
+      thickness: 0,
+      refractiveIndex: 1,
+      chromaticAberration: 0,
     );
   }
 
@@ -2136,92 +2107,6 @@ class _HomePageState extends State<HomePage>
       );
     }
     return ThemeEditTarget(kind: ThemeComponentKind.navigation, child: tabs);
-  }
-}
-
-/// 托盘里的页签：激活显示主题色文案，未激活只保留灰色图标。
-class _TrayTab extends StatelessWidget {
-  const _TrayTab({
-    super.key,
-    required this.selected,
-    required this.icon,
-    required this.label,
-    required this.onTap,
-    this.iconSize,
-    this.fontSize,
-    this.foreground,
-  });
-
-  final bool selected;
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-  final double? iconSize;
-  final double? fontSize;
-  final Color? foreground;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final spacing = context.ledgerSpacing;
-    final shapes = context.ledgerShapes;
-    final scale = spacing.scale;
-    // 激活色优先取当前页种子色；主题包显式给了前景色时跟随主题包。
-    final activeColor = foreground ?? context.ledgerColorRoles.theme;
-    final inactiveColor = foreground == null
-        ? colors.onSurfaceVariant
-        : foreground!.withValues(alpha: 0.5);
-    final color = selected ? activeColor : inactiveColor;
-    final tab = Semantics(
-      button: true,
-      selected: selected,
-      // 未激活不显示文案，但保留读屏可用。
-      label: label,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: shapes.circular(18),
-        child: Padding(
-          padding: EdgeInsets.symmetric(vertical: 4 * scale),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              AnimatedSwitcher(
-                duration: const Duration(milliseconds: 180),
-                switchInCurve: Curves.easeOut,
-                switchOutCurve: Curves.easeIn,
-                child: Icon(
-                  icon,
-                  // 未选中灰色、选中主题色，切换时图标淡入淡出。
-                  key: ValueKey('tray-icon-${selected ? 'on' : 'off'}'),
-                  size: iconSize ?? 22 * scale,
-                  color: color,
-                ),
-              ),
-              // 文案只在激活页签渲染；收起时高度动画，不占布局。
-              AnimatedSize(
-                duration: const Duration(milliseconds: 180),
-                curve: Curves.easeOut,
-                child: selected
-                    ? Padding(
-                        padding: EdgeInsets.only(top: 2 * scale),
-                        child: Text(
-                          label,
-                          maxLines: 1,
-                          style: TextStyle(
-                            fontSize: context.ledgerType(fontSize ?? 11),
-                            fontWeight: FontWeight.w600,
-                            color: color,
-                          ),
-                        ),
-                      )
-                    : const SizedBox(width: double.infinity),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    return tab;
   }
 }
 

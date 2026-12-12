@@ -7,13 +7,13 @@ import '../domain/model/privacy.dart';
 /// 界面主题：跟随系统、白昼或暗夜。
 enum ThemePreference { system, light, dark }
 
-/// 玻璃表面效果档位：三档由用户自选，默认关闭（维持主题原本的表现）。
+/// 底部托盘玻璃效果档位：三档由用户自选，默认关闭。
 /// - off：不启用玻璃特效，表面按主题效果渲染；
 /// - frosted：模糊，只做背景模糊；
 /// - liquid：液态玻璃，对背后内容做折射与色散。
 enum GlassEffectMode { off, frosted, liquid }
 
-/// 玻璃参数。三种档位共用同一套表面几何，只切换材质：
+/// 底部托盘参数。三种档位共用同一套托盘几何，只切换材质：
 /// - 关闭档读取 offTransparency；
 /// - 模糊档读取 blurStrength / blurTransparency；
 /// - 液态档读取 liquidStrength / liquidTransparency。
@@ -43,7 +43,7 @@ final class GlassTuning {
   final double liquidStrength;
   final double liquidTransparency;
 
-  /// 内容底色不透明度；透明度滑杆越高，底色越透。
+  /// 托盘内容底色不透明度；透明度滑杆越高，底色越透。
   double surfaceOpacity(GlassEffectMode mode) => switch (mode) {
     GlassEffectMode.off => (1.0 - offTransparency).clamp(0, 1),
     GlassEffectMode.frosted => (1.0 - blurTransparency).clamp(0.08, 1),

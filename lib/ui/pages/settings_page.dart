@@ -620,8 +620,8 @@ class _PageShellCardState extends State<_PageShellCard> {
   }
 }
 
-/// 玻璃效果档位：关闭 / 模糊 / 液态玻璃。
-/// 三档都显示透明度；模糊 / 液态档额外显示自己的强度滑杆。
+/// 底部托盘的玻璃效果：关闭 / 模糊 / 液态玻璃。
+/// 三档都显示托盘透明度；模糊 / 液态档额外显示自己的强度滑杆。
 class _GlassEffectCard extends StatefulWidget {
   const _GlassEffectCard({
     required this.onChanged,
@@ -751,7 +751,7 @@ class _GlassEffectCardState extends State<_GlassEffectCard> {
         children: [
           Row(
             children: [
-              Text('玻璃效果', style: theme.settingsCardTitle),
+              Text('托盘玻璃', style: theme.settingsCardTitle),
               const Spacer(),
               _InlineChoicePill<GlassEffectMode>(
                 controlKey: const ValueKey('settings-glass-effect-choice'),
@@ -766,6 +766,15 @@ class _GlassEffectCardState extends State<_GlassEffectCard> {
                 onSelected: _select,
               ),
             ],
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              '仅影响底部托盘；卡片效果在主题编辑中单独设置',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
           ),
           if (value == GlassEffectMode.off)
             _sliderRow(

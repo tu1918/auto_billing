@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../domain/theme/theme_tokens.dart';
-import '../../ports/ui_prefs.dart';
 import '../theme/ledger_theme.dart';
-import 'glass_effect.dart';
 import 'ledger_glass_surface.dart';
 
 export '../theme/ledger_theme.dart'
@@ -12,8 +10,8 @@ export '../theme/ledger_theme.dart'
 /// 统一的取值下拉，替代直接使用 [DropdownButtonFormField] /
 /// [DropdownButton]。
 ///
-/// 触发器始终使用同一套输入框圆角、内边距和表面层级；玻璃档位
-/// 只替换材质。菜单高度默认受控（[kLedgerMenuMaxHeight]），圆角
+/// 触发器始终使用同一套输入框圆角、内边距和表面层级。
+/// 菜单高度默认受控（[kLedgerMenuMaxHeight]），圆角
 /// 跟随主题缩放；其余参数与 [DropdownButtonFormField] 一致。
 /// 不指定 [decoration] 时按内联紧凑形态渲染（无下划线）。
 final class LedgerSelect<T extends Object?> extends StatelessWidget {
@@ -108,29 +106,13 @@ final class LedgerSelect<T extends Object?> extends StatelessWidget {
         isExpanded: isExpanded,
         isDense: isDense ?? inline,
         menuMaxHeight: menuMaxHeight,
-        dropdownColor: _ledgerMenuSurface(context, baseColor),
+        dropdownColor: baseColor,
         elevation: 3,
         borderRadius: context.ledgerShapes.circular(kLedgerMenuRadius),
         iconEnabledColor: colors.onSurfaceVariant,
       ),
     );
   }
-}
-
-Color _ledgerMenuSurface(BuildContext context, Color base) {
-  final mode = MediaQuery.highContrastOf(context)
-      ? GlassEffectMode.off
-      : GlassEffectScope.maybeOf(context);
-  final tuning = GlassTuningScope.maybeOf(context);
-  final transparency = switch (mode) {
-    GlassEffectMode.off => tuning.offTransparency,
-    GlassEffectMode.frosted => tuning.blurTransparency,
-    GlassEffectMode.liquid => tuning.liquidTransparency,
-  };
-  // 菜单是临时功能层，保留足够底色保证文字对比；滑杆仍会让它
-  // 比卡片略透，视觉上与触发器的材质档位一致。
-  final minAlpha = mode == GlassEffectMode.off ? 0.88 : 0.84;
-  return base.withValues(alpha: (1.0 - transparency).clamp(minAlpha, 1.0));
 }
 
 /// 长按列表项弹出菜单的锚点。
@@ -235,7 +217,7 @@ final class LedgerPopupMenu<T extends Object?> extends StatelessWidget {
     return Theme(
       data: theme.copyWith(
         popupMenuTheme: theme.popupMenuTheme.copyWith(
-          color: color ?? _ledgerMenuSurface(context, base),
+          color: base,
           shape: menuShape,
           surfaceTintColor: Colors.transparent,
         ),

@@ -4,13 +4,9 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
 import '../../domain/theme/theme_tokens.dart';
-import '../../ports/ui_prefs.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/theme_edit_scope.dart';
 import '../theme/theme_edit_session.dart';
-import 'glass_effect.dart';
-
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 /// 可跟随主题效果变化的表面：默认就是普通纯色容器；
 /// 主题打开透明度 / 阴影 / 毛玻璃后才出现额外效果。
@@ -75,40 +71,16 @@ final class LedgerGlassSurface extends StatelessWidget {
     // Flutter 读不到系统「减弱透明度」开关，用「增强对比度」作代理信号：
     // 高对比度时玻璃退化为不透明纯色，保证内容可读。
     final reduceEffects = MediaQuery.highContrastOf(context);
-    // 玻璃档位三选一，默认关闭；高对比度时一律维持关闭表现。
-    final glassMode = reduceEffects
-        ? GlassEffectMode.off
-        : GlassEffectScope.maybeOf(context);
-    final baseOpacity = reduceEffects
+    final effectiveOpacity = reduceEffects
         ? 1.0
         : opacity ??
               (navigation
                   ? effects.navigationSurfaceOpacity
                   : effects.surfaceOpacity);
-    var effectiveOpacity = baseOpacity;
-    var effectiveBlur = reduceEffects
+    final effectiveBlur = reduceEffects
         ? 0.0
         : blurSigma ??
               (navigation ? effects.navigationBlurSigma : effects.blurSigma);
-    if (glassMode != GlassEffectMode.off) {
-      // 玻璃档位下底色要比主题默认更透，否则看不到玻璃效果；
-      // 模糊 / 液态共用同一条透明度链路，切换档位不会改变控件几何，
-      // 默认参数下也不会突然变得一厚一薄。
-      final tuning = GlassTuningScope.maybeOf(context);
-      effectiveOpacity = tuning.surfaceOpacity(glassMode);
-      // 参数滑杆是档位的权威输入：模糊 / 液态都由它控制，
-      // 不再叠加主题默认模糊，避免滑杆看起来无效。
-      effectiveBlur = switch (glassMode) {
-        GlassEffectMode.frosted => ui.lerpDouble(4, 28, tuning.blurStrength)!,
-        GlassEffectMode.liquid => ui.lerpDouble(2, 7, tuning.liquidStrength)!,
-        GlassEffectMode.off => effectiveBlur,
-      };
-    } else if (!reduceEffects) {
-      // 关闭档不加模糊或折射，但允许在主题已有透明度上继续调低；
-      // 默认值为 0，现有主题的外观保持不变。
-      final tuning = GlassTuningScope.maybeOf(context);
-      effectiveOpacity *= tuning.surfaceOpacity(GlassEffectMode.off);
-    }
     final borderRadius = BorderRadius.circular(radius);
     final paddedChild = padding == null
         ? child
@@ -175,27 +147,6 @@ final class LedgerGlassSurface extends StatelessWidget {
             )
           : layeredChild,
     );
-    if (glassMode == GlassEffectMode.liquid) {
-      // 液态档由包完整绘制底色、折射、边缘光和阴影；内容层不能再铺
-      // 不透明底色，否则会把玻璃材质整个盖住。
-      final glassForeground = DecoratedBox(
-        position: DecorationPosition.foreground,
-        decoration: BoxDecoration(borderRadius: borderRadius, border: border),
-        child: layeredChild,
-      );
-      return GlassContainer(
-        useOwnLayer: true,
-        quality: GlassQuality.premium,
-        clipBehavior: Clip.antiAlias,
-        shape: LiquidRoundedRectangle(borderRadius: radius),
-        settings: _packageSettings(
-          context,
-          color: color,
-          opacity: effectiveOpacity,
-        ),
-        child: glassForeground,
-      );
-    }
     if (effectiveBlur <= 0) return content;
     final blurFilter = ui.ImageFilter.blur(
       sigmaX: effectiveBlur,
@@ -210,26 +161,6 @@ final class LedgerGlassSurface extends StatelessWidget {
         blendMode: BlendMode.src,
         child: content,
       ),
-    );
-  }
-
-  LiquidGlassSettings _packageSettings(
-    BuildContext context, {
-    required Color color,
-    required double opacity,
-  }) {
-    final tuning = GlassTuningScope.maybeOf(context);
-    final strength = tuning.liquidStrength;
-    final base = LiquidGlassSettings.ios27(context);
-    return base.copyWith(
-      glassColor: color.withValues(alpha: opacity.clamp(0.08, 0.72)),
-      thickness: ui.lerpDouble(base.thickness, 42, strength),
-      blur: ui.lerpDouble(base.blur, 2.4, strength),
-      frost: ui.lerpDouble(4, 12, strength),
-      refractiveIndex: ui.lerpDouble(1.14, 1.36, strength),
-      chromaticAberration: ui.lerpDouble(0.02, 0.14, strength),
-      lightIntensity: ui.lerpDouble(0.18, 0.75, strength),
-      rimLight: ui.lerpDouble(0.75, 1.2, strength),
     );
   }
 }

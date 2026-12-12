@@ -168,7 +168,7 @@ void main() {
     expect(decoration.boxShadow!.single.offset.dy, 4);
   });
 
-  testWidgets('关闭档可调透明度，且三种档位保持同一表面几何', (tester) async {
+  testWidgets('托盘参数不改变普通表面的透明度与模糊', (tester) async {
     BoxDecoration decorationOf(WidgetTester tester) {
       final box = tester.widget<DecoratedBox>(
         find
@@ -187,10 +187,7 @@ void main() {
         tuning: const GlassTuning(offTransparency: 0.25),
       ),
     );
-    final offSize = tester.getSize(find.byType(LedgerGlassSurface));
-    final offDecoration = decorationOf(tester);
-    expect(offDecoration.color!.a, closeTo(0.75, 0.001));
-    expect(offDecoration.borderRadius, BorderRadius.circular(20));
+    expect(decorationOf(tester).color!.a, 1);
     expect(find.byType(BackdropFilter), findsNothing);
 
     await tester.pumpWidget(
@@ -201,57 +198,82 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    final frostedDecoration = decorationOf(tester);
-    expect(tester.getSize(find.byType(LedgerGlassSurface)), offSize);
-    expect(frostedDecoration.borderRadius, offDecoration.borderRadius);
-    expect(frostedDecoration.color!.a, closeTo(0.75, 0.001));
-    expect(find.byType(BackdropFilter), findsOneWidget);
+    expect(decorationOf(tester).color!.a, 1);
+    expect(find.byType(BackdropFilter), findsNothing);
   });
 
-  testWidgets('全局玻璃档位会让普通卡片进入统一表面，且几何不跳动', (tester) async {
-    Widget app({required GlassEffectMode mode, required GlassTuning tuning}) =>
-        MaterialApp(
-          theme: buildLedgerTheme(),
-          home: GlassTuningScope(
-            notifier: ValueNotifier(tuning),
-            child: GlassEffectScope(
-              notifier: ValueNotifier(mode),
-              child: const Scaffold(
-                body: Center(
-                  child: SizedBox(
-                    width: 240,
-                    height: 120,
-                    child: LedgerGlassCard(child: SizedBox.expand()),
-                  ),
-                ),
+  testWidgets('托盘参数不影响普通卡片，卡片只读取自己的组件样式', (tester) async {
+    const styledCard = '''
+{
+  "schema": 2,
+  "id": "styled-card",
+  "name": "卡片",
+  "version": 1,
+  "light": {"seed": "#123E35"},
+  "componentStyles": {
+    "light": {
+      "card": {"opacity": 0.6, "blur": 8}
+    }
+  }
+}
+''';
+    Widget app({
+      required ThemeData theme,
+      required GlassEffectMode mode,
+      required GlassTuning tuning,
+    }) => MaterialApp(
+      theme: theme,
+      home: GlassTuningScope(
+        notifier: ValueNotifier(tuning),
+        child: GlassEffectScope(
+          notifier: ValueNotifier(mode),
+          child: const Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 240,
+                height: 120,
+                child: LedgerGlassCard(child: SizedBox.expand()),
               ),
             ),
           ),
-        );
+        ),
+      ),
+    );
 
     await tester.pumpWidget(
-      app(mode: GlassEffectMode.off, tuning: GlassTuning.defaults),
+      app(
+        theme: buildLedgerTheme(),
+        mode: GlassEffectMode.off,
+        tuning: GlassTuning.defaults,
+      ),
     );
     expect(find.byType(Card), findsOneWidget);
     expect(find.byType(LedgerGlassSurface), findsNothing);
 
     await tester.pumpWidget(
       app(
-        mode: GlassEffectMode.off,
-        tuning: const GlassTuning(offTransparency: 0.3),
-      ),
-    );
-    final offSize = tester.getSize(find.byType(LedgerGlassSurface));
-    expect(find.byType(Card), findsNothing);
-
-    await tester.pumpWidget(
-      app(
-        mode: GlassEffectMode.frosted,
-        tuning: const GlassTuning(blurTransparency: 0.3),
+        theme: buildLedgerTheme(),
+        mode: GlassEffectMode.liquid,
+        tuning: const GlassTuning(liquidTransparency: 0.3),
       ),
     );
     await tester.pumpAndSettle();
-    expect(tester.getSize(find.byType(LedgerGlassSurface)), offSize);
+    expect(find.byType(Card), findsOneWidget);
+    expect(find.byType(LedgerGlassSurface), findsNothing);
+
+    await tester.pumpWidget(
+      app(
+        theme: buildLedgerTheme(Brightness.light, parseThemeTokens(styledCard)),
+        mode: GlassEffectMode.liquid,
+        tuning: const GlassTuning(liquidTransparency: 0.3),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final surface = tester.widget<LedgerGlassSurface>(
+      find.byType(LedgerGlassSurface),
+    );
+    expect(surface.opacity, 0.6);
+    expect(surface.blurSigma, 8);
     expect(find.byType(BackdropFilter), findsOneWidget);
   });
 

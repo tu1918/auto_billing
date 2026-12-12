@@ -448,10 +448,10 @@ void main() {
         .extension<LedgerColorRoles>()!
         .theme;
     Color selectedTabColor(Key key) {
-      final icon = tester.widget<Icon>(
-        find.descendant(of: find.byKey(key), matching: find.byType(Icon)),
-      );
-      return icon.color!;
+      final icon = find
+          .descendant(of: find.byKey(key), matching: find.byType(Icon))
+          .last;
+      return IconTheme.of(tester.element(icon)).color!;
     }
 
     Color materialColor(Key key) => tester
@@ -814,50 +814,55 @@ void main() {
     );
   });
 
-  testWidgets('玻璃档位只替换表面材质，不改托盘几何', (tester) async {
+  testWidgets('三个玻璃档位共用同一托盘结构和静态布局', (tester) async {
     final session = await sessionWith(sampleOps());
 
     await pumpHome(tester, session, glassMode: GlassEffectMode.off);
-    expect(find.byType(GlassContainer), findsNothing);
-    expect(find.byType(BottomAppBar), findsOneWidget);
+    expect(find.byType(GlassTabBar), findsOneWidget);
+    expect(find.byType(BottomAppBar), findsNothing);
+    final offSize = tester.getSize(find.byType(GlassTabBar));
 
     await pumpHome(tester, session, glassMode: GlassEffectMode.frosted);
-    expect(find.byType(GlassContainer), findsNothing);
-    expect(find.byType(BackdropFilter), findsWidgets);
-    expect(find.byType(BottomAppBar), findsOneWidget);
+    expect(find.byType(GlassTabBar), findsOneWidget);
+    expect(find.byType(BottomAppBar), findsNothing);
+    expect(tester.getSize(find.byType(GlassTabBar)), offSize);
 
     await pumpHome(tester, session, glassMode: GlassEffectMode.liquid);
     expect(find.byType(GlassTabBar), findsOneWidget);
     expect(find.byType(BottomAppBar), findsNothing);
+    expect(tester.getSize(find.byType(GlassTabBar)), offSize);
   });
 
   testWidgets('底栏提供首页、流水、账户、报表、规划、设置六个页签', (tester) async {
     final session = await sessionWith(sampleOps());
     await pumpHome(tester, session);
 
-    expect(find.byKey(const ValueKey('tray-tab-home')), findsOneWidget);
-    expect(find.byKey(const ValueKey('tray-tab-txns')), findsOneWidget);
-    expect(find.byKey(const ValueKey('tray-tab-accounts')), findsOneWidget);
-    expect(find.byKey(const ValueKey('tray-tab-reports')), findsOneWidget);
-    expect(find.byKey(const ValueKey('tray-tab-planning')), findsOneWidget);
-    expect(find.byKey(const ValueKey('tray-tab-settings')), findsOneWidget);
+    expect(find.byKey(const ValueKey('tray-tab-home')), findsWidgets);
+    expect(find.byKey(const ValueKey('tray-tab-txns')), findsWidgets);
+    expect(find.byKey(const ValueKey('tray-tab-accounts')), findsWidgets);
+    expect(find.byKey(const ValueKey('tray-tab-reports')), findsWidgets);
+    expect(find.byKey(const ValueKey('tray-tab-planning')), findsWidgets);
+    expect(find.byKey(const ValueKey('tray-tab-settings')), findsWidgets);
 
-    // 文案只在激活页签渲染；未激活页签只保留读屏标签。
-    bool tabLabel(String label, Key key) => find
-        .descendant(of: find.byKey(key), matching: find.text(label))
+    // 三个档位统一显示全部文案，未激活项也有读屏标签。
+    bool tabLabel(String label) => find
+        .descendant(
+          of: find.byKey(const ValueKey('tray-control')),
+          matching: find.text(label),
+        )
         .evaluate()
         .isNotEmpty;
-    expect(tabLabel('首页', const ValueKey('tray-tab-home')), isTrue);
-    expect(tabLabel('流水', const ValueKey('tray-tab-txns')), isFalse);
-    expect(tabLabel('账户', const ValueKey('tray-tab-accounts')), isFalse);
-    expect(tabLabel('报表', const ValueKey('tray-tab-reports')), isFalse);
-    expect(tabLabel('规划', const ValueKey('tray-tab-planning')), isFalse);
-    expect(tabLabel('设置', const ValueKey('tray-tab-settings')), isFalse);
+    expect(tabLabel('首页'), isTrue);
+    expect(tabLabel('流水'), isTrue);
+    expect(tabLabel('账户'), isTrue);
+    expect(tabLabel('报表'), isTrue);
+    expect(tabLabel('规划'), isTrue);
+    expect(tabLabel('设置'), isTrue);
 
     // 报表页签直接落在报表页。
     await tester.tap(find.byKey(const ValueKey('tray-tab-reports')));
     await tester.pumpAndSettle();
-    expect(tabLabel('报表', const ValueKey('tray-tab-reports')), isTrue);
+    expect(tabLabel('报表'), isTrue);
     expect(
       find.byKey(const ValueKey('report-section-summary')),
       findsOneWidget,
@@ -1980,22 +1985,20 @@ void main() {
       theme: buildLedgerTheme(Brightness.light, parseThemeTokens(theme)),
     );
 
-    final bar = tester.widget<BottomAppBar>(find.byType(BottomAppBar));
-    expect(bar.height, 96);
+    final bar = tester.widget<GlassTabBar>(find.byType(GlassTabBar));
+    expect(tester.getSize(find.byType(GlassTabBar)).height, 96);
+    expect(bar.barHeight, 80);
     final appBar = tester.widget<AppBar>(find.byType(AppBar));
     expect(appBar.toolbarHeight, 64);
-    final surface = tester.widget<LedgerGlassSurface>(
-      find.descendant(
-        of: find.byType(BottomAppBar),
-        matching: find.byType(LedgerGlassSurface),
-      ),
+    expect(
+      bar.settings!.glassColor.withValues(alpha: 1),
+      const Color(0xFF112233),
     );
-    expect(surface.color, const Color(0xFF112233));
-    expect(surface.opacity, 0.8);
-    expect(surface.radius, 20);
-    expect(find.byIcon(Icons.receipt_long_outlined), findsOneWidget);
-    final icon = tester.widget<Icon>(find.byIcon(Icons.receipt_long_outlined));
-    expect(icon.size, 26);
+    expect(bar.barBorderRadius, 20);
+    expect(bar.iconSize, 26);
+    expect(find.byIcon(Icons.receipt_long_outlined), findsWidgets);
+    final icon = find.byIcon(Icons.receipt_long_outlined).first;
+    expect(IconTheme.of(tester.element(icon)).size, 26);
   });
   testWidgets('长按组件和空白不再进入外观编辑', (tester) async {
     final session = await sessionWith(sampleOps());

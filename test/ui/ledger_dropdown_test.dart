@@ -36,7 +36,7 @@ Widget _page({
 );
 
 void main() {
-  testWidgets('下拉触发器在关闭与模糊档保持同一几何', (tester) async {
+  testWidgets('下拉触发器不受底部托盘玻璃档位影响', (tester) async {
     await tester.pumpWidget(_page());
     final offSize = tester.getSize(find.byType(LedgerGlassSurface));
     expect(find.byType(LedgerGlassSurface), findsOneWidget);
@@ -51,7 +51,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.getSize(find.byType(LedgerGlassSurface)), offSize);
-    expect(find.byType(BackdropFilter), findsOneWidget);
+    expect(find.byType(BackdropFilter), findsNothing);
   });
 
   testWidgets('下拉菜单可正常选择并回写值', (tester) async {

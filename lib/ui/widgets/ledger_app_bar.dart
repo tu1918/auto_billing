@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../../domain/theme/theme_tokens.dart';
 import '../theme/ledger_theme.dart';
-import 'glass_effect.dart';
 import 'ledger_glass_surface.dart';
 import 'theme_edit_target.dart';
 
@@ -49,8 +48,7 @@ final class LedgerAppBar extends EditableComponent
             (style.background != null ||
                 style.opacity != null ||
                 style.blur != null ||
-                style.radius != null)) ||
-        ledgerGlassSurfaceRequested(context);
+                style.radius != null));
     final appBar = AppBar(
       title: title,
       actions: actions,
