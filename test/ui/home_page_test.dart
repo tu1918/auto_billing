@@ -833,6 +833,15 @@ void main() {
     expect(tester.getSize(find.byType(GlassTabBar)), offSize);
   });
 
+  testWidgets('液态玻璃托盘在静止状态也使用完整折射背景', (tester) async {
+    final session = await sessionWith(sampleOps());
+    await pumpHome(tester, session, glassMode: GlassEffectMode.liquid);
+
+    final tray = tester.widget<GlassTabBar>(find.byType(GlassTabBar));
+    expect(tray.quality, GlassQuality.premium);
+    expect(tray.backgroundQuality, GlassQuality.premium);
+  });
+
   testWidgets('底栏提供首页、流水、账户、报表、规划、设置六个页签', (tester) async {
     final session = await sessionWith(sampleOps());
     await pumpHome(tester, session);

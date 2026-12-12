@@ -1852,6 +1852,9 @@ class _HomePageState extends State<HomePage>
     final inactive = navStyle?.foreground == null
         ? colors.onSurfaceVariant
         : Color(navStyle!.foreground!).withValues(alpha: 0.58);
+    final glassQuality = mode == GlassEffectMode.liquid
+        ? GlassQuality.premium
+        : GlassQuality.minimal;
     final labelStyle = theme.textTheme.labelSmall?.copyWith(
       fontSize: context.ledgerType(navStyle?.fontSize ?? 10),
       fontWeight: FontWeight.w600,
@@ -1935,10 +1938,10 @@ class _HomePageState extends State<HomePage>
               )
             : IndicatorLensOptics.disabled,
         magnification: 1.2,
-        quality: mode == GlassEffectMode.liquid
-            ? GlassQuality.premium
-            : GlassQuality.minimal,
-        backgroundQuality: GlassQuality.minimal,
+        quality: glassQuality,
+        // 液态玻璃的托盘背景也要走完整着色器；minimal 只有 BackdropFilter
+        // 模糊，静止时看不到背后的折射与色散。
+        backgroundQuality: glassQuality,
         settings: _trayGlassSettings(
           context,
           mode: mode,
