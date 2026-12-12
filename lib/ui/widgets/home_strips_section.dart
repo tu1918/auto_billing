@@ -5,6 +5,7 @@ import '../../domain/model/home_strips.dart';
 import '../../domain/derive_window_dues.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
+import 'ledger_controls.dart';
 
 /// 首页提示条：只承担「提醒数字 + 跳转」，不承担操作。
 ///
@@ -241,7 +242,7 @@ class _HomeStripsEditSheetState extends State<_HomeStripsEditSheet> {
             padding: const EdgeInsets.only(bottom: 8),
             child: Text('首页提示条', style: theme.textTheme.titleMedium),
           ),
-          SwitchListTile(
+          LedgerSwitchListTile(
             key: const ValueKey('strip-toggle-month-receivable'),
             title: const Text('本月待收'),
             value: _value.monthReceivable,
@@ -249,14 +250,14 @@ class _HomeStripsEditSheetState extends State<_HomeStripsEditSheet> {
               () => _value = _value.copyWith(monthReceivable: value),
             ),
           ),
-          SwitchListTile(
+          LedgerSwitchListTile(
             key: const ValueKey('strip-toggle-month-payable'),
             title: const Text('本月待还'),
             value: _value.monthPayable,
             onChanged: (value) =>
                 setState(() => _value = _value.copyWith(monthPayable: value)),
           ),
-          SwitchListTile(
+          LedgerSwitchListTile(
             key: const ValueKey('strip-toggle-month-transfer'),
             title: const Text('本月预计转移'),
             subtitle: const Text('计划层的资金转移，不是债'),
@@ -265,7 +266,7 @@ class _HomeStripsEditSheetState extends State<_HomeStripsEditSheet> {
               () => _value = _value.copyWith(monthPlannedTransfer: value),
             ),
           ),
-          SwitchListTile(
+          LedgerSwitchListTile(
             key: const ValueKey('strip-toggle-upcoming'),
             title: const Text('未来几天待收待还'),
             value: _value.upcomingDues,

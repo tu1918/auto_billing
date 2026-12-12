@@ -44,6 +44,7 @@ dependencies:
   flutter_secure_storage: ^11.2.0
   material_color_utilities: ^0.13.0
   xml: ^7.1.0
+  liquid_glass_widgets: ^1.28.0
 
 dev_dependencies:
   flutter_test:
@@ -69,13 +70,17 @@ flutter:
 
   # 内置的页面适配文件；导入的文件在应用私有目录，不在这里。
   assets:
-    # 液态玻璃折射片段着色器（仅 Impeller）。
-    - shaders/liquid_glass.frag
     - assets/pages/
     # 内置主题包；导入的主题在应用私有目录，不在这里。
     - assets/themes/
     # iOS 适配层（Swift）读取的词表，由 tool/gen_ios_page_words.dart 生成。
     - assets/ios/
+
+  # 片段着色器：放这里 Flutter 才会在构建时把 GLSL 编译成 SPIR-V，
+  # 放 assets: 只会原样拷贝，运行时 FragmentProgram.fromAsset 直接抛错。
+  shaders:
+    # 液态玻璃折射片段着色器（仅 Impeller）。
+    - shaders/liquid_glass.frag
 
   # To add assets to your application, add an assets section, like this:
   # assets:

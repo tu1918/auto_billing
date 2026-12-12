@@ -7,6 +7,7 @@ import '../../domain/model/planning.dart';
 import '../theme/page_themes.dart';
 import 'category_grid.dart';
 import 'entry_mode_selector.dart';
+import 'ledger_controls.dart';
 import './ledger_dropdown.dart';
 import './ledger_list_tile.dart';
 import 'party_picker.dart';
@@ -584,7 +585,7 @@ Future<bool> markTxnAdvance(
                 onChanged: (value) => setDialogState(() => dueAt = value),
               ),
             ),
-            SwitchListTile(
+            LedgerSwitchListTile(
               key: const ValueKey('txn-advance-settle-origin'),
               contentPadding: EdgeInsets.zero,
               dense: true,

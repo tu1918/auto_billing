@@ -131,7 +131,7 @@ class _LedgerListTileState extends State<LedgerListTile> {
             );
       content = LedgerGlassSurface(
         color: style?.background == null
-            ? Colors.transparent
+            ? (widget.tileColor ?? colors.surfaceContainerLowest)
             : Color(style!.background!),
         radius: radius,
         opacity: style?.opacity ?? 1,

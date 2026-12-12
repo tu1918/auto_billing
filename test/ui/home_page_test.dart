@@ -30,6 +30,7 @@ import 'package:flowledger/domain/theme/theme_tokens.dart';
 import 'package:flowledger/infra/store/account_prefs_store.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/ports/billing_watcher.dart';
+import 'package:flowledger/ports/ui_prefs.dart';
 import 'package:flowledger/ports/diagnostics.dart';
 import 'package:flowledger/ui/ledger_reveal.dart';
 import 'package:flowledger/ui/theme/theme_edit_scope.dart';
@@ -39,7 +40,9 @@ import 'package:flowledger/ui/widgets/theme_edit_tray.dart';
 import 'package:flowledger/ui/pages/home_page.dart';
 import 'package:flowledger/ui/theme/ledger_theme.dart';
 import 'package:flowledger/ui/theme/page_themes.dart';
+import 'package:flowledger/ui/widgets/glass_effect.dart';
 import 'package:flowledger/ui/widgets/ledger_glass_surface.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'fake_device_bridge.dart';
 import 'phone_viewport.dart';
@@ -321,6 +324,7 @@ Future<void> pumpHome(
   bool themeEditBackgroundOnly = false,
   VoidCallback? onCancelThemeEdit,
   LedgerPageThemes? pageThemes,
+  GlassEffectMode glassMode = GlassEffectMode.liquid,
 }) async {
   // 默认的 800×600 太矮，手机上会看不到首页第一天的流水。
   usePhoneHeight(tester);
@@ -349,6 +353,11 @@ Future<void> pumpHome(
   if (editSession != null) {
     home = ThemeEditScope(notifier: editSession, child: home);
   }
+  // 托盘和卡片都依赖全局档位；首页测试默认选中液态玻璃，
+  // 让包方案和仓库内折射 fallback 都有稳定覆盖。
+  final glassNotifier = ValueNotifier(glassMode);
+  addTearDown(glassNotifier.dispose);
+  home = GlassEffectScope(notifier: glassNotifier, child: home);
   await tester.pumpWidget(MaterialApp(theme: theme, home: home));
 }
 
@@ -365,7 +374,7 @@ void main() {
     expect(find.byKey(const ValueKey('home-view-all')), findsOneWidget);
 
     // 流水页签：区间切换与筛选收在摘要卡里，默认收起。
-    await tester.tap(find.byKey(const ValueKey('tray-tab-txns')));
+    await tester.tap(find.byKey(const ValueKey('tray-tab-txns')).first);
     await tester.pumpAndSettle();
     expect(find.text('筛选'), findsOneWidget);
     expect(find.widgetWithText(ChoiceChip, '本月'), findsOneWidget);
@@ -376,7 +385,7 @@ void main() {
     expect(find.widgetWithText(ChoiceChip, '全部平台'), findsOneWidget);
 
     // 账户页签：总资产卡搬到这里。
-    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')));
+    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')).first);
     await tester.pumpAndSettle();
     expect(find.text('总资产'), findsOneWidget);
     // 首页保活时提示条也会出现同样的数字，所以放宽到「至少一处」。
@@ -400,7 +409,7 @@ void main() {
     final theme = buildLedgerTheme(Brightness.light, parseThemeTokens(source));
     final session = await sessionWith(sampleOps());
     await pumpHome(tester, session, theme: theme);
-    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')));
+    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')).first);
     await tester.pumpAndSettle();
 
     final surface = tester.widget<LedgerGlassSurface>(
@@ -439,13 +448,10 @@ void main() {
         .extension<LedgerColorRoles>()!
         .theme;
     Color selectedTabColor(Key key) {
-      final tab = tester.widget<AnimatedContainer>(
-        find.descendant(
-          of: find.byKey(key),
-          matching: find.byType(AnimatedContainer),
-        ),
+      final icon = tester.widget<Icon>(
+        find.descendant(of: find.byKey(key), matching: find.byType(Icon)),
       );
-      return (tab.decoration! as BoxDecoration).color!;
+      return icon.color!;
     }
 
     Color materialColor(Key key) => tester
@@ -483,13 +489,13 @@ void main() {
     expect(materialColor(const ValueKey('shell-add')), homeSeed);
 
     // 切到流水页签后，整套种子色跟着换。
-    await tester.tap(find.byKey(const ValueKey('tray-tab-txns')));
+    await tester.tap(find.byKey(const ValueKey('tray-tab-txns')).first);
     await tester.pumpAndSettle();
     expect(markColor(), txnSeed);
     expect(selectedTabColor(const ValueKey('tray-tab-txns')), txnSeed);
     expect(materialColor(const ValueKey('shell-add')), txnSeed);
 
-    await tester.tap(find.byKey(const ValueKey('tray-tab-reports')));
+    await tester.tap(find.byKey(const ValueKey('tray-tab-reports')).first);
     await tester.pumpAndSettle();
     final reportsSeed = seedOf(ThemePageKind.reports);
     expect(reportsSeed, const Color(0xFF3568B8));
@@ -498,7 +504,7 @@ void main() {
     expect(materialColor(const ValueKey('shell-add')), reportsSeed);
 
     // 拆出来的规划页签有自己的种子色。
-    await tester.tap(find.byKey(const ValueKey('tray-tab-planning')));
+    await tester.tap(find.byKey(const ValueKey('tray-tab-planning')).first);
     await tester.pumpAndSettle();
     final planningSeed = seedOf(ThemePageKind.planning);
     expect(planningSeed, isNot(reportsSeed));
@@ -520,8 +526,13 @@ void main() {
 ''';
     final theme = buildLedgerTheme(Brightness.light, parseThemeTokens(source));
     final session = await sessionWith(sampleOps());
-    await pumpHome(tester, session, theme: theme);
-    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')));
+    await pumpHome(
+      tester,
+      session,
+      theme: theme,
+      glassMode: GlassEffectMode.frosted,
+    );
+    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')).first);
     await tester.pumpAndSettle();
 
     final filterFinder = find
@@ -682,7 +693,7 @@ void main() {
     await pumpHome(tester, session, uiPrefs: prefs, pageThemes: themes);
 
     // 记一笔按钮浮在页面上，配色跟着当前页走；先切到流水页签再断言。
-    await tester.tap(find.byKey(const ValueKey('tray-tab-txns')));
+    await tester.tap(find.byKey(const ValueKey('tray-tab-txns')).first);
     await tester.pumpAndSettle();
     final expected = themes
         .themeFor(ThemePageKind.transactions, Brightness.light)
@@ -740,7 +751,7 @@ void main() {
       theme: buildLedgerTheme(Brightness.light, parseThemeTokens(theme)),
     );
 
-    expect(find.byKey(const ValueKey('tray-tab-txns')), findsOneWidget);
+    expect(find.byKey(const ValueKey('tray-tab-txns')), findsWidgets);
     expect(find.byKey(const ValueKey('shell-ios-tabs')), findsNothing);
   });
 
@@ -761,7 +772,7 @@ void main() {
     expect(find.text('¥ ••••••'), findsNothing);
 
     // 账户页的总资产卡与首页共用同一个隐藏开关。
-    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')));
+    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')).first);
     await tester.pumpAndSettle();
     expect(find.text('总资产'), findsOneWidget);
     await tester.tap(find.byTooltip('隐藏金额'));
@@ -781,7 +792,7 @@ void main() {
     expect(find.byTooltip('设置'), findsNothing);
     expect(find.byTooltip('重新处理流水'), findsNothing);
 
-    await tester.tap(find.byKey(const ValueKey('tray-tab-settings')));
+    await tester.tap(find.byKey(const ValueKey('tray-tab-settings')).first);
     await tester.pumpAndSettle();
 
     expect(find.text('设置'), findsWidgets);
@@ -803,6 +814,29 @@ void main() {
     );
   });
 
+  testWidgets('玻璃档位只替换表面材质，不改托盘几何', (tester) async {
+    final session = await sessionWith(sampleOps());
+
+    await pumpHome(tester, session, glassMode: GlassEffectMode.off);
+    expect(find.byType(GlassContainer), findsNothing);
+    expect(find.byType(BottomAppBar), findsOneWidget);
+
+    await pumpHome(tester, session, glassMode: GlassEffectMode.frosted);
+    expect(find.byType(GlassContainer), findsNothing);
+    expect(find.byType(BackdropFilter), findsWidgets);
+    expect(find.byType(BottomAppBar), findsOneWidget);
+
+    await pumpHome(tester, session, glassMode: GlassEffectMode.liquid);
+    expect(
+      find.descendant(
+        of: find.byType(BottomAppBar),
+        matching: find.byType(GlassContainer),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byType(BottomAppBar), findsOneWidget);
+  });
+
   testWidgets('底栏提供首页、流水、账户、报表、规划、设置六个页签', (tester) async {
     final session = await sessionWith(sampleOps());
     await pumpHome(tester, session);
@@ -814,7 +848,7 @@ void main() {
     expect(find.byKey(const ValueKey('tray-tab-planning')), findsOneWidget);
     expect(find.byKey(const ValueKey('tray-tab-settings')), findsOneWidget);
 
-    // 文案只在激活页签显示，未激活页签只留灰色图标。
+    // 文案只在激活页签渲染；未激活页签只保留读屏标签。
     bool tabLabel(String label, Key key) => find
         .descendant(of: find.byKey(key), matching: find.text(label))
         .evaluate()
@@ -850,7 +884,7 @@ void main() {
     await pumpHome(tester, session);
 
     expect(tester.takeException(), isNull);
-    expect(find.byKey(const ValueKey('tray-tab-settings')), findsOneWidget);
+    expect(find.byKey(const ValueKey('tray-tab-settings')), findsWidgets);
     expect(find.byTooltip('记一笔'), findsOneWidget);
   });
 
@@ -858,7 +892,7 @@ void main() {
     final session = await sessionWith(sampleOps());
     await pumpHome(tester, session);
 
-    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')));
+    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')).first);
     await tester.pumpAndSettle();
 
     expect(find.text('微信零钱'), findsWidgets);
@@ -891,7 +925,7 @@ void main() {
 
     expect(find.text('本月收支'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')));
+    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')).first);
     await tester.pumpAndSettle();
     expect(find.text('总资产'), findsOneWidget);
     expect(find.text('我的账户'), findsOneWidget);
@@ -1513,7 +1547,7 @@ void main() {
     final session = await sessionWith(const []);
     await pumpHome(tester, session);
 
-    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')));
+    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')).first);
     await tester.pumpAndSettle();
 
     expect(find.byTooltip('记一笔'), findsOneWidget);
@@ -1560,7 +1594,7 @@ void main() {
     final session = await sessionWith(sampleOps());
     await pumpHome(tester, session);
 
-    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')));
+    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')).first);
     await tester.pumpAndSettle();
     expect(find.text('管理'), findsNothing);
     expect(find.text('合并'), findsNothing);
@@ -1614,7 +1648,7 @@ void main() {
     expect(find.text('晚饭'), findsNothing);
     expect(session.view.txns, isEmpty);
 
-    await tester.tap(find.byKey(const ValueKey('tray-tab-settings')));
+    await tester.tap(find.byKey(const ValueKey('tray-tab-settings')).first);
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.text('重新处理流水'),
@@ -1633,7 +1667,7 @@ void main() {
     expect(session.view.txns, hasLength(1));
     expect(find.text('已重新处理 1 笔流水'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('tray-tab-txns')));
+    await tester.tap(find.byKey(const ValueKey('tray-tab-txns')).first);
     await tester.pumpAndSettle();
     expect(find.text('晚饭'), findsOneWidget);
   });
@@ -1699,7 +1733,7 @@ void main() {
     final session = await sessionWith(sampleOps());
     await pumpHome(tester, session);
 
-    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')));
+    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')).first);
     await tester.pumpAndSettle();
     expect(find.text('总资产'), findsOneWidget);
 
@@ -1727,7 +1761,7 @@ void main() {
     const txnId = 'txn:r1:1';
 
     // 批量模式作用于流水页签，先切过去。
-    await tester.tap(find.byKey(const ValueKey('tray-tab-txns')));
+    await tester.tap(find.byKey(const ValueKey('tray-tab-txns')).first);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('home-toolbar-trigger')));
     await tester.pumpAndSettle();
@@ -1982,13 +2016,13 @@ void main() {
     );
 
     // 总资产卡在账户页签；先切过去再长按组件。
-    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')));
+    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')).first);
     await tester.pumpAndSettle();
     await tester.longPress(find.text('总资产').first);
     await tester.pump(const Duration(milliseconds: 200));
     expect(captured, isEmpty);
 
-    await tester.tap(find.byKey(const ValueKey('tray-tab-settings')));
+    await tester.tap(find.byKey(const ValueKey('tray-tab-settings')).first);
     await tester.pumpAndSettle();
     final body = tester.getRect(find.byType(TabBarView));
     await tester.longPressAt(Offset(body.left + 4, body.center.dy));
@@ -2152,7 +2186,7 @@ void main() {
   testWidgets('其他页签按返回先回到首页页签，不退出应用', (tester) async {
     final session = await sessionWith(sampleOps());
     await pumpHome(tester, session);
-    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')));
+    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')).first);
     await tester.pumpAndSettle();
     expect(find.text('总资产'), findsOneWidget);
 

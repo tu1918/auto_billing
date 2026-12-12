@@ -9,6 +9,7 @@ import '../theme/image_palette_io.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/theme_edit_session.dart';
 import 'color_field.dart';
+import 'ledger_controls.dart';
 import 'settings_control_rows.dart';
 import 'theme_image_picker.dart';
 
@@ -288,7 +289,7 @@ class _BackgroundEditPanelState extends State<BackgroundEditPanel> {
                 tokens.background!.motif != ThemeMotif.none))
           _effectControls(page: false, background: tokens.background!),
         const SizedBox(height: 4),
-        SwitchListTile.adaptive(
+        LedgerSwitchListTile(
           key: const ValueKey('background-auto-palette'),
           contentPadding: EdgeInsets.zero,
           value: _autoPalette,

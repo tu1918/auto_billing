@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../domain/theme/theme_tokens.dart';
 import '../theme/ledger_theme.dart';
+import 'glass_effect.dart';
 import 'ledger_glass_surface.dart';
 import 'theme_edit_target.dart';
 
@@ -30,7 +31,8 @@ final class LedgerGlassCard extends EditableComponent {
     final image = context.ledgerComponentImage(kind);
     final wantsGlass =
         image != null ||
-        (style != null && (style.opacity != null || style.blur != null));
+        (style != null && (style.opacity != null || style.blur != null)) ||
+        ledgerGlassSurfaceRequested(context);
     final Widget card;
     if (!wantsGlass &&
         !effects.hasBlur &&

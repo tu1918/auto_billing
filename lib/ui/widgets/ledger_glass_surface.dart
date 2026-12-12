@@ -1,5 +1,5 @@
+import 'dart:async';
 import 'dart:developer' as developer;
-import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -10,6 +10,8 @@ import '../theme/ledger_theme.dart';
 import '../theme/theme_edit_scope.dart';
 import '../theme/theme_edit_session.dart';
 import 'glass_effect.dart';
+
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 /// 可跟随主题效果变化的表面：默认就是普通纯色容器；
 /// 主题打开透明度 / 阴影 / 毛玻璃后才出现额外效果。
@@ -64,10 +66,7 @@ final class LedgerGlassSurface extends StatelessWidget {
       valueListenable: session.rawComponentPreview,
       builder: (context, preview, _) {
         final active = preview != null && preview.kind == kind ? preview : null;
-        return _watchShaderReady(
-          context,
-          () => _buildSurface(context, active),
-        );
+        return _watchShaderReady(context, () => _buildSurface(context, active));
       },
     );
   }
@@ -75,8 +74,16 @@ final class LedgerGlassSurface extends StatelessWidget {
   /// 液态玻璃档位下监听 shader 就绪：后台加载完成前先按毛玻璃画，
   /// 就绪通知后重建切到折射表现；其余档位直接构建。
   Widget _watchShaderReady(BuildContext context, Widget Function() build) {
-    if (GlassEffectScope.maybeOf(context) != GlassEffectMode.liquid) {
+    // 高对比度会在实际绘制时退化为关闭；这里也先跳过 shader 监听。
+    final effectiveMode = MediaQuery.highContrastOf(context)
+        ? GlassEffectMode.off
+        : GlassEffectScope.maybeOf(context);
+    if (effectiveMode != GlassEffectMode.liquid) {
       return build();
+    }
+    // 组件不依赖根部预热也能使用；重复调用会复用同一个加载任务。
+    if (!LiquidGlass.ready.value) {
+      unawaited(LiquidGlass.ensureLoaded());
     }
     return ValueListenableBuilder<bool>(
       valueListenable: LiquidGlass.ready,
@@ -93,27 +100,35 @@ final class LedgerGlassSurface extends StatelessWidget {
     final glassMode = reduceEffects
         ? GlassEffectMode.off
         : GlassEffectScope.maybeOf(context);
-    var effectiveOpacity = reduceEffects
+    final baseOpacity = reduceEffects
         ? 1.0
         : opacity ??
               (navigation
                   ? effects.navigationSurfaceOpacity
                   : effects.surfaceOpacity);
+    var effectiveOpacity = baseOpacity;
     var effectiveBlur = reduceEffects
         ? 0.0
         : blurSigma ??
               (navigation ? effects.navigationBlurSigma : effects.blurSigma);
     if (glassMode != GlassEffectMode.off) {
       // 玻璃档位下底色要比主题默认更透，否则看不到玻璃效果；
-      // 主题调得更透时保持用户设置的值。
-      effectiveOpacity = math.min(
-        effectiveOpacity,
-        LiquidGlass.maxSurfaceOpacity(glassMode),
-      );
-      // 色块档只要透明底色；毛玻璃 / 液态玻璃至少给默认模糊强度。
-      effectiveBlur = glassMode == GlassEffectMode.tint
-          ? 0.0
-          : math.max(effectiveBlur, LiquidGlass.defaultBlurSigma);
+      // 模糊 / 液态共用同一条透明度链路，切换档位不会改变控件几何，
+      // 默认参数下也不会突然变得一厚一薄。
+      final tuning = GlassTuningScope.maybeOf(context);
+      effectiveOpacity = tuning.surfaceOpacity(glassMode);
+      // 参数滑杆是档位的权威输入：模糊 / 液态都由它控制，
+      // 不再叠加主题默认模糊，避免滑杆看起来无效。
+      effectiveBlur = switch (glassMode) {
+        GlassEffectMode.frosted => ui.lerpDouble(4, 28, tuning.blurStrength)!,
+        GlassEffectMode.liquid => ui.lerpDouble(2, 7, tuning.liquidStrength)!,
+        GlassEffectMode.off => effectiveBlur,
+      };
+    } else if (!reduceEffects) {
+      // 关闭档不加模糊或折射，但允许在主题已有透明度上继续调低；
+      // 默认值为 0，现有主题的外观保持不变。
+      final tuning = GlassTuningScope.maybeOf(context);
+      effectiveOpacity *= tuning.surfaceOpacity(GlassEffectMode.off);
     }
     final borderRadius = BorderRadius.circular(radius);
     final paddedChild = padding == null
@@ -182,39 +197,81 @@ final class LedgerGlassSurface extends StatelessWidget {
           : layeredChild,
     );
     if (effectiveBlur <= 0) return content;
-    final glassFilter = _glassFilter(context, glassMode, effectiveBlur);
+    if (packageLiquidGlass && glassMode == GlassEffectMode.liquid) {
+      // 包方案只替换表面材质；外层布局、圆角和内容几何保持不变。
+      return GlassContainer(
+        useOwnLayer: true,
+        shape: LiquidRoundedRectangle(borderRadius: radius),
+        settings: _packageSettings(context),
+        child: content,
+      );
+    }
+    final glassFilter = _glassFilter(context, glassMode);
+    final blurFilter = ui.ImageFilter.blur(
+      sigmaX: effectiveBlur,
+      sigmaY: effectiveBlur,
+    );
+    if (glassFilter == null) {
+      return ClipRRect(
+        borderRadius: borderRadius,
+        child: BackdropFilter.grouped(
+          filter: blurFilter,
+          // Android 顶部拉伸会把滚动内容放进 shader 离屏层；默认 srcOver
+          // 在该层里会丢掉整块背景模糊与半透明底色。
+          blendMode: BlendMode.src,
+          child: content,
+        ),
+      );
+    }
+    // 液态玻璃链路对齐 Kyant0/AndroidLiquidGlass：先模糊打底，
+    // 折射滤镜再采样模糊后的背景，边缘位移 + 色散只发生在贴边区域。
     return ClipRRect(
       borderRadius: borderRadius,
       child: BackdropFilter.grouped(
-        filter:
-            glassFilter ??
-            ui.ImageFilter.blur(
-              sigmaX: effectiveBlur,
-              sigmaY: effectiveBlur,
-            ),
-        // Android 顶部拉伸会把滚动内容放进 shader 离屏层；默认 srcOver
-        // 在该层里会丢掉整块背景模糊与半透明底色。
+        filter: blurFilter,
         blendMode: BlendMode.src,
-        child: content,
+        child: ClipRRect(
+          borderRadius: borderRadius,
+          child: BackdropFilter.grouped(
+            filter: glassFilter,
+            blendMode: BlendMode.src,
+            child: content,
+          ),
+        ),
       ),
     );
   }
 
+  LiquidGlassSettings _packageSettings(BuildContext context) {
+    final tuning = GlassTuningScope.maybeOf(context);
+    final strength = tuning.liquidStrength;
+    return LiquidGlassSettings(
+      // 底色由现有 DecoratedBox 控制，透明度滑杆能直接生效；
+      // 包本身只负责折射、边缘光和色散。
+      glassColor: const Color.fromARGB(0, 255, 255, 255),
+      thickness: ui.lerpDouble(8, 34, strength)!,
+      blur: ui.lerpDouble(2, 7, strength)!,
+      refractiveIndex: 1.0 + ui.lerpDouble(0.10, 0.48, strength)!,
+      chromaticAberration: ui.lerpDouble(0.02, 0.32, strength)!,
+      lightIntensity: ui.lerpDouble(0.35, 0.90, strength)!,
+    );
+  }
+
   /// 液态玻璃档位返回折射滤镜；shader 不可用时返回 null，
-  /// 外层会退回普通毛玻璃模糊。
-  ui.ImageFilter? _glassFilter(
-    BuildContext context,
-    GlassEffectMode mode,
-    double blurSigma,
-  ) {
+  /// 外层会退回普通毛玻璃模糊。参数对齐 Kyant0 底栏示例的量级：
+  /// 折射区与最大位移都是 24dp。
+  ui.ImageFilter? _glassFilter(BuildContext context, GlassEffectMode mode) {
     if (mode != GlassEffectMode.liquid) return null;
+    final tuning = GlassTuningScope.maybeOf(context);
     final dpr = MediaQuery.devicePixelRatioOf(context);
+    final strength = tuning.liquidStrength;
     return LiquidGlass.filter(
       radiusPx: radius * dpr,
-      refractPx: 10 * dpr,
-      chroma: 0.12,
-      zonePx: 28 * dpr,
-      edgeGlow: 0.28,
+      heightPx: ui.lerpDouble(14, 30, strength)! * dpr,
+      amountPx: ui.lerpDouble(14, 34, strength)! * dpr,
+      depth: 1.0,
+      chroma: ui.lerpDouble(0.5, 1.6, strength)!,
+      edgeGlow: 0.24,
     );
   }
 }

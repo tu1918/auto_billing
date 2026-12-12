@@ -122,6 +122,9 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
   final ValueNotifier<GlassEffectMode> _glassMode = ValueNotifier(
     GlassEffectMode.off,
   );
+  final ValueNotifier<GlassTuning> _glassTuning = ValueNotifier(
+    GlassTuning.defaults,
+  );
   LedgerReveal? _reveal;
   BootData? _bootData;
   ThemeEditSession? _editSession;
@@ -151,6 +154,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
             data.themePacks?.pageBackgroundPathsOf(themeId) ?? const {};
         _statsBasis = data.uiPrefs.statsBasis;
         _glassMode.value = data.uiPrefs.glassEffectMode;
+        _glassTuning.value = data.uiPrefs.glassTuning;
       });
     }
     // 液态玻璃 shader 后台编译，不阻塞启动；就绪前档位先按毛玻璃画。
@@ -512,7 +516,10 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
         // 颜色吸管在打开弹窗前截取这一层：包含当前页面与背景，不包含新弹窗。
         return RepaintBoundary(
           key: const ValueKey('color-sample-surface'),
-          child: GlassEffectScope(notifier: _glassMode, child: content),
+          child: GlassTuningScope(
+            notifier: _glassTuning,
+            child: GlassEffectScope(notifier: _glassMode, child: content),
+          ),
         );
       },
       home: FutureBuilder<BootData>(

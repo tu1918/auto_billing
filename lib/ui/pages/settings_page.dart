@@ -161,6 +161,24 @@ final class SettingsPage extends StatelessWidget {
     }
   }
 
+  Future<bool> _changeGlassTuning(
+    BuildContext context,
+    GlassTuning tuning,
+  ) async {
+    GlassTuningScope.notifierOf(context)?.value = tuning;
+    if (uiPrefs == null) return true;
+    try {
+      await uiPrefs!.setGlassTuning(tuning);
+      return true;
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('保存玻璃参数失败：$error')));
+      }
+      return false;
+    }
+  }
+
   Future<bool> _changeStatsBasis(BuildContext context, StatsBasis basis) async {
     final previous = statsBasis;
     onStatsBasisChanged?.call(basis);
@@ -235,6 +253,8 @@ final class SettingsPage extends StatelessWidget {
                   ),
                   _GlassEffectCard(
                     onChanged: (value) => _changeGlassEffect(context, value),
+                    onTuningChanged: (value) =>
+                        _changeGlassTuning(context, value),
                   ),
                 ],
               ),
@@ -600,12 +620,16 @@ class _PageShellCardState extends State<_PageShellCard> {
   }
 }
 
-/// 玻璃效果档位：关闭（默认）/ 液态玻璃 / 毛玻璃 / 透明度色块。
-/// 当前值从全局 Scope 读取，切换走乐观更新，保存失败回滚。
+/// 玻璃效果档位：关闭 / 模糊 / 液态玻璃。
+/// 三档都显示透明度；模糊 / 液态档额外显示自己的强度滑杆。
 class _GlassEffectCard extends StatefulWidget {
-  const _GlassEffectCard({required this.onChanged});
+  const _GlassEffectCard({
+    required this.onChanged,
+    required this.onTuningChanged,
+  });
 
   final Future<bool> Function(GlassEffectMode) onChanged;
+  final Future<bool> Function(GlassTuning) onTuningChanged;
 
   @override
   State<_GlassEffectCard> createState() => _GlassEffectCardState();
@@ -614,11 +638,18 @@ class _GlassEffectCard extends StatefulWidget {
 class _GlassEffectCardState extends State<_GlassEffectCard> {
   GlassEffectMode? _optimistic;
   bool _saving = false;
+  bool _savingTuning = false;
+  GlassTuning? _tuningBeforeGesture;
 
   Future<void> _select(GlassEffectMode mode) async {
     if (_saving) return;
     final previous = GlassEffectScope.maybeOf(context);
     if (mode == previous) return;
+    if (mode == GlassEffectMode.liquid) {
+      // 液态玻璃 GPU 占用高，开启前先确认性能与掉帧风险。
+      final confirmed = await _confirmLiquidRisk();
+      if (!confirmed || !mounted) return;
+    }
     setState(() {
       _saving = true;
       _optimistic = mode;
@@ -633,30 +664,164 @@ class _GlassEffectCardState extends State<_GlassEffectCard> {
     });
   }
 
+  void _changeTuning(GlassTuning tuning) {
+    GlassTuningScope.notifierOf(context)?.value = tuning;
+  }
+
+  void _beginTuning(GlassTuning tuning) {
+    _tuningBeforeGesture = tuning;
+  }
+
+  Future<void> _saveTuning(GlassTuning tuning) async {
+    if (_savingTuning) return;
+    final previous = _tuningBeforeGesture ?? GlassTuningScope.maybeOf(context);
+    _tuningBeforeGesture = null;
+    _savingTuning = true;
+    final saved = await widget.onTuningChanged(tuning);
+    if (!mounted) return;
+    _savingTuning = false;
+    if (!saved) GlassTuningScope.notifierOf(context)?.value = previous;
+  }
+
+  Future<bool> _confirmLiquidRisk() {
+    return showLedgerDialog<bool>(
+      context: context,
+      builder: (dialogContext) => LedgerFormDialog(
+        title: const Text('开启液态玻璃？'),
+        confirmLabel: '开启',
+        confirmKey: const ValueKey('liquid-glass-confirm'),
+        onConfirm: () => Navigator.of(dialogContext).pop(true),
+        child: const Text(
+          '液态玻璃用着色器实时折射背后内容，GPU 占用较高，'
+          '中低端设备可能出现掉帧、发热和耗电增加；'
+          '设备不支持时会自动退回模糊。随时可改回其他档位。',
+        ),
+      ),
+    ).then((value) => value ?? false);
+  }
+
+  Widget _sliderRow({
+    required String label,
+    required double value,
+    required VoidCallback onChangeStart,
+    required ValueChanged<double> onChanged,
+    required ValueChanged<double> onChangeEnd,
+    Key? sliderKey,
+  }) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 76,
+            child: Text(label, style: theme.textTheme.bodySmall),
+          ),
+          Expanded(
+            child: Slider(
+              key: sliderKey,
+              value: value,
+              onChangeStart: (_) => onChangeStart(),
+              onChanged: onChanged,
+              onChangeEnd: onChangeEnd,
+            ),
+          ),
+          SizedBox(
+            width: 38,
+            child: Text(
+              '${(value * 100).round()}%',
+              textAlign: TextAlign.end,
+              style: theme.textTheme.bodySmall,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final value = _optimistic ?? GlassEffectScope.maybeOf(context);
+    final tuning = GlassTuningScope.maybeOf(context);
     return Padding(
       key: const ValueKey('settings-glass-effect'),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-      child: Row(
+      child: Column(
         children: [
-          Text('玻璃效果', style: theme.settingsCardTitle),
-          const Spacer(),
-          _InlineChoicePill<GlassEffectMode>(
-            controlKey: const ValueKey('settings-glass-effect-choice'),
-            title: '玻璃效果',
-            value: value,
-            options: const {
-              GlassEffectMode.off: '关闭',
-              GlassEffectMode.liquid: '液态玻璃',
-              GlassEffectMode.frosted: '毛玻璃',
-              GlassEffectMode.tint: '色块',
-            },
-            enabled: !_saving,
-            onSelected: (value) => _select(value),
+          Row(
+            children: [
+              Text('玻璃效果', style: theme.settingsCardTitle),
+              const Spacer(),
+              _InlineChoicePill<GlassEffectMode>(
+                controlKey: const ValueKey('settings-glass-effect-choice'),
+                title: '玻璃效果',
+                value: value,
+                options: const {
+                  GlassEffectMode.off: '关闭',
+                  GlassEffectMode.frosted: '模糊',
+                  GlassEffectMode.liquid: '液态玻璃',
+                },
+                enabled: !_saving,
+                onSelected: _select,
+              ),
+            ],
           ),
+          if (value == GlassEffectMode.off)
+            _sliderRow(
+              label: '透明度',
+              value: tuning.offTransparency,
+              sliderKey: const ValueKey('off-transparency-slider'),
+              onChangeStart: () => _beginTuning(tuning),
+              onChanged: (input) =>
+                  _changeTuning(tuning.copyWith(offTransparency: input)),
+              onChangeEnd: (input) =>
+                  _saveTuning(tuning.copyWith(offTransparency: input)),
+            ),
+          if (value == GlassEffectMode.frosted) ...[
+            _sliderRow(
+              label: '模糊强度',
+              value: tuning.blurStrength,
+              sliderKey: const ValueKey('blur-strength-slider'),
+              onChangeStart: () => _beginTuning(tuning),
+              onChanged: (input) =>
+                  _changeTuning(tuning.copyWith(blurStrength: input)),
+              onChangeEnd: (input) =>
+                  _saveTuning(tuning.copyWith(blurStrength: input)),
+            ),
+            _sliderRow(
+              label: '透明度',
+              value: tuning.blurTransparency,
+              sliderKey: const ValueKey('blur-transparency-slider'),
+              onChangeStart: () => _beginTuning(tuning),
+              onChanged: (input) =>
+                  _changeTuning(tuning.copyWith(blurTransparency: input)),
+              onChangeEnd: (input) =>
+                  _saveTuning(tuning.copyWith(blurTransparency: input)),
+            ),
+          ],
+          if (value == GlassEffectMode.liquid) ...[
+            _sliderRow(
+              label: '折射强度',
+              value: tuning.liquidStrength,
+              sliderKey: const ValueKey('liquid-strength-slider'),
+              onChangeStart: () => _beginTuning(tuning),
+              onChanged: (input) =>
+                  _changeTuning(tuning.copyWith(liquidStrength: input)),
+              onChangeEnd: (input) =>
+                  _saveTuning(tuning.copyWith(liquidStrength: input)),
+            ),
+            _sliderRow(
+              label: '透明度',
+              value: tuning.liquidTransparency,
+              sliderKey: const ValueKey('liquid-transparency-slider'),
+              onChangeStart: () => _beginTuning(tuning),
+              onChanged: (input) =>
+                  _changeTuning(tuning.copyWith(liquidTransparency: input)),
+              onChangeEnd: (input) =>
+                  _saveTuning(tuning.copyWith(liquidTransparency: input)),
+            ),
+          ],
         ],
       ),
     );

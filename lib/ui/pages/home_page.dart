@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:flutter/cupertino.dart' show CupertinoTabBar, CupertinoTheme;
 import 'package:flutter/foundation.dart'
@@ -45,6 +46,8 @@ import '../widgets/add_open_item_dialog.dart';
 import '../widgets/add_txn_dialog.dart';
 import '../widgets/ledger_backdrop.dart';
 import '../widgets/ledger_fab.dart';
+import '../widgets/liquid_lens.dart';
+
 import '../widgets/ledger_glass_surface.dart';
 import '../widgets/home_toolbar.dart';
 import '../widgets/home_strips_section.dart';
@@ -1814,27 +1817,52 @@ class _HomePageState extends State<HomePage>
   }
 
   Widget _buildTray(BuildContext context) {
+    // 所有玻璃档位都只替换表面材质；BottomAppBar / LedgerGlassSurface
+    // 的位置、尺寸、圆角和内容布局完全保持不变。
     final colors = Theme.of(context).colorScheme;
     final spacing = context.ledgerSpacing;
     final shapes = context.ledgerShapes;
     final navStyle = context.ledgerComponentStyle(
       ThemeComponentKind.navigation,
     );
-    // 液态玻璃：默认半透明底 + 背景模糊 + 顶部高光；
-    // 主题包显式给过值时完全跟随主题包。
+    // 液态玻璃托盘固定走液态档位；主题包显式给值时仍完全跟随主题包。
     final navColor = navStyle?.background == null
         ? colors.surfaceContainerLowest
         : Color(navStyle!.background!);
     final navRadius = navStyle?.radius == null
         ? shapes.navigation
         : navStyle!.radius! * shapes.scale;
+    final foreground = navStyle?.foreground == null
+        ? null
+        : Color(navStyle!.foreground!);
+
+    Widget trayTab({
+      required Key key,
+      required int index,
+      required IconData icon,
+      required String label,
+    }) {
+      return Expanded(
+        child: _TrayTab(
+          key: key,
+          selected: _tabs.index == index,
+          icon: icon,
+          label: label,
+          iconSize: navStyle?.iconSize,
+          fontSize: navStyle?.fontSize,
+          foreground: foreground,
+          onTap: () => _tabs.animateTo(index),
+        ),
+      );
+    }
+
     return ThemeEditTarget(
       kind: ThemeComponentKind.navigation,
       child: BottomAppBar(
-        height: navStyle?.height ?? 80 * spacing.scale,
+        height: navStyle?.height ?? 72 * spacing.scale,
         padding: EdgeInsets.fromLTRB(
           spacing.pagePadding,
-          8 * spacing.scale,
+          6 * spacing.scale,
           spacing.pagePadding,
           10 * spacing.scale,
         ),
@@ -1844,107 +1872,54 @@ class _HomePageState extends State<HomePage>
           navigation: true,
           color: navColor,
           radius: navRadius,
-          opacity: navStyle?.opacity ?? 0.72,
-          blurSigma: navStyle?.blur ?? 24,
+          // 液态玻璃要能“透出”背景；白底页面上更厚的白雾只会吞掉边缘折射。
+          opacity: navStyle?.opacity ?? 0.40,
+          blurSigma: navStyle?.blur ?? 8,
           image: context.ledgerComponentImage(ThemeComponentKind.navigation),
           imageKind: ThemeComponentKind.navigation,
           sheen: true,
-          padding: EdgeInsets.all(5 * spacing.scale),
+          padding: EdgeInsets.all(4 * spacing.scale),
           border: Border.all(color: colors.outlineVariant),
           child: _pageColors(
             _tabs.index,
-            Stack(
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Positioned.fill(child: LedgerLaceEdge()),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(
-                      child: _TrayTab(
-                        key: const ValueKey('tray-tab-home'),
-                        selected: _tabs.index == 0,
-                        icon: Icons.cottage_outlined,
-                        label: '首页',
-                        iconSize: navStyle?.iconSize,
-                        fontSize: navStyle?.fontSize,
-                        foreground: navStyle?.foreground == null
-                            ? null
-                            : Color(navStyle!.foreground!),
-                        onTap: () => _tabs.animateTo(0),
-                      ),
-                    ),
-                    Expanded(
-                      child: _TrayTab(
-                        key: const ValueKey('tray-tab-txns'),
-                        selected: _tabs.index == 1,
-                        icon: Icons.receipt_long_outlined,
-                        label: '流水',
-                        iconSize: navStyle?.iconSize,
-                        fontSize: navStyle?.fontSize,
-                        foreground: navStyle?.foreground == null
-                            ? null
-                            : Color(navStyle!.foreground!),
-                        onTap: () => _tabs.animateTo(1),
-                      ),
-                    ),
-                    Expanded(
-                      child: _TrayTab(
-                        key: const ValueKey('tray-tab-accounts'),
-                        selected: _tabs.index == 2,
-                        icon: Icons.account_balance_wallet_outlined,
-                        label: '账户',
-                        iconSize: navStyle?.iconSize,
-                        fontSize: navStyle?.fontSize,
-                        foreground: navStyle?.foreground == null
-                            ? null
-                            : Color(navStyle!.foreground!),
-                        onTap: () => _tabs.animateTo(2),
-                      ),
-                    ),
-                    Expanded(
-                      // 报表：已发生的统计与分类；主题 kind 沿用 reports。
-                      child: _TrayTab(
-                        key: const ValueKey('tray-tab-reports'),
-                        selected: _tabs.index == 3,
-                        icon: Icons.bar_chart_outlined,
-                        label: '报表',
-                        iconSize: navStyle?.iconSize,
-                        fontSize: navStyle?.fontSize,
-                        foreground: navStyle?.foreground == null
-                            ? null
-                            : Color(navStyle!.foreground!),
-                        onTap: () => _tabs.animateTo(3),
-                      ),
-                    ),
-                    Expanded(
-                      child: _TrayTab(
-                        key: const ValueKey('tray-tab-planning'),
-                        selected: _tabs.index == 4,
-                        icon: Icons.insights_outlined,
-                        label: '规划',
-                        iconSize: navStyle?.iconSize,
-                        fontSize: navStyle?.fontSize,
-                        foreground: navStyle?.foreground == null
-                            ? null
-                            : Color(navStyle!.foreground!),
-                        onTap: () => _tabs.animateTo(4),
-                      ),
-                    ),
-                    Expanded(
-                      child: _TrayTab(
-                        key: const ValueKey('tray-tab-settings'),
-                        selected: _tabs.index == 5,
-                        icon: Icons.settings_outlined,
-                        label: '设置',
-                        iconSize: navStyle?.iconSize,
-                        fontSize: navStyle?.fontSize,
-                        foreground: navStyle?.foreground == null
-                            ? null
-                            : Color(navStyle!.foreground!),
-                        onTap: () => _tabs.animateTo(5),
-                      ),
-                    ),
-                  ],
+                trayTab(
+                  key: const ValueKey('tray-tab-home'),
+                  index: 0,
+                  icon: Icons.home_outlined,
+                  label: '首页',
+                ),
+                trayTab(
+                  key: const ValueKey('tray-tab-txns'),
+                  index: 1,
+                  icon: Icons.receipt_long_outlined,
+                  label: '流水',
+                ),
+                trayTab(
+                  key: const ValueKey('tray-tab-accounts'),
+                  index: 2,
+                  icon: Icons.account_balance_wallet_outlined,
+                  label: '账户',
+                ),
+                trayTab(
+                  key: const ValueKey('tray-tab-reports'),
+                  index: 3,
+                  icon: Icons.bar_chart_outlined,
+                  label: '报表',
+                ),
+                trayTab(
+                  key: const ValueKey('tray-tab-planning'),
+                  index: 4,
+                  icon: Icons.insights_outlined,
+                  label: '规划',
+                ),
+                trayTab(
+                  key: const ValueKey('tray-tab-settings'),
+                  index: 5,
+                  icon: Icons.settings_outlined,
+                  label: '设置',
                 ),
               ],
             ),
@@ -1988,7 +1963,7 @@ class _HomePageState extends State<HomePage>
       onTap: (index) => _tabs.animateTo(index),
       items: [
         BottomNavigationBarItem(
-          icon: Icon(Icons.cottage_outlined, size: iconSize),
+          icon: Icon(Icons.home_outlined, size: iconSize),
           label: '首页',
         ),
         BottomNavigationBarItem(
@@ -2045,8 +2020,7 @@ class _HomePageState extends State<HomePage>
   }
 }
 
-/// 托盘里的页签：液态玻璃底上的单项。
-/// 激活时主题色高亮 + 主题色下划线 + 显示文案；未激活只留灰色图标。
+/// 托盘里的页签：激活显示主题色文案，未激活只保留灰色图标。
 class _TrayTab extends StatelessWidget {
   const _TrayTab({
     super.key,
@@ -2079,77 +2053,77 @@ class _TrayTab extends StatelessWidget {
         ? colors.onSurfaceVariant
         : foreground!.withValues(alpha: 0.5);
     final color = selected ? activeColor : inactiveColor;
-    return Semantics(
+    final tab = Semantics(
       button: true,
       selected: selected,
       // 未激活不显示文案，但保留读屏可用。
       label: label,
       child: InkWell(
         onTap: onTap,
-        borderRadius: shapes.circular(14),
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            Padding(
-              padding: EdgeInsets.symmetric(vertical: 4 * scale),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 180),
-                    switchInCurve: Curves.easeOut,
-                    switchOutCurve: Curves.easeIn,
-                    child: Icon(
-                      icon,
-                      // 未选中灰色、选中主题色，切换时图标淡入淡出。
-                      key: ValueKey('tray-icon-${selected ? 'on' : 'off'}'),
-                      size: iconSize ?? 22 * scale,
-                      color: color,
-                    ),
-                  ),
-                  // 文案只在激活页签渲染；收起时高度动画，不占布局。
-                  AnimatedSize(
-                    duration: const Duration(milliseconds: 180),
-                    curve: Curves.easeOut,
-                    child: selected
-                        ? Padding(
-                            padding: EdgeInsets.only(top: 2 * scale),
-                            child: Text(
-                              label,
-                              maxLines: 1,
-                              style: TextStyle(
-                                fontSize: context.ledgerType(fontSize ?? 11),
-                                fontWeight: FontWeight.w600,
-                                color: color,
-                              ),
-                            ),
-                          )
-                        : const SizedBox(width: double.infinity),
-                  ),
-                ],
-              ),
-            ),
-            // 主题色下划线：贴着玻璃底边的页签指示条。
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 2 * scale,
-              child: Center(
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  curve: Curves.easeOut,
-                  height: 3,
-                  width: selected ? 24 * scale : 0,
-                  decoration: BoxDecoration(
-                    color: color,
-                    borderRadius: shapes.circular(2),
-                  ),
+        borderRadius: shapes.circular(18),
+        child: Padding(
+          padding: EdgeInsets.symmetric(vertical: 4 * scale),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 180),
+                switchInCurve: Curves.easeOut,
+                switchOutCurve: Curves.easeIn,
+                child: Icon(
+                  icon,
+                  // 未选中灰色、选中主题色，切换时图标淡入淡出。
+                  key: ValueKey('tray-icon-${selected ? 'on' : 'off'}'),
+                  size: iconSize ?? 22 * scale,
+                  color: color,
                 ),
               ),
-            ),
-          ],
+              // 文案只在激活页签渲染；收起时高度动画，不占布局。
+              AnimatedSize(
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOut,
+                child: selected
+                    ? Padding(
+                        padding: EdgeInsets.only(top: 2 * scale),
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          style: TextStyle(
+                            fontSize: context.ledgerType(fontSize ?? 11),
+                            fontWeight: FontWeight.w600,
+                            color: color,
+                          ),
+                        ),
+                      )
+                    : const SizedBox(width: double.infinity),
+              ),
+            ],
+          ),
         ),
       ),
+    );
+    if (!selected) return tab;
+    final tuning = GlassTuningScope.maybeOf(context);
+
+    // 对齐 Kyant0 底栏：先画选中内容，再让一个小透镜采样这块内容。
+    // 图标和文字本身因此出现折射/放大，而不是只有托盘外边缘折射。
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        tab,
+        Positioned.fill(
+          child: IgnorePointer(
+            child: LiquidLens(
+              radius: 18 * scale,
+              height: ui.lerpDouble(58, 102, tuning.liquidStrength)! * scale,
+              amount: ui.lerpDouble(12, 34, tuning.liquidStrength)! * scale,
+              chroma: ui.lerpDouble(0.8, 1.8, tuning.liquidStrength)!,
+              edgeGlow: 0.08,
+              child: const SizedBox.expand(),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

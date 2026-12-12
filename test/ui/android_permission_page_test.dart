@@ -16,6 +16,7 @@ import 'package:flowledger/ports/device_bridge.dart';
 import 'package:flowledger/ports/diagnostics.dart';
 import 'package:flowledger/ports/txn_notifier.dart';
 import 'package:flowledger/ui/pages/android_permission_page.dart';
+import 'package:flowledger/ui/widgets/ledger_controls.dart';
 
 import '../ui/fake_device_bridge.dart';
 
@@ -59,7 +60,6 @@ final class FakeNotifier implements TxnNotifier {
   Future<String?> takePendingTxnId() async => null;
 }
 
-
 final t0 = DateTime(2026, 11, 17, 10);
 
 final class FixedClock implements Clock {
@@ -84,7 +84,11 @@ final class FakeDiagnostics implements Diagnostics {
 }
 
 final class FakeWatcher implements BillingWatcher {
-  FakeWatcher({required this.source, this.granted = false, this.grantOnRequest = true});
+  FakeWatcher({
+    required this.source,
+    this.granted = false,
+    this.grantOnRequest = true,
+  });
 
   @override
   final TxnSource source;
@@ -97,7 +101,8 @@ final class FakeWatcher implements BillingWatcher {
   int get parserVersion => 1;
 
   @override
-  BillingEventParser get parser => (_) => const CsvParseResult();
+  BillingEventParser get parser =>
+      (_) => const CsvParseResult();
 
   @override
   Future<WatcherStatus> status() async => WatcherStatus(
@@ -183,9 +188,7 @@ void main() {
       runner: await runnerWith(watchers),
       notifier: FakeNotifier(NotifyState.granted),
       device: FakeDeviceBridge(
-        healthValue: const DeviceHealthStatus(
-          batteryOptimizationIgnored: true,
-        ),
+        healthValue: const DeviceHealthStatus(batteryOptimizationIgnored: true),
       ),
       onDone: () async => done++,
     );
@@ -253,9 +256,7 @@ void main() {
       pageWatcher,
     ];
     final device = FakeDeviceBridge(
-      healthValue: const DeviceHealthStatus(
-        batteryOptimizationIgnored: true,
-      ),
+      healthValue: const DeviceHealthStatus(batteryOptimizationIgnored: true),
     );
     var done = 0;
     await pumpPage(
@@ -300,9 +301,7 @@ void main() {
       pageWatcher,
     ];
     final device = FakeDeviceBridge(
-      healthValue: const DeviceHealthStatus(
-        batteryOptimizationIgnored: true,
-      ),
+      healthValue: const DeviceHealthStatus(batteryOptimizationIgnored: true),
     );
     var done = 0;
     await pumpPage(
@@ -338,21 +337,21 @@ void main() {
       runner: await runnerWith(watchers),
       notifier: FakeNotifier(NotifyState.granted),
       device: FakeDeviceBridge(
-        healthValue: const DeviceHealthStatus(
-          batteryOptimizationIgnored: true,
-        ),
+        healthValue: const DeviceHealthStatus(batteryOptimizationIgnored: true),
       ),
       uiPrefs: prefs,
       onDone: () async {},
     );
 
-    final read = tester.widget<SwitchListTile>(
-      find.byKey(const ValueKey('page-read-switch')),
+    LedgerSwitch switchAt(String key) => tester.widget<LedgerSwitch>(
+      find.ancestor(
+        of: find.byKey(ValueKey(key)),
+        matching: find.byType(LedgerSwitch),
+      ),
     );
+    final read = switchAt('page-read-switch');
     expect(read.value, isFalse);
-    final ocr = tester.widget<SwitchListTile>(
-      find.byKey(const ValueKey('page-ocr-switch')),
-    );
+    final ocr = switchAt('page-ocr-switch');
     expect(ocr.value, isFalse);
     expect(ocr.onChanged, isNull);
 
@@ -360,9 +359,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(prefs.pageReadEnabled, isTrue);
 
-    final unlocked = tester.widget<SwitchListTile>(
-      find.byKey(const ValueKey('page-ocr-switch')),
-    );
+    final unlocked = switchAt('page-ocr-switch');
     expect(unlocked.onChanged, isNotNull);
     unlocked.onChanged!(true);
     await tester.pumpAndSettle();

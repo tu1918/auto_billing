@@ -14,6 +14,7 @@ import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/ports/diagnostics.dart';
 import 'package:flowledger/ports/page_extensions.dart';
+import 'package:flowledger/ui/widgets/ledger_controls.dart';
 import 'package:flowledger/ui/widgets/page_extension_card.dart';
 
 import 'fake_device_bridge.dart';
@@ -275,10 +276,15 @@ void main() {
     );
     await _openManage(tester);
 
+    LedgerSwitch pageSwitch(String key) => tester.widget<LedgerSwitch>(
+      find.ancestor(
+        of: find.byKey(ValueKey(key)),
+        matching: find.byType(LedgerSwitch),
+      ),
+    );
+
     expect(
-      tester
-          .widget<Switch>(find.byKey(const ValueKey('page-ocr-switch')))
-          .onChanged,
+      pageSwitch('page-ocr-switch').onChanged,
       isNull,
       reason: '读页面文字关闭时截图识别不可开启',
     );
@@ -286,12 +292,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('page-read-switch')));
     await tester.pumpAndSettle();
     expect(prefs.pageReadEnabled, isTrue);
-    expect(
-      tester
-          .widget<Switch>(find.byKey(const ValueKey('page-ocr-switch')))
-          .onChanged,
-      isNotNull,
-    );
+    expect(pageSwitch('page-ocr-switch').onChanged, isNotNull);
 
     await tester.tap(find.byTooltip('说明'));
     await tester.pumpAndSettle();
@@ -366,7 +367,10 @@ void main() {
     final switchFinder = find.byKey(
       const ValueKey('page-app-tree-com.eg.android.AlipayGphone'),
     );
-    expect(tester.widget<Switch>(switchFinder).value, isTrue);
+    final switchWidget = tester.widget<LedgerSwitch>(
+      find.ancestor(of: switchFinder, matching: find.byType(LedgerSwitch)),
+    );
+    expect(switchWidget.value, isTrue);
 
     await tester.tap(switchFinder);
     await tester.pumpAndSettle();

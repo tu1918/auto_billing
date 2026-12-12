@@ -4,8 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/domain/theme/theme_tokens.dart';
+import 'package:flowledger/ports/ui_prefs.dart';
 import 'package:flowledger/ui/theme/ledger_theme.dart';
+import 'package:flowledger/ui/widgets/glass_effect.dart';
 import 'package:flowledger/ui/widgets/ledger_controls.dart';
+import 'package:flowledger/ui/widgets/ledger_glass_surface.dart';
 
 const _cupertino = '''
 {
@@ -18,46 +21,69 @@ const _cupertino = '''
 }
 ''';
 
-Widget _page(ThemeData theme) => MaterialApp(
+Widget _page(
+  ThemeData theme, {
+  GlassEffectMode mode = GlassEffectMode.off,
+  GlassTuning tuning = GlassTuning.defaults,
+}) => MaterialApp(
   theme: theme,
-  home: Scaffold(
-    body: Column(
-      children: [
-        LedgerSwitch(
-          controlKey: const ValueKey('switch'),
-          value: true,
-          onChanged: (_) {},
-        ),
-        LedgerSwitchListTile(
-          controlKey: const ValueKey('switch-tile'),
-          value: true,
-          onChanged: (_) {},
-          title: const Text('开关行'),
-        ),
-        LedgerSegmentedButton<int>(
-          controlKey: const ValueKey('segments'),
-          segments: const [
-            ButtonSegment(value: 0, label: Text('收支')),
-            ButtonSegment(value: 1, label: Text('不计入')),
+  home: GlassTuningScope(
+    notifier: ValueNotifier(tuning),
+    child: GlassEffectScope(
+      notifier: ValueNotifier(mode),
+      child: Scaffold(
+        body: Column(
+          children: [
+            LedgerSwitch(
+              controlKey: const ValueKey('switch'),
+              value: true,
+              onChanged: (_) {},
+            ),
+            LedgerSwitchListTile(
+              controlKey: const ValueKey('switch-tile'),
+              value: true,
+              onChanged: (_) {},
+              title: const Text('开关行'),
+            ),
+            LedgerSegmentedButton<int>(
+              controlKey: const ValueKey('segments'),
+              segments: const [
+                ButtonSegment(value: 0, label: Text('收支')),
+                ButtonSegment(value: 1, label: Text('不计入')),
+              ],
+              selected: const {0},
+              onSelectionChanged: (_) {},
+            ),
           ],
-          selected: const {0},
-          onSelectionChanged: (_) {},
         ),
-      ],
+      ),
     ),
   ),
 );
 
 void main() {
-  testWidgets('默认主题保留 Material 控件', (tester) async {
+  testWidgets('Material 主题的开关与玻璃档位共用同一套几何', (tester) async {
     await tester.pumpWidget(_page(buildLedgerTheme()));
-    expect(find.byType(Switch), findsWidgets);
-    expect(find.byType(SwitchListTile), findsOneWidget);
+    expect(find.byType(CupertinoSwitch), findsNWidgets(2));
+    expect(find.byType(Switch), findsNothing);
+    expect(find.byType(SwitchListTile), findsNothing);
+    expect(find.byType(LedgerGlassSurface), findsNWidgets(2));
     expect(find.byType(SegmentedButton<int>), findsOneWidget);
-    expect(find.byType(CupertinoSwitch), findsNothing);
+
+    final offSize = tester.getSize(find.byType(LedgerSwitch).first);
+    await tester.pumpWidget(
+      _page(
+        buildLedgerTheme(),
+        mode: GlassEffectMode.frosted,
+        tuning: const GlassTuning(blurTransparency: 0.4),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.getSize(find.byType(LedgerSwitch).first), offSize);
+    expect(find.byType(LedgerGlassSurface), findsNWidgets(2));
   });
 
-  testWidgets('Cupertino 控件 token 切换开关与分段控件', (tester) async {
+  testWidgets('Cupertino 控件 token 只切换分段控件', (tester) async {
     await tester.pumpWidget(
       _page(buildLedgerTheme(Brightness.light, parseThemeTokens(_cupertino))),
     );
@@ -72,10 +98,7 @@ void main() {
     Set<int>? picked;
     await tester.pumpWidget(
       MaterialApp(
-        theme: buildLedgerTheme(
-          Brightness.light,
-          parseThemeTokens(_cupertino),
-        ),
+        theme: buildLedgerTheme(Brightness.light, parseThemeTokens(_cupertino)),
         home: Scaffold(
           body: LedgerSegmentedButton<int>(
             segments: const [
@@ -91,5 +114,49 @@ void main() {
     await tester.tap(find.text('不计入'));
     await tester.pumpAndSettle();
     expect(picked, {1});
+  });
+
+  testWidgets('开关自身与整行点击都只切换一次', (tester) async {
+    var value = false;
+    var calls = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildLedgerTheme(),
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) => Column(
+              children: [
+                LedgerSwitch(
+                  controlKey: const ValueKey('standalone-switch'),
+                  value: value,
+                  onChanged: (next) => setState(() {
+                    value = next;
+                    calls++;
+                  }),
+                ),
+                LedgerSwitchListTile(
+                  value: value,
+                  onChanged: (next) => setState(() {
+                    value = next;
+                    calls++;
+                  }),
+                  title: const Text('整行开关'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('standalone-switch')));
+    await tester.pumpAndSettle();
+    expect(value, isTrue);
+    expect(calls, 1);
+
+    await tester.tap(find.text('整行开关'));
+    await tester.pumpAndSettle();
+    expect(value, isFalse);
+    expect(calls, 2);
   });
 }

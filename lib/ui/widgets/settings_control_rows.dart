@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/ledger_theme.dart';
+import 'ledger_dropdown.dart';
 
 /// 设置页里的滑块行；可显示「跟随主题」并提供单项重置。
 final class SliderRow extends StatelessWidget {
@@ -196,15 +197,21 @@ final class DropdownRow<T> extends StatelessWidget {
               ],
             ),
           ),
-          DropdownButton<T>(
-            value: value,
-            items: [
-              for (final entry in items.entries)
-                DropdownMenuItem(value: entry.key, child: Text(entry.value)),
-            ],
-            onChanged: (next) {
-              if (next != null) onChanged(next);
-            },
+          ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 88, maxWidth: 128),
+            child: LedgerSelect<T>(
+              initialValue: value,
+              items: [
+                for (final entry in items.entries)
+                  DropdownMenuItem<T>(
+                    value: entry.key,
+                    child: Text(entry.value),
+                  ),
+              ],
+              onChanged: (next) {
+                if (next != null) onChanged(next);
+              },
+            ),
           ),
           if (onReset != null)
             IconButton(

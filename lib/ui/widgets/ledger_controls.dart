@@ -3,10 +3,14 @@ import 'package:flutter/cupertino.dart'
 import 'package:flutter/material.dart';
 
 import '../theme/ledger_theme.dart';
+import 'ledger_glass_surface.dart';
 import './ledger_list_tile.dart';
 
-/// 按主题 token 在 Material 与 Cupertino 之间切换的开关。
-/// [controlKey] 落在实际控件上，测试与无障碍标识仍指向原生控件。
+/// 全局统一的玻璃开关。
+///
+/// 轨道在三种玻璃档位下始终使用同一尺寸、圆角、边框与滑块几何；
+/// 档位只替换轨道的材质参数。测试和无障碍标识仍落在内部的
+/// [CupertinoSwitch] 上。
 final class LedgerSwitch extends StatelessWidget {
   const LedgerSwitch({
     super.key,
@@ -21,19 +25,48 @@ final class LedgerSwitch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (context.ledgerComponents.usesCupertinoControls) {
-      return CupertinoSwitch(
-        key: controlKey,
-        value: value,
-        onChanged: onChanged,
-        activeTrackColor: Theme.of(context).colorScheme.primary,
-      );
-    }
-    return Switch(key: controlKey, value: value, onChanged: onChanged);
+    final colors = Theme.of(context).colorScheme;
+    final trackColor = value ? colors.primary : colors.surfaceContainerHighest;
+    final thumbColor = value ? colors.onPrimary : colors.surfaceBright;
+    return SizedBox(
+      width: 59,
+      height: 44,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          SizedBox(
+            width: 51,
+            height: 31,
+            child: LedgerGlassSurface(
+              color: trackColor,
+              radius: 15.5,
+              border: Border.all(
+                color: (value ? colors.primary : colors.outlineVariant)
+                    .withValues(alpha: 0.52),
+                width: 0.75,
+              ),
+              child: const SizedBox.expand(),
+            ),
+          ),
+          CupertinoSwitch(
+            key: controlKey,
+            value: value,
+            onChanged: onChanged,
+            activeTrackColor: Colors.transparent,
+            inactiveTrackColor: Colors.transparent,
+            trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+            thumbColor: thumbColor,
+          ),
+        ],
+      ),
+    );
   }
 }
 
-/// 带标题与说明的开关行，形态跟随主题 token。
+/// 带标题与说明的开关行。
+///
+/// 行本身与开关都走同一套主题排版和玻璃材质，Material / Cupertino
+/// 主题不再产生两种不同的开关外观。
 final class LedgerSwitchListTile extends StatelessWidget {
   const LedgerSwitchListTile({
     super.key,
@@ -56,28 +89,17 @@ final class LedgerSwitchListTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (context.ledgerComponents.usesCupertinoControls) {
-      return LedgerListTile(
-        key: controlKey,
-        contentPadding: contentPadding,
-        dense: dense ?? false,
-        title: title,
-        subtitle: subtitle,
-        trailing: CupertinoSwitch(
-          value: value,
-          onChanged: onChanged,
-          activeTrackColor: Theme.of(context).colorScheme.primary,
-        ),
-      );
-    }
-    return SwitchListTile(
-      key: controlKey,
+    return LedgerListTile(
       contentPadding: contentPadding,
       dense: dense ?? false,
-      value: value,
-      onChanged: onChanged,
       title: title,
       subtitle: subtitle,
+      onTap: onChanged == null ? null : () => onChanged!(!value),
+      trailing: LedgerSwitch(
+        controlKey: controlKey,
+        value: value,
+        onChanged: onChanged,
+      ),
     );
   }
 }

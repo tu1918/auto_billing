@@ -385,7 +385,8 @@ class _ReportPageState extends State<ReportPage> {
                               }
                             })
                           : null,
-                      secondary: IntrinsicWidth(
+                      secondary: SizedBox(
+                        width: 120,
                         child: LedgerSelect<String>(
                           controlKey: ValueKey(
                             'report-classify-dropdown-${txn.id}',
@@ -403,7 +404,7 @@ class _ReportPageState extends State<ReportPage> {
                                 '未分类',
                           ),
                           isDense: true,
-                          isExpanded: false,
+                          isExpanded: true,
                           items: [
                             for (final category
                                 in _view.categories.selectableOf(_classifyKind))

@@ -5,9 +5,12 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/domain/theme/theme_tokens.dart';
+import 'package:flowledger/ports/ui_prefs.dart';
 import 'package:flowledger/ui/theme/ledger_theme.dart';
 import 'package:flowledger/ui/theme/theme_edit_scope.dart';
 import 'package:flowledger/ui/theme/theme_edit_session.dart';
+import 'package:flowledger/ui/widgets/glass_effect.dart';
+import 'package:flowledger/ui/widgets/ledger_glass_card.dart';
 import 'package:flowledger/ui/widgets/ledger_glass_surface.dart';
 
 const _glassTheme = '''
@@ -41,16 +44,27 @@ const _navigationTheme = '''
 }
 ''';
 
-Widget _page(ThemeData theme, {bool navigation = false}) => MaterialApp(
+Widget _page(
+  ThemeData theme, {
+  bool navigation = false,
+  GlassEffectMode mode = GlassEffectMode.off,
+  GlassTuning tuning = GlassTuning.defaults,
+}) => MaterialApp(
   theme: theme,
-  home: Scaffold(
-    body: Center(
-      child: LedgerGlassSurface(
-        navigation: navigation,
-        color: Colors.blue,
-        radius: 20,
-        padding: const EdgeInsets.all(8),
-        child: const Text('glass'),
+  home: GlassTuningScope(
+    notifier: ValueNotifier(tuning),
+    child: GlassEffectScope(
+      notifier: ValueNotifier(mode),
+      child: Scaffold(
+        body: Center(
+          child: LedgerGlassSurface(
+            navigation: navigation,
+            color: Colors.blue,
+            radius: 20,
+            padding: const EdgeInsets.all(8),
+            child: const Text('glass'),
+          ),
+        ),
       ),
     ),
   ),
@@ -152,6 +166,93 @@ void main() {
     expect(decoration.boxShadow, hasLength(1));
     expect(decoration.boxShadow!.single.blurRadius, 16);
     expect(decoration.boxShadow!.single.offset.dy, 4);
+  });
+
+  testWidgets('关闭档可调透明度，且三种档位保持同一表面几何', (tester) async {
+    BoxDecoration decorationOf(WidgetTester tester) {
+      final box = tester.widget<DecoratedBox>(
+        find
+            .descendant(
+              of: find.byType(LedgerGlassSurface),
+              matching: find.byType(DecoratedBox),
+            )
+            .first,
+      );
+      return box.decoration as BoxDecoration;
+    }
+
+    await tester.pumpWidget(
+      _page(
+        buildLedgerTheme(),
+        tuning: const GlassTuning(offTransparency: 0.25),
+      ),
+    );
+    final offSize = tester.getSize(find.byType(LedgerGlassSurface));
+    final offDecoration = decorationOf(tester);
+    expect(offDecoration.color!.a, closeTo(0.75, 0.001));
+    expect(offDecoration.borderRadius, BorderRadius.circular(20));
+    expect(find.byType(BackdropFilter), findsNothing);
+
+    await tester.pumpWidget(
+      _page(
+        buildLedgerTheme(),
+        mode: GlassEffectMode.frosted,
+        tuning: const GlassTuning(blurTransparency: 0.25),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final frostedDecoration = decorationOf(tester);
+    expect(tester.getSize(find.byType(LedgerGlassSurface)), offSize);
+    expect(frostedDecoration.borderRadius, offDecoration.borderRadius);
+    expect(frostedDecoration.color!.a, closeTo(0.75, 0.001));
+    expect(find.byType(BackdropFilter), findsOneWidget);
+  });
+
+  testWidgets('全局玻璃档位会让普通卡片进入统一表面，且几何不跳动', (tester) async {
+    Widget app({required GlassEffectMode mode, required GlassTuning tuning}) =>
+        MaterialApp(
+          theme: buildLedgerTheme(),
+          home: GlassTuningScope(
+            notifier: ValueNotifier(tuning),
+            child: GlassEffectScope(
+              notifier: ValueNotifier(mode),
+              child: const Scaffold(
+                body: Center(
+                  child: SizedBox(
+                    width: 240,
+                    height: 120,
+                    child: LedgerGlassCard(child: SizedBox.expand()),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+    await tester.pumpWidget(
+      app(mode: GlassEffectMode.off, tuning: GlassTuning.defaults),
+    );
+    expect(find.byType(Card), findsOneWidget);
+    expect(find.byType(LedgerGlassSurface), findsNothing);
+
+    await tester.pumpWidget(
+      app(
+        mode: GlassEffectMode.off,
+        tuning: const GlassTuning(offTransparency: 0.3),
+      ),
+    );
+    final offSize = tester.getSize(find.byType(LedgerGlassSurface));
+    expect(find.byType(Card), findsNothing);
+
+    await tester.pumpWidget(
+      app(
+        mode: GlassEffectMode.frosted,
+        tuning: const GlassTuning(blurTransparency: 0.3),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.getSize(find.byType(LedgerGlassSurface)), offSize);
+    expect(find.byType(BackdropFilter), findsOneWidget);
   });
 
   testWidgets('导航栏效果只作用于导航表面', (tester) async {

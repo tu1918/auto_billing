@@ -8,11 +8,83 @@ import '../domain/model/privacy.dart';
 enum ThemePreference { system, light, dark }
 
 /// 玻璃表面效果档位：三档由用户自选，默认关闭（维持主题原本的表现）。
-/// - off：不启用玻璃特效，表面按主题效果（纯色 / 主题毛玻璃）渲染；
-/// - liquid：液态玻璃，shader 对背后内容做边缘折射与色散；
-/// - frosted：毛玻璃，只做背景模糊；
-/// - tint：透明度色块，只有半透明底色。
-enum GlassEffectMode { off, liquid, frosted, tint }
+/// - off：不启用玻璃特效，表面按主题效果渲染；
+/// - frosted：模糊，只做背景模糊；
+/// - liquid：液态玻璃，对背后内容做折射与色散。
+enum GlassEffectMode { off, frosted, liquid }
+
+/// 玻璃参数。三种档位共用同一套表面几何，只切换材质：
+/// - 关闭档读取 offTransparency；
+/// - 模糊档读取 blurStrength / blurTransparency；
+/// - 液态档读取 liquidStrength / liquidTransparency。
+final class GlassTuning {
+  const GlassTuning({
+    this.offTransparency = defaultOffTransparency,
+    this.blurStrength = defaultBlurStrength,
+    this.blurTransparency = defaultTransparency,
+    this.liquidStrength = defaultLiquidStrength,
+    this.liquidTransparency = defaultTransparency,
+  }) : assert(offTransparency >= 0 && offTransparency <= 1),
+       assert(blurStrength >= 0 && blurStrength <= 1),
+       assert(blurTransparency >= 0 && blurTransparency <= 1),
+       assert(liquidStrength >= 0 && liquidStrength <= 1),
+       assert(liquidTransparency >= 0 && liquidTransparency <= 1);
+
+  /// 关闭玻璃效果时默认保持主题原本的不透明度。
+  static const double defaultOffTransparency = 0.0;
+  static const double defaultBlurStrength = 0.45;
+  static const double defaultLiquidStrength = 0.62;
+  static const double defaultTransparency = 0.72;
+  static const GlassTuning defaults = GlassTuning();
+
+  final double offTransparency;
+  final double blurStrength;
+  final double blurTransparency;
+  final double liquidStrength;
+  final double liquidTransparency;
+
+  /// 内容底色不透明度；透明度滑杆越高，底色越透。
+  double surfaceOpacity(GlassEffectMode mode) => switch (mode) {
+    GlassEffectMode.off => (1.0 - offTransparency).clamp(0, 1),
+    GlassEffectMode.frosted => (1.0 - blurTransparency).clamp(0.08, 1),
+    GlassEffectMode.liquid => (1.0 - liquidTransparency).clamp(0.08, 1),
+  };
+
+  GlassTuning copyWith({
+    double? offTransparency,
+    double? blurStrength,
+    double? blurTransparency,
+    double? liquidStrength,
+    double? liquidTransparency,
+  }) => GlassTuning(
+    offTransparency: (offTransparency ?? this.offTransparency).clamp(0, 1),
+    blurStrength: (blurStrength ?? this.blurStrength).clamp(0, 1),
+    blurTransparency: (blurTransparency ?? this.blurTransparency).clamp(0, 1),
+    liquidStrength: (liquidStrength ?? this.liquidStrength).clamp(0, 1),
+    liquidTransparency: (liquidTransparency ?? this.liquidTransparency).clamp(
+      0,
+      1,
+    ),
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is GlassTuning &&
+      other.offTransparency == offTransparency &&
+      other.blurStrength == blurStrength &&
+      other.blurTransparency == blurTransparency &&
+      other.liquidStrength == liquidStrength &&
+      other.liquidTransparency == liquidTransparency;
+
+  @override
+  int get hashCode => Object.hash(
+    offTransparency,
+    blurStrength,
+    blurTransparency,
+    liquidStrength,
+    liquidTransparency,
+  );
+}
 
 /// 可单独开关的系统通知类型。
 enum TxnNotifyType {
@@ -52,6 +124,11 @@ abstract interface class UiPrefsStore {
   Future<GlassEffectMode> loadGlassEffectMode();
 
   Future<void> saveGlassEffectMode(GlassEffectMode mode);
+
+  /// 模糊 / 液态玻璃参数；未配置过时用内置默认值。
+  Future<GlassTuning> loadGlassTuning();
+
+  Future<void> saveGlassTuning(GlassTuning tuning);
 
   /// 账本合计口径；未配置过时为经济实质。
   Future<StatsBasis> loadStatsBasis();

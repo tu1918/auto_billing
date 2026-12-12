@@ -24,6 +24,14 @@ void main() {
     await store.saveAutoRecognizePasswords(false);
     await store.saveBillArchiveRecoveryVersion(1);
     await store.saveGlassEffectMode(GlassEffectMode.liquid);
+    const tuning = GlassTuning(
+      offTransparency: 0.15,
+      blurStrength: 0.2,
+      blurTransparency: 0.4,
+      liquidStrength: 0.8,
+      liquidTransparency: 0.9,
+    );
+    await store.saveGlassTuning(tuning);
 
     final reopened = FileUiPrefsStore(directory: directory);
     expect(await reopened.loadNotificationTypes(), {TxnNotifyType.newTxn});
@@ -31,6 +39,7 @@ void main() {
     expect(await reopened.loadAutoRecognizePasswords(), isFalse);
     expect(await reopened.loadBillArchiveRecoveryVersion(), 1);
     expect(await reopened.loadGlassEffectMode(), GlassEffectMode.liquid);
+    expect(await reopened.loadGlassTuning(), tuning);
   });
 
   test('偏好文件损坏时回到默认全开与跟随系统', () async {
@@ -46,6 +55,7 @@ void main() {
     expect(await store.loadAutoRecognizePasswords(), isTrue);
     expect(await store.loadBillArchiveRecoveryVersion(), 0);
     expect(await store.loadGlassEffectMode(), GlassEffectMode.off);
+    expect(await store.loadGlassTuning(), GlassTuning.defaults);
   });
 
   test('iOS 引导完成时间落盘后能被新实例读回', () async {
@@ -153,7 +163,9 @@ void main() {
   });
 
   test('旧数据里的 visibility 枚举迁移为 enabled 开关', () async {
-    final directory = await Directory.systemTemp.createTemp('ui_prefs_fab_legacy');
+    final directory = await Directory.systemTemp.createTemp(
+      'ui_prefs_fab_legacy',
+    );
     addTearDown(() => directory.delete(recursive: true));
 
     Future<void> writeVisibility(String visibility) async {

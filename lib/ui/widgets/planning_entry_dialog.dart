@@ -7,6 +7,7 @@ import '../../domain/model/ledger_view.dart';
 import '../../domain/model/planning.dart';
 import '../../domain/rules/recurrence.dart';
 import 'category_picker_sheet.dart';
+import 'ledger_controls.dart';
 import 'ledger_dropdown.dart';
 import '../theme/page_themes.dart';
 import 'ledger_form_dialog.dart';
@@ -528,7 +529,7 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
                 ),
               ],
               const SizedBox(height: 8),
-              SwitchListTile(
+              LedgerSwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('重复'),
                 value: _repeat,

@@ -31,6 +31,7 @@ final class UiPrefsUseCase {
   String? _themeId;
   PageShell _pageShell = PageShell.tray;
   GlassEffectMode _glassEffectMode = GlassEffectMode.off;
+  GlassTuning _glassTuning = GlassTuning.defaults;
   StatsBasis _statsBasis = StatsBasis.economic;
   DateTime? _iosOnboardingCompletedAt;
   DateTime? _androidPermissionSetupCompletedAt;
@@ -57,6 +58,7 @@ final class UiPrefsUseCase {
 
   /// 玻璃表面效果档位；默认关闭。
   GlassEffectMode get glassEffectMode => _glassEffectMode;
+  GlassTuning get glassTuning => _glassTuning;
 
   StatsBasis get statsBasis => _statsBasis;
 
@@ -103,6 +105,7 @@ final class UiPrefsUseCase {
     _themeId = await store.loadThemeId();
     _pageShell = await store.loadPageShell();
     _glassEffectMode = await store.loadGlassEffectMode();
+    _glassTuning = await store.loadGlassTuning();
     _statsBasis = await store.loadStatsBasis();
     _iosOnboardingCompletedAt = await store.loadIosOnboardingCompletedAt();
     _androidPermissionSetupCompletedAt = await store
@@ -117,7 +120,8 @@ final class UiPrefsUseCase {
     _fabSettings = await store.loadFabSettings();
     _homeToolbar = await store.loadHomeToolbar();
     final rawStrips = await store.loadHomeStrips();
-    if (rawStrips != null) _homeStrips = HomeStripsSettings.fromJsonString(rawStrips);
+    if (rawStrips != null)
+      _homeStrips = HomeStripsSettings.fromJsonString(rawStrips);
     await _syncPrivacyMarker();
   }
 
@@ -151,6 +155,11 @@ final class UiPrefsUseCase {
   Future<void> setGlassEffectMode(GlassEffectMode mode) async {
     await store.saveGlassEffectMode(mode);
     _glassEffectMode = mode;
+  }
+
+  Future<void> setGlassTuning(GlassTuning tuning) async {
+    await store.saveGlassTuning(tuning);
+    _glassTuning = tuning;
   }
 
   Future<void> setStatsBasis(StatsBasis basis) async {

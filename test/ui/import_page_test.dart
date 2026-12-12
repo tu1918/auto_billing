@@ -26,6 +26,7 @@ import 'package:flowledger/ports/mailbox.dart';
 import 'package:flowledger/ports/password_ball.dart';
 import 'package:flowledger/ports/secure_store.dart';
 import 'package:flowledger/ui/pages/import_page.dart';
+import 'package:flowledger/ui/widgets/ledger_controls.dart';
 
 final t0 = DateTime(2026, 11, 5, 12);
 
@@ -530,7 +531,7 @@ void main() {
 
     await tester.ensureVisible(find.text('自动识别解压密码'));
     await tester.pumpAndSettle();
-    final toggle = tester.widget<Switch>(find.byType(Switch));
+    final toggle = tester.widget<LedgerSwitch>(find.byType(LedgerSwitch));
     expect(toggle.value, isFalse);
     expect(toggle.onChanged, isNull);
     expect(find.textContaining('低于 Android 14'), findsOneWidget);
@@ -548,7 +549,7 @@ void main() {
     expect(prefs.autoRecognizePasswords, isFalse);
     await tester.ensureVisible(find.text('自动识别解压密码'));
     await tester.pumpAndSettle();
-    final toggle = tester.widget<Switch>(find.byType(Switch));
+    final toggle = tester.widget<LedgerSwitch>(find.byType(LedgerSwitch));
     expect(toggle.value, isFalse);
   });
 
@@ -560,7 +561,10 @@ void main() {
 
     await tester.pumpWidget(MaterialApp(home: built.page));
     await tester.pumpAndSettle();
-    expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+    expect(
+      tester.widget<LedgerSwitch>(find.byType(LedgerSwitch)).value,
+      isTrue,
+    );
 
     // 用户在微信里长按关掉球，再切回 App。
     ball.enabled = false;
@@ -576,7 +580,10 @@ void main() {
     }
     await tester.pumpAndSettle();
 
-    expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+    expect(
+      tester.widget<LedgerSwitch>(find.byType(LedgerSwitch)).value,
+      isFalse,
+    );
     expect(prefs.autoRecognizePasswords, isFalse);
   });
 

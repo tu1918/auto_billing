@@ -94,6 +94,7 @@ final class FileUiPrefsStore implements UiPrefsStore {
     final raw = await _read();
     final name = raw['glassEffect'];
     if (name is! String) return GlassEffectMode.off;
+    // 旧版本的 tint 已并入三档模型；读到旧值时回落关闭。
     return GlassEffectMode.values.asNameMap()[name] ?? GlassEffectMode.off;
   }
 
@@ -101,6 +102,50 @@ final class FileUiPrefsStore implements UiPrefsStore {
   Future<void> saveGlassEffectMode(GlassEffectMode mode) async {
     final raw = await _read();
     raw['glassEffect'] = mode.name;
+    await _write(raw);
+  }
+
+  @override
+  Future<GlassTuning> loadGlassTuning() async {
+    final raw = await _read();
+    final value = raw['glassTuning'];
+    if (value is! Map) return GlassTuning.defaults;
+    double number(Object? input, double fallback) =>
+        input is num ? input.toDouble().clamp(0, 1) : fallback;
+    return GlassTuning(
+      offTransparency: number(
+        value['offTransparency'],
+        GlassTuning.defaultOffTransparency,
+      ),
+      blurStrength: number(
+        value['blurStrength'],
+        GlassTuning.defaultBlurStrength,
+      ),
+      blurTransparency: number(
+        value['blurTransparency'],
+        GlassTuning.defaultTransparency,
+      ),
+      liquidStrength: number(
+        value['liquidStrength'],
+        GlassTuning.defaultLiquidStrength,
+      ),
+      liquidTransparency: number(
+        value['liquidTransparency'],
+        GlassTuning.defaultTransparency,
+      ),
+    );
+  }
+
+  @override
+  Future<void> saveGlassTuning(GlassTuning tuning) async {
+    final raw = await _read();
+    raw['glassTuning'] = {
+      'offTransparency': tuning.offTransparency,
+      'blurStrength': tuning.blurStrength,
+      'blurTransparency': tuning.blurTransparency,
+      'liquidStrength': tuning.liquidStrength,
+      'liquidTransparency': tuning.liquidTransparency,
+    };
     await _write(raw);
   }
 
@@ -430,6 +475,7 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
   Future<void> savePageShell(PageShell shell) async => pageShell = shell;
 
   GlassEffectMode glassEffectMode = GlassEffectMode.off;
+  GlassTuning glassTuning = GlassTuning.defaults;
 
   @override
   Future<GlassEffectMode> loadGlassEffectMode() async => glassEffectMode;
@@ -437,6 +483,13 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
   @override
   Future<void> saveGlassEffectMode(GlassEffectMode mode) async =>
       glassEffectMode = mode;
+
+  @override
+  Future<GlassTuning> loadGlassTuning() async => glassTuning;
+
+  @override
+  Future<void> saveGlassTuning(GlassTuning tuning) async =>
+      glassTuning = tuning;
 
   StatsBasis statsBasis = StatsBasis.economic;
 

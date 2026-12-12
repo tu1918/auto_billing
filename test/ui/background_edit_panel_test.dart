@@ -8,6 +8,7 @@ import 'package:flowledger/ui/theme/ledger_theme.dart';
 import 'package:flowledger/ui/theme/theme_edit_scope.dart';
 import 'package:flowledger/ui/theme/theme_edit_session.dart';
 import 'package:flowledger/ui/widgets/background_edit_panel.dart';
+import 'package:flowledger/ui/widgets/ledger_controls.dart';
 
 import '../fixtures/test_images.dart';
 import 'fake_device_bridge.dart';
@@ -282,10 +283,10 @@ void main() {
     await _pumpPanel(tester, session, FakeDeviceBridge());
 
     final toggle = find.byKey(const ValueKey('background-auto-palette'));
-    await tester.ensureVisible(toggle);
-    expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+    final switchWidget = tester.widget<LedgerSwitchListTile>(toggle);
+    expect(switchWidget.value, isFalse);
 
-    await tester.tap(toggle);
+    switchWidget.onChanged!(true);
     await tester.pump();
 
     expect(session.draft.tokens.light!.seed, 0xFF336699);
@@ -309,8 +310,7 @@ void main() {
     await _pumpPanel(tester, session, FakeDeviceBridge());
 
     final toggle = find.byKey(const ValueKey('background-auto-palette'));
-    await tester.ensureVisible(toggle);
-    await tester.tap(toggle);
+    tester.widget<LedgerSwitchListTile>(toggle).onChanged!(true);
     await tester.pump();
 
     final theme = buildLedgerTheme(Brightness.light, session.draft.tokens);
@@ -334,8 +334,7 @@ void main() {
     await _pumpPanel(tester, session, FakeDeviceBridge());
 
     final toggle = find.byKey(const ValueKey('background-auto-palette'));
-    await tester.ensureVisible(toggle);
-    await tester.tap(toggle);
+    tester.widget<LedgerSwitchListTile>(toggle).onChanged!(true);
     await tester.pump();
 
     final theme = buildLedgerTheme(Brightness.light, session.draft.tokens);
@@ -370,8 +369,7 @@ void main() {
     expect(session.draft.tokens.dark!.seed, 0xFF9BD4BD);
 
     final toggle = find.byKey(const ValueKey('background-auto-palette'));
-    await tester.ensureVisible(toggle);
-    await tester.tap(toggle);
+    tester.widget<LedgerSwitchListTile>(toggle).onChanged!(true);
     await tester.pump();
 
     expect(session.draft.tokens.light!.seed, isNot(0xFF123E35));

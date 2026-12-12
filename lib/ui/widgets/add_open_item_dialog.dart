@@ -5,6 +5,7 @@ import '../../domain/model/ledger_view.dart';
 import '../theme/page_themes.dart';
 import 'account_visuals.dart';
 import 'party_picker.dart';
+import './ledger_controls.dart';
 import './ledger_list_tile.dart';
 import 'ledger_dropdown.dart';
 import 'ledger_modal_sheet.dart';
@@ -312,7 +313,7 @@ class _AddOpenItemDialogState extends State<_AddOpenItemDialog> {
               ),
             if (_accountId != _noAccount) ...[
               const SizedBox(height: 4),
-              SwitchListTile(
+              LedgerSwitchListTile(
                 key: const ValueKey('open-item-settle-origin'),
                 contentPadding: EdgeInsets.zero,
                 dense: true,
