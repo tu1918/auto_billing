@@ -9,8 +9,9 @@ import '../theme/theme_edit_session.dart';
 import 'image_crop_dialog.dart';
 import '../theme/page_themes.dart';
 
-/// 背景图与组件图共用的选图流程：选文件、校验体积与格式、实时裁切预览、
-/// 再返回裁切结果。取景期间隐藏托盘，页面本身就是预览画布。
+/// 背景图与组件图共用的选图流程：选文件、校验体积与格式、裁切，再返回结果。
+/// 只有调用方要求实时预览时才隐藏托盘并把页面当画布；普通背景裁切保持
+/// 独立取景器，不把整页真实界面铺成全屏预览。
 Future<Uint8List?> pickAndCropThemeImage({
   required BuildContext context,
   required DeviceBridge device,
@@ -22,6 +23,7 @@ Future<Uint8List?> pickAndCropThemeImage({
   void Function(ui.Image image, Rect source)? onRawPreview,
   Rect? anchorRect,
   bool scrimOutside = false,
+  bool topHalfCrop = false,
   int maxBytes = 4 * 1024 * 1024,
 }) async {
   try {
@@ -42,6 +44,7 @@ Future<Uint8List?> pickAndCropThemeImage({
       aspectRatio: aspectRatio,
       anchorRect: anchorRect,
       scrimOutside: scrimOutside,
+      topHalfCrop: topHalfCrop,
       onPreview: onPreview,
       onRawPreview: onRawPreview,
       maxBytes: maxBytes,
@@ -65,11 +68,13 @@ Future<Uint8List?> _crop({
   required double aspectRatio,
   required Rect? anchorRect,
   required bool scrimOutside,
+  required bool topHalfCrop,
   void Function(Uint8List preview)? onPreview,
   void Function(ui.Image image, Rect source)? onRawPreview,
   required int maxBytes,
 }) async {
-  session.setChromeHidden(true);
+  final livePreview = onPreview != null || onRawPreview != null;
+  session.setChromeHidden(livePreview);
   try {
     return await showLedgerDialog<Uint8List>(
       context: context,
@@ -80,7 +85,8 @@ Future<Uint8List?> _crop({
         aspectRatio: aspectRatio,
         anchorRect: anchorRect,
         scrimOutside: scrimOutside,
-        livePreview: true,
+        livePreview: livePreview,
+        topHalfCrop: topHalfCrop,
         maxBytes: maxBytes,
         onPreview: onPreview,
         onPreviewDismissed: session.clearBackgroundPreview,

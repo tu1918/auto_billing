@@ -6,8 +6,6 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
-import 'ledger_glass_button.dart';
-
 import '../theme/image_crop.dart';
 
 /// 选完图片后的裁切步骤：拖动与双指缩放决定铺满取景框的部分，确认后输出 PNG。
@@ -27,6 +25,7 @@ final class ImageCropDialog extends StatefulWidget {
     this.anchorRect,
     this.scrimOutside = false,
     this.livePreview = false,
+    this.topHalfCrop = false,
     this.maxBytes = 4 * 1024 * 1024,
     this.onPreview,
     this.onPreviewDismissed,
@@ -46,6 +45,9 @@ final class ImageCropDialog extends StatefulWidget {
 
   /// 实时预览：对话框保持透明，拖动时把裁切结果铺到真实页面上。
   final bool livePreview;
+
+  /// 背景预设裁切时把取景框放在上半屏，下面留给轻量圆形操作。
+  final bool topHalfCrop;
 
   final int maxBytes;
 
@@ -358,13 +360,16 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   final area = constraints.biggest;
-                  final frame = _frameRect(area);
+                  final frame = _frameRect(
+                    area,
+                    topInset: MediaQuery.paddingOf(context).top,
+                  );
                   return Stack(
                     fit: StackFit.expand,
                     children: [
                       _body(theme, colors, area, frame),
                       if (widget.livePreview || !_previewing)
-                        SafeArea(child: _chrome(theme, colors, frame)),
+                        SafeArea(child: _chrome(colors, frame)),
                     ],
                   );
                 },
@@ -377,7 +382,7 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
   }
 
   /// 取景框：有组件锚点时就是组件在屏幕上的矩形，否则按宽高比居中。
-  Rect _frameRect(Size area) {
+  Rect _frameRect(Size area, {required double topInset}) {
     final anchor = widget.anchorRect;
     if (anchor != null &&
         anchor.width > 0 &&
@@ -393,19 +398,20 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
       return Rect.fromLTWH(left, top, anchor.width, anchor.height);
     }
     final maxWidth = area.width - 24;
-    final maxHeight = area.height - 24;
+    final maxHeight = widget.topHalfCrop
+        ? (area.height * 0.5 - topInset - 16).clamp(0.0, area.height)
+        : area.height - 24;
     var width = maxWidth;
     var height = width / widget.aspectRatio;
     if (height > maxHeight) {
       height = maxHeight;
       width = height * widget.aspectRatio;
     }
-    return Rect.fromLTWH(
-      (area.width - width) / 2,
-      (area.height - height) / 2,
-      width,
-      height,
-    );
+    if (width <= 0 || height <= 0) {
+      return Rect.zero;
+    }
+    final top = widget.topHalfCrop ? topInset + 8 : (area.height - height) / 2;
+    return Rect.fromLTWH((area.width - width) / 2, top, width, height);
   }
 
   Widget _body(ThemeData theme, ColorScheme colors, Size area, Rect frame) {
@@ -548,49 +554,41 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
     ];
   }
 
-  /// 编辑态工具条：取景框贴着屏幕顶部时挪到底部，避免盖住组件。
-  Widget _chrome(ThemeData theme, ColorScheme colors, Rect frame) {
-    final bar = Row(
-      children: [
-        LedgerGlassButton(
-          key: const ValueKey('image-crop-cancel'),
-          onPressed: _saving
-              ? null
-              : () {
-                  _dismissPreview();
-                  Navigator.of(context).pop();
-                },
-          height: 40,
-          variant: LedgerGlassButtonVariant.transparent,
-          foregroundColor: colors.onSurface,
-          child: const Text('取消'),
-        ),
-        Expanded(
-          child: Text(
-            '裁切背景图',
-            textAlign: TextAlign.center,
-            style: theme.textTheme.titleMedium,
-          ),
-        ),
-        LedgerGlassButton(
-          key: const ValueKey('image-crop-confirm'),
-          onPressed: _image == null || _saving ? null : _confirm,
-          height: 40,
-          variant: LedgerGlassButtonVariant.prominent,
-          foregroundColor: _image == null || _saving
-              ? colors.onSurface.withValues(alpha: 0.38)
-              : colors.onPrimary,
-          child: _saving
-              ? const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Text('完成'),
-        ),
-      ],
-    );
+  /// 苹果备忘录式的轻量圆形操作：不压文字，只保留两个明确动作。
+  Widget _chrome(ColorScheme colors, Rect frame) {
     final atBottom = frame.top < 96;
+    final bar = Padding(
+      padding: const EdgeInsets.only(left: 28, right: 28, bottom: 16),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          _CropCircleButton(
+            key: const ValueKey('image-crop-cancel'),
+            semanticLabel: '取消裁切',
+            onPressed: _saving
+                ? null
+                : () {
+                    _dismissPreview();
+                    Navigator.of(context).pop();
+                  },
+            icon: Icons.close_rounded,
+          ),
+          _CropCircleButton(
+            key: const ValueKey('image-crop-confirm'),
+            semanticLabel: '完成裁切',
+            onPressed: _image == null || _saving ? null : _confirm,
+            icon: Icons.check_rounded,
+            child: _saving
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : null,
+          ),
+        ],
+      ),
+    );
     return Column(
       children: atBottom ? [const Spacer(), bar] : [bar, const Spacer()],
     );
@@ -618,6 +616,53 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
               widget.bytes,
               fit: BoxFit.fill,
               gaplessPlayback: true,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+final class _CropCircleButton extends StatelessWidget {
+  const _CropCircleButton({
+    super.key,
+    required this.onPressed,
+    required this.icon,
+    required this.semanticLabel,
+    this.child,
+  });
+
+  final VoidCallback? onPressed;
+  final IconData icon;
+  final String semanticLabel;
+  final Widget? child;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final enabled = onPressed != null;
+    final foreground = colors.onSurface.withValues(alpha: enabled ? 1 : .38);
+
+    return Tooltip(
+      message: semanticLabel,
+      child: Semantics(
+        button: true,
+        enabled: enabled,
+        label: semanticLabel,
+        child: Material(
+          color: colors.onSurface.withValues(alpha: enabled ? .16 : .09),
+          shape: const CircleBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onPressed,
+            child: SizedBox(
+              width: 52,
+              height: 52,
+              child: IconTheme.merge(
+                data: IconThemeData(color: foreground, size: 23),
+                child: Center(child: child ?? Icon(icon)),
+              ),
             ),
           ),
         ),

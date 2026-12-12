@@ -252,7 +252,7 @@ void main() {
 
     expect(dismissed, 1);
     expect(find.byKey(const ValueKey('image-crop-viewer')), findsOneWidget);
-    expect(find.text('裁切背景图'), findsOneWidget);
+    expect(find.byKey(const ValueKey('image-crop-cancel')), findsOneWidget);
   });
 
   testWidgets('实时预览：首帧与拖动都会铺到页面，工具条不收起', (tester) async {
@@ -429,6 +429,35 @@ void main() {
     expect(raws.first.top, closeTo(0, 0.001));
     expect(raws.first.right, closeTo(250, 0.001));
     expect(raws.first.bottom, closeTo(200, 0.001));
+  });
+
+  testWidgets('背景预设取景器显示在上半屏，操作是圆形按钮', (tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ImageCropDialog(
+          bytes: solidGrayPng,
+          aspectRatio: 0.5,
+          topHalfCrop: true,
+        ),
+      ),
+    );
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pump();
+
+    final frame = tester.getRect(
+      find.byKey(const ValueKey('image-crop-frame')),
+    );
+    expect(frame.top, greaterThan(0));
+    expect(frame.bottom, lessThan(400));
+    expect(find.byKey(const ValueKey('image-crop-cancel')), findsOneWidget);
+    expect(find.byKey(const ValueKey('image-crop-confirm')), findsOneWidget);
+    expect(find.text('裁切背景图'), findsNothing);
   });
 
   testWidgets('给了组件矩形时取景框贴在组件位置而不是屏幕中央', (tester) async {

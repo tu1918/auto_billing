@@ -221,6 +221,38 @@ void main() {
     expect(selectedPage, ThemePageKind.home);
   });
 
+  testWidgets('背景图裁切用独立取景器，不再实时铺满真实页面', (tester) async {
+    final session = ThemeEditSession(
+      initial: _draft(),
+      editingBrightness: Brightness.light,
+    );
+    final device = FakeDeviceBridge()..pickedBackgroundImage = solidGrayPng;
+    await _pumpPage(tester, session, device);
+
+    await tester.tap(find.byKey(const ValueKey('background-open-wallpaper')));
+    await tester.pumpAndSettle();
+    await tester.tap(_modeSegment('background-preset-modes', '图片'));
+    await tester.pump();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 200)),
+    );
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('image-crop-viewer')), findsOneWidget);
+    expect(session.chromeHidden, isFalse);
+    expect(session.rawBackgroundPreview.value, isNull);
+
+    await tester.tap(find.byKey(const ValueKey('image-crop-confirm')));
+    await tester.pump();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 300)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(session.renderDraft.tokens.background?.image, 'background.png');
+    expect(session.renderDraft.backgroundBytes, isNot(same(solidGrayPng)));
+  });
+
   testWidgets('图片预设应用单页时携带字节', (tester) async {
     final session = ThemeEditSession(
       initial: _draft(

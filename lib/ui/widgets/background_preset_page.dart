@@ -677,9 +677,7 @@ class _BackgroundWallpaperPageState extends State<_BackgroundWallpaperPage> {
         session: widget.session,
         label: '背景图',
         aspectRatio: size.width / size.height,
-        anchorRect: Offset.zero & size,
-        onRawPreview: (image, source) =>
-            widget.session.previewGlobalBackgroundRaw(image, source),
+        topHalfCrop: true,
         onMessage: (message) {
           if (!mounted) return;
           ScaffoldMessenger.of(context)
@@ -690,7 +688,7 @@ class _BackgroundWallpaperPageState extends State<_BackgroundWallpaperPage> {
       if (mounted) setState(() => _cropping = false);
     }
     if (bytes == null) {
-      // 取消裁切后恢复进入裁切器前的候选，避免首页预览突然消失。
+      // 背景裁切使用独立取景器；取消后恢复进入裁切器前的候选。
       if (mounted) {
         widget.session.previewGlobalBackgroundCandidate(
           _preset.background,
