@@ -13,6 +13,7 @@ import 'package:flowledger/ports/theme_extensions.dart';
 import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 import 'package:flowledger/ports/local_data.dart';
 import 'package:flowledger/ports/ui_prefs.dart';
+import 'package:flowledger/ui/pages/home_toolbar_settings_page.dart';
 import 'package:flowledger/ui/pages/settings_page.dart';
 import 'package:flowledger/ui/theme/ledger_theme.dart';
 
@@ -354,25 +355,58 @@ void main() {
     expect(find.text('底部页签'), findsNothing);
   });
 
-  testWidgets('设置里可隐藏、排序并切换工具栏布局', (tester) async {
+  testWidgets('工具栏编辑页可拖拽设置显隐与顺序', (tester) async {
+    tester.view.physicalSize = const Size(1600, 3200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
     final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
     await prefs.load();
     await tester.pumpWidget(settings(showMaintenance: false, prefs: prefs));
     await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('settings-home-toolbar')), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('settings-long-press-toggle')),
-      findsNothing,
-    );
+    expect(find.byType(HomeToolbarSettingsPage), findsNothing);
 
-    // 默认全部收起：把「本月周期性收支」设为不显示。
-    await tester.tap(find.byKey(const ValueKey('home-toolbar-slot-recurring')));
+    await tester.tap(find.byKey(const ValueKey('settings-home-toolbar-entry')));
     await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(const ValueKey('home-toolbar-slot-recurring-hidden')),
+    expect(find.byType(HomeToolbarSettingsPage), findsOneWidget);
+    for (final label in ['通知', '主题编辑', '本月周期性收支', '批量操作']) {
+      expect(find.text(label), findsOne);
+    }
+
+    Future<void> dragFromTo(Offset from, Offset to) async {
+      final gesture = await tester.startGesture(from);
+      await tester.pump(const Duration(milliseconds: 700));
+      await gesture.moveBy(const Offset(0, 12));
+      await tester.pump();
+      var moved = Offset.zero;
+      final delta = to - from - const Offset(0, 12);
+      while (delta.distance - moved.distance > 80) {
+        final step = Offset.fromDirection(
+          delta.direction,
+          (delta.distance - moved.distance).clamp(0.0, 20.0),
+        );
+        await gesture.moveBy(step);
+        moved += step;
+        await tester.pump();
+      }
+      final rest = delta - moved;
+      if (rest != Offset.zero) await gesture.moveBy(rest);
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> drag(Finder source, Finder target) =>
+        dragFromTo(tester.getCenter(source), tester.getCenter(target));
+
+    // 拖到「不显示」桶。
+    await drag(
+      find.byKey(const ValueKey('home-toolbar-drag-recurring')),
+      find.byKey(const ValueKey('home-toolbar-bucket-hidden')),
     );
-    await tester.pumpAndSettle();
     expect(prefs.homeToolbar.hidden, [HomeToolbarItem.recurring]);
     expect(prefs.homeToolbar.collapsed, [
       HomeToolbarItem.notifications,
@@ -380,45 +414,34 @@ void main() {
       HomeToolbarItem.batch,
     ]);
 
-    // 常驻「批量操作」后常驻区内上移到第一位。
-    await tester.tap(find.byKey(const ValueKey('home-toolbar-slot-batch')));
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(const ValueKey('home-toolbar-slot-batch-pinned')),
+    // 拖到「常驻」桶，再拖另一项到已有项前完成排序。
+    await drag(
+      find.byKey(const ValueKey('home-toolbar-drag-batch')),
+      find.byKey(const ValueKey('home-toolbar-bucket-pinned')),
     );
-    await tester.pumpAndSettle();
     expect(prefs.homeToolbar.pinned, [HomeToolbarItem.batch]);
 
-    await tester.tap(find.byKey(const ValueKey('home-toolbar-slot-notifications')));
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(const ValueKey('home-toolbar-slot-notifications-pinned')),
+    await dragFromTo(
+      tester.getCenter(
+        find.byKey(const ValueKey('home-toolbar-drag-notifications')),
+      ),
+      tester.getBottomRight(
+            find.byKey(const ValueKey('home-toolbar-bucket-pinned')),
+          ) -
+          const Offset(20, 12),
     );
-    await tester.pumpAndSettle();
     expect(prefs.homeToolbar.pinned, [
       HomeToolbarItem.batch,
       HomeToolbarItem.notifications,
     ]);
 
-    await tester.tap(
-      find.byKey(const ValueKey('home-toolbar-move-notifications-up')),
+    await drag(
+      find.byKey(const ValueKey('home-toolbar-drag-notifications')),
+      find.byKey(const ValueKey('home-toolbar-drag-batch')),
     );
-    await tester.pumpAndSettle();
     expect(prefs.homeToolbar.pinned, [
       HomeToolbarItem.notifications,
       HomeToolbarItem.batch,
     ]);
-
-    await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('settings-home-toolbar-layout-flat')),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(const ValueKey('settings-home-toolbar-layout-flat')),
-    );
-    await tester.pumpAndSettle();
-    expect(prefs.homeToolbar.layout, HomeToolbarLayout.flat);
   });
 }

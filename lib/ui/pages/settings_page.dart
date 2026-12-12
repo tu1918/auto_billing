@@ -28,10 +28,10 @@ import 'fab_settings_page.dart';
 import 'ios_onboarding_page.dart';
 import 'privacy_consent_page.dart';
 import 'privacy_policy_page.dart';
+import 'home_toolbar_settings_page.dart';
 import '../widgets/ledger_controls.dart';
 import '../widgets/ledger_fab.dart';
 import '../widgets/ledger_app_bar.dart';
-import '../widgets/home_toolbar.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_dropdown.dart';
@@ -200,7 +200,24 @@ final class SettingsPage extends StatelessWidget {
             ),
           if (uiPrefs != null) ...[
             const SizedBox(height: 12),
-            HomeToolbarSettingsCard(prefs: uiPrefs!, onChanged: onChanged),
+            LedgerGlassCard(
+              key: const ValueKey('settings-home-toolbar'),
+              child: LedgerListTile(
+                key: const ValueKey('settings-home-toolbar-entry'),
+                leading: const Icon(Icons.tune),
+                title: Text('右上角工具栏', style: theme.settingsCardTitle),
+                trailing: const Icon(Icons.chevron_right),
+                dense: true,
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => HomeToolbarSettingsPage(
+                      prefs: uiPrefs!,
+                      onSaved: onChanged,
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ],
           if (onStartThemeEdit != null) ...[
             const SizedBox(height: 12),

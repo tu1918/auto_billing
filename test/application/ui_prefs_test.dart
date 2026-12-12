@@ -24,15 +24,14 @@ void main() {
     expect(reopened.billArchiveRecoveryVersion, 1);
   });
 
-  test('工具栏默认下拉并按完整顺序显示', () async {
+  test('工具栏默认收起并按完整顺序显示', () async {
     final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
     await prefs.load();
     expect(prefs.homeToolbar.collapsed, HomeToolbarItem.values);
     expect(prefs.homeToolbar.pinned, isEmpty);
-    expect(prefs.homeToolbar.layout, HomeToolbarLayout.dropdown);
   });
 
-  test('工具栏显隐、顺序与显示方式保存后可读回', () async {
+  test('工具栏显隐与顺序保存后可读回', () async {
     final store = MemoryUiPrefsStore();
     final prefs = UiPrefsUseCase(store: store);
     await prefs.load();
@@ -40,7 +39,6 @@ void main() {
       pinned: [HomeToolbarItem.batch],
       collapsed: [HomeToolbarItem.notifications],
       hidden: [HomeToolbarItem.themeEdit, HomeToolbarItem.recurring],
-      layout: HomeToolbarLayout.flat,
     );
 
     await prefs.setHomeToolbar(settings);
