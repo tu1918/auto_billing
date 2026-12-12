@@ -104,7 +104,7 @@ QQ / 163 / 126 需要在网页版邮箱开启 IMAP 并生成授权码；Gmail / 
 
 ### 实机调试
 
-需要 Android SDK（`platform-tools`、`platforms;android-36`、`build-tools;36.0.0`、`ndk;28.2.13676358`）并设置 `ANDROID_HOME`。WSL2 里 USB 不会自动透传，二选一：
+Android 需要 Android SDK（`platform-tools`、`platforms;android-36`、`build-tools;36.0.0`、`ndk;28.2.13676358`）并设置 `ANDROID_HOME`。WSL2 里 USB 不会自动透传，二选一：
 
 - usbipd-win：Windows 侧 `usbipd bind --busid <id>`、`usbipd attach --wsl --busid <id>`，Linux 侧 `adb devices`
 - 无线调试：手机开启无线调试后 `adb pair <ip>:<配对端口>`、`adb connect <ip>:<连接端口>`
@@ -123,6 +123,17 @@ USE_WSL_ADB=1 BUSID=1-1 tool/install_android.sh # 强制 WSL adb + usbip
 `flutter devices` 能看到设备后，`flutter run -d <deviceId>`。首页右上角「设置」里显示 op 条数、数据目录与采集诊断；诊断日志在应用私有目录的 `diagnostics/` 下。
 
 > usbipd 透传时流式安装容易在传输中断链，直接装 APK 用 `adb install --no-streaming -r build/app/outputs/flutter-apk/app-debug.apk`。
+
+iPhone 需要 macOS、Xcode 和可用的 Apple Development 签名账号。手机连接并信任电脑、开启开发者模式后：
+
+```bash
+tool/install_ios.sh                                      # 自动选择已连接的 iPhone
+IOS_DEVICE_ID=<UDID> tool/install_ios.sh                 # 指定 iPhone
+IOS_TEAM_ID=R9Q779833D tool/install_ios.sh               # 覆盖开发团队
+BUILD_NUMBER=12 BUILD_NAME=1.0.1 tool/install_ios.sh     # 指定版本号
+```
+
+脚本会构建 Release、自动签名、安装并启动。签名构建日志写入临时文件，失败时只打印末尾诊断，避免把 Xcode 环境变量完整输出到终端。
 
 ### 命令行（M1 的验收通道）
 
