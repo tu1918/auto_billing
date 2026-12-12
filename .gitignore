@@ -56,3 +56,5 @@ tmp/
 # fastlane 上传凭证
 ios/fastlane/*.json
 ios/fastlane/*.p8
+# 真机迁移样本只在本地用，不进仓库
+/migrate/

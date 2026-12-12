@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../../domain/model/home_toolbar.dart';
 import 'ledger_dropdown.dart';
 
-/// 首页右上角工具栏：常驻动作直接显示图标，收起动作进溢出菜单。
+/// 首页右上角工具栏：常驻动作直接显示图标，收起菜单也只显示图标。
 final class HomeToolbar extends StatelessWidget {
   static const int maxPinned = 4;
   static const int maxCollapsed = 6;
@@ -53,12 +53,10 @@ final class HomeToolbar extends StatelessWidget {
       PopupMenuItem<HomeToolbarItem>(
         key: ValueKey('home-toolbar-item-${item.name}'),
         value: item,
-        child: Row(
-          children: [
-            Icon(_icons[item]!, size: 20),
-            const SizedBox(width: 12),
-            Expanded(child: Text(_labels[item]!)),
-          ],
+        height: 44,
+        child: Tooltip(
+          message: _labels[item]!,
+          child: Icon(_icons[item]!, size: 20),
         ),
       );
 
@@ -87,6 +85,10 @@ final class HomeToolbar extends StatelessWidget {
               isLabelVisible: showOverflowBadge,
               label: Text(unreadCount > 99 ? '99+' : '$unreadCount'),
               child: const Icon(Icons.keyboard_arrow_down_rounded),
+            ),
+            constraints: const BoxConstraints(
+              minWidth: 0,
+              maxHeight: kLedgerMenuMaxHeight,
             ),
             itemBuilder: (_) => [for (final item in overflow) _menuItem(item)],
           ),

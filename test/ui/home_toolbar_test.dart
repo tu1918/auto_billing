@@ -5,7 +5,7 @@ import 'package:flowledger/domain/model/home_toolbar.dart';
 import 'package:flowledger/ui/widgets/home_toolbar.dart';
 
 void main() {
-  testWidgets('溢出工具栏按配置打开动作', (tester) async {
+  testWidgets('溢出工具栏菜单只显示图标并按配置打开动作', (tester) async {
     final actions = <HomeToolbarItem>[];
     await tester.pumpWidget(
       MaterialApp(
@@ -27,6 +27,15 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('home-toolbar-trigger')));
     await tester.pumpAndSettle();
+    expect(find.text('通知'), findsNothing);
+    expect(find.text('主题编辑'), findsNothing);
+    expect(find.text('本月周期性收支'), findsNothing);
+    expect(find.text('批量操作'), findsNothing);
+    expect(find.byIcon(Icons.notifications_outlined), findsOne);
+    expect(find.byIcon(Icons.palette_outlined), findsOne);
+    expect(find.byIcon(Icons.event_repeat_outlined), findsOne);
+    expect(find.byIcon(Icons.checklist_rtl), findsOne);
+
     await tester.tap(
       find.byKey(const ValueKey('home-toolbar-item-notifications')),
     );
