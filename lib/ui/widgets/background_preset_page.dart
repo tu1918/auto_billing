@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../domain/theme/theme_tokens.dart';
 import '../../ports/device_bridge.dart';
@@ -11,7 +13,7 @@ import '../theme/page_themes.dart';
 import '../theme/theme_edit_session.dart';
 import 'color_field.dart';
 import 'ledger_controls.dart';
-import 'settings_control_rows.dart';
+import 'ledger_glass_adaptation.dart';
 import 'theme_image_picker.dart';
 
 const _pageLabels = {
@@ -681,6 +683,19 @@ class _BackgroundWallpaperPageState extends State<_BackgroundWallpaperPage> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
+          ClipRRect(
+            borderRadius: context.ledgerShapes.circular(22),
+            child: SizedBox(
+              key: const ValueKey('wallpaper-settings-preview'),
+              height: 240,
+              child: _WallpaperPreview(
+                preset: _preset,
+                imageBytes: _preset.imageBytes,
+                fallbackSeed: widget.fallbackSeed,
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
           Text('背景内容', style: theme.settingsSection),
           const SizedBox(height: 8),
           SegmentedButton<_FillMode>(
@@ -751,7 +766,7 @@ class _BackgroundWallpaperPageState extends State<_BackgroundWallpaperPage> {
           if (background != null) ...[
             const SizedBox(height: 12),
             Text('背景效果', style: theme.settingsSection),
-            SliderRow(
+            _GlassSliderRow(
               key: const ValueKey('background-preset-opacity'),
               label: '透明度',
               value: background.opacity,
@@ -765,7 +780,7 @@ class _BackgroundWallpaperPageState extends State<_BackgroundWallpaperPage> {
                 ),
               ),
             ),
-            SliderRow(
+            _GlassSliderRow(
               key: const ValueKey('background-preset-blur'),
               label: '毛玻璃模糊',
               value: background.blur,
@@ -820,6 +835,243 @@ class _BackgroundWallpaperPageState extends State<_BackgroundWallpaperPage> {
           icon: const Icon(Icons.delete_outline, size: 20),
         ),
       ],
+    );
+  }
+}
+
+/// 壁纸编辑顶部的所见即所得预览：背景按预览框等比放大裁切，
+/// 叠加简化内容层，便于在调整透明度 / 模糊时同时看清内容可读性。
+final class _WallpaperPreview extends StatelessWidget {
+  const _WallpaperPreview({
+    required this.preset,
+    required this.imageBytes,
+    required this.fallbackSeed,
+  });
+
+  final _BackgroundPreset preset;
+  final Uint8List? imageBytes;
+  final int fallbackSeed;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final background = preset.background;
+    final mode = background == null
+        ? _FillMode.follow
+        : background.image == null
+        ? _FillMode.solid
+        : _FillMode.image;
+    final opacity = (background?.opacity ?? 1).clamp(0.0, 1.0).toDouble();
+    final blur = (background?.blur ?? 0).clamp(0.0, 40.0).toDouble();
+
+    Widget backdrop = mode == _FillMode.image && imageBytes != null
+        ? Image.memory(imageBytes!, fit: BoxFit.cover)
+        : ColoredBox(
+            color: mode == _FillMode.solid
+                ? Color(background?.color ?? fallbackSeed)
+                : theme.colorScheme.surfaceContainer,
+          );
+
+    Widget layer = RepaintBoundary(child: backdrop);
+    if (blur > 0) {
+      layer = ImageFiltered(
+        imageFilter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+        child: layer,
+      );
+    }
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Opacity(
+          opacity: opacity,
+          child: ClipRect(child: layer),
+        ),
+        const _WallpaperContentPreview(),
+      ],
+    );
+  }
+}
+
+/// 只代表“内容层”的静态占位；真实内容不会被背景透明度连带变淡。
+final class _WallpaperContentPreview extends StatelessWidget {
+  const _WallpaperContentPreview();
+
+  static const _weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final now = DateTime.now();
+    final date = '${now.month}月${now.day}日${_weekdays[now.weekday - 1]}';
+    final time =
+        '${now.hour.toString().padLeft(2, '0')}:'
+        '${now.minute.toString().padLeft(2, '0')}';
+    final colors = theme.colorScheme;
+    final shapes = context.ledgerShapes;
+    final line = colors.onPrimary.withValues(alpha: 0.62);
+    final text = colors.onPrimary.withValues(alpha: 0.92);
+
+    return IgnorePointer(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                height: 32,
+                width: double.infinity,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  border: Border.all(color: line),
+                  borderRadius: shapes.circular(999),
+                ),
+                child: Text(
+                  date,
+                  maxLines: 1,
+                  style: TextStyle(
+                    color: text,
+                    fontSize: context.ledgerType(15),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Container(
+                height: 84,
+                width: double.infinity,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  border: Border.all(color: line),
+                  borderRadius: shapes.circular(18),
+                ),
+                child: Text(
+                  time,
+                  maxLines: 1,
+                  style: TextStyle(
+                    color: text,
+                    fontSize: context.ledgerType(42),
+                    height: 1,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Container(
+                height: 58,
+                width: double.infinity,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  border: Border.all(color: line),
+                  borderRadius: shapes.circular(18),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.add_circle_outline_rounded,
+                      size: 18,
+                      color: text,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      '添加小组件',
+                      style: TextStyle(
+                        color: text,
+                        fontSize: context.ledgerType(14),
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 与全局玻璃档位一致的滑杆；液态档使用完整光学效果，常规档降级为低成本表面。
+final class _GlassSliderRow extends StatelessWidget {
+  const _GlassSliderRow({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.min,
+    required this.max,
+    required this.divisions,
+    required this.onChanged,
+    this.format,
+  });
+
+  final String label;
+  final double value;
+  final double min;
+  final double max;
+  final int divisions;
+  final ValueChanged<double> onChanged;
+  final String Function(double value)? format;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final caption = theme.settingsCaption?.copyWith(
+      fontSize: context.ledgerType(12),
+    );
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          Expanded(
+            flex: 2,
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: caption,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            flex: 5,
+            child: GlassSlider(
+              value: value.clamp(min, max),
+              min: min,
+              max: max,
+              divisions: divisions,
+              label: label,
+              semanticFormatterCallback: format,
+              activeColor: theme.colorScheme.primary,
+              inactiveColor: theme.colorScheme.surfaceContainerHighest,
+              thumbColor: theme.colorScheme.surfaceBright,
+              trackHeight: 5,
+              thumbRadius: 10,
+              quality: ledgerGlassQualityOf(context),
+              useOwnLayer: ledgerUsesLiquidGlass(context),
+              settings: ledgerGlassSettingsOf(
+                context,
+                tint: theme.colorScheme.primary,
+                opaqueRegular: false,
+              ),
+              onChanged: onChanged,
+            ),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 40,
+            child: Text(
+              format?.call(value) ?? value.toStringAsFixed(0),
+              style: caption,
+              textAlign: TextAlign.end,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

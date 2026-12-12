@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'package:flowledger/domain/theme/theme_tokens.dart';
 import 'package:flowledger/ui/theme/ledger_theme.dart';
@@ -35,9 +36,13 @@ LedgerSwitchListTile _autoPaletteSwitch(WidgetTester tester) =>
       find.byKey(const ValueKey('background-auto-palette')),
     );
 
-Slider _slider(WidgetTester tester, String key) => tester.widget<Slider>(
-  find.descendant(of: find.byKey(ValueKey(key)), matching: find.byType(Slider)),
-);
+GlassSlider _slider(WidgetTester tester, String key) =>
+    tester.widget<GlassSlider>(
+      find.descendant(
+        of: find.byKey(ValueKey(key)),
+        matching: find.byType(GlassSlider),
+      ),
+    );
 
 Future<void> _pumpPage(
   WidgetTester tester,
@@ -130,9 +135,8 @@ void main() {
     );
     await _pumpPage(tester, session, FakeDeviceBridge());
 
-    LedgerSwitchListTile tile() => tester.widget<LedgerSwitchListTile>(
-      find.byType(LedgerSwitchListTile),
-    );
+    LedgerSwitchListTile tile() =>
+        tester.widget<LedgerSwitchListTile>(find.byType(LedgerSwitchListTile));
     expect(tile().value, isTrue);
 
     await tester.tap(
@@ -184,6 +188,32 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('wallpaper-settings-done')));
     await tester.pumpAndSettle();
     expect(find.text('纯色 #123E35'), findsOneWidget);
+  });
+
+  testWidgets('壁纸设置顶部预览等比裁切背景并叠加内容', (tester) async {
+    final session = ThemeEditSession(
+      initial: _draft(
+        background: const ThemeBackground(image: 'background.png'),
+        backgroundBytes: solidGrayPng,
+      ),
+      editingBrightness: Brightness.light,
+    );
+    await _pumpPage(tester, session, FakeDeviceBridge());
+
+    await tester.tap(find.byKey(const ValueKey('background-open-wallpaper')));
+    await tester.pumpAndSettle();
+
+    final preview = find.byKey(const ValueKey('wallpaper-settings-preview'));
+    expect(preview, findsOneWidget);
+    expect(
+      find.descendant(of: preview, matching: find.text('添加小组件')),
+      findsOneWidget,
+    );
+
+    final image = tester.widget<Image>(
+      find.descendant(of: preview, matching: find.byType(Image)),
+    );
+    expect(image.fit, BoxFit.cover);
   });
 
   testWidgets('图片预设应用单页时携带字节', (tester) async {
