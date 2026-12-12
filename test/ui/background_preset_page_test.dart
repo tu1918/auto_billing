@@ -10,6 +10,7 @@ import 'package:flowledger/ui/theme/theme_edit_scope.dart';
 import 'package:flowledger/ui/theme/theme_edit_session.dart';
 import 'package:flowledger/ui/widgets/background_preset_page.dart';
 import 'package:flowledger/ui/widgets/ledger_controls.dart';
+import 'package:flowledger/ui/widgets/ledger_glass_button.dart';
 
 import '../fixtures/test_images.dart';
 import 'fake_device_bridge.dart';
@@ -44,11 +45,15 @@ GlassSlider _slider(WidgetTester tester, String key) =>
       ),
     );
 
+void _tapGlassButton(WidgetTester tester, String key) =>
+    tester.widget<LedgerGlassButton>(find.byKey(ValueKey(key))).onPressed!();
+
 Future<void> _pumpPage(
   WidgetTester tester,
   ThemeEditSession session,
   FakeDeviceBridge device, {
   VoidCallback? onConfirm,
+  ValueChanged<ThemePageKind>? onPageSelected,
   Size size = const Size(800, 1600),
 }) async {
   tester.view.physicalSize = size;
@@ -65,6 +70,7 @@ Future<void> _pumpPage(
             session: session,
             device: device,
             onConfirm: onConfirm,
+            onPageSelected: onPageSelected,
           ),
         ),
       ),
@@ -111,7 +117,7 @@ void main() {
     await tester.pumpAndSettle();
     _slider(tester, 'background-preset-opacity').onChanged!(0.55);
     _slider(tester, 'background-preset-blur').onChanged!(16);
-    await tester.tap(find.byKey(const ValueKey('wallpaper-settings-done')));
+    _tapGlassButton(tester, 'wallpaper-settings-done');
     await tester.pumpAndSettle();
 
     await _selectTarget(tester, '全部页面');
@@ -185,12 +191,12 @@ void main() {
     expect(session.draft.tokens.background?.color, isNull);
     expect(find.textContaining('纯色 #123E35'), findsNothing);
 
-    await tester.tap(find.byKey(const ValueKey('wallpaper-settings-done')));
+    _tapGlassButton(tester, 'wallpaper-settings-done');
     await tester.pumpAndSettle();
     expect(find.text('纯色 #123E35'), findsOneWidget);
   });
 
-  testWidgets('壁纸设置顶部预览等比裁切背景并叠加内容', (tester) async {
+  testWidgets('壁纸设置不画假内容，预览候选写入编辑会话', (tester) async {
     final session = ThemeEditSession(
       initial: _draft(
         background: const ThemeBackground(image: 'background.png'),
@@ -198,22 +204,21 @@ void main() {
       ),
       editingBrightness: Brightness.light,
     );
-    await _pumpPage(tester, session, FakeDeviceBridge());
+    var selectedPage = ThemePageKind.settings;
+    await _pumpPage(
+      tester,
+      session,
+      FakeDeviceBridge(),
+      onPageSelected: (page) => selectedPage = page,
+    );
 
     await tester.tap(find.byKey(const ValueKey('background-open-wallpaper')));
     await tester.pumpAndSettle();
 
-    final preview = find.byKey(const ValueKey('wallpaper-settings-preview'));
-    expect(preview, findsOneWidget);
-    expect(
-      find.descendant(of: preview, matching: find.text('添加小组件')),
-      findsOneWidget,
-    );
-
-    final image = tester.widget<Image>(
-      find.descendant(of: preview, matching: find.byType(Image)),
-    );
-    expect(image.fit, BoxFit.cover);
+    expect(find.textContaining('12月'), findsNothing);
+    expect(find.text('添加小组件'), findsNothing);
+    expect(session.renderDraft.backgroundBytes, same(solidGrayPng));
+    expect(selectedPage, ThemePageKind.home);
   });
 
   testWidgets('图片预设应用单页时携带字节', (tester) async {
@@ -258,7 +263,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(_modeSegment('background-preset-modes', '跟随主题'));
     await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('wallpaper-settings-done')));
+    _tapGlassButton(tester, 'wallpaper-settings-done');
     await tester.pumpAndSettle();
     await _selectTarget(tester, '报表');
     await tester.pump();

@@ -6,6 +6,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
+import 'ledger_glass_button.dart';
+
 import '../theme/image_crop.dart';
 
 /// 选完图片后的裁切步骤：拖动与双指缩放决定铺满取景框的部分，确认后输出 PNG。
@@ -550,7 +552,7 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
   Widget _chrome(ThemeData theme, ColorScheme colors, Rect frame) {
     final bar = Row(
       children: [
-        TextButton(
+        LedgerGlassButton(
           key: const ValueKey('image-crop-cancel'),
           onPressed: _saving
               ? null
@@ -558,7 +560,9 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
                   _dismissPreview();
                   Navigator.of(context).pop();
                 },
-          style: TextButton.styleFrom(foregroundColor: colors.onSurface),
+          height: 40,
+          variant: LedgerGlassButtonVariant.transparent,
+          foregroundColor: colors.onSurface,
           child: const Text('取消'),
         ),
         Expanded(
@@ -568,13 +572,14 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
             style: theme.textTheme.titleMedium,
           ),
         ),
-        TextButton(
+        LedgerGlassButton(
           key: const ValueKey('image-crop-confirm'),
           onPressed: _image == null || _saving ? null : _confirm,
-          style: TextButton.styleFrom(
-            foregroundColor: colors.onSurface,
-            disabledForegroundColor: colors.onSurface.withValues(alpha: 0.38),
-          ),
+          height: 40,
+          variant: LedgerGlassButtonVariant.prominent,
+          foregroundColor: _image == null || _saving
+              ? colors.onSurface.withValues(alpha: 0.38)
+              : colors.onPrimary,
           child: _saving
               ? const SizedBox(
                   width: 16,
@@ -585,20 +590,9 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
         ),
       ],
     );
-    final hint = Padding(
-      padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
-      child: Text(
-        widget.livePreview ? '拖动或双指缩放，页面会实时更新' : '拖动或双指缩放，调整取景框内的区域',
-        style: theme.textTheme.bodySmall?.copyWith(
-          color: colors.onSurfaceVariant,
-        ),
-      ),
-    );
     final atBottom = frame.top < 96;
     return Column(
-      children: atBottom
-          ? [const Spacer(), hint, bar]
-          : [bar, const Spacer(), hint],
+      children: atBottom ? [const Spacer(), bar] : [bar, const Spacer()],
     );
   }
 

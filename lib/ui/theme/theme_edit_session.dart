@@ -243,6 +243,28 @@ final class ThemeEditSession extends ChangeNotifier {
     );
   }
 
+  /// 壁纸设置里的全局候选；图片字节与透明度 / 模糊一起铺到真实首页。
+  void previewGlobalBackgroundCandidate(
+    ThemeBackground? background, {
+    Uint8List? imageBytes,
+  }) {
+    if (background == null) {
+      clearBackgroundPreview();
+      return;
+    }
+    final bytes = background.image == null
+        ? null
+        : imageBytes ?? draft.backgroundBytes;
+    _setPreview(
+      ThemeDraft(
+        tokens: draft.tokens.copyWith(background: background),
+        backgroundBytes: bytes ?? draft.backgroundBytes,
+        componentImageBytes: draft.componentImageBytes,
+        pageBackgroundBytes: draft.pageBackgroundBytes,
+      ),
+    );
+  }
+
   /// 裁切取景时的页面背景候选；只影响当前页。
   void previewPageBackground(
     ThemePageKind page,

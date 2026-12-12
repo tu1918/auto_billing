@@ -252,7 +252,7 @@ void main() {
 
     expect(dismissed, 1);
     expect(find.byKey(const ValueKey('image-crop-viewer')), findsOneWidget);
-    expect(find.text('拖动或双指缩放，调整取景框内的区域'), findsOneWidget);
+    expect(find.text('裁切背景图'), findsOneWidget);
   });
 
   testWidgets('实时预览：首帧与拖动都会铺到页面，工具条不收起', (tester) async {
