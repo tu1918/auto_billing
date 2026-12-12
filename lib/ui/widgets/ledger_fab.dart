@@ -62,28 +62,27 @@ final class LedgerFab extends StatelessWidget {
         borderRadius: shapes.circular(4),
       ),
     };
-    return Tooltip(
-      message: '记一笔',
-      child: Semantics(
-        button: true,
-        label: '记一笔',
-        child: Material(
-          color: background,
-          elevation: 3,
-          shape: border,
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onPressed,
-            customBorder: border,
-            child: SizedBox(
-              width: size,
-              height: size,
-              child: Center(
-                child: Icon(
-                  fabIconOf(settings.icon),
-                  size: size * 0.46,
-                  color: foreground,
-                ),
+    // 不包 Tooltip：首页长按加号是拖拽移动，Tooltip 的长按手势会抢走拖拽。
+    // 语义信息由 Semantics 提供，屏幕阅读不受影响。
+    return Semantics(
+      button: true,
+      label: '记一笔',
+      child: Material(
+        color: background,
+        elevation: 3,
+        shape: border,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onPressed,
+          customBorder: border,
+          child: SizedBox(
+            width: size,
+            height: size,
+            child: Center(
+              child: Icon(
+                fabIconOf(settings.icon),
+                size: size * 0.46,
+                color: foreground,
               ),
             ),
           ),

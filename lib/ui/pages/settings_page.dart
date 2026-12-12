@@ -22,7 +22,6 @@ import '../widgets/capture_status_card.dart';
 import '../widgets/new_txn_notification_card.dart';
 import '../widgets/page_extension_card.dart';
 import '../widgets/theme_pack_card.dart';
-import '../../domain/model/fab_settings.dart';
 import '../theme/page_themes.dart';
 import 'categories_page.dart';
 import 'fab_settings_page.dart';
@@ -396,12 +395,11 @@ class _FabSettingsCard extends StatelessWidget {
   final VoidCallback? onChanged;
 
   Future<void> _open(BuildContext context) async {
-    await Navigator.of(context).push<bool>(
+    await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => FabSettingsPage(prefs: prefs, onSaved: onChanged),
       ),
     );
-    onChanged?.call();
   }
 
   @override

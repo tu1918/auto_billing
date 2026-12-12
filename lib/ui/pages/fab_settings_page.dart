@@ -8,11 +8,16 @@ import '../widgets/ledger_fab.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_app_bar.dart';
 
-/// 右下角记一笔按钮：显示开关、拖动位置预览、图标与外观。
+/// 右下角记一笔按钮的设置：显示开关、图标与外观。
+///
+/// 没有保存按钮，修改立即生效；位置在首页长按加号拖动调整，
+/// 页面底部提供恢复默认。
 final class FabSettingsPage extends StatefulWidget {
   const FabSettingsPage({super.key, required this.prefs, this.onSaved});
 
   final UiPrefsUseCase prefs;
+
+  /// 每次修改落盘后回调，通知使用方刷新。
   final VoidCallback? onSaved;
 
   @override
@@ -20,42 +25,33 @@ final class FabSettingsPage extends StatefulWidget {
 }
 
 class _FabSettingsPageState extends State<FabSettingsPage> {
-  late FabSettings _draft = widget.prefs.fabSettings;
-  bool _saving = false;
+  late FabSettings _settings = widget.prefs.fabSettings;
 
-  void _update(FabSettings next) => setState(() => _draft = next);
+  /// 串行落盘：滑动等连续修改依次写入，保证最后一次生效且不乱序覆盖。
+  Future<void> _queue = Future.value();
 
-  Future<void> _save() async {
-    if (_saving) return;
-    setState(() => _saving = true);
-    try {
-      await widget.prefs.setFabSettings(_draft);
-      widget.onSaved?.call();
-      if (mounted) Navigator.of(context).pop(true);
-    } catch (error) {
-      if (mounted) {
-        setState(() => _saving = false);
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('保存加号设置失败：$error')));
-      }
-    }
+  void _update(FabSettings next) {
+    setState(() => _settings = next);
+    final prefs = widget.prefs;
+    final onSaved = widget.onSaved;
+    _queue = _queue
+        .then((_) => prefs.setFabSettings(next))
+        .then((_) => onSaved?.call())
+        .catchError((Object error) {
+          if (mounted) {
+            ScaffoldMessenger.of(context)
+                .showSnackBar(SnackBar(content: Text('保存加号设置失败：$error')));
+          }
+        });
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final spacing = context.ledgerSpacing;
+    final fab = _settings;
     return Scaffold(
-      appBar: LedgerAppBar(
-        title: const Text('记一笔加号'),
-        actions: [
-          TextButton(
-            key: const ValueKey('fab-reset'),
-            onPressed: _saving ? null : () => _update(const FabSettings()),
-            child: const Text('恢复默认'),
-          ),
-        ],
-      ),
+      appBar: const LedgerAppBar(title: Text('记一笔加号')),
       body: ListView(
         key: const ValueKey('fab-settings-list'),
         padding: EdgeInsets.fromLTRB(
@@ -68,28 +64,14 @@ class _FabSettingsPageState extends State<FabSettingsPage> {
           LedgerGlassCard(
             child: Padding(
               padding: EdgeInsets.all(spacing.cardPadding),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('显示方式', style: theme.settingsCardTitle),
-                  const SizedBox(height: 12),
-                  LedgerSwitchListTile(
-                    controlKey: const ValueKey('fab-enabled'),
-                    contentPadding: EdgeInsets.zero,
-                    value: _draft.enabled,
-                    onChanged: (value) =>
-                        _update(_draft.copyWith(enabled: value)),
-                    title: const Text('显示记一笔悬浮加号'),
-                    subtitle: const Text('关闭后首页不再显示悬浮加号。'),
-                  ),
-                ],
+              child: LedgerSwitchListTile(
+                controlKey: const ValueKey('fab-enabled'),
+                contentPadding: EdgeInsets.zero,
+                value: fab.enabled,
+                onChanged: (value) => _update(fab.copyWith(enabled: value)),
+                title: const Text('显示'),
               ),
             ),
-          ),
-          const SizedBox(height: 12),
-          _FabPreview(
-            settings: _draft,
-            onMoved: (x, y) => _update(_draft.copyWith(x: x, y: y)),
           ),
           const SizedBox(height: 12),
           LedgerGlassCard(
@@ -110,21 +92,20 @@ class _FabSettingsPageState extends State<FabSettingsPage> {
                         _IconChoice(
                           name: entry.key,
                           icon: entry.value,
-                          selected: _draft.icon == entry.key,
-                          onTap: () =>
-                              _update(_draft.copyWith(icon: entry.key)),
+                          selected: fab.icon == entry.key,
+                          onTap: () => _update(fab.copyWith(icon: entry.key)),
                         ),
                     ],
                   ),
                   const SizedBox(height: 16),
                   _SliderRow(
                     label: '大小',
-                    value: _draft.size,
+                    value: fab.size,
                     min: 40,
                     max: 96,
                     divisions: 28,
                     suffix: 'px',
-                    onChanged: (value) => _update(_draft.copyWith(size: value)),
+                    onChanged: (value) => _update(fab.copyWith(size: value)),
                   ),
                   const SizedBox(height: 4),
                   Text('形状', style: theme.settingsItemTitle),
@@ -136,9 +117,9 @@ class _FabSettingsPageState extends State<FabSettingsPage> {
                       ButtonSegment(value: FabShape.rounded, label: Text('圆角')),
                       ButtonSegment(value: FabShape.square, label: Text('方形')),
                     ],
-                    selected: {_draft.shape},
+                    selected: {fab.shape},
                     onSelectionChanged: (selection) =>
-                        _update(_draft.copyWith(shape: selection.first)),
+                        _update(fab.copyWith(shape: selection.first)),
                   ),
                   const SizedBox(height: 10),
                   Text('颜色跟随页面种子色，不单独设置', style: theme.settingsCaption),
@@ -147,150 +128,17 @@ class _FabSettingsPageState extends State<FabSettingsPage> {
             ),
           ),
           const SizedBox(height: 20),
-          FilledButton.icon(
-            key: const ValueKey('fab-save'),
-            onPressed: _saving ? null : _save,
-            icon: const Icon(Icons.save_outlined),
-            label: Text(_saving ? '正在保存…' : '保存位置与外观'),
+          OutlinedButton.icon(
+            key: const ValueKey('fab-reset'),
+            onPressed: () => _update(const FabSettings()),
+            icon: const Icon(Icons.restart_alt_rounded),
+            label: const Text('恢复默认'),
           ),
           const SizedBox(height: 10),
           Text(
-            '拖动预览里的加号到想要的位置，再点保存。位置按屏幕比例保存，'
-            '换设备或旋转后仍然停在对应角落。',
+            '长按首页加号拖动即可调整位置；位置按屏幕比例保存，'
+            '换设备或旋转后仍停在对应角落。',
             style: theme.settingsCaption,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-final class _FabPreview extends StatelessWidget {
-  const _FabPreview({required this.settings, required this.onMoved});
-
-  final FabSettings settings;
-  final void Function(double x, double y) onMoved;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final shapes = context.ledgerShapes;
-    final colors = theme.colorScheme;
-    const inset = 12.0;
-    return LedgerGlassCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-            child: Row(
-              children: [
-                Text('位置预览', style: theme.settingsCardTitle),
-                const Spacer(),
-                Text('拖动即可调整', style: theme.settingsCaption),
-              ],
-            ),
-          ),
-          SizedBox(
-            height: 380,
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final maxX = constraints.maxWidth - inset * 2 - settings.size;
-                final maxY = constraints.maxHeight - inset * 2 - settings.size;
-                final travelX = maxX > 0 ? maxX : 0.0;
-                final travelY = maxY > 0 ? maxY : 0.0;
-                return Stack(
-                  children: [
-                    Positioned.fill(
-                      child: Container(
-                        color: colors.surface,
-                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(14),
-                              decoration: BoxDecoration(
-                                color: colors.primary,
-                                borderRadius: shapes.panelRadius,
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    '总资产',
-                                    style: theme.textTheme.labelLarge?.copyWith(
-                                      color: colors.onPrimary.withValues(
-                                        alpha: 0.72,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    '¥ 1,280.00',
-                                    style: ledgerMoneyStyle(
-                                      context,
-                                      color: colors.onPrimary,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            for (var i = 0; i < 4; i++) ...[
-                              Container(
-                                height: 46,
-                                margin: const EdgeInsets.only(bottom: 8),
-                                decoration: BoxDecoration(
-                                  color: colors.surfaceContainerLowest,
-                                  borderRadius: shapes.tileRadius,
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      left: inset + travelX * settings.x,
-                      top: inset + travelY * settings.y,
-                      child: Draggable<String>(
-                        data: 'fab',
-                        dragAnchorStrategy: childDragAnchorStrategy,
-                        feedback: LedgerFab(
-                          settings: settings,
-                          onPressed: () {},
-                        ),
-                        childWhenDragging: SizedBox(
-                          width: settings.size,
-                          height: settings.size,
-                        ),
-                        onDragEnd: (details) {
-                          if (travelX <= 0 || travelY <= 0) return;
-                          final box = context.findRenderObject();
-                          if (box is! RenderBox) return;
-                          final local = box.globalToLocal(details.offset);
-                          onMoved(
-                            ((local.dx - inset) / travelX).clamp(0.0, 1.0),
-                            ((local.dy - inset) / travelY).clamp(0.0, 1.0),
-                          );
-                        },
-                        child: LedgerFab(settings: settings, onPressed: () {}),
-                      ),
-                    ),
-                    Positioned(
-                      left: 12,
-                      bottom: 8,
-                      child: Text(
-                        '位置 ${(settings.x * 100).round()}% · '
-                        '${(settings.y * 100).round()}%',
-                        style: theme.settingsCaption,
-                      ),
-                    ),
-                  ],
-                );
-              },
-            ),
           ),
         ],
       ),

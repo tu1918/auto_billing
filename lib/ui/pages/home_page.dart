@@ -198,6 +198,9 @@ class _HomePageState extends State<HomePage>
   LedgerReveal? _reveal;
   Timer? _revealTimer;
   String? _reconcileId;
+  // 记一笔加号拖拽中的临时位置（0~1 相对坐标）；null 表示不在拖拽。
+  double? _fabDragX;
+  double? _fabDragY;
   final _trayFraction = ValueNotifier<double>(0.42);
   final _pageViewportKey = GlobalKey();
   DateTime? _lastBackAt;
@@ -1037,6 +1040,59 @@ class _HomePageState extends State<HomePage>
     }
   }
 
+  /// 首页加号长按拖拽：改动直接写入界面偏好，没有独立保存动作。
+  void _onFabDragStart(
+    LongPressStartDetails details,
+    double travelX,
+    double travelY,
+  ) {
+    if (travelX <= 0 || travelY <= 0) return;
+    final fab = widget.uiPrefs?.fabSettings ?? const FabSettings();
+    setState(() {
+      _fabDragX = fab.x;
+      _fabDragY = fab.y;
+    });
+  }
+
+  void _onFabDragMove(
+    LongPressMoveUpdateDetails details,
+    double travelX,
+    double travelY,
+  ) {
+    if (_fabDragX == null || _fabDragY == null) return;
+    if (travelX <= 0 || travelY <= 0) return;
+    final fab = widget.uiPrefs?.fabSettings ?? const FabSettings();
+    setState(() {
+      _fabDragX = (fab.x + details.offsetFromOrigin.dx / travelX).clamp(
+        0.0,
+        1.0,
+      );
+      _fabDragY = (fab.y + details.offsetFromOrigin.dy / travelY).clamp(
+        0.0,
+        1.0,
+      );
+    });
+  }
+
+  Future<void> _onFabDragEnd() async {
+    final x = _fabDragX;
+    final y = _fabDragY;
+    final prefs = widget.uiPrefs;
+    if (prefs != null && x != null && y != null) {
+      try {
+        await prefs.setFabSettings(prefs.fabSettings.copyWith(x: x, y: y));
+      } catch (error) {
+        if (mounted) _showMessage('保存加号位置失败：$error');
+      }
+    }
+    if (mounted) {
+      setState(() {
+        _fabDragX = null;
+        _fabDragY = null;
+      });
+    }
+  }
+
   Future<void> _addTxn() async {
     final autoFocusAmount = !_addTxnOpened;
     _addTxnOpened = true;
@@ -1465,8 +1521,11 @@ class _HomePageState extends State<HomePage>
             const inset = 16.0;
             final travelX = constraints.maxWidth - inset * 2 - fab.size;
             final travelY = constraints.maxHeight - inset * 2 - fab.size;
-            final left = inset + (travelX > 0 ? travelX : 0) * fab.x;
-            final top = inset + (travelY > 0 ? travelY : 0) * fab.y;
+            // 拖拽中用临时位置，结束并落盘后再切回偏好里的位置。
+            final fabX = _fabDragX ?? fab.x;
+            final fabY = _fabDragY ?? fab.y;
+            final left = inset + (travelX > 0 ? travelX : 0) * fabX;
+            final top = inset + (travelY > 0 ? travelY : 0) * fabY;
             return Stack(
               children: [
                 Positioned.fill(
@@ -1497,10 +1556,23 @@ class _HomePageState extends State<HomePage>
                     // 加号浮在当前页上，配色跟着当前页的种子走。
                     child: _pageColors(
                       _tabs.index,
-                      LedgerFab(
-                        key: const ValueKey('shell-add'),
-                        settings: fab,
-                        onPressed: _addTxn,
+                      // Tooltip 放在拖拽手势外层：长按拖拽在手势竞技场里
+                      // 胜出（更深层），不会弹出气泡；桌面悬停提示保留。
+                      Tooltip(
+                        message: '记一笔',
+                        child: GestureDetector(
+                          onLongPressStart: (details) =>
+                              _onFabDragStart(details, travelX, travelY),
+                          onLongPressMoveUpdate: (details) =>
+                              _onFabDragMove(details, travelX, travelY),
+                          onLongPressEnd: (_) => _onFabDragEnd(),
+                          onLongPressCancel: _onFabDragEnd,
+                          child: LedgerFab(
+                            key: const ValueKey('shell-add'),
+                            settings: fab,
+                            onPressed: _addTxn,
+                          ),
+                        ),
                       ),
                     ),
                   ),

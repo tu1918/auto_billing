@@ -10,7 +10,7 @@ import 'package:flowledger/ui/theme/ledger_theme.dart';
 import 'package:flowledger/ui/widgets/ledger_fab.dart';
 
 void main() {
-  testWidgets('关闭显示开关、换图标并拖动位置后保存到偏好', (tester) async {
+  testWidgets('关闭显示开关、换图标后立即写入偏好，没有保存按钮', (tester) async {
     final store = MemoryUiPrefsStore();
     final prefs = UiPrefsUseCase(store: store);
     await prefs.load();
@@ -26,10 +26,6 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('fab-enabled')));
     await tester.pumpAndSettle();
 
-    final fab = find.byType(LedgerFab);
-    await tester.drag(fab, const Offset(-80, -120));
-    await tester.pumpAndSettle();
-
     final icon = find.byKey(const ValueKey('fab-icon-payments_rounded'));
     await tester.scrollUntilVisible(
       icon,
@@ -41,25 +37,14 @@ void main() {
     await tester.tap(icon);
     await tester.pumpAndSettle();
 
-    final save = find.byKey(const ValueKey('fab-save'));
-    await tester.scrollUntilVisible(
-      save,
-      300,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.ensureVisible(save);
-    await tester.pumpAndSettle();
-    await tester.tap(save);
-    await tester.pumpAndSettle();
-
     final saved = prefs.fabSettings;
     expect(saved.enabled, isFalse);
     expect(saved.icon, 'payments_rounded');
-    expect(saved.x, lessThan(1));
-    expect(saved.y, lessThan(1));
+    expect(find.byKey(const ValueKey('fab-save')), findsNothing);
+    expect(find.byTooltip('记一笔'), findsNothing);
   });
 
-  testWidgets('恢复默认会把位置与外观一起复位', (tester) async {
+  testWidgets('底部的恢复默认会把位置与外观一起复位', (tester) async {
     final store = MemoryUiPrefsStore()
       ..fabSettings = const FabSettings(
         enabled: false,
@@ -80,17 +65,15 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const ValueKey('fab-reset')));
-    await tester.pumpAndSettle();
-    final save = find.byKey(const ValueKey('fab-save'));
+    final reset = find.byKey(const ValueKey('fab-reset'));
     await tester.scrollUntilVisible(
-      save,
+      reset,
       300,
       scrollable: find.byType(Scrollable).first,
     );
-    await tester.ensureVisible(save);
+    await tester.ensureVisible(reset);
     await tester.pumpAndSettle();
-    await tester.tap(save);
+    await tester.tap(reset);
     await tester.pumpAndSettle();
 
     final saved = prefs.fabSettings;
@@ -152,6 +135,7 @@ void main() {
     expect(find.text('颜色跟随页面种子色，不单独设置'), findsOneWidget);
     expect(find.text('按钮颜色'), findsNothing);
     expect(find.text('图标颜色'), findsNothing);
+    expect(find.byKey(const ValueKey('fab-reset')), findsOneWidget);
   });
 }
 

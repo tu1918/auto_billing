@@ -1,4 +1,5 @@
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/gestures.dart' show kLongPressTimeout;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -634,6 +635,32 @@ void main() {
     expect(find.byIcon(Icons.payments_rounded), findsOneWidget);
     final fab = tester.getCenter(find.byKey(const ValueKey('shell-add')));
     expect(fab.dx, greaterThan(300));
+  });
+
+  testWidgets('长按加号拖动后位置直接写入偏好', (tester) async {
+    final store = MemoryUiPrefsStore()..fabSettings = const FabSettings();
+    final prefs = UiPrefsUseCase(store: store);
+    await prefs.load();
+    final session = await sessionWith(sampleOps());
+    await pumpHome(tester, session, uiPrefs: prefs);
+
+    final fab = find.byKey(const ValueKey('shell-add'));
+    final start = tester.getCenter(fab);
+    final gesture = await tester.startGesture(start);
+    await tester.pump(kLongPressTimeout);
+    await gesture.moveBy(const Offset(-200, -160));
+    await tester.pump();
+    // 拖拽尚未结束，不写入偏好。
+    expect(prefs.fabSettings.x, 1);
+    expect(prefs.fabSettings.y, 1);
+
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    final saved = prefs.fabSettings;
+    expect(saved.x, lessThan(1));
+    expect(saved.y, lessThan(1));
+    expect(tester.getCenter(fab), isNot(equals(start)));
   });
 
   testWidgets('悬浮加号跟随当前页种子色', (tester) async {
