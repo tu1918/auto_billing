@@ -738,29 +738,9 @@ class _GlassEffectCardState extends State<_GlassEffectCard> {
               ),
             ],
           ),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Text(
-              '仅影响底部托盘；卡片效果在主题编辑中单独设置',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ),
           if (value == GlassEffectMode.liquid) ...[
             const SizedBox(height: 12),
-            Row(
-              children: [
-                Text('液态预设', style: theme.settingsCardTitle),
-                const Spacer(),
-                Text(
-                  '参数由主题包提供',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
+            Text('液态预设', style: theme.settingsCardTitle),
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,

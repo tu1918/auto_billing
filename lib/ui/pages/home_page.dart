@@ -1830,11 +1830,10 @@ class _HomePageState extends State<HomePage>
   }
 
   Widget _buildTray(BuildContext context) {
-    // 三个档位共用液态玻璃托盘的静态布局，只替换材质。
+    // 常规 / 液态预设共用同一几何：首页独立圆钮，其余页签在药丸托盘中。
     final colors = Theme.of(context).colorScheme;
     final theme = Theme.of(context);
     final spacing = context.ledgerSpacing;
-    final shapes = context.ledgerShapes;
     final scale = spacing.scale;
     final reduceEffects = MediaQuery.highContrastOf(context);
     final mode = reduceEffects
@@ -1853,9 +1852,6 @@ class _HomePageState extends State<HomePage>
     final navColor = navStyle?.background == null
         ? colors.surfaceContainerLowest
         : Color(navStyle!.background!);
-    final barBorderRadius = navStyle?.radius == null
-        ? shapes.navigation
-        : navStyle!.radius! * shapes.scale;
     final strength = liquidStyle.refraction;
     final active = navStyle?.foreground == null
         ? _seedRolesForPage(_tabs.index, context).theme
@@ -1876,6 +1872,7 @@ class _HomePageState extends State<HomePage>
         : (navStyle!.height! - verticalPadding * 2 * scale)
               .clamp(44 * scale, double.infinity)
               .toDouble();
+    final barBorderRadius = barHeight / 2;
 
     GlassTab tab({
       required Key key,
@@ -1892,11 +1889,6 @@ class _HomePageState extends State<HomePage>
       child: GlassTabBar.bottom(
         key: const ValueKey('tray-control'),
         tabs: [
-          tab(
-            key: const ValueKey('tray-tab-home'),
-            icon: Icons.home_outlined,
-            label: '首页',
-          ),
           tab(
             key: const ValueKey('tray-tab-txns'),
             icon: Icons.receipt_long_outlined,
@@ -1923,8 +1915,20 @@ class _HomePageState extends State<HomePage>
             label: '设置',
           ),
         ],
-        selectedIndex: _tabs.index,
-        onTabSelected: _tabs.animateTo,
+        selectedIndex: _tabs.index == 0 ? 0 : _tabs.index - 1,
+        onTabSelected: (index) => _tabs.animateTo(index + 1),
+        extraButton: GlassTabBarExtraButton(
+          icon: KeyedSubtree(
+            key: const ValueKey('tray-tab-home'),
+            child: const Icon(Icons.home_outlined),
+          ),
+          label: '首页',
+          iconColor: _tabs.index == 0 ? active : inactive,
+          size: barHeight,
+          placement: GlassExtraButtonPlacement.left,
+          selected: _tabs.index == 0,
+          onTap: () => _tabs.animateTo(0),
+        ),
         horizontalPadding: 20 * scale,
         verticalPadding: verticalPadding * scale,
         barHeight: barHeight,
@@ -1937,7 +1941,7 @@ class _HomePageState extends State<HomePage>
         unselectedLabelColor: inactive,
         selectedLabelStyle: labelStyle,
         unselectedLabelStyle: labelStyle,
-        indicatorBorderRadius: 18,
+        indicatorBorderRadius: barBorderRadius,
         indicatorExpansion: const EdgeInsets.symmetric(
           horizontal: 8,
           vertical: 4,

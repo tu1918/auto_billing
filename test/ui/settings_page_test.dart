@@ -367,7 +367,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('托盘玻璃'), findsOneWidget);
-    expect(find.textContaining('仅影响底部托盘'), findsOneWidget);
+    expect(find.textContaining('仅影响底部托盘'), findsNothing);
+    expect(find.text('参数由主题包提供'), findsNothing);
     expect(
       tester
           .widget<PopupMenuButton<GlassEffectMode>>(

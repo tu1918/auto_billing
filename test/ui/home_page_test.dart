@@ -840,6 +840,35 @@ void main() {
     }
   });
 
+  testWidgets('首页是独立圆钮，其余五项位于药丸托盘', (tester) async {
+    final session = await sessionWith(sampleOps());
+    await pumpHome(tester, session);
+
+    final tray = tester.widget<GlassTabBar>(find.byType(GlassTabBar));
+    expect(tray.tabs, hasLength(5));
+    expect(tray.barBorderRadius, tray.barHeight / 2);
+    expect(tray.indicatorBorderRadius, tray.barBorderRadius);
+    expect(tray.extraButton!.placement, GlassExtraButtonPlacement.left);
+    expect(tray.extraButton!.selected, isTrue);
+    expect(tray.selectedIndex, 0);
+
+    final homeButton = find
+        .ancestor(
+          of: find.byKey(const ValueKey('tray-tab-home')),
+          matching: find.byType(GlassButton),
+        )
+        .first;
+    final homeSize = tester.getSize(homeButton);
+    expect(homeSize.width, homeSize.height);
+    expect(homeSize.width, tray.barHeight);
+
+    await tester.tap(find.byKey(const ValueKey('tray-tab-txns')));
+    await tester.pumpAndSettle();
+    final after = tester.widget<GlassTabBar>(find.byType(GlassTabBar));
+    expect(after.extraButton!.selected, isFalse);
+    expect(after.selectedIndex, 0);
+  });
+
   testWidgets('液态玻璃托盘在静止状态也使用完整折射背景', (tester) async {
     final session = await sessionWith(sampleOps());
     await pumpHome(tester, session, glassMode: GlassEffectMode.liquid);
@@ -934,7 +963,7 @@ void main() {
     expect(find.byKey(const ValueKey('tray-tab-planning')), findsWidgets);
     expect(find.byKey(const ValueKey('tray-tab-settings')), findsWidgets);
 
-    // 三个档位统一显示全部文案，未激活项也有读屏标签。
+    // 首页圆钮只用图标；其余五个托盘页签显示文案。
     bool tabLabel(String label) => find
         .descendant(
           of: find.byKey(const ValueKey('tray-control')),
@@ -942,7 +971,8 @@ void main() {
         )
         .evaluate()
         .isNotEmpty;
-    expect(tabLabel('首页'), isTrue);
+    final tray = tester.widget<GlassTabBar>(find.byType(GlassTabBar));
+    expect(tray.extraButton!.label, '首页');
     expect(tabLabel('流水'), isTrue);
     expect(tabLabel('账户'), isTrue);
     expect(tabLabel('报表'), isTrue);
@@ -2084,7 +2114,7 @@ void main() {
       bar.settings!.glassColor.withValues(alpha: 1),
       const Color(0xFF112233),
     );
-    expect(bar.barBorderRadius, 20);
+    expect(bar.barBorderRadius, bar.barHeight / 2);
     expect(bar.iconSize, 26);
     expect(find.byIcon(Icons.receipt_long_outlined), findsWidgets);
     final icon = find.byIcon(Icons.receipt_long_outlined).first;
