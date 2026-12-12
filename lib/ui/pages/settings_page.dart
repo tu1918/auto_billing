@@ -59,6 +59,7 @@ final class SettingsPage extends StatelessWidget {
     this.statsBasis = StatsBasis.economic,
     this.onStatsBasisChanged,
     this.onGlassModeChanged,
+    this.onLiquidGlassPresetChanged,
     this.pageExtensions,
     this.session,
     this.accountPrefs,
@@ -89,8 +90,9 @@ final class SettingsPage extends StatelessWidget {
   final StatsBasis statsBasis;
   final ValueChanged<StatsBasis>? onStatsBasisChanged;
 
-  /// 玻璃档位三选一；null 时仍可切换，只改 Scope 不落盘（用于预览）。
+  /// 常规 / 液态玻璃；null 时仍可切换，只改 Scope 不落盘（用于预览）。
   final Future<bool> Function(GlassEffectMode)? onGlassModeChanged;
+  final Future<bool> Function(LiquidGlassPreset)? onLiquidGlassPresetChanged;
   final PageExtensionService? pageExtensions;
   final LedgerSession? session;
   final AccountPrefsUseCase? accountPrefs;
@@ -161,19 +163,28 @@ final class SettingsPage extends StatelessWidget {
     }
   }
 
-  Future<bool> _changeGlassTuning(
+  Future<bool> _changeLiquidGlassPreset(
     BuildContext context,
-    GlassTuning tuning,
+    LiquidGlassPreset preset,
   ) async {
-    GlassTuningScope.notifierOf(context)?.value = tuning;
-    if (uiPrefs == null) return true;
-    try {
-      await uiPrefs!.setGlassTuning(tuning);
+    LiquidGlassPresetScope.notifierOf(context)?.value = preset;
+    if (uiPrefs == null) {
+      onLiquidGlassPresetChanged?.call(preset);
       return true;
+    }
+    try {
+      final saved = onLiquidGlassPresetChanged == null
+          ? await uiPrefs!.setLiquidGlassPreset(preset).then((_) => true)
+          : await onLiquidGlassPresetChanged!(preset);
+      if (!saved && context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('保存液态玻璃预设失败')));
+      }
+      return saved;
     } catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('保存玻璃参数失败：$error')));
+            .showSnackBar(SnackBar(content: Text('保存液态玻璃预设失败：$error')));
       }
       return false;
     }
@@ -253,8 +264,8 @@ final class SettingsPage extends StatelessWidget {
                   ),
                   _GlassEffectCard(
                     onChanged: (value) => _changeGlassEffect(context, value),
-                    onTuningChanged: (value) =>
-                        _changeGlassTuning(context, value),
+                    onPresetChanged: (value) =>
+                        _changeLiquidGlassPreset(context, value),
                   ),
                 ],
               ),
@@ -620,16 +631,16 @@ class _PageShellCardState extends State<_PageShellCard> {
   }
 }
 
-/// 底部托盘的玻璃效果：关闭 / 模糊 / 液态玻璃。
-/// 三档都显示托盘透明度；模糊 / 液态档额外显示自己的强度滑杆。
+/// 底部托盘只选择常规或液态玻璃；液态再选清透 / 标准 / 浓郁预设。
+/// 精细参数由主题包 JSON 提供。
 class _GlassEffectCard extends StatefulWidget {
   const _GlassEffectCard({
     required this.onChanged,
-    required this.onTuningChanged,
+    required this.onPresetChanged,
   });
 
   final Future<bool> Function(GlassEffectMode) onChanged;
-  final Future<bool> Function(GlassTuning) onTuningChanged;
+  final Future<bool> Function(LiquidGlassPreset) onPresetChanged;
 
   @override
   State<_GlassEffectCard> createState() => _GlassEffectCardState();
@@ -637,9 +648,9 @@ class _GlassEffectCard extends StatefulWidget {
 
 class _GlassEffectCardState extends State<_GlassEffectCard> {
   GlassEffectMode? _optimistic;
+  LiquidGlassPreset? _optimisticPreset;
   bool _saving = false;
-  bool _savingTuning = false;
-  GlassTuning? _tuningBeforeGesture;
+  bool _savingPreset = false;
 
   Future<void> _select(GlassEffectMode mode) async {
     if (_saving) return;
@@ -664,23 +675,23 @@ class _GlassEffectCardState extends State<_GlassEffectCard> {
     });
   }
 
-  void _changeTuning(GlassTuning tuning) {
-    GlassTuningScope.notifierOf(context)?.value = tuning;
-  }
-
-  void _beginTuning(GlassTuning tuning) {
-    _tuningBeforeGesture = tuning;
-  }
-
-  Future<void> _saveTuning(GlassTuning tuning) async {
-    if (_savingTuning) return;
-    final previous = _tuningBeforeGesture ?? GlassTuningScope.maybeOf(context);
-    _tuningBeforeGesture = null;
-    _savingTuning = true;
-    final saved = await widget.onTuningChanged(tuning);
+  Future<void> _selectPreset(LiquidGlassPreset preset) async {
+    if (_savingPreset || preset == LiquidGlassPresetScope.maybeOf(context)) {
+      return;
+    }
+    final previous = LiquidGlassPresetScope.maybeOf(context);
+    setState(() {
+      _savingPreset = true;
+      _optimisticPreset = preset;
+    });
+    LiquidGlassPresetScope.notifierOf(context)?.value = preset;
+    final saved = await widget.onPresetChanged(preset);
     if (!mounted) return;
-    _savingTuning = false;
-    if (!saved) GlassTuningScope.notifierOf(context)?.value = previous;
+    setState(() {
+      _savingPreset = false;
+      if (!saved) LiquidGlassPresetScope.notifierOf(context)?.value = previous;
+      _optimisticPreset = null;
+    });
   }
 
   Future<bool> _confirmLiquidRisk() {
@@ -694,56 +705,17 @@ class _GlassEffectCardState extends State<_GlassEffectCard> {
         child: const Text(
           '液态玻璃用着色器实时折射背后内容，GPU 占用较高，'
           '中低端设备可能出现掉帧、发热和耗电增加；'
-          '设备不支持时会自动退回模糊。随时可改回其他档位。',
+          '设备不支持时会自动退回常规材质。随时可改回常规。',
         ),
       ),
     ).then((value) => value ?? false);
-  }
-
-  Widget _sliderRow({
-    required String label,
-    required double value,
-    required VoidCallback onChangeStart,
-    required ValueChanged<double> onChanged,
-    required ValueChanged<double> onChangeEnd,
-    Key? sliderKey,
-  }) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(top: 4),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 76,
-            child: Text(label, style: theme.textTheme.bodySmall),
-          ),
-          Expanded(
-            child: Slider(
-              key: sliderKey,
-              value: value,
-              onChangeStart: (_) => onChangeStart(),
-              onChanged: onChanged,
-              onChangeEnd: onChangeEnd,
-            ),
-          ),
-          SizedBox(
-            width: 38,
-            child: Text(
-              '${(value * 100).round()}%',
-              textAlign: TextAlign.end,
-              style: theme.textTheme.bodySmall,
-            ),
-          ),
-        ],
-      ),
-    );
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final value = _optimistic ?? GlassEffectScope.maybeOf(context);
-    final tuning = GlassTuningScope.maybeOf(context);
+    final preset = _optimisticPreset ?? LiquidGlassPresetScope.maybeOf(context);
     return Padding(
       key: const ValueKey('settings-glass-effect'),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
@@ -758,8 +730,7 @@ class _GlassEffectCardState extends State<_GlassEffectCard> {
                 title: '玻璃效果',
                 value: value,
                 options: const {
-                  GlassEffectMode.off: '关闭',
-                  GlassEffectMode.frosted: '模糊',
+                  GlassEffectMode.regular: '常规',
                   GlassEffectMode.liquid: '液态玻璃',
                 },
                 enabled: !_saving,
@@ -776,62 +747,88 @@ class _GlassEffectCardState extends State<_GlassEffectCard> {
               ),
             ),
           ),
-          if (value == GlassEffectMode.off)
-            _sliderRow(
-              label: '透明度',
-              value: tuning.offTransparency,
-              sliderKey: const ValueKey('off-transparency-slider'),
-              onChangeStart: () => _beginTuning(tuning),
-              onChanged: (input) =>
-                  _changeTuning(tuning.copyWith(offTransparency: input)),
-              onChangeEnd: (input) =>
-                  _saveTuning(tuning.copyWith(offTransparency: input)),
-            ),
-          if (value == GlassEffectMode.frosted) ...[
-            _sliderRow(
-              label: '模糊强度',
-              value: tuning.blurStrength,
-              sliderKey: const ValueKey('blur-strength-slider'),
-              onChangeStart: () => _beginTuning(tuning),
-              onChanged: (input) =>
-                  _changeTuning(tuning.copyWith(blurStrength: input)),
-              onChangeEnd: (input) =>
-                  _saveTuning(tuning.copyWith(blurStrength: input)),
-            ),
-            _sliderRow(
-              label: '透明度',
-              value: tuning.blurTransparency,
-              sliderKey: const ValueKey('blur-transparency-slider'),
-              onChangeStart: () => _beginTuning(tuning),
-              onChanged: (input) =>
-                  _changeTuning(tuning.copyWith(blurTransparency: input)),
-              onChangeEnd: (input) =>
-                  _saveTuning(tuning.copyWith(blurTransparency: input)),
-            ),
-          ],
           if (value == GlassEffectMode.liquid) ...[
-            _sliderRow(
-              label: '折射强度',
-              value: tuning.liquidStrength,
-              sliderKey: const ValueKey('liquid-strength-slider'),
-              onChangeStart: () => _beginTuning(tuning),
-              onChanged: (input) =>
-                  _changeTuning(tuning.copyWith(liquidStrength: input)),
-              onChangeEnd: (input) =>
-                  _saveTuning(tuning.copyWith(liquidStrength: input)),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Text('液态预设', style: theme.settingsCardTitle),
+                const Spacer(),
+                Text(
+                  '参数由主题包提供',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
             ),
-            _sliderRow(
-              label: '透明度',
-              value: tuning.liquidTransparency,
-              sliderKey: const ValueKey('liquid-transparency-slider'),
-              onChangeStart: () => _beginTuning(tuning),
-              onChanged: (input) =>
-                  _changeTuning(tuning.copyWith(liquidTransparency: input)),
-              onChangeEnd: (input) =>
-                  _saveTuning(tuning.copyWith(liquidTransparency: input)),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final option in LiquidGlassPreset.values)
+                  _LiquidPresetPill(
+                    key: ValueKey('liquid-preset-${option.name}'),
+                    label: option.label,
+                    selected: option == preset,
+                    enabled: !_savingPreset,
+                    onTap: () => _selectPreset(option),
+                  ),
+              ],
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+final class _LiquidPresetPill extends StatelessWidget {
+  const _LiquidPresetPill({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.enabled,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final bool enabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: InkWell(
+        onTap: enabled ? onTap : null,
+        borderRadius: context.ledgerShapes.circular(999),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+          decoration: BoxDecoration(
+            color: selected
+                ? theme.colorScheme.primary
+                : theme.colorScheme.primary.withValues(alpha: 0.08),
+            borderRadius: context.ledgerShapes.circular(999),
+            border: Border.all(
+              color: selected
+                  ? theme.colorScheme.primary
+                  : theme.colorScheme.primary.withValues(alpha: 0.24),
+            ),
+          ),
+          child: Text(
+            label,
+            style: theme.textTheme.labelLarge?.copyWith(
+              color: selected
+                  ? theme.colorScheme.onPrimary
+                  : theme.colorScheme.primary,
+            ),
+          ),
+        ),
       ),
     );
   }

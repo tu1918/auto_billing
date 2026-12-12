@@ -65,7 +65,9 @@ Widget settings({
   UiPrefsUseCase? prefs,
   LocalData? localData,
   Future<bool> Function(GlassEffectMode)? onGlassModeChanged,
+  Future<bool> Function(LiquidGlassPreset)? onLiquidGlassPresetChanged,
   ValueNotifier<GlassEffectMode>? glassModeNotifier,
+  ValueNotifier<LiquidGlassPreset>? liquidPresetNotifier,
   ThemeExtensionService? themePacks,
   String? themeId,
   Future<bool> Function(String? id)? onThemePackChanged,
@@ -74,30 +76,37 @@ Widget settings({
   final tuning = ValueNotifier(prefs?.glassTuning ?? GlassTuning.defaults);
   final mode =
       glassModeNotifier ??
-      ValueNotifier(prefs?.glassEffectMode ?? GlassEffectMode.off);
+      ValueNotifier(prefs?.glassEffectMode ?? GlassEffectMode.regular);
+  final preset =
+      liquidPresetNotifier ??
+      ValueNotifier(prefs?.liquidGlassPreset ?? LiquidGlassPreset.standard);
   return MaterialApp(
     theme: buildLedgerTheme(),
     home: GlassEffectScope(
       notifier: mode,
-      child: GlassTuningScope(
-        notifier: tuning,
-        child: SettingsPage(
-          opCount: 3,
-          dataDirectory: '/data/ledger',
-          device: FakeDeviceBridge(),
-          themePreference: theme,
-          onThemeChanged: onThemeChanged,
-          onImport: onImport,
-          onReload: onReload,
-          reloading: reloading,
-          showMaintenance: showMaintenance,
-          uiPrefs: prefs,
-          localData: localData,
-          onGlassModeChanged: onGlassModeChanged,
-          themePacks: themePacks,
-          themeId: themeId,
-          onThemePackChanged: onThemePackChanged,
-          onStartThemeEdit: onStartThemeEdit,
+      child: LiquidGlassPresetScope(
+        notifier: preset,
+        child: GlassTuningScope(
+          notifier: tuning,
+          child: SettingsPage(
+            opCount: 3,
+            dataDirectory: '/data/ledger',
+            device: FakeDeviceBridge(),
+            themePreference: theme,
+            onThemeChanged: onThemeChanged,
+            onImport: onImport,
+            onReload: onReload,
+            reloading: reloading,
+            showMaintenance: showMaintenance,
+            uiPrefs: prefs,
+            localData: localData,
+            onGlassModeChanged: onGlassModeChanged,
+            onLiquidGlassPresetChanged: onLiquidGlassPresetChanged,
+            themePacks: themePacks,
+            themeId: themeId,
+            onThemePackChanged: onThemePackChanged,
+            onStartThemeEdit: onStartThemeEdit,
+          ),
         ),
       ),
     ),
@@ -351,7 +360,7 @@ void main() {
     expect(prefs.pageShell, PageShell.ios);
   });
 
-  testWidgets('玻璃效果档位默认关闭，三档可自选并立即保存', (tester) async {
+  testWidgets('玻璃效果默认常规，液态玻璃提供三个预设并立即保存', (tester) async {
     final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
     await prefs.load();
     await tester.pumpWidget(settings(showMaintenance: false, prefs: prefs));
@@ -365,39 +374,10 @@ void main() {
             find.byKey(const ValueKey('settings-glass-effect-choice')),
           )
           .initialValue,
-      GlassEffectMode.off,
+      GlassEffectMode.regular,
     );
-    expect(find.text('透明度'), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('off-transparency-slider')),
-      findsOneWidget,
-    );
-
-    await tester.drag(
-      find.byKey(const ValueKey('off-transparency-slider')),
-      const Offset(80, 0),
-    );
-    await tester.pumpAndSettle();
-    expect(prefs.glassTuning.offTransparency, greaterThan(0));
-
-    await tester.tap(
-      find.byKey(const ValueKey('settings-glass-effect-choice')),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('模糊').last);
-    await tester.pumpAndSettle();
-    expect(prefs.glassEffectMode, GlassEffectMode.frosted);
-    expect(find.text('模糊强度'), findsOneWidget);
-    expect(find.text('透明度'), findsOneWidget);
-
-    final before = prefs.glassTuning.blurStrength;
-    await tester.drag(
-      find.byKey(const ValueKey('blur-strength-slider')),
-      const Offset(80, 0),
-    );
-    await tester.pumpAndSettle();
-    expect(prefs.glassEffectMode, GlassEffectMode.frosted);
-    expect(prefs.glassTuning.blurStrength, greaterThan(before));
+    expect(find.byType(Slider), findsNothing);
+    expect(find.text('液态预设'), findsNothing);
 
     await tester.tap(
       find.byKey(const ValueKey('settings-glass-effect-choice')),
@@ -405,15 +385,21 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('液态玻璃').last);
     await tester.pumpAndSettle();
-    // 液态玻璃先弹性能风险确认，未确认前保持原档位（模糊）。
-    expect(prefs.glassEffectMode, GlassEffectMode.frosted);
+    // 液态玻璃先弹性能风险确认，未确认前保持常规。
+    expect(prefs.glassEffectMode, GlassEffectMode.regular);
     expect(find.textContaining('掉帧'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('liquid-glass-confirm')));
     await tester.pumpAndSettle();
     expect(prefs.glassEffectMode, GlassEffectMode.liquid);
-    expect(find.text('折射强度'), findsOneWidget);
-    expect(find.text('透明度'), findsOneWidget);
+    expect(find.text('清透'), findsOneWidget);
+    expect(find.text('标准'), findsOneWidget);
+    expect(find.text('浓郁'), findsOneWidget);
+    expect(find.byType(Slider), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('liquid-preset-rich')));
+    await tester.pumpAndSettle();
+    expect(prefs.liquidGlassPreset, LiquidGlassPreset.rich);
   });
 
   testWidgets('开启液态玻璃前弹风险确认，取消不改档位', (tester) async {
@@ -432,11 +418,11 @@ void main() {
 
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
-    expect(prefs.glassEffectMode, GlassEffectMode.off);
+    expect(prefs.glassEffectMode, GlassEffectMode.regular);
   });
 
   testWidgets('玻璃效果保存失败时回滚到原档位', (tester) async {
-    final notifier = ValueNotifier<GlassEffectMode>(GlassEffectMode.off);
+    final notifier = ValueNotifier<GlassEffectMode>(GlassEffectMode.regular);
     await tester.pumpWidget(
       settings(
         showMaintenance: false,
@@ -451,9 +437,31 @@ void main() {
       find.byKey(const ValueKey('settings-glass-effect-choice')),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('模糊').last);
+    await tester.tap(find.text('液态玻璃').last);
     await tester.pumpAndSettle();
-    expect(notifier.value, GlassEffectMode.off);
+    await tester.tap(find.byKey(const ValueKey('liquid-glass-confirm')));
+    await tester.pumpAndSettle();
+    expect(notifier.value, GlassEffectMode.regular);
+  });
+
+  testWidgets('液态预设保存失败时回滚', (tester) async {
+    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
+    await prefs.load();
+    await prefs.setGlassEffectMode(GlassEffectMode.liquid);
+    final preset = ValueNotifier<LiquidGlassPreset>(LiquidGlassPreset.standard);
+    await tester.pumpWidget(
+      settings(
+        showMaintenance: false,
+        prefs: prefs,
+        onLiquidGlassPresetChanged: (_) async => false,
+        liquidPresetNotifier: preset,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('liquid-preset-clear')));
+    await tester.pumpAndSettle();
+    expect(preset.value, LiquidGlassPreset.standard);
   });
 
   testWidgets('窄屏下导航栏选项不溢出', (tester) async {
@@ -464,12 +472,19 @@ void main() {
 
     final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
     await prefs.load();
+    await prefs.setGlassEffectMode(GlassEffectMode.liquid);
     await tester.pumpWidget(settings(showMaintenance: false, prefs: prefs));
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
     expect(find.text('底部托盘'), findsOneWidget);
     expect(find.text('底部页签'), findsNothing);
+    expect(find.byKey(const ValueKey('liquid-preset-clear')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('liquid-preset-standard')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('liquid-preset-rich')), findsOneWidget);
   });
 
   testWidgets('工具栏编辑页可拖拽设置显隐与顺序', (tester) async {

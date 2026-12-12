@@ -93,15 +93,35 @@ final class FileUiPrefsStore implements UiPrefsStore {
   Future<GlassEffectMode> loadGlassEffectMode() async {
     final raw = await _read();
     final name = raw['glassEffect'];
-    if (name is! String) return GlassEffectMode.off;
-    // 旧版本的 tint 已并入三档模型；读到旧值时回落关闭。
-    return GlassEffectMode.values.asNameMap()[name] ?? GlassEffectMode.off;
+    if (name is! String) return GlassEffectMode.regular;
+    // 旧版关闭 / 模糊都是无折射的常规材质；旧存档继续保留数据，
+    // 下次保存时写成 regular。
+    if (name == 'off' || name == 'frosted') {
+      return GlassEffectMode.regular;
+    }
+    return GlassEffectMode.values.asNameMap()[name] ?? GlassEffectMode.regular;
   }
 
   @override
   Future<void> saveGlassEffectMode(GlassEffectMode mode) async {
     final raw = await _read();
     raw['glassEffect'] = mode.name;
+    await _write(raw);
+  }
+
+  @override
+  Future<LiquidGlassPreset> loadLiquidGlassPreset() async {
+    final raw = await _read();
+    final name = raw['liquidGlassPreset'];
+    if (name is! String) return LiquidGlassPreset.standard;
+    return LiquidGlassPreset.values.asNameMap()[name] ??
+        LiquidGlassPreset.standard;
+  }
+
+  @override
+  Future<void> saveLiquidGlassPreset(LiquidGlassPreset preset) async {
+    final raw = await _read();
+    raw['liquidGlassPreset'] = preset.name;
     await _write(raw);
   }
 
@@ -474,7 +494,8 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
   @override
   Future<void> savePageShell(PageShell shell) async => pageShell = shell;
 
-  GlassEffectMode glassEffectMode = GlassEffectMode.off;
+  GlassEffectMode glassEffectMode = GlassEffectMode.regular;
+  LiquidGlassPreset liquidGlassPreset = LiquidGlassPreset.standard;
   GlassTuning glassTuning = GlassTuning.defaults;
 
   @override
@@ -483,6 +504,13 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
   @override
   Future<void> saveGlassEffectMode(GlassEffectMode mode) async =>
       glassEffectMode = mode;
+
+  @override
+  Future<LiquidGlassPreset> loadLiquidGlassPreset() async => liquidGlassPreset;
+
+  @override
+  Future<void> saveLiquidGlassPreset(LiquidGlassPreset preset) async =>
+      liquidGlassPreset = preset;
 
   @override
   Future<GlassTuning> loadGlassTuning() async => glassTuning;

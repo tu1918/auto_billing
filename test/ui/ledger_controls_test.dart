@@ -23,7 +23,7 @@ const _cupertino = '''
 
 Widget _page(
   ThemeData theme, {
-  GlassEffectMode mode = GlassEffectMode.off,
+  GlassEffectMode mode = GlassEffectMode.regular,
   GlassTuning tuning = GlassTuning.defaults,
 }) => MaterialApp(
   theme: theme,
@@ -74,7 +74,7 @@ void main() {
     await tester.pumpWidget(
       _page(
         buildLedgerTheme(),
-        mode: GlassEffectMode.frosted,
+        mode: GlassEffectMode.regular,
         tuning: const GlassTuning(blurTransparency: 0.4),
       ),
     );

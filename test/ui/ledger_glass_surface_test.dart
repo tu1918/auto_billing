@@ -47,7 +47,7 @@ const _navigationTheme = '''
 Widget _page(
   ThemeData theme, {
   bool navigation = false,
-  GlassEffectMode mode = GlassEffectMode.off,
+  GlassEffectMode mode = GlassEffectMode.regular,
   GlassTuning tuning = GlassTuning.defaults,
 }) => MaterialApp(
   theme: theme,
@@ -193,7 +193,7 @@ void main() {
     await tester.pumpWidget(
       _page(
         buildLedgerTheme(),
-        mode: GlassEffectMode.frosted,
+        mode: GlassEffectMode.regular,
         tuning: const GlassTuning(blurTransparency: 0.25),
       ),
     );
@@ -243,7 +243,7 @@ void main() {
     await tester.pumpWidget(
       app(
         theme: buildLedgerTheme(),
-        mode: GlassEffectMode.off,
+        mode: GlassEffectMode.regular,
         tuning: GlassTuning.defaults,
       ),
     );

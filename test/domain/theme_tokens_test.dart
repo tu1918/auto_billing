@@ -278,6 +278,78 @@ void main() {
     expect(again.effects!.navigationSurfaceOpacity, 0.94);
   });
 
+  test('托盘玻璃预设可以按主题 JSON 覆盖并往返', () {
+    const glass = '''
+{
+  "schema": 6,
+  "id": "glass",
+  "name": "玻璃",
+  "version": 1,
+  "light": {"seed": "#123E35"},
+  "trayGlass": {
+    "regular": {"opacity": 0.9, "blur": 6, "saturation": 1.2},
+    "liquid": {
+      "clear": {"opacity": 0.12, "refraction": 0.3, "frost": 1},
+      "standard": {"dispersion": 0.2, "highlight": 1.1},
+      "rich": {"opacity": 0.5, "refraction": 0.9, "saturation": 2.4}
+    }
+  }
+}
+''';
+    final tokens = parseThemeTokens(glass);
+    expect(tokens.trayGlass!.regular!.opacity, 0.9);
+    expect(tokens.trayGlass!.regular!.blur, 6);
+    expect(tokens.trayGlass!.regular!.saturation, 1.2);
+    expect(tokens.trayGlass!.clear.refraction, 0.3);
+    expect(tokens.trayGlass!.clear.frost, 1);
+    expect(tokens.trayGlass!.standard.dispersion, 0.2);
+    expect(tokens.trayGlass!.standard.highlight, 1.1);
+    expect(tokens.trayGlass!.rich.opacity, 0.5);
+
+    final again = parseThemeTokens(jsonEncode(themeTokensToJson(tokens)));
+    expect(again.trayGlass!.regular!.blur, 6);
+    expect(again.trayGlass!.clear.frost, 1);
+    expect(again.trayGlass!.standard.dispersion, 0.2);
+    expect(again.trayGlass!.rich.saturation, 2.4);
+  });
+
+  test('托盘玻璃未知字段与越界参数整份拒绝', () {
+    const glass = '''
+{
+  "schema": 6,
+  "id": "glass",
+  "name": "玻璃",
+  "version": 1,
+  "light": {"seed": "#123E35"},
+  "trayGlass": {
+    "regular": {"opacity": 0.9},
+    "liquid": {"clear": {"refraction": 0.4}}
+  }
+}
+''';
+    expect(
+      () => parseThemeTokens(
+        glass.replaceFirst('"opacity": 0.9', '"opacity": 0.1'),
+      ),
+      throwsA(isA<ThemeTokensError>()),
+    );
+    expect(
+      () => parseThemeTokens(
+        glass.replaceFirst('"refraction": 0.4', '"refraction": 2'),
+      ),
+      throwsA(isA<ThemeTokensError>()),
+    );
+    expect(
+      () => parseThemeTokens(
+        glass.replaceFirst(
+          '"regular": {"opacity": 0.9}',
+          '"regular": {"unknown": 1}',
+        ),
+      ),
+      throwsA(isA<ThemeTokensError>()),
+    );
+  });
+
   test('越界字号、未知转场与越界导航模糊整份拒绝', () {
     expect(
       () => parseThemeTokens(
@@ -700,7 +772,7 @@ void main() {
     );
     expect(
       () => parseThemeTokens('''{
-        "schema": 6, "id": "future", "name": "未来", "version": 1,
+        "schema": 7, "id": "future", "name": "未来", "version": 1,
         "light": {"seed": "#123E35"}
       }'''),
       throwsA(isA<ThemeTokensError>()),
@@ -765,7 +837,7 @@ void main() {
 ''';
     test('schema 4 解析 pages 并合并覆盖', () {
       final tokens = parseThemeTokens(base);
-      expect(ThemeTokens.schema, 5);
+      expect(ThemeTokens.schema, 6);
       expect(tokens.hasPageOverrides(ThemePageKind.reports), isTrue);
       expect(tokens.hasPageOverrides(ThemePageKind.transactions), isFalse);
       final merged = tokens.resolveForPage(ThemePageKind.reports);

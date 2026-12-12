@@ -85,6 +85,30 @@ QQ / 163 / 126 需要在网页版邮箱开启 IMAP 并生成授权码；Gmail / 
 7. 小荷包改名等情况导致同一资金位置出现两个账户时，用账户右侧菜单「合并到其他账户…」选择源账户与目标账户。
 8. 名称尽量与账单里的支付方式一致（`零钱`、`零钱通`、`招商银行储蓄卡(1234)`），否则之后导入可能被识别成两个账户。
 
+### 托盘玻璃主题怎么配置
+
+设置里只选择「常规」或「液态玻璃」；液态玻璃再选「清透 / 标准 / 浓郁」三种预设。预设的具体参数由主题包 JSON 的 `trayGlass` 段提供：
+
+```json
+{
+  "schema": 6,
+  "id": "glass-theme",
+  "name": "玻璃主题",
+  "version": 1,
+  "light": { "seed": "#6EB0E8" },
+  "trayGlass": {
+    "regular": { "opacity": 0.94, "blur": 10, "saturation": 1.1 },
+    "liquid": {
+      "clear": { "opacity": 0.14, "refraction": 0.38, "dispersion": 0.04, "frost": 2, "highlight": 0.72, "saturation": 1.3 },
+      "standard": { "opacity": 0.28, "refraction": 0.62, "dispersion": 0.1, "frost": 8, "highlight": 1, "saturation": 2.1 },
+      "rich": { "opacity": 0.42, "refraction": 0.82, "dispersion": 0.18, "frost": 12, "highlight": 1.25, "saturation": 2.3 }
+    }
+  }
+}
+```
+
+`regular.opacity` 范围 `0.2~1`，`blur` 为 `0~40`，`saturation` 为 `0.5~2.5`。液态预设的 `opacity` 为 `0.08~0.72`，`refraction`、`dispersion` 为 `0~1`，`frost` 为 `0~16`，`highlight` 为 `0~1.5`，`saturation` 为 `0.5~2.5`。省略某个字段时使用内置预设值；旧主题包没有 `trayGlass` 段时继续使用原有导航效果。
+
 ### 自动记账采集怎么用
 
 1. 首页右上角点「设置」，在「自动记账采集」里点「去开启」，在系统「通知使用权」里允许流水账本读取通知；这样微信 / 支付宝的支付通知才能进来。

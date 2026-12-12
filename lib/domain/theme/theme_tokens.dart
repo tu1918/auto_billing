@@ -183,6 +183,7 @@ final class ThemeTokens {
     this.typography,
     this.components,
     this.effects,
+    this.trayGlass,
     this.background,
     this.brand,
     this.textScale = 1.0,
@@ -192,7 +193,7 @@ final class ThemeTokens {
     this.pages = const {},
   });
 
-  static const schema = 5;
+  static const schema = 6;
   static const minSchema = 1;
   static const maxBytes = 32 * 1024;
   static const maxVersion = 100000;
@@ -209,6 +210,7 @@ final class ThemeTokens {
   final ThemeTypography? typography;
   final ThemeComponents? components;
   final ThemeEffects? effects;
+  final ThemeTrayGlass? trayGlass;
   final ThemeBackground? background;
   final ThemeBrandColors? brand;
   final double textScale;
@@ -328,6 +330,7 @@ final class ThemeTokens {
     ThemeTypography? typography,
     ThemeComponents? components,
     ThemeEffects? effects,
+    ThemeTrayGlass? trayGlass,
     ThemeBackground? background,
     ThemeBrandColors? brand,
     double? textScale,
@@ -348,6 +351,7 @@ final class ThemeTokens {
     typography: typography ?? this.typography,
     components: components ?? this.components,
     effects: effects ?? this.effects,
+    trayGlass: trayGlass ?? this.trayGlass,
     background: background ?? this.background,
     brand: brand ?? this.brand,
     textScale: textScale ?? this.textScale,
@@ -925,6 +929,116 @@ final class ThemeEffects {
   );
 }
 
+/// 常规托盘的纯色 / 模糊材质。
+final class ThemeRegularTrayGlass {
+  const ThemeRegularTrayGlass({
+    this.opacity = 1.0,
+    this.blur = 0.0,
+    this.saturation = 1.0,
+  });
+
+  final double opacity;
+  final double blur;
+  final double saturation;
+
+  ThemeRegularTrayGlass copyWith({
+    double? opacity,
+    double? blur,
+    double? saturation,
+  }) => ThemeRegularTrayGlass(
+    opacity: opacity ?? this.opacity,
+    blur: blur ?? this.blur,
+    saturation: saturation ?? this.saturation,
+  );
+}
+
+/// 单份液态玻璃预设。用户只选预设，主题 JSON 决定具体光学参数。
+final class ThemeLiquidTrayGlass {
+  const ThemeLiquidTrayGlass({
+    required this.opacity,
+    required this.refraction,
+    required this.dispersion,
+    required this.frost,
+    required this.highlight,
+    required this.saturation,
+  });
+
+  /// 三份内置预设与当前 App 默认值保持一致。
+  static const clearDefaults = ThemeLiquidTrayGlass(
+    opacity: 0.14,
+    refraction: 0.38,
+    dispersion: 0.04,
+    frost: 2,
+    highlight: 0.72,
+    saturation: 1.3,
+  );
+  static const standardDefaults = ThemeLiquidTrayGlass(
+    opacity: 0.28,
+    refraction: 0.62,
+    dispersion: 0.10,
+    frost: 8,
+    highlight: 1.0,
+    saturation: 2.1,
+  );
+  static const richDefaults = ThemeLiquidTrayGlass(
+    opacity: 0.42,
+    refraction: 0.82,
+    dispersion: 0.18,
+    frost: 12,
+    highlight: 1.25,
+    saturation: 2.3,
+  );
+
+  final double opacity;
+  final double refraction;
+  final double dispersion;
+  final double frost;
+  final double highlight;
+  final double saturation;
+
+  ThemeLiquidTrayGlass copyWith({
+    double? opacity,
+    double? refraction,
+    double? dispersion,
+    double? frost,
+    double? highlight,
+    double? saturation,
+  }) => ThemeLiquidTrayGlass(
+    opacity: opacity ?? this.opacity,
+    refraction: refraction ?? this.refraction,
+    dispersion: dispersion ?? this.dispersion,
+    frost: frost ?? this.frost,
+    highlight: highlight ?? this.highlight,
+    saturation: saturation ?? this.saturation,
+  );
+}
+
+final class ThemeTrayGlass {
+  const ThemeTrayGlass({
+    this.regular,
+    this.clear = ThemeLiquidTrayGlass.clearDefaults,
+    this.standard = ThemeLiquidTrayGlass.standardDefaults,
+    this.rich = ThemeLiquidTrayGlass.richDefaults,
+  });
+
+  final ThemeRegularTrayGlass? regular;
+  final ThemeLiquidTrayGlass clear;
+  final ThemeLiquidTrayGlass standard;
+  final ThemeLiquidTrayGlass rich;
+
+  ThemeTrayGlass copyWith({
+    ThemeRegularTrayGlass? regular,
+    ThemeLiquidTrayGlass? clear,
+    ThemeLiquidTrayGlass? standard,
+    ThemeLiquidTrayGlass? rich,
+  }) => ThemeTrayGlass(
+    regular: regular ?? this.regular,
+    clear: clear ?? this.clear,
+    standard: standard ?? this.standard,
+    rich: rich ?? this.rich,
+  );
+}
+
 const _tokenFields = {
   'schema',
   'id',
@@ -939,6 +1053,7 @@ const _tokenFields = {
   'typography',
   'components',
   'effects',
+  'trayGlass',
   'background',
   'brand',
   'textScale',
@@ -1038,6 +1153,17 @@ const _effectsFields = {
   'shadowOffsetY',
   'navigationSurfaceOpacity',
   'navigationBlurSigma',
+};
+const _trayGlassFields = {'regular', 'liquid'};
+const _regularTrayGlassFields = {'opacity', 'blur', 'saturation'};
+const _liquidTrayGlassFields = {'clear', 'standard', 'rich'};
+const _liquidTrayGlassStyleFields = {
+  'opacity',
+  'refraction',
+  'dispersion',
+  'frost',
+  'highlight',
+  'saturation',
 };
 const _brandFields = {'wechat', 'alipay', 'jd', 'meituan', 'douyin'};
 const _backgroundFields = {
@@ -1285,6 +1411,7 @@ ThemeTokens parseThemeTokens(String source) {
     typography: _parseTypography(map['typography']),
     components: _parseComponents(map['components']),
     effects: _parseEffects(map['effects']),
+    trayGlass: _parseTrayGlass(map['trayGlass']),
     background: _parseBackground(map['background']),
     brand: _parseBrand(map['brand']),
     textScale: _parseTextScale(map['textScale']),
@@ -1367,6 +1494,8 @@ Map<String, Object?> themeTokensToJson(ThemeTokens tokens) => {
   if (tokens.components != null)
     'components': _componentsToJson(tokens.components!),
   if (tokens.effects != null) 'effects': _effectsToJson(tokens.effects!),
+  if (tokens.trayGlass != null)
+    'trayGlass': _trayGlassToJson(tokens.trayGlass!),
   if (tokens.background != null &&
       (tokens.background!.motif != ThemeMotif.none ||
           tokens.background!.color != null ||
@@ -1497,6 +1626,29 @@ Map<String, Object?> _effectsToJson(ThemeEffects effects) => {
     'navigationSurfaceOpacity': effects.navigationSurfaceOpacity,
   if (effects.navigationBlurSigma != null)
     'navigationBlurSigma': effects.navigationBlurSigma,
+};
+
+Map<String, Object?> _trayGlassToJson(ThemeTrayGlass trayGlass) => {
+  if (trayGlass.regular != null)
+    'regular': {
+      'opacity': trayGlass.regular!.opacity,
+      'blur': trayGlass.regular!.blur,
+      'saturation': trayGlass.regular!.saturation,
+    },
+  'liquid': {
+    'clear': _liquidTrayGlassToJson(trayGlass.clear),
+    'standard': _liquidTrayGlassToJson(trayGlass.standard),
+    'rich': _liquidTrayGlassToJson(trayGlass.rich),
+  },
+};
+
+Map<String, Object?> _liquidTrayGlassToJson(ThemeLiquidTrayGlass preset) => {
+  'opacity': preset.opacity,
+  'refraction': preset.refraction,
+  'dispersion': preset.dispersion,
+  'frost': preset.frost,
+  'highlight': preset.highlight,
+  'saturation': preset.saturation,
 };
 
 Map<String, Object?> _backgroundToJson(ThemeBackground background) => {
@@ -2094,6 +2246,140 @@ ThemeEffects? _parseEffects(Object? value) {
       1.0,
     ),
     navigationBlurSigma: optionalEffect('navigationBlurSigma', 0.0, 40.0),
+  );
+}
+
+ThemeTrayGlass? _parseTrayGlass(Object? value) {
+  if (value == null) return null;
+  final map = _expectMap(value, 'trayGlass');
+  _rejectUnknown(map, _trayGlassFields, 'trayGlass');
+
+  double number(
+    Map<String, Object?> source,
+    String key,
+    String where,
+    double fallback,
+    double min,
+    double max,
+  ) {
+    final raw = source[key];
+    if (raw == null) return fallback;
+    if (raw is! num) {
+      throw ThemeTokensError('$where.$key 必须是数字');
+    }
+    final result = raw.toDouble();
+    if (result < min || result > max) {
+      throw ThemeTokensError('$where.$key 必须在 $min~$max 之间');
+    }
+    return result;
+  }
+
+  final regularValue = map['regular'];
+  ThemeRegularTrayGlass? regular;
+  if (regularValue != null) {
+    const fallback = ThemeRegularTrayGlass();
+    final regularMap = _expectMap(regularValue, 'trayGlass.regular');
+    _rejectUnknown(regularMap, _regularTrayGlassFields, 'trayGlass.regular');
+    regular = fallback.copyWith(
+      opacity: number(
+        regularMap,
+        'opacity',
+        'trayGlass.regular',
+        fallback.opacity,
+        0.2,
+        1.0,
+      ),
+      blur: number(
+        regularMap,
+        'blur',
+        'trayGlass.regular',
+        fallback.blur,
+        0,
+        40,
+      ),
+      saturation: number(
+        regularMap,
+        'saturation',
+        'trayGlass.regular',
+        fallback.saturation,
+        0.5,
+        2.5,
+      ),
+    );
+  }
+
+  final liquidValue = map['liquid'];
+  var clear = ThemeLiquidTrayGlass.clearDefaults;
+  var standard = ThemeLiquidTrayGlass.standardDefaults;
+  var rich = ThemeLiquidTrayGlass.richDefaults;
+  if (liquidValue != null) {
+    final liquidMap = _expectMap(liquidValue, 'trayGlass.liquid');
+    _rejectUnknown(liquidMap, _liquidTrayGlassFields, 'trayGlass.liquid');
+
+    ThemeLiquidTrayGlass parsePreset(
+      String key,
+      ThemeLiquidTrayGlass fallback,
+    ) {
+      final raw = liquidMap[key];
+      if (raw == null) return fallback;
+      final where = 'trayGlass.liquid.$key';
+      final presetMap = _expectMap(raw, where);
+      _rejectUnknown(presetMap, _liquidTrayGlassStyleFields, where);
+      return fallback.copyWith(
+        opacity: number(
+          presetMap,
+          'opacity',
+          where,
+          fallback.opacity,
+          0.08,
+          0.72,
+        ),
+        refraction: number(
+          presetMap,
+          'refraction',
+          where,
+          fallback.refraction,
+          0,
+          1,
+        ),
+        dispersion: number(
+          presetMap,
+          'dispersion',
+          where,
+          fallback.dispersion,
+          0,
+          1,
+        ),
+        frost: number(presetMap, 'frost', where, fallback.frost, 0, 16),
+        highlight: number(
+          presetMap,
+          'highlight',
+          where,
+          fallback.highlight,
+          0,
+          1.5,
+        ),
+        saturation: number(
+          presetMap,
+          'saturation',
+          where,
+          fallback.saturation,
+          0.5,
+          2.5,
+        ),
+      );
+    }
+
+    clear = parsePreset('clear', clear);
+    standard = parsePreset('standard', standard);
+    rich = parsePreset('rich', rich);
+  }
+
+  return ThemeTrayGlass(
+    regular: regular,
+    clear: clear,
+    standard: standard,
+    rich: rich,
   );
 }
 

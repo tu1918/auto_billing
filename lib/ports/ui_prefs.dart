@@ -7,11 +7,20 @@ import '../domain/model/privacy.dart';
 /// 界面主题：跟随系统、白昼或暗夜。
 enum ThemePreference { system, light, dark }
 
-/// 底部托盘玻璃效果档位：三档由用户自选，默认关闭。
-/// - off：不启用玻璃特效，表面按主题效果渲染；
-/// - frosted：模糊，只做背景模糊；
-/// - liquid：液态玻璃，对背后内容做折射与色散。
-enum GlassEffectMode { off, frosted, liquid }
+/// 底部托盘材质：常规或液态玻璃。液态玻璃的具体口味由 [LiquidGlassPreset]
+/// 与当前主题包共同决定。
+enum GlassEffectMode { regular, liquid }
+
+/// 液态玻璃预设；页面只让用户选择预设，具体参数由主题 JSON 提供。
+enum LiquidGlassPreset {
+  clear('清透'),
+  standard('标准'),
+  rich('浓郁');
+
+  const LiquidGlassPreset(this.label);
+
+  final String label;
+}
 
 /// 底部托盘参数。三种档位共用同一套托盘几何，只切换材质：
 /// - 关闭档读取 offTransparency；
@@ -45,8 +54,7 @@ final class GlassTuning {
 
   /// 托盘内容底色不透明度；透明度滑杆越高，底色越透。
   double surfaceOpacity(GlassEffectMode mode) => switch (mode) {
-    GlassEffectMode.off => (1.0 - offTransparency).clamp(0, 1),
-    GlassEffectMode.frosted => (1.0 - blurTransparency).clamp(0.08, 1),
+    GlassEffectMode.regular => (1.0 - offTransparency).clamp(0, 1),
     GlassEffectMode.liquid => (1.0 - liquidTransparency).clamp(0.08, 1),
   };
 
@@ -125,7 +133,11 @@ abstract interface class UiPrefsStore {
 
   Future<void> saveGlassEffectMode(GlassEffectMode mode);
 
-  /// 模糊 / 液态玻璃参数；未配置过时用内置默认值。
+  Future<LiquidGlassPreset> loadLiquidGlassPreset();
+
+  Future<void> saveLiquidGlassPreset(LiquidGlassPreset preset);
+
+  /// 旧版滑杆参数，仅为读取历史偏好保留；托盘材质已改由主题 JSON 配置。
   Future<GlassTuning> loadGlassTuning();
 
   Future<void> saveGlassTuning(GlassTuning tuning);

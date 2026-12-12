@@ -6,6 +6,7 @@ import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/page_shell.dart';
 import 'package:flowledger/domain/model/privacy.dart';
 import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
+import 'package:flowledger/ports/ui_prefs.dart';
 
 void main() {
   test('识别解压码开关默认开启，关闭后新实例读回', () async {
@@ -60,6 +61,22 @@ void main() {
     final reopened = UiPrefsUseCase(store: store);
     await reopened.load();
     expect(reopened.pageShell, PageShell.ios);
+  });
+
+  test('玻璃模式默认常规，液态预设默认标准并可读回', () async {
+    final store = MemoryUiPrefsStore();
+    final prefs = UiPrefsUseCase(store: store);
+    await prefs.load();
+    expect(prefs.glassEffectMode, GlassEffectMode.regular);
+    expect(prefs.liquidGlassPreset, LiquidGlassPreset.standard);
+
+    await prefs.setGlassEffectMode(GlassEffectMode.liquid);
+    await prefs.setLiquidGlassPreset(LiquidGlassPreset.rich);
+
+    final reopened = UiPrefsUseCase(store: store);
+    await reopened.load();
+    expect(reopened.glassEffectMode, GlassEffectMode.liquid);
+    expect(reopened.liquidGlassPreset, LiquidGlassPreset.rich);
   });
 
   test('待办已读标记写入后新实例读回', () async {

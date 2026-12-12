@@ -24,6 +24,7 @@ void main() {
     await store.saveAutoRecognizePasswords(false);
     await store.saveBillArchiveRecoveryVersion(1);
     await store.saveGlassEffectMode(GlassEffectMode.liquid);
+    await store.saveLiquidGlassPreset(LiquidGlassPreset.rich);
     const tuning = GlassTuning(
       offTransparency: 0.15,
       blurStrength: 0.2,
@@ -39,6 +40,7 @@ void main() {
     expect(await reopened.loadAutoRecognizePasswords(), isFalse);
     expect(await reopened.loadBillArchiveRecoveryVersion(), 1);
     expect(await reopened.loadGlassEffectMode(), GlassEffectMode.liquid);
+    expect(await reopened.loadLiquidGlassPreset(), LiquidGlassPreset.rich);
     expect(await reopened.loadGlassTuning(), tuning);
   });
 
@@ -54,8 +56,35 @@ void main() {
     expect(await store.loadTheme(), ThemePreference.system);
     expect(await store.loadAutoRecognizePasswords(), isTrue);
     expect(await store.loadBillArchiveRecoveryVersion(), 0);
-    expect(await store.loadGlassEffectMode(), GlassEffectMode.off);
+    expect(await store.loadGlassEffectMode(), GlassEffectMode.regular);
+    expect(await store.loadLiquidGlassPreset(), LiquidGlassPreset.standard);
     expect(await store.loadGlassTuning(), GlassTuning.defaults);
+  });
+
+  test('旧玻璃档位迁移到常规或液态', () async {
+    final directory = await Directory.systemTemp.createTemp('ui_prefs');
+    addTearDown(() => directory.delete(recursive: true));
+    final file = File(
+      '${directory.path}${Platform.pathSeparator}ui_prefs.json',
+    );
+
+    await file.writeAsString('{"glassEffect":"off"}');
+    expect(
+      await FileUiPrefsStore(directory: directory).loadGlassEffectMode(),
+      GlassEffectMode.regular,
+    );
+
+    await file.writeAsString('{"glassEffect":"frosted"}');
+    expect(
+      await FileUiPrefsStore(directory: directory).loadGlassEffectMode(),
+      GlassEffectMode.regular,
+    );
+
+    await file.writeAsString('{"glassEffect":"liquid"}');
+    expect(
+      await FileUiPrefsStore(directory: directory).loadGlassEffectMode(),
+      GlassEffectMode.liquid,
+    );
   });
 
   test('iOS 引导完成时间落盘后能被新实例读回', () async {

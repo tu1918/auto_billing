@@ -117,6 +117,7 @@ final class HomePage extends StatefulWidget {
     this.statsBasis = StatsBasis.economic,
     this.onStatsBasisChanged,
     this.onGlassModeChanged,
+    this.onLiquidGlassPresetChanged,
     this.pageExtensions,
     this.themePacks,
     this.themeId,
@@ -159,8 +160,9 @@ final class HomePage extends StatefulWidget {
   final StatsBasis statsBasis;
   final ValueChanged<StatsBasis>? onStatsBasisChanged;
 
-  /// 玻璃档位三选一；null 表示当前入口不支持切换（如测试桩）。
+  /// 常规 / 液态玻璃；null 表示当前入口不支持切换（如测试桩）。
   final Future<bool> Function(GlassEffectMode)? onGlassModeChanged;
+  final Future<bool> Function(LiquidGlassPreset)? onLiquidGlassPresetChanged;
   final PageExtensionService? pageExtensions;
   final ThemeExtensionService? themePacks;
   final String? themeId;
@@ -1516,6 +1518,7 @@ class _HomePageState extends State<HomePage>
         statsBasis: widget.statsBasis,
         onStatsBasisChanged: widget.onStatsBasisChanged,
         onGlassModeChanged: widget.onGlassModeChanged,
+        onLiquidGlassPresetChanged: widget.onLiquidGlassPresetChanged,
         device: widget.device,
         session: widget.session,
         accountPrefs: widget.accountPrefs,
@@ -1543,12 +1546,14 @@ class _HomePageState extends State<HomePage>
     // 只有底部托盘会读取玻璃档位与参数。托盘有透明或模糊时，让页面
     // 内容延伸到它后面，否则材质只能采到 Scaffold 的纯色底。
     final trayEffects = context.ledgerEffects;
-    final trayTuning = GlassTuningScope.maybeOf(context);
+    final trayGlass = context.ledgerTrayGlass;
+    final trayMode = GlassEffectScope.maybeOf(context);
     final glassOn =
         _shell == PageShell.tray &&
         !MediaQuery.highContrastOf(context) &&
-        (GlassEffectScope.maybeOf(context) != GlassEffectMode.off ||
-            trayTuning.offTransparency > 0 ||
+        (trayMode == GlassEffectMode.liquid ||
+            (trayGlass.trayGlass.regular?.opacity ?? 1) < 1 ||
+            (trayGlass.trayGlass.regular?.blur ?? 0) > 0 ||
             trayEffects.navigationSurfaceOpacity < 1 ||
             trayEffects.hasNavigationBlur);
     final scaffold = Scaffold(
@@ -1833,9 +1838,15 @@ class _HomePageState extends State<HomePage>
     final scale = spacing.scale;
     final reduceEffects = MediaQuery.highContrastOf(context);
     final mode = reduceEffects
-        ? GlassEffectMode.off
+        ? GlassEffectMode.regular
         : GlassEffectScope.maybeOf(context);
-    final tuning = GlassTuningScope.maybeOf(context);
+    final liquidPreset = LiquidGlassPresetScope.maybeOf(context);
+    final trayGlassConfig = context.ledgerTrayGlass;
+    final liquidStyle = switch (liquidPreset) {
+      LiquidGlassPreset.clear => trayGlassConfig.trayGlass.clear,
+      LiquidGlassPreset.standard => trayGlassConfig.trayGlass.standard,
+      LiquidGlassPreset.rich => trayGlassConfig.trayGlass.rich,
+    };
     final navStyle = context.ledgerComponentStyle(
       ThemeComponentKind.navigation,
     );
@@ -1845,7 +1856,7 @@ class _HomePageState extends State<HomePage>
     final barBorderRadius = navStyle?.radius == null
         ? shapes.navigation
         : navStyle!.radius! * shapes.scale;
-    final strength = tuning.liquidStrength;
+    final strength = liquidStyle.refraction;
     final active = navStyle?.foreground == null
         ? _seedRolesForPage(_tabs.index, context).theme
         : Color(navStyle!.foreground!);
@@ -1934,7 +1945,7 @@ class _HomePageState extends State<HomePage>
         indicatorPinchStrength: 0.58,
         indicatorLens: mode == GlassEffectMode.liquid
             ? IndicatorLensOptics.native.copyWith(
-                aberration: ui.lerpDouble(0.8, 2.7, strength),
+                aberration: ui.lerpDouble(0.8, 2.7, liquidStyle.dispersion),
               )
             : IndicatorLensOptics.disabled,
         magnification: 1.2,
@@ -1945,7 +1956,8 @@ class _HomePageState extends State<HomePage>
         settings: _trayGlassSettings(
           context,
           mode: mode,
-          tuning: tuning,
+          liquidStyle: liquidStyle,
+          theme: trayGlassConfig,
           navColor: navColor,
           navStyleOpacity:
               navStyle?.opacity ??
@@ -1965,33 +1977,41 @@ class _HomePageState extends State<HomePage>
   LiquidGlassSettings _trayGlassSettings(
     BuildContext context, {
     required GlassEffectMode mode,
-    required GlassTuning tuning,
+    required ThemeLiquidTrayGlass liquidStyle,
+    required LedgerTrayGlass theme,
     required Color navColor,
     required double navStyleOpacity,
     required double navStyleBlur,
     required bool reduceEffects,
   }) {
     final base = LiquidGlassSettings.ios27(context);
-    final opacity = reduceEffects
-        ? 1.0
-        : (tuning.surfaceOpacity(mode) * navStyleOpacity).clamp(0.0, 1.0);
     if (mode == GlassEffectMode.liquid) {
-      final strength = tuning.liquidStrength;
       return base.copyWith(
-        glassColor: navColor.withValues(alpha: opacity.clamp(0.08, 0.72)),
-        thickness: ui.lerpDouble(24, 40, strength),
-        refractiveIndex: ui.lerpDouble(1.16, 1.34, strength),
-        chromaticAberration: ui.lerpDouble(0.04, 0.16, strength),
+        glassColor: navColor.withValues(alpha: liquidStyle.opacity),
+        thickness: ui.lerpDouble(24, 40, liquidStyle.refraction),
+        refractiveIndex: ui.lerpDouble(1.16, 1.34, liquidStyle.refraction),
+        chromaticAberration: ui.lerpDouble(0.04, 0.16, liquidStyle.dispersion),
+        frost: liquidStyle.frost,
+        saturation: liquidStyle.saturation,
+        rimLight: liquidStyle.highlight,
       );
     }
+    final regular = theme.trayGlass.regular;
+    final explicitRegular = theme.explicit && regular != null;
+    final opacity = reduceEffects
+        ? 1.0
+        : explicitRegular
+        ? regular.opacity
+        : navStyleOpacity;
     return base.copyWith(
       glassColor: navColor.withValues(alpha: opacity),
       thickness: 0,
       blur: reduceEffects
           ? 0
-          : mode == GlassEffectMode.frosted
-          ? ui.lerpDouble(4, 28, tuning.blurStrength)!
+          : explicitRegular
+          ? regular.blur
           : navStyleBlur,
+      saturation: reduceEffects ? 1 : regular?.saturation ?? 1,
       frost: 0,
       chromaticAberration: 0,
       refractiveIndex: 1,

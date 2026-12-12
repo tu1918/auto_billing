@@ -119,7 +119,10 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
   bool _androidPermissionDone = false;
   bool _privacyDecided = false;
   final ValueNotifier<GlassEffectMode> _glassMode = ValueNotifier(
-    GlassEffectMode.off,
+    GlassEffectMode.regular,
+  );
+  final ValueNotifier<LiquidGlassPreset> _liquidGlassPreset = ValueNotifier(
+    LiquidGlassPreset.standard,
   );
   final ValueNotifier<GlassTuning> _glassTuning = ValueNotifier(
     GlassTuning.defaults,
@@ -153,6 +156,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
             data.themePacks?.pageBackgroundPathsOf(themeId) ?? const {};
         _statsBasis = data.uiPrefs.statsBasis;
         _glassMode.value = data.uiPrefs.glassEffectMode;
+        _liquidGlassPreset.value = data.uiPrefs.liquidGlassPreset;
         _glassTuning.value = data.uiPrefs.glassTuning;
       });
     }
@@ -169,11 +173,22 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
     setState(() => _boot = _load());
   }
 
-  /// 玻璃档位三选一：视觉切换由 Scope 通知（设置卡片负责更新与回滚），
-  /// 这里只负责落盘。
+  /// 常规 / 液态玻璃切换由 Scope 通知，这里只负责落盘。
   Future<bool> _changeGlassMode(BootData data, GlassEffectMode mode) async {
     try {
       await data.uiPrefs.setGlassEffectMode(mode);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> _changeLiquidGlassPreset(
+    BootData data,
+    LiquidGlassPreset preset,
+  ) async {
+    try {
+      await data.uiPrefs.setLiquidGlassPreset(preset);
       return true;
     } catch (_) {
       return false;
@@ -515,7 +530,10 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
           key: const ValueKey('color-sample-surface'),
           child: GlassTuningScope(
             notifier: _glassTuning,
-            child: GlassEffectScope(notifier: _glassMode, child: content),
+            child: LiquidGlassPresetScope(
+              notifier: _liquidGlassPreset,
+              child: GlassEffectScope(notifier: _glassMode, child: content),
+            ),
           ),
         );
       },
@@ -601,6 +619,8 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
             statsBasis: _statsBasis,
             onStatsBasisChanged: (basis) => setState(() => _statsBasis = basis),
             onGlassModeChanged: (mode) => _changeGlassMode(data, mode),
+            onLiquidGlassPresetChanged: (preset) =>
+                _changeLiquidGlassPreset(data, preset),
             pageExtensions: data.pageExtensions,
             themePacks: data.themePacks,
             themeId: _themeId,

@@ -324,7 +324,8 @@ Future<void> pumpHome(
   bool themeEditBackgroundOnly = false,
   VoidCallback? onCancelThemeEdit,
   LedgerPageThemes? pageThemes,
-  GlassEffectMode glassMode = GlassEffectMode.off,
+  GlassEffectMode glassMode = GlassEffectMode.regular,
+  LiquidGlassPreset liquidPreset = LiquidGlassPreset.standard,
 }) async {
   // 默认的 800×600 太矮，手机上会看不到首页第一天的流水。
   usePhoneHeight(tester);
@@ -353,11 +354,15 @@ Future<void> pumpHome(
   if (editSession != null) {
     home = ThemeEditScope(notifier: editSession, child: home);
   }
-  // 托盘和卡片都依赖全局档位；首页测试默认选中液态玻璃，
-  // 让包方案和仓库内折射 fallback 都有稳定覆盖。
+  // 托盘依赖全局档位；液态预设只影响托盘材质。
   final glassNotifier = ValueNotifier(glassMode);
+  final presetNotifier = ValueNotifier(liquidPreset);
   addTearDown(glassNotifier.dispose);
-  home = GlassEffectScope(notifier: glassNotifier, child: home);
+  addTearDown(presetNotifier.dispose);
+  home = LiquidGlassPresetScope(
+    notifier: presetNotifier,
+    child: GlassEffectScope(notifier: glassNotifier, child: home),
+  );
   await tester.pumpWidget(MaterialApp(theme: theme, home: home));
 }
 
@@ -530,7 +535,7 @@ void main() {
       tester,
       session,
       theme: theme,
-      glassMode: GlassEffectMode.frosted,
+      glassMode: GlassEffectMode.regular,
     );
     await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')).first);
     await tester.pumpAndSettle();
@@ -814,23 +819,25 @@ void main() {
     );
   });
 
-  testWidgets('三个玻璃档位共用同一托盘结构和静态布局', (tester) async {
+  testWidgets('常规与三个液态预设共用同一托盘结构和静态布局', (tester) async {
     final session = await sessionWith(sampleOps());
 
-    await pumpHome(tester, session, glassMode: GlassEffectMode.off);
+    await pumpHome(tester, session, glassMode: GlassEffectMode.regular);
     expect(find.byType(GlassTabBar), findsOneWidget);
     expect(find.byType(BottomAppBar), findsNothing);
-    final offSize = tester.getSize(find.byType(GlassTabBar));
+    final regularSize = tester.getSize(find.byType(GlassTabBar));
 
-    await pumpHome(tester, session, glassMode: GlassEffectMode.frosted);
-    expect(find.byType(GlassTabBar), findsOneWidget);
-    expect(find.byType(BottomAppBar), findsNothing);
-    expect(tester.getSize(find.byType(GlassTabBar)), offSize);
-
-    await pumpHome(tester, session, glassMode: GlassEffectMode.liquid);
-    expect(find.byType(GlassTabBar), findsOneWidget);
-    expect(find.byType(BottomAppBar), findsNothing);
-    expect(tester.getSize(find.byType(GlassTabBar)), offSize);
+    for (final preset in LiquidGlassPreset.values) {
+      await pumpHome(
+        tester,
+        session,
+        glassMode: GlassEffectMode.liquid,
+        liquidPreset: preset,
+      );
+      expect(find.byType(GlassTabBar), findsOneWidget);
+      expect(find.byType(BottomAppBar), findsNothing);
+      expect(tester.getSize(find.byType(GlassTabBar)), regularSize);
+    }
   });
 
   testWidgets('液态玻璃托盘在静止状态也使用完整折射背景', (tester) async {
@@ -840,6 +847,80 @@ void main() {
     final tray = tester.widget<GlassTabBar>(find.byType(GlassTabBar));
     expect(tray.quality, GlassQuality.premium);
     expect(tray.backgroundQuality, GlassQuality.premium);
+  });
+
+  testWidgets('液态预设读取主题包声明的光学参数', (tester) async {
+    const source = '''
+{
+  "schema": 6,
+  "id": "glass-presets",
+  "name": "玻璃预设",
+  "version": 1,
+  "light": {"seed": "#6EB0E8"},
+  "trayGlass": {
+    "liquid": {
+      "clear": {
+        "opacity": 0.12,
+        "refraction": 0.3,
+        "dispersion": 0.2,
+        "frost": 3,
+        "highlight": 0.8,
+        "saturation": 1.4
+      }
+    }
+  }
+}
+''';
+    final theme = buildLedgerTheme(Brightness.light, parseThemeTokens(source));
+    final session = await sessionWith(sampleOps());
+    await pumpHome(
+      tester,
+      session,
+      theme: theme,
+      glassMode: GlassEffectMode.liquid,
+      liquidPreset: LiquidGlassPreset.clear,
+    );
+
+    final tray = tester.widget<GlassTabBar>(find.byType(GlassTabBar));
+    final settings = tray.settings!;
+    expect(settings.glassColor.a, closeTo(0.12, 0.001));
+    expect(settings.thickness, closeTo(28.8, 0.001));
+    expect(settings.refractiveIndex, closeTo(1.214, 0.001));
+    expect(settings.chromaticAberration, closeTo(0.064, 0.001));
+    expect(settings.frost, 3);
+    expect(settings.rimLight, 0.8);
+    expect(settings.saturation, 1.4);
+  });
+
+  testWidgets('常规托盘读取主题包声明的透明度与模糊', (tester) async {
+    const source = '''
+{
+  "schema": 6,
+  "id": "regular-glass",
+  "name": "常规玻璃",
+  "version": 1,
+  "light": {"seed": "#6EB0E8"},
+  "trayGlass": {
+    "regular": {"opacity": 0.86, "blur": 6, "saturation": 1.2}
+  }
+}
+''';
+    final theme = buildLedgerTheme(Brightness.light, parseThemeTokens(source));
+    final session = await sessionWith(sampleOps());
+    await pumpHome(
+      tester,
+      session,
+      theme: theme,
+      glassMode: GlassEffectMode.regular,
+    );
+
+    final tray = tester.widget<GlassTabBar>(find.byType(GlassTabBar));
+    final settings = tray.settings!;
+    expect(settings.glassColor.a, closeTo(0.86, 0.001));
+    expect(settings.blur, 6);
+    expect(settings.saturation, 1.2);
+    expect(settings.refractiveIndex, 1);
+    expect(settings.chromaticAberration, 0);
   });
 
   testWidgets('底栏提供首页、流水、账户、报表、规划、设置六个页签', (tester) async {

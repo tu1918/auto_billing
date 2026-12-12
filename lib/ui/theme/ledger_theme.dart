@@ -170,6 +170,7 @@ ThemeData _buildLedgerTheme(
   final components = tokens?.components ?? const ThemeComponents();
   final spacing = LedgerSpacing.from(tokens?.spacing ?? const ThemeSpacing());
   final effects = LedgerEffects.from(tokens?.effects ?? const ThemeEffects());
+  final trayGlass = tokens?.trayGlass ?? const ThemeTrayGlass();
   final componentStyles = dark
       ? (tokens?.darkComponentStyles ?? const {})
       : (tokens?.lightComponentStyles ?? const {});
@@ -306,6 +307,7 @@ ThemeData _buildLedgerTheme(
     extensions: [
       shapes,
       effects,
+      LedgerTrayGlass(trayGlass, explicit: tokens?.trayGlass != null),
       LedgerTypeScale(scale: textScale),
       colorRoles,
       LedgerBrandColors.from(tokens?.brand),
@@ -949,6 +951,26 @@ final class LedgerEffects extends ThemeExtension<LedgerEffects> {
       : const [];
 }
 
+/// 主题包声明的托盘预设参数；用户偏好只选择常规或液态预设。
+@immutable
+final class LedgerTrayGlass extends ThemeExtension<LedgerTrayGlass> {
+  const LedgerTrayGlass(this.trayGlass, {this.explicit = false});
+
+  final ThemeTrayGlass trayGlass;
+  final bool explicit;
+
+  @override
+  LedgerTrayGlass copyWith({ThemeTrayGlass? trayGlass, bool? explicit}) =>
+      LedgerTrayGlass(
+        trayGlass ?? this.trayGlass,
+        explicit: explicit ?? this.explicit,
+      );
+
+  @override
+  LedgerTrayGlass lerp(covariant LedgerTrayGlass? other, double t) =>
+      t < 0.5 || other == null ? this : other;
+}
+
 /// 背景装饰的运行时视图。motif 已编译进应用，主题只负责选择与透明度。
 @immutable
 final class LedgerMotif extends ThemeExtension<LedgerMotif> {
@@ -1319,6 +1341,10 @@ extension LedgerThemeContext on BuildContext {
   LedgerEffects get ledgerEffects =>
       Theme.of(this).extension<LedgerEffects>() ??
       const LedgerEffects.fallback();
+
+  LedgerTrayGlass get ledgerTrayGlass =>
+      Theme.of(this).extension<LedgerTrayGlass>() ??
+      const LedgerTrayGlass(ThemeTrayGlass());
 
   LedgerBrandColors get ledgerBrands =>
       Theme.of(this).extension<LedgerBrandColors>() ??

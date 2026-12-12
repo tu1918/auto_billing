@@ -30,7 +30,8 @@ final class UiPrefsUseCase {
   ThemePreference _theme;
   String? _themeId;
   PageShell _pageShell = PageShell.tray;
-  GlassEffectMode _glassEffectMode = GlassEffectMode.off;
+  GlassEffectMode _glassEffectMode = GlassEffectMode.regular;
+  LiquidGlassPreset _liquidGlassPreset = LiquidGlassPreset.standard;
   GlassTuning _glassTuning = GlassTuning.defaults;
   StatsBasis _statsBasis = StatsBasis.economic;
   DateTime? _iosOnboardingCompletedAt;
@@ -56,8 +57,9 @@ final class UiPrefsUseCase {
   /// 首页骨架；与外观主题无关。
   PageShell get pageShell => _pageShell;
 
-  /// 玻璃表面效果档位；默认关闭。
+  /// 玻璃表面效果档位；默认常规。
   GlassEffectMode get glassEffectMode => _glassEffectMode;
+  LiquidGlassPreset get liquidGlassPreset => _liquidGlassPreset;
   GlassTuning get glassTuning => _glassTuning;
 
   StatsBasis get statsBasis => _statsBasis;
@@ -105,6 +107,7 @@ final class UiPrefsUseCase {
     _themeId = await store.loadThemeId();
     _pageShell = await store.loadPageShell();
     _glassEffectMode = await store.loadGlassEffectMode();
+    _liquidGlassPreset = await store.loadLiquidGlassPreset();
     _glassTuning = await store.loadGlassTuning();
     _statsBasis = await store.loadStatsBasis();
     _iosOnboardingCompletedAt = await store.loadIosOnboardingCompletedAt();
@@ -155,6 +158,11 @@ final class UiPrefsUseCase {
   Future<void> setGlassEffectMode(GlassEffectMode mode) async {
     await store.saveGlassEffectMode(mode);
     _glassEffectMode = mode;
+  }
+
+  Future<void> setLiquidGlassPreset(LiquidGlassPreset preset) async {
+    await store.saveLiquidGlassPreset(preset);
+    _liquidGlassPreset = preset;
   }
 
   Future<void> setGlassTuning(GlassTuning tuning) async {

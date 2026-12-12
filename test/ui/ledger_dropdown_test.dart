@@ -8,7 +8,7 @@ import 'package:flowledger/ui/widgets/ledger_dropdown.dart';
 import 'package:flowledger/ui/widgets/ledger_glass_surface.dart';
 
 Widget _page({
-  GlassEffectMode mode = GlassEffectMode.off,
+  GlassEffectMode mode = GlassEffectMode.regular,
   GlassTuning tuning = GlassTuning.defaults,
 }) => MaterialApp(
   theme: buildLedgerTheme(),
@@ -44,7 +44,7 @@ void main() {
 
     await tester.pumpWidget(
       _page(
-        mode: GlassEffectMode.frosted,
+        mode: GlassEffectMode.regular,
         tuning: const GlassTuning(blurTransparency: 0.4),
       ),
     );
