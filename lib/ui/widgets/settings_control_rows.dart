@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../theme/ledger_theme.dart';
 import 'ledger_dropdown.dart';
-import 'ledger_glass_adaptation.dart';
 
 /// 设置页里的滑块行；可显示「跟随主题」并提供单项重置。
 final class SliderRow extends StatelessWidget {
@@ -43,26 +41,24 @@ final class SliderRow extends StatelessWidget {
       style: caption,
       textAlign: TextAlign.end,
     );
-    final slider = GlassSlider(
-      value: value.clamp(min, max),
-      min: min,
-      max: max,
-      divisions: divisions,
-      label: label,
-      activeColor: theme.colorScheme.primary,
-      inactiveColor: theme.colorScheme.surfaceContainerHighest,
-      thumbColor: theme.colorScheme.surfaceBright,
-      trackHeight: 5,
-      thumbRadius: 10,
-      quality: ledgerGlassQualityOf(context),
-      useOwnLayer: ledgerUsesLiquidGlass(context),
-      settings: ledgerGlassSettingsOf(
-        context,
-        tint: theme.colorScheme.primary,
-        opaqueRegular: false,
+    final slider = SliderTheme(
+      data: SliderTheme.of(context).copyWith(
+        trackHeight: 5,
+        activeTrackColor: theme.colorScheme.primary,
+        inactiveTrackColor: theme.colorScheme.surfaceContainerHighest,
+        thumbColor: theme.colorScheme.surfaceBright,
+        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 10),
+        overlayShape: const RoundSliderOverlayShape(overlayRadius: 20),
       ),
-      semanticFormatterCallback: format,
-      onChanged: onChanged,
+      child: Slider(
+        value: value.clamp(min, max),
+        min: min,
+        max: max,
+        divisions: divisions,
+        label: label,
+        semanticFormatterCallback: format,
+        onChanged: onChanged,
+      ),
     );
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
@@ -94,20 +90,7 @@ final class SliderRow extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 10),
-          Expanded(
-            child: SizedBox(
-              height: 44,
-              child: Center(
-                child: _SliderDragArea(
-                  min: min,
-                  max: max,
-                  divisions: divisions,
-                  onChanged: onChanged,
-                  child: slider,
-                ),
-              ),
-            ),
-          ),
+          Expanded(child: slider),
           const SizedBox(width: 4),
           ConstrainedBox(
             constraints: const BoxConstraints(minWidth: 40),
@@ -125,53 +108,6 @@ final class SliderRow extends StatelessWidget {
             ),
         ],
       ),
-    );
-  }
-}
-
-/// 给玻璃滑块补一层 44pt 高的横向命中区；GlassSlider 自身只对轨道/滑块
-/// 有效，轨道上下空隙经常抢不到拖动手势。
-final class _SliderDragArea extends StatelessWidget {
-  const _SliderDragArea({
-    required this.min,
-    required this.max,
-    required this.divisions,
-    required this.onChanged,
-    required this.child,
-  });
-
-  final double min;
-  final double max;
-  final int divisions;
-  final ValueChanged<double>? onChanged;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    if (onChanged == null) return child;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        void updateValue(double localDx) {
-          final usableWidth = constraints.maxWidth - 20;
-          if (usableWidth <= 0) return;
-          final ratio = ((localDx - 10) / usableWidth).clamp(0.0, 1.0);
-          var next = min + ratio * (max - min);
-          if (divisions > 0) {
-            final step = (max - min) / divisions;
-            next = min + ((next - min) / step).round() * step;
-          }
-          onChanged!(next.clamp(min, max));
-        }
-
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onHorizontalDragStart: (details) =>
-              updateValue(details.localPosition.dx),
-          onHorizontalDragUpdate: (details) =>
-              updateValue(details.localPosition.dx),
-          child: child,
-        );
-      },
     );
   }
 }

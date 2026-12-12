@@ -2,13 +2,13 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'package:flowledger/domain/theme/theme_tokens.dart';
 import 'package:flowledger/ui/theme/ledger_theme.dart';
 import 'package:flowledger/ui/theme/theme_edit_scope.dart';
 import 'package:flowledger/ui/theme/theme_edit_session.dart';
 import 'package:flowledger/ui/widgets/background_edit_panel.dart';
+import 'package:flowledger/ui/widgets/ledger_controls.dart';
 
 import '../fixtures/test_images.dart';
 import 'fake_device_bridge.dart';
@@ -24,12 +24,10 @@ ThemeDraft _draft({ThemeBackground? background}) => ThemeDraft(
   ),
 );
 
-Switch _autoPaletteSwitch(WidgetTester tester) => tester.widget<Switch>(
-  find.descendant(
-    of: find.byKey(const ValueKey('background-auto-palette')),
-    matching: find.byKey(const ValueKey('background-auto-palette-switch')),
-  ),
-);
+LedgerSwitchListTile _autoPaletteSwitch(WidgetTester tester) =>
+    tester.widget<LedgerSwitchListTile>(
+      find.byKey(const ValueKey('background-auto-palette')),
+    );
 
 Future<void> _pumpPanel(
   WidgetTester tester,
@@ -290,9 +288,7 @@ void main() {
     await _pumpPanel(tester, session, FakeDeviceBridge());
 
     expect(_autoPaletteSwitch(tester).value, isFalse);
-    await tester.tap(
-      find.byKey(const ValueKey('background-auto-palette-switch')),
-    );
+    _autoPaletteSwitch(tester).onChanged!(true);
     await tester.pump();
 
     expect(session.draft.tokens.light!.seed, 0xFF336699);
@@ -451,17 +447,17 @@ void main() {
 
     final opacity = find.descendant(
       of: find.byKey(const ValueKey('background-page-opacity')),
-      matching: find.byType(GlassSlider),
+      matching: find.byType(Slider),
     );
     final blur = find.descendant(
       of: find.byKey(const ValueKey('background-page-blur')),
-      matching: find.byType(GlassSlider),
+      matching: find.byType(Slider),
     );
     expect(opacity, findsOneWidget);
     expect(blur, findsOneWidget);
 
-    tester.widget<GlassSlider>(opacity).onChanged!(0.55);
-    tester.widget<GlassSlider>(blur).onChanged!(16);
+    tester.widget<Slider>(opacity).onChanged!(0.55);
+    tester.widget<Slider>(blur).onChanged!(16);
     await tester.pump();
 
     final background =

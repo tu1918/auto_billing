@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'package:flowledger/ui/theme/ledger_theme.dart';
 import 'package:flowledger/ui/widgets/settings_control_rows.dart';
@@ -27,12 +26,12 @@ void main() {
       ),
     );
 
-    final slider = tester.widget<GlassSlider>(find.byType(GlassSlider));
-    expect(slider.trackHeight, 5);
-    expect(slider.thumbRadius, 10);
+    final sliderTheme = SliderTheme.of(tester.element(find.byType(Slider)));
+    expect(sliderTheme.trackHeight, 5);
+    expect(sliderTheme.thumbShape, isA<RoundSliderThumbShape>());
 
     final label = tester.getRect(find.text('透明度'));
-    final track = tester.getRect(find.byType(GlassSlider));
+    final track = tester.getRect(find.byType(Slider));
     final valueText = tester.getRect(find.text('50%'));
     expect(label.right, lessThan(track.left));
     expect(track.right, lessThan(valueText.left));
@@ -59,7 +58,7 @@ void main() {
       ),
     );
 
-    final sliderCenter = tester.getCenter(find.byType(GlassSlider));
+    final sliderCenter = tester.getCenter(find.byType(Slider));
     final gesture = await tester.startGesture(
       sliderCenter + const Offset(-30, 16),
     );

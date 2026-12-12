@@ -9,6 +9,7 @@ import '../theme/image_palette_io.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/theme_edit_session.dart';
 import 'color_field.dart';
+import 'ledger_controls.dart';
 import 'settings_control_rows.dart';
 import 'theme_image_picker.dart';
 
@@ -288,7 +289,7 @@ class _BackgroundEditPanelState extends State<BackgroundEditPanel> {
                 tokens.background!.motif != ThemeMotif.none))
           _effectControls(page: false, background: tokens.background!),
         const SizedBox(height: 4),
-        _AutoPaletteTile(
+        LedgerSwitchListTile(
           key: const ValueKey('background-auto-palette'),
           value: _autoPalette,
           onChanged: (value) => unawaited(_setAutoPalette(value)),
@@ -653,52 +654,3 @@ class _BackgroundEditPanelState extends State<BackgroundEditPanel> {
 enum _FillMode { follow, solid, image }
 
 enum _BackgroundScope { app, page }
-
-/// 自动配色用原生开关，避免玻璃开关在真机上被焦点/手势层吞掉点击。
-final class _AutoPaletteTile extends StatelessWidget {
-  const _AutoPaletteTile({
-    super.key,
-    required this.value,
-    required this.onChanged,
-    required this.title,
-    required this.subtitle,
-  });
-
-  final bool value;
-  final ValueChanged<bool> onChanged;
-  final Widget title;
-  final Widget subtitle;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final control = Switch.adaptive(
-      key: const ValueKey('background-auto-palette-switch'),
-      value: value,
-      onChanged: onChanged,
-      activeTrackColor: colors.primary,
-      inactiveTrackColor: colors.surfaceContainerHighest,
-      activeThumbColor: colors.onPrimary,
-      inactiveThumbColor: colors.surfaceBright,
-      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-    );
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Expanded(
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => onChanged(!value),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [title, const SizedBox(height: 2), subtitle],
-            ),
-          ),
-        ),
-        const SizedBox(width: 12),
-        SizedBox(width: 60, height: 44, child: Center(child: control)),
-      ],
-    );
-  }
-}
