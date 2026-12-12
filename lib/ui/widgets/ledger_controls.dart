@@ -152,6 +152,9 @@ final class LedgerSwitchListTile extends StatelessWidget {
     }
 
     return LedgerListTile(
+      // 开关行是表单控件，不是主题编辑的可选组件。若继续注册成
+      // listTile target，编辑态外层的 AbsorbPointer 会拦掉开关点击。
+      kind: null,
       contentPadding: contentPadding,
       dense: dense ?? false,
       title: textControl(title),

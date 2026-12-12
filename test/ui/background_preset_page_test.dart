@@ -123,6 +123,32 @@ void main() {
     expect(confirmed, isTrue);
   });
 
+  testWidgets('配色开关在编辑会话内可点击', (tester) async {
+    final session = ThemeEditSession(
+      initial: _draft(background: const ThemeBackground(color: 0xFF336699)),
+      editingBrightness: Brightness.light,
+    );
+    await _pumpPage(tester, session, FakeDeviceBridge());
+
+    LedgerSwitchListTile tile() => tester.widget<LedgerSwitchListTile>(
+      find.byType(LedgerSwitchListTile),
+    );
+    expect(tile().value, isTrue);
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(LedgerSwitchListTile),
+        matching: find.byType(LedgerSwitch),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tile().value, isFalse);
+
+    await tester.tap(find.text('配色随背景更新'));
+    await tester.pumpAndSettle();
+    expect(tile().value, isTrue);
+  });
+
   testWidgets('应用目标可选择单页并保留该页种子', (tester) async {
     final session = ThemeEditSession(
       initial: _draft(background: const ThemeBackground(color: 0xFF336699)),
