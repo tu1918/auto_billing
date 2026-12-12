@@ -73,7 +73,7 @@ import 'settings_page.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
 import '../theme/theme_edit_scope.dart';
-import '../widgets/background_edit_panel.dart';
+import '../widgets/background_preset_page.dart';
 import '../widgets/theme_edit_tray.dart';
 import '../widgets/glass_effect.dart';
 import '../widgets/ledger_app_bar.dart';
@@ -214,7 +214,6 @@ class _HomePageState extends State<HomePage>
   double? _fabDragX;
   double? _fabDragY;
   final _trayFraction = ValueNotifier<double>(0.42);
-  final _pageViewportKey = GlobalKey();
   DateTime? _lastBackAt;
 
   AdvanceUseCase get _advances => AdvanceUseCase(session: widget.session);
@@ -1582,7 +1581,6 @@ class _HomePageState extends State<HomePage>
                   child: _withBackdrop(
                     context,
                     KeyedSubtree(
-                      key: _pageViewportKey,
                       child: TabBarView(
                         controller: _tabs,
                         physics: ledgerTabSwipePhysics,
@@ -1641,7 +1639,18 @@ class _HomePageState extends State<HomePage>
     final content = Stack(
       children: [
         Positioned.fill(child: scaffold),
-        if (edit != null)
+        if (edit != null && backgroundOnly)
+          Positioned.fill(
+            child: BackgroundPresetPage(
+              session: edit,
+              device: widget.device,
+              saving: widget.themeEditSaving,
+              onCancel: widget.onCancelThemeEdit ?? () {},
+              onConfirm: widget.onConfirmThemeEdit ?? () {},
+              onPageSelected: (page) => _gotoTabPage(page),
+            ),
+          )
+        else if (edit != null)
           Positioned(
             left: 0,
             right: 0,
@@ -1673,14 +1682,7 @@ class _HomePageState extends State<HomePage>
                 onCancel: widget.onCancelThemeEdit ?? () {},
                 onConfirm: widget.onConfirmThemeEdit ?? () {},
                 saving: widget.themeEditSaving,
-                panel: backgroundOnly
-                    ? BackgroundEditPanel(
-                        session: edit,
-                        device: widget.device,
-                        pageViewport: _pageViewportRect,
-                        onPageSelected: (page) => _gotoTabPage(page),
-                      )
-                    : null,
+                panel: null,
               ),
             ),
           ),
@@ -1718,12 +1720,6 @@ class _HomePageState extends State<HomePage>
   }
 
   /// 当前页签可视区域在屏幕上的矩形；页面背景的取景框按它定位。
-  Rect? _pageViewportRect() {
-    final box = _pageViewportKey.currentContext?.findRenderObject();
-    if (box is! RenderBox || !box.hasSize) return null;
-    return box.localToGlobal(Offset.zero) & box.size;
-  }
-
   Widget _withBackdrop(BuildContext context, Widget child) =>
       context.ledgerMotif.hasImage
       ? child

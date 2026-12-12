@@ -35,7 +35,7 @@ import 'package:flowledger/ports/diagnostics.dart';
 import 'package:flowledger/ui/ledger_reveal.dart';
 import 'package:flowledger/ui/theme/theme_edit_scope.dart';
 import 'package:flowledger/ui/theme/theme_edit_session.dart';
-import 'package:flowledger/ui/widgets/background_edit_panel.dart';
+import 'package:flowledger/ui/widgets/background_preset_page.dart';
 import 'package:flowledger/ui/widgets/theme_edit_tray.dart';
 import 'package:flowledger/ui/pages/home_page.dart';
 import 'package:flowledger/ui/theme/ledger_theme.dart';
@@ -2169,32 +2169,11 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.byType(ThemeEditTray), findsOneWidget);
-    expect(find.byType(BackgroundEditPanel), findsOneWidget);
+    expect(find.byType(ThemeEditTray), findsNothing);
+    expect(find.byType(BackgroundPresetPage), findsOneWidget);
     expect(find.text('背景预设'), findsOneWidget);
-    expect(find.text('取消'), findsOneWidget);
     // 页面本身仍是首页整页，不是缩小的卡片。
     expect(find.text('本月收支'), findsOneWidget);
-
-    // 左右滑动页面换页签时，编辑目标页跟着走（编辑态底栏被冻结）。
-    await tester.fling(find.byType(TabBarView), const Offset(-400, 0), 1000);
-    await tester.pumpAndSettle();
-    expect(edit.page, ThemePageKind.transactions);
-
-    // 收起只留工具条；取景时整个托盘让位，页面完整露出。
-    edit.setChromeCollapsed(true);
-    await tester.pump();
-    expect(
-      find.byKey(const ValueKey('theme-edit-tray-compact')),
-      findsOneWidget,
-    );
-    edit.setChromeHidden(true);
-    await tester.pump();
-    expect(find.byKey(const ValueKey('theme-edit-tray-compact')), findsNothing);
-    edit.setChromeHidden(false);
-    edit.setChromeCollapsed(false);
-    await tester.pump();
-    expect(find.byKey(const ValueKey('theme-edit-tray')), findsOneWidget);
   });
 
   testWidgets('背景编辑态点击页面不选中组件', (tester) async {
@@ -2246,13 +2225,9 @@ void main() {
     );
     await tester.pump();
 
-    await tester.ensureVisible(find.text('全部'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('全部'));
+    await tester.tap(find.byKey(const ValueKey('background-apply')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('规划').last);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('background-apply')));
     await tester.pumpAndSettle();
 
     final tabs = tester.widget<TabBarView>(find.byType(TabBarView));

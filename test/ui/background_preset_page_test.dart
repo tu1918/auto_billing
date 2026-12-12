@@ -1,0 +1,244 @@
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:flowledger/domain/theme/theme_tokens.dart';
+import 'package:flowledger/ui/theme/ledger_theme.dart';
+import 'package:flowledger/ui/theme/theme_edit_scope.dart';
+import 'package:flowledger/ui/theme/theme_edit_session.dart';
+import 'package:flowledger/ui/widgets/background_preset_page.dart';
+import 'package:flowledger/ui/widgets/ledger_controls.dart';
+
+import '../fixtures/test_images.dart';
+import 'fake_device_bridge.dart';
+
+ThemeDraft _draft({
+  ThemeBackground? background,
+  Uint8List? backgroundBytes,
+  Map<ThemePageKind, ThemePageTokens> pages = const {},
+}) => ThemeDraft(
+  tokens: ThemeTokens(
+    id: 'custom',
+    name: '我的主题',
+    version: 1,
+    light: const ThemePalette(seed: 0xFF123E35),
+    dark: const ThemePalette(seed: 0xFF9BD4BD),
+    background: background,
+    pages: pages,
+  ),
+  backgroundBytes: backgroundBytes,
+);
+
+LedgerSwitchListTile _autoPaletteSwitch(WidgetTester tester) =>
+    tester.widget<LedgerSwitchListTile>(
+      find.byKey(const ValueKey('background-auto-palette')),
+    );
+
+Slider _slider(WidgetTester tester, String key) => tester.widget<Slider>(
+  find.descendant(of: find.byKey(ValueKey(key)), matching: find.byType(Slider)),
+);
+
+Future<void> _pumpPage(
+  WidgetTester tester,
+  ThemeEditSession session,
+  FakeDeviceBridge device, {
+  VoidCallback? onConfirm,
+  Size size = const Size(800, 1600),
+}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: buildLedgerTheme(),
+      home: ThemeEditScope(
+        notifier: session,
+        child: Scaffold(
+          body: BackgroundPresetPage(
+            session: session,
+            device: device,
+            onConfirm: onConfirm,
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pump();
+  await tester.pumpAndSettle();
+}
+
+Future<void> _selectTarget(WidgetTester tester, String label) async {
+  await tester.tap(find.byKey(const ValueKey('background-apply')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(label).last);
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets('预设默认开启配色跟随，应用全部时写入全局并清页背景', (tester) async {
+    final session = ThemeEditSession(
+      initial: _draft(
+        background: const ThemeBackground(color: 0xFF336699),
+        pages: {
+          ThemePageKind.reports: const ThemePageTokens(
+            lightSeed: 0xFF111111,
+            background: ThemeBackground(color: 0xFF222222),
+          ),
+        },
+      ),
+      editingBrightness: Brightness.light,
+    );
+    var confirmed = false;
+    await _pumpPage(
+      tester,
+      session,
+      FakeDeviceBridge(),
+      onConfirm: () => confirmed = true,
+    );
+
+    expect(_autoPaletteSwitch(tester).value, isTrue);
+    expect(find.text('背景预设'), findsOneWidget);
+    expect(find.text('预设 1'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('background-open-wallpaper')));
+    await tester.pumpAndSettle();
+    _slider(tester, 'background-preset-opacity').onChanged!(0.55);
+    _slider(tester, 'background-preset-blur').onChanged!(16);
+    await tester.tap(find.byKey(const ValueKey('wallpaper-settings-done')));
+    await tester.pumpAndSettle();
+
+    await _selectTarget(tester, '全部页面');
+    await tester.pump();
+
+    final background = session.draft.tokens.background!;
+    expect(background.color, 0xFF336699);
+    expect(background.opacity, closeTo(0.55, 0.001));
+    expect(background.blur, 16);
+    expect(
+      session.draft.tokens.pages[ThemePageKind.reports]?.background,
+      isNull,
+    );
+    expect(confirmed, isTrue);
+  });
+
+  testWidgets('应用目标可选择单页并保留该页种子', (tester) async {
+    final session = ThemeEditSession(
+      initial: _draft(background: const ThemeBackground(color: 0xFF336699)),
+      editingBrightness: Brightness.light,
+    );
+    await _pumpPage(tester, session, FakeDeviceBridge());
+
+    await _selectTarget(tester, '报表');
+    await tester.pump();
+
+    final page = session.draft.tokens.pages[ThemePageKind.reports]!;
+    expect(page.background?.color, 0xFF336699);
+    expect(session.draft.tokens.background?.color, 0xFF336699);
+  });
+
+  testWidgets('壁纸设置页只改预设，返回后主页面同步显示', (tester) async {
+    final session = ThemeEditSession(
+      initial: _draft(),
+      editingBrightness: Brightness.light,
+    );
+    await _pumpPage(tester, session, FakeDeviceBridge());
+
+    await tester.tap(find.byKey(const ValueKey('background-open-wallpaper')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('壁纸设置'), findsOneWidget);
+
+    await tester.tap(_modeSegment('background-preset-modes', '纯色'));
+    await tester.pump();
+    expect(find.text('#123E35'), findsOneWidget);
+    expect(session.draft.tokens.background?.color, isNull);
+    expect(find.textContaining('纯色 #123E35'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('wallpaper-settings-done')));
+    await tester.pumpAndSettle();
+    expect(find.text('纯色 #123E35'), findsOneWidget);
+  });
+
+  testWidgets('图片预设应用单页时携带字节', (tester) async {
+    final session = ThemeEditSession(
+      initial: _draft(
+        background: const ThemeBackground(image: 'background.png'),
+        backgroundBytes: solidGrayPng,
+      ),
+      editingBrightness: Brightness.light,
+    );
+    await _pumpPage(tester, session, FakeDeviceBridge());
+
+    await _selectTarget(tester, '流水');
+    await tester.pump();
+
+    expect(
+      session.draft.tokens.pages[ThemePageKind.transactions]?.background?.image,
+      'background.png',
+    );
+    expect(
+      session.draft.pageBackgroundBytes[ThemePageKind.transactions],
+      same(solidGrayPng),
+    );
+  });
+
+  testWidgets('跟随主题预设应用单页只清背景', (tester) async {
+    final session = ThemeEditSession(
+      initial: _draft(
+        background: const ThemeBackground(color: 0xFF336699),
+        pages: {
+          ThemePageKind.reports: const ThemePageTokens(
+            lightSeed: 0xFF111111,
+            background: ThemeBackground(color: 0xFF222222),
+          ),
+        },
+      ),
+      editingBrightness: Brightness.light,
+    );
+    await _pumpPage(tester, session, FakeDeviceBridge());
+
+    await tester.tap(find.byKey(const ValueKey('background-open-wallpaper')));
+    await tester.pumpAndSettle();
+    await tester.tap(_modeSegment('background-preset-modes', '跟随主题'));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('wallpaper-settings-done')));
+    await tester.pumpAndSettle();
+    await _selectTarget(tester, '报表');
+    await tester.pump();
+
+    expect(
+      session.draft.tokens.pages[ThemePageKind.reports]?.background,
+      isNull,
+    );
+    expect(
+      session.draft.tokens.pages[ThemePageKind.reports]?.lightSeed,
+      0xFF111111,
+    );
+  });
+
+  testWidgets('预设支持左右滑动、新增和删除', (tester) async {
+    final session = ThemeEditSession(
+      initial: _draft(background: const ThemeBackground(color: 0xFF336699)),
+      editingBrightness: Brightness.light,
+    );
+    await _pumpPage(tester, session, FakeDeviceBridge());
+
+    expect(find.text('预设 1'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('background-preset-add')));
+    await tester.pumpAndSettle();
+    expect(find.text('预设 2'), findsOneWidget);
+
+    await tester.drag(find.byType(PageView), const Offset(-260, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('预设 2'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('background-preset-remove')));
+    await tester.pumpAndSettle();
+    expect(find.text('预设 2'), findsNothing);
+    expect(find.text('预设 1'), findsOneWidget);
+  });
+}
+
+Finder _modeSegment(String key, String label) =>
+    find.descendant(of: find.byKey(ValueKey(key)), matching: find.text(label));
