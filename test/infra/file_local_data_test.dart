@@ -65,7 +65,11 @@ void main() {
     final support = await Directory.systemTemp.createTemp('privacy_marker');
     addTearDown(() => support.delete(recursive: true));
     final file = File('${support.path}/privacy_consent.json');
-    final marker = FilePrivacyMarker(directory: support);
+    final marker = FilePrivacyMarker(
+      directory: support,
+      isAndroid: true,
+      isIOS: false,
+    );
 
     await marker.write(
       granted: true,
@@ -78,6 +82,39 @@ void main() {
     expect(json['policyVersion'], privacyPolicyVersion);
     expect(json['pageRead'], isTrue);
     expect(json['pageOcr'], isFalse);
+
+    await marker.write(
+      granted: false,
+      policyVersion: privacyPolicyVersion,
+      pageRead: true,
+      pageOcr: true,
+    );
+    json = jsonDecode(await file.readAsString()) as Map<String, Object?>;
+    expect(json['granted'], isFalse);
+    expect(json['pageRead'], isFalse);
+    expect(json['pageOcr'], isFalse);
+  });
+
+  test('iOS 门禁只跟随整体同意，不借用安卓后台页面开关', () async {
+    final support = await Directory.systemTemp.createTemp('privacy_marker_ios');
+    addTearDown(() => support.delete(recursive: true));
+    final file = File('${support.path}/privacy_consent.json');
+    final marker = FilePrivacyMarker(
+      directory: support,
+      isAndroid: false,
+      isIOS: true,
+    );
+
+    await marker.write(
+      granted: true,
+      policyVersion: privacyPolicyVersion,
+      pageRead: false,
+      pageOcr: false,
+    );
+    var json = jsonDecode(await file.readAsString()) as Map<String, Object?>;
+    expect(json['granted'], isTrue);
+    expect(json['pageRead'], isTrue);
+    expect(json['pageOcr'], isTrue);
 
     await marker.write(
       granted: false,

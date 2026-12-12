@@ -104,7 +104,7 @@ Google Play 对 `AccessibilityService` 的用途限制很窄（主要允许辅�
 - `android/.../capture/PrivacyGate.kt`：读取 `files/privacy_consent.json`，按文件修改时间缓存。
 - 通知服务、短信接收、无障碍服务、悬浮球在读取内容前检查；未同意直接丢弃。
 - `CaptureStore.enqueue` 再兜一层，未同意不落盘。
-- 页面节点读取与截图 OCR 分别检查 `pageRead`、`pageOcr`；关闭后原生侧不再读节点/调用截图。
+- Android 页面节点读取与截图 OCR 分别检查 `pageRead`、`pageOcr`；关闭后原生侧不再读节点/调用截图。iOS 截屏分享和相册导入由用户主动触发，只要求整体同意；Dart 写标记时同步镜像原生能力位。
 - 按应用/页面停用由 Dart 注入前裁剪来源与 Activity、解析时按页面文字跳过；停用页的独有 Activity 直接进 `blocked`，原生侧不再读。
 
 ### 4.3 权限引导
