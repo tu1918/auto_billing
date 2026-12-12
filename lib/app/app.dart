@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -157,8 +156,6 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
         _glassTuning.value = data.uiPrefs.glassTuning;
       });
     }
-    // 液态玻璃 shader 后台编译，不阻塞启动；就绪前档位先按毛玻璃画。
-    unawaited(LiquidGlass.ensureLoaded());
     return data;
   }
 

@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback, SystemNavigator;
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../application/capture/capture_runner.dart';
 import '../../application/session/ledger_session.dart';
@@ -46,7 +47,6 @@ import '../widgets/add_open_item_dialog.dart';
 import '../widgets/add_txn_dialog.dart';
 import '../widgets/ledger_backdrop.dart';
 import '../widgets/ledger_fab.dart';
-import '../widgets/liquid_lens.dart';
 
 import '../widgets/ledger_glass_surface.dart';
 import '../widgets/home_toolbar.dart';
@@ -1820,6 +1820,12 @@ class _HomePageState extends State<HomePage>
     // 所有玻璃档位都只替换表面材质；BottomAppBar / LedgerGlassSurface
     // 的位置、尺寸、圆角和内容布局完全保持不变。
     final colors = Theme.of(context).colorScheme;
+    final glassMode = MediaQuery.highContrastOf(context)
+        ? GlassEffectMode.off
+        : GlassEffectScope.maybeOf(context);
+    if (glassMode == GlassEffectMode.liquid) {
+      return _buildLiquidTray(context);
+    }
     final spacing = context.ledgerSpacing;
     final shapes = context.ledgerShapes;
     final navStyle = context.ledgerComponentStyle(
@@ -1924,6 +1930,119 @@ class _HomePageState extends State<HomePage>
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLiquidTray(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final shapes = context.ledgerShapes;
+    final navStyle = context.ledgerComponentStyle(
+      ThemeComponentKind.navigation,
+    );
+    final tuning = GlassTuningScope.maybeOf(context);
+    final strength = tuning.liquidStrength;
+    final active = navStyle?.foreground == null
+        ? _seedRolesForPage(_tabs.index, context).theme
+        : Color(navStyle!.foreground!);
+    final inactive = navStyle?.foreground == null
+        ? colors.onSurfaceVariant
+        : Color(navStyle!.foreground!).withValues(alpha: 0.58);
+    final navColor = navStyle?.background == null
+        ? colors.surfaceContainerLowest
+        : Color(navStyle!.background!);
+    final barBorderRadius = navStyle?.radius == null
+        ? shapes.navigation
+        : navStyle!.radius! * shapes.scale;
+    final labelStyle = theme.textTheme.labelSmall?.copyWith(
+      fontSize: context.ledgerType(navStyle?.fontSize ?? 10),
+      fontWeight: FontWeight.w600,
+    );
+
+    GlassTab tab({
+      required Key key,
+      required IconData icon,
+      required String label,
+    }) => GlassTab(
+      icon: KeyedSubtree(key: key, child: Icon(icon)),
+      label: label,
+      semanticLabel: label,
+    );
+
+    return ThemeEditTarget(
+      kind: ThemeComponentKind.navigation,
+      child: GlassTabBar.bottom(
+        key: const ValueKey('liquid-tray-control'),
+        tabs: [
+          tab(
+            key: const ValueKey('tray-tab-home'),
+            icon: Icons.home_outlined,
+            label: '首页',
+          ),
+          tab(
+            key: const ValueKey('tray-tab-txns'),
+            icon: Icons.receipt_long_outlined,
+            label: '流水',
+          ),
+          tab(
+            key: const ValueKey('tray-tab-accounts'),
+            icon: Icons.account_balance_wallet_outlined,
+            label: '账户',
+          ),
+          tab(
+            key: const ValueKey('tray-tab-reports'),
+            icon: Icons.bar_chart_outlined,
+            label: '报表',
+          ),
+          tab(
+            key: const ValueKey('tray-tab-planning'),
+            icon: Icons.insights_outlined,
+            label: '规划',
+          ),
+          tab(
+            key: const ValueKey('tray-tab-settings'),
+            icon: Icons.settings_outlined,
+            label: '设置',
+          ),
+        ],
+        selectedIndex: _tabs.index,
+        onTabSelected: _tabs.animateTo,
+        horizontalPadding: 20,
+        verticalPadding: 8,
+        barHeight: 64,
+        barBorderRadius: barBorderRadius,
+        iconSize: navStyle?.iconSize ?? 22,
+        labelFontSize: context.ledgerType(navStyle?.fontSize ?? 10),
+        selectedIconColor: active,
+        unselectedIconColor: inactive,
+        selectedLabelColor: active,
+        unselectedLabelColor: inactive,
+        selectedLabelStyle: labelStyle,
+        unselectedLabelStyle: labelStyle,
+        indicatorBorderRadius: 18,
+        indicatorExpansion: const EdgeInsets.symmetric(
+          horizontal: 8,
+          vertical: 4,
+        ),
+        indicatorPinchStrength: 0.58,
+        indicatorLens: IndicatorLensOptics.native.copyWith(
+          aberration: ui.lerpDouble(0.8, 2.7, strength),
+        ),
+        magnification: 1.2,
+        quality: GlassQuality.premium,
+        backgroundQuality: GlassQuality.premium,
+        settings: LiquidGlassSettings.ios27(context).copyWith(
+          glassColor: navColor.withValues(alpha: 0.14),
+          thickness: ui.lerpDouble(24, 40, strength),
+          refractiveIndex: ui.lerpDouble(1.16, 1.34, strength),
+          chromaticAberration: ui.lerpDouble(0.04, 0.16, strength),
+        ),
+        indicatorSettings: LiquidGlassSettings.ios27Indicator.copyWith(
+          thickness: ui.lerpDouble(22, 34, strength),
+          refractiveIndex: ui.lerpDouble(1.16, 1.38, strength),
+          chromaticAberration: ui.lerpDouble(0.35, 1.2, strength),
         ),
       ),
     );
@@ -2102,29 +2221,7 @@ class _TrayTab extends StatelessWidget {
         ),
       ),
     );
-    if (!selected) return tab;
-    final tuning = GlassTuningScope.maybeOf(context);
-
-    // 对齐 Kyant0 底栏：先画选中内容，再让一个小透镜采样这块内容。
-    // 图标和文字本身因此出现折射/放大，而不是只有托盘外边缘折射。
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        tab,
-        Positioned.fill(
-          child: IgnorePointer(
-            child: LiquidLens(
-              radius: 18 * scale,
-              height: ui.lerpDouble(58, 102, tuning.liquidStrength)! * scale,
-              amount: ui.lerpDouble(12, 34, tuning.liquidStrength)! * scale,
-              chroma: ui.lerpDouble(0.8, 1.8, tuning.liquidStrength)!,
-              edgeGlow: 0.08,
-              child: const SizedBox.expand(),
-            ),
-          ),
-        ),
-      ],
-    );
+    return tab;
   }
 }
 

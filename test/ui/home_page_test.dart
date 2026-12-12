@@ -324,7 +324,7 @@ Future<void> pumpHome(
   bool themeEditBackgroundOnly = false,
   VoidCallback? onCancelThemeEdit,
   LedgerPageThemes? pageThemes,
-  GlassEffectMode glassMode = GlassEffectMode.liquid,
+  GlassEffectMode glassMode = GlassEffectMode.off,
 }) async {
   // 默认的 800×600 太矮，手机上会看不到首页第一天的流水。
   usePhoneHeight(tester);
@@ -827,14 +827,8 @@ void main() {
     expect(find.byType(BottomAppBar), findsOneWidget);
 
     await pumpHome(tester, session, glassMode: GlassEffectMode.liquid);
-    expect(
-      find.descendant(
-        of: find.byType(BottomAppBar),
-        matching: find.byType(GlassContainer),
-      ),
-      findsOneWidget,
-    );
-    expect(find.byType(BottomAppBar), findsOneWidget);
+    expect(find.byType(GlassTabBar), findsOneWidget);
+    expect(find.byType(BottomAppBar), findsNothing);
   });
 
   testWidgets('底栏提供首页、流水、账户、报表、规划、设置六个页签', (tester) async {

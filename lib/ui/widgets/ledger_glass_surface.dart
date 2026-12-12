@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:developer' as developer;
 import 'dart:ui' as ui;
 
@@ -60,34 +59,14 @@ final class LedgerGlassSurface extends StatelessWidget {
     final kind = imageKind;
     final session = kind == null ? null : ThemeEditScope.maybeOf(context);
     if (session == null) {
-      return _watchShaderReady(context, () => _buildSurface(context, null));
+      return _buildSurface(context, null);
     }
     return ValueListenableBuilder<ThemeComponentPreview?>(
       valueListenable: session.rawComponentPreview,
       builder: (context, preview, _) {
         final active = preview != null && preview.kind == kind ? preview : null;
-        return _watchShaderReady(context, () => _buildSurface(context, active));
+        return _buildSurface(context, active);
       },
-    );
-  }
-
-  /// 液态玻璃档位下监听 shader 就绪：后台加载完成前先按毛玻璃画，
-  /// 就绪通知后重建切到折射表现；其余档位直接构建。
-  Widget _watchShaderReady(BuildContext context, Widget Function() build) {
-    // 高对比度会在实际绘制时退化为关闭；这里也先跳过 shader 监听。
-    final effectiveMode = MediaQuery.highContrastOf(context)
-        ? GlassEffectMode.off
-        : GlassEffectScope.maybeOf(context);
-    if (effectiveMode != GlassEffectMode.liquid) {
-      return build();
-    }
-    // 组件不依赖根部预热也能使用；重复调用会复用同一个加载任务。
-    if (!LiquidGlass.ready.value) {
-      unawaited(LiquidGlass.ensureLoaded());
-    }
-    return ValueListenableBuilder<bool>(
-      valueListenable: LiquidGlass.ready,
-      builder: (context, _, __) => build(),
     );
   }
 
@@ -196,82 +175,61 @@ final class LedgerGlassSurface extends StatelessWidget {
             )
           : layeredChild,
     );
-    if (effectiveBlur <= 0) return content;
-    if (packageLiquidGlass && glassMode == GlassEffectMode.liquid) {
-      // 包方案只替换表面材质；外层布局、圆角和内容几何保持不变。
+    if (glassMode == GlassEffectMode.liquid) {
+      // 液态档由包完整绘制底色、折射、边缘光和阴影；内容层不能再铺
+      // 不透明底色，否则会把玻璃材质整个盖住。
+      final glassForeground = DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(borderRadius: borderRadius, border: border),
+        child: layeredChild,
+      );
       return GlassContainer(
         useOwnLayer: true,
+        quality: GlassQuality.premium,
+        clipBehavior: Clip.antiAlias,
         shape: LiquidRoundedRectangle(borderRadius: radius),
-        settings: _packageSettings(context),
-        child: content,
+        settings: _packageSettings(
+          context,
+          color: color,
+          opacity: effectiveOpacity,
+        ),
+        child: glassForeground,
       );
     }
-    final glassFilter = _glassFilter(context, glassMode);
+    if (effectiveBlur <= 0) return content;
     final blurFilter = ui.ImageFilter.blur(
       sigmaX: effectiveBlur,
       sigmaY: effectiveBlur,
     );
-    if (glassFilter == null) {
-      return ClipRRect(
-        borderRadius: borderRadius,
-        child: BackdropFilter.grouped(
-          filter: blurFilter,
-          // Android 顶部拉伸会把滚动内容放进 shader 离屏层；默认 srcOver
-          // 在该层里会丢掉整块背景模糊与半透明底色。
-          blendMode: BlendMode.src,
-          child: content,
-        ),
-      );
-    }
-    // 液态玻璃链路对齐 Kyant0/AndroidLiquidGlass：先模糊打底，
-    // 折射滤镜再采样模糊后的背景，边缘位移 + 色散只发生在贴边区域。
     return ClipRRect(
       borderRadius: borderRadius,
       child: BackdropFilter.grouped(
         filter: blurFilter,
+        // Android 顶部拉伸会把滚动内容放进 shader 离屏层；默认 srcOver
+        // 在该层里会丢掉整块背景模糊与半透明底色。
         blendMode: BlendMode.src,
-        child: ClipRRect(
-          borderRadius: borderRadius,
-          child: BackdropFilter.grouped(
-            filter: glassFilter,
-            blendMode: BlendMode.src,
-            child: content,
-          ),
-        ),
+        child: content,
       ),
     );
   }
 
-  LiquidGlassSettings _packageSettings(BuildContext context) {
+  LiquidGlassSettings _packageSettings(
+    BuildContext context, {
+    required Color color,
+    required double opacity,
+  }) {
     final tuning = GlassTuningScope.maybeOf(context);
     final strength = tuning.liquidStrength;
-    return LiquidGlassSettings(
-      // 底色由现有 DecoratedBox 控制，透明度滑杆能直接生效；
-      // 包本身只负责折射、边缘光和色散。
-      glassColor: const Color.fromARGB(0, 255, 255, 255),
-      thickness: ui.lerpDouble(8, 34, strength)!,
-      blur: ui.lerpDouble(2, 7, strength)!,
-      refractiveIndex: 1.0 + ui.lerpDouble(0.10, 0.48, strength)!,
-      chromaticAberration: ui.lerpDouble(0.02, 0.32, strength)!,
-      lightIntensity: ui.lerpDouble(0.35, 0.90, strength)!,
-    );
-  }
-
-  /// 液态玻璃档位返回折射滤镜；shader 不可用时返回 null，
-  /// 外层会退回普通毛玻璃模糊。参数对齐 Kyant0 底栏示例的量级：
-  /// 折射区与最大位移都是 24dp。
-  ui.ImageFilter? _glassFilter(BuildContext context, GlassEffectMode mode) {
-    if (mode != GlassEffectMode.liquid) return null;
-    final tuning = GlassTuningScope.maybeOf(context);
-    final dpr = MediaQuery.devicePixelRatioOf(context);
-    final strength = tuning.liquidStrength;
-    return LiquidGlass.filter(
-      radiusPx: radius * dpr,
-      heightPx: ui.lerpDouble(14, 30, strength)! * dpr,
-      amountPx: ui.lerpDouble(14, 34, strength)! * dpr,
-      depth: 1.0,
-      chroma: ui.lerpDouble(0.5, 1.6, strength)!,
-      edgeGlow: 0.24,
+    final base = LiquidGlassSettings.ios27(context);
+    return base.copyWith(
+      glassColor: color.withValues(alpha: opacity.clamp(0.08, 0.72)),
+      thickness: ui.lerpDouble(base.thickness, 42, strength),
+      blur: ui.lerpDouble(base.blur, 2.4, strength),
+      frost: ui.lerpDouble(4, 12, strength),
+      refractiveIndex: ui.lerpDouble(1.14, 1.36, strength),
+      chromaticAberration: ui.lerpDouble(0.02, 0.14, strength),
+      lightIntensity: ui.lerpDouble(0.18, 0.75, strength),
+      rimLight: ui.lerpDouble(0.75, 1.2, strength),
     );
   }
 }

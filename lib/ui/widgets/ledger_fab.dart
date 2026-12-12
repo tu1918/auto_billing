@@ -1,7 +1,12 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../domain/model/fab_settings.dart';
+import '../../ports/ui_prefs.dart';
 import '../theme/ledger_theme.dart';
+import 'glass_effect.dart';
 
 /// 可选图标固定在编译期常量里，避免 release 包动态 IconData 触发字体裁剪问题。
 const fabIconChoices = <String, IconData>{
@@ -53,6 +58,42 @@ final class LedgerFab extends StatelessWidget {
     final background = roles.theme;
     final foreground = roles.onTheme;
     final size = settings.size;
+    final glassMode = MediaQuery.highContrastOf(context)
+        ? GlassEffectMode.off
+        : GlassEffectScope.maybeOf(context);
+    if (glassMode == GlassEffectMode.liquid) {
+      final tuning = GlassTuningScope.maybeOf(context);
+      final strength = tuning.liquidStrength;
+      final shape = switch (settings.shape) {
+        FabShape.circle => const LiquidOval(),
+        FabShape.rounded => LiquidRoundedSuperellipse(
+          borderRadius: size * 0.28,
+        ),
+        FabShape.square => const LiquidRoundedRectangle(borderRadius: 4),
+      };
+      return GlassButton(
+        icon: Icon(fabIconOf(settings.icon)),
+        label: '记一笔',
+        onTap: onPressed,
+        width: size,
+        height: size,
+        iconSize: size * 0.46,
+        iconColor: foreground,
+        shape: shape,
+        useOwnLayer: true,
+        quality: GlassQuality.premium,
+        tintColor: background.withValues(alpha: 0.22),
+        settings: LiquidGlassSettings.ios27(context).copyWith(
+          glassColor: background.withValues(alpha: 0.34),
+          thickness: ui.lerpDouble(22, 38, strength),
+          refractiveIndex: ui.lerpDouble(1.16, 1.36, strength),
+          chromaticAberration: ui.lerpDouble(0.15, 1.0, strength),
+        ),
+        stretch: 0.55,
+        glowColor: background.withValues(alpha: 0.26),
+        glowRadius: 2,
+      );
+    }
     final border = switch (settings.shape) {
       FabShape.circle => const CircleBorder(),
       FabShape.rounded => RoundedRectangleBorder(

@@ -76,12 +76,6 @@ flutter:
     # iOS 适配层（Swift）读取的词表，由 tool/gen_ios_page_words.dart 生成。
     - assets/ios/
 
-  # 片段着色器：放这里 Flutter 才会在构建时把 GLSL 编译成 SPIR-V，
-  # 放 assets: 只会原样拷贝，运行时 FragmentProgram.fromAsset 直接抛错。
-  shaders:
-    # 液态玻璃折射片段着色器（仅 Impeller）。
-    - shaders/liquid_glass.frag
-
   # To add assets to your application, add an assets section, like this:
   # assets:
   #   - images/a_dot_burr.jpeg
