@@ -207,3 +207,127 @@ class _BudgetEntryDialogState extends State<_BudgetEntryDialog> {
     );
   }
 }
+
+final class BudgetReviseInput {
+  const BudgetReviseInput({
+    required this.allocatedCents,
+    required this.rolloverPolicy,
+  });
+
+  final int allocatedCents;
+  final BudgetRolloverPolicy rolloverPolicy;
+}
+
+Future<BudgetReviseInput?> showBudgetReviseDialog(
+  BuildContext context, {
+  required int initialCents,
+  required BudgetRolloverPolicy initialRolloverPolicy,
+}) => showLedgerDialog<BudgetReviseInput>(
+  context: context,
+  builder: (_) => _BudgetReviseDialog(
+    initialCents: initialCents,
+    initialRolloverPolicy: initialRolloverPolicy,
+  ),
+);
+
+class _BudgetReviseDialog extends StatefulWidget {
+  const _BudgetReviseDialog({
+    required this.initialCents,
+    required this.initialRolloverPolicy,
+  });
+
+  final int initialCents;
+  final BudgetRolloverPolicy initialRolloverPolicy;
+
+  @override
+  State<_BudgetReviseDialog> createState() => _BudgetReviseDialogState();
+}
+
+class _BudgetReviseDialogState extends State<_BudgetReviseDialog> {
+  late final TextEditingController _amountController = TextEditingController(
+    text: Money(widget.initialCents).toString(),
+  );
+  late BudgetRolloverPolicy _rolloverPolicy = widget.initialRolloverPolicy;
+
+  @override
+  void dispose() {
+    _amountController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    if (!_formKey.currentState!.validate()) return;
+    final money = Money.tryParse(_amountController.text);
+    if (money == null || money.cents < 0) return;
+    Navigator.of(context).pop(
+      BudgetReviseInput(
+        allocatedCents: money.cents,
+        rolloverPolicy: _rolloverPolicy,
+      ),
+    );
+  }
+
+  late final _formKey = GlobalKey<FormState>();
+
+  @override
+  Widget build(BuildContext context) {
+    return LedgerFormDialog(
+      title: const Text('修订预算'),
+      confirmLabel: '保存',
+      confirmKey: const ValueKey('budget-revise-save'),
+      onConfirm: _submit,
+      contentWidth: 440,
+      child: Form(
+        key: _formKey,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextFormField(
+                key: const ValueKey('budget-revise-amount'),
+                controller: _amountController,
+                autofocus: true,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(
+                  labelText: '本期额度',
+                  prefixText: '¥ ',
+                ),
+                validator: (raw) {
+                  final money = Money.tryParse(raw ?? '');
+                  if (money == null || money.cents < 0) {
+                    return '请输入不小于 0 的金额';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 16),
+              LedgerSelect<BudgetRolloverPolicy>(
+                controlKey: const ValueKey('budget-revise-rollover'),
+                initialValue: _rolloverPolicy,
+                decoration: const InputDecoration(labelText: '剩余额度结转'),
+                items: const [
+                  DropdownMenuItem(
+                    value: BudgetRolloverPolicy.none,
+                    child: Text('不结转，每期重新开始'),
+                  ),
+                  DropdownMenuItem(
+                    value: BudgetRolloverPolicy.carryBalance,
+                    child: Text('结转剩余额度到下一期'),
+                  ),
+                ],
+                onChanged: (value) {
+                  if (value != null) {
+                    setState(() => _rolloverPolicy = value);
+                  }
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

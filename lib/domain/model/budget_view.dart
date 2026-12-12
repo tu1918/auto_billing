@@ -14,6 +14,7 @@ final class BudgetEnvelope {
     required this.committedCents,
     required this.forecastCents,
     required this.rolloverPolicy,
+    this.carriedCents = 0,
     this.categoryId,
   });
 
@@ -24,20 +25,29 @@ final class BudgetEnvelope {
   final PlanDirection direction;
   final BudgetScope scope;
   final String? categoryId;
+
+  /// 本期基础额度（不含结转）。
   final int allocatedCents;
+
+  /// 从之前周期结转进来的剩余额度；只在 [BudgetRolloverPolicy.carryBalance] 下非 0。
+  final int carriedCents;
   final int actualCents;
   final int committedCents;
   final int forecastCents;
   final BudgetRolloverPolicy rolloverPolicy;
 
-  int get availableCents => allocatedCents - actualCents;
+  /// 本期实际可用的额度 = 基础额度 + 结转。
+  int get effectiveAllocatedCents => allocatedCents + carriedCents;
+
+  int get availableCents => effectiveAllocatedCents - actualCents;
 
   int get freeAfterCommittedCents =>
-      allocatedCents - actualCents - committedCents;
+      effectiveAllocatedCents - actualCents - committedCents;
 
   double get progress {
-    if (allocatedCents == 0) return actualCents == 0 ? 0 : 1;
-    return actualCents / allocatedCents;
+    final allocated = effectiveAllocatedCents;
+    if (allocated == 0) return actualCents == 0 ? 0 : 1;
+    return actualCents / allocated;
   }
 }
 

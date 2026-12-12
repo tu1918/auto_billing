@@ -70,14 +70,75 @@ void main() {
     final (session, _) = await planningSession();
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(
-          body: PlanningOverviewPage(session: session),
-        ),
+        home: Scaffold(body: PlanningOverviewPage(session: session)),
       ),
     );
     await tester.pumpAndSettle();
 
     expect(find.text('预算'), findsOneWidget);
     expect(find.byKey(const ValueKey('plan-open-budget')), findsOneWidget);
+  });
+
+  testWidgets('BP-03 预算卡菜单可以修订额度', (tester) async {
+    usePhoneHeight(tester);
+    final (session, _) = await planningSession();
+    await BudgetUseCase(session: session).create(
+      direction: PlanDirection.outflow,
+      period: BudgetPeriodUnit.month,
+      scope: BudgetScope.total,
+      allocatedCents: 200000,
+      anchorDate: DateTime(2026, 11, 1),
+    );
+
+    await tester.pumpWidget(MaterialApp(home: BudgetPage(session: session)));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('budget-menu:id-0')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('修订预算'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const ValueKey('budget-revise-amount')),
+      '1500.00',
+    );
+    await tester.tap(find.byKey(const ValueKey('budget-revise-save')));
+    await tester.pumpAndSettle();
+
+    final envelope = session.budgetNow.envelopes.single;
+    expect(envelope.allocatedCents, 150000);
+    expect(find.textContaining('1500.00'), findsWidgets);
+  });
+
+  testWidgets('BP-04 规划总览显示超支告警', (tester) async {
+    usePhoneHeight(tester);
+    final (session, _) = await planningSession();
+    await BudgetUseCase(session: session).create(
+      direction: PlanDirection.outflow,
+      period: BudgetPeriodUnit.month,
+      scope: BudgetScope.total,
+      allocatedCents: 100000,
+      anchorDate: DateTime(2026, 11, 1),
+    );
+    await AddTxnUseCase(session: session).call(
+      accountHint: '零钱',
+      amountCents: 150000,
+      flow: FlowKind.expense,
+      direction: Direction.outflow,
+      occurredAt: DateTime(2026, 11, 10),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: PlanningOverviewPage(session: session)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('budget-overspent-alert')),
+      findsOneWidget,
+    );
+    expect(find.text('有 1 条预算已超支'), findsOneWidget);
   });
 }

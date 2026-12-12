@@ -65,6 +65,23 @@ class _BudgetPageState extends State<BudgetPage> {
     );
   }
 
+  Future<void> _revise(BudgetEnvelope envelope) async {
+    final input = await showBudgetReviseDialog(
+      context,
+      initialCents: envelope.allocatedCents,
+      initialRolloverPolicy: envelope.rolloverPolicy,
+    );
+    if (input == null) return;
+    await _run(
+      () => _usecase.revise(
+        planId: envelope.planId,
+        effectiveFrom: widget.session.now,
+        allocatedCents: input.allocatedCents,
+        rolloverPolicy: input.rolloverPolicy,
+      ),
+    );
+  }
+
   Future<void> _run(Future<Object?> Function() action) async {
     if (_busy) return;
     setState(() => _busy = true);
@@ -127,6 +144,7 @@ class _BudgetPageState extends State<BudgetPage> {
                   envelope: envelope,
                   session: widget.session,
                   onClose: () => _close(envelope),
+                  onRevise: () => _revise(envelope),
                 ),
               ),
         ],
@@ -140,11 +158,13 @@ class _BudgetCard extends StatelessWidget {
     required this.envelope,
     required this.session,
     required this.onClose,
+    required this.onRevise,
   });
 
   final BudgetEnvelope envelope;
   final LedgerSession session;
   final VoidCallback onClose;
+  final VoidCallback onRevise;
 
   @override
   Widget build(BuildContext context) {
@@ -176,7 +196,8 @@ class _BudgetCard extends StatelessWidget {
                       const SizedBox(height: 2),
                       Text(
                         '${_dateRange(envelope.periodStart, envelope.periodEnd)}'
-                        ' · 额度 ¥ ${Money(envelope.allocatedCents)}',
+                        ' · 额度 ¥ ${Money(envelope.effectiveAllocatedCents)}'
+                        '${envelope.carriedCents > 0 ? '（含结转 ¥ ${Money(envelope.carriedCents)}）' : ''}',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                         ),
@@ -186,8 +207,15 @@ class _BudgetCard extends StatelessWidget {
                 ),
                 LedgerPopupMenu<String>(
                   key: ValueKey('budget-menu:${envelope.planId}'),
-                  onSelected: (_) => onClose(),
+                  onSelected: (value) {
+                    if (value == 'revise') {
+                      onRevise();
+                    } else if (value == 'close') {
+                      onClose();
+                    }
+                  },
                   itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'revise', child: Text('修订预算')),
                     PopupMenuItem(value: 'close', child: Text('关闭预算')),
                   ],
                 ),

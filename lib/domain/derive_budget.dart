@@ -36,6 +36,11 @@ BudgetView deriveBudgetView({
     final endDate = version.endDate;
     if (endDate != null && !at.isBefore(endDate)) continue;
     final period = budgetPeriodContaining(plan.anchorDate, plan.period, at);
+    final carriedCents =
+        version.rolloverPolicy == BudgetRolloverPolicy.carryBalance
+        ? _carryBalanceFromPriorPeriods(plan: plan, at: at, ledger: ledger)
+        : 0;
+
     var actual = 0;
     for (final txn in ledger.txns) {
       if (!period.contains(txn.occurredAt)) continue;
@@ -92,6 +97,7 @@ BudgetView deriveBudgetView({
         committedCents: committed,
         forecastCents: forecast,
         rolloverPolicy: version.rolloverPolicy,
+        carriedCents: carriedCents,
       ),
     );
   }
@@ -104,6 +110,72 @@ BudgetView deriveBudgetView({
     return a.planId.compareTo(b.planId);
   });
   return BudgetView(at: at, envelopes: List.unmodifiable(envelopes));
+}
+
+/// 从计划锚点所在周期逐期回溯，把未超支周期剩下的额度累加到 [at] 所在周期。
+///
+/// 口径：
+/// - 每期剩余 = 该期版本额度 − 该期实际支出，负数不扣（超支不吞后面周期的额度）；
+/// - 每期用该期自己的版本取额度和类目范围；
+/// - 已停用（stoppedFrom）或版本已到 endDate 的周期不再产出结转；
+/// - [at] 所在周期本身不参与回溯。
+int _carryBalanceFromPriorPeriods({
+  required BudgetPlan plan,
+  required DateTime at,
+  required LedgerView ledger,
+}) {
+  var carry = 0;
+  var cursor = budgetPeriodContaining(
+    plan.anchorDate,
+    plan.period,
+    plan.anchorDate,
+  );
+  final current = budgetPeriodContaining(plan.anchorDate, plan.period, at);
+  final stop = plan.stoppedFrom;
+  while (cursor.start.isBefore(current.start)) {
+    final beforeStop = stop == null || cursor.start.isBefore(stop);
+    if (beforeStop) {
+      final version = plan.versionAt(cursor.start);
+      final endDate = version.endDate;
+      final active = endDate == null || cursor.start.isBefore(endDate);
+      if (active) {
+        final spent = _actualIn(
+          ledger: ledger,
+          period: cursor,
+          version: version,
+        );
+        final leftover = version.allocatedCents - spent;
+        if (leftover > 0) carry += leftover;
+      }
+    }
+    // 周期左闭右开且首尾相接，下一期起点就是本期终点。
+    cursor = budgetPeriodContaining(plan.anchorDate, plan.period, cursor.end);
+  }
+  return carry;
+}
+
+int _actualIn({
+  required LedgerView ledger,
+  required BudgetPeriod period,
+  required BudgetPlanVersion version,
+}) {
+  var actual = 0;
+  for (final txn in ledger.txns) {
+    if (!period.contains(txn.occurredAt)) continue;
+    if (!_matchesCategory(
+      tree: ledger.categories,
+      actualId: txn.categoryId,
+      budgetId: version.categoryId,
+      scope: version.scope,
+    )) {
+      continue;
+    }
+    final effect = version.direction == PlanDirection.inflow
+        ? txn.effects.economicIncomeCents
+        : txn.effects.economicExpenseCents;
+    if (effect > 0) actual += effect;
+  }
+  return actual;
 }
 
 bool _matchesCategory({

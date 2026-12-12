@@ -16,7 +16,11 @@ import 'planning_page.dart';
 /// 规划是「计划」的口径，与报表（已发生）的报表页签分开；
 /// 两者共用类目与周期，但互不混算。
 final class PlanningOverviewPage extends StatelessWidget {
-  const PlanningOverviewPage({super.key, required this.session, this.onChanged});
+  const PlanningOverviewPage({
+    super.key,
+    required this.session,
+    this.onChanged,
+  });
 
   final LedgerSession session;
   final VoidCallback? onChanged;
@@ -25,7 +29,10 @@ final class PlanningOverviewPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final now = session.now;
-    final forecast = session.forecast(now, DateTime(now.year, now.month, now.day + 30));
+    final forecast = session.forecast(
+      now,
+      DateTime(now.year, now.month, now.day + 30),
+    );
     final budget = session.budgetNow;
     final pendingConfirm = session.planning.flows
         .where((flow) => flow.state == FutureFlowState.overdue)
@@ -66,7 +73,11 @@ final class PlanningOverviewPage extends StatelessWidget {
 }
 
 class _BudgetCard extends StatelessWidget {
-  const _BudgetCard({required this.budget, required this.session, this.onChanged});
+  const _BudgetCard({
+    required this.budget,
+    required this.session,
+    this.onChanged,
+  });
 
   final BudgetView budget;
   final LedgerSession session;
@@ -79,6 +90,10 @@ class _BudgetCard extends StatelessWidget {
     final categoryNames = {
       for (final node in session.view.categories.nodes) node.id: node.name,
     };
+    final overspent = [
+      for (final envelope in envelopes)
+        if (envelope.availableCents < 0) envelope,
+    ];
     return LedgerGlassCard(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -92,7 +107,33 @@ class _BudgetCard extends StatelessWidget {
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
               )
-            else
+            else ...[
+              if (overspent.isNotEmpty)
+                Padding(
+                  key: const ValueKey('budget-overspent-alert'),
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.warning_amber_rounded,
+                        size: 18,
+                        color: theme.colorScheme.error,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          overspent.length == 1
+                              ? '有 1 条预算已超支'
+                              : '有 ${overspent.length} 条预算已超支',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.error,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               for (final (index, envelope) in envelopes.take(3).indexed) ...[
                 if (index > 0) const SizedBox(height: 12),
                 _EnvelopeRow(
@@ -102,6 +143,7 @@ class _BudgetCard extends StatelessWidget {
                       : categoryNames[envelope.categoryId!],
                 ),
               ],
+            ],
             if (envelopes.length > 3)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
@@ -232,8 +274,16 @@ class _FutureFlowCard extends StatelessWidget {
             const SizedBox(height: 8),
             Row(
               children: [
-                cell('预计收入', forecast.expectedIncomeCents, theme.colorScheme.primary),
-                cell('预计支出', forecast.expectedExpenseCents, theme.colorScheme.error),
+                cell(
+                  '预计收入',
+                  forecast.expectedIncomeCents,
+                  theme.colorScheme.primary,
+                ),
+                cell(
+                  '预计支出',
+                  forecast.expectedExpenseCents,
+                  theme.colorScheme.error,
+                ),
               ],
             ),
             const SizedBox(height: 12),
@@ -261,7 +311,11 @@ class _FutureFlowCard extends StatelessWidget {
               ),
             ],
             const SizedBox(height: 8),
-            OutlinedButton.icon(onPressed: onManage, icon: const Icon(Icons.event_repeat_outlined), label: const Text('管理')),
+            OutlinedButton.icon(
+              onPressed: onManage,
+              icon: const Icon(Icons.event_repeat_outlined),
+              label: const Text('管理'),
+            ),
           ],
         ),
       ),
