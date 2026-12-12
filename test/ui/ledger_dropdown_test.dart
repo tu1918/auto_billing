@@ -41,6 +41,8 @@ void main() {
     await tester.pumpWidget(_page());
     final control = find.byKey(const ValueKey('ledger-select'));
     final offSize = tester.getSize(control);
+    final button = tester.widget<GlassButton>(find.byType(GlassButton));
+    expect(button.shape, isA<LiquidRoundedSuperellipse>());
     expect(find.byType(GlassPopover), findsOneWidget);
     expect(find.byType(GlassButton), findsOneWidget);
 
@@ -80,5 +82,25 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(selected, 2);
+  });
+
+  testWidgets('动作菜单触发器保持胶囊几何', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildLedgerTheme(),
+        home: Scaffold(
+          body: LedgerPopupMenu<int>(
+            initialValue: 1,
+            itemBuilder: (context) => const [
+              PopupMenuItem<int>(value: 1, child: Text('一周')),
+            ],
+            child: const SizedBox(width: 118, height: 32),
+          ),
+        ),
+      ),
+    );
+
+    final button = tester.widget<GlassButton>(find.byType(GlassButton));
+    expect(button.shape, isA<LiquidRoundedSuperellipse>());
   });
 }

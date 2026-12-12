@@ -38,78 +38,140 @@ final class SliderRow extends StatelessWidget {
     final caption = theme.settingsCaption?.copyWith(
       fontSize: context.ledgerType(12),
     );
+    final valueText = Text(
+      format?.call(value) ?? value.toStringAsFixed(0),
+      style: caption,
+      textAlign: TextAlign.end,
+    );
+    final slider = GlassSlider(
+      value: value.clamp(min, max),
+      min: min,
+      max: max,
+      divisions: divisions,
+      label: label,
+      activeColor: theme.colorScheme.primary,
+      inactiveColor: theme.colorScheme.surfaceContainerHighest,
+      thumbColor: theme.colorScheme.surfaceBright,
+      trackHeight: 5,
+      thumbRadius: 10,
+      quality: ledgerGlassQualityOf(context),
+      useOwnLayer: ledgerUsesLiquidGlass(context),
+      settings: ledgerGlassSettingsOf(
+        context,
+        tint: theme.colorScheme.primary,
+        opaqueRegular: false,
+      ),
+      semanticFormatterCallback: format,
+      onChanged: onChanged,
+    );
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Row(
-                  children: [
-                    Flexible(child: Text(label, style: caption)),
-                    if (following) ...[
-                      const SizedBox(width: 6),
-                      Text(
-                        '跟随主题',
-                        style: caption?.copyWith(
-                          fontSize: context.ledgerType(10),
-                          color: theme.colorScheme.onSurfaceVariant.withValues(
-                            alpha: 0.7,
-                          ),
-                        ),
+          Flexible(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: caption,
+                ),
+                if (following)
+                  Text(
+                    '跟随主题',
+                    style: caption?.copyWith(
+                      fontSize: context.ledgerType(10),
+                      color: theme.colorScheme.onSurfaceVariant.withValues(
+                        alpha: 0.7,
                       ),
-                    ],
-                  ],
-                ),
-              ),
-              Text(
-                format?.call(value) ?? value.toStringAsFixed(0),
-                style: caption,
-                textAlign: TextAlign.end,
-              ),
-              if (onReset != null)
-                IconButton(
-                  key: resetKey,
-                  tooltip: '跟随主题',
-                  visualDensity: VisualDensity.compact,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 30,
-                    minHeight: 30,
+                    ),
                   ),
-                  onPressed: onReset,
-                  icon: const Icon(Icons.restart_alt, size: 16),
-                ),
-            ],
-          ),
-          SizedBox(
-            height: 40,
-            child: GlassSlider(
-              value: value.clamp(min, max),
-              min: min,
-              max: max,
-              divisions: divisions,
-              label: label,
-              activeColor: theme.colorScheme.primary,
-              inactiveColor: theme.colorScheme.surfaceContainerHighest,
-              thumbColor: theme.colorScheme.surfaceBright,
-              trackHeight: 3,
-              thumbRadius: 8,
-              quality: ledgerGlassQualityOf(context),
-              useOwnLayer: ledgerUsesLiquidGlass(context),
-              settings: ledgerGlassSettingsOf(
-                context,
-                tint: theme.colorScheme.primary,
-                opaqueRegular: false,
-              ),
-              semanticFormatterCallback: format,
-              onChanged: onChanged,
+              ],
             ),
           ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: SizedBox(
+              height: 44,
+              child: Center(
+                child: _SliderDragArea(
+                  min: min,
+                  max: max,
+                  divisions: divisions,
+                  onChanged: onChanged,
+                  child: slider,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+          ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 40),
+            child: valueText,
+          ),
+          if (onReset != null)
+            IconButton(
+              key: resetKey,
+              tooltip: '跟随主题',
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+              onPressed: onReset,
+              icon: const Icon(Icons.restart_alt, size: 16),
+            ),
         ],
       ),
+    );
+  }
+}
+
+/// 给玻璃滑块补一层 44pt 高的横向命中区；GlassSlider 自身只对轨道/滑块
+/// 有效，轨道上下空隙经常抢不到拖动手势。
+final class _SliderDragArea extends StatelessWidget {
+  const _SliderDragArea({
+    required this.min,
+    required this.max,
+    required this.divisions,
+    required this.onChanged,
+    required this.child,
+  });
+
+  final double min;
+  final double max;
+  final int divisions;
+  final ValueChanged<double>? onChanged;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (onChanged == null) return child;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        void updateValue(double localDx) {
+          final usableWidth = constraints.maxWidth - 20;
+          if (usableWidth <= 0) return;
+          final ratio = ((localDx - 10) / usableWidth).clamp(0.0, 1.0);
+          var next = min + ratio * (max - min);
+          if (divisions > 0) {
+            final step = (max - min) / divisions;
+            next = min + ((next - min) / step).round() * step;
+          }
+          onChanged!(next.clamp(min, max));
+        }
+
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onHorizontalDragStart: (details) =>
+              updateValue(details.localPosition.dx),
+          onHorizontalDragUpdate: (details) =>
+              updateValue(details.localPosition.dx),
+          child: child,
+        );
+      },
     );
   }
 }

@@ -78,12 +78,23 @@ final class LedgerSwitchListTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // ListTile.onTap 会把开关也变成整行按钮的手势竞争区。文案侧单独接管，
+    // 开关保持自己的 Tap/Drag 手势，避免触屏上被整行选中而不回调。
+    Widget? textControl(Widget? child) {
+      if (child == null || onChanged == null) return child;
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => onChanged!(!value),
+        child: child,
+      );
+    }
+
     return LedgerListTile(
       contentPadding: contentPadding,
       dense: dense ?? false,
-      title: title,
-      subtitle: subtitle,
-      onTap: onChanged == null ? null : () => onChanged!(!value),
+      title: textControl(title),
+      subtitle: textControl(subtitle),
+      onTap: null,
       trailing: LedgerSwitch(
         controlKey: controlKey,
         value: value,

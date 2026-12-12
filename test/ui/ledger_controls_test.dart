@@ -157,6 +157,34 @@ void main() {
     expect(calls, 2);
   });
 
+  testWidgets('开关行内的开关点击不会重复触发整行回调', (tester) async {
+    var value = true;
+    var calls = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildLedgerTheme(),
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) => LedgerSwitchListTile(
+              controlKey: const ValueKey('nested-switch'),
+              value: value,
+              onChanged: (next) => setState(() {
+                value = next;
+                calls++;
+              }),
+              title: const Text('嵌套开关'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('nested-switch')));
+    await tester.pumpAndSettle();
+    expect(value, isFalse);
+    expect(calls, 1);
+  });
+
   testWidgets('液态模式使用完整质量并保留独立按压层', (tester) async {
     await tester.pumpWidget(
       _page(buildLedgerTheme(), mode: GlassEffectMode.liquid),

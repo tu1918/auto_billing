@@ -9,6 +9,11 @@ import 'ledger_glass_adaptation.dart';
 export '../theme/ledger_theme.dart'
     show kLedgerMenuMaxHeight, kLedgerMenuRadius;
 
+/// 宽形玻璃触发器统一用胶囊形，避免默认椭圆在横向拉长后变形。
+const LiquidRoundedSuperellipse _ledgerCapsuleShape = LiquidRoundedSuperellipse(
+  borderRadius: 1000,
+);
+
 /// 统一的取值下拉。
 ///
 /// Trigger 和弹出菜单都使用 `liquid_glass_widgets`。液态模式使用完整光学
@@ -95,6 +100,7 @@ class _LedgerSelectState<T extends Object?> extends State<LedgerSelect<T>> {
             enabled: widget.onChanged != null,
             width: widget.isExpanded ? double.infinity : null,
             height: inline ? 36 : null,
+            shape: _ledgerCapsuleShape,
             style: GlassButtonStyle.filled,
             surfaceStyle: ledgerGlassButtonStyleOf(context),
             color: liquid ? null : colors.surfaceContainerLow,
@@ -261,6 +267,7 @@ final class LedgerPopupMenu<T extends Object?> extends StatelessWidget {
       triggerBuilder: (context, toggle) => GlassButton.custom(
         onTap: toggle,
         enabled: enabled ?? true,
+        shape: _ledgerCapsuleShape,
         style: GlassButtonStyle.transparent,
         surfaceStyle: ledgerGlassButtonStyleOf(context),
         color: liquid ? null : Colors.transparent,
