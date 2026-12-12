@@ -141,4 +141,29 @@ void main() {
     );
     expect(find.text('有 1 条预算已超支'), findsOneWidget);
   });
+
+  testWidgets('BP-05 自定义月周期保留当天锚点', (tester) async {
+    usePhoneHeight(tester);
+    final (session, _) = await planningSession();
+    await tester.pumpWidget(MaterialApp(home: BudgetPage(session: session)));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('budget-add')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('budget-period')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('自定义').last);
+    await tester.pumpAndSettle();
+
+    // 间隔默认 2，改为 1：每月从今天（11-22）到下月 21 号。
+    await tester.enterText(find.byKey(const ValueKey('budget-interval')), '1');
+    await tester.enterText(find.byKey(const ValueKey('budget-amount')), '100');
+    await tester.tap(find.byKey(const ValueKey('budget-save')));
+    await tester.pumpAndSettle();
+
+    final envelope = session.budgetNow.envelopes.single;
+    expect(envelope.periodInterval, 1);
+    expect(envelope.periodStart, DateTime(2026, 11, 22));
+    expect(envelope.periodEnd, DateTime(2026, 12, 22));
+  });
 }

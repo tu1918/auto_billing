@@ -17,6 +17,8 @@ final class BudgetEntryInput {
     required this.period,
     required this.scope,
     required this.allocatedCents,
+    this.periodInterval = 1,
+    this.customPeriod = false,
     this.categoryId,
   });
 
@@ -24,6 +26,12 @@ final class BudgetEntryInput {
   final BudgetPeriodUnit period;
   final BudgetScope scope;
   final int allocatedCents;
+
+  /// 1 = 预设周期（每日 / 每周 / 每月 / 每年）；>1 = 每 N 个单位一个周期。
+  final int periodInterval;
+
+  /// true = 自定义周期：锚点保留当天，不归一化到日历边界。
+  final bool customPeriod;
   final String? categoryId;
 }
 
@@ -51,10 +59,15 @@ class _BudgetEntryDialogState extends State<_BudgetEntryDialog> {
   BudgetPeriodUnit _period = BudgetPeriodUnit.month;
   BudgetScope _scope = BudgetScope.total;
   String? _categoryId;
+  bool _customPeriod = false;
+  late final TextEditingController _intervalController = TextEditingController(
+    text: '2',
+  );
 
   @override
   void dispose() {
     _amountController.dispose();
+    _intervalController.dispose();
     super.dispose();
   }
 
@@ -91,6 +104,8 @@ class _BudgetEntryDialogState extends State<_BudgetEntryDialog> {
           .showSnackBar(const SnackBar(content: Text('请选择预算类目')));
       return;
     }
+    final interval = _resolveInterval();
+    if (interval == null) return;
     final money = Money.tryParse(_amountController.text);
     if (money == null || money.cents < 0) return;
     Navigator.of(context).pop(
@@ -99,9 +114,23 @@ class _BudgetEntryDialogState extends State<_BudgetEntryDialog> {
         period: _period,
         scope: _scope,
         allocatedCents: money.cents,
+        periodInterval: interval,
+        customPeriod: _customPeriod,
         categoryId: _scope == BudgetScope.category ? _categoryId : null,
       ),
     );
+  }
+
+  /// 自定义模式解析间隔数；非法时提示并返回 null。
+  int? _resolveInterval() {
+    if (!_customPeriod) return 1;
+    final raw = int.tryParse(_intervalController.text.trim());
+    if (raw == null || raw < 1) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('周期间隔必须是不小于 1 的整数')));
+      return null;
+    }
+    return raw;
   }
 
   @override
@@ -132,31 +161,93 @@ class _BudgetEntryDialogState extends State<_BudgetEntryDialog> {
                 onSelectionChanged: (value) => _setDirection(value.single),
               ),
               const SizedBox(height: 16),
-              LedgerSelect<BudgetPeriodUnit>(
-                initialValue: _period,
+              LedgerSelect<_PeriodPreset>(
+                controlKey: const ValueKey('budget-period'),
+                initialValue: _customPeriod
+                    ? _PeriodPreset.custom
+                    : _presetOf(_period),
                 decoration: const InputDecoration(labelText: '周期'),
                 items: const [
+                  DropdownMenuItem(value: _PeriodPreset.day, child: Text('每日')),
                   DropdownMenuItem(
-                    value: BudgetPeriodUnit.day,
-                    child: Text('每日'),
-                  ),
-                  DropdownMenuItem(
-                    value: BudgetPeriodUnit.week,
+                    value: _PeriodPreset.week,
                     child: Text('每周'),
                   ),
                   DropdownMenuItem(
-                    value: BudgetPeriodUnit.month,
+                    value: _PeriodPreset.month,
                     child: Text('每月'),
                   ),
                   DropdownMenuItem(
-                    value: BudgetPeriodUnit.year,
+                    value: _PeriodPreset.year,
                     child: Text('每年'),
+                  ),
+                  DropdownMenuItem(
+                    value: _PeriodPreset.custom,
+                    child: Text('自定义'),
                   ),
                 ],
                 onChanged: (value) {
-                  if (value != null) setState(() => _period = value);
+                  if (value == null) return;
+                  setState(() {
+                    _customPeriod = value == _PeriodPreset.custom;
+                    if (!_customPeriod) {
+                      _period = switch (value) {
+                        _PeriodPreset.day => BudgetPeriodUnit.day,
+                        _PeriodPreset.week => BudgetPeriodUnit.week,
+                        _PeriodPreset.month => BudgetPeriodUnit.month,
+                        _PeriodPreset.year => BudgetPeriodUnit.year,
+                        _PeriodPreset.custom => _period,
+                      };
+                    }
+                  });
                 },
               ),
+              if (_customPeriod) ...[
+                const SizedBox(height: 12),
+                LedgerSelect<BudgetPeriodUnit>(
+                  controlKey: const ValueKey('budget-custom-unit'),
+                  initialValue: _period,
+                  decoration: const InputDecoration(labelText: '周期单位'),
+                  items: const [
+                    DropdownMenuItem(
+                      value: BudgetPeriodUnit.day,
+                      child: Text('日'),
+                    ),
+                    DropdownMenuItem(
+                      value: BudgetPeriodUnit.week,
+                      child: Text('周'),
+                    ),
+                    DropdownMenuItem(
+                      value: BudgetPeriodUnit.month,
+                      child: Text('月'),
+                    ),
+                    DropdownMenuItem(
+                      value: BudgetPeriodUnit.year,
+                      child: Text('年'),
+                    ),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) setState(() => _period = value);
+                  },
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  key: const ValueKey('budget-interval'),
+                  controller: _intervalController,
+                  keyboardType: const TextInputType.numberWithOptions(),
+                  decoration: const InputDecoration(
+                    labelText: '每 N 个单位一个周期',
+                    helperText: '从今天起算，例如每月 25 号到下月 24 号选「月 · 1」',
+                  ),
+                  validator: (raw) {
+                    final value = int.tryParse(raw?.trim() ?? '');
+                    if (value == null || value < 1) {
+                      return '请输入不小于 1 的整数';
+                    }
+                    return null;
+                  },
+                ),
+              ],
               const SizedBox(height: 16),
               SegmentedButton<BudgetScope>(
                 segments: const [
@@ -331,3 +422,12 @@ class _BudgetReviseDialogState extends State<_BudgetReviseDialog> {
     );
   }
 }
+
+enum _PeriodPreset { day, week, month, year, custom }
+
+_PeriodPreset _presetOf(BudgetPeriodUnit unit) => switch (unit) {
+  BudgetPeriodUnit.day => _PeriodPreset.day,
+  BudgetPeriodUnit.week => _PeriodPreset.week,
+  BudgetPeriodUnit.month => _PeriodPreset.month,
+  BudgetPeriodUnit.year => _PeriodPreset.year,
+};

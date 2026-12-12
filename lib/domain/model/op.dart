@@ -1846,11 +1846,15 @@ final class BudgetPlanCreated extends Op {
     required this.period,
     required this.anchorDate,
     required this.version,
+    this.periodInterval = 1,
   });
 
   final String planId;
   final BudgetPeriodUnit period;
   final DateTime anchorDate;
+
+  /// 每 [periodInterval] 个周期单位一个周期；旧数据缺省为 1。
+  final int periodInterval;
   final BudgetPlanVersion version;
 
   @override
@@ -1860,6 +1864,7 @@ final class BudgetPlanCreated extends Op {
   Map<String, Object?> fields() => {
     'planId': planId,
     'period': period.name,
+    if (periodInterval != 1) 'periodInterval': periodInterval,
     'anchorDate': anchorDate.toIso8601String(),
     'version': version.toJson(),
   };
@@ -1871,6 +1876,7 @@ final class BudgetPlanCreated extends Op {
         recordedAt: _time(json, 'recordedAt'),
         planId: json['planId']! as String,
         period: BudgetPeriodUnit.values.byName(json['period']! as String),
+        periodInterval: json['periodInterval'] as int? ?? 1,
         anchorDate: _time(json, 'anchorDate'),
         version: BudgetPlanVersion.fromJson(
           json['version']! as Map<String, Object?>,

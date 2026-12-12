@@ -322,4 +322,108 @@ void main() {
     expect(envelope.effectiveAllocatedCents, 570000);
     expect(envelope.actualCents, 0);
   });
+
+  test('BD-10 自定义每两周周期按锚点推进', () async {
+    final (session, clock) = await planningSession(
+      now: DateTime(2026, 11, 20, 12),
+    );
+    await BudgetUseCase(session: session).create(
+      direction: PlanDirection.outflow,
+      period: BudgetPeriodUnit.week,
+      scope: BudgetScope.total,
+      allocatedCents: 50000,
+      anchorDate: DateTime(2026, 11, 2),
+      periodInterval: 2,
+      customPeriod: true,
+    );
+    // 11 月 20 日落在第二个双周周期 [11-16, 11-30)。
+    await AddTxnUseCase(session: session).call(
+      accountHint: '零钱',
+      amountCents: 10000,
+      flow: FlowKind.expense,
+      direction: Direction.outflow,
+      occurredAt: DateTime(2026, 11, 20),
+    );
+
+    final envelope = session.budgetNow.envelopes.single;
+    expect(envelope.periodStart, DateTime(2026, 11, 16));
+    expect(envelope.periodEnd, DateTime(2026, 11, 30));
+    expect(envelope.actualCents, 10000);
+  });
+
+  test('BD-11 自定义每三个月周期覆盖整段窗口', () async {
+    final (session, clock) = await planningSession(
+      now: DateTime(2027, 2, 10, 12),
+    );
+    await BudgetUseCase(session: session).create(
+      direction: PlanDirection.outflow,
+      period: BudgetPeriodUnit.month,
+      scope: BudgetScope.total,
+      allocatedCents: 900000,
+      anchorDate: DateTime(2026, 11, 1),
+      periodInterval: 3,
+      customPeriod: true,
+    );
+    // 2027-02-10 落在 [2027-02-01, 2027-05-01)。
+    await AddTxnUseCase(session: session).call(
+      accountHint: '零钱',
+      amountCents: 200000,
+      flow: FlowKind.expense,
+      direction: Direction.outflow,
+      occurredAt: DateTime(2027, 3, 15),
+    );
+
+    final envelope = session.budgetNow.envelopes.single;
+    expect(envelope.periodStart, DateTime(2027, 2, 1));
+    expect(envelope.periodEnd, DateTime(2027, 5, 1));
+    expect(envelope.actualCents, 200000);
+  });
+
+  test('BD-12 自定义月周期保留锚点日（25 号到 24 号）', () async {
+    final (session, clock) = await planningSession(
+      now: DateTime(2026, 12, 10, 12),
+    );
+    await BudgetUseCase(session: session).create(
+      direction: PlanDirection.outflow,
+      period: BudgetPeriodUnit.month,
+      scope: BudgetScope.total,
+      allocatedCents: 300000,
+      anchorDate: DateTime(2026, 11, 25),
+      periodInterval: 1,
+      customPeriod: true,
+    );
+    // 12 月 10 日仍在 [11-25, 12-25) 这个账单周期内。
+    await AddTxnUseCase(session: session).call(
+      accountHint: '零钱',
+      amountCents: 120000,
+      flow: FlowKind.expense,
+      direction: Direction.outflow,
+      occurredAt: DateTime(2026, 12, 10),
+    );
+
+    final envelope = session.budgetNow.envelopes.single;
+    expect(envelope.periodStart, DateTime(2026, 11, 25));
+    expect(envelope.periodEnd, DateTime(2026, 12, 25));
+    expect(envelope.actualCents, 120000);
+  });
+
+  test('BD-13 月末锚点钳制到短月最后一天', () async {
+    final (session, clock) = await planningSession(
+      now: DateTime(2027, 3, 5, 12),
+    );
+    await BudgetUseCase(session: session).create(
+      direction: PlanDirection.outflow,
+      period: BudgetPeriodUnit.month,
+      scope: BudgetScope.total,
+      allocatedCents: 100000,
+      anchorDate: DateTime(2027, 1, 31),
+      periodInterval: 1,
+      customPeriod: true,
+    );
+    // 2027-03-05 落在 [2027-02-28, 2027-03-31)。
+
+    final envelope = session.budgetNow.envelopes.single;
+    expect(envelope.periodStart, DateTime(2027, 2, 28));
+    expect(envelope.periodEnd, DateTime(2027, 3, 31));
+  });
 }

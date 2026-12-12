@@ -15,34 +15,51 @@ final class BudgetPeriod {
   bool contains(DateTime at) => !at.isBefore(start) && at.isBefore(end);
 }
 
-/// 返回包含 [at] 的日历周期。预算计划从 [anchor] 所在周期开始，
+/// 返回包含 [at] 的周期：从 [anchor] 起按 [interval] × 单位锚点循环推进。
+///
+/// 预设周期（每日 / 每周 / 每月 / 每年）在创建时已把锚点归一化到日历边界
+/// （当日 / 周一 / 1 号 / 1 月 1 日），这里按锚点循环推导与旧行为一致；
+/// 自定义周期保留用户锚点日，例如每月从 25 号到下月 24 号。
 /// 不允许向更早的周期倒推生成预算。
 BudgetPeriod budgetPeriodContaining(
   DateTime anchor,
   BudgetPeriodUnit unit,
-  DateTime at,
-) {
-  final anchorStart = budgetPlanAnchor(unit, anchor);
+  DateTime at, {
+  int interval = 1,
+}) {
+  if (interval < 1) {
+    throw ArgumentError.value(interval, 'interval', '周期间隔必须不小于 1');
+  }
+  final anchorStart = DateTime(anchor.year, anchor.month, anchor.day);
   final target = DateTime(at.year, at.month, at.day);
   if (target.isBefore(anchorStart)) {
     throw ArgumentError('预算日期不能早于开始日期');
   }
 
-  final start = switch (unit) {
-    BudgetPeriodUnit.day => target,
-    BudgetPeriodUnit.week => _weekStart(target),
-    BudgetPeriodUnit.month => DateTime(target.year, target.month),
-    BudgetPeriodUnit.year => DateTime(target.year),
+  var index = switch (unit) {
+    BudgetPeriodUnit.day => target.difference(anchorStart).inDays ~/ interval,
+    BudgetPeriodUnit.week =>
+      target.difference(anchorStart).inDays ~/ (interval * 7),
+    BudgetPeriodUnit.month => _monthsBetween(anchorStart, target) ~/ interval,
+    BudgetPeriodUnit.year => (target.year - anchorStart.year) ~/ interval,
   };
-  final end = switch (unit) {
-    BudgetPeriodUnit.day => DateTime(start.year, start.month, start.day + 1),
-    BudgetPeriodUnit.week => DateTime(start.year, start.month, start.day + 7),
-    BudgetPeriodUnit.month => DateTime(start.year, start.month + 1),
-    BudgetPeriodUnit.year => DateTime(start.year + 1),
-  };
+  // 钳制月份日（29–31 落短月）或跨边界时校正到真正的周期下标。
+  var start = _shiftAnchor(anchorStart, unit, interval, index);
+  while (start.isAfter(target)) {
+    index--;
+    start = _shiftAnchor(anchorStart, unit, interval, index);
+  }
+  var end = _shiftAnchor(anchorStart, unit, interval, index + 1);
+  while (!end.isAfter(target)) {
+    index++;
+    start = end;
+    end = _shiftAnchor(anchorStart, unit, interval, index + 1);
+  }
   return BudgetPeriod(start: start, end: end);
 }
 
+/// 预设周期（间隔为 1）的日历归一化锚点：当日 / 周一 / 1 号 / 1 月 1 日。
+/// 自定义周期不在创建时归一化，保留用户锚点日。
 DateTime budgetPlanAnchor(BudgetPeriodUnit unit, DateTime at) {
   final date = DateTime(at.year, at.month, at.day);
   return switch (unit) {
@@ -55,6 +72,49 @@ DateTime budgetPlanAnchor(BudgetPeriodUnit unit, DateTime at) {
 
 DateTime _weekStart(DateTime date) =>
     DateTime(date.year, date.month, date.day - date.weekday + 1);
+
+int _monthsBetween(DateTime from, DateTime to) =>
+    (to.year * 12 + to.month - 1) - (from.year * 12 + from.month - 1);
+
+DateTime _shiftAnchor(
+  DateTime anchor,
+  BudgetPeriodUnit unit,
+  int interval,
+  int index,
+) {
+  final steps = interval * index;
+  return switch (unit) {
+    BudgetPeriodUnit.day => DateTime(
+      anchor.year,
+      anchor.month,
+      anchor.day + steps,
+    ),
+    BudgetPeriodUnit.week => DateTime(
+      anchor.year,
+      anchor.month,
+      anchor.day + steps * 7,
+    ),
+    BudgetPeriodUnit.month => _addMonths(anchor, steps),
+    BudgetPeriodUnit.year => _clampDay(
+      anchor.year + steps,
+      anchor.month,
+      anchor.day,
+    ),
+  };
+}
+
+DateTime _addMonths(DateTime from, int months) {
+  final total = from.month - 1 + months;
+  final year = from.year + total ~/ 12;
+  final month = total % 12 + 1;
+  return _clampDay(year, month, from.day);
+}
+
+/// 29–31 日遇到较短月份时落到当月最后一天。
+DateTime _clampDay(int year, int month, int day) {
+  final lastDay = DateTime(year, month + 1, 0).day;
+  return DateTime(year, month, day > lastDay ? lastDay : day);
+}
 
 final class BudgetPlanVersion {
   BudgetPlanVersion({
@@ -119,17 +179,28 @@ final class BudgetPlan {
     required this.period,
     required this.anchorDate,
     required List<BudgetPlanVersion> versions,
+    this.periodInterval = 1,
     this.stoppedFrom,
   }) : versions = List.unmodifiable(
          [...versions]
            ..sort((a, b) => a.effectiveFrom.compareTo(b.effectiveFrom)),
        ) {
     if (versions.isEmpty) throw ArgumentError('预算计划没有版本');
+    if (periodInterval < 1) {
+      throw ArgumentError.value(
+        periodInterval,
+        'periodInterval',
+        '周期间隔必须不小于 1',
+      );
+    }
   }
 
   final String id;
   final BudgetPeriodUnit period;
   final DateTime anchorDate;
+
+  /// 每 [periodInterval] 个 [period] 单位一个周期；1 表示预设周期。
+  final int periodInterval;
   final List<BudgetPlanVersion> versions;
   final DateTime? stoppedFrom;
 
@@ -141,6 +212,7 @@ final class BudgetPlan {
   Map<String, Object?> toJson() => {
     'id': id,
     'period': period.name,
+    'periodInterval': periodInterval,
     'anchorDate': anchorDate.toIso8601String(),
     'versions': versions.map((version) => version.toJson()).toList(),
     if (stoppedFrom != null) 'stoppedFrom': stoppedFrom!.toIso8601String(),
@@ -149,6 +221,7 @@ final class BudgetPlan {
   factory BudgetPlan.fromJson(Map<String, Object?> json) => BudgetPlan(
     id: json['id']! as String,
     period: BudgetPeriodUnit.values.byName(json['period']! as String),
+    periodInterval: json['periodInterval'] as int? ?? 1,
     anchorDate: DateTime.parse(json['anchorDate']! as String),
     versions: [
       for (final raw in json['versions']! as List<Object?>)

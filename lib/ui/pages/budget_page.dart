@@ -45,6 +45,8 @@ class _BudgetPageState extends State<BudgetPage> {
         allocatedCents: input.allocatedCents,
         categoryId: input.categoryId,
         anchorDate: widget.session.now,
+        periodInterval: input.periodInterval,
+        customPeriod: input.customPeriod,
       ),
     );
   }
@@ -175,9 +177,10 @@ class _BudgetCard extends StatelessWidget {
     final category = envelope.scope == BudgetScope.category
         ? session.view.categories.pathOf(envelope.categoryId) ?? '未分类'
         : null;
+    final periodLabel = _periodName(envelope.period, envelope.periodInterval);
     final title = category == null
-        ? '${_periodName(envelope.period)}总${_directionName(envelope.direction)}'
-        : '${_periodName(envelope.period)} $category';
+        ? '$periodLabel总${_directionName(envelope.direction)}'
+        : '$periodLabel $category';
 
     return LedgerGlassCard(
       key: ValueKey('budget-plan:${envelope.planId}'),
@@ -297,12 +300,23 @@ class _Metric extends StatelessWidget {
   }
 }
 
-String _periodName(BudgetPeriodUnit period) => switch (period) {
-  BudgetPeriodUnit.day => '今日',
-  BudgetPeriodUnit.week => '本周',
-  BudgetPeriodUnit.month => '本月',
-  BudgetPeriodUnit.year => '今年',
-};
+String _periodName(BudgetPeriodUnit period, int interval) {
+  if (interval == 1) {
+    return switch (period) {
+      BudgetPeriodUnit.day => '今日',
+      BudgetPeriodUnit.week => '本周',
+      BudgetPeriodUnit.month => '本月',
+      BudgetPeriodUnit.year => '今年',
+    };
+  }
+  final unit = switch (period) {
+    BudgetPeriodUnit.day => '天',
+    BudgetPeriodUnit.week => '周',
+    BudgetPeriodUnit.month => '个月',
+    BudgetPeriodUnit.year => '年',
+  };
+  return '每$interval$unit';
+}
 
 String _directionName(PlanDirection direction) =>
     direction == PlanDirection.inflow ? '收入' : '支出';

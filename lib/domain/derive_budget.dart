@@ -27,7 +27,12 @@ BudgetView deriveBudgetView({
   final normalizedAt = DateTime(at.year, at.month, at.day);
 
   for (final plan in plans) {
-    final anchor = budgetPlanAnchor(plan.period, plan.anchorDate);
+    // 自定义周期保留原始锚点日，不按日历边界归一化。
+    final anchor = DateTime(
+      plan.anchorDate.year,
+      plan.anchorDate.month,
+      plan.anchorDate.day,
+    );
     if (normalizedAt.isBefore(anchor)) continue;
     final stop = plan.stoppedFrom;
     if (stop != null && !at.isBefore(stop)) continue;
@@ -35,7 +40,12 @@ BudgetView deriveBudgetView({
     final version = plan.versionAt(at);
     final endDate = version.endDate;
     if (endDate != null && !at.isBefore(endDate)) continue;
-    final period = budgetPeriodContaining(plan.anchorDate, plan.period, at);
+    final period = budgetPeriodContaining(
+      plan.anchorDate,
+      plan.period,
+      at,
+      interval: plan.periodInterval,
+    );
     final carriedCents =
         version.rolloverPolicy == BudgetRolloverPolicy.carryBalance
         ? _carryBalanceFromPriorPeriods(plan: plan, at: at, ledger: ledger)
@@ -87,6 +97,7 @@ BudgetView deriveBudgetView({
       BudgetEnvelope(
         planId: plan.id,
         period: plan.period,
+        periodInterval: plan.periodInterval,
         periodStart: period.start,
         periodEnd: period.end,
         direction: version.direction,
@@ -129,8 +140,14 @@ int _carryBalanceFromPriorPeriods({
     plan.anchorDate,
     plan.period,
     plan.anchorDate,
+    interval: plan.periodInterval,
   );
-  final current = budgetPeriodContaining(plan.anchorDate, plan.period, at);
+  final current = budgetPeriodContaining(
+    plan.anchorDate,
+    plan.period,
+    at,
+    interval: plan.periodInterval,
+  );
   final stop = plan.stoppedFrom;
   while (cursor.start.isBefore(current.start)) {
     final beforeStop = stop == null || cursor.start.isBefore(stop);
@@ -149,7 +166,12 @@ int _carryBalanceFromPriorPeriods({
       }
     }
     // 周期左闭右开且首尾相接，下一期起点就是本期终点。
-    cursor = budgetPeriodContaining(plan.anchorDate, plan.period, cursor.end);
+    cursor = budgetPeriodContaining(
+      plan.anchorDate,
+      plan.period,
+      cursor.end,
+      interval: plan.periodInterval,
+    );
   }
   return carry;
 }
@@ -203,12 +225,14 @@ List<BudgetPlan> _plansOf(Evidence evidence) {
         :final planId,
         :final period,
         :final anchorDate,
+        :final periodInterval,
         :final version,
       ):
         (builders[planId] ??= _BudgetPlanBuilder(
           id: planId,
           period: period,
           anchorDate: anchorDate,
+          periodInterval: periodInterval,
         )).versions.add(version);
       case BudgetPlanRevised(:final planId, :final version):
         builders[planId]?.versions.add(version);
@@ -226,11 +250,13 @@ final class _BudgetPlanBuilder {
     required this.id,
     required this.period,
     required this.anchorDate,
+    required this.periodInterval,
   });
 
   final String id;
   final BudgetPeriodUnit period;
   final DateTime anchorDate;
+  final int periodInterval;
   final List<BudgetPlanVersion> versions = [];
   DateTime? stoppedFrom;
 
@@ -238,6 +264,7 @@ final class _BudgetPlanBuilder {
     id: id,
     period: period,
     anchorDate: anchorDate,
+    periodInterval: periodInterval,
     versions: versions,
     stoppedFrom: stoppedFrom,
   );

@@ -17,14 +17,27 @@ final class BudgetUseCase {
     String? categoryId,
     DateTime? anchorDate,
     BudgetRolloverPolicy rolloverPolicy = BudgetRolloverPolicy.none,
+    int periodInterval = 1,
+    bool customPeriod = false,
   }) async {
+    if (periodInterval < 1) {
+      throw ArgumentError.value(
+        periodInterval,
+        'periodInterval',
+        '周期间隔必须不小于 1',
+      );
+    }
     final category = _validateVersionInput(
       direction: direction,
       scope: scope,
       allocatedCents: allocatedCents,
       categoryId: categoryId,
     );
-    final anchor = budgetPlanAnchor(period, anchorDate ?? session.now);
+    // 预设周期对齐日历边界；自定义周期保留锚点日（如每月 25 号）。
+    final raw = anchorDate ?? session.now;
+    final anchor = customPeriod
+        ? DateTime(raw.year, raw.month, raw.day)
+        : budgetPlanAnchor(period, raw);
     late String planId;
     await session.run((tx) async {
       tx.append((id, now) {
@@ -35,6 +48,7 @@ final class BudgetUseCase {
           recordedAt: now,
           planId: id,
           period: period,
+          periodInterval: periodInterval,
           anchorDate: anchor,
           version: BudgetPlanVersion(
             effectiveFrom: anchor,

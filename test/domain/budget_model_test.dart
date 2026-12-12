@@ -6,8 +6,9 @@ import 'package:flowledger/domain/model/planning.dart';
 
 void main() {
   test('BM-01 月预算跨年按本地日历推进', () {
+    // 存量预设月预算的锚点在创建时已归一化为 1 号。
     final period = budgetPeriodContaining(
-      DateTime(2026, 12, 15),
+      DateTime(2026, 12, 1),
       BudgetPeriodUnit.month,
       DateTime(2027, 1, 8),
     );
@@ -75,5 +76,51 @@ void main() {
     );
 
     expect(version.allocatedCents, 0);
+  });
+
+  test('BM-XX periodInterval 旧数据缺省为 1 且序列化往返一致', () {
+    final anchor = DateTime(2026, 11, 2);
+    final period = budgetPeriodContaining(
+      anchor,
+      BudgetPeriodUnit.week,
+      DateTime(2026, 11, 18),
+      interval: 2,
+    );
+    expect(period.start, DateTime(2026, 11, 16));
+    expect(period.end, DateTime(2026, 11, 30));
+
+    final plan = BudgetPlan(
+      id: 'p1',
+      period: BudgetPeriodUnit.week,
+      anchorDate: anchor,
+      periodInterval: 2,
+      versions: [
+        BudgetPlanVersion(
+          effectiveFrom: anchor,
+          direction: PlanDirection.outflow,
+          scope: BudgetScope.total,
+          allocatedCents: 50000,
+        ),
+      ],
+    );
+    final restored = BudgetPlan.fromJson(plan.toJson());
+    expect(restored.periodInterval, 2);
+    expect(restored.periodInterval, plan.periodInterval);
+
+    final legacy = {
+      'id': 'p2',
+      'period': 'month',
+      'anchorDate': '2026-11-01T00:00:00.000',
+      'versions': [
+        {
+          'effectiveFrom': '2026-11-01T00:00:00.000',
+          'direction': 'outflow',
+          'scope': 'total',
+          'allocatedCents': 100000,
+          'rolloverPolicy': 'none',
+        },
+      ],
+    };
+    expect(BudgetPlan.fromJson(legacy).periodInterval, 1);
   });
 }

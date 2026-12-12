@@ -14,12 +14,16 @@ final class BudgetEnvelope {
     required this.committedCents,
     required this.forecastCents,
     required this.rolloverPolicy,
+    this.periodInterval = 1,
     this.carriedCents = 0,
     this.categoryId,
   });
 
   final String planId;
   final BudgetPeriodUnit period;
+
+  /// 每 [periodInterval] 个 [period] 单位一个周期；1 表示预设周期。
+  final int periodInterval;
   final DateTime periodStart;
   final DateTime periodEnd;
   final PlanDirection direction;
