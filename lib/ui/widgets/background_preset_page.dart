@@ -375,7 +375,7 @@ class _BackgroundPresetPageState extends State<BackgroundPresetPage> {
                         color: i == _pageIndex
                             ? theme.colorScheme.primary
                             : theme.colorScheme.surfaceContainerHighest,
-                        borderRadius: BorderRadius.circular(999),
+                        borderRadius: context.ledgerShapes.circular(999),
                       ),
                     ),
                 ],
