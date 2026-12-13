@@ -7,6 +7,7 @@ final class DerivationConfig {
     this.pendingThreshold = 0.5,
     this.appDefaultAccounts = const {},
     this.historyImportInProgress = false,
+    this.accountTrackingEnabled = true,
     this.planningPastMonths = 12,
     this.planningAheadMonths = 24,
   });
@@ -26,6 +27,7 @@ final class DerivationConfig {
   /// 初始化导入正在逐份写入。导入完成前，账单覆盖区间里的空白日也可能
   /// 只是还没轮到导入，派生层先不报「整天无流水」缺口。
   final bool historyImportInProgress;
+  final bool accountTrackingEnabled;
   final int planningPastMonths;
   final int planningAheadMonths;
 
@@ -37,6 +39,7 @@ final class DerivationConfig {
     double? pendingThreshold,
     Map<String, String>? appDefaultAccounts,
     bool? historyImportInProgress,
+    bool? accountTrackingEnabled,
     int? planningPastMonths,
     int? planningAheadMonths,
   }) => DerivationConfig(
@@ -48,6 +51,8 @@ final class DerivationConfig {
     appDefaultAccounts: appDefaultAccounts ?? this.appDefaultAccounts,
     historyImportInProgress:
         historyImportInProgress ?? this.historyImportInProgress,
+    accountTrackingEnabled:
+        accountTrackingEnabled ?? this.accountTrackingEnabled,
     planningPastMonths: planningPastMonths ?? this.planningPastMonths,
     planningAheadMonths: planningAheadMonths ?? this.planningAheadMonths,
   );

@@ -805,7 +805,7 @@ final class TxnAdded extends Op {
     this.affectsBalance = true,
   });
 
-  final String accountHint;
+  final String? accountHint;
   final DateTime occurredAt;
 
   /// 恒为正数；方向由 [direction] 给出。
@@ -844,7 +844,7 @@ final class TxnAdded extends Op {
     id: json['id']! as String,
     deviceId: json['deviceId']! as String,
     recordedAt: _time(json, 'recordedAt'),
-    accountHint: json['accountHint']! as String,
+    accountHint: json['accountHint'] as String?,
     occurredAt: _time(json, 'occurredAt'),
     amountCents: json['amountCents']! as int,
     direction: Direction.values.byName(json['direction']! as String),

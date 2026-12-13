@@ -79,16 +79,38 @@ import '../widgets/glass_effect.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_form_dialog.dart';
 
-/// 页签顺序与 ThemePageKind 的对应；报表与规划各占一个页签，
-/// 主题面板按这里的 kind 取页面覆盖段。
-const List<ThemePageKind> _tabPageKinds = [
+/// 页签顺序与 ThemePageKind 的对应；账户关闭时整个账户页不进入列表。
+List<ThemePageKind> _enabledTabPageKinds(bool accountsEnabled) => [
   ThemePageKind.home,
   ThemePageKind.transactions,
-  ThemePageKind.accounts,
+  if (accountsEnabled) ThemePageKind.accounts,
   ThemePageKind.reports,
   ThemePageKind.planning,
   ThemePageKind.settings,
 ];
+
+String _tabLabel(ThemePageKind kind) => switch (kind) {
+  ThemePageKind.home => '首页',
+  ThemePageKind.transactions => '流水',
+  ThemePageKind.accounts => '账户',
+  ThemePageKind.reports => '报表',
+  ThemePageKind.planning => '规划',
+  ThemePageKind.settings => '设置',
+};
+
+IconData _tabIcon(ThemePageKind kind) => switch (kind) {
+  ThemePageKind.home => Icons.home_outlined,
+  ThemePageKind.transactions => Icons.receipt_long_outlined,
+  ThemePageKind.accounts => Icons.account_balance_wallet_outlined,
+  ThemePageKind.reports => Icons.bar_chart_outlined,
+  ThemePageKind.planning => Icons.insights_outlined,
+  ThemePageKind.settings => Icons.settings_outlined,
+};
+
+String _tabKeySuffix(ThemePageKind kind) => switch (kind) {
+  ThemePageKind.transactions => 'txns',
+  _ => kind.name,
+};
 
 /// 首页：流水、账户、报表、规划与设置通过底部页签或左右滑动切换；
 /// 记一笔固定在动态托盘右侧。
@@ -111,6 +133,7 @@ final class HomePage extends StatefulWidget {
     this.capture,
     this.localBills,
     this.captureEnabled = true,
+    this.accountTrackingEnabled = true,
     this.notifier,
     this.uiPrefs,
     this.themePreference = ThemePreference.system,
@@ -157,6 +180,7 @@ final class HomePage extends StatefulWidget {
 
   /// 用户是否已经同意隐私政策；未同意时不启动采集轮询。
   final bool captureEnabled;
+  final bool accountTrackingEnabled;
   final TxnNotifier? notifier;
   final UiPrefsUseCase? uiPrefs;
   final ThemePreference themePreference;
@@ -199,10 +223,8 @@ final class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-  late final TabController _tabs = TabController(
-    length: _tabPageKinds.length,
-    vsync: this,
-  );
+  late final List<ThemePageKind> _tabPageKinds;
+  late final TabController _tabs;
   StreamSubscription<CaptureReport>? _captureSub;
   StreamSubscription<String>? _openTxnSub;
   bool _reloading = false;
@@ -316,6 +338,8 @@ class _HomePageState extends State<HomePage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _tabPageKinds = _enabledTabPageKinds(widget.accountTrackingEnabled);
+    _tabs = TabController(length: _tabPageKinds.length, vsync: this);
     _tabs.addListener(_onTabChanged);
     _captureSub = widget.capture?.reports.listen((_) {
       if (mounted) setState(() {});
@@ -334,8 +358,11 @@ class _HomePageState extends State<HomePage>
     if (!mounted) return;
     // 换页签后列表处于明确位置，托盘先恢复完整导航。
     _trayMinimize.expand();
-    // 用户自己切到别的页签就结束高亮；去对账时的 animateTo(1) 不会误伤。
-    if (_reveal != null && _tabs.index != 1) _clearReveal();
+    // 用户自己切到别的页签就结束高亮；去对账时的跳转不会误伤。
+    if (_reveal != null &&
+        _tabs.index != _tabPageKinds.indexOf(ThemePageKind.transactions)) {
+      _clearReveal();
+    }
     // 编辑态换页签就换编辑目标页，否则第一笔改动会写到进入时的页面。
     final edit = context.getInheritedWidgetOfExactType<ThemeEditScope>();
     if (edit != null) {
@@ -372,13 +399,13 @@ class _HomePageState extends State<HomePage>
     _revealTimer = null;
     switch (todo.kind) {
       case ReconciliationTodoKind.importBatch:
-        _tabs.animateTo(1);
+        _gotoTabPage(ThemePageKind.transactions);
         setState(() {
           _reveal = null;
           _reconcileId = todo.id;
         });
       case ReconciliationTodoKind.gap:
-        _tabs.animateTo(1);
+        _gotoTabPage(ThemePageKind.transactions);
         final day = todo.day;
         setState(() {
           _reconcileId = null;
@@ -391,7 +418,7 @@ class _HomePageState extends State<HomePage>
   }
 
   void _startReveal(LedgerReveal request) {
-    _tabs.animateTo(1);
+    _gotoTabPage(ThemePageKind.transactions);
     if (request.reconcileLatest) {
       final view = widget.session.view;
       final todo = view.reconciliationTodos
@@ -636,7 +663,7 @@ class _HomePageState extends State<HomePage>
   /// 通知点开后按 id 找到流水；数据还没读回来时补一次 reload。
   Future<void> _openTxnById(String txnId) async {
     if (!mounted) return;
-    _tabs.animateTo(1);
+    _gotoTabPage(ThemePageKind.transactions);
     var txn = widget.session.view.txns
         .where((item) => item.id == txnId)
         .firstOrNull;
@@ -720,7 +747,7 @@ class _HomePageState extends State<HomePage>
   Future<void> _openTxnDetail(Txn txn) async {
     _clearReveal();
     var current = txn;
-    if (txn.isAccountUnread) {
+    if (widget.accountTrackingEnabled && txn.isAccountUnread) {
       // 用户打开详情即视为已读：这时才把流水落到应用默认账户。
       try {
         await widget.editTxn(txnId: txn.id, accountId: txn.accountId);
@@ -767,6 +794,7 @@ class _HomePageState extends State<HomePage>
       view: view,
       transferGroup: group,
       transferMembers: members,
+      accountTrackingEnabled: widget.accountTrackingEnabled,
       actionsFor: (target) => (
         setFlow: (flow) => widget.editTxn(txnId: target.id, flow: flow),
         setTransfer:
@@ -977,6 +1005,7 @@ class _HomePageState extends State<HomePage>
       view: widget.session.view,
       now: widget.session.now,
       autoFocusAmount: notice.amountCents == null,
+      accountTrackingEnabled: widget.accountTrackingEnabled,
       defaults: ManualTxnDefaults(
         flow: FlowKind.expense,
         amountCents: notice.amountCents,
@@ -1095,6 +1124,7 @@ class _HomePageState extends State<HomePage>
       view: widget.session.view,
       now: widget.session.now,
       autoFocusAmount: autoFocusAmount,
+      accountTrackingEnabled: widget.accountTrackingEnabled,
     );
     if (result == null || !mounted) return;
 
@@ -1343,12 +1373,12 @@ class _HomePageState extends State<HomePage>
         onImport: widget.onImport,
         onOpenReceivables: _openItems,
         onOpenPayables: () => _openItems(initialTab: 1),
-        onShowAll: () => _tabs.animateTo(1),
+        onShowAll: () => _gotoTabPage(ThemePageKind.transactions),
         footer: Padding(
           padding: const EdgeInsets.symmetric(vertical: 12),
           child: TextButton.icon(
             key: const ValueKey('home-view-all'),
-            onPressed: () => _tabs.animateTo(1),
+            onPressed: () => _gotoTabPage(ThemePageKind.transactions),
             icon: const Icon(Icons.unfold_more_rounded),
             label: const Text('看全部流水'),
           ),
@@ -1443,24 +1473,26 @@ class _HomePageState extends State<HomePage>
         onOpenReceivables: _openItems,
         onOpenPayables: () => _openItems(initialTab: 1),
       ),
-      // 账户：总资产、待收、待还与账户列表。
-      AccountsView(
-        key: _accountsKey,
-        session: widget.session,
-        claim: widget.claim,
-        accountPrefs: widget.accountPrefs,
-        merge: widget.merge,
-        onChanged: _refresh,
-        onImport: widget.onImport,
-        batchMode: _batchMode,
-        onBatchExit: () => setState(() => _batchMode = false),
-        header: _AssetsCard(
-          view: view,
-          obscured: _amountsHidden,
-          onToggleObscured: () =>
-              setState(() => _amountsHidden = !_amountsHidden),
+      if (widget.accountTrackingEnabled) ...[
+        // 账户：总资产、待收、待还与账户列表。
+        AccountsView(
+          key: _accountsKey,
+          session: widget.session,
+          claim: widget.claim,
+          accountPrefs: widget.accountPrefs,
+          merge: widget.merge,
+          onChanged: _refresh,
+          onImport: widget.onImport,
+          batchMode: _batchMode,
+          onBatchExit: () => setState(() => _batchMode = false),
+          header: _AssetsCard(
+            view: view,
+            obscured: _amountsHidden,
+            onToggleObscured: () =>
+                setState(() => _amountsHidden = !_amountsHidden),
+          ),
         ),
-      ),
+      ],
       // 报表：报表与支出分类（已发生的口径）。
       ReportPage(
         key: _reportKey,
@@ -1469,7 +1501,11 @@ class _HomePageState extends State<HomePage>
         batchMode: _batchMode,
       ),
       // 规划：预算与未来收支（计划的口径）。
-      PlanningOverviewPage(session: widget.session, onChanged: _refresh),
+      PlanningOverviewPage(
+        session: widget.session,
+        onChanged: _refresh,
+        accountTrackingEnabled: widget.accountTrackingEnabled,
+      ),
       SettingsPage(
         capture: widget.capture,
         notifier: widget.notifier,
@@ -1483,6 +1519,7 @@ class _HomePageState extends State<HomePage>
         device: widget.device,
         session: widget.session,
         accountPrefs: widget.accountPrefs,
+        accountTrackingEnabled: widget.accountTrackingEnabled,
         localData: widget.localData,
         opCount: widget.session.evidence.seen.length,
         dataDirectory: widget.dataDirectory,
@@ -1762,13 +1799,8 @@ class _HomePageState extends State<HomePage>
           ? TabBar(
               key: const ValueKey('shell-top-tabs'),
               controller: _tabs,
-              tabs: const [
-                Tab(text: '首页'),
-                Tab(text: '流水'),
-                Tab(text: '账户'),
-                Tab(text: '报表'),
-                Tab(text: '规划'),
-                Tab(text: '设置'),
+              tabs: [
+                for (final kind in _tabPageKinds) Tab(text: _tabLabel(kind)),
               ],
             )
           : null,
@@ -1922,36 +1954,12 @@ class _HomePageState extends State<HomePage>
         child: GlassTabBar.minimizable(
           key: const ValueKey('tray-control'),
           tabs: [
-            tab(
-              key: const ValueKey('tray-tab-home'),
-              icon: Icons.home_outlined,
-              label: '首页',
-            ),
-            tab(
-              key: const ValueKey('tray-tab-txns'),
-              icon: Icons.receipt_long_outlined,
-              label: '流水',
-            ),
-            tab(
-              key: const ValueKey('tray-tab-accounts'),
-              icon: Icons.account_balance_wallet_outlined,
-              label: '账户',
-            ),
-            tab(
-              key: const ValueKey('tray-tab-reports'),
-              icon: Icons.bar_chart_outlined,
-              label: '报表',
-            ),
-            tab(
-              key: const ValueKey('tray-tab-planning'),
-              icon: Icons.insights_outlined,
-              label: '规划',
-            ),
-            tab(
-              key: const ValueKey('tray-tab-settings'),
-              icon: Icons.settings_outlined,
-              label: '设置',
-            ),
+            for (final kind in _tabPageKinds)
+              tab(
+                key: ValueKey('tray-tab-${_tabKeySuffix(kind)}'),
+                icon: _tabIcon(kind),
+                label: _tabLabel(kind),
+              ),
           ],
           selectedIndex: _tabs.index,
           onTabSelected: (index) {
@@ -2114,30 +2122,11 @@ class _HomePageState extends State<HomePage>
       iconSize: iconSize ?? 30,
       onTap: (index) => _tabs.animateTo(index),
       items: [
-        BottomNavigationBarItem(
-          icon: Icon(Icons.home_outlined, size: iconSize),
-          label: '首页',
-        ),
-        BottomNavigationBarItem(
-          icon: Icon(Icons.receipt_long_outlined, size: iconSize),
-          label: '流水',
-        ),
-        BottomNavigationBarItem(
-          icon: Icon(Icons.account_balance_wallet_outlined, size: iconSize),
-          label: '账户',
-        ),
-        BottomNavigationBarItem(
-          icon: Icon(Icons.bar_chart_outlined, size: iconSize),
-          label: '报表',
-        ),
-        BottomNavigationBarItem(
-          icon: Icon(Icons.insights_outlined, size: iconSize),
-          label: '规划',
-        ),
-        BottomNavigationBarItem(
-          icon: Icon(Icons.settings_outlined, size: iconSize),
-          label: '设置',
-        ),
+        for (final kind in _tabPageKinds)
+          BottomNavigationBarItem(
+            icon: Icon(_tabIcon(kind), size: iconSize),
+            label: _tabLabel(kind),
+          ),
       ],
     );
 

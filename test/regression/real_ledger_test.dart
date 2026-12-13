@@ -70,8 +70,7 @@ Future<LedgerSession> realSession() async {
       ),
       TxnSource.page: ReplaySpec(
         version: _pageVersion,
-        parse: (event) =>
-            parsePaymentPageEvent(event, extensions: extensions),
+        parse: (event) => parsePaymentPageEvent(event, extensions: extensions),
       ),
     },
   )();
@@ -116,7 +115,9 @@ void main() {
       );
       expect(chain, hasLength(5), reason: '$cents 应识别出五条腿');
 
-      final pouch = chain.singleWhere((txn) => txn.accountId.contains('小荷包'));
+      final pouch = chain.singleWhere(
+        (txn) => txn.accountId?.contains('小荷包') ?? false,
+      );
       final balanceIn = chain.singleWhere(
         (txn) =>
             txn.accountId == 'acct:支付宝余额' && txn.direction == Direction.inflow,
@@ -127,7 +128,7 @@ void main() {
       );
       final bankIn = chain.singleWhere(
         (txn) =>
-            txn.accountId.contains('浙江农商') &&
+            (txn.accountId?.contains('浙江农商') ?? false) &&
             txn.direction == Direction.inflow &&
             txn.description.contains('提现'),
       );
@@ -170,8 +171,12 @@ void main() {
     expect(group.fromAccountId, contains('生活费'));
     expect(group.toAccountId, contains('小猫基金'));
 
-    final source = legs.singleWhere((txn) => txn.accountId.contains('生活费'));
-    final target = legs.singleWhere((txn) => txn.accountId.contains('小猫基金'));
+    final source = legs.singleWhere(
+      (txn) => txn.accountId?.contains('生活费') ?? false,
+    );
+    final target = legs.singleWhere(
+      (txn) => txn.accountId?.contains('小猫基金') ?? false,
+    );
     expect(source.counterparty, contains('小猫基金'));
     expect(target.counterparty, contains('生活费'));
 

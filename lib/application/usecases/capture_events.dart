@@ -7,11 +7,12 @@ import '../../domain/model/payment_method.dart';
 import '../../domain/parser/bill_password_extract.dart';
 import '../../domain/parser/csv_result.dart';
 import '../../domain/parser/payment_method_recognizers.dart';
-import '../../domain/rules/account_name_matcher.dart';
 import '../../ports/billing_watcher.dart';
 import '../../ports/capture_trace.dart';
 import '../../ports/diagnostics.dart';
 import '../capture/watcher_registry.dart';
+import '../recognition/account_recognition_post_processor.dart';
+import '../recognition/recognition_post_processor.dart';
 import '../session/ledger_session.dart';
 import 'bill_passwords.dart';
 
@@ -77,6 +78,7 @@ final class CaptureEventsUseCase {
     this.passwords,
     this.onNewPasswords,
     this.trace,
+    this.postProcessors = const [AccountRecognitionPostProcessor()],
   });
 
   final LedgerSession session;
@@ -85,6 +87,9 @@ final class CaptureEventsUseCase {
 
   /// 关键识别节点同时写一份到 logcat；不传时只写诊断文件。
   final CaptureTrace? trace;
+
+  /// 业务对象识别后处理器；组合根在账户模块关闭时显式传空列表。
+  final List<RecognitionPostProcessor> postProcessors;
 
   /// 页面 / 通知里读到的解压码进这个密码本；不传时只采集流水。
   final BillPasswords? passwords;
@@ -178,8 +183,6 @@ final class CaptureEventsUseCase {
 
     final fresh = <_FreshCapture>[];
     final paymentMethods = _activePaymentMethods();
-    // 用户登记的账户名是识别依据；页面文案各家格式不同，不能写死银行名。
-    final accountMatcher = AccountNameMatcher(session.view.accounts);
     var skipped = 0;
     final skippedBySource = <TxnSource, int>{};
     for (final batch in batches) {
@@ -231,7 +234,15 @@ final class CaptureEventsUseCase {
             ],
           );
         }
-        parsed = await _withAccountNames(parsed, event, accountMatcher);
+        parsed = await runRecognitionPostProcessors(
+          processors: postProcessors,
+          context: RecognitionContext(
+            event: event,
+            parsed: parsed,
+            accounts: session.view.accounts,
+          ),
+          diagnostics: diagnostics,
+        );
         final paymentMethod = parsed.paymentMethod;
         if (paymentMethod != null) {
           paymentMethods[paymentMethod.platform] = paymentMethod;
@@ -427,91 +438,6 @@ final class CaptureEventsUseCase {
   }
 
   String _rawIdOf(CapturedEvent event) => 'raw:${event.id}';
-
-  /// 页面文字里命中用户账户名时，把识别结果规范到该账户。
-  /// 付款方式观察和结果页流水都走同一套贪婪匹配（最长账户名优先）。
-  Future<CsvParseResult> _withAccountNames(
-    CsvParseResult parsed,
-    CapturedEvent event,
-    AccountNameMatcher matcher,
-  ) async {
-    if (matcher.isEmpty) return parsed;
-    var result = parsed;
-
-    final observation = parsed.paymentMethod;
-    if (observation != null) {
-      // 识别器可能把「工商银行 / 储蓄卡(5590)」两行拼成一个账户，
-      // 原始 payload 里不连续；两处一起交给贪婪匹配。
-      final match = matcher.match('${event.payload}\n${observation.method}');
-      if (match != null && match.accountHint != observation.method) {
-        result = _replaceParsed(
-          result,
-          paymentMethod: PaymentMethodObservation(
-            platform: observation.platform,
-            method: match.accountHint,
-            occurredAt: observation.occurredAt,
-            packageName: observation.packageName,
-            activity: observation.activity,
-          ),
-        );
-        await _trace('capture.payment_account_matched', {
-          'eventId': event.id,
-          'platform': observation.platform.name,
-          'raw': observation.method,
-          'account': match.name,
-        });
-      }
-    }
-
-    if (result.drafts.isEmpty ||
-        (event.kind != CaptureKind.wechatPage &&
-            event.kind != CaptureKind.alipayPage &&
-            event.kind != CaptureKind.page)) {
-      return result;
-    }
-
-    var changed = false;
-    final drafts = <TxnDraft>[];
-    for (final draft in result.drafts) {
-      if (draft.enrichmentOnly) {
-        drafts.add(draft);
-        continue;
-      }
-      final match =
-          matcher.match(draft.accountHint) ??
-          (draft.accountInferred ? matcher.match(event.payload) : null);
-      if (match == null || match.accountHint == draft.accountHint) {
-        drafts.add(draft);
-        continue;
-      }
-      drafts.add(
-        draft.copyWith(accountHint: match.accountHint, accountInferred: false),
-      );
-      changed = true;
-      await _trace('capture.page_account_matched', {
-        'eventId': event.id,
-        'raw': draft.accountHint,
-        'account': match.name,
-        'accountHint': match.accountHint,
-      });
-    }
-    return changed ? _replaceParsed(result, drafts: drafts) : result;
-  }
-
-  CsvParseResult _replaceParsed(
-    CsvParseResult source, {
-    List<TxnDraft>? drafts,
-    PaymentMethodObservation? paymentMethod,
-  }) => CsvParseResult(
-    drafts: drafts ?? source.drafts,
-    issues: source.issues,
-    headerColumns: source.headerColumns,
-    balanceCents: source.balanceCents,
-    verified: source.verified,
-    wechatTransfer: source.wechatTransfer,
-    paymentMethod: paymentMethod ?? source.paymentMethod,
-    paymentOutcome: source.paymentOutcome,
-  );
 
   Future<void> _trace(String event, Map<String, Object?> fields) async {
     diagnostics.log(LogLevel.info, event, fields);

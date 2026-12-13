@@ -17,10 +17,16 @@ import '../widgets/ledger_dropdown.dart';
 import '../widgets/ledger_form_dialog.dart';
 
 final class PlanningPage extends StatefulWidget {
-  const PlanningPage({super.key, required this.session, this.onChanged});
+  const PlanningPage({
+    super.key,
+    required this.session,
+    this.onChanged,
+    this.accountTrackingEnabled = true,
+  });
 
   final LedgerSession session;
   final VoidCallback? onChanged;
+  final bool accountTrackingEnabled;
 
   @override
   State<PlanningPage> createState() => _PlanningPageState();
@@ -36,6 +42,7 @@ class _PlanningPageState extends State<PlanningPage> {
       context,
       view: widget.session.view,
       now: widget.session.now,
+      accountTrackingEnabled: widget.accountTrackingEnabled,
     );
     if (input == null) return;
     await _run(() async {
@@ -208,7 +215,7 @@ class _PlanningPageState extends State<PlanningPage> {
     final unscheduled = planning.unscheduledBorrows(
       widget.session.view.borrows,
     );
-    final minimum = forecast.accounts.isEmpty
+    final minimum = !widget.accountTrackingEnabled || forecast.accounts.isEmpty
         ? null
         : forecast.accounts.reduce(
             (a, b) => a.minimumBalanceCents <= b.minimumBalanceCents ? a : b,
@@ -287,17 +294,19 @@ class _PlanningPageState extends State<PlanningPage> {
                     style: theme.textTheme.bodySmall,
                   ),
                   const SizedBox(height: 6),
-                  Text(
-                    minimum == null
-                        ? '暂无账户预测'
-                        : '最低余额：$minimumName '
-                              '¥ ${Money(minimum.minimumBalanceCents)}',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: minimum != null && minimum.minimumBalanceCents < 0
-                          ? theme.colorScheme.error
-                          : theme.colorScheme.onSurfaceVariant,
+                  if (widget.accountTrackingEnabled)
+                    Text(
+                      minimum == null
+                          ? '暂无账户预测'
+                          : '最低余额：$minimumName '
+                                '¥ ${Money(minimum.minimumBalanceCents)}',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color:
+                            minimum != null && minimum.minimumBalanceCents < 0
+                            ? theme.colorScheme.error
+                            : theme.colorScheme.onSurfaceVariant,
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),
@@ -678,7 +687,11 @@ class _SettlementSheetState extends State<_SettlementSheet> {
                         [
                           _dateText(candidate.txn.occurredAt),
                           accountNames[candidate.txn.accountId] ??
-                              candidate.txn.accountId.replaceFirst('acct:', ''),
+                              (candidate.txn.accountId?.replaceFirst(
+                                    'acct:',
+                                    '',
+                                  ) ??
+                                  '未记录账户'),
                           _differenceLabel(candidate, widget.flow),
                         ].join(' · '),
                       ),

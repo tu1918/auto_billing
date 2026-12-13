@@ -40,7 +40,7 @@ final class ManualTxnInput {
     this.transfer,
   });
 
-  final String accountHint;
+  final String? accountHint;
   final int amountCents;
   final FlowKind flow;
   final Direction direction;
@@ -94,6 +94,7 @@ Future<AddTxnResult?> showAddTxnDialog(
   required DateTime now,
   bool autoFocusAmount = false,
   ManualTxnDefaults? defaults,
+  bool accountTrackingEnabled = true,
 }) {
   final pageTheme = ledgerPageThemeOf(context);
   return Navigator.of(context, rootNavigator: true).push<AddTxnResult>(
@@ -104,6 +105,7 @@ Future<AddTxnResult?> showAddTxnDialog(
           now: now,
           autoFocusAmount: autoFocusAmount,
           defaults: defaults,
+          accountTrackingEnabled: accountTrackingEnabled,
         );
         return pageTheme == null ? page : Theme(data: pageTheme, child: page);
       },
@@ -117,12 +119,14 @@ class _AddTxnDialog extends StatefulWidget {
     required this.now,
     this.autoFocusAmount = false,
     this.defaults,
+    this.accountTrackingEnabled = true,
   });
 
   final LedgerView view;
   final DateTime now;
   final bool autoFocusAmount;
   final ManualTxnDefaults? defaults;
+  final bool accountTrackingEnabled;
 
   @override
   State<_AddTxnDialog> createState() => _AddTxnDialogState();
@@ -410,6 +414,7 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     if (!_isTransfer &&
         !_isOpenItem &&
+        widget.accountTrackingEnabled &&
         _accounts.isNotEmpty &&
         _accountId == _unselectedAccount) {
       ScaffoldMessenger.of(context)
@@ -426,7 +431,9 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
     }
 
     final isTransfer = _isTransfer;
-    final hint = isTransfer
+    final hint = !widget.accountTrackingEnabled
+        ? null
+        : isTransfer
         ? _accountHintOf(_transferToId)
         : _customAccount
         ? _accountController.text.trim()
@@ -624,6 +631,7 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
       variant: _variant,
       onGroupChanged: _setGroup,
       onVariantChanged: _selectVariant,
+      showTransfer: widget.accountTrackingEnabled,
     );
   }
 
@@ -668,6 +676,7 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
   }
 
   List<Widget> _accountSection(ThemeData theme) {
+    if (!widget.accountTrackingEnabled) return const [];
     if (_isTransfer) {
       if (!_canTransfer) {
         return [

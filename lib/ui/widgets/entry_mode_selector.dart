@@ -7,12 +7,7 @@ enum LedgerEntryGroup { expense, income, excluded }
 
 /// 大类下的具体记法。周期是方式不是类型：周期性收支在计划层建
 /// （未来收支弹窗），不再作为记一笔的并列选项。
-enum LedgerEntryVariant {
-  standard,
-  receivable,
-  payable,
-  transfer,
-}
+enum LedgerEntryVariant { standard, receivable, payable, transfer }
 
 typedef LedgerEntryVariantOption = ({LedgerEntryVariant value, String label});
 
@@ -37,12 +32,14 @@ final class LedgerEntryModeSelector extends StatelessWidget {
     required this.variant,
     required this.onGroupChanged,
     required this.onVariantChanged,
+    this.showTransfer = true,
   });
 
   final LedgerEntryGroup group;
   final LedgerEntryVariant variant;
   final ValueChanged<LedgerEntryGroup> onGroupChanged;
   final ValueChanged<LedgerEntryVariant> onVariantChanged;
+  final bool showTransfer;
 
   @override
   Widget build(BuildContext context) {
@@ -72,12 +69,13 @@ final class LedgerEntryModeSelector extends StatelessWidget {
           runSpacing: 4,
           children: [
             for (final item in ledgerEntryVariantsFor(group))
-              ChoiceChip(
-                key: ValueKey('entry-variant-${item.value.name}'),
-                label: Text(item.label),
-                selected: variant == item.value,
-                onSelected: (_) => onVariantChanged(item.value),
-              ),
+              if (showTransfer || item.value != LedgerEntryVariant.transfer)
+                ChoiceChip(
+                  key: ValueKey('entry-variant-${item.value.name}'),
+                  label: Text(item.label),
+                  selected: variant == item.value,
+                  onSelected: (_) => onVariantChanged(item.value),
+                ),
           ],
         ),
       ],

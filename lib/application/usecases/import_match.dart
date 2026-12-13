@@ -14,11 +14,7 @@ enum ImportMatchKind {
 }
 
 final class ImportDraftMatch {
-  const ImportDraftMatch(
-    this.kind, {
-    this.keep,
-    this.calibrateTime = false,
-  });
+  const ImportDraftMatch(this.kind, {this.keep, this.calibrateTime = false});
 
   final ImportMatchKind kind;
 
@@ -34,11 +30,7 @@ final class ImportDraftMatch {
 
 /// 账单来源的流水不参与自动绑定：两张账单用不同单号记录同一次付款时，
 /// 交给人工判断层级关系，避免自动吞掉另一张账单的独立证据。
-const _billSources = {
-  TxnSource.csv,
-  TxnSource.pouch,
-  TxnSource.marketplace,
-};
+const _billSources = {TxnSource.csv, TxnSource.pouch, TxnSource.marketplace};
 
 const _pageTightWindow = Duration(seconds: 60);
 const _manualTightWindow = Duration(hours: 24);
@@ -81,10 +73,7 @@ ImportDraftMatch matchImportDraft({
     final candidate = bindable.single;
     final delta = draft.occurredAt.difference(candidate.occurredAt).abs();
     if (delta <= _tightWindow(candidate, mergeWindow)) {
-      return ImportDraftMatch(
-        ImportMatchKind.autoBound,
-        keep: candidate,
-      );
+      return ImportDraftMatch(ImportMatchKind.autoBound, keep: candidate);
     }
     if (_accountTrusted(draft, candidate) && delta <= _wideWindow) {
       return ImportDraftMatch(
@@ -141,6 +130,10 @@ Duration _tightWindow(Txn txn, Duration mergeWindow) {
   return mergeWindow;
 }
 
-String _txnAccountHint(Txn txn) => txn.accountId.startsWith('acct:')
-    ? txn.accountId.substring('acct:'.length)
-    : txn.accountId;
+String _txnAccountHint(Txn txn) {
+  final accountId = txn.accountId;
+  if (accountId == null) return '';
+  return accountId.startsWith('acct:')
+      ? accountId.substring('acct:'.length)
+      : accountId;
+}

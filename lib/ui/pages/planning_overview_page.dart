@@ -20,10 +20,12 @@ final class PlanningOverviewPage extends StatelessWidget {
     super.key,
     required this.session,
     this.onChanged,
+    this.accountTrackingEnabled = true,
   });
 
   final LedgerSession session;
   final VoidCallback? onChanged;
+  final bool accountTrackingEnabled;
 
   @override
   Widget build(BuildContext context) {
@@ -66,7 +68,11 @@ final class PlanningOverviewPage extends StatelessWidget {
   void _openPlanning(BuildContext context) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => PlanningPage(session: session, onChanged: onChanged),
+        builder: (_) => PlanningPage(
+          session: session,
+          onChanged: onChanged,
+          accountTrackingEnabled: accountTrackingEnabled,
+        ),
       ),
     );
   }

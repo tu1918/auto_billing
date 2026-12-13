@@ -160,6 +160,11 @@ abstract interface class UiPrefsStore {
 
   Future<void> saveAutoRecognizePasswords(bool enabled);
 
+  /// 账户与余额功能是否开启；null 表示尚未做过迁移决策。
+  Future<bool?> loadAccountTrackingEnabled();
+
+  Future<void> saveAccountTrackingEnabled(bool enabled);
+
   /// 旧归档密码补匹配的一次性迁移版本；未配置过时为 0。
   Future<int> loadBillArchiveRecoveryVersion();
 

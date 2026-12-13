@@ -66,6 +66,7 @@ Future<PlanningEntryInput?> showPlanningEntryDialog(
   String? initialTitle,
   int? initialAmountCents,
   bool initialRepeat = false,
+  bool accountTrackingEnabled = true,
 }) => showLedgerDialog<PlanningEntryInput>(
   context: context,
   builder: (_) => _PlanningEntryDialog(
@@ -76,6 +77,7 @@ Future<PlanningEntryInput?> showPlanningEntryDialog(
     initialTitle: initialTitle,
     initialAmountCents: initialAmountCents,
     initialRepeat: initialRepeat,
+    accountTrackingEnabled: accountTrackingEnabled,
   ),
 );
 
@@ -88,6 +90,7 @@ class _PlanningEntryDialog extends StatefulWidget {
     this.initialTitle,
     this.initialAmountCents,
     this.initialRepeat = false,
+    this.accountTrackingEnabled = true,
   });
 
   final LedgerView view;
@@ -97,6 +100,7 @@ class _PlanningEntryDialog extends StatefulWidget {
   final String? initialTitle;
   final int? initialAmountCents;
   final bool initialRepeat;
+  final bool accountTrackingEnabled;
 
   @override
   State<_PlanningEntryDialog> createState() => _PlanningEntryDialogState();
@@ -183,7 +187,11 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
         _advanceId = borrow.id;
       }
     } else if (widget.initialKind != null) {
-      _kind = widget.initialKind!;
+      _kind =
+          !widget.accountTrackingEnabled &&
+              widget.initialKind == PlanKind.transfer
+          ? PlanKind.expense
+          : widget.initialKind!;
     }
   }
 
@@ -326,23 +334,24 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               SegmentedButton<PlanKind>(
-                segments: const [
-                  ButtonSegment(
+                segments: [
+                  const ButtonSegment(
                     value: PlanKind.expense,
                     label: Text('支出'),
                     icon: Icon(Icons.arrow_upward),
                   ),
-                  ButtonSegment(
+                  const ButtonSegment(
                     value: PlanKind.income,
                     label: Text('收入'),
                     icon: Icon(Icons.arrow_downward),
                   ),
-                  ButtonSegment(
-                    value: PlanKind.transfer,
-                    label: Text('转移'),
-                    icon: Icon(Icons.swap_horiz),
-                  ),
-                  ButtonSegment(
+                  if (widget.accountTrackingEnabled)
+                    const ButtonSegment(
+                      value: PlanKind.transfer,
+                      label: Text('转移'),
+                      icon: Icon(Icons.swap_horiz),
+                    ),
+                  const ButtonSegment(
                     value: PlanKind.receivable,
                     label: Text('归还'),
                     icon: Icon(Icons.handshake_outlined),
@@ -443,7 +452,7 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
                 onChanged: (value) => setState(() => _windowDays = value ?? 0),
               ),
               const SizedBox(height: 16),
-              if (_isTransfer) ...[
+              if (widget.accountTrackingEnabled && _isTransfer) ...[
                 LedgerSelect<String>(
                   controlKey: const ValueKey('planning-from-account'),
                   initialValue: _fromAccountId,
@@ -485,21 +494,23 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
                   },
                 ),
               ] else if (_isIncomeExpense) ...[
-                LedgerSelect<String>(
-                  initialValue: _accountId,
-                  decoration: const InputDecoration(labelText: '账户'),
-                  items: [
-                    const LedgerSelectItem(value: _noAccount, label: '暂不指定'),
-                    for (final account in accounts)
-                      LedgerSelectItem(
-                        value: account.id,
-                        label: account.displayName,
-                      ),
-                  ],
-                  onChanged: (value) =>
-                      setState(() => _accountId = value ?? _noAccount),
-                ),
-                const SizedBox(height: 12),
+                if (widget.accountTrackingEnabled) ...[
+                  LedgerSelect<String>(
+                    initialValue: _accountId,
+                    decoration: const InputDecoration(labelText: '账户'),
+                    items: [
+                      const LedgerSelectItem(value: _noAccount, label: '暂不指定'),
+                      for (final account in accounts)
+                        LedgerSelectItem(
+                          value: account.id,
+                          label: account.displayName,
+                        ),
+                    ],
+                    onChanged: (value) =>
+                        setState(() => _accountId = value ?? _noAccount),
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 OutlinedButton.icon(
                   key: const ValueKey('planning-category'),
                   onPressed: _pickCategory,
