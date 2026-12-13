@@ -572,6 +572,34 @@ void main() {
     expect(result.drafts.single.amountCents, 1200);
   });
 
+  test('P-35 OCR 成功词后的独立负数金额仍按支出金额识别', () {
+    final result = parsePaymentPage(
+      const PaymentPageText(
+        packageName: 'ios.manual',
+        activity: 'ios.shortcut',
+        pageKind: PageKind.result,
+        manualRecognition: true,
+        lines: [
+          '账单详情',
+          '淘宝闪购',
+          '-19.30',
+          '交易成功',
+          '支付时间 2026-12-12 20:05:07',
+          '付款方式',
+          '工商银行储蓄卡（5590）',
+        ],
+      ),
+      recordedAt: t0,
+    );
+
+    expect(result.issues, isEmpty);
+    final draft = result.drafts.single;
+    expect(draft.amountCents, 1930);
+    expect(draft.direction, Direction.outflow);
+    expect(draft.accountHint, '工商银行储蓄卡（5590）');
+    expect(draft.occurredAt, DateTime(2026, 12, 12, 20, 5, 7));
+  });
+
   test('P-23 优惠行在前、减号金额在后时不参与金额候选', () {
     final result = parsePaymentPage(
       const PaymentPageText(

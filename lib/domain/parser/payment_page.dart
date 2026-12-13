@@ -10,7 +10,7 @@ import 'csv_result.dart';
 import 'page_rules.dart';
 import 'payment_method_recognizers.dart';
 
-const paymentPageParserVersion = 16;
+const paymentPageParserVersion = 17;
 
 /// 支付页、密码页、历史账单页都会出现金额，只有结果页才允许记账。
 const _rejectWords = [
@@ -126,7 +126,8 @@ final _currencyAmount = RegExp(
 final _bareAmount = RegExp(r'([0-9][0-9,]*(?:\.[0-9]{1,2})?)');
 
 /// 整行只有一个金额时按金额读，例如「支付成功」下面的「2.00」。
-final _bareAmountLine = RegExp(r'^[+]?[0-9][0-9,]*\.[0-9]{1,2}$');
+/// OCR 结果页常把支出显示成「-19.30」，负号不改变这笔金额本身。
+final _bareAmountLine = RegExp(r'^[+]?[-−－]?[0-9][0-9,]*\.[0-9]{1,2}$');
 
 /// 无障碍节点会把「¥」和数字拆成两行或两段。
 final _currencyOnlyLine = RegExp(r'[¥￥]$');
@@ -261,7 +262,9 @@ List<Money> _amountsInLine(String line) {
 /// 整行只有一个数字时它才是金额，避免把日期、单号、年份读成钱。
 Money? _bareAmountOfLine(String line) {
   if (!_bareAmountLine.hasMatch(line)) return null;
-  final amount = Money.tryParse(line.replaceAll('+', ''));
+  final amount = Money.tryParse(
+    line.replaceAll(RegExp(r'[+−－-]'), ''),
+  );
   return amount == null || amount.cents <= 0 ? null : amount;
 }
 
