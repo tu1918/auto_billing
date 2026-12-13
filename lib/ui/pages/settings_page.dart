@@ -37,6 +37,7 @@ import '../widgets/ledger_controls.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_form_dialog.dart';
 import '../widgets/ledger_glass_button.dart';
+import '../widgets/settings_badge_icon.dart';
 import '../widgets/settings_control_rows.dart';
 
 /// 设置：按「自动记账 / 高级 / 本地数据」分组。
@@ -218,6 +219,7 @@ final class SettingsPage extends StatelessWidget {
         pageExtensions != null ||
         showDataManagement ||
         (showMaintenance && session != null) ||
+        capture != null ||
         uiPrefs != null;
     // 未同意隐私政策时，不展示任何尚未开启的采集/保活权限，避免诱导授权。
     final showCapturePermissions = uiPrefs?.privacyAccepted ?? true;
@@ -252,9 +254,9 @@ final class SettingsPage extends StatelessWidget {
       if (themePacks != null)
         LedgerListTile(
           key: const ValueKey('theme-pack-entry'),
-          leading: Icon(
+          leading: const _SettingsIcon(
             Icons.palette_outlined,
-            color: theme.colorScheme.primary,
+            SettingsIconColors.purple,
           ),
           title: Text('主题包', style: theme.settingsCardTitle),
           trailing: const _ValueChevron('管理'),
@@ -341,60 +343,32 @@ final class SettingsPage extends StatelessWidget {
                     value: statsBasis,
                     onChanged: (value) => _changeStatsBasis(context, value),
                   ),
+                  if (uiPrefs != null)
+                    _IgnoreDeletedCapturesRow(
+                      prefs: uiPrefs!,
+                      onChanged: onChanged,
+                    ),
                 ]),
               ),
             ),
           ],
           const _SectionHeader('自动记账'),
-          if (capture != null) ...[
-            if (defaultTargetPlatform != TargetPlatform.iOS &&
-                uiPrefs != null &&
-                !uiPrefs!.privacyAccepted)
-              _ConsentCtaCard(
-                prefs: uiPrefs!,
-                capture: capture!,
-                onChanged: onChanged,
-              )
-            else
-              CaptureStatusCard(runner: capture!),
-          ],
-          if (defaultTargetPlatform == TargetPlatform.iOS) ...[
-            const SizedBox(height: 12),
-            LedgerGlassCard(
-              pill: true,
-              child: LedgerListTile(
-                leading: const _SettingsIcon(
-                  Icons.phone_iphone_outlined,
-                  SettingsIconColors.blue,
-                ),
-                title: Text('iOS 自动化进阶', style: theme.settingsCardTitle),
-                trailing: const Icon(Icons.chevron_right),
-                dense: true,
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => IosOnboardingPage(
-                      device: device,
-                      notifier: notifier,
-                      advancedSetup: true,
-                      onDone: () async {
-                        if (context.mounted) Navigator.of(context).pop();
-                      },
-                    ),
-                  ),
-                ),
-              ),
+          if (capture != null &&
+              defaultTargetPlatform != TargetPlatform.iOS &&
+              uiPrefs != null &&
+              !uiPrefs!.privacyAccepted) ...[
+            _ConsentCtaCard(
+              prefs: uiPrefs!,
+              capture: capture!,
+              onChanged: onChanged,
             ),
+            const SizedBox(height: 12),
           ],
           if (showCapturePermissions) ...[
-            if (uiPrefs != null) ...[
-              const SizedBox(height: 12),
-              _IgnoreDeletedCapturesCard(prefs: uiPrefs!, onChanged: onChanged),
-            ],
             if (notifier != null && uiPrefs != null) ...[
-              const SizedBox(height: 12),
               _NotificationSettingsEntry(notifier: notifier!, prefs: uiPrefs!),
+              const SizedBox(height: 12),
             ],
-            const SizedBox(height: 12),
             if (defaultTargetPlatform != TargetPlatform.iOS)
               BackgroundKeepAliveCard(bridge: device),
             if (accountTrackingEnabled &&
@@ -428,6 +402,46 @@ final class SettingsPage extends StatelessWidget {
           ],
           if (showAdvanced) ...[
             const _SectionHeader('高级'),
+            if (capture != null ||
+                defaultTargetPlatform == TargetPlatform.iOS) ...[
+              LedgerGlassCard(
+                key: const ValueKey('settings-advanced-automation'),
+                child: Column(
+                  children: _rowGroup(theme, [
+                    if (capture != null)
+                      CaptureStatusCard(runner: capture!, embedded: true),
+                    if (defaultTargetPlatform == TargetPlatform.iOS)
+                      LedgerListTile(
+                        leading: const _SettingsIcon(
+                          Icons.phone_iphone_outlined,
+                          SettingsIconColors.blue,
+                        ),
+                        title: Text(
+                          'iOS 自动化进阶',
+                          style: theme.settingsCardTitle,
+                        ),
+                        trailing: const Icon(Icons.chevron_right),
+                        dense: true,
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => IosOnboardingPage(
+                              device: device,
+                              notifier: notifier,
+                              advancedSetup: true,
+                              onDone: () async {
+                                if (context.mounted) {
+                                  Navigator.of(context).pop();
+                                }
+                              },
+                            ),
+                          ),
+                        ),
+                      ),
+                  ]),
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
             if (uiPrefs != null) ...[
               _AccountTrackingCard(
                 prefs: uiPrefs!,
@@ -530,21 +544,38 @@ final class _AccountTrackingCard extends StatefulWidget {
 
 class _AccountTrackingCardState extends State<_AccountTrackingCard> {
   bool _busy = false;
+  late bool _enabled = widget.enabled;
+
+  @override
+  void didUpdateWidget(covariant _AccountTrackingCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // 上层功能快照仍按“重启生效”的契约更新；保存期间不让旧值反向覆盖。
+    if (!_busy && widget.enabled != oldWidget.enabled) {
+      _enabled = widget.enabled;
+    }
+  }
 
   Future<void> _toggle(bool enabled) async {
-    if (_busy || enabled == widget.enabled) return;
-    setState(() => _busy = true);
+    if (_busy || enabled == _enabled) return;
+    final previous = _enabled;
+    setState(() {
+      _busy = true;
+      // 开关先反映用户意图，能力面重建仍等待下一次启动。
+      _enabled = enabled;
+    });
     try {
       await widget.prefs.setAccountTrackingEnabled(enabled);
       widget.onChanged?.call();
       if (!mounted) return;
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
-        ..showSnackBar(const SnackBar(content: Text('账户与余额管理将在重启后生效')));
+        ..showSnackBar(const SnackBar(content: Text('流水账户将在重启后生效')));
     } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('保存账户设置失败：$error')));
+      if (mounted) {
+        setState(() => _enabled = previous);
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('保存账户设置失败：$error')));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -553,39 +584,40 @@ class _AccountTrackingCardState extends State<_AccountTrackingCard> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return LedgerGlassCard(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: LedgerSwitchListTile(
-          controlKey: const ValueKey('settings-account-tracking'),
-          contentPadding: EdgeInsets.zero,
-          dense: true,
-          value: widget.enabled,
-          onChanged: _busy ? null : _toggle,
-          title: Text('账户与余额管理', style: theme.settingsItemTitle),
-          subtitle: Text(
-            '开启后记录资金位置和余额；关闭时流水不要求账户。重启后生效。',
-            style: theme.settingsCaption,
-          ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: LedgerSwitchListTile(
+        controlKey: const ValueKey('settings-account-tracking'),
+        contentPadding: EdgeInsets.zero,
+        dense: true,
+        value: _enabled,
+        onChanged: _busy ? null : _toggle,
+        leading: const _SettingsIcon(
+          Icons.account_balance_wallet_outlined,
+          SettingsIconColors.teal,
+        ),
+        title: Text('流水账户', style: theme.settingsCardTitle),
+        subtitle: Text(
+          '开启后记录资金位置和余额；关闭时流水不要求账户。重启后生效。',
+          style: theme.settingsCaption,
         ),
       ),
     );
   }
 }
 
-final class _IgnoreDeletedCapturesCard extends StatefulWidget {
-  const _IgnoreDeletedCapturesCard({required this.prefs, this.onChanged});
+final class _IgnoreDeletedCapturesRow extends StatefulWidget {
+  const _IgnoreDeletedCapturesRow({required this.prefs, this.onChanged});
 
   final UiPrefsUseCase prefs;
   final VoidCallback? onChanged;
 
   @override
-  State<_IgnoreDeletedCapturesCard> createState() =>
-      _IgnoreDeletedCapturesCardState();
+  State<_IgnoreDeletedCapturesRow> createState() =>
+      _IgnoreDeletedCapturesRowState();
 }
 
-class _IgnoreDeletedCapturesCardState
-    extends State<_IgnoreDeletedCapturesCard> {
+class _IgnoreDeletedCapturesRowState extends State<_IgnoreDeletedCapturesRow> {
   bool _busy = false;
 
   Future<void> _toggle(bool enabled) async {
@@ -607,18 +639,20 @@ class _IgnoreDeletedCapturesCardState
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return LedgerGlassCard(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: LedgerSwitchListTile(
-          controlKey: const ValueKey('settings-ignore-deleted-captures'),
-          contentPadding: EdgeInsets.zero,
-          dense: true,
-          value: widget.prefs.ignoreDeletedCaptures,
-          onChanged: _busy ? null : _toggle,
-          title: Text('删除后不再识别', style: theme.settingsItemTitle),
-          subtitle: Text('删除截图账单后，同一张截图不再自动入账', style: theme.settingsCaption),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: LedgerSwitchListTile(
+        controlKey: const ValueKey('settings-ignore-deleted-captures'),
+        contentPadding: EdgeInsets.zero,
+        dense: true,
+        value: widget.prefs.ignoreDeletedCaptures,
+        onChanged: _busy ? null : _toggle,
+        leading: const _SettingsIcon(
+          Icons.delete_sweep_outlined,
+          SettingsIconColors.orange,
         ),
+        title: Text('删除后不再识别', style: theme.settingsCardTitle),
+        subtitle: Text('删除截图账单后，同一张截图不再自动入账', style: theme.settingsCaption),
       ),
     );
   }
@@ -1326,10 +1360,11 @@ class _PrivacyCardState extends State<_PrivacyCard> {
       child: Column(
         children: [
           LedgerListTile(
-            leading: Icon(
+            leading: _SettingsIcon(
               accepted
                   ? Icons.verified_user_outlined
                   : Icons.description_outlined,
+              SettingsIconColors.blue,
             ),
             title: Text('隐私政策', style: theme.settingsCardTitle),
             trailing: const Icon(Icons.chevron_right),
@@ -1343,9 +1378,9 @@ class _PrivacyCardState extends State<_PrivacyCard> {
             const Divider(height: 1),
             LedgerListTile(
               key: const ValueKey('settings-revoke-consent'),
-              leading: Icon(
+              leading: _SettingsIcon(
                 Icons.pause_circle_outline,
-                color: theme.colorScheme.error,
+                theme.colorScheme.error,
               ),
               title: Text('撤回同意并关闭自动记账', style: theme.settingsCardTitle),
               onTap: _busy ? null : _revoke,
@@ -1353,7 +1388,10 @@ class _PrivacyCardState extends State<_PrivacyCard> {
           ],
           const Divider(height: 1),
           LedgerListTile(
-            leading: const Icon(Icons.support_agent_outlined),
+            leading: const _SettingsIcon(
+              Icons.support_agent_outlined,
+              SettingsIconColors.gray,
+            ),
             title: Text('投诉与联系', style: theme.settingsCardTitle),
             onTap: _showContact,
           ),
@@ -1363,31 +1401,8 @@ class _PrivacyCardState extends State<_PrivacyCard> {
   }
 }
 
-/// 设置行左侧彩色图标块（规范 §9）：统一 29pt 圆角方块 + 白色图标，
-/// 颜色按业务语义固定。
-final class _SettingsIcon extends StatelessWidget {
-  const _SettingsIcon(this.icon, this.color);
-
-  final IconData icon;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 29,
-      height: 29,
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: context.ledgerShapes.circular(7),
-      ),
-      child: Icon(
-        icon,
-        size: 18,
-        color: Theme.of(context).colorScheme.onPrimary,
-      ),
-    );
-  }
-}
+/// 设置页内部沿用统一彩色徽标；公共控件也可直接复用。
+typedef _SettingsIcon = SettingsBadgeIcon;
 
 /// 导航行右侧的「当前值 + chevron」（规范 §6.4）。
 final class _ValueChevron extends StatelessWidget {

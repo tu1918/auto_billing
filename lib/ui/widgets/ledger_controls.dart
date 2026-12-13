@@ -128,6 +128,7 @@ final class LedgerSwitchListTile extends StatelessWidget {
     required this.onChanged,
     required this.title,
     this.subtitle,
+    this.leading,
   });
 
   final Key? controlKey;
@@ -137,6 +138,7 @@ final class LedgerSwitchListTile extends StatelessWidget {
   final ValueChanged<bool>? onChanged;
   final Widget title;
   final Widget? subtitle;
+  final Widget? leading;
 
   @override
   Widget build(BuildContext context) {
@@ -157,6 +159,7 @@ final class LedgerSwitchListTile extends StatelessWidget {
       kind: null,
       contentPadding: contentPadding,
       dense: dense ?? false,
+      leading: leading,
       title: textControl(title),
       subtitle: textControl(subtitle),
       onTap: null,

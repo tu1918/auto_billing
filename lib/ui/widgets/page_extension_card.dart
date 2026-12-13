@@ -5,7 +5,9 @@ import '../../application/usecases/ui_prefs.dart';
 import '../../ports/device_bridge.dart';
 import '../pages/page_extension_manage_page.dart';
 import '../theme/ledger_theme.dart';
+import '../theme/brand_colors.dart';
 import 'ledger_glass_card.dart';
+import 'settings_badge_icon.dart';
 import './ledger_list_tile.dart';
 
 /// 设置里的无障碍识别入口：点进去按应用与页面启停。
@@ -49,9 +51,9 @@ class _PageExtensionCardState extends State<PageExtensionCard> {
     return LedgerGlassCard(
       child: LedgerListTile(
         key: const ValueKey('page-recognition-entry'),
-        leading: Icon(
+        leading: const SettingsBadgeIcon(
           Icons.extension_outlined,
-          color: theme.colorScheme.primary,
+          SettingsIconColors.teal,
         ),
         title: Text('无障碍识别管理', style: theme.settingsCardTitle),
         trailing: const Icon(Icons.chevron_right),

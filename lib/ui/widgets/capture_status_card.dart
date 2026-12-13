@@ -9,6 +9,8 @@ import 'ledger_glass_button.dart';
 import 'ledger_glass_card.dart';
 import 'ledger_dropdown.dart';
 import './ledger_form_dialog.dart';
+import '../theme/brand_colors.dart';
+import 'settings_badge_icon.dart';
 
 /// 采集状态卡：按来源列出权限、服务连接与待写入数量，并提供刷新状态与诊断导出。
 /// 默认收起，标题下用「x/y 未开启」「x/y 未运行」或「已开启」概括。
@@ -17,10 +19,14 @@ final class CaptureStatusCard extends StatefulWidget {
     super.key,
     required this.runner,
     this.startExpanded = false,
+    this.embedded = false,
   });
 
   final CaptureRunner runner;
   final bool startExpanded;
+
+  /// 放进高级设置分组卡时不再自带玻璃卡片背景。
+  final bool embedded;
 
   @override
   State<CaptureStatusCard> createState() => _CaptureStatusCardState();
@@ -177,95 +183,96 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final overview = _status;
-    return LedgerGlassCard(
-      child: Column(
-        children: [
-          InkWell(
-            onTap: _toggle,
-            borderRadius: context.ledgerShapes.chipRadius,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
-              child: Row(
-                children: [
-                  Icon(Icons.radar_outlined, size: 20, color: colors.primary),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+    final content = Column(
+      children: [
+        InkWell(
+          onTap: _toggle,
+          borderRadius: context.ledgerShapes.chipRadius,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+            child: Row(
+              children: [
+                const SettingsBadgeIcon(
+                  Icons.radar_outlined,
+                  SettingsIconColors.blue,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [Text('自动记账采集', style: theme.settingsCardTitle)],
+                  ),
+                ),
+                LedgerPopupMenu<String>(
+                  tooltip: '诊断',
+                  enabled: !_busy,
+                  icon: Icon(
+                    Icons.more_vert,
+                    size: 20,
+                    color: colors.onSurfaceVariant,
+                  ),
+                  onSelected: (value) {
+                    if (value == 'export') {
+                      _exportDiagnostics();
+                    } else {
+                      _shareDiagnostics();
+                    }
+                  },
+                  itemBuilder: (context) => const [
+                    PopupMenuItem(value: 'export', child: Text('导出诊断')),
+                    PopupMenuItem(value: 'share', child: Text('分享诊断')),
+                  ],
+                ),
+                Icon(
+                  _expanded ? Icons.expand_less : Icons.expand_more,
+                  color: colors.onSurfaceVariant,
+                ),
+                const SizedBox(width: 4),
+              ],
+            ),
+          ),
+        ),
+        if (_expanded)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final status
+                    in overview?.watchers ?? const <WatcherStatus>[])
+                  _sourceRow(status),
+                const SizedBox(height: 4),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: LedgerGlassButton(
+                    onPressed: _busy ? null : _refreshStatus,
+                    height: 38,
+                    variant: LedgerGlassButtonVariant.transparent,
+                    foregroundColor: colors.primary,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text('自动记账采集', style: theme.settingsCardTitle),
+                        if (_busy)
+                          const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        else
+                          const Icon(Icons.refresh, size: 18),
+                        const SizedBox(width: 6),
+                        Text(_busy ? '刷新中…' : '刷新状态'),
                       ],
                     ),
                   ),
-                  LedgerPopupMenu<String>(
-                    tooltip: '诊断',
-                    enabled: !_busy,
-                    icon: Icon(
-                      Icons.more_vert,
-                      size: 20,
-                      color: colors.onSurfaceVariant,
-                    ),
-                    onSelected: (value) {
-                      if (value == 'export') {
-                        _exportDiagnostics();
-                      } else {
-                        _shareDiagnostics();
-                      }
-                    },
-                    itemBuilder: (context) => const [
-                      PopupMenuItem(value: 'export', child: Text('导出诊断')),
-                      PopupMenuItem(value: 'share', child: Text('分享诊断')),
-                    ],
-                  ),
-                  Icon(
-                    _expanded ? Icons.expand_less : Icons.expand_more,
-                    color: colors.onSurfaceVariant,
-                  ),
-                  const SizedBox(width: 4),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
-          if (_expanded)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (final status
-                      in overview?.watchers ?? const <WatcherStatus>[])
-                    _sourceRow(status),
-                  const SizedBox(height: 4),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: LedgerGlassButton(
-                      onPressed: _busy ? null : _refreshStatus,
-                      height: 38,
-                      variant: LedgerGlassButtonVariant.transparent,
-                      foregroundColor: colors.primary,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (_busy)
-                            const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          else
-                            const Icon(Icons.refresh, size: 18),
-                          const SizedBox(width: 6),
-                          Text(_busy ? '刷新中…' : '刷新状态'),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-        ],
-      ),
+      ],
     );
+    if (widget.embedded) return content;
+    return LedgerGlassCard(child: content);
   }
 
   Widget _sourceRow(WatcherStatus status) {

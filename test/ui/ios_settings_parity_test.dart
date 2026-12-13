@@ -40,6 +40,15 @@ void main() {
     expect(find.text('无障碍识别管理'), findsNothing);
     expect(find.text('保持自动记账运行'), findsNothing);
 
+    final automationCard = find.byKey(
+      const ValueKey('settings-advanced-automation'),
+    );
+    expect(automationCard, findsOneWidget);
+    expect(
+      find.descendant(of: automationCard, matching: find.text('iOS 自动化进阶')),
+      findsOneWidget,
+    );
+
     await tester.tap(find.text('iOS 自动化进阶'));
     await tester.pumpAndSettle();
     expect(find.text('iOS 进阶设置 · 1/3'), findsOneWidget);

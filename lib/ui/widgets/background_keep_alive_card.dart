@@ -4,6 +4,8 @@ import '../../ports/device_bridge.dart';
 import '../theme/ledger_theme.dart';
 import 'ledger_glass_button.dart';
 import 'ledger_glass_card.dart';
+import '../theme/brand_colors.dart';
+import 'settings_badge_icon.dart';
 
 /// 保活提示卡：无障碍与电池优化可直接读状态，自启动与最近任务锁定只能手动确认。
 /// 默认收起，标题下用「x/4 未开启」或「已开启」概括四项状态。
@@ -109,12 +111,11 @@ class _BackgroundKeepAliveCardState extends State<BackgroundKeepAliveCard>
               padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
               child: Row(
                 children: [
-                  Icon(
+                  const SettingsBadgeIcon(
                     Icons.battery_saver_outlined,
-                    size: 20,
-                    color: colors.primary,
+                    SettingsIconColors.orange,
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,

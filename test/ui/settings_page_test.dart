@@ -3,17 +3,22 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/theme_extensions.dart';
 import 'package:flowledger/application/usecases/ui_prefs.dart';
 import 'package:flowledger/domain/model/page_shell.dart';
 import 'package:flowledger/domain/theme/theme_tokens.dart';
 import 'package:flowledger/ports/theme_extensions.dart';
+import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
+import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/ports/local_data.dart';
 import 'package:flowledger/ports/ui_prefs.dart';
 import 'package:flowledger/ui/widgets/glass_effect.dart';
 import 'package:flowledger/ui/widgets/ledger_controls.dart';
 import 'package:flowledger/ui/pages/settings_page.dart';
+import 'package:flowledger/ui/widgets/settings_badge_icon.dart';
+import 'package:flowledger/ui/widgets/ledger_glass_card.dart';
 import 'package:flowledger/ui/theme/ledger_theme.dart';
 
 import 'fake_device_bridge.dart';
@@ -53,6 +58,24 @@ final class _FakeLocalData implements LocalData {
   Future<void> eraseAll() async {}
 }
 
+final class _SeqIdGen implements IdGen {
+  int _next = 0;
+
+  @override
+  String newId() => 'settings-op-${_next++}';
+}
+
+Future<LedgerSession> emptyLedgerSession() async {
+  final session = LedgerSession(
+    store: MemoryStore(),
+    clock: const SystemClock(),
+    idGen: _SeqIdGen(),
+    deviceId: 'settings-device',
+  );
+  await session.load();
+  return session;
+}
+
 Widget settings({
   required bool showMaintenance,
   ThemePreference theme = ThemePreference.system,
@@ -71,6 +94,7 @@ Widget settings({
   Future<bool> Function(String? id)? onThemePackChanged,
   VoidCallback? onStartThemeEdit,
   bool accountTrackingEnabled = true,
+  LedgerSession? session,
 }) {
   final tuning = ValueNotifier(prefs?.glassTuning ?? GlassTuning.defaults);
   final mode =
@@ -106,6 +130,7 @@ Widget settings({
             onThemePackChanged: onThemePackChanged,
             onStartThemeEdit: onStartThemeEdit,
             accountTrackingEnabled: accountTrackingEnabled,
+            session: session,
           ),
         ),
       ),
@@ -140,16 +165,23 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await scrollToSettingsRow(tester, find.text('账户与余额管理'));
+    await scrollToSettingsRow(tester, find.text('流水账户'));
     final control = find.byKey(const ValueKey('settings-account-tracking'));
     expect(control, findsOneWidget);
     expect(find.text('按应用设置默认账户'), findsNothing);
 
     await tester.tap(control);
+    await tester.pump();
+
+    final switchFinder = find.ancestor(
+      of: control,
+      matching: find.byType(LedgerSwitch),
+    );
+    expect(tester.widget<LedgerSwitch>(switchFinder).value, isTrue);
     await tester.pumpAndSettle();
 
     expect(prefs.accountTrackingPreference, isTrue);
-    expect(find.text('账户与余额管理将在重启后生效'), findsOneWidget);
+    expect(find.text('流水账户将在重启后生效'), findsOneWidget);
   });
 
   testWidgets('应用背景有独立入口，不依赖空白处长按', (tester) async {
@@ -191,13 +223,25 @@ void main() {
     expect(find.text('账本、采集原文与日志只存在本机。'), findsOneWidget);
   });
 
-  testWidgets('删除后不再识别默认开启并可在设置页关闭', (tester) async {
+  testWidgets('删除后不再识别放进账本组并可在设置页关闭', (tester) async {
     final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
     await prefs.load();
-    await tester.pumpWidget(settings(showMaintenance: false, prefs: prefs));
+    final session = await emptyLedgerSession();
+    await tester.pumpWidget(
+      settings(showMaintenance: false, prefs: prefs, session: session),
+    );
     await tester.pumpAndSettle();
 
     await scrollToSettingsRow(tester, find.text('删除后不再识别'));
+    final ledgerCard = find.ancestor(
+      of: find.text('删除后不再识别'),
+      matching: find.byType(LedgerGlassCard),
+    );
+    expect(
+      find.descendant(of: ledgerCard, matching: find.text('收支类型')),
+      findsOneWidget,
+    );
+
     final control = find.byKey(
       const ValueKey('settings-ignore-deleted-captures'),
     );
@@ -225,13 +269,13 @@ void main() {
     expect(find.text('同意状态'), findsNothing);
 
     final theme = Theme.of(tester.element(find.byType(SettingsPage)));
-    final icon = tester.widget<Icon>(
+    final badge = tester.widget<SettingsBadgeIcon>(
       find.descendant(
         of: find.byKey(const ValueKey('settings-revoke-consent')),
-        matching: find.byIcon(Icons.pause_circle_outline),
+        matching: find.byType(SettingsBadgeIcon),
       ),
     );
-    expect(icon.color, theme.colorScheme.error);
+    expect(badge.color, theme.colorScheme.error);
   });
 
   testWidgets('数据导出与清除进入独立设置页', (tester) async {
