@@ -403,7 +403,8 @@ final class SettingsPage extends StatelessWidget {
           if (showAdvanced) ...[
             const _SectionHeader('高级'),
             if (capture != null ||
-                defaultTargetPlatform == TargetPlatform.iOS) ...[
+                defaultTargetPlatform == TargetPlatform.iOS ||
+                uiPrefs != null) ...[
               LedgerGlassCard(
                 key: const ValueKey('settings-advanced-automation'),
                 child: Column(
@@ -437,16 +438,14 @@ final class SettingsPage extends StatelessWidget {
                           ),
                         ),
                       ),
+                    if (uiPrefs != null)
+                      _AccountTrackingRow(
+                        prefs: uiPrefs!,
+                        enabled: accountTrackingEnabled,
+                        onChanged: onChanged,
+                      ),
                   ]),
                 ),
-              ),
-              const SizedBox(height: 12),
-            ],
-            if (uiPrefs != null) ...[
-              _AccountTrackingCard(
-                prefs: uiPrefs!,
-                enabled: accountTrackingEnabled,
-                onChanged: onChanged,
               ),
               const SizedBox(height: 12),
             ],
@@ -527,8 +526,8 @@ final class SettingsPage extends StatelessWidget {
   }
 }
 
-final class _AccountTrackingCard extends StatefulWidget {
-  const _AccountTrackingCard({
+final class _AccountTrackingRow extends StatefulWidget {
+  const _AccountTrackingRow({
     required this.prefs,
     required this.enabled,
     this.onChanged,
@@ -539,15 +538,15 @@ final class _AccountTrackingCard extends StatefulWidget {
   final VoidCallback? onChanged;
 
   @override
-  State<_AccountTrackingCard> createState() => _AccountTrackingCardState();
+  State<_AccountTrackingRow> createState() => _AccountTrackingRowState();
 }
 
-class _AccountTrackingCardState extends State<_AccountTrackingCard> {
+class _AccountTrackingRowState extends State<_AccountTrackingRow> {
   bool _busy = false;
   late bool _enabled = widget.enabled;
 
   @override
-  void didUpdateWidget(covariant _AccountTrackingCard oldWidget) {
+  void didUpdateWidget(covariant _AccountTrackingRow oldWidget) {
     super.didUpdateWidget(oldWidget);
     // 上层功能快照仍按“重启生效”的契约更新；保存期间不让旧值反向覆盖。
     if (!_busy && widget.enabled != oldWidget.enabled) {
@@ -590,6 +589,7 @@ class _AccountTrackingCardState extends State<_AccountTrackingCard> {
         controlKey: const ValueKey('settings-account-tracking'),
         contentPadding: EdgeInsets.zero,
         dense: true,
+        liquid: true,
         value: _enabled,
         onChanged: _busy ? null : _toggle,
         leading: const _SettingsIcon(
@@ -597,10 +597,6 @@ class _AccountTrackingCardState extends State<_AccountTrackingCard> {
           SettingsIconColors.teal,
         ),
         title: Text('流水账户', style: theme.settingsCardTitle),
-        subtitle: Text(
-          '开启后记录资金位置和余额；关闭时流水不要求账户。重启后生效。',
-          style: theme.settingsCaption,
-        ),
       ),
     );
   }
@@ -645,6 +641,7 @@ class _IgnoreDeletedCapturesRowState extends State<_IgnoreDeletedCapturesRow> {
         controlKey: const ValueKey('settings-ignore-deleted-captures'),
         contentPadding: EdgeInsets.zero,
         dense: true,
+        liquid: true,
         value: widget.prefs.ignoreDeletedCaptures,
         onChanged: _busy ? null : _toggle,
         leading: const _SettingsIcon(
@@ -652,7 +649,6 @@ class _IgnoreDeletedCapturesRowState extends State<_IgnoreDeletedCapturesRow> {
           SettingsIconColors.orange,
         ),
         title: Text('删除后不再识别', style: theme.settingsCardTitle),
-        subtitle: Text('删除截图账单后，同一张截图不再自动入账', style: theme.settingsCaption),
       ),
     );
   }

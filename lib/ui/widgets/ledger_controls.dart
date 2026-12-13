@@ -17,15 +17,19 @@ final class LedgerSwitch extends StatelessWidget {
     this.controlKey,
     required this.value,
     required this.onChanged,
+    this.liquid = false,
   });
 
   final Key? controlKey;
   final bool value;
   final ValueChanged<bool>? onChanged;
 
+  /// 设置里的重要开关固定使用包内原生液态玻璃外观。
+  final bool liquid;
+
   @override
   Widget build(BuildContext context) {
-    final liquid = ledgerUsesLiquidGlass(context);
+    final liquid = this.liquid || ledgerUsesLiquidGlass(context);
     final colors = Theme.of(context).colorScheme;
     return SizedBox(
       width: 67,
@@ -135,6 +139,7 @@ final class LedgerSwitchListTile extends StatelessWidget {
     required this.title,
     this.subtitle,
     this.leading,
+    this.liquid = false,
   });
 
   final Key? controlKey;
@@ -145,6 +150,9 @@ final class LedgerSwitchListTile extends StatelessWidget {
   final Widget title;
   final Widget? subtitle;
   final Widget? leading;
+
+  /// 传给 [LedgerSwitch]；重要设置固定保留原生液态玻璃开关。
+  final bool liquid;
 
   @override
   Widget build(BuildContext context) {
@@ -173,6 +181,7 @@ final class LedgerSwitchListTile extends StatelessWidget {
         controlKey: controlKey,
         value: value,
         onChanged: onChanged,
+        liquid: liquid,
       ),
     );
   }

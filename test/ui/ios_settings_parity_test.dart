@@ -48,6 +48,11 @@ void main() {
       find.descendant(of: automationCard, matching: find.text('iOS 自动化进阶')),
       findsOneWidget,
     );
+    expect(
+      find.descendant(of: automationCard, matching: find.text('流水账户')),
+      findsOneWidget,
+    );
+    expect(find.text('开启后记录资金位置和余额'), findsNothing);
 
     await tester.tap(find.text('iOS 自动化进阶'));
     await tester.pumpAndSettle();

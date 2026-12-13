@@ -179,6 +179,8 @@ void main() {
       matching: find.byType(LedgerSwitch),
     );
     expect(tester.widget<LedgerSwitch>(switchFinder).value, isTrue);
+    expect(tester.widget<LedgerSwitch>(switchFinder).liquid, isTrue);
+    expect(find.text('开启后记录资金位置和余额'), findsNothing);
     await tester.pumpAndSettle();
 
     expect(prefs.accountTrackingPreference, isTrue);
@@ -252,6 +254,8 @@ void main() {
     );
     expect(control, findsOneWidget);
     expect(tester.widget<LedgerSwitch>(switchWidget).value, isTrue);
+    expect(tester.widget<LedgerSwitch>(switchWidget).liquid, isTrue);
+    expect(find.text('删除截图账单后'), findsNothing);
 
     await tester.tap(control);
     await tester.pumpAndSettle();
