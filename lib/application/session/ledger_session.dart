@@ -102,6 +102,12 @@ final class LedgerSession {
     await reload();
   }
 
+  Future<void> setAccountTrackingEnabled(bool enabled) async {
+    if (_config.accountTrackingEnabled == enabled) return;
+    _config = _config.copyWith(accountTrackingEnabled: enabled);
+    await reload();
+  }
+
   Future<void> load() async {
     _evidence = fold(await _store.readAll());
     _rebuildViews();

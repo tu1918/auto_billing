@@ -573,6 +573,7 @@ LedgerView derive(
   final accounts = <String, Account>{};
   final rawTxns = <Txn>[];
   final provenance = <String, DraftProvenance>{};
+  final accountTracking = config.accountTrackingEnabled;
 
   /// 账单里的显式标记（如支付宝「不计收支」）优先于关键词推断。
   final explicitFlows = <String, FlowKind>{};
@@ -638,25 +639,31 @@ LedgerView derive(
           : config.appDefaultAccounts[appKey]?.trim();
       final useConfigured =
           draft.accountInferred && configured != null && configured.isNotEmpty;
-      final accountId = useConfigured
-          ? resolve(configured)
-          : resolve(accountIdOf(draft.accountHint));
-      final hint = useConfigured
+      final String? accountId = accountTracking
+          ? useConfigured
+                ? resolve(configured)
+                : resolve(accountIdOf(draft.accountHint))
+          : null;
+      final String? hint = accountId == null
+          ? null
+          : useConfigured
           ? (claims[accountId]?.name ?? accountId.replaceFirst('acct:', ''))
           : canonicalAccountHint(draft.accountHint, source: raw?.source);
       final platform = platformOf(raw?.source);
-      accounts.putIfAbsent(accountId, () {
-        final claim = claims[accountId];
-        return Account(
-          id: accountId,
-          displayName: claim?.name ?? hint,
-          type: claim?.type ?? accountTypeOf(hint),
-          claimed: claim != null,
-          openingBalanceCents: claim?.openingBalanceCents ?? 0,
-          openingBalanceAt: claim?.recordedAt,
-          countsAsAsset: claim != null && _assetTypes.contains(claim.type),
-        );
-      });
+      if (accountId != null && hint != null) {
+        accounts.putIfAbsent(accountId, () {
+          final claim = claims[accountId];
+          return Account(
+            id: accountId,
+            displayName: claim?.name ?? hint,
+            type: claim?.type ?? accountTypeOf(hint),
+            claimed: claim != null,
+            openingBalanceCents: claim?.openingBalanceCents ?? 0,
+            openingBalanceAt: claim?.recordedAt,
+            countsAsAsset: claim != null && _assetTypes.contains(claim.type),
+          );
+        });
+      }
       final txnId = txnIdOf(entry.rawId, draft.rowIndex);
       provenance[txnId] = DraftProvenance(
         timeExplicit: draft.timeExplicit,
@@ -702,20 +709,22 @@ LedgerView derive(
 
   /// 注册过的账户即使没有任何流水也要存在：用户可能只录入余额
   /// （例如只有余额、没有流水的零钱通）。
-  for (final entry in claims.entries) {
-    final claim = entry.value;
-    accounts.putIfAbsent(
-      entry.key,
-      () => Account(
-        id: entry.key,
-        displayName: claim.name,
-        type: claim.type,
-        claimed: true,
-        openingBalanceCents: claim.openingBalanceCents,
-        openingBalanceAt: claim.recordedAt,
-        countsAsAsset: _assetTypes.contains(claim.type),
-      ),
-    );
+  if (accountTracking) {
+    for (final entry in claims.entries) {
+      final claim = entry.value;
+      accounts.putIfAbsent(
+        entry.key,
+        () => Account(
+          id: entry.key,
+          displayName: claim.name,
+          type: claim.type,
+          claimed: true,
+          openingBalanceCents: claim.openingBalanceCents,
+          openingBalanceAt: claim.recordedAt,
+          countsAsAsset: _assetTypes.contains(claim.type),
+        ),
+      );
+    }
   }
 
   final wechatTransfers = resolveWechatTransfers(evidence.decisions);
@@ -876,7 +885,7 @@ LedgerView derive(
       _ => null,
     };
     final accountId = lockedAccountId ?? txn.accountId;
-    if (accountId != txn.accountId) {
+    if (accountId != null && accountId != txn.accountId) {
       accounts.putIfAbsent(
         accountId,
         () => Account(
@@ -1076,20 +1085,22 @@ LedgerView derive(
 
   for (final adjustment in adjustments) {
     if (deletedIds.contains('adj:${adjustment.id}')) continue;
-    final accountId = resolve(adjustment.accountId);
-    accounts.putIfAbsent(
-      accountId,
-      () => Account(
-        id: accountId,
-        displayName: adjustment.accountId.replaceFirst('acct:', ''),
-        type: accountTypeOf(adjustment.accountId),
-        claimed: true,
-        openingBalanceCents: 0,
-        countsAsAsset: _assetTypes.contains(
-          accountTypeOf(adjustment.accountId),
+    final accountId = accountTracking ? resolve(adjustment.accountId) : null;
+    if (accountId != null) {
+      accounts.putIfAbsent(
+        accountId,
+        () => Account(
+          id: accountId,
+          displayName: adjustment.accountId.replaceFirst('acct:', ''),
+          type: accountTypeOf(adjustment.accountId),
+          claimed: true,
+          openingBalanceCents: 0,
+          countsAsAsset: _assetTypes.contains(
+            accountTypeOf(adjustment.accountId),
+          ),
         ),
-      ),
-    );
+      );
+    }
     txns.add(
       Txn(
         id: 'adj:${adjustment.id}',
@@ -1115,19 +1126,24 @@ LedgerView derive(
 
   for (final manual in manualTxns) {
     if (deletedIds.contains('manual:${manual.id}')) continue;
-    final hint = canonicalAccountHint(manual.accountHint);
-    final accountId = resolve(accountIdOf(hint));
-    accounts.putIfAbsent(
-      accountId,
-      () => Account(
-        id: accountId,
-        displayName: hint,
-        type: accountTypeOf(hint),
-        claimed: false,
-        openingBalanceCents: 0,
-        countsAsAsset: false,
-      ),
-    );
+    final rawHint = manual.accountHint?.trim() ?? '';
+    final hint = rawHint.isEmpty ? null : canonicalAccountHint(rawHint);
+    final accountId = accountTracking && hint != null
+        ? resolve(accountIdOf(hint))
+        : null;
+    if (accountId != null && hint != null) {
+      accounts.putIfAbsent(
+        accountId,
+        () => Account(
+          id: accountId,
+          displayName: hint,
+          type: accountTypeOf(hint),
+          claimed: false,
+          openingBalanceCents: 0,
+          countsAsAsset: false,
+        ),
+      );
+    }
     final direction = switch (manual.flow) {
       FlowKind.income => Direction.inflow,
       FlowKind.expense => Direction.outflow,
@@ -1537,7 +1553,8 @@ LedgerView derive(
   /// 只给关联的那条入账转移腿挂 advanceId，不改它的收支口径。
   for (final borrow in borrows) {
     if (borrow.isInternal) {
-      for (final event in repayEventsById[borrow.id] ?? const <BorrowRepaid>[]) {
+      for (final event
+          in repayEventsById[borrow.id] ?? const <BorrowRepaid>[]) {
         final linkedId = event.txnId;
         if (linkedId == null || linkedId.isEmpty) continue;
         final targetId = survivorId(linkedId);

@@ -174,9 +174,13 @@ final class ImportBillUseCase {
 
     /// 派生流水也要参与去重：手动标成资金转移后，对侧会生成一条带原单号
     /// 的镜像腿。之后再导对侧账单，这一行已经在账本里，不能再算一次。
-    String txnAccountHint(Txn txn) => txn.accountId.startsWith('acct:')
-        ? txn.accountId.substring('acct:'.length)
-        : txn.accountId;
+    String txnAccountHint(Txn txn) {
+      final accountId = txn.accountId;
+      if (accountId == null) return '';
+      return accountId.startsWith('acct:')
+          ? accountId.substring('acct:'.length)
+          : accountId;
+    }
 
     /// 账本里已存在的那条流水：用于说明这次跳过了哪一行、保留的是哪一笔。
     final knownByKey = <String, _KeptRef>{};

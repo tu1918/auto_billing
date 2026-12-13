@@ -800,7 +800,7 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
     final account = widget.view.accounts
         .where((item) => item.id == _txn.accountId)
         .firstOrNull;
-    final accountName = account?.displayName ?? _txn.accountId;
+    final accountName = account?.displayName ?? '未记录账户';
     final classificationColor = switch (_txn.flow) {
       FlowKind.income || FlowKind.yieldIncome => colors.primary,
       FlowKind.expense => colors.error,
@@ -849,18 +849,15 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
     if (isTransfer) {
       final seen = <String>{};
       for (final member in transferMembers) {
-        if (!seen.add(member.accountId)) continue;
+        final accountId = member.accountId;
+        if (accountId == null || !seen.add(accountId)) continue;
         final name =
             widget.view.accounts
-                .where((item) => item.id == member.accountId)
+                .where((item) => item.id == accountId)
                 .firstOrNull
                 ?.displayName ??
-            member.accountId.replaceFirst('acct:', '');
-        perspectives.add((
-          accountId: member.accountId,
-          name: name,
-          txn: member,
-        ));
+            accountId.replaceFirst('acct:', '');
+        perspectives.add((accountId: accountId, name: name, txn: member));
       }
     }
 
@@ -991,7 +988,7 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
                             if (perspectives.isNotEmpty)
                               _TransferTitleTabs(
                                 perspectives: perspectives,
-                                currentAccountId: _txn.accountId,
+                                currentAccountId: _txn.accountId ?? '',
                                 enabled: !_busy,
                                 onSelect: _selectPerspective,
                               )
@@ -1100,7 +1097,7 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
                               ),
                               leadingKey: const ValueKey('txn-account-leading'),
                               enabled: _actions != null && !_busy,
-                              value: _txn.accountId,
+                              value: _txn.accountId ?? '',
                               options: [
                                 for (final item
                                     in widget.view.accounts.toList()..sort(

@@ -459,7 +459,7 @@ class ReportViewState extends State<ReportPage> {
                       subtitle: Text(
                         '${_shortDate(txn.occurredAt)} · '
                         '¥ ${Money(txn.amountCents)} · '
-                        '${_accountName(txn.accountId)}',
+                        '${_accountName(txn.accountId ?? '')}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),

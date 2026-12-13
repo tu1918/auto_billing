@@ -879,7 +879,8 @@ class _OpenItemsPageState extends State<OpenItemsPage>
                         [
                           _dateText(txn.occurredAt),
                           accountNames[txn.accountId] ??
-                              txn.accountId.replaceFirst('acct:', ''),
+                              (txn.accountId?.replaceFirst('acct:', '') ??
+                                  '未记录账户'),
                           if (txn.counterparty.trim().isNotEmpty)
                             txn.counterparty.trim(),
                         ].join(' · '),

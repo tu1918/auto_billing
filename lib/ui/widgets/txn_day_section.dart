@@ -550,7 +550,8 @@ class _TransferGroupTile extends StatelessWidget {
   final TxnRowActions? rowActions;
 
   String _nameOf(Txn txn) =>
-      accountNames[txn.accountId] ?? txn.accountId.replaceFirst('acct:', '');
+      accountNames[txn.accountId] ??
+      (txn.accountId?.replaceFirst('acct:', '') ?? '未记录账户');
 
   String? _nameOfId(String? accountId) => accountId == null
       ? null

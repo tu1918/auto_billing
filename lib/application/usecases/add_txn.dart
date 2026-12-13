@@ -16,7 +16,7 @@ final class AddTxnUseCase {
 
   /// 返回新建的手动流水 id；只记资金转移时返回 null。
   Future<String?> call({
-    required String accountHint,
+    required String? accountHint,
     required int amountCents,
     required FlowKind flow,
     required Direction direction,
@@ -29,8 +29,10 @@ final class AddTxnUseCase {
     int? transferAmountCents,
     bool transferNeedsRepay = false,
   }) async {
-    final hint = accountHint.trim();
-    if (hint.isEmpty) throw ArgumentError('账户不能为空');
+    final hint = accountHint?.trim() ?? '';
+    if (session.config.accountTrackingEnabled && hint.isEmpty) {
+      throw ArgumentError('账户不能为空');
+    }
     if (amountCents <= 0) throw ArgumentError('金额必须大于 0');
     if (flow != FlowKind.transfer &&
         !EditTxnUseCase.manualFlows.contains(flow)) {
@@ -107,7 +109,7 @@ final class AddTxnUseCase {
           id: id,
           deviceId: tx.deviceId,
           recordedAt: now,
-          accountHint: hint,
+          accountHint: hint.isEmpty ? null : hint,
           occurredAt: occurredAt,
           amountCents: amountCents,
           direction: resolvedDirection,

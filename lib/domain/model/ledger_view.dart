@@ -176,7 +176,7 @@ final class Txn {
   });
 
   final String id;
-  final String accountId;
+  final String? accountId;
   final DateTime occurredAt;
 
   /// 真实发生时间可能落在的区间。为空表示这条来源没有给出可信时间，
@@ -688,7 +688,10 @@ final class LedgerView {
 TxnEffects txnEffectsOf(Txn txn) {
   final effective = txn.isEffective;
   final balanceAffects =
-      !txn.isClosed && !txn.isAccountUnread && txn.affectsBalance;
+      txn.accountId != null &&
+      !txn.isClosed &&
+      !txn.isAccountUnread &&
+      txn.affectsBalance;
   final accountDelta = balanceAffects
       ? (txn.direction == Direction.inflow ? txn.amountCents : -txn.amountCents)
       : 0;

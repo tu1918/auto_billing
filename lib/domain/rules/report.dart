@@ -196,11 +196,13 @@ LedgerReport buildLedgerReport(
       (value) => value + expenseCents,
       ifAbsent: () => expenseCents,
     );
-    byAccount.update(
-      txn.accountId,
-      (value) => value + expenseCents,
-      ifAbsent: () => expenseCents,
-    );
+    if (txn.accountId case final accountId?) {
+      byAccount.update(
+        accountId,
+        (value) => value + expenseCents,
+        ifAbsent: () => expenseCents,
+      );
+    }
   }
 
   final categoryShares = [

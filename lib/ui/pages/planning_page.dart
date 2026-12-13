@@ -678,7 +678,11 @@ class _SettlementSheetState extends State<_SettlementSheet> {
                         [
                           _dateText(candidate.txn.occurredAt),
                           accountNames[candidate.txn.accountId] ??
-                              candidate.txn.accountId.replaceFirst('acct:', ''),
+                              (candidate.txn.accountId?.replaceFirst(
+                                    'acct:',
+                                    '',
+                                  ) ??
+                                  '未记录账户'),
                           _differenceLabel(candidate, widget.flow),
                         ].join(' · '),
                       ),
