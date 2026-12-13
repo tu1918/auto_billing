@@ -231,6 +231,11 @@ final watcher = Platform.isAndroid
 - [ ] 真机验收：截一张微信支付成功页 → 快捷指令运行 → 通知「已记录 1 笔」→ 账本出现待确认流水；同一张重复截图不重复入账；密码页不产生任何正文。
 - 真机验收必须装 Release 包（`tool/install_ios.sh`）；debug 真机包用不了，不能作为验收依据。
 
+2026-12-13 链路日志：Swift 侧在分享、快捷意图、导入、OCR、过滤、事件入队和通知各写
+JSONL 到 App Group 的 `capture.log`；Dart 侧记录队列读取、坏事件、幂等跳过、
+事务写入和 ack。日志随诊断包的 `captureLogs` 导出，用 `imageSha256`、`traceId`
+和 `eventId` 关联。
+
 2026-11-21 实现验证：Flutter 3.50.1 / Xcode 27.2 下 `flutter test` 全绿，iOS 模拟器 debug 构建与启动通过；`tool/ios_capture_self_check.swift` 覆盖页面分类、隐私拦截、队列格式与 10 分钟图片去重。`flutter analyze` 无 error/warning，仍有仓库既有 `material.dart` / `cupertino.dart` 弃用 info。
 
 剩余真机项：真实快捷指令与短信自动化、通知权限弹窗与点击回流、微信/支付宝真机截图 OCR 准确率、强退后的 Intent 行为和锁屏回前台补 drain。模拟器不能证明这些系统集成行为。

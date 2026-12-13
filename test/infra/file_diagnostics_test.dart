@@ -83,6 +83,31 @@ void main() {
     expect((captureLogs.single['fields'] as Map)['length'], 42);
   });
 
+  test('D-06 导出包含 iOS Swift 共享采集日志', () async {
+    final shared = await Directory.systemTemp.createTemp('ios_capture_log_');
+    addTearDown(() => shared.delete(recursive: true));
+    final sharedLog = File('${shared.path}/capture.log');
+    await sharedLog.writeAsString(
+      '{"at":"2026-11-09T10:30:00.000+08:00","level":"info",'
+      '"event":"capture.ios_event_enqueued","fields":{"queue":"page"}}\n',
+    );
+    final diagnostics = FileDiagnostics(
+      directory: dir,
+      sharedCaptureLogPaths: () async => [sharedLog.path],
+    );
+
+    final ref = await diagnostics.exportBundle();
+    final exported =
+        jsonDecode(await File(ref.path).readAsString()) as Map<String, Object?>;
+    final captureLogs = (exported['captureLogs'] as List)
+        .cast<Map<String, Object?>>();
+
+    expect(
+      captureLogs.where((log) => log['event'] == 'capture.ios_event_enqueued'),
+      hasLength(1),
+    );
+  });
+
   test('D-05 导出包含未识别页面的样本（包名、时间、页面文字）', () async {
     final diagnostics = FileDiagnostics(directory: dir);
     await File('${dir.path}/page_samples.jsonl').writeAsString(

@@ -41,19 +41,31 @@ final class ShareViewController: UIViewController {
         let attachments: [NSItemProvider] = context.inputItems.compactMap {
             ($0 as? NSExtensionItem)?.attachments
         }.flatMap { $0 }
-        guard let provider = attachments.first(where: { provider in
-            provider.hasItemConformingToTypeIdentifier(
-                UTType.image.identifier
-            )
-        }) else {
+        let provider = attachments.first(where: { provider in
+            provider.hasItemConformingToTypeIdentifier(UTType.image.identifier)
+        })
+        CaptureLog.log(.info, "capture.ios_share_received", [
+            "attachmentCount": attachments.count,
+            "hasImage": provider != nil,
+        ])
+        guard let provider else {
             finish(success: false, message: "没有可记录的图片")
             return
         }
 
         provider.loadDataRepresentation(
             forTypeIdentifier: UTType.image.identifier
-        ) { [weak self] data, _ in
+        ) { [weak self] data, error in
             DispatchQueue.main.async {
+                CaptureLog.log(
+                    data == nil ? .error : .debug,
+                    "capture.ios_share_image_loaded",
+                    [
+                        "bytes": data?.count ?? 0,
+                        "imageSha256": CaptureLog.imageHash(data),
+                        "error": error?.localizedDescription ?? "",
+                    ]
+                )
                 self?.queueImage(data)
             }
         }
@@ -68,6 +80,11 @@ final class ShareViewController: UIViewController {
             try SharedScreenshotQueue.enqueue(data)
             finish(success: true, message: "已交给寄己记\n打开 App 后自动识别")
         } catch {
+            CaptureLog.log(.error, "capture.ios_share_queue_failed", [
+                "bytes": data.count,
+                "imageSha256": CaptureLog.imageHash(data),
+                "error": error.localizedDescription,
+            ])
             finish(success: false, message: "保存失败：\(error.localizedDescription)")
         }
     }
@@ -76,6 +93,11 @@ final class ShareViewController: UIViewController {
         loadViewIfNeeded()
         statusLabel.text = message
         statusLabel.textColor = success ? .label : .systemRed
+        CaptureLog.log(
+            success ? .info : .warning,
+            "capture.ios_share_finished",
+            ["success": success, "message": message]
+        )
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in
             if success {
                 self?.extensionContext?.completeRequest(

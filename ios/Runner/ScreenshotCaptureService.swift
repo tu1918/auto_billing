@@ -145,9 +145,25 @@ final class PageCaptureService {
     func recordScreenshot(
         _ data: Data,
         hint: String? = nil,
-        at: Date = Date()
+        at: Date = Date(),
+        entry: String = "shortcut"
     ) async -> CaptureOutcome {
+        let traceId = UUID().uuidString
+        let imageHash = CaptureLog.imageHash(data)
+        CaptureLog.log(.info, "capture.ios_recognize_started", [
+            "entry": entry,
+            "traceId": traceId,
+            "bytes": data.count,
+            "hint": hint ?? "",
+            "imageSha256": imageHash,
+            "capturedAt": ISO8601DateFormatter().string(from: at),
+        ])
         guard LocalConsentGate.pageOcrAllowed() else {
+            CaptureLog.log(.warning, "capture.ios_consent_rejected", [
+                "entry": entry,
+                "traceId": traceId,
+                "imageSha256": imageHash,
+            ])
             return CaptureOutcome(
                 accepted: false,
                 duplicate: false,
@@ -156,18 +172,52 @@ final class PageCaptureService {
             )
         }
         guard let rules = PageWordRules.loadFromBundle() else {
+            CaptureLog.log(.error, "capture.ios_rules_unavailable", [
+                "entry": entry,
+                "traceId": traceId,
+                "imageSha256": imageHash,
+                "rulesVersion": nil,
+            ])
             return CaptureOutcome(
                 accepted: false,
                 duplicate: false,
                 message: CaptureError.rulesUnavailable.localizedDescription
             )
         }
+        CaptureLog.log(.debug, "capture.ios_rules_loaded", [
+            "entry": entry,
+            "traceId": traceId,
+            "rulesVersion": rules.version,
+        ])
         do {
+            let ocrStartedAt = Date()
             let lines = try recognizer.recognize(imageData: data)
+            CaptureLog.log(.info, "capture.ios_ocr_finished", [
+                "entry": entry,
+                "traceId": traceId,
+                "durationMs": Int(Date().timeIntervalSince(ocrStartedAt) * 1_000),
+                "lineCount": lines.count,
+                "imageSha256": imageHash,
+                "payload": lines.joined(separator: "\n"),
+            ])
             let decision = PageCaptureLogic.decide(
                 lines: lines,
                 hint: hint,
                 rules: rules
+            )
+            CaptureLog.log(
+                decision.accepted ? .info : .warning,
+                "capture.ios_filter_finished",
+                [
+                    "entry": entry,
+                    "traceId": traceId,
+                    "accepted": decision.accepted,
+                    "reason": decision.reason?.rawValue ?? "",
+                    "pageKind": decision.pageKind,
+                    "hintConfidence": decision.hintConfidence,
+                    "payload": decision.payload,
+                    "imageSha256": imageHash,
+                ]
             )
             guard decision.accepted else {
                 let message = rejectionMessage(decision.reason)
@@ -182,9 +232,6 @@ final class PageCaptureService {
                     message: message
                 )
             }
-            let imageHash = SHA256.hash(data: data)
-                .map { String(format: "%02x", $0) }
-                .joined()
             let formatter = ISO8601DateFormatter()
             let url = try store.enqueue(
                 captureSource: decision.captureSource,
@@ -198,28 +245,55 @@ final class PageCaptureService {
                     "hintConfidence": decision.hintConfidence,
                     "capturedAt": formatter.string(from: at),
                     "imageSha256": imageHash,
+                    "traceId": traceId,
                     "enrichment": "false",
                     "truncated": "false",
                 ]
             )
             if url == nil {
+                CaptureLog.log(.warning, "capture.ios_event_duplicate", [
+                    "entry": entry,
+                    "traceId": traceId,
+                    "imageSha256": imageHash,
+                    "pageKind": decision.pageKind,
+                ])
                 return CaptureOutcome(
                     accepted: true,
                     duplicate: true,
                     message: "这张截图已记录过，没有重复入账"
                 )
             }
+            CaptureLog.log(.info, "capture.ios_event_enqueued", [
+                "entry": entry,
+                "traceId": traceId,
+                "eventFile": url?.path ?? "",
+                "pageKind": decision.pageKind,
+                "imageSha256": imageHash,
+                "payload": decision.payload,
+            ])
             await CaptureNotificationService.shared.postCapture(
                 title: "流水已记录",
                 body: "已记录 1 笔，待确认",
                 txnId: nil
             )
+            CaptureLog.log(.info, "capture.ios_recognize_finished", [
+                "entry": entry,
+                "traceId": traceId,
+                "accepted": true,
+                "duplicate": false,
+            ])
             return CaptureOutcome(
                 accepted: true,
                 duplicate: false,
                 message: "已记录 1 笔，待确认"
             )
         } catch {
+            CaptureLog.log(.error, "capture.ios_recognize_failed", [
+                "entry": entry,
+                "traceId": traceId,
+                "imageSha256": imageHash,
+                "error": error.localizedDescription,
+            ])
             return CaptureOutcome(
                 accepted: false,
                 duplicate: false,
@@ -297,6 +371,10 @@ final class CaptureNotificationService {
         let settings = await center.notificationSettings()
         guard settings.authorizationStatus == .authorized
                 || settings.authorizationStatus == .provisional else {
+            CaptureLog.log(.warning, "capture.ios_notify_unavailable", [
+                "authorizationStatus": settings.authorizationStatus.rawValue,
+                "title": title,
+            ])
             return
         }
         let content = UNMutableNotificationContent()
@@ -311,6 +389,18 @@ final class CaptureNotificationService {
             content: content,
             trigger: nil
         )
-        try? await center.add(request)
+        do {
+            try await center.add(request)
+            CaptureLog.log(.info, "capture.ios_notify_posted", [
+                "title": title,
+                "txnId": txnId ?? "",
+            ])
+        } catch {
+            CaptureLog.log(.warning, "capture.ios_notify_failed", [
+                "title": title,
+                "txnId": txnId ?? "",
+                "error": error.localizedDescription,
+            ])
+        }
     }
 }

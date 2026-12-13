@@ -66,6 +66,14 @@ final class IosFileBillingWatcher implements BillingWatcher {
   Future<List<CapturedEvent>> drain() async {
     _drained.clear();
     final files = await _eventFiles(_pendingDirectory);
+    if (files.isNotEmpty) {
+      diagnostics?.log(LogLevel.debug, 'capture.ios_drain_started', {
+        'source': source.name,
+        'root': root.path,
+        'fileCount': files.length,
+        'files': [for (final file in files) _nameOf(file)],
+      });
+    }
     final events = <CapturedEvent>[];
     for (final file in files) {
       final event = await _read(file);
@@ -76,13 +84,28 @@ final class IosFileBillingWatcher implements BillingWatcher {
       events.add(event);
       _drained.add(file);
     }
+    if (files.isNotEmpty) {
+      diagnostics?.log(LogLevel.info, 'capture.ios_drained', {
+        'source': source.name,
+        'fileCount': files.length,
+        'eventCount': events.length,
+        'invalidCount': files.length - events.length,
+        'eventIds': [for (final event in events) event.id],
+      });
+    }
     return events;
   }
 
   @override
   Future<void> ack() async {
     if (_drained.isEmpty) return;
+    diagnostics?.log(LogLevel.info, 'capture.ios_ack_started', {
+      'source': source.name,
+      'count': _drained.length,
+      'files': [for (final file in _drained) _nameOf(file)],
+    });
     await _processedDirectory.create(recursive: true);
+    var moved = 0;
     for (final file in _drained) {
       if (!await file.exists()) continue;
       final name = _nameOf(file);
@@ -97,16 +120,29 @@ final class IosFileBillingWatcher implements BillingWatcher {
       }
       try {
         await file.rename(target.path);
-      } on FileSystemException catch (error) {
-        diagnostics?.log(LogLevel.warning, 'capture.ios_ack_failed', {
+        moved++;
+        diagnostics?.log(LogLevel.debug, 'capture.ios_ack_moved', {
+          'source': source.name,
+          'file': name,
+          'target': _nameOf(target),
+        });
+      } on FileSystemException catch (error, stack) {
+        diagnostics?.log(LogLevel.error, 'capture.ios_ack_failed', {
           'source': source.name,
           'file': name,
           'error': '$error',
+          'stack': '$stack',
         });
       }
     }
+    final requested = _drained.length;
     _drained.clear();
     await _prune();
+    diagnostics?.log(LogLevel.info, 'capture.ios_ack_finished', {
+      'source': source.name,
+      'requested': requested,
+      'moved': moved,
+    });
   }
 
   @override
@@ -123,21 +159,44 @@ final class IosFileBillingWatcher implements BillingWatcher {
   Future<void> requestPermission() async {}
 
   Future<CapturedEvent?> _read(File file) async {
+    final name = _nameOf(file);
     try {
       final raw = jsonDecode(await file.readAsString());
-      if (raw is! Map) return null;
+      if (raw is! Map) {
+        diagnostics?.log(LogLevel.warning, 'capture.ios_event_invalid', {
+          'source': source.name,
+          'file': name,
+          'reason': 'not_object',
+        });
+        return null;
+      }
       final sourceName = raw['source'];
       final id = raw['id'];
       final payload = raw['payload'];
       if (sourceName is! String || id is! String || payload is! String) {
+        diagnostics?.log(LogLevel.warning, 'capture.ios_event_invalid', {
+          'source': source.name,
+          'file': name,
+          'reason': 'required_field',
+          'hasSource': sourceName is String,
+          'hasId': id is String,
+          'hasPayload': payload is String,
+        });
         return null;
       }
       final kind = CaptureKind.values.asNameMap()[sourceName];
-      if (kind == null || !_accepts(kind)) return null;
+      if (kind == null || !_accepts(kind)) {
+        diagnostics?.log(LogLevel.warning, 'capture.ios_event_source_rejected', {
+          'source': source.name,
+          'file': name,
+          'eventSource': sourceName,
+        });
+        return null;
+      }
 
       final occurredAtMs = raw['occurredAtMs'];
       final metaRaw = raw['meta'];
-      return CapturedEvent(
+      final event = CapturedEvent(
         id: id,
         kind: kind,
         payload: payload,
@@ -153,7 +212,23 @@ final class IosFileBillingWatcher implements BillingWatcher {
               }
             : const {},
       );
-    } on Object {
+      diagnostics?.log(LogLevel.debug, 'capture.ios_event_file_read', {
+        'source': source.name,
+        'file': name,
+        'eventId': event.id,
+        'eventSource': event.kind.name,
+        'occurredAt': event.occurredAt.toIso8601String(),
+        'payload': event.payload,
+        'meta': event.meta,
+      });
+      return event;
+    } on Object catch (error, stack) {
+      diagnostics?.log(LogLevel.error, 'capture.ios_event_read_failed', {
+        'source': source.name,
+        'file': name,
+        'error': '$error',
+        'stack': '$stack',
+      });
       return null;
     }
   }
@@ -235,11 +310,17 @@ final class IosFileBillingWatcher implements BillingWatcher {
     }
     try {
       await file.rename(target.path);
-    } on FileSystemException catch (error) {
-      diagnostics?.log(LogLevel.warning, 'capture.ios_bad_event', {
+      diagnostics?.log(LogLevel.warning, 'capture.ios_event_quarantined', {
+        'source': source.name,
+        'file': name,
+        'target': _nameOf(target),
+      });
+    } on FileSystemException catch (error, stack) {
+      diagnostics?.log(LogLevel.error, 'capture.ios_bad_event', {
         'source': source.name,
         'file': name,
         'error': '$error',
+        'stack': '$stack',
       });
     }
   }

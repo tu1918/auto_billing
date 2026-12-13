@@ -43,6 +43,7 @@ final class IosCapturePlugin: NSObject {
         }
         UNUserNotificationCenter.current().delegate = self
 
+        CaptureLog.log(.info, "capture.ios_plugin_registered")
         observeSharedScreenshots()
     }
 
@@ -56,6 +57,7 @@ final class IosCapturePlugin: NSObject {
     }
 
     @objc private func importSharedScreenshots() {
+        CaptureLog.log(.info, "capture.ios_foreground_import_requested")
         sharedScreenshotImporter.importPendingIfNeeded()
     }
 
@@ -88,6 +90,8 @@ final class IosCapturePlugin: NSObject {
             }
             UIApplication.shared.open(url)
             result(nil)
+        case "captureLogPath":
+            result(CaptureLog.sharedLogURL?.path)
         default:
             result(FlutterMethodNotImplemented)
         }
@@ -313,8 +317,10 @@ extension IosCapturePlugin: FlutterStreamHandler {
         eventSink events: @escaping FlutterEventSink
     ) -> FlutterError? {
         eventSink = events
+        CaptureLog.log(.info, "capture.ios_events_channel_listening")
         CaptureSignalCenter.shared.setHandler { [weak self] queue in
             DispatchQueue.main.async {
+                CaptureLog.log(.info, "capture.ios_signal_forwarded", ["queue": queue])
                 self?.eventSink?(["queue": queue])
             }
         }
@@ -325,6 +331,7 @@ extension IosCapturePlugin: FlutterStreamHandler {
     func onCancel(withArguments arguments: Any?) -> FlutterError? {
         eventSink = nil
         CaptureSignalCenter.shared.setHandler(nil)
+        CaptureLog.log(.info, "capture.ios_events_channel_cancelled")
         return nil
     }
 }
@@ -361,6 +368,9 @@ extension IosCapturePlugin: UIDocumentPickerDelegate {
 extension IosCapturePlugin: PHPickerViewControllerDelegate {
     func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
         picker.dismiss(animated: true)
+        CaptureLog.log(.info, "capture.ios_photo_picker_finished", [
+            "resultCount": results.count,
+        ])
         guard let result = pendingScreenshotResult else { return }
         pendingScreenshotResult = nil
         guard let provider = results.first?.itemProvider else {
@@ -373,6 +383,15 @@ extension IosCapturePlugin: PHPickerViewControllerDelegate {
         }
         provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) {
             data, error in
+            CaptureLog.log(
+                data == nil ? .error : .debug,
+                "capture.ios_photo_picker_image_loaded",
+                [
+                    "bytes": data?.count ?? 0,
+                    "imageSha256": CaptureLog.imageHash(data),
+                    "error": error?.localizedDescription ?? "",
+                ]
+            )
             guard let data, error == nil else {
                 DispatchQueue.main.async {
                     result(FlutterError(code: "pick_failed", message: "无法读取图片", details: nil))
@@ -380,7 +399,10 @@ extension IosCapturePlugin: PHPickerViewControllerDelegate {
                 return
             }
             Task {
-                let outcome = await PageCaptureService.shared.recordScreenshot(data)
+                let outcome = await PageCaptureService.shared.recordScreenshot(
+                    data,
+                    entry: "photoPicker"
+                )
                 let payload: [String: Any] = [
                     "accepted": outcome.accepted,
                     "duplicate": outcome.duplicate,

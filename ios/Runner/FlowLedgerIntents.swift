@@ -18,11 +18,23 @@ struct RecordPaymentScreenshotIntent: AppIntent {
     var at: Date?
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        CaptureLog.log(.info, "capture.ios_intent_started", [
+            "bytes": image.data.count,
+            "imageSha256": CaptureLog.imageHash(image.data),
+            "hint": hint ?? "",
+            "capturedAt": ISO8601DateFormatter().string(from: at ?? Date()),
+        ])
         let outcome = await PageCaptureService.shared.recordScreenshot(
             image.data,
             hint: hint,
-            at: at ?? Date()
+            at: at ?? Date(),
+            entry: "shortcut"
         )
+        CaptureLog.log(.info, "capture.ios_intent_finished", [
+            "accepted": outcome.accepted,
+            "duplicate": outcome.duplicate,
+            "message": outcome.message,
+        ])
         return .result(
             dialog: IntentDialog(stringLiteral: outcome.message)
         )

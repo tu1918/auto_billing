@@ -152,6 +152,10 @@ iPhone 需要 macOS、Xcode 和可用的 Apple Development 签名账号。手机
 
 > 真机功能验收必须装 Release 包；debug 真机包用不了，不要用它验收快捷指令、分享或 OCR。
 
+识别链路卡住时先在 App 设置里导出采集诊断。诊断包的 `captureLogs` 包含 Swift
+分享队列、OCR、过滤、事件入队和 Dart drain/ack 的 JSONL 日志；日志按
+`imageSha256` / `traceId` / `eventId` 串起来。
+
 ```bash
 tool/install_ios.sh                                      # 自动选择已连接的 iPhone
 IOS_DEVICE_ID=<UDID> tool/install_ios.sh                 # 指定 iPhone

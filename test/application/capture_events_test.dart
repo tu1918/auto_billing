@@ -177,6 +177,11 @@ void main() {
       diagnostics.logs.where((entry) => entry.event == 'capture.applied'),
       hasLength(1),
     );
+    final created = diagnostics.logs
+        .where((entry) => entry.event == 'capture.txn_created')
+        .single;
+    expect(created.fields?['txnId'], session.view.txns.single.id);
+    expect(created.fields?['rawId'], 'raw:e1');
   });
 
   test('银行短信写入余额，供后续对账使用', () async {
@@ -203,13 +208,14 @@ void main() {
 
   test('重复 drain 同一事件时按 raw id 幂等跳过', () async {
     final session = await emptySession();
+    final diagnostics = RecordingDiagnostics();
     final watcher = FakeWatcher(
       source: TxnSource.notify,
       parserVersion: notifyParserVersion,
       parser: parseNotifyEvent,
       events: [notification()],
     );
-    final useCase = useCaseWith(session, watcher, RecordingDiagnostics());
+    final useCase = useCaseWith(session, watcher, diagnostics);
 
     final first = await useCase();
     final second = await useCase();
@@ -223,6 +229,10 @@ void main() {
     expect(session.evidence.raws, hasLength(1));
     expect(session.view.txns, hasLength(1));
     expect(watcher.ackCount, 2);
+    expect(
+      diagnostics.logs.where((entry) => entry.event == 'capture.event_skipped'),
+      hasLength(1),
+    );
   });
 
   test('解析失败也保留原文，并把问题挂到同一条 raw 上', () async {

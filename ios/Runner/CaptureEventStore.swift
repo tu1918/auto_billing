@@ -61,6 +61,11 @@ final class CaptureEventStore {
             options: [.sortedKeys]
         )
         try data.write(to: url, options: .atomic)
+        CaptureLog.log(.info, "capture.ios_store_enqueued", [
+            "eventFile": url.path,
+            "queue": queue,
+            "eventId": id,
+        ])
         CaptureSignalCenter.shared.notify(queue: queue)
         return url
     }
@@ -144,6 +149,12 @@ final class CaptureSignalCenter {
     func setHandler(_ handler: ((String) -> Void)?) {
         lock.lock()
         self.handler = handler
+        CaptureLog.log(
+            handler == nil ? .info : .debug,
+            handler == nil
+                ? "capture.ios_signal_listener_detached"
+                : "capture.ios_signal_listener_attached"
+        )
         let pending = bufferedQueues
         bufferedQueues.removeAll()
         lock.unlock()
@@ -151,6 +162,7 @@ final class CaptureSignalCenter {
         // Flutter 事件通道晚于启动/回前台导入时，这里重放已发生的信号。
         if let handler {
             for queue in pending {
+                CaptureLog.log(.info, "capture.ios_signal_replayed", ["queue": queue])
                 handler(queue)
             }
         }
@@ -159,10 +171,17 @@ final class CaptureSignalCenter {
     func notify(queue: String) {
         lock.lock()
         let handler = self.handler
+        var buffered = false
         if handler == nil && !bufferedQueues.contains(queue) {
             bufferedQueues.append(queue)
+            buffered = true
         }
         lock.unlock()
+        CaptureLog.log(
+            buffered ? .warning : .info,
+            buffered ? "capture.ios_signal_buffered" : "capture.ios_signal_delivered",
+            ["queue": queue]
+        )
         handler?(queue)
     }
 }

@@ -7,18 +7,22 @@ import '../../ports/diagnostics.dart';
 const int _defaultMaxBytes = 256 * 1024;
 const int _defaultMaxExports = 5;
 
+typedef SharedLogPaths = Future<List<String>> Function();
+
 final class FileDiagnostics implements Diagnostics {
   FileDiagnostics({
     required this._directory,
     this.maxBytes = _defaultMaxBytes,
     this.maxExports = _defaultMaxExports,
-    this._clock = const SystemClock(),
-  });
+    this.sharedCaptureLogPaths,
+    Clock clock = const SystemClock(),
+  }) : _clock = clock;
 
   final Directory _directory;
   final int maxBytes;
   final int maxExports;
   final Clock _clock;
+  final SharedLogPaths? sharedCaptureLogPaths;
 
   File get _logFile =>
       File('${_directory.path}${Platform.pathSeparator}diagnostics.log');
@@ -55,7 +59,10 @@ final class FileDiagnostics implements Diagnostics {
       'exportedAt': exportedAt.toUtc().toIso8601String(),
       'payload': payload,
       'logs': _readJsonLines(_logFile),
-      'captureLogs': _readJsonLines(_captureLogFile),
+      'captureLogs': [
+        ..._readJsonLines(_captureLogFile),
+        ...await _sharedCaptureLogLines(),
+      ],
       'pageSamples': _readJsonLines(_pageSampleFile),
     });
     await file.writeAsString(content, flush: true);
@@ -74,6 +81,20 @@ final class FileDiagnostics implements Diagnostics {
     final temp = File('${file.path}.tmp');
     temp.writeAsBytesSync(bytes.sublist(start), flush: true);
     temp.renameSync(file.path);
+  }
+
+  Future<List<Object?>> _sharedCaptureLogLines() async {
+    final provider = sharedCaptureLogPaths;
+    if (provider == null) return const [];
+    try {
+      final paths = await provider();
+      return [
+        for (final path in paths) ..._readJsonLines(File(path)),
+      ];
+    } on Object {
+      // 共享日志读不到时导出仍应成功；主诊断日志会保留本地错误。
+      return const [];
+    }
   }
 
   List<Object?> _readJsonLines(File file) {

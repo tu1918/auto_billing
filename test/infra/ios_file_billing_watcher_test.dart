@@ -7,6 +7,7 @@ import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/parser/csv_result.dart';
 import 'package:flowledger/infra/capture/ios_file_billing_watcher.dart';
 import 'package:flowledger/ports/billing_watcher.dart';
+import 'package:flowledger/ports/diagnostics.dart';
 
 final t0 = DateTime(2026, 11, 15, 14, 32);
 
@@ -42,15 +43,31 @@ Future<File> writeEvent(
   return file;
 }
 
+final class RecordingDiagnostics implements Diagnostics {
+  final logs =
+      <({LogLevel level, String event, Map<String, Object?>? fields})>[];
+
+  @override
+  void log(LogLevel level, String event, [Map<String, Object?>? fields]) {
+    logs.add((level: level, event: event, fields: fields));
+  }
+
+  @override
+  Future<FileRef> exportBundle({Map<String, Object?>? payload}) async =>
+      const FileRef('/tmp/diagnostics.json');
+}
+
 IosFileBillingWatcher watcher(
   TxnSource source,
   Directory root, {
   int Function()? liveParserVersion,
+  Diagnostics? diagnostics,
 }) => IosFileBillingWatcher(
   source: source,
   parserVersion: 1,
   parser: (_) => const CsvParseResult(),
   root: root,
+  diagnostics: diagnostics,
   liveParserVersion: liveParserVersion,
 );
 
@@ -134,6 +151,61 @@ void main() {
     expect((await queue.status()).running, isFalse);
     await queue.start();
     expect((await queue.status()).running, isTrue);
+  });
+
+  test('I-04 drain 与 ack 记录链路诊断', () async {
+    final tmp = await Directory.systemTemp.createTemp('ios_queue_diag');
+    addTearDown(() => tmp.delete(recursive: true));
+    final root = Directory('${tmp.path}${sep}capture');
+    final diagnostics = RecordingDiagnostics();
+    await writeEvent(root, 'page', id: 'log-1', kind: 'page');
+    final queue = watcher(TxnSource.page, root, diagnostics: diagnostics);
+
+    final events = await queue.drain();
+    await queue.ack();
+
+    expect(events, hasLength(1));
+    final eventsSeen = diagnostics.logs
+        .map((entry) => entry.event)
+        .toList();
+    expect(eventsSeen, contains('capture.ios_drain_started'));
+    expect(eventsSeen, contains('capture.ios_event_file_read'));
+    expect(eventsSeen, contains('capture.ios_drained'));
+    expect(eventsSeen, contains('capture.ios_ack_started'));
+    expect(eventsSeen, contains('capture.ios_ack_moved'));
+    expect(eventsSeen, contains('capture.ios_ack_finished'));
+
+    final drained = diagnostics.logs
+        .where((entry) => entry.event == 'capture.ios_drained')
+        .single;
+    expect(drained.fields?['eventCount'], 1);
+    expect(drained.fields?['invalidCount'], 0);
+  });
+
+  test('I-05 坏事件与错来源记录具体拒绝原因', () async {
+    final tmp = await Directory.systemTemp.createTemp('ios_queue_invalid');
+    addTearDown(() => tmp.delete(recursive: true));
+    final root = Directory('${tmp.path}${sep}capture');
+    final diagnostics = RecordingDiagnostics();
+    await Directory(qpath(root, 'page', 'pending')).create(recursive: true);
+    await File('${qpath(root, 'page', 'pending')}$sep bad.json')
+        .writeAsString(jsonEncode({'id': 'bad'}));
+    await writeEvent(root, 'page', id: 'wrong', kind: 'bankSms');
+    final queue = watcher(TxnSource.page, root, diagnostics: diagnostics);
+
+    final events = await queue.drain();
+
+    expect(events, isEmpty);
+    final invalid = diagnostics.logs
+        .where(
+          (entry) =>
+              entry.event == 'capture.ios_event_source_rejected' ||
+              entry.event == 'capture.ios_event_invalid',
+        )
+        .map((entry) => entry.fields?['reason'] ?? entry.fields?['eventSource'])
+        .toList();
+    expect(invalid, contains('bankSms'));
+    expect(invalid, contains('required_field'));
   });
 
   test('I-03 parserVersion 跟随适配文件动态变化', () async {

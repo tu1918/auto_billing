@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../application/capture/capture_runner.dart';
@@ -140,6 +141,7 @@ Future<BootData> bootstrap() async {
 
   final diagnostics = FileDiagnostics(
     directory: Directory('${support.path}${Platform.pathSeparator}diagnostics'),
+    sharedCaptureLogPaths: Platform.isIOS ? _iosCaptureLogPaths : null,
   );
 
   try {
@@ -351,12 +353,14 @@ Future<BootData> bootstrap() async {
         notifyParserVersion,
         parseNotifyEvent,
         iosCaptureRoot: iosCaptureRoot,
+        diagnostics: diagnostics,
       ),
       _watcherFor(
         TxnSource.sms,
         smsParserVersion,
         parseSmsEvent,
         iosCaptureRoot: iosCaptureRoot,
+        diagnostics: diagnostics,
       ),
       _watcherFor(
         TxnSource.page,
@@ -364,6 +368,7 @@ Future<BootData> bootstrap() async {
         pageExtensions.parser,
         liveParserVersion: () => pageExtensions.parserVersion,
         iosCaptureRoot: iosCaptureRoot,
+        diagnostics: diagnostics,
       ),
     ], diagnostics: diagnostics);
     final DeviceBridge device = Platform.isAndroid
@@ -515,6 +520,18 @@ Future<void> _injectPageWords(
   }
 }
 
+/// iOS 的 Swift 采集日志在 App Group；诊断导出时从原生侧拿到路径一起带走。
+Future<List<String>> _iosCaptureLogPaths() async {
+  try {
+    final path = await const MethodChannel(
+      'flowledger/ios_device',
+    ).invokeMethod<String>('captureLogPath');
+    return path == null || path.isEmpty ? const [] : [path];
+  } on Object {
+    return const [];
+  }
+}
+
 /// 每个来源的采集实现：Android 走通道，iOS 读快捷指令写的文件队列，
 /// 通知在 iOS 没有替代通道，显式不可用。
 BillingWatcher _watcherFor(
@@ -523,6 +540,7 @@ BillingWatcher _watcherFor(
   BillingEventParser parser, {
   int Function()? liveParserVersion,
   Directory? iosCaptureRoot,
+  required Diagnostics diagnostics,
 }) {
   if (Platform.isAndroid) {
     return AndroidBillingWatcher(
@@ -538,6 +556,7 @@ BillingWatcher _watcherFor(
       parserVersion: parserVersion,
       parser: parser,
       root: iosCaptureRoot,
+      diagnostics: diagnostics,
       liveParserVersion: liveParserVersion,
     );
   }

@@ -193,6 +193,11 @@ final class CaptureEventsUseCase {
             (value) => value + 1,
             ifAbsent: () => 1,
           );
+          diagnostics.log(LogLevel.info, 'capture.event_skipped', {
+            'eventId': event.id,
+            'rawId': rawId,
+            'reason': 'raw_exists',
+          });
           continue;
         }
 
@@ -200,7 +205,12 @@ final class CaptureEventsUseCase {
         await _rememberPasswords(event);
         // 手动识别（悬浮球 / 快捷指令）送来的是整页文字，只用来取码，
         // 不当成支付页解析，也不写进账本。
-        if (event.meta['passwordPage'] == 'true') continue;
+        if (event.meta['passwordPage'] == 'true') {
+          diagnostics.log(LogLevel.debug, 'capture.password_page_skipped', {
+            'eventId': event.id,
+          });
+          continue;
+        }
 
         final hinted = _eventWithPaymentMethodHint(event, paymentMethods);
         CsvParseResult parsed;
@@ -368,6 +378,18 @@ final class CaptureEventsUseCase {
               return byTime != 0 ? byTime : b.id.compareTo(a.id);
             });
       newTxnIds = [for (final txn in freshTxns) txn.id];
+      for (final txn in freshTxns) {
+        diagnostics.log(LogLevel.info, 'capture.txn_created', {
+          'txnId': txn.id,
+          'rawId': txn.rawId,
+          'occurredAt': txn.occurredAt.toIso8601String(),
+          'amountCents': txn.amountCents,
+          'direction': txn.direction.name,
+          'counterparty': txn.counterparty,
+          'description': txn.description,
+          'status': txn.status.name,
+        });
+      }
     }
 
     for (final watcher in registry.all) {
@@ -399,6 +421,7 @@ final class CaptureEventsUseCase {
       'drafts': report.drafts,
       'issues': report.issues,
       'newTxns': report.newTxns,
+      'newTxnIds': report.newTxnIds,
     });
     return report;
   }

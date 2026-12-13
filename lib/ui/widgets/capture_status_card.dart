@@ -124,8 +124,8 @@ class _CaptureStatusCardState extends State<CaptureStatusCard>
         confirmLabel: '导出',
         onConfirm: () => Navigator.of(context).pop(true),
         child: const Text(
-          '诊断包可能包含：未识别页面的文字样本、采集日志元数据、解析错误与设备信息。'
-          '短信与支付通知正文不会写入诊断日志。请只保存或分享给你信任的人。',
+          '诊断包可能包含：截图与支付页的 OCR 文本、采集日志元数据、解析错误与设备信息。'
+          '图片原始数据不会写入诊断日志。请只保存或分享给你信任的人。',
         ),
       ),
     );
