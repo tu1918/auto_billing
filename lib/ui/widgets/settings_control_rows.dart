@@ -210,10 +210,7 @@ final class DropdownRow<T> extends StatelessWidget {
               initialValue: value,
               items: [
                 for (final entry in items.entries)
-                  DropdownMenuItem<T>(
-                    value: entry.key,
-                    child: Text(entry.value),
-                  ),
+                  LedgerSelectItem<T>(value: entry.key, label: entry.value),
               ],
               onChanged: (next) {
                 if (next != null) onChanged(next);

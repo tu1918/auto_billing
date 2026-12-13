@@ -274,9 +274,9 @@ class _CodeDialogState extends State<_CodeDialog> {
               decoration: const InputDecoration(labelText: '应用'),
               items: [
                 for (final platform in BillPasswordPlatform.values)
-                  DropdownMenuItem(
+                  LedgerSelectItem(
                     value: platform,
-                    child: Text(billPasswordPlatformLabel(platform)),
+                    label: billPasswordPlatformLabel(platform),
                   ),
               ],
               onChanged: (value) {

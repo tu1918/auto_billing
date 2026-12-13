@@ -372,9 +372,9 @@ class _RecurringParamsDialogState extends State<_RecurringParamsDialog> {
                   ),
                   items: [
                     for (var i = 0; i < kRecurringFrequencies.length; i++)
-                      DropdownMenuItem(
+                      LedgerSelectItem(
                         value: i,
-                        child: Text(kRecurringFrequencies[i].label),
+                        label: kRecurringFrequencies[i].label,
                       ),
                   ],
                   onChanged: (value) => _setFrequency(value ?? 1),

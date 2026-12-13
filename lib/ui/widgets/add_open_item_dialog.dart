@@ -286,26 +286,15 @@ class _AddOpenItemDialogState extends State<_AddOpenItemDialog> {
                       : '选了账户会记一笔借出，但不计入支出',
                 ),
                 items: [
-                  DropdownMenuItem(
+                  LedgerSelectItem(
                     value: _noAccount,
-                    child: Text(_payable ? '不指定，只记欠条' : '不指定，只记应收'),
+                    label: _payable ? '不指定，只记欠条' : '不指定，只记应收',
                   ),
                   for (final account in _accounts)
-                    DropdownMenuItem(
+                    LedgerSelectItem(
                       value: account.id,
-                      child: Row(
-                        children: [
-                          Icon(accountIconOf(account.type), size: 18),
-                          const SizedBox(width: 8),
-                          Flexible(
-                            child: Text(
-                              account.displayName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
+                      icon: Icon(accountIconOf(account.type), size: 18),
+                      label: account.displayName,
                     ),
                 ],
                 onChanged: (value) =>

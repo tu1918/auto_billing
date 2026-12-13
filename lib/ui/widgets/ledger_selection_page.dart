@@ -55,8 +55,7 @@ final class LedgerSelectionPage<T extends Object> extends StatefulWidget {
   final Future<bool> Function(T value)? confirm;
 
   @override
-  State<LedgerSelectionPage<T>> createState() =>
-      _LedgerSelectionPageState<T>();
+  State<LedgerSelectionPage<T>> createState() => _LedgerSelectionPageState<T>();
 }
 
 class _LedgerSelectionPageState<T extends Object>
@@ -89,6 +88,10 @@ class _LedgerSelectionPageState<T extends Object>
     final theme = Theme.of(context);
     final query = _query.trim().toLowerCase();
     final searchable = widget.options.length > _searchThreshold;
+    // 让滚动视口延伸到 pinned GlassAppBar 下方；首屏通过 padding 起始于
+    // 导航栏下方。滚动后 GlassAppBar 的 automatic/fullBlur surface 会在
+    // 内容重叠时出现模糊和底部 hairline，静止时渐隐。
+    final topPadding = MediaQuery.paddingOf(context).top + kToolbarHeight;
     final visible = query.isEmpty
         ? widget.options
         : widget.options
@@ -97,11 +100,13 @@ class _LedgerSelectionPageState<T extends Object>
     return GlassScaffold(
       appBar: GlassAppBar.pinned(title: Text(widget.title)),
       body: SafeArea(
-        child: Column(
+        top: false,
+        child: ListView(
+          padding: EdgeInsets.only(top: topPadding + 8, bottom: 24),
           children: [
             if (searchable)
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                padding: const EdgeInsets.only(bottom: 4),
                 child: Material(
                   type: MaterialType.transparency,
                   child: TextField(
@@ -114,50 +119,40 @@ class _LedgerSelectionPageState<T extends Object>
                   ),
                 ),
               ),
-            Expanded(
-              child: visible.isEmpty
-                  ? Padding(
-                      padding: const EdgeInsets.all(32),
-                      child: Text(
-                        '没有匹配的选项',
-                        style: theme.settingsCaption,
-                        textAlign: TextAlign.center,
-                      ),
-                    )
-                  : ListView(
-                      padding: const EdgeInsets.only(top: 8, bottom: 24),
-                      children: [
-                        GlassGroupedSection(
-                          surfaceStyle: GlassSurfaceStyle.solid,
-                          children: [
-                            for (final option in visible)
-                              GlassListTile(
-                                key: ValueKey(
-                                  'ledger-selection-${option.value}',
-                                ),
-                                title: Text(
-                                  option.label,
-                                  style: TextStyle(
-                                    color: option.enabled
-                                        ? null
-                                        : theme.disabledColor,
-                                  ),
-                                ),
-                                subtitle: option.description == null
-                                    ? null
-                                    : Text(option.description!),
-                                trailing: option.value == widget.currentValue
-                                    ? const Icon(CupertinoIcons.checkmark)
-                                    : null,
-                                onTap: option.enabled
-                                    ? () => _pick(context, option.value)
-                                    : null,
-                              ),
-                          ],
+            if (visible.isEmpty)
+              Padding(
+                padding: const EdgeInsets.all(32),
+                child: Text(
+                  '没有匹配的选项',
+                  style: theme.settingsCaption,
+                  textAlign: TextAlign.center,
+                ),
+              )
+            else
+              GlassGroupedSection(
+                surfaceStyle: GlassSurfaceStyle.solid,
+                children: [
+                  for (final option in visible)
+                    GlassListTile(
+                      key: ValueKey('ledger-selection-${option.value}'),
+                      title: Text(
+                        option.label,
+                        style: TextStyle(
+                          color: option.enabled ? null : theme.disabledColor,
                         ),
-                      ],
+                      ),
+                      subtitle: option.description == null
+                          ? null
+                          : Text(option.description!),
+                      trailing: option.value == widget.currentValue
+                          ? const Icon(CupertinoIcons.checkmark)
+                          : null,
+                      onTap: option.enabled
+                          ? () => _pick(context, option.value)
+                          : null,
                     ),
-            ),
+                ],
+              ),
           ],
         ),
       ),

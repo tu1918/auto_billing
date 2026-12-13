@@ -25,8 +25,8 @@ Widget _page({
               initialValue: 1,
               onChanged: (_) {},
               items: const [
-                DropdownMenuItem(value: 1, child: Text('一周')),
-                DropdownMenuItem(value: 2, child: Text('两周')),
+                LedgerSelectItem(value: 1, label: '一周'),
+                LedgerSelectItem(value: 2, label: '两周'),
               ],
             ),
           ),
@@ -43,7 +43,7 @@ void main() {
     final offSize = tester.getSize(control);
     final button = tester.widget<GlassButton>(find.byType(GlassButton));
     expect(button.shape, isA<LiquidRoundedSuperellipse>());
-    expect(find.byType(GlassPopover), findsOneWidget);
+    expect(find.byType(GlassMenu), findsOneWidget);
     expect(find.byType(GlassButton), findsOneWidget);
 
     await tester.pumpWidget(
@@ -68,8 +68,8 @@ void main() {
             initialValue: 1,
             onChanged: (value) => selected = value,
             items: const [
-              DropdownMenuItem(value: 1, child: Text('一周')),
-              DropdownMenuItem(value: 2, child: Text('两周')),
+              LedgerSelectItem(value: 1, label: '一周'),
+              LedgerSelectItem(value: 2, label: '两周'),
             ],
           ),
         ),

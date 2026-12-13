@@ -168,13 +168,9 @@ class _TransferMarkDialogState extends State<_TransferMarkDialog> {
                   decoration: const InputDecoration(labelText: '转出账户'),
                   items: [
                     for (final account in _accounts)
-                      DropdownMenuItem(
+                      LedgerSelectItem(
                         value: account.id,
-                        child: Text(
-                          account.displayName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                        label: account.displayName,
                       ),
                   ],
                   onChanged: (value) {
@@ -190,13 +186,9 @@ class _TransferMarkDialogState extends State<_TransferMarkDialog> {
                   decoration: const InputDecoration(labelText: '转入账户'),
                   items: [
                     for (final account in _accounts)
-                      DropdownMenuItem(
+                      LedgerSelectItem(
                         value: account.id,
-                        child: Text(
-                          account.displayName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                        label: account.displayName,
                       ),
                   ],
                   onChanged: (value) {

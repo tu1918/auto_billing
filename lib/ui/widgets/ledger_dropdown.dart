@@ -14,10 +14,28 @@ const LiquidRoundedSuperellipse _ledgerCapsuleShape = LiquidRoundedSuperellipse(
   borderRadius: 1000,
 );
 
+/// 标准化下拉选项。
+///
+/// 行内容统一交给 [GlassMenuItem] 渲染，调用方只声明值和文案；这样开合
+/// 过渡、行高亮、模糊和无障碍行为都跟 iOS 菜单保持一致。
+final class LedgerSelectItem<T extends Object?> {
+  const LedgerSelectItem({
+    required this.value,
+    required this.label,
+    this.icon,
+    this.enabled = true,
+  });
+
+  final T value;
+  final String label;
+  final Widget? icon;
+  final bool enabled;
+}
+
 /// 统一的取值下拉。
 ///
-/// Trigger 和弹出菜单都使用 `liquid_glass_widgets`。液态模式使用完整光学
-/// 参数；常规模式保留同一套按压、弹簧和形变，但关闭折射、模糊和光照。
+/// Trigger 使用 `GlassButton`，菜单使用 `GlassMenu`。后者提供原生的
+/// 行内容 reveal、collapse 渐隐和滚动行为；不再自定义菜单行。
 final class LedgerSelect<T extends Object?> extends StatefulWidget {
   const LedgerSelect({
     super.key,
@@ -34,7 +52,7 @@ final class LedgerSelect<T extends Object?> extends StatefulWidget {
 
   /// 落在触发器上的测试/无障碍标识。
   final Key? controlKey;
-  final List<DropdownMenuItem<T>> items;
+  final List<LedgerSelectItem<T>> items;
   final T? initialValue;
   final ValueChanged<T?>? onChanged;
   final String? Function(T?)? validator;
@@ -58,11 +76,18 @@ class _LedgerSelectState<T extends Object?> extends State<LedgerSelect<T>> {
     }
   }
 
-  DropdownMenuItem<T>? get _selected {
+  LedgerSelectItem<T>? get _selected {
     for (final item in widget.items) {
       if (item.value == _value) return item;
     }
     return null;
+  }
+
+  void _select(FormFieldState<T?> field, LedgerSelectItem<T> item) {
+    if (!item.enabled) return;
+    setState(() => _value = item.value);
+    field.didChange(item.value);
+    widget.onChanged?.call(item.value);
   }
 
   @override
@@ -77,104 +102,146 @@ class _LedgerSelectState<T extends Object?> extends State<LedgerSelect<T>> {
         final selected = _selected;
         final label = widget.decoration?.labelText;
         final hint = widget.decoration?.hintText;
-        final content =
-            selected?.child ??
-            Text(
-              hint ?? label ?? '',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: colors.onSurfaceVariant),
-            );
-        final trigger = GlassPopover(
-          popoverWidth: _popoverWidth(),
-          popoverBorderRadius: kLedgerMenuRadius,
+        final value = selected?.label ?? hint ?? label ?? '';
+        final menu = GlassMenu(
+          menuWidth: _popoverWidth(),
+          menuBorderRadius: kLedgerMenuRadius,
+          itemBorderRadius: math.max(0.0, kLedgerMenuRadius - 4),
+          autoAdjustToScreen: true,
+          maxStackHeight: widget.menuMaxHeight,
           quality: ledgerGlassQualityOf(context),
           settings: ledgerGlassSettingsOf(
             context,
             tint: colors.surfaceContainerLow,
           ),
-          glowIntensity: ledgerUsesLiquidGlass(context) ? 0.35 : 0,
-          triggerBuilder: (context, toggle) => GlassButton.custom(
-            key: widget.controlKey,
-            onTap: toggle,
-            enabled: widget.onChanged != null,
-            width: widget.isExpanded ? double.infinity : null,
-            height: inline ? 36 : null,
-            shape: _ledgerCapsuleShape,
-            style: GlassButtonStyle.filled,
-            surfaceStyle: ledgerGlassButtonStyleOf(context),
-            color: liquid ? null : colors.surfaceContainerLow,
-            tintColor: colors.primary,
-            quality: liquid ? ledgerGlassQualityOf(context) : null,
-            useOwnLayer: liquid,
-            settings: liquid
-                ? ledgerGlassSettingsOf(
-                    context,
-                    tint: colors.surfaceContainerLow,
-                  )
-                : null,
-            stretch: liquid ? 0.32 : 0.16,
-            interactionScale: liquid ? 1.03 : 1.015,
-            child: InputDecorator(
-              isEmpty: selected == null,
-              decoration: (widget.decoration ?? const InputDecoration())
-                  .copyWith(
-                    filled: false,
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    errorBorder: InputBorder.none,
-                    focusedErrorBorder: InputBorder.none,
-                    errorText: field.errorText,
-                    contentPadding: inline
-                        ? const EdgeInsets.symmetric(horizontal: 12)
-                        : const EdgeInsets.fromLTRB(14, 8, 10, 8),
-                    suffixIcon: Icon(
-                      Icons.expand_more_rounded,
-                      size: 20,
-                      color: colors.primary,
-                    ),
-                  ),
-              child: Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: content,
-              ),
-            ),
-          ),
-          contentBuilder: (context, close) => Material(
-            type: MaterialType.transparency,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: widget.menuMaxHeight),
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (final item in widget.items)
-                      _LedgerPopoverOption(
-                        key: item.key,
-                        enabled: item.enabled,
-                        selected: item.value == _value,
-                        onTap: () {
-                          if (!item.enabled) return;
-                          item.onTap?.call();
-                          setState(() => _value = item.value);
-                          field.didChange(item.value);
-                          widget.onChanged?.call(item.value);
-                          close();
-                        },
-                        child: item.child,
+          glowIntensity: liquid ? 0.35 : 0,
+          menuSemanticLabel: '选项',
+          triggerBuilder: (context, toggle) {
+            final textStyle = Theme.of(context).textTheme.bodyMedium;
+            return GlassButton.custom(
+              key: widget.controlKey,
+              onTap: toggle,
+              enabled: widget.onChanged != null,
+              width: widget.isExpanded ? double.infinity : null,
+              height: inline ? 36 : null,
+              shape: _ledgerCapsuleShape,
+              style: inline
+                  ? GlassButtonStyle.transparent
+                  : GlassButtonStyle.filled,
+              surfaceStyle: ledgerGlassButtonStyleOf(context),
+              color: inline
+                  ? Colors.transparent
+                  : liquid
+                  ? null
+                  : colors.surfaceContainerLow,
+              tintColor: colors.primary,
+              quality: liquid ? ledgerGlassQualityOf(context) : null,
+              useOwnLayer: liquid,
+              settings: inline
+                  ? null
+                  : liquid
+                  ? ledgerGlassSettingsOf(
+                      context,
+                      tint: colors.surfaceContainerLow,
+                    )
+                  : null,
+              stretch: inline
+                  ? 0.12
+                  : liquid
+                  ? 0.32
+                  : 0.16,
+              interactionScale: inline
+                  ? 1.015
+                  : liquid
+                  ? 1.03
+                  : 1.015,
+              child: inline
+                  ? Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            value,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.end,
+                            style: textStyle?.copyWith(
+                              color: selected == null
+                                  ? colors.onSurfaceVariant
+                                  : colors.primary,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 2),
+                        Icon(
+                          Icons.keyboard_arrow_down_rounded,
+                          size: 20,
+                          color: colors.primary,
+                        ),
+                      ],
+                    )
+                  : InputDecorator(
+                      isEmpty: selected == null,
+                      decoration: (widget.decoration ?? const InputDecoration())
+                          .copyWith(
+                            filled: false,
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            errorBorder: InputBorder.none,
+                            focusedErrorBorder: InputBorder.none,
+                            errorText: field.errorText,
+                            contentPadding: const EdgeInsets.fromLTRB(
+                              14,
+                              8,
+                              10,
+                              8,
+                            ),
+                            suffixIcon: Icon(
+                              Icons.expand_more_rounded,
+                              size: 20,
+                              color: colors.primary,
+                            ),
+                          ),
+                      child: Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: Text(
+                          value,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: selected == null
+                              ? TextStyle(color: colors.onSurfaceVariant)
+                              : null,
+                        ),
                       ),
-                  ],
-                ),
+                    ),
+            );
+          },
+          items: [
+            for (final item in widget.items)
+              GlassMenuItem(
+                key: ValueKey(item.value),
+                title: item.label,
+                icon: item.icon,
+                enabled: item.enabled,
+                semanticsSelected: item.value == _value,
+                trailing: item.value == _value
+                    ? Padding(
+                        padding: const EdgeInsets.only(left: 8),
+                        child: Icon(
+                          Icons.check_rounded,
+                          size: 18,
+                          color: colors.primary,
+                        ),
+                      )
+                    : null,
+                onTap: () => _select(field, item),
               ),
-            ),
-          ),
+          ],
         );
         if (widget.onChanged == null) {
-          return Opacity(opacity: 0.55, child: trigger);
+          return Opacity(opacity: 0.55, child: menu);
         }
-        return trigger;
+        return menu;
       },
     );
   }

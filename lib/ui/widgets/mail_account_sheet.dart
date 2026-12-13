@@ -186,7 +186,7 @@ class _MailAccountSheetState extends State<_MailAccountSheet> {
               decoration: const InputDecoration(labelText: '邮箱服务商'),
               items: [
                 for (final preset in mailProviderPresets)
-                  DropdownMenuItem(value: preset.id, child: Text(preset.label)),
+                  LedgerSelectItem(value: preset.id, label: preset.label),
               ],
               onChanged: _busy
                   ? null

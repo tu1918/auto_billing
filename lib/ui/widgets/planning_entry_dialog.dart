@@ -391,13 +391,10 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
                   ),
                   items: [
                     for (final borrow in borrows)
-                      DropdownMenuItem(
+                      LedgerSelectItem(
                         value: borrow.id,
-                        child: Text(
-                          '${_borrowLabel(borrow)} · '
-                          '未结 ¥ ${Money(borrow.outstandingCents)}',
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                        label:
+                            '${_borrowLabel(borrow)} · 未结 ¥ ${Money(borrow.outstandingCents)}',
                       ),
                   ],
                   onChanged: (value) =>
@@ -436,12 +433,12 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
                 initialValue: _windowDays,
                 decoration: const InputDecoration(labelText: '大约几天（可选）'),
                 items: const [
-                  DropdownMenuItem(value: 0, child: Text('就在当天')),
-                  DropdownMenuItem(value: 1, child: Text('起 1 天内')),
-                  DropdownMenuItem(value: 2, child: Text('起 2 天内')),
-                  DropdownMenuItem(value: 3, child: Text('起 3 天内')),
-                  DropdownMenuItem(value: 5, child: Text('起 5 天内')),
-                  DropdownMenuItem(value: 7, child: Text('起 7 天内')),
+                  LedgerSelectItem(value: 0, label: '就在当天'),
+                  LedgerSelectItem(value: 1, label: '起 1 天内'),
+                  LedgerSelectItem(value: 2, label: '起 2 天内'),
+                  LedgerSelectItem(value: 3, label: '起 3 天内'),
+                  LedgerSelectItem(value: 5, label: '起 5 天内'),
+                  LedgerSelectItem(value: 7, label: '起 7 天内'),
                 ],
                 onChanged: (value) => setState(() => _windowDays = value ?? 0),
               ),
@@ -452,17 +449,11 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
                   initialValue: _fromAccountId,
                   decoration: const InputDecoration(labelText: '转出账户'),
                   items: [
-                    const DropdownMenuItem(
-                      value: _noAccount,
-                      child: Text('暂不指定'),
-                    ),
+                    const LedgerSelectItem(value: _noAccount, label: '暂不指定'),
                     for (final account in accounts)
-                      DropdownMenuItem(
+                      LedgerSelectItem(
                         value: account.id,
-                        child: Text(
-                          account.displayName,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                        label: account.displayName,
                       ),
                   ],
                   onChanged: (value) =>
@@ -476,17 +467,11 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
                   initialValue: _toAccountId,
                   decoration: const InputDecoration(labelText: '转入账户'),
                   items: [
-                    const DropdownMenuItem(
-                      value: _noAccount,
-                      child: Text('暂不指定'),
-                    ),
+                    const LedgerSelectItem(value: _noAccount, label: '暂不指定'),
                     for (final account in accounts)
-                      DropdownMenuItem(
+                      LedgerSelectItem(
                         value: account.id,
-                        child: Text(
-                          account.displayName,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                        label: account.displayName,
                       ),
                   ],
                   onChanged: (value) =>
@@ -504,17 +489,11 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
                   initialValue: _accountId,
                   decoration: const InputDecoration(labelText: '账户'),
                   items: [
-                    const DropdownMenuItem(
-                      value: _noAccount,
-                      child: Text('暂不指定'),
-                    ),
+                    const LedgerSelectItem(value: _noAccount, label: '暂不指定'),
                     for (final account in accounts)
-                      DropdownMenuItem(
+                      LedgerSelectItem(
                         value: account.id,
-                        child: Text(
-                          account.displayName,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                        label: account.displayName,
                       ),
                   ],
                   onChanged: (value) =>
@@ -544,9 +523,9 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
                   ),
                   items: [
                     for (var i = 0; i < _repeatOptions.length; i++)
-                      DropdownMenuItem(
+                      LedgerSelectItem(
                         value: i,
-                        child: Text(_repeatOptions[i].label),
+                        label: _repeatOptions[i].label,
                       ),
                   ],
                   onChanged: (value) =>

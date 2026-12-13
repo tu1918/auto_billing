@@ -168,23 +168,11 @@ class _BudgetEntryDialogState extends State<_BudgetEntryDialog> {
                     : _presetOf(_period),
                 decoration: const InputDecoration(labelText: '周期'),
                 items: const [
-                  DropdownMenuItem(value: _PeriodPreset.day, child: Text('每日')),
-                  DropdownMenuItem(
-                    value: _PeriodPreset.week,
-                    child: Text('每周'),
-                  ),
-                  DropdownMenuItem(
-                    value: _PeriodPreset.month,
-                    child: Text('每月'),
-                  ),
-                  DropdownMenuItem(
-                    value: _PeriodPreset.year,
-                    child: Text('每年'),
-                  ),
-                  DropdownMenuItem(
-                    value: _PeriodPreset.custom,
-                    child: Text('自定义'),
-                  ),
+                  LedgerSelectItem(value: _PeriodPreset.day, label: '每日'),
+                  LedgerSelectItem(value: _PeriodPreset.week, label: '每周'),
+                  LedgerSelectItem(value: _PeriodPreset.month, label: '每月'),
+                  LedgerSelectItem(value: _PeriodPreset.year, label: '每年'),
+                  LedgerSelectItem(value: _PeriodPreset.custom, label: '自定义'),
                 ],
                 onChanged: (value) {
                   if (value == null) return;
@@ -209,22 +197,10 @@ class _BudgetEntryDialogState extends State<_BudgetEntryDialog> {
                   initialValue: _period,
                   decoration: const InputDecoration(labelText: '周期单位'),
                   items: const [
-                    DropdownMenuItem(
-                      value: BudgetPeriodUnit.day,
-                      child: Text('日'),
-                    ),
-                    DropdownMenuItem(
-                      value: BudgetPeriodUnit.week,
-                      child: Text('周'),
-                    ),
-                    DropdownMenuItem(
-                      value: BudgetPeriodUnit.month,
-                      child: Text('月'),
-                    ),
-                    DropdownMenuItem(
-                      value: BudgetPeriodUnit.year,
-                      child: Text('年'),
-                    ),
+                    LedgerSelectItem(value: BudgetPeriodUnit.day, label: '日'),
+                    LedgerSelectItem(value: BudgetPeriodUnit.week, label: '周'),
+                    LedgerSelectItem(value: BudgetPeriodUnit.month, label: '月'),
+                    LedgerSelectItem(value: BudgetPeriodUnit.year, label: '年'),
                   ],
                   onChanged: (value) {
                     if (value != null) setState(() => _period = value);
@@ -400,13 +376,13 @@ class _BudgetReviseDialogState extends State<_BudgetReviseDialog> {
                 initialValue: _rolloverPolicy,
                 decoration: const InputDecoration(labelText: '剩余额度结转'),
                 items: const [
-                  DropdownMenuItem(
+                  LedgerSelectItem(
                     value: BudgetRolloverPolicy.none,
-                    child: Text('不结转，每期重新开始'),
+                    label: '不结转，每期重新开始',
                   ),
-                  DropdownMenuItem(
+                  LedgerSelectItem(
                     value: BudgetRolloverPolicy.carryBalance,
-                    child: Text('结转剩余额度到下一期'),
+                    label: '结转剩余额度到下一期',
                   ),
                 ],
                 onChanged: (value) {
