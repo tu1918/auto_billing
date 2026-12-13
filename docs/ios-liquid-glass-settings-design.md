@@ -840,9 +840,16 @@ iOS 设置使用彩色圆角方块图标，这是设置页层级的重要组成�
 | 设置行 | `GlassListTile` | 放在 solid 分组内，不创建独立玻璃层。 |
 | 行分隔线 | `GlassGroupedSection` 自动注入的 `GlassDivider` | 不手写分隔线；需要自定义时使用 `GlassDivider`。 |
 | 当前值 + chevron | `GlassListTile` + `GlassListTile.chevron` | 表达跳转或进入选择页。 |
-| 开关 | `GlassSwitch` | 包内置 Switch；放在 solid section 内时继承 solid surface。 |
+| 开关 | `GlassSwitch` | 包内置 Switch；液态态保留默认轨道色与抬升透镜，常规态只换成主题实心色。 |
+| 滑杆 | `GlassSlider` | 包内置 Slider；液态态保留默认轨道色与抬升透镜，常规态只换成主题实心色。 |
 | 状态徽标 | `GlassBadge` | 放在 solid section 内时使用不透明徽标样式。 |
 | 图标块 | Cupertino 图标 + 稳定颜色，不使用玻璃容器 | 图标块属于内容层。 |
+
+控件两种状态的实现约定：
+
+- **液态态**：`GlassSwitch`、`GlassSlider` 不覆盖 `LiquidGlassSettings`；保留包内默认 iOS 26/27 光学参数、抬升透镜和白色滑块。`useOwnLayer: true`，quality 用包内 premium。
+- **常规态**：仍使用同一个包控件，保证按压/拖拽/回弹一致；但 `useOwnLayer: false`、quality 降级，并只把轨道/滑块映射为主题实心色，不启用折射、模糊和光晕。
+- **禁止**：在液态态给控件套底部托盘的 `trayGlass` 参数，也不能用 Material `Slider` 或自绘开关替代包控件。
 
 ### 15.4 选择页组件映射
 

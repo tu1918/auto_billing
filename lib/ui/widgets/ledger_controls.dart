@@ -25,9 +25,8 @@ final class LedgerSwitch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final liquid = ledgerUsesLiquidGlass(context);
     final colors = Theme.of(context).colorScheme;
-    final trackColor = value ? colors.primary : colors.surfaceContainerHighest;
-    final thumbColor = value ? colors.onPrimary : colors.surfaceBright;
     return SizedBox(
       width: 67,
       height: 44,
@@ -36,23 +35,30 @@ final class LedgerSwitch extends StatelessWidget {
           key: controlKey,
           value: value,
           onChanged: onChanged,
-          child: GlassSwitch(
-            value: value,
-            onChanged: onChanged,
-            width: 63,
-            height: 28,
-            activeColor: trackColor,
-            inactiveColor: colors.surfaceContainerHighest,
-            thumbColor: thumbColor,
-            quality: ledgerGlassQualityOf(context),
-            useOwnLayer: ledgerUsesLiquidGlass(context),
-            settings: ledgerGlassSettingsOf(
-              context,
-              tint: trackColor,
-              opaqueRegular: false,
-            ),
-            enableHaptics: false,
-          ),
+          // 液态态不覆盖任何视觉参数，保留包内原生 iOS 抬升透镜和默认配色；
+          // 常规态仍用包控件，只把表面映射到主题实心色。
+          child: liquid
+              ? GlassSwitch(
+                  value: value,
+                  onChanged: onChanged,
+                  width: 63,
+                  height: 28,
+                  quality: ledgerGlassQualityOf(context),
+                  useOwnLayer: true,
+                  enableHaptics: false,
+                )
+              : GlassSwitch(
+                  value: value,
+                  onChanged: onChanged,
+                  width: 63,
+                  height: 28,
+                  activeColor: colors.primary,
+                  inactiveColor: colors.surfaceContainerHighest,
+                  thumbColor: colors.surfaceBright,
+                  quality: ledgerGlassQualityOf(context),
+                  useOwnLayer: false,
+                  enableHaptics: false,
+                ),
         ),
       ),
     );

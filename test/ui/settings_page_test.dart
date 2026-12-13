@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/theme_extensions.dart';
@@ -498,7 +499,7 @@ void main() {
     expect(find.text('参数由主题包提供'), findsNothing);
     // 当前值常规 + chevron；未开启液态时没有强度滑杆。
     expect(find.text('常规'), findsOneWidget);
-    expect(find.byType(Slider), findsNothing);
+    expect(find.byType(GlassSlider), findsNothing);
     expect(find.text('液态玻璃强度'), findsNothing);
 
     await tester.tap(
@@ -518,9 +519,9 @@ void main() {
     expect(find.byKey(const ValueKey('liquid-strength')), findsOneWidget);
     expect(find.text('液态玻璃强度'), findsOneWidget);
     expect(find.text('50%'), findsOneWidget);
-    expect(find.byType(Slider), findsOneWidget);
+    expect(find.byType(GlassSlider), findsOneWidget);
 
-    await tester.drag(find.byType(Slider), const Offset(100, 0));
+    await tester.drag(find.byType(GlassSlider), const Offset(100, 0));
     await tester.pumpAndSettle();
     expect(prefs.liquidGlassStrength, greaterThan(defaultLiquidGlassStrength));
   });
@@ -582,7 +583,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.drag(find.byType(Slider), const Offset(100, 0));
+    await tester.drag(find.byType(GlassSlider), const Offset(100, 0));
     await tester.pumpAndSettle();
     expect(strength.value, defaultLiquidGlassStrength);
   });

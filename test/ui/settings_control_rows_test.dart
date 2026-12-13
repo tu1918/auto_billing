@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'package:flowledger/ui/theme/ledger_theme.dart';
 import 'package:flowledger/ui/widgets/settings_control_rows.dart';
@@ -26,18 +27,20 @@ void main() {
       ),
     );
 
-    final sliderTheme = SliderTheme.of(tester.element(find.byType(Slider)));
-    expect(sliderTheme.trackHeight, 5);
-    expect(sliderTheme.thumbShape, isA<RoundSliderThumbShape>());
+    final slider = tester.widget<GlassSlider>(find.byType(GlassSlider));
+    expect(slider.trackHeight, 5);
+    expect(slider.thumbRadius, 10);
+    expect(slider.useOwnLayer, isFalse);
+    expect(slider.quality, GlassQuality.minimal);
 
     final label = tester.getRect(find.text('透明度'));
-    final track = tester.getRect(find.byType(Slider));
+    final track = tester.getRect(find.byType(GlassSlider));
     final valueText = tester.getRect(find.text('50%'));
     expect(label.right, lessThan(track.left));
     expect(track.right, lessThan(valueText.left));
   });
 
-  testWidgets('滑块轨道上下空隙也能横向拖动', (tester) async {
+  testWidgets('GlassSlider 可以从当前值横向拖动', (tester) async {
     var value = 0.5;
     await tester.pumpWidget(
       MaterialApp(
@@ -58,12 +61,7 @@ void main() {
       ),
     );
 
-    final sliderCenter = tester.getCenter(find.byType(Slider));
-    final gesture = await tester.startGesture(
-      sliderCenter + const Offset(-30, 16),
-    );
-    await gesture.moveBy(const Offset(60, 0));
-    await gesture.up();
+    await tester.drag(find.byType(GlassSlider), const Offset(60, 0));
     await tester.pumpAndSettle();
 
     expect(value, greaterThan(0.5));

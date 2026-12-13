@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../theme/ledger_theme.dart';
+import 'ledger_glass_adaptation.dart';
 import 'ledger_dropdown.dart';
 
 /// 设置页里的滑块行；可显示「跟随主题」并提供单项重置。
@@ -43,26 +45,40 @@ final class SliderRow extends StatelessWidget {
       style: caption,
       textAlign: TextAlign.end,
     );
-    final slider = SliderTheme(
-      data: SliderTheme.of(context).copyWith(
-        trackHeight: 5,
-        activeTrackColor: theme.colorScheme.primary,
-        inactiveTrackColor: theme.colorScheme.surfaceContainerHighest,
-        thumbColor: theme.colorScheme.surfaceBright,
-        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 10),
-        overlayShape: const RoundSliderOverlayShape(overlayRadius: 20),
-      ),
-      child: Slider(
-        value: value.clamp(min, max),
-        min: min,
-        max: max,
-        divisions: divisions,
-        label: label,
-        semanticFormatterCallback: format,
-        onChanged: onChanged,
-        onChangeEnd: onChangeEnd,
-      ),
-    );
+    // 控件本体始终走 liquid_glass_widgets：常规态用包控件的简洁表面并关闭
+    // 折射/光效；液态态交还给包内 iOS 26/27 抬升透镜和默认光学参数。
+    final liquid = ledgerUsesLiquidGlass(context);
+    final colors = theme.colorScheme;
+    final GlassSlider slider = liquid
+        ? GlassSlider(
+            value: value.clamp(min, max),
+            min: min,
+            max: max,
+            divisions: divisions,
+            semanticFormatterCallback: format,
+            onChanged: onChanged,
+            onChangeEnd: onChangeEnd,
+            trackHeight: 5,
+            thumbRadius: 10,
+            quality: ledgerGlassQualityOf(context),
+            useOwnLayer: true,
+          )
+        : GlassSlider(
+            value: value.clamp(min, max),
+            min: min,
+            max: max,
+            divisions: divisions,
+            semanticFormatterCallback: format,
+            onChanged: onChanged,
+            onChangeEnd: onChangeEnd,
+            activeColor: colors.primary,
+            inactiveColor: colors.surfaceContainerHighest,
+            thumbColor: colors.surfaceBright,
+            trackHeight: 5,
+            thumbRadius: 10,
+            quality: ledgerGlassQualityOf(context),
+            useOwnLayer: false,
+          );
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(

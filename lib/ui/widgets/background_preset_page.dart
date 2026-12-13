@@ -948,18 +948,16 @@ final class _GlassSliderRow extends StatelessWidget {
               divisions: divisions,
               label: label,
               semanticFormatterCallback: format,
-              activeColor: theme.colorScheme.primary,
-              inactiveColor: theme.colorScheme.surfaceContainerHighest,
-              thumbColor: theme.colorScheme.surfaceBright,
+              activeColor: ledgerUsesLiquidGlass(context)
+                  ? null
+                  : theme.colorScheme.primary,
+              inactiveColor: ledgerUsesLiquidGlass(context)
+                  ? null
+                  : theme.colorScheme.surfaceContainerHighest,
               trackHeight: 5,
               thumbRadius: 10,
               quality: ledgerGlassQualityOf(context),
               useOwnLayer: ledgerUsesLiquidGlass(context),
-              settings: ledgerGlassSettingsOf(
-                context,
-                tint: theme.colorScheme.primary,
-                opaqueRegular: false,
-              ),
               onChanged: onChanged,
             ),
           ),
