@@ -67,7 +67,7 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
     final confirmed = await showLedgerDialog<bool>(
       context: context,
       builder: (dialogContext) => LedgerFormDialog(
-        title: const Text('结束这个规划？'),
+        title: const Text('结束这个计划？'),
         confirmLabel: '结束',
         confirmKey: const ValueKey('plan-close-confirm'),
         onConfirm: () => Navigator.of(dialogContext).pop(true),
@@ -117,8 +117,8 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
     final summary = widget.session.planView.summaryById(widget.planId);
     if (summary == null) {
       return const Scaffold(
-        appBar: LedgerAppBar(title: Text('专项目标')),
-        body: Center(child: Text('规划不存在')),
+        appBar: LedgerAppBar(title: Text('计划')),
+        body: Center(child: Text('计划不存在')),
       );
     }
     final spec = summary.plan.spec;
@@ -167,10 +167,10 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
                   if (summary.netCurve case final curve?) ...[
                     _line(
                       theme,
-                      '规划净额最低',
+                      '计划净额最低',
                       '¥ ${Money(curve.minCents)}（${_dateText(curve.minAt)}）',
                     ),
-                    _line(theme, '规划期末净额', '¥ ${Money(curve.endingCents)}'),
+                    _line(theme, '计划期末净额', '¥ ${Money(curve.endingCents)}'),
                   ],
                   if (summary.collectedExpenseCents > 0)
                     _line(
@@ -226,7 +226,7 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
               key: const ValueKey('plan-detail-close'),
               onPressed: _busy ? null : _close,
               icon: const Icon(Icons.flag_outlined),
-              label: const Text('结束规划'),
+              label: const Text('结束计划'),
             ),
           ],
         ],
@@ -412,7 +412,7 @@ class _MemberRow extends StatelessWidget {
                 const PopupMenuItem(value: 'cancel', child: Text('取消')),
                 PopupMenuItem(
                   value: 'move-out',
-                  child: Text(spec.sourceRuleId != null ? '整条规则移出规划' : '移出规划'),
+                  child: Text(spec.sourceRuleId != null ? '整条规则移出计划' : '移出计划'),
                 ),
               ],
             ),

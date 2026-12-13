@@ -303,7 +303,7 @@ class _BudgetCard extends StatelessWidget {
                   ),
                   if (envelope.reservedForPlansCents > 0)
                     _Metric(
-                      label: '为专项目标预留',
+                      label: '为计划预留',
                       cents: envelope.reservedForPlansCents,
                     ),
                   if (envelope.reservedForPlansCents > 0) ...[

@@ -1,11 +1,11 @@
 import 'dart:async';
 
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../application/session/ledger_session.dart';
 import '../../application/usecases/budget.dart';
-import '../../application/usecases/plan.dart';
 import '../../core/money.dart';
 import '../../domain/model/budget.dart';
 import '../../domain/model/budget_view.dart';
@@ -25,9 +25,10 @@ import '../widgets/ledger_glass_button.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_dropdown.dart';
 import '../widgets/ledger_help_tip.dart';
+import '../widgets/planning_calendar_card.dart';
+import 'plan_editor_page.dart';
 import 'plan_detail_page.dart';
 import 'planning_page.dart';
-import '../widgets/plan_entry_dialog.dart';
 
 /// 规划页的时间口径。所有区间都是左闭右开；
 /// 自定义日期选择器里的结束日含当天，存入状态前统一加一天。
@@ -87,8 +88,6 @@ final class PlanningOverviewPage extends StatefulWidget {
 }
 
 class _PlanningOverviewPageState extends State<PlanningOverviewPage> {
-  bool _busy = false;
-
   /// 没有外部状态（例如直接预览本页）时的兜底区间。
   PlanningRange _localRange = PlanningRange.week;
   DateTimeRange? _localCustomRange;
@@ -154,21 +153,17 @@ class _PlanningOverviewPageState extends State<PlanningOverviewPage> {
         .then((_) => widget.onChanged?.call());
   }
 
-  Future<void> _addPlan() async {
-    final input = await showPlanEntryDialog(context, now: widget.session.now);
-    if (input == null) return;
-    setState(() => _busy = true);
-    try {
-      await PlanUseCase(session: widget.session)
-          .create(input.spec, initialSavedCents: input.initialSavedCents);
-      widget.onChanged?.call();
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('保存失败：$error')));
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+  Future<void> _openPlanEditor() async {
+    final created = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => PlanEditorPage(
+          session: widget.session,
+          initialPeriod: _period,
+          onChanged: widget.onChanged,
+        ),
+      ),
+    );
+    if (created == true && mounted) setState(() {});
   }
 
   @override
@@ -230,7 +225,7 @@ class _PlanningOverviewPageState extends State<PlanningOverviewPage> {
         ),
         const SizedBox(height: 20),
         const SizedBox(height: 20),
-        Text('专项目标', style: Theme.of(context).textTheme.titleMedium),
+        Text('计划', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 8),
         _SpecialPlanSection(
           rolling: rolling,
@@ -256,14 +251,16 @@ class _PlanningOverviewPageState extends State<PlanningOverviewPage> {
         const SizedBox(height: 8),
         OutlinedButton.icon(
           key: const ValueKey('plan-add'),
-          onPressed: _busy ? null : _addPlan,
+          onPressed: _openPlanEditor,
           icon: const Icon(Icons.flag_outlined),
-          label: const Text('新建专项目标'),
+          label: const Text('新建计划'),
         ),
         const SizedBox(height: 20),
-        _PlanningCalendar(
+        PlanningCalendarCard(
           period: period,
-          flows: widget.session.planning.flows,
+          entries: planningCalendarEntriesFromFlows(
+            widget.session.planning.flows,
+          ),
           today: widget.session.now,
         ),
       ],
@@ -742,7 +739,7 @@ class _EnvelopeRow extends StatelessWidget {
           ),
           if (envelope.reservedForPlansCents > 0)
             Text(
-              '为专项目标预留 ¥ ${Money(envelope.reservedForPlansCents)} · '
+              '为计划预留 ¥ ${Money(envelope.reservedForPlansCents)} · '
               '实际可花 ¥ ${Money(envelope.spendableCents)}'
               '${envelope.dailyAvailableCents == null ? '' : ' · 今日 ¥ ${Money(envelope.dailyAvailableCents!)}'}',
               style: theme.textTheme.bodySmall?.copyWith(
@@ -896,459 +893,12 @@ class _NetMetric extends StatelessWidget {
   }
 }
 
-final class _PlanningCalendar extends StatefulWidget {
-  const _PlanningCalendar({
-    required this.period,
-    required this.flows,
-    required this.today,
-  });
-
-  final ReportPeriod period;
-  final List<FutureFlow> flows;
-  final DateTime today;
-
-  @override
-  State<_PlanningCalendar> createState() => _PlanningCalendarState();
-}
-
-final class _PlanningCalendarState extends State<_PlanningCalendar> {
-  late DateTime _month = DateTime(
-    widget.period.start.year,
-    widget.period.start.month,
-  );
-
-  DateTime get _lastMonth => DateTime(
-    widget.period.end.subtract(const Duration(days: 1)).year,
-    widget.period.end.subtract(const Duration(days: 1)).month,
-  );
-
-  @override
-  void didUpdateWidget(covariant _PlanningCalendar oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    final newStart = DateTime(
-      widget.period.start.year,
-      widget.period.start.month,
-    );
-    if (newStart !=
-        DateTime(oldWidget.period.start.year, oldWidget.period.start.month)) {
-      _month = newStart;
-    }
-    _clampMonth();
-  }
-
-  void _clampMonth() {
-    final first = DateTime(widget.period.start.year, widget.period.start.month);
-    final last = _lastMonth;
-    if (_month.isBefore(first)) _month = first;
-    if (_month.isAfter(last)) _month = last;
-  }
-
-  void _shiftMonth(int delta) {
-    setState(() {
-      _month = DateTime(_month.year, _month.month + delta);
-      _clampMonth();
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final events = _calendarEvents(widget.flows, widget.period);
-    final unknown = [
-      for (final flow in widget.flows)
-        if (_open(flow.state) && _scheduledAt(flow.spec) == null) flow,
-    ];
-    final firstMonth = DateTime(
-      widget.period.start.year,
-      widget.period.start.month,
-    );
-    return LedgerGlassCard(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text('收支日历', style: theme.textTheme.titleMedium),
-                ),
-                const LedgerHelpTip(
-                  message:
-                      '支出按窗口首日、收入按末日落点，和预测口径一致；'
-                      '未排期项目放在日期未定。',
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                IconButton(
-                  key: const ValueKey('planning-calendar-prev'),
-                  tooltip: '上一月',
-                  onPressed: _month.isAfter(firstMonth)
-                      ? () => _shiftMonth(-1)
-                      : null,
-                  icon: const Icon(Icons.chevron_left_rounded),
-                ),
-                Expanded(
-                  child: Text(
-                    '${_month.year} 年 ${_month.month} 月',
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ),
-                IconButton(
-                  key: const ValueKey('planning-calendar-next'),
-                  tooltip: '下一月',
-                  onPressed: _month.isBefore(_lastMonth)
-                      ? () => _shiftMonth(1)
-                      : null,
-                  icon: const Icon(Icons.chevron_right_rounded),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            _CalendarGrid(
-              month: _month,
-              period: widget.period,
-              events: events,
-              today: widget.today,
-            ),
-            const SizedBox(height: 14),
-            if (events.isEmpty && unknown.isEmpty)
-              Text(
-                '这个区间暂无规划；日历仍然显示。',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              )
-            else ...[
-              for (final (index, event) in events.indexed) ...[
-                if (index > 0) const SizedBox(height: 10),
-                _CalendarRow(event: event),
-              ],
-              if (unknown.isNotEmpty) ...[
-                const SizedBox(height: 14),
-                Text(
-                  '日期未定 · ${unknown.length} 笔',
-                  style: theme.textTheme.titleSmall,
-                ),
-                const SizedBox(height: 8),
-                for (final flow in unknown)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: _CalendarRow(
-                      event: _PlanningCalendarEvent(
-                        date: null,
-                        flow: flow,
-                        remainingCents: flow.remainingCents,
-                      ),
-                    ),
-                  ),
-              ],
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// 迷你月历：只做日期与流向标记；具体金额仍在下方的日程列表里。
-class _CalendarGrid extends StatelessWidget {
-  const _CalendarGrid({
-    required this.month,
-    required this.period,
-    required this.events,
-    required this.today,
-  });
-
-  final DateTime month;
-  final ReportPeriod period;
-  final List<_PlanningCalendarEvent> events;
-  final DateTime today;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final today = DateTime(this.today.year, this.today.month, this.today.day);
-    final byDay = <int, List<_PlanningCalendarEvent>>{};
-    for (final event in events) {
-      final date = event.date;
-      if (date == null) continue;
-      if (date.year != month.year || date.month != month.month) continue;
-      byDay.putIfAbsent(date.day, () => []).add(event);
-    }
-
-    Widget weekday(String label) => Expanded(
-      child: Center(
-        child: Text(
-          label,
-          style: theme.textTheme.labelSmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-        ),
-      ),
-    );
-
-    Widget dayCell(int day) {
-      final date = DateTime(month.year, month.month, day);
-      final inRange = period.contains(date);
-      final dayEvents = byDay[day] ?? const [];
-      final hasIncome = dayEvents.any(
-        (event) => event.flow.spec.direction == PlanDirection.inflow,
-      );
-      final hasExpense = dayEvents.any(
-        (event) =>
-            event.flow.spec.direction != PlanDirection.inflow &&
-            event.flow.spec.kind != PlanKind.transfer,
-      );
-      final hasTransfer = dayEvents.any(
-        (event) => event.flow.spec.kind == PlanKind.transfer,
-      );
-      final isToday =
-          date.year == today.year &&
-          date.month == today.month &&
-          date.day == today.day;
-      final markerColors = [
-        if (hasIncome) theme.colorScheme.primary,
-        if (hasExpense) theme.colorScheme.error,
-        if (hasTransfer) theme.colorScheme.onSurfaceVariant,
-      ];
-      return Expanded(
-        child: AspectRatio(
-          aspectRatio: 1,
-          child: Center(
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                if (isToday)
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: theme.colorScheme.primary,
-                        width: 1.2,
-                      ),
-                    ),
-                    child: const SizedBox.square(dimension: 31),
-                  ),
-                Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      '$day',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: inRange
-                            ? theme.colorScheme.onSurface
-                            : theme.colorScheme.onSurfaceVariant.withValues(
-                                alpha: 0.42,
-                              ),
-                        fontWeight: isToday ? FontWeight.w700 : null,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    SizedBox(
-                      width: 26,
-                      height: 4,
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          for (final (index, color)
-                              in markerColors.indexed) ...[
-                            if (index > 0) const SizedBox(width: 2),
-                            Container(
-                              width: 4,
-                              height: 4,
-                              decoration: BoxDecoration(
-                                color: color,
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
-
-    final leadingDays = DateTime(month.year, month.month).weekday - 1;
-    final daysInMonth = DateTime(month.year, month.month + 1, 0).day;
-    final cells = [
-      for (var index = 0; index < leadingDays; index++)
-        const Expanded(child: SizedBox.shrink()),
-      for (var day = 1; day <= daysInMonth; day++) dayCell(day),
-    ];
-    while (cells.length % 7 != 0) {
-      cells.add(const Expanded(child: SizedBox.shrink()));
-    }
-
-    return Column(
-      children: [
-        Row(
-          children: [
-            for (final label in ['一', '二', '三', '四', '五', '六', '日'])
-              weekday(label),
-          ],
-        ),
-        const SizedBox(height: 4),
-        for (var offset = 0; offset < cells.length; offset += 7)
-          Row(children: [for (final cell in cells.skip(offset).take(7)) cell]),
-      ],
-    );
-  }
-}
-
-class _CalendarRow extends StatelessWidget {
-  const _CalendarRow({required this.event});
-
-  final _PlanningCalendarEvent event;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final spec = event.flow.spec;
-    final neutral = spec.kind == PlanKind.transfer || spec.kind.isAdvance;
-    final income = spec.direction == PlanDirection.inflow;
-    final color = neutral
-        ? theme.colorScheme.onSurfaceVariant
-        : income
-        ? theme.colorScheme.primary
-        : theme.colorScheme.error;
-    final tag = switch (event.flow.state) {
-      FutureFlowState.overdue => '待确认',
-      FutureFlowState.partiallySettled => '部分结清',
-      _ => spec.commitment == CommitmentKind.committed ? '已承诺' : '预计',
-    };
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          width: 74,
-          child: Text(
-            event.date == null ? '未排期' : _dayLabel(event.date!),
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-        ),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                spec.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodyMedium,
-              ),
-              const SizedBox(height: 2),
-              Text(
-                switch (spec.kind) {
-                  PlanKind.transfer => '转移 · $tag',
-                  PlanKind.receivable || PlanKind.payable => '归还 · $tag',
-                  _ => tag,
-                },
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 8),
-        Text(
-          '${income && !neutral
-              ? '+'
-              : !income && !neutral
-              ? '-'
-              : ''} '
-          '¥ ${Money(event.remainingCents)}',
-          style: theme.textTheme.labelLarge?.copyWith(
-            color: color,
-            fontFeatures: const [FontFeature.tabularFigures()],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-final class _PlanningCalendarEvent {
-  const _PlanningCalendarEvent({
-    required this.flow,
-    required this.remainingCents,
-    this.date,
-  });
-
-  final FutureFlow flow;
-  final int remainingCents;
-  final DateTime? date;
-}
-
-const _calendarOpenStates = {
-  FutureFlowState.planned,
-  FutureFlowState.due,
-  FutureFlowState.overdue,
-  FutureFlowState.partiallySettled,
-};
-
-bool _open(FutureFlowState state) => _calendarOpenStates.contains(state);
-
-DateTime? _scheduledAt(PlannedFlowSpec spec) =>
-    spec.expectedAt ?? spec.expectedWindow?.from;
-
-List<_PlanningCalendarEvent> _calendarEvents(
-  List<FutureFlow> flows,
-  ReportPeriod period,
-) {
-  final events = <_PlanningCalendarEvent>[];
-  for (final flow in flows) {
-    if (!_open(flow.state)) continue;
-    final spec = flow.spec;
-    final remaining = flow.remainingCents;
-    if (remaining <= 0) continue;
-    final first = spec.expectedAt ?? spec.expectedWindow?.from;
-    final last = spec.expectedAt ?? spec.expectedWindow?.to;
-    if (first == null || last == null) continue;
-    final date = spec.direction == PlanDirection.inflow ? last : first;
-    if (!period.contains(date)) continue;
-    events.add(
-      _PlanningCalendarEvent(flow: flow, remainingCents: remaining, date: date),
-    );
-  }
-  events.sort((a, b) {
-    final byDate = (a.date ?? a.flow.spec.expectedAt ?? DateTime(1970))
-        .compareTo(b.date ?? b.flow.spec.expectedAt ?? DateTime(1970));
-    if (byDate != 0) return byDate;
-    return a.flow.spec.id.compareTo(b.flow.spec.id);
-  });
-  return events;
-}
-
 String _dateLabel(ReportPeriod period) {
   final last = period.end.subtract(const Duration(days: 1));
   final start = '${period.start.month}/${period.start.day}';
   final end = '${last.month}/${last.day}';
   if (period.start.year == last.year) return '$start–$end';
   return '${period.start.year} $start–${last.year} $end';
-}
-
-String _dayLabel(DateTime date) {
-  final now = DateTime.now();
-  if (date.year == now.year) return '${date.month}/${date.day}';
-  return '${date.year}/${date.month}/${date.day}';
 }
 
 String _periodLabel(BudgetEnvelope envelope) {
@@ -1396,7 +946,8 @@ class _SpecialPlanSectionState extends State<_SpecialPlanSection> {
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Text(
-            '还没有专项目标。为旅行、采购或要攒的钱建一个，系统会算出每月要从日常预算留多少。',
+            '还没有计划。为旅行、采购或要攒的钱建一个，逐笔加入明细，'
+            '系统会算出每月要从日常预算留多少。',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
@@ -1562,7 +1113,7 @@ String _conclusionText(
   PlanFeasibility.shortfall =>
     '缺口 ¥ ${Money(conclusion.shortfallCents)}'
         '${conclusion.shortfallAt == null ? '' : '（${_dateText(conclusion.shortfallAt!)}）'}',
-  PlanFeasibility.conflict => '和其他规划抢钱',
+  PlanFeasibility.conflict => '和其他计划抢钱',
   PlanFeasibility.baselineShortfall => '已承诺基线已见底',
   PlanFeasibility.feasible => '可行',
 };
@@ -1683,7 +1234,7 @@ class _ForecastCard extends StatelessWidget {
             if (rolling.planMonthlySavingCents > 0) ...[
               const SizedBox(height: 10),
               Text(
-                '专项目标月留合计 ¥ ${Money(rolling.planMonthlySavingCents)}',
+                '计划月留合计 ¥ ${Money(rolling.planMonthlySavingCents)}',
                 style: theme.textTheme.bodySmall?.copyWith(
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),

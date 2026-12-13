@@ -121,7 +121,7 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.scrollUntilVisible(
-      find.text('这个区间暂无规划；日历仍然显示。'),
+      find.text('这个区间暂无计划收支；日历仍然显示。'),
       160,
       scrollable: find.byType(Scrollable).first,
     );

@@ -13,7 +13,7 @@ import '../theme/page_themes.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/settle_open_item_dialog.dart';
 import '../widgets/ledger_glass_card.dart';
-import '../widgets/plan_entry_dialog.dart';
+import '../widgets/move_to_plan_sheet.dart';
 import '../widgets/planning_entry_dialog.dart';
 import '../widgets/ledger_dropdown.dart';
 import '../widgets/ledger_form_dialog.dart';
@@ -131,6 +131,7 @@ class _PlanningPageState extends State<PlanningPage> {
       ),
     );
     if (choice == null) return;
+    if (!mounted) return;
     // 往来归还的关联等于一次还款，写了 BorrowRepaid 后不能撤销：
     // 确认框里写明欠条未结金额会从多少变成多少。
     final advanceId = flow.spec.advanceId;
@@ -581,7 +582,7 @@ class _FlowRow extends StatelessWidget {
               if (value == 'move') onMove(flow);
             },
             itemBuilder: (_) => [
-              const PopupMenuItem(value: 'move', child: Text('移入规划')),
+              const PopupMenuItem(value: 'move', child: Text('加入计划')),
               const PopupMenuItem(value: 'skip', child: Text('跳过')),
               const PopupMenuItem(value: 'cancel', child: Text('取消')),
               PopupMenuItem(

@@ -33,11 +33,11 @@ final class PlanSpec {
     this.collectCategoryId,
   }) : startAt = _day(startAt),
        endAt = _day(endAt) {
-    if (title.trim().isEmpty) throw ArgumentError('规划标题不能为空');
+    if (title.trim().isEmpty) throw ArgumentError('计划标题不能为空');
     final start = this.startAt;
     final end = this.endAt;
     if (start != null && end != null && end.isBefore(start)) {
-      throw ArgumentError('规划期末日不能早于首日');
+      throw ArgumentError('计划截止日不能早于开始日');
     }
     if ((targetCents == null) != (targetDirection == null)) {
       throw ArgumentError('目标金额与方向必须同时出现');
@@ -157,9 +157,8 @@ final class Plan {
   }
 }
 
-DateTime? _day(DateTime? value) => value == null
-    ? null
-    : DateTime(value.year, value.month, value.day);
+DateTime? _day(DateTime? value) =>
+    value == null ? null : DateTime(value.year, value.month, value.day);
 
 DateTime? _parseOptionalTime(Object? value) =>
     value is String ? DateTime.parse(value) : null;
