@@ -11,6 +11,7 @@ import '../../ports/billing_watcher.dart';
 import '../../ports/capture_trace.dart';
 import '../../ports/diagnostics.dart';
 import '../capture/watcher_registry.dart';
+import '../recognition/account_recognition_post_processor.dart';
 import '../recognition/recognition_post_processor.dart';
 import '../session/ledger_session.dart';
 import 'bill_passwords.dart';
@@ -77,7 +78,7 @@ final class CaptureEventsUseCase {
     this.passwords,
     this.onNewPasswords,
     this.trace,
-    this.postProcessors = const [],
+    this.postProcessors = const [AccountRecognitionPostProcessor()],
   });
 
   final LedgerSession session;
@@ -87,7 +88,7 @@ final class CaptureEventsUseCase {
   /// 关键识别节点同时写一份到 logcat；不传时只写诊断文件。
   final CaptureTrace? trace;
 
-  /// 可选业务对象识别后处理器；账户模块关闭时为空。
+  /// 业务对象识别后处理器；组合根在账户模块关闭时显式传空列表。
   final List<RecognitionPostProcessor> postProcessors;
 
   /// 页面 / 通知里读到的解压码进这个密码本；不传时只采集流水。
