@@ -30,6 +30,19 @@ void main() {
     expect(period.end, DateTime(2026, 11, 30));
   });
 
+  test('BM-02b 季度预算按日历季度左闭右开', () {
+    final period = budgetPeriodContaining(
+      DateTime(2026, 1, 1),
+      BudgetPeriodUnit.quarter,
+      DateTime(2026, 5, 8),
+    );
+
+    expect(period.start, DateTime(2026, 4, 1));
+    expect(period.end, DateTime(2026, 7, 1));
+    expect(period.contains(DateTime(2026, 6, 30, 23, 59)), isTrue);
+    expect(period.contains(DateTime(2026, 7, 1)), isFalse);
+  });
+
   test('BM-03 日预算在锚点之前不生成区间', () {
     expect(
       () => budgetPeriodContaining(

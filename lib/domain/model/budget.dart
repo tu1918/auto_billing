@@ -1,6 +1,6 @@
 import 'planning.dart';
 
-enum BudgetPeriodUnit { day, week, month, year }
+enum BudgetPeriodUnit { day, week, month, quarter, year }
 
 enum BudgetScope { total, category }
 
@@ -41,6 +41,8 @@ BudgetPeriod budgetPeriodContaining(
     BudgetPeriodUnit.week =>
       target.difference(anchorStart).inDays ~/ (interval * 7),
     BudgetPeriodUnit.month => _monthsBetween(anchorStart, target) ~/ interval,
+    BudgetPeriodUnit.quarter =>
+      _monthsBetween(anchorStart, target) ~/ (interval * 3),
     BudgetPeriodUnit.year => (target.year - anchorStart.year) ~/ interval,
   };
   // 钳制月份日（29–31 落短月）或跨边界时校正到真正的周期下标。
@@ -66,6 +68,10 @@ DateTime budgetPlanAnchor(BudgetPeriodUnit unit, DateTime at) {
     BudgetPeriodUnit.day => date,
     BudgetPeriodUnit.week => _weekStart(date),
     BudgetPeriodUnit.month => DateTime(date.year, date.month),
+    BudgetPeriodUnit.quarter => DateTime(
+      date.year,
+      ((date.month - 1) ~/ 3) * 3 + 1,
+    ),
     BudgetPeriodUnit.year => DateTime(date.year),
   };
 }
@@ -95,6 +101,7 @@ DateTime _shiftAnchor(
       anchor.day + steps * 7,
     ),
     BudgetPeriodUnit.month => _addMonths(anchor, steps),
+    BudgetPeriodUnit.quarter => _addMonths(anchor, steps * 3),
     BudgetPeriodUnit.year => _clampDay(
       anchor.year + steps,
       anchor.month,

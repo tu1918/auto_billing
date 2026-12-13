@@ -229,15 +229,19 @@ class _PlanningPageState extends State<PlanningPage> {
               minimum.accountId.replaceFirst('acct:', '');
 
     return Scaffold(
-      appBar: const LedgerAppBar(title: Text('未来收支')),
-      floatingActionButton: FloatingActionButton.extended(
-        key: const ValueKey('planning-add'),
-        onPressed: _busy ? null : _add,
-        icon: const Icon(Icons.add),
-        label: const Text('添加未来收支'),
+      appBar: LedgerAppBar(
+        title: const Text('规划'),
+        actions: [
+          IconButton(
+            key: const ValueKey('planning-add'),
+            tooltip: '添加规划',
+            onPressed: _busy ? null : _add,
+            icon: const Icon(Icons.add),
+          ),
+        ],
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 112),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
         children: [
           LedgerGlassCard(
             child: Padding(

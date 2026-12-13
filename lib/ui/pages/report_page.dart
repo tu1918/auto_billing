@@ -200,6 +200,15 @@ class ReportViewState extends State<ReportPage> {
                   children: [
                     Expanded(
                       child: _SummaryMetric(
+                        label: '净收支',
+                        cents: report.balanceCents,
+                        color: report.balanceCents >= 0
+                            ? theme.colorScheme.onSurface
+                            : theme.colorScheme.error,
+                      ),
+                    ),
+                    Expanded(
+                      child: _SummaryMetric(
                         label: '收入',
                         cents: report.incomeCents,
                         color: theme.colorScheme.primary,
@@ -210,15 +219,6 @@ class ReportViewState extends State<ReportPage> {
                         label: '支出',
                         cents: report.expenseCents,
                         color: theme.colorScheme.error,
-                      ),
-                    ),
-                    Expanded(
-                      child: _SummaryMetric(
-                        label: '结余',
-                        cents: report.balanceCents,
-                        color: report.balanceCents >= 0
-                            ? theme.colorScheme.onSurface
-                            : theme.colorScheme.error,
                       ),
                     ),
                   ],
