@@ -1,7 +1,4 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'ledger_glass_adaptation.dart';
@@ -35,91 +32,33 @@ final class LedgerSwitch extends StatelessWidget {
       width: 67,
       height: 44,
       child: Center(
-        child: _GlassSwitchInteraction(
-          key: controlKey,
-          value: value,
-          onChanged: onChanged,
-          // 液态态不覆盖任何视觉参数，保留包内原生 iOS 抬升透镜和默认配色；
-          // 常规态仍用包控件，只把表面映射到主题实心色。
-          child: liquid
-              ? GlassSwitch(
-                  value: value,
-                  onChanged: onChanged,
-                  width: 63,
-                  height: 28,
-                  quality: ledgerGlassQualityOf(context),
-                  useOwnLayer: true,
-                  enableHaptics: false,
-                )
-              : GlassSwitch(
-                  value: value,
-                  onChanged: onChanged,
-                  width: 63,
-                  height: 28,
-                  activeColor: colors.primary,
-                  inactiveColor: colors.surfaceContainerHighest,
-                  thumbColor: colors.surfaceBright,
-                  quality: ledgerGlassQualityOf(context),
-                  useOwnLayer: false,
-                  enableHaptics: false,
-                ),
-        ),
+        // 手势必须由 GlassSwitch 自己处理；外层再包 IgnorePointer 会截断
+        // 包内的按压抬升透镜、拖拽和回弹动画。
+        child: liquid
+            ? GlassSwitch(
+                key: controlKey,
+                value: value,
+                onChanged: onChanged,
+                width: 63,
+                height: 28,
+                quality: ledgerGlassQualityOf(context),
+                useOwnLayer: true,
+                enableHaptics: false,
+              )
+            : GlassSwitch(
+                key: controlKey,
+                value: value,
+                onChanged: onChanged,
+                width: 63,
+                height: 28,
+                activeColor: colors.primary,
+                inactiveColor: colors.surfaceContainerHighest,
+                thumbColor: colors.surfaceBright,
+                quality: ledgerGlassQualityOf(context),
+                useOwnLayer: false,
+                enableHaptics: false,
+              ),
       ),
-    );
-  }
-}
-
-/// GlassSwitch 在 iOS 真机上可能出现焦点反馈但不完成手势。这里接管点击 /
-/// 横向拖动，仅保留包控件绘制玻璃轨道和滑块。
-final class _GlassSwitchInteraction extends StatefulWidget {
-  const _GlassSwitchInteraction({
-    super.key,
-    required this.value,
-    required this.onChanged,
-    required this.child,
-  });
-
-  final bool value;
-  final ValueChanged<bool>? onChanged;
-  final Widget child;
-
-  @override
-  State<_GlassSwitchInteraction> createState() =>
-      _GlassSwitchInteractionState();
-}
-
-final class _GlassSwitchInteractionState
-    extends State<_GlassSwitchInteraction> {
-  bool _dragReachedOpposite = false;
-
-  void _toggle() {
-    if (widget.onChanged == null) return;
-    unawaited(HapticFeedback.lightImpact());
-    widget.onChanged!(!widget.value);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (widget.onChanged == null) {
-      return Opacity(opacity: 0.5, child: IgnorePointer(child: widget.child));
-    }
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: _toggle,
-      onHorizontalDragStart: (_) => _dragReachedOpposite = false,
-      onHorizontalDragUpdate: (details) {
-        // 视觉仍以受控 value 为准；拖过中线后立即交给宿主更新。
-        if (!_dragReachedOpposite &&
-            (widget.value
-                ? details.localPosition.dx < 31.5
-                : details.localPosition.dx > 31.5)) {
-          _dragReachedOpposite = true;
-          _toggle();
-        }
-      },
-      onHorizontalDragEnd: (_) => _dragReachedOpposite = false,
-      onHorizontalDragCancel: () => _dragReachedOpposite = false,
-      child: IgnorePointer(child: widget.child),
     );
   }
 }

@@ -80,6 +80,28 @@ void main() {
     expect(find.byType(BackdropFilter), findsNothing);
   });
 
+  testWidgets('玻璃开关把手势和液态动画留给 GlassSwitch', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildLedgerTheme(),
+        home: Scaffold(
+          body: LedgerSwitch(value: true, onChanged: (_) {}, liquid: true),
+        ),
+      ),
+    );
+
+    expect(find.byType(GlassSwitch), findsOneWidget);
+    expect(
+      find.ancestor(
+        of: find.byType(GlassSwitch),
+        matching: find.byWidgetPredicate(
+          (widget) => widget is IgnorePointer && widget.ignoring,
+        ),
+      ),
+      findsNothing,
+    );
+  });
+
   testWidgets('主题控件 token 不再改变玻璃开关与分段控件', (tester) async {
     await tester.pumpWidget(
       _page(buildLedgerTheme(Brightness.light, parseThemeTokens(_cupertino))),
