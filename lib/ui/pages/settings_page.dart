@@ -37,6 +37,7 @@ import '../widgets/ledger_controls.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_form_dialog.dart';
 import '../widgets/ledger_glass_button.dart';
+import '../widgets/settings_control_rows.dart';
 
 /// 设置：按「自动记账 / 高级 / 本地数据」分组。
 /// 维护与诊断入口只在 debug 包出现，release 包不展示给普通用户。
@@ -60,7 +61,7 @@ final class SettingsPage extends StatelessWidget {
     this.statsBasis = StatsBasis.economic,
     this.onStatsBasisChanged,
     this.onGlassModeChanged,
-    this.onLiquidGlassPresetChanged,
+    this.onLiquidGlassStrengthChanged,
     this.pageExtensions,
     this.session,
     this.accountPrefs,
@@ -94,7 +95,7 @@ final class SettingsPage extends StatelessWidget {
 
   /// 常规 / 液态玻璃；null 时仍可切换，只改 Scope 不落盘（用于预览）。
   final Future<bool> Function(GlassEffectMode)? onGlassModeChanged;
-  final Future<bool> Function(LiquidGlassPreset)? onLiquidGlassPresetChanged;
+  final Future<bool> Function(double)? onLiquidGlassStrengthChanged;
   final PageExtensionService? pageExtensions;
   final LedgerSession? session;
   final AccountPrefsUseCase? accountPrefs;
@@ -166,28 +167,27 @@ final class SettingsPage extends StatelessWidget {
     }
   }
 
-  Future<bool> _changeLiquidGlassPreset(
+  Future<bool> _changeLiquidGlassStrength(
     BuildContext context,
-    LiquidGlassPreset preset,
+    double strength,
   ) async {
-    LiquidGlassPresetScope.notifierOf(context)?.value = preset;
     if (uiPrefs == null) {
-      onLiquidGlassPresetChanged?.call(preset);
+      onLiquidGlassStrengthChanged?.call(strength);
       return true;
     }
     try {
-      final saved = onLiquidGlassPresetChanged == null
-          ? await uiPrefs!.setLiquidGlassPreset(preset).then((_) => true)
-          : await onLiquidGlassPresetChanged!(preset);
+      final saved = onLiquidGlassStrengthChanged == null
+          ? await uiPrefs!.setLiquidGlassStrength(strength).then((_) => true)
+          : await onLiquidGlassStrengthChanged!(strength);
       if (!saved && context.mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('保存液态玻璃预设失败')));
+            .showSnackBar(const SnackBar(content: Text('保存液态玻璃强度失败')));
       }
       return saved;
     } catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('保存液态玻璃预设失败：$error')));
+            .showSnackBar(SnackBar(content: Text('保存液态玻璃强度失败：$error')));
       }
       return false;
     }
@@ -234,7 +234,8 @@ final class SettingsPage extends StatelessWidget {
       if (uiPrefs != null)
         _GlassEffectCard(
           onChanged: (value) => _changeGlassEffect(context, value),
-          onPresetChanged: (value) => _changeLiquidGlassPreset(context, value),
+          onStrengthChanged: (value) =>
+              _changeLiquidGlassStrength(context, value),
         ),
       if (onStartThemeEdit != null)
         LedgerListTile(
@@ -767,22 +768,42 @@ class _PageShellCardState extends State<_PageShellCard> {
   }
 }
 
-/// 底部托盘玻璃档位与液态预设，均进入独立选择页。
-/// 精细参数由主题包 JSON 提供。
-final class _GlassEffectCard extends StatelessWidget {
+/// 底部托盘玻璃档位与液态强度；强度滑杆直接映射主题包三档光学参数。
+final class _GlassEffectCard extends StatefulWidget {
   const _GlassEffectCard({
     required this.onChanged,
-    required this.onPresetChanged,
+    required this.onStrengthChanged,
   });
 
   final Future<bool> Function(GlassEffectMode) onChanged;
-  final Future<bool> Function(LiquidGlassPreset) onPresetChanged;
+  final Future<bool> Function(double) onStrengthChanged;
+
+  @override
+  State<_GlassEffectCard> createState() => _GlassEffectCardState();
+}
+
+class _GlassEffectCardState extends State<_GlassEffectCard> {
+  double? _dragStartStrength;
+
+  void _previewStrength(double value) {
+    _dragStartStrength ??= LiquidGlassStrengthScope.maybeOf(context);
+    LiquidGlassStrengthScope.notifierOf(context)?.value = value;
+  }
+
+  Future<void> _commitStrength(double value) async {
+    final previous = _dragStartStrength ?? value;
+    _dragStartStrength = null;
+    final saved = await widget.onStrengthChanged(value);
+    if (!saved && mounted) {
+      LiquidGlassStrengthScope.notifierOf(context)?.value = previous;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final mode = GlassEffectScope.maybeOf(context);
-    final preset = LiquidGlassPresetScope.maybeOf(context);
+    final strength = LiquidGlassStrengthScope.maybeOf(context);
     return Column(
       key: const ValueKey('settings-glass-effect'),
       children: [
@@ -809,7 +830,7 @@ final class _GlassEffectCard extends StatelessWidget {
                   }
                   // 先切 Scope 让托盘立即响应；保存失败再回滚。
                   scope?.value = value;
-                  final saved = await onChanged(value);
+                  final saved = await widget.onChanged(value);
                   if (!saved) {
                     scope?.value = previous;
                   }
@@ -831,35 +852,18 @@ final class _GlassEffectCard extends StatelessWidget {
         ),
         if (mode == GlassEffectMode.liquid) ...[
           const Divider(height: 1),
-          LedgerListTile(
-            key: const ValueKey('liquid-preset-choice'),
-            leading: const _SettingsIcon(
-              Icons.water_drop_outlined,
-              SettingsIconColors.teal,
-            ),
-            title: Text('液态预设', style: theme.settingsCardTitle),
-            trailing: _ValueChevron(preset.label),
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => LedgerSelectionPage<LiquidGlassPreset>(
-                  title: '液态预设',
-                  currentValue: preset,
-                  onSelected: (value) async {
-                    final previous = LiquidGlassPresetScope.maybeOf(context);
-                    final scope = LiquidGlassPresetScope.notifierOf(context);
-                    scope?.value = value;
-                    final saved = await onPresetChanged(value);
-                    if (!saved && context.mounted) {
-                      scope?.value = previous;
-                    }
-                    return saved;
-                  },
-                  options: [
-                    for (final option in LiquidGlassPreset.values)
-                      LedgerSelectionOption(value: option, label: option.label),
-                  ],
-                ),
-              ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+            child: SliderRow(
+              key: const ValueKey('liquid-strength'),
+              label: '液态玻璃强度',
+              value: strength,
+              min: 0,
+              max: 1,
+              divisions: 100,
+              format: (value) => '${(value * 100).round()}%',
+              onChanged: _previewStrength,
+              onChangeEnd: _commitStrength,
             ),
           ),
         ],

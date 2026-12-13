@@ -25,24 +25,24 @@ final class GlassEffectScope
   }
 }
 
-/// 液态玻璃预设通知；具体光学参数由主题 JSON 提供。
-final class LiquidGlassPresetScope
-    extends InheritedNotifier<ValueNotifier<LiquidGlassPreset>> {
-  const LiquidGlassPresetScope({
+/// 液态玻璃强度通知；具体光学参数由主题 JSON 三档参数插值提供。
+final class LiquidGlassStrengthScope
+    extends InheritedNotifier<ValueNotifier<double>> {
+  const LiquidGlassStrengthScope({
     super.key,
-    required ValueNotifier<LiquidGlassPreset> notifier,
+    required ValueNotifier<double> notifier,
     required super.child,
   }) : super(notifier: notifier);
 
-  static LiquidGlassPreset maybeOf(BuildContext context) {
+  static double maybeOf(BuildContext context) {
     final scope = context
-        .dependOnInheritedWidgetOfExactType<LiquidGlassPresetScope>();
-    return scope?.notifier?.value ?? LiquidGlassPreset.standard;
+        .dependOnInheritedWidgetOfExactType<LiquidGlassStrengthScope>();
+    return scope?.notifier?.value ?? defaultLiquidGlassStrength;
   }
 
-  static ValueNotifier<LiquidGlassPreset>? notifierOf(BuildContext context) {
+  static ValueNotifier<double>? notifierOf(BuildContext context) {
     final scope = context
-        .dependOnInheritedWidgetOfExactType<LiquidGlassPresetScope>();
+        .dependOnInheritedWidgetOfExactType<LiquidGlassStrengthScope>();
     return scope?.notifier;
   }
 }

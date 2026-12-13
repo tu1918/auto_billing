@@ -87,7 +87,7 @@ QQ / 163 / 126 需要在网页版邮箱开启 IMAP 并生成授权码；Gmail / 
 
 ### 托盘玻璃主题怎么配置
 
-设置里只选择「常规」或「液态玻璃」；液态玻璃再选「清透 / 标准 / 浓郁」三种预设。预设的具体参数由主题包 JSON 的 `trayGlass` 段提供：
+设置里只选择「常规」或「液态玻璃」；开启液态玻璃后用 0~100% 的强度滑杆调节。强度 0%、50%、100% 分别对应主题包 JSON `trayGlass.liquid` 里的 `clear` / `standard` / `rich` 三档锚点，中间值在相邻两档之间线性过渡：
 
 ```json
 {
@@ -107,7 +107,7 @@ QQ / 163 / 126 需要在网页版邮箱开启 IMAP 并生成授权码；Gmail / 
 }
 ```
 
-`regular.opacity` 范围 `0.2~1`，`blur` 为 `0~40`，`saturation` 为 `0.5~2.5`。液态预设的 `opacity` 为 `0.08~0.72`，`refraction`、`dispersion` 为 `0~1`，`frost` 为 `0~16`，`highlight` 为 `0~1.5`，`saturation` 为 `0.5~2.5`。省略某个字段时使用内置预设值；旧主题包没有 `trayGlass` 段时继续使用原有导航效果。
+`regular.opacity` 范围 `0.2~1`，`blur` 为 `0~40`，`saturation` 为 `0.5~2.5`。液态三档锚点的 `opacity` 为 `0.08~0.72`，`refraction`、`dispersion` 为 `0~1`，`frost` 为 `0~16`，`highlight` 为 `0~1.5`，`saturation` 为 `0.5~2.5`。省略某个字段时使用内置预设值；旧主题包没有 `trayGlass` 段时继续使用原有导航效果。
 
 ### 自动记账采集怎么用
 

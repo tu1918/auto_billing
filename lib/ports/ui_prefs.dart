@@ -5,20 +5,11 @@ import '../domain/model/privacy.dart';
 /// 界面主题：跟随系统、白昼或暗夜。
 enum ThemePreference { system, light, dark }
 
-/// 底部托盘材质：常规或液态玻璃。液态玻璃的具体口味由 [LiquidGlassPreset]
-/// 与当前主题包共同决定。
+/// 底部托盘材质：常规或液态玻璃。液态玻璃强度与当前主题包共同决定光学参数。
 enum GlassEffectMode { regular, liquid }
 
-/// 液态玻璃预设；页面只让用户选择预设，具体参数由主题 JSON 提供。
-enum LiquidGlassPreset {
-  clear('清透'),
-  standard('标准'),
-  rich('浓郁');
-
-  const LiquidGlassPreset(this.label);
-
-  final String label;
-}
+/// 液态玻璃强度默认值，对应主题包内置的「标准」预设。
+const double defaultLiquidGlassStrength = 0.5;
 
 /// 底部托盘参数。三种档位共用同一套托盘几何，只切换材质：
 /// - 关闭档读取 offTransparency；
@@ -131,9 +122,10 @@ abstract interface class UiPrefsStore {
 
   Future<void> saveGlassEffectMode(GlassEffectMode mode);
 
-  Future<LiquidGlassPreset> loadLiquidGlassPreset();
+  /// 液态玻璃强度；0 对应清透，1 对应浓郁，0.5 对应主题包标准预设。
+  Future<double> loadLiquidGlassStrength();
 
-  Future<void> saveLiquidGlassPreset(LiquidGlassPreset preset);
+  Future<void> saveLiquidGlassStrength(double strength);
 
   /// 旧版滑杆参数，仅为读取历史偏好保留；托盘材质已改由主题 JSON 配置。
   Future<GlassTuning> loadGlassTuning();

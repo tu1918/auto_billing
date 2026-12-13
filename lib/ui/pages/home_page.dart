@@ -141,7 +141,7 @@ final class HomePage extends StatefulWidget {
     this.statsBasis = StatsBasis.economic,
     this.onStatsBasisChanged,
     this.onGlassModeChanged,
-    this.onLiquidGlassPresetChanged,
+    this.onLiquidGlassStrengthChanged,
     this.pageExtensions,
     this.themePacks,
     this.themeId,
@@ -190,7 +190,7 @@ final class HomePage extends StatefulWidget {
 
   /// 常规 / 液态玻璃；null 表示当前入口不支持切换（如测试桩）。
   final Future<bool> Function(GlassEffectMode)? onGlassModeChanged;
-  final Future<bool> Function(LiquidGlassPreset)? onLiquidGlassPresetChanged;
+  final Future<bool> Function(double)? onLiquidGlassStrengthChanged;
   final PageExtensionService? pageExtensions;
   final ThemeExtensionService? themePacks;
   final String? themeId;
@@ -1521,7 +1521,7 @@ class _HomePageState extends State<HomePage>
         statsBasis: widget.statsBasis,
         onStatsBasisChanged: widget.onStatsBasisChanged,
         onGlassModeChanged: widget.onGlassModeChanged,
-        onLiquidGlassPresetChanged: widget.onLiquidGlassPresetChanged,
+        onLiquidGlassStrengthChanged: widget.onLiquidGlassStrengthChanged,
         device: widget.device,
         session: widget.session,
         accountPrefs: widget.accountPrefs,
@@ -1843,7 +1843,7 @@ class _HomePageState extends State<HomePage>
   }
 
   Widget _buildTray(BuildContext context) {
-    // 常规 / 液态预设共用同一几何：首页独立圆钮，其余页签在药丸托盘中。
+    // 常规 / 液态强度共用同一几何：首页独立圆钮，其余页签在药丸托盘中。
     final colors = Theme.of(context).colorScheme;
     final theme = Theme.of(context);
     final spacing = context.ledgerSpacing;
@@ -1852,13 +1852,11 @@ class _HomePageState extends State<HomePage>
     final mode = reduceEffects
         ? GlassEffectMode.regular
         : GlassEffectScope.maybeOf(context);
-    final liquidPreset = LiquidGlassPresetScope.maybeOf(context);
+    final liquidStrength = LiquidGlassStrengthScope.maybeOf(context);
     final trayGlassConfig = context.ledgerTrayGlass;
-    final liquidStyle = switch (liquidPreset) {
-      LiquidGlassPreset.clear => trayGlassConfig.trayGlass.clear,
-      LiquidGlassPreset.standard => trayGlassConfig.trayGlass.standard,
-      LiquidGlassPreset.rich => trayGlassConfig.trayGlass.rich,
-    };
+    final liquidStyle = trayGlassConfig.trayGlass.liquidAtStrength(
+      liquidStrength,
+    );
     final navStyle = context.ledgerComponentStyle(
       ThemeComponentKind.navigation,
     );
@@ -2024,7 +2022,6 @@ class _HomePageState extends State<HomePage>
                   aberration: ui.lerpDouble(0.8, 2.7, liquidStyle.dispersion),
                 )
               : IndicatorLensOptics.disabled,
-          magnification: 1.2,
           quality: glassQuality,
           backgroundQuality: glassQuality,
           settings: _trayGlassSettings(

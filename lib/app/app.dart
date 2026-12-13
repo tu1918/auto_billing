@@ -121,8 +121,8 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
   final ValueNotifier<GlassEffectMode> _glassMode = ValueNotifier(
     GlassEffectMode.regular,
   );
-  final ValueNotifier<LiquidGlassPreset> _liquidGlassPreset = ValueNotifier(
-    LiquidGlassPreset.standard,
+  final ValueNotifier<double> _liquidGlassStrength = ValueNotifier(
+    defaultLiquidGlassStrength,
   );
   final ValueNotifier<GlassTuning> _glassTuning = ValueNotifier(
     GlassTuning.defaults,
@@ -156,7 +156,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
             data.themePacks?.pageBackgroundPathsOf(themeId) ?? const {};
         _statsBasis = data.uiPrefs.statsBasis;
         _glassMode.value = data.uiPrefs.glassEffectMode;
-        _liquidGlassPreset.value = data.uiPrefs.liquidGlassPreset;
+        _liquidGlassStrength.value = data.uiPrefs.liquidGlassStrength;
         _glassTuning.value = data.uiPrefs.glassTuning;
       });
     }
@@ -183,12 +183,12 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
     }
   }
 
-  Future<bool> _changeLiquidGlassPreset(
+  Future<bool> _changeLiquidGlassStrength(
     BootData data,
-    LiquidGlassPreset preset,
+    double strength,
   ) async {
     try {
-      await data.uiPrefs.setLiquidGlassPreset(preset);
+      await data.uiPrefs.setLiquidGlassStrength(strength);
       return true;
     } catch (_) {
       return false;
@@ -531,8 +531,8 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
           key: const ValueKey('color-sample-surface'),
           child: GlassTuningScope(
             notifier: _glassTuning,
-            child: LiquidGlassPresetScope(
-              notifier: _liquidGlassPreset,
+            child: LiquidGlassStrengthScope(
+              notifier: _liquidGlassStrength,
               child: GlassEffectScope(notifier: _glassMode, child: content),
             ),
           ),
@@ -622,8 +622,8 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
             statsBasis: _statsBasis,
             onStatsBasisChanged: (basis) => setState(() => _statsBasis = basis),
             onGlassModeChanged: (mode) => _changeGlassMode(data, mode),
-            onLiquidGlassPresetChanged: (preset) =>
-                _changeLiquidGlassPreset(data, preset),
+            onLiquidGlassStrengthChanged: (strength) =>
+                _changeLiquidGlassStrength(data, strength),
             pageExtensions: data.pageExtensions,
             themePacks: data.themePacks,
             themeId: _themeId,

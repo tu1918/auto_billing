@@ -313,6 +313,32 @@ void main() {
     expect(again.trayGlass!.rich.saturation, 2.4);
   });
 
+  test('液态玻璃强度在三档锚点之间插值', () {
+    const glass = '''
+    {
+      "schema": 6,
+      "id": "glass-strength",
+      "name": "玻璃强度",
+      "version": 1,
+      "light": {"seed": "#123E35"},
+      "trayGlass": {
+        "liquid": {
+          "clear": {"opacity": 0.12, "refraction": 0.3, "frost": 1},
+          "standard": {"opacity": 0.24, "refraction": 0.5, "frost": 5},
+          "rich": {"opacity": 0.48, "refraction": 0.9, "frost": 9}
+        }
+      }
+    }
+''';
+    final tray = parseThemeTokens(glass).trayGlass!;
+    expect(tray.liquidAtStrength(0).opacity, 0.12);
+    expect(tray.liquidAtStrength(0.25).opacity, closeTo(0.18, 0.001));
+    expect(tray.liquidAtStrength(0.5).opacity, 0.24);
+    expect(tray.liquidAtStrength(0.75).opacity, closeTo(0.36, 0.001));
+    expect(tray.liquidAtStrength(1).opacity, 0.48);
+    expect(tray.liquidAtStrength(1.4).opacity, 0.48);
+  });
+
   test('托盘玻璃未知字段与越界参数整份拒绝', () {
     const glass = '''
 {

@@ -324,7 +324,7 @@ Future<void> pumpHome(
   VoidCallback? onCancelThemeEdit,
   LedgerPageThemes? pageThemes,
   GlassEffectMode glassMode = GlassEffectMode.regular,
-  LiquidGlassPreset liquidPreset = LiquidGlassPreset.standard,
+  double liquidStrength = defaultLiquidGlassStrength,
   bool accountTrackingEnabled = true,
 }) async {
   // 默认的 800×600 太矮，手机上会看不到首页第一天的流水。
@@ -355,13 +355,13 @@ Future<void> pumpHome(
   if (editSession != null) {
     home = ThemeEditScope(notifier: editSession, child: home);
   }
-  // 托盘依赖全局档位；液态预设只影响托盘材质。
+  // 托盘依赖全局档位；液态强度只影响托盘材质。
   final glassNotifier = ValueNotifier(glassMode);
-  final presetNotifier = ValueNotifier(liquidPreset);
+  final strengthNotifier = ValueNotifier(liquidStrength);
   addTearDown(glassNotifier.dispose);
-  addTearDown(presetNotifier.dispose);
-  home = LiquidGlassPresetScope(
-    notifier: presetNotifier,
+  addTearDown(strengthNotifier.dispose);
+  home = LiquidGlassStrengthScope(
+    notifier: strengthNotifier,
     child: GlassEffectScope(notifier: glassNotifier, child: home),
   );
   await tester.pumpWidget(MaterialApp(theme: theme, home: home));
@@ -792,7 +792,7 @@ void main() {
     );
   });
 
-  testWidgets('常规与三个液态预设共用同一托盘结构和静态布局', (tester) async {
+  testWidgets('常规与三个液态强度共用同一托盘结构和静态布局', (tester) async {
     final session = await sessionWith(sampleOps());
 
     await pumpHome(tester, session, glassMode: GlassEffectMode.regular);
@@ -800,12 +800,12 @@ void main() {
     expect(find.byType(BottomAppBar), findsNothing);
     final regularSize = tester.getSize(find.byType(GlassTabBar));
 
-    for (final preset in LiquidGlassPreset.values) {
+    for (final strength in const [0.0, 0.5, 1.0]) {
       await pumpHome(
         tester,
         session,
         glassMode: GlassEffectMode.liquid,
-        liquidPreset: preset,
+        liquidStrength: strength,
       );
       expect(find.byType(GlassTabBar), findsOneWidget);
       expect(find.byType(BottomAppBar), findsNothing);
@@ -840,7 +840,7 @@ void main() {
     expect(tray.backgroundQuality, GlassQuality.premium);
   });
 
-  testWidgets('液态预设读取主题包声明的光学参数', (tester) async {
+  testWidgets('液态玻璃强度读取主题包声明的光学参数', (tester) async {
     const source = '''
 {
   "schema": 6,
@@ -869,7 +869,7 @@ void main() {
       session,
       theme: theme,
       glassMode: GlassEffectMode.liquid,
-      liquidPreset: LiquidGlassPreset.clear,
+      liquidStrength: 0.0,
     );
 
     final tray = tester.widget<GlassTabBar>(find.byType(GlassTabBar));

@@ -56,13 +56,8 @@ LiquidGlassSettings ledgerGlassSettingsOf(
     );
   }
 
-  final preset = LiquidGlassPresetScope.maybeOf(context);
-  final tray = context.ledgerTrayGlass.trayGlass;
-  final style = switch (preset) {
-    LiquidGlassPreset.clear => tray.clear,
-    LiquidGlassPreset.standard => tray.standard,
-    LiquidGlassPreset.rich => tray.rich,
-  };
+  final strength = LiquidGlassStrengthScope.maybeOf(context);
+  final style = context.ledgerTrayGlass.trayGlass.liquidAtStrength(strength);
   final base = LiquidGlassSettings.ios27(context);
   return base.copyWith(
     glassColor: tint.withValues(

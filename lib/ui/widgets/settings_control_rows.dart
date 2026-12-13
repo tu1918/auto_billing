@@ -13,6 +13,7 @@ final class SliderRow extends StatelessWidget {
     required this.max,
     required this.divisions,
     required this.onChanged,
+    this.onChangeEnd,
     this.format,
     this.onReset,
     this.resetKey,
@@ -25,6 +26,7 @@ final class SliderRow extends StatelessWidget {
   final double max;
   final int divisions;
   final ValueChanged<double> onChanged;
+  final ValueChanged<double>? onChangeEnd;
   final String Function(double value)? format;
   final VoidCallback? onReset;
   final Key? resetKey;
@@ -58,6 +60,7 @@ final class SliderRow extends StatelessWidget {
         label: label,
         semanticFormatterCallback: format,
         onChanged: onChanged,
+        onChangeEnd: onChangeEnd,
       ),
     );
     return Padding(

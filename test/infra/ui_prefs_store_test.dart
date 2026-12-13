@@ -23,7 +23,7 @@ void main() {
     await store.saveAutoRecognizePasswords(false);
     await store.saveBillArchiveRecoveryVersion(1);
     await store.saveGlassEffectMode(GlassEffectMode.liquid);
-    await store.saveLiquidGlassPreset(LiquidGlassPreset.rich);
+    await store.saveLiquidGlassStrength(1.0);
     const tuning = GlassTuning(
       offTransparency: 0.15,
       blurStrength: 0.2,
@@ -39,7 +39,7 @@ void main() {
     expect(await reopened.loadAutoRecognizePasswords(), isFalse);
     expect(await reopened.loadBillArchiveRecoveryVersion(), 1);
     expect(await reopened.loadGlassEffectMode(), GlassEffectMode.liquid);
-    expect(await reopened.loadLiquidGlassPreset(), LiquidGlassPreset.rich);
+    expect(await reopened.loadLiquidGlassStrength(), 1.0);
     expect(await reopened.loadGlassTuning(), tuning);
   });
 
@@ -56,7 +56,7 @@ void main() {
     expect(await store.loadAutoRecognizePasswords(), isTrue);
     expect(await store.loadBillArchiveRecoveryVersion(), 0);
     expect(await store.loadGlassEffectMode(), GlassEffectMode.regular);
-    expect(await store.loadLiquidGlassPreset(), LiquidGlassPreset.standard);
+    expect(await store.loadLiquidGlassStrength(), defaultLiquidGlassStrength);
     expect(await store.loadGlassTuning(), GlassTuning.defaults);
   });
 

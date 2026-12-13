@@ -953,7 +953,7 @@ final class ThemeRegularTrayGlass {
   );
 }
 
-/// 单份液态玻璃预设。用户只选预设，主题 JSON 决定具体光学参数。
+/// 单份液态玻璃光学参数。强度滑杆在三档锚点之间插值。
 final class ThemeLiquidTrayGlass {
   const ThemeLiquidTrayGlass({
     required this.opacity,
@@ -1012,6 +1012,16 @@ final class ThemeLiquidTrayGlass {
     highlight: highlight ?? this.highlight,
     saturation: saturation ?? this.saturation,
   );
+
+  ThemeLiquidTrayGlass lerp(covariant ThemeLiquidTrayGlass other, double t) =>
+      ThemeLiquidTrayGlass(
+        opacity: opacity + (other.opacity - opacity) * t,
+        refraction: refraction + (other.refraction - refraction) * t,
+        dispersion: dispersion + (other.dispersion - dispersion) * t,
+        frost: frost + (other.frost - frost) * t,
+        highlight: highlight + (other.highlight - highlight) * t,
+        saturation: saturation + (other.saturation - saturation) * t,
+      );
 }
 
 final class ThemeTrayGlass {
@@ -1026,6 +1036,14 @@ final class ThemeTrayGlass {
   final ThemeLiquidTrayGlass clear;
   final ThemeLiquidTrayGlass standard;
   final ThemeLiquidTrayGlass rich;
+
+  /// 把 0~1 的液态玻璃强度映射到主题包声明的三档光学参数。
+  /// 0 是清透，0.5 是标准，1 是浓郁；相邻两档之间线性过渡。
+  ThemeLiquidTrayGlass liquidAtStrength(double strength) {
+    final t = strength.clamp(0.0, 1.0).toDouble();
+    if (t <= 0.5) return clear.lerp(standard, t * 2);
+    return standard.lerp(rich, (t - 0.5) * 2);
+  }
 
   ThemeTrayGlass copyWith({
     ThemeRegularTrayGlass? regular,

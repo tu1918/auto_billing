@@ -73,20 +73,20 @@ void main() {
     expect(reopened.pageShell, PageShell.ios);
   });
 
-  test('玻璃模式默认常规，液态预设默认标准并可读回', () async {
+  test('玻璃模式默认常规，液态玻璃强度默认标准并可读回', () async {
     final store = MemoryUiPrefsStore();
     final prefs = UiPrefsUseCase(store: store);
     await prefs.load();
     expect(prefs.glassEffectMode, GlassEffectMode.regular);
-    expect(prefs.liquidGlassPreset, LiquidGlassPreset.standard);
+    expect(prefs.liquidGlassStrength, defaultLiquidGlassStrength);
 
     await prefs.setGlassEffectMode(GlassEffectMode.liquid);
-    await prefs.setLiquidGlassPreset(LiquidGlassPreset.rich);
+    await prefs.setLiquidGlassStrength(1.0);
 
     final reopened = UiPrefsUseCase(store: store);
     await reopened.load();
     expect(reopened.glassEffectMode, GlassEffectMode.liquid);
-    expect(reopened.liquidGlassPreset, LiquidGlassPreset.rich);
+    expect(reopened.liquidGlassStrength, 1.0);
   });
 
   test('待办已读标记写入后新实例读回', () async {

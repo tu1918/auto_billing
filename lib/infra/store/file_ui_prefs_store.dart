@@ -108,18 +108,29 @@ final class FileUiPrefsStore implements UiPrefsStore {
   }
 
   @override
-  Future<LiquidGlassPreset> loadLiquidGlassPreset() async {
+  Future<double> loadLiquidGlassStrength() async {
     final raw = await _read();
-    final name = raw['liquidGlassPreset'];
-    if (name is! String) return LiquidGlassPreset.standard;
-    return LiquidGlassPreset.values.asNameMap()[name] ??
-        LiquidGlassPreset.standard;
+    final value = raw['liquidGlassStrength'];
+    if (value is num) return value.toDouble().clamp(0.0, 1.0).toDouble();
+
+    // 旧存档只有离散预设或更早期的滑杆值；迁移成同一把 0~1 强度滑杆。
+    final preset = raw['liquidGlassPreset'];
+    if (preset == 'clear') return 0.0;
+    if (preset == 'rich') return 1.0;
+    if (preset == 'standard') return 0.5;
+    final tuning = raw['glassTuning'];
+    if (tuning is Map && tuning['liquidStrength'] is num) {
+      return tuning['liquidStrength']!.toDouble().clamp(0.0, 1.0).toDouble();
+    }
+    return defaultLiquidGlassStrength;
   }
 
   @override
-  Future<void> saveLiquidGlassPreset(LiquidGlassPreset preset) async {
+  Future<void> saveLiquidGlassStrength(double strength) async {
     final raw = await _read();
-    raw['liquidGlassPreset'] = preset.name;
+    raw['liquidGlassStrength'] = strength.clamp(0.0, 1.0);
+    // 清理旧预设键，避免下次读取又绕回离散档位。
+    raw.remove('liquidGlassPreset');
     await _write(raw);
   }
 
@@ -467,7 +478,7 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
   Future<void> savePageShell(PageShell shell) async => pageShell = shell;
 
   GlassEffectMode glassEffectMode = GlassEffectMode.regular;
-  LiquidGlassPreset liquidGlassPreset = LiquidGlassPreset.standard;
+  double liquidGlassStrength = defaultLiquidGlassStrength;
   GlassTuning glassTuning = GlassTuning.defaults;
 
   @override
@@ -478,11 +489,11 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
       glassEffectMode = mode;
 
   @override
-  Future<LiquidGlassPreset> loadLiquidGlassPreset() async => liquidGlassPreset;
+  Future<double> loadLiquidGlassStrength() async => liquidGlassStrength;
 
   @override
-  Future<void> saveLiquidGlassPreset(LiquidGlassPreset preset) async =>
-      liquidGlassPreset = preset;
+  Future<void> saveLiquidGlassStrength(double strength) async =>
+      liquidGlassStrength = strength.clamp(0.0, 1.0).toDouble();
 
   @override
   Future<GlassTuning> loadGlassTuning() async => glassTuning;

@@ -952,7 +952,7 @@ final class LedgerEffects extends ThemeExtension<LedgerEffects> {
       : const [];
 }
 
-/// 主题包声明的托盘预设参数；用户偏好只选择常规或液态预设。
+/// 主题包声明的托盘光学参数；用户偏好只选择常规或液态玻璃。
 @immutable
 final class LedgerTrayGlass extends ThemeExtension<LedgerTrayGlass> {
   const LedgerTrayGlass(this.trayGlass, {this.explicit = false});
