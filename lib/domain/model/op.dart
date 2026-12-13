@@ -3,6 +3,7 @@ import 'category.dart';
 import 'draft.dart';
 import 'payment_method.dart';
 import 'ledger_view.dart';
+import 'plan.dart';
 import 'planning.dart';
 import 'wechat_transfer.dart';
 
@@ -58,6 +59,11 @@ enum OpKind {
   budgetPlanCreated,
   budgetPlanRevised,
   budgetPlanClosed,
+  planCreated,
+  planRevised,
+  planClosed,
+  planMemberMoved,
+  planSavedAdjusted,
 }
 
 /// 证据层的一步。只追加，不可修改。
@@ -145,6 +151,11 @@ sealed class Op {
       OpKind.budgetPlanCreated => BudgetPlanCreated.fromJson(json),
       OpKind.budgetPlanRevised => BudgetPlanRevised.fromJson(json),
       OpKind.budgetPlanClosed => BudgetPlanClosed.fromJson(json),
+      OpKind.planCreated => PlanCreated.fromJson(json),
+      OpKind.planRevised => PlanRevised.fromJson(json),
+      OpKind.planClosed => PlanClosed.fromJson(json),
+      OpKind.planMemberMoved => PlanMemberMoved.fromJson(json),
+      OpKind.planSavedAdjusted => PlanSavedAdjusted.fromJson(json),
     };
   }
 }
@@ -1613,10 +1624,14 @@ final class RecurringRuleCreated extends Op {
     required super.recordedAt,
     required this.ruleId,
     required this.version,
+    this.planId,
   });
 
   final String ruleId;
   final RecurringRuleVersion version;
+
+  /// 创建时归属的专项目标；之后以 `PlanMemberMoved` 为准。
+  final String? planId;
 
   @override
   OpKind get kind => OpKind.recurringRuleCreated;
@@ -1625,6 +1640,7 @@ final class RecurringRuleCreated extends Op {
   Map<String, Object?> fields() => {
     'ruleId': ruleId,
     'version': version.toJson(),
+    if (planId != null) 'planId': planId,
   };
 
   factory RecurringRuleCreated.fromJson(Map<String, Object?> json) =>
@@ -1636,6 +1652,7 @@ final class RecurringRuleCreated extends Op {
         version: RecurringRuleVersion.fromJson(
           json['version']! as Map<String, Object?>,
         ),
+        planId: json['planId'] as String?,
       );
 }
 
@@ -1709,15 +1726,22 @@ final class FutureFlowAdded extends Op {
     required super.deviceId,
     required super.recordedAt,
     required this.spec,
+    this.planId,
   });
 
   final PlannedFlowSpec spec;
+
+  /// 创建时归属的专项目标；之后以 `PlanMemberMoved` 为准。
+  final String? planId;
 
   @override
   OpKind get kind => OpKind.futureFlowAdded;
 
   @override
-  Map<String, Object?> fields() => {'spec': spec.toJson()};
+  Map<String, Object?> fields() => {
+    'spec': spec.toJson(),
+    if (planId != null) 'planId': planId,
+  };
 
   factory FutureFlowAdded.fromJson(Map<String, Object?> json) =>
       FutureFlowAdded(
@@ -1725,6 +1749,7 @@ final class FutureFlowAdded extends Op {
         deviceId: json['deviceId']! as String,
         recordedAt: _time(json, 'recordedAt'),
         spec: PlannedFlowSpec.fromJson(json['spec']! as Map<String, Object?>),
+        planId: json['planId'] as String?,
       );
 }
 
@@ -1952,5 +1977,164 @@ final class BudgetPlanClosed extends Op {
         recordedAt: _time(json, 'recordedAt'),
         planId: json['planId']! as String,
         effectiveFrom: _time(json, 'effectiveFrom'),
+      );
+}
+
+final class PlanCreated extends Op {
+  const PlanCreated({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.planId,
+    required this.spec,
+  });
+
+  /// 规划 id 与 op id 相同，和周期规则、预算的做法一致。
+  final String planId;
+  final PlanSpec spec;
+
+  @override
+  OpKind get kind => OpKind.planCreated;
+
+  @override
+  Map<String, Object?> fields() => {'planId': planId, 'spec': spec.toJson()};
+
+  factory PlanCreated.fromJson(Map<String, Object?> json) => PlanCreated(
+    id: json['id']! as String,
+    deviceId: json['deviceId']! as String,
+    recordedAt: _time(json, 'recordedAt'),
+    planId: json['planId']! as String,
+    spec: PlanSpec.fromJson(json['spec']! as Map<String, Object?>),
+  );
+}
+
+final class PlanRevised extends Op {
+  const PlanRevised({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.planId,
+    required this.spec,
+  });
+
+  final String planId;
+
+  /// 完整快照，最近一次生效。
+  final PlanSpec spec;
+
+  @override
+  OpKind get kind => OpKind.planRevised;
+
+  @override
+  Map<String, Object?> fields() => {'planId': planId, 'spec': spec.toJson()};
+
+  factory PlanRevised.fromJson(Map<String, Object?> json) => PlanRevised(
+    id: json['id']! as String,
+    deviceId: json['deviceId']! as String,
+    recordedAt: _time(json, 'recordedAt'),
+    planId: json['planId']! as String,
+    spec: PlanSpec.fromJson(json['spec']! as Map<String, Object?>),
+  );
+}
+
+final class PlanClosed extends Op {
+  const PlanClosed({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.planId,
+  });
+
+  final String planId;
+
+  @override
+  OpKind get kind => OpKind.planClosed;
+
+  @override
+  Map<String, Object?> fields() => {'planId': planId};
+
+  factory PlanClosed.fromJson(Map<String, Object?> json) => PlanClosed(
+    id: json['id']! as String,
+    deviceId: json['deviceId']! as String,
+    recordedAt: _time(json, 'recordedAt'),
+    planId: json['planId']! as String,
+  );
+}
+
+final class PlanMemberMoved extends Op {
+  const PlanMemberMoved({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.memberKind,
+    required this.memberId,
+    this.planId,
+  });
+
+  final PlanMemberKind memberKind;
+
+  /// 一次性收支的 id，或周期规则的 id（整条规则的期次一起移动）。
+  final String memberId;
+
+  /// 空 = 移出规划。最近一次移动生效，没有则取创建时的归属。
+  final String? planId;
+
+  @override
+  OpKind get kind => OpKind.planMemberMoved;
+
+  @override
+  Map<String, Object?> fields() => {
+    'memberKind': memberKind.name,
+    'memberId': memberId,
+    if (planId != null) 'planId': planId,
+  };
+
+  factory PlanMemberMoved.fromJson(Map<String, Object?> json) =>
+      PlanMemberMoved(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        memberKind: PlanMemberKind.values.byName(
+          json['memberKind']! as String,
+        ),
+        memberId: json['memberId']! as String,
+        planId: json['planId'] as String?,
+      );
+}
+
+final class PlanSavedAdjusted extends Op {
+  const PlanSavedAdjusted({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.planId,
+    required this.deltaCents,
+    this.note,
+  });
+
+  final String planId;
+
+  /// 逻辑留存的增减：正数拨入，负数调回。不动任何账户余额。
+  final int deltaCents;
+  final String? note;
+
+  @override
+  OpKind get kind => OpKind.planSavedAdjusted;
+
+  @override
+  Map<String, Object?> fields() => {
+    'planId': planId,
+    'deltaCents': deltaCents,
+    if (note != null) 'note': note,
+  };
+
+  factory PlanSavedAdjusted.fromJson(Map<String, Object?> json) =>
+      PlanSavedAdjusted(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        planId: json['planId']! as String,
+        deltaCents: json['deltaCents']! as int,
+        note: json['note'] as String?,
       );
 }

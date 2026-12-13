@@ -3,6 +3,7 @@ import 'package:flowledger/domain/model/category.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
+import 'package:flowledger/domain/model/plan.dart';
 import 'package:flowledger/domain/model/planning.dart';
 import 'package:flowledger/domain/model/wechat_transfer.dart';
 
@@ -355,12 +356,59 @@ List<Op> allOps() => [
     futureFlowId: 'future:one',
     txnId: 'txn:a:14',
   ),
+  PlanCreated(
+    id: 'plan-created',
+    deviceId: 'dev',
+    recordedAt: t,
+    planId: 'plan-created',
+    spec: PlanSpec(
+      title: '明年项目',
+      startAt: DateTime(2026, 12, 1),
+      endAt: DateTime(2027, 9, 30),
+      targetCents: 5000000,
+      targetDirection: PlanTargetDirection.inflow,
+      priority: PlanPriority.high,
+    ),
+  ),
+  PlanRevised(
+    id: 'plan-revised',
+    deviceId: 'dev',
+    recordedAt: t,
+    planId: 'plan-created',
+    spec: PlanSpec(
+      title: '明年开店',
+      targetCents: 6000000,
+      targetDirection: PlanTargetDirection.inflow,
+    ),
+  ),
+  PlanClosed(
+    id: 'plan-closed',
+    deviceId: 'dev',
+    recordedAt: t,
+    planId: 'plan-created',
+  ),
+  PlanMemberMoved(
+    id: 'plan-moved',
+    deviceId: 'dev',
+    recordedAt: t,
+    memberKind: PlanMemberKind.rule,
+    memberId: 'rule-1',
+    planId: 'plan-created',
+  ),
+  PlanSavedAdjusted(
+    id: 'plan-saved',
+    deviceId: 'dev',
+    recordedAt: t,
+    planId: 'plan-created',
+    deltaCents: 100000,
+    note: '已经攒下的钱',
+  ),
 ];
 
 void main() {
-  test('O-01 四十二种 op 都能 JSON 往返', () {
+  test('O-01 四十七种 op 都能 JSON 往返', () {
     final ops = allOps();
-    expect(ops, hasLength(42));
+    expect(ops, hasLength(47));
     for (final op in ops) {
       expect(
         Op.fromJson(op.toJson()).toJson(),
@@ -565,5 +613,72 @@ void main() {
     });
     expect(repaid.txnId, isNull);
     expect(repaid.settledAt, isNull);
+  });
+
+  test('O-11 规划 op 往返，归属 op 省略空规划，旧 op 没有 planId 时为空', () {
+    final created = allOps()[42] as PlanCreated;
+    final restored = Op.fromJson(created.toJson()) as PlanCreated;
+    expect(restored.spec.priority, PlanPriority.high);
+    expect(restored.spec.toJson().containsKey('sinkingMode'), isFalse);
+
+    final movedOut = PlanMemberMoved(
+      id: 'm',
+      deviceId: 'dev',
+      recordedAt: t,
+      memberKind: PlanMemberKind.flow,
+      memberId: 'f1',
+    );
+    expect(movedOut.toJson().containsKey('planId'), isFalse);
+    final restoredMove = Op.fromJson(movedOut.toJson()) as PlanMemberMoved;
+    expect(restoredMove.planId, isNull);
+    expect(restoredMove.memberKind, PlanMemberKind.flow);
+
+    final saved = Op.fromJson(
+      allOps()[46].toJson(),
+    ) as PlanSavedAdjusted;
+    expect(saved.deltaCents, 100000);
+    expect(saved.note, '已经攒下的钱');
+
+    const amount = {
+      'expectedCents': 500000,
+      'minCents': 500000,
+      'maxCents': 500000,
+      'certainty': 'fixed',
+    };
+    final legacyFlow = FutureFlowAdded.fromJson({
+      'id': 'f1',
+      'deviceId': 'dev',
+      'recordedAt': '2026-11-05T12:00:00.000',
+      'spec': {
+        'id': 'f1',
+        'direction': 'outflow',
+        'title': '房租',
+        'amount': amount,
+        'timingCertainty': 'fixed',
+        'commitment': 'committed',
+        'counterparty': '',
+        'expectedAt': '2026-12-05T00:00:00.000',
+      },
+    });
+    expect(legacyFlow.planId, isNull);
+
+    final legacyRule = RecurringRuleCreated.fromJson({
+      'id': 'r1',
+      'deviceId': 'dev',
+      'recordedAt': '2026-11-05T12:00:00.000',
+      'ruleId': 'r1',
+      'version': {
+        'effectiveFrom': '2026-12-05T00:00:00.000',
+        'direction': 'outflow',
+        'title': '房租',
+        'amount': amount,
+        'recurrence': {'interval': 1, 'unit': 'month'},
+        'timingCertainty': 'fixed',
+        'commitment': 'committed',
+        'counterparty': '',
+        'autoDebit': false,
+      },
+    });
+    expect(legacyRule.planId, isNull);
   });
 }
