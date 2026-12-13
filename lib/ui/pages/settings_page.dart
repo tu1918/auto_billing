@@ -16,6 +16,7 @@ import '../../ports/theme_extensions.dart';
 import '../../ports/txn_notifier.dart';
 import '../../ports/ui_prefs.dart';
 import '../widgets/glass_effect.dart';
+import '../theme/brand_colors.dart';
 import '../theme/ledger_theme.dart';
 import '../widgets/app_defaults_card.dart';
 import '../widgets/background_keep_alive_card.dart';
@@ -27,14 +28,13 @@ import '../theme/page_themes.dart';
 import 'categories_page.dart';
 import 'fab_settings_page.dart';
 import 'ios_onboarding_page.dart';
+import 'settings_selection_page.dart';
 import 'privacy_consent_page.dart';
 import 'privacy_policy_page.dart';
 import 'home_toolbar_settings_page.dart';
-import '../widgets/ledger_controls.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
-import '../widgets/ledger_dropdown.dart';
 import '../widgets/ledger_form_dialog.dart';
 import '../widgets/ledger_glass_button.dart';
 
@@ -277,7 +277,7 @@ final class SettingsPage extends StatelessWidget {
               key: const ValueKey('settings-home-toolbar'),
               child: LedgerListTile(
                 key: const ValueKey('settings-home-toolbar-entry'),
-                leading: const Icon(Icons.tune),
+                leading: const _SettingsIcon(Icons.tune, SettingsIconColors.blue),
                 title: Text('右上角工具栏', style: theme.settingsCardTitle),
                 trailing: const Icon(Icons.chevron_right),
                 dense: true,
@@ -297,9 +297,9 @@ final class SettingsPage extends StatelessWidget {
             LedgerGlassCard(
               child: LedgerListTile(
                 key: const ValueKey('settings-background-entry'),
-                leading: Icon(
+                leading: const _SettingsIcon(
                   Icons.wallpaper_outlined,
-                  color: theme.colorScheme.primary,
+                  SettingsIconColors.green,
                 ),
                 title: Text('应用背景', style: theme.settingsCardTitle),
                 trailing: const Icon(Icons.chevron_right),
@@ -329,7 +329,10 @@ final class SettingsPage extends StatelessWidget {
             const _SectionHeader('账单'),
             LedgerGlassCard(
               child: LedgerListTile(
-                leading: const Icon(Icons.file_download_outlined),
+                leading: const _SettingsIcon(
+                  Icons.file_download_outlined,
+                  SettingsIconColors.orange,
+                ),
                 title: Text('账单导入', style: theme.settingsCardTitle),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: onImport,
@@ -341,7 +344,7 @@ final class SettingsPage extends StatelessWidget {
             LedgerGlassCard(
               child: LedgerListTile(
                 key: const ValueKey('settings-categories'),
-                leading: const Icon(Icons.category_outlined),
+                leading: const _SettingsIcon(Icons.category_outlined, SettingsIconColors.green),
                 title: Text('收支类型', style: theme.settingsCardTitle),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => Navigator.of(context).push(
@@ -374,7 +377,7 @@ final class SettingsPage extends StatelessWidget {
             const SizedBox(height: 12),
             LedgerGlassCard(
               child: LedgerListTile(
-                leading: const Icon(Icons.phone_iphone_outlined),
+                leading: const _SettingsIcon(Icons.phone_iphone_outlined, SettingsIconColors.blue),
                 title: Text('iOS 自动化进阶', style: theme.settingsCardTitle),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => Navigator.of(context).push(
@@ -443,7 +446,7 @@ final class SettingsPage extends StatelessWidget {
             if (onReload != null)
               LedgerGlassCard(
                 child: LedgerListTile(
-                  leading: const Icon(Icons.refresh),
+                  leading: const _SettingsIcon(Icons.refresh, SettingsIconColors.gray),
                   title: Text('重新处理流水', style: theme.settingsCardTitle),
                   trailing: reloading
                       ? const SizedBox(
@@ -489,10 +492,7 @@ class _FabSettingsCard extends StatelessWidget {
     return LedgerGlassCard(
       child: LedgerListTile(
         key: const ValueKey('fab-settings-entry'),
-        leading: Icon(
-          Icons.add_circle_outline,
-          color: theme.colorScheme.primary,
-        ),
+        leading: const _SettingsIcon(Icons.add_circle_outline, SettingsIconColors.orange),
         title: Text('记一笔加号', style: theme.settingsCardTitle),
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
@@ -507,7 +507,7 @@ class _FabSettingsCard extends StatelessWidget {
   }
 }
 
-class _ThemeCard extends StatefulWidget {
+final class _ThemeCard extends StatefulWidget {
   const _ThemeCard({required this.value, required this.onChanged});
 
   final ThemePreference value;
@@ -527,49 +527,62 @@ class _ThemeCardState extends State<_ThemeCard> {
     if (!_saving && widget.value != oldWidget.value) _value = widget.value;
   }
 
-  Future<void> _select(ThemePreference theme) async {
-    if (_saving || theme == _value) return;
-    final previous = _value;
-    setState(() {
-      _saving = true;
-      _value = theme;
-    });
-    final saved = await widget.onChanged(theme);
-    if (!mounted) return;
-    setState(() {
-      _saving = false;
-      if (!saved) _value = previous;
-    });
-  }
+  String get _label => switch (_value) {
+    ThemePreference.system => '跟随系统',
+    ThemePreference.light => '白昼模式',
+    ThemePreference.dark => '暗夜模式',
+  };
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-      child: Row(
-        children: [
-          Text('主题', style: theme.settingsCardTitle),
-          const Spacer(),
-          _InlineChoicePill<ThemePreference>(
-            controlKey: const ValueKey('settings-theme-choice'),
+    return LedgerListTile(
+      key: const ValueKey('settings-theme-choice'),
+      leading: const _SettingsIcon(Icons.palette_outlined, SettingsIconColors.purple),
+      title: Text('主题', style: theme.settingsCardTitle),
+      trailing: _ValueChevron(_label),
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => SettingsSelectionPage<ThemePreference>(
             title: '主题',
-            value: _value,
-            options: const {
-              ThemePreference.system: '跟随系统',
-              ThemePreference.light: '白昼模式',
-              ThemePreference.dark: '暗夜模式',
+            currentValue: _value,
+            onSelected: (value) async {
+              if (_saving || value == _value) return value == _value;
+              final previous = _value;
+              setState(() {
+                _saving = true;
+                _value = value;
+              });
+              final saved = await widget.onChanged(value);
+              if (!mounted) return saved;
+              setState(() {
+                _saving = false;
+                if (!saved) _value = previous;
+              });
+              return saved;
             },
-            enabled: !_saving,
-            onSelected: (value) => _select(value),
+            options: const [
+              SettingsSelectOption(
+                value: ThemePreference.system,
+                label: '跟随系统',
+              ),
+              SettingsSelectOption(
+                value: ThemePreference.light,
+                label: '白昼模式',
+              ),
+              SettingsSelectOption(
+                value: ThemePreference.dark,
+                label: '暗夜模式',
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
 }
 
-class _PageShellCard extends StatefulWidget {
+final class _PageShellCard extends StatefulWidget {
   const _PageShellCard({required this.value, required this.onChanged});
 
   final PageShell value;
@@ -589,52 +602,55 @@ class _PageShellCardState extends State<_PageShellCard> {
     if (!_saving && widget.value != oldWidget.value) _value = widget.value;
   }
 
-  Future<void> _select(PageShell shell) async {
-    if (_saving || shell == _value) return;
-    final previous = _value;
-    setState(() {
-      _saving = true;
-      _value = shell;
-    });
-    final saved = await widget.onChanged(shell);
-    if (!mounted) return;
-    setState(() {
-      _saving = false;
-      if (!saved) _value = previous;
-    });
-  }
+  String get _label => switch (_value) {
+    PageShell.tray => '底部托盘',
+    PageShell.topTabs => '顶部页签',
+    PageShell.ios => '底部页签',
+  };
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Padding(
-      key: const ValueKey('settings-page-shell'),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-      child: Row(
-        children: [
-          Text('导航栏', style: theme.settingsCardTitle),
-          const Spacer(),
-          _InlineChoicePill<PageShell>(
-            controlKey: const ValueKey('settings-page-shell-choice'),
+    return LedgerListTile(
+      key: const ValueKey('settings-page-shell-choice'),
+      leading: const _SettingsIcon(Icons.dock_outlined, SettingsIconColors.blue),
+      title: Text('导航栏', style: theme.settingsCardTitle),
+      trailing: _ValueChevron(_label),
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => SettingsSelectionPage<PageShell>(
             title: '导航栏',
-            value: _value,
-            options: const {
-              PageShell.tray: '底部托盘',
-              PageShell.topTabs: '顶部页签',
-              PageShell.ios: '底部页签',
+            currentValue: _value,
+            onSelected: (value) async {
+              if (_saving || value == _value) return value == _value;
+              final previous = _value;
+              setState(() {
+                _saving = true;
+                _value = value;
+              });
+              final saved = await widget.onChanged(value);
+              if (!mounted) return saved;
+              setState(() {
+                _saving = false;
+                if (!saved) _value = previous;
+              });
+              return saved;
             },
-            enabled: !_saving,
-            onSelected: (value) => _select(value),
+            options: const [
+              SettingsSelectOption(value: PageShell.tray, label: '底部托盘'),
+              SettingsSelectOption(value: PageShell.topTabs, label: '顶部页签'),
+              SettingsSelectOption(value: PageShell.ios, label: '底部页签'),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
 }
 
-/// 底部托盘只选择常规或液态玻璃；液态再选清透 / 标准 / 浓郁预设。
+/// 底部托盘玻璃档位与液态预设，均进入独立选择页。
 /// 精细参数由主题包 JSON 提供。
-class _GlassEffectCard extends StatefulWidget {
+final class _GlassEffectCard extends StatelessWidget {
   const _GlassEffectCard({
     required this.onChanged,
     required this.onPresetChanged,
@@ -644,224 +660,115 @@ class _GlassEffectCard extends StatefulWidget {
   final Future<bool> Function(LiquidGlassPreset) onPresetChanged;
 
   @override
-  State<_GlassEffectCard> createState() => _GlassEffectCardState();
-}
-
-class _GlassEffectCardState extends State<_GlassEffectCard> {
-  GlassEffectMode? _optimistic;
-  LiquidGlassPreset? _optimisticPreset;
-  bool _saving = false;
-  bool _savingPreset = false;
-
-  Future<void> _select(GlassEffectMode mode) async {
-    if (_saving) return;
-    final previous = GlassEffectScope.maybeOf(context);
-    if (mode == previous) return;
-    if (mode == GlassEffectMode.liquid) {
-      // 液态玻璃 GPU 占用高，开启前先确认性能与掉帧风险。
-      final confirmed = await _confirmLiquidRisk();
-      if (!confirmed || !mounted) return;
-    }
-    setState(() {
-      _saving = true;
-      _optimistic = mode;
-    });
-    GlassEffectScope.notifierOf(context)?.value = mode;
-    final saved = await widget.onChanged(mode);
-    if (!mounted) return;
-    setState(() {
-      _saving = false;
-      if (!saved) GlassEffectScope.notifierOf(context)?.value = previous;
-      _optimistic = null;
-    });
-  }
-
-  Future<void> _selectPreset(LiquidGlassPreset preset) async {
-    if (_savingPreset || preset == LiquidGlassPresetScope.maybeOf(context)) {
-      return;
-    }
-    final previous = LiquidGlassPresetScope.maybeOf(context);
-    setState(() {
-      _savingPreset = true;
-      _optimisticPreset = preset;
-    });
-    LiquidGlassPresetScope.notifierOf(context)?.value = preset;
-    final saved = await widget.onPresetChanged(preset);
-    if (!mounted) return;
-    setState(() {
-      _savingPreset = false;
-      if (!saved) LiquidGlassPresetScope.notifierOf(context)?.value = previous;
-      _optimisticPreset = null;
-    });
-  }
-
-  Future<bool> _confirmLiquidRisk() {
-    return showLedgerDialog<bool>(
-      context: context,
-      builder: (dialogContext) => LedgerFormDialog(
-        title: const Text('开启液态玻璃？'),
-        confirmLabel: '开启',
-        confirmKey: const ValueKey('liquid-glass-confirm'),
-        onConfirm: () => Navigator.of(dialogContext).pop(true),
-        child: const Text(
-          '液态玻璃用着色器实时折射背后内容，GPU 占用较高，'
-          '中低端设备可能出现掉帧、发热和耗电增加；'
-          '设备不支持时会自动退回常规材质。随时可改回常规。',
-        ),
-      ),
-    ).then((value) => value ?? false);
-  }
-
-  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final value = _optimistic ?? GlassEffectScope.maybeOf(context);
-    final preset = _optimisticPreset ?? LiquidGlassPresetScope.maybeOf(context);
-    return Padding(
+    final mode = GlassEffectScope.maybeOf(context);
+    final preset = LiquidGlassPresetScope.maybeOf(context);
+    return Column(
       key: const ValueKey('settings-glass-effect'),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Text('托盘玻璃', style: theme.settingsCardTitle),
-              const Spacer(),
-              _InlineChoicePill<GlassEffectMode>(
-                controlKey: const ValueKey('settings-glass-effect-choice'),
-                title: '玻璃效果',
-                value: value,
-                options: const {
-                  GlassEffectMode.regular: '常规',
-                  GlassEffectMode.liquid: '液态玻璃',
+      children: [
+        LedgerListTile(
+          key: const ValueKey('settings-glass-effect-choice'),
+          leading: const _SettingsIcon(Icons.blur_on, SettingsIconColors.teal),
+          title: Text('托盘玻璃', style: theme.settingsCardTitle),
+          trailing: _ValueChevron(
+            mode == GlassEffectMode.liquid ? '液态玻璃' : '常规',
+          ),
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => SettingsSelectionPage<GlassEffectMode>(
+                title: '托盘玻璃',
+                currentValue: mode,
+                onSelected: (value) async {
+                  // 先取 Scope 引用，避免 await 之后跨 async gap 读 context。
+                  final previous = GlassEffectScope.maybeOf(context);
+                  final scope = GlassEffectScope.notifierOf(context);
+                  if (value == GlassEffectMode.liquid) {
+                    // 液态玻璃 GPU 占用高，开启前先确认性能与掉帧风险。
+                    final confirmed = await _confirmLiquidRisk(context);
+                    if (!confirmed) return false;
+                  }
+                  // 先切 Scope 让托盘立即响应；保存失败再回滚。
+                  scope?.value = value;
+                  final saved = await onChanged(value);
+                  if (!saved) {
+                    scope?.value = previous;
+                  }
+                  return saved;
                 },
-                enabled: !_saving,
-                onSelected: _select,
-              ),
-            ],
-          ),
-          if (value == GlassEffectMode.liquid) ...[
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Text('液态预设', style: theme.settingsCardTitle),
-                const Spacer(),
-                _InlineChoicePill<LiquidGlassPreset>(
-                  controlKey: const ValueKey('liquid-preset-choice'),
-                  title: '液态预设',
-                  value: preset,
-                  options: {
-                    for (final option in LiquidGlassPreset.values)
-                      option: option.label,
-                  },
-                  enabled: !_savingPreset,
-                  onSelected: _selectPreset,
-                ),
-              ],
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-const _inlineChoiceWidth = 118.0;
-
-final class _InlineChoicePill<T extends Object> extends StatelessWidget {
-  const _InlineChoicePill({
-    required this.controlKey,
-    required this.title,
-    required this.value,
-    required this.options,
-    required this.enabled,
-    required this.onSelected,
-  });
-
-  final Key controlKey;
-  final String title;
-  final T value;
-  final Map<T, String> options;
-  final bool enabled;
-  final ValueChanged<T> onSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final label = options[value] ?? value.toString();
-    return LedgerPopupMenu<T>(
-      key: controlKey,
-      enabled: enabled,
-      initialValue: value,
-      tooltip: '更换$title',
-      padding: EdgeInsets.zero,
-      onSelected: onSelected,
-      itemBuilder: (context) => [
-        for (final entry in options.entries)
-          PopupMenuItem<T>(
-            value: entry.key,
-            child: Row(
-              children: [
-                Expanded(child: Text(entry.value)),
-                if (entry.key == value)
-                  Icon(Icons.check, size: 18, color: theme.colorScheme.primary),
-              ],
-            ),
-          ),
-      ],
-      child: SizedBox(
-        width: _inlineChoiceWidth,
-        height: 44,
-        child: Center(
-          child: Container(
-            width: _inlineChoiceWidth,
-            height: 32,
-            decoration: BoxDecoration(
-              color: theme.colorScheme.primary.withValues(alpha: 0.08),
-              borderRadius: context.ledgerShapes.circular(999),
-              border: Border.all(
-                color: theme.colorScheme.primary.withValues(alpha: 0.24),
-              ),
-            ),
-            child: Row(
-              children: [
-                const SizedBox(width: 26),
-                Expanded(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      color: theme.colorScheme.primary,
-                    ),
+                options: const [
+                  SettingsSelectOption(
+                    value: GlassEffectMode.regular,
+                    label: '常规',
                   ),
-                ),
-                SizedBox(
-                  width: 26,
-                  child: Align(
-                    alignment: Alignment.centerRight,
-                    child: Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: Icon(
-                        Icons.expand_more,
-                        size: 18,
-                        color: theme.colorScheme.primary.withValues(
-                          alpha: 0.75,
-                        ),
-                      ),
-                    ),
+                  SettingsSelectOption(
+                    value: GlassEffectMode.liquid,
+                    label: '液态玻璃',
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
-      ),
+        if (mode == GlassEffectMode.liquid) ...[
+          const Divider(height: 1),
+          LedgerListTile(
+            key: const ValueKey('liquid-preset-choice'),
+            leading: const _SettingsIcon(Icons.water_drop_outlined, SettingsIconColors.teal),
+            title: Text('液态预设', style: theme.settingsCardTitle),
+            trailing: _ValueChevron(preset.label),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => SettingsSelectionPage<LiquidGlassPreset>(
+                  title: '液态预设',
+                  currentValue: preset,
+                  onSelected: (value) async {
+                    final previous = LiquidGlassPresetScope.maybeOf(context);
+                    final scope = LiquidGlassPresetScope.notifierOf(context);
+                    scope?.value = value;
+                    final saved = await onPresetChanged(value);
+                    if (!saved && context.mounted) {
+                      scope?.value = previous;
+                    }
+                    return saved;
+                  },
+                  options: [
+                    for (final option in LiquidGlassPreset.values)
+                      SettingsSelectOption(
+                        value: option,
+                        label: option.label,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
     );
   }
 }
 
-class _StatsBasisCard extends StatefulWidget {
+/// 液态玻璃用着色器实时折射背后内容，GPU 占用较高；
+/// 开启前需确认性能与掉帧风险。
+Future<bool> _confirmLiquidRisk(BuildContext context) {
+  return showLedgerDialog<bool>(
+    context: context,
+    builder: (dialogContext) => LedgerFormDialog(
+      title: const Text('开启液态玻璃？'),
+      confirmLabel: '开启',
+      confirmKey: const ValueKey('liquid-glass-confirm'),
+      onConfirm: () => Navigator.of(dialogContext).pop(true),
+      child: const Text(
+        '液态玻璃用着色器实时折射背后内容，GPU 占用较高，'
+        '中低端设备可能出现掉帧、发热和耗电增加；'
+        '设备不支持时会自动退回常规材质。随时可改回常规。',
+      ),
+    ),
+  ).then((value) => value ?? false);
+}
+
+final class _StatsBasisCard extends StatefulWidget {
   const _StatsBasisCard({required this.value, required this.onChanged});
 
   final StatsBasis value;
@@ -881,73 +788,60 @@ class _StatsBasisCardState extends State<_StatsBasisCard> {
     if (!_saving && widget.value != oldWidget.value) _value = widget.value;
   }
 
-  String get _formula => switch (_value) {
-    StatsBasis.economic =>
-      '支出 = 消费支出 + 结束垫付的未收回\n'
-          '收入 = 收入类流水\n'
-          '收回垫付 = 0 收入\n'
-          '账户详情 = 现金流',
-    StatsBasis.cashFlow =>
-      '支出 = Σ 账户实际流出\n'
-          '收入 = Σ 账户实际流入\n'
-          '收回垫付 = 收入\n'
-          '账户详情 = 现金流',
+  String get _label => switch (_value) {
+    StatsBasis.economic => '经济实质',
+    StatsBasis.cashFlow => '现金流',
   };
-
-  Future<void> _select(StatsBasis basis) async {
-    if (_saving || basis == _value) return;
-    final previous = _value;
-    setState(() {
-      _saving = true;
-      _value = basis;
-    });
-    final saved = await widget.onChanged(basis);
-    if (!mounted) return;
-    setState(() {
-      _saving = false;
-      if (!saved) _value = previous;
-    });
-  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return LedgerGlassCard(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('统计口径', style: theme.settingsCardTitle),
-            const SizedBox(height: 12),
-            LedgerSegmentedButton<StatsBasis>(
-              controlKey: const ValueKey('settings-stats-basis'),
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: StatsBasis.economic, label: Text('经济实质')),
-                ButtonSegment(value: StatsBasis.cashFlow, label: Text('现金流')),
-              ],
-              selected: {_value},
-              onSelectionChanged: (selection) => _select(selection.first),
-            ),
-            const SizedBox(height: 10),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: theme.colorScheme.surfaceContainerHighest,
-                borderRadius: context.ledgerShapes.circular(10),
+    return LedgerListTile(
+      key: const ValueKey('settings-stats-basis'),
+      leading: const _SettingsIcon(Icons.calculate_outlined, SettingsIconColors.teal),
+      title: Text('统计口径', style: theme.settingsCardTitle),
+      trailing: _ValueChevron(_label),
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => SettingsSelectionPage<StatsBasis>(
+            title: '统计口径',
+            currentValue: _value,
+            onSelected: (value) async {
+              if (_saving || value == _value) return value == _value;
+              final previous = _value;
+              setState(() {
+                _saving = true;
+                _value = value;
+              });
+              final saved = await widget.onChanged(value);
+              if (!mounted) return saved;
+              setState(() {
+                _saving = false;
+                if (!saved) _value = previous;
+              });
+              return saved;
+            },
+            options: const [
+              SettingsSelectOption(
+                value: StatsBasis.economic,
+                label: '经济实质',
+                description:
+                    '支出 = 消费支出 + 结束垫付的未收回\n'
+                    '收入 = 收入类流水\n'
+                    '收回垫付 = 0 收入\n'
+                    '账户详情 = 现金流',
               ),
-              child: Text(
-                _formula,
-                style: theme.settingsCaption?.copyWith(
-                  color: theme.colorScheme.onSurface,
-                  fontFamily: 'monospace',
-                  height: 1.7,
-                ),
+              SettingsSelectOption(
+                value: StatsBasis.cashFlow,
+                label: '现金流',
+                description:
+                    '支出 = Σ 账户实际流出\n'
+                    '收入 = Σ 账户实际流入\n'
+                    '收回垫付 = 收入\n'
+                    '账户详情 = 现金流',
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -1344,13 +1238,13 @@ class _DataManagementCardState extends State<_DataManagementCard> {
         key: const ValueKey('settings-data-management'),
         tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
         childrenPadding: EdgeInsets.zero,
-        leading: const Icon(Icons.storage_outlined),
+        leading: const _SettingsIcon(Icons.storage_outlined, SettingsIconColors.gray),
         title: Text('数据管理', style: theme.settingsCardTitle),
         children: [
           const Divider(height: 1),
           LedgerListTile(
             key: const ValueKey('settings-export-ledger'),
-            leading: const Icon(Icons.save_alt),
+            leading: const _SettingsIcon(Icons.download_outlined, SettingsIconColors.teal),
             title: Text('导出账本数据', style: theme.settingsCardTitle),
             onTap: _busy ? null : _export,
           ),
@@ -1366,6 +1260,60 @@ class _DataManagementCardState extends State<_DataManagementCard> {
           ),
         ],
       ),
+    );
+  }
+}
+
+
+/// 设置行左侧彩色图标块（规范 §9）：统一 29pt 圆角方块 + 白色图标，
+/// 颜色按业务语义固定。
+final class _SettingsIcon extends StatelessWidget {
+  const _SettingsIcon(this.icon, this.color);
+
+  final IconData icon;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 29,
+      height: 29,
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: context.ledgerShapes.circular(7),
+      ),
+      child: Icon(
+        icon,
+        size: 18,
+        color: Theme.of(context).colorScheme.onPrimary,
+      ),
+    );
+  }
+}
+
+/// 导航行右侧的「当前值 + chevron」（规范 §6.4）。
+final class _ValueChevron extends StatelessWidget {
+  const _ValueChevron(this.label);
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 140),
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.settingsCaption,
+          ),
+        ),
+        const Icon(Icons.chevron_right),
+      ],
     );
   }
 }

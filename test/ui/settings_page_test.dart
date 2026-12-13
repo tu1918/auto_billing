@@ -209,17 +209,13 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('settings-theme-choice')));
     await tester.pumpAndSettle();
+    // 进入独立选择页，当前值有 checkmark。
+    expect(find.text('暗夜模式'), findsOneWidget);
     await tester.tap(find.text('暗夜模式'));
     await tester.pumpAndSettle();
     expect(picked, ThemePreference.dark);
-    expect(
-      tester
-          .widget<LedgerPopupMenu<ThemePreference>>(
-            find.byKey(const ValueKey('settings-theme-choice')),
-          )
-          .initialValue,
-      ThemePreference.dark,
-    );
+    // 选择成功后自动返回设置页，行内当前值立即刷新（规范 §16.18/19）。
+    expect(find.text('暗夜模式'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('settings-theme-choice')));
     await tester.pumpAndSettle();
@@ -303,7 +299,7 @@ void main() {
     expect(find.text('管理'), findsOneWidget);
   });
 
-  testWidgets('主题与导航栏合并为一张紧凑卡片，药丸在标题后方', (tester) async {
+  testWidgets('主题与导航栏合并为一张紧凑卡片，行内展示当前值', (tester) async {
     final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
     await prefs.load();
     await tester.pumpWidget(
@@ -319,16 +315,31 @@ void main() {
     expect(card, findsOneWidget);
     expect(find.descendant(of: card, matching: themeChoice), findsOneWidget);
     expect(find.descendant(of: card, matching: shellChoice), findsOneWidget);
-    // 关闭档现在也显示透明度滑杆；仍保持三行紧凑布局，不拆成多张卡片。
-    expect(tester.getSize(card).height, lessThan(240));
+    // 导航行右侧展示当前值 + chevron（规范 §6.4）。
+    final themeValue = find.descendant(
+      of: themeChoice,
+      matching: find.text('跟随系统'),
+    );
     expect(
-      tester.getRect(themeChoice).left,
+      tester.getRect(themeValue).left,
       greaterThan(tester.getRect(find.text('主题')).right),
     );
     expect(
-      tester.getRect(themeChoice).right,
-      greaterThan(tester.getRect(card).center.dx),
+      find.descendant(
+        of: themeChoice,
+        matching: find.byIcon(Icons.chevron_right),
+      ),
+      findsOneWidget,
     );
+    expect(
+      find.descendant(
+        of: shellChoice,
+        matching: find.byIcon(Icons.chevron_right),
+      ),
+      findsOneWidget,
+    );
+    // 三行紧凑布局，不拆成多张卡片。
+    expect(tester.getSize(card).height, lessThan(240));
   });
 
   testWidgets('导航栏可在外观分组单独选择，立即保存', (tester) async {
@@ -338,20 +349,17 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('导航栏'), findsOneWidget);
-    expect(
-      tester
-          .widget<LedgerPopupMenu<PageShell>>(
-            find.byKey(const ValueKey('settings-page-shell-choice')),
-          )
-          .initialValue,
-      PageShell.tray,
-    );
+    // 当前值是底部托盘。
+    expect(find.text('底部托盘'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('settings-page-shell-choice')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('顶部页签'));
     await tester.pumpAndSettle();
     expect(prefs.pageShell, PageShell.topTabs);
+    // 单选成功后自动返回，当前值立即刷新（规范 §16.18/19）。
+    expect(find.text('顶部页签'), findsOneWidget);
+    expect(find.text('底部托盘'), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('settings-page-shell-choice')));
     await tester.pumpAndSettle();
@@ -369,14 +377,8 @@ void main() {
     expect(find.text('托盘玻璃'), findsOneWidget);
     expect(find.textContaining('仅影响底部托盘'), findsNothing);
     expect(find.text('参数由主题包提供'), findsNothing);
-    expect(
-      tester
-          .widget<LedgerPopupMenu<GlassEffectMode>>(
-            find.byKey(const ValueKey('settings-glass-effect-choice')),
-          )
-          .initialValue,
-      GlassEffectMode.regular,
-    );
+    // 当前值常规 + chevron；未开启液态时没有预设行。
+    expect(find.text('常规'), findsOneWidget);
     expect(find.byType(Slider), findsNothing);
     expect(find.text('液态预设'), findsNothing);
 
@@ -384,7 +386,7 @@ void main() {
       find.byKey(const ValueKey('settings-glass-effect-choice')),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('液态玻璃').last);
+    await tester.tap(find.text('液态玻璃'));
     await tester.pumpAndSettle();
     // 液态玻璃先弹性能风险确认，未确认前保持常规。
     expect(prefs.glassEffectMode, GlassEffectMode.regular);
@@ -393,63 +395,17 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('liquid-glass-confirm')));
     await tester.pumpAndSettle();
     expect(prefs.glassEffectMode, GlassEffectMode.liquid);
+    // 确认后自动返回，预设行出现并显示当前值。
     expect(find.byKey(const ValueKey('liquid-preset-choice')), findsOneWidget);
-    expect(
-      tester
-          .widget<LedgerPopupMenu<LiquidGlassPreset>>(
-            find.byKey(const ValueKey('liquid-preset-choice')),
-          )
-          .initialValue,
-      LiquidGlassPreset.standard,
-    );
+    expect(find.text('标准'), findsOneWidget);
     expect(find.byType(Slider), findsNothing);
 
-    final effectChoice = find.byKey(
-      const ValueKey('settings-glass-effect-choice'),
-    );
-    final presetChoice = find.byKey(const ValueKey('liquid-preset-choice'));
-    expect(tester.getSize(effectChoice).width, 118);
-    expect(tester.getSize(presetChoice).width, 118);
-    final sectionTitle = tester.widget<Text>(find.text('托盘玻璃'));
-    final presetTitle = tester.widget<Text>(find.text('液态预设'));
-    expect(presetTitle.style?.fontSize, sectionTitle.style?.fontSize);
-    expect(presetTitle.style?.fontWeight, sectionTitle.style?.fontWeight);
-    expect(presetTitle.style?.color, sectionTitle.style?.color);
-    for (final (choice, label) in [
-      (effectChoice, '液态玻璃'),
-      (presetChoice, '标准'),
-    ]) {
-      final text = find.descendant(of: choice, matching: find.text(label));
-      final arrow = find.descendant(
-        of: choice,
-        matching: find.byIcon(Icons.expand_more),
-      );
-      expect(
-        tester.getCenter(text).dx,
-        closeTo(tester.getCenter(choice).dx, 0.5),
-      );
-      final choiceRect = tester.getRect(choice);
-      final textRect = tester.getRect(text);
-      expect(
-        textRect.left - choiceRect.left,
-        closeTo(choiceRect.right - textRect.right, 0.5),
-      );
-      expect(
-        tester.getCenter(arrow).dx,
-        closeTo(tester.getTopRight(choice).dx - 17, 1.5),
-      );
-    }
-    expect(
-      tester.getCenter(find.text('液态预设')).dx,
-      lessThan(tester.getCenter(presetChoice).dx),
-    );
-
-    await tester.tap(presetChoice);
+    await tester.tap(find.byKey(const ValueKey('liquid-preset-choice')));
     await tester.pumpAndSettle();
-    expect(find.text('清透'), findsWidgets);
-    expect(find.text('标准'), findsWidgets);
-    expect(find.text('浓郁'), findsWidgets);
-    await tester.tap(find.text('浓郁').last);
+    expect(find.text('清透'), findsOneWidget);
+    expect(find.text('标准'), findsOneWidget);
+    expect(find.text('浓郁'), findsOneWidget);
+    await tester.tap(find.text('浓郁'));
     await tester.pumpAndSettle();
     expect(prefs.liquidGlassPreset, LiquidGlassPreset.rich);
   });
@@ -518,7 +474,7 @@ void main() {
     expect(preset.value, LiquidGlassPreset.standard);
   });
 
-  testWidgets('窄屏下导航栏选项不溢出', (tester) async {
+  testWidgets('窄屏下选择页与导航行不溢出', (tester) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.resetPhysicalSize);
@@ -532,12 +488,17 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.text('底部托盘'), findsOneWidget);
+    // 窄屏下开启液态玻璃后，预设行只显示当前值，不再展示全部选项。
     expect(find.text('底部页签'), findsNothing);
     expect(find.byKey(const ValueKey('liquid-preset-choice')), findsOneWidget);
-    expect(
-      tester.getSize(find.byKey(const ValueKey('liquid-preset-choice'))).width,
-      118,
-    );
+
+    // 导航栏选择页在窄屏下正常展示，不溢出。
+    await tester.tap(find.byKey(const ValueKey('settings-page-shell-choice')));
+    await tester.pumpAndSettle();
+    expect(find.text('底部托盘'), findsOneWidget);
+    expect(find.text('顶部页签'), findsOneWidget);
+    expect(find.text('底部页签'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('工具栏编辑页可拖拽设置显隐与顺序', (tester) async {
