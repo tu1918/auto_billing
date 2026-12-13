@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import '../application/capture/capture_runner.dart';
 import '../application/capture/watcher_parsers.dart';
 import '../application/capture/watcher_registry.dart';
+import '../application/recognition/account_recognition_post_processor.dart';
 import '../application/session/ledger_session.dart';
 import '../application/usecases/account_prefs.dart';
 import '../application/usecases/backfill_wechat_transfer_received_at.dart';
@@ -33,6 +34,7 @@ import '../application/usecases/ui_prefs.dart';
 import '../core/clock.dart';
 import '../domain/derivation_config.dart';
 import '../domain/model/ledger_view.dart';
+import '../domain/model/op.dart';
 import '../domain/parser/notify.dart';
 import '../domain/parser/page_extension.dart';
 import '../domain/parser/page_rules.dart';
@@ -77,6 +79,7 @@ import '../ports/diagnostics.dart';
 import '../ports/local_data.dart';
 import '../ports/password_ball.dart';
 import '../ports/txn_notifier.dart';
+import 'app_features.dart';
 
 /// 启动时装配好的依赖。界面只读取这里暴露的数据。
 final class BootData {
@@ -103,6 +106,7 @@ final class BootData {
     required this.billPasswords,
     required this.billArchive,
     required this.localData,
+    this.features = AppFeatures.all,
     this.passwordBall,
     this.pageExtensions,
     this.themePacks,
@@ -130,6 +134,7 @@ final class BootData {
   final BillPasswords billPasswords;
   final BillArchive billArchive;
   final LocalData localData;
+  final AppFeatures features;
   final PasswordBall? passwordBall;
   final PageExtensionService? pageExtensions;
   final ThemeExtensionService? themePacks;
@@ -226,6 +231,15 @@ Future<BootData> bootstrap() async {
       config: DerivationConfig(appDefaultAccounts: appDefaults),
     );
     await session.load();
+    final accountTrackingEnabled = await uiPrefs.ensureAccountTrackingEnabled(
+      hasAccountEvidence: session.evidence.decisions.any(
+        (op) => op is AccountClaimed,
+      ),
+    );
+    await session.setAccountTrackingEnabled(accountTrackingEnabled);
+    final features = AppFeatures(
+      accountTrackingEnabled: accountTrackingEnabled,
+    );
     final pageExtensions = PageExtensionService(
       store: PageExtensionStore(
         directory: Directory(
@@ -429,6 +443,9 @@ Future<BootData> bootstrap() async {
         diagnostics: diagnostics,
         trace: ChannelCaptureTrace(),
         passwords: billPasswords,
+        postProcessors: accountTrackingEnabled
+            ? const [AccountRecognitionPostProcessor()]
+            : const [],
         onNewPasswords: (platform, codes) async {
           BillAutoUnpackReport? unpack;
           BillArchiveRecoveryReport? matched;
@@ -505,6 +522,7 @@ Future<BootData> bootstrap() async {
       billPasswords: billPasswords,
       billArchive: billArchive,
       localData: FileLocalData(support: support, secure: secure),
+      features: features,
       passwordBall: passwordBall,
       pageExtensions: pageExtensions,
       themePacks: themePacks,

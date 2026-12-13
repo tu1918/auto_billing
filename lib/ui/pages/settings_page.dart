@@ -36,6 +36,7 @@ import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_form_dialog.dart';
 import '../widgets/ledger_glass_button.dart';
+import '../widgets/ledger_controls.dart';
 
 /// 设置：按「自动记账 / 高级 / 本地数据」分组。
 /// 维护与诊断入口只在 debug 包出现，release 包不展示给普通用户。
@@ -63,6 +64,7 @@ final class SettingsPage extends StatelessWidget {
     this.pageExtensions,
     this.session,
     this.accountPrefs,
+    this.accountTrackingEnabled = true,
     this.onChanged,
     this.onImport,
     this.onReload,
@@ -96,6 +98,7 @@ final class SettingsPage extends StatelessWidget {
   final PageExtensionService? pageExtensions;
   final LedgerSession? session;
   final AccountPrefsUseCase? accountPrefs;
+  final bool accountTrackingEnabled;
   final VoidCallback? onChanged;
   final VoidCallback? onImport;
   final VoidCallback? onReload;
@@ -214,7 +217,8 @@ final class SettingsPage extends StatelessWidget {
     final showAdvanced =
         pageExtensions != null ||
         showDataManagement ||
-        (showMaintenance && session != null);
+        (showMaintenance && session != null) ||
+        uiPrefs != null;
     // 未同意隐私政策时，不展示任何尚未开启的采集/保活权限，避免诱导授权。
     final showCapturePermissions = uiPrefs?.privacyAccepted ?? true;
     final appearanceRows = <Widget>[
@@ -388,7 +392,9 @@ final class SettingsPage extends StatelessWidget {
             const SizedBox(height: 12),
             if (defaultTargetPlatform != TargetPlatform.iOS)
               BackgroundKeepAliveCard(bridge: device),
-            if (session != null && accountPrefs != null) ...[
+            if (accountTrackingEnabled &&
+                session != null &&
+                accountPrefs != null) ...[
               const SizedBox(height: 12),
               LedgerGlassCard(
                 pill: true,
@@ -417,6 +423,14 @@ final class SettingsPage extends StatelessWidget {
           ],
           if (showAdvanced) ...[
             const _SectionHeader('高级'),
+            if (uiPrefs != null) ...[
+              _AccountTrackingCard(
+                prefs: uiPrefs!,
+                enabled: accountTrackingEnabled,
+                onChanged: onChanged,
+              ),
+              const SizedBox(height: 12),
+            ],
             if (pageExtensions != null &&
                 defaultTargetPlatform != TargetPlatform.iOS) ...[
               PageExtensionCard(
@@ -489,6 +503,66 @@ final class SettingsPage extends StatelessWidget {
           const SizedBox(height: 24),
           Text('账本、采集原文与日志只存在本机。', style: theme.settingsCaption),
         ],
+      ),
+    );
+  }
+}
+
+final class _AccountTrackingCard extends StatefulWidget {
+  const _AccountTrackingCard({
+    required this.prefs,
+    required this.enabled,
+    this.onChanged,
+  });
+
+  final UiPrefsUseCase prefs;
+  final bool enabled;
+  final VoidCallback? onChanged;
+
+  @override
+  State<_AccountTrackingCard> createState() => _AccountTrackingCardState();
+}
+
+class _AccountTrackingCardState extends State<_AccountTrackingCard> {
+  bool _busy = false;
+
+  Future<void> _toggle(bool enabled) async {
+    if (_busy || enabled == widget.enabled) return;
+    setState(() => _busy = true);
+    try {
+      await widget.prefs.setAccountTrackingEnabled(enabled);
+      widget.onChanged?.call();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('账户与余额管理将在重启后生效')));
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('保存账户设置失败：$error')));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return LedgerGlassCard(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: LedgerSwitchListTile(
+          controlKey: const ValueKey('settings-account-tracking'),
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          value: widget.enabled,
+          onChanged: _busy ? null : _toggle,
+          title: Text('账户与余额管理', style: theme.settingsItemTitle),
+          subtitle: Text(
+            '开启后记录资金位置和余额；关闭时流水不要求账户。重启后生效。',
+            style: theme.settingsCaption,
+          ),
+        ),
       ),
     );
   }

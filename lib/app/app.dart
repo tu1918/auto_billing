@@ -613,6 +613,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
             capture: data.captureRunner,
             localBills: data.localBillsImport,
             captureEnabled: privacyAccepted,
+            accountTrackingEnabled: data.features.accountTrackingEnabled,
             localData: data.localData,
             notifier: data.notifier,
             uiPrefs: data.uiPrefs,

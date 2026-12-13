@@ -2,6 +2,7 @@
 final class AppFeatures {
   const AppFeatures({required this.accountTrackingEnabled});
 
+  static const all = AppFeatures(accountTrackingEnabled: true);
   static const noAccounts = AppFeatures(accountTrackingEnabled: false);
 
   final bool accountTrackingEnabled;

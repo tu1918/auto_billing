@@ -38,6 +38,7 @@ import 'package:flowledger/ui/widgets/theme_edit_tray.dart';
 import 'package:flowledger/ui/pages/home_page.dart';
 import 'package:flowledger/ui/theme/ledger_theme.dart';
 import 'package:flowledger/ui/theme/page_themes.dart';
+import 'package:flowledger/ui/widgets/add_txn_dialog.dart';
 import 'package:flowledger/ui/widgets/glass_effect.dart';
 import 'package:flowledger/ui/widgets/ledger_glass_surface.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -324,6 +325,7 @@ Future<void> pumpHome(
   LedgerPageThemes? pageThemes,
   GlassEffectMode glassMode = GlassEffectMode.regular,
   LiquidGlassPreset liquidPreset = LiquidGlassPreset.standard,
+  bool accountTrackingEnabled = true,
 }) async {
   // 默认的 800×600 太矮，手机上会看不到首页第一天的流水。
   usePhoneHeight(tester);
@@ -342,6 +344,7 @@ Future<void> pumpHome(
     device: FakeDeviceBridge(),
     onImport: onImport,
     capture: capture,
+    accountTrackingEnabled: accountTrackingEnabled,
     reveal: reveal,
     uiPrefs: uiPrefs,
     onStartThemeEdit: onStartThemeEdit,
@@ -365,6 +368,41 @@ Future<void> pumpHome(
 }
 
 void main() {
+  testWidgets('账户关闭时首页没有账户页但仍保留流水和设置', (tester) async {
+    final session = await sessionWith(sampleOps());
+    await pumpHome(tester, session, accountTrackingEnabled: false);
+
+    expect(find.text('账户'), findsNothing);
+    expect(find.text('流水'), findsWidgets);
+    expect(find.text('设置'), findsWidgets);
+  });
+
+  testWidgets('账户关闭时记一笔不显示账户和资金转移', (tester) async {
+    final session = await sessionWith(sampleOps());
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => FilledButton(
+            onPressed: () => showAddTxnDialog(
+              context,
+              view: session.view,
+              now: t0,
+              accountTrackingEnabled: false,
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('账户'), findsNothing);
+    expect(find.byKey(const ValueKey('entry-variant-transfer')), findsNothing);
+    expect(find.text('待收'), findsOneWidget);
+    expect(find.text('待还'), findsNothing);
+  });
+
   testWidgets('首页只放本月收支与明细，总资产在账户页签，筛选在流水页签', (tester) async {
     final session = await sessionWith(sampleOps());
     await pumpHome(tester, session);

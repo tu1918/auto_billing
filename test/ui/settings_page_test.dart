@@ -69,6 +69,7 @@ Widget settings({
   String? themeId,
   Future<bool> Function(String? id)? onThemePackChanged,
   VoidCallback? onStartThemeEdit,
+  bool accountTrackingEnabled = true,
 }) {
   final tuning = ValueNotifier(prefs?.glassTuning ?? GlassTuning.defaults);
   final mode =
@@ -103,6 +104,7 @@ Widget settings({
             themeId: themeId,
             onThemePackChanged: onThemePackChanged,
             onStartThemeEdit: onStartThemeEdit,
+            accountTrackingEnabled: accountTrackingEnabled,
           ),
         ),
       ),
@@ -125,6 +127,30 @@ Future<void> scrollToSettingsRow(WidgetTester tester, Finder finder) async {
 }
 
 void main() {
+  testWidgets('账户关闭时高级设置可开启并提示重启', (tester) async {
+    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
+    await prefs.load();
+    await tester.pumpWidget(
+      settings(
+        showMaintenance: false,
+        prefs: prefs,
+        accountTrackingEnabled: false,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await scrollToSettingsRow(tester, find.text('账户与余额管理'));
+    final control = find.byKey(const ValueKey('settings-account-tracking'));
+    expect(control, findsOneWidget);
+    expect(find.text('按应用设置默认账户'), findsNothing);
+
+    await tester.tap(control);
+    await tester.pumpAndSettle();
+
+    expect(prefs.accountTrackingPreference, isTrue);
+    expect(find.text('账户与余额管理将在重启后生效'), findsOneWidget);
+  });
+
   testWidgets('应用背景有独立入口，不依赖空白处长按', (tester) async {
     var opened = 0;
     await tester.pumpWidget(
