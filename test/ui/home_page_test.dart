@@ -10,6 +10,7 @@ import 'package:flowledger/application/usecases/account_prefs.dart';
 import 'package:flowledger/application/usecases/capture_events.dart';
 import 'package:flowledger/application/usecases/add_txn.dart';
 import 'package:flowledger/application/usecases/claim_account.dart';
+import 'package:flowledger/application/usecases/planning.dart';
 import 'package:flowledger/application/usecases/delete_txn.dart';
 import 'package:flowledger/application/usecases/link_paths.dart';
 import 'package:flowledger/application/usecases/merge_accounts.dart';
@@ -22,6 +23,7 @@ import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/domain/model/page_shell.dart';
+import 'package:flowledger/domain/model/planning.dart';
 import 'package:flowledger/domain/model/wechat_transfer.dart';
 import 'package:flowledger/domain/parser/csv_result.dart';
 import 'package:flowledger/domain/theme/theme_tokens.dart';
@@ -45,6 +47,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'fake_device_bridge.dart';
 import 'phone_viewport.dart';
+import '../support/planning_test_support.dart';
 
 final t0 = DateTime(2026, 11, 5, 12, 0);
 
@@ -368,6 +371,32 @@ Future<void> pumpHome(
 }
 
 void main() {
+  testWidgets('规划页签顶栏下拉控制唯一时间区间', (tester) async {
+    final (session, _) = await planningSession();
+    await PlanningUseCase(session: session).addFutureFlow(
+      kind: PlanKind.expense,
+      title: '下月房租',
+      amountCents: 500000,
+      expectedAt: DateTime(2026, 12, 5),
+    );
+    await pumpHome(tester, session);
+
+    await tester.tap(find.byKey(const ValueKey('tray-tab-planning')));
+    await tester.pumpAndSettle();
+    expect(find.text('下月房租'), findsNothing);
+    expect(
+      find.byKey(const ValueKey('planning-range-selector')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('planning-range-selector')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('planning-range-nextMonth')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('下月房租'), findsOneWidget);
+  });
+
   testWidgets('账户关闭时首页没有账户页但仍保留流水和设置', (tester) async {
     final session = await sessionWith(sampleOps());
     await pumpHome(tester, session, accountTrackingEnabled: false);

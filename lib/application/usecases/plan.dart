@@ -78,7 +78,7 @@ final class PlanUseCase {
     final openFlows = summary?.openDirectFlowIds ?? const <String>[];
     final openRules = summary?.openRuleIds ?? const <String>[];
     if ((openFlows.isNotEmpty || openRules.isNotEmpty) && mode == null) {
-      throw ArgumentError('规划还有未结成员，请先选择移出或取消');
+      throw ArgumentError('计划还有未结成员，请先选择移出或取消');
     }
     await session.run((tx) async {
       for (final flowId in openFlows) {
@@ -201,8 +201,8 @@ final class PlanUseCase {
 
   Plan _requireOpenPlan(String planId) {
     final plan = session.planning.planById(planId);
-    if (plan == null) throw ArgumentError('规划不存在');
-    if (plan.closed) throw ArgumentError('规划已结束');
+    if (plan == null) throw ArgumentError('计划不存在');
+    if (plan.closed) throw ArgumentError('计划已结束');
     return plan;
   }
 

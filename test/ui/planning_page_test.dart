@@ -3,8 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flowledger/application/usecases/planning.dart';
 import 'package:flowledger/domain/model/planning.dart';
+import 'package:flowledger/ports/ui_prefs.dart';
 import 'package:flowledger/ui/pages/planning_overview_page.dart';
 import 'package:flowledger/ui/pages/planning_page.dart';
+import 'package:flowledger/ui/widgets/glass_effect.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../support/planning_test_support.dart';
 import 'phone_viewport.dart';
@@ -60,11 +63,77 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('下月房租'), findsNothing);
 
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('planning-range-selector')),
+        matching: find.text('本周'),
+      ),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('planning-range-nextMonth')));
     await tester.pumpAndSettle();
 
     expect(find.text('下月房租'), findsOneWidget);
     expect(find.textContaining('5000.00'), findsWidgets);
+  });
+
+  testWidgets('PP-02c 自定义日期选择器使用液态玻璃', (tester) async {
+    usePhoneHeight(tester);
+    final (session, _) = await planningSession();
+    final glassMode = ValueNotifier(GlassEffectMode.liquid);
+    addTearDown(glassMode.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GlassEffectScope(
+          notifier: glassMode,
+          child: Scaffold(body: PlanningOverviewPage(session: session)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('planning-range-selector')),
+        matching: find.text('本周'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('planning-range-custom')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('自定义区间'), findsOneWidget);
+    expect(find.byType(GlassDatePicker), findsOneWidget);
+    expect(find.byType(GlassSegmentedControl), findsOneWidget);
+    final picker = tester.widget<GlassDatePicker>(find.byType(GlassDatePicker));
+    expect(picker.surfaceStyle, GlassSurfaceStyle.glass);
+    expect(picker.settings, isNotNull);
+  });
+
+  testWidgets('PP-02d 空区间也显示收支日历', (tester) async {
+    usePhoneHeight(tester);
+    final (session, _) = await planningSession();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: PlanningOverviewPage(session: session)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('这个区间暂无计划收支；日历仍然显示。'),
+      160,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('收支日历'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('planning-calendar-prev')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('planning-calendar-next')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('PP-03 到期流水显示匹配候选，点击后建立关联', (tester) async {

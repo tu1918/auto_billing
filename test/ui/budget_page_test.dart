@@ -161,7 +161,7 @@ void main() {
     expect(envelope.periodEnd, DateTime(2026, 12, 22));
   });
 
-  testWidgets('BP-10 预算卡显示专项目标让出、实际可花与今日还能花', (tester) async {
+  testWidgets('BP-10 预算卡显示计划让出、实际可花与今日还能花', (tester) async {
     usePhoneHeight(tester);
     final (session, _) = await planningSession();
     await BudgetUseCase(session: session).create(
@@ -195,7 +195,7 @@ void main() {
     expect(envelope.reservedForPlansCents, 500000);
     expect(envelope.spendableCents, 300000);
     // 11-22 含今天剩 9 天：200000 ~/ 9 = 22222。
-    expect(find.text('为专项目标预留'), findsOneWidget);
+    expect(find.text('为计划预留'), findsOneWidget);
     expect(find.text('实际可花'), findsOneWidget);
     expect(find.text('今日还能花'), findsOneWidget);
     expect(find.textContaining('5000.00'), findsWidgets);

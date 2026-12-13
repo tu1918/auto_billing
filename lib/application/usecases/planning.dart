@@ -586,8 +586,8 @@ final class PlanningUseCase {
   String? _requireOpenPlan(String? planId) {
     if (planId == null) return null;
     final plan = session.planning.planById(planId);
-    if (plan == null) throw ArgumentError('规划不存在');
-    if (plan.closed) throw ArgumentError('规划已结束');
+    if (plan == null) throw ArgumentError('计划不存在');
+    if (plan.closed) throw ArgumentError('计划已结束');
     return planId;
   }
 
