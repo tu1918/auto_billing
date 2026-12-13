@@ -5,14 +5,12 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/application/usecases/theme_extensions.dart';
 import 'package:flowledger/application/usecases/ui_prefs.dart';
-import 'package:flowledger/domain/model/home_toolbar.dart';
 import 'package:flowledger/domain/model/page_shell.dart';
 import 'package:flowledger/domain/theme/theme_tokens.dart';
 import 'package:flowledger/ports/theme_extensions.dart';
 import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 import 'package:flowledger/ports/local_data.dart';
 import 'package:flowledger/ports/ui_prefs.dart';
-import 'package:flowledger/ui/pages/home_toolbar_settings_page.dart';
 import 'package:flowledger/ui/widgets/glass_effect.dart';
 import 'package:flowledger/ui/pages/settings_page.dart';
 import 'package:flowledger/ui/theme/ledger_theme.dart';
@@ -529,7 +527,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('工具栏编辑页可拖拽设置显隐与顺序', (tester) async {
+  testWidgets('设置页不再提供全局工具栏或浮动加号设置', (tester) async {
     tester.view.physicalSize = const Size(1600, 3200);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -542,83 +540,10 @@ void main() {
 
     expect(
       find.byKey(const ValueKey('settings-home-toolbar-entry')),
-      findsOneWidget,
+      findsNothing,
     );
-    expect(find.byType(HomeToolbarSettingsPage), findsNothing);
-
-    await tester.tap(find.byKey(const ValueKey('settings-home-toolbar-entry')));
-    await tester.pumpAndSettle();
-    expect(find.byType(HomeToolbarSettingsPage), findsOneWidget);
-    for (final label in ['通知', '主题编辑', '本月周期性收支', '批量操作']) {
-      expect(find.text(label), findsOne);
-    }
-
-    Future<void> dragFromTo(Offset from, Offset to) async {
-      final gesture = await tester.startGesture(from);
-      await tester.pump(const Duration(milliseconds: 700));
-      await gesture.moveBy(const Offset(0, 12));
-      await tester.pump();
-      var moved = Offset.zero;
-      final delta = to - from - const Offset(0, 12);
-      while (delta.distance - moved.distance > 80) {
-        final step = Offset.fromDirection(
-          delta.direction,
-          (delta.distance - moved.distance).clamp(0.0, 20.0),
-        );
-        await gesture.moveBy(step);
-        moved += step;
-        await tester.pump();
-      }
-      final rest = delta - moved;
-      if (rest != Offset.zero) await gesture.moveBy(rest);
-      await tester.pump();
-      await gesture.up();
-      await tester.pumpAndSettle();
-    }
-
-    Future<void> drag(Finder source, Finder target) =>
-        dragFromTo(tester.getCenter(source), tester.getCenter(target));
-
-    // 拖到「不显示」桶。
-    await drag(
-      find.byKey(const ValueKey('home-toolbar-drag-recurring')),
-      find.byKey(const ValueKey('home-toolbar-bucket-hidden')),
-    );
-    expect(prefs.homeToolbar.hidden, [HomeToolbarItem.recurring]);
-    expect(prefs.homeToolbar.collapsed, [
-      HomeToolbarItem.notifications,
-      HomeToolbarItem.themeEdit,
-      HomeToolbarItem.batch,
-    ]);
-
-    // 拖到「常驻」桶，再拖另一项到已有项前完成排序。
-    await drag(
-      find.byKey(const ValueKey('home-toolbar-drag-batch')),
-      find.byKey(const ValueKey('home-toolbar-bucket-pinned')),
-    );
-    expect(prefs.homeToolbar.pinned, [HomeToolbarItem.batch]);
-
-    await dragFromTo(
-      tester.getCenter(
-        find.byKey(const ValueKey('home-toolbar-drag-notifications')),
-      ),
-      tester.getBottomRight(
-            find.byKey(const ValueKey('home-toolbar-bucket-pinned')),
-          ) -
-          const Offset(20, 12),
-    );
-    expect(prefs.homeToolbar.pinned, [
-      HomeToolbarItem.batch,
-      HomeToolbarItem.notifications,
-    ]);
-
-    await drag(
-      find.byKey(const ValueKey('home-toolbar-drag-notifications')),
-      find.byKey(const ValueKey('home-toolbar-drag-batch')),
-    );
-    expect(prefs.homeToolbar.pinned, [
-      HomeToolbarItem.notifications,
-      HomeToolbarItem.batch,
-    ]);
+    expect(find.byKey(const ValueKey('fab-settings-entry')), findsNothing);
+    expect(find.text('右上角工具栏'), findsNothing);
+    expect(find.text('记一笔加号'), findsNothing);
   });
 }

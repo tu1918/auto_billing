@@ -35,12 +35,12 @@ final class ReportPage extends StatefulWidget {
   final bool batchMode;
 
   @override
-  State<ReportPage> createState() => _ReportPageState();
+  State<ReportPage> createState() => ReportViewState();
 }
 
 enum _ReportSection { summary, classify, advances }
 
-class _ReportPageState extends State<ReportPage> {
+class ReportViewState extends State<ReportPage> {
   _ReportSection _section = _ReportSection.summary;
   bool _batchBusy = false;
 
@@ -79,6 +79,27 @@ class _ReportPageState extends State<ReportPage> {
 
   void _setSection(_ReportSection section) {
     setState(() => _section = section);
+  }
+
+  /// 顶栏直接切换周 / 月 / 年报表周期。
+  void cyclePeriodUnit() {
+    final next = ReportPeriodUnit
+        .values[(_unit.index + 1) % ReportPeriodUnit.values.length];
+    setState(() {
+      _unit = next;
+      _period = ReportPeriod.covering(_now, next);
+      _selectedCategory = null;
+      _selectedAccount = null;
+    });
+  }
+
+  /// 顶栏直接移动上一期 / 下一期。
+  void shiftPeriod(int steps) {
+    setState(() {
+      _period = _period.shifted(steps);
+      _selectedCategory = null;
+      _selectedAccount = null;
+    });
   }
 
   @override

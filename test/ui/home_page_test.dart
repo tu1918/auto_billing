@@ -1,5 +1,4 @@
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/gestures.dart' show kLongPressTimeout;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,7 +18,6 @@ import 'package:flowledger/application/usecases/edit_txn.dart';
 import 'package:flowledger/application/usecases/ui_prefs.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/domain/model/draft.dart';
-import 'package:flowledger/domain/model/fab_settings.dart';
 import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
@@ -371,7 +369,12 @@ void main() {
     final session = await sessionWith(sampleOps());
     await pumpHome(tester, session);
 
-    expect(find.text('寄己记'), findsOneWidget);
+    expect(find.text('寄己记'), findsNothing);
+    expect(find.byIcon(Icons.menu_book_rounded), findsNothing);
+    expect(
+      find.byKey(const ValueKey('page-tool-toggleAmounts')),
+      findsOneWidget,
+    );
     expect(find.text('本月收支'), findsOneWidget);
     expect(find.text('张三'), findsOneWidget);
     expect(find.text('自动记账采集'), findsNothing);
@@ -395,6 +398,54 @@ void main() {
     expect(find.text('总资产'), findsOneWidget);
     // 首页保活时提示条也会出现同样的数字，所以放宽到「至少一处」。
     expect(find.text('¥ 300.00'), findsWidgets);
+  });
+
+  testWidgets('流水页顶栏提供筛选与批量，下滑收起托盘', (tester) async {
+    final session = await sessionWith(sampleOps());
+    await pumpHome(tester, session);
+    final tray = tester.widget<GlassTabBar>(find.byType(GlassTabBar));
+    final controller = tray.minimizeController!;
+    expect(controller.resolvedBehavior, GlassBarMinimizeBehavior.onScrollDown);
+
+    final control = find.byKey(const ValueKey('tray-control'));
+    final expandedHeight = tester.getSize(control).height;
+    controller.minimize();
+    await tester.pumpAndSettle();
+    final minimizedHeight = tester.getSize(control).height;
+    expect(minimizedHeight, lessThan(expandedHeight));
+
+    controller.expand();
+    await tester.pumpAndSettle();
+    expect(tester.getSize(control).height, expandedHeight);
+  });
+
+  testWidgets('报表顶栏直接切换周期与上下一期', (tester) async {
+    final session = await sessionWith(sampleOps());
+    await pumpHome(tester, session);
+
+    await tester.tap(find.byKey(const ValueKey('tray-tab-reports')).first);
+    await tester.pumpAndSettle();
+    final initial = tester.widget<Text>(
+      find.byKey(const ValueKey('report-period-label')),
+    );
+    expect(initial.data, contains('11 月'));
+
+    await tester.tap(find.byKey(const ValueKey('page-tool-previousPeriod')));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey('report-period-label')))
+          .data,
+      contains('10 月'),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('page-tool-cyclePeriod')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('report-unit-week')), findsOneWidget);
+    expect(
+      find.widgetWithText(ChoiceChip, '周', skipOffstage: false),
+      findsOneWidget,
+    );
   });
 
   testWidgets('总资产主卡使用主题种子色而不是生成的重点色', (tester) async {
@@ -429,9 +480,8 @@ void main() {
     expect(surface.color, const Color(0xFF6EB0E8));
   });
 
-  testWidgets('托盘激活、左上角标记与悬浮加号都使用页面种子色', (tester) async {
-    final store = MemoryUiPrefsStore()..fabSettings = const FabSettings();
-    final prefs = UiPrefsUseCase(store: store);
+  testWidgets('主层顶栏删除图标和标题，托盘页签使用页面种子色', (tester) async {
+    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
     await prefs.load();
     final session = await sessionWith(sampleOps());
     final themes = LedgerPageThemes(
@@ -459,25 +509,18 @@ void main() {
       return IconTheme.of(tester.element(icon)).color!;
     }
 
-    Color materialColor(Key key) => tester
-        .widget<Material>(
-          find
-              .descendant(of: find.byKey(key), matching: find.byType(Material))
-              .first,
-        )
-        .color!;
-    Color markColor() {
-      final mark = tester.widget<Container>(
-        find
-            .ancestor(
-              of: find.byIcon(Icons.menu_book_rounded),
-              matching: find.byType(Container),
-            )
-            .first,
-      );
-      return (mark.decoration! as BoxDecoration).color!;
-    }
+    expect(find.byIcon(Icons.menu_book_rounded), findsNothing);
+    expect(find.text('寄己记'), findsNothing);
+    expect(find.text('流水'), findsWidgets);
+    expect(find.byKey(const ValueKey('tray-action')), findsOneWidget);
 
+    // 打开时在首页页签：没有单独覆盖，用全局种子色。
+    final homeSeed = seedOf(ThemePageKind.home);
+    expect(selectedTabColor(const ValueKey('tray-tab-home')), homeSeed);
+
+    // 切到流水页签后，整套种子色跟着换。
+    await tester.tap(find.byKey(const ValueKey('tray-tab-txns')).first);
+    await tester.pumpAndSettle();
     final txnSeed = seedOf(ThemePageKind.transactions);
     expect(txnSeed, const Color(0xFFB3472E));
     expect(
@@ -487,35 +530,20 @@ void main() {
           .primary,
       isNot(txnSeed),
     );
-    // 打开时在首页页签：没有单独覆盖，用全局种子色。
-    final homeSeed = seedOf(ThemePageKind.home);
-    expect(markColor(), homeSeed);
-    expect(selectedTabColor(const ValueKey('tray-tab-home')), homeSeed);
-    expect(materialColor(const ValueKey('shell-add')), homeSeed);
-
-    // 切到流水页签后，整套种子色跟着换。
-    await tester.tap(find.byKey(const ValueKey('tray-tab-txns')).first);
-    await tester.pumpAndSettle();
-    expect(markColor(), txnSeed);
     expect(selectedTabColor(const ValueKey('tray-tab-txns')), txnSeed);
-    expect(materialColor(const ValueKey('shell-add')), txnSeed);
 
     await tester.tap(find.byKey(const ValueKey('tray-tab-reports')).first);
     await tester.pumpAndSettle();
     final reportsSeed = seedOf(ThemePageKind.reports);
     expect(reportsSeed, const Color(0xFF3568B8));
-    expect(markColor(), reportsSeed);
     expect(selectedTabColor(const ValueKey('tray-tab-reports')), reportsSeed);
-    expect(materialColor(const ValueKey('shell-add')), reportsSeed);
 
     // 拆出来的规划页签有自己的种子色。
     await tester.tap(find.byKey(const ValueKey('tray-tab-planning')).first);
     await tester.pumpAndSettle();
     final planningSeed = seedOf(ThemePageKind.planning);
     expect(planningSeed, isNot(reportsSeed));
-    expect(markColor(), planningSeed);
     expect(selectedTabColor(const ValueKey('tray-tab-planning')), planningSeed);
-    expect(materialColor(const ValueKey('shell-add')), planningSeed);
   });
 
   testWidgets('卡片模糊共享背景层并使用直接混合，避免顶部拉伸丢失表面', (tester) async {
@@ -594,7 +622,7 @@ void main() {
 
     expect(find.byKey(const ValueKey('shell-top-tabs')), findsOneWidget);
     expect(find.byKey(const ValueKey('tray-tab-txns')), findsNothing);
-    expect(find.byKey(const ValueKey('shell-add')), findsOneWidget);
+    expect(find.byIcon(Icons.menu_book_rounded), findsNothing);
 
     await tester.tap(
       find.descendant(
@@ -619,103 +647,6 @@ void main() {
     );
   });
 
-  testWidgets('隐藏悬浮加号后任何骨架都不再显示记一笔入口', (tester) async {
-    final store = MemoryUiPrefsStore()
-      ..pageShell = PageShell.topTabs
-      ..fabSettings = const FabSettings(enabled: false);
-    final prefs = UiPrefsUseCase(store: store);
-    await prefs.load();
-    final session = await sessionWith(sampleOps());
-    await pumpHome(tester, session, uiPrefs: prefs);
-
-    expect(find.byKey(const ValueKey('shell-add')), findsNothing);
-    expect(find.byTooltip('记一笔'), findsNothing);
-  });
-
-  testWidgets('自定义加号可以换图标并显示在右下区域', (tester) async {
-    final store = MemoryUiPrefsStore()
-      ..fabSettings = const FabSettings(
-        enabled: true,
-        x: 0.5,
-        y: 0.4,
-        icon: 'payments_rounded',
-        size: 64,
-        shape: FabShape.rounded,
-      );
-    final prefs = UiPrefsUseCase(store: store);
-    await prefs.load();
-    final session = await sessionWith(sampleOps());
-    await pumpHome(tester, session, uiPrefs: prefs);
-
-    expect(find.byKey(const ValueKey('shell-add')), findsOneWidget);
-    expect(find.byIcon(Icons.payments_rounded), findsOneWidget);
-    final fab = tester.getCenter(find.byKey(const ValueKey('shell-add')));
-    expect(fab.dx, greaterThan(300));
-  });
-
-  testWidgets('长按加号拖动后位置直接写入偏好', (tester) async {
-    final store = MemoryUiPrefsStore()..fabSettings = const FabSettings();
-    final prefs = UiPrefsUseCase(store: store);
-    await prefs.load();
-    final session = await sessionWith(sampleOps());
-    await pumpHome(tester, session, uiPrefs: prefs);
-
-    final fab = find.byKey(const ValueKey('shell-add'));
-    final start = tester.getCenter(fab);
-    final gesture = await tester.startGesture(start);
-    await tester.pump(kLongPressTimeout);
-    await gesture.moveBy(const Offset(-200, -160));
-    await tester.pump();
-    // 拖拽尚未结束，不写入偏好。
-    expect(prefs.fabSettings.x, 1);
-    expect(prefs.fabSettings.y, 1);
-
-    await gesture.up();
-    await tester.pumpAndSettle();
-
-    final saved = prefs.fabSettings;
-    expect(saved.x, lessThan(1));
-    expect(saved.y, lessThan(1));
-    expect(tester.getCenter(fab), isNot(equals(start)));
-  });
-
-  testWidgets('悬浮加号跟随当前页种子色', (tester) async {
-    final store = MemoryUiPrefsStore()..fabSettings = const FabSettings();
-    final prefs = UiPrefsUseCase(store: store);
-    await prefs.load();
-    final session = await sessionWith(sampleOps());
-    final themes = LedgerPageThemes(
-      tokens: const ThemeTokens(
-        id: 'custom',
-        name: '我的主题',
-        version: 1,
-        light: ThemePalette(seed: 0xFF9BD4BD),
-        pages: {
-          ThemePageKind.transactions: ThemePageTokens(lightSeed: 0xFFB3472E),
-        },
-      ),
-    );
-    await pumpHome(tester, session, uiPrefs: prefs, pageThemes: themes);
-
-    // 记一笔按钮浮在页面上，配色跟着当前页走；先切到流水页签再断言。
-    await tester.tap(find.byKey(const ValueKey('tray-tab-txns')).first);
-    await tester.pumpAndSettle();
-    final expected = themes
-        .themeFor(ThemePageKind.transactions, Brightness.light)
-        .extension<LedgerColorRoles>()!
-        .theme;
-    final material = tester.widget<Material>(
-      find.descendant(
-        of: find.byKey(const ValueKey('shell-add')),
-        matching: find.byType(Material),
-      ),
-    );
-    expect(material.color, expected);
-
-    // 托盘中间的记一笔加号已移除，悬浮加号是唯一入口。
-    expect(find.byKey(const ValueKey('tray-add')), findsNothing);
-  });
-
   testWidgets('iOS 骨架使用底部 Cupertino 页签与 AppBar 记一笔', (tester) async {
     final store = MemoryUiPrefsStore()..pageShell = PageShell.ios;
     final prefs = UiPrefsUseCase(store: store);
@@ -726,7 +657,7 @@ void main() {
     expect(find.byType(CupertinoTabBar), findsOneWidget);
     expect(find.byKey(const ValueKey('shell-ios-tabs')), findsOneWidget);
     expect(find.byKey(const ValueKey('tray-tab-txns')), findsNothing);
-    expect(find.byKey(const ValueKey('shell-add')), findsOneWidget);
+    expect(find.byIcon(Icons.menu_book_rounded), findsNothing);
 
     await tester.tap(
       find.descendant(
@@ -845,28 +776,17 @@ void main() {
     await pumpHome(tester, session);
 
     final tray = tester.widget<GlassTabBar>(find.byType(GlassTabBar));
-    expect(tray.tabs, hasLength(5));
+    expect(tray.tabs, hasLength(6));
     expect(tray.barBorderRadius, tray.barHeight / 2);
     expect(tray.indicatorBorderRadius, tray.barBorderRadius);
-    expect(tray.extraButton!.placement, GlassExtraButtonPlacement.left);
-    expect(tray.extraButton!.selected, isTrue);
+    expect(tray.extraButton, isNull);
+    expect(tray.trailingButton, isNotNull);
     expect(tray.selectedIndex, 0);
 
-    final homeButton = find
-        .ancestor(
-          of: find.byKey(const ValueKey('tray-tab-home')),
-          matching: find.byType(GlassButton),
-        )
-        .first;
-    final homeSize = tester.getSize(homeButton);
-    expect(homeSize.width, homeSize.height);
-    expect(homeSize.width, tray.barHeight);
-
-    await tester.tap(find.byKey(const ValueKey('tray-tab-txns')));
+    await tester.tap(find.byKey(const ValueKey('tray-tab-txns')).first);
     await tester.pumpAndSettle();
     final after = tester.widget<GlassTabBar>(find.byType(GlassTabBar));
-    expect(after.extraButton!.selected, isFalse);
-    expect(after.selectedIndex, 0);
+    expect(after.selectedIndex, 1);
   });
 
   testWidgets('液态玻璃托盘在静止状态也使用完整折射背景', (tester) async {
@@ -972,7 +892,7 @@ void main() {
         .evaluate()
         .isNotEmpty;
     final tray = tester.widget<GlassTabBar>(find.byType(GlassTabBar));
-    expect(tray.extraButton!.label, '首页');
+    expect(tray.trailingButton!.label, '记一笔');
     expect(tabLabel('流水'), isTrue);
     expect(tabLabel('账户'), isTrue);
     expect(tabLabel('报表'), isTrue);
@@ -1662,14 +1582,14 @@ void main() {
     expect(find.text('已改为支出'), findsOneWidget);
   });
 
-  testWidgets('账户页保留记一笔并在底部提供添加入口', (tester) async {
+  testWidgets('账户页托盘提供添加账户并在底部提供添加入口', (tester) async {
     final session = await sessionWith(const []);
     await pumpHome(tester, session);
 
     await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')).first);
     await tester.pumpAndSettle();
 
-    expect(find.byTooltip('记一笔'), findsOneWidget);
+    expect(find.byTooltip('添加账户'), findsOneWidget);
     expect(find.byKey(const ValueKey('accounts-add-entry')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('accounts-add-entry')));
@@ -1693,7 +1613,7 @@ void main() {
     expect(find.text('已添加信贷账户「零钱通」'), findsOneWidget);
   });
 
-  testWidgets('滑到账户页后记一笔与添加账户都可达', (tester) async {
+  testWidgets('滑到账户页后添加账户仍可达', (tester) async {
     final session = await sessionWith(sampleOps());
     await pumpHome(tester, session);
     expect(find.byTooltip('记一笔'), findsOneWidget);
@@ -1705,8 +1625,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('我的账户'), findsOneWidget);
-    expect(find.byTooltip('记一笔'), findsOneWidget);
-    expect(find.text('添加账户'), findsOneWidget);
+    expect(find.byTooltip('添加账户'), findsOneWidget);
+    expect(find.text('添加账户'), findsWidgets);
   });
 
   testWidgets('账户页没有管理入口，点账户直接进入详情', (tester) async {
@@ -1882,9 +1802,7 @@ void main() {
     // 批量模式作用于流水页签，先切过去。
     await tester.tap(find.byKey(const ValueKey('tray-tab-txns')).first);
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('home-toolbar-trigger')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('home-toolbar-item-batch')));
+    await tester.tap(find.byKey(const ValueKey('page-tool-batch')));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(ValueKey('txn-batch-select-$txnId')));
@@ -1916,12 +1834,11 @@ void main() {
     final session = await sessionWith(reconcileOps());
     await pumpHome(tester, session);
 
-    expect(find.byKey(const ValueKey('home-toolbar-trigger')), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('home-toolbar-trigger')));
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(const ValueKey('home-toolbar-item-notifications')),
+    expect(
+      find.byKey(const ValueKey('page-tool-notifications')),
+      findsOneWidget,
     );
+    await tester.tap(find.byKey(const ValueKey('page-tool-notifications')));
     await tester.pumpAndSettle();
 
     expect(find.text('待办'), findsOneWidget);
@@ -1971,17 +1888,13 @@ void main() {
 
     Badge badge() => tester.widget<Badge>(
       find.descendant(
-        of: find.byKey(const ValueKey('home-toolbar-trigger')),
+        of: find.byKey(const ValueKey('page-tool-notifications')),
         matching: find.byType(Badge),
       ),
     );
     expect(badge().isLabelVisible, isTrue);
 
-    await tester.tap(find.byKey(const ValueKey('home-toolbar-trigger')));
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(const ValueKey('home-toolbar-item-notifications')),
-    );
+    await tester.tap(find.byKey(const ValueKey('page-tool-notifications')));
     await tester.pumpAndSettle();
     expect(find.text('全部已读'), findsOneWidget);
 
@@ -1998,17 +1911,22 @@ void main() {
 
     await tester.tapAt(const Offset(8, 8));
     await tester.pumpAndSettle();
-    expect(badge().isLabelVisible, isFalse);
+    expect(
+      find
+          .descendant(
+            of: find.byKey(const ValueKey('page-tool-notifications')),
+            matching: find.byType(Badge),
+          )
+          .evaluate()
+          .isEmpty,
+      isTrue,
+    );
   });
 
   testWidgets('对账模式长按拖动到另一条流水上合并', (tester) async {
     final session = await sessionWith(reconcileOps());
     await pumpHome(tester, session);
-    await tester.tap(find.byKey(const ValueKey('home-toolbar-trigger')));
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(const ValueKey('home-toolbar-item-notifications')),
-    );
+    await tester.tap(find.byKey(const ValueKey('page-tool-notifications')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('微信账单'));
     await tester.pumpAndSettle();
@@ -2033,11 +1951,7 @@ void main() {
   testWidgets('对账模式拖到屏幕边缘删除，可撤销恢复', (tester) async {
     final session = await sessionWith(reconcileOps());
     await pumpHome(tester, session);
-    await tester.tap(find.byKey(const ValueKey('home-toolbar-trigger')));
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(const ValueKey('home-toolbar-item-notifications')),
-    );
+    await tester.tap(find.byKey(const ValueKey('page-tool-notifications')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('微信账单'));
     await tester.pumpAndSettle();
@@ -2058,7 +1972,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('撤销'));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('home-toolbar-trigger')), findsOneWidget);
+    expect(find.byKey(const ValueKey('page-tool-trigger')), findsOneWidget);
   });
 
   testWidgets('右上角工具栏可以打开主题编辑', (tester) async {
@@ -2073,13 +1987,13 @@ void main() {
       onStartThemeEdit: (page, kind) => captured.add((page, kind)),
     );
 
-    await tester.tap(find.byKey(const ValueKey('home-toolbar-trigger')));
+    await tester.tap(find.byKey(const ValueKey('page-tool-trigger')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('home-toolbar-item-themeEdit')));
+    await tester.tap(find.byKey(const ValueKey('page-tool-item-themeEdit')));
     await tester.pumpAndSettle();
 
     expect(captured, [(ThemePageKind.home, null)]);
-    expect(find.byKey(const ValueKey('home-toolbar-trigger')), findsOneWidget);
+    expect(find.byKey(const ValueKey('page-tool-trigger')), findsOneWidget);
   });
 
   testWidgets('托盘页签读取 navigation 覆盖', (tester) async {

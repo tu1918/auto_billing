@@ -1,8 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import '../../domain/model/fab_settings.dart';
-import '../../domain/model/home_toolbar.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/page_shell.dart';
 import '../../domain/model/privacy.dart';
@@ -332,20 +330,6 @@ final class FileUiPrefsStore implements UiPrefsStore {
   }
 
   @override
-  Future<HomeToolbarSettings> loadHomeToolbar() async {
-    final value = (await _read())['homeToolbar'];
-    if (value is! Map) return HomeToolbarSettings.defaultSettings;
-    return HomeToolbarSettings.fromJson(Map<String, Object?>.from(value));
-  }
-
-  @override
-  Future<void> saveHomeToolbar(HomeToolbarSettings settings) async {
-    final raw = await _read();
-    raw['homeToolbar'] = settings.toJson();
-    await _write(raw);
-  }
-
-  @override
   Future<String?> loadHomeStrips() async {
     final value = (await _read())['homeStrips'];
     return value is String && value.isNotEmpty ? value : null;
@@ -355,45 +339,6 @@ final class FileUiPrefsStore implements UiPrefsStore {
   Future<void> saveHomeStrips(String json) async {
     final raw = await _read();
     raw['homeStrips'] = json;
-    await _write(raw);
-  }
-
-  @override
-  Future<FabSettings> loadFabSettings() async {
-    final raw = await _read();
-    final value = raw['fabSettings'];
-    if (value is! Map) return const FabSettings();
-    final shape = FabShape.values.asNameMap()[value['shape']];
-    final icon = value['icon'];
-    final size = value['size'];
-    final x = value['x'];
-    final y = value['y'];
-    // 旧数据存的是 visibility 枚举：hidden 视为关闭，其余视为开启。
-    final legacyEnabled = value['visibility'] != 'hidden';
-    final enabled = value['enabled'] is bool
-        ? value['enabled'] as bool
-        : legacyEnabled;
-    return FabSettings(
-      enabled: enabled,
-      x: x is num ? x.toDouble() : 1,
-      y: y is num ? y.toDouble() : 1,
-      icon: icon is String && icon.trim().isNotEmpty ? icon : 'add_rounded',
-      size: size is num ? size.toDouble() : 56,
-      shape: shape ?? FabShape.circle,
-    );
-  }
-
-  @override
-  Future<void> saveFabSettings(FabSettings settings) async {
-    final raw = await _read();
-    raw['fabSettings'] = {
-      'enabled': settings.enabled,
-      'x': settings.x,
-      'y': settings.y,
-      'icon': settings.icon,
-      'size': settings.size,
-      'shape': settings.shape.name,
-    };
     await _write(raw);
   }
 
@@ -594,27 +539,11 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
   @override
   Future<void> saveReadTodoIds(Set<String> ids) async => readTodoIds = {...ids};
 
-  FabSettings fabSettings = const FabSettings();
-  HomeToolbarSettings homeToolbar = HomeToolbarSettings.defaultSettings;
   String? homeStripsJson;
-
-  @override
-  Future<HomeToolbarSettings> loadHomeToolbar() async => homeToolbar;
-
-  @override
-  Future<void> saveHomeToolbar(HomeToolbarSettings settings) async =>
-      homeToolbar = settings;
 
   @override
   Future<String?> loadHomeStrips() async => homeStripsJson;
 
   @override
   Future<void> saveHomeStrips(String json) async => homeStripsJson = json;
-
-  @override
-  Future<FabSettings> loadFabSettings() async => fabSettings;
-
-  @override
-  Future<void> saveFabSettings(FabSettings settings) async =>
-      fabSettings = settings;
 }

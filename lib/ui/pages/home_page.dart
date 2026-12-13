@@ -28,9 +28,8 @@ import '../../application/usecases/theme_extensions.dart';
 import '../../application/usecases/ui_prefs.dart';
 import '../../application/usecases/wechat_transfers.dart';
 import '../../domain/derive_window_dues.dart';
-import '../../domain/model/fab_settings.dart';
 import '../../domain/model/home_strips.dart';
-import '../../domain/model/home_toolbar.dart';
+import '../../domain/model/page_tool.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/page_shell.dart';
 import '../../domain/model/planning.dart';
@@ -46,10 +45,8 @@ import '../widgets/accounts_view.dart';
 import '../widgets/add_open_item_dialog.dart';
 import '../widgets/add_txn_dialog.dart';
 import '../widgets/ledger_backdrop.dart';
-import '../widgets/ledger_fab.dart';
-
 import '../widgets/ledger_glass_surface.dart';
-import '../widgets/home_toolbar.dart';
+import '../widgets/page_toolbar.dart';
 import '../widgets/home_strips_section.dart';
 import '../widgets/recurring_params_dialog.dart';
 import '../widgets/ledger_money_text.dart';
@@ -67,7 +64,9 @@ import '../widgets/txns_view.dart';
 import '../widgets/wechat_transfer_sheet.dart';
 import 'account_detail_page.dart';
 import 'open_items_page.dart';
+import 'budget_page.dart';
 import 'planning_overview_page.dart';
+import 'planning_page.dart';
 import 'report_page.dart';
 import 'settings_page.dart';
 import '../theme/ledger_theme.dart';
@@ -91,7 +90,7 @@ const List<ThemePageKind> _tabPageKinds = [
 ];
 
 /// 首页：流水、账户、报表、规划与设置通过底部页签或左右滑动切换；
-/// 记一笔只保留右下角的悬浮加号，可在设置里开关。
+/// 记一笔固定在动态托盘右侧。
 final class HomePage extends StatefulWidget {
   const HomePage({
     super.key,
@@ -210,10 +209,14 @@ class _HomePageState extends State<HomePage>
   LedgerReveal? _reveal;
   Timer? _revealTimer;
   String? _reconcileId;
-  // 记一笔加号拖拽中的临时位置（0~1 相对坐标）；null 表示不在拖拽。
-  double? _fabDragX;
-  double? _fabDragY;
+  // 页面内部控件需要被顶栏 / 托盘调用时，用 GlobalKey 显式桥接。
+  final _txnsKey = GlobalKey<TxnsViewState>();
+  final _accountsKey = GlobalKey<AccountsViewState>();
+  final _reportKey = GlobalKey<ReportViewState>();
   final _trayFraction = ValueNotifier<double>(0.42);
+  final _trayMinimize = GlassTabBarMinimizeController(
+    behavior: GlassBarMinimizeBehavior.onScrollDown,
+  );
   DateTime? _lastBackAt;
 
   AdvanceUseCase get _advances => AdvanceUseCase(session: widget.session);
@@ -323,6 +326,8 @@ class _HomePageState extends State<HomePage>
 
   void _onTabChanged() {
     if (!mounted) return;
+    // 换页签后列表处于明确位置，托盘先恢复完整导航。
+    _trayMinimize.expand();
     // 用户自己切到别的页签就结束高亮；去对账时的 animateTo(1) 不会误伤。
     if (_reveal != null && _tabs.index != 1) _clearReveal();
     // 编辑态换页签就换编辑目标页，否则第一笔改动会写到进入时的页面。
@@ -428,6 +433,7 @@ class _HomePageState extends State<HomePage>
     _tabs.removeListener(_onTabChanged);
     _tabs.dispose();
     _trayFraction.dispose();
+    _trayMinimize.dispose();
     super.dispose();
   }
 
@@ -1064,59 +1070,6 @@ class _HomePageState extends State<HomePage>
     }
   }
 
-  /// 首页加号长按拖拽：改动直接写入界面偏好，没有独立保存动作。
-  void _onFabDragStart(
-    LongPressStartDetails details,
-    double travelX,
-    double travelY,
-  ) {
-    if (travelX <= 0 || travelY <= 0) return;
-    final fab = widget.uiPrefs?.fabSettings ?? const FabSettings();
-    setState(() {
-      _fabDragX = fab.x;
-      _fabDragY = fab.y;
-    });
-  }
-
-  void _onFabDragMove(
-    LongPressMoveUpdateDetails details,
-    double travelX,
-    double travelY,
-  ) {
-    if (_fabDragX == null || _fabDragY == null) return;
-    if (travelX <= 0 || travelY <= 0) return;
-    final fab = widget.uiPrefs?.fabSettings ?? const FabSettings();
-    setState(() {
-      _fabDragX = (fab.x + details.offsetFromOrigin.dx / travelX).clamp(
-        0.0,
-        1.0,
-      );
-      _fabDragY = (fab.y + details.offsetFromOrigin.dy / travelY).clamp(
-        0.0,
-        1.0,
-      );
-    });
-  }
-
-  Future<void> _onFabDragEnd() async {
-    final x = _fabDragX;
-    final y = _fabDragY;
-    final prefs = widget.uiPrefs;
-    if (prefs != null && x != null && y != null) {
-      try {
-        await prefs.setFabSettings(prefs.fabSettings.copyWith(x: x, y: y));
-      } catch (error) {
-        if (mounted) _showMessage('保存加号位置失败：$error');
-      }
-    }
-    if (mounted) {
-      setState(() {
-        _fabDragX = null;
-        _fabDragY = null;
-      });
-    }
-  }
-
   Future<void> _addTxn() async {
     final autoFocusAmount = !_addTxnOpened;
     _addTxnOpened = true;
@@ -1293,15 +1246,6 @@ class _HomePageState extends State<HomePage>
     }
   }
 
-  String get _tabTitle => switch (_tabs.index) {
-    1 => '流水',
-    2 => '账户',
-    3 => '报表',
-    4 => '规划',
-    5 => '设置',
-    _ => '寄己记',
-  };
-
   /// 按页面语义跳页签；报表/规划拆成两页后不再写死下标。
   void _gotoTabPage(ThemePageKind kind) {
     final index = _tabPageKinds.indexOf(kind);
@@ -1347,9 +1291,7 @@ class _HomePageState extends State<HomePage>
         break;
       }
     }
-    final fab = widget.uiPrefs?.fabSettings ?? const FabSettings();
     final editSession = ThemeEditScope.maybeOf(context);
-    final showFab = fab.enabled;
     // 提示条数字：待收 / 待还是债务的时间窗切片，预计转移来自计划层，
     // 两套口径分开算，永不合计。
     final strips =
@@ -1460,6 +1402,7 @@ class _HomePageState extends State<HomePage>
       ),
       // 流水：完整浏览、筛选、批量与对账。
       TxnsView(
+        key: _txnsKey,
         view: view,
         now: now,
         basis: widget.statsBasis,
@@ -1485,6 +1428,7 @@ class _HomePageState extends State<HomePage>
       ),
       // 账户：总资产、待收、待还与账户列表。
       AccountsView(
+        key: _accountsKey,
         session: widget.session,
         claim: widget.claim,
         accountPrefs: widget.accountPrefs,
@@ -1502,6 +1446,7 @@ class _HomePageState extends State<HomePage>
       ),
       // 报表：报表与支出分类（已发生的口径）。
       ReportPage(
+        key: _reportKey,
         session: widget.session,
         editTxn: widget.editTxn,
         batchMode: _batchMode,
@@ -1557,74 +1502,33 @@ class _HomePageState extends State<HomePage>
             trayEffects.hasNavigationBlur);
     final scaffold = Scaffold(
       extendBody: glassOn,
-      appBar: _buildAppBar(context, todos, unreadTodos),
+      appBar: _buildAppBar(context, unreadTodos),
       body: ThemeEditBackground(
         child: LayoutBuilder(
           builder: (context, constraints) {
-            const inset = 16.0;
-            final travelX = constraints.maxWidth - inset * 2 - fab.size;
-            // extendBody 后 body 变高，托盘高度经 MediaQuery.padding.bottom
-            // 上报；加号行程要扣掉这段，避免默认位置被压进托盘后面。
-            final bottomReserve = glassOn
-                ? MediaQuery.paddingOf(context).bottom
-                : 0.0;
-            final travelY =
-                constraints.maxHeight - inset * 2 - fab.size - bottomReserve;
-            // 拖拽中用临时位置，结束并落盘后再切回偏好里的位置。
-            final fabX = _fabDragX ?? fab.x;
-            final fabY = _fabDragY ?? fab.y;
-            final left = inset + (travelX > 0 ? travelX : 0) * fabX;
-            final top = inset + (travelY > 0 ? travelY : 0) * fabY;
-            return Stack(
-              children: [
-                Positioned.fill(
-                  child: _withBackdrop(
-                    context,
-                    KeyedSubtree(
-                      child: TabBarView(
-                        controller: _tabs,
-                        physics: ledgerTabSwipePhysics,
-                        children: [
-                          for (var i = 0; i < tabPages.length; i++)
-                            _themedPage(
-                              i,
-                              backgroundOnly
-                                  ? IgnorePointer(child: tabPages[i])
-                                  : tabPages[i],
-                            ),
-                        ],
-                      ),
-                    ),
+            return NotificationListener<ScrollNotification>(
+              onNotification: (notification) {
+                _trayMinimize.handleNotification(notification);
+                return false;
+              },
+              child: _withBackdrop(
+                context,
+                KeyedSubtree(
+                  child: TabBarView(
+                    controller: _tabs,
+                    physics: ledgerTabSwipePhysics,
+                    children: [
+                      for (var i = 0; i < tabPages.length; i++)
+                        _themedPage(
+                          i,
+                          backgroundOnly
+                              ? IgnorePointer(child: tabPages[i])
+                              : tabPages[i],
+                        ),
+                    ],
                   ),
                 ),
-                if (showFab && !editing)
-                  Positioned(
-                    left: left,
-                    top: top,
-                    // 加号浮在当前页上，配色跟着当前页的种子走。
-                    child: _pageColors(
-                      _tabs.index,
-                      // Tooltip 放在拖拽手势外层：长按拖拽在手势竞技场里
-                      // 胜出（更深层），不会弹出气泡；桌面悬停提示保留。
-                      Tooltip(
-                        message: '记一笔',
-                        child: GestureDetector(
-                          onLongPressStart: (details) =>
-                              _onFabDragStart(details, travelX, travelY),
-                          onLongPressMoveUpdate: (details) =>
-                              _onFabDragMove(details, travelX, travelY),
-                          onLongPressEnd: (_) => _onFabDragEnd(),
-                          onLongPressCancel: _onFabDragEnd,
-                          child: LedgerFab(
-                            key: const ValueKey('shell-add'),
-                            settings: fab,
-                            onPressed: _addTxn,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
+              ),
             );
           },
         ),
@@ -1699,16 +1603,50 @@ class _HomePageState extends State<HomePage>
     );
   }
 
-  void _handleToolbarAction(HomeToolbarItem item) {
+  void _handlePageTool(PageTool item) {
     switch (item) {
-      case HomeToolbarItem.notifications:
+      case PageTool.toggleAmounts:
+        setState(() => _amountsHidden = !_amountsHidden);
+      case PageTool.notifications:
         unawaited(_openReconcileTodos());
-      case HomeToolbarItem.themeEdit:
-        _enterThemeEdit();
-      case HomeToolbarItem.recurring:
+      case PageTool.recurring:
         unawaited(showMonthlyRecurringSheet(context, session: widget.session));
-      case HomeToolbarItem.batch:
+      case PageTool.editStrips:
+        unawaited(_editHomeStrips());
+      case PageTool.import:
+        widget.onImport?.call();
+      case PageTool.filters:
+        _txnsKey.currentState?.toggleFilters();
+      case PageTool.clearFilters:
+        _txnsKey.currentState?.clearFilters();
+      case PageTool.batch:
         setState(() => _batchMode = !_batchMode);
+      case PageTool.themeEdit:
+        _enterThemeEdit();
+      case PageTool.previousPeriod:
+        _reportKey.currentState?.shiftPeriod(-1);
+      case PageTool.cyclePeriod:
+        _reportKey.currentState?.cyclePeriodUnit();
+      case PageTool.nextPeriod:
+        _reportKey.currentState?.shiftPeriod(1);
+      case PageTool.managePlanning:
+        unawaited(
+          Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) =>
+                  PlanningPage(session: widget.session, onChanged: _refresh),
+            ),
+          ),
+        );
+      case PageTool.manageBudget:
+        unawaited(
+          Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) =>
+                  BudgetPage(session: widget.session, onChanged: _refresh),
+            ),
+          ),
+        );
     }
   }
 
@@ -1737,56 +1675,70 @@ class _HomePageState extends State<HomePage>
     return _PageTheme(themes: themes, kind: _tabPageKinds[index], child: body);
   }
 
-  /// 只套当前页配色的轻量包装，不画页面背景；给浮在页面上的加号用。
-  Widget _pageColors(int index, Widget child) {
-    final themes = widget.pageThemes;
-    if (themes == null) return child;
-    return Theme(
-      data: themes.themeFor(_tabPageKinds[index], Theme.of(context).brightness),
-      child: child,
-    );
-  }
-
-  PreferredSizeWidget _buildAppBar(
-    BuildContext context,
-    List<ReconciliationTodo> todos,
-    int unreadTodos,
-  ) {
+  PreferredSizeWidget? _buildAppBar(BuildContext context, int unreadTodos) {
     final shell = _shell;
-    final seed = _seedRolesForPage(_tabs.index, context);
-    final ledger = shell == PageShell.tray;
+    final page = _tabPageKinds[_tabs.index];
     final appBarStyle = context.ledgerComponentStyle(ThemeComponentKind.appBar);
+
+    final themeEdit = widget.onStartThemeEdit != null
+        ? [PageTool.themeEdit]
+        : <PageTool>[];
+    final List<PageTool> pinned;
+    final List<PageTool> collapsed;
+    switch (page) {
+      case ThemePageKind.home:
+        pinned = [PageTool.toggleAmounts, PageTool.notifications];
+        collapsed = [
+          PageTool.recurring,
+          PageTool.editStrips,
+          ...themeEdit,
+          if (widget.onImport != null) PageTool.import,
+        ];
+      case ThemePageKind.transactions:
+        pinned = [PageTool.filters, PageTool.batch];
+        collapsed = [
+          if (widget.onImport != null) PageTool.import,
+          PageTool.notifications,
+          PageTool.recurring,
+          ...themeEdit,
+        ];
+      case ThemePageKind.accounts:
+        pinned = [PageTool.batch, PageTool.toggleAmounts];
+        collapsed = [
+          ...themeEdit,
+          if (widget.onImport != null) PageTool.import,
+        ];
+      case ThemePageKind.reports:
+        pinned = [
+          PageTool.previousPeriod,
+          PageTool.cyclePeriod,
+          PageTool.nextPeriod,
+        ];
+        collapsed = const [];
+      case ThemePageKind.planning:
+        pinned = [PageTool.managePlanning, PageTool.manageBudget];
+        collapsed = const [];
+      case ThemePageKind.settings:
+        pinned = const [];
+        collapsed = const [];
+    }
+
+    // 主层托盘模式里“设置”没有工具；空顶栏直接让位给内容。
+    if (pinned.isEmpty && collapsed.isEmpty && shell != PageShell.topTabs) {
+      return null;
+    }
+
     return LedgerAppBar(
-      toolbarHeight: appBarStyle?.height ?? (ledger ? 72 : 60),
-      centerTitle: ledger ? null : true,
-      title: ledger
-          ? Row(
-              children: [
-                Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: seed.theme,
-                    borderRadius: context.ledgerShapes.circular(13),
-                  ),
-                  child: Icon(
-                    Icons.menu_book_rounded,
-                    size: 21,
-                    color: seed.onTheme,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Text(_tabTitle),
-              ],
-            )
-          : Text(_tabTitle),
+      toolbarHeight: appBarStyle?.height ?? 56,
+      title: null,
+      leading: null,
+      automaticallyImplyLeading: false,
       actions: [
-        HomeToolbar(
-          settings:
-              widget.uiPrefs?.homeToolbar ??
-              HomeToolbarSettings.defaultSettings,
-          unreadCount: unreadTodos,
-          onAction: _handleToolbarAction,
+        PageToolbar(
+          pinned: pinned,
+          collapsed: collapsed,
+          badgeCounts: {PageTool.notifications: unreadTodos},
+          onAction: _handlePageTool,
         ),
       ],
       bottom: shell == PageShell.topTabs
@@ -1880,95 +1832,165 @@ class _HomePageState extends State<HomePage>
       semanticLabel: label,
     );
 
-    return ThemeEditTarget(
-      kind: ThemeComponentKind.navigation,
-      child: GlassTabBar.bottom(
-        key: const ValueKey('tray-control'),
-        tabs: [
-          tab(
-            key: const ValueKey('tray-tab-txns'),
-            icon: Icons.receipt_long_outlined,
-            label: '流水',
+    GlassTabBarTrailingButton? trailingAction() {
+      if (ThemeEditScope.maybeOf(context) != null) return null;
+      switch (_tabPageKinds[_tabs.index]) {
+        case ThemePageKind.home:
+        case ThemePageKind.transactions:
+          return GlassTabBarTrailingButton(
+            icon: KeyedSubtree(
+              key: const ValueKey('tray-action'),
+              child: Tooltip(message: '记一笔', child: const Icon(Icons.add)),
+            ),
+            label: '记一笔',
+            onTap: _addTxn,
+          );
+        case ThemePageKind.accounts:
+          return GlassTabBarTrailingButton(
+            icon: KeyedSubtree(
+              key: const ValueKey('tray-action'),
+              child: Tooltip(
+                message: '添加账户',
+                child: const Icon(Icons.person_add_alt_outlined),
+              ),
+            ),
+            label: '添加账户',
+            onTap: () => _accountsKey.currentState?.addAccount(),
+          );
+        case ThemePageKind.reports:
+          return GlassTabBarTrailingButton(
+            icon: KeyedSubtree(
+              key: const ValueKey('tray-action'),
+              child: Tooltip(
+                message: '切换报表周期',
+                child: const Icon(Icons.calendar_month_outlined),
+              ),
+            ),
+            label: '切换报表周期',
+            onTap: () => _reportKey.currentState?.cyclePeriodUnit(),
+          );
+        case ThemePageKind.planning:
+          return GlassTabBarTrailingButton(
+            icon: KeyedSubtree(
+              key: const ValueKey('tray-action'),
+              child: Tooltip(
+                message: '管理未来收支',
+                child: const Icon(Icons.event_repeat_outlined),
+              ),
+            ),
+            label: '管理未来收支',
+            onTap: () => _handlePageTool(PageTool.managePlanning),
+          );
+        case ThemePageKind.settings:
+          if (widget.onStartThemeEdit == null) return null;
+          return GlassTabBarTrailingButton(
+            icon: KeyedSubtree(
+              key: const ValueKey('tray-action'),
+              child: Tooltip(
+                message: '主题编辑',
+                child: const Icon(Icons.palette_outlined),
+              ),
+            ),
+            label: '主题编辑',
+            onTap: () => _handlePageTool(PageTool.themeEdit),
+          );
+      }
+    }
+
+    return Padding(
+      // 视觉上让玻璃托盘离开底部安全区一点点；Scaffold 仍负责安全区。
+      padding: EdgeInsets.only(bottom: 8 * scale),
+      child: ThemeEditTarget(
+        kind: ThemeComponentKind.navigation,
+        child: GlassTabBar.minimizable(
+          key: const ValueKey('tray-control'),
+          tabs: [
+            tab(
+              key: const ValueKey('tray-tab-home'),
+              icon: Icons.home_outlined,
+              label: '首页',
+            ),
+            tab(
+              key: const ValueKey('tray-tab-txns'),
+              icon: Icons.receipt_long_outlined,
+              label: '流水',
+            ),
+            tab(
+              key: const ValueKey('tray-tab-accounts'),
+              icon: Icons.account_balance_wallet_outlined,
+              label: '账户',
+            ),
+            tab(
+              key: const ValueKey('tray-tab-reports'),
+              icon: Icons.bar_chart_outlined,
+              label: '报表',
+            ),
+            tab(
+              key: const ValueKey('tray-tab-planning'),
+              icon: Icons.insights_outlined,
+              label: '规划',
+            ),
+            tab(
+              key: const ValueKey('tray-tab-settings'),
+              icon: Icons.settings_outlined,
+              label: '设置',
+            ),
+          ],
+          selectedIndex: _tabs.index,
+          onTabSelected: (index) {
+            _trayMinimize.expand();
+            _tabs.animateTo(index);
+          },
+          minimizeController: _trayMinimize,
+          onMinimizedTabTap: _trayMinimize.expand,
+          trailingButton: trailingAction(),
+          horizontalPadding: 20 * scale,
+          verticalPadding: verticalPadding * scale,
+          barHeight: barHeight,
+          minimizedBarHeight: (barHeight - 10 * scale).clamp(
+            44 * scale,
+            double.infinity,
           ),
-          tab(
-            key: const ValueKey('tray-tab-accounts'),
-            icon: Icons.account_balance_wallet_outlined,
-            label: '账户',
+          barBorderRadius: barBorderRadius,
+          iconSize: navStyle?.iconSize ?? 22 * scale,
+          labelFontSize: context.ledgerType(navStyle?.fontSize ?? 10),
+          selectedIconColor: active,
+          unselectedIconColor: inactive,
+          selectedLabelColor: active,
+          unselectedLabelColor: inactive,
+          selectedLabelStyle: labelStyle,
+          unselectedLabelStyle: labelStyle,
+          indicatorBorderRadius: barBorderRadius,
+          indicatorExpansion: const EdgeInsets.symmetric(
+            horizontal: 8,
+            vertical: 4,
           ),
-          tab(
-            key: const ValueKey('tray-tab-reports'),
-            icon: Icons.bar_chart_outlined,
-            label: '报表',
+          indicatorPinchStrength: 0.58,
+          indicatorLens: mode == GlassEffectMode.liquid
+              ? IndicatorLensOptics.native.copyWith(
+                  aberration: ui.lerpDouble(0.8, 2.7, liquidStyle.dispersion),
+                )
+              : IndicatorLensOptics.disabled,
+          magnification: 1.2,
+          quality: glassQuality,
+          backgroundQuality: glassQuality,
+          settings: _trayGlassSettings(
+            context,
+            mode: mode,
+            liquidStyle: liquidStyle,
+            theme: trayGlassConfig,
+            navColor: navColor,
+            navStyleOpacity:
+                navStyle?.opacity ??
+                context.ledgerEffects.navigationSurfaceOpacity,
+            navStyleBlur:
+                navStyle?.blur ?? context.ledgerEffects.navigationBlurSigma,
+            reduceEffects: reduceEffects,
           ),
-          tab(
-            key: const ValueKey('tray-tab-planning'),
-            icon: Icons.insights_outlined,
-            label: '规划',
+          indicatorSettings: _trayIndicatorSettings(
+            mode: mode,
+            strength: strength,
           ),
-          tab(
-            key: const ValueKey('tray-tab-settings'),
-            icon: Icons.settings_outlined,
-            label: '设置',
-          ),
-        ],
-        selectedIndex: _tabs.index == 0 ? 0 : _tabs.index - 1,
-        onTabSelected: (index) => _tabs.animateTo(index + 1),
-        extraButton: GlassTabBarExtraButton(
-          icon: KeyedSubtree(
-            key: const ValueKey('tray-tab-home'),
-            child: const Icon(Icons.home_outlined),
-          ),
-          label: '首页',
-          iconColor: _tabs.index == 0 ? active : inactive,
-          size: barHeight,
-          placement: GlassExtraButtonPlacement.left,
-          selected: _tabs.index == 0,
-          onTap: () => _tabs.animateTo(0),
-        ),
-        horizontalPadding: 20 * scale,
-        verticalPadding: verticalPadding * scale,
-        barHeight: barHeight,
-        barBorderRadius: barBorderRadius,
-        iconSize: navStyle?.iconSize ?? 22 * scale,
-        labelFontSize: context.ledgerType(navStyle?.fontSize ?? 10),
-        selectedIconColor: active,
-        unselectedIconColor: inactive,
-        selectedLabelColor: active,
-        unselectedLabelColor: inactive,
-        selectedLabelStyle: labelStyle,
-        unselectedLabelStyle: labelStyle,
-        indicatorBorderRadius: barBorderRadius,
-        indicatorExpansion: const EdgeInsets.symmetric(
-          horizontal: 8,
-          vertical: 4,
-        ),
-        indicatorPinchStrength: 0.58,
-        indicatorLens: mode == GlassEffectMode.liquid
-            ? IndicatorLensOptics.native.copyWith(
-                aberration: ui.lerpDouble(0.8, 2.7, liquidStyle.dispersion),
-              )
-            : IndicatorLensOptics.disabled,
-        magnification: 1.2,
-        quality: glassQuality,
-        // 液态玻璃的托盘背景也要走完整着色器；minimal 只有 BackdropFilter
-        // 模糊，静止时看不到背后的折射与色散。
-        backgroundQuality: glassQuality,
-        settings: _trayGlassSettings(
-          context,
-          mode: mode,
-          liquidStyle: liquidStyle,
-          theme: trayGlassConfig,
-          navColor: navColor,
-          navStyleOpacity:
-              navStyle?.opacity ??
-              context.ledgerEffects.navigationSurfaceOpacity,
-          navStyleBlur:
-              navStyle?.blur ?? context.ledgerEffects.navigationBlurSigma,
-          reduceEffects: reduceEffects,
-        ),
-        indicatorSettings: _trayIndicatorSettings(
-          mode: mode,
-          strength: strength,
         ),
       ),
     );

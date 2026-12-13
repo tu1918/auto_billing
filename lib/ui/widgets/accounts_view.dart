@@ -55,10 +55,10 @@ final class AccountsView extends StatefulWidget {
   final VoidCallback? onBatchExit;
 
   @override
-  State<AccountsView> createState() => _AccountsViewState();
+  State<AccountsView> createState() => AccountsViewState();
 }
 
-class _AccountsViewState extends State<AccountsView> {
+class AccountsViewState extends State<AccountsView> {
   bool _busy = false;
   bool _batchBusy = false;
   String? _error;
@@ -131,11 +131,6 @@ class _AccountsViewState extends State<AccountsView> {
   }) async {
     if (_busy) return;
     final colors = Theme.of(context).colorScheme;
-    final mergeCandidates = widget.session.view.accounts
-        .where(
-          (candidate) => !candidate.deleted && candidate.type == account.type,
-        )
-        .length;
     final action = await showMenu<_AccountAction>(
       context: context,
       position: ledgerMenuAnchor(context, globalPosition),
@@ -195,6 +190,9 @@ class _AccountsViewState extends State<AccountsView> {
         break;
     }
   }
+
+  /// 托盘右侧主操作可以直接进入添加弹层。
+  Future<void> addAccount() => _addAccount();
 
   Future<void> _addAccount() async {
     try {

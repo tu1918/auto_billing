@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/application/usecases/ui_prefs.dart';
-import 'package:flowledger/domain/model/home_toolbar.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/page_shell.dart';
 import 'package:flowledger/domain/model/privacy.dart';
@@ -23,30 +22,6 @@ void main() {
     await reopened.load();
     expect(reopened.autoRecognizePasswords, isFalse);
     expect(reopened.billArchiveRecoveryVersion, 1);
-  });
-
-  test('工具栏默认收起并按完整顺序显示', () async {
-    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
-    await prefs.load();
-    expect(prefs.homeToolbar.collapsed, HomeToolbarItem.values);
-    expect(prefs.homeToolbar.pinned, isEmpty);
-  });
-
-  test('工具栏显隐与顺序保存后可读回', () async {
-    final store = MemoryUiPrefsStore();
-    final prefs = UiPrefsUseCase(store: store);
-    await prefs.load();
-    const settings = HomeToolbarSettings(
-      pinned: [HomeToolbarItem.batch],
-      collapsed: [HomeToolbarItem.notifications],
-      hidden: [HomeToolbarItem.themeEdit, HomeToolbarItem.recurring],
-    );
-
-    await prefs.setHomeToolbar(settings);
-
-    final reopened = UiPrefsUseCase(store: store);
-    await reopened.load();
-    expect(reopened.homeToolbar, settings);
   });
 
   test('页面骨架默认底部托盘，切换后新实例读回', () async {

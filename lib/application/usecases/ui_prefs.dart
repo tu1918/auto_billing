@@ -1,6 +1,4 @@
-import '../../domain/model/fab_settings.dart';
 import '../../domain/model/home_strips.dart';
-import '../../domain/model/home_toolbar.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/page_shell.dart';
 import '../../domain/model/privacy.dart';
@@ -43,8 +41,6 @@ final class UiPrefsUseCase {
   bool _pageReadEnabled = false;
   bool _pageOcrEnabled = false;
   Set<String> _readTodoIds = {};
-  FabSettings _fabSettings = const FabSettings();
-  HomeToolbarSettings _homeToolbar = HomeToolbarSettings.defaultSettings;
   HomeStripsSettings _homeStrips = const HomeStripsSettings.fallback();
 
   Set<TxnNotifyType> get notifications => {..._notifications};
@@ -89,10 +85,6 @@ final class UiPrefsUseCase {
   /// 空树页截图 OCR；依赖页面文字读取。
   bool get pageOcrEnabled => pageReadEnabled && _pageOcrEnabled;
 
-  FabSettings get fabSettings => _fabSettings;
-
-  HomeToolbarSettings get homeToolbar => _homeToolbar;
-
   /// 首页提示条的显示配置。
   HomeStripsSettings get homeStrips => _homeStrips;
 
@@ -120,11 +112,10 @@ final class UiPrefsUseCase {
     _pageReadEnabled = await store.loadPageReadEnabled();
     _pageOcrEnabled = await store.loadPageOcrEnabled();
     _readTodoIds = await store.loadReadTodoIds();
-    _fabSettings = await store.loadFabSettings();
-    _homeToolbar = await store.loadHomeToolbar();
     final rawStrips = await store.loadHomeStrips();
-    if (rawStrips != null)
+    if (rawStrips != null) {
       _homeStrips = HomeStripsSettings.fromJsonString(rawStrips);
+    }
     await _syncPrivacyMarker();
   }
 
@@ -175,19 +166,9 @@ final class UiPrefsUseCase {
     _statsBasis = basis;
   }
 
-  Future<void> setHomeToolbar(HomeToolbarSettings settings) async {
-    await store.saveHomeToolbar(settings);
-    _homeToolbar = settings;
-  }
-
   Future<void> setHomeStrips(HomeStripsSettings settings) async {
     await store.saveHomeStrips(settings.toJsonString());
     _homeStrips = settings;
-  }
-
-  Future<void> setFabSettings(FabSettings settings) async {
-    await store.saveFabSettings(settings);
-    _fabSettings = settings;
   }
 
   Future<void> setNotificationEnabled(

@@ -126,10 +126,10 @@ final class TxnsView extends StatefulWidget {
   final Future<void> Function(Set<String> ids)? onBatchDelete;
 
   @override
-  State<TxnsView> createState() => _TxnsViewState();
+  State<TxnsView> createState() => TxnsViewState();
 }
 
-class _TxnsViewState extends State<TxnsView> {
+class TxnsViewState extends State<TxnsView> {
   TxnRangePreset _preset = TxnRangePreset.all;
   DateTimeRange? _custom;
   TxnPlatform? _platform;
@@ -601,6 +601,27 @@ class _TxnsViewState extends State<TxnsView> {
       _preset = TxnRangePreset.custom;
     });
   }
+
+  /// 顶栏触发筛选展开；返回当前展开状态，便于测试和调用方判断。
+  bool toggleFilters() {
+    final next = !_filtersExpanded;
+    setState(() => _filtersExpanded = next);
+    return next;
+  }
+
+  /// 顶栏一键恢复默认口径。
+  void clearFilters() {
+    _dismissReveal();
+    setState(() {
+      _preset = TxnRangePreset.all;
+      _custom = null;
+      _platform = null;
+      _categoryId = null;
+      _advanceState = null;
+    });
+  }
+
+  int get activeFilterCount => _activeFilterCount;
 
   @override
   Widget build(BuildContext context) {

@@ -24,12 +24,10 @@ import '../widgets/page_extension_card.dart';
 import 'theme_pack_page.dart';
 import '../theme/page_themes.dart';
 import 'categories_page.dart';
-import 'fab_settings_page.dart';
 import 'ios_onboarding_page.dart';
 import '../widgets/ledger_selection_page.dart';
 import 'privacy_consent_page.dart';
 import 'privacy_policy_page.dart';
-import 'home_toolbar_settings_page.dart';
 import 'new_txn_notification_settings_page.dart';
 import 'app_defaults_settings_page.dart';
 import 'data_management_settings_page.dart';
@@ -234,20 +232,6 @@ final class SettingsPage extends StatelessWidget {
           onChanged: (value) => _changeGlassEffect(context, value),
           onPresetChanged: (value) => _changeLiquidGlassPreset(context, value),
         ),
-      if (uiPrefs != null)
-        LedgerListTile(
-          key: const ValueKey('settings-home-toolbar-entry'),
-          leading: const _SettingsIcon(Icons.tune, SettingsIconColors.blue),
-          title: Text('右上角工具栏', style: theme.settingsCardTitle),
-          trailing: const Icon(Icons.chevron_right),
-          dense: true,
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) =>
-                  HomeToolbarSettingsPage(prefs: uiPrefs!, onSaved: onChanged),
-            ),
-          ),
-        ),
       if (onStartThemeEdit != null)
         LedgerListTile(
           key: const ValueKey('settings-background-entry'),
@@ -259,23 +243,6 @@ final class SettingsPage extends StatelessWidget {
           trailing: const Icon(Icons.chevron_right),
           dense: true,
           onTap: onStartThemeEdit,
-        ),
-      if (uiPrefs != null)
-        LedgerListTile(
-          key: const ValueKey('fab-settings-entry'),
-          leading: const _SettingsIcon(
-            Icons.add_circle_outline,
-            SettingsIconColors.orange,
-          ),
-          title: Text('记一笔加号', style: theme.settingsCardTitle),
-          trailing: const _ValueChevron('自定义'),
-          dense: true,
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) =>
-                  FabSettingsPage(prefs: uiPrefs!, onSaved: onChanged),
-            ),
-          ),
         ),
       if (themePacks != null)
         LedgerListTile(

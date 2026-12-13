@@ -1,5 +1,3 @@
-import '../domain/model/fab_settings.dart';
-import '../domain/model/home_toolbar.dart';
 import '../domain/model/ledger_view.dart';
 import '../domain/model/page_shell.dart';
 import '../domain/model/privacy.dart';
@@ -192,19 +190,9 @@ abstract interface class UiPrefsStore {
 
   Future<void> saveReadTodoIds(Set<String> ids);
 
-  /// 首页右上角工具栏；未配置过时按默认顺序下拉显示。
-  Future<HomeToolbarSettings> loadHomeToolbar();
-
-  Future<void> saveHomeToolbar(HomeToolbarSettings settings);
-
   /// 首页提示条的显示配置；未配置过时只显示本月待收 / 待还。
   /// 存 JSON 字符串，模型自己负责缺字段的回落。
   Future<String?> loadHomeStrips();
 
   Future<void> saveHomeStrips(String json);
-
-  /// 右下角记一笔浮动按钮；未配置过时跟随页面骨架。
-  Future<FabSettings> loadFabSettings();
-
-  Future<void> saveFabSettings(FabSettings settings);
 }
