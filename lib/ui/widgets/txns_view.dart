@@ -55,6 +55,7 @@ final class TxnsView extends StatefulWidget {
     this.onBatchDelete,
     this.summaryView,
     this.onModeChanged,
+    this.scrollController,
   });
 
   final LedgerView view;
@@ -141,6 +142,9 @@ final class TxnsView extends StatefulWidget {
   /// 切换明细 / 汇总时通知宿主，便于顶栏与托盘按钮跟着换工具。
   final ValueChanged<TxnViewMode>? onModeChanged;
 
+  /// 宿主统一持有页面滚动位置；未传入时视图自行创建。
+  final ScrollController? scrollController;
+
   @override
   State<TxnsView> createState() => TxnsViewState();
 }
@@ -154,7 +158,8 @@ class TxnsViewState extends State<TxnsView> {
   AdvanceState? _advanceState;
   bool _filtersExpanded = false;
   final Set<DateTime> _collapsedMonths = {};
-  final ScrollController _scroll = ScrollController();
+  late ScrollController _scroll;
+  late bool _ownsScrollController;
 
   /// 去对账的目标日与高亮 id；目标日挂在 GlobalKey 上，方便滚到那里。
   DateTime? _revealDay;
@@ -179,6 +184,7 @@ class TxnsViewState extends State<TxnsView> {
   @override
   void initState() {
     super.initState();
+    _attachScrollController();
     _preset = widget.initialPreset;
     // 被外层 TabBarView 回收后重建时，宿主的形态记录也要跟着复位。
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -199,6 +205,10 @@ class TxnsViewState extends State<TxnsView> {
   @override
   void didUpdateWidget(TxnsView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(widget.scrollController, oldWidget.scrollController)) {
+      if (_ownsScrollController) _scroll.dispose();
+      _attachScrollController();
+    }
     if (!widget.batchMode && oldWidget.batchMode) {
       _batchSelected = {};
     }
@@ -245,8 +255,13 @@ class TxnsViewState extends State<TxnsView> {
 
   @override
   void dispose() {
-    _scroll.dispose();
+    if (_ownsScrollController) _scroll.dispose();
     super.dispose();
+  }
+
+  void _attachScrollController() {
+    _ownsScrollController = widget.scrollController == null;
+    _scroll = widget.scrollController ?? ScrollController();
   }
 
   void _toggleMonth(DateTime month) {

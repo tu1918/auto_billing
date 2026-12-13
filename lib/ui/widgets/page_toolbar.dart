@@ -58,6 +58,10 @@ final class PageToolbar extends StatelessWidget {
     this.badgeCounts = const {},
     this.onAction,
     this.foregroundColor,
+    this.id = 'page-toolbar',
+    this.showScrollToTop = false,
+    this.onScrollToTop,
+    this.singleGroup = false,
   });
 
   final List<PageTool> pinned;
@@ -65,6 +69,10 @@ final class PageToolbar extends StatelessWidget {
   final Map<PageTool, int> badgeCounts;
   final ValueChanged<PageTool>? onAction;
   final Color? foregroundColor;
+  final String id;
+  final bool showScrollToTop;
+  final VoidCallback? onScrollToTop;
+  final bool singleGroup;
 
   Widget _icon(BuildContext context, PageTool item, {Key? key, double? size}) {
     final count = badgeCounts[item] ?? 0;
@@ -101,6 +109,22 @@ final class PageToolbar extends StatelessWidget {
     );
   }
 
+  Widget _scrollTopIcon(BuildContext context, double size) {
+    final color =
+        foregroundColor ??
+        Theme.of(context).appBarTheme.foregroundColor ??
+        Theme.of(context).colorScheme.onSurface;
+    return Tooltip(
+      message: '返回顶部',
+      child: _ToolIcon(
+        key: const ValueKey('page-tool-scrollTop'),
+        size: size,
+        color: color,
+        child: Icon(Icons.vertical_align_top_rounded, size: size, color: color),
+      ),
+    );
+  }
+
   GlassButtonGroupItem _tapItem(
     BuildContext context,
     PageTool item, {
@@ -131,7 +155,9 @@ final class PageToolbar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (pinned.isEmpty && collapsed.isEmpty) return const SizedBox.shrink();
+    if (pinned.isEmpty && collapsed.isEmpty && !showScrollToTop) {
+      return const SizedBox.shrink();
+    }
     final navStyle = context.ledgerComponentStyle(
       ThemeComponentKind.navigation,
     );
@@ -141,6 +167,13 @@ final class PageToolbar extends StatelessWidget {
         : Color(navStyle!.background!);
     final iconSize = navStyle?.iconSize ?? 22 * scale;
     final items = [
+      if (showScrollToTop)
+        GlassButtonGroupItem(
+          icon: _scrollTopIcon(context, iconSize),
+          label: '返回顶部',
+          enabled: onScrollToTop != null,
+          onTap: onScrollToTop,
+        ),
       for (final item in pinned) _tapItem(context, item, iconSize: iconSize),
       if (collapsed.isNotEmpty)
         GlassButtonGroupItem.menu(
@@ -152,11 +185,13 @@ final class PageToolbar extends StatelessWidget {
         ),
     ];
 
-    final groupSizes = switch (items.length) {
-      4 => const [1, 1, 2],
-      3 => const [1, 2],
-      _ => [items.length],
-    };
+    final groupSizes = singleGroup
+        ? [items.length]
+        : switch (items.length) {
+            4 => const [1, 1, 2],
+            3 => const [1, 2],
+            _ => [items.length],
+          };
     final itemPadding = EdgeInsets.symmetric(
       horizontal: 12 * scale,
       vertical: 13 * scale,
@@ -168,7 +203,7 @@ final class PageToolbar extends StatelessWidget {
       final groupSize = groupSizes[groupIndex];
       groups.add(
         GlassButtonGroup.icons(
-          key: ValueKey('page-toolbar-group-$groupIndex-$groupSize'),
+          key: ValueKey('$id-group-$groupIndex-$groupSize'),
           items: items.sublist(itemOffset, itemOffset + groupSize),
           borderRadius: 1000,
           iconSize: iconSize,
@@ -181,7 +216,7 @@ final class PageToolbar extends StatelessWidget {
     }
 
     return Row(
-      key: const ValueKey('page-toolbar'),
+      key: ValueKey(id),
       mainAxisSize: MainAxisSize.min,
       children: groups,
     );

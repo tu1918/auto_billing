@@ -234,6 +234,33 @@ List<Op> duplicateOps({int count = 2}) => [
   ),
 ];
 
+List<Op> scrollableOps() => [
+  ...sampleOps(),
+  Parsed(
+    id: 'scroll-fixture',
+    deviceId: 'dev',
+    recordedAt: t0,
+    rawId: 'scroll-fixture',
+    parserVersion: 1,
+    drafts: [
+      for (var i = 0; i < 40; i++)
+        TxnDraft(
+          accountHint: '零钱',
+          occurredAt: DateTime(2026, 11, 6, 10, i),
+          amountCents: 100 + i,
+          direction: Direction.outflow,
+          counterparty: '滚动流水 $i',
+          description: '滚动流水 $i',
+          externalId: 'scroll-$i',
+          status: TxnStatus.ok,
+          flowHint: FlowHint.none,
+          rowIndex: i + 2,
+        ),
+    ],
+    issues: const [],
+  ),
+];
+
 List<Op> longAccountOps() => [
   AccountClaimed(
     id: 'a1',
@@ -877,7 +904,7 @@ void main() {
 
     expect(tray.horizontalPadding, 20);
     expect(appBar.actionsPadding, const EdgeInsets.only(right: 20));
-    expect(appBar.leadingWidth, 88);
+    expect(appBar.leadingWidth, 70);
     expect(tester.getSize(toolbar).height, 48);
     final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
     expect(scaffold.extendBodyBehindAppBar, isTrue);
@@ -893,63 +920,79 @@ void main() {
     expect(tester.view.physicalSize.height - trayRect.bottom, 3);
   });
 
-  testWidgets('顶栏工具按数量分成三组或两组', (tester) async {
+  testWidgets('根页签标题居中，页面工具分居左右', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final session = await sessionWith(sampleOps());
     await pumpHome(tester, session);
 
-    expect(
-      find.byKey(const ValueKey('page-toolbar-group-0-1')),
-      findsOneWidget,
+    final title = find.descendant(
+      of: find.byType(AppBar),
+      matching: find.text('首页'),
     );
-    expect(
-      find.byKey(const ValueKey('page-toolbar-group-1-2')),
-      findsOneWidget,
-    );
+    expect(tester.getCenter(title).dx, closeTo(195, 0.5));
+    expect(find.byKey(const ValueKey('page-toolbar-leading')), findsOneWidget);
+    expect(find.byKey(const ValueKey('page-toolbar')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('tray-tab-txns')).first);
     await tester.pumpAndSettle();
 
-    expect(
-      find.byKey(const ValueKey('page-toolbar-group-0-1')),
-      findsOneWidget,
+    final txnTitle = find.descendant(
+      of: find.byType(AppBar),
+      matching: find.text('流水'),
     );
-    expect(
-      find.byKey(const ValueKey('page-toolbar-group-1-1')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const ValueKey('page-toolbar-group-2-2')),
-      findsOneWidget,
-    );
+    expect(tester.getCenter(txnTitle).dx, closeTo(195, 0.5));
+    expect(find.byKey(const ValueKey('page-toolbar-leading')), findsOneWidget);
   });
 
-  testWidgets('滚动后顶栏标题和工具保持尺寸，回顶从左上角渐入', (tester) async {
-    final session = await sessionWith([
-      ...sampleOps(),
-      Parsed(
-        id: 'scroll-fixture',
-        deviceId: 'dev',
-        recordedAt: t0,
-        rawId: 'scroll-fixture',
-        parserVersion: 1,
-        drafts: [
-          for (var i = 0; i < 40; i++)
-            TxnDraft(
-              accountHint: '零钱',
-              occurredAt: DateTime(2026, 11, 6, 10, i),
-              amountCents: 100 + i,
-              direction: Direction.outflow,
-              counterparty: '滚动流水 $i',
-              description: '滚动流水 $i',
-              externalId: 'scroll-$i',
-              status: TxnStatus.ok,
-              flowHint: FlowHint.none,
-              rowIndex: i + 2,
-            ),
-        ],
-        issues: const [],
-      ),
-    ]);
+  testWidgets('回顶按钮融入左侧工具组，首页与流水页都能回到顶部', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final session = await sessionWith(scrollableOps());
+    await pumpHome(tester, session);
+
+    Future<ScrollController> scrollAndRevealTopButton() async {
+      final scrollView = find.byType(CustomScrollView).hitTestable().first;
+      final controller = tester
+          .widget<CustomScrollView>(scrollView)
+          .controller!;
+      await tester.drag(scrollView, const Offset(0, -320));
+      await tester.pumpAndSettle();
+      expect(controller.offset, greaterThan(80));
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('page-toolbar-leading')),
+          matching: find.byKey(const ValueKey('page-tool-scrollTop')),
+        ),
+        findsOneWidget,
+      );
+      return controller;
+    }
+
+    final homeController = await scrollAndRevealTopButton();
+    await tester.tap(find.byKey(const ValueKey('page-tool-scrollTop')));
+    await tester.pumpAndSettle();
+    expect(homeController.offset, 0);
+
+    await tester.tap(find.byKey(const ValueKey('tray-tab-txns')).first);
+    await tester.pumpAndSettle();
+    final txnController = await scrollAndRevealTopButton();
+    final txnTitle = find.descendant(
+      of: find.byType(AppBar),
+      matching: find.text('流水'),
+    );
+    expect(tester.getCenter(txnTitle).dx, closeTo(195, 0.5));
+    await tester.tap(find.byKey(const ValueKey('page-tool-scrollTop')));
+    await tester.pumpAndSettle();
+    expect(txnController.offset, 0);
+  });
+
+  testWidgets('滚动后标题和工具栏保持固定尺寸', (tester) async {
+    final session = await sessionWith(scrollableOps());
     await pumpHome(tester, session);
 
     final toolbar = find.byKey(const ValueKey('page-toolbar'));
@@ -961,27 +1004,13 @@ void main() {
     final toolbarSize = tester.getSize(toolbar);
 
     await tester.drag(
-      find.byType(CustomScrollView).first,
+      find.byType(CustomScrollView).hitTestable().first,
       const Offset(0, -320),
     );
     await tester.pumpAndSettle();
 
-    final switcher = find.byKey(
-      const ValueKey('ledger-app-bar-leading-switcher'),
-    );
-    expect(find.byTooltip('返回顶部'), findsOneWidget);
     expect(tester.getSize(title), titleSize);
     expect(tester.getSize(toolbar), toolbarSize);
-
-    final scaleTransitions = find.descendant(
-      of: switcher,
-      matching: find.byType(ScaleTransition),
-    );
-    expect(scaleTransitions, findsWidgets);
-    for (final element in scaleTransitions.evaluate()) {
-      final transition = element.widget as ScaleTransition;
-      expect(transition.alignment, Alignment.topLeft);
-    }
   });
 
   testWidgets('液态玻璃托盘在静止状态也使用完整折射背景', (tester) async {

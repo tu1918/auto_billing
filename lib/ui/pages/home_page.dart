@@ -239,6 +239,7 @@ class _HomePageState extends State<HomePage>
   // 页面内部控件需要被顶栏 / 托盘调用时，用 GlobalKey 显式桥接。
   final Map<int, double> _scrollOffsets = <int, double>{};
   static const _chromeScrollThreshold = 80.0;
+  late final Map<ThemePageKind, ScrollController> _pageScrollControllers;
   final _txnsKey = GlobalKey<TxnsViewState>();
   final _accountsKey = GlobalKey<AccountsViewState>();
   final _reportKey = GlobalKey<ReportViewState>();
@@ -348,6 +349,9 @@ class _HomePageState extends State<HomePage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _tabPageKinds = _enabledTabPageKinds(widget.accountTrackingEnabled);
+    _pageScrollControllers = {
+      for (final kind in _tabPageKinds) kind: ScrollController(),
+    };
     _tabs = TabController(length: _tabPageKinds.length, vsync: this);
     _tabs.addListener(_onTabChanged);
     _captureSub = widget.capture?.reports.listen((_) {
@@ -475,6 +479,9 @@ class _HomePageState extends State<HomePage>
     widget.capture?.stop();
     _tabs.removeListener(_onTabChanged);
     _tabs.dispose();
+    for (final controller in _pageScrollControllers.values) {
+      controller.dispose();
+    }
     _trayFraction.dispose();
     _trayMinimize.dispose();
     super.dispose();
@@ -1375,6 +1382,7 @@ class _HomePageState extends State<HomePage>
         view: view,
         now: now,
         basis: widget.statsBasis,
+        scrollController: _pageScrollControllers[ThemePageKind.home],
         initialPreset: TxnRangePreset.thisMonth,
         contentTopInset: contentTopInset,
         showFilters: false,
@@ -1467,6 +1475,7 @@ class _HomePageState extends State<HomePage>
         view: view,
         now: now,
         basis: widget.statsBasis,
+        scrollController: _pageScrollControllers[ThemePageKind.transactions],
         contentTopInset: contentTopInset,
         summaryView: ReportPage(
           key: _reportKey,
@@ -1601,11 +1610,14 @@ class _HomePageState extends State<HomePage>
                     physics: ledgerTabSwipePhysics,
                     children: [
                       for (var i = 0; i < tabPages.length; i++)
-                        _themedPage(
+                        _withPageScroll(
                           i,
-                          backgroundOnly
-                              ? IgnorePointer(child: tabPages[i])
-                              : tabPages[i],
+                          _themedPage(
+                            i,
+                            backgroundOnly
+                                ? IgnorePointer(child: tabPages[i])
+                                : tabPages[i],
+                          ),
                         ),
                     ],
                   ),
@@ -1702,6 +1714,18 @@ class _HomePageState extends State<HomePage>
   bool get _topChromeCompact =>
       (_scrollOffsets[_tabs.index] ?? 0) > _chromeScrollThreshold;
 
+  void _scrollCurrentPageToTop() {
+    final controller = _pageScrollControllers[_tabPageKinds[_tabs.index]];
+    if (controller == null || !controller.hasClients) return;
+    unawaited(
+      controller.animateTo(
+        0,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+      ),
+    );
+  }
+
   void _handlePageTool(PageTool item) {
     switch (item) {
       case PageTool.toggleAmounts:
@@ -1776,6 +1800,17 @@ class _HomePageState extends State<HomePage>
     final themes = widget.pageThemes;
     if (themes == null) return body;
     return _PageTheme(themes: themes, kind: _tabPageKinds[index], child: body);
+  }
+
+  Widget _withPageScroll(int index, Widget child) {
+    final kind = _tabPageKinds[index];
+    if (kind == ThemePageKind.home || kind == ThemePageKind.transactions) {
+      return child;
+    }
+    return PrimaryScrollController(
+      controller: _pageScrollControllers[kind]!,
+      child: child,
+    );
   }
 
   Future<void> _selectPlanningRange(
@@ -1864,21 +1899,58 @@ class _HomePageState extends State<HomePage>
           )
         : null;
 
+    final visibleCount = pinned.length + (collapsed.isEmpty ? 0 : 1);
+    final splitCount = visibleCount ~/ 2;
+    final leadingPinned = pinned
+        .take(splitCount > pinned.length ? pinned.length : splitCount)
+        .toList(growable: false);
+    final trailingPinned = pinned
+        .skip(leadingPinned.length)
+        .toList(growable: false);
+    final showScrollToTop = _topChromeCompact;
+    final leadingVisibleCount =
+        leadingPinned.length + (showScrollToTop ? 1 : 0);
+    final leadingToolbar = leadingVisibleCount == 0
+        ? null
+        : PageToolbar(
+            id: 'page-toolbar-leading',
+            pinned: leadingPinned,
+            badgeCounts: {PageTool.notifications: unreadTodos},
+            onAction: _handlePageTool,
+            showScrollToTop: showScrollToTop,
+            onScrollToTop: _scrollCurrentPageToTop,
+            singleGroup: true,
+          );
+    final trailingToolbar = trailingPinned.isEmpty && collapsed.isEmpty
+        ? null
+        : PageToolbar(
+            pinned: trailingPinned,
+            collapsed: collapsed,
+            badgeCounts: {PageTool.notifications: unreadTodos},
+            onAction: _handlePageTool,
+          );
+    final navStyle = context.ledgerComponentStyle(
+      ThemeComponentKind.navigation,
+    );
+    final scale = context.ledgerSpacing.scale;
+    final toolbarItemWidth = (navStyle?.iconSize ?? 22 * scale) + 24 * scale;
+    final leadingWidth = leadingToolbar == null
+        ? null
+        : 20 * scale +
+              leadingVisibleCount * toolbarItemWidth +
+              (leadingVisibleCount > 1 ? 8 * scale : 0) +
+              4;
+
     return LedgerAppBar(
       toolbarHeight: appBarStyle?.height ?? 56,
       title: planningSelector ?? Text(_tabLabel(page)),
-      centerTitle: planningSelector != null,
+      centerTitle: true,
       leading: null,
+      leadingToolbar: leadingToolbar,
+      leadingWidth: leadingWidth,
       automaticallyImplyLeading: false,
-      showScrollToTop: _topChromeCompact,
-      actions: [
-        PageToolbar(
-          pinned: pinned,
-          collapsed: collapsed,
-          badgeCounts: {PageTool.notifications: unreadTodos},
-          onAction: _handlePageTool,
-        ),
-      ],
+      onScrollToTop: _scrollCurrentPageToTop,
+      actions: trailingToolbar == null ? null : [trailingToolbar],
       bottom: shell == PageShell.topTabs
           ? TabBar(
               key: const ValueKey('shell-top-tabs'),
