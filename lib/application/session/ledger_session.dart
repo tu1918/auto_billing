@@ -92,6 +92,16 @@ final class LedgerSession {
     for (final summary in planView.summaries) SpecialPlanItem(summary),
   ]);
 
+  /// 时间区间采用左闭右开口径；展开所有相交的预算周期。
+  BudgetView budgetForRange(DateTime start, DateTime end) =>
+      deriveBudgetViewForRange(
+        evidence: _evidence,
+        ledger: _view,
+        planning: _planning,
+        start: start,
+        end: end,
+      );
+
   DerivationConfig get config => _config;
 
   DateTime get now => _clock.now();

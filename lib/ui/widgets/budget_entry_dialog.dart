@@ -184,6 +184,7 @@ class _BudgetEntryDialogState extends State<_BudgetEntryDialog> {
                   LedgerSelectItem(value: _PeriodPreset.day, label: '每日'),
                   LedgerSelectItem(value: _PeriodPreset.week, label: '每周'),
                   LedgerSelectItem(value: _PeriodPreset.month, label: '每月'),
+                  LedgerSelectItem(value: _PeriodPreset.quarter, label: '每季'),
                   LedgerSelectItem(value: _PeriodPreset.year, label: '每年'),
                   LedgerSelectItem(value: _PeriodPreset.custom, label: '自定义'),
                 ],
@@ -196,6 +197,7 @@ class _BudgetEntryDialogState extends State<_BudgetEntryDialog> {
                         _PeriodPreset.day => BudgetPeriodUnit.day,
                         _PeriodPreset.week => BudgetPeriodUnit.week,
                         _PeriodPreset.month => BudgetPeriodUnit.month,
+                        _PeriodPreset.quarter => BudgetPeriodUnit.quarter,
                         _PeriodPreset.year => BudgetPeriodUnit.year,
                         _PeriodPreset.custom => _period,
                       };
@@ -213,6 +215,10 @@ class _BudgetEntryDialogState extends State<_BudgetEntryDialog> {
                     LedgerSelectItem(value: BudgetPeriodUnit.day, label: '日'),
                     LedgerSelectItem(value: BudgetPeriodUnit.week, label: '周'),
                     LedgerSelectItem(value: BudgetPeriodUnit.month, label: '月'),
+                    LedgerSelectItem(
+                      value: BudgetPeriodUnit.quarter,
+                      label: '季',
+                    ),
                     LedgerSelectItem(value: BudgetPeriodUnit.year, label: '年'),
                   ],
                   onChanged: (value) {
@@ -395,7 +401,7 @@ class _BudgetReviseDialogState extends State<_BudgetReviseDialog> {
   @override
   Widget build(BuildContext context) {
     return LedgerFormDialog(
-      title: const Text('修订预算'),
+      title: const Text('编辑预算'),
       confirmLabel: '保存',
       confirmKey: const ValueKey('budget-revise-save'),
       onConfirm: _submit,
@@ -468,11 +474,12 @@ class _BudgetReviseDialogState extends State<_BudgetReviseDialog> {
   }
 }
 
-enum _PeriodPreset { day, week, month, year, custom }
+enum _PeriodPreset { day, week, month, quarter, year, custom }
 
 _PeriodPreset _presetOf(BudgetPeriodUnit unit) => switch (unit) {
   BudgetPeriodUnit.day => _PeriodPreset.day,
   BudgetPeriodUnit.week => _PeriodPreset.week,
   BudgetPeriodUnit.month => _PeriodPreset.month,
+  BudgetPeriodUnit.quarter => _PeriodPreset.quarter,
   BudgetPeriodUnit.year => _PeriodPreset.year,
 };

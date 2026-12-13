@@ -83,6 +83,42 @@ void main() {
     expect(session.budgetNow.envelopes.single.actualCents, 32000);
   });
 
+  test('BD-02b 预算区间视图展开相交周期并按区间取数', () async {
+    final (session, _) = await planningSession();
+    await BudgetUseCase(session: session).create(
+      direction: PlanDirection.outflow,
+      period: BudgetPeriodUnit.month,
+      scope: BudgetScope.total,
+      allocatedCents: 100000,
+      anchorDate: DateTime(2026, 11, 1),
+    );
+    await AddTxnUseCase(session: session).call(
+      accountHint: '零钱',
+      amountCents: 30000,
+      flow: FlowKind.expense,
+      direction: Direction.outflow,
+      occurredAt: DateTime(2026, 11, 10),
+    );
+    await AddTxnUseCase(session: session).call(
+      accountHint: '零钱',
+      amountCents: 40000,
+      flow: FlowKind.expense,
+      direction: Direction.outflow,
+      occurredAt: DateTime(2026, 12, 10),
+    );
+
+    final view = session.budgetForRange(
+      DateTime(2026, 11, 1),
+      DateTime(2027, 1, 1),
+    );
+
+    expect(view.envelopes, hasLength(2));
+    expect(view.envelopes[0].periodStart, DateTime(2026, 11, 1));
+    expect(view.envelopes[0].actualCents, 30000);
+    expect(view.envelopes[1].periodStart, DateTime(2026, 12, 1));
+    expect(view.envelopes[1].actualCents, 40000);
+  });
+
   test('BD-03 未来计划与预算不改实际账本', () async {
     final (session, _) = await planningSession();
     await AddTxnUseCase(session: session).call(

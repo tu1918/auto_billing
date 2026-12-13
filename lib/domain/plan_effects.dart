@@ -69,6 +69,7 @@ int scaleMonthlyToPeriod(
 ) {
   final perPeriod = switch (period) {
     BudgetPeriodUnit.month => monthlyCents,
+    BudgetPeriodUnit.quarter => monthlyCents * 3,
     BudgetPeriodUnit.year => monthlyCents * 12,
     BudgetPeriodUnit.week => monthlyCents * 7 ~/ 30,
     BudgetPeriodUnit.day => monthlyCents ~/ 30,

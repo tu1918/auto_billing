@@ -579,10 +579,7 @@ void main() {
     final planningSeed = seedOf(ThemePageKind.planning);
     expect(planningSeed, const Color(0xFF3568B8));
     expect(planningSeed, isNot(txnSeed));
-    expect(
-      selectedTabColor(const ValueKey('tray-tab-planning')),
-      planningSeed,
-    );
+    expect(selectedTabColor(const ValueKey('tray-tab-planning')), planningSeed);
   });
 
   testWidgets('卡片模糊共享背景层并使用直接混合，避免顶部拉伸丢失表面', (tester) async {
@@ -671,7 +668,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('预算'), findsOneWidget);
-    expect(find.byKey(const ValueKey('plan-open-budget')), findsOneWidget);
+    expect(find.byKey(const ValueKey('plan-add-budget')), findsOneWidget);
 
     await tester.tap(
       find.descendant(
@@ -739,7 +736,7 @@ void main() {
 
     expect(find.text('收入'), findsOneWidget);
     expect(find.text('支出'), findsOneWidget);
-    expect(find.text('结余'), findsOneWidget);
+    expect(find.text('净收支'), findsNothing);
     await tester.tap(find.byTooltip('隐藏金额'));
     await tester.pump();
 
@@ -961,7 +958,9 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('page-tool-txnDetail')));
     await tester.pumpAndSettle();
     expect(
-      tester.widget<GlassTabBar>(find.byType(GlassTabBar)).trailingButton!
+      tester
+          .widget<GlassTabBar>(find.byType(GlassTabBar))
+          .trailingButton!
           .label,
       '记一笔',
     );

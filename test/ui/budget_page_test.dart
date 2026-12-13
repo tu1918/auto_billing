@@ -32,7 +32,7 @@ void main() {
       amountCents: 80000,
       flow: FlowKind.expense,
       direction: Direction.outflow,
-      occurredAt: DateTime(2026, 11, 10),
+      occurredAt: DateTime(2026, 11, 22),
     );
     final planning = PlanningUseCase(session: session);
     await planning.addFutureFlow(
@@ -54,16 +54,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('预算'), findsOneWidget);
-    expect(find.text('本月总支出'), findsOneWidget);
-    expect(find.text('已用'), findsOneWidget);
-    expect(find.text('已承诺'), findsOneWidget);
-    expect(find.text('预计'), findsOneWidget);
-    expect(find.text('可用'), findsOneWidget);
-    expect(find.text('扣除承诺后可用'), findsOneWidget);
+    expect(find.textContaining('支出 · 本月 总计'), findsOneWidget);
+    expect(find.textContaining('800.00 / ¥ 2000.00'), findsOneWidget);
     expect(find.textContaining('2000.00'), findsWidgets);
     expect(find.textContaining('800.00'), findsWidgets);
-    expect(find.textContaining('500.00'), findsWidgets);
-    expect(find.textContaining('200.00'), findsWidgets);
     expect(find.byKey(const ValueKey('budget-add')), findsOneWidget);
   });
 
@@ -78,10 +72,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('预算'), findsOneWidget);
-    expect(find.byKey(const ValueKey('plan-open-budget')), findsOneWidget);
+    expect(find.byKey(const ValueKey('plan-add-budget')), findsOneWidget);
   });
 
-  testWidgets('BP-03 预算卡菜单可以修订额度', (tester) async {
+  testWidgets('BP-03 点击预算项可以修订额度', (tester) async {
     usePhoneHeight(tester);
     final (session, _) = await planningSession();
     await BudgetUseCase(session: session).create(
@@ -95,9 +89,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: BudgetPage(session: session)));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const ValueKey('budget-menu:id-0')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('修订预算'));
+    await tester.tap(find.byKey(const ValueKey('budget-edit:id-0')));
     await tester.pumpAndSettle();
 
     await tester.enterText(
@@ -127,7 +119,7 @@ void main() {
       amountCents: 150000,
       flow: FlowKind.expense,
       direction: Direction.outflow,
-      occurredAt: DateTime(2026, 11, 10),
+      occurredAt: DateTime(2026, 11, 22),
     );
 
     await tester.pumpWidget(

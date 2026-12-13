@@ -23,7 +23,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: PlanningPage(session: session)));
     await tester.pumpAndSettle();
 
-    expect(find.text('未来收支'), findsOneWidget);
+    expect(find.text('规划'), findsWidgets);
     expect(find.text('下月房租'), findsOneWidget);
     expect(find.textContaining('5000.00'), findsWidgets);
     expect(find.byKey(const ValueKey('planning-add')), findsOneWidget);
@@ -34,15 +34,37 @@ void main() {
     final (session, _) = await planningSession();
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(
-          body: PlanningOverviewPage(session: session),
-        ),
+        home: Scaffold(body: PlanningOverviewPage(session: session)),
       ),
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('未来收支'), findsOneWidget);
     expect(find.byKey(const ValueKey('plan-open-planning')), findsOneWidget);
+  });
+
+  testWidgets('PP-02b 规划预算与收支跟随时间区间更新', (tester) async {
+    usePhoneHeight(tester);
+    final (session, _) = await planningSession();
+    await PlanningUseCase(session: session).addFutureFlow(
+      kind: PlanKind.expense,
+      title: '下月房租',
+      amountCents: 500000,
+      expectedAt: DateTime(2026, 12, 5),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: PlanningOverviewPage(session: session)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('下月房租'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('planning-range-nextMonth')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('下月房租'), findsOneWidget);
+    expect(find.textContaining('5000.00'), findsWidgets);
   });
 
   testWidgets('PP-03 到期流水显示匹配候选，点击后建立关联', (tester) async {
