@@ -382,6 +382,10 @@ void main() {
       find.byType(ListView).first,
       const Offset(0, -300),
     );
+    await Scrollable.ensureVisible(
+      tester.element(find.text('账单导入')),
+      alignment: 0.2,
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('账单导入'));
     await tester.pumpAndSettle();
@@ -453,6 +457,10 @@ void main() {
       find.text('账单导入'),
       find.byType(ListView).first,
       const Offset(0, -300),
+    );
+    await Scrollable.ensureVisible(
+      tester.element(find.text('账单导入')),
+      alignment: 0.2,
     );
     await tester.pumpAndSettle();
     await tester.tap(find.text('账单导入'));

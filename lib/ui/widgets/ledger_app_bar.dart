@@ -23,7 +23,6 @@ final class LedgerAppBar extends EditableComponent
     this.toolbarHeight,
     this.automaticallyImplyLeading = true,
     this.primary = true,
-    this.compact = false,
     this.showScrollToTop = false,
   }) : super(kind: ThemeComponentKind.appBar);
 
@@ -35,9 +34,6 @@ final class LedgerAppBar extends EditableComponent
   final double? toolbarHeight;
   final bool automaticallyImplyLeading;
   final bool primary;
-
-  /// 滚动后的紧凑态：标题与浮层控件轻微收缩。
-  final bool compact;
 
   /// 根页签滚动后显示回顶钮；返回按钮优先级更高。
   final bool showScrollToTop;
@@ -117,22 +113,17 @@ final class _LedgerBar extends StatelessWidget {
     final title = widget.title;
     if (title == null) return null;
     final style = context.ledgerComponentStyle(ThemeComponentKind.appBar);
-    return AnimatedScale(
-      scale: widget.compact ? 0.86 : 1,
-      duration: _chromeDuration,
-      curve: Curves.easeOutCubic,
-      child: DefaultTextStyle.merge(
-        style: TextStyle(
-          color: foreground,
-          fontSize: style?.fontSize == null
-              ? context.ledgerType(17)
-              : style!.fontSize! * context.ledgerSpacing.scale,
-          fontWeight: style?.fontWeight == null
-              ? FontWeight.w600
-              : FontWeight.values[style!.fontWeight! ~/ 100 - 1],
-        ),
-        child: title,
+    return DefaultTextStyle.merge(
+      style: TextStyle(
+        color: foreground,
+        fontSize: style?.fontSize == null
+            ? context.ledgerType(17)
+            : style!.fontSize! * context.ledgerSpacing.scale,
+        fontWeight: style?.fontWeight == null
+            ? FontWeight.w600
+            : FontWeight.values[style!.fontWeight! ~/ 100 - 1],
       ),
+      child: title,
     );
   }
 
@@ -145,7 +136,6 @@ final class _LedgerBar extends StatelessWidget {
           ? _CircleGlassButton(
               tooltip: '返回顶部',
               foregroundColor: foreground,
-              compact: widget.compact,
               onPressed: () => _scrollToTop(context),
               child: const Icon(Icons.vertical_align_top_rounded, size: 18),
             )
@@ -156,7 +146,6 @@ final class _LedgerBar extends StatelessWidget {
           ? _CircleGlassButton(
               tooltip: '返回',
               foregroundColor: foreground,
-              compact: widget.compact,
               onPressed: () => Navigator.of(context).maybePop(),
               child: SizedBox.square(
                 dimension: 20,
@@ -171,24 +160,47 @@ final class _LedgerBar extends StatelessWidget {
           ? _CircleGlassButton(
               tooltip: '返回顶部',
               foregroundColor: foreground,
-              compact: widget.compact,
               onPressed: () => _scrollToTop(context),
               child: const Icon(Icons.vertical_align_top_rounded, size: 18),
             )
           : null;
     }
-    if (button == null) return null;
 
     final horizontalInset = 20 * context.ledgerSpacing.scale;
     return Padding(
       padding: EdgeInsets.only(left: horizontalInset),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: AnimatedSize(
-          alignment: Alignment.centerLeft,
+      child: SizedBox.square(
+        dimension: 48,
+        child: AnimatedSwitcher(
+          key: const ValueKey('ledger-app-bar-leading-switcher'),
           duration: _chromeDuration,
-          curve: Curves.easeOutCubic,
-          child: button,
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeInCubic,
+          layoutBuilder: (currentChild, previousChildren) => Stack(
+            alignment: Alignment.topLeft,
+            children: [
+              ...previousChildren,
+              if (currentChild != null) currentChild,
+            ],
+          ),
+          transitionBuilder: (child, animation) {
+            final curved = animation.drive(
+              CurveTween(curve: Curves.easeOutCubic),
+            );
+            return FadeTransition(
+              opacity: curved,
+              child: ScaleTransition(
+                alignment: Alignment.topLeft,
+                scale: Tween<double>(begin: 0.88, end: 1).animate(curved),
+                child: child,
+              ),
+            );
+          },
+          child:
+              button ??
+              const SizedBox.shrink(
+                key: ValueKey('ledger-app-bar-leading-empty'),
+              ),
         ),
       ),
     );
@@ -197,12 +209,7 @@ final class _LedgerBar extends StatelessWidget {
   Widget? _buildActions(BuildContext context) {
     final actions = widget.actions;
     if (actions == null || actions.isEmpty) return null;
-    return AnimatedSize(
-      alignment: Alignment.topRight,
-      duration: _chromeDuration,
-      curve: Curves.easeOutCubic,
-      child: Row(mainAxisSize: MainAxisSize.min, children: actions),
-    );
+    return Row(mainAxisSize: MainAxisSize.min, children: actions);
   }
 
   void _scrollToTop(BuildContext context) {
@@ -225,14 +232,12 @@ final class _CircleGlassButton extends StatelessWidget {
     required this.child,
     required this.tooltip,
     required this.foregroundColor,
-    required this.compact,
     this.onPressed,
   });
 
   final Widget child;
   final String tooltip;
   final Color foregroundColor;
-  final bool compact;
   final VoidCallback? onPressed;
 
   @override
@@ -246,8 +251,8 @@ final class _CircleGlassButton extends StatelessWidget {
     return Tooltip(
       message: tooltip,
       child: GlassButton.custom(
-        width: compact ? 44 : 48,
-        height: compact ? 44 : 48,
+        width: 48,
+        height: 48,
         onTap: onPressed ?? () {},
         enabled: onPressed != null,
         shape: const LiquidOval(),

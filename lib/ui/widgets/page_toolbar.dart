@@ -46,10 +46,10 @@ extension _PageToolVisuals on PageTool {
   };
 }
 
-/// 一颗液态玻璃托盘里的页面工具；收起态整体略微缩小。
+/// 页面工具；按钮尺寸在页面滚动时保持不变。
 ///
-/// 常用工具直接平铺，低频工具由最后一颗按钮展开。整个药丸用同一个
-/// [GlassButton.custom] 承载按压动效；展开菜单时托盘本体做液态形变。
+/// 常用工具直接平铺，低频工具由最后一颗按钮展开。三个工具按 `1 + 2`
+/// 分成两组，四个工具按 `1 + 1 + 2` 分成三组，让常用动作更容易扫读。
 final class PageToolbar extends StatelessWidget {
   const PageToolbar({
     super.key,
@@ -57,7 +57,6 @@ final class PageToolbar extends StatelessWidget {
     this.collapsed = const [],
     this.badgeCounts = const {},
     this.onAction,
-    this.compact = false,
     this.foregroundColor,
   });
 
@@ -65,7 +64,6 @@ final class PageToolbar extends StatelessWidget {
   final List<PageTool> collapsed;
   final Map<PageTool, int> badgeCounts;
   final ValueChanged<PageTool>? onAction;
-  final bool compact;
   final Color? foregroundColor;
 
   Widget _icon(BuildContext context, PageTool item, {Key? key, double? size}) {
@@ -141,8 +139,7 @@ final class PageToolbar extends StatelessWidget {
     final navColor = navStyle?.background == null
         ? Theme.of(context).colorScheme.surfaceContainerLowest
         : Color(navStyle!.background!);
-    final regularIconSize = navStyle?.iconSize ?? 22 * scale;
-    final iconSize = compact ? regularIconSize * 0.9 : regularIconSize;
+    final iconSize = navStyle?.iconSize ?? 22 * scale;
     final items = [
       for (final item in pinned) _tapItem(context, item, iconSize: iconSize),
       if (collapsed.isNotEmpty)
@@ -155,17 +152,38 @@ final class PageToolbar extends StatelessWidget {
         ),
     ];
 
-    return GlassButtonGroup.icons(
+    final groupSizes = switch (items.length) {
+      4 => const [1, 1, 2],
+      3 => const [1, 2],
+      _ => [items.length],
+    };
+    final itemPadding = EdgeInsets.symmetric(
+      horizontal: 12 * scale,
+      vertical: 13 * scale,
+    );
+    final groups = <Widget>[];
+    var itemOffset = 0;
+    for (var groupIndex = 0; groupIndex < groupSizes.length; groupIndex++) {
+      if (groupIndex > 0) groups.add(SizedBox(width: 8 * scale));
+      final groupSize = groupSizes[groupIndex];
+      groups.add(
+        GlassButtonGroup.icons(
+          key: ValueKey('page-toolbar-group-$groupIndex-$groupSize'),
+          items: items.sublist(itemOffset, itemOffset + groupSize),
+          borderRadius: 1000,
+          iconSize: iconSize,
+          itemPadding: itemPadding,
+          settings: ledgerTraySurfaceSettingsOf(context, tint: navColor),
+          quality: ledgerGlassQualityOf(context),
+        ),
+      );
+      itemOffset += groupSize;
+    }
+
+    return Row(
       key: const ValueKey('page-toolbar'),
-      items: items,
-      borderRadius: 1000,
-      iconSize: iconSize,
-      itemPadding: EdgeInsets.symmetric(
-        horizontal: compact ? 11 * scale : 12 * scale,
-        vertical: compact ? 12.1 * scale : 13 * scale,
-      ),
-      settings: ledgerTraySurfaceSettingsOf(context, tint: navColor),
-      quality: ledgerGlassQualityOf(context),
+      mainAxisSize: MainAxisSize.min,
+      children: groups,
     );
   }
 }

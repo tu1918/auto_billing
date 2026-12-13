@@ -1843,8 +1843,11 @@ class _HomePageState extends State<HomePage>
         break;
     }
 
-    // 主层托盘模式里“设置”没有工具；空顶栏直接让位给内容。
-    if (pinned.isEmpty && collapsed.isEmpty && shell != PageShell.topTabs) {
+    // 设置页没有页面工具，但仍保留标题栏与返回顶部入口。
+    if (pinned.isEmpty &&
+        collapsed.isEmpty &&
+        page != ThemePageKind.settings &&
+        shell != PageShell.topTabs) {
       return null;
     }
 
@@ -1867,7 +1870,6 @@ class _HomePageState extends State<HomePage>
       centerTitle: planningSelector != null,
       leading: null,
       automaticallyImplyLeading: false,
-      compact: _topChromeCompact,
       showScrollToTop: _topChromeCompact,
       actions: [
         PageToolbar(
@@ -1875,7 +1877,6 @@ class _HomePageState extends State<HomePage>
           collapsed: collapsed,
           badgeCounts: {PageTool.notifications: unreadTodos},
           onAction: _handlePageTool,
-          compact: _topChromeCompact,
         ),
       ],
       bottom: shell == PageShell.topTabs
@@ -2040,9 +2041,9 @@ class _HomePageState extends State<HomePage>
     }
 
     return Padding(
-      // 原生 Tab Bar 与屏幕底边之间保留稳定呼吸位，同时避开 Home Indicator。
+      // 原生 Tab Bar 贴近屏幕底边；原有安全区与呼吸位整体缩到 1/4。
       padding: EdgeInsets.only(
-        bottom: MediaQuery.paddingOf(context).bottom + 12 * scale,
+        bottom: (MediaQuery.paddingOf(context).bottom + 12 * scale) / 4,
       ),
       child: ThemeEditTarget(
         kind: ThemeComponentKind.navigation,
