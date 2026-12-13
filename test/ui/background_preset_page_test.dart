@@ -111,7 +111,7 @@ void main() {
 
     expect(_autoPaletteSwitch(tester).value, isTrue);
     expect(find.text('背景预设'), findsOneWidget);
-    expect(find.text('预设 1'), findsOneWidget);
+    expect(find.text('预设 1'), findsAtLeast(1));
 
     await tester.tap(find.byKey(const ValueKey('background-open-wallpaper')));
     await tester.pumpAndSettle();
@@ -183,17 +183,16 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('background-open-wallpaper')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('壁纸设置'), findsOneWidget);
+    expect(find.text('预设 1'), findsAtLeast(1));
 
-    await tester.tap(_modeSegment('background-preset-modes', '纯色'));
-    await tester.pump();
     expect(find.text('#123E35'), findsOneWidget);
-    expect(session.draft.tokens.background?.color, isNull);
-    expect(find.textContaining('纯色 #123E35'), findsNothing);
+    expect(find.text('添加背景图片'), findsOneWidget);
+    expect(find.byType(SegmentedButton), findsNothing);
 
     _tapGlassButton(tester, 'wallpaper-settings-done');
     await tester.pumpAndSettle();
-    expect(find.text('纯色 #123E35'), findsOneWidget);
+    expect(find.textContaining('背景色 #123E35'), findsAtLeast(1));
+    expect(session.draft.tokens.background, isNull);
   });
 
   testWidgets('壁纸设置不画假内容，预览候选写入编辑会话', (tester) async {
@@ -231,12 +230,12 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('background-open-wallpaper')));
     await tester.pumpAndSettle();
-    await tester.tap(_modeSegment('background-preset-modes', '图片'));
+    await tester.tap(find.text('添加'));
     await tester.pump();
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 200)),
     );
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('image-crop-viewer')), findsOneWidget);
     expect(session.chromeHidden, isFalse);
@@ -276,38 +275,25 @@ void main() {
     );
   });
 
-  testWidgets('跟随主题预设应用单页只清背景', (tester) async {
+  testWidgets('纯色预览不再携带旧图片字节', (tester) async {
     final session = ThemeEditSession(
       initial: _draft(
-        background: const ThemeBackground(color: 0xFF336699),
-        pages: {
-          ThemePageKind.reports: const ThemePageTokens(
-            lightSeed: 0xFF111111,
-            background: ThemeBackground(color: 0xFF222222),
-          ),
-        },
+        background: const ThemeBackground(image: 'background.png'),
+        backgroundBytes: solidGrayPng,
       ),
       editingBrightness: Brightness.light,
     );
-    await _pumpPage(tester, session, FakeDeviceBridge());
 
-    await tester.tap(find.byKey(const ValueKey('background-open-wallpaper')));
-    await tester.pumpAndSettle();
-    await tester.tap(_modeSegment('background-preset-modes', '跟随主题'));
-    await tester.pump();
-    _tapGlassButton(tester, 'wallpaper-settings-done');
-    await tester.pumpAndSettle();
-    await _selectTarget(tester, '报表');
-    await tester.pump();
+    session.previewGlobalBackgroundCandidate(
+      const ThemeBackground(color: 0xFF336699),
+    );
 
-    expect(
-      session.draft.tokens.pages[ThemePageKind.reports]?.background,
-      isNull,
-    );
-    expect(
-      session.draft.tokens.pages[ThemePageKind.reports]?.lightSeed,
-      0xFF111111,
-    );
+    expect(session.renderDraft.tokens.background?.image, isNull);
+    expect(session.renderDraft.tokens.background?.color, 0xFF336699);
+    expect(session.renderDraft.backgroundBytes, isNull);
+
+    session.clearBackgroundPreview();
+    expect(session.renderDraft.backgroundBytes, same(solidGrayPng));
   });
 
   testWidgets('预设支持左右滑动、新增和删除', (tester) async {
@@ -317,7 +303,7 @@ void main() {
     );
     await _pumpPage(tester, session, FakeDeviceBridge());
 
-    expect(find.text('预设 1'), findsOneWidget);
+    expect(find.text('预设 1'), findsAtLeast(1));
     await tester.tap(find.byKey(const ValueKey('background-preset-add')));
     await tester.pumpAndSettle();
     expect(find.text('预设 2'), findsOneWidget);
@@ -329,9 +315,6 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('background-preset-remove')));
     await tester.pumpAndSettle();
     expect(find.text('预设 2'), findsNothing);
-    expect(find.text('预设 1'), findsOneWidget);
+    expect(find.text('预设 1'), findsAtLeast(1));
   });
 }
-
-Finder _modeSegment(String key, String label) =>
-    find.descendant(of: find.byKey(ValueKey(key)), matching: find.text(label));

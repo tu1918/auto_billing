@@ -431,7 +431,7 @@ void main() {
     expect(raws.first.bottom, closeTo(200, 0.001));
   });
 
-  testWidgets('背景预设取景器显示在上半屏，操作是圆形按钮', (tester) async {
+  testWidgets('背景预设取景器铺满屏幕，操作是圆形按钮', (tester) async {
     tester.view.physicalSize = const Size(400, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -441,7 +441,7 @@ void main() {
         home: ImageCropDialog(
           bytes: solidGrayPng,
           aspectRatio: 0.5,
-          topHalfCrop: true,
+          fullBleedCrop: true,
         ),
       ),
     );
@@ -453,8 +453,7 @@ void main() {
     final frame = tester.getRect(
       find.byKey(const ValueKey('image-crop-frame')),
     );
-    expect(frame.top, greaterThan(0));
-    expect(frame.bottom, lessThan(400));
+    expect(frame, const Rect.fromLTWH(0, 0, 400, 800));
     expect(find.byKey(const ValueKey('image-crop-cancel')), findsOneWidget);
     expect(find.byKey(const ValueKey('image-crop-confirm')), findsOneWidget);
     expect(find.text('裁切背景图'), findsNothing);

@@ -25,7 +25,7 @@ final class ImageCropDialog extends StatefulWidget {
     this.anchorRect,
     this.scrimOutside = false,
     this.livePreview = false,
-    this.topHalfCrop = false,
+    this.fullBleedCrop = false,
     this.maxBytes = 4 * 1024 * 1024,
     this.onPreview,
     this.onPreviewDismissed,
@@ -46,8 +46,8 @@ final class ImageCropDialog extends StatefulWidget {
   /// 实时预览：对话框保持透明，拖动时把裁切结果铺到真实页面上。
   final bool livePreview;
 
-  /// 背景预设裁切时把取景框放在上半屏，下面留给轻量圆形操作。
-  final bool topHalfCrop;
+  /// 背景预设裁切时让取景框铺满整个屏幕，操作浮在画面底部。
+  final bool fullBleedCrop;
 
   final int maxBytes;
 
@@ -342,47 +342,51 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
           'frame=$_frame previewing=$_previewing',
     );
     // 工具条固定深色，避免浅色底干扰对图片的观察；颜色仍走主题角色。
-    return Theme(
+    final content = Theme(
       data: ThemeData(brightness: Brightness.dark, useMaterial3: true),
       child: Builder(
         builder: (context) {
           final theme = Theme.of(context);
           final colors = theme.colorScheme;
-          return Listener(
+          final layout = LayoutBuilder(
+            builder: (context, constraints) {
+              final area = constraints.biggest;
+              final frame = _frameRect(area);
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  _body(theme, colors, area, frame),
+                  if (widget.livePreview || !_previewing)
+                    SafeArea(child: _chrome(colors, frame)),
+                ],
+              );
+            },
+          );
+          final listener = Listener(
             behavior: HitTestBehavior.opaque,
             onPointerDown: (_) {
               if (!widget.livePreview) _dismissPreview();
             },
-            child: Dialog.fullscreen(
-              backgroundColor: widget.livePreview || _previewing
-                  ? Colors.transparent
-                  : colors.surface,
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final area = constraints.biggest;
-                  final frame = _frameRect(
-                    area,
-                    topInset: MediaQuery.paddingOf(context).top,
-                  );
-                  return Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      _body(theme, colors, area, frame),
-                      if (widget.livePreview || !_previewing)
-                        SafeArea(child: _chrome(colors, frame)),
-                    ],
-                  );
-                },
-              ),
-            ),
+            child: layout,
+          );
+          if (widget.fullBleedCrop) {
+            // 背景裁切是真正的独立页面；黑色底不再透出首页或预设页。
+            return Scaffold(backgroundColor: colors.surface, body: listener);
+          }
+          return Dialog.fullscreen(
+            backgroundColor: widget.livePreview || _previewing
+                ? Colors.transparent
+                : colors.surface,
+            child: listener,
           );
         },
       ),
     );
+    return content;
   }
 
   /// 取景框：有组件锚点时就是组件在屏幕上的矩形，否则按宽高比居中。
-  Rect _frameRect(Size area, {required double topInset}) {
+  Rect _frameRect(Size area) {
     final anchor = widget.anchorRect;
     if (anchor != null &&
         anchor.width > 0 &&
@@ -397,10 +401,8 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
           : anchor.top;
       return Rect.fromLTWH(left, top, anchor.width, anchor.height);
     }
-    final maxWidth = area.width - 24;
-    final maxHeight = widget.topHalfCrop
-        ? (area.height * 0.5 - topInset - 16).clamp(0.0, area.height)
-        : area.height - 24;
+    final maxWidth = widget.fullBleedCrop ? area.width : area.width - 24;
+    final maxHeight = widget.fullBleedCrop ? area.height : area.height - 24;
     var width = maxWidth;
     var height = width / widget.aspectRatio;
     if (height > maxHeight) {
@@ -410,7 +412,7 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
     if (width <= 0 || height <= 0) {
       return Rect.zero;
     }
-    final top = widget.topHalfCrop ? topInset + 8 : (area.height - height) / 2;
+    final top = (area.height - height) / 2;
     return Rect.fromLTWH((area.width - width) / 2, top, width, height);
   }
 

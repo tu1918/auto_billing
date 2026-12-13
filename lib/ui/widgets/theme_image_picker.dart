@@ -23,7 +23,7 @@ Future<Uint8List?> pickAndCropThemeImage({
   void Function(ui.Image image, Rect source)? onRawPreview,
   Rect? anchorRect,
   bool scrimOutside = false,
-  bool topHalfCrop = false,
+  bool fullBleedCrop = false,
   int maxBytes = 4 * 1024 * 1024,
 }) async {
   try {
@@ -44,7 +44,7 @@ Future<Uint8List?> pickAndCropThemeImage({
       aspectRatio: aspectRatio,
       anchorRect: anchorRect,
       scrimOutside: scrimOutside,
-      topHalfCrop: topHalfCrop,
+      fullBleedCrop: fullBleedCrop,
       onPreview: onPreview,
       onRawPreview: onRawPreview,
       maxBytes: maxBytes,
@@ -68,7 +68,7 @@ Future<Uint8List?> _crop({
   required double aspectRatio,
   required Rect? anchorRect,
   required bool scrimOutside,
-  required bool topHalfCrop,
+  required bool fullBleedCrop,
   void Function(Uint8List preview)? onPreview,
   void Function(ui.Image image, Rect source)? onRawPreview,
   required int maxBytes,
@@ -76,22 +76,32 @@ Future<Uint8List?> _crop({
   final livePreview = onPreview != null || onRawPreview != null;
   session.setChromeHidden(livePreview);
   try {
+    final dialog = ImageCropDialog(
+      bytes: bytes,
+      aspectRatio: aspectRatio,
+      anchorRect: anchorRect,
+      scrimOutside: scrimOutside,
+      livePreview: livePreview,
+      fullBleedCrop: fullBleedCrop,
+      maxBytes: maxBytes,
+      onPreview: onPreview,
+      onPreviewDismissed: session.clearBackgroundPreview,
+      onRawPreview: onRawPreview,
+    );
+    if (fullBleedCrop && !livePreview) {
+      // 背景预设不依赖真实页面做实时预览，用独立路由代替弹层。
+      return await Navigator.of(context, rootNavigator: true).push(
+        MaterialPageRoute<Uint8List>(
+          fullscreenDialog: true,
+          builder: (_) => dialog,
+        ),
+      );
+    }
     return await showLedgerDialog<Uint8List>(
       context: context,
       barrierDismissible: false,
       barrierColor: Colors.transparent,
-      builder: (_) => ImageCropDialog(
-        bytes: bytes,
-        aspectRatio: aspectRatio,
-        anchorRect: anchorRect,
-        scrimOutside: scrimOutside,
-        livePreview: livePreview,
-        topHalfCrop: topHalfCrop,
-        maxBytes: maxBytes,
-        onPreview: onPreview,
-        onPreviewDismissed: session.clearBackgroundPreview,
-        onRawPreview: onRawPreview,
-      ),
+      builder: (_) => dialog,
     );
   } finally {
     session.clearBackgroundPreview();

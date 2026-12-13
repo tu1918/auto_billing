@@ -252,13 +252,14 @@ final class ThemeEditSession extends ChangeNotifier {
       clearBackgroundPreview();
       return;
     }
+    // 纯色候选必须真正清掉旧图字节，否则运行时 motif 仍会判定有背景图。
     final bytes = background.image == null
         ? null
         : imageBytes ?? draft.backgroundBytes;
     _setPreview(
       ThemeDraft(
         tokens: draft.tokens.copyWith(background: background),
-        backgroundBytes: bytes ?? draft.backgroundBytes,
+        backgroundBytes: bytes,
         componentImageBytes: draft.componentImageBytes,
         pageBackgroundBytes: draft.pageBackgroundBytes,
       ),

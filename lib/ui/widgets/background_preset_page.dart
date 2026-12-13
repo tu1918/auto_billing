@@ -25,8 +25,6 @@ const _pageLabels = {
   ThemePageKind.settings: '设置',
 };
 
-enum _FillMode { follow, solid, image }
-
 enum _ApplyTarget {
   all('全部页面'),
   home('首页'),
@@ -52,7 +50,7 @@ final class _BackgroundPreset {
   final String id;
   final String label;
 
-  /// null 表示跟随当前主题配色，不画自定义背景层。
+  /// null 时壁纸编辑器会用兜底色补成纯色；不存在“跟随主题”模式。
   final ThemeBackground? background;
   final Uint8List? imageBytes;
 
@@ -334,6 +332,15 @@ class _BackgroundPresetPageState extends State<BackgroundPresetPage> {
               ),
             ),
             SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.only(left: 24, top: 12),
+                child: Align(
+                  alignment: Alignment.topLeft,
+                  child: _PreviewBadge(label: _presets[index].label),
+                ),
+              ),
+            ),
+            SafeArea(
               child: Align(
                 alignment: Alignment.bottomCenter,
                 child: _BackgroundWallpaperPage(
@@ -351,7 +358,9 @@ class _BackgroundPresetPageState extends State<BackgroundPresetPage> {
         ),
       );
     }
+    // 这页虽然由首页 Stack 承载，但视觉上是独立页；必须遮住下层页签。
     return Scaffold(
+      backgroundColor: theme.colorScheme.surface,
       appBar: AppBar(
         title: const Text('背景预设'),
         leading: IconButton(
@@ -376,6 +385,7 @@ class _BackgroundPresetPageState extends State<BackgroundPresetPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            // 上半屏专门留给背景预览；下半屏才是预设设置。
             Expanded(
               child: PageView.builder(
                 key: const ValueKey('background-preset-pages'),
@@ -397,67 +407,91 @@ class _BackgroundPresetPageState extends State<BackgroundPresetPage> {
                 },
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 10),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+            Expanded(
+              child: Column(
                 children: [
-                  for (var i = 0; i < _presets.length; i++)
-                    AnimatedContainer(
-                      duration: const Duration(milliseconds: 180),
-                      margin: const EdgeInsets.symmetric(horizontal: 4),
-                      width: i == _pageIndex ? 20 : 7,
-                      height: 7,
-                      decoration: BoxDecoration(
-                        color: i == _pageIndex
-                            ? theme.colorScheme.primary
-                            : theme.colorScheme.surfaceContainerHighest,
-                        borderRadius: context.ledgerShapes.circular(999),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            Card(
-              margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: Column(
-                  children: [
-                    LedgerSwitchListTile(
-                      key: const ValueKey('background-auto-palette'),
-                      contentPadding: const EdgeInsets.fromLTRB(12, 2, 8, 2),
-                      value: _autoPalette,
-                      onChanged: (value) =>
-                          setState(() => _autoPalette = value),
-                      title: Text('配色随背景更新', style: theme.settingsItemTitle),
-                      subtitle: Text(
-                        '应用时按背景主色重算整套配色。',
-                        style: theme.settingsCaption,
-                      ),
-                    ),
-                    Divider(height: 1, color: theme.colorScheme.outlineVariant),
-                    Row(
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        TextButton.icon(
-                          key: const ValueKey('background-preset-add'),
-                          onPressed: _addPreset,
-                          icon: const Icon(Icons.add_rounded, size: 18),
-                          label: const Text('新增预设'),
-                        ),
-                        const Spacer(),
-                        TextButton.icon(
-                          key: const ValueKey('background-preset-remove'),
-                          onPressed: _presets.length <= 1
-                              ? null
-                              : _removePreset,
-                          icon: const Icon(Icons.delete_outline, size: 18),
-                          label: const Text('删除'),
-                        ),
+                        for (var i = 0; i < _presets.length; i++)
+                          AnimatedContainer(
+                            duration: const Duration(milliseconds: 180),
+                            margin: const EdgeInsets.symmetric(horizontal: 4),
+                            width: i == _pageIndex ? 20 : 7,
+                            height: 7,
+                            decoration: BoxDecoration(
+                              color: i == _pageIndex
+                                  ? theme.colorScheme.primary
+                                  : theme.colorScheme.surfaceContainerHighest,
+                              borderRadius: context.ledgerShapes.circular(999),
+                            ),
+                          ),
                       ],
                     ),
-                  ],
-                ),
+                  ),
+                  Expanded(
+                    child: Card(
+                      margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: Column(
+                          children: [
+                            LedgerSwitchListTile(
+                              key: const ValueKey('background-auto-palette'),
+                              contentPadding: const EdgeInsets.fromLTRB(
+                                12,
+                                2,
+                                8,
+                                2,
+                              ),
+                              value: _autoPalette,
+                              onChanged: (value) =>
+                                  setState(() => _autoPalette = value),
+                              title: Text(
+                                '配色随背景更新',
+                                style: theme.settingsItemTitle,
+                              ),
+                              subtitle: Text(
+                                '应用时按背景主色重算整套配色。',
+                                style: theme.settingsCaption,
+                              ),
+                            ),
+                            Divider(
+                              height: 1,
+                              color: theme.colorScheme.outlineVariant,
+                            ),
+                            Row(
+                              children: [
+                                TextButton.icon(
+                                  key: const ValueKey('background-preset-add'),
+                                  onPressed: _addPreset,
+                                  icon: const Icon(Icons.add_rounded, size: 18),
+                                  label: const Text('新增预设'),
+                                ),
+                                const Spacer(),
+                                TextButton.icon(
+                                  key: const ValueKey(
+                                    'background-preset-remove',
+                                  ),
+                                  onPressed: _presets.length <= 1
+                                      ? null
+                                      : _removePreset,
+                                  icon: const Icon(
+                                    Icons.delete_outline,
+                                    size: 18,
+                                  ),
+                                  label: const Text('删除'),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
@@ -483,12 +517,9 @@ final class _PresetPreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final background = preset.background;
-    final mode = background == null
-        ? _FillMode.follow
-        : background.image == null
-        ? _FillMode.solid
-        : _FillMode.image;
+    final background =
+        preset.background ?? ThemeBackground(color: fallbackSeed);
+    final hasImage = background.image != null && imageBytes != null;
     return Material(
       color: theme.colorScheme.surfaceContainerLow,
       borderRadius: context.ledgerShapes.circular(24),
@@ -496,41 +527,21 @@ final class _PresetPreview extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          if (mode == _FillMode.image && imageBytes != null)
+          if (hasImage)
             Image.memory(imageBytes!, fit: BoxFit.cover)
           else
-            ColoredBox(
-              color: mode == _FillMode.solid
-                  ? Color(background?.color ?? fallbackSeed)
-                  : theme.colorScheme.surfaceContainer,
-              child: mode == _FillMode.follow
-                  ? Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.palette_outlined,
-                            size: 36,
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                          const SizedBox(height: 8),
-                          Text('跟随主题配色', style: theme.settingsCaption),
-                        ],
-                      ),
-                    )
-                  : null,
-            ),
+            ColoredBox(color: Color(background.color ?? fallbackSeed)),
           Positioned.fill(
             child: Center(
               child: FilledButton.tonalIcon(
                 key: const ValueKey('background-open-wallpaper'),
                 onPressed: onOpenWallpaper,
                 icon: Icon(
-                  mode == _FillMode.image
+                  hasImage
                       ? Icons.tune_rounded
                       : Icons.add_photo_alternate_outlined,
                 ),
-                label: Text(mode == _FillMode.image ? '壁纸设置' : '添加壁纸'),
+                label: Text(hasImage ? '壁纸设置' : '添加壁纸'),
               ),
             ),
           ),
@@ -542,20 +553,20 @@ final class _PresetPreview extends StatelessWidget {
           Positioned(
             left: 12,
             bottom: 12,
-            child: _PreviewBadge(label: _summary(preset, mode)),
+            child: _PreviewBadge(label: _summary(preset, imageBytes)),
           ),
         ],
       ),
     );
   }
 
-  String _summary(_BackgroundPreset preset, _FillMode mode) => switch (mode) {
-    _FillMode.follow => '跟随主题',
-    _FillMode.image =>
-      '图片 · 透明度 ${(preset.background!.opacity * 100).round()}%',
-    _FillMode.solid =>
-      '纯色 ${colorHex(preset.background!.color ?? fallbackSeed)}',
-  };
+  String _summary(_BackgroundPreset preset, Uint8List? imageBytes) {
+    final background = preset.background ?? const ThemeBackground();
+    if (background.image != null && imageBytes != null) {
+      return '图片 · 透明度 ${(background.opacity * 100).round()}%';
+    }
+    return '背景色 ${colorHex(background.color ?? fallbackSeed)}';
+  }
 }
 
 final class _PreviewBadge extends StatelessWidget {
@@ -608,14 +619,13 @@ final class _BackgroundWallpaperPage extends StatefulWidget {
 }
 
 class _BackgroundWallpaperPageState extends State<_BackgroundWallpaperPage> {
-  late _BackgroundPreset _preset = widget.preset;
+  late _BackgroundPreset _preset = _normalize(widget.preset);
   bool _cropping = false;
 
-  _FillMode get _mode {
-    final background = _preset.background;
-    if (background == null) return _FillMode.follow;
-    return background.image == null ? _FillMode.solid : _FillMode.image;
-  }
+  _BackgroundPreset _normalize(_BackgroundPreset preset) =>
+      preset.background == null
+      ? preset.copyWith(background: ThemeBackground(color: widget.fallbackSeed))
+      : preset;
 
   void _save(_BackgroundPreset next) {
     setState(() => _preset = next);
@@ -626,32 +636,13 @@ class _BackgroundWallpaperPageState extends State<_BackgroundWallpaperPage> {
     );
   }
 
-  void _setMode(_FillMode mode) {
-    switch (mode) {
-      case _FillMode.follow:
-        _save(_preset.copyWith(clearBackground: true, clearImageBytes: true));
-      case _FillMode.solid:
-        _save(
-          _preset.copyWith(
-            background: (_preset.background ?? const ThemeBackground())
-                .copyWith(
-                  color: _preset.background?.color ?? widget.fallbackSeed,
-                  clearImage: true,
-                  clearScrim: true,
-                  clearAccent: true,
-                  motif: ThemeMotif.none,
-                ),
-            clearImageBytes: true,
-          ),
-        );
-      case _FillMode.image:
-        final bytes = _preset.imageBytes;
-        if (bytes != null) {
-          _setImage(bytes);
-        } else {
-          unawaited(_pickImage());
-        }
-    }
+  void _clearImage() {
+    final background = (_preset.background ?? const ThemeBackground()).copyWith(
+      clearImage: true,
+      clearScrim: true,
+      motif: ThemeMotif.none,
+    );
+    _save(_preset.copyWith(background: background, clearImageBytes: true));
   }
 
   void _setImage(Uint8List bytes) {
@@ -677,7 +668,7 @@ class _BackgroundWallpaperPageState extends State<_BackgroundWallpaperPage> {
         session: widget.session,
         label: '背景图',
         aspectRatio: size.width / size.height,
-        topHalfCrop: true,
+        fullBleedCrop: true,
         onMessage: (message) {
           if (!mounted) return;
           ScaffoldMessenger.of(context)
@@ -725,8 +716,7 @@ class _BackgroundWallpaperPageState extends State<_BackgroundWallpaperPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final background = _preset.background;
-    final maxHeight = MediaQuery.sizeOf(context).height * 0.58;
+    final maxHeight = MediaQuery.sizeOf(context).height * 0.50;
 
     return Offstage(
       offstage: _cropping,
@@ -747,146 +737,113 @@ class _BackgroundWallpaperPageState extends State<_BackgroundWallpaperPage> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Row(
-                      children: [
-                        Text(
-                          '${_preset.label} · 壁纸设置',
-                          style: theme.settingsCardTitle,
+                    Text(_preset.label, style: theme.settingsCardTitle),
+                    const SizedBox(height: 12),
+                    Text('背景图片', style: theme.settingsSection),
+                    const SizedBox(height: 8),
+                    _imageRow(
+                      key: const ValueKey('background-preset-image'),
+                      bytes: _preset.imageBytes,
+                      onPick: () => unawaited(_pickImage()),
+                      onClear: _clearImage,
+                    ),
+                    const SizedBox(height: 12),
+                    Text('背景颜色', style: theme.settingsSection),
+                    const SizedBox(height: 4),
+                    InkWell(
+                      key: const ValueKey('background-preset-color'),
+                      borderRadius: context.ledgerShapes.circular(12),
+                      onTap: () => unawaited(_pickColor()),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 30,
+                              height: 30,
+                              decoration: BoxDecoration(
+                                color: Color(
+                                  _preset.background?.color ??
+                                      widget.fallbackSeed,
+                                ),
+                                borderRadius: context.ledgerShapes.circular(8),
+                                border: Border.all(
+                                  color: theme.colorScheme.outlineVariant,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Text(
+                              _preset.background?.color == null
+                                  ? '选择颜色'
+                                  : colorHex(_preset.background!.color!),
+                              style: theme.settingsItemTitle,
+                            ),
+                            const Spacer(),
+                            Icon(
+                              Icons.chevron_right,
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ],
                         ),
-                        const Spacer(),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Text('背景效果', style: theme.settingsSection),
+                    _GlassSliderRow(
+                      key: const ValueKey('background-preset-opacity'),
+                      label: '透明度',
+                      value: _preset.background?.opacity ?? 1,
+                      min: 0.1,
+                      max: 1,
+                      divisions: 18,
+                      format: (value) => '${(value * 100).round()}%',
+                      onChanged: (value) => _save(
+                        _preset.copyWith(
+                          background: _preset.background?.copyWith(
+                            opacity: value,
+                          ),
+                        ),
+                      ),
+                    ),
+                    _GlassSliderRow(
+                      key: const ValueKey('background-preset-blur'),
+                      label: '毛玻璃模糊',
+                      value: _preset.background?.blur ?? 0,
+                      min: 0,
+                      max: 40,
+                      divisions: 40,
+                      format: (value) => '${value.round()}',
+                      onChanged: (value) => _save(
+                        _preset.copyWith(
+                          background: _preset.background?.copyWith(blur: value),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
                         LedgerGlassButton(
                           key: const ValueKey('wallpaper-settings-cancel'),
                           onPressed: widget.onClose,
-                          height: 38,
+                          width: 52,
+                          height: 52,
                           variant: LedgerGlassButtonVariant.transparent,
-                          foregroundColor: theme.colorScheme.primary,
-                          child: const Text('取消'),
+                          foregroundColor: theme.colorScheme.onSurface,
+                          child: const Icon(Icons.close_rounded),
                         ),
-                        const SizedBox(width: 8),
                         LedgerGlassButton(
                           key: const ValueKey('wallpaper-settings-done'),
                           onPressed: widget.onClose,
-                          height: 38,
+                          width: 52,
+                          height: 52,
                           variant: LedgerGlassButtonVariant.prominent,
                           foregroundColor: theme.colorScheme.onPrimary,
-                          child: const Text('完成'),
+                          child: const Icon(Icons.check_rounded),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
-                    Text('背景内容', style: theme.settingsSection),
-                    const SizedBox(height: 8),
-                    SegmentedButton<_FillMode>(
-                      key: const ValueKey('background-preset-modes'),
-                      showSelectedIcon: false,
-                      segments: const [
-                        ButtonSegment(
-                          value: _FillMode.follow,
-                          label: Text('跟随主题'),
-                        ),
-                        ButtonSegment(
-                          value: _FillMode.solid,
-                          label: Text('纯色'),
-                        ),
-                        ButtonSegment(
-                          value: _FillMode.image,
-                          label: Text('图片'),
-                        ),
-                      ],
-                      selected: {_mode},
-                      onSelectionChanged: (selection) =>
-                          _setMode(selection.first),
-                    ),
-                    const SizedBox(height: 12),
-                    if (_mode == _FillMode.image)
-                      _imageRow(
-                        key: const ValueKey('background-preset-image'),
-                        bytes: _preset.imageBytes,
-                        onPick: () => unawaited(_pickImage()),
-                        onClear: () => _save(
-                          _preset.copyWith(
-                            background: (background ?? const ThemeBackground())
-                                .copyWith(clearImage: true, clearScrim: true),
-                            clearImageBytes: true,
-                          ),
-                        ),
-                      )
-                    else if (_mode == _FillMode.solid)
-                      InkWell(
-                        key: const ValueKey('background-preset-color'),
-                        borderRadius: context.ledgerShapes.circular(12),
-                        onTap: () => unawaited(_pickColor()),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 30,
-                                height: 30,
-                                decoration: BoxDecoration(
-                                  color: Color(
-                                    background?.color ?? widget.fallbackSeed,
-                                  ),
-                                  borderRadius: context.ledgerShapes.circular(
-                                    8,
-                                  ),
-                                  border: Border.all(
-                                    color: theme.colorScheme.outlineVariant,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Text(
-                                background?.color == null
-                                    ? '选择颜色'
-                                    : colorHex(background!.color!),
-                                style: theme.settingsItemTitle,
-                              ),
-                              const Spacer(),
-                              Icon(
-                                Icons.chevron_right,
-                                color: theme.colorScheme.onSurfaceVariant,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    if (background != null) ...[
-                      const SizedBox(height: 12),
-                      Text('背景效果', style: theme.settingsSection),
-                      _GlassSliderRow(
-                        key: const ValueKey('background-preset-opacity'),
-                        label: '透明度',
-                        value: background.opacity,
-                        min: 0.1,
-                        max: 1,
-                        divisions: 18,
-                        format: (value) => '${(value * 100).round()}%',
-                        onChanged: (value) => _save(
-                          _preset.copyWith(
-                            background: _preset.background?.copyWith(
-                              opacity: value,
-                            ),
-                          ),
-                        ),
-                      ),
-                      _GlassSliderRow(
-                        key: const ValueKey('background-preset-blur'),
-                        label: '毛玻璃模糊',
-                        value: background.blur,
-                        min: 0,
-                        max: 40,
-                        divisions: 40,
-                        format: (value) => '${value.round()}',
-                        onChanged: (value) => _save(
-                          _preset.copyWith(
-                            background: _preset.background?.copyWith(
-                              blur: value,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
                   ],
                 ),
               ),
@@ -904,6 +861,7 @@ class _BackgroundWallpaperPageState extends State<_BackgroundWallpaperPage> {
     required VoidCallback onClear,
   }) {
     final theme = Theme.of(context);
+    final hasImage = bytes != null;
     return Row(
       key: key,
       children: [
@@ -912,23 +870,28 @@ class _BackgroundWallpaperPageState extends State<_BackgroundWallpaperPage> {
           child: SizedBox(
             width: 64,
             height: 44,
-            child: bytes != null
+            child: hasImage
                 ? Image.memory(bytes, fit: BoxFit.cover)
                 : ColoredBox(
                     color: theme.colorScheme.surfaceContainerHighest,
                     child: Icon(
-                      Icons.image_outlined,
+                      Icons.add_photo_alternate_outlined,
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
           ),
         ),
         const SizedBox(width: 12),
-        Expanded(child: Text('已选择图片', style: theme.settingsItemTitle)),
-        TextButton(onPressed: onPick, child: const Text('更换')),
+        Expanded(
+          child: Text(
+            hasImage ? '已选择图片' : '添加背景图片',
+            style: theme.settingsItemTitle,
+          ),
+        ),
+        TextButton(onPressed: onPick, child: Text(hasImage ? '更换' : '添加')),
         IconButton(
           tooltip: '清除背景图',
-          onPressed: onClear,
+          onPressed: hasImage ? onClear : null,
           icon: const Icon(Icons.delete_outline, size: 20),
         ),
       ],
