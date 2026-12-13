@@ -123,8 +123,27 @@ BudgetView deriveBudgetView({
 
     var committed = 0;
     var forecast = 0;
+    var committedIncomeCash = 0;
+    var committedOutflowCash = 0;
     for (final flow in planning.flows) {
       if (!_budgetOpenFlowStates.contains(flow.state)) continue;
+      final scheduledAt =
+          flow.spec.expectedAt ?? flow.spec.expectedWindow?.from;
+      if (scheduledAt == null || !period.contains(scheduledAt)) continue;
+      final remaining = flow.spec.amount.expectedCents - flow.settledCents;
+      if (remaining <= 0) continue;
+      // 收入联动参考上限用现金口径：本金也真实离开 / 到达资金池，
+      // 与本预算方向无关，收入与流出两个基数都要收。
+      if (flow.spec.commitment == CommitmentKind.committed) {
+        switch (flow.spec.kind) {
+          case PlanKind.income || PlanKind.receivable:
+            committedIncomeCash += remaining;
+          case PlanKind.expense || PlanKind.payable:
+            committedOutflowCash += remaining;
+          case PlanKind.transfer:
+            break;
+        }
+      }
       if (flow.spec.direction != version.direction) continue;
       if (!_matchesCategory(
         tree: tree,
@@ -134,15 +153,14 @@ BudgetView deriveBudgetView({
       )) {
         continue;
       }
-      final scheduledAt =
-          flow.spec.expectedAt ?? flow.spec.expectedWindow?.from;
-      if (scheduledAt == null || !period.contains(scheduledAt)) continue;
-      final remaining = flow.spec.amount.expectedCents - flow.settledCents;
-      if (remaining <= 0) continue;
+      final effects = plannedFlowEffects(flow.spec, remaining);
+      final statCents = version.direction == PlanDirection.inflow
+          ? effects.incomeCents
+          : effects.expenseCents;
       if (flow.spec.commitment == CommitmentKind.committed) {
-        committed += remaining;
+        committed += statCents;
       } else {
-        forecast += remaining;
+        forecast += statCents;
       }
     }
 
@@ -166,6 +184,13 @@ BudgetView deriveBudgetView({
         reservedByPlan: Map.unmodifiable(reservedByPlan),
         dailyPacingEnabled: version.dailyPacingEnabled,
         incomeLinked: version.incomeLinked,
+        incomeLinkedReferenceCents:
+            version.incomeLinked &&
+                version.direction == PlanDirection.outflow &&
+                version.scope == BudgetScope.total &&
+                committedIncomeCash > 0
+            ? committedIncomeCash - committedOutflowCash - reservedTotal
+            : null,
         daysRemaining: daysRemaining,
       ),
     );

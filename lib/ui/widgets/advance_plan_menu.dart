@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../application/session/ledger_session.dart';
 import '../../application/usecases/planning.dart';
 import '../../domain/model/ledger_view.dart';
+import '../../domain/model/planning.dart';
 import 'planning_entry_dialog.dart';
 
 /// 记一笔计划归还 / 设分期计划：入口预设欠条，方向跟着欠条走。
@@ -49,6 +50,9 @@ Future<bool> openAdvancePlanEntry(
         accountId: input.accountId,
         advanceId: input.advanceId,
         principalCents: input.principalCents,
+        commitment: input.committed
+            ? CommitmentKind.committed
+            : CommitmentKind.discretionary,
       );
     }
     return true;

@@ -4,10 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/plan.dart';
+import 'package:flowledger/application/usecases/claim_account.dart';
 import 'package:flowledger/application/usecases/planning.dart';
+import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/plan.dart';
 import 'package:flowledger/domain/model/planning.dart';
 import 'package:flowledger/ui/pages/planning_overview_page.dart';
+import 'package:flowledger/ui/widgets/planning_entry_dialog.dart';
 import 'package:flowledger/ui/pages/planning_page.dart';
 
 import '../support/planning_test_support.dart';
@@ -226,5 +229,106 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('plan-closed-toggle')));
     await tester.pumpAndSettle();
     expect(find.text('旧目标'), findsOneWidget);
+  });
+
+  testWidgets('PLP-10 滚动预测卡：默认 90 天窗口、自由现金池与缺口角标', (tester) async {
+    final (session, _) = await planningSession();
+    await ClaimAccountUseCase(session: session)
+        .call(name: '零钱', type: AccountType.cash, openingBalanceCents: 2000000);
+    final planId = await PlanUseCase(session: session).create(
+      PlanSpec(
+        title: '日本旅行',
+        startAt: DateTime(2026, 12, 20),
+        endAt: DateTime(2027, 1, 10),
+        targetCents: 2000000,
+        targetDirection: PlanTargetDirection.outflow,
+        sinkingMode: true,
+      ),
+      initialSavedCents: 2000000,
+    );
+    await PlanningUseCase(session: session).addFutureFlow(
+      kind: PlanKind.expense,
+      title: '机票酒店',
+      amountCents: 2500000,
+      expectedAt: DateTime(2026, 12, 20),
+      planId: planId,
+    );
+    await pumpOverview(tester, session);
+
+    expect(find.text('分配与滚动预测'), findsOneWidget);
+    expect(find.textContaining('自由现金池'), findsOneWidget);
+    expect(
+      tester
+          .widget<ChoiceChip>(find.byKey(const ValueKey('forecast-window-90')))
+          .selected,
+      isTrue,
+    );
+    // 超出留存 5000 的缺口角标。
+    expect(find.byKey(ValueKey('plan-conclusion:$planId')), findsOneWidget);
+    expect(find.textContaining('缺口'), findsWidgets);
+
+    await tester.tap(find.byKey(const ValueKey('forecast-window-365')));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<ChoiceChip>(find.byKey(const ValueKey('forecast-window-365')))
+          .selected,
+      isTrue,
+    );
+  });
+
+  testWidgets('PLP-11 一次性收支录入有已承诺开关，默认关', (tester) async {
+    usePhoneHeight(tester);
+    final (session, _) = await planningSession();
+    PlanningEntryInput? captured;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => Center(
+              child: TextButton(
+                onPressed: () async {
+                  captured = await showPlanningEntryDialog(
+                    context,
+                    view: session.view,
+                    now: session.now,
+                  );
+                },
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const ValueKey('planning-title')),
+      '旅行订金',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('planning-amount')),
+      '300',
+    );
+    await tester.tap(find.byKey(const ValueKey('planning-save')));
+    await tester.pumpAndSettle();
+    expect(captured, isNotNull);
+    expect(captured!.committed, isFalse);
+
+    // 再开一次，打开已承诺开关后保存。
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('planning-title')), '房租');
+    await tester.enterText(
+      find.byKey(const ValueKey('planning-amount')),
+      '2000',
+    );
+    await tester.tap(find.byKey(const ValueKey('planning-committed')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('planning-save')));
+    await tester.pumpAndSettle();
+    expect(captured!.committed, isTrue);
   });
 }

@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flowledger/application/usecases/add_txn.dart';
+import 'package:flowledger/application/usecases/advances.dart';
+import 'package:flowledger/application/usecases/plan.dart';
 import 'package:flowledger/application/usecases/budget.dart';
 import 'package:flowledger/application/usecases/planning.dart';
 import 'package:flowledger/domain/model/budget.dart';
@@ -577,5 +579,98 @@ void main() {
     expect(dec.spendableCents, 0);
     expect(dec.overReservedCents, 300000);
     expect(dec.dailyAvailableCents, 0);
+  });
+
+  test('BD-14 S11 应付期次的预算统计只占利息，不占归还本金', () async {
+    final (session, _) = await planningSession();
+    await BudgetUseCase(session: session).create(
+      direction: PlanDirection.outflow,
+      period: BudgetPeriodUnit.month,
+      scope: BudgetScope.total,
+      allocatedCents: 800000,
+      anchorDate: DateTime(2026, 11, 1),
+    );
+    final borrowId = await AdvanceUseCase(session: session).createPayable(
+      externalParty: '银行',
+      amountCents: 62000000,
+      borrowedAt: DateTime(2026, 1, 1),
+      reason: '房贷',
+    );
+    await PlanningUseCase(session: session).createRecurring(
+      kind: PlanKind.payable,
+      title: '房贷月供',
+      amountCents: 680000,
+      firstDueAt: DateTime(2026, 11, 25),
+      recurrence: const RecurrenceSpec(interval: 1, unit: RecurrenceUnit.month),
+      advanceId: borrowId,
+      principalCents: 600000,
+    );
+    final envelope = session.budgetNow.envelopes.single;
+    // 6800 月供里只有 800 利息进支出统计；本金 6000 不占预算。
+    expect(envelope.committedCents, 80000);
+    expect(envelope.committedCents, isNot(680000));
+  });
+
+  test('BD-15 S3b 收入联动参考上限 = 已承诺收入 − 承诺流出现金 − 目标让出', () async {
+    final (session, _) = await planningSession();
+    await BudgetUseCase(session: session).create(
+      direction: PlanDirection.outflow,
+      period: BudgetPeriodUnit.month,
+      scope: BudgetScope.total,
+      allocatedCents: 300000,
+      anchorDate: DateTime(2026, 11, 1),
+      incomeLinked: true,
+    );
+    await PlanUseCase(session: session).create(
+      PlanSpec(
+        title: '明年项目',
+        endAt: DateTime(2027, 9, 22),
+        targetCents: 3000000,
+        targetDirection: PlanTargetDirection.inflow,
+      ),
+    );
+    final borrowId = await AdvanceUseCase(session: session).createPayable(
+      externalParty: '银行',
+      amountCents: 4000000,
+      borrowedAt: DateTime(2026, 11, 1),
+      reason: '房贷',
+    );
+    final planning = PlanningUseCase(session: session);
+    await planning.createRecurring(
+      kind: PlanKind.payable,
+      title: '房贷',
+      amountCents: 400000,
+      firstDueAt: DateTime(2026, 11, 15),
+      recurrence: const RecurrenceSpec(interval: 1, unit: RecurrenceUnit.month),
+      advanceId: borrowId,
+      principalCents: 400000,
+    );
+    await planning.addFutureFlow(
+      kind: PlanKind.income,
+      title: '工资',
+      amountCents: 1200000,
+      expectedAt: DateTime(2026, 11, 25),
+      commitment: CommitmentKind.committed,
+    );
+    final envelope = session.budgetNow.envelopes.single;
+    // 本金不进统计：已承诺统计 0；现金基数 12000 − 4000 − 让出 3000 = 5000。
+    expect(envelope.committedCents, 0);
+    expect(envelope.reservedForPlansCents, 300000);
+    expect(envelope.incomeLinkedReferenceCents, 500000);
+  });
+
+  test('BD-16 收入联动没有已承诺收入时不出 0 元上限', () async {
+    final (session, _) = await planningSession();
+    await BudgetUseCase(session: session).create(
+      direction: PlanDirection.outflow,
+      period: BudgetPeriodUnit.month,
+      scope: BudgetScope.total,
+      allocatedCents: 300000,
+      anchorDate: DateTime(2026, 11, 1),
+      incomeLinked: true,
+    );
+    final envelope = session.budgetNow.envelopes.single;
+    expect(envelope.incomeLinked, isTrue);
+    expect(envelope.incomeLinkedReferenceCents, isNull);
   });
 }

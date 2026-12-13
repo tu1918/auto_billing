@@ -259,6 +259,9 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
           advanceId: input.advanceId,
           principalCents: input.principalCents,
           planId: widget.planId,
+          commitment: input.committed
+              ? CommitmentKind.committed
+              : CommitmentKind.discretionary,
         );
       } else {
         await usecase.addFutureFlow(
@@ -274,6 +277,9 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
           advanceId: input.advanceId,
           principalCents: input.principalCents,
           planId: widget.planId,
+          commitment: input.committed
+              ? CommitmentKind.committed
+              : CommitmentKind.discretionary,
         );
       }
     });

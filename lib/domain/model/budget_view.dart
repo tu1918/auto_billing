@@ -20,6 +20,7 @@ final class BudgetEnvelope {
     this.reservedByPlan = const {},
     this.dailyPacingEnabled = true,
     this.incomeLinked = false,
+    this.incomeLinkedReferenceCents,
     this.daysRemaining = 1,
     this.categoryId,
   });
@@ -42,6 +43,10 @@ final class BudgetEnvelope {
   final Map<String, int> reservedByPlan;
   final bool dailyPacingEnabled;
   final bool incomeLinked;
+
+  /// 收入联动参考上限（现金口径）：本期已承诺收入 − 固定承诺流出 − 目标让出。
+  /// null = 没有已承诺收入，不给出误导性的 0 元上限。
+  final int? incomeLinkedReferenceCents;
 
   /// 本期含今天在内的剩余自然天数，至少为 1。
   final int daysRemaining;

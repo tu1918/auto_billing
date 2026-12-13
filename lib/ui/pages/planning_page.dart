@@ -76,6 +76,9 @@ class _PlanningPageState extends State<PlanningPage> {
           toAccountId: input.toAccountId,
           advanceId: input.advanceId,
           principalCents: input.principalCents,
+          commitment: input.committed
+              ? CommitmentKind.committed
+              : CommitmentKind.discretionary,
         );
       }
     });

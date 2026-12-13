@@ -53,6 +53,28 @@ class _BudgetPageState extends State<BudgetPage> {
     );
   }
 
+  /// 收入联动软约束：一键把本期额度改成参考上限；不动其他字段。
+  Future<void> _applyIncomeLinked(
+    BudgetEnvelope envelope,
+    int referenceCents,
+  ) async {
+    setState(() => _busy = true);
+    try {
+      await BudgetUseCase(session: widget.session).revise(
+        planId: envelope.planId,
+        effectiveFrom: DateTime(
+          widget.session.now.year,
+          widget.session.now.month,
+          widget.session.now.day,
+        ),
+        allocatedCents: referenceCents,
+      );
+      widget.onChanged?.call();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _close(BudgetEnvelope envelope) async {
     final confirmed = await showLedgerDialog<bool>(
       context: context,
@@ -110,9 +132,9 @@ class _BudgetPageState extends State<BudgetPage> {
     final theme = Theme.of(context);
     final view = widget.session.budgetNow;
     return Scaffold(
-      appBar: LedgerAppBar(
-        title: const Text('预算'),
-        actions: const [
+      appBar: const LedgerAppBar(
+        title: Text('预算'),
+        actions: [
           LedgerHelpTip(
             message:
                 '预算只统计实际流水；未来计划单独列为已承诺和预计，'
@@ -151,6 +173,8 @@ class _BudgetPageState extends State<BudgetPage> {
                   session: widget.session,
                   onClose: () => _close(envelope),
                   onRevise: () => _revise(envelope),
+                  onApplyIncomeLinked: (reference) =>
+                      _applyIncomeLinked(envelope, reference),
                 ),
               ),
         ],
@@ -165,12 +189,14 @@ class _BudgetCard extends StatelessWidget {
     required this.session,
     required this.onClose,
     required this.onRevise,
+    required this.onApplyIncomeLinked,
   });
 
   final BudgetEnvelope envelope;
   final LedgerSession session;
   final VoidCallback onClose;
   final VoidCallback onRevise;
+  final ValueChanged<int> onApplyIncomeLinked;
 
   @override
   Widget build(BuildContext context) {
@@ -286,6 +312,38 @@ class _BudgetCard extends StatelessWidget {
                   ),
               ],
             ),
+            if (envelope.incomeLinked &&
+                envelope.direction == PlanDirection.outflow &&
+                envelope.scope == BudgetScope.total) ...[
+              const SizedBox(height: 12),
+              switch (envelope.incomeLinkedReferenceCents) {
+                null => Text(
+                  '收入联动：请先录入收入计划',
+                  key: const ValueKey('budget-income-missing'),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                final reference => Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '收入联动参考上限 ¥ ${Money(reference)}（软约束）',
+                        key: const ValueKey('budget-income-reference'),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      key: const ValueKey('budget-income-apply'),
+                      onPressed: () => onApplyIncomeLinked(reference),
+                      child: const Text('一键套用'),
+                    ),
+                  ],
+                ),
+              },
+            ],
           ],
         ),
       ),

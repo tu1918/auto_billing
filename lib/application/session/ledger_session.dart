@@ -5,6 +5,7 @@ import '../../domain/derive.dart';
 import '../../domain/derive_budget.dart';
 import '../../domain/derive_plan.dart';
 import '../../domain/derive_planning.dart';
+import '../../domain/derive_rolling_forecast.dart';
 import '../../domain/fold.dart';
 import '../../domain/forecast.dart';
 import '../../domain/model/evidence.dart';
@@ -97,6 +98,17 @@ final class LedgerSession {
 
   ForecastView forecast(DateTime from, DateTime to) =>
       deriveForecast(ledger: _view, planning: _planning, from: from, to: to);
+
+  /// 滚动预测：从今天起向前看 [days] 天，随今天推进，不在月底截断。
+  RollingForecastView rollingForecast({required int days}) =>
+      deriveRollingForecast(
+        evidence: _evidence,
+        ledger: _view,
+        planning: _planning,
+        now: now,
+        days: days,
+        accountTrackingEnabled: _config.accountTrackingEnabled,
+      );
 
   /// 应用默认账户变了之后重跑派生：未读流水要按新的默认账户显示。
   Future<void> setAppDefaults(Map<String, String> defaults) async {
