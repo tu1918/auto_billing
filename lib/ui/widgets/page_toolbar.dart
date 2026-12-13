@@ -137,10 +137,12 @@ final class PageToolbar extends StatelessWidget {
     final navStyle = context.ledgerComponentStyle(
       ThemeComponentKind.navigation,
     );
+    final scale = context.ledgerSpacing.scale;
     final navColor = navStyle?.background == null
         ? Theme.of(context).colorScheme.surfaceContainerLowest
         : Color(navStyle!.background!);
-    final iconSize = compact ? 19.0 : 21.0;
+    final regularIconSize = navStyle?.iconSize ?? 22 * scale;
+    final iconSize = compact ? regularIconSize * 0.9 : regularIconSize;
     final items = [
       for (final item in pinned) _tapItem(context, item, iconSize: iconSize),
       if (collapsed.isNotEmpty)
@@ -158,7 +160,10 @@ final class PageToolbar extends StatelessWidget {
       items: items,
       borderRadius: 1000,
       iconSize: iconSize,
-      itemPadding: EdgeInsets.all(compact ? 8 : 9.5),
+      itemPadding: EdgeInsets.symmetric(
+        horizontal: compact ? 10 * scale : 11 * scale,
+        vertical: compact ? 9.5 * scale : 11 * scale,
+      ),
       settings: ledgerTraySurfaceSettingsOf(context, tint: navColor),
       quality: ledgerGlassQualityOf(context),
     );

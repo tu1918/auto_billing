@@ -61,6 +61,7 @@ final class _LedgerBar extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final appBarTheme = theme.appBarTheme;
+    final horizontalInset = 20 * context.ledgerSpacing.scale;
     final foreground = style?.foreground == null
         ? appBarTheme.foregroundColor ?? colors.onSurface
         : Color(style!.foreground!);
@@ -80,9 +81,9 @@ final class _LedgerBar extends StatelessWidget {
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       scrolledUnderElevation: 0,
-      titleSpacing: 6,
-      leadingWidth: 52,
-      actionsPadding: const EdgeInsets.only(right: 8),
+      titleSpacing: horizontalInset,
+      leadingWidth: horizontalInset * 2 + 44,
+      actionsPadding: EdgeInsets.only(right: horizontalInset),
     );
   }
 
@@ -204,8 +205,8 @@ final class _CircleGlassButton extends StatelessWidget {
     return Tooltip(
       message: tooltip,
       child: GlassButton.custom(
-        width: 40,
-        height: 40,
+        width: 44,
+        height: 44,
         onTap: onPressed ?? () {},
         enabled: onPressed != null,
         shape: const LiquidOval(),
