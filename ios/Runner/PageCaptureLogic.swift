@@ -4,7 +4,6 @@ enum CaptureRejectReason: String {
     case empty
     case tooLarge
     case privacy
-    case history
     case noNumber
 }
 
@@ -62,9 +61,6 @@ enum PageCaptureLogic {
             lines.contains(where: { $0.contains(word) })
         }) else {
             return rejected(.privacy, payload: payload)
-        }
-        guard !lines.prefix(6).contains(where: { $0.contains("全部账单") }) else {
-            return rejected(.history, payload: payload)
         }
         // iOS 没有前台应用上下文，来源提示原样交给 Dart 通用解析器；
         // Swift 只做传输层过滤，不因为来源不明拒绝整页信息。

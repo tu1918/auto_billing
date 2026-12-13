@@ -47,13 +47,13 @@ let unknownSource = PageCaptureLogic.decide(
 expect(unknownSource.accepted, "来源不明的手动页不能在传输层丢弃")
 expect(unknownSource.captureSource == "page", "来源不明仍走通用解析")
 
-let history = PageCaptureLogic.decide(
+let allBillsEntry = PageCaptureLogic.decide(
     lines: ["微信支付", "全部账单", "支付成功", "¥23.00"],
     hint: "wechat",
     rules: rules
 )
-expect(!history.accepted, "历史账单列表不能入队")
-expect(history.reason == .history, "历史账单拒绝原因")
+expect(allBillsEntry.accepted, "详情页上的「全部账单」入口应放行")
+expect(allBillsEntry.pageKind == "result", "全部账单入口不改变页面类型")
 
 let password = PageCaptureLogic.decide(
     lines: ["支付宝", "支付成功", "¥23.00", "请输入支付密码"],

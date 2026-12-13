@@ -51,20 +51,10 @@ CsvParseResult? parseWithPageExtension(
   }
   final extension = matched.first;
 
-  // 微信支付账单详情页的左上角入口写着「全部账单」；本页带交易单号时
-  // 那只是返回入口，不能按历史账单列表页拒掉。
-  final hasOrderIdLabel = extension.orderIdLabels.any(
-    (label) => lines.any((line) => line.contains(label)),
-  );
-  final reject = _rejectWordOf(
-    [
-      ...extension.rejectWords,
-      for (final word in _safetyRejectWords)
-        if (!(word == '全部账单' && hasOrderIdLabel)) word,
-    ],
-    lines,
-    enrichment: page.enrichment,
-  );
+  final reject = _rejectWordOf([
+    ...extension.rejectWords,
+    ..._safetyRejectWords,
+  ], lines);
   if (reject != null) {
     return _issue('页面', '不是支付结果页：出现「$reject」');
   }
@@ -175,7 +165,6 @@ const _safetyRejectWords = [
   '已退还',
   '退款中',
   '待支付',
-  '全部账单',
 ];
 
 const _uiActionWords = ['查看', '点击', '详情', '管理', '领取', '立即', '返回'];
@@ -215,14 +204,9 @@ Set<String> _allLabelsOf(PageExtension extension) => {
 bool _anyContains(List<String> lines, List<String> words) =>
     words.any((word) => lines.any((line) => line.contains(word)));
 
-String? _rejectWordOf(
-  List<String> words,
-  List<String> lines, {
-  bool enrichment = false,
-}) {
+String? _rejectWordOf(List<String> words, List<String> lines) {
   for (final line in lines) {
     for (final word in words) {
-      if (enrichment && word == '全部账单') continue;
       if (line.contains(word)) return word;
     }
   }

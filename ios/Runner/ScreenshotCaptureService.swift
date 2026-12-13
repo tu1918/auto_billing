@@ -282,7 +282,6 @@ final class PageCaptureService {
     private func rejectionMessage(_ reason: CaptureRejectReason?) -> String {
         switch reason {
         case .privacy: return "检测到密码或验证码，已丢弃"
-        case .history: return "这是历史账单列表，不需要记录"
         case .noNumber: return "页面没有可识别金额或时间"
         case .tooLarge: return "页面文字过多，已忽略"
         case .empty: return "截图里没有可识别文字"

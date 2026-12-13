@@ -94,7 +94,7 @@ final watcher = Platform.isAndroid
 | `result` | 支付结果页 | Activity 命中结果页 + 成功词 + 金额 | 成功词 + 金额 |
 | `transferDetail` | 微信转账/红包详情 | `.remittance.` / `.luckymoney.` Activity | `转账给`、`收款时间`、`待你收款`、`已存入零钱` |
 | `detail` | 单笔账单/交易详情 | 详情 Activity 或详情标题 | `账单详情`、`交易详情`、单号 + 时间 |
-| `history` | 历史账单列表 | `detail\|orderinfo\|billhistory\|transactionrecord` | `全部账单` 等列表特征 |
+| `history` | 历史账单列表 | `detail\|orderinfo\|billhistory\|transactionrecord` | Activity 列表特征 |
 | `unknown` | 判断不出 | 其它 | 其它 |
 
 - **判定放在适配层**：Android 在 `PageWatcher` / `PageGate` 里根据 package + Activity 填 `meta.pageKind`；iOS 在 Swift 里根据 OCR 文本判定 `pageKind`。核心层只消费 `pageKind`，不再用 Activity 正则推断页面类型。

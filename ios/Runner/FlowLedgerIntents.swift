@@ -4,7 +4,7 @@ import Foundation
 struct RecordPaymentScreenshotIntent: AppIntent {
     static var title: LocalizedStringResource = "记录支付截图"
     static var description = IntentDescription(
-        "在本机识别快捷指令传入的支付截图，并写入待确认队列。"
+        "在本机识别快捷指令传入的单笔支付成功截图，并写入待确认队列。"
     )
     static var openAppWhenRun = false
 

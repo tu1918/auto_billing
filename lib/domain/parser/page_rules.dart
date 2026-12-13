@@ -108,7 +108,6 @@ const iosChannelKeywords = <String, List<String>>{
 };
 
 const iosTransferDetailWords = ['转账给', '收款时间', '待你收款', '已存入零钱'];
-const iosHistoryWords = ['全部账单'];
 
 /// 用户从结果页点进「账单详情 / 交易详情」时，这些标题说明当前页是
 /// 单笔详情，而不是历史列表；详情页只用来补字段，不单独记账。

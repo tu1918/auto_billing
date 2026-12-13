@@ -105,13 +105,7 @@ object PageGate {
         if (all.any { line -> rules.privacy.any { line.contains(it) } }) {
             return REASON_REJECT_WORD
         }
-        // 没有详情标题的历史页，如果顶部就是「全部账单」，那是列表，不是单笔详情。
-        val titled = PageFields.looksLikeDetail(snapshot.lines, rules.detailTitles)
-        if (!titled &&
-            snapshot.lines.take(6).any { it.contains("全部账单") }
-        ) {
-            return REASON_DETAIL_NO_FIELDS
-        }
+        // 「全部账单」只是详情页上的入口链接，不能反过来当历史列表关键词。
         if (!PageFields.hasDetailFields(all)) return REASON_DETAIL_NO_FIELDS
         if (!all.any { digit.containsMatchIn(it) }) return REASON_DETAIL_NO_FIELDS
         return null

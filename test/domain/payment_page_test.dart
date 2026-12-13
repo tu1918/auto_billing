@@ -85,8 +85,8 @@ void main() {
     expect(result.issues.map((issue) => issue.field), contains('金额'));
   });
 
-  test('P-04 密码页/历史账单页拒绝', () {
-    // 两个页面都有成功词，只有拒绝词能解释为什么没有 draft。
+  test('P-04 密码页拒绝', () {
+    // 密码页也有成功词，只有拒绝词能解释为什么没有 draft。
     final password = parsePaymentPage(
       const PaymentPageText(
         packageName: 'com.tencent.mm',
@@ -97,17 +97,33 @@ void main() {
     );
     expect(password.drafts, isEmpty);
     expect(password.issues.single.message, contains('请输入支付密码'));
+  });
 
-    final history = parsePaymentPage(
+  test('P-04b 「全部账单」入口不当作历史账单关键词', () {
+    final result = parsePaymentPage(
       const PaymentPageText(
-        packageName: 'com.eg.android.AlipayGphone',
-        activity: 'com.alipay.mobile.nebulax.xriver.activity.XRiverActivity',
-        lines: ['支付成功', '全部账单', '¥ 12.00'],
+        packageName: 'ios.manual',
+        activity: 'ios.shortcut',
+        pageKind: PageKind.result,
+        manualRecognition: true,
+        sourceHint: '微信支付',
+        lines: [
+          '微信支付',
+          '全部账单',
+          '支付成功',
+          '¥ 23.00',
+          '支付时间 2026-11-21 14:32:05',
+          '交易单号 4200001234202611211234567890',
+        ],
       ),
       recordedAt: t0,
     );
-    expect(history.drafts, isEmpty);
-    expect(history.issues.single.message, contains('全部账单'));
+
+    expect(result.issues, isEmpty);
+    final draft = result.drafts.single;
+    expect(draft.amountCents, 2300);
+    expect(draft.occurredAt, DateTime(2026, 11, 21, 14, 32, 5));
+    expect(draft.externalId, '4200001234202611211234567890');
   });
 
   test('P-10 结果页上的「账单详情」「交易详情」入口不影响解析', () {

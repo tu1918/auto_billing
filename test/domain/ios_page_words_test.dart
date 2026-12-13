@@ -22,6 +22,5 @@ void main() {
     final pageKinds = (json['pageKinds'] as Map).cast<String, Object?>();
     expect(pageKinds['transferDetail'], iosTransferDetailWords);
     expect(pageKinds['detail'], pageDetailTitles);
-    expect(pageKinds['history'], iosHistoryWords);
   });
 }

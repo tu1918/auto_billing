@@ -22,7 +22,6 @@ const _rejectWords = [
   '已退还',
   '退款中',
   '待支付',
-  '全部账单',
 ];
 
 final _historyActivity = RegExp(
@@ -223,11 +222,9 @@ String? _firstBareAmount(String text) {
 }
 
 /// 页面成功词与拒绝词都按整页判断：命中拒绝词先否决，再说成功。
-String? _rejectWordOf(List<String> lines, {bool enrichment = false}) {
+String? _rejectWordOf(List<String> lines) {
   for (final line in lines) {
     for (final word in _rejectWords) {
-      // 详情页上的「全部账单」是入口链接，不是业务状态。
-      if (enrichment && word == '全部账单') continue;
       if (line.contains(word)) return word;
     }
   }
@@ -262,9 +259,7 @@ List<Money> _amountsInLine(String line) {
 /// 整行只有一个数字时它才是金额，避免把日期、单号、年份读成钱。
 Money? _bareAmountOfLine(String line) {
   if (!_bareAmountLine.hasMatch(line)) return null;
-  final amount = Money.tryParse(
-    line.replaceAll(RegExp(r'[+−－-]'), ''),
-  );
+  final amount = Money.tryParse(line.replaceAll(RegExp(r'[+−－-]'), ''));
   return amount == null || amount.cents <= 0 ? null : amount;
 }
 
@@ -584,7 +579,7 @@ CsvParseResult parsePaymentPage(
       if (line.trim().isNotEmpty) line.trim(),
   ];
 
-  final reject = _rejectWordOf(lines, enrichment: page.enrichment);
+  final reject = _rejectWordOf(lines);
   if (reject != null) {
     return _issue('页面', '不是支付结果页：出现「$reject」');
   }

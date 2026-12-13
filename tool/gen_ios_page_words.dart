@@ -15,7 +15,6 @@ void main() {
     'pageKinds': <String, Object?>{
       'transferDetail': iosTransferDetailWords,
       'detail': pageDetailTitles,
-      'history': iosHistoryWords,
     },
   };
   final file = File(
