@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../application/session/ledger_session.dart';
 import '../../application/usecases/advances.dart';
+import '../../application/usecases/plan.dart';
 import '../../application/usecases/planning.dart';
 import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
@@ -12,6 +13,7 @@ import '../theme/page_themes.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/settle_open_item_dialog.dart';
 import '../widgets/ledger_glass_card.dart';
+import '../widgets/plan_entry_dialog.dart';
 import '../widgets/planning_entry_dialog.dart';
 import '../widgets/ledger_dropdown.dart';
 import '../widgets/ledger_form_dialog.dart';
@@ -163,6 +165,22 @@ class _PlanningPageState extends State<PlanningPage> {
     );
   }
 
+  Future<void> _moveToPlan(FutureFlow flow) async {
+    final openPlans = [
+      for (final plan in widget.session.planning.plans)
+        if (!plan.closed) plan,
+    ];
+    if (openPlans.isEmpty) return;
+    final targetId = await showMoveToPlanSheet(context, openPlans: openPlans);
+    if (targetId == null) return;
+    final plans = PlanUseCase(session: widget.session);
+    await _run(
+      () => flow.spec.sourceRuleId != null
+          ? plans.moveRecurringRule(flow.spec.sourceRuleId!, planId: targetId)
+          : plans.moveFutureFlow(flow.spec.id, planId: targetId),
+    );
+  }
+
   Future<void> _run(Future<void> Function() action) async {
     if (_busy) return;
     setState(() => _busy = true);
@@ -190,6 +208,7 @@ class _PlanningPageState extends State<PlanningPage> {
     final upcoming = planning.flows
         .where(
           (flow) =>
+              flow.planId == null &&
               _openStates.contains(flow.state) &&
               flow.state != FutureFlowState.overdue &&
               _scheduledAt(flow.spec) != null,
@@ -208,7 +227,9 @@ class _PlanningPageState extends State<PlanningPage> {
         )
         .toList();
     final closed = planning.flows
-        .where((flow) => !_openStates.contains(flow.state))
+        .where(
+          (flow) => flow.planId == null && !_openStates.contains(flow.state),
+        )
         .toList();
     // 没挂期次、也没填到期日的未结往来：进不了时间窗，单独成桶，
     // 显示为没有具体的结清时间。
@@ -319,6 +340,7 @@ class _PlanningPageState extends State<PlanningPage> {
             onSkip: _skip,
             onCancel: _cancel,
             onLink: _chooseSettlement,
+            onMove: _moveToPlan,
           ),
           _FlowSection(
             title: '待确认',
@@ -328,6 +350,7 @@ class _PlanningPageState extends State<PlanningPage> {
             onSkip: _skip,
             onCancel: _cancel,
             onLink: _chooseSettlement,
+            onMove: _moveToPlan,
           ),
           _FlowSection(
             title: '日期未定',
@@ -337,6 +360,7 @@ class _PlanningPageState extends State<PlanningPage> {
             onSkip: _skip,
             onCancel: _cancel,
             onLink: _chooseSettlement,
+            onMove: _moveToPlan,
           ),
           _BorrowSection(
             title: '未排期往来',
@@ -353,6 +377,7 @@ class _PlanningPageState extends State<PlanningPage> {
             onSkip: _skip,
             onCancel: _cancel,
             onLink: _chooseSettlement,
+            onMove: _moveToPlan,
           ),
         ],
       ),
@@ -379,6 +404,7 @@ class _FlowSection extends StatelessWidget {
     required this.onSkip,
     required this.onCancel,
     required this.onLink,
+    required this.onMove,
   });
 
   final String title;
@@ -388,6 +414,7 @@ class _FlowSection extends StatelessWidget {
   final Future<void> Function(FutureFlow flow) onSkip;
   final Future<void> Function(FutureFlow flow) onCancel;
   final Future<void> Function(FutureFlow flow) onLink;
+  final Future<void> Function(FutureFlow flow) onMove;
 
   @override
   Widget build(BuildContext context) {
@@ -422,6 +449,7 @@ class _FlowSection extends StatelessWidget {
                       onSkip: onSkip,
                       onCancel: onCancel,
                       onLink: onLink,
+                      onMove: onMove,
                     ),
                     if (index != flows.length - 1)
                       Divider(
@@ -447,6 +475,7 @@ class _FlowRow extends StatelessWidget {
     required this.onSkip,
     required this.onCancel,
     required this.onLink,
+    required this.onMove,
   });
 
   final FutureFlow flow;
@@ -454,6 +483,7 @@ class _FlowRow extends StatelessWidget {
   final Future<void> Function(FutureFlow flow) onSkip;
   final Future<void> Function(FutureFlow flow) onCancel;
   final Future<void> Function(FutureFlow flow) onLink;
+  final Future<void> Function(FutureFlow flow) onMove;
 
   @override
   Widget build(BuildContext context) {
@@ -541,8 +571,10 @@ class _FlowRow extends StatelessWidget {
               if (value == 'skip') onSkip(flow);
               if (value == 'cancel') onCancel(flow);
               if (value == 'link') onLink(flow);
+              if (value == 'move') onMove(flow);
             },
             itemBuilder: (_) => [
+              const PopupMenuItem(value: 'move', child: Text('移入规划')),
               const PopupMenuItem(value: 'skip', child: Text('跳过')),
               const PopupMenuItem(value: 'cancel', child: Text('取消')),
               PopupMenuItem(

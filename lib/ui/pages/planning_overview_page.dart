@@ -1,21 +1,26 @@
 import 'package:flutter/material.dart';
 
 import '../../application/session/ledger_session.dart';
+import '../../application/usecases/plan.dart';
 import '../../core/money.dart';
 import '../../domain/model/budget.dart';
 import '../../domain/model/budget_view.dart';
 import '../../domain/model/forecast_view.dart';
+import '../../domain/model/plan.dart';
+import '../../domain/model/plan_view.dart';
 import '../../domain/model/planning.dart';
 import '../theme/ledger_theme.dart';
 import '../widgets/ledger_glass_card.dart';
 import 'budget_page.dart';
+import 'plan_detail_page.dart';
 import 'planning_page.dart';
+import '../widgets/plan_entry_dialog.dart';
 
 /// 规划页：预算与未来收支的总览入口。
 ///
 /// 规划是「计划」的口径，与报表（已发生）的报表页签分开；
 /// 两者共用类目与周期，但互不混算。
-final class PlanningOverviewPage extends StatelessWidget {
+final class PlanningOverviewPage extends StatefulWidget {
   const PlanningOverviewPage({
     super.key,
     required this.session,
@@ -28,7 +33,33 @@ final class PlanningOverviewPage extends StatelessWidget {
   final bool accountTrackingEnabled;
 
   @override
+  State<PlanningOverviewPage> createState() => _PlanningOverviewPageState();
+}
+
+class _PlanningOverviewPageState extends State<PlanningOverviewPage> {
+  bool _busy = false;
+
+  Future<void> _addPlan() async {
+    final input = await showPlanEntryDialog(context, now: widget.session.now);
+    if (input == null) return;
+    setState(() => _busy = true);
+    try {
+      await PlanUseCase(session: widget.session)
+          .create(input.spec, initialSavedCents: input.initialSavedCents);
+      widget.onChanged?.call();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('保存失败：$error')));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final session = widget.session;
+    final onChanged = widget.onChanged;
     final theme = Theme.of(context);
     final now = session.now;
     final forecast = session.forecast(
@@ -54,7 +85,37 @@ final class PlanningOverviewPage extends StatelessWidget {
           pendingConfirm: pendingConfirm,
           onManage: () => _openPlanning(context),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 20),
+        Text('专项目标', style: theme.textTheme.titleMedium),
+        const SizedBox(height: 8),
+        _SpecialPlanSection(
+          items: [
+            for (final item in widget.session.unifiedPlans)
+              if (item case SpecialPlanItem(:final summary)) summary,
+          ],
+          onOpen: (summary) => Navigator.of(context)
+              .push(
+                MaterialPageRoute<void>(
+                  builder: (_) => PlanDetailPage(
+                    session: widget.session,
+                    planId: summary.plan.id,
+                    onChanged: widget.onChanged,
+                    accountTrackingEnabled: widget.accountTrackingEnabled,
+                  ),
+                ),
+              )
+              .then((_) {
+                if (mounted) setState(() {});
+              }),
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          key: const ValueKey('plan-add'),
+          onPressed: _busy ? null : _addPlan,
+          icon: const Icon(Icons.flag_outlined),
+          label: const Text('新建专项目标'),
+        ),
+        const SizedBox(height: 8),
         OutlinedButton.icon(
           key: const ValueKey('plan-open-planning'),
           onPressed: () => _openPlanning(context),
@@ -69,14 +130,180 @@ final class PlanningOverviewPage extends StatelessWidget {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => PlanningPage(
-          session: session,
-          onChanged: onChanged,
-          accountTrackingEnabled: accountTrackingEnabled,
+          session: widget.session,
+          onChanged: widget.onChanged,
+          accountTrackingEnabled: widget.accountTrackingEnabled,
         ),
       ),
     );
   }
 }
+
+class _SpecialPlanSection extends StatefulWidget {
+  const _SpecialPlanSection({required this.items, required this.onOpen});
+
+  final List<PlanSummary> items;
+  final ValueChanged<PlanSummary> onOpen;
+
+  @override
+  State<_SpecialPlanSection> createState() => _SpecialPlanSectionState();
+}
+
+class _SpecialPlanSectionState extends State<_SpecialPlanSection> {
+  bool _showClosed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    if (widget.items.isEmpty) {
+      return LedgerGlassCard(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Text(
+            '还没有专项目标。为旅行、采购或要攒的钱建一个，系统会算出每月要从日常预算留多少。',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      );
+    }
+    final active = [
+      for (final item in widget.items)
+        if (item.phase != PlanPhase.closed) item,
+    ];
+    final closed = [
+      for (final item in widget.items)
+        if (item.phase == PlanPhase.closed) item,
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (index, summary) in active.indexed) ...[
+          if (index > 0) const SizedBox(height: 12),
+          _PlanCard(summary: summary, onTap: () => widget.onOpen(summary)),
+        ],
+        if (closed.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          TextButton.icon(
+            key: const ValueKey('plan-closed-toggle'),
+            onPressed: () => setState(() => _showClosed = !_showClosed),
+            icon: Icon(_showClosed ? Icons.expand_less : Icons.expand_more),
+            label: Text('已结束（${closed.length}）'),
+          ),
+          if (_showClosed)
+            for (final summary in closed) ...[
+              const SizedBox(height: 8),
+              _PlanCard(summary: summary, onTap: () => widget.onOpen(summary)),
+            ],
+        ],
+      ],
+    );
+  }
+}
+
+class _PlanCard extends StatelessWidget {
+  const _PlanCard({required this.summary, required this.onTap});
+
+  final PlanSummary summary;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final spec = summary.plan.spec;
+    final funding = summary.funding;
+    final isSaving = spec.targetDirection == PlanTargetDirection.inflow;
+    final progress = _progress(summary);
+    final endSuffix = summary.effectiveEndAt == null
+        ? ' 起'
+        : '–${_dateText(summary.effectiveEndAt!)}';
+    final lines = <String>[
+      if (isSaving && funding != null)
+        '已攒 ¥ ${Money(funding.savedCents)} / 目标 ¥ ${Money(funding.needCents)}'
+      else if (funding != null)
+        '已留 ¥ ${Money(funding.savedCents)} / 需 ¥ ${Money(funding.needCents)}'
+      else
+        '预计支出 ¥ ${Money(summary.totalOutCents)}'
+            '${spec.targetCents == null ? '' : ' / 上限 ¥ ${Money(spec.targetCents!)}'}',
+      if (funding != null && funding.monthlyContributionCents > 0)
+        '外部 ¥ ${Money(funding.externalCents)} · 日常月留 ¥ ${Money(funding.monthlyContributionCents)}'
+      else if (funding != null)
+        '外部已覆盖',
+    ];
+    return LedgerGlassCard(
+      key: ValueKey('plan-card:${summary.plan.id}'),
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(spec.title, style: theme.textTheme.titleMedium),
+                  ),
+                  Text(
+                    _phaseLabel(summary.phase),
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: summary.phase == PlanPhase.expired
+                          ? theme.colorScheme.error
+                          : null,
+                    ),
+                  ),
+                ],
+              ),
+              if (summary.effectiveStartAt case final start?)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(
+                    '${_dateText(start)}$endSuffix',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ),
+              const SizedBox(height: 8),
+              ClipRRect(
+                borderRadius: context.ledgerShapes.circular(2),
+                child: LinearProgressIndicator(value: progress, minHeight: 6),
+              ),
+              const SizedBox(height: 8),
+              for (final line in lines)
+                Text(
+                  line,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  double _progress(PlanSummary summary) {
+    final funding = summary.funding;
+    final total = funding?.needCents ?? summary.plan.spec.targetCents;
+    if (total == null || total <= 0) return 0;
+    final done = funding != null
+        ? funding.savedCents
+        : summary.actualSpentCents;
+    return (done / total).clamp(0.0, 1.0);
+  }
+}
+
+String _phaseLabel(PlanPhase phase) => switch (phase) {
+  PlanPhase.upcoming => '即将开始',
+  PlanPhase.active => '进行中',
+  PlanPhase.expired => '已过期',
+  PlanPhase.closed => '已结束',
+};
+
+String _dateText(DateTime value) =>
+    '${value.year}-${value.month.toString().padLeft(2, '0')}-'
+    '${value.day.toString().padLeft(2, '0')}';
 
 class _BudgetCard extends StatelessWidget {
   const _BudgetCard({
