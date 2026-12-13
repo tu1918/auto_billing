@@ -77,4 +77,25 @@ void main() {
     expect(session.view.txns.single.accountId, isNull);
     expect(session.view.expenseCents(_t0), 1250);
   });
+
+  test('账户关闭时即使旧账本有账户证据也不暴露账户列表', () {
+    final view = derive(
+      fold([
+        AccountClaimed(
+          id: 'a1',
+          deviceId: 'dev',
+          recordedAt: _t0,
+          accountId: 'acct:微信零钱',
+          name: '微信零钱',
+          type: AccountType.wechatWallet,
+          openingBalanceCents: 10000,
+        ),
+      ]),
+      const DerivationConfig(accountTrackingEnabled: false),
+    );
+
+    expect(view.accounts, isEmpty);
+    expect(view.balancesCents, isEmpty);
+    expect(view.netInvestedCents, isEmpty);
+  });
 }

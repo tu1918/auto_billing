@@ -176,7 +176,7 @@ void main() {
     await pumpSheet(
       tester,
       txn: item,
-      view: viewWith([item], accounts: const []),
+      view: viewWith([item], accounts: const [account]),
       actions: noopActions(),
       accountTrackingEnabled: false,
     );
@@ -184,6 +184,10 @@ void main() {
     expect(find.byKey(const ValueKey('txn-account-dropdown')), findsNothing);
     expect(find.text('账户状态'), findsNothing);
     expect(find.text('未记录账户'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('txn-edit-counterparty')));
+    await tester.pumpAndSettle();
+    expect(find.text('或从账户选择'), findsNothing);
   });
 
   testWidgets('详情路由沿用页面背景图且不遮住背景', (tester) async {

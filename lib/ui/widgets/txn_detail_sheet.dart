@@ -629,8 +629,10 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
 
   Future<void> _editCounterparty() async {
     if (_actions == null) return;
-    final accounts = widget.view.accounts.toList()
-      ..sort((a, b) => a.displayName.compareTo(b.displayName));
+    final accounts = widget.accountTrackingEnabled
+        ? (widget.view.accounts.toList()
+            ..sort((a, b) => a.displayName.compareTo(b.displayName)))
+        : const <Account>[];
     final picked = await showLedgerModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,

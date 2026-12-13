@@ -1938,7 +1938,7 @@ LedgerView derive(
   ];
 
   return LedgerView(
-    accounts: accountList,
+    accounts: accountTracking ? accountList : const [],
     txns: txns,
     groups: groups,
     pending: pending,
@@ -1953,8 +1953,8 @@ LedgerView derive(
       survivorId: survivorId,
       survivorOf: survivorMap,
     ),
-    balancesCents: balances,
-    netInvestedCents: netInvested,
+    balancesCents: accountTracking ? balances : const {},
+    netInvestedCents: accountTracking ? netInvested : const {},
     categories: categoryTree,
     parties: partyBook,
     paths: pathMatch.paths,
