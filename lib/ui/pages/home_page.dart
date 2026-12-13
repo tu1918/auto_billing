@@ -1361,6 +1361,9 @@ class _HomePageState extends State<HomePage>
       start: DateTime(now.year, now.month, now.day),
       end: DateTime(now.year, now.month, now.day + strips.upcomingDays),
     );
+    final appBar = _buildAppBar(context, unreadTodos);
+    final contentTopInset =
+        MediaQuery.paddingOf(context).top + (appBar?.preferredSize.height ?? 0);
 
     final tabPages = <Widget>[
       // 首页：本月收支 + 提示条 + 行动卡 + 本月明细，保持干净。
@@ -1369,6 +1372,7 @@ class _HomePageState extends State<HomePage>
         now: now,
         basis: widget.statsBasis,
         initialPreset: TxnRangePreset.thisMonth,
+        contentTopInset: contentTopInset,
         showFilters: false,
         onTxnTap: _openTxnDetail,
         onSetFlow: _setFlow,
@@ -1459,6 +1463,7 @@ class _HomePageState extends State<HomePage>
         view: view,
         now: now,
         basis: widget.statsBasis,
+        contentTopInset: contentTopInset,
         summaryView: ReportPage(
           key: _reportKey,
           session: widget.session,
@@ -1497,6 +1502,7 @@ class _HomePageState extends State<HomePage>
           claim: widget.claim,
           accountPrefs: widget.accountPrefs,
           merge: widget.merge,
+          contentTopInset: contentTopInset,
           onChanged: _refresh,
           onImport: widget.onImport,
           batchMode: _batchMode,
@@ -1514,6 +1520,7 @@ class _HomePageState extends State<HomePage>
         session: widget.session,
         onChanged: _refresh,
         accountTrackingEnabled: widget.accountTrackingEnabled,
+        contentTopInset: contentTopInset,
       ),
       SettingsPage(
         capture: widget.capture,
@@ -1543,6 +1550,7 @@ class _HomePageState extends State<HomePage>
         reloading: _reloading,
         onStartThemeEdit: widget.onStartBackgroundEdit ?? _enterThemeEdit,
         showAppBar: false,
+        contentTopInset: contentTopInset,
       ),
     ];
 
@@ -1565,7 +1573,8 @@ class _HomePageState extends State<HomePage>
             trayEffects.hasNavigationBlur);
     final scaffold = Scaffold(
       extendBody: glassOn,
-      appBar: _buildAppBar(context, unreadTodos),
+      extendBodyBehindAppBar: appBar != null,
+      appBar: appBar,
       body: ThemeEditBackground(
         child: LayoutBuilder(
           builder: (context, constraints) {

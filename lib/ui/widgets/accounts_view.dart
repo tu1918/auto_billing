@@ -34,6 +34,7 @@ final class AccountsView extends StatefulWidget {
     required this.accountPrefs,
     required this.merge,
     this.header,
+    this.contentTopInset = 0,
     this.onChanged,
     this.onImport,
     this.batchMode = false,
@@ -47,6 +48,9 @@ final class AccountsView extends StatefulWidget {
 
   /// 列表顶部的固定内容，例如总资产卡片。
   final Widget? header;
+
+  /// 顶栏改为透明浮层后，首屏内容需要额外让出的高度。
+  final double contentTopInset;
   final VoidCallback? onChanged;
   final VoidCallback? onImport;
 
@@ -629,7 +633,7 @@ class AccountsViewState extends State<AccountsView> {
         payableParties.isNotEmpty;
 
     final listView = ListView(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 168),
+      padding: EdgeInsets.fromLTRB(20, 12 + widget.contentTopInset, 20, 168),
       children: [
         if (widget.header != null) ...[
           widget.header!,

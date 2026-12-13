@@ -34,11 +34,13 @@ final class PlanningOverviewPage extends StatefulWidget {
     required this.session,
     this.onChanged,
     this.accountTrackingEnabled = true,
+    this.contentTopInset = 0,
   });
 
   final LedgerSession session;
   final VoidCallback? onChanged;
   final bool accountTrackingEnabled;
+  final double contentTopInset;
 
   @override
   State<PlanningOverviewPage> createState() => _PlanningOverviewPageState();
@@ -174,7 +176,7 @@ class _PlanningOverviewPageState extends State<PlanningOverviewPage> {
         .length;
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 168),
+      padding: EdgeInsets.fromLTRB(20, 8 + widget.contentTopInset, 20, 168),
       children: [
         _ForecastCard(
           rolling: rolling,

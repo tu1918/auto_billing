@@ -29,6 +29,7 @@ final class TxnsView extends StatefulWidget {
     required this.now,
     this.basis = StatsBasis.economic,
     this.header,
+    this.contentTopInset = 0,
     this.footer,
     this.initialPreset = TxnRangePreset.all,
     this.showFilters = true,
@@ -66,6 +67,9 @@ final class TxnsView extends StatefulWidget {
 
   /// 列表顶部的固定内容，例如首页的总资产卡片。
   final Widget? header;
+
+  /// 顶栏改为透明浮层后，首屏内容需要额外让出的高度。
+  final double contentTopInset;
 
   /// 列表末尾的附加信息，例如调试用的 op 记录与数据目录。
   final Widget? footer;
@@ -832,6 +836,8 @@ class TxnsViewState extends State<TxnsView> {
       child: CustomScrollView(
         controller: _scroll,
         slivers: [
+          if (widget.contentTopInset > 0)
+            SliverToBoxAdapter(child: SizedBox(height: widget.contentTopInset)),
           if (widget.header != null) SliverToBoxAdapter(child: widget.header),
           if (widget.showFilters) ...[
             SliverToBoxAdapter(
@@ -917,9 +923,7 @@ class TxnsViewState extends State<TxnsView> {
     final summaryView = widget.summaryView;
     // 对账进行中锁定明细形态：对账条与拖拽合并都只对列表生效。
     final showSummary =
-        summaryView != null &&
-        _mode == TxnViewMode.summary &&
-        !_reconciling;
+        summaryView != null && _mode == TxnViewMode.summary && !_reconciling;
     Widget body = scrollView;
     if (summaryView != null) {
       body = Stack(
@@ -945,7 +949,7 @@ class TxnsViewState extends State<TxnsView> {
           ),
         if (!showSummary && _reconciling) ...[
           Positioned(
-            top: 0,
+            top: widget.contentTopInset,
             left: 0,
             right: 0,
             child: _reconciliationHeader(context),
@@ -953,14 +957,14 @@ class TxnsViewState extends State<TxnsView> {
           if (_reconcileDragging && widget.onReconcileDelete != null) ...[
             Positioned(
               left: 0,
-              top: _reconciliationBannerExtent,
+              top: widget.contentTopInset + _reconciliationBannerExtent,
               bottom: 72,
               width: 56,
               child: _deleteZone(context, left: true),
             ),
             Positioned(
               right: 0,
-              top: _reconciliationBannerExtent,
+              top: widget.contentTopInset + _reconciliationBannerExtent,
               bottom: 72,
               width: 56,
               child: _deleteZone(context, left: false),

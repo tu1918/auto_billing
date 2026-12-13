@@ -844,6 +844,13 @@ void main() {
     expect(appBar.actionsPadding, const EdgeInsets.only(right: 20));
     expect(appBar.leadingWidth, 88);
     expect(tester.getSize(toolbar).height, 48);
+    final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
+    expect(scaffold.extendBodyBehindAppBar, isTrue);
+    final blur = tester.widget<LedgerGlassSurface>(
+      find.byKey(const ValueKey('ledger-app-bar-blur')),
+    );
+    expect(blur.blurSigma, 24);
+    expect(blur.opacity, 0.24);
 
     final rect = tester.getRect(toolbar);
     expect(rect.right, 370);

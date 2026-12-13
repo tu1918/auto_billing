@@ -73,6 +73,7 @@ final class SettingsPage extends StatelessWidget {
     this.reloading = false,
     this.showAppBar = true,
     this.showMaintenance = kDebugMode,
+    this.contentTopInset = 0,
   });
 
   final int opCount;
@@ -109,6 +110,7 @@ final class SettingsPage extends StatelessWidget {
   /// 作为首页页签嵌入时不重复画 AppBar。
   final bool showAppBar;
   final bool showMaintenance;
+  final double contentTopInset;
 
   Future<bool> _changeTheme(BuildContext context, ThemePreference theme) async {
     final previous = themePreference;
@@ -286,7 +288,7 @@ final class SettingsPage extends StatelessWidget {
         key: const ValueKey('settings-list'),
         padding: EdgeInsets.fromLTRB(
           spacing.pagePadding,
-          8,
+          8 + contentTopInset,
           spacing.pagePadding,
           showAppBar ? 40 : 112,
         ),

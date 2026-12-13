@@ -4,6 +4,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import '../../domain/theme/theme_tokens.dart';
 import '../theme/ledger_theme.dart';
 import 'ledger_glass_adaptation.dart';
+import 'ledger_glass_surface.dart';
 import 'theme_edit_target.dart';
 
 /// 统一顶栏：标题居中，返回 / 回顶与页面工具是独立液态玻璃控件。
@@ -66,7 +67,14 @@ final class _LedgerBar extends StatelessWidget {
         ? appBarTheme.foregroundColor ?? colors.onSurface
         : Color(style!.foreground!);
 
-    return AppBar(
+    final navStyle = context.ledgerComponentStyle(
+      ThemeComponentKind.navigation,
+    );
+    final navColor = navStyle?.background == null
+        ? colors.surfaceContainerLowest
+        : Color(navStyle!.background!);
+
+    final appBar = AppBar(
       key: const ValueKey('ledger-app-bar'),
       title: _buildTitle(context, foreground),
       leading: _buildLeading(context, foreground),
@@ -84,6 +92,24 @@ final class _LedgerBar extends StatelessWidget {
       titleSpacing: horizontalInset,
       leadingWidth: horizontalInset * 2 + 48,
       actionsPadding: EdgeInsets.only(right: horizontalInset),
+    );
+
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: IgnorePointer(
+            child: LedgerGlassSurface(
+              key: const ValueKey('ledger-app-bar-blur'),
+              color: navColor,
+              radius: 0,
+              opacity: 0.24,
+              blurSigma: 24,
+              child: const SizedBox.expand(),
+            ),
+          ),
+        ),
+        appBar,
+      ],
     );
   }
 
