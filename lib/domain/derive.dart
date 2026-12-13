@@ -1,6 +1,7 @@
 import '../core/money.dart';
 import 'accounts.dart';
 import 'derivation_config.dart';
+import 'model/account_attribution.dart';
 import 'model/category.dart';
 import 'model/draft.dart';
 import 'model/evidence.dart';
@@ -1906,6 +1907,20 @@ LedgerView derive(
     reportNoData: !config.historyImportInProgress,
   );
 
+  final accountAttributions = [
+    for (final txn in txns)
+      if (txn.accountId case final accountId?)
+        AccountAttribution(
+          id: '${txn.id}:funding',
+          txnId: txn.id,
+          accountId: accountId,
+          role: AccountAttributionRole.funding,
+          status: AccountAttributionStatus.candidate,
+          origin: 'recognizer:legacy_account_projection@1',
+          confidence: 1,
+        ),
+  ];
+
   return LedgerView(
     accounts: accountList,
     txns: txns,
@@ -1929,6 +1944,7 @@ LedgerView derive(
     paths: pathMatch.paths,
     wechatTransferInbox: wechatTransfers,
     refundLinks: refundLinks,
+    accountAttributions: accountAttributions,
   );
 }
 

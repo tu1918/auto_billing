@@ -1,3 +1,4 @@
+import 'account_attribution.dart';
 import 'category.dart';
 import 'draft.dart';
 import 'financial_effect.dart';
@@ -563,6 +564,7 @@ final class LedgerView {
     this.wechatTransferInbox = const WechatTransferState.empty(),
     this.refundLinks = const [],
     this.reconciliationTodos = const [],
+    this.accountAttributions = const [],
   });
 
   factory LedgerView.empty() => const LedgerView(
@@ -583,6 +585,9 @@ final class LedgerView {
   final List<Gap> gaps;
   final List<ReconciliationTodo> reconciliationTodos;
 
+  /// 流水到账户的独立归因；自动候选不写 op。
+  final List<AccountAttribution> accountAttributions;
+
   /// 内置类目 + 用户类目 op 的合成树。
   final CategoryTree categories;
 
@@ -594,6 +599,13 @@ final class LedgerView {
 
   /// 统一的「垫付 / 应收」视图；`borrows` 保留旧名。
   List<Borrow> get advances => borrows;
+
+  AccountAttribution? attributionOf(String txnId) {
+    for (final attribution in accountAttributions) {
+      if (attribution.txnId == txnId) return attribution;
+    }
+    return null;
+  }
 
   /// 订单 / 支付单 / 资金腿拼出的支付路径，按时间排序。
   final List<PaymentPath> paths;
