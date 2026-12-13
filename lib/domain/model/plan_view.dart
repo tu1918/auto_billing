@@ -1,3 +1,6 @@
+import 'budget_view.dart';
+import 'plan.dart';
+
 // lib/domain/model/plan_view.dart
 /// 按证据全量累计的已结算金额，不受派生窗口限制。
 final class PlanSettledTotals {
@@ -60,4 +63,105 @@ final class PlanFunding {
 
   /// 只在没有截止日、填了每月计划留存时给出。
   final DateTime? expectedDate;
+}
+
+/// 规划自己的收支相抵曲线：只按成员的保守落点累计「流入 − 流出」，
+/// 与现金池可行性完全独立，永不合计。
+final class PlanNetCurve {
+  const PlanNetCurve({
+    required this.minCents,
+    required this.minAt,
+    required this.endingCents,
+  });
+
+  final int minCents;
+  final DateTime minAt;
+  final int endingCents;
+}
+
+final class PlanSummary {
+  const PlanSummary({
+    required this.plan,
+    required this.phase,
+    required this.settled,
+    required this.openInCents,
+    required this.openOutCents,
+    required this.openExpenseCents,
+    required this.openIncomeCents,
+    required this.openTransferCents,
+    required this.openRepaymentCents,
+    required this.collectedExpenseCents,
+    required this.openDirectFlowIds,
+    required this.openRuleIds,
+    required this.hidden,
+    this.effectiveStartAt,
+    this.effectiveEndAt,
+    this.netCurve,
+    this.funding,
+  });
+
+  final Plan plan;
+  final PlanPhase phase;
+  final DateTime? effectiveStartAt;
+  final DateTime? effectiveEndAt;
+  final PlanSettledTotals settled;
+  final int openInCents;
+  final int openOutCents;
+  final int openExpenseCents;
+  final int openIncomeCents;
+  final int openTransferCents;
+  final int openRepaymentCents;
+  final PlanNetCurve? netCurve;
+  final PlanFunding? funding;
+
+  /// 按规划期（可选类目）派生归集的未关联实际支出；只展示，不写 op。
+  final int collectedExpenseCents;
+  final List<String> openDirectFlowIds;
+  final List<String> openRuleIds;
+
+  /// 已结束、从未被成员引用且无留存记录的规划：不再展示，相当于删除。
+  final bool hidden;
+
+  int get totalOutCents => settled.outCents + openOutCents;
+  int get totalInCents => settled.inCents + openInCents;
+
+  /// 一期的规划「实际支出」唯一入口：已结算流出 + 派生归集（两者已去重）。
+  int get actualSpentCents => settled.outCents + collectedExpenseCents;
+  int get openMemberCount => openDirectFlowIds.length + openRuleIds.length;
+}
+
+/// 联合规划视图项：形式平级，底层统一。
+sealed class UnifiedPlanItem {
+  const UnifiedPlanItem();
+}
+
+final class RoutineBudgetPlanItem extends UnifiedPlanItem {
+  const RoutineBudgetPlanItem(this.envelope);
+
+  final BudgetEnvelope envelope;
+}
+
+final class SpecialPlanItem extends UnifiedPlanItem {
+  const SpecialPlanItem(this.summary);
+
+  final PlanSummary summary;
+}
+
+final class PlanView {
+  const PlanView({required this.summaries, required this.allSummaries});
+
+  static const empty = PlanView(summaries: [], allSummaries: []);
+
+  /// 展示给用户的专项目标列表（不含已删除的空规划）。
+  final List<PlanSummary> summaries;
+
+  /// 含隐藏规划的全量索引。
+  final List<PlanSummary> allSummaries;
+
+  PlanSummary? summaryById(String id) {
+    for (final summary in allSummaries) {
+      if (summary.plan.id == id) return summary;
+    }
+    return null;
+  }
 }
