@@ -5,7 +5,7 @@ import 'package:flowledger/application/usecases/ui_prefs.dart';
 import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 import 'package:flowledger/ports/txn_notifier.dart';
 import 'package:flowledger/ports/ui_prefs.dart';
-import 'package:flowledger/ui/widgets/new_txn_notification_card.dart';
+import 'package:flowledger/ui/pages/new_txn_notification_settings_page.dart';
 
 final class FakeNotifier implements TxnNotifier {
   FakeNotifier(this.state);
@@ -55,11 +55,9 @@ Future<void> pumpCard(
 }) async {
   await tester.pumpWidget(
     MaterialApp(
-      home: Scaffold(
-        body: NewTxnNotificationCard(
-          notifier: notifier,
-          prefs: prefs ?? UiPrefsUseCase(store: MemoryUiPrefsStore()),
-        ),
+      home: NewTxnNotificationSettingsPage(
+        notifier: notifier,
+        prefs: prefs ?? UiPrefsUseCase(store: MemoryUiPrefsStore()),
       ),
     ),
   );
@@ -67,17 +65,11 @@ Future<void> pumpCard(
 }
 
 void main() {
-  testWidgets('默认收起，展开后按通知类型给开关', (tester) async {
+  testWidgets('设置页直接按通知类型给开关', (tester) async {
     final notifier = FakeNotifier(NotifyState.denied);
     final store = MemoryUiPrefsStore();
     final prefs = UiPrefsUseCase(store: store);
     await pumpCard(tester, notifier, prefs: prefs);
-
-    expect(find.text('新流水提醒'), findsOneWidget);
-    expect(find.text('支出账户确认通知'), findsNothing);
-
-    await tester.tap(find.text('新流水提醒'));
-    await tester.pumpAndSettle();
 
     expect(find.text('支出账户确认通知'), findsOneWidget);
     expect(find.text('新流水通知'), findsOneWidget);
@@ -93,18 +85,16 @@ void main() {
     );
   });
 
-  testWidgets('全部开启且系统允许时保留入口', (tester) async {
+  testWidgets('全部开启且系统允许时保留设置页', (tester) async {
     final notifier = FakeNotifier(NotifyState.granted);
     await pumpCard(tester, notifier);
 
-    expect(find.text('新流水提醒'), findsOneWidget);
+    expect(find.text('支出账户确认通知'), findsOneWidget);
   });
 
   testWidgets('系统通知关闭时可以开启，仍可打开系统设置', (tester) async {
     final notifier = FakeNotifier(NotifyState.denied)..grantOnRequest = false;
     await pumpCard(tester, notifier);
-    await tester.tap(find.text('新流水提醒'));
-    await tester.pumpAndSettle();
 
     expect(find.text('系统通知未开启，下面的开关暂时不会发出提醒。'), findsOneWidget);
     await tester.tap(find.text('开启通知'));
@@ -118,9 +108,9 @@ void main() {
     expect(notifier.opens, 1);
   });
 
-  testWidgets('平台不支持通知时整张卡隐藏', (tester) async {
+  testWidgets('平台不支持通知时显示不可用说明', (tester) async {
     await pumpCard(tester, FakeNotifier(NotifyState.unsupported));
 
-    expect(find.text('新流水提醒'), findsNothing);
+    expect(find.text('当前平台不支持新流水提醒。'), findsOneWidget);
   });
 }

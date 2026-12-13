@@ -359,7 +359,8 @@ ThemeData _buildLedgerTheme(
             )
           : withOpacity(Color(cardStyle!.background!), cardStyle.opacity),
       surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(
+      // iOS 分组卡是连续曲率圆角；药丸仍单独走 StadiumBorder。
+      shape: RoundedSuperellipseBorder(
         borderRadius: componentRadius(shapes.card, cardStyle),
         side: componentSide(cardStyle) ?? BorderSide.none,
       ),

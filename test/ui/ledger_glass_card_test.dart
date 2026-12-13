@@ -39,10 +39,12 @@ Widget _page(ThemeData theme) => MaterialApp(
 );
 
 void main() {
-  testWidgets('默认主题下仍然渲染原生 Card', (tester) async {
+  testWidgets('默认主题下仍然渲染原生 Card，并使用连续圆角', (tester) async {
     await tester.pumpWidget(_page(buildLedgerTheme()));
     expect(find.byType(Card), findsOneWidget);
     expect(find.byType(BackdropFilter), findsNothing);
+    final shape = Theme.of(tester.element(find.byType(Card))).cardTheme.shape!;
+    expect(shape, isA<RoundedSuperellipseBorder>());
   });
 
   testWidgets('cardMaxWidth 直接限制卡片宽度并居中', (tester) async {
@@ -91,6 +93,7 @@ void main() {
     );
     expect(surface.color, const Color(0xFF112233));
     expect(surface.radius, 30);
+    expect(surface.squircle, isTrue);
     expect(surface.opacity, 0.6);
     expect(surface.blurSigma, 8);
     expect(find.byType(BackdropFilter), findsOneWidget);

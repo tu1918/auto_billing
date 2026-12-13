@@ -79,7 +79,7 @@
   },
   "shape": {
     "buttonRadius": 10,
-    "cardRadius": 10,
+    "cardRadius": 24,
     "dialogRadius": 14,
     "sheetRadius": 12,
     "inputRadius": 10,

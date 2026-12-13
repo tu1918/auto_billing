@@ -9,10 +9,7 @@ import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/infra/store/account_prefs_store.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/ui/theme/ledger_theme.dart';
-import 'package:flowledger/ui/widgets/app_defaults_card.dart';
-import 'package:flowledger/ui/widgets/background_keep_alive_card.dart';
-
-import 'fake_device_bridge.dart';
+import 'package:flowledger/ui/pages/app_defaults_settings_page.dart';
 
 final t0 = DateTime(2026, 11, 15, 10);
 
@@ -60,16 +57,9 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(
-          body: ListView(children: [
-            AppDefaultsCard(session: session, prefs: prefs),
-          ]),
-        ),
+        home: AppDefaultsSettingsPage(session: session, prefs: prefs),
       ),
     );
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('按应用设置默认账户'));
     await tester.pumpAndSettle();
 
     expect(find.text('微信支付'), findsOneWidget);
@@ -84,30 +74,19 @@ void main() {
     expect(find.text('招商银行'), findsOneWidget);
   });
 
-  testWidgets('卡片标题与同组折叠卡对齐', (tester) async {
+  testWidgets('设置页无需展开即可看到应用默认账户行', (tester) async {
     final session = await sessionWithBank();
     final prefs = AccountPrefsUseCase(store: MemoryAccountPrefsStore());
 
     await tester.pumpWidget(
       MaterialApp(
         theme: buildLedgerTheme(),
-        home: Scaffold(
-          body: ListView(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            children: [
-              BackgroundKeepAliveCard(bridge: FakeDeviceBridge()),
-              const SizedBox(height: 12),
-              AppDefaultsCard(session: session, prefs: prefs),
-            ],
-          ),
-        ),
+        home: AppDefaultsSettingsPage(session: session, prefs: prefs),
       ),
     );
     await tester.pumpAndSettle();
 
-    expect(
-      tester.getTopLeft(find.text('按应用设置默认账户')).dx,
-      tester.getTopLeft(find.text('保持自动记账运行')).dx,
-    );
+    expect(find.text('按应用设置默认账户'), findsOneWidget);
+    expect(find.text('微信支付'), findsOneWidget);
   });
 }

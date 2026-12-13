@@ -14,7 +14,6 @@ import 'package:flowledger/ports/local_data.dart';
 import 'package:flowledger/ports/ui_prefs.dart';
 import 'package:flowledger/ui/pages/home_toolbar_settings_page.dart';
 import 'package:flowledger/ui/widgets/glass_effect.dart';
-import 'package:flowledger/ui/widgets/ledger_dropdown.dart';
 import 'package:flowledger/ui/pages/settings_page.dart';
 import 'package:flowledger/ui/theme/ledger_theme.dart';
 
@@ -113,6 +112,20 @@ Widget settings({
   );
 }
 
+Future<void> scrollToSettingsRow(WidgetTester tester, Finder finder) async {
+  final list = find.byKey(const ValueKey('settings-list'));
+  for (var i = 0; i < 30; i++) {
+    if (finder.evaluate().isNotEmpty) {
+      await tester.ensureVisible(finder.first);
+      await tester.pumpAndSettle();
+      return;
+    }
+    await tester.drag(list, const Offset(0, -240));
+    await tester.pumpAndSettle();
+  }
+  fail('设置行不在页面里：$finder');
+}
+
 void main() {
   testWidgets('应用背景有独立入口，不依赖空白处长按', (tester) async {
     var opened = 0;
@@ -122,6 +135,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final entry = find.byKey(const ValueKey('settings-background-entry'));
+    await scrollToSettingsRow(tester, find.text('应用背景'));
     expect(entry, findsOneWidget);
     expect(find.text('应用背景'), findsOneWidget);
     await tester.tap(entry);
@@ -173,19 +187,22 @@ void main() {
     expect(icon.color, theme.colorScheme.error);
   });
 
-  testWidgets('数据导出与清除收在高级的数据管理下拉里', (tester) async {
+  testWidgets('数据导出与清除进入独立设置页', (tester) async {
     await tester.pumpWidget(
       settings(showMaintenance: false, localData: _FakeLocalData()),
     );
     await tester.pumpAndSettle();
 
-    await tester.ensureVisible(find.text('数据管理'));
+    await scrollToSettingsRow(tester, find.text('数据管理'));
     expect(find.text('高级'), findsOneWidget);
     expect(find.byKey(const ValueKey('settings-export-ledger')), findsNothing);
     expect(find.byKey(const ValueKey('settings-erase-data')), findsNothing);
 
-    await tester.tap(find.text('数据管理'));
+    await tester.tap(
+      find.byKey(const ValueKey('settings-data-management-entry')),
+    );
     await tester.pumpAndSettle();
+    expect(find.text('数据管理'), findsOneWidget);
 
     expect(
       find.byKey(const ValueKey('settings-export-ledger')),
@@ -251,6 +268,16 @@ void main() {
     expect(find.text('/data/ledger'), findsOneWidget);
   });
 
+  testWidgets('单独设置入口使用药丸卡', (tester) async {
+    await tester.pumpWidget(settings(showMaintenance: false, onImport: () {}));
+    await tester.pumpAndSettle();
+
+    final card = tester.getSize(
+      find.byKey(const ValueKey('settings-import-card')),
+    );
+    expect(card.width, greaterThan(card.height * 2));
+  });
+
   testWidgets('设置页排版角色统一：分组标题 labelMedium、卡片标题 titleSmall', (tester) async {
     await tester.pumpWidget(settings(showMaintenance: false));
     await tester.pumpAndSettle();
@@ -295,11 +322,12 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    await scrollToSettingsRow(tester, find.text('主题包'));
     expect(find.text('主题包'), findsOneWidget);
     expect(find.text('管理'), findsOneWidget);
   });
 
-  testWidgets('主题与导航栏合并为一张紧凑卡片，行内展示当前值', (tester) async {
+  testWidgets('外观设置合并为一张分组卡片，行内展示当前值', (tester) async {
     final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
     await prefs.load();
     await tester.pumpWidget(
@@ -338,8 +366,8 @@ void main() {
       ),
       findsOneWidget,
     );
-    // 三行紧凑布局，不拆成多张卡片。
-    expect(tester.getSize(card).height, lessThan(240));
+    // 外观分组在一张卡片里，行数变多但仍是同一组紧凑行。
+    expect(tester.getSize(card).height, lessThan(420));
   });
 
   testWidgets('导航栏可在外观分组单独选择，立即保存', (tester) async {
@@ -512,7 +540,10 @@ void main() {
     await tester.pumpWidget(settings(showMaintenance: false, prefs: prefs));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('settings-home-toolbar')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('settings-home-toolbar-entry')),
+      findsOneWidget,
+    );
     expect(find.byType(HomeToolbarSettingsPage), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('settings-home-toolbar-entry')));

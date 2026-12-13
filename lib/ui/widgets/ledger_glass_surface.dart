@@ -18,6 +18,7 @@ final class LedgerGlassSurface extends StatelessWidget {
     this.padding,
     this.border,
     this.navigation = false,
+    this.squircle = false,
     this.opacity,
     this.blurSigma,
     this.image,
@@ -35,6 +36,9 @@ final class LedgerGlassSurface extends StatelessWidget {
 
   /// 底部导航栏使用独立的效果 token，其余表面用全局效果。
   final bool navigation;
+
+  /// iOS 分组卡使用连续曲率圆角；默认保持普通圆形圆角。
+  final bool squircle;
 
   /// 组件级覆盖；为空时沿用全局效果。
   final double? opacity;
@@ -82,6 +86,12 @@ final class LedgerGlassSurface extends StatelessWidget {
         : blurSigma ??
               (navigation ? effects.navigationBlurSigma : effects.blurSigma);
     final borderRadius = BorderRadius.circular(radius);
+    final cornerShape = squircle
+        ? RoundedSuperellipseBorder(
+            borderRadius: borderRadius,
+            side: _uniformBorderSide(border),
+          )
+        : null;
     final paddedChild = padding == null
         ? child
         : Padding(padding: padding!, child: child);
@@ -94,26 +104,40 @@ final class LedgerGlassSurface extends StatelessWidget {
                 child: IgnorePointer(
                   child: Opacity(
                     opacity: effectiveOpacity.clamp(0, 1),
-                    child: ClipRRect(
-                      borderRadius: borderRadius,
-                      child: CustomPaint(
-                        key: ValueKey(
-                          'ledger-component-preview-${preview.kind.name}',
-                        ),
-                        painter: _ComponentCropPainter(
-                          image: preview.image,
-                          source: preview.source,
-                        ),
-                      ),
-                    ),
+                    child: cornerShape == null
+                        ? ClipRRect(
+                            borderRadius: borderRadius,
+                            child: CustomPaint(
+                              key: ValueKey(
+                                'ledger-component-preview-${preview.kind.name}',
+                              ),
+                              painter: _ComponentCropPainter(
+                                image: preview.image,
+                                source: preview.source,
+                              ),
+                            ),
+                          )
+                        : ClipPath(
+                            clipper: _ShapeBorderClipper(cornerShape),
+                            child: CustomPaint(
+                              key: ValueKey(
+                                'ledger-component-preview-${preview.kind.name}',
+                              ),
+                              painter: _ComponentCropPainter(
+                                image: preview.image,
+                                source: preview.source,
+                              ),
+                            ),
+                          ),
                   ),
                 ),
               ),
               paddedChild,
             ],
           );
-    final content = DecoratedBox(
-      decoration: BoxDecoration(
+    final Decoration decoration;
+    if (cornerShape == null) {
+      decoration = BoxDecoration(
         color: effects.surfaceWith(color, effectiveOpacity),
         image: preview != null || image == null
             ? null
@@ -125,7 +149,23 @@ final class LedgerGlassSurface extends StatelessWidget {
         borderRadius: borderRadius,
         border: border,
         boxShadow: effects.shadows(Theme.of(context).colorScheme.shadow),
-      ),
+      );
+    } else {
+      decoration = ShapeDecoration(
+        color: effects.surfaceWith(color, effectiveOpacity),
+        image: preview != null || image == null
+            ? null
+            : DecorationImage(
+                image: image!,
+                fit: BoxFit.cover,
+                opacity: effectiveOpacity.clamp(0, 1),
+              ),
+        shape: cornerShape,
+        shadows: effects.shadows(Theme.of(context).colorScheme.shadow),
+      );
+    }
+    final content = DecoratedBox(
+      decoration: decoration,
       child: sheen
           ? DecoratedBox(
               position: DecorationPosition.foreground,
@@ -152,17 +192,48 @@ final class LedgerGlassSurface extends StatelessWidget {
       sigmaX: effectiveBlur,
       sigmaY: effectiveBlur,
     );
-    return ClipRRect(
-      borderRadius: borderRadius,
+    if (cornerShape == null) {
+      return ClipRRect(
+        borderRadius: borderRadius,
+        child: BackdropFilter.grouped(
+          filter: blurFilter,
+          // Android 顶部拉伸会把滚动内容放进 shader 离屏层；默认 srcOver
+          // 在该层里会丢掉整块背景模糊与半透明底色。
+          blendMode: BlendMode.src,
+          child: content,
+        ),
+      );
+    }
+    return ClipPath(
+      clipper: _ShapeBorderClipper(cornerShape),
       child: BackdropFilter.grouped(
         filter: blurFilter,
-        // Android 顶部拉伸会把滚动内容放进 shader 离屏层；默认 srcOver
-        // 在该层里会丢掉整块背景模糊与半透明底色。
         blendMode: BlendMode.src,
         child: content,
       ),
     );
   }
+
+  BorderSide _uniformBorderSide(BoxBorder? border) {
+    if (border is! Border) return BorderSide.none;
+    final top = border.top;
+    return top == border.right && top == border.bottom && top == border.left
+        ? top
+        : BorderSide.none;
+  }
+}
+
+final class _ShapeBorderClipper extends CustomClipper<Path> {
+  const _ShapeBorderClipper(this.shape);
+
+  final ShapeBorder shape;
+
+  @override
+  Path getClip(Size size) => shape.getOuterPath(Offset.zero & size);
+
+  @override
+  bool shouldReclip(covariant _ShapeBorderClipper oldWidget) =>
+      oldWidget.shape != shape;
 }
 
 final class _ComponentCropPainter extends CustomPainter {

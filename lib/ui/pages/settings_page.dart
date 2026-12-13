@@ -18,12 +18,10 @@ import '../../ports/ui_prefs.dart';
 import '../widgets/glass_effect.dart';
 import '../theme/brand_colors.dart';
 import '../theme/ledger_theme.dart';
-import '../widgets/app_defaults_card.dart';
 import '../widgets/background_keep_alive_card.dart';
 import '../widgets/capture_status_card.dart';
-import '../widgets/new_txn_notification_card.dart';
 import '../widgets/page_extension_card.dart';
-import '../widgets/theme_pack_card.dart';
+import 'theme_pack_page.dart';
 import '../theme/page_themes.dart';
 import 'categories_page.dart';
 import 'fab_settings_page.dart';
@@ -32,6 +30,9 @@ import '../widgets/ledger_selection_page.dart';
 import 'privacy_consent_page.dart';
 import 'privacy_policy_page.dart';
 import 'home_toolbar_settings_page.dart';
+import 'new_txn_notification_settings_page.dart';
+import 'app_defaults_settings_page.dart';
+import 'data_management_settings_page.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
@@ -218,6 +219,92 @@ final class SettingsPage extends StatelessWidget {
         (showMaintenance && session != null);
     // 未同意隐私政策时，不展示任何尚未开启的采集/保活权限，避免诱导授权。
     final showCapturePermissions = uiPrefs?.privacyAccepted ?? true;
+    final appearanceRows = <Widget>[
+      _ThemeCard(
+        value: themePreference,
+        onChanged: (value) => _changeTheme(context, value),
+      ),
+      if (uiPrefs != null)
+        _PageShellCard(
+          value: uiPrefs!.pageShell,
+          onChanged: (value) => _changePageShell(context, value),
+        ),
+      if (uiPrefs != null)
+        _GlassEffectCard(
+          onChanged: (value) => _changeGlassEffect(context, value),
+          onPresetChanged: (value) => _changeLiquidGlassPreset(context, value),
+        ),
+      if (uiPrefs != null)
+        LedgerListTile(
+          key: const ValueKey('settings-home-toolbar-entry'),
+          leading: const _SettingsIcon(Icons.tune, SettingsIconColors.blue),
+          title: Text('右上角工具栏', style: theme.settingsCardTitle),
+          trailing: const Icon(Icons.chevron_right),
+          dense: true,
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) =>
+                  HomeToolbarSettingsPage(prefs: uiPrefs!, onSaved: onChanged),
+            ),
+          ),
+        ),
+      if (onStartThemeEdit != null)
+        LedgerListTile(
+          key: const ValueKey('settings-background-entry'),
+          leading: const _SettingsIcon(
+            Icons.wallpaper_outlined,
+            SettingsIconColors.green,
+          ),
+          title: Text('应用背景', style: theme.settingsCardTitle),
+          trailing: const Icon(Icons.chevron_right),
+          dense: true,
+          onTap: onStartThemeEdit,
+        ),
+      if (uiPrefs != null)
+        LedgerListTile(
+          key: const ValueKey('fab-settings-entry'),
+          leading: const _SettingsIcon(
+            Icons.add_circle_outline,
+            SettingsIconColors.orange,
+          ),
+          title: Text('记一笔加号', style: theme.settingsCardTitle),
+          trailing: const _ValueChevron('自定义'),
+          dense: true,
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) =>
+                  FabSettingsPage(prefs: uiPrefs!, onSaved: onChanged),
+            ),
+          ),
+        ),
+      if (themePacks != null)
+        LedgerListTile(
+          key: const ValueKey('theme-pack-entry'),
+          leading: Icon(
+            Icons.palette_outlined,
+            color: theme.colorScheme.primary,
+          ),
+          title: Text('主题包', style: theme.settingsCardTitle),
+          trailing: const _ValueChevron('管理'),
+          dense: true,
+          onTap: () async {
+            await Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => ThemePackPage(
+                  service: themePacks!,
+                  device: device,
+                  currentId: themeId,
+                  dataDirectory: dataDirectory,
+                  onSelected: onThemePackChanged ?? (_) async => false,
+                  resolveFont: resolveThemeFont,
+                  onCustomize: onStartThemeEdit,
+                ),
+              ),
+            );
+            onChanged?.call();
+          },
+        ),
+    ];
 
     return Scaffold(
       appBar: showAppBar ? const LedgerAppBar(title: Text('设置')) : null,
@@ -231,103 +318,18 @@ final class SettingsPage extends StatelessWidget {
         ),
         children: [
           const _SectionHeader('外观'),
-          if (uiPrefs == null)
-            LedgerGlassCard(
-              child: _ThemeCard(
-                value: themePreference,
-                onChanged: (value) => _changeTheme(context, value),
-              ),
-            )
-          else
-            LedgerGlassCard(
-              key: const ValueKey('settings-appearance-controls'),
-              child: Column(
-                children: [
-                  _ThemeCard(
-                    value: themePreference,
-                    onChanged: (value) => _changeTheme(context, value),
-                  ),
-                  Divider(
-                    height: 1,
-                    color: theme.colorScheme.outlineVariant.withValues(
-                      alpha: 0.5,
-                    ),
-                  ),
-                  _PageShellCard(
-                    value: uiPrefs!.pageShell,
-                    onChanged: (value) => _changePageShell(context, value),
-                  ),
-                  Divider(
-                    height: 1,
-                    color: theme.colorScheme.outlineVariant.withValues(
-                      alpha: 0.5,
-                    ),
-                  ),
-                  _GlassEffectCard(
-                    onChanged: (value) => _changeGlassEffect(context, value),
-                    onPresetChanged: (value) =>
-                        _changeLiquidGlassPreset(context, value),
-                  ),
-                ],
-              ),
-            ),
-          if (uiPrefs != null) ...[
-            const SizedBox(height: 12),
-            LedgerGlassCard(
-              key: const ValueKey('settings-home-toolbar'),
-              child: LedgerListTile(
-                key: const ValueKey('settings-home-toolbar-entry'),
-                leading: const _SettingsIcon(Icons.tune, SettingsIconColors.blue),
-                title: Text('右上角工具栏', style: theme.settingsCardTitle),
-                trailing: const Icon(Icons.chevron_right),
-                dense: true,
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => HomeToolbarSettingsPage(
-                      prefs: uiPrefs!,
-                      onSaved: onChanged,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-          if (onStartThemeEdit != null) ...[
-            const SizedBox(height: 12),
-            LedgerGlassCard(
-              child: LedgerListTile(
-                key: const ValueKey('settings-background-entry'),
-                leading: const _SettingsIcon(
-                  Icons.wallpaper_outlined,
-                  SettingsIconColors.green,
-                ),
-                title: Text('应用背景', style: theme.settingsCardTitle),
-                trailing: const Icon(Icons.chevron_right),
-                dense: true,
-                onTap: onStartThemeEdit,
-              ),
-            ),
-          ],
-          if (uiPrefs != null) ...[
-            const SizedBox(height: 12),
-            _FabSettingsCard(prefs: uiPrefs!, onChanged: onChanged),
-          ],
-          if (themePacks != null) ...[
-            const SizedBox(height: 12),
-            ThemePackCard(
-              service: themePacks!,
-              device: device,
-              currentId: themeId,
-              dataDirectory: dataDirectory,
-              onSelected: onThemePackChanged ?? (_) async => false,
-              resolveFont: resolveThemeFont,
-              onChanged: onChanged,
-              onCustomize: onStartThemeEdit,
-            ),
-          ],
+          LedgerGlassCard(
+            key: uiPrefs == null
+                ? null
+                : const ValueKey('settings-appearance-controls'),
+            pill: appearanceRows.length == 1,
+            child: Column(children: _rowGroup(theme, appearanceRows)),
+          ),
           if (onImport != null) ...[
             const _SectionHeader('账单'),
             LedgerGlassCard(
+              key: const ValueKey('settings-import-card'),
+              pill: true,
               child: LedgerListTile(
                 leading: const _SettingsIcon(
                   Icons.file_download_outlined,
@@ -335,6 +337,7 @@ final class SettingsPage extends StatelessWidget {
                 ),
                 title: Text('账单导入', style: theme.settingsCardTitle),
                 trailing: const Icon(Icons.chevron_right),
+                dense: true,
                 onTap: onImport,
               ),
             ),
@@ -342,23 +345,32 @@ final class SettingsPage extends StatelessWidget {
           if (session != null) ...[
             const _SectionHeader('账本'),
             LedgerGlassCard(
-              child: LedgerListTile(
-                key: const ValueKey('settings-categories'),
-                leading: const _SettingsIcon(Icons.category_outlined, SettingsIconColors.green),
-                title: Text('收支类型', style: theme.settingsCardTitle),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) =>
-                        CategoriesPage(session: session!, onChanged: onChanged),
+              child: Column(
+                children: _rowGroup(theme, [
+                  LedgerListTile(
+                    key: const ValueKey('settings-categories'),
+                    leading: const _SettingsIcon(
+                      Icons.category_outlined,
+                      SettingsIconColors.green,
+                    ),
+                    title: Text('收支类型', style: theme.settingsCardTitle),
+                    trailing: const Icon(Icons.chevron_right),
+                    dense: true,
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => CategoriesPage(
+                          session: session!,
+                          onChanged: onChanged,
+                        ),
+                      ),
+                    ),
                   ),
-                ),
+                  _StatsBasisCard(
+                    value: statsBasis,
+                    onChanged: (value) => _changeStatsBasis(context, value),
+                  ),
+                ]),
               ),
-            ),
-            const SizedBox(height: 12),
-            _StatsBasisCard(
-              value: statsBasis,
-              onChanged: (value) => _changeStatsBasis(context, value),
             ),
           ],
           const _SectionHeader('自动记账'),
@@ -376,10 +388,15 @@ final class SettingsPage extends StatelessWidget {
           if (defaultTargetPlatform == TargetPlatform.iOS) ...[
             const SizedBox(height: 12),
             LedgerGlassCard(
+              pill: true,
               child: LedgerListTile(
-                leading: const _SettingsIcon(Icons.phone_iphone_outlined, SettingsIconColors.blue),
+                leading: const _SettingsIcon(
+                  Icons.phone_iphone_outlined,
+                  SettingsIconColors.blue,
+                ),
                 title: Text('iOS 自动化进阶', style: theme.settingsCardTitle),
                 trailing: const Icon(Icons.chevron_right),
+                dense: true,
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
                     builder: (_) => IosOnboardingPage(
@@ -398,43 +415,75 @@ final class SettingsPage extends StatelessWidget {
           if (showCapturePermissions) ...[
             if (notifier != null && uiPrefs != null) ...[
               const SizedBox(height: 12),
-              NewTxnNotificationCard(notifier: notifier!, prefs: uiPrefs!),
+              _NotificationSettingsEntry(notifier: notifier!, prefs: uiPrefs!),
             ],
             const SizedBox(height: 12),
             if (defaultTargetPlatform != TargetPlatform.iOS)
               BackgroundKeepAliveCard(bridge: device),
-          ],
-          if (showCapturePermissions &&
-              session != null &&
-              accountPrefs != null) ...[
-            const SizedBox(height: 12),
-            AppDefaultsCard(
-              session: session!,
-              prefs: accountPrefs!,
-              extensions: pageExtensions?.extensions ?? const [],
-              onChanged: onChanged,
-            ),
+            if (session != null && accountPrefs != null) ...[
+              const SizedBox(height: 12),
+              LedgerGlassCard(
+                pill: true,
+                child: LedgerListTile(
+                  key: const ValueKey('settings-app-defaults-entry'),
+                  leading: const _SettingsIcon(
+                    Icons.apps_outlined,
+                    SettingsIconColors.teal,
+                  ),
+                  title: Text('按应用设置默认账户', style: theme.settingsCardTitle),
+                  trailing: const Icon(Icons.chevron_right),
+                  dense: true,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => AppDefaultsSettingsPage(
+                        session: session!,
+                        prefs: accountPrefs!,
+                        extensions: pageExtensions?.extensions ?? const [],
+                        onChanged: onChanged,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ],
           if (showAdvanced) ...[
             const _SectionHeader('高级'),
             if (pageExtensions != null &&
-                defaultTargetPlatform != TargetPlatform.iOS)
+                defaultTargetPlatform != TargetPlatform.iOS) ...[
               PageExtensionCard(
                 service: pageExtensions!,
                 device: device,
                 prefs: uiPrefs,
                 onChanged: onChanged,
               ),
-            if (showDataManagement) ...[
-              if (pageExtensions != null) const SizedBox(height: 12),
-              _DataManagementCard(
-                localData: localData!,
-                device: device,
-                capture: capture,
-              ),
-            ],
-            if (showMaintenance && session != null) ...[
               const SizedBox(height: 12),
+            ],
+            if (showDataManagement)
+              LedgerGlassCard(
+                pill: true,
+                child: LedgerListTile(
+                  key: const ValueKey('settings-data-management-entry'),
+                  leading: const _SettingsIcon(
+                    Icons.storage_outlined,
+                    SettingsIconColors.gray,
+                  ),
+                  title: Text('数据管理', style: theme.settingsCardTitle),
+                  trailing: const Icon(Icons.chevron_right),
+                  dense: true,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => DataManagementSettingsPage(
+                        localData: localData!,
+                        device: device,
+                        capture: capture,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            if (showMaintenance && session != null) ...[
+              if (showDataManagement) const SizedBox(height: 12),
               _WechatTransferReplayCard(
                 session: session!,
                 onChanged: onChanged,
@@ -445,8 +494,12 @@ final class SettingsPage extends StatelessWidget {
             const _SectionHeader('本地数据'),
             if (onReload != null)
               LedgerGlassCard(
+                pill: true,
                 child: LedgerListTile(
-                  leading: const _SettingsIcon(Icons.refresh, SettingsIconColors.gray),
+                  leading: const _SettingsIcon(
+                    Icons.refresh,
+                    SettingsIconColors.gray,
+                  ),
                   title: Text('重新处理流水', style: theme.settingsCardTitle),
                   trailing: reloading
                       ? const SizedBox(
@@ -455,6 +508,7 @@ final class SettingsPage extends StatelessWidget {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : null,
+                  dense: true,
                   onTap: reloading ? null : onReload,
                 ),
               ),
@@ -467,41 +521,6 @@ final class SettingsPage extends StatelessWidget {
           const SizedBox(height: 24),
           Text('账本、采集原文与日志只存在本机。', style: theme.settingsCaption),
         ],
-      ),
-    );
-  }
-}
-
-class _FabSettingsCard extends StatelessWidget {
-  const _FabSettingsCard({required this.prefs, this.onChanged});
-
-  final UiPrefsUseCase prefs;
-  final VoidCallback? onChanged;
-
-  Future<void> _open(BuildContext context) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => FabSettingsPage(prefs: prefs, onSaved: onChanged),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return LedgerGlassCard(
-      child: LedgerListTile(
-        key: const ValueKey('fab-settings-entry'),
-        leading: const _SettingsIcon(Icons.add_circle_outline, SettingsIconColors.orange),
-        title: Text('记一笔加号', style: theme.settingsCardTitle),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('自定义', style: theme.settingsCaption),
-            const Icon(Icons.chevron_right),
-          ],
-        ),
-        onTap: () => _open(context),
       ),
     );
   }
@@ -538,7 +557,10 @@ class _ThemeCardState extends State<_ThemeCard> {
     final theme = Theme.of(context);
     return LedgerListTile(
       key: const ValueKey('settings-theme-choice'),
-      leading: const _SettingsIcon(Icons.palette_outlined, SettingsIconColors.purple),
+      leading: const _SettingsIcon(
+        Icons.palette_outlined,
+        SettingsIconColors.purple,
+      ),
       title: Text('主题', style: theme.settingsCardTitle),
       trailing: _ValueChevron(_label),
       onTap: () => Navigator.of(context).push(
@@ -570,10 +592,7 @@ class _ThemeCardState extends State<_ThemeCard> {
                 value: ThemePreference.light,
                 label: '白昼模式',
               ),
-              LedgerSelectionOption(
-                value: ThemePreference.dark,
-                label: '暗夜模式',
-              ),
+              LedgerSelectionOption(value: ThemePreference.dark, label: '暗夜模式'),
             ],
           ),
         ),
@@ -613,7 +632,10 @@ class _PageShellCardState extends State<_PageShellCard> {
     final theme = Theme.of(context);
     return LedgerListTile(
       key: const ValueKey('settings-page-shell-choice'),
-      leading: const _SettingsIcon(Icons.dock_outlined, SettingsIconColors.blue),
+      leading: const _SettingsIcon(
+        Icons.dock_outlined,
+        SettingsIconColors.blue,
+      ),
       title: Text('导航栏', style: theme.settingsCardTitle),
       trailing: _ValueChevron(_label),
       onTap: () => Navigator.of(context).push(
@@ -714,7 +736,10 @@ final class _GlassEffectCard extends StatelessWidget {
           const Divider(height: 1),
           LedgerListTile(
             key: const ValueKey('liquid-preset-choice'),
-            leading: const _SettingsIcon(Icons.water_drop_outlined, SettingsIconColors.teal),
+            leading: const _SettingsIcon(
+              Icons.water_drop_outlined,
+              SettingsIconColors.teal,
+            ),
             title: Text('液态预设', style: theme.settingsCardTitle),
             trailing: _ValueChevron(preset.label),
             onTap: () => Navigator.of(context).push(
@@ -734,10 +759,7 @@ final class _GlassEffectCard extends StatelessWidget {
                   },
                   options: [
                     for (final option in LiquidGlassPreset.values)
-                      LedgerSelectionOption(
-                        value: option,
-                        label: option.label,
-                      ),
+                      LedgerSelectionOption(value: option, label: option.label),
                   ],
                 ),
               ),
@@ -798,7 +820,10 @@ class _StatsBasisCardState extends State<_StatsBasisCard> {
     final theme = Theme.of(context);
     return LedgerListTile(
       key: const ValueKey('settings-stats-basis'),
-      leading: const _SettingsIcon(Icons.calculate_outlined, SettingsIconColors.teal),
+      leading: const _SettingsIcon(
+        Icons.calculate_outlined,
+        SettingsIconColors.teal,
+      ),
       title: Text('统计口径', style: theme.settingsCardTitle),
       trailing: _ValueChevron(_label),
       onTap: () => Navigator.of(context).push(
@@ -846,6 +871,111 @@ class _StatsBasisCardState extends State<_StatsBasisCard> {
       ),
     );
   }
+}
+
+/// 新流水提醒入口；平台不支持时隐藏，与设置页内部的处理保持一致。
+final class _NotificationSettingsEntry extends StatefulWidget {
+  const _NotificationSettingsEntry({
+    required this.notifier,
+    required this.prefs,
+  });
+
+  final TxnNotifier notifier;
+  final UiPrefsUseCase prefs;
+
+  @override
+  State<_NotificationSettingsEntry> createState() =>
+      _NotificationSettingsEntryState();
+}
+
+final class _NotificationSettingsEntryState
+    extends State<_NotificationSettingsEntry>
+    with WidgetsBindingObserver {
+  late Future<NotifyState> _status = _loadStatus();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refresh();
+  }
+
+  Future<NotifyState> _loadStatus() async {
+    try {
+      return await widget.notifier.status();
+    } catch (_) {
+      return NotifyState.denied;
+    }
+  }
+
+  void _refresh() {
+    if (!mounted) return;
+    setState(() => _status = _loadStatus());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return FutureBuilder<NotifyState>(
+      future: _status,
+      builder: (context, snapshot) {
+        if (snapshot.data == NotifyState.unsupported) {
+          return const SizedBox.shrink();
+        }
+        return LedgerGlassCard(
+          pill: true,
+          child: LedgerListTile(
+            key: const ValueKey('settings-notification-entry'),
+            leading: const _SettingsIcon(
+              Icons.notifications_outlined,
+              SettingsIconColors.blue,
+            ),
+            title: Text('新流水提醒', style: theme.settingsCardTitle),
+            trailing: const Icon(Icons.chevron_right),
+            dense: true,
+            onTap: () async {
+              await Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => NewTxnNotificationSettingsPage(
+                    notifier: widget.notifier,
+                    prefs: widget.prefs,
+                  ),
+                ),
+              );
+              _refresh();
+            },
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// 同一分组下的设置行共用一张卡片；行间只做细分割线。
+List<Widget> _rowGroup(ThemeData theme, List<Widget> rows) {
+  final children = <Widget>[];
+  for (final row in rows) {
+    if (children.isNotEmpty) {
+      children.add(
+        Divider(
+          height: 1,
+          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
+        ),
+      );
+    }
+    children.add(row);
+  }
+  return children;
 }
 
 class _SectionHeader extends StatelessWidget {
@@ -1131,139 +1261,6 @@ class _PrivacyCardState extends State<_PrivacyCard> {
     );
   }
 }
-
-/// 数据管理：导出与清除属用户权利入口，收在「高级」的可展开卡片里，
-/// 避免和隐私政策、撤回同意混在同一分组。
-class _DataManagementCard extends StatefulWidget {
-  const _DataManagementCard({
-    required this.localData,
-    required this.device,
-    this.capture,
-  });
-
-  final LocalData localData;
-  final DeviceBridge device;
-  final CaptureRunner? capture;
-
-  @override
-  State<_DataManagementCard> createState() => _DataManagementCardState();
-}
-
-class _DataManagementCardState extends State<_DataManagementCard> {
-  bool _busy = false;
-
-  Future<void> _export() async {
-    if (_busy) return;
-    final confirmed = await showLedgerDialog<bool>(
-      context: context,
-      builder: (context) => LedgerFormDialog(
-        title: const Text('导出账本数据？'),
-        confirmLabel: '导出',
-        onConfirm: () => Navigator.of(context).pop(true),
-        child: const Text(
-          '导出的是完整 op_log，包含采集原文（通知、短信与页面文字）与流水。'
-          '只保存到你信任的位置；导出文件不会自动上传。',
-        ),
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-    setState(() => _busy = true);
-    try {
-      final path = await widget.localData.exportLedger();
-      final saved = await widget.device.saveFile(path);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(saved ? '账本已导出' : '已生成，但未保存到所选位置')),
-      );
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('导出失败：$error')));
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _erase() async {
-    if (_busy) return;
-    final confirmed = await showLedgerDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('清除本机全部数据？'),
-        content: const Text(
-          '会删除账本、采集队列、账单附件、诊断、页面适配、偏好与邮箱凭据，且无法恢复。'
-          '应用会重启并重新进入首次同意页。',
-        ),
-        actions: [
-          LedgerGlassButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            height: 40,
-            variant: LedgerGlassButtonVariant.transparent,
-            foregroundColor: Theme.of(context).colorScheme.primary,
-            child: const Text('取消'),
-          ),
-          LedgerGlassButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            height: 40,
-            variant: LedgerGlassButtonVariant.prominent,
-            tintColor: Theme.of(context).colorScheme.error,
-            foregroundColor: Theme.of(context).colorScheme.onError,
-            child: const Text('清除全部'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-    setState(() => _busy = true);
-    try {
-      widget.capture?.stop();
-      await widget.localData.eraseAll();
-      await widget.device.restartApp();
-    } catch (error) {
-      if (mounted) {
-        setState(() => _busy = false);
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('清除失败：$error')));
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return LedgerGlassCard(
-      clipBehavior: Clip.antiAlias,
-      child: ExpansionTile(
-        key: const ValueKey('settings-data-management'),
-        tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-        childrenPadding: EdgeInsets.zero,
-        leading: const _SettingsIcon(Icons.storage_outlined, SettingsIconColors.gray),
-        title: Text('数据管理', style: theme.settingsCardTitle),
-        children: [
-          const Divider(height: 1),
-          LedgerListTile(
-            key: const ValueKey('settings-export-ledger'),
-            leading: const _SettingsIcon(Icons.download_outlined, SettingsIconColors.teal),
-            title: Text('导出账本数据', style: theme.settingsCardTitle),
-            onTap: _busy ? null : _export,
-          ),
-          const Divider(height: 1),
-          LedgerListTile(
-            key: const ValueKey('settings-erase-data'),
-            leading: Icon(
-              Icons.delete_forever_outlined,
-              color: theme.colorScheme.error,
-            ),
-            title: Text('清除本机全部数据', style: theme.settingsCardTitle),
-            onTap: _busy ? null : _erase,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 
 /// 设置行左侧彩色图标块（规范 §9）：统一 29pt 圆角方块 + 白色图标，
 /// 颜色按业务语义固定。

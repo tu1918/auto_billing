@@ -163,7 +163,7 @@ void main() {
     expect(theme.colorScheme.onSurfaceVariant, const Color(0xFF5D4037));
     expect(theme.colorScheme.outline, const Color(0xFF8D6E63));
     expect(theme.colorScheme.surfaceContainerHighest, const Color(0xFFEADBC8));
-    final shape = theme.cardTheme.shape! as RoundedRectangleBorder;
+    final shape = theme.cardTheme.shape! as RoundedSuperellipseBorder;
     expect(shape.borderRadius, BorderRadius.circular(18));
   });
 

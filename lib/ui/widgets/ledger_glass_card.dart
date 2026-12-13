@@ -14,6 +14,7 @@ final class LedgerGlassCard extends EditableComponent {
     this.color,
     this.margin,
     this.clipBehavior,
+    this.pill = false,
     super.kind = ThemeComponentKind.card,
   });
 
@@ -21,6 +22,9 @@ final class LedgerGlassCard extends EditableComponent {
   final Color? color;
   final EdgeInsetsGeometry? margin;
   final Clip? clipBehavior;
+
+  /// 单行设置入口使用药丸几何；分组卡仍使用主题包的卡片圆角。
+  final bool pill;
 
   @override
   Widget buildContent(BuildContext context) {
@@ -40,6 +44,7 @@ final class LedgerGlassCard extends EditableComponent {
         color: color,
         margin: margin,
         clipBehavior: clipBehavior,
+        shape: pill ? const StadiumBorder() : null,
         child: _withForeground(style, child),
       );
     } else {
@@ -53,7 +58,9 @@ final class LedgerGlassCard extends EditableComponent {
               : theme.brightness == Brightness.dark
               ? colors.surfaceContainerLow
               : colors.surfaceContainerLowest);
-      final radius = style?.radius == null
+      final radius = pill
+          ? 999.0
+          : style?.radius == null
           ? shapes.card
           : style!.radius! * shapes.scale;
       final side = style?.border == null && style?.borderWidth == null
@@ -69,6 +76,7 @@ final class LedgerGlassCard extends EditableComponent {
         child: LedgerGlassSurface(
           color: resolved,
           radius: radius,
+          squircle: !pill,
           opacity: style?.opacity,
           blurSigma: style?.blur,
           image: image,
@@ -77,7 +85,10 @@ final class LedgerGlassCard extends EditableComponent {
           child: Material(
             type: MaterialType.transparency,
             clipBehavior: clipBehavior ?? Clip.antiAlias,
-            borderRadius: shapes.exact(radius),
+            shape: pill
+                ? null
+                : RoundedSuperellipseBorder(borderRadius: shapes.exact(radius)),
+            borderRadius: pill ? shapes.exact(radius) : null,
             child: _withForeground(style, child),
           ),
         ),

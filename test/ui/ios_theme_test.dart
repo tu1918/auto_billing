@@ -18,8 +18,8 @@ double _contrast(Color foreground, Color background) {
       (darker.computeLuminance() + 0.05);
 }
 
-RoundedRectangleBorder _cardShape(ThemeData theme) =>
-    theme.cardTheme.shape! as RoundedRectangleBorder;
+RoundedSuperellipseBorder _cardShape(ThemeData theme) =>
+    theme.cardTheme.shape! as RoundedSuperellipseBorder;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -31,7 +31,7 @@ void main() {
     expect(tokens.name, '默认主题');
     expect(tokens.light!.primary, 0xFF007AFF);
     expect(tokens.dark!.primary, 0xFF0A84FF);
-    expect(tokens.shape.cardRadius, 10);
+    expect(tokens.shape.cardRadius, 24);
     expect(tokens.typography!.titleWeight, 600);
     expect(builtinThemeAssets, [_asset]);
   });
@@ -51,7 +51,7 @@ void main() {
     expect(colors.outline, const Color(0xFFC6C6C8));
     expect(colors.error, const Color(0xFFFF3B30));
 
-    expect(_cardShape(theme).borderRadius, BorderRadius.circular(10));
+    expect(_cardShape(theme).borderRadius, BorderRadius.circular(24));
     expect(theme.textTheme.titleLarge!.fontWeight, FontWeight.w600);
     expect(theme.textTheme.titleLarge!.fontSize, 17);
     expect(theme.textTheme.bodyMedium!.fontSize, 17);

@@ -48,7 +48,7 @@ void main() {
     expect(theme.appBarTheme.titleTextStyle?.fontSize, 22);
     expect(theme.appBarTheme.titleTextStyle?.fontWeight, FontWeight.w700);
 
-    final cardShape = theme.cardTheme.shape! as RoundedRectangleBorder;
+    final cardShape = theme.cardTheme.shape! as RoundedSuperellipseBorder;
     expect(cardShape.borderRadius, BorderRadius.circular(30));
     expect(cardShape.side.color, const Color(0xFF445566));
     expect(cardShape.side.width, 2);
@@ -81,7 +81,7 @@ void main() {
   test('亮/暗两套组件样式互不影响', () {
     final tokens = parseThemeTokens(sample);
     final dark = buildLedgerTheme(Brightness.dark, tokens);
-    final darkCard = dark.cardTheme.shape! as RoundedRectangleBorder;
+    final darkCard = dark.cardTheme.shape! as RoundedSuperellipseBorder;
     expect(darkCard.borderRadius, BorderRadius.circular(22));
     expect(dark.appBarTheme.backgroundColor, isNot(const Color(0xFF101820)));
   });

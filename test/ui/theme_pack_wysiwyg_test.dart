@@ -67,11 +67,11 @@ void main() {
       backgroundImagePath: entry.backgroundPath,
     );
     expect(
-      (light.cardTheme.shape! as RoundedRectangleBorder).borderRadius,
+      (light.cardTheme.shape! as RoundedSuperellipseBorder).borderRadius,
       BorderRadius.circular(30),
     );
     expect(
-      (dark.cardTheme.shape! as RoundedRectangleBorder).borderRadius,
+      (dark.cardTheme.shape! as RoundedSuperellipseBorder).borderRadius,
       BorderRadius.circular(22),
     );
     expect(light.scaffoldBackgroundColor, Colors.transparent);
