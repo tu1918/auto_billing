@@ -7,6 +7,13 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A1B2C3D40000000000000219 /* VisionTextRecognizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40000000000000301 /* VisionTextRecognizer.swift */; };
+		A1B2C3D4000000000000021A /* VisionTextRecognizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40000000000000301 /* VisionTextRecognizer.swift */; };
+		A1B2C3D4000000000000021B /* SharedPreparedCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40000000000000302 /* SharedPreparedCapture.swift */; };
+		A1B2C3D4000000000000021C /* SharedPreparedCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40000000000000302 /* SharedPreparedCapture.swift */; };
+		A1B2C3D4000000000000021D /* PageWordRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40000000000000001 /* PageWordRules.swift */; };
+		A1B2C3D4000000000000021E /* PageCaptureLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40000000000000003 /* PageCaptureLogic.swift */; };
+		A1B2C3D4000000000000021F /* page_words.json in Resources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40000000000000303 /* page_words.json */; };
 		A1B2C3D40000000000000218 /* SharedScreenshotQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40000000000000202 /* SharedScreenshotQueue.swift */; };
 		A1B2C3D40000000000000216 /* SharedScreenshotImporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40000000000000217 /* SharedScreenshotImporter.swift */; };
 		A1B2C3D40000000000000207 /* SharedScreenshotQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40000000000000202 /* SharedScreenshotQueue.swift */; };
@@ -72,6 +79,9 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		A1B2C3D40000000000000301 /* VisionTextRecognizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisionTextRecognizer.swift; sourceTree = "<group>"; };
+		A1B2C3D40000000000000302 /* SharedPreparedCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedPreparedCapture.swift; sourceTree = "<group>"; };
+		A1B2C3D40000000000000303 /* page_words.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = page_words.json; path = ../assets/ios/page_words.json; sourceTree = SOURCE_ROOT; };
 		A1B2C3D40000000000000217 /* SharedScreenshotImporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedScreenshotImporter.swift; sourceTree = "<group>"; };
 		A1B2C3D40000000000000201 /* ScreenshotShare.appex */ = {isa = PBXFileReference; explicitFileType = wrapper.app-extension; includeInIndex = 0; path = ScreenshotShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		A1B2C3D40000000000000202 /* SharedScreenshotQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedScreenshotQueue.swift; sourceTree = "<group>"; };
@@ -157,6 +167,8 @@
 			isa = PBXGroup;
 			children = (
 				A1B2C3D40000000000000202 /* SharedScreenshotQueue.swift */,
+				A1B2C3D40000000000000301 /* VisionTextRecognizer.swift */,
+				A1B2C3D40000000000000302 /* SharedPreparedCapture.swift */,
 			);
 			path = Shared;
 			sourceTree = "<group>";
@@ -165,6 +177,7 @@
 			isa = PBXGroup;
 			children = (
 				9740EEB11CF90186004384FC /* Flutter */,
+				A1B2C3D40000000000000303 /* page_words.json */,
 				A1B2C3D40000000000000215 /* Shared */,
 				A1B2C3D40000000000000206 /* ScreenshotShare */,
 				97C146F01CF9000F007C117D /* Runner */,
@@ -321,6 +334,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A1B2C3D4000000000000021F /* page_words.json in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -391,6 +405,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A1B2C3D40000000000000219 /* VisionTextRecognizer.swift in Sources */,
+				A1B2C3D4000000000000021B /* SharedPreparedCapture.swift in Sources */,
 				A1B2C3D40000000000000002 /* PageWordRules.swift in Sources */,
 				A1B2C3D40000000000000004 /* PageCaptureLogic.swift in Sources */,
 				A1B2C3D40000000000000218 /* SharedScreenshotQueue.swift in Sources */,
@@ -409,6 +425,10 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A1B2C3D4000000000000021A /* VisionTextRecognizer.swift in Sources */,
+				A1B2C3D4000000000000021C /* SharedPreparedCapture.swift in Sources */,
+				A1B2C3D4000000000000021D /* PageWordRules.swift in Sources */,
+				A1B2C3D4000000000000021E /* PageCaptureLogic.swift in Sources */,
 				A1B2C3D40000000000000207 /* SharedScreenshotQueue.swift in Sources */,
 				A1B2C3D40000000000000208 /* ShareViewController.swift in Sources */,
 			);

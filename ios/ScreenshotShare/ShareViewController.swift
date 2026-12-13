@@ -1,8 +1,8 @@
 import UIKit
 import UniformTypeIdentifiers
 
-/// 截屏预览页 Share sheet 里的入口。只接收图片并交给 App Group 队列，
-/// OCR 与业务过滤仍由主 App 在前台按用户隐私设置执行。
+/// 截屏预览页 Share sheet 里的入口。图片在扩展进程内完成 OCR 与页面过滤，
+/// 只把识别后的待入账事件交给主 App；App 打开后不再读取原图做识别。
 final class ShareViewController: UIViewController {
     private let statusLabel = UILabel()
 
@@ -22,7 +22,7 @@ final class ShareViewController: UIViewController {
         statusLabel.font = .preferredFont(forTextStyle: .headline)
         statusLabel.numberOfLines = 0
         statusLabel.translatesAutoresizingMaskIntoConstraints = false
-        statusLabel.text = "正在交给寄己记…"
+        statusLabel.text = "正在本机识别…"
         view.addSubview(statusLabel)
         NSLayoutConstraint.activate([
             statusLabel.leadingAnchor.constraint(
@@ -66,26 +66,61 @@ final class ShareViewController: UIViewController {
                         "error": error?.localizedDescription ?? "",
                     ]
                 )
-                self?.queueImage(data)
+                self?.prepareImage(data)
             }
         }
     }
 
-    private func queueImage(_ data: Data?) {
+    private func prepareImage(_ data: Data?) {
         guard let data else {
             finish(success: false, message: "截图无法读取")
             return
         }
-        do {
-            try SharedScreenshotQueue.enqueue(data)
-            finish(success: true, message: "已交给寄己记\n打开 App 后自动识别")
-        } catch {
-            CaptureLog.log(.error, "capture.ios_share_queue_failed", [
-                "bytes": data.count,
-                "imageSha256": CaptureLog.imageHash(data),
-                "error": error.localizedDescription,
-            ])
-            finish(success: false, message: "保存失败：\(error.localizedDescription)")
+        let capturedAt = Date()
+        Task { [weak self] in
+            let capture = await Task.detached(priority: .userInitiated) {
+                SharedPageCaptureProcessor.prepare(
+                    data,
+                    at: capturedAt,
+                    entry: "share"
+                )
+            }.value
+            do {
+                if capture.accepted {
+                    _ = try PreparedCaptureQueue.enqueue(capture, at: capturedAt)
+                }
+                _ = await SharedCaptureNotification.postResult(
+                    capture,
+                    openPending: capture.accepted
+                )
+                await MainActor.run {
+                    if capture.requiresConsent {
+                        self?.finish(
+                            success: false,
+                            message: "请先打开寄己记同意隐私政策"
+                        )
+                    } else {
+                        self?.finish(
+                            success: capture.accepted,
+                            message: capture.accepted
+                                ? "识别完成\n已放入待入账"
+                                : capture.message
+                        )
+                    }
+                }
+            } catch {
+                CaptureLog.log(.error, "capture.ios_share_queue_failed", [
+                    "bytes": data.count,
+                    "imageSha256": CaptureLog.imageHash(data),
+                    "error": error.localizedDescription,
+                ])
+                await MainActor.run {
+                    self?.finish(
+                        success: false,
+                        message: "保存失败：\(error.localizedDescription)"
+                    )
+                }
+            }
         }
     }
 

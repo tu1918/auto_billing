@@ -1,7 +1,7 @@
 import Foundation
 
-/// 主 App 消费截屏 Share Extension 的原始图片队列。
-/// 隐私检查、OCR、支付页过滤和队列落盘全部复用快捷指令的管线。
+/// 主 App 优先消费 Share Extension 已识别好的文字事件；旧版本留下的原始图片
+/// 仍走原来的 OCR 管线，保证升级期间的分享不会丢。
 final class SharedScreenshotImporter {
     private let lock = NSLock()
     private var running = false
@@ -26,6 +26,7 @@ final class SharedScreenshotImporter {
     }
 
     private func importPending() async {
+        await importPreparedCaptures()
         let files = (try? SharedScreenshotQueue.pendingFiles()) ?? []
         CaptureLog.log(.info, "capture.ios_import_started", [
             "pendingCount": files.count,
@@ -71,6 +72,39 @@ final class SharedScreenshotImporter {
             SharedScreenshotQueue.discard(file, reason: "processed")
         }
         CaptureLog.log(.info, "capture.ios_import_finished")
+    }
+
+    private func importPreparedCaptures() async {
+        let files = (try? PreparedCaptureQueue.pendingFiles()) ?? []
+        guard !files.isEmpty else { return }
+        CaptureLog.log(.info, "capture.ios_prepared_import_started", [
+            "pendingCount": files.count,
+        ])
+        for file in files {
+            do {
+                let prepared = try PreparedCaptureFile.load(file)
+                let queued = try CaptureEventStore().enqueue(
+                    captureSource: "page",
+                    payload: prepared.payload,
+                    occurredAt: prepared.occurredAt,
+                    meta: prepared.meta
+                )
+                CaptureLog.log(.info, "capture.ios_prepared_imported", [
+                    "file": file.lastPathComponent,
+                    "duplicate": queued == nil,
+                    "occurredAt": prepared.occurredAt
+                        .ISO8601Format(),
+                ])
+                PreparedCaptureQueue.discard(file, reason: "imported")
+            } catch {
+                CaptureLog.log(.error, "capture.ios_prepared_import_failed", [
+                    "file": file.lastPathComponent,
+                    "error": error.localizedDescription,
+                ])
+                PreparedCaptureQueue.discard(file, reason: "invalid")
+            }
+        }
+        CaptureLog.log(.info, "capture.ios_prepared_import_finished")
     }
 
     private func markFinished() {

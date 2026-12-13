@@ -1,0 +1,366 @@
+import Foundation
+import UserNotifications
+
+struct PreparedPageCapture {
+    let accepted: Bool
+    let requiresConsent: Bool
+    let message: String
+    let payload: String
+    let sourceKey: String
+    let captureSource: String
+    let pageKind: String
+    let hintConfidence: String
+    let traceId: String
+    let imageHash: String
+}
+
+/// 分享扩展不能读取主 App 沙盒。同意状态由 Dart 侧在每次变更后镜像到
+/// App Group；扩展只认这份镜像，撤回同意后不会继续处理分享的截图。
+enum SharedCaptureConsent {
+    private static let appGroupID = SharedScreenshotQueue.appGroupID
+    private static let fileName = "privacy_consent.json"
+
+    static func pageCaptureAllowed() -> Bool {
+        guard let data = try? Data(contentsOf: consentURL),
+              let raw = try? JSONSerialization.jsonObject(with: data),
+              let json = raw as? [String: Any] else {
+            return false
+        }
+        let policy = json["policyVersion"] as? String ?? ""
+        return json["granted"] as? Bool == true && !policy.isEmpty
+    }
+
+    static func mirror(_ json: [String: Any]) {
+        do {
+            let directory = consentURL.deletingLastPathComponent()
+            try FileManager.default.createDirectory(
+                at: directory,
+                withIntermediateDirectories: true
+            )
+            let data = try JSONSerialization.data(
+                withJSONObject: json,
+                options: [.sortedKeys]
+            )
+            try data.write(to: consentURL, options: .atomic)
+        } catch {
+            CaptureLog.log(.error, "capture.ios_consent_mirror_failed", [
+                "error": error.localizedDescription,
+            ])
+        }
+    }
+
+    static func mirrorFromAppContainer() {
+        guard let support = FileManager.default.urls(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask
+        ).first else {
+            return
+        }
+        let source = support.appendingPathComponent(fileName)
+        guard let data = try? Data(contentsOf: source),
+              let raw = try? JSONSerialization.jsonObject(with: data),
+              let json = raw as? [String: Any] else {
+            return
+        }
+        mirror(json)
+    }
+
+    private static var consentURL: URL {
+        let root = FileManager.default.containerURL(
+            forSecurityApplicationGroupIdentifier: appGroupID
+        ) ?? FileManager.default.temporaryDirectory
+        return root
+            .appendingPathComponent("Library", isDirectory: true)
+            .appendingPathComponent("capture-state", isDirectory: true)
+            .appendingPathComponent(fileName, isDirectory: false)
+    }
+}
+
+enum SharedPageCaptureProcessor {
+    private static let recognizer = VisionTextRecognizer()
+
+    static func prepare(
+        _ data: Data,
+        at: Date = Date(),
+        hint: String? = nil,
+        entry: String
+    ) -> PreparedPageCapture {
+        let traceId = UUID().uuidString
+        let imageHash = CaptureLog.imageHash(data)
+        CaptureLog.log(.info, "capture.ios_recognize_started", [
+            "entry": entry,
+            "traceId": traceId,
+            "bytes": data.count,
+            "hint": hint ?? "",
+            "imageSha256": imageHash,
+            "capturedAt": ISO8601DateFormatter().string(from: at),
+        ])
+        guard SharedCaptureConsent.pageCaptureAllowed() else {
+            CaptureLog.log(.warning, "capture.ios_consent_rejected", [
+                "entry": entry,
+                "traceId": traceId,
+                "imageSha256": imageHash,
+            ])
+            return rejected(
+                CaptureError.consentRequired,
+                traceId: traceId,
+                imageHash: imageHash,
+                requiresConsent: true
+            )
+        }
+        guard let rules = PageWordRules.loadFromBundle() else {
+            CaptureLog.log(.error, "capture.ios_rules_unavailable", [
+                "entry": entry,
+                "traceId": traceId,
+                "imageSha256": imageHash,
+            ])
+            return rejected(
+                CaptureError.rulesUnavailable,
+                traceId: traceId,
+                imageHash: imageHash
+            )
+        }
+
+        CaptureLog.log(.debug, "capture.ios_rules_loaded", [
+            "entry": entry,
+            "traceId": traceId,
+            "rulesVersion": rules.version,
+        ])
+        do {
+            let startedAt = Date()
+            let lines = try recognizer.recognize(imageData: data)
+            CaptureLog.log(.info, "capture.ios_ocr_finished", [
+                "entry": entry,
+                "traceId": traceId,
+                "durationMs": Int(Date().timeIntervalSince(startedAt) * 1_000),
+                "lineCount": lines.count,
+                "imageSha256": imageHash,
+                "payload": lines.joined(separator: "\n"),
+            ])
+            let decision = PageCaptureLogic.decide(
+                lines: lines,
+                hint: hint,
+                rules: rules
+            )
+            CaptureLog.log(
+                decision.accepted ? .info : .warning,
+                "capture.ios_filter_finished",
+                [
+                    "entry": entry,
+                    "traceId": traceId,
+                    "accepted": decision.accepted,
+                    "reason": decision.reason?.rawValue ?? "",
+                    "pageKind": decision.pageKind,
+                    "hintConfidence": decision.hintConfidence,
+                    "payload": decision.payload,
+                    "imageSha256": imageHash,
+                ]
+            )
+            return PreparedPageCapture(
+                accepted: decision.accepted,
+                requiresConsent: false,
+                message: decision.accepted
+                    ? "已放入待入账"
+                    : rejectionMessage(decision.reason),
+                payload: decision.payload,
+                sourceKey: decision.sourceKey,
+                captureSource: decision.captureSource,
+                pageKind: decision.pageKind,
+                hintConfidence: decision.hintConfidence,
+                traceId: traceId,
+                imageHash: imageHash
+            )
+        } catch {
+            CaptureLog.log(.error, "capture.ios_recognize_failed", [
+                "entry": entry,
+                "traceId": traceId,
+                "imageSha256": imageHash,
+                "error": error.localizedDescription,
+            ])
+            return rejected(
+                error,
+                traceId: traceId,
+                imageHash: imageHash
+            )
+        }
+    }
+
+    private static func rejected(
+        _ error: Error,
+        traceId: String,
+        imageHash: String,
+        requiresConsent: Bool = false
+    ) -> PreparedPageCapture {
+        PreparedPageCapture(
+            accepted: false,
+            requiresConsent: requiresConsent,
+            message: error.localizedDescription,
+            payload: "",
+            sourceKey: "ios.manual",
+            captureSource: "page",
+            pageKind: "unknown",
+            hintConfidence: "low",
+            traceId: traceId,
+            imageHash: imageHash
+        )
+    }
+
+    private static func rejectionMessage(_ reason: CaptureRejectReason?) -> String {
+        switch reason {
+        case .privacy: return "检测到密码或验证码，已丢弃"
+        case .history: return "这是历史账单列表，不需要记录"
+        case .noNumber: return "页面没有可识别金额或时间"
+        case .tooLarge: return "页面文字过多，已忽略"
+        case .empty: return "截图里没有可识别文字"
+        case nil: return "未识别支付页"
+        }
+    }
+}
+
+struct PreparedCaptureFile {
+    let payload: String
+    let occurredAt: Date
+    let meta: [String: String]
+
+    static func load(_ url: URL) throws -> PreparedCaptureFile {
+        let data = try Data(contentsOf: url)
+        guard let raw = try JSONSerialization.jsonObject(with: data)
+                as? [String: Any],
+              let payload = raw["payload"] as? String,
+              !payload.isEmpty,
+              let occurredAtMs = raw["occurredAtMs"] as? NSNumber else {
+            throw CaptureError.invalidImage
+        }
+        let meta = (raw["meta"] as? [String: Any])?.mapValues { "\($0)" } ?? [:]
+        return PreparedCaptureFile(
+            payload: payload,
+            occurredAt: Date(
+                timeIntervalSince1970: occurredAtMs.doubleValue / 1_000
+            ),
+            meta: meta
+        )
+    }
+}
+
+enum PreparedCaptureQueue {
+    static func enqueue(_ capture: PreparedPageCapture, at: Date) throws -> URL? {
+        guard capture.accepted, !capture.payload.isEmpty else { return nil }
+        let directory = try pendingDirectory()
+        let milliseconds = Int64(at.timeIntervalSince1970 * 1_000)
+        let id = UUID().uuidString
+        let url = directory.appendingPathComponent(
+            String(format: "%013lld-%@.json", milliseconds, id)
+        )
+        let event: [String: Any] = [
+            "id": id,
+            "source": capture.captureSource,
+            "payload": capture.payload,
+            "occurredAtMs": milliseconds,
+            "meta": [
+                "package": capture.sourceKey,
+                "pageKind": capture.pageKind,
+                "sourceHint": "",
+                "manual": "true",
+                "hintConfidence": capture.hintConfidence,
+                "capturedAt": ISO8601DateFormatter().string(from: at),
+                "imageSha256": capture.imageHash,
+                "traceId": capture.traceId,
+                "enrichment": "false",
+                "truncated": "false",
+                "prepared": "true",
+            ],
+        ]
+        let data = try JSONSerialization.data(
+            withJSONObject: event,
+            options: [.sortedKeys]
+        )
+        try data.write(to: url, options: .atomic)
+        CaptureLog.log(.info, "capture.ios_prepared_enqueued", [
+            "eventFile": url.path,
+            "eventId": id,
+            "pageKind": capture.pageKind,
+            "imageSha256": capture.imageHash,
+        ])
+        return url
+    }
+
+    static func pendingFiles() throws -> [URL] {
+        let directory = try pendingDirectory()
+        return try FileManager.default.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: nil
+        )
+        .filter { $0.pathExtension == "json" }
+        .sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+
+    static func discard(_ url: URL, reason: String) {
+        try? FileManager.default.removeItem(at: url)
+        CaptureLog.log(.info, "capture.ios_prepared_discarded", [
+            "file": url.lastPathComponent,
+            "reason": reason,
+        ])
+    }
+
+    private static func pendingDirectory() throws -> URL {
+        guard let root = FileManager.default.containerURL(
+            forSecurityApplicationGroupIdentifier:
+                SharedScreenshotQueue.appGroupID
+        ) else {
+            throw SharedScreenshotQueue.QueueError.containerUnavailable
+        }
+        let directory = root
+            .appendingPathComponent("Library", isDirectory: true)
+            .appendingPathComponent("captures", isDirectory: true)
+            .appendingPathComponent("pending", isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: directory,
+            withIntermediateDirectories: true
+        )
+        return directory
+    }
+}
+
+enum SharedCaptureNotification {
+    static func postResult(
+        _ capture: PreparedPageCapture,
+        openPending: Bool
+    ) async -> Bool {
+        let center = UNUserNotificationCenter.current()
+        let settings = await center.notificationSettings()
+        guard settings.authorizationStatus == .authorized
+                || settings.authorizationStatus == .provisional else {
+            CaptureLog.log(.warning, "capture.ios_result_notify_unavailable", [
+                "captureAccepted": capture.accepted,
+            ])
+            return false
+        }
+        let content = UNMutableNotificationContent()
+        content.title = capture.accepted ? "识别完成" : "截图未识别"
+        content.body = capture.message
+        content.sound = .default
+        content.threadIdentifier = "flowledger-capture-result"
+        if openPending {
+            content.userInfo = ["captureAction": "pending"]
+        }
+        let request = UNNotificationRequest(
+            identifier: "flowledger-capture-\(UUID().uuidString)",
+            content: content,
+            trigger: nil
+        )
+        do {
+            try await center.add(request)
+            CaptureLog.log(.info, "capture.ios_result_notify_posted", [
+                "captureAccepted": capture.accepted,
+                "openPending": openPending,
+            ])
+            return true
+        } catch {
+            CaptureLog.log(.warning, "capture.ios_result_notify_failed", [
+                "captureAccepted": capture.accepted,
+                "error": error.localizedDescription,
+            ])
+            return false
+        }
+    }
+}

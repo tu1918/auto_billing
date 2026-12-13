@@ -44,6 +44,7 @@ final class IosCapturePlugin: NSObject {
         UNUserNotificationCenter.current().delegate = self
 
         CaptureLog.log(.info, "capture.ios_plugin_registered")
+        SharedCaptureConsent.mirrorFromAppContainer()
         observeSharedScreenshots()
     }
 
@@ -92,6 +93,9 @@ final class IosCapturePlugin: NSObject {
             result(nil)
         case "captureLogPath":
             result(CaptureLog.sharedLogURL?.path)
+        case "mirrorPrivacyConsent":
+            SharedCaptureConsent.mirror(args)
+            result(true)
         default:
             result(FlutterMethodNotImplemented)
         }

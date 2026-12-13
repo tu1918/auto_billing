@@ -127,4 +127,28 @@ void main() {
     expect(json['pageRead'], isFalse);
     expect(json['pageOcr'], isFalse);
   });
+
+  test('iOS 门禁每次写入后把同一状态镜像到原生侧', () async {
+    final support = await Directory.systemTemp.createTemp('privacy_mirror');
+    addTearDown(() => support.delete(recursive: true));
+    final mirrored = <Map<String, Object?>>[];
+    final marker = FilePrivacyMarker(
+      directory: support,
+      isAndroid: false,
+      isIOS: true,
+      onWritten: (payload) async => mirrored.add(payload),
+    );
+
+    await marker.write(
+      granted: true,
+      policyVersion: privacyPolicyVersion,
+      pageRead: false,
+      pageOcr: false,
+    );
+
+    expect(mirrored, hasLength(1));
+    expect(mirrored.single['granted'], isTrue);
+    expect(mirrored.single['pageRead'], isTrue);
+    expect(mirrored.single['pageOcr'], isTrue);
+  });
 }

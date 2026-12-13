@@ -14,6 +14,7 @@ final class FilePrivacyMarker implements PrivacyMarker {
     required Directory directory,
     bool? isAndroid,
     bool? isIOS,
+    this.onWritten,
   }) : _file = File(
          '${directory.path}${Platform.pathSeparator}privacy_consent.json',
        ),
@@ -23,6 +24,7 @@ final class FilePrivacyMarker implements PrivacyMarker {
   final File _file;
   final bool _isAndroid;
   final bool _isIOS;
+  final Future<void> Function(Map<String, Object?> payload)? onWritten;
 
   @override
   Future<void> write({
@@ -35,13 +37,14 @@ final class FilePrivacyMarker implements PrivacyMarker {
     final androidPageOcr = androidPageRead && pageOcr;
     final iosPageCapture = _isIOS && granted;
     await _file.parent.create(recursive: true);
-    final payload = jsonEncode({
+    final state = <String, Object?>{
       'granted': granted,
       'policyVersion': policyVersion,
       'pageRead': _isAndroid ? androidPageRead : iosPageCapture,
       'pageOcr': _isAndroid ? androidPageOcr : iosPageCapture,
       'updatedAt': DateTime.now().toUtc().toIso8601String(),
-    });
+    };
+    final payload = jsonEncode(state);
     final tmp = File('${_file.path}.tmp');
     await tmp.writeAsString(payload, flush: true);
     try {
@@ -50,5 +53,6 @@ final class FilePrivacyMarker implements PrivacyMarker {
       if (await _file.exists()) await _file.delete();
       await tmp.rename(_file.path);
     }
+    await onWritten?.call(state);
   }
 }

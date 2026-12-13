@@ -154,7 +154,10 @@ Future<BootData> bootstrap() async {
     final secure = FlutterSecureStore();
     final uiPrefs = UiPrefsUseCase(
       store: FileUiPrefsStore(directory: support),
-      privacyMarker: FilePrivacyMarker(directory: support),
+      privacyMarker: FilePrivacyMarker(
+        directory: support,
+        onWritten: Platform.isIOS ? _mirrorIosPrivacyConsent : null,
+      ),
     );
     await uiPrefs.load();
     final themePacks = ThemeExtensionService(
@@ -523,12 +526,21 @@ Future<void> _injectPageWords(
 /// iOS 的 Swift 采集日志在 App Group；诊断导出时从原生侧拿到路径一起带走。
 Future<List<String>> _iosCaptureLogPaths() async {
   try {
-    final path = await const MethodChannel(
-      'flowledger/ios_device',
-    ).invokeMethod<String>('captureLogPath');
+    final path = await const MethodChannel('flowledger/ios_device')
+        .invokeMethod<String>('captureLogPath');
     return path == null || path.isEmpty ? const [] : [path];
   } on Object {
     return const [];
+  }
+}
+
+Future<void> _mirrorIosPrivacyConsent(Map<String, Object?> payload) async {
+  try {
+    await const MethodChannel('flowledger/ios_device')
+        .invokeMethod<bool>('mirrorPrivacyConsent', payload);
+  } on Object {
+    // App Group 镜像失败时主 App 仍按自己的沙盒标记工作；
+    // 分享扩展会在下次启动同步时再补一次。
   }
 }
 
