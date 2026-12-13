@@ -8,6 +8,7 @@ import '../../application/usecases/bill_archive.dart';
 import '../../application/usecases/bill_passwords.dart';
 import '../../application/usecases/capture_events.dart';
 import '../../application/usecases/import_from_mailbox.dart';
+import '../../application/usecases/import_local_bills.dart';
 import '../../application/usecases/mail_settings.dart';
 import '../../application/usecases/ui_prefs.dart';
 import '../../core/mail_account.dart';
@@ -41,6 +42,7 @@ final class ImportPage extends StatefulWidget {
     this.archive,
     this.billPasswords,
     this.capture,
+    this.localBills,
   });
 
   final MailSettingsUseCase settings;
@@ -64,6 +66,9 @@ final class ImportPage extends StatefulWidget {
   /// 回到导入页时先 drain 一次采集，自动解压的结果才能立即看到。
   final CaptureRunner? capture;
 
+  /// 文件管理器与系统分享两条本地导入路径。
+  final ImportLocalBillsUseCase? localBills;
+
   @override
   State<ImportPage> createState() => _ImportPageState();
 }
@@ -81,6 +86,7 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
   bool _rangeCustom = false;
   bool _loading = true;
   bool _busy = false;
+  bool _localImporting = false;
   bool _inboxExpanded = true;
   bool _autoRecognize = true;
   bool _ballSupported = true;
@@ -113,7 +119,10 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) unawaited(_refreshAfterResume());
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_refreshAfterResume());
+      unawaited(_syncSharedBills());
+    }
   }
 
   Future<void> _load() async {
@@ -162,6 +171,7 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
           nativeBall ?? widget.prefs?.autoRecognizePasswords ?? _autoRecognize;
     });
     unawaited(_refreshCaptureStatus());
+    unawaited(_syncSharedBills(showMessage: false));
   }
 
   /// 悬浮球能不能出现取决于服务是否真的连上；开关本身看不出来。
@@ -218,6 +228,46 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
       setState(() => _bills = bills);
     } catch (_) {
       // 列表读失败时保留上一份；页面上的错误卡负责已有错误的提示。
+    }
+  }
+
+  Future<void> _syncSharedBills({bool showMessage = true}) async {
+    final local = widget.localBills;
+    if (local == null) return;
+    try {
+      final report = await local.syncShared();
+      if (!mounted || report.received == 0) return;
+      await widget.archive?.load();
+      await _refreshBills();
+      if (!mounted || !showMessage || report.message.isEmpty) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(report.message)));
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _error = '导入分享的账单失败：$error');
+    }
+  }
+
+  Future<void> _pickLocalBill() async {
+    final local = widget.localBills;
+    if (local == null || _localImporting) return;
+    setState(() {
+      _localImporting = true;
+      _error = null;
+    });
+    try {
+      final report = await local.pickAndImport();
+      if (!mounted) return;
+      await widget.archive?.load();
+      await _refreshBills();
+      if (!mounted || report.cancelled || report.message.isEmpty) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(report.message)));
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _error = '读取本地账单失败：$error');
+    } finally {
+      if (mounted) setState(() => _localImporting = false);
     }
   }
 
@@ -556,6 +606,10 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
                   _ErrorCard(message: _error!),
                   const SizedBox(height: 12),
                 ],
+                if (widget.localBills != null) ...[
+                  _buildLocalImport(context),
+                  const SizedBox(height: 12),
+                ],
                 if (_saved == null)
                   _buildForm(context)
                 else
@@ -691,6 +745,40 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
               const SizedBox(height: 12),
               const LinearProgressIndicator(),
             ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLocalImport(BuildContext context) {
+    final theme = Theme.of(context);
+    return LedgerGlassCard(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('本地账单', style: theme.textTheme.titleMedium),
+            const SizedBox(height: 4),
+            Text(
+              '支持微信、支付宝等导出的 CSV、XLSX、ZIP、PDF。'
+              '也可以在系统分享面板里把账单直接分享给寄己记。',
+              style: theme.textTheme.bodySmall,
+            ),
+            const SizedBox(height: 12),
+            FilledButton.tonalIcon(
+              key: const ValueKey('import-local-bill'),
+              onPressed: _busy || _localImporting ? null : _pickLocalBill,
+              icon: _localImporting
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.folder_open_outlined),
+              label: Text(_localImporting ? '正在导入…' : '从文件中选择'),
+            ),
           ],
         ),
       ),

@@ -18,6 +18,7 @@ import 'package:flowledger/application/usecases/capture_events.dart';
 import 'package:flowledger/application/usecases/claim_account.dart';
 import 'package:flowledger/application/usecases/delete_txn.dart';
 import 'package:flowledger/application/usecases/import_from_mailbox.dart';
+import 'package:flowledger/application/usecases/import_local_bills.dart';
 import 'package:flowledger/application/usecases/link_paths.dart';
 import 'package:flowledger/application/usecases/mail_settings.dart';
 import 'package:flowledger/application/usecases/merge_accounts.dart';
@@ -160,17 +161,22 @@ Future<BootData> testBootData({
   );
   await uiPrefs.load();
   if (permissionSetupComplete) await uiPrefs.completeAndroidPermissionSetup();
+  final mailImport = ImportFromMailboxUseCase(
+    mailbox: FakeMailbox(),
+    unpacker: FakeUnpacker(),
+    inbox: MemoryBillInbox(),
+    session: session,
+    decode: decodeCsvBytes,
+  );
   return BootData(
     session: session,
     dataDirectory: Directory('/tmp/ledger'),
     diagnostics: diagnostics,
     mailSettings: MailSettingsUseCase(store: MemorySecureStore()),
-    mailImport: ImportFromMailboxUseCase(
-      mailbox: FakeMailbox(),
-      unpacker: FakeUnpacker(),
-      inbox: MemoryBillInbox(),
-      session: session,
-      decode: decodeCsvBytes,
+    mailImport: mailImport,
+    localBillsImport: ImportLocalBillsUseCase(
+      device: device,
+      importer: mailImport,
     ),
     claimAccount: ClaimAccountUseCase(session: session),
     accountPrefs: AccountPrefsUseCase(store: MemoryAccountPrefsStore()),

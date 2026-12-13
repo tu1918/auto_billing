@@ -321,6 +321,174 @@ enum PreparedCaptureQueue {
     }
 }
 
+struct SharedBillFilePayload {
+    let id: String
+    let fileName: String
+    let receivedAt: Date
+    let bytes: Data
+}
+
+/// 系统分享进来的原始账单。扩展写 App Group，主 App 取走后回执删除；
+/// 解析与去重仍由 Dart 的账单收件箱完成。
+enum SharedBillQueue {
+    static let maxBytes = 32 * 1024 * 1024
+    private static let pendingLimit = 20
+    private static let supportedExtensions = [
+        "zip", "csv", "xlsx", "pdf",
+    ]
+
+    enum QueueError: LocalizedError {
+        case unsupportedFile
+        case tooLarge
+
+        var errorDescription: String? {
+            switch self {
+            case .unsupportedFile:
+                return "只支持 CSV、XLSX、ZIP 或 PDF 账单"
+            case .tooLarge:
+                return "账单文件超过 32MB"
+            }
+        }
+    }
+
+    static func enqueue(
+        _ data: Data,
+        fileName originalName: String,
+        at date: Date = Date()
+    ) throws -> String {
+        let fileName = URL(
+            fileURLWithPath: originalName
+        ).lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ext = URL(fileURLWithPath: fileName).pathExtension.lowercased()
+        guard !fileName.isEmpty, supportedExtensions.contains(ext) else {
+            throw QueueError.unsupportedFile
+        }
+        guard data.count <= maxBytes else {
+            throw QueueError.tooLarge
+        }
+
+        pruneIfNeeded()
+        let directory = try pendingDirectory()
+        let id = UUID().uuidString
+        let payloadURL = directory.appendingPathComponent("\(id).bin")
+        let metaURL = directory.appendingPathComponent("\(id).json")
+        let meta: [String: Any] = [
+            "id": id,
+            "fileName": fileName,
+            "receivedAtMs": Int64(date.timeIntervalSince1970 * 1_000),
+        ]
+        do {
+            try data.write(to: payloadURL, options: .atomic)
+            let metaData = try JSONSerialization.data(
+                withJSONObject: meta,
+                options: [.sortedKeys]
+            )
+            try metaData.write(to: metaURL, options: .atomic)
+        } catch {
+            try? FileManager.default.removeItem(at: payloadURL)
+            try? FileManager.default.removeItem(at: metaURL)
+            throw error
+        }
+        CaptureLog.log(.info, "capture.ios_bill_enqueued", [
+            "file": fileName,
+            "bytes": data.count,
+            "fileId": id,
+        ])
+        return id
+    }
+
+    static func pending() throws -> [SharedBillFilePayload] {
+        let directory = try pendingDirectory()
+        let files = try FileManager.default.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: nil
+        )
+        .filter { $0.pathExtension == "json" }
+
+        var result: [SharedBillFilePayload] = []
+        for metaURL in files {
+            guard let metaData = try? Data(contentsOf: metaURL),
+                  let raw = try? JSONSerialization.jsonObject(with: metaData),
+                  let meta = raw as? [String: Any],
+                  let id = meta["id"] as? String,
+                  let fileName = meta["fileName"] as? String,
+                  let receivedAtMs = meta["receivedAtMs"] as? NSNumber,
+                  isSafeID(id) else {
+                continue
+            }
+            let payloadURL = directory.appendingPathComponent("\(id).bin")
+            guard let data = try? Data(contentsOf: payloadURL),
+                  !data.isEmpty else {
+                continue
+            }
+            result.append(
+                SharedBillFilePayload(
+                    id: id,
+                    fileName: fileName,
+                    receivedAt: Date(
+                        timeIntervalSince1970:
+                            receivedAtMs.doubleValue / 1_000
+                    ),
+                    bytes: data
+                )
+            )
+        }
+        return result.sorted { $0.receivedAt < $1.receivedAt }
+    }
+
+    static func discard(_ ids: [String]) {
+        guard let directory = try? pendingDirectory() else { return }
+        for id in ids where isSafeID(id) {
+            try? FileManager.default.removeItem(
+                at: directory.appendingPathComponent("\(id).bin")
+            )
+            try? FileManager.default.removeItem(
+                at: directory.appendingPathComponent("\(id).json")
+            )
+            CaptureLog.log(.info, "capture.ios_bill_discarded", ["fileId": id])
+        }
+    }
+
+    private static func pruneIfNeeded() {
+        guard let directory = try? pendingDirectory(),
+              let payloads = try? pending(),
+              payloads.count >= pendingLimit else {
+            return
+        }
+        discard(
+            payloads
+                .prefix(payloads.count - pendingLimit + 1)
+                .map(\.id)
+        )
+    }
+
+    private static func isSafeID(_ id: String) -> Bool {
+        !id.isEmpty
+            && !id.contains("/")
+            && !id.contains("\\")
+            && id != "."
+            && id != ".."
+    }
+
+    private static func pendingDirectory() throws -> URL {
+        guard let root = FileManager.default.containerURL(
+            forSecurityApplicationGroupIdentifier:
+                SharedScreenshotQueue.appGroupID
+        ) else {
+            throw SharedScreenshotQueue.QueueError.containerUnavailable
+        }
+        let directory = root
+            .appendingPathComponent("Library", isDirectory: true)
+            .appendingPathComponent("bills", isDirectory: true)
+            .appendingPathComponent("pending", isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: directory,
+            withIntermediateDirectories: true
+        )
+        return directory
+    }
+}
+
 enum SharedCaptureNotification {
     static func postResult(
         _ capture: PreparedPageCapture,
@@ -362,5 +530,33 @@ enum SharedCaptureNotification {
             ])
             return false
         }
+    }
+
+    static func postBillResult(fileCount: Int, failed: Bool = false) async {
+        let center = UNUserNotificationCenter.current()
+        let settings = await center.notificationSettings()
+        guard settings.authorizationStatus == .authorized
+                || settings.authorizationStatus == .provisional else {
+            return
+        }
+        let content = UNMutableNotificationContent()
+        content.title = failed ? "账单保存失败" : "账单已收到"
+        content.body = failed
+            ? "请重新分享账单文件"
+            : (fileCount == 1
+                ? "打开寄己记后会自动导入"
+                : "共 \(fileCount) 份，打开寄己记后会自动导入")
+        content.sound = .default
+        content.threadIdentifier = "flowledger-bill-import"
+        if !failed {
+            content.userInfo = ["billAction": "import"]
+        }
+        try? await center.add(
+            UNNotificationRequest(
+                identifier: "flowledger-bill-\(UUID().uuidString)",
+                content: content,
+                trigger: nil
+            )
+        )
     }
 }

@@ -243,6 +243,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
           archive: data.billArchive,
           billPasswords: data.billPasswords,
           capture: data.captureRunner,
+          localBills: data.localBillsImport,
         ),
       ),
     );
@@ -610,6 +611,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
             dataDirectory: data.dataDirectory.path,
             device: data.deviceBridge,
             capture: data.captureRunner,
+            localBills: data.localBillsImport,
             captureEnabled: privacyAccepted,
             localData: data.localData,
             notifier: data.notifier,

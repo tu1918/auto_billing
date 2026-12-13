@@ -18,6 +18,7 @@ import '../../application/usecases/claim_account.dart';
 import '../../application/usecases/confirm_transfer.dart';
 import '../../application/usecases/delete_txn.dart';
 import '../../application/usecases/edit_txn.dart';
+import '../../application/usecases/import_local_bills.dart';
 import '../../application/usecases/link_paths.dart';
 import '../../application/usecases/merge_accounts.dart';
 import '../../application/usecases/merge_txns.dart';
@@ -108,6 +109,7 @@ final class HomePage extends StatefulWidget {
     required this.device,
     this.localData,
     this.capture,
+    this.localBills,
     this.captureEnabled = true,
     this.notifier,
     this.uiPrefs,
@@ -149,6 +151,9 @@ final class HomePage extends StatefulWidget {
 
   /// 可选的采集轮询器；测试与纯查看场景可以不传。
   final CaptureRunner? capture;
+
+  /// 系统分享与文件管理器送来的本地账单。
+  final ImportLocalBillsUseCase? localBills;
 
   /// 用户是否已经同意隐私政策；未同意时不启动采集轮询。
   final bool captureEnabled;
@@ -320,6 +325,7 @@ class _HomePageState extends State<HomePage>
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_consumePendingOpenTxn());
+      if (widget.localBills != null) unawaited(_refreshFromSources());
     });
     if (widget.captureEnabled) widget.capture?.start();
   }
@@ -448,13 +454,24 @@ class _HomePageState extends State<HomePage>
   /// 回到账本时把后台写过的 op 读回来，并立即 drain 一次采集队列，
   /// 不再等 20 秒轮询，也不要求用户手动点刷新。
   Future<void> _refreshFromSources() async {
+    LocalBillImportReport? localReport;
+    try {
+      localReport = await widget.localBills?.syncShared();
+    } catch (error) {
+      if (mounted) _showMessage('导入分享的账单失败：$error');
+    }
     try {
       await widget.session.reload();
     } catch (error) {
       if (mounted) _showMessage('刷新流水失败：$error');
     }
     await widget.capture?.poll();
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {});
+    final report = localReport;
+    if (report != null && report.received > 0 && report.message.isNotEmpty) {
+      _showMessage(report.message);
+    }
   }
 
   void _refresh() {

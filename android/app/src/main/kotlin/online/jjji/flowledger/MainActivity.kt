@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Process
+import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
 import online.jjji.flowledger.capture.CaptureEventsChannel
 import online.jjji.flowledger.capture.CaptureLog
@@ -33,6 +34,7 @@ class MainActivity : FlutterActivity() {
     private var pendingPickResult: MethodChannel.Result? = null
     private var pendingThemePackResult: MethodChannel.Result? = null
     private var pendingBackgroundResult: MethodChannel.Result? = null
+    private var pendingBillFileResult: MethodChannel.Result? = null
     private val pendingSmsResults = mutableListOf<MethodChannel.Result>()
     private var captureEvents: CaptureEventsChannel? = null
     private var notifyChannel: MethodChannel? = null
@@ -166,6 +168,14 @@ class MainActivity : FlutterActivity() {
                 "pickFile" -> pickFile(result)
                 "pickThemePack" -> pickThemePack(result)
                 "pickBackgroundImage" -> pickBackgroundImage(result)
+                "pickBillFile" -> pickBillFile(result)
+                "pendingSharedBillFiles" ->
+                    result.success(BillFileQueue.pending(this))
+                "ackSharedBillFiles" -> {
+                    val ids = call.argument<List<String>>("ids") ?: emptyList()
+                    BillFileQueue.ack(this, ids)
+                    result.success(null)
+                }
                 else -> result.notImplemented()
             }
         }
@@ -246,12 +256,14 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+        BillFileQueue.importIntent(this, intent)
         captureOpenTxn(intent, dispatch = false)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        BillFileQueue.importIntent(this, intent)
         captureOpenTxn(intent, dispatch = true)
     }
 
@@ -471,6 +483,10 @@ class MainActivity : FlutterActivity() {
             finishPickBackgroundImage(resultCode, data)
             return
         }
+        if (requestCode == PICK_BILL_FILE_REQUEST) {
+            finishPickBillFile(resultCode, data)
+            return
+        }
         if (requestCode != SAVE_FILE_REQUEST) return
 
         val result = pendingSaveResult ?: return
@@ -581,6 +597,42 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    /** 文件管理器直接选账单；与系统分享共用 Dart 侧的识别与解析链路。 */
+    private fun pickBillFile(result: MethodChannel.Result) {
+        if (pendingBillFileResult != null) {
+            result.error("busy", "已有文件选择在进行", null)
+            return
+        }
+        pendingBillFileResult = result
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(
+                Intent.EXTRA_MIME_TYPES,
+                arrayOf(
+                    "application/zip",
+                    "application/x-zip",
+                    "application/x-zip-compressed",
+                    "text/csv",
+                    "text/x-csv",
+                    "application/csv",
+                    "text/comma-separated-values",
+                    "text/plain",
+                    "application/vnd.ms-excel",
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    "application/pdf",
+                    "application/octet-stream",
+                ),
+            )
+        }
+        try {
+            startActivityForResult(intent, PICK_BILL_FILE_REQUEST)
+        } catch (error: Exception) {
+            pendingBillFileResult = null
+            result.error("pick_failed", error.message, null)
+        }
+    }
+
     private fun finishPickBackgroundImage(resultCode: Int, data: Intent?) {
         val result = pendingBackgroundResult ?: return
         pendingBackgroundResult = null
@@ -617,6 +669,61 @@ class MainActivity : FlutterActivity() {
                 this,
                 "warning",
                 "capture.theme_background_pick_failed",
+                mapOf("error" to error.message),
+            )
+            result.error("pick_failed", error.message, null)
+        }
+    }
+
+    private fun finishPickBillFile(resultCode: Int, data: Intent?) {
+        val result = pendingBillFileResult ?: return
+        pendingBillFileResult = null
+        val uri = data?.data
+        if (resultCode != Activity.RESULT_OK || uri == null) {
+            result.success(null)
+            return
+        }
+        try {
+            val name =
+                contentResolver.query(
+                    uri,
+                    arrayOf(OpenableColumns.DISPLAY_NAME),
+                    null,
+                    null,
+                    null,
+                )?.use { cursor ->
+                    if (!cursor.moveToFirst()) return@use null
+                    val column = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (column >= 0) cursor.getString(column) else null
+                } ?: uri.lastPathSegment ?: "bill"
+            val bytes = contentResolver.openInputStream(uri)?.use { stream ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(64 * 1024)
+                var total = 0
+                while (true) {
+                    val read = stream.read(buffer)
+                    if (read < 0) break
+                    total += read
+                    if (total > MAX_BILL_FILE_BYTES) {
+                        throw IllegalStateException("账单文件超过 32MB")
+                    }
+                    output.write(buffer, 0, read)
+                }
+                output.toByteArray()
+            } ?: throw IllegalStateException("无法读取账单文件")
+            result.success(
+                mapOf(
+                    "id" to java.util.UUID.randomUUID().toString(),
+                    "fileName" to name,
+                    "receivedAtMs" to System.currentTimeMillis(),
+                    "bytes" to bytes,
+                ),
+            )
+        } catch (error: Exception) {
+            CaptureLog.log(
+                this,
+                "warning",
+                "bill.file_pick_failed",
                 mapOf("error" to error.message),
             )
             result.error("pick_failed", error.message, null)
@@ -731,9 +838,11 @@ class MainActivity : FlutterActivity() {
         const val PICK_FILE_REQUEST = 1004
         const val PICK_THEME_PACK_REQUEST = 1005
         const val PICK_BACKGROUND_REQUEST = 1006
+        const val PICK_BILL_FILE_REQUEST = 1007
         const val MAX_EXTENSION_CHARS = 64 * 1024
         const val MAX_THEME_PACK_BYTES = 12 * 1024 * 1024
         const val MAX_BACKGROUND_BYTES = 4 * 1024 * 1024
+        const val MAX_BILL_FILE_BYTES = 32 * 1024 * 1024
         const val TXN_NOTIFICATION_REQUEST = 1003
         const val DEFAULT_QUEUE = "notify"
         const val CAPTURE_EVENTS_CHANNEL = "flowledger/capture_events"

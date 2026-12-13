@@ -1,3 +1,5 @@
+import 'package:crypto/crypto.dart';
+
 import '../../core/mail_account.dart';
 import '../../domain/model/bill_archive.dart';
 import '../../domain/parser/csv_result.dart';
@@ -5,6 +7,7 @@ import '../../domain/parser/registry.dart' as parser;
 import '../../domain/rules/mail_bill.dart';
 import '../../ports/bill_inbox.dart';
 import '../../ports/bill_unpacker.dart';
+import '../../ports/device_bridge.dart';
 import '../../ports/mailbox.dart';
 import '../session/ledger_session.dart';
 import '../views/import_report.dart';
@@ -101,6 +104,32 @@ final class BillFetchReport {
   bool get isEmpty => bills.isEmpty;
 }
 
+/// 本地文件直接导入的结果。`handledIds` 只包含已经落入账单收件箱、
+/// 或确认不是账单的文件；原生分享队列据此删除副本。
+final class BillLocalImportResult {
+  const BillLocalImportResult({
+    this.received = 0,
+    this.imported = 0,
+    this.duplicates = 0,
+    this.skipped = 0,
+    this.needsPassword = 0,
+    this.failed = 0,
+    this.newTxns = 0,
+    this.merged = 0,
+    this.handledIds = const {},
+  });
+
+  final int received;
+  final int imported;
+  final int duplicates;
+  final int skipped;
+  final int needsPassword;
+  final int failed;
+  final int newTxns;
+  final int merged;
+  final Set<String> handledIds;
+}
+
 /// 把「邮箱里的账单附件」接到现有的 CSV 导入链路上。
 /// 不新增写入口：所有写入仍然经过 ImportBillUseCase → LedgerSession。
 final class ImportFromMailboxUseCase {
@@ -147,9 +176,8 @@ final class ImportFromMailboxUseCase {
   Future<BillFetchReport> fetchBills({
     required MailboxAccount account,
     required int rangeDays,
-  }) => _duringImport(
-    () => _fetchBills(account: account, rangeDays: rangeDays),
-  );
+  }) =>
+      _duringImport(() => _fetchBills(account: account, rangeDays: rangeDays));
 
   Future<BillFetchReport> _fetchBills({
     required MailboxAccount account,
@@ -216,6 +244,102 @@ final class ImportFromMailboxUseCase {
       mailboxCount: scan.mailboxCount,
       messageCount: scan.messageCount,
       folders: scan.folders,
+    );
+  }
+
+  /// 文件管理器选择和系统分享共用这一入口，保证本地文件与邮件附件
+  /// 使用同一套来源识别、去重、密码试解和归档逻辑。
+  Future<BillLocalImportResult> importLocalFiles(
+    Iterable<LocalBillFile> files,
+  ) => _duringImport(() => _importLocalFiles(files));
+
+  Future<BillLocalImportResult> _importLocalFiles(
+    Iterable<LocalBillFile> files,
+  ) async {
+    final received = files.toList(growable: false);
+    if (received.isEmpty) return const BillLocalImportResult();
+
+    final knownHashes = {
+      for (final bill in await inbox.list()) ?bill.contentHash,
+    };
+    var imported = 0;
+    var duplicates = 0;
+    var skipped = 0;
+    var needsPassword = 0;
+    var failed = 0;
+    var newTxns = 0;
+    var merged = 0;
+    final handledIds = <String>{};
+
+    for (final file in received) {
+      final source = billSourceOfAttachment(
+        file.fileName,
+        subject: file.fileName,
+      );
+      if (source == null) {
+        skipped++;
+        handledIds.add(file.id);
+        continue;
+      }
+
+      final digest = sha256.convert(file.bytes).toString();
+      if (knownHashes.contains(digest)) {
+        duplicates++;
+        handledIds.add(file.id);
+        continue;
+      }
+
+      late final InboxBill saved;
+      try {
+        saved = await inbox.save(
+          attachment: MailAttachment(
+            messageId: 'local:$digest',
+            subject: file.fileName,
+            receivedAt: file.receivedAt,
+            fileName: file.fileName,
+            bytes: file.bytes,
+          ),
+          source: source,
+          fetchedAt: session.now,
+        );
+        handledIds.add(file.id);
+        knownHashes.add(digest);
+      } catch (_) {
+        failed++;
+        continue;
+      }
+
+      imported++;
+      try {
+        final result = await parseBill(saved.id);
+        newTxns += result.newTxns;
+        merged += result.merged;
+        switch (result.status) {
+          case BillParseStatus.parsed:
+            break;
+          case BillParseStatus.needsPassword:
+            needsPassword++;
+            break;
+          case BillParseStatus.failed:
+            failed++;
+            break;
+        }
+      } catch (_) {
+        // 文件已经收进账单列表，仍可让用户在里面手动重试。
+        failed++;
+      }
+    }
+
+    return BillLocalImportResult(
+      received: received.length,
+      imported: imported,
+      duplicates: duplicates,
+      skipped: skipped,
+      needsPassword: needsPassword,
+      failed: failed,
+      newTxns: newTxns,
+      merged: merged,
+      handledIds: handledIds,
     );
   }
 

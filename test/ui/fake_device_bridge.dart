@@ -21,7 +21,11 @@ final class FakeDeviceBridge implements DeviceBridge {
   String? pickedJson;
   Uint8List? pickedThemePack;
   Uint8List? pickedBackgroundImage;
+  LocalBillFile? pickedBillFile;
+  List<LocalBillFile> sharedBillFiles = [];
+  final Set<String> ackedSharedBillIds = {};
   int pickBackgroundImageCount = 0;
+  int pickBillFileCount = 0;
   int healthCount = 0;
   int restartCount = 0;
   int openAppSettingsCount = 0;
@@ -78,6 +82,24 @@ final class FakeDeviceBridge implements DeviceBridge {
   Future<String?> importScreenshot() async {
     importScreenshotCount++;
     return importScreenshotMessage;
+  }
+
+  @override
+  Future<LocalBillFile?> pickBillFile() async {
+    pickBillFileCount++;
+    return pickedBillFile;
+  }
+
+  @override
+  Future<List<LocalBillFile>> pendingSharedBillFiles() async => sharedBillFiles;
+
+  @override
+  Future<void> ackSharedBillFiles(Set<String> ids) async {
+    ackedSharedBillIds.addAll(ids);
+    sharedBillFiles = [
+      for (final file in sharedBillFiles)
+        if (!ids.contains(file.id)) file,
+    ];
   }
 
   @override

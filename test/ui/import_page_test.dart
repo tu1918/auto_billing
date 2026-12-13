@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,7 @@ import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/bill_archive.dart';
 import 'package:flowledger/application/usecases/bill_passwords.dart';
 import 'package:flowledger/application/usecases/import_from_mailbox.dart';
+import 'package:flowledger/application/usecases/import_local_bills.dart';
 import 'package:flowledger/application/usecases/mail_settings.dart';
 import 'package:flowledger/application/usecases/ui_prefs.dart';
 import 'package:flowledger/core/clock.dart';
@@ -22,11 +24,14 @@ import 'package:flowledger/infra/text/text_decoder.dart';
 import 'package:flowledger/domain/parser/registry.dart';
 import 'package:flowledger/ports/bill_inbox.dart';
 import 'package:flowledger/ports/bill_password_store.dart';
+import 'package:flowledger/ports/device_bridge.dart';
 import 'package:flowledger/ports/mailbox.dart';
 import 'package:flowledger/ports/password_ball.dart';
 import 'package:flowledger/ports/secure_store.dart';
 import 'package:flowledger/ui/pages/import_page.dart';
 import 'package:flowledger/ui/widgets/ledger_controls.dart';
+
+import 'fake_device_bridge.dart';
 
 final t0 = DateTime(2026, 11, 5, 12);
 
@@ -111,13 +116,20 @@ final class FakePasswordBall implements PasswordBall {
   Future<bool> isSupported() async => supported;
 }
 
-({ImportPage page, MemorySecureStore store}) buildPage({
+({
+  ImportPage page,
+  MemorySecureStore store,
+  LedgerSession session,
+  MemoryBillInbox inbox,
+})
+buildPage({
   FakeMailbox? mailbox,
   BillPasswords? passwords,
   UiPrefsUseCase? prefs,
   PasswordBall? passwordBall,
   BillArchive? archive,
   MemoryBillInbox? inbox,
+  FakeDeviceBridge? device,
 }) {
   final store = MemorySecureStore();
   final settings = MailSettingsUseCase(store: store);
@@ -127,15 +139,19 @@ final class FakePasswordBall implements PasswordBall {
     idGen: SeqIdGen(),
     deviceId: 'test',
   );
+  final billInbox = inbox ?? MemoryBillInbox();
   final importer = ImportFromMailboxUseCase(
     mailbox: mailbox ?? FakeMailbox(),
     unpacker: const ZipBillUnpacker(),
-    inbox: inbox ?? MemoryBillInbox(),
+    inbox: billInbox,
     session: session,
     decode: decodeCsvBytes,
     passwords: passwords,
     archive: archive,
   );
+  final localBills = device == null
+      ? null
+      : ImportLocalBillsUseCase(device: device, importer: importer);
   return (
     page: ImportPage(
       settings: settings,
@@ -144,8 +160,11 @@ final class FakePasswordBall implements PasswordBall {
       prefs: prefs,
       passwordBall: passwordBall,
       archive: archive,
+      localBills: localBills,
     ),
     store: store,
+    session: session,
+    inbox: billInbox,
   );
 }
 
@@ -174,6 +193,33 @@ MailAttachment wechatCsv() => MailAttachment(
 );
 
 void main() {
+  testWidgets('从文件管理器选择本地账单后直接导入', (tester) async {
+    final device = FakeDeviceBridge();
+    final bytes = File('test/fixtures/wechat_sample.csv').readAsBytesSync();
+    device.pickedBillFile = LocalBillFile(
+      id: 'picked-1',
+      fileName: '微信支付账单(20261001-20261031).csv',
+      receivedAt: t0,
+      bytes: Uint8List.fromList(bytes),
+    );
+    final built = buildPage(device: device);
+
+    await tester.pumpWidget(MaterialApp(home: built.page));
+    await tester.pumpAndSettle();
+
+    expect(find.text('本地账单'), findsOneWidget);
+    expect(find.text('从文件中选择'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('import-local-bill')));
+    await tester.pumpAndSettle();
+
+    expect(device.pickBillFileCount, 1);
+    final bills = await built.inbox.list();
+    expect(bills, hasLength(1));
+    expect(bills.single.state, BillInboxState.parsed);
+    expect(built.session.view.txns, isNotEmpty);
+    expect(find.textContaining('导入 1 份'), findsOneWidget);
+  });
+
   testWidgets('首次进入显示邮箱表单，保存后可以获取账单', (tester) async {
     final built = buildPage();
 

@@ -16,6 +16,19 @@ final class ZipBillUnpacker implements BillUnpacker {
     String? fileName,
     String? password,
   }) async {
+    // 单独选择的 XLSX 本身也是 ZIP 容器，必须先转成 CSV，不能交给 ZipDecoder。
+    if (fileName != null && fileName.toLowerCase().endsWith('.xlsx')) {
+      final csv = XlsxToCsv.tryConvert(bytes);
+      if (csv == null) {
+        throw const UnpackFailure(UnpackFailureKind.corrupt, 'XLSX 账单无法读取');
+      }
+      return [
+        UnpackedBill(
+          fileName: '${fileName.substring(0, fileName.length - 5)}.csv',
+          bytes: utf8.encode(csv),
+        ),
+      ];
+    }
     if (!_isZip(bytes)) {
       if (_looksLikePdf(bytes)) {
         return [_pdfBill(fileName ?? 'bill.pdf', bytes)];

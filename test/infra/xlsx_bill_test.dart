@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/parser/registry.dart';
+import 'package:flowledger/domain/rules/mail_bill.dart';
 import 'package:flowledger/infra/mail/xlsx_to_csv.dart';
 import 'package:flowledger/infra/mail/zip_bill_unpacker.dart';
 import 'package:flowledger/infra/text/text_decoder.dart';
@@ -68,12 +69,14 @@ List<int> buildXlsx() {
     ..write('<c r="K3" t="s"><v>20</v></c>')
     ..write('</row>');
 
-  final sheetXml = '<?xml version="1.0" encoding="UTF-8"?>'
+  final sheetXml =
+      '<?xml version="1.0" encoding="UTF-8"?>'
       '<worksheet xmlns="$_ns"><sheetData>'
       '$row1$header$data'
       '</sheetData></worksheet>';
 
-  const stylesXml = '<?xml version="1.0" encoding="UTF-8"?>'
+  const stylesXml =
+      '<?xml version="1.0" encoding="UTF-8"?>'
       '<styleSheet xmlns="$_ns">'
       '<numFmts count="1">'
       '<numFmt numFmtId="164" formatCode="yyyy-mm-dd hh:mm:ss"/>'
@@ -86,7 +89,10 @@ List<int> buildXlsx() {
 
   final archive = Archive()
     ..addFile(
-      ArchiveFile.bytes('xl/sharedStrings.xml', utf8.encode(sharedXml.toString())),
+      ArchiveFile.bytes(
+        'xl/sharedStrings.xml',
+        utf8.encode(sharedXml.toString()),
+      ),
     )
     ..addFile(ArchiveFile.bytes('xl/styles.xml', utf8.encode(stylesXml)))
     ..addFile(
@@ -126,7 +132,8 @@ List<int> buildPouchXlsx() {
     cell('J3', '+450.00'),
   ].join();
 
-  final sheetXml = '<?xml version="1.0" encoding="UTF-8"?>'
+  final sheetXml =
+      '<?xml version="1.0" encoding="UTF-8"?>'
       '<worksheet xmlns="$_ns"><sheetData>'
       '<row r="1">${cell('A1', '支付宝小荷包名称：还款')}</row>'
       '<row r="2">$headerCells</row>'
@@ -148,6 +155,20 @@ void main() {
     expect(csv, contains('交易时间'));
     expect(csv, contains('2026-11-06 12:00:00'));
     expect(csv, contains('12.34'));
+  });
+
+  test('直接选择 XLSX 账单时先转 CSV，再交给微信解析器', () async {
+    final xlsx = buildXlsx();
+    final source = billSourceOfAttachment('微信支付账单(20260808-20261108).xlsx');
+    expect(source, BillSource.wechatCsv);
+
+    final bills = await const ZipBillUnpacker().unpack(
+      xlsx,
+      fileName: '微信支付账单(20260808-20261108).xlsx',
+    );
+    expect(bills, hasLength(1));
+    final parsed = parseBill(source!, decodeCsvBytes(bills.single.bytes));
+    expect(parsed.drafts.single.amountCents, 1234);
   });
 
   test('外层 ZIP 里的 XLSX 能解出并交给微信解析器', () async {
@@ -177,9 +198,7 @@ void main() {
   test('外层 ZIP 里的小荷包 XLSX 解出后交给小荷包解析器', () async {
     final xlsx = buildPouchXlsx();
     final outer = Archive()
-      ..addFile(
-        ArchiveFile.bytes('支付宝小荷包余额收支明细.xlsx', xlsx),
-      );
+      ..addFile(ArchiveFile.bytes('支付宝小荷包余额收支明细.xlsx', xlsx));
     final outerZip = ZipEncoder().encode(outer);
 
     final bills = await const ZipBillUnpacker().unpack(outerZip);

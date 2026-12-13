@@ -34,6 +34,15 @@ final class UnsupportedDeviceBridge implements DeviceBridge {
   Future<String?> importScreenshot() async => null;
 
   @override
+  Future<LocalBillFile?> pickBillFile() async => null;
+
+  @override
+  Future<List<LocalBillFile>> pendingSharedBillFiles() async => const [];
+
+  @override
+  Future<void> ackSharedBillFiles(Set<String> ids) async {}
+
+  @override
   Future<DeviceHealthStatus> health() async => const DeviceHealthStatus();
 
   @override

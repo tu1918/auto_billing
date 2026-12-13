@@ -77,6 +77,24 @@ final class IosCapturePlugin: NSObject {
             pickDocument(.background, result: result)
         case "importScreenshot":
             pickScreenshot(result: result)
+        case "pickBillFile":
+            pickDocument(.bill, result: result)
+        case "pendingSharedBillFiles":
+            let files = (try? SharedBillQueue.pending()) ?? []
+            result(files.map { file in
+                [
+                    "id": file.id,
+                    "fileName": file.fileName,
+                    "receivedAtMs": Int64(
+                        file.receivedAt.timeIntervalSince1970 * 1_000
+                    ),
+                    "bytes": FlutterStandardTypedData(bytes: file.bytes),
+                ]
+            })
+        case "ackSharedBillFiles":
+            let ids = (args["ids"] as? [String]) ?? []
+            SharedBillQueue.discard(ids)
+            result(true)
         case "openAppSettings":
             guard let url = URL(string: UIApplication.openSettingsURLString) else {
                 result(FlutterError(code: "settings_failed", message: nil, details: nil))
@@ -283,6 +301,9 @@ final class IosCapturePlugin: NSObject {
         if mode == .theme && data.count > 25 * 1024 * 1024 {
             return nil
         }
+        if mode == .bill && data.count > SharedBillQueue.maxBytes {
+            return nil
+        }
         return data
     }
 
@@ -304,12 +325,27 @@ final class IosCapturePlugin: NSObject {
         case json
         case theme
         case background
+        case bill
 
         var contentTypes: [UTType] {
             switch self {
             case .json: return [.json, .plainText, .data]
             case .theme: return [.zip, .json, .plainText, .data]
             case .background: return [.image]
+            case .bill:
+                var types: [UTType] = [
+                    .zip,
+                    .commaSeparatedText,
+                    .pdf,
+                    .plainText,
+                    .data,
+                ]
+                if let xlsx = UTType(
+                    filenameExtension: "xlsx"
+                ) {
+                    types.append(xlsx)
+                }
+                return types
             }
         }
     }
@@ -355,7 +391,14 @@ extension IosCapturePlugin: UIDocumentPickerDelegate {
             result(FlutterError(code: "pick_failed", message: "无法读取文件", details: nil))
             return
         }
-        if mode == .json {
+        if mode == .bill {
+            result([
+                "id": UUID().uuidString,
+                "fileName": url.lastPathComponent,
+                "receivedAtMs": Int64(Date().timeIntervalSince1970 * 1_000),
+                "bytes": FlutterStandardTypedData(bytes: data),
+            ])
+        } else if mode == .json {
             result(String(data: data, encoding: .utf8))
         } else {
             result(FlutterStandardTypedData(bytes: data))

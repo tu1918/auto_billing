@@ -19,6 +19,7 @@ BillSource? billSourceOfAttachment(String fileName, {String? subject}) {
   final lower = name.toLowerCase();
   if (!lower.endsWith('.zip') &&
       !lower.endsWith('.csv') &&
+      !lower.endsWith('.xlsx') &&
       !lower.endsWith('.pdf')) {
     return null;
   }

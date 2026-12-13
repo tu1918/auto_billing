@@ -1,5 +1,22 @@
 import 'dart:typed_data';
 
+/// 一份由系统文件选择器或分享入口交给 App 的本地账单文件。
+///
+/// `id` 只用于给原生分享队列回执；文件选择器拿到的文件不回写队列。
+final class LocalBillFile {
+  const LocalBillFile({
+    required this.id,
+    required this.fileName,
+    required this.receivedAt,
+    required this.bytes,
+  });
+
+  final String id;
+  final String fileName;
+  final DateTime receivedAt;
+  final Uint8List bytes;
+}
+
 /// 保活相关的设备状态。自启动与最近任务锁定无法查询，只记用户确认过的时间。
 final class DeviceHealthStatus {
   const DeviceHealthStatus({
@@ -44,6 +61,15 @@ abstract interface class DeviceBridge {
   /// 从相册选择一张截图并交给平台完成识别。返回给用户看的结果文案；
   /// 用户取消或平台不支持时返回 null。
   Future<String?> importScreenshot();
+
+  /// 打开系统文件管理器，让用户直接选择一份本地账单。
+  Future<LocalBillFile?> pickBillFile();
+
+  /// 读取从其他 App 分享到寄己记、但还没确认导入的账单文件。
+  Future<List<LocalBillFile>> pendingSharedBillFiles();
+
+  /// 账单已经写入本地收件箱，确认删除原生分享队列里的副本。
+  Future<void> ackSharedBillFiles(Set<String> ids);
 
   /// 读当前设备状态；读不到的字段给默认值，不抛异常。
   Future<DeviceHealthStatus> health();

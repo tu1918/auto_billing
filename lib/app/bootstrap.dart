@@ -20,6 +20,7 @@ import '../application/usecases/claim_account.dart';
 import '../application/usecases/delete_txn.dart';
 import '../application/usecases/edit_txn.dart';
 import '../application/usecases/import_from_mailbox.dart';
+import '../application/usecases/import_local_bills.dart';
 import '../application/usecases/link_paths.dart';
 import '../application/usecases/page_extensions.dart';
 import '../application/usecases/replay_parses.dart';
@@ -85,6 +86,7 @@ final class BootData {
     required this.diagnostics,
     required this.mailSettings,
     required this.mailImport,
+    required this.localBillsImport,
     required this.claimAccount,
     required this.accountPrefs,
     required this.mergeAccounts,
@@ -111,6 +113,7 @@ final class BootData {
   final Diagnostics diagnostics;
   final MailSettingsUseCase mailSettings;
   final ImportFromMailboxUseCase mailImport;
+  final ImportLocalBillsUseCase localBillsImport;
   final ClaimAccountUseCase claimAccount;
   final AccountPrefsUseCase accountPrefs;
   final MergeAccountsUseCase mergeAccounts;
@@ -379,6 +382,29 @@ Future<BootData> bootstrap() async {
         : Platform.isIOS
         ? IosDeviceBridge()
         : const UnsupportedDeviceBridge();
+    final localBillsImport = ImportLocalBillsUseCase(
+      device: device,
+      importer: mailImport,
+    );
+    if (uiPrefs.privacyAccepted) {
+      try {
+        final report = await localBillsImport.syncShared();
+        if (report.received > 0) {
+          diagnostics.log(LogLevel.info, 'local_bill.sync_on_boot', {
+            'received': report.received,
+            'imported': report.imported,
+            'needsPassword': report.needsPassword,
+            'failed': report.failed,
+            'newTxns': report.newTxns,
+          });
+        }
+      } catch (error, stack) {
+        diagnostics.log(LogLevel.warning, 'local_bill.sync_on_boot_failed', {
+          'error': '$error',
+          'stack': '$stack',
+        });
+      }
+    }
     final TxnNotifier notifier = Platform.isAndroid
         ? AndroidTxnNotifier()
         : Platform.isIOS
@@ -462,6 +488,7 @@ Future<BootData> bootstrap() async {
       diagnostics: diagnostics,
       mailSettings: mailSettings,
       mailImport: mailImport,
+      localBillsImport: localBillsImport,
       claimAccount: ClaimAccountUseCase(session: session),
       accountPrefs: AccountPrefsUseCase(store: accountPrefsStore),
       mergeAccounts: MergeAccountsUseCase(session: session),

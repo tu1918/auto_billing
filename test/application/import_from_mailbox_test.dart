@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 
@@ -16,6 +17,7 @@ import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/infra/text/text_decoder.dart';
 import 'package:flowledger/ports/bill_inbox.dart';
 import 'package:flowledger/ports/bill_password_store.dart';
+import 'package:flowledger/ports/device_bridge.dart';
 import 'package:flowledger/ports/mailbox.dart';
 
 final t0 = DateTime(2026, 11, 5, 12);
@@ -112,6 +114,65 @@ MailAttachment wechatZip() => MailAttachment(
 );
 
 void main() {
+  test('本地分享账单直接进入同一收件箱并解析，重复内容不会重复收取', () async {
+    final session = newSession();
+    final inbox = MemoryBillInbox();
+    final useCase = useCaseFor(FakeMailbox(const []), session, inbox);
+    final bytes = File('test/fixtures/wechat_sample.csv').readAsBytesSync();
+
+    final first = await useCase.importLocalFiles([
+      LocalBillFile(
+        id: 'share-1',
+        fileName: '微信支付账单(20261001-20261031).csv',
+        receivedAt: t0,
+        bytes: Uint8List.fromList(bytes),
+      ),
+    ]);
+
+    expect(first.received, 1);
+    expect(first.imported, 1);
+    expect(first.failed, 0);
+    expect(first.handledIds, {'share-1'});
+    expect(session.view.txns, isNotEmpty);
+    final bills = await inbox.list();
+    expect(bills, hasLength(1));
+    expect(bills.single.state, BillInboxState.parsed);
+    final txnCount = session.view.txns.length;
+
+    final repeated = await useCase.importLocalFiles([
+      LocalBillFile(
+        id: 'share-2',
+        fileName: '改过名字的微信账单.csv',
+        receivedAt: t0,
+        bytes: Uint8List.fromList(bytes),
+      ),
+    ]);
+
+    expect(repeated.duplicates, 1);
+    expect(repeated.handledIds, {'share-2'});
+    expect(session.view.txns, hasLength(txnCount));
+    expect(await inbox.list(), hasLength(1));
+  });
+
+  test('非账单文件确认处理但不会进入收件箱', () async {
+    final session = newSession();
+    final inbox = MemoryBillInbox();
+    final useCase = useCaseFor(FakeMailbox(const []), session, inbox);
+
+    final result = await useCase.importLocalFiles([
+      LocalBillFile(
+        id: 'share-3',
+        fileName: '购物清单.csv',
+        receivedAt: t0,
+        bytes: Uint8List.fromList('商品,数量'.codeUnits),
+      ),
+    ]);
+
+    expect(result.skipped, 1);
+    expect(result.handledIds, {'share-3'});
+    expect(await inbox.list(), isEmpty);
+  });
+
   test('获取账单会直接导入新文件，再次获取不重复收取', () async {
     final session = newSession();
     final inbox = MemoryBillInbox();
