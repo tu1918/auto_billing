@@ -231,7 +231,7 @@ void main() {
     expect(find.text('旧目标'), findsOneWidget);
   });
 
-  testWidgets('PLP-10 滚动预测卡：默认 90 天窗口、自由现金池与缺口角标', (tester) async {
+  testWidgets('PLP-10 滚动预测卡复用规划区间并显示缺口角标', (tester) async {
     final (session, _) = await planningSession();
     await ClaimAccountUseCase(session: session)
         .call(name: '零钱', type: AccountType.cash, openingBalanceCents: 2000000);
@@ -254,27 +254,24 @@ void main() {
       planId: planId,
     );
     await pumpOverview(tester, session);
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('planning-range-selector')),
+        matching: find.text('本周'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('planning-range-year')));
+    await tester.pumpAndSettle();
 
     expect(find.text('分配与滚动预测'), findsOneWidget);
     expect(find.textContaining('自由现金池'), findsOneWidget);
-    expect(
-      tester
-          .widget<ChoiceChip>(find.byKey(const ValueKey('forecast-window-90')))
-          .selected,
-      isTrue,
-    );
+    expect(find.byKey(const ValueKey('forecast-window-30')), findsNothing);
+    expect(find.byKey(const ValueKey('forecast-window-90')), findsNothing);
+    expect(find.byKey(const ValueKey('forecast-window-365')), findsNothing);
     // 超出留存 5000 的缺口角标。
     expect(find.byKey(ValueKey('plan-conclusion:$planId')), findsOneWidget);
     expect(find.textContaining('缺口'), findsWidgets);
-
-    await tester.tap(find.byKey(const ValueKey('forecast-window-365')));
-    await tester.pumpAndSettle();
-    expect(
-      tester
-          .widget<ChoiceChip>(find.byKey(const ValueKey('forecast-window-365')))
-          .selected,
-      isTrue,
-    );
   });
 
   testWidgets('PLP-11 一次性收支录入有已承诺开关，默认关', (tester) async {

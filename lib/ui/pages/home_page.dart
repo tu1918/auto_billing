@@ -241,6 +241,10 @@ class _HomePageState extends State<HomePage>
   final _accountsKey = GlobalKey<AccountsViewState>();
   final _reportKey = GlobalKey<ReportViewState>();
 
+  // 规划页签的唯一时间区间；顶栏下拉与页面内容共用这一份状态。
+  PlanningRange _planningRange = PlanningRange.week;
+  DateTimeRange? _planningCustomRange;
+
   /// 流水页当前形态；汇总态时顶栏与托盘按钮换成报表工具。
   TxnViewMode _txnsMode = TxnViewMode.detail;
   final _trayFraction = ValueNotifier<double>(0.42);
@@ -1511,6 +1515,11 @@ class _HomePageState extends State<HomePage>
         session: widget.session,
         onChanged: _refresh,
         accountTrackingEnabled: widget.accountTrackingEnabled,
+        range: _planningRange,
+        customRange: _planningCustomRange,
+        onRangeChanged: (range, customRange) =>
+            unawaited(_selectPlanningRange(range, customRange)),
+        showInlineRangeSelector: false,
       ),
       SettingsPage(
         capture: widget.capture,
@@ -1739,6 +1748,17 @@ class _HomePageState extends State<HomePage>
     return _PageTheme(themes: themes, kind: _tabPageKinds[index], child: body);
   }
 
+  Future<void> _selectPlanningRange(
+    PlanningRange range,
+    DateTimeRange? customRange,
+  ) async {
+    if (range == _planningRange && customRange == _planningCustomRange) return;
+    setState(() {
+      _planningRange = range;
+      _planningCustomRange = customRange;
+    });
+  }
+
   PreferredSizeWidget? _buildAppBar(BuildContext context, int unreadTodos) {
     final shell = _shell;
     final page = _tabPageKinds[_tabs.index];
@@ -1798,9 +1818,23 @@ class _HomePageState extends State<HomePage>
       return null;
     }
 
+    final planningSelector = page == ThemePageKind.planning
+        ? PlanningRangeSelector(
+            selected: _planningRange,
+            period: planningReportPeriod(
+              now: widget.session.now,
+              range: _planningRange,
+              customRange: _planningCustomRange,
+            ),
+            now: widget.session.now,
+            onSelected: _selectPlanningRange,
+          )
+        : null;
+
     return LedgerAppBar(
       toolbarHeight: appBarStyle?.height ?? 56,
-      title: null,
+      title: planningSelector,
+      centerTitle: planningSelector != null,
       leading: null,
       automaticallyImplyLeading: false,
       actions: [

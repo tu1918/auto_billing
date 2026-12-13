@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../application/session/ledger_session.dart';
 import '../../application/usecases/budget.dart';
@@ -13,8 +16,14 @@ import '../../domain/model/planning.dart';
 import '../../domain/model/rolling_forecast_view.dart';
 import '../../domain/rules/report.dart';
 import '../theme/ledger_theme.dart';
+import '../theme/page_themes.dart';
 import '../widgets/budget_entry_dialog.dart';
+import '../widgets/glass_effect.dart';
+import '../widgets/ledger_controls.dart';
+import '../widgets/ledger_glass_adaptation.dart';
+import '../widgets/ledger_glass_button.dart';
 import '../widgets/ledger_glass_card.dart';
+import '../widgets/ledger_dropdown.dart';
 import '../widgets/ledger_help_tip.dart';
 import 'plan_detail_page.dart';
 import 'planning_page.dart';
@@ -22,7 +31,29 @@ import '../widgets/plan_entry_dialog.dart';
 
 /// 规划页的时间口径。所有区间都是左闭右开；
 /// 自定义日期选择器里的结束日含当天，存入状态前统一加一天。
-enum _PlanningRange { week, month, year, nextMonth, custom }
+enum PlanningRange { week, month, year, nextMonth, custom }
+
+/// 由首页顶栏与规划页共同持有的时间区间。
+ReportPeriod planningReportPeriod({
+  required DateTime now,
+  required PlanningRange range,
+  DateTimeRange? customRange,
+}) {
+  return switch (range) {
+    PlanningRange.week => ReportPeriod.covering(now, ReportPeriodUnit.week),
+    PlanningRange.month => ReportPeriod.covering(now, ReportPeriodUnit.month),
+    PlanningRange.year => ReportPeriod.covering(now, ReportPeriodUnit.year),
+    PlanningRange.nextMonth => ReportPeriod.covering(
+      DateTime(now.year, now.month + 1, 1),
+      ReportPeriodUnit.month,
+    ),
+    PlanningRange.custom => ReportPeriod(
+      unit: ReportPeriodUnit.day,
+      start: customRange!.start,
+      end: customRange.end,
+    ),
+  };
+}
 
 /// 规划页：预算、收支预测与收支日历。
 ///
@@ -34,11 +65,22 @@ final class PlanningOverviewPage extends StatefulWidget {
     required this.session,
     this.onChanged,
     this.accountTrackingEnabled = true,
+    this.range,
+    this.customRange,
+    this.onRangeChanged,
+    this.showInlineRangeSelector = true,
   });
 
   final LedgerSession session;
   final VoidCallback? onChanged;
   final bool accountTrackingEnabled;
+
+  /// 首页顶栏持有区间时传入；为空时保留组件内的兜底状态。
+  final PlanningRange? range;
+  final DateTimeRange? customRange;
+  final void Function(PlanningRange range, DateTimeRange? customRange)?
+  onRangeChanged;
+  final bool showInlineRangeSelector;
 
   @override
   State<PlanningOverviewPage> createState() => _PlanningOverviewPageState();
@@ -47,60 +89,27 @@ final class PlanningOverviewPage extends StatefulWidget {
 class _PlanningOverviewPageState extends State<PlanningOverviewPage> {
   bool _busy = false;
 
-  /// 滚动窗口天数：30 / 90 / 365，默认 90。
-  int _windowDays = 90;
+  /// 没有外部状态（例如直接预览本页）时的兜底区间。
+  PlanningRange _localRange = PlanningRange.week;
+  DateTimeRange? _localCustomRange;
 
-  _PlanningRange _range = _PlanningRange.week;
-  DateTimeRange? _customRange;
+  PlanningRange get _range => widget.range ?? _localRange;
+  DateTimeRange? get _customRange => widget.customRange ?? _localCustomRange;
 
-  ReportPeriod get _period {
-    final now = widget.session.now;
-    return switch (_range) {
-      _PlanningRange.week => ReportPeriod.covering(now, ReportPeriodUnit.week),
-      _PlanningRange.month => ReportPeriod.covering(
-        now,
-        ReportPeriodUnit.month,
-      ),
-      _PlanningRange.year => ReportPeriod.covering(now, ReportPeriodUnit.year),
-      _PlanningRange.nextMonth => ReportPeriod.covering(
-        DateTime(now.year, now.month + 1, 1),
-        ReportPeriodUnit.month,
-      ),
-      _PlanningRange.custom => ReportPeriod(
-        unit: ReportPeriodUnit.day,
-        start: _customRange!.start,
-        end: _customRange!.end,
-      ),
-    };
-  }
+  ReportPeriod get _period => planningReportPeriod(
+    now: widget.session.now,
+    range: _range,
+    customRange: _customRange,
+  );
 
-  Future<void> _selectRange(_PlanningRange value) async {
-    if (value != _PlanningRange.custom) {
-      setState(() {
-        _range = value;
-        _customRange = null;
-      });
+  Future<void> _selectRange(PlanningRange value, DateTimeRange? custom) async {
+    if (widget.onRangeChanged != null) {
+      widget.onRangeChanged!(value, custom);
       return;
     }
-    final now = widget.session.now;
-    final first = _customRange?.start ?? DateTime(now.year, now.month, now.day);
-    final last =
-        _customRange?.end.subtract(const Duration(days: 1)) ??
-        DateTime(now.year, now.month, now.day).add(const Duration(days: 29));
-    final picked = await showDateRangePicker(
-      context: context,
-      firstDate: DateTime(now.year - 5),
-      lastDate: DateTime(now.year + 10, 12, 31),
-      initialDateRange: DateTimeRange(start: first, end: last),
-      helpText: '自定义区间（结束日含当天）',
-    );
-    if (picked == null) return;
     setState(() {
-      _customRange = DateTimeRange(
-        start: picked.start,
-        end: picked.end.add(const Duration(days: 1)),
-      );
-      _range = _PlanningRange.custom;
+      _localRange = value;
+      _localCustomRange = custom;
     });
   }
 
@@ -167,7 +176,17 @@ class _PlanningOverviewPageState extends State<PlanningOverviewPage> {
     final period = _period;
     final forecast = widget.session.forecast(period.start, period.end);
     final budget = widget.session.budgetForRange(period.start, period.end);
-    final rolling = widget.session.rollingForecast(days: _windowDays);
+    final today = DateTime(
+      widget.session.now.year,
+      widget.session.now.month,
+      widget.session.now.day,
+    );
+    // 现金池预测只能从「现在的余额」走时间线；这里复用共用区间的终点，
+    // 不再维护第二个 30/90/365 窗口。
+    final forecastDays = period.end.difference(today).inDays;
+    final rolling = widget.session.rollingForecast(
+      days: forecastDays <= 0 ? 1 : forecastDays,
+    );
     final net = forecast.expectedIncomeCents - forecast.expectedExpenseCents;
     final pendingConfirm = widget.session.planning.flows
         .where((flow) => flow.state == FutureFlowState.overdue)
@@ -185,15 +204,17 @@ class _PlanningOverviewPageState extends State<PlanningOverviewPage> {
                   envelope.scope == BudgetScope.total)
                 envelope,
           ],
-          onWindowChanged: (days) => setState(() => _windowDays = days),
         ),
         const SizedBox(height: 20),
-        _RangeSelector(
-          selected: _range,
-          period: period,
-          onSelect: _selectRange,
-        ),
-        const SizedBox(height: 12),
+        if (widget.showInlineRangeSelector) ...[
+          PlanningRangeSelector(
+            selected: _range,
+            period: period,
+            now: widget.session.now,
+            onSelected: _selectRange,
+          ),
+          const SizedBox(height: 12),
+        ],
         _BudgetCard(
           budget: budget,
           session: widget.session,
@@ -240,7 +261,11 @@ class _PlanningOverviewPageState extends State<PlanningOverviewPage> {
           label: const Text('新建专项目标'),
         ),
         const SizedBox(height: 20),
-        _PlanningCalendar(period: period, flows: widget.session.planning.flows),
+        _PlanningCalendar(
+          period: period,
+          flows: widget.session.planning.flows,
+          today: widget.session.now,
+        ),
       ],
     );
   }
@@ -258,69 +283,291 @@ class _PlanningOverviewPageState extends State<PlanningOverviewPage> {
   }
 }
 
-final class _RangeSelector extends StatelessWidget {
-  const _RangeSelector({
+final class PlanningRangeSelector extends StatelessWidget {
+  const PlanningRangeSelector({
+    super.key,
     required this.selected,
     required this.period,
-    required this.onSelect,
+    required this.now,
+    required this.onSelected,
   });
 
-  final _PlanningRange selected;
+  final PlanningRange selected;
   final ReportPeriod period;
-  final Future<void> Function(_PlanningRange) onSelect;
+  final DateTime now;
+  final Future<void> Function(PlanningRange range, DateTimeRange? customRange)
+  onSelected;
+
+  String get _label => switch (selected) {
+    PlanningRange.week => '本周',
+    PlanningRange.month => '本月',
+    PlanningRange.year => '今年',
+    PlanningRange.nextMonth => '次月',
+    PlanningRange.custom => _dateLabel(period),
+  };
+
+  Future<void> _select(BuildContext dialogContext, PlanningRange value) async {
+    if (value != PlanningRange.custom) {
+      await onSelected(value, null);
+      return;
+    }
+    final today = DateTime(now.year, now.month, now.day);
+    final first = selected == PlanningRange.custom ? period.start : today;
+    final last = selected == PlanningRange.custom
+        ? period.end.subtract(const Duration(days: 1))
+        : today.add(const Duration(days: 29));
+    // 对话框走根 Navigator Overlay，不会继承页面里的材质 Scope；
+    // 显式把当前档位与强度带进弹层，日期网格才能保持液态玻璃。
+    final glassMode = GlassEffectScope.notifierOf(dialogContext);
+    final glassStrength = LiquidGlassStrengthScope.notifierOf(dialogContext);
+    final picked = await showLedgerDialog<DateTimeRange>(
+      context: dialogContext,
+      builder: (_) {
+        Widget dialog = _PlanningRangePickerDialog(
+          initialStart: first,
+          initialEnd: last,
+          firstDate: DateTime(now.year - 5),
+          lastDate: DateTime(now.year + 10, 12, 31),
+        );
+        if (glassStrength != null) {
+          dialog = LiquidGlassStrengthScope(
+            notifier: glassStrength,
+            child: dialog,
+          );
+        }
+        if (glassMode != null) {
+          dialog = GlassEffectScope(notifier: glassMode, child: dialog);
+        }
+        return dialog;
+      },
+    );
+    if (picked == null) return;
+    await onSelected(
+      PlanningRange.custom,
+      DateTimeRange(
+        start: picked.start,
+        end: picked.end.add(const Duration(days: 1)),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     const items = [
-      (_PlanningRange.week, '本周'),
-      (_PlanningRange.month, '本月'),
-      (_PlanningRange.year, '今年'),
-      (_PlanningRange.nextMonth, '次月'),
-      (_PlanningRange.custom, '自定义'),
+      (PlanningRange.week, '本周'),
+      (PlanningRange.month, '本月'),
+      (PlanningRange.year, '今年'),
+      (PlanningRange.nextMonth, '次月'),
+      (PlanningRange.custom, '自定义'),
     ];
-    return Center(
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        clipBehavior: Clip.none,
+    return LedgerPopupMenu<PlanningRange>(
+      key: const ValueKey('planning-range-selector'),
+      initialValue: selected,
+      offset: const Offset(0, 10),
+      constraints: const BoxConstraints(minWidth: 172, maxWidth: 236),
+      onSelected: (value) {
+        unawaited(_select(context, value));
+      },
+      itemBuilder: (context) => [
+        for (final (value, label) in items)
+          PopupMenuItem(
+            key: ValueKey('planning-range-${value.name}'),
+            value: value,
+            child: Row(
+              children: [
+                Expanded(child: Text(label)),
+                if (value == selected)
+                  Icon(
+                    Icons.check_rounded,
+                    size: 18,
+                    color: theme.colorScheme.primary,
+                  ),
+              ],
+            ),
+          ),
+      ],
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 180),
         child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            for (final (value, label) in items) ...[
-              if (value != _PlanningRange.week) const SizedBox(width: 6),
-              ChoiceChip(
-                key: ValueKey('planning-range-${value.name}'),
-                label: Text(
-                  value == _PlanningRange.custom && selected == value
-                      ? _dateLabel(period)
-                      : label,
+            Flexible(
+              child: Text(
+                _label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: theme.colorScheme.onSurface,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
-                selected: selected == value,
-                // 右端不包含在区间里：选中自定义时用空心态强调半开边界。
-                selectedColor: value == _PlanningRange.custom
-                    ? Colors.transparent
-                    : null,
-                backgroundColor: value == _PlanningRange.custom
-                    ? Colors.transparent
-                    : null,
-                side: value == _PlanningRange.custom
-                    ? BorderSide(
-                        color: theme.colorScheme.primary,
-                        width: selected == value ? 1.4 : 1,
-                      )
-                    : null,
-                labelStyle: theme.textTheme.labelMedium?.copyWith(
-                  color: selected == value
-                      ? theme.colorScheme.primary
-                      : theme.colorScheme.onSurfaceVariant,
-                  fontWeight: selected == value
-                      ? FontWeight.w600
-                      : FontWeight.w500,
-                ),
-                onSelected: (_) => onSelect(value),
               ),
-            ],
+            ),
+            const SizedBox(width: 4),
+            Icon(
+              Icons.keyboard_arrow_down_rounded,
+              size: 21,
+              color: theme.colorScheme.onSurface,
+            ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 自定义区间弹层：日期网格本身直接使用 liquid_glass_widgets 的玻璃表面。
+class _PlanningRangePickerDialog extends StatefulWidget {
+  const _PlanningRangePickerDialog({
+    required this.initialStart,
+    required this.initialEnd,
+    required this.firstDate,
+    required this.lastDate,
+  });
+
+  final DateTime initialStart;
+  final DateTime initialEnd;
+  final DateTime firstDate;
+  final DateTime lastDate;
+
+  @override
+  State<_PlanningRangePickerDialog> createState() =>
+      _PlanningRangePickerDialogState();
+}
+
+class _PlanningRangePickerDialogState
+    extends State<_PlanningRangePickerDialog> {
+  late DateTime _start = DateTime(
+    widget.initialStart.year,
+    widget.initialStart.month,
+    widget.initialStart.day,
+  );
+  late DateTime _end = DateTime(
+    widget.initialEnd.year,
+    widget.initialEnd.month,
+    widget.initialEnd.day,
+  );
+  bool _selectingStart = true;
+
+  static const _monthNames = [
+    '一月',
+    '二月',
+    '三月',
+    '四月',
+    '五月',
+    '六月',
+    '七月',
+    '八月',
+    '九月',
+    '十月',
+    '十一月',
+    '十二月',
+  ];
+  static const _weekdayNames = ['一', '二', '三', '四', '五', '六', '日'];
+
+  void _pick(DateTime value) {
+    final date = DateTime(value.year, value.month, value.day);
+    setState(() {
+      if (_selectingStart) {
+        _start = date;
+        if (date.isAfter(_end)) _end = date;
+        _selectingStart = false;
+      } else {
+        _end = date;
+        if (date.isBefore(_start)) _start = date;
+      }
+    });
+  }
+
+  LiquidGlassSettings? _settings(BuildContext context) =>
+      ledgerUsesLiquidGlass(context)
+      ? ledgerGlassSettingsOf(
+          context,
+          tint: Theme.of(context).colorScheme.surfaceContainerLow,
+        )
+      : null;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final liquid = ledgerUsesLiquidGlass(context);
+    final settings = _settings(context);
+    final pickerKey = ValueKey(
+      'planning-date-picker-${_selectingStart ? 'start' : 'end'}-'
+      '${_selectingStart ? _start : _end}',
+    );
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      child: GlassContainer.card(
+        useOwnLayer: true,
+        settings: settings,
+        quality: liquid ? ledgerGlassQualityOf(context) : null,
+        surfaceStyle: ledgerGlassButtonStyleOf(context),
+        padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('自定义区间', style: theme.textTheme.titleLarge),
+              const SizedBox(height: 4),
+              Text(
+                '${_dateText(_start)} 至 ${_dateText(_end)}（结束日含当天）',
+                style: theme.textTheme.bodySmall,
+              ),
+              const SizedBox(height: 12),
+              LedgerSegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment(value: true, label: Text('开始')),
+                  ButtonSegment(value: false, label: Text('结束')),
+                ],
+                selected: {_selectingStart},
+                onSelectionChanged: (selection) =>
+                    setState(() => _selectingStart = selection.single),
+              ),
+              const SizedBox(height: 14),
+              GlassDatePicker.graphical(
+                key: pickerKey,
+                initialDateTime: _selectingStart ? _start : _end,
+                minimumDate: widget.firstDate,
+                maximumDate: widget.lastDate,
+                onDateTimeChanged: _pick,
+                tintColor: theme.colorScheme.primary,
+                firstDayOfWeek: 1,
+                monthNames: _monthNames,
+                weekdayNames: _weekdayNames,
+                settings: settings,
+                quality: liquid ? ledgerGlassQualityOf(context) : null,
+                surfaceStyle: ledgerGlassButtonStyleOf(context),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: LedgerGlassButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      height: 42,
+                      variant: LedgerGlassButtonVariant.transparent,
+                      child: const Text('取消'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: LedgerGlassButton(
+                      onPressed: !_end.isBefore(_start)
+                          ? () => Navigator.of(context)
+                                .pop(DateTimeRange(start: _start, end: _end))
+                          : null,
+                      height: 42,
+                      child: const Text('确定'),
+                    ),
+                  ),
+                ],
+              ),
+              if (!liquid) const SizedBox(height: 2),
+            ],
+          ),
         ),
       ),
     );
@@ -649,20 +896,72 @@ class _NetMetric extends StatelessWidget {
   }
 }
 
-final class _PlanningCalendar extends StatelessWidget {
-  const _PlanningCalendar({required this.period, required this.flows});
+final class _PlanningCalendar extends StatefulWidget {
+  const _PlanningCalendar({
+    required this.period,
+    required this.flows,
+    required this.today,
+  });
 
   final ReportPeriod period;
   final List<FutureFlow> flows;
+  final DateTime today;
+
+  @override
+  State<_PlanningCalendar> createState() => _PlanningCalendarState();
+}
+
+final class _PlanningCalendarState extends State<_PlanningCalendar> {
+  late DateTime _month = DateTime(
+    widget.period.start.year,
+    widget.period.start.month,
+  );
+
+  DateTime get _lastMonth => DateTime(
+    widget.period.end.subtract(const Duration(days: 1)).year,
+    widget.period.end.subtract(const Duration(days: 1)).month,
+  );
+
+  @override
+  void didUpdateWidget(covariant _PlanningCalendar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final newStart = DateTime(
+      widget.period.start.year,
+      widget.period.start.month,
+    );
+    if (newStart !=
+        DateTime(oldWidget.period.start.year, oldWidget.period.start.month)) {
+      _month = newStart;
+    }
+    _clampMonth();
+  }
+
+  void _clampMonth() {
+    final first = DateTime(widget.period.start.year, widget.period.start.month);
+    final last = _lastMonth;
+    if (_month.isBefore(first)) _month = first;
+    if (_month.isAfter(last)) _month = last;
+  }
+
+  void _shiftMonth(int delta) {
+    setState(() {
+      _month = DateTime(_month.year, _month.month + delta);
+      _clampMonth();
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final events = _calendarEvents(flows, period);
+    final events = _calendarEvents(widget.flows, widget.period);
     final unknown = [
-      for (final flow in flows)
+      for (final flow in widget.flows)
         if (_open(flow.state) && _scheduledAt(flow.spec) == null) flow,
     ];
+    final firstMonth = DateTime(
+      widget.period.start.year,
+      widget.period.start.month,
+    );
     return LedgerGlassCard(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -682,9 +981,46 @@ final class _PlanningCalendar extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 12),
+            Row(
+              children: [
+                IconButton(
+                  key: const ValueKey('planning-calendar-prev'),
+                  tooltip: '上一月',
+                  onPressed: _month.isAfter(firstMonth)
+                      ? () => _shiftMonth(-1)
+                      : null,
+                  icon: const Icon(Icons.chevron_left_rounded),
+                ),
+                Expanded(
+                  child: Text(
+                    '${_month.year} 年 ${_month.month} 月',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+                IconButton(
+                  key: const ValueKey('planning-calendar-next'),
+                  tooltip: '下一月',
+                  onPressed: _month.isBefore(_lastMonth)
+                      ? () => _shiftMonth(1)
+                      : null,
+                  icon: const Icon(Icons.chevron_right_rounded),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            _CalendarGrid(
+              month: _month,
+              period: widget.period,
+              events: events,
+              today: widget.today,
+            ),
+            const SizedBox(height: 14),
             if (events.isEmpty && unknown.isEmpty)
               Text(
-                '这个区间没有已排期或未排期的规划',
+                '这个区间暂无规划；日历仍然显示。',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -717,6 +1053,158 @@ final class _PlanningCalendar extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// 迷你月历：只做日期与流向标记；具体金额仍在下方的日程列表里。
+class _CalendarGrid extends StatelessWidget {
+  const _CalendarGrid({
+    required this.month,
+    required this.period,
+    required this.events,
+    required this.today,
+  });
+
+  final DateTime month;
+  final ReportPeriod period;
+  final List<_PlanningCalendarEvent> events;
+  final DateTime today;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final today = DateTime(this.today.year, this.today.month, this.today.day);
+    final byDay = <int, List<_PlanningCalendarEvent>>{};
+    for (final event in events) {
+      final date = event.date;
+      if (date == null) continue;
+      if (date.year != month.year || date.month != month.month) continue;
+      byDay.putIfAbsent(date.day, () => []).add(event);
+    }
+
+    Widget weekday(String label) => Expanded(
+      child: Center(
+        child: Text(
+          label,
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ),
+    );
+
+    Widget dayCell(int day) {
+      final date = DateTime(month.year, month.month, day);
+      final inRange = period.contains(date);
+      final dayEvents = byDay[day] ?? const [];
+      final hasIncome = dayEvents.any(
+        (event) => event.flow.spec.direction == PlanDirection.inflow,
+      );
+      final hasExpense = dayEvents.any(
+        (event) =>
+            event.flow.spec.direction != PlanDirection.inflow &&
+            event.flow.spec.kind != PlanKind.transfer,
+      );
+      final hasTransfer = dayEvents.any(
+        (event) => event.flow.spec.kind == PlanKind.transfer,
+      );
+      final isToday =
+          date.year == today.year &&
+          date.month == today.month &&
+          date.day == today.day;
+      final markerColors = [
+        if (hasIncome) theme.colorScheme.primary,
+        if (hasExpense) theme.colorScheme.error,
+        if (hasTransfer) theme.colorScheme.onSurfaceVariant,
+      ];
+      return Expanded(
+        child: AspectRatio(
+          aspectRatio: 1,
+          child: Center(
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                if (isToday)
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: theme.colorScheme.primary,
+                        width: 1.2,
+                      ),
+                    ),
+                    child: const SizedBox.square(dimension: 31),
+                  ),
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '$day',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: inRange
+                            ? theme.colorScheme.onSurface
+                            : theme.colorScheme.onSurfaceVariant.withValues(
+                                alpha: 0.42,
+                              ),
+                        fontWeight: isToday ? FontWeight.w700 : null,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    SizedBox(
+                      width: 26,
+                      height: 4,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          for (final (index, color)
+                              in markerColors.indexed) ...[
+                            if (index > 0) const SizedBox(width: 2),
+                            Container(
+                              width: 4,
+                              height: 4,
+                              decoration: BoxDecoration(
+                                color: color,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final leadingDays = DateTime(month.year, month.month).weekday - 1;
+    final daysInMonth = DateTime(month.year, month.month + 1, 0).day;
+    final cells = [
+      for (var index = 0; index < leadingDays; index++)
+        const Expanded(child: SizedBox.shrink()),
+      for (var day = 1; day <= daysInMonth; day++) dayCell(day),
+    ];
+    while (cells.length % 7 != 0) {
+      cells.add(const Expanded(child: SizedBox.shrink()));
+    }
+
+    return Column(
+      children: [
+        Row(
+          children: [
+            for (final label in ['一', '二', '三', '四', '五', '六', '日'])
+              weekday(label),
+          ],
+        ),
+        const SizedBox(height: 4),
+        for (var offset = 0; offset < cells.length; offset += 7)
+          Row(children: [for (final cell in cells.skip(offset).take(7)) cell]),
+      ],
     );
   }
 }
@@ -1096,12 +1584,10 @@ class _ForecastCard extends StatelessWidget {
   const _ForecastCard({
     required this.rolling,
     required this.incomeLinkedEnvelopes,
-    required this.onWindowChanged,
   });
 
   final RollingForecastView rolling;
   final List<BudgetEnvelope> incomeLinkedEnvelopes;
-  final ValueChanged<int> onWindowChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -1147,18 +1633,13 @@ class _ForecastCard extends StatelessWidget {
                 Expanded(
                   child: Text('分配与滚动预测', style: theme.textTheme.bodyMedium),
                 ),
-                for (final (index, days) in const [30, 90, 365].indexed) ...[
-                  if (index > 0) const SizedBox(width: 6),
-                  ChoiceChip(
-                    key: ValueKey('forecast-window-$days'),
-                    label: Text('$days 天'),
-                    selected:
-                        rolling.to.difference(rolling.from).inDays == days,
-                    onSelected: (_) => onWindowChanged(days),
-                    visualDensity: VisualDensity.compact,
-                    labelPadding: const EdgeInsets.symmetric(horizontal: 8),
+                Text(
+                  '${_dateText(rolling.from)} – ${_dateText(rolling.to)}',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
-                ],
+                ),
               ],
             ),
             const SizedBox(height: 10),
