@@ -1,5 +1,7 @@
+import 'derive_plan_state.dart';
 import 'model/evidence.dart';
 import 'model/op.dart';
+import 'model/plan.dart';
 import 'model/planning.dart';
 import 'model/planning_view.dart';
 import 'model/time_window.dart';
@@ -26,9 +28,11 @@ PlanningView derivePlanning(
   final repaidByBorrow = <String, int>{};
   final writtenOffByBorrow = <String, int>{};
   final cancelledBorrows = <String>{};
+  final planState = PlanStateFold();
 
   for (var order = 0; order < evidence.decisions.length; order++) {
     final op = evidence.decisions[order];
+    planState.apply(op);
     switch (op) {
       case RecurringRuleCreated(:final ruleId, :final version):
         (versionEntries[ruleId] ??= []).add(
@@ -57,7 +61,8 @@ PlanningView derivePlanning(
       case Borrowed(:final id, :final amountCents):
         borrowedAmounts[id] = amountCents;
       case BorrowRepaid(:final borrowId, :final amountCents):
-        repaidByBorrow[borrowId] = (repaidByBorrow[borrowId] ?? 0) + amountCents;
+        repaidByBorrow[borrowId] =
+            (repaidByBorrow[borrowId] ?? 0) + amountCents;
       case BorrowWrittenOff(:final borrowId, :final amountCents):
         writtenOffByBorrow[borrowId] =
             (writtenOffByBorrow[borrowId] ?? 0) + amountCents;
@@ -164,10 +169,12 @@ PlanningView derivePlanning(
           for (final versionEntry in entries) versionEntry.version,
         ]),
         stoppedFrom: stop,
+        planId: planState.membership.ofRule(entry.key),
       ),
     );
   }
   generated.addAll(directSpecs);
+  final membership = planState.membership;
 
   final flows = [
     for (final spec in generated.values)
@@ -186,13 +193,47 @@ PlanningView derivePlanning(
           borrowOutstandingOf: borrowOutstandingOf,
         ),
         settledCents: _settledOf(spec.id, settlementAmounts),
+        planId: spec.sourceRuleId != null
+            ? membership.ofRule(spec.sourceRuleId!)
+            : membership.ofDirectFlow(spec.id),
       ),
   ]..sort(_compareFlows);
 
   rules.sort((a, b) => a.id.compareTo(b.id));
+  final settledByPlan = derivePlanSettledTotals(
+    membership: membership,
+    settlementAmounts: settlementAmounts,
+    directSpecs: directSpecs,
+    rules: rules,
+  );
+  final fundings = derivePlanFundings(
+    membership: membership,
+    flows: flows,
+    savedByPlan: planState.savedByPlan,
+    settledByPlan: settledByPlan,
+    closedPlans: planState.closed,
+    now: now,
+  );
+  final plans = [
+    for (final entry in membership.all.entries)
+      Plan(
+        id: entry.key,
+        spec: entry.value,
+        closed: planState.closed.contains(entry.key),
+      ),
+  ]..sort((a, b) => a.id.compareTo(b.id));
+
   return PlanningView(
     rules: List.unmodifiable(rules),
     flows: List.unmodifiable(flows),
+    plans: List.unmodifiable(plans),
+    savedByPlan: Map.unmodifiable(planState.savedByPlan),
+    settledByPlan: settledByPlan,
+    fundings: fundings,
+    settledTxnIds: Set.unmodifiable({
+      for (final links in settlementAmounts.values) ...links.keys,
+    }),
+    referencedPlans: Set.unmodifiable(planState.referenced),
   );
 }
 
@@ -226,6 +267,15 @@ PlannedFlowSpec _specOf(
   sourceRuleId: ruleId,
   occurrenceKey: key,
 );
+
+/// 某一期的规格：按该期首日取规则版本。期次 id 里有日期，不需要重新排期。
+PlannedFlowSpec recurringOccurrenceSpec(RecurringRule rule, DateTime date) =>
+    _specOf(
+      rule.id,
+      recurringOccurrenceKey(rule.id, date),
+      date,
+      rule.versionAt(date),
+    );
 
 FutureFlowState _stateOf(
   PlannedFlowSpec spec, {
@@ -283,9 +333,8 @@ DateTime? _earliest(Iterable<DateTime?> values) {
 }
 
 /// endDate 含当天：边界挪到次日凌晨，让落在结束日当天的期次也能生成。
-DateTime? _inclusiveEnd(DateTime? date) => date == null
-    ? null
-    : DateTime(date.year, date.month, date.day + 1);
+DateTime? _inclusiveEnd(DateTime? date) =>
+    date == null ? null : DateTime(date.year, date.month, date.day + 1);
 
 int _compareFlows(FutureFlow a, FutureFlow b) {
   final at = a.spec.expectedAt;

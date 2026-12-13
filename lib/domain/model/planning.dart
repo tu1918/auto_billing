@@ -186,15 +186,18 @@ final class PlannedFlowSpec {
          '资金转移必须指定不同的转出与转入账户',
        ),
        assert(
-         (kind == PlanKind.expense || kind == PlanKind.income) || categoryId == null,
+         (kind == PlanKind.expense || kind == PlanKind.income) ||
+             categoryId == null,
          '只有收支类可以有类目',
        ),
        assert(
-         kind != PlanKind.expense && kind != PlanKind.income || advanceId == null,
+         kind != PlanKind.expense && kind != PlanKind.income ||
+             advanceId == null,
          '收支类不能挂欠条',
        ),
        assert(
-         kind != PlanKind.receivable && kind != PlanKind.payable || advanceId != null,
+         kind != PlanKind.receivable && kind != PlanKind.payable ||
+             advanceId != null,
          '应收 / 应付期次必须挂欠条',
        ),
        assert(
@@ -333,15 +336,18 @@ final class RecurringRuleVersion {
          '资金转移必须指定不同的转出与转入账户',
        ),
        assert(
-         (kind == PlanKind.expense || kind == PlanKind.income) || categoryId == null,
+         (kind == PlanKind.expense || kind == PlanKind.income) ||
+             categoryId == null,
          '只有收支类可以有类目',
        ),
        assert(
-         kind != PlanKind.expense && kind != PlanKind.income || advanceId == null,
+         kind != PlanKind.expense && kind != PlanKind.income ||
+             advanceId == null,
          '收支类不能挂欠条',
        ),
        assert(
-         kind != PlanKind.receivable && kind != PlanKind.payable || advanceId != null,
+         kind != PlanKind.receivable && kind != PlanKind.payable ||
+             advanceId != null,
          '应收 / 应付期次必须挂欠条',
        ),
        assert(
@@ -455,12 +461,16 @@ final class RecurringRule {
     required this.anchorDate,
     required this.versions,
     this.stoppedFrom,
+    this.planId,
   });
 
   final String id;
   final DateTime anchorDate;
   final List<RecurringRuleVersion> versions;
   final DateTime? stoppedFrom;
+
+  /// 归属的专项目标，派生值；全部期次跟随规则。
+  final String? planId;
 
   RecurringRuleVersion versionAt(DateTime at) {
     if (versions.isEmpty) throw StateError('周期规则没有版本');
@@ -475,6 +485,7 @@ final class RecurringRule {
     'anchorDate': anchorDate.toIso8601String(),
     'versions': versions.map((version) => version.toJson()).toList(),
     if (stoppedFrom != null) 'stoppedFrom': stoppedFrom!.toIso8601String(),
+    if (planId != null) 'planId': planId,
   };
 
   factory RecurringRule.fromJson(Map<String, Object?> json) {
@@ -487,6 +498,7 @@ final class RecurringRule {
       anchorDate: DateTime.parse(json['anchorDate']! as String),
       versions: List.unmodifiable(versions),
       stoppedFrom: _parseOptionalTime(json['stoppedFrom']),
+      planId: json['planId'] as String?,
     );
   }
 }
@@ -496,11 +508,15 @@ final class FutureFlow {
     required this.spec,
     required this.state,
     this.settledCents = 0,
+    this.planId,
   });
 
   final PlannedFlowSpec spec;
   final FutureFlowState state;
   final int settledCents;
+
+  /// 归属的专项目标，派生值：一次性收支看自身，规则期次跟随规则。
+  final String? planId;
 
   int get remainingCents {
     final remaining = spec.amount.expectedCents - settledCents;
@@ -511,6 +527,7 @@ final class FutureFlow {
     'spec': spec.toJson(),
     'state': state.name,
     'settledCents': settledCents,
+    if (planId != null) 'planId': planId,
   };
 
   factory FutureFlow.fromJson(
@@ -520,6 +537,7 @@ final class FutureFlow {
     spec: PlannedFlowSpec.fromJson(json['spec']! as Map<String, Object?>),
     state: state,
     settledCents: json['settledCents'] as int? ?? 0,
+    planId: json['planId'] as String?,
   );
 }
 

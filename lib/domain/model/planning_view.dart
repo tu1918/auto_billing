@@ -1,4 +1,6 @@
 import 'ledger_view.dart';
+import 'plan.dart';
+import 'plan_view.dart';
 import 'planning.dart';
 
 /// 挂了期次的欠条的归还计划摘要：未结清的期次数、下一期首日、
@@ -26,12 +28,53 @@ final class BorrowPlanSummary {
 }
 
 final class PlanningView {
-  const PlanningView({required this.rules, required this.flows});
+  const PlanningView({
+    required this.rules,
+    required this.flows,
+    this.plans = const [],
+    this.savedByPlan = const {},
+    this.settledByPlan = const {},
+    this.fundings = const [],
+    this.settledTxnIds = const {},
+    this.referencedPlans = const {},
+  });
 
   static const empty = PlanningView(rules: [], flows: []);
 
   final List<RecurringRule> rules;
   final List<FutureFlow> flows;
+
+  /// 派生出的专项目标，按 id 排序。
+  final List<Plan> plans;
+
+  /// 逻辑留存的净累计，可能为负（调出多于拨入时由用例层拒绝）。
+  final Map<String, int> savedByPlan;
+
+  /// 按证据全量累计的已结算金额，不受派生窗口限制。
+  final Map<String, PlanSettledTotals> settledByPlan;
+
+  /// 进行中且提前留存的专项目标的资金来源推导。
+  final List<PlanFunding> fundings;
+
+  /// 已经关联到期次的真实流水 id，派生归集时用来去重。
+  final Set<String> settledTxnIds;
+
+  /// 被成员引用过的规划。
+  final Set<String> referencedPlans;
+
+  Plan? planById(String id) {
+    for (final plan in plans) {
+      if (plan.id == id) return plan;
+    }
+    return null;
+  }
+
+  PlanFunding? fundingOf(String planId) {
+    for (final funding in fundings) {
+      if (funding.planId == planId) return funding;
+    }
+    return null;
+  }
 
   RecurringRule? ruleById(String id) {
     for (final rule in rules) {
@@ -51,24 +94,23 @@ final class PlanningView {
     String advanceId, {
     required List<Borrow> borrows,
   }) {
-    final open = flows
-        .where(
-          (flow) =>
-              flow.spec.advanceId == advanceId &&
-              _openPlanStates.contains(flow.state),
-        )
-        .toList()
-      ..sort((a, b) {
-        final at = _scheduledAt(a.spec);
-        final bt = _scheduledAt(b.spec);
-        if (at == null && bt == null) return a.spec.id.compareTo(b.spec.id);
-        if (at == null) return 1;
-        if (bt == null) return -1;
-        return at.compareTo(bt);
-      });
-    final borrow = borrows
-        .where((item) => item.id == advanceId)
-        .firstOrNull;
+    final open =
+        flows
+            .where(
+              (flow) =>
+                  flow.spec.advanceId == advanceId &&
+                  _openPlanStates.contains(flow.state),
+            )
+            .toList()
+          ..sort((a, b) {
+            final at = _scheduledAt(a.spec);
+            final bt = _scheduledAt(b.spec);
+            if (at == null && bt == null) return a.spec.id.compareTo(b.spec.id);
+            if (at == null) return 1;
+            if (bt == null) return -1;
+            return at.compareTo(bt);
+          });
+    final borrow = borrows.where((item) => item.id == advanceId).firstOrNull;
     if (open.isEmpty && borrow == null) return null;
     var remaining = 0;
     var principal = 0;
@@ -78,9 +120,7 @@ final class PlanningView {
     }
     return BorrowPlanSummary(
       openCount: open.length,
-      nextFirstDay: open.isEmpty
-          ? null
-          : _scheduledAt(open.first.spec),
+      nextFirstDay: open.isEmpty ? null : _scheduledAt(open.first.spec),
       remainingCents: remaining,
       principalCents: principal,
       borrowOutstandingCents: borrow?.outstandingCents ?? 0,
