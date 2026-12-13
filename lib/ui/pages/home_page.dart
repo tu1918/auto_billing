@@ -237,6 +237,8 @@ class _HomePageState extends State<HomePage>
   Timer? _revealTimer;
   String? _reconcileId;
   // 页面内部控件需要被顶栏 / 托盘调用时，用 GlobalKey 显式桥接。
+  final Map<int, double> _scrollOffsets = <int, double>{};
+  static const _chromeScrollThreshold = 80.0;
   final _txnsKey = GlobalKey<TxnsViewState>();
   final _accountsKey = GlobalKey<AccountsViewState>();
   final _reportKey = GlobalKey<ReportViewState>();
@@ -361,6 +363,7 @@ class _HomePageState extends State<HomePage>
     if (!mounted) return;
     // 换页签后列表处于明确位置，托盘先恢复完整导航。
     _trayMinimize.expand();
+    _scrollOffsets.putIfAbsent(_tabs.index, () => 0);
     // 用户自己切到别的页签就结束高亮；去对账时的跳转不会误伤。
     if (_reveal != null &&
         _tabs.index != _tabPageKinds.indexOf(ThemePageKind.transactions)) {
@@ -1569,6 +1572,7 @@ class _HomePageState extends State<HomePage>
             return NotificationListener<ScrollNotification>(
               onNotification: (notification) {
                 _trayMinimize.handleNotification(notification);
+                _handleChromeScroll(notification);
                 return false;
               },
               child: _withBackdrop(
@@ -1662,6 +1666,23 @@ class _HomePageState extends State<HomePage>
       ),
     );
   }
+
+  void _handleChromeScroll(ScrollNotification notification) {
+    final metrics = notification.metrics;
+    if (metrics.axis != Axis.vertical) return;
+    final index = _tabs.index;
+    if (index < 0 || index >= _tabPageKinds.length) return;
+    final offset = metrics.pixels;
+    final wasCompact = (_scrollOffsets[index] ?? 0) > _chromeScrollThreshold;
+    final compact = offset > _chromeScrollThreshold;
+    _scrollOffsets[index] = offset;
+    if (compact != wasCompact) {
+      setState(() {});
+    }
+  }
+
+  bool get _topChromeCompact =>
+      (_scrollOffsets[_tabs.index] ?? 0) > _chromeScrollThreshold;
 
   void _handlePageTool(PageTool item) {
     switch (item) {
@@ -1800,9 +1821,11 @@ class _HomePageState extends State<HomePage>
 
     return LedgerAppBar(
       toolbarHeight: appBarStyle?.height ?? 56,
-      title: null,
+      title: Text(_tabLabel(page)),
       leading: null,
       automaticallyImplyLeading: false,
+      compact: _topChromeCompact,
+      showScrollToTop: _topChromeCompact,
       actions: [
         PageToolbar(
           pinned: pinned,

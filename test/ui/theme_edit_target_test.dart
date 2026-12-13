@@ -3,7 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/domain/theme/theme_tokens.dart';
 import 'package:flowledger/ui/theme/ledger_theme.dart';
-import 'package:flowledger/ui/theme/theme_customize_scope.dart';
 import 'package:flowledger/ui/theme/theme_edit_scope.dart';
 import 'package:flowledger/ui/theme/theme_edit_session.dart';
 import 'package:flowledger/ui/widgets/theme_edit_target.dart';
@@ -21,26 +20,21 @@ ThemeEditSession _session() => ThemeEditSession(
   editingBrightness: Brightness.light,
 );
 
-Widget _host({
-  ThemeEditSession? session,
-  ThemeCustomizeStart? onStart,
-  required Widget body,
-}) {
+Widget _host({ThemeEditSession? session, required Widget body}) {
   Widget child = Scaffold(body: body);
   if (session != null) {
     child = ThemeEditScope(notifier: session, child: child);
-  } else if (onStart != null) {
-    child = ThemeCustomizeScope(enabled: true, onStart: onStart, child: child);
   }
-  return MaterialApp(theme: buildLedgerTheme(Brightness.light, null), home: child);
+  return MaterialApp(
+    theme: buildLedgerTheme(Brightness.light, null),
+    home: child,
+  );
 }
 
 void main() {
-  testWidgets('长按可编辑组件把类别交给编辑入口', (tester) async {
-    ThemeComponentKind? started;
+  testWidgets('普通态长按组件不再进入外观编辑', (tester) async {
     await tester.pumpWidget(
       _host(
-        onStart: (kind, anchor) => started = kind,
         body: const Center(
           child: ThemeEditTarget(
             kind: ThemeComponentKind.assetsCard,
@@ -52,26 +46,15 @@ void main() {
 
     await tester.longPress(find.byType(ThemeEditTarget));
     await tester.pump();
-    expect(started, ThemeComponentKind.assetsCard);
   });
 
-  testWidgets('长按空白处把页面背景交给编辑入口', (tester) async {
-    var called = false;
-    ThemeComponentKind? started = ThemeComponentKind.card;
+  testWidgets('普通态长按空白不再进入外观编辑', (tester) async {
     await tester.pumpWidget(
-      _host(
-        onStart: (kind, anchor) {
-          called = true;
-          started = kind;
-        },
-        body: const ThemeEditBackground(child: SizedBox.expand()),
-      ),
+      _host(body: ThemeEditBackground(child: const SizedBox.expand())),
     );
 
     await tester.longPressAt(tester.getCenter(find.byType(SizedBox)));
     await tester.pump();
-    expect(called, isTrue);
-    expect(started, isNull);
   });
 
   testWidgets('编辑态长按组件选中类别，点空白回到页面背景', (tester) async {
@@ -83,11 +66,7 @@ void main() {
           child: Center(
             child: ThemeEditTarget(
               kind: ThemeComponentKind.card,
-              child: Container(
-                width: 160,
-                height: 90,
-                color: Colors.white,
-              ),
+              child: Container(width: 160, height: 90, color: Colors.white),
             ),
           ),
         ),

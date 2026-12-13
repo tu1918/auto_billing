@@ -5,7 +5,6 @@ import 'package:flutter/services.dart' show HapticFeedback;
 
 import '../../domain/theme/theme_tokens.dart';
 import '../theme/ledger_theme.dart';
-import '../theme/theme_customize_scope.dart';
 import '../theme/theme_edit_scope.dart';
 import '../theme/theme_edit_session.dart';
 
@@ -36,14 +35,11 @@ class _EditableComponentState extends State<EditableComponent> {
     }
     final editing = session != null;
     final selected = session?.selected == widget.kind;
-    final customize = editing ? null : ThemeCustomizeScope.maybeOf(context);
     final content = widget.buildContent(context);
 
     Widget framed = GestureDetector(
       behavior: HitTestBehavior.translucent,
-      onLongPress: editing || customize != null
-          ? () => _handleLongPress(context, session)
-          : null,
+      onLongPress: editing ? () => _select(context, session) : null,
       onTap: session == null ? null : () => _select(context, session),
       child: editing ? AbsorbPointer(absorbing: true, child: content) : content,
     );
@@ -70,16 +66,6 @@ class _EditableComponentState extends State<EditableComponent> {
         ),
       ],
     );
-  }
-
-  void _handleLongPress(BuildContext context, ThemeEditSession? session) {
-    if (session != null) {
-      _select(context, session);
-      return;
-    }
-    final customize = ThemeCustomizeScope.maybeOf(context);
-    if (customize == null) return;
-    customize.onStart(widget.kind, context);
   }
 
   void _select(BuildContext context, ThemeEditSession session) {
@@ -112,22 +98,17 @@ final class ThemeEditBackground extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final session = ThemeEditScope.maybeOf(context);
-    final customize = ThemeCustomizeScope.maybeOf(context);
-    if (session == null && customize == null) return child;
+    if (session == null) return child;
 
     void start() {
-      if (session != null) {
-        HapticFeedback.selectionClick();
-        session.select(null);
-        return;
-      }
-      customize!.onStart(null, context);
+      HapticFeedback.selectionClick();
+      session.select(null);
     }
 
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
       onLongPress: start,
-      onTap: session == null ? null : () => session.select(null),
+      onTap: () => session.select(null),
       child: child,
     );
   }

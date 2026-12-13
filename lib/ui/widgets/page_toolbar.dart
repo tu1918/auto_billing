@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../domain/model/page_tool.dart';
+import '../../domain/theme/theme_tokens.dart';
 import '../theme/ledger_theme.dart';
+import 'ledger_glass_adaptation.dart';
 
 extension _PageToolVisuals on PageTool {
   String get label => switch (this) {
@@ -43,10 +46,10 @@ extension _PageToolVisuals on PageTool {
   };
 }
 
-/// 主层顶栏右侧的页面工具栏。
+/// 一颗液态玻璃托盘里的页面工具；收起态整体略微缩小。
 ///
-/// 顶栏没有图标和标题，只承载当前页签真正需要的工具；超过两个低频项
-/// 收进溢出菜单，保持顶部轻量。
+/// 常用工具直接平铺，低频工具由最后一颗按钮展开。整个药丸用同一个
+/// [GlassButton.custom] 承载按压动效；展开菜单时托盘本体做液态形变。
 final class PageToolbar extends StatelessWidget {
   const PageToolbar({
     super.key,
@@ -54,67 +57,135 @@ final class PageToolbar extends StatelessWidget {
     this.collapsed = const [],
     this.badgeCounts = const {},
     this.onAction,
+    this.compact = false,
+    this.foregroundColor,
   });
 
   final List<PageTool> pinned;
   final List<PageTool> collapsed;
   final Map<PageTool, int> badgeCounts;
   final ValueChanged<PageTool>? onAction;
+  final bool compact;
+  final Color? foregroundColor;
 
-  Widget _icon(PageTool item) {
+  Widget _icon(BuildContext context, PageTool item, {Key? key, double? size}) {
     final count = badgeCounts[item] ?? 0;
-    final icon = Icon(item.icon, size: 21);
-    if (count <= 0) return icon;
-    return Badge(
-      isLabelVisible: true,
-      label: Text(count > 99 ? '99+' : '$count'),
-      child: icon,
+    final color =
+        foregroundColor ??
+        Theme.of(context).appBarTheme.foregroundColor ??
+        Theme.of(context).colorScheme.onSurface;
+    final icon = Icon(item.icon, size: size, color: color);
+    if (count <= 0) {
+      return _ToolIcon(key: key, size: size, color: color, child: icon);
+    }
+    return _ToolIcon(
+      key: key,
+      size: size,
+      color: color,
+      child: Badge(
+        isLabelVisible: true,
+        label: Text(count > 99 ? '99+' : '$count'),
+        child: icon,
+      ),
     );
   }
 
-  PopupMenuEntry<PageTool> _menuItem(PageTool item) => PopupMenuItem<PageTool>(
-    key: ValueKey('page-tool-item-${item.name}'),
-    value: item,
-    height: 44,
-    child: Row(
-      children: [
-        Icon(item.icon, size: 20),
-        const SizedBox(width: 10),
-        Expanded(child: Text(item.label)),
-      ],
-    ),
-  );
+  Widget _triggerIcon(BuildContext context, double size) {
+    final color =
+        foregroundColor ??
+        Theme.of(context).appBarTheme.foregroundColor ??
+        Theme.of(context).colorScheme.onSurface;
+    return _ToolIcon(
+      key: const ValueKey('page-tool-trigger'),
+      size: size,
+      color: color,
+      child: Icon(Icons.more_horiz_rounded, size: size, color: color),
+    );
+  }
+
+  GlassButtonGroupItem _tapItem(
+    BuildContext context,
+    PageTool item, {
+    required double iconSize,
+  }) {
+    return GlassButtonGroupItem(
+      icon: _icon(
+        context,
+        item,
+        key: ValueKey('page-tool-${item.name}'),
+        size: iconSize,
+      ),
+      label: item.label,
+      enabled: onAction != null,
+      onTap: onAction == null ? null : () => onAction!(item),
+    );
+  }
+
+  List<Widget> _menuItems(BuildContext context) => [
+    for (final item in collapsed)
+      GlassMenuItem(
+        key: ValueKey('page-tool-item-${item.name}'),
+        title: item.label,
+        icon: Icon(item.icon, size: 20),
+        onTap: () => onAction?.call(item),
+      ),
+  ];
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (final item in pinned)
-          IconButton(
-            key: ValueKey('page-tool-${item.name}'),
-            tooltip: item.label,
-            onPressed: onAction == null ? null : () => onAction!(item),
-            icon: _icon(item),
-          ),
-        if (collapsed.isNotEmpty)
-          PopupMenuButton<PageTool>(
-            key: const ValueKey('page-tool-trigger'),
-            tooltip: '更多工具',
-            onSelected: onAction,
-            color: Theme.of(context).colorScheme.surfaceContainerLow,
-            elevation: 4,
-            constraints: const BoxConstraints(
-              minWidth: 0,
-              maxHeight: kLedgerMenuMaxHeight,
-            ),
-            shape: RoundedRectangleBorder(
-              borderRadius: context.ledgerShapes.circular(kLedgerMenuRadius),
-            ),
-            itemBuilder: (_) => [for (final item in collapsed) _menuItem(item)],
-            icon: const Icon(Icons.keyboard_arrow_down_rounded),
-          ),
-      ],
+    if (pinned.isEmpty && collapsed.isEmpty) return const SizedBox.shrink();
+    final navStyle = context.ledgerComponentStyle(
+      ThemeComponentKind.navigation,
+    );
+    final navColor = navStyle?.background == null
+        ? Theme.of(context).colorScheme.surfaceContainerLowest
+        : Color(navStyle!.background!);
+    final iconSize = compact ? 19.0 : 21.0;
+    final items = [
+      for (final item in pinned) _tapItem(context, item, iconSize: iconSize),
+      if (collapsed.isNotEmpty)
+        GlassButtonGroupItem.menu(
+          icon: _triggerIcon(context, iconSize),
+          label: '更多工具',
+          menuAlignment: GlassMenuAlignment.topRight,
+          menuItems: _menuItems(context),
+          menuWidth: 230,
+        ),
+    ];
+
+    return GlassButtonGroup.icons(
+      key: const ValueKey('page-toolbar'),
+      items: items,
+      borderRadius: 1000,
+      iconSize: iconSize,
+      itemPadding: EdgeInsets.all(compact ? 8 : 9.5),
+      settings: ledgerTraySurfaceSettingsOf(context, tint: navColor),
+      quality: ledgerGlassQualityOf(context),
+    );
+  }
+}
+
+/// 保持旧测试与辅助技术的稳定 key，同时作为玻璃托盘里的轻量图标槽。
+final class _ToolIcon extends StatelessWidget {
+  const _ToolIcon({
+    super.key,
+    required this.child,
+    required this.color,
+    required this.size,
+  });
+
+  final Widget child;
+  final Color color;
+  final double? size;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconTheme.merge(
+      data: IconThemeData(color: color, size: size ?? 21),
+      child: DefaultTextStyle.merge(
+        style: TextStyle(color: color),
+        child: child,
+      ),
     );
   }
 }

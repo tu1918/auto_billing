@@ -4,13 +4,12 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import '../../domain/theme/theme_tokens.dart';
 import '../theme/ledger_theme.dart';
 import 'ledger_glass_adaptation.dart';
-import 'ledger_glass_surface.dart';
 import 'theme_edit_target.dart';
 
-/// 统一顶栏：左侧返回 / 回顶钮，右侧工具收纳在同一颗托盘材质里。
+/// 统一顶栏：标题居中，返回 / 回顶与页面工具是独立液态玻璃控件。
 ///
-/// 没有主题背景图时，浮层控件直接使用托盘材质；有背景图的旧主题包
-/// 仍保留整条组件表面，避免破坏用户自定义的绘制意图。
+/// 顶栏本身不再画整条玻璃背景；液态动效只属于每颗浮层控件，避免
+/// 控件嵌进整条组件表面后失去按压反馈，也避免长按命中串到整条栏。
 final class LedgerAppBar extends EditableComponent
     implements PreferredSizeWidget {
   const LedgerAppBar({
@@ -23,6 +22,8 @@ final class LedgerAppBar extends EditableComponent
     this.toolbarHeight,
     this.automaticallyImplyLeading = true,
     this.primary = true,
+    this.compact = false,
+    this.showScrollToTop = false,
   }) : super(kind: ThemeComponentKind.appBar);
 
   final Widget? title;
@@ -33,6 +34,12 @@ final class LedgerAppBar extends EditableComponent
   final double? toolbarHeight;
   final bool automaticallyImplyLeading;
   final bool primary;
+
+  /// 滚动后的紧凑态：标题与浮层控件轻微收缩。
+  final bool compact;
+
+  /// 根页签滚动后显示回顶钮；返回按钮优先级更高。
+  final bool showScrollToTop;
 
   @override
   Size get preferredSize => Size.fromHeight(
@@ -51,29 +58,20 @@ final class _LedgerBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final style = context.ledgerComponentStyle(ThemeComponentKind.appBar);
-    final image = context.ledgerComponentImage(ThemeComponentKind.appBar);
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final appBarTheme = theme.appBarTheme;
     final foreground = style?.foreground == null
         ? appBarTheme.foregroundColor ?? colors.onSurface
         : Color(style!.foreground!);
-    final hasImage = image != null;
-    final hasComponentSurface =
-        !hasImage &&
-        style != null &&
-        (style.background != null ||
-            style.opacity != null ||
-            style.blur != null ||
-            style.radius != null);
 
-    final appBar = AppBar(
+    return AppBar(
       key: const ValueKey('ledger-app-bar'),
-      title: widget.title,
+      title: _buildTitle(context, foreground),
       leading: _buildLeading(context, foreground),
       automaticallyImplyLeading: false,
-      centerTitle: widget.centerTitle ?? false,
-      actions: _buildActions(context, foreground),
+      centerTitle: widget.centerTitle ?? true,
+      actions: [?_buildActions(context)],
       bottom: widget.bottom,
       toolbarHeight: widget.toolbarHeight,
       primary: widget.primary,
@@ -83,115 +81,88 @@ final class _LedgerBar extends StatelessWidget {
       elevation: 0,
       scrolledUnderElevation: 0,
       titleSpacing: 6,
-      leadingWidth: 56,
+      leadingWidth: 52,
       actionsPadding: const EdgeInsets.only(right: 8),
     );
+  }
 
-    final Widget content;
-    if (hasImage) {
-      final radius = style?.radius == null
-          ? 0.0
-          : style!.radius! * context.ledgerShapes.scale;
-      final color = style?.background == null
-          ? (appBarTheme.backgroundColor ?? colors.surface)
-          : Color(style!.background!);
-      content = ClipRRect(
-        borderRadius: context.ledgerShapes.exact(radius),
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: LedgerGlassSurface(
-                color: color,
-                radius: 0,
-                opacity: style?.opacity ?? 1,
-                blurSigma: style?.blur ?? 0,
-                image: image,
-                imageKind: ThemeComponentKind.appBar,
-                child: const SizedBox.expand(),
-              ),
-            ),
-            appBar,
-          ],
-        ),
-      );
-    } else if (hasComponentSurface) {
-      final radius = style.radius == null
-          ? 0.0
-          : style.radius! * context.ledgerShapes.scale;
-      final color = style.background == null
-          ? (appBarTheme.backgroundColor ?? colors.surface)
-          : Color(style.background!);
-      content = LedgerGlassSurface(
-        color: color,
-        radius: radius,
-        opacity: style.opacity ?? 1,
-        blurSigma: style.blur ?? 0,
-        child: appBar,
-      );
-    } else {
-      content = appBar;
-    }
-    return content;
+  Widget? _buildTitle(BuildContext context, Color foreground) {
+    final title = widget.title;
+    if (title == null) return null;
+    return AnimatedScale(
+      scale: widget.compact ? 0.86 : 1,
+      duration: _chromeDuration,
+      curve: Curves.easeOutCubic,
+      child: DefaultTextStyle.merge(
+        style: TextStyle(color: foreground),
+        child: title,
+      ),
+    );
   }
 
   Widget? _buildLeading(BuildContext context, Color foreground) {
-    if (widget.leading != null) return widget.leading;
-    if (!widget.automaticallyImplyLeading) {
-      return _CircleGlassButton(
-        tooltip: '返回顶部',
-        foregroundColor: foreground,
-        onPressed: () => _scrollToTop(context),
-        child: const Icon(Icons.vertical_align_top_rounded, size: 21),
-      );
-    }
-    final canPop = ModalRoute.of(context)?.canPop ?? false;
-    return canPop
-        ? _CircleGlassButton(
-            tooltip: '返回',
-            foregroundColor: foreground,
-            onPressed: () => Navigator.of(context).maybePop(),
-            child: SizedBox.square(
-              dimension: 20,
-              child: FittedBox(
-                child: BackButton(
-                  onPressed: () => Navigator.of(context).maybePop(),
+    final Widget? button;
+    if (widget.leading != null) {
+      button = widget.leading;
+    } else if (!widget.automaticallyImplyLeading) {
+      button = widget.showScrollToTop
+          ? _CircleGlassButton(
+              tooltip: '返回顶部',
+              foregroundColor: foreground,
+              onPressed: () => _scrollToTop(context),
+              child: const Icon(Icons.vertical_align_top_rounded, size: 18),
+            )
+          : null;
+    } else {
+      final canPop = ModalRoute.of(context)?.canPop ?? false;
+      button = canPop
+          ? _CircleGlassButton(
+              tooltip: '返回',
+              foregroundColor: foreground,
+              onPressed: () => Navigator.of(context).maybePop(),
+              child: SizedBox.square(
+                dimension: 20,
+                child: FittedBox(
+                  child: BackButton(
+                    onPressed: () => Navigator.of(context).maybePop(),
+                  ),
                 ),
               ),
-            ),
-          )
-        : _CircleGlassButton(
-            tooltip: '返回顶部',
-            foregroundColor: foreground,
-            onPressed: () => _scrollToTop(context),
-            child: const Icon(Icons.vertical_align_top_rounded, size: 21),
-          );
-  }
+            )
+          : widget.showScrollToTop
+          ? _CircleGlassButton(
+              tooltip: '返回顶部',
+              foregroundColor: foreground,
+              onPressed: () => _scrollToTop(context),
+              child: const Icon(Icons.vertical_align_top_rounded, size: 18),
+            )
+          : null;
+    }
+    if (button == null) return null;
 
-  List<Widget>? _buildActions(BuildContext context, Color foreground) {
-    final actions = widget.actions;
-    if (actions == null || actions.isEmpty) return null;
-    final navStyle = context.ledgerComponentStyle(
-      ThemeComponentKind.navigation,
-    );
-    final navColor = navStyle?.background == null
-        ? Theme.of(context).colorScheme.surfaceContainerLowest
-        : Color(navStyle!.background!);
-    return [
-      GlassContainer(
-        height: 40,
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-        shape: const LiquidRoundedSuperellipse(borderRadius: 1000),
-        settings: ledgerTraySurfaceSettingsOf(context, tint: navColor),
-        quality: ledgerGlassQualityOf(context),
-        child: IconTheme.merge(
-          data: IconThemeData(color: foreground, size: 21),
-          child: DefaultTextStyle.merge(
-            style: TextStyle(color: foreground),
-            child: Row(mainAxisSize: MainAxisSize.min, children: actions),
-          ),
+    // 返回 / 回顶共用同一段保留宽度；回顶出现和消失不挤动居中标题。
+    return SizedBox(
+      width: 44,
+      child: Center(
+        child: AnimatedScale(
+          scale: widget.compact ? 0.86 : 1,
+          duration: _chromeDuration,
+          curve: Curves.easeOutCubic,
+          child: button,
         ),
       ),
-    ];
+    );
+  }
+
+  Widget? _buildActions(BuildContext context) {
+    final actions = widget.actions;
+    if (actions == null || actions.isEmpty) return null;
+    return AnimatedScale(
+      scale: widget.compact ? 0.86 : 1,
+      duration: _chromeDuration,
+      curve: Curves.easeOutCubic,
+      child: Row(mainAxisSize: MainAxisSize.min, children: actions),
+    );
   }
 
   void _scrollToTop(BuildContext context) {
@@ -205,6 +176,8 @@ final class _LedgerBar extends StatelessWidget {
     }
   }
 }
+
+const _chromeDuration = Duration(milliseconds: 220);
 
 /// 独立圆钮与右侧工具包共用托盘材质。
 final class _CircleGlassButton extends StatelessWidget {
