@@ -749,10 +749,12 @@ LedgerView derive(
 
   /// 转账前确认页观察到的账户也是账户来源：没有对应账户时先建为未注册，
   /// 注册后才计入资产。
-  for (final intent in wechatTransfers.intents) {
-    final hint = intent.accountHint;
-    if (hint == null || hint.trim().isEmpty) continue;
-    ensureTransferAccount(hint);
+  if (accountTracking) {
+    for (final intent in wechatTransfers.intents) {
+      final hint = intent.accountHint;
+      if (hint == null || hint.trim().isEmpty) continue;
+      ensureTransferAccount(hint);
+    }
   }
 
   TxnStatus transferStatusOf(WechatTransferEventKind state) => switch (state) {
@@ -771,7 +773,7 @@ LedgerView derive(
     final amountCents = transfer.amountCents;
     if (hint == null || hint.trim().isEmpty || amountCents == null) continue;
 
-    final accountId = ensureTransferAccount(hint);
+    final accountId = accountTracking ? ensureTransferAccount(hint) : null;
     final status = transferStatusOf(transfer.state);
     final originalId = wechatTransferTxnId(transfer.transferId);
     explicitFlows[originalId] = FlowKind.expense;
@@ -800,7 +802,9 @@ LedgerView derive(
     if (status != TxnStatus.refunded) continue;
     final refundId = wechatTransferTxnId(transfer.transferId, refund: true);
     final refundHint = transfer.refundAccountHint;
-    final refundAccountId = refundHint == null || refundHint.trim().isEmpty
+    final refundAccountId = !accountTracking
+        ? null
+        : refundHint == null || refundHint.trim().isEmpty
         ? accountId
         : ensureTransferAccount(refundHint);
     explicitFlows[refundId] = FlowKind.expense;
@@ -957,104 +961,111 @@ LedgerView derive(
   /// 对方能对上自己的账户时，这笔钱就是账户之间挪动。已有对侧真实流水
   /// （例如小荷包自己导出的明细）就直接交给配对成组；没有就补一条镜像腿，
   /// 让小荷包、银行卡等账户的余额同时成立。
-  for (final txn in List<Txn>.of(txns)) {
-    if (!txn.isEffective) continue;
-    if (userDecidedTransferIds.contains(txn.id)) continue;
-    final lockedFlow = corrections[txn.id]?['flow'];
-    if (lockedFlow != null && lockedFlow != FlowKind.transfer.name) continue;
+  if (accountTracking) {
+    for (final txn in List<Txn>.of(txns)) {
+      if (!txn.isEffective) continue;
+      if (userDecidedTransferIds.contains(txn.id)) continue;
+      final lockedFlow = corrections[txn.id]?['flow'];
+      if (lockedFlow != null && lockedFlow != FlowKind.transfer.name) continue;
 
-    final own = ownAccountOf(txn, accounts, resolve);
-    if (own == null) continue;
+      final own = ownAccountOf(txn, accounts, resolve);
+      if (own == null) continue;
 
-    final index = txns.indexWhere((item) => item.id == txn.id);
-    if (index < 0) continue;
-    if (txn.flow != FlowKind.transfer) {
-      txns[index] = txns[index].copyWith(flow: FlowKind.transfer);
+      final index = txns.indexWhere((item) => item.id == txn.id);
+      if (index < 0) continue;
+      if (txn.flow != FlowKind.transfer) {
+        txns[index] = txns[index].copyWith(flow: FlowKind.transfer);
+      }
+
+      final counterpart = _counterpartLegOf(
+        txns,
+        txn,
+        own.accountId,
+        config.mergeWindow,
+        deletedIds,
+      );
+      if (counterpart.leg != null || counterpart.ambiguous) continue;
+
+      final mirrorId = own.type == AccountType.savingsPouch
+          ? 'pouch:${txn.id}'
+          : 'auto:${txn.id}';
+      final groupId = own.type == AccountType.savingsPouch
+          ? 'pouch-group:${txn.id}'
+          : 'auto-group:${txn.id}';
+      if (deletedIds.contains(mirrorId)) continue;
+      if (txns.any((item) => item.id == mirrorId)) continue;
+      // 用户拒绝过这对自动配对，就不要每次重算再合上。
+      if (rejectedId.contains(txn.id) || rejectedId.contains(mirrorId))
+        continue;
+
+      accounts.putIfAbsent(
+        own.accountId,
+        () => Account(
+          id: own.accountId,
+          displayName: own.displayName,
+          type: own.type,
+          claimed: false,
+          openingBalanceCents: 0,
+          countsAsAsset: false,
+        ),
+      );
+
+      txns[index] = txns[index].copyWith(groupId: groupId);
+      txns.add(
+        Txn(
+          id: mirrorId,
+          accountId: own.accountId,
+          occurredAt: txn.occurredAt,
+          timeWindow: txn.timeWindow,
+          amountCents: txn.amountCents,
+          direction: txn.direction == Direction.outflow
+              ? Direction.inflow
+              : Direction.outflow,
+          counterparty: accounts[txn.accountId]?.displayName ?? '',
+          description: txn.description,
+          externalId: txn.externalId,
+          status: txn.status,
+          flow: FlowKind.transfer,
+          sources: txn.sources,
+          platforms: txn.platforms,
+          groupId: groupId,
+          rawId: txn.rawId,
+          rowIndex: txn.rowIndex,
+          layer: PaymentLayer.leg,
+          matchTime: txn.matchTime,
+          parentExternalId: txn.parentExternalId,
+          channel: txn.channel,
+        ),
+      );
+      mirrorGroups.add(
+        TransferGroup(
+          id: groupId,
+          txnIds: [txn.id, mirrorId],
+          confidence: 1,
+          fromAccountId: txn.direction == Direction.outflow
+              ? txn.accountId
+              : own.accountId,
+          toAccountId: txn.direction == Direction.outflow
+              ? own.accountId
+              : txn.accountId,
+        ),
+      );
     }
-
-    final counterpart = _counterpartLegOf(
-      txns,
-      txn,
-      own.accountId,
-      config.mergeWindow,
-      deletedIds,
-    );
-    if (counterpart.leg != null || counterpart.ambiguous) continue;
-
-    final mirrorId = own.type == AccountType.savingsPouch
-        ? 'pouch:${txn.id}'
-        : 'auto:${txn.id}';
-    final groupId = own.type == AccountType.savingsPouch
-        ? 'pouch-group:${txn.id}'
-        : 'auto-group:${txn.id}';
-    if (deletedIds.contains(mirrorId)) continue;
-    if (txns.any((item) => item.id == mirrorId)) continue;
-    // 用户拒绝过这对自动配对，就不要每次重算再合上。
-    if (rejectedId.contains(txn.id) || rejectedId.contains(mirrorId)) continue;
-
-    accounts.putIfAbsent(
-      own.accountId,
-      () => Account(
-        id: own.accountId,
-        displayName: own.displayName,
-        type: own.type,
-        claimed: false,
-        openingBalanceCents: 0,
-        countsAsAsset: false,
-      ),
-    );
-
-    txns[index] = txns[index].copyWith(groupId: groupId);
-    txns.add(
-      Txn(
-        id: mirrorId,
-        accountId: own.accountId,
-        occurredAt: txn.occurredAt,
-        timeWindow: txn.timeWindow,
-        amountCents: txn.amountCents,
-        direction: txn.direction == Direction.outflow
-            ? Direction.inflow
-            : Direction.outflow,
-        counterparty: accounts[txn.accountId]?.displayName ?? '',
-        description: txn.description,
-        externalId: txn.externalId,
-        status: txn.status,
-        flow: FlowKind.transfer,
-        sources: txn.sources,
-        platforms: txn.platforms,
-        groupId: groupId,
-        rawId: txn.rawId,
-        rowIndex: txn.rowIndex,
-        layer: PaymentLayer.leg,
-        matchTime: txn.matchTime,
-        parentExternalId: txn.parentExternalId,
-        channel: txn.channel,
-      ),
-    );
-    mirrorGroups.add(
-      TransferGroup(
-        id: groupId,
-        txnIds: [txn.id, mirrorId],
-        confidence: 1,
-        fromAccountId: txn.direction == Direction.outflow
-            ? txn.accountId
-            : own.accountId,
-        toAccountId: txn.direction == Direction.outflow
-            ? own.accountId
-            : txn.accountId,
-      ),
-    );
   }
 
   /// 配对必须放在补齐小荷包对侧之后：否则「小荷包-转出到余额」的余额侧
   /// 会跟同一时段、同金额的银行卡微信转账配成一对，真正的两侧反而落单。
   /// 已经成组的镜像腿不再参与配对，避免同一对腿被重复分组。
-  final pairing = pairTransfers(
-    txns
-        .where((txn) => txn.groupId == null && !rejectedId.contains(txn.id))
-        .toList(),
-    config,
-  );
+  final pairing = accountTracking
+      ? pairTransfers(
+          txns
+              .where(
+                (txn) => txn.groupId == null && !rejectedId.contains(txn.id),
+              )
+              .toList(),
+          config,
+        )
+      : const PairingResult(groups: [], pending: []);
 
   final groups = <TransferGroup>[...mirrorGroups, ...pairing.groups];
   final protectedGroupIds = <String>{};
@@ -1177,6 +1188,7 @@ LedgerView derive(
   /// 资金转移是一笔逻辑记录：两条腿 + 一个转账组。它不参与自动配对，
   /// 避免和金额相近的其他流水配错；账户不存在时以未注册状态出现。
   for (final op in transferOps) {
+    if (!accountTracking) continue;
     if (transferDeleted(op)) continue;
     final fromHint = canonicalAccountHint(op.fromAccountHint);
     final toHint = canonicalAccountHint(op.toAccountHint);
@@ -1915,8 +1927,12 @@ LedgerView derive(
           txnId: txn.id,
           accountId: accountId,
           role: AccountAttributionRole.funding,
-          status: AccountAttributionStatus.candidate,
-          origin: 'recognizer:legacy_account_projection@1',
+          status: corrections[txn.id]?['accountId'] is String
+              ? AccountAttributionStatus.confirmed
+              : AccountAttributionStatus.candidate,
+          origin: corrections[txn.id]?['accountId'] is String
+              ? 'manual'
+              : 'recognizer:legacy_account_projection@1',
           confidence: 1,
         ),
   ];

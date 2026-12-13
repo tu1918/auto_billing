@@ -57,4 +57,25 @@ void main() {
     expect(view.accountAttributions, isEmpty);
     expect(view.attributionOf('txn:r1:0'), isNull);
   });
+
+  test('用户明确修改账户时归因标记为确认', () {
+    final view = derive(
+      _evidence('零钱').apply(
+        FieldLocked(
+          id: 'lock-account',
+          deviceId: 'dev',
+          recordedAt: _t0,
+          txnId: 'txn:r1:0',
+          field: 'accountId',
+          value: 'acct:招商银行储蓄卡(5590)',
+        ),
+      ),
+    );
+
+    expect(view.txns.single.accountId, 'acct:招商银行储蓄卡(5590)');
+    final attribution = view.attributionOf('txn:r1:0')!;
+    expect(attribution.accountId, 'acct:招商银行储蓄卡(5590)');
+    expect(attribution.status, AccountAttributionStatus.confirmed);
+    expect(attribution.origin, 'manual');
+  });
 }
