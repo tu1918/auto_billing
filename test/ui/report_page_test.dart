@@ -244,7 +244,7 @@ void main() {
     expect(find.text('已归类 1 笔'), findsOneWidget);
   });
 
-  testWidgets('报表分类单行下拉只修改类型', (tester) async {
+  testWidgets('报表分类单行进入选择页，只修改类型', (tester) async {
     await tester.binding.setSurfaceSize(const Size(420, 860));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final session = await sessionWith(sampleOps());
@@ -253,19 +253,20 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('report-section-classify')));
     await tester.pumpAndSettle();
-    final dropdown = find.byKey(
-      const ValueKey('report-classify-dropdown-txn:r1:4'),
-    );
-    for (var attempt = 0; attempt < 6 && !tester.any(dropdown); attempt++) {
+    final pick = find.byKey(const ValueKey('report-classify-pick-txn:r1:4'));
+    for (var attempt = 0; attempt < 6 && !tester.any(pick); attempt++) {
       await tester.drag(find.byType(ListView).last, const Offset(0, -260));
       await tester.pumpAndSettle();
     }
-    await tester.tap(dropdown, warnIfMissed: false);
+    await tester.tap(pick, warnIfMissed: false);
     await tester.pumpAndSettle();
+    // 进入独立选择页后选择类目，保存成功自动返回。
     await tester.tap(find.text('餐饮').last, warnIfMissed: false);
     await tester.pumpAndSettle();
 
-    final txn = session.view.txns.firstWhere((item) => item.id == 'txn:r1:4');
+    final txn = session.view.txns.firstWhere(
+      (item) => item.id == 'txn:r1:4',
+    );
     expect(txn.categoryId, 'cat:expense.food');
     expect(txn.amountCents, 1000);
     expect(txn.accountId, 'acct:零钱');

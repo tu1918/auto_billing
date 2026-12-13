@@ -26,7 +26,7 @@ import '../theme/ledger_theme.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_app_bar.dart';
-import '../widgets/ledger_dropdown.dart';
+import '../widgets/ledger_selection_page.dart';
 import '../theme/page_themes.dart';
 import '../widgets/ledger_form_dialog.dart';
 
@@ -589,6 +589,31 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
     );
   }
 
+  /// 邮箱服务商进入独立选择页（规范 §7）：选择即写入并自动返回。
+  Future<void> _pickProvider(BuildContext context) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => LedgerSelectionPage<String>(
+          title: '邮箱服务商',
+          currentValue: _providerId,
+          onSelected: (value) async {
+            if (!mounted) return false;
+            setState(() => _providerId = value);
+            return true;
+          },
+          options: [
+            for (final preset in mailProviderPresets)
+              LedgerSelectionOption(
+                value: preset.id,
+                label: preset.label,
+                description: preset.setupHint,
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildForm(BuildContext context) {
     final theme = Theme.of(context);
     final provider = mailProviderById(_providerId);
@@ -602,19 +627,19 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
             const SizedBox(height: 4),
             Text('授权码不经过任何第三方，无泄露风险。', style: theme.textTheme.bodySmall),
             const SizedBox(height: 16),
-            LedgerSelect<String>(
-              initialValue: _providerId,
-              decoration: const InputDecoration(labelText: '邮箱服务商'),
-              items: [
-                for (final preset in mailProviderPresets)
-                  DropdownMenuItem(value: preset.id, child: Text(preset.label)),
-              ],
-              onChanged: _busy
-                  ? null
-                  : (value) {
-                      if (value == null) return;
-                      setState(() => _providerId = value);
-                    },
+            InkWell(
+              key: const ValueKey('import-provider-field'),
+              onTap: _busy ? null : () => _pickProvider(context),
+              borderRadius: context.ledgerShapes.circular(8),
+              child: InputDecorator(
+                decoration: const InputDecoration(labelText: '邮箱服务商'),
+                child: Row(
+                  children: [
+                    Expanded(child: Text(provider.label)),
+                    const Icon(Icons.chevron_right, size: 20),
+                  ],
+                ),
+              ),
             ),
             if (provider.isCustom) ...[
               const SizedBox(height: 12),

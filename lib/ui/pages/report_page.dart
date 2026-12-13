@@ -15,7 +15,7 @@ import '../../domain/theme/theme_tokens.dart';
 import '../advance_labels.dart';
 import '../theme/ledger_theme.dart';
 import '../widgets/category_picker_sheet.dart';
-import '../widgets/ledger_dropdown.dart';
+import '../widgets/ledger_selection_page.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/report_charts.dart';
 
@@ -387,42 +387,47 @@ class _ReportPageState extends State<ReportPage> {
                           : null,
                       secondary: SizedBox(
                         width: 120,
-                        child: LedgerSelect<String>(
-                          controlKey: ValueKey(
-                            'report-classify-dropdown-${txn.id}',
-                          ),
-                          initialValue:
-                              _view.categories.isSelectable(txn.categoryId)
-                              ? txn.categoryId
+                        child: InkWell(
+                          key: ValueKey('report-classify-pick-${txn.id}'),
+                          onTap: haveEdit && !_batchBusy
+                              ? () => unawaited(_pickCategory(txn))
                               : null,
-                          decoration: InputDecoration(
-                            isDense: true,
-                            border: InputBorder.none,
-                            contentPadding: EdgeInsets.zero,
-                            hintText:
-                                _view.categories.pathOf(txn.categoryId) ??
-                                '未分类',
-                          ),
-                          isDense: true,
-                          isExpanded: true,
-                          items: [
-                            for (final category
-                                in _view.categories.selectableOf(_classifyKind))
-                              DropdownMenuItem(
-                                value: category.id,
-                                child: Text(
-                                  _view.categories.pathOf(category.id) ??
-                                      category.name,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Builder(
+                                    builder: (context) {
+                                      final pickable = _view.categories
+                                          .isSelectable(txn.categoryId);
+                                      final label =
+                                          _view.categories.pathOf(
+                                            txn.categoryId,
+                                          ) ??
+                                          '未分类';
+                                      return Text(
+                                        label,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodyMedium
+                                            ?.copyWith(
+                                              color: pickable
+                                                  ? null
+                                                  : Theme.of(context)
+                                                        .colorScheme
+                                                        .onSurfaceVariant,
+                                            ),
+                                      );
+                                    },
+                                  ),
                                 ),
-                              ),
-                          ],
-                          onChanged: haveEdit && !_batchBusy
-                              ? (value) {
-                                  if (value != null) {
-                                    unawaited(_setRowCategory(txn, value));
-                                  }
-                                }
-                              : null,
+                                const Icon(Icons.chevron_right, size: 16),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
                       title: Text(
@@ -469,19 +474,44 @@ class _ReportPageState extends State<ReportPage> {
       txn.flow == FlowKind.income || txn.flow == FlowKind.yieldIncome,
   };
 
-  Future<void> _setRowCategory(Txn txn, String categoryId) async {
+  /// 单行归类进入独立选择页（规范 §7）：选择即保存并自动返回。
+  Future<void> _pickCategory(Txn txn) async {
+    final categories = _view.categories;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => LedgerSelectionPage<String>(
+          title: '设置类目',
+          currentValue: categories.isSelectable(txn.categoryId)
+              ? txn.categoryId
+              : null,
+          onSelected: (value) => _setRowCategory(txn, value),
+          options: [
+            for (final category in categories.selectableOf(_classifyKind))
+              LedgerSelectionOption(
+                value: category.id,
+                label: categories.pathOf(category.id) ?? category.name,
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<bool> _setRowCategory(Txn txn, String categoryId) async {
     final edit = widget.editTxn;
-    if (edit == null || _batchBusy) return;
+    if (edit == null || _batchBusy) return false;
     setState(() => _batchBusy = true);
     try {
       await edit(txnId: txn.id, categoryId: categoryId);
       if (mounted) setState(() => _classifySelected.remove(txn.id));
+      return true;
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
           ..showSnackBar(SnackBar(content: Text('归类失败：$error')));
       }
+      return false;
     } finally {
       if (mounted) setState(() => _batchBusy = false);
     }

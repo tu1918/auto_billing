@@ -28,7 +28,7 @@ import '../theme/page_themes.dart';
 import 'categories_page.dart';
 import 'fab_settings_page.dart';
 import 'ios_onboarding_page.dart';
-import 'settings_selection_page.dart';
+import '../widgets/ledger_selection_page.dart';
 import 'privacy_consent_page.dart';
 import 'privacy_policy_page.dart';
 import 'home_toolbar_settings_page.dart';
@@ -543,7 +543,7 @@ class _ThemeCardState extends State<_ThemeCard> {
       trailing: _ValueChevron(_label),
       onTap: () => Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => SettingsSelectionPage<ThemePreference>(
+          builder: (_) => LedgerSelectionPage<ThemePreference>(
             title: '主题',
             currentValue: _value,
             onSelected: (value) async {
@@ -562,15 +562,15 @@ class _ThemeCardState extends State<_ThemeCard> {
               return saved;
             },
             options: const [
-              SettingsSelectOption(
+              LedgerSelectionOption(
                 value: ThemePreference.system,
                 label: '跟随系统',
               ),
-              SettingsSelectOption(
+              LedgerSelectionOption(
                 value: ThemePreference.light,
                 label: '白昼模式',
               ),
-              SettingsSelectOption(
+              LedgerSelectionOption(
                 value: ThemePreference.dark,
                 label: '暗夜模式',
               ),
@@ -618,7 +618,7 @@ class _PageShellCardState extends State<_PageShellCard> {
       trailing: _ValueChevron(_label),
       onTap: () => Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => SettingsSelectionPage<PageShell>(
+          builder: (_) => LedgerSelectionPage<PageShell>(
             title: '导航栏',
             currentValue: _value,
             onSelected: (value) async {
@@ -637,9 +637,9 @@ class _PageShellCardState extends State<_PageShellCard> {
               return saved;
             },
             options: const [
-              SettingsSelectOption(value: PageShell.tray, label: '底部托盘'),
-              SettingsSelectOption(value: PageShell.topTabs, label: '顶部页签'),
-              SettingsSelectOption(value: PageShell.ios, label: '底部页签'),
+              LedgerSelectionOption(value: PageShell.tray, label: '底部托盘'),
+              LedgerSelectionOption(value: PageShell.topTabs, label: '顶部页签'),
+              LedgerSelectionOption(value: PageShell.ios, label: '底部页签'),
             ],
           ),
         ),
@@ -676,7 +676,7 @@ final class _GlassEffectCard extends StatelessWidget {
           ),
           onTap: () => Navigator.of(context).push(
             MaterialPageRoute<void>(
-              builder: (_) => SettingsSelectionPage<GlassEffectMode>(
+              builder: (_) => LedgerSelectionPage<GlassEffectMode>(
                 title: '托盘玻璃',
                 currentValue: mode,
                 onSelected: (value) async {
@@ -697,11 +697,11 @@ final class _GlassEffectCard extends StatelessWidget {
                   return saved;
                 },
                 options: const [
-                  SettingsSelectOption(
+                  LedgerSelectionOption(
                     value: GlassEffectMode.regular,
                     label: '常规',
                   ),
-                  SettingsSelectOption(
+                  LedgerSelectionOption(
                     value: GlassEffectMode.liquid,
                     label: '液态玻璃',
                   ),
@@ -719,7 +719,7 @@ final class _GlassEffectCard extends StatelessWidget {
             trailing: _ValueChevron(preset.label),
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
-                builder: (_) => SettingsSelectionPage<LiquidGlassPreset>(
+                builder: (_) => LedgerSelectionPage<LiquidGlassPreset>(
                   title: '液态预设',
                   currentValue: preset,
                   onSelected: (value) async {
@@ -734,7 +734,7 @@ final class _GlassEffectCard extends StatelessWidget {
                   },
                   options: [
                     for (final option in LiquidGlassPreset.values)
-                      SettingsSelectOption(
+                      LedgerSelectionOption(
                         value: option,
                         label: option.label,
                       ),
@@ -803,7 +803,7 @@ class _StatsBasisCardState extends State<_StatsBasisCard> {
       trailing: _ValueChevron(_label),
       onTap: () => Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => SettingsSelectionPage<StatsBasis>(
+          builder: (_) => LedgerSelectionPage<StatsBasis>(
             title: '统计口径',
             currentValue: _value,
             onSelected: (value) async {
@@ -822,7 +822,7 @@ class _StatsBasisCardState extends State<_StatsBasisCard> {
               return saved;
             },
             options: const [
-              SettingsSelectOption(
+              LedgerSelectionOption(
                 value: StatsBasis.economic,
                 label: '经济实质',
                 description:
@@ -831,7 +831,7 @@ class _StatsBasisCardState extends State<_StatsBasisCard> {
                     '收回垫付 = 0 收入\n'
                     '账户详情 = 现金流',
               ),
-              SettingsSelectOption(
+              LedgerSelectionOption(
                 value: StatsBasis.cashFlow,
                 label: '现金流',
                 description:
