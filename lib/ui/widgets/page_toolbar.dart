@@ -6,6 +6,8 @@ import '../theme/ledger_theme.dart';
 extension _PageToolVisuals on PageTool {
   String get label => switch (this) {
     PageTool.toggleAmounts => '金额显隐',
+    PageTool.txnSummary => '汇总',
+    PageTool.txnDetail => '明细',
     PageTool.notifications => '对账待办',
     PageTool.recurring => '本月周期性收支',
     PageTool.editStrips => '编辑提示条',
@@ -23,6 +25,8 @@ extension _PageToolVisuals on PageTool {
 
   IconData get icon => switch (this) {
     PageTool.toggleAmounts => Icons.visibility_off_outlined,
+    PageTool.txnSummary => Icons.bar_chart_outlined,
+    PageTool.txnDetail => Icons.receipt_long_outlined,
     PageTool.notifications => Icons.notifications_outlined,
     PageTool.recurring => Icons.event_repeat_outlined,
     PageTool.editStrips => Icons.dashboard_customize_outlined,

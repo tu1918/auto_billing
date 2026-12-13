@@ -457,11 +457,14 @@ void main() {
     expect(tester.getSize(control).height, expandedHeight);
   });
 
-  testWidgets('报表顶栏直接切换周期与上下一期', (tester) async {
+  testWidgets('流水汇总态顶栏直接切换周期与上下一期', (tester) async {
     final session = await sessionWith(sampleOps());
     await pumpHome(tester, session);
 
-    await tester.tap(find.byKey(const ValueKey('tray-tab-reports')).first);
+    await tester.tap(find.byKey(const ValueKey('tray-tab-txns')).first);
+    await tester.pumpAndSettle();
+    // 流水页内切到汇总形态，报表内嵌其中。
+    await tester.tap(find.byKey(const ValueKey('page-tool-txnSummary')));
     await tester.pumpAndSettle();
     final initial = tester.widget<Text>(
       find.byKey(const ValueKey('report-period-label')),
@@ -530,7 +533,7 @@ void main() {
         light: ThemePalette(seed: 0xFF9BD4BD),
         pages: {
           ThemePageKind.transactions: ThemePageTokens(lightSeed: 0xFFB3472E),
-          ThemePageKind.reports: ThemePageTokens(lightSeed: 0xFF3568B8),
+          ThemePageKind.planning: ThemePageTokens(lightSeed: 0xFF3568B8),
         },
       ),
     );
@@ -570,18 +573,16 @@ void main() {
     );
     expect(selectedTabColor(const ValueKey('tray-tab-txns')), txnSeed);
 
-    await tester.tap(find.byKey(const ValueKey('tray-tab-reports')).first);
-    await tester.pumpAndSettle();
-    final reportsSeed = seedOf(ThemePageKind.reports);
-    expect(reportsSeed, const Color(0xFF3568B8));
-    expect(selectedTabColor(const ValueKey('tray-tab-reports')), reportsSeed);
-
-    // 拆出来的规划页签有自己的种子色。
+    // 规划页签有自己的种子色。
     await tester.tap(find.byKey(const ValueKey('tray-tab-planning')).first);
     await tester.pumpAndSettle();
     final planningSeed = seedOf(ThemePageKind.planning);
-    expect(planningSeed, isNot(reportsSeed));
-    expect(selectedTabColor(const ValueKey('tray-tab-planning')), planningSeed);
+    expect(planningSeed, const Color(0xFF3568B8));
+    expect(planningSeed, isNot(txnSeed));
+    expect(
+      selectedTabColor(const ValueKey('tray-tab-planning')),
+      planningSeed,
+    );
   });
 
   testWidgets('卡片模糊共享背景层并使用直接混合，避免顶部拉伸丢失表面', (tester) async {
@@ -675,9 +676,12 @@ void main() {
     await tester.tap(
       find.descendant(
         of: find.byKey(const ValueKey('shell-top-tabs')),
-        matching: find.text('报表'),
+        matching: find.text('流水'),
       ),
     );
+    await tester.pumpAndSettle();
+    // 报表并入流水页：切到汇总形态后报表内容可见。
+    await tester.tap(find.byKey(const ValueKey('page-tool-txnSummary')));
     await tester.pumpAndSettle();
     expect(
       find.byKey(const ValueKey('report-section-summary')),
@@ -809,12 +813,12 @@ void main() {
     }
   });
 
-  testWidgets('首页是独立圆钮，其余五项位于药丸托盘', (tester) async {
+  testWidgets('首页是独立圆钮，其余四项位于药丸托盘', (tester) async {
     final session = await sessionWith(sampleOps());
     await pumpHome(tester, session);
 
     final tray = tester.widget<GlassTabBar>(find.byType(GlassTabBar));
-    expect(tray.tabs, hasLength(6));
+    expect(tray.tabs, hasLength(5));
     expect(tray.barBorderRadius, tray.barHeight / 2);
     expect(tray.indicatorBorderRadius, tray.barBorderRadius);
     expect(tray.extraButton, isNull);
@@ -910,18 +914,19 @@ void main() {
     expect(settings.chromaticAberration, 0);
   });
 
-  testWidgets('底栏提供首页、流水、账户、报表、规划、设置六个页签', (tester) async {
+  testWidgets('底栏提供首页、流水、账户、规划、设置五个页签', (tester) async {
     final session = await sessionWith(sampleOps());
     await pumpHome(tester, session);
 
     expect(find.byKey(const ValueKey('tray-tab-home')), findsWidgets);
     expect(find.byKey(const ValueKey('tray-tab-txns')), findsWidgets);
     expect(find.byKey(const ValueKey('tray-tab-accounts')), findsWidgets);
-    expect(find.byKey(const ValueKey('tray-tab-reports')), findsWidgets);
     expect(find.byKey(const ValueKey('tray-tab-planning')), findsWidgets);
     expect(find.byKey(const ValueKey('tray-tab-settings')), findsWidgets);
+    // 报表不再是独立页签。
+    expect(find.byKey(const ValueKey('tray-tab-reports')), findsNothing);
 
-    // 首页圆钮只用图标；其余五个托盘页签显示文案。
+    // 首页圆钮只用图标；其余四个托盘页签显示文案。
     bool tabLabel(String label) => find
         .descendant(
           of: find.byKey(const ValueKey('tray-control')),
@@ -933,14 +938,14 @@ void main() {
     expect(tray.trailingButton!.label, '记一笔');
     expect(tabLabel('流水'), isTrue);
     expect(tabLabel('账户'), isTrue);
-    expect(tabLabel('报表'), isTrue);
     expect(tabLabel('规划'), isTrue);
     expect(tabLabel('设置'), isTrue);
 
-    // 报表页签直接落在报表页。
-    await tester.tap(find.byKey(const ValueKey('tray-tab-reports')));
+    // 报表并入流水页：切到汇总形态后报表内容可见。
+    await tester.tap(find.byKey(const ValueKey('tray-tab-txns')).first);
     await tester.pumpAndSettle();
-    expect(tabLabel('报表'), isTrue);
+    await tester.tap(find.byKey(const ValueKey('page-tool-txnSummary')));
+    await tester.pumpAndSettle();
     expect(
       find.byKey(const ValueKey('report-section-summary')),
       findsOneWidget,
@@ -948,6 +953,17 @@ void main() {
     expect(
       find.byKey(const ValueKey('report-trend-line-chart')),
       findsOneWidget,
+    );
+    // 汇总态托盘右侧换成报表周期按钮。
+    final summaryTray = tester.widget<GlassTabBar>(find.byType(GlassTabBar));
+    expect(summaryTray.trailingButton!.label, '切换报表周期');
+    // 切回明细后恢复记一笔。
+    await tester.tap(find.byKey(const ValueKey('page-tool-txnDetail')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<GlassTabBar>(find.byType(GlassTabBar)).trailingButton!
+          .label,
+      '记一笔',
     );
   });
 
@@ -2183,7 +2199,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final tabs = tester.widget<TabBarView>(find.byType(TabBarView));
-    expect(tabs.controller!.index, 4);
+    expect(tabs.controller!.index, 3);
     expect(edit.page, ThemePageKind.planning);
   });
 

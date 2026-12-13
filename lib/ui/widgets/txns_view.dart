@@ -17,6 +17,9 @@ import './ledger_form_dialog.dart';
 
 enum TxnRangePreset { all, thisMonth, lastMonth, recent90, custom }
 
+/// 流水页的两种形态：明细列表与汇总报表。
+enum TxnViewMode { detail, summary }
+
 /// 流水视图：按时间筛选，按自然日分组，每组可折叠。
 /// 常用时间筛选直接显示，平台筛选默认收进「筛选」面板。
 final class TxnsView extends StatefulWidget {
@@ -49,6 +52,8 @@ final class TxnsView extends StatefulWidget {
     this.onBatchExit,
     this.onBatchSetFlow,
     this.onBatchDelete,
+    this.summaryView,
+    this.onModeChanged,
   });
 
   final LedgerView view;
@@ -125,6 +130,13 @@ final class TxnsView extends StatefulWidget {
   final Future<void> Function(Set<String> ids, FlowKind flow)? onBatchSetFlow;
   final Future<void> Function(Set<String> ids)? onBatchDelete;
 
+  /// 汇总视图；非空时支持明细 / 汇总两种形态，切换入口由宿主顶栏提供。
+  /// 首页嵌的小视图不传，保持纯明细。
+  final Widget? summaryView;
+
+  /// 切换明细 / 汇总时通知宿主，便于顶栏与托盘按钮跟着换工具。
+  final ValueChanged<TxnViewMode>? onModeChanged;
+
   @override
   State<TxnsView> createState() => TxnsViewState();
 }
@@ -164,6 +176,10 @@ class TxnsViewState extends State<TxnsView> {
   void initState() {
     super.initState();
     _preset = widget.initialPreset;
+    // 被外层 TabBarView 回收后重建时，宿主的形态记录也要跟着复位。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onModeChanged?.call(_mode);
+    });
     final reveal = widget.reveal;
     if (reveal != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _applyReveal(reveal));
@@ -247,6 +263,7 @@ class TxnsViewState extends State<TxnsView> {
       }
       final date = DateTime(day.year, day.month, day.day);
       setState(() {
+        _mode = TxnViewMode.detail;
         _preset = TxnRangePreset.custom;
         _custom = DateTimeRange(start: date, end: date);
         _platform = null;
@@ -257,6 +274,7 @@ class TxnsViewState extends State<TxnsView> {
         _revealDay = date;
         _revealDayKey = null;
       });
+      widget.onModeChanged?.call(TxnViewMode.detail);
       return;
     }
     final byId = {for (final txn in widget.view.txns) txn.id: txn};
@@ -274,6 +292,7 @@ class TxnsViewState extends State<TxnsView> {
     final day = days.reduce((a, b) => a.isAfter(b) ? a : b);
     setState(() {
       // 会挡住这批流水的筛选全部清掉。
+      _mode = TxnViewMode.detail;
       _preset = TxnRangePreset.all;
       _custom = null;
       _platform = null;
@@ -284,6 +303,7 @@ class TxnsViewState extends State<TxnsView> {
       _revealDay = day;
       _revealDayKey = GlobalKey();
     });
+    widget.onModeChanged?.call(TxnViewMode.detail);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_scrollToReveal());
     });
@@ -318,6 +338,7 @@ class TxnsViewState extends State<TxnsView> {
       current.occurredAt.day,
     );
     setState(() {
+      _mode = TxnViewMode.detail;
       _reconcile = todo;
       _reconcileRows = ordered;
       _reconcileIndex = index;
@@ -602,6 +623,17 @@ class TxnsViewState extends State<TxnsView> {
     });
   }
 
+  /// 当前形态；汇总视图由宿主经 [TxnsView.summaryView] 注入。
+  TxnViewMode _mode = TxnViewMode.detail;
+
+  /// 宿主顶栏触发的形态切换；对账进行中保持明细，避免对账条被藏住。
+  void setMode(TxnViewMode next) {
+    if (_reconciling) next = TxnViewMode.detail;
+    if (next == _mode) return;
+    setState(() => _mode = next);
+    widget.onModeChanged?.call(next);
+  }
+
   /// 顶栏触发筛选展开；返回当前展开状态，便于测试和调用方判断。
   bool toggleFilters() {
     final next = !_filtersExpanded;
@@ -880,17 +912,38 @@ class TxnsViewState extends State<TxnsView> {
         ],
       ),
     );
+    // 汇总视图存在时提供「明细 / 汇总」切换；两侧都用 Offstage 保活，
+    // 来回切换不丢筛选与报表周期。
+    final summaryView = widget.summaryView;
+    // 对账进行中锁定明细形态：对账条与拖拽合并都只对列表生效。
+    final showSummary =
+        summaryView != null &&
+        _mode == TxnViewMode.summary &&
+        !_reconciling;
+    Widget body = scrollView;
+    if (summaryView != null) {
+      body = Stack(
+        children: [
+          Positioned.fill(
+            child: Offstage(offstage: showSummary, child: scrollView),
+          ),
+          Positioned.fill(
+            child: Offstage(offstage: !showSummary, child: summaryView),
+          ),
+        ],
+      );
+    }
     return Stack(
       children: [
-        Positioned.fill(child: scrollView),
-        if (widget.batchMode && !_reconciling)
+        Positioned.fill(child: body),
+        if (!showSummary && widget.batchMode && !_reconciling)
           Positioned(
             left: 0,
             right: 0,
             bottom: 80,
             child: _batchBar(context, filtered),
           ),
-        if (_reconciling) ...[
+        if (!showSummary && _reconciling) ...[
           Positioned(
             top: 0,
             left: 0,

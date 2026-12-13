@@ -36,6 +36,7 @@ final class UiPrefsUseCase {
   DateTime? _androidPermissionSetupCompletedAt;
   bool _autoRecognizePasswords = true;
   bool? _accountTrackingEnabled;
+  bool _ignoreDeletedCaptures = true;
   int _billArchiveRecoveryVersion = 0;
   PrivacyConsent? _privacyConsent;
   String? _privacyDeclinedVersion;
@@ -70,6 +71,8 @@ final class UiPrefsUseCase {
 
   /// null 表示还未根据已有账本做过首次迁移决策。
   bool? get accountTrackingPreference => _accountTrackingEnabled;
+
+  bool get ignoreDeletedCaptures => _ignoreDeletedCaptures;
 
   int get billArchiveRecoveryVersion => _billArchiveRecoveryVersion;
 
@@ -111,6 +114,7 @@ final class UiPrefsUseCase {
         .loadAndroidPermissionSetupCompletedAt();
     _autoRecognizePasswords = await store.loadAutoRecognizePasswords();
     _accountTrackingEnabled = await store.loadAccountTrackingEnabled();
+    _ignoreDeletedCaptures = await store.loadIgnoreDeletedCaptures();
     _billArchiveRecoveryVersion = await store.loadBillArchiveRecoveryVersion();
     _privacyConsent = await store.loadPrivacyConsent();
     _privacyDeclinedVersion = await store.loadPrivacyDeclinedVersion();
@@ -209,6 +213,11 @@ final class UiPrefsUseCase {
   Future<void> setAccountTrackingEnabled(bool enabled) async {
     await store.saveAccountTrackingEnabled(enabled);
     _accountTrackingEnabled = enabled;
+  }
+
+  Future<void> setIgnoreDeletedCaptures(bool enabled) async {
+    await store.saveIgnoreDeletedCaptures(enabled);
+    _ignoreDeletedCaptures = enabled;
   }
 
   Future<void> setBillArchiveRecoveryVersion(int version) async {

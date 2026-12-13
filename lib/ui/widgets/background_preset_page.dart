@@ -16,11 +16,11 @@ import 'ledger_glass_adaptation.dart';
 import 'ledger_glass_button.dart';
 import 'theme_image_picker.dart';
 
+/// 报表并入流水页后不再单独设置背景。
 const _pageLabels = {
   ThemePageKind.home: '首页',
   ThemePageKind.transactions: '流水',
   ThemePageKind.accounts: '账户',
-  ThemePageKind.reports: '报表',
   ThemePageKind.planning: '规划',
   ThemePageKind.settings: '设置',
 };
@@ -30,7 +30,6 @@ enum _ApplyTarget {
   home('首页'),
   transactions('流水'),
   accounts('账户'),
-  reports('报表'),
   planning('规划'),
   settings('设置');
 
@@ -284,7 +283,6 @@ class _BackgroundPresetPageState extends State<BackgroundPresetPage> {
         _ApplyTarget.home => ThemePageKind.home,
         _ApplyTarget.transactions => ThemePageKind.transactions,
         _ApplyTarget.accounts => ThemePageKind.accounts,
-        _ApplyTarget.reports => ThemePageKind.reports,
         _ApplyTarget.planning => ThemePageKind.planning,
         _ApplyTarget.settings => ThemePageKind.settings,
         _ApplyTarget.all => throw StateError('unreachable'),

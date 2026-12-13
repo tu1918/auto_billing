@@ -33,10 +33,10 @@ import 'app_defaults_settings_page.dart';
 import 'data_management_settings_page.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_glass_card.dart';
+import '../widgets/ledger_controls.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_form_dialog.dart';
 import '../widgets/ledger_glass_button.dart';
-import '../widgets/ledger_controls.dart';
 
 /// 设置：按「自动记账 / 高级 / 本地数据」分组。
 /// 维护与诊断入口只在 debug 包出现，release 包不展示给普通用户。
@@ -385,6 +385,10 @@ final class SettingsPage extends StatelessWidget {
             ),
           ],
           if (showCapturePermissions) ...[
+            if (uiPrefs != null) ...[
+              const SizedBox(height: 12),
+              _IgnoreDeletedCapturesCard(prefs: uiPrefs!, onChanged: onChanged),
+            ],
             if (notifier != null && uiPrefs != null) ...[
               const SizedBox(height: 12),
               _NotificationSettingsEntry(notifier: notifier!, prefs: uiPrefs!),
@@ -562,6 +566,57 @@ class _AccountTrackingCardState extends State<_AccountTrackingCard> {
             '开启后记录资金位置和余额；关闭时流水不要求账户。重启后生效。',
             style: theme.settingsCaption,
           ),
+        ),
+      ),
+    );
+  }
+}
+
+final class _IgnoreDeletedCapturesCard extends StatefulWidget {
+  const _IgnoreDeletedCapturesCard({required this.prefs, this.onChanged});
+
+  final UiPrefsUseCase prefs;
+  final VoidCallback? onChanged;
+
+  @override
+  State<_IgnoreDeletedCapturesCard> createState() =>
+      _IgnoreDeletedCapturesCardState();
+}
+
+class _IgnoreDeletedCapturesCardState
+    extends State<_IgnoreDeletedCapturesCard> {
+  bool _busy = false;
+
+  Future<void> _toggle(bool enabled) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await widget.prefs.setIgnoreDeletedCaptures(enabled);
+      widget.onChanged?.call();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('保存识别设置失败：$error')));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return LedgerGlassCard(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: LedgerSwitchListTile(
+          controlKey: const ValueKey('settings-ignore-deleted-captures'),
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          value: widget.prefs.ignoreDeletedCaptures,
+          onChanged: _busy ? null : _toggle,
+          title: Text('删除后不再识别', style: theme.settingsItemTitle),
+          subtitle: Text('删除截图账单后，同一张截图不再自动入账', style: theme.settingsCaption),
         ),
       ),
     );

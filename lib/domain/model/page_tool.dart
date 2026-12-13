@@ -4,6 +4,8 @@
 /// 避免“记一笔”这类高频入口重复出现。
 enum PageTool {
   toggleAmounts,
+  txnSummary,
+  txnDetail,
   notifications,
   recurring,
   editStrips,

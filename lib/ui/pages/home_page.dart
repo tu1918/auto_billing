@@ -80,11 +80,11 @@ import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_form_dialog.dart';
 
 /// 页签顺序与 ThemePageKind 的对应；账户关闭时整个账户页不进入列表。
+/// 报表并入流水页的汇总形态，不再是独立页签。
 List<ThemePageKind> _enabledTabPageKinds(bool accountsEnabled) => [
   ThemePageKind.home,
   ThemePageKind.transactions,
   if (accountsEnabled) ThemePageKind.accounts,
-  ThemePageKind.reports,
   ThemePageKind.planning,
   ThemePageKind.settings,
 ];
@@ -240,6 +240,9 @@ class _HomePageState extends State<HomePage>
   final _txnsKey = GlobalKey<TxnsViewState>();
   final _accountsKey = GlobalKey<AccountsViewState>();
   final _reportKey = GlobalKey<ReportViewState>();
+
+  /// 流水页当前形态；汇总态时顶栏与托盘按钮换成报表工具。
+  TxnViewMode _txnsMode = TxnViewMode.detail;
   final _trayFraction = ValueNotifier<double>(0.42);
   final _trayMinimize = GlassTabBarMinimizeController(
     behavior: GlassBarMinimizeBehavior.onScrollDown,
@@ -1293,7 +1296,7 @@ class _HomePageState extends State<HomePage>
     }
   }
 
-  /// 按页面语义跳页签；报表/规划拆成两页后不再写死下标。
+  /// 按页面语义跳页签；报表并入流水页后不再写死下标。
   void _gotoTabPage(ThemePageKind kind) {
     final index = _tabPageKinds.indexOf(kind);
     if (index >= 0) _tabs.animateTo(index);
@@ -1447,12 +1450,22 @@ class _HomePageState extends State<HomePage>
           ),
         ),
       ),
-      // 流水：完整浏览、筛选、批量与对账。
+      // 流水：完整浏览、筛选、批量与对账；汇总（原报表页签）内嵌其中。
       TxnsView(
         key: _txnsKey,
         view: view,
         now: now,
         basis: widget.statsBasis,
+        summaryView: ReportPage(
+          key: _reportKey,
+          session: widget.session,
+          editTxn: widget.editTxn,
+          batchMode: _batchMode,
+        ),
+        onModeChanged: (mode) {
+          if (_txnsMode == mode) return;
+          setState(() => _txnsMode = mode);
+        },
         reveal: _reveal,
         onRevealDismiss: _clearReveal,
         reconciliation: reconciliation,
@@ -1493,13 +1506,6 @@ class _HomePageState extends State<HomePage>
           ),
         ),
       ],
-      // 报表：报表与支出分类（已发生的口径）。
-      ReportPage(
-        key: _reportKey,
-        session: widget.session,
-        editTxn: widget.editTxn,
-        batchMode: _batchMode,
-      ),
       // 规划：预算与未来收支（计划的口径）。
       PlanningOverviewPage(
         session: widget.session,
@@ -1673,6 +1679,10 @@ class _HomePageState extends State<HomePage>
         _txnsKey.currentState?.toggleFilters();
       case PageTool.clearFilters:
         _txnsKey.currentState?.clearFilters();
+      case PageTool.txnSummary:
+        _txnsKey.currentState?.setMode(TxnViewMode.summary);
+      case PageTool.txnDetail:
+        _txnsKey.currentState?.setMode(TxnViewMode.detail);
       case PageTool.batch:
         setState(() => _batchMode = !_batchMode);
       case PageTool.themeEdit:
@@ -1737,8 +1747,8 @@ class _HomePageState extends State<HomePage>
     final themeEdit = widget.onStartThemeEdit != null
         ? [PageTool.themeEdit]
         : <PageTool>[];
-    final List<PageTool> pinned;
-    final List<PageTool> collapsed;
+    var pinned = const <PageTool>[];
+    var collapsed = const <PageTool>[];
     switch (page) {
       case ThemePageKind.home:
         pinned = [PageTool.toggleAmounts, PageTool.notifications];
@@ -1749,32 +1759,38 @@ class _HomePageState extends State<HomePage>
           if (widget.onImport != null) PageTool.import,
         ];
       case ThemePageKind.transactions:
-        pinned = [PageTool.filters, PageTool.batch];
-        collapsed = [
-          if (widget.onImport != null) PageTool.import,
-          PageTool.notifications,
-          PageTool.recurring,
-          ...themeEdit,
-        ];
+        if (_txnsMode == TxnViewMode.summary) {
+          // 汇总态：回到明细 + 原报表页签的周期工具。
+          pinned = [
+            PageTool.txnDetail,
+            PageTool.previousPeriod,
+            PageTool.cyclePeriod,
+            PageTool.nextPeriod,
+          ];
+        } else {
+          pinned = [PageTool.filters, PageTool.batch, PageTool.txnSummary];
+          collapsed = [
+            if (widget.onImport != null) PageTool.import,
+            PageTool.notifications,
+            PageTool.recurring,
+            ...themeEdit,
+          ];
+        }
       case ThemePageKind.accounts:
         pinned = [PageTool.batch, PageTool.toggleAmounts];
         collapsed = [
           ...themeEdit,
           if (widget.onImport != null) PageTool.import,
         ];
-      case ThemePageKind.reports:
-        pinned = [
-          PageTool.previousPeriod,
-          PageTool.cyclePeriod,
-          PageTool.nextPeriod,
-        ];
-        collapsed = const [];
       case ThemePageKind.planning:
         pinned = [PageTool.managePlanning, PageTool.manageBudget];
         collapsed = const [];
       case ThemePageKind.settings:
         pinned = const [];
         collapsed = const [];
+      // 报表不再是独立页签；枚举值只为兼容旧主题数据保留。
+      case ThemePageKind.reports:
+        break;
     }
 
     // 主层托盘模式里“设置”没有工具；空顶栏直接让位给内容。
@@ -1885,7 +1901,28 @@ class _HomePageState extends State<HomePage>
       if (ThemeEditScope.maybeOf(context) != null) return null;
       switch (_tabPageKinds[_tabs.index]) {
         case ThemePageKind.home:
+          return GlassTabBarTrailingButton(
+            icon: KeyedSubtree(
+              key: const ValueKey('tray-action'),
+              child: Tooltip(message: '记一笔', child: const Icon(Icons.add)),
+            ),
+            label: '记一笔',
+            onTap: _addTxn,
+          );
         case ThemePageKind.transactions:
+          if (_txnsMode == TxnViewMode.summary) {
+            return GlassTabBarTrailingButton(
+              icon: KeyedSubtree(
+                key: const ValueKey('tray-action'),
+                child: Tooltip(
+                  message: '切换报表周期',
+                  child: const Icon(Icons.calendar_month_outlined),
+                ),
+              ),
+              label: '切换报表周期',
+              onTap: () => _reportKey.currentState?.cyclePeriodUnit(),
+            );
+          }
           return GlassTabBarTrailingButton(
             icon: KeyedSubtree(
               key: const ValueKey('tray-action'),
@@ -1906,18 +1943,9 @@ class _HomePageState extends State<HomePage>
             label: '添加账户',
             onTap: () => _accountsKey.currentState?.addAccount(),
           );
+        // 报表不再是独立页签；枚举值只为兼容旧主题数据保留。
         case ThemePageKind.reports:
-          return GlassTabBarTrailingButton(
-            icon: KeyedSubtree(
-              key: const ValueKey('tray-action'),
-              child: Tooltip(
-                message: '切换报表周期',
-                child: const Icon(Icons.calendar_month_outlined),
-              ),
-            ),
-            label: '切换报表周期',
-            onTap: () => _reportKey.currentState?.cyclePeriodUnit(),
-          );
+          return null;
         case ThemePageKind.planning:
           return GlassTabBarTrailingButton(
             icon: KeyedSubtree(

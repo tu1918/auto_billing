@@ -4,6 +4,7 @@ import 'package:flowledger/application/capture/watcher_parsers.dart';
 import 'package:flowledger/application/capture/watcher_registry.dart';
 import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/capture_events.dart';
+import 'package:flowledger/application/usecases/ui_prefs.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
@@ -11,6 +12,7 @@ import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/domain/model/wechat_transfer.dart';
 import 'package:flowledger/domain/parser/notify.dart';
 import 'package:flowledger/domain/parser/sms.dart';
+import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/ports/billing_watcher.dart';
 import 'package:flowledger/ports/diagnostics.dart';
@@ -109,23 +111,78 @@ Future<LedgerSession> emptySession() async {
 CaptureEventsUseCase useCaseWith(
   LedgerSession session,
   BillingWatcher watcher,
-  Diagnostics diagnostics,
-) => CaptureEventsUseCase(
+  Diagnostics diagnostics, {
+  UiPrefsUseCase? uiPrefs,
+}) => CaptureEventsUseCase(
   session: session,
   registry: WatcherRegistry([watcher]),
   diagnostics: diagnostics,
+  uiPrefs: uiPrefs,
 );
 
 CapturedEvent notification({
   String id = 'e1',
   String payload = '微信支付\n支付成功 ¥12.00 收款方: 便利店',
+  String? imageSha256,
 }) => CapturedEvent(
   id: id,
   kind: CaptureKind.wechatNotify,
   payload: payload,
   occurredAt: t0,
-  meta: const {'package': 'com.tencent.mm'},
+  meta: {'package': 'com.tencent.mm', 'imageSha256': imageSha256 ?? ''},
 );
+
+Future<LedgerSession> sessionWithDeletedScreenshot({
+  String imageSha256 = 'same-image',
+}) async {
+  final session = await emptySession();
+  await session.run((tx) async {
+    tx.append(
+      (_, now) => RawCaptured(
+        id: 'raw:old-page',
+        deviceId: tx.deviceId,
+        recordedAt: now,
+        source: CaptureKind.wechatPage,
+        payload: '微信支付\n支付成功 ¥12.00 收款方: 便利店',
+        occurredAt: t0,
+        meta: {'imageSha256': imageSha256},
+      ),
+    );
+    tx.append(
+      (_, now) => Parsed(
+        id: 'parsed:old-page',
+        deviceId: tx.deviceId,
+        recordedAt: now,
+        rawId: 'raw:old-page',
+        parserVersion: 1,
+        drafts: [
+          TxnDraft(
+            accountHint: '零钱',
+            occurredAt: t0,
+            amountCents: 1200,
+            direction: Direction.outflow,
+            counterparty: '便利店',
+            description: '微信支付页面',
+            externalId: null,
+            status: TxnStatus.ok,
+            flowHint: FlowHint.none,
+            rowIndex: 0,
+          ),
+        ],
+        issues: const [],
+      ),
+    );
+    tx.append(
+      (_, now) => TxnDeleted(
+        id: 'deleted:old-page',
+        deviceId: tx.deviceId,
+        recordedAt: now,
+        txnId: 'txn:raw:old-page:0',
+      ),
+    );
+  });
+  return session;
+}
 
 CapturedEvent bankSms({String id = 'sms-1'}) => CapturedEvent(
   id: id,
@@ -233,6 +290,61 @@ void main() {
       diagnostics.logs.where((entry) => entry.event == 'capture.event_skipped'),
       hasLength(1),
     );
+  });
+
+  test('删除后不再识别开启时同图截图不再次入账', () async {
+    final session = await sessionWithDeletedScreenshot();
+    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
+    await prefs.load();
+    final diagnostics = RecordingDiagnostics();
+    final watcher = FakeWatcher(
+      source: TxnSource.notify,
+      parser: parseNotifyEvent,
+      events: [notification(id: 'page-again', imageSha256: 'same-image')],
+    );
+
+    final report = await useCaseWith(
+      session,
+      watcher,
+      diagnostics,
+      uiPrefs: prefs,
+    )();
+
+    expect(report.received, 1);
+    expect(report.stored, 0);
+    expect(report.skipped, 1);
+    expect(report.newTxns, 0);
+    expect(session.evidence.raws.keys, ['raw:old-page']);
+    expect(session.view.txns, isEmpty);
+    final skipped = diagnostics.logs.singleWhere(
+      (entry) => entry.event == 'capture.event_skipped',
+    );
+    expect(skipped.fields!['reason'], 'deleted_capture');
+  });
+
+  test('删除后不再识别关闭时同图截图重新恢复并入账', () async {
+    final session = await sessionWithDeletedScreenshot();
+    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
+    await prefs.load();
+    await prefs.setIgnoreDeletedCaptures(false);
+    final watcher = FakeWatcher(
+      source: TxnSource.notify,
+      parser: parseNotifyEvent,
+      events: [notification(id: 'page-again', imageSha256: 'same-image')],
+    );
+
+    final report = await useCaseWith(
+      session,
+      watcher,
+      RecordingDiagnostics(),
+      uiPrefs: prefs,
+    )();
+
+    expect(report.received, 1);
+    expect(report.stored, 1);
+    expect(report.skipped, 0);
+    expect(session.view.txns.single.amountCents, 1200);
+    expect(session.evidence.decisions.whereType<TxnRestored>(), hasLength(1));
   });
 
   test('解析失败也保留原文，并把问题挂到同一条 raw 上', () async {

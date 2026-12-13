@@ -238,6 +238,17 @@ final class FileUiPrefsStore implements UiPrefsStore {
   }
 
   @override
+  Future<bool> loadIgnoreDeletedCaptures() async =>
+      _readBool('ignoreDeletedCaptures', true);
+
+  @override
+  Future<void> saveIgnoreDeletedCaptures(bool enabled) async {
+    final raw = await _read();
+    raw['ignoreDeletedCaptures'] = enabled;
+    await _write(raw);
+  }
+
+  @override
   Future<int> loadBillArchiveRecoveryVersion() async {
     final raw = await _read();
     final value = raw['billArchiveRecoveryVersion'];
@@ -422,6 +433,7 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
 
   bool autoRecognizePasswords = true;
   bool? accountTrackingEnabled;
+  bool ignoreDeletedCaptures = true;
   int billArchiveRecoveryVersion = 0;
   DateTime? androidPermissionSetupCompletedAt;
 
@@ -516,6 +528,13 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
   @override
   Future<void> saveAccountTrackingEnabled(bool enabled) async =>
       accountTrackingEnabled = enabled;
+
+  @override
+  Future<bool> loadIgnoreDeletedCaptures() async => ignoreDeletedCaptures;
+
+  @override
+  Future<void> saveIgnoreDeletedCaptures(bool enabled) async =>
+      ignoreDeletedCaptures = enabled;
 
   @override
   Future<int> loadBillArchiveRecoveryVersion() async =>

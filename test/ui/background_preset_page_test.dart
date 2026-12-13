@@ -166,10 +166,10 @@ void main() {
     );
     await _pumpPage(tester, session, FakeDeviceBridge());
 
-    await _selectTarget(tester, '报表');
+    await _selectTarget(tester, '规划');
     await tester.pump();
 
-    final page = session.draft.tokens.pages[ThemePageKind.reports]!;
+    final page = session.draft.tokens.pages[ThemePageKind.planning]!;
     expect(page.background?.color, 0xFF336699);
     expect(session.draft.tokens.background?.color, 0xFF336699);
   });

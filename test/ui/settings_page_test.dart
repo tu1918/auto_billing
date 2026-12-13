@@ -12,6 +12,7 @@ import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 import 'package:flowledger/ports/local_data.dart';
 import 'package:flowledger/ports/ui_prefs.dart';
 import 'package:flowledger/ui/widgets/glass_effect.dart';
+import 'package:flowledger/ui/widgets/ledger_controls.dart';
 import 'package:flowledger/ui/pages/settings_page.dart';
 import 'package:flowledger/ui/theme/ledger_theme.dart';
 
@@ -188,6 +189,28 @@ void main() {
     await tester.drag(find.byType(ListView), const Offset(0, -2000));
     await tester.pumpAndSettle();
     expect(find.text('账本、采集原文与日志只存在本机。'), findsOneWidget);
+  });
+
+  testWidgets('删除后不再识别默认开启并可在设置页关闭', (tester) async {
+    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
+    await prefs.load();
+    await tester.pumpWidget(settings(showMaintenance: false, prefs: prefs));
+    await tester.pumpAndSettle();
+
+    await scrollToSettingsRow(tester, find.text('删除后不再识别'));
+    final control = find.byKey(
+      const ValueKey('settings-ignore-deleted-captures'),
+    );
+    final switchWidget = find.ancestor(
+      of: control,
+      matching: find.byType(LedgerSwitch),
+    );
+    expect(control, findsOneWidget);
+    expect(tester.widget<LedgerSwitch>(switchWidget).value, isTrue);
+
+    await tester.tap(control);
+    await tester.pumpAndSettle();
+    expect(tester.widget<LedgerSwitch>(switchWidget).value, isFalse);
   });
 
   testWidgets('同意状态并入隐私政策，撤回同意图标标红', (tester) async {
