@@ -224,6 +224,20 @@ final class FileUiPrefsStore implements UiPrefsStore {
   }
 
   @override
+  Future<bool?> loadAccountTrackingEnabled() async {
+    final raw = await _read();
+    final value = raw['accountTrackingEnabled'];
+    return value is bool ? value : null;
+  }
+
+  @override
+  Future<void> saveAccountTrackingEnabled(bool enabled) async {
+    final raw = await _read();
+    raw['accountTrackingEnabled'] = enabled;
+    await _write(raw);
+  }
+
+  @override
   Future<int> loadBillArchiveRecoveryVersion() async {
     final raw = await _read();
     final value = raw['billArchiveRecoveryVersion'];
@@ -407,6 +421,7 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
   bool _pageOcrEnabled;
 
   bool autoRecognizePasswords = true;
+  bool? accountTrackingEnabled;
   int billArchiveRecoveryVersion = 0;
   DateTime? androidPermissionSetupCompletedAt;
 
@@ -494,6 +509,13 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
   @override
   Future<void> saveAutoRecognizePasswords(bool enabled) async =>
       autoRecognizePasswords = enabled;
+
+  @override
+  Future<bool?> loadAccountTrackingEnabled() async => accountTrackingEnabled;
+
+  @override
+  Future<void> saveAccountTrackingEnabled(bool enabled) async =>
+      accountTrackingEnabled = enabled;
 
   @override
   Future<int> loadBillArchiveRecoveryVersion() async =>

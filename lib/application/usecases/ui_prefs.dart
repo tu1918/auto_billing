@@ -35,6 +35,7 @@ final class UiPrefsUseCase {
   DateTime? _iosOnboardingCompletedAt;
   DateTime? _androidPermissionSetupCompletedAt;
   bool _autoRecognizePasswords = true;
+  bool? _accountTrackingEnabled;
   int _billArchiveRecoveryVersion = 0;
   PrivacyConsent? _privacyConsent;
   String? _privacyDeclinedVersion;
@@ -66,6 +67,9 @@ final class UiPrefsUseCase {
       _androidPermissionSetupCompletedAt != null;
 
   bool get autoRecognizePasswords => _autoRecognizePasswords;
+
+  /// null 表示还未根据已有账本做过首次迁移决策。
+  bool? get accountTrackingPreference => _accountTrackingEnabled;
 
   int get billArchiveRecoveryVersion => _billArchiveRecoveryVersion;
 
@@ -106,6 +110,7 @@ final class UiPrefsUseCase {
     _androidPermissionSetupCompletedAt = await store
         .loadAndroidPermissionSetupCompletedAt();
     _autoRecognizePasswords = await store.loadAutoRecognizePasswords();
+    _accountTrackingEnabled = await store.loadAccountTrackingEnabled();
     _billArchiveRecoveryVersion = await store.loadBillArchiveRecoveryVersion();
     _privacyConsent = await store.loadPrivacyConsent();
     _privacyDeclinedVersion = await store.loadPrivacyDeclinedVersion();
@@ -188,6 +193,22 @@ final class UiPrefsUseCase {
   Future<void> setAutoRecognizePasswords(bool enabled) async {
     await store.saveAutoRecognizePasswords(enabled);
     _autoRecognizePasswords = enabled;
+  }
+
+  Future<bool> ensureAccountTrackingEnabled({
+    required bool hasAccountEvidence,
+  }) async {
+    final existing = _accountTrackingEnabled;
+    if (existing != null) return existing;
+    final resolved = hasAccountEvidence;
+    await store.saveAccountTrackingEnabled(resolved);
+    _accountTrackingEnabled = resolved;
+    return resolved;
+  }
+
+  Future<void> setAccountTrackingEnabled(bool enabled) async {
+    await store.saveAccountTrackingEnabled(enabled);
+    _accountTrackingEnabled = enabled;
   }
 
   Future<void> setBillArchiveRecoveryVersion(int version) async {

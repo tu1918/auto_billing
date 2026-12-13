@@ -8,6 +8,28 @@ import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 import 'package:flowledger/ports/ui_prefs.dart';
 
 void main() {
+  test('账户功能首次按已有账户证据决定并持久化', () async {
+    final store = MemoryUiPrefsStore();
+    final prefs = UiPrefsUseCase(store: store);
+    await prefs.load();
+
+    expect(prefs.accountTrackingPreference, isNull);
+    expect(
+      await prefs.ensureAccountTrackingEnabled(hasAccountEvidence: true),
+      isTrue,
+    );
+    expect(prefs.accountTrackingPreference, isTrue);
+
+    final reopened = UiPrefsUseCase(store: store);
+    await reopened.load();
+    expect(reopened.accountTrackingPreference, isTrue);
+
+    await reopened.setAccountTrackingEnabled(false);
+    final disabled = UiPrefsUseCase(store: store);
+    await disabled.load();
+    expect(disabled.accountTrackingPreference, isFalse);
+  });
+
   test('识别解压码开关默认开启，关闭后新实例读回', () async {
     final store = MemoryUiPrefsStore();
     final prefs = UiPrefsUseCase(store: store);
