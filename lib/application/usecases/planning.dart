@@ -32,6 +32,7 @@ final class PlanningUseCase {
     String counterparty = '',
     TimingCertainty timingCertainty = TimingCertainty.likely,
     CommitmentKind commitment = CommitmentKind.discretionary,
+    String? planId,
   }) async {
     final cleanTitle = _validateTitleAmount(title, amountCents);
     if (windowDays < 0) throw ArgumentError('浮动天数不能为负');
@@ -50,6 +51,7 @@ final class PlanningUseCase {
     final from = _optional(fromAccountId);
     final to = _optional(toAccountId);
     final advance = _optional(advanceId);
+    final targetPlanId = _requireOpenPlan(planId);
     var window = _windowOf(expectedFrom, expectedTo);
     if (windowDays > 0) {
       if (window != null) throw ArgumentError('浮动天数与预期时间窗不能同时填');
@@ -74,6 +76,7 @@ final class PlanningUseCase {
           id: id,
           deviceId: tx.deviceId,
           recordedAt: now,
+          planId: targetPlanId,
           spec: PlannedFlowSpec(
             id: id,
             kind: kind,
@@ -116,6 +119,7 @@ final class PlanningUseCase {
     TimingCertainty timingCertainty = TimingCertainty.fixed,
     CommitmentKind commitment = CommitmentKind.committed,
     String? sourceTxnId,
+    String? planId,
   }) async {
     final cleanTitle = _validateTitleAmount(title, amountCents);
     if (windowDays < 0) throw ArgumentError('浮动天数不能为负');
@@ -135,6 +139,7 @@ final class PlanningUseCase {
     final from = _optional(fromAccountId);
     final to = _optional(toAccountId);
     final advance = _optional(advanceId);
+    final targetPlanId = _requireOpenPlan(planId);
 
     late String ruleId;
     await session.run((tx) async {
@@ -145,6 +150,7 @@ final class PlanningUseCase {
           deviceId: tx.deviceId,
           recordedAt: now,
           ruleId: id,
+          planId: targetPlanId,
           version: RecurringRuleVersion(
             effectiveFrom: firstDueAt,
             kind: kind,
@@ -329,7 +335,8 @@ final class PlanningUseCase {
         // 普通转移关联转出腿；挂欠条的分期补回关联转入腿，
         // 那是钱回到欠条待收回一侧的证据。组的两端都要与计划一致。
         final expectIn = spec.advanceId != null;
-        if (txn.direction != (expectIn ? Direction.inflow : Direction.outflow)) {
+        if (txn.direction !=
+            (expectIn ? Direction.inflow : Direction.outflow)) {
           throw ArgumentError(expectIn ? '关联流水必须是转入腿' : '关联流水必须是转出腿');
         }
         if (!expectIn && txn.accountId != spec.fromAccountId) {
@@ -574,6 +581,14 @@ final class PlanningUseCase {
       throw ArgumentError('预期时间窗无效');
     }
     return TimeWindow(from, to);
+  }
+
+  String? _requireOpenPlan(String? planId) {
+    if (planId == null) return null;
+    final plan = session.planning.planById(planId);
+    if (plan == null) throw ArgumentError('规划不存在');
+    if (plan.closed) throw ArgumentError('规划已结束');
+    return planId;
   }
 
   String? _optional(String? value) {

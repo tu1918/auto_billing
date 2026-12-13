@@ -3,6 +3,7 @@ import 'dart:async';
 import '../../core/clock.dart';
 import '../../domain/derive.dart';
 import '../../domain/derive_budget.dart';
+import '../../domain/derive_plan.dart';
 import '../../domain/derive_planning.dart';
 import '../../domain/fold.dart';
 import '../../domain/forecast.dart';
@@ -10,6 +11,7 @@ import '../../domain/model/evidence.dart';
 import '../../domain/model/budget_view.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/op.dart';
+import '../../domain/model/plan_view.dart';
 import '../../domain/model/planning_view.dart';
 import '../../ports/ledger_store.dart';
 
@@ -79,6 +81,15 @@ final class LedgerSession {
     planning: _planning,
     at: now,
   );
+
+  PlanView get planView =>
+      derivePlanView(ledger: _view, planning: _planning, now: now);
+
+  /// 联合规划视图：日常消费预算（特殊规划）与专项目标平级呈现。
+  List<UnifiedPlanItem> get unifiedPlans => List.unmodifiable([
+    for (final envelope in budgetNow.envelopes) RoutineBudgetPlanItem(envelope),
+    for (final summary in planView.summaries) SpecialPlanItem(summary),
+  ]);
 
   DerivationConfig get config => _config;
 
