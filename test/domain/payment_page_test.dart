@@ -653,12 +653,7 @@ void main() {
       const PaymentPageText(
         packageName: 'com.eg.android.AlipayGphone',
         activity: 'com.alipay.android.msp.ui.views.MspContainerActivity',
-        lines: [
-          '充值成功',
-          '¥5.00',
-          '付款方式',
-          '工商银行储蓄卡(5590)',
-        ],
+        lines: ['充值成功', '¥5.00', '付款方式', '工商银行储蓄卡(5590)'],
       ),
       recordedAt: t0,
     );
@@ -772,6 +767,81 @@ void main() {
     final draft = result.drafts.single;
     expect(draft.accountHint, '美团余额');
     expect(draft.accountInferred, isTrue);
+  });
+
+  test('P-32 手动页按来源提示选来源，仍只走通用解析', () {
+    final result = parsePaymentPage(
+      const PaymentPageText(
+        packageName: 'ios.manual',
+        activity: 'ios.shortcut',
+        pageKind: PageKind.result,
+        manualRecognition: true,
+        sourceHint: '微信支付',
+        lines: ['支付成功', '¥12.00', '付款方式', '零钱'],
+      ),
+      recordedAt: t0,
+    );
+
+    expect(result.issues, isEmpty);
+    final draft = result.drafts.single;
+    expect(draft.amountCents, 1200);
+    expect(draft.accountHint, '零钱');
+    expect(draft.description, '微信支付页面');
+    expect(draft.channel, 'wechat');
+  });
+
+  test('P-33 手动页来源不明也解析金额、时间、单号和对方', () {
+    final result = parsePaymentPage(
+      const PaymentPageText(
+        packageName: 'ios.manual',
+        activity: 'ios.shortcut',
+        pageKind: PageKind.result,
+        manualRecognition: true,
+        lines: [
+          '支付成功',
+          '¥12.00',
+          '商户全称：便利店',
+          '支付时间 2026-11-09 10:30:12',
+          '交易单号 4200001234202611091234567890',
+        ],
+      ),
+      recordedAt: t0,
+    );
+
+    expect(result.issues, isEmpty);
+    final draft = result.drafts.single;
+    expect(draft.amountCents, 1200);
+    expect(draft.counterparty, '便利店');
+    expect(draft.counterpartyExplicit, isTrue);
+    expect(draft.occurredAt, DateTime(2026, 11, 9, 10, 30, 12));
+    expect(draft.timeExplicit, isTrue);
+    expect(draft.externalId, '4200001234202611091234567890');
+    expect(draft.accountHint, '待确认账户');
+    expect(draft.accountInferred, isTrue);
+    expect(draft.channel, 'manual');
+  });
+
+  test('P-34 手动转账详情不需要支付成功词', () {
+    final result = parsePaymentPage(
+      const PaymentPageText(
+        packageName: 'ios.manual',
+        activity: 'ios.shortcut',
+        pageKind: PageKind.transferDetail,
+        manualRecognition: true,
+        sourceHint: 'wechat',
+        lines: ['转账给 小王', '¥8.88', '转账时间 2026-11-09 10:30:12'],
+      ),
+      recordedAt: t0,
+    );
+
+    expect(result.issues, isEmpty);
+    final draft = result.drafts.single;
+    expect(draft.amountCents, 888);
+    expect(draft.direction, Direction.outflow);
+    expect(draft.counterparty, '小王');
+    expect(draft.counterpartyExplicit, isTrue);
+    expect(draft.occurredAt, DateTime(2026, 11, 9, 10, 30, 12));
+    expect(draft.accountHint, '零钱');
   });
 
   test('P-29 未在 page_rules 登记的来源直接拒绝', () {

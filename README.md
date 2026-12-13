@@ -150,6 +150,8 @@ USE_WSL_ADB=1 BUSID=1-1 tool/install_android.sh # 强制 WSL adb + usbip
 
 iPhone 需要 macOS、Xcode 和可用的 Apple Development 签名账号。手机连接并信任电脑、开启开发者模式后：
 
+> 真机功能验收必须装 Release 包；debug 真机包用不了，不要用它验收快捷指令、分享或 OCR。
+
 ```bash
 tool/install_ios.sh                                      # 自动选择已连接的 iPhone
 IOS_DEVICE_ID=<UDID> tool/install_ios.sh                 # 指定 iPhone

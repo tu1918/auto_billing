@@ -30,6 +30,8 @@ final class PaymentPageText {
     this.pageKind,
     this.enrichment = false,
     this.paymentMethodHint,
+    this.sourceHint,
+    this.manualRecognition = false,
   });
 
   /// 页面所属应用包名，用来区分微信与支付宝。
@@ -62,4 +64,12 @@ final class PaymentPageText {
 
   /// 最近一次识别到的付款方式；结果页没有显式方式时用来补账户。
   final PaymentMethodObservation? paymentMethodHint;
+
+  /// 手动截图/粘贴文本携带的来源提示。它不是应用上下文，只由通用解析器
+  /// 用来查来源配置；解析失败时不阻断整页其它字段识别。
+  final String? sourceHint;
+
+  /// 用户主动交给 App 的页面（iOS 截图、后续 Android 手动识别）。
+  /// 这类输入没有 Activity 与前台包名，解析器允许落到通用来源。
+  final bool manualRecognition;
 }

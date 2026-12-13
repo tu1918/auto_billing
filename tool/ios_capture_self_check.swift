@@ -27,8 +27,8 @@ let wechat = PageCaptureLogic.decide(
     rules: rules
 )
 expect(wechat.accepted, "微信支付成功页应放行")
-expect(wechat.sourceKey == "ios.wechat", "微信来源 key")
-expect(wechat.captureSource == "wechatPage", "微信 CaptureKind")
+expect(wechat.sourceKey == "ios.manual", "iOS 手动页来源 key")
+expect(wechat.captureSource == "page", "手动页走通用 page 事件")
 expect(wechat.pageKind == "result", "微信支付成功页类型")
 
 let transfer = PageCaptureLogic.decide(
@@ -38,6 +38,14 @@ let transfer = PageCaptureLogic.decide(
 )
 expect(transfer.accepted, "转账详情应放行")
 expect(transfer.pageKind == "transferDetail", "转账详情类型")
+
+let unknownSource = PageCaptureLogic.decide(
+    lines: ["支付成功", "¥23.00", "支付时间 2026-11-21 14:32:05"],
+    hint: nil,
+    rules: rules
+)
+expect(unknownSource.accepted, "来源不明的手动页不能在传输层丢弃")
+expect(unknownSource.captureSource == "page", "来源不明仍走通用解析")
 
 let history = PageCaptureLogic.decide(
     lines: ["微信支付", "全部账单", "支付成功", "¥23.00"],
@@ -67,6 +75,8 @@ let first = try store.enqueue(
         "package": wechat.sourceKey,
         "pageKind": wechat.pageKind,
         "imageSha256": "same-image",
+        "sourceHint": "wechat",
+        "manual": "true",
         "hintConfidence": "high",
     ]
 )
@@ -79,6 +89,8 @@ let duplicate = try store.enqueue(
         "package": wechat.sourceKey,
         "pageKind": wechat.pageKind,
         "imageSha256": "same-image",
+        "sourceHint": "wechat",
+        "manual": "true",
         "hintConfidence": "high",
     ]
 )
@@ -89,7 +101,7 @@ expect(firstURL.path.contains("/page/pending/"), "文件写入 page/pending")
 expect(firstURL.lastPathComponent.hasSuffix(".json"), "队列文件使用 JSON")
 let raw = try JSONSerialization.jsonObject(with: Data(contentsOf: firstURL))
 let object = raw as? [String: Any]
-expect(object?["source"] as? String == "wechatPage", "JSON source 与 Dart 契约一致")
+expect(object?["source"] as? String == "page", "JSON source 与通用解析契约一致")
 expect(object?["occurredAtMs"] as? Int == 1_763_184_127_000, "JSON 毫秒时间")
 expect((object?["meta"] as? [String: String])?["pageKind"] == "result", "JSON meta")
 

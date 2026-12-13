@@ -193,7 +193,8 @@ final class PageCaptureService {
                 meta: [
                     "package": decision.sourceKey,
                     "pageKind": decision.pageKind,
-                    "sourceHint": rules.normalizeSource(hint) ?? "",
+                    "sourceHint": (hint ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
+                    "manual": "true",
                     "hintConfidence": decision.hintConfidence,
                     "capturedAt": formatter.string(from: at),
                     "imageSha256": imageHash,
@@ -280,10 +281,7 @@ final class PageCaptureService {
         switch reason {
         case .privacy: return "检测到密码或验证码，已丢弃"
         case .history: return "这是历史账单列表，不需要记录"
-        case .noSource: return "没有识别出微信、支付宝或抖音"
-        case .noSuccessWord: return "不是支付结果页"
         case .noNumber: return "页面没有可识别金额或时间"
-        case .noDetailFields: return "详情页信息不足"
         case .tooLarge: return "页面文字过多，已忽略"
         case .empty: return "截图里没有可识别文字"
         case nil: return "未记录"

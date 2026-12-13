@@ -5,10 +5,7 @@ enum CaptureRejectReason: String {
     case tooLarge
     case privacy
     case history
-    case noSource
-    case noSuccessWord
     case noNumber
-    case noDetailFields
 }
 
 struct PageCaptureDecision {
@@ -69,42 +66,23 @@ enum PageCaptureLogic {
         guard !lines.prefix(6).contains(where: { $0.contains("全部账单") }) else {
             return rejected(.history, payload: payload)
         }
-        guard let source = rules.source(in: lines, hint: hint) else {
-            return rejected(.noSource, payload: payload)
-        }
-
+        // iOS 没有前台应用上下文，来源提示原样交给 Dart 通用解析器；
+        // Swift 只做传输层过滤，不因为来源不明拒绝整页信息。
         let pageKind = kindOf(lines: lines, rules: rules)
         let hasNumber = lines.contains(where: { $0.rangeOfCharacter(from: .decimalDigits) != nil })
         guard hasNumber else {
-            return rejected(.noNumber, payload: payload, source: source, kind: pageKind)
-        }
-
-        let hasSuccess = rules.successWords.contains(where: { word in
-            lines.contains(where: { $0.contains(word) })
-        })
-        switch pageKind {
-        case "result":
-            guard hasSuccess else {
-                return rejected(.noSuccessWord, payload: payload, source: source, kind: pageKind)
-            }
-        case "detail":
-            guard hasDetailFields(lines) else {
-                return rejected(.noDetailFields, payload: payload, source: source, kind: pageKind)
-            }
-        case "transferDetail":
-            break
-        default:
-            return rejected(.noSuccessWord, payload: payload, source: source, kind: pageKind)
+            return rejected(.noNumber, payload: payload, kind: pageKind)
         }
 
         return PageCaptureDecision(
             accepted: true,
             reason: nil,
             payload: payload,
-            sourceKey: source.package,
-            captureSource: captureSource(source.key),
+            sourceKey: "ios.manual",
+            captureSource: "page",
             pageKind: pageKind,
-            hintConfidence: source.confidence
+            hintConfidence: hint?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+                ? "high" : "low"
         )
     }
 
@@ -146,28 +124,19 @@ enum PageCaptureLogic {
         return hasTime && hasMethod
     }
 
-    private static func captureSource(_ key: String) -> String {
-        switch key {
-        case "wechat": return "wechatPage"
-        case "alipay": return "alipayPage"
-        default: return "page"
-        }
-    }
-
     private static func rejected(
         _ reason: CaptureRejectReason,
         payload: String,
-        source: SourceMatch? = nil,
         kind: String = "unknown"
     ) -> PageCaptureDecision {
         PageCaptureDecision(
             accepted: false,
             reason: reason,
             payload: payload,
-            sourceKey: source?.package ?? "",
+            sourceKey: "ios.manual",
             captureSource: "page",
             pageKind: kind,
-            hintConfidence: source?.confidence ?? "low"
+            hintConfidence: "low"
         )
     }
 }

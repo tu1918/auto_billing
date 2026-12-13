@@ -85,6 +85,28 @@ void main() {
     expect(result.issues.single.field, '来源');
   });
 
+  test('手动 iOS 页面事件不进专用状态机，交给通用解析', () {
+    final result = parsePaymentPageEvent(
+      CapturedEvent(
+        id: 'ios-manual-1',
+        kind: CaptureKind.page,
+        payload: ['支付成功', '¥12.00', '付款方式', '零钱'].join('\n'),
+        occurredAt: t0,
+        meta: const {
+          'package': 'ios.manual',
+          'pageKind': 'result',
+          'manual': 'true',
+          'sourceHint': '微信支付',
+        },
+      ),
+    );
+
+    expect(result.issues, isEmpty);
+    expect(result.wechatTransfer, isNull);
+    expect(result.drafts.single.amountCents, 1200);
+    expect(result.drafts.single.channel, 'wechat');
+  });
+
   test('C-01 出账页 → 空 drafts + 转账观察', () {
     final result = parsePaymentPageEvent(
       CapturedEvent(

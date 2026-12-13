@@ -299,3 +299,39 @@ PageSource? pageSourceOf(String packageName) {
   }
   return null;
 }
+
+/// 手动输入没有真实前台包名，只能带一个来源提示。提示支持 iOS key
+/// （`ios.wechat`）、渠道名（`wechat`）和展示名（`微信支付`）。
+PageSource? pageSourceFromHint(String? hint) {
+  final normalized = hint?.trim().toLowerCase();
+  if (normalized == null || normalized.isEmpty) return null;
+  final key = normalized.replaceFirst(RegExp(r'^ios\.'), '');
+
+  PageSource? channelMatch;
+  for (final source in pageSources) {
+    final label = source.label.toLowerCase();
+    final matchesHint =
+        source.packageName.toLowerCase() == key ||
+        source.channel.toLowerCase() == key ||
+        label == normalized ||
+        (key.length >= 2 &&
+            (label.startsWith(key) ||
+                key.startsWith(label) && label.length >= 2));
+    if (matchesHint) {
+      // iOS key 优先于 Android 包名，这样得到 allowAnyActivity 的 iOS 配置。
+      if (source.packageName.startsWith('ios.')) return source;
+      channelMatch ??= source;
+    }
+  }
+  return channelMatch;
+}
+
+/// 来源提示也解不出来时，手动页仍按通用来源解析金额、时间、对方和单号；
+/// 账户留成未读，由用户确认。
+final PageSource manualPageSource = const PageSource(
+  packageName: 'manual.page',
+  channel: 'manual',
+  label: '手动截图',
+  defaultAccount: '待确认账户',
+  allowAnyActivity: true,
+);

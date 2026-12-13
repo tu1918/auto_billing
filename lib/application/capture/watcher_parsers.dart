@@ -88,6 +88,8 @@ CsvParseResult parsePaymentPageEvent(
 
   final hidden = event.meta['hidden'];
   final packageName = event.meta['package'] ?? '';
+  final sourceHint = event.meta['sourceHint'];
+  final manual = event.meta['manual'] == 'true';
   final lines = event.payload.split('\n');
   final hintPlatform = event.meta['paymentMethodPlatform'];
   final hintMethod = event.meta['paymentMethodHint'];
@@ -118,7 +120,12 @@ CsvParseResult parsePaymentPageEvent(
             packageName: packageName,
             activity: event.meta['activity'] ?? '',
           ),
+    sourceHint: sourceHint,
+    manualRecognition: manual,
   );
+  // 手动输入没有应用上下文：不猜扩展来源，也不走微信专用状态机；
+  // 通用解析器先读出金额、时间、单号和对方，来源只作为渠道配置。
+  if (manual) return parsePaymentPage(page, recordedAt: event.occurredAt);
   // 取消页优先于转账状态机与扩展解析：它不生成流水，只清空
   // 收银台上当前识别的账户。
   final cancel = paymentCancelResult(page);

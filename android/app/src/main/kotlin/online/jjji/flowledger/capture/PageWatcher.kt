@@ -142,6 +142,8 @@ object PageWatcher : BillingWatcher {
         )
     }
 
+    // TODO(manual-capture): 补 Android 手动支付识别入口。入口必须与 iOS 相同：
+    // 发 `page` 事件，写入 `manual=true` 和 `sourceHint`，语义解析交给 Dart。
     /**
      * 手动识别（悬浮球 / 快捷指令）送来的整页文字：只用来取解压码，
      * 带 `passwordPage=true`，Dart 侧取完码不写流水。

@@ -10,7 +10,7 @@ import 'csv_result.dart';
 import 'page_rules.dart';
 import 'payment_method_recognizers.dart';
 
-const paymentPageParserVersion = 15;
+const paymentPageParserVersion = 16;
 
 /// 支付页、密码页、历史账单页都会出现金额，只有结果页才允许记账。
 const _rejectWords = [
@@ -73,6 +73,7 @@ const _outflowCounterpartyLabels = [
   '收款方全称',
   '收款方',
   '收款人',
+  '转账给',
   '交易对方',
   '对方名称',
   '付款方全称',
@@ -538,7 +539,10 @@ CsvParseResult parsePaymentPage(
   PaymentPageText page, {
   required DateTime recordedAt,
 }) {
-  final source = pageSourceOf(page.packageName);
+  final source =
+      pageSourceOf(page.packageName) ??
+      pageSourceFromHint(page.sourceHint) ??
+      (page.manualRecognition ? manualPageSource : null);
   if (source == null) {
     return _issue('来源', '不支持的页面来源「${page.packageName}」');
   }
@@ -559,8 +563,11 @@ CsvParseResult parsePaymentPage(
     if (page.pageKind == PageKind.detail) {
       return _issue('页面', '详情页只作补充证据');
     }
-    // 旧事件没有 pageKind 时仍按 Activity 判断；iOS 等新来源由适配层判定。
-    if (page.pageKind == null && !source.matchesActivity(page.activity)) {
+    // 手动转账详情可能没有「支付成功」，通用解析器按 pageKind 放行；
+    // 来源提示只影响渠道配置，不影响页面信息识别。
+    if (page.pageKind != PageKind.transferDetail &&
+        page.pageKind == null &&
+        !source.matchesActivity(page.activity)) {
       return _issue('页面', '不是支付结果页：非结果页 Activity「${page.activity}」');
     }
   }
@@ -578,7 +585,9 @@ CsvParseResult parsePaymentPage(
   if (reject != null) {
     return _issue('页面', '不是支付结果页：出现「$reject」');
   }
-  if (!page.enrichment && !_hasSuccessWord(lines)) {
+  if (!page.enrichment &&
+      page.pageKind != PageKind.transferDetail &&
+      !_hasSuccessWord(lines)) {
     return _issue('页面', '不是支付结果页：没有成功提示');
   }
 

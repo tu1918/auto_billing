@@ -44,7 +44,7 @@
                                    CaptureEventsUseCase → RawCaptured → Domain
 ```
 
-- 队列格式与 Android 一致，字段见 §5；`source` 字段写 `CaptureKind` 名（`wechatPage` / `alipayPage` / `page` / `bankSms`）。
+- 队列格式与 Android 一致，字段见 §5；`source` 字段写 `CaptureKind` 名（支付截图统一写 `page`；短信写 `bankSms`）。
 - Swift 侧只做「取事件、粗筛、OCR、写队列」，不做金额与方向判断。
 - 两条分支在 `RawCaptured` 汇合，Domain 与派生层不感知平台。
 
@@ -97,9 +97,9 @@ final watcher = Platform.isAndroid
 | `history` | 历史账单列表 | `detail\|orderinfo\|billhistory\|transactionrecord` | `全部账单` 等列表特征 |
 | `unknown` | 判断不出 | 其它 | 其它 |
 
-- **判定放在适配层**：Android 在 `PageWatcher` / `PageGate` 里根据 package + Activity 填 `meta.pageKind`；iOS 在 Swift 里根据 OCR 文本与快捷指令 hint 填。核心层只消费 `pageKind`，不再用 Activity 正则推断页面类型。
-- **来源 key 仍是适配层产物**：Android 用包名，iOS 用 `ios.wechat` / `ios.alipay` / `ios.douyin`。它只是查业务配置（渠道、默认账户、余额充值规则）的键，核心不解释它的含义，也不硬编码 Android 包名做语义分支。识别不出来源时 Swift 侧直接丢弃并记诊断，不入队。
-- **渠道关键词**（iOS 适配层首版，用于选来源 key）：
+- **判定放在适配层**：Android 在 `PageWatcher` / `PageGate` 里根据 package + Activity 填 `meta.pageKind`；iOS 在 Swift 里根据 OCR 文本判定 `pageKind`。核心层只消费 `pageKind`，不再用 Activity 正则推断页面类型。
+- **iOS 手动截图没有前台应用上下文**：Swift 只 OCR 并写 `ios.manual` 事件，`sourceHint` 原样交给 Dart；来源映射和无来源兜底都在通用解析器里，不能因来源不明拒绝整页信息。自动采集的 Android 仍用真实包名。
+- **渠道关键词**（iOS 词表历史字段；Swift 不再消费，来源提示统一交给 Dart）：
 
 | 渠道 | 关键词 |
 |---|---|
@@ -184,13 +184,14 @@ final watcher = Platform.isAndroid
 ```json
 {
   "id": "01JCG...",
-  "source": "wechatPage",
+  "source": "page",
   "payload": "微信支付\n支付成功\n¥23.00\n付款方式 零钱\n支付时间 2026-11-15 14:32:05",
   "occurredAtMs": 1763182927000,
   "meta": {
-    "package": "ios.wechat",
+    "package": "ios.manual",
     "pageKind": "result",
     "sourceHint": "wechat",
+    "manual": "true",
     "hintConfidence": "high",
     "capturedAt": "2026-11-15T14:32:07+08:00",
     "imageSha256": "…",
@@ -228,6 +229,7 @@ final watcher = Platform.isAndroid
 - [x] 本地通知、设置页渠道状态（最小版）、快捷指令/本 App 设置入口。
 - [x] 模拟器验收：iOS fixture 从 `capture/page/pending` 移入 `processed`，诊断记录 `newTxns: 1`，账本生成 2300 分待确认流水；App 包包含三个 App Intent 的元数据。
 - [ ] 真机验收：截一张微信支付成功页 → 快捷指令运行 → 通知「已记录 1 笔」→ 账本出现待确认流水；同一张重复截图不重复入账；密码页不产生任何正文。
+- 真机验收必须装 Release 包（`tool/install_ios.sh`）；debug 真机包用不了，不能作为验收依据。
 
 2026-11-21 实现验证：Flutter 3.50.1 / Xcode 27.2 下 `flutter test` 全绿，iOS 模拟器 debug 构建与启动通过；`tool/ios_capture_self_check.swift` 覆盖页面分类、隐私拦截、队列格式与 10 分钟图片去重。`flutter analyze` 无 error/warning，仍有仓库既有 `material.dart` / `cupertino.dart` 弃用 info。
 
