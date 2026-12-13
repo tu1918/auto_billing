@@ -19,6 +19,8 @@ final class BudgetUseCase {
     BudgetRolloverPolicy rolloverPolicy = BudgetRolloverPolicy.none,
     int periodInterval = 1,
     bool customPeriod = false,
+    bool dailyPacingEnabled = true,
+    bool incomeLinked = false,
   }) async {
     if (periodInterval < 1) {
       throw ArgumentError.value(
@@ -33,6 +35,10 @@ final class BudgetUseCase {
       allocatedCents: allocatedCents,
       categoryId: categoryId,
     );
+    if (incomeLinked &&
+        (direction != PlanDirection.outflow || scope != BudgetScope.total)) {
+      throw ArgumentError('收入联动只适用于支出类总预算');
+    }
     // 预设周期对齐日历边界；自定义周期保留锚点日（如每月 25 号）。
     final raw = anchorDate ?? session.now;
     final anchor = customPeriod
@@ -57,6 +63,8 @@ final class BudgetUseCase {
             allocatedCents: allocatedCents,
             categoryId: category,
             rolloverPolicy: rolloverPolicy,
+            dailyPacingEnabled: dailyPacingEnabled,
+            incomeLinked: incomeLinked,
           ),
         );
       });
@@ -73,12 +81,15 @@ final class BudgetUseCase {
     String? categoryId,
     BudgetRolloverPolicy? rolloverPolicy,
     DateTime? endDate,
+    bool? dailyPacingEnabled,
+    bool? incomeLinked,
   }) async {
     final plan = _requirePlan(planId);
     final current = _versionAt(plan.versions, effectiveFrom);
     final nextDirection = direction ?? current.direction;
     final nextScope = scope ?? current.scope;
     final nextAllocated = allocatedCents ?? current.allocatedCents;
+    final nextIncomeLinked = incomeLinked ?? current.incomeLinked;
     final hasCategoryArgument = categoryId != null;
     final nextCategory = hasCategoryArgument ? categoryId : current.categoryId;
     final category = _validateVersionInput(
@@ -87,6 +98,11 @@ final class BudgetUseCase {
       allocatedCents: nextAllocated,
       categoryId: nextCategory,
     );
+    if (nextIncomeLinked &&
+        (nextDirection != PlanDirection.outflow ||
+            nextScope != BudgetScope.total)) {
+      throw ArgumentError('收入联动只适用于支出类总预算');
+    }
 
     await session.run((tx) async {
       tx.append(
@@ -103,6 +119,9 @@ final class BudgetUseCase {
             categoryId: category,
             rolloverPolicy: rolloverPolicy ?? current.rolloverPolicy,
             endDate: endDate ?? current.endDate,
+            dailyPacingEnabled:
+                dailyPacingEnabled ?? current.dailyPacingEnabled,
+            incomeLinked: nextIncomeLinked,
           ),
         ),
       );

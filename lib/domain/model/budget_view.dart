@@ -16,32 +16,64 @@ final class BudgetEnvelope {
     required this.rolloverPolicy,
     this.periodInterval = 1,
     this.carriedCents = 0,
+    this.reservedForPlansCents = 0,
+    this.reservedByPlan = const {},
+    this.dailyPacingEnabled = true,
+    this.incomeLinked = false,
+    this.daysRemaining = 1,
     this.categoryId,
   });
 
   final String planId;
   final BudgetPeriodUnit period;
-
-  /// 每 [periodInterval] 个 [period] 单位一个周期；1 表示预设周期。
   final int periodInterval;
   final DateTime periodStart;
   final DateTime periodEnd;
   final PlanDirection direction;
   final BudgetScope scope;
   final String? categoryId;
-
-  /// 本期基础额度（不含结转）。
   final int allocatedCents;
-
-  /// 从之前周期结转进来的剩余额度；只在 [BudgetRolloverPolicy.carryBalance] 下非 0。
   final int carriedCents;
+
+  /// 本期为专项目标预留的份额合计（按本预算周期折算）。
+  final int reservedForPlansCents;
+
+  /// 各专项目标在本期让出的明细：planId → 分。
+  final Map<String, int> reservedByPlan;
+  final bool dailyPacingEnabled;
+  final bool incomeLinked;
+
+  /// 本期含今天在内的剩余自然天数，至少为 1。
+  final int daysRemaining;
   final int actualCents;
   final int committedCents;
   final int forecastCents;
   final BudgetRolloverPolicy rolloverPolicy;
 
-  /// 本期实际可用的额度 = 基础额度 + 结转。
   int get effectiveAllocatedCents => allocatedCents + carriedCents;
+
+  /// 扣掉为专项目标预留的份额后，本期日常实际可花额度，不为负。
+  int get spendableCents => effectiveAllocatedCents > reservedForPlansCents
+      ? effectiveAllocatedCents - reservedForPlansCents
+      : 0;
+
+  /// 专项目标让出总额超过本期正向可用额度的缺口。
+  int get overReservedCents {
+    final base = effectiveAllocatedCents > 0 ? effectiveAllocatedCents : 0;
+    return reservedForPlansCents > base ? reservedForPlansCents - base : 0;
+  }
+
+  /// 本期实际可花额度扣掉已花。
+  int get spendableAvailableCents => spendableCents - actualCents;
+
+  /// 今日还能花（动态日均）；收入预算或关掉动态日均时为 null。
+  int? get dailyAvailableCents {
+    if (!dailyPacingEnabled || direction != PlanDirection.outflow) return null;
+    final left = spendableAvailableCents;
+    if (left <= 0) return 0;
+    final days = daysRemaining > 0 ? daysRemaining : 1;
+    return left ~/ days;
+  }
 
   int get availableCents => effectiveAllocatedCents - actualCents;
 
@@ -49,7 +81,7 @@ final class BudgetEnvelope {
       effectiveAllocatedCents - actualCents - committedCents;
 
   double get progress {
-    final allocated = effectiveAllocatedCents;
+    final allocated = spendableCents;
     if (allocated == 0) return actualCents == 0 ? 0 : 1;
     return actualCents / allocated;
   }

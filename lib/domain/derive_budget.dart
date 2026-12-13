@@ -4,6 +4,7 @@ import 'model/category.dart';
 import 'model/evidence.dart';
 import 'model/ledger_view.dart';
 import 'model/op.dart';
+import 'plan_effects.dart';
 import 'model/planning.dart';
 import 'model/planning_view.dart';
 
@@ -22,12 +23,15 @@ BudgetView deriveBudgetView({
   required PlanningView planning,
   required DateTime at,
 }) {
-  final plans = _plansOf(evidence);
+  final plans = extractBudgetPlans(evidence);
   final envelopes = <BudgetEnvelope>[];
   final normalizedAt = DateTime(at.year, at.month, at.day);
+  final tree = ledger.categories;
 
+  final activePlans = <(BudgetPlan, BudgetPlanVersion, BudgetPeriod)>[];
+  final activeOutflowIds = <String>{};
+  final totalOutflowIds = <String>[];
   for (final plan in plans) {
-    // 自定义周期保留原始锚点日，不按日历边界归一化。
     final anchor = DateTime(
       plan.anchorDate.year,
       plan.anchorDate.month,
@@ -36,7 +40,6 @@ BudgetView deriveBudgetView({
     if (normalizedAt.isBefore(anchor)) continue;
     final stop = plan.stoppedFrom;
     if (stop != null && !at.isBefore(stop)) continue;
-
     final version = plan.versionAt(at);
     final endDate = version.endDate;
     if (endDate != null && !at.isBefore(endDate)) continue;
@@ -46,16 +49,66 @@ BudgetView deriveBudgetView({
       at,
       interval: plan.periodInterval,
     );
-    final carriedCents =
-        version.rolloverPolicy == BudgetRolloverPolicy.carryBalance
-        ? _carryBalanceFromPriorPeriods(plan: plan, at: at, ledger: ledger)
-        : 0;
+    activePlans.add((plan, version, period));
+    if (version.direction == PlanDirection.outflow) {
+      activeOutflowIds.add(plan.id);
+      if (version.scope == BudgetScope.total) totalOutflowIds.add(plan.id);
+    }
+  }
+  final defaultTotalOutflowId = totalOutflowIds.length == 1
+      ? totalOutflowIds.single
+      : null;
+  final planSpecs = {for (final p in planning.plans) p.id: p.spec};
+
+  for (final (plan, version, period) in activePlans) {
+    final carriedCents = version.rolloverPolicy == BudgetRolloverPolicy.none
+        ? 0
+        : _carryBalanceFromPriorPeriods(
+            plan: plan,
+            at: at,
+            ledger: ledger,
+            policy: version.rolloverPolicy,
+          );
+    final reservedByPlan = <String, int>{};
+    var reservedTotal = 0;
+    if (version.direction == PlanDirection.outflow) {
+      for (final funding in planning.fundings) {
+        if (funding.monthlyContributionCents <= 0) continue;
+        final targetSpec = planSpecs[funding.planId];
+        if (targetSpec == null) continue;
+        final assignedBudgetId = targetSpec.fundedByBudgetId != null
+            ? (activeOutflowIds.contains(targetSpec.fundedByBudgetId)
+                  ? targetSpec.fundedByBudgetId
+                  : null)
+            : defaultTotalOutflowId;
+        if (assignedBudgetId != plan.id) continue;
+        final deadline = funding.deadline;
+        final effectiveEnd = deadline == null
+            ? null
+            : (deadline.isBefore(normalizedAt) ? normalizedAt : deadline);
+        if (!period.end.isAfter(funding.savingStart)) continue;
+        if (effectiveEnd != null && period.start.isAfter(effectiveEnd)) {
+          continue;
+        }
+        final portion = scaleMonthlyToPeriod(
+          funding.monthlyContributionCents,
+          plan.period,
+          plan.periodInterval,
+        );
+        if (portion > 0) {
+          reservedByPlan[funding.planId] = portion;
+          reservedTotal += portion;
+        }
+      }
+    }
+    final rawDays = period.end.difference(normalizedAt).inDays;
+    final daysRemaining = rawDays > 0 ? rawDays : 1;
 
     var actual = 0;
     for (final txn in ledger.txns) {
       if (!period.contains(txn.occurredAt)) continue;
       if (!_matchesCategory(
-        tree: ledger.categories,
+        tree: tree,
         actualId: txn.categoryId,
         budgetId: version.categoryId,
         scope: version.scope,
@@ -74,7 +127,7 @@ BudgetView deriveBudgetView({
       if (!_budgetOpenFlowStates.contains(flow.state)) continue;
       if (flow.spec.direction != version.direction) continue;
       if (!_matchesCategory(
-        tree: ledger.categories,
+        tree: tree,
         actualId: flow.spec.categoryId,
         budgetId: version.categoryId,
         scope: version.scope,
@@ -109,6 +162,11 @@ BudgetView deriveBudgetView({
         forecastCents: forecast,
         rolloverPolicy: version.rolloverPolicy,
         carriedCents: carriedCents,
+        reservedForPlansCents: reservedTotal,
+        reservedByPlan: Map.unmodifiable(reservedByPlan),
+        dailyPacingEnabled: version.dailyPacingEnabled,
+        incomeLinked: version.incomeLinked,
+        daysRemaining: daysRemaining,
       ),
     );
   }
@@ -134,6 +192,7 @@ int _carryBalanceFromPriorPeriods({
   required BudgetPlan plan,
   required DateTime at,
   required LedgerView ledger,
+  required BudgetRolloverPolicy policy,
 }) {
   var carry = 0;
   var cursor = budgetPeriodContaining(
@@ -162,7 +221,9 @@ int _carryBalanceFromPriorPeriods({
           version: version,
         );
         final leftover = version.allocatedCents - spent;
-        if (leftover > 0) carry += leftover;
+        if (policy == BudgetRolloverPolicy.carryBoth || leftover > 0) {
+          carry += leftover;
+        }
       }
     }
     // 周期左闭右开且首尾相接，下一期起点就是本期终点。
@@ -217,7 +278,7 @@ bool _matchesCategory({
   return false;
 }
 
-List<BudgetPlan> _plansOf(Evidence evidence) {
+List<BudgetPlan> extractBudgetPlans(Evidence evidence) {
   final builders = <String, _BudgetPlanBuilder>{};
   for (final op in evidence.decisions) {
     switch (op) {

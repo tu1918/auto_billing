@@ -5,6 +5,8 @@ import 'package:flowledger/application/usecases/planning.dart';
 import 'package:flowledger/domain/model/budget.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
+import 'package:flowledger/domain/model/op.dart';
+import 'package:flowledger/domain/model/plan.dart';
 import 'package:flowledger/domain/model/planning.dart';
 
 import '../support/planning_test_support.dart';
@@ -425,5 +427,155 @@ void main() {
     final envelope = session.budgetNow.envelopes.single;
     expect(envelope.periodStart, DateTime(2027, 2, 28));
     expect(envelope.periodEnd, DateTime(2027, 3, 31));
+  });
+
+  test('BD-11 S3 专项目标让出扣减日常预算可花额度与动态日均', () async {
+    final (session, _) = await planningSession(now: DateTime(2026, 11, 1, 10));
+    await BudgetUseCase(session: session).create(
+      direction: PlanDirection.outflow,
+      period: BudgetPeriodUnit.month,
+      scope: BudgetScope.total,
+      allocatedCents: 800000,
+      anchorDate: DateTime(2026, 11, 1),
+    );
+    // 明年项目：目标 5 万、10 个月后截止，外部留存 1 万 + 预期专款 1 万 → 日常月留 3000。
+    await session.run((tx) async {
+      tx.append(
+        (id, now) => PlanCreated(
+          id: 'p1',
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          planId: 'p1',
+          spec: PlanSpec(
+            title: '明年项目',
+            endAt: DateTime(2027, 9, 1),
+            targetCents: 5000000,
+            targetDirection: PlanTargetDirection.inflow,
+          ),
+        ),
+      );
+      tx.append(
+        (id, now) => PlanSavedAdjusted(
+          id: 's1',
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          planId: 'p1',
+          deltaCents: 1000000,
+        ),
+      );
+    });
+    await PlanningUseCase(session: session).addFutureFlow(
+      kind: PlanKind.income,
+      title: '年终奖',
+      amountCents: 1000000,
+      expectedAt: DateTime(2027, 1, 25),
+    );
+    final bonusId = session.planning.flows.single.spec.id;
+    await session.run((tx) async {
+      tx.append(
+        (id, now) => PlanMemberMoved(
+          id: id,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          memberKind: PlanMemberKind.flow,
+          memberId: bonusId,
+          planId: 'p1',
+        ),
+      );
+    });
+
+    final envelope = session.budgetNow.envelopes.single;
+    expect(envelope.effectiveAllocatedCents, 800000);
+    expect(envelope.reservedForPlansCents, 300000);
+    expect(envelope.reservedByPlan, {'p1': 300000});
+    expect(envelope.spendableCents, 500000);
+    expect(envelope.overReservedCents, 0);
+    // 11 月共 30 天，11-01 含今天剩 30 天：500000 ~/ 30 = 16666。
+    expect(envelope.daysRemaining, 30);
+    expect(envelope.dailyAvailableCents, 16666);
+  });
+
+  test('BD-12 S3b 双向结转把上期超支扣进本期，动态日均按剩余天数收紧', () async {
+    final (session, clock) = await planningSession(now: DateTime(2026, 11, 1));
+    await BudgetUseCase(session: session).create(
+      direction: PlanDirection.outflow,
+      period: BudgetPeriodUnit.month,
+      scope: BudgetScope.total,
+      allocatedCents: 300000,
+      anchorDate: DateTime(2026, 11, 1),
+      rolloverPolicy: BudgetRolloverPolicy.carryBoth,
+    );
+    await AddTxnUseCase(session: session).call(
+      accountHint: '零钱',
+      amountCents: 320000,
+      flow: FlowKind.expense,
+      direction: Direction.outflow,
+      occurredAt: DateTime(2026, 11, 15),
+    );
+
+    // 12 月 2 日：上月超支 200 → 本月有效额度 2800；12-01 花 200 → 剩 2600 / 30 天 = 86.66。
+    clock.value = DateTime(2026, 12, 2, 10);
+    await AddTxnUseCase(session: session).call(
+      accountHint: '零钱',
+      amountCents: 20000,
+      flow: FlowKind.expense,
+      direction: Direction.outflow,
+      occurredAt: DateTime(2026, 12, 1, 12),
+    );
+    final envelope = session.budgetNow.envelopes.single;
+    expect(envelope.carriedCents, -20000);
+    expect(envelope.effectiveAllocatedCents, 280000);
+    expect(envelope.spendableAvailableCents, 260000);
+    expect(envelope.daysRemaining, 30);
+    expect(envelope.dailyAvailableCents, 260000 ~/ 30);
+  });
+
+  test('BD-13 未来起始的攒钱目标不提前挤占本期日常，负有效额度不放大超挤占', () async {
+    final (session, clock) = await planningSession(now: DateTime(2026, 11, 1));
+    await BudgetUseCase(session: session).create(
+      direction: PlanDirection.outflow,
+      period: BudgetPeriodUnit.month,
+      scope: BudgetScope.total,
+      allocatedCents: 100000,
+      anchorDate: DateTime(2026, 11, 1),
+      rolloverPolicy: BudgetRolloverPolicy.carryBoth,
+    );
+    await session.run((tx) async {
+      tx.append(
+        (id, now) => PlanCreated(
+          id: 'future-plan',
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          planId: 'future-plan',
+          spec: PlanSpec(
+            title: '下月开攒',
+            startAt: DateTime(2026, 12, 1),
+            endAt: DateTime(2027, 1, 1),
+            targetCents: 300000,
+            targetDirection: PlanTargetDirection.inflow,
+          ),
+        ),
+      );
+    });
+    // 11 月还没到 12-01，不挤占。
+    expect(session.budgetNow.envelopes.single.reservedForPlansCents, 0);
+    expect(session.planning.fundings.single.monthlyContributionCents, 300000);
+
+    // 11 月花掉 2500，12 月有效额度变为 1000 - 1500 = -500；目标让出 3000 → 超挤占为 3000 而非 3500。
+    await AddTxnUseCase(session: session).call(
+      accountHint: '零钱',
+      amountCents: 250000,
+      flow: FlowKind.expense,
+      direction: Direction.outflow,
+      occurredAt: DateTime(2026, 11, 20),
+    );
+    clock.value = DateTime(2026, 12, 5);
+    await session.reload();
+    final dec = session.budgetNow.envelopes.single;
+    expect(dec.effectiveAllocatedCents, -50000);
+    expect(dec.reservedForPlansCents, 300000);
+    expect(dec.spendableCents, 0);
+    expect(dec.overReservedCents, 300000);
+    expect(dec.dailyAvailableCents, 0);
   });
 }

@@ -4,7 +4,7 @@ enum BudgetPeriodUnit { day, week, month, year }
 
 enum BudgetScope { total, category }
 
-enum BudgetRolloverPolicy { none, carryBalance }
+enum BudgetRolloverPolicy { none, carryBalance, carryBoth }
 
 final class BudgetPeriod {
   const BudgetPeriod({required this.start, required this.end});
@@ -125,6 +125,8 @@ final class BudgetPlanVersion {
     this.categoryId,
     this.rolloverPolicy = BudgetRolloverPolicy.none,
     this.endDate,
+    this.dailyPacingEnabled = true,
+    this.incomeLinked = false,
   }) {
     if (allocatedCents < 0) {
       throw ArgumentError.value(allocatedCents, 'allocatedCents', '预算不能为负');
@@ -149,6 +151,12 @@ final class BudgetPlanVersion {
   final BudgetRolloverPolicy rolloverPolicy;
   final DateTime? endDate;
 
+  /// 是否展示期内动态日均；仅支出类生效。
+  final bool dailyPacingEnabled;
+
+  /// 是否计算收入联动参考上限；仅支出类总预算生效，第二步启用计算。
+  final bool incomeLinked;
+
   Map<String, Object?> toJson() => {
     'effectiveFrom': effectiveFrom.toIso8601String(),
     'direction': direction.name,
@@ -157,6 +165,8 @@ final class BudgetPlanVersion {
     if (categoryId != null) 'categoryId': categoryId,
     'rolloverPolicy': rolloverPolicy.name,
     if (endDate != null) 'endDate': endDate!.toIso8601String(),
+    if (!dailyPacingEnabled) 'dailyPacingEnabled': false,
+    if (incomeLinked) 'incomeLinked': true,
   };
 
   factory BudgetPlanVersion.fromJson(Map<String, Object?> json) =>
@@ -170,6 +180,8 @@ final class BudgetPlanVersion {
             BudgetRolloverPolicy.values.asNameMap()[json['rolloverPolicy']] ??
             BudgetRolloverPolicy.none,
         endDate: _parseOptionalTime(json['endDate']),
+        dailyPacingEnabled: json['dailyPacingEnabled'] as bool? ?? true,
+        incomeLinked: json['incomeLinked'] as bool? ?? false,
       );
 }
 

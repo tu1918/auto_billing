@@ -123,4 +123,30 @@ void main() {
     };
     expect(BudgetPlan.fromJson(legacy).periodInterval, 1);
   });
+
+  test('BM-09 预算版本新增双向结转、动态日均与收入联动，旧 JSON 按默认值恢复', () {
+    final version = BudgetPlanVersion(
+      effectiveFrom: DateTime(2026, 11, 1),
+      direction: PlanDirection.outflow,
+      scope: BudgetScope.total,
+      allocatedCents: 800000,
+      rolloverPolicy: BudgetRolloverPolicy.carryBoth,
+      dailyPacingEnabled: false,
+      incomeLinked: true,
+    );
+    final restored = BudgetPlanVersion.fromJson(version.toJson());
+    expect(restored.rolloverPolicy, BudgetRolloverPolicy.carryBoth);
+    expect(restored.dailyPacingEnabled, isFalse);
+    expect(restored.incomeLinked, isTrue);
+
+    final legacy = BudgetPlanVersion.fromJson(const {
+      'effectiveFrom': '2026-11-01T00:00:00.000',
+      'direction': 'outflow',
+      'scope': 'total',
+      'allocatedCents': 800000,
+    });
+    expect(legacy.rolloverPolicy, BudgetRolloverPolicy.none);
+    expect(legacy.dailyPacingEnabled, isTrue);
+    expect(legacy.incomeLinked, isFalse);
+  });
 }
