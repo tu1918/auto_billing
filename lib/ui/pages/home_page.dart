@@ -1832,6 +1832,7 @@ class _HomePageState extends State<HomePage>
           collapsed: collapsed,
           badgeCounts: {PageTool.notifications: unreadTodos},
           onAction: _handlePageTool,
+          compact: _topChromeCompact,
         ),
       ],
       bottom: shell == PageShell.topTabs
@@ -1996,8 +1997,10 @@ class _HomePageState extends State<HomePage>
     }
 
     return Padding(
-      // 视觉上让玻璃托盘离开底部安全区一点点；Scaffold 仍负责安全区。
-      padding: EdgeInsets.only(bottom: 8 * scale),
+      // 原生 Tab Bar 与屏幕底边之间保留稳定呼吸位，同时避开 Home Indicator。
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.paddingOf(context).bottom + 12 * scale,
+      ),
       child: ThemeEditTarget(
         kind: ThemeComponentKind.navigation,
         child: GlassTabBar.minimizable(

@@ -82,7 +82,7 @@ final class _LedgerBar extends StatelessWidget {
       elevation: 0,
       scrolledUnderElevation: 0,
       titleSpacing: horizontalInset,
-      leadingWidth: horizontalInset * 2 + 44,
+      leadingWidth: horizontalInset * 2 + 48,
       actionsPadding: EdgeInsets.only(right: horizontalInset),
     );
   }
@@ -90,12 +90,21 @@ final class _LedgerBar extends StatelessWidget {
   Widget? _buildTitle(BuildContext context, Color foreground) {
     final title = widget.title;
     if (title == null) return null;
+    final style = context.ledgerComponentStyle(ThemeComponentKind.appBar);
     return AnimatedScale(
       scale: widget.compact ? 0.86 : 1,
       duration: _chromeDuration,
       curve: Curves.easeOutCubic,
       child: DefaultTextStyle.merge(
-        style: TextStyle(color: foreground),
+        style: TextStyle(
+          color: foreground,
+          fontSize: style?.fontSize == null
+              ? context.ledgerType(17)
+              : style!.fontSize! * context.ledgerSpacing.scale,
+          fontWeight: style?.fontWeight == null
+              ? FontWeight.w600
+              : FontWeight.values[style!.fontWeight! ~/ 100 - 1],
+        ),
         child: title,
       ),
     );
@@ -110,6 +119,7 @@ final class _LedgerBar extends StatelessWidget {
           ? _CircleGlassButton(
               tooltip: '返回顶部',
               foregroundColor: foreground,
+              compact: widget.compact,
               onPressed: () => _scrollToTop(context),
               child: const Icon(Icons.vertical_align_top_rounded, size: 18),
             )
@@ -120,6 +130,7 @@ final class _LedgerBar extends StatelessWidget {
           ? _CircleGlassButton(
               tooltip: '返回',
               foregroundColor: foreground,
+              compact: widget.compact,
               onPressed: () => Navigator.of(context).maybePop(),
               child: SizedBox.square(
                 dimension: 20,
@@ -134,6 +145,7 @@ final class _LedgerBar extends StatelessWidget {
           ? _CircleGlassButton(
               tooltip: '返回顶部',
               foregroundColor: foreground,
+              compact: widget.compact,
               onPressed: () => _scrollToTop(context),
               child: const Icon(Icons.vertical_align_top_rounded, size: 18),
             )
@@ -141,12 +153,13 @@ final class _LedgerBar extends StatelessWidget {
     }
     if (button == null) return null;
 
-    // 返回 / 回顶共用同一段保留宽度；回顶出现和消失不挤动居中标题。
-    return SizedBox(
-      width: 44,
-      child: Center(
-        child: AnimatedScale(
-          scale: widget.compact ? 0.86 : 1,
+    final horizontalInset = 20 * context.ledgerSpacing.scale;
+    return Padding(
+      padding: EdgeInsets.only(left: horizontalInset),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: AnimatedSize(
+          alignment: Alignment.centerLeft,
           duration: _chromeDuration,
           curve: Curves.easeOutCubic,
           child: button,
@@ -158,8 +171,8 @@ final class _LedgerBar extends StatelessWidget {
   Widget? _buildActions(BuildContext context) {
     final actions = widget.actions;
     if (actions == null || actions.isEmpty) return null;
-    return AnimatedScale(
-      scale: widget.compact ? 0.86 : 1,
+    return AnimatedSize(
+      alignment: Alignment.topRight,
       duration: _chromeDuration,
       curve: Curves.easeOutCubic,
       child: Row(mainAxisSize: MainAxisSize.min, children: actions),
@@ -186,12 +199,14 @@ final class _CircleGlassButton extends StatelessWidget {
     required this.child,
     required this.tooltip,
     required this.foregroundColor,
+    required this.compact,
     this.onPressed,
   });
 
   final Widget child;
   final String tooltip;
   final Color foregroundColor;
+  final bool compact;
   final VoidCallback? onPressed;
 
   @override
@@ -205,8 +220,8 @@ final class _CircleGlassButton extends StatelessWidget {
     return Tooltip(
       message: tooltip,
       child: GlassButton.custom(
-        width: 44,
-        height: 44,
+        width: compact ? 44 : 48,
+        height: compact ? 44 : 48,
         onTap: onPressed ?? () {},
         enabled: onPressed != null,
         shape: const LiquidOval(),

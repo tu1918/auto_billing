@@ -161,8 +161,8 @@ final class PageToolbar extends StatelessWidget {
       borderRadius: 1000,
       iconSize: iconSize,
       itemPadding: EdgeInsets.symmetric(
-        horizontal: compact ? 10 * scale : 11 * scale,
-        vertical: compact ? 9.5 * scale : 11 * scale,
+        horizontal: compact ? 11 * scale : 12 * scale,
+        vertical: compact ? 12.1 * scale : 13 * scale,
       ),
       settings: ledgerTraySurfaceSettingsOf(context, tint: navColor),
       quality: ledgerGlassQualityOf(context),

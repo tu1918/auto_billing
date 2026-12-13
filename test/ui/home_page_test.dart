@@ -829,6 +829,10 @@ void main() {
   });
 
   testWidgets('顶栏操作组与底部托盘共用水平边距和控件高度', (tester) async {
+    tester.view.physicalSize = const Size(390, 360);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final session = await sessionWith(sampleOps());
     await pumpHome(tester, session);
 
@@ -838,8 +842,13 @@ void main() {
 
     expect(tray.horizontalPadding, 20);
     expect(appBar.actionsPadding, const EdgeInsets.only(right: 20));
-    expect(appBar.leadingWidth, 84);
-    expect(tester.getSize(toolbar).height, 44);
+    expect(appBar.leadingWidth, 88);
+    expect(tester.getSize(toolbar).height, 48);
+
+    final rect = tester.getRect(toolbar);
+    expect(rect.right, 370);
+    final trayRect = tester.getRect(find.byType(GlassTabBar));
+    expect(tester.view.physicalSize.height - trayRect.bottom, 12);
   });
 
   testWidgets('液态玻璃托盘在静止状态也使用完整折射背景', (tester) async {
