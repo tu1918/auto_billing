@@ -45,6 +45,7 @@ Future<void> showTxnDetailSheet(
   AdvanceActions? advanceActions,
   RecurringActions? recurringActions,
   void Function(Txn txn)? onOpenTxn,
+  bool accountTrackingEnabled = true,
 }) {
   final pageTheme = ledgerPageThemeOf(context);
   return Navigator.of(context, rootNavigator: true).push<void>(
@@ -60,6 +61,7 @@ Future<void> showTxnDetailSheet(
           advanceActions: advanceActions,
           recurringActions: recurringActions,
           onOpenTxn: onOpenTxn,
+          accountTrackingEnabled: accountTrackingEnabled,
         );
         return pageTheme == null
             ? page
@@ -83,6 +85,7 @@ class _TxnDetailSheet extends StatefulWidget {
     this.advanceActions,
     this.recurringActions,
     this.onOpenTxn,
+    this.accountTrackingEnabled = true,
   });
 
   final Txn txn;
@@ -98,6 +101,7 @@ class _TxnDetailSheet extends StatefulWidget {
   final AdvanceActions? advanceActions;
   final RecurringActions? recurringActions;
   final void Function(Txn txn)? onOpenTxn;
+  final bool accountTrackingEnabled;
 
   @override
   State<_TxnDetailSheet> createState() => _TxnDetailSheetState();
@@ -1065,7 +1069,8 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
                           ],
                         ),
                       ),
-                      if (_txn.isAccountUnread) ...[
+                      if (widget.accountTrackingEnabled &&
+                          _txn.isAccountUnread) ...[
                         const SizedBox(height: 8),
                         Row(
                           children: [
@@ -1091,34 +1096,38 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
                         ignoring: _busy,
                         child: Column(
                           children: [
-                            LedgerAccountPicker(
-                              controlKey: const ValueKey(
-                                'txn-account-dropdown',
+                            if (widget.accountTrackingEnabled) ...[
+                              LedgerAccountPicker(
+                                controlKey: const ValueKey(
+                                  'txn-account-dropdown',
+                                ),
+                                leadingKey: const ValueKey(
+                                  'txn-account-leading',
+                                ),
+                                enabled: _actions != null && !_busy,
+                                value: _txn.accountId ?? '',
+                                options: [
+                                  for (final item
+                                      in widget.view.accounts.toList()..sort(
+                                        (a, b) => a.displayName.compareTo(
+                                          b.displayName,
+                                        ),
+                                      ))
+                                    LedgerAccountOption.account(item),
+                                ],
+                                unselectedLabel: accountName.isEmpty
+                                    ? '选择账户'
+                                    : accountName,
+                                unselectedSubtitle: account == null
+                                    ? '账户信息缺失'
+                                    : [
+                                        accountTypeLabel(account.type),
+                                        account.claimed ? '已登记' : '未登记',
+                                      ].join(' · '),
+                                onChanged: _setAccount,
                               ),
-                              leadingKey: const ValueKey('txn-account-leading'),
-                              enabled: _actions != null && !_busy,
-                              value: _txn.accountId ?? '',
-                              options: [
-                                for (final item
-                                    in widget.view.accounts.toList()..sort(
-                                      (a, b) => a.displayName.compareTo(
-                                        b.displayName,
-                                      ),
-                                    ))
-                                  LedgerAccountOption.account(item),
-                              ],
-                              unselectedLabel: accountName.isEmpty
-                                  ? '选择账户'
-                                  : accountName,
-                              unselectedSubtitle: account == null
-                                  ? '账户信息缺失'
-                                  : [
-                                      accountTypeLabel(account.type),
-                                      account.claimed ? '已登记' : '未登记',
-                                    ].join(' · '),
-                              onChanged: _setAccount,
-                            ),
-                            const SizedBox(height: 12),
+                              const SizedBox(height: 12),
+                            ],
                             Container(
                               clipBehavior: Clip.antiAlias,
                               decoration: BoxDecoration(
@@ -1186,10 +1195,11 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
                           label: '平台',
                           value: platforms.map(txnPlatformLabel).join(' · '),
                         ),
-                      _DetailRow(
-                        label: '账户状态',
-                        value: account?.claimed == true ? '已登记' : '未登记',
-                      ),
+                      if (widget.accountTrackingEnabled)
+                        _DetailRow(
+                          label: '账户状态',
+                          value: account?.claimed == true ? '已登记' : '未登记',
+                        ),
                       if (_txn.categorySource != CategorySource.none)
                         _DetailRow(
                           label: '归类来源',

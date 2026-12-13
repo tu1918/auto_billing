@@ -747,7 +747,7 @@ class _HomePageState extends State<HomePage>
   Future<void> _openTxnDetail(Txn txn) async {
     _clearReveal();
     var current = txn;
-    if (txn.isAccountUnread) {
+    if (widget.accountTrackingEnabled && txn.isAccountUnread) {
       // 用户打开详情即视为已读：这时才把流水落到应用默认账户。
       try {
         await widget.editTxn(txnId: txn.id, accountId: txn.accountId);
@@ -794,6 +794,7 @@ class _HomePageState extends State<HomePage>
       view: view,
       transferGroup: group,
       transferMembers: members,
+      accountTrackingEnabled: widget.accountTrackingEnabled,
       actionsFor: (target) => (
         setFlow: (flow) => widget.editTxn(txnId: target.id, flow: flow),
         setTransfer:

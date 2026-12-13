@@ -701,7 +701,7 @@ LedgerView derive(
           matchTime: draft.matchTime,
           parentExternalId: draft.parentExternalId,
           channel: draft.channel,
-          accountInferred: draft.accountInferred,
+          accountInferred: accountTracking && draft.accountInferred,
           billCategoryHint: draft.categoryHint,
         ),
       );

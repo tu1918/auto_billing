@@ -44,9 +44,10 @@ Txn txn({
   AdvanceRole advanceRole = AdvanceRole.none,
   AdvanceKind? advanceKind,
   AdvanceState? advanceState,
+  bool withAccount = true,
 }) => Txn(
   id: id,
-  accountId: accountId ?? account.id,
+  accountId: withAccount ? accountId ?? account.id : null,
   occurredAt: occurredAt ?? DateTime(2026, 11, 9, 12),
   amountCents: amountCents,
   direction: direction,
@@ -129,6 +130,7 @@ Future<void> pumpSheet(
   List<Txn> transferMembers = const [],
   AdvanceActions? advanceActions,
   void Function(Txn txn)? onOpenTxn,
+  bool accountTrackingEnabled = true,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
@@ -146,6 +148,7 @@ Future<void> pumpSheet(
                 actionsFor: actionsFor,
                 advanceActions: advanceActions,
                 onOpenTxn: onOpenTxn,
+                accountTrackingEnabled: accountTrackingEnabled,
               ),
               child: const Text('打开详情'),
             ),
@@ -160,6 +163,29 @@ Future<void> pumpSheet(
 }
 
 void main() {
+  testWidgets('账户关闭时详情不显示账户选择器和账户状态', (tester) async {
+    final item = txn(
+      id: 'no-account',
+      counterparty: '便利店',
+      description: '咖啡',
+      amountCents: 1200,
+      flow: FlowKind.expense,
+      layer: PaymentLayer.leg,
+      withAccount: false,
+    );
+    await pumpSheet(
+      tester,
+      txn: item,
+      view: viewWith([item], accounts: const []),
+      actions: noopActions(),
+      accountTrackingEnabled: false,
+    );
+
+    expect(find.byKey(const ValueKey('txn-account-dropdown')), findsNothing);
+    expect(find.text('账户状态'), findsNothing);
+    expect(find.text('未记录账户'), findsNothing);
+  });
+
   testWidgets('详情路由沿用页面背景图且不遮住背景', (tester) async {
     final tokens = parseThemeTokens('''
 {
