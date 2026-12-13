@@ -3,10 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flowledger/application/usecases/add_txn.dart';
 import 'package:flowledger/application/usecases/budget.dart';
+import 'package:flowledger/application/usecases/plan.dart';
 import 'package:flowledger/application/usecases/planning.dart';
 import 'package:flowledger/domain/model/budget.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
+import 'package:flowledger/domain/model/plan.dart';
 import 'package:flowledger/domain/model/planning.dart';
 import 'package:flowledger/ui/pages/budget_page.dart';
 import 'package:flowledger/ui/pages/planning_overview_page.dart';
@@ -165,5 +167,111 @@ void main() {
     expect(envelope.periodInterval, 1);
     expect(envelope.periodStart, DateTime(2026, 11, 22));
     expect(envelope.periodEnd, DateTime(2026, 12, 22));
+  });
+
+  testWidgets('BP-10 预算卡显示专项目标让出、实际可花与今日还能花', (tester) async {
+    usePhoneHeight(tester);
+    final (session, _) = await planningSession();
+    await BudgetUseCase(session: session).create(
+      direction: PlanDirection.outflow,
+      period: BudgetPeriodUnit.month,
+      scope: BudgetScope.total,
+      allocatedCents: 800000,
+      anchorDate: DateTime(2026, 11, 1),
+    );
+    // 目标 5 万、到 2027-09-22 约 10 期 → 日常月留 5000。
+    await PlanUseCase(session: session).create(
+      PlanSpec(
+        title: '明年项目',
+        endAt: DateTime(2027, 9, 22),
+        targetCents: 5000000,
+        targetDirection: PlanTargetDirection.inflow,
+      ),
+    );
+    await AddTxnUseCase(session: session).call(
+      accountHint: '零钱',
+      amountCents: 100000,
+      flow: FlowKind.expense,
+      direction: Direction.outflow,
+      occurredAt: DateTime(2026, 11, 10),
+    );
+
+    await tester.pumpWidget(MaterialApp(home: BudgetPage(session: session)));
+    await tester.pumpAndSettle();
+
+    final envelope = session.budgetNow.envelopes.single;
+    expect(envelope.reservedForPlansCents, 500000);
+    expect(envelope.spendableCents, 300000);
+    // 11-22 含今天剩 9 天：200000 ~/ 9 = 22222。
+    expect(find.text('为专项目标预留'), findsOneWidget);
+    expect(find.text('实际可花'), findsOneWidget);
+    expect(find.text('今日还能花'), findsOneWidget);
+    expect(find.textContaining('5000.00'), findsWidgets);
+    expect(find.textContaining('3000.00'), findsWidgets);
+    expect(
+      find.descendant(
+        of: find.byKey(ValueKey('budget-daily:${envelope.planId}')),
+        matching: find.textContaining('222.22'),
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('BP-11 新建预算可选双向结转并关闭动态日均', (tester) async {
+    usePhoneHeight(tester);
+    final (session, _) = await planningSession();
+    await tester.pumpWidget(MaterialApp(home: BudgetPage(session: session)));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('budget-add')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('budget-amount')), '1000');
+    await tester.tap(find.byKey(const ValueKey('budget-rollover')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('超支也带到下一期').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('budget-pacing')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('budget-save')));
+    await tester.pumpAndSettle();
+
+    final envelope = session.budgetNow.envelopes.single;
+    expect(envelope.rolloverPolicy, BudgetRolloverPolicy.carryBoth);
+    expect(envelope.dailyPacingEnabled, isFalse);
+    expect(find.text('今日还能花'), findsNothing);
+  });
+
+  testWidgets('BP-12 修订对话框切换结转三档', (tester) async {
+    usePhoneHeight(tester);
+    final (session, _) = await planningSession();
+    await BudgetUseCase(session: session).create(
+      direction: PlanDirection.outflow,
+      period: BudgetPeriodUnit.month,
+      scope: BudgetScope.total,
+      allocatedCents: 100000,
+      anchorDate: DateTime(2026, 11, 1),
+    );
+    await tester.pumpWidget(MaterialApp(home: BudgetPage(session: session)));
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byKey(
+        ValueKey('budget-menu:${session.budgetNow.envelopes.single.planId}'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('修订预算'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('budget-revise-rollover')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('超支也带到下一期').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('budget-revise-save')));
+    await tester.pumpAndSettle();
+
+    expect(
+      session.budgetNow.envelopes.single.rolloverPolicy,
+      BudgetRolloverPolicy.carryBoth,
+    );
   });
 }

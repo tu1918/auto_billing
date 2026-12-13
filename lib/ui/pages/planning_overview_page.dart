@@ -199,6 +199,8 @@ class _EnvelopeRow extends StatelessWidget {
         ? 0.0
         : (envelope.actualCents / envelope.allocatedCents).clamp(0.0, 1.0);
     final over = envelope.actualCents > envelope.allocatedCents;
+    final daily = envelope.dailyAvailableCents;
+    final dailySuffix = daily == null ? '' : ' · 今日 ¥ ${Money(daily)}';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -233,6 +235,14 @@ class _EnvelopeRow extends StatelessWidget {
             fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),
+        if (envelope.reservedForPlansCents > 0)
+          Text(
+            '为专项目标预留 ¥ ${Money(envelope.reservedForPlansCents)} · '
+            '实际可花 ¥ ${Money(envelope.spendableCents)}$dailySuffix',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
       ],
     );
   }

@@ -9,6 +9,7 @@ import '../../domain/model/planning.dart';
 import 'category_picker_sheet.dart';
 import 'ledger_dropdown.dart';
 import '../theme/page_themes.dart';
+import 'ledger_controls.dart';
 import 'ledger_form_dialog.dart';
 
 final class BudgetEntryInput {
@@ -20,6 +21,8 @@ final class BudgetEntryInput {
     this.periodInterval = 1,
     this.customPeriod = false,
     this.categoryId,
+    this.rolloverPolicy = BudgetRolloverPolicy.none,
+    this.dailyPacingEnabled = true,
   });
 
   final PlanDirection direction;
@@ -33,6 +36,12 @@ final class BudgetEntryInput {
   /// true = 自定义周期：锚点保留当天，不归一化到日历边界。
   final bool customPeriod;
   final String? categoryId;
+
+  /// 剩余额度怎么带到下一期。
+  final BudgetRolloverPolicy rolloverPolicy;
+
+  /// 是否展示「今日还能花」。
+  final bool dailyPacingEnabled;
 }
 
 Future<BudgetEntryInput?> showBudgetEntryDialog(
@@ -60,6 +69,8 @@ class _BudgetEntryDialogState extends State<_BudgetEntryDialog> {
   BudgetScope _scope = BudgetScope.total;
   String? _categoryId;
   bool _customPeriod = false;
+  BudgetRolloverPolicy _rolloverPolicy = BudgetRolloverPolicy.none;
+  bool _dailyPacingEnabled = true;
   late final TextEditingController _intervalController = TextEditingController(
     text: '2',
   );
@@ -117,6 +128,8 @@ class _BudgetEntryDialogState extends State<_BudgetEntryDialog> {
         periodInterval: interval,
         customPeriod: _customPeriod,
         categoryId: _scope == BudgetScope.category ? _categoryId : null,
+        rolloverPolicy: _rolloverPolicy,
+        dailyPacingEnabled: _dailyPacingEnabled,
       ),
     );
   }
@@ -267,6 +280,41 @@ class _BudgetEntryDialogState extends State<_BudgetEntryDialog> {
                   return null;
                 },
               ),
+              const SizedBox(height: 16),
+              LedgerSelect<BudgetRolloverPolicy>(
+                controlKey: const ValueKey('budget-rollover'),
+                initialValue: _rolloverPolicy,
+                decoration: const InputDecoration(labelText: '剩余额度结转'),
+                items: const [
+                  LedgerSelectItem(
+                    value: BudgetRolloverPolicy.none,
+                    label: '不结转，每期重新开始',
+                  ),
+                  LedgerSelectItem(
+                    value: BudgetRolloverPolicy.carryBalance,
+                    label: '结转剩余额度到下一期',
+                  ),
+                  LedgerSelectItem(
+                    value: BudgetRolloverPolicy.carryBoth,
+                    label: '超支也带到下一期',
+                  ),
+                ],
+                onChanged: (value) {
+                  if (value != null) setState(() => _rolloverPolicy = value);
+                },
+              ),
+              if (_direction == PlanDirection.outflow) ...[
+                const SizedBox(height: 8),
+                LedgerSwitchListTile(
+                  controlKey: const ValueKey('budget-pacing'),
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('显示今日还能花'),
+                  subtitle: const Text('按本期实际可花额度和剩余天数折算'),
+                  value: _dailyPacingEnabled,
+                  onChanged: (value) =>
+                      setState(() => _dailyPacingEnabled = value),
+                ),
+              ],
             ],
           ),
         ),
@@ -279,21 +327,25 @@ final class BudgetReviseInput {
   const BudgetReviseInput({
     required this.allocatedCents,
     required this.rolloverPolicy,
+    this.dailyPacingEnabled = true,
   });
 
   final int allocatedCents;
   final BudgetRolloverPolicy rolloverPolicy;
+  final bool dailyPacingEnabled;
 }
 
 Future<BudgetReviseInput?> showBudgetReviseDialog(
   BuildContext context, {
   required int initialCents,
   required BudgetRolloverPolicy initialRolloverPolicy,
+  bool initialDailyPacingEnabled = true,
 }) => showLedgerDialog<BudgetReviseInput>(
   context: context,
   builder: (_) => _BudgetReviseDialog(
     initialCents: initialCents,
     initialRolloverPolicy: initialRolloverPolicy,
+    initialDailyPacingEnabled: initialDailyPacingEnabled,
   ),
 );
 
@@ -301,10 +353,12 @@ class _BudgetReviseDialog extends StatefulWidget {
   const _BudgetReviseDialog({
     required this.initialCents,
     required this.initialRolloverPolicy,
+    required this.initialDailyPacingEnabled,
   });
 
   final int initialCents;
   final BudgetRolloverPolicy initialRolloverPolicy;
+  final bool initialDailyPacingEnabled;
 
   @override
   State<_BudgetReviseDialog> createState() => _BudgetReviseDialogState();
@@ -315,6 +369,7 @@ class _BudgetReviseDialogState extends State<_BudgetReviseDialog> {
     text: Money(widget.initialCents).toString(),
   );
   late BudgetRolloverPolicy _rolloverPolicy = widget.initialRolloverPolicy;
+  late bool _dailyPacingEnabled = widget.initialDailyPacingEnabled;
 
   @override
   void dispose() {
@@ -330,6 +385,7 @@ class _BudgetReviseDialogState extends State<_BudgetReviseDialog> {
       BudgetReviseInput(
         allocatedCents: money.cents,
         rolloverPolicy: _rolloverPolicy,
+        dailyPacingEnabled: _dailyPacingEnabled,
       ),
     );
   }
@@ -384,12 +440,25 @@ class _BudgetReviseDialogState extends State<_BudgetReviseDialog> {
                     value: BudgetRolloverPolicy.carryBalance,
                     label: '结转剩余额度到下一期',
                   ),
+                  LedgerSelectItem(
+                    value: BudgetRolloverPolicy.carryBoth,
+                    label: '超支也带到下一期',
+                  ),
                 ],
                 onChanged: (value) {
                   if (value != null) {
                     setState(() => _rolloverPolicy = value);
                   }
                 },
+              ),
+              LedgerSwitchListTile(
+                controlKey: const ValueKey('budget-revise-pacing'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('显示今日还能花'),
+                subtitle: const Text('按本期实际可花额度和剩余天数折算'),
+                value: _dailyPacingEnabled,
+                onChanged: (value) =>
+                    setState(() => _dailyPacingEnabled = value),
               ),
             ],
           ),

@@ -47,6 +47,8 @@ class _BudgetPageState extends State<BudgetPage> {
         anchorDate: widget.session.now,
         periodInterval: input.periodInterval,
         customPeriod: input.customPeriod,
+        rolloverPolicy: input.rolloverPolicy,
+        dailyPacingEnabled: input.dailyPacingEnabled,
       ),
     );
   }
@@ -72,6 +74,7 @@ class _BudgetPageState extends State<BudgetPage> {
       context,
       initialCents: envelope.allocatedCents,
       initialRolloverPolicy: envelope.rolloverPolicy,
+      initialDailyPacingEnabled: envelope.dailyPacingEnabled,
     );
     if (input == null) return;
     await _run(
@@ -80,6 +83,7 @@ class _BudgetPageState extends State<BudgetPage> {
         effectiveFrom: widget.session.now,
         allocatedCents: input.allocatedCents,
         rolloverPolicy: input.rolloverPolicy,
+        dailyPacingEnabled: input.dailyPacingEnabled,
       ),
     );
   }
@@ -200,7 +204,7 @@ class _BudgetCard extends StatelessWidget {
                       Text(
                         '${_dateRange(envelope.periodStart, envelope.periodEnd)}'
                         ' · 额度 ¥ ${Money(envelope.effectiveAllocatedCents)}'
-                        '${envelope.carriedCents > 0 ? '（含结转 ¥ ${Money(envelope.carriedCents)}）' : ''}',
+                        '${envelope.carriedCents != 0 ? '（含结转 ¥ ${Money(envelope.carriedCents)}）' : ''}',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                         ),
@@ -256,6 +260,30 @@ class _BudgetCard extends StatelessWidget {
                       ? theme.colorScheme.error
                       : null,
                 ),
+                if (envelope.reservedForPlansCents > 0)
+                  _Metric(
+                    label: '为专项目标预留',
+                    cents: envelope.reservedForPlansCents,
+                  ),
+                if (envelope.reservedForPlansCents > 0) ...[
+                  _Metric(
+                    label: '实际可花',
+                    cents: envelope.spendableCents,
+                    key: ValueKey('budget-spendable:${envelope.planId}'),
+                  ),
+                  if (envelope.overReservedCents > 0)
+                    _Metric(
+                      label: '超出额度',
+                      cents: envelope.overReservedCents,
+                      color: theme.colorScheme.error,
+                    ),
+                ],
+                if (envelope.dailyAvailableCents case final daily?)
+                  _Metric(
+                    label: '今日还能花',
+                    cents: daily,
+                    key: ValueKey('budget-daily:${envelope.planId}'),
+                  ),
               ],
             ),
           ],
@@ -266,7 +294,12 @@ class _BudgetCard extends StatelessWidget {
 }
 
 class _Metric extends StatelessWidget {
-  const _Metric({required this.label, required this.cents, this.color});
+  const _Metric({
+    super.key,
+    required this.label,
+    required this.cents,
+    this.color,
+  });
 
   final String label;
   final int cents;
