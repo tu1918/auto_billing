@@ -11,7 +11,13 @@ struct PageWordRules: Decodable {
     }
 
     static func loadFromBundle(_ bundle: Bundle = .main) -> PageWordRules? {
+        // Release 包里 Flutter 资产在 App.framework 内，不能只查主 bundle 顶层。
         let candidates = [
+            bundle.url(
+                forResource: "page_words",
+                withExtension: "json",
+                subdirectory: "Frameworks/App.framework/flutter_assets/assets/ios"
+            ),
             bundle.url(
                 forResource: "page_words",
                 withExtension: "json",

@@ -341,9 +341,10 @@ final class SettingsPage extends StatelessWidget {
             ),
           ],
           const _SectionHeader('自动记账'),
-          if (capture != null &&
-              defaultTargetPlatform != TargetPlatform.iOS) ...[
-            if (uiPrefs != null && !uiPrefs!.privacyAccepted)
+          if (capture != null) ...[
+            if (defaultTargetPlatform != TargetPlatform.iOS &&
+                uiPrefs != null &&
+                !uiPrefs!.privacyAccepted)
               _ConsentCtaCard(
                 prefs: uiPrefs!,
                 capture: capture!,

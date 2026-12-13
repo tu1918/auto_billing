@@ -42,6 +42,7 @@ enum CaptureLog {
             forSecurityApplicationGroupIdentifier: SharedScreenshotQueue.appGroupID
         ) {
             return container
+                .appendingPathComponent("Library", isDirectory: true)
                 .appendingPathComponent("diagnostics", isDirectory: true)
                 .appendingPathComponent("capture.log", isDirectory: false)
         }
@@ -63,6 +64,10 @@ enum CaptureLog {
     ) {
         let payload = compact(fields)
         logger.log(level: level.osLevel, "\(event, privacy: .public) \(payload, privacy: .public)")
+        if ProcessInfo.processInfo.environment["FLOWLEDGER_CAPTURE_STDOUT"] == "1" {
+            print("[flowledger-capture] \(event) \(payload)")
+            print("[flowledger-capture-path] \(sharedLogURL?.path ?? "<nil>")")
+        }
         write(level: level, event: event, fields: payload)
     }
 
@@ -122,6 +127,9 @@ enum CaptureLog {
             try handle.write(contentsOf: Data("\n".utf8))
         } catch {
             logger.error("capture log write failed: \(error, privacy: .public)")
+            if ProcessInfo.processInfo.environment["FLOWLEDGER_CAPTURE_STDOUT"] == "1" {
+                print("[flowledger-capture-write-error] \(error)")
+            }
         }
     }
 
@@ -144,7 +152,8 @@ enum CaptureLog {
 /// 扩展只把原始图片写入 App Group 的 inbox，主 App 回前台后再做隐私检查和 OCR。
 enum SharedScreenshotQueue {
     static let appGroupID = "group.online.jjji.flowledger"
-    private static let inboxName = "screenshots/inbox"
+    /// 放在 App Group 的 `Library` 下，devicectl 也能直接读取，便于真机排查。
+    private static let inboxName = "Library/screenshots/inbox"
     private static let pendingLimit = 20
     private static let supportedExtensions = [
         "png", "jpg", "jpeg", "heic", "heif", "data",

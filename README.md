@@ -154,7 +154,8 @@ iPhone 需要 macOS、Xcode 和可用的 Apple Development 签名账号。手机
 
 识别链路卡住时先在 App 设置里导出采集诊断。诊断包的 `captureLogs` 包含 Swift
 分享队列、OCR、过滤、事件入队和 Dart drain/ack 的 JSONL 日志；日志按
-`imageSha256` / `traceId` / `eventId` 串起来。
+`imageSha256` / `traceId` / `eventId` 串起来。真机调试也可以直接从 App Group 的
+`Library/diagnostics/capture.log` 拉取。
 
 ```bash
 tool/install_ios.sh                                      # 自动选择已连接的 iPhone
