@@ -349,6 +349,7 @@ LedgerView derive(
   final deletedAccounts = <String>{};
   final merges = <String, String>{};
   final deleted = <String>{};
+  final deletedAt = <String, DateTime>{};
   final fieldLocks = <FieldLocked>[];
   final confirmedGroups = <List<String>>[];
   final rejectedId = <String>{};
@@ -383,8 +384,10 @@ LedgerView derive(
         deletedAccounts.add(decision.accountId);
       case TxnDeleted():
         deleted.add(decision.txnId);
+        deletedAt[decision.txnId] = decision.recordedAt;
       case TxnRestored():
         deleted.remove(decision.txnId);
+        deletedAt.remove(decision.txnId);
       case FieldLocked():
         fieldLocks.add(decision);
       case TransferConfirmed():
@@ -847,7 +850,23 @@ LedgerView derive(
   final survivorMap = <String, String>{...mergeOutcome.survivorOf};
   String survivorId(String txnId) => survivorMap[txnId] ?? txnId;
 
-  final deletedIds = {for (final id in deleted) survivorId(id)};
+  /// 删除的是当时可见的合并结果。删除后若又有另一份原文并入同一组，
+  /// 说明用户重新识别了这笔；同一 raw 的解析重放不算新证据。
+  final deletedIds = <String>{};
+  for (final entry in deletedAt.entries) {
+    final survivor = survivorId(entry.key);
+    final deletedTxn = rawTxns.where((txn) => txn.id == entry.key).firstOrNull;
+    final revived =
+        deletedTxn != null &&
+        rawTxns.any((txn) {
+          if (txn.rawId == deletedTxn.rawId || survivorId(txn.id) != survivor) {
+            return false;
+          }
+          final raw = evidence.raws[txn.rawId];
+          return raw != null && !raw.recordedAt.isBefore(entry.value);
+        });
+    if (!revived) deletedIds.add(survivor);
+  }
 
   /// 字段锁跟着 survivor 走，按用户决定的先后顺序覆盖：后写的那次生效。
   final corrections = <String, Map<String, Object?>>{};
