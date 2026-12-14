@@ -271,8 +271,8 @@ final class ShareViewController: UIViewController {
                             success: capture.accepted,
                             message: capture.accepted
                                 ? (openAutomatically
-                                    ? "识别完成\n正在打开待入账…"
-                                    : "识别完成\n已放入待入账")
+                                    ? "已收到截图\n正在打开待入账…"
+                                    : "已收到截图")
                                 : capture.message,
                             autoDismiss: !capture.accepted || openAutomatically
                         )

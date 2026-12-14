@@ -128,26 +128,20 @@ final class PageCaptureService {
                 "imageSha256": imageHash,
                 "payload": lines.joined(separator: "\n"),
             ])
-            let decision = PageCaptureLogic.decide(
-                lines: lines,
-                hint: hint,
-                rules: rules
-            )
+            let decision = PageIngressGuard.inspect(lines: lines, rules: rules)
             CaptureLog.log(
-                decision.accepted ? .info : .warning,
+                decision.allowed ? .info : .warning,
                 "capture.ios_filter_finished",
                 [
                     "entry": entry,
                     "traceId": traceId,
-                    "accepted": decision.accepted,
-                    "reason": decision.reason?.rawValue ?? "",
-                    "pageKind": decision.pageKind,
-                    "hintConfidence": decision.hintConfidence,
+                    "accepted": decision.allowed,
+                    "reason": decision.reason.map(String.init(describing:)) ?? "",
                     "payload": decision.payload,
                     "imageSha256": imageHash,
                 ]
             )
-            guard decision.accepted else {
+            guard decision.allowed else {
                 let message = rejectionMessage(decision.reason)
                 await CaptureNotificationService.shared.postCapture(
                     title: "截图未记录",
@@ -162,15 +156,13 @@ final class PageCaptureService {
             }
             let formatter = ISO8601DateFormatter()
             let url = try store.enqueue(
-                captureSource: decision.captureSource,
+                captureSource: "page",
                 payload: decision.payload,
                 occurredAt: at,
                 meta: [
-                    "package": decision.sourceKey,
-                    "pageKind": decision.pageKind,
+                    "package": "ios.manual",
                     "sourceHint": (hint ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
                     "manual": "true",
-                    "hintConfidence": decision.hintConfidence,
                     "capturedAt": formatter.string(from: at),
                     "imageSha256": imageHash,
                     "traceId": traceId,
@@ -183,7 +175,6 @@ final class PageCaptureService {
                     "entry": entry,
                     "traceId": traceId,
                     "imageSha256": imageHash,
-                    "pageKind": decision.pageKind,
                 ])
                 return CaptureOutcome(
                     accepted: true,
@@ -195,15 +186,9 @@ final class PageCaptureService {
                 "entry": entry,
                 "traceId": traceId,
                 "eventFile": url?.path ?? "",
-                "pageKind": decision.pageKind,
                 "imageSha256": imageHash,
                 "payload": decision.payload,
             ])
-            await CaptureNotificationService.shared.postCapture(
-                title: "流水已记录",
-                body: "已记录 1 笔，待确认",
-                txnId: nil
-            )
             CaptureLog.log(.info, "capture.ios_recognize_finished", [
                 "entry": entry,
                 "traceId": traceId,
@@ -213,7 +198,7 @@ final class PageCaptureService {
             return CaptureOutcome(
                 accepted: true,
                 duplicate: false,
-                message: "已记录 1 笔，待确认"
+                message: "截图已收到，打开 App 后处理"
             )
         } catch {
             CaptureLog.log(.error, "capture.ios_recognize_failed", [
@@ -279,10 +264,9 @@ final class PageCaptureService {
         }
     }
 
-    private func rejectionMessage(_ reason: CaptureRejectReason?) -> String {
+    private func rejectionMessage(_ reason: PageIngressReason?) -> String {
         switch reason {
         case .privacy: return "检测到密码或验证码，已丢弃"
-        case .noNumber: return "页面没有可识别金额或时间"
         case .tooLarge: return "页面文字过多，已忽略"
         case .empty: return "截图里没有可识别文字"
         case nil: return "未记录"

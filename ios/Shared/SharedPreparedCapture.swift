@@ -8,7 +8,6 @@ struct PreparedPageCapture {
     let payload: String
     let sourceKey: String
     let captureSource: String
-    let pageKind: String
     let hintConfidence: String
     let traceId: String
     let imageHash: String
@@ -233,36 +232,30 @@ enum SharedPageCaptureProcessor {
                 "imageSha256": imageHash,
                 "payload": lines.joined(separator: "\n"),
             ])
-            let decision = PageCaptureLogic.decide(
-                lines: lines,
-                hint: hint,
-                rules: rules
-            )
+            let decision = PageIngressGuard.inspect(lines: lines, rules: rules)
             CaptureLog.log(
-                decision.accepted ? .info : .warning,
+                decision.allowed ? .info : .warning,
                 "capture.ios_filter_finished",
                 [
                     "entry": entry,
                     "traceId": traceId,
-                    "accepted": decision.accepted,
-                    "reason": decision.reason?.rawValue ?? "",
-                    "pageKind": decision.pageKind,
-                    "hintConfidence": decision.hintConfidence,
+                    "accepted": decision.allowed,
+                    "reason": decision.reason.map(String.init(describing:)) ?? "",
                     "payload": decision.payload,
                     "imageSha256": imageHash,
                 ]
             )
             return PreparedPageCapture(
-                accepted: decision.accepted,
+                accepted: decision.allowed,
                 requiresConsent: false,
-                message: decision.accepted
-                    ? "已放入待入账"
+                message: decision.allowed
+                    ? "已收到截图"
                     : rejectionMessage(decision.reason),
                 payload: decision.payload,
-                sourceKey: decision.sourceKey,
-                captureSource: decision.captureSource,
-                pageKind: decision.pageKind,
-                hintConfidence: decision.hintConfidence,
+                sourceKey: "ios.manual",
+                captureSource: "page",
+                hintConfidence: hint?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+                    ? "high" : "low",
                 traceId: traceId,
                 imageHash: imageHash
             )
@@ -294,17 +287,15 @@ enum SharedPageCaptureProcessor {
             payload: "",
             sourceKey: "ios.manual",
             captureSource: "page",
-            pageKind: "unknown",
             hintConfidence: "low",
             traceId: traceId,
             imageHash: imageHash
         )
     }
 
-    private static func rejectionMessage(_ reason: CaptureRejectReason?) -> String {
+    private static func rejectionMessage(_ reason: PageIngressReason?) -> String {
         switch reason {
         case .privacy: return "检测到密码或验证码，已丢弃"
-        case .noNumber: return "页面没有可识别金额或时间"
         case .tooLarge: return "页面文字过多，已忽略"
         case .empty: return "截图里没有可识别文字"
         case nil: return "未识别支付页"
@@ -353,7 +344,6 @@ enum PreparedCaptureQueue {
             "occurredAtMs": milliseconds,
             "meta": [
                 "package": capture.sourceKey,
-                "pageKind": capture.pageKind,
                 "sourceHint": "",
                 "manual": "true",
                 "hintConfidence": capture.hintConfidence,
@@ -373,7 +363,6 @@ enum PreparedCaptureQueue {
         CaptureLog.log(.info, "capture.ios_prepared_enqueued", [
             "eventFile": url.path,
             "eventId": id,
-            "pageKind": capture.pageKind,
             "imageSha256": capture.imageHash,
         ])
         return url

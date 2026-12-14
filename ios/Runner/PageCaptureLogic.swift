@@ -1,138 +1,54 @@
 import Foundation
 
-enum CaptureRejectReason: String {
+enum PageIngressReason {
     case empty
     case tooLarge
     case privacy
-    case noNumber
 }
 
-struct PageCaptureDecision {
-    let accepted: Bool
-    let reason: CaptureRejectReason?
+struct PageIngressDecision {
+    let allowed: Bool
+    let reason: PageIngressReason?
     let payload: String
-    let sourceKey: String
-    let captureSource: String
-    let pageKind: String
-    let hintConfidence: String
-
-    var sourcePackage: String { sourceKey }
 }
 
-enum PageCaptureLogic {
-    private static let resultActionWords = [
-        "完成", "回首页", "返回商家", "返回首页", "完成并返回",
-    ]
-    private static let orderLabels = [
-        "交易单号", "交易号", "转账单号", "订单号", "订单编号",
-        "商户单号", "商家订单号", "流水号",
-    ]
-    private static let timeLabels = [
-        "支付时间", "付款时间", "交易时间", "转账时间", "完成时间", "创建时间",
-    ]
-    private static let methodLabels = [
-        "付款方式", "支付方式", "交易方式", "扣款方式", "付款账户",
-        "支付账户", "支付渠道", "收款方式",
-    ]
-
-    static func decide(
+enum PageIngressGuard {
+    static func inspect(
         lines rawLines: [String],
-        hint: String?,
         rules: PageWordRules
-    ) -> PageCaptureDecision {
+    ) -> PageIngressDecision {
         let lines = rawLines
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         let payload = lines.joined(separator: "\n")
-        let empty = PageCaptureDecision(
-            accepted: false,
-            reason: .empty,
-            payload: payload,
-            sourceKey: "",
-            captureSource: "page",
-            pageKind: "unknown",
-            hintConfidence: "low"
-        )
-        guard !lines.isEmpty else { return empty }
-
-        let tooLarge = lines.count > 400 || payload.utf8.count > 8_000
-        guard !tooLarge else { return rejected(.tooLarge, payload: payload) }
+        guard !lines.isEmpty else {
+            return .rejected(.empty, payload: payload)
+        }
+        guard lines.count <= 400, payload.utf8.count <= 8_000 else {
+            return .rejected(.tooLarge, payload: payload)
+        }
         guard !rules.privacyWords.contains(where: { word in
             lines.contains(where: { $0.contains(word) })
         }) else {
-            return rejected(.privacy, payload: payload)
+            return .rejected(.privacy, payload: payload)
         }
-        // iOS 没有前台应用上下文，来源提示原样交给 Dart 通用解析器；
-        // Swift 只做传输层过滤，不因为来源不明拒绝整页信息。
-        let pageKind = kindOf(lines: lines, rules: rules)
-        let hasNumber = lines.contains(where: { $0.rangeOfCharacter(from: .decimalDigits) != nil })
-        guard hasNumber else {
-            return rejected(.noNumber, payload: payload, kind: pageKind)
-        }
-
-        return PageCaptureDecision(
-            accepted: true,
+        return PageIngressDecision(
+            allowed: true,
             reason: nil,
-            payload: payload,
-            sourceKey: "ios.manual",
-            captureSource: "page",
-            pageKind: pageKind,
-            hintConfidence: hint?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-                ? "high" : "low"
+            payload: payload
         )
     }
+}
 
-    private static func kindOf(lines: [String], rules: PageWordRules) -> String {
-        let transferWords = rules.pageKinds["transferDetail"] ?? []
-        if lines.contains(where: { line in
-            transferWords.contains(where: { line.contains($0) })
-        }) {
-            return "transferDetail"
-        }
-
-        let detailWords = rules.pageKinds["detail"] ?? []
-        let first = lines.first ?? ""
-        if detailWords.contains(where: { first.hasPrefix($0) }) && hasDetailFields(lines) {
-            return "detail"
-        }
-
-        if lines.contains(where: { line in
-            resultActionWords.contains(where: { action in
-                line == action || line.hasPrefix("\(action) ")
-            })
-        }) {
-            return "result"
-        }
-        return "result"
-    }
-
-    private static func hasDetailFields(_ lines: [String]) -> Bool {
-        let hasOrder = lines.contains { line in
-            orderLabels.contains(where: { line.hasPrefix($0) })
-        }
-        if hasOrder { return true }
-        let hasTime = lines.contains { line in
-            timeLabels.contains(where: { line.hasPrefix($0) })
-        }
-        let hasMethod = lines.contains { line in
-            methodLabels.contains(where: { line.hasPrefix($0) })
-        }
-        return hasTime && hasMethod
-    }
-
-    private static func rejected(
-        _ reason: CaptureRejectReason,
-        payload: String,
-        kind: String = "unknown"
-    ) -> PageCaptureDecision {
-        PageCaptureDecision(
-            accepted: false,
+extension PageIngressDecision {
+    static func rejected(
+        _ reason: PageIngressReason,
+        payload: String
+    ) -> PageIngressDecision {
+        PageIngressDecision(
+            allowed: false,
             reason: reason,
-            payload: payload,
-            sourceKey: "ios.manual",
-            captureSource: "page",
-            pageKind: kind,
-            hintConfidence: "low"
+            payload: payload
         )
     }
 }
