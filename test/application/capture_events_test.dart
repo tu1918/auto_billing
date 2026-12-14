@@ -371,6 +371,77 @@ void main() {
     expect(session.view.txns.single.amountCents, 1200);
   });
 
+  test('结果页与等待收货详情截图作为同一笔主证据合并', () async {
+    final session = await emptySession();
+    final watcher = FakeWatcher(
+      source: TxnSource.page,
+      parser: (event) => parsePaymentPageEvent(event),
+      events: [
+        CapturedEvent(
+          id: 'alipay-result',
+          kind: CaptureKind.alipayPage,
+          payload: [
+            '支付成功',
+            '¥170.55',
+            '商户全称',
+            '天猫',
+            '支付时间',
+            '2026-12-14 09:34:31',
+            '付款方式',
+            '工商银行储蓄卡(5590)',
+          ].join('\n'),
+          occurredAt: t0,
+          meta: const {
+            'package': 'ios.alipay',
+            'activity': 'ios.shortcut',
+            'pageKind': 'result',
+            'manual': 'true',
+            'imageSha256': 'result-image',
+          },
+        ),
+        CapturedEvent(
+          id: 'alipay-detail',
+          kind: CaptureKind.alipayPage,
+          payload: [
+            '账单详情',
+            '天猫',
+            'ba**店',
+            '-170.55',
+            '等待确认收货',
+            '焕新折扣',
+            '-30.10',
+            '支付时间',
+            '2026-12-14 09:34:31',
+            '付款方式',
+            '工商银行储蓄卡(5590)',
+          ].join('\n'),
+          occurredAt: t0,
+          meta: const {
+            'package': 'ios.alipay',
+            'activity': 'ios.shortcut',
+            'pageKind': 'detail',
+            'manual': 'true',
+            'imageSha256': 'detail-image',
+          },
+        ),
+      ],
+    );
+
+    final report = await useCaseWith(
+      session,
+      watcher,
+      RecordingDiagnostics(),
+    )();
+
+    expect(report.stored, 2);
+    expect(report.drafts, 2);
+    expect(report.issues, 0);
+    expect(session.evidence.raws, hasLength(2));
+    expect(session.view.txns, hasLength(1));
+    expect(session.view.txns.single.amountCents, 17055);
+    expect(session.view.txns.single.accountId, 'acct:工商银行储蓄卡(5590)');
+  });
+
   test('解析失败也保留原文，并把问题挂到同一条 raw 上', () async {
     final session = await emptySession();
     final diagnostics = RecordingDiagnostics();

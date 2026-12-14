@@ -116,6 +116,13 @@ const _orderIdLabels = [
 
 const _inflowWords = ['收款到账', '收款成功'];
 
+/// 这些词能证明页面可记，但不应作为金额锚点。例如“等待确认收货”下面是
+/// 实付金额，再下面是折扣；如果拿它找邻近金额，会把折扣也算进来。
+final _amountAnchorPrompts = <String>[
+  for (final prompt in pagePrompts)
+    if (prompt != '等待确认收货') prompt,
+];
+
 /// 带货币符号或「元」的金额。日期、单号里的数字因此不会被当成金额。
 final _currencyAmount = RegExp(
   r'(?:¥|￥)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)|([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*元',
@@ -234,6 +241,14 @@ String? _rejectWordOf(List<String> lines) {
 bool _hasSuccessWord(List<String> lines) =>
     lines.any((line) => pagePrompts.any(line.contains));
 
+/// 独立账单详情截图不一定写“支付成功”；付款时间和付款方式同时存在，
+/// 且后续还能读出唯一金额时，已经足以证明钱在截图前真实支付过。
+bool _hasCompleteDetailEvidence(List<String> lines) {
+  bool hasAny(List<String> labels) =>
+      lines.any((line) => labels.any((label) => _startsWithLabel(line, label)));
+  return hasAny(_timeLabels) && hasAny(_paymentMethodLabels);
+}
+
 /// 减号在货币符号前：结果页上的「-￥0.08」是优惠，不是这笔支付。
 bool _isNegativeAt(String line, int index) {
   var cursor = index - 1;
@@ -267,6 +282,17 @@ bool _isNoiseAmountLine(String line) =>
     _marketingWords.any(line.contains) ||
     _originalAmountLabels.any((label) => _startsWithLabel(line, label));
 
+/// 账单详情常把「焕新折扣」「优惠」等标签和负数金额拆成两行。
+/// 紧跟在营销标签后的独立金额仍然是折扣，不是实付。
+bool _followsNoiseLabel(List<String> lines, int index) {
+  for (var cursor = index - 1; cursor >= 0; cursor--) {
+    final line = lines[cursor].trim();
+    if (line.isEmpty) continue;
+    return _isNoiseAmountLine(line);
+  }
+  return false;
+}
+
 /// 无障碍节点会把「¥」和数字拆成两行，先拼回去再找金额。
 List<String> _joinCurrencyLines(List<String> lines) {
   final joined = <String>[];
@@ -287,7 +313,7 @@ List<String> _joinCurrencyLines(List<String> lines) {
 List<Money> _successAnchoredAmounts(List<String> lines) {
   final result = <Money>[];
   for (final line in lines) {
-    if (!pagePrompts.any(line.contains)) continue;
+    if (!_amountAnchorPrompts.any(line.contains)) continue;
     result.addAll(_amountsInLine(line));
   }
   return result;
@@ -298,7 +324,7 @@ List<Money> _successAdjacentAmounts(List<String> lines) {
   final joined = _joinCurrencyLines(lines);
   final result = <Money>[];
   for (var index = 0; index < joined.length; index++) {
-    if (!pagePrompts.any(joined[index].contains)) continue;
+    if (!_amountAnchorPrompts.any(joined[index].contains)) continue;
     result.addAll(_firstAmountAround(joined, index, 1));
     result.addAll(_firstAmountAround(joined, index, -1));
   }
@@ -341,8 +367,9 @@ List<Money> _labelledAmounts(List<String> lines) {
 /// 没有任何标签和成功词时，退回页面上的全部正经金额。
 List<Money> _plainAmounts(List<String> lines) {
   final result = <Money>[];
-  for (final line in lines) {
-    if (_isNoiseAmountLine(line)) continue;
+  for (var index = 0; index < lines.length; index++) {
+    final line = lines[index];
+    if (_isNoiseAmountLine(line) || _followsNoiseLabel(lines, index)) continue;
     if (_allLabels.any((label) => _startsWithLabel(line, label))) continue;
     result.addAll(_amountsInLine(line));
     final bare = _bareAmountOfLine(line);
@@ -548,18 +575,14 @@ CsvParseResult parsePaymentPage(
   if (cancel != null) return cancel;
   final isAlipay = source.channel == 'alipay';
 
-  // 历史/详情页也会显示金额甚至成功字样，先按页面类型排除。
-  // 补充证据（用户从结果页点进详情、或展开同一页）例外：它不生成流水，
-  // 只把读到的字段贴回对应的那一笔。
+  // 历史页只用于浏览，不产生流水。详情页可能是独立截图里唯一的主证据，
+  // 具备完整支付字段时正常生成草稿，后续由去重合并负责补全已有流水。
   if (!page.enrichment) {
     final history =
         page.pageKind == PageKind.history ||
         (page.pageKind == null && _historyActivity.hasMatch(page.activity));
     if (history) {
       return _issue('页面', '不是支付结果页：历史账单页「${page.activity}」');
-    }
-    if (page.pageKind == PageKind.detail) {
-      return _issue('页面', '详情页只作补充证据');
     }
     // 手动转账详情可能没有「支付成功」，通用解析器按 pageKind 放行；
     // 来源提示只影响渠道配置，不影响页面信息识别。
@@ -583,9 +606,12 @@ CsvParseResult parsePaymentPage(
   if (reject != null) {
     return _issue('页面', '不是支付结果页：出现「$reject」');
   }
+  final completeDetail =
+      page.pageKind == PageKind.detail && _hasCompleteDetailEvidence(lines);
   if (!page.enrichment &&
       page.pageKind != PageKind.transferDetail &&
-      !_hasSuccessWord(lines)) {
+      !_hasSuccessWord(lines) &&
+      !completeDetail) {
     return _issue('页面', '不是支付结果页：没有成功提示');
   }
 

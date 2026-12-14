@@ -516,6 +516,43 @@ void main() {
     expect(draft.amountCents, 1500);
   });
 
+  test('P-19b 独立等待收货账单详情截图没有原流水时创建主证据', () {
+    final result = parsePaymentPage(
+      const PaymentPageText(
+        packageName: 'ios.manual',
+        activity: 'ios.shortcut',
+        pageKind: PageKind.detail,
+        manualRecognition: true,
+        lines: [
+          '账单详情',
+          '天猫',
+          'ba**店',
+          '-170.55',
+          '等待确认收货',
+          '焕新折扣',
+          '-30.10',
+          '支付时间',
+          '2026-12-14 09:34:31',
+          '付款方式',
+          '工商银行储蓄卡(5590)',
+        ],
+      ),
+      recordedAt: DateTime(2026, 12, 14, 11, 37),
+    );
+
+    expect(
+      result.issues,
+      isEmpty,
+      reason: [for (final issue in result.issues) issue.message].join('；'),
+    );
+    final draft = result.drafts.single;
+    expect(draft.amountCents, 17055);
+    expect(draft.direction, Direction.outflow);
+    expect(draft.accountHint, '工商银行储蓄卡(5590)');
+    expect(draft.occurredAt, DateTime(2026, 12, 14, 9, 34, 31));
+    expect(draft.enrichmentOnly, isFalse);
+  });
+
   test('P-20 提现页按转账入账并采用创建时间', () {
     final result = parsePaymentPage(
       const PaymentPageText(
