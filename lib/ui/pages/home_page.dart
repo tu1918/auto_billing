@@ -271,7 +271,7 @@ class _HomePageState extends State<HomePage>
   bool _consumePendingReview = false;
   bool _reviewSheetOpen = false;
   bool _reviewRequested = false;
-  bool _captureReviewBarHidden = false;
+  bool _captureReviewChromeHidden = false;
   late final AnimationController _captureReviewBar;
   LedgerReveal? _reveal;
   Timer? _revealTimer;
@@ -600,9 +600,9 @@ class _HomePageState extends State<HomePage>
     }
     if (!mounted) return;
 
-    // 先卸载底栏，再推入透明路由：路由里的操作条从同一中心点展开，
-    // 两层玻璃在时间上严格错开。
-    setState(() => _captureReviewBarHidden = true);
+    // 先卸载首页的顶栏和底栏，再推入透明路由。两处都是液态玻璃功能层；
+    // 它们不能隔着透明页面继续可见，否则会和待入账页的顶层按钮叠画。
+    setState(() => _captureReviewChromeHidden = true);
     try {
       await showCaptureReviewSheet(
         context,
@@ -615,7 +615,7 @@ class _HomePageState extends State<HomePage>
       );
     } finally {
       if (mounted) {
-        setState(() => _captureReviewBarHidden = false);
+        setState(() => _captureReviewChromeHidden = false);
         if (reduceMotion) {
           _captureReviewBar.value = 0;
         } else {
@@ -1779,7 +1779,7 @@ class _HomePageState extends State<HomePage>
     final scaffold = Scaffold(
       extendBody: glassOn,
       extendBodyBehindAppBar: appBar != null,
-      appBar: appBar,
+      appBar: _captureReviewChromeHidden ? null : appBar,
       body: ThemeEditBackground(
         child: LayoutBuilder(
           builder: (context, constraints) {
@@ -1814,7 +1814,7 @@ class _HomePageState extends State<HomePage>
           },
         ),
       ),
-      bottomNavigationBar: _captureReviewBarHidden || bottomBar == null
+      bottomNavigationBar: _captureReviewChromeHidden || bottomBar == null
           ? null
           : AnimatedBuilder(
               animation: _captureReviewBar,

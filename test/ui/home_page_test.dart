@@ -930,8 +930,12 @@ void main() {
 
     final homeBar = find.byType(GlassTabBar);
     final actions = find.byKey(const ValueKey('capture-review-actions'));
+    final topTools = find.byKey(const ValueKey('page-toolbar'));
+    final leadingTools = find.byKey(const ValueKey('page-toolbar-leading'));
     final entry = find.byKey(const ValueKey('home-capture-review'));
     expect(homeBar, findsOneWidget);
+    expect(topTools, findsOneWidget);
+    expect(leadingTools, findsOneWidget);
 
     await tester.ensureVisible(entry);
     await tester.pumpAndSettle();
@@ -957,6 +961,9 @@ void main() {
 
     expect(homeBar, findsNothing);
     expect(actions, findsOneWidget);
+    // 首页顶栏的玻璃工具也必须退出，不能隔着透明路由和顶层返回键重叠。
+    expect(topTools, findsNothing);
+    expect(leadingTools, findsNothing);
     final delete = find.byTooltip('删除');
     final confirm = find.byTooltip('入账');
     expect(delete, findsOneWidget);
@@ -983,6 +990,8 @@ void main() {
 
     expect(actions, findsNothing);
     expect(homeBar, findsOneWidget);
+    expect(topTools, findsOneWidget);
+    expect(leadingTools, findsOneWidget);
   });
 
   testWidgets('首页是独立圆钮，其余四项位于药丸托盘', (tester) async {
