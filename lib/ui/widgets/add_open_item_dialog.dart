@@ -306,7 +306,7 @@ class _AddOpenItemDialogState extends State<_AddOpenItemDialog> {
                 key: const ValueKey('open-item-settle-origin'),
                 contentPadding: EdgeInsets.zero,
                 dense: true,
-                title: const Text('绑定账户'),
+                title: const Text('补回原账户'),
                 value: _settleToOrigin,
                 onChanged: (value) => setState(() => _settleToOrigin = value),
               ),

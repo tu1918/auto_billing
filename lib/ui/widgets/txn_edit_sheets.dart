@@ -585,15 +585,16 @@ Future<bool> markTxnAdvance(
                 onChanged: (value) => setDialogState(() => dueAt = value),
               ),
             ),
-            LedgerSwitchListTile(
-              key: const ValueKey('txn-advance-settle-origin'),
-              contentPadding: EdgeInsets.zero,
-              dense: true,
-              title: const Text('绑定账户'),
-              value: settleToOrigin,
-              onChanged: (value) =>
-                  setDialogState(() => settleToOrigin = value),
-            ),
+            if (txn.accountId != null)
+              LedgerSwitchListTile(
+                key: const ValueKey('txn-advance-settle-origin'),
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text('补回原账户'),
+                value: settleToOrigin,
+                onChanged: (value) =>
+                    setDialogState(() => settleToOrigin = value),
+              ),
           ],
         ),
       ),

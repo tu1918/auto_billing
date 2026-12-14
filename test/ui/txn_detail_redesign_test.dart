@@ -12,8 +12,10 @@ import 'package:flowledger/ui/widgets/recurring_params_dialog.dart';
 import 'package:flowledger/ui/widgets/txn_detail_sheet.dart';
 import 'package:flowledger/ui/widgets/txn_edit_sheets.dart';
 
+const _wechatAccountId = 'acct:零钱';
+
 const _wechat = Account(
-  id: 'acct:零钱',
+  id: _wechatAccountId,
   displayName: '微信零钱',
   type: AccountType.wechatWallet,
   claimed: true,
@@ -30,9 +32,9 @@ const _bank = Account(
   countsAsAsset: true,
 );
 
-Txn _txn() => Txn(
+Txn _txn({String? accountId = _wechatAccountId}) => Txn(
   id: 'txn',
-  accountId: _wechat.id,
+  accountId: accountId,
   occurredAt: DateTime(2026, 12, 9, 12),
   amountCents: 12860,
   direction: Direction.outflow,
@@ -178,6 +180,7 @@ Future<void> _pumpMarkAdvance(
   WidgetTester tester, {
   required bool payable,
   required AdvanceActions advanceActions,
+  Txn? txn,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
@@ -187,7 +190,7 @@ Future<void> _pumpMarkAdvance(
             child: TextButton(
               onPressed: () => markTxnAdvance(
                 context,
-                txn: _txn(),
+                txn: txn ?? _txn(),
                 view: _view(),
                 payable: payable,
                 advanceActions: advanceActions,
@@ -396,11 +399,31 @@ void main() {
 
     expect(find.textContaining('垫付期间不计消费支出'), findsNothing);
     expect(find.byKey(const ValueKey('txn-advance-due-date')), findsOneWidget);
+    expect(find.text('补回原账户'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('txn-advance-settle-origin')),
+      findsOneWidget,
+    );
 
     await tester.tap(find.widgetWithText(FilledButton, '标记'));
     await tester.pumpAndSettle();
 
     expect(savedDueAt, isNull);
+  });
+
+  testWidgets('M-03 原流水没有账户时不提供补回原账户', (tester) async {
+    await _pumpMarkAdvance(
+      tester,
+      payable: false,
+      txn: _txn(accountId: null),
+      advanceActions: _advanceActions(),
+    );
+
+    expect(find.text('补回原账户'), findsNothing);
+    expect(
+      find.byKey(const ValueKey('txn-advance-settle-origin')),
+      findsNothing,
+    );
   });
 
   testWidgets('M-02 标记待收可以选择约定归还日期', (tester) async {
