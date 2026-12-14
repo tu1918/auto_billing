@@ -22,6 +22,7 @@ enum OpKind {
   accountDeleted,
   txnDeleted,
   txnRestored,
+  txnReviewCompleted,
   adjustmentAdded,
   borrowed,
   borrowRepaid,
@@ -110,6 +111,7 @@ sealed class Op {
       OpKind.accountDeleted => AccountDeleted.fromJson(json),
       OpKind.txnDeleted => TxnDeleted.fromJson(json),
       OpKind.txnRestored => TxnRestored.fromJson(json),
+      OpKind.txnReviewCompleted => TxnReviewCompleted.fromJson(json),
       OpKind.adjustmentAdded => AdjustmentAdded.fromJson(json),
       OpKind.borrowed => Borrowed.fromJson(json),
       OpKind.borrowRepaid => BorrowRepaid.fromJson(json),
@@ -554,6 +556,33 @@ final class TxnRestored extends Op {
     recordedAt: _time(json, 'recordedAt'),
     txnId: json['txnId']! as String,
   );
+}
+
+/// 用户已经补全并确认一条截图识别流水。标记只影响待入账列表，
+/// 不改变流水本身的收支、账户或统计状态。
+final class TxnReviewCompleted extends Op {
+  const TxnReviewCompleted({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.txnId,
+  });
+
+  final String txnId;
+
+  @override
+  OpKind get kind => OpKind.txnReviewCompleted;
+
+  @override
+  Map<String, Object?> fields() => {'txnId': txnId};
+
+  factory TxnReviewCompleted.fromJson(Map<String, Object?> json) =>
+      TxnReviewCompleted(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        txnId: json['txnId']! as String,
+      );
 }
 
 final class AdjustmentAdded extends Op {
@@ -2094,9 +2123,7 @@ final class PlanMemberMoved extends Op {
         id: json['id']! as String,
         deviceId: json['deviceId']! as String,
         recordedAt: _time(json, 'recordedAt'),
-        memberKind: PlanMemberKind.values.byName(
-          json['memberKind']! as String,
-        ),
+        memberKind: PlanMemberKind.values.byName(json['memberKind']! as String),
         memberId: json['memberId']! as String,
         planId: json['planId'] as String?,
       );

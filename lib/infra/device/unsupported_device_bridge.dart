@@ -34,6 +34,9 @@ final class UnsupportedDeviceBridge implements DeviceBridge {
   Future<String?> importScreenshot() async => null;
 
   @override
+  Future<bool> takePendingCaptureReview() async => false;
+
+  @override
   Future<LocalBillFile?> pickBillFile() async => null;
 
   @override

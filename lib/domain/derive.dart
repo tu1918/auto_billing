@@ -349,6 +349,7 @@ LedgerView derive(
   final deletedAccounts = <String>{};
   final merges = <String, String>{};
   final deleted = <String>{};
+  final reviewedTxns = <String>{};
   final fieldLocks = <FieldLocked>[];
   final confirmedGroups = <List<String>>[];
   final rejectedId = <String>{};
@@ -385,6 +386,8 @@ LedgerView derive(
         deleted.add(decision.txnId);
       case TxnRestored():
         deleted.remove(decision.txnId);
+      case TxnReviewCompleted():
+        reviewedTxns.add(decision.txnId);
       case FieldLocked():
         fieldLocks.add(decision);
       case TransferConfirmed():
@@ -703,6 +706,8 @@ LedgerView derive(
           channel: draft.channel,
           accountInferred: accountTracking && draft.accountInferred,
           billCategoryHint: draft.categoryHint,
+          needsReview:
+              raw?.meta['manual'] == 'true' && !reviewedTxns.contains(txnId),
         ),
       );
     }
@@ -942,6 +947,7 @@ LedgerView derive(
       affectsBalance: lockedFlow != null && lockedFlow != FlowKind.excluded
           ? true
           : txn.affectsBalance,
+      needsReview: txn.needsReview,
     );
   }
 

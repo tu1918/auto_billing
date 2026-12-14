@@ -371,6 +371,21 @@ final class SettingsPage extends StatelessWidget {
               _NotificationSettingsEntry(notifier: notifier!, prefs: uiPrefs!),
               const SizedBox(height: 12),
             ],
+            if (defaultTargetPlatform == TargetPlatform.iOS &&
+                uiPrefs != null) ...[
+              LedgerGlassCard(
+                key: const ValueKey('settings-auto-open-capture-review'),
+                child: Column(
+                  children: [
+                    _AutoOpenCaptureReviewRow(
+                      prefs: uiPrefs!,
+                      onChanged: onChanged,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
             if (defaultTargetPlatform != TargetPlatform.iOS)
               BackgroundKeepAliveCard(bridge: device),
             if (accountTrackingEnabled &&
@@ -651,6 +666,62 @@ class _IgnoreDeletedCapturesRowState extends State<_IgnoreDeletedCapturesRow> {
           SettingsIconColors.orange,
         ),
         title: Text('删除后不再识别', style: theme.settingsCardTitle),
+      ),
+    );
+  }
+}
+
+final class _AutoOpenCaptureReviewRow extends StatefulWidget {
+  const _AutoOpenCaptureReviewRow({required this.prefs, this.onChanged});
+
+  final UiPrefsUseCase prefs;
+  final VoidCallback? onChanged;
+
+  @override
+  State<_AutoOpenCaptureReviewRow> createState() =>
+      _AutoOpenCaptureReviewRowState();
+}
+
+class _AutoOpenCaptureReviewRowState extends State<_AutoOpenCaptureReviewRow> {
+  bool _busy = false;
+
+  Future<void> _toggle(bool enabled) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await widget.prefs.setAutoOpenCaptureReview(enabled);
+      widget.onChanged?.call();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('保存自动进入设置失败：$error')));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: LedgerSwitchListTile(
+        controlKey: const ValueKey('settings-auto-open-capture-review-switch'),
+        contentPadding: EdgeInsets.zero,
+        dense: true,
+        liquid: true,
+        value: widget.prefs.autoOpenCaptureReview,
+        onChanged: _busy ? null : _toggle,
+        leading: const _SettingsIcon(
+          Icons.open_in_new_outlined,
+          SettingsIconColors.blue,
+        ),
+        title: Text('识别后自动进入', style: theme.settingsCardTitle),
+        subtitle: Text(
+          '分享截图识别完成后直接打开待入账；系统未允许时会保留手动入口。',
+          style: theme.textTheme.bodySmall,
+        ),
       ),
     );
   }

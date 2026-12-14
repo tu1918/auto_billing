@@ -42,6 +42,7 @@ final class EditTxnUseCase {
     bool? transferNeedsRepay,
     String? categoryId,
     bool clearCategory = false,
+    bool completeReview = false,
   }) async {
     final id = txnId.trim();
     if (id.isEmpty) throw ArgumentError('缺少流水');
@@ -55,7 +56,8 @@ final class EditTxnUseCase {
         transferToAccountId == null &&
         transferNeedsRepay == null &&
         categoryId == null &&
-        !clearCategory) {
+        !clearCategory &&
+        !completeReview) {
       throw ArgumentError('没有要修改的字段');
     }
     if (flow != null && !editableFlows.contains(flow)) {
@@ -116,6 +118,9 @@ final class EditTxnUseCase {
     final existing = session.view.txns
         .where((item) => item.id == id)
         .firstOrNull;
+    if (completeReview && existing == null) {
+      throw ArgumentError('流水不存在');
+    }
     if (lockedCategory != null && lockedCategory.isNotEmpty) {
       final node = session.view.categories.byId(lockedCategory);
       if (node == null || session.view.categories.isArchived(lockedCategory)) {
@@ -170,6 +175,16 @@ final class EditTxnUseCase {
       if (lockedTitle != null) lock('title', lockedTitle);
       if (lockedAmount != null) lock('amountCents', lockedAmount);
       if (lockedDescription != null) lock('description', lockedDescription);
+      if (completeReview) {
+        tx.append(
+          (opId, now) => TxnReviewCompleted(
+            id: opId,
+            deviceId: tx.deviceId,
+            recordedAt: now,
+            txnId: id,
+          ),
+        );
+      }
       if (markedTransfer) {
         tx.append(
           (opId, now) => TxnTransferMarked(

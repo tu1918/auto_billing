@@ -386,6 +386,7 @@ Txn _mergeManualGroup(
     billCategoryHint:
         survivor.billCategoryHint ??
         _firstNonNull(members.map((member) => member.billCategoryHint)),
+    needsReview: members.any((member) => member.needsReview),
   );
 }
 
@@ -466,13 +467,14 @@ Txn _mergeGroup(List<Txn> members, Map<String, DraftProvenance> provenance) {
 
   /// 合并后保留组内最窄的时间区间：账单的点比成功页的单边区间更可信。
   /// 旧记录没有区间时退回「谁标了显式时间用谁」。
-  final timed = [
-    for (final member in members)
-      if (member.timeWindow != null) member,
-  ]..sort((a, b) {
-    final byWidth = a.timeWindow!.width.compareTo(b.timeWindow!.width);
-    return byWidth != 0 ? byWidth : a.occurredAt.compareTo(b.occurredAt);
-  });
+  final timed =
+      [
+        for (final member in members)
+          if (member.timeWindow != null) member,
+      ]..sort((a, b) {
+        final byWidth = a.timeWindow!.width.compareTo(b.timeWindow!.width);
+        return byWidth != 0 ? byWidth : a.occurredAt.compareTo(b.occurredAt);
+      });
   final explicitTimes = [
     for (final member in members)
       if (provenance[member.id]?.timeExplicit ?? false) member,
@@ -516,6 +518,7 @@ Txn _mergeGroup(List<Txn> members, Map<String, DraftProvenance> provenance) {
     billCategoryHint:
         survivor.billCategoryHint ??
         _firstNonNull(members.map((member) => member.billCategoryHint)),
+    needsReview: members.any((member) => member.needsReview),
   );
 }
 
@@ -534,11 +537,7 @@ TimeWindow? _mergedTimeWindow(List<Txn> members) {
 }
 
 /// 账单来源的单号才能回查原始账单；页面 / 通知的单号只是入口。
-const _billSources = {
-  TxnSource.csv,
-  TxnSource.pouch,
-  TxnSource.marketplace,
-};
+const _billSources = {TxnSource.csv, TxnSource.pouch, TxnSource.marketplace};
 
 /// 合并后优先保留账单单号；没有账单来源时才退回第一个非空单号。
 String? _mergedExternalId(List<Txn> members) {
@@ -607,11 +606,7 @@ LateMergeOutcome applyLateConfirmedMerges(
     final keep = decision.keepTxnId != null && ids.contains(decision.keepTxnId)
         ? decision.keepTxnId
         : members.first.id;
-    final merged = _mergeManualGroup(
-      members,
-      keep,
-      decision.overrideTime,
-    );
+    final merged = _mergeManualGroup(members, keep, decision.overrideTime);
     final memberIds = ids.toSet();
     list = [
       for (final txn in list)

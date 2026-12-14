@@ -174,6 +174,7 @@ final class Txn {
     this.personalExpenseCents = 0,
     this.advanceSettledCents = 0,
     this.affectsBalance = true,
+    this.needsReview = false,
   });
 
   final String id;
@@ -262,6 +263,10 @@ final class Txn {
 
   /// 关闭的流水不影响余额；垫付原始支出本身仍照常动余额。
   final bool affectsBalance;
+
+  /// 截图 / 分享识别产生，仍等待用户补全并确认。与 [status] 无关：
+  /// 支付成功页通常是普通有效流水，但仍需要一次人工复核。
+  final bool needsReview;
 
   TxnEffects get effects => txnEffectsOf(this);
 
@@ -356,6 +361,7 @@ final class Txn {
     int? personalExpenseCents,
     int? advanceSettledCents,
     bool? affectsBalance,
+    bool? needsReview,
   }) => Txn(
     id: id,
     accountId: accountId ?? this.accountId,
@@ -392,6 +398,7 @@ final class Txn {
     personalExpenseCents: personalExpenseCents ?? this.personalExpenseCents,
     advanceSettledCents: advanceSettledCents ?? this.advanceSettledCents,
     affectsBalance: affectsBalance ?? this.affectsBalance,
+    needsReview: needsReview ?? this.needsReview,
   );
 }
 
@@ -587,6 +594,19 @@ final class LedgerView {
 
   /// 流水到账户的独立归因；自动候选不写 op。
   final List<AccountAttribution> accountAttributions;
+
+  /// 自动识别后还没人工确认的截图流水，按时间从新到旧。
+  List<Txn> get captureReviewTxns {
+    final pending =
+        [
+          for (final txn in txns)
+            if (txn.needsReview && txn.isEffective) txn,
+        ]..sort((a, b) {
+          final byTime = b.occurredAt.compareTo(a.occurredAt);
+          return byTime != 0 ? byTime : b.id.compareTo(a.id);
+        });
+    return pending;
+  }
 
   /// 内置类目 + 用户类目 op 的合成树。
   final CategoryTree categories;

@@ -403,12 +403,18 @@ List<Op> allOps() => [
     deltaCents: 100000,
     note: '已经攒下的钱',
   ),
+  TxnReviewCompleted(
+    id: 'h-review',
+    deviceId: 'dev',
+    recordedAt: t,
+    txnId: 'txn:a:14',
+  ),
 ];
 
 void main() {
-  test('O-01 四十七种 op 都能 JSON 往返', () {
+  test('O-01 四十八种 op 都能 JSON 往返', () {
     final ops = allOps();
-    expect(ops, hasLength(47));
+    expect(ops, hasLength(48));
     for (final op in ops) {
       expect(
         Op.fromJson(op.toJson()).toJson(),
@@ -599,10 +605,7 @@ void main() {
       'settleToOrigin': false,
     });
     expect(source.settleToOrigin, false);
-    expect(
-      Borrowed.fromJson(source.toJson()).settleToOrigin,
-      false,
-    );
+    expect(Borrowed.fromJson(source.toJson()).settleToOrigin, false);
 
     final repaid = BorrowRepaid.fromJson(const {
       'id': 'r1',
@@ -633,9 +636,7 @@ void main() {
     expect(restoredMove.planId, isNull);
     expect(restoredMove.memberKind, PlanMemberKind.flow);
 
-    final saved = Op.fromJson(
-      allOps()[46].toJson(),
-    ) as PlanSavedAdjusted;
+    final saved = Op.fromJson(allOps()[46].toJson()) as PlanSavedAdjusted;
     expect(saved.deltaCents, 100000);
     expect(saved.note, '已经攒下的钱');
 

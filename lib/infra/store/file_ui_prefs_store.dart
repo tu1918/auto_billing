@@ -348,6 +348,17 @@ final class FileUiPrefsStore implements UiPrefsStore {
   }
 
   @override
+  Future<bool> loadAutoOpenCaptureReview() async =>
+      _readBool('autoOpenCaptureReview', false);
+
+  @override
+  Future<void> saveAutoOpenCaptureReview(bool enabled) async {
+    final raw = await _read();
+    raw['autoOpenCaptureReview'] = enabled;
+    await _write(raw);
+  }
+
+  @override
   Future<Set<String>> loadReadTodoIds() async {
     final raw = await _read();
     final saved = raw['readTodoIds'];
@@ -445,6 +456,7 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
   bool autoRecognizePasswords = true;
   bool? accountTrackingEnabled;
   bool ignoreDeletedCaptures = true;
+  bool autoOpenCaptureReview = false;
   int billArchiveRecoveryVersion = 0;
   DateTime? androidPermissionSetupCompletedAt;
 
@@ -582,6 +594,13 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
   @override
   Future<void> savePageOcrEnabled(bool enabled) async =>
       _pageOcrEnabled = enabled;
+
+  @override
+  Future<bool> loadAutoOpenCaptureReview() async => autoOpenCaptureReview;
+
+  @override
+  Future<void> saveAutoOpenCaptureReview(bool enabled) async =>
+      autoOpenCaptureReview = enabled;
 
   Set<String> readTodoIds = {};
 

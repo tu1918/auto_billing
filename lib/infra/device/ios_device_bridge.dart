@@ -57,6 +57,14 @@ final class IosDeviceBridge implements DeviceBridge {
   }
 
   @override
+  Future<bool> takePendingCaptureReview() async {
+    final pending = await _channel.invokeMethod<bool>(
+      'takePendingCaptureReview',
+    );
+    return pending ?? false;
+  }
+
+  @override
   Future<LocalBillFile?> pickBillFile() async {
     final raw = await _channel.invokeMapMethod<Object?, Object?>(
       'pickBillFile',

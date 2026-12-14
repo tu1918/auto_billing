@@ -32,6 +32,7 @@ final class FilePrivacyMarker implements PrivacyMarker {
     required String policyVersion,
     required bool pageRead,
     required bool pageOcr,
+    bool autoOpenCaptureReview = false,
   }) async {
     final androidPageRead = granted && pageRead;
     final androidPageOcr = androidPageRead && pageOcr;
@@ -42,6 +43,7 @@ final class FilePrivacyMarker implements PrivacyMarker {
       'policyVersion': policyVersion,
       'pageRead': _isAndroid ? androidPageRead : iosPageCapture,
       'pageOcr': _isAndroid ? androidPageOcr : iosPageCapture,
+      'autoOpenCaptureReview': granted && autoOpenCaptureReview,
       'updatedAt': DateTime.now().toUtc().toIso8601String(),
     };
     final payload = jsonEncode(state);

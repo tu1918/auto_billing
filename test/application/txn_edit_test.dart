@@ -175,6 +175,27 @@ Future<LedgerSession> sessionWith(List<Op> ops) async {
 }
 
 void main() {
+  test('待入账确认可同时补充字段并标记复核完成', () async {
+    final session = await sessionWith(singleOutflowOps());
+    final txn = session.view.txns.single;
+
+    await EditTxnUseCase(session: session)(
+      txnId: txn.id,
+      accountId: txn.accountId,
+      counterparty: '咖啡店',
+      description: '早餐咖啡',
+      completeReview: true,
+    );
+
+    final updated = session.view.txns.single;
+    expect(updated.counterparty, '咖啡店');
+    expect(updated.description, '早餐咖啡');
+    expect(
+      session.evidence.decisions.whereType<TxnReviewCompleted>(),
+      hasLength(1),
+    );
+  });
+
   test('A-01 改状态写一条 flow 字段锁并立即生效', () async {
     final session = await sessionWith(duplicateOps());
     final txn = session.view.txns.first;

@@ -144,11 +144,13 @@ void main() {
       policyVersion: privacyPolicyVersion,
       pageRead: false,
       pageOcr: false,
+      autoOpenCaptureReview: true,
     );
 
     expect(mirrored, hasLength(1));
     expect(mirrored.single['granted'], isTrue);
     expect(mirrored.single['pageRead'], isTrue);
     expect(mirrored.single['pageOcr'], isTrue);
+    expect(mirrored.single['autoOpenCaptureReview'], isTrue);
   });
 }

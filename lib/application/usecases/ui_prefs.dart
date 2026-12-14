@@ -42,6 +42,7 @@ final class UiPrefsUseCase {
   String? _privacyDeclinedVersion;
   bool _pageReadEnabled = false;
   bool _pageOcrEnabled = false;
+  bool _autoOpenCaptureReview = false;
   Set<String> _readTodoIds = {};
   HomeStripsSettings _homeStrips = const HomeStripsSettings.fallback();
 
@@ -92,6 +93,9 @@ final class UiPrefsUseCase {
   /// 空树页截图 OCR；依赖页面文字读取。
   bool get pageOcrEnabled => pageReadEnabled && _pageOcrEnabled;
 
+  /// 截图分享识别完成后是否自动打开待入账卡片。
+  bool get autoOpenCaptureReview => _autoOpenCaptureReview;
+
   /// 首页提示条的显示配置。
   HomeStripsSettings get homeStrips => _homeStrips;
 
@@ -120,6 +124,7 @@ final class UiPrefsUseCase {
     _privacyDeclinedVersion = await store.loadPrivacyDeclinedVersion();
     _pageReadEnabled = await store.loadPageReadEnabled();
     _pageOcrEnabled = await store.loadPageOcrEnabled();
+    _autoOpenCaptureReview = await store.loadAutoOpenCaptureReview();
     _readTodoIds = await store.loadReadTodoIds();
     final rawStrips = await store.loadHomeStrips();
     if (rawStrips != null) {
@@ -280,6 +285,12 @@ final class UiPrefsUseCase {
     await _syncPrivacyMarker();
   }
 
+  Future<void> setAutoOpenCaptureReview(bool enabled) async {
+    await store.saveAutoOpenCaptureReview(enabled);
+    _autoOpenCaptureReview = enabled;
+    await _syncPrivacyMarker();
+  }
+
   Future<void> _persistPageSwitches({
     required bool pageRead,
     required bool pageOcr,
@@ -298,6 +309,7 @@ final class UiPrefsUseCase {
       policyVersion: policyVersion,
       pageRead: pageReadEnabled,
       pageOcr: pageOcrEnabled,
+      autoOpenCaptureReview: autoOpenCaptureReview,
     );
   }
 }

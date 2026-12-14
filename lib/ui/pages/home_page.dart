@@ -45,6 +45,7 @@ import '../ledger_reveal.dart';
 import '../widgets/accounts_view.dart';
 import '../widgets/add_open_item_dialog.dart';
 import '../widgets/add_txn_dialog.dart';
+import '../widgets/capture_review_sheet.dart';
 import '../widgets/ledger_backdrop.dart';
 import '../widgets/ledger_glass_surface.dart';
 import '../widgets/page_toolbar.dart';
@@ -233,6 +234,9 @@ class _HomePageState extends State<HomePage>
   bool _amountsHidden = false;
   bool _pageAlertDismissed = false;
   bool _consumingOpenTxn = false;
+  bool _consumePendingReview = false;
+  bool _reviewSheetOpen = false;
+  bool _reviewRequested = false;
   LedgerReveal? _reveal;
   Timer? _revealTimer;
   String? _reconcileId;
@@ -354,15 +358,23 @@ class _HomePageState extends State<HomePage>
     };
     _tabs = TabController(length: _tabPageKinds.length, vsync: this);
     _tabs.addListener(_onTabChanged);
-    _captureSub = widget.capture?.reports.listen((_) {
-      if (mounted) setState(() {});
+    _captureSub = widget.capture?.reports.listen((report) {
+      if (!mounted) return;
+      setState(() {});
+      if (report.received > 0 &&
+          (_reviewRequested ||
+              (widget.uiPrefs?.autoOpenCaptureReview ?? false))) {
+        final explicit = _reviewRequested;
+        _reviewRequested = false;
+        unawaited(_openCaptureReview(showEmptyMessage: explicit));
+      }
     });
     _openTxnSub = widget.notifier?.openTxnRequests.listen(
       (txnId) => unawaited(_openTxnById(txnId)),
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_consumePendingOpenTxn());
-      if (widget.localBills != null) unawaited(_refreshFromSources());
+      unawaited(_refreshFromSourcesThenReview());
     });
     if (widget.captureEnabled) widget.capture?.start();
   }
@@ -490,8 +502,58 @@ class _HomePageState extends State<HomePage>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      unawaited(_refreshFromSources());
+      unawaited(_refreshFromSourcesThenReview());
       unawaited(_consumePendingOpenTxn());
+    }
+  }
+
+  Future<void> _refreshFromSourcesThenReview() async {
+    await _refreshFromSources();
+    await _consumePendingCaptureReview();
+  }
+
+  /// 分享扩展只写一次性标记；真正打开卡片前先确保采集与派生已经完成。
+  Future<void> _consumePendingCaptureReview() async {
+    if (_consumePendingReview) return;
+    _consumePendingReview = true;
+    try {
+      final pending = await widget.device.takePendingCaptureReview();
+      if (!pending || !mounted) return;
+      _reviewRequested = true;
+      await widget.capture?.poll();
+      await widget.session.reload();
+      if (!mounted) return;
+      setState(() {});
+      if (widget.session.view.captureReviewTxns.isNotEmpty) {
+        _reviewRequested = false;
+        await _openCaptureReview();
+      }
+    } catch (error) {
+      if (mounted) _showMessage('打开待入账失败：$error');
+    } finally {
+      _consumePendingReview = false;
+    }
+  }
+
+  Future<void> _openCaptureReview({bool showEmptyMessage = false}) async {
+    if (_reviewSheetOpen || !mounted) return;
+    if (widget.session.view.captureReviewTxns.isEmpty) {
+      if (showEmptyMessage) _showMessage('截图识别结果已全部处理');
+      return;
+    }
+    _reviewSheetOpen = true;
+    _reviewRequested = false;
+    try {
+      await showCaptureReviewSheet(
+        context,
+        session: widget.session,
+        editTxn: widget.editTxn,
+        accountTrackingEnabled: widget.accountTrackingEnabled,
+        onChanged: _refresh,
+      );
+    } finally {
+      _reviewSheetOpen = false;
+      if (mounted) setState(() {});
     }
   }
 
@@ -1336,6 +1398,7 @@ class _HomePageState extends State<HomePage>
   Widget build(BuildContext context) {
     final view = widget.session.view;
     final now = widget.session.now;
+    final captureReview = view.captureReviewTxns;
     final pending = view.pending
         .where(
           (item) =>
@@ -1456,6 +1519,14 @@ class _HomePageState extends State<HomePage>
                   child: _PendingCard(
                     count: pending.length,
                     onTap: () => _reviewPending(pending.first),
+                  ),
+                ),
+              if (captureReview.isNotEmpty)
+                ThemeEditTarget(
+                  kind: ThemeComponentKind.card,
+                  child: _CaptureReviewCard(
+                    count: captureReview.length,
+                    onTap: () => unawaited(_openCaptureReview()),
                   ),
                 ),
               ThemeEditTarget(
@@ -2564,6 +2635,57 @@ class _MonthAmount extends StatelessWidget {
           weight: FontWeight.w600,
         ),
       ],
+    );
+  }
+}
+
+class _CaptureReviewCard extends StatelessWidget {
+  const _CaptureReviewCard({required this.count, required this.onTap});
+
+  final int count;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Material(
+        color: colors.primaryContainer,
+        borderRadius: context.ledgerShapes.tileRadius,
+        child: InkWell(
+          key: const ValueKey('home-capture-review'),
+          onTap: onTap,
+          borderRadius: context.ledgerShapes.tileRadius,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.playlist_add_check_circle_outlined,
+                  color: colors.primary,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('$count 笔待入账', style: theme.textTheme.titleSmall),
+                      Text(
+                        '截图已识别，补充对方、说明和预算类目',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
+                Text('去补全', style: TextStyle(color: colors.primary)),
+                Icon(Icons.chevron_right, color: colors.primary),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

@@ -62,6 +62,9 @@ abstract interface class DeviceBridge {
   /// 用户取消或平台不支持时返回 null。
   Future<String?> importScreenshot();
 
+  /// 分享扩展请求打开待入账时返回 true，并消费一次性请求。
+  Future<bool> takePendingCaptureReview();
+
   /// 打开系统文件管理器，让用户直接选择一份本地账单。
   Future<LocalBillFile?> pickBillFile();
 

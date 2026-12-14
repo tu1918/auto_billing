@@ -9,12 +9,14 @@ final class FakeDeviceBridge implements DeviceBridge {
     this.healthError,
     this.openError,
     this.confirmError,
+    this.pendingCaptureReview = false,
   });
 
   DeviceHealthStatus healthValue;
   Object? healthError;
   Object? openError;
   Object? confirmError;
+  bool pendingCaptureReview;
 
   String? savedPath;
   String? sharedPath;
@@ -31,6 +33,7 @@ final class FakeDeviceBridge implements DeviceBridge {
   int openAppSettingsCount = 0;
   int openShortcutsCount = 0;
   int importScreenshotCount = 0;
+  int takePendingCaptureReviewCount = 0;
   String? importScreenshotMessage;
   int openAccessibilityCount = 0;
   int openBatteryCount = 0;
@@ -82,6 +85,14 @@ final class FakeDeviceBridge implements DeviceBridge {
   Future<String?> importScreenshot() async {
     importScreenshotCount++;
     return importScreenshotMessage;
+  }
+
+  @override
+  Future<bool> takePendingCaptureReview() async {
+    takePendingCaptureReviewCount++;
+    final value = pendingCaptureReview;
+    pendingCaptureReview = false;
+    return value;
   }
 
   @override

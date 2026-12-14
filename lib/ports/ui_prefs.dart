@@ -187,6 +187,11 @@ abstract interface class UiPrefsStore {
 
   Future<void> savePageOcrEnabled(bool enabled);
 
+  /// 截图分享识别完成后是否自动打开待入账卡片；默认关闭。
+  Future<bool> loadAutoOpenCaptureReview();
+
+  Future<void> saveAutoOpenCaptureReview(bool enabled);
+
   /// 已经打开过的待办 id；未出现在集合里的待办算未读。
   Future<Set<String>> loadReadTodoIds();
 

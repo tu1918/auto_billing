@@ -10,6 +10,39 @@ import 'package:flowledger/ui/theme/ledger_theme.dart';
 import 'fake_device_bridge.dart';
 
 void main() {
+  testWidgets('iOS 可开启截图识别后自动进入待入账', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
+    await prefs.load();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildLedgerTheme(),
+        home: SettingsPage(
+          opCount: 0,
+          dataDirectory: '/data/ledger',
+          device: FakeDeviceBridge(),
+          uiPrefs: prefs,
+          showMaintenance: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('识别后自动进入'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+
+    expect(prefs.autoOpenCaptureReview, isFalse);
+    await tester.tap(
+      find.byKey(const ValueKey('settings-auto-open-capture-review-switch')),
+    );
+    await tester.pumpAndSettle();
+    expect(prefs.autoOpenCaptureReview, isTrue);
+  });
+
   testWidgets('iOS 设置显示采集入口且不出现 Android 保活项', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);

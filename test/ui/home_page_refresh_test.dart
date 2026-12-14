@@ -14,12 +14,14 @@ import 'package:flowledger/application/usecases/link_paths.dart';
 import 'package:flowledger/application/usecases/merge_accounts.dart';
 import 'package:flowledger/application/usecases/merge_txns.dart';
 import 'package:flowledger/application/usecases/edit_txn.dart';
+import 'package:flowledger/application/usecases/ui_prefs.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/parser/notify.dart';
 import 'package:flowledger/infra/device/unsupported_device_bridge.dart';
 import 'package:flowledger/infra/store/account_prefs_store.dart';
+import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/ports/billing_watcher.dart';
 import 'package:flowledger/ports/diagnostics.dart';
@@ -92,9 +94,19 @@ CapturedEvent payment(String id) => CapturedEvent(
   meta: const {'package': 'com.tencent.mm'},
 );
 
+CapturedEvent manualScreenshot(String id) => CapturedEvent(
+  id: id,
+  kind: CaptureKind.wechatNotify,
+  payload: '微信支付\n支付成功 ¥12.00 收款方: 便利店',
+  occurredAt: t0,
+  meta: const {'package': 'com.tencent.mm', 'manual': 'true'},
+);
+
 Future<(LedgerSession, QueueWatcher, CaptureRunner)> pumpHome(
-  WidgetTester tester,
-) async {
+  WidgetTester tester, {
+  FakeDeviceBridge? device,
+  UiPrefsUseCase? prefs,
+}) async {
   usePhoneHeight(tester);
   final session = LedgerSession(
     store: MemoryStore(),
@@ -133,8 +145,9 @@ Future<(LedgerSession, QueueWatcher, CaptureRunner)> pumpHome(
         addTxn: AddTxnUseCase(session: session),
         deleteTxn: DeleteTxnUseCase(session: session),
         dataDirectory: '/data/user/0/online.jjji.flowledger/files/ledger',
-        device: FakeDeviceBridge(),
+        device: device ?? FakeDeviceBridge(),
         capture: runner,
+        uiPrefs: prefs,
       ),
     ),
   );
@@ -143,6 +156,45 @@ Future<(LedgerSession, QueueWatcher, CaptureRunner)> pumpHome(
 }
 
 void main() {
+  testWidgets('开启自动进入后识别完成直接打开待入账', (tester) async {
+    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
+    await prefs.load();
+    await prefs.setAutoOpenCaptureReview(true);
+    final (_, watcher, runner) = await pumpHome(tester, prefs: prefs);
+
+    watcher.events.add(manualScreenshot('manual-auto'));
+    await runner.poll();
+    await tester.pumpAndSettle();
+
+    expect(find.text('待入账'), findsOneWidget);
+    expect(find.text('对方'), findsOneWidget);
+  });
+
+  testWidgets('分享识别结果写入后显示待入账卡片入口', (tester) async {
+    final (_, watcher, runner) = await pumpHome(tester);
+
+    watcher.events.add(manualScreenshot('manual-card'));
+    await runner.poll();
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('home-capture-review')), findsOneWidget);
+    expect(find.text('1 笔待入账'), findsOneWidget);
+  });
+
+  testWidgets('回到前台消费分享请求后直接打开待入账卡片', (tester) async {
+    final device = FakeDeviceBridge();
+    final (_, watcher, _) = await pumpHome(tester, device: device);
+    watcher.events.add(manualScreenshot('manual-open'));
+    device.pendingCaptureReview = true;
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+
+    expect(device.takePendingCaptureReviewCount, greaterThanOrEqualTo(1));
+    expect(find.text('待入账'), findsOneWidget);
+    expect(find.text('对方'), findsOneWidget);
+  });
+
   testWidgets('采集轮询到新流水后首页立即刷新', (tester) async {
     final (session, watcher, runner) = await pumpHome(tester);
     expect(find.text('便利店'), findsNothing);

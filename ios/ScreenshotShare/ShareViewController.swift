@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 /// App Group，等主 App 打开后走与文件选择器相同的导入、去重和解压链路。
 final class ShareViewController: UIViewController {
     private let statusLabel = UILabel()
+    private let openAppButton = UIButton(type: .system)
     private let supportedBillExtensions = [
         "zip", "csv", "xlsx", "pdf",
     ]
@@ -27,6 +28,16 @@ final class ShareViewController: UIViewController {
         statusLabel.translatesAutoresizingMaskIntoConstraints = false
         statusLabel.text = "正在本机识别…"
         view.addSubview(statusLabel)
+        openAppButton.setTitle("查看待入账", for: .normal)
+        openAppButton.titleLabel?.font = .preferredFont(forTextStyle: .body)
+        openAppButton.isHidden = true
+        openAppButton.translatesAutoresizingMaskIntoConstraints = false
+        openAppButton.addTarget(
+            self,
+            action: #selector(openReviewButtonTapped),
+            for: .touchUpInside
+        )
+        view.addSubview(openAppButton)
         NSLayoutConstraint.activate([
             statusLabel.leadingAnchor.constraint(
                 equalTo: view.layoutMarginsGuide.leadingAnchor
@@ -36,6 +47,13 @@ final class ShareViewController: UIViewController {
             ),
             statusLabel.centerYAnchor.constraint(
                 equalTo: view.centerYAnchor
+            ),
+            openAppButton.topAnchor.constraint(
+                equalTo: statusLabel.bottomAnchor,
+                constant: 14
+            ),
+            openAppButton.centerXAnchor.constraint(
+                equalTo: view.centerXAnchor
             ),
         ])
     }
@@ -231,6 +249,13 @@ final class ShareViewController: UIViewController {
                 if capture.accepted {
                     _ = try PreparedCaptureQueue.enqueue(capture, at: capturedAt)
                 }
+                let openAutomatically = capture.accepted
+                    && SharedCaptureConsent.autoOpenCaptureReviewAllowed()
+                if capture.accepted {
+                    SharedCaptureReviewHandoff.request(
+                        openAutomatically: openAutomatically
+                    )
+                }
                 _ = await SharedCaptureNotification.postResult(
                     capture,
                     openPending: capture.accepted
@@ -245,9 +270,19 @@ final class ShareViewController: UIViewController {
                         self?.finish(
                             success: capture.accepted,
                             message: capture.accepted
-                                ? "识别完成\n已放入待入账"
-                                : capture.message
+                                ? (openAutomatically
+                                    ? "识别完成\n正在打开待入账…"
+                                    : "识别完成\n已放入待入账")
+                                : capture.message,
+                            autoDismiss: !capture.accepted || openAutomatically
                         )
+                        if capture.accepted {
+                            if openAutomatically {
+                                self?.openPendingReview(automatically: true)
+                            } else {
+                                self?.showOpenReviewButton()
+                            }
+                        }
                     }
                 }
             } catch {
@@ -266,7 +301,59 @@ final class ShareViewController: UIViewController {
         }
     }
 
-    private func finish(success: Bool, message: String) {
+    @objc private func openReviewButtonTapped() {
+        openPendingReview(automatically: false)
+    }
+
+    private func openPendingReview(automatically: Bool) {
+        guard let context = extensionContext else { return }
+        if !automatically {
+            SharedCaptureReviewHandoff.markUserRequested()
+        }
+        openAppButton.isEnabled = false
+        openAppButton.setTitle("正在打开…", for: .normal)
+        context.open(SharedCaptureReviewHandoff.openURL) {
+            [weak self] success in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if success {
+                    if automatically {
+                        self.finish(
+                            success: true,
+                            message: "正在打开待入账…"
+                        )
+                    }
+                    return
+                }
+                self.openAppButton.isHidden = false
+                self.openAppButton.isEnabled = true
+                self.openAppButton.setTitle(
+                    "打开寄己记查看",
+                    for: .normal
+                )
+                if automatically {
+                    self.statusLabel.text = "识别完成\n请点按钮打开待入账"
+                }
+            }
+        }
+        if automatically {
+            openAppButton.isHidden = true
+        } else {
+            openAppButton.isHidden = false
+        }
+    }
+
+    private func showOpenReviewButton() {
+        openAppButton.isHidden = false
+        openAppButton.isEnabled = true
+        openAppButton.setTitle("查看待入账", for: .normal)
+    }
+
+    private func finish(
+        success: Bool,
+        message: String,
+        autoDismiss: Bool = true
+    ) {
         loadViewIfNeeded()
         statusLabel.text = message
         statusLabel.textColor = success ? .label : .systemRed
@@ -275,6 +362,7 @@ final class ShareViewController: UIViewController {
             "capture.ios_share_finished",
             ["success": success, "message": message]
         )
+        guard autoDismiss else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in
             if success {
                 self?.extensionContext?.completeRequest(

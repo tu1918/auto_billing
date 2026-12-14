@@ -21,13 +21,14 @@ enum SharedCaptureConsent {
     private static let fileName = "privacy_consent.json"
 
     static func pageCaptureAllowed() -> Bool {
-        guard let data = try? Data(contentsOf: consentURL),
-              let raw = try? JSONSerialization.jsonObject(with: data),
-              let json = raw as? [String: Any] else {
-            return false
-        }
+        guard let json = load() else { return false }
         let policy = json["policyVersion"] as? String ?? ""
         return json["granted"] as? Bool == true && !policy.isEmpty
+    }
+
+    static func autoOpenCaptureReviewAllowed() -> Bool {
+        guard pageCaptureAllowed(), let json = load() else { return false }
+        return json["autoOpenCaptureReview"] as? Bool == true
     }
 
     static func mirror(_ json: [String: Any]) {
@@ -65,10 +66,105 @@ enum SharedCaptureConsent {
         mirror(json)
     }
 
+    private static func load() -> [String: Any]? {
+        guard let data = try? Data(contentsOf: consentURL),
+              let raw = try? JSONSerialization.jsonObject(with: data) else {
+            return nil
+        }
+        return raw as? [String: Any]
+    }
+
     private static var consentURL: URL {
         let root = FileManager.default.containerURL(
             forSecurityApplicationGroupIdentifier: appGroupID
         ) ?? FileManager.default.temporaryDirectory
+        return root
+            .appendingPathComponent("Library", isDirectory: true)
+            .appendingPathComponent("capture-state", isDirectory: true)
+            .appendingPathComponent(fileName, isDirectory: false)
+    }
+}
+
+/// 分享扩展与主 App 之间的“打开待入账”一次性请求。请求里不带金额、
+/// 商户或账户；真实流水仍通过 PreparedCaptureQueue 交接。
+enum SharedCaptureReviewHandoff {
+    static let openURL = URL(string: "flowledger://capture/review")!
+    private static let fileName = "capture_review_request.json"
+
+    static func request(openAutomatically: Bool, at: Date = Date()) {
+        guard let url = requestURL else { return }
+        let payload: [String: Any] = [
+            "requestedAtMs": Int64(at.timeIntervalSince1970 * 1_000),
+            "openOnNextAppActive": openAutomatically,
+        ]
+        do {
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            let data = try JSONSerialization.data(
+                withJSONObject: payload,
+                options: [.sortedKeys]
+            )
+            try data.write(to: url, options: .atomic)
+            CaptureLog.log(.info, "capture.ios_review_request_queued", [
+                "openAutomatically": openAutomatically,
+            ])
+        } catch {
+            CaptureLog.log(.error, "capture.ios_review_request_failed", [
+                "error": error.localizedDescription,
+            ])
+        }
+    }
+
+    /// 用户在分享扩展里主动点“查看待入账”时，把下一次前台请求升级为
+    /// 立即打开卡片；无开关时仅打开 App 不触发自动跳转。
+    static func markUserRequested() {
+        guard let url = requestURL,
+              let data = try? Data(contentsOf: url),
+              var json = (try? JSONSerialization.jsonObject(with: data))
+                as? [String: Any] else {
+            request(openAutomatically: true)
+            return
+        }
+        json["openOnNextAppActive"] = true
+        do {
+            let updated = try JSONSerialization.data(
+                withJSONObject: json,
+                options: [.sortedKeys]
+            )
+            try updated.write(to: url, options: .atomic)
+        } catch {
+            CaptureLog.log(.error, "capture.ios_review_request_update_failed", [
+                "error": error.localizedDescription,
+            ])
+        }
+    }
+
+    static func consume() -> Bool {
+        guard let url = requestURL,
+              FileManager.default.fileExists(atPath: url.path) else {
+            return false
+        }
+        let data = try? Data(contentsOf: url)
+        let json = data.flatMap {
+            try? JSONSerialization.jsonObject(with: $0)
+        } as? [String: Any]
+        try? FileManager.default.removeItem(at: url)
+        let shouldOpen = json?["openOnNextAppActive"] as? Bool == true
+        CaptureLog.log(.info, "capture.ios_review_request_consumed", [
+            "shouldOpen": shouldOpen,
+        ])
+        return shouldOpen
+    }
+
+    private static var requestURL: URL? {
+        guard let root = FileManager.default.containerURL(
+            forSecurityApplicationGroupIdentifier:
+                SharedScreenshotQueue.appGroupID
+        ) else {
+            return nil
+        }
         return root
             .appendingPathComponent("Library", isDirectory: true)
             .appendingPathComponent("capture-state", isDirectory: true)

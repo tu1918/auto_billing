@@ -16,11 +16,13 @@ void main() {
     expect(await store.loadNotificationTypes(), TxnNotifyType.values.toSet());
     expect(await store.loadTheme(), ThemePreference.system);
     expect(await store.loadAutoRecognizePasswords(), isTrue);
+    expect(await store.loadAutoOpenCaptureReview(), isFalse);
     expect(await store.loadBillArchiveRecoveryVersion(), 0);
 
     await store.saveNotificationTypes({TxnNotifyType.newTxn});
     await store.saveTheme(ThemePreference.dark);
     await store.saveAutoRecognizePasswords(false);
+    await store.saveAutoOpenCaptureReview(true);
     await store.saveBillArchiveRecoveryVersion(1);
     await store.saveGlassEffectMode(GlassEffectMode.liquid);
     await store.saveLiquidGlassStrength(1.0);
@@ -37,6 +39,7 @@ void main() {
     expect(await reopened.loadNotificationTypes(), {TxnNotifyType.newTxn});
     expect(await reopened.loadTheme(), ThemePreference.dark);
     expect(await reopened.loadAutoRecognizePasswords(), isFalse);
+    expect(await reopened.loadAutoOpenCaptureReview(), isTrue);
     expect(await reopened.loadBillArchiveRecoveryVersion(), 1);
     expect(await reopened.loadGlassEffectMode(), GlassEffectMode.liquid);
     expect(await reopened.loadLiquidGlassStrength(), 1.0);
@@ -54,6 +57,7 @@ void main() {
     expect(await store.loadNotificationTypes(), TxnNotifyType.values.toSet());
     expect(await store.loadTheme(), ThemePreference.system);
     expect(await store.loadAutoRecognizePasswords(), isTrue);
+    expect(await store.loadAutoOpenCaptureReview(), isFalse);
     expect(await store.loadBillArchiveRecoveryVersion(), 0);
     expect(await store.loadGlassEffectMode(), GlassEffectMode.regular);
     expect(await store.loadLiquidGlassStrength(), defaultLiquidGlassStrength);

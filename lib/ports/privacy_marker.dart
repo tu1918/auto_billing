@@ -8,5 +8,6 @@ abstract interface class PrivacyMarker {
     required String policyVersion,
     required bool pageRead,
     required bool pageOcr,
+    bool autoOpenCaptureReview = false,
   });
 }
