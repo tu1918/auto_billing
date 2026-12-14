@@ -332,7 +332,7 @@ final class ShareViewController: UIViewController {
                     for: .normal
                 )
                 if automatically {
-                    self.statusLabel.text = "识别完成\n请点按钮打开待入账"
+                    self.statusLabel.text = "截图已收到\n请点按钮打开待入账"
                 }
             }
         }

@@ -178,6 +178,41 @@ CsvParseResult unreadAccountDraft(CapturedEvent event) => CsvParseResult(
 );
 
 void main() {
+  test('没有业务草稿时入口不发送新流水通知', () async {
+    final session = LedgerSession(
+      store: MemoryStore(),
+      clock: FixedClock(),
+      idGen: SeqIdGen(),
+      deviceId: 'dev',
+    );
+    await session.load();
+    final notifier = RecordingNotifier();
+    final watcher = FakeWatcher(
+      source: TxnSource.page,
+      events: [
+        CapturedEvent(
+          id: 'unrecognized-page',
+          kind: CaptureKind.page,
+          payload: '今天天气 22 度',
+          occurredAt: t0,
+        ),
+      ],
+    );
+    final runner = await runnerWith(
+      session,
+      watcher,
+      notifier,
+      recognizers: legacyRecognitionRegistry(
+        page: (_) => const CsvParseResult(),
+      ),
+    );
+
+    final commit = await runner.poll();
+
+    expect(commit?.newTxnIds, isEmpty);
+    expect(notifier.counts, isEmpty);
+  });
+
   test('新增流水后发一条通知，重复事件不再提醒', () async {
     final session = LedgerSession(
       store: MemoryStore(),

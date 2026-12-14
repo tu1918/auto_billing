@@ -143,11 +143,6 @@ final class PageCaptureService {
             )
             guard decision.allowed else {
                 let message = rejectionMessage(decision.reason)
-                await CaptureNotificationService.shared.postCapture(
-                    title: "截图未记录",
-                    body: message,
-                    txnId: nil
-                )
                 return CaptureOutcome(
                     accepted: false,
                     duplicate: false,
@@ -179,7 +174,7 @@ final class PageCaptureService {
                 return CaptureOutcome(
                     accepted: true,
                     duplicate: true,
-                    message: "这张截图已记录过，没有重复入账"
+                    message: "这张截图已收到过"
                 )
             }
             CaptureLog.log(.info, "capture.ios_event_enqueued", [
@@ -245,15 +240,10 @@ final class PageCaptureService {
                     "capturedAt": ISO8601DateFormatter().string(from: at),
                 ]
             )
-            await CaptureNotificationService.shared.postCapture(
-                title: "银行短信已记录",
-                body: "已记录 1 笔，待确认",
-                txnId: nil
-            )
             return CaptureOutcome(
                 accepted: true,
                 duplicate: false,
-                message: "已记录 1 条银行短信，待确认"
+                message: "短信已收到，打开 App 后处理"
             )
         } catch {
             return CaptureOutcome(

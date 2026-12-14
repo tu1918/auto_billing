@@ -588,7 +588,7 @@ enum SharedCaptureNotification {
             return false
         }
         let content = UNMutableNotificationContent()
-        content.title = capture.accepted ? "识别完成" : "截图未识别"
+        content.title = capture.accepted ? "截图已收到" : "截图未识别"
         content.body = capture.message
         content.sound = .default
         content.threadIdentifier = "flowledger-capture-result"
