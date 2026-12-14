@@ -2,6 +2,8 @@ import '../../domain/model/draft.dart';
 import '../../domain/model/page_text.dart';
 import '../../domain/model/payment_method.dart';
 import '../../domain/parser/csv_result.dart';
+import '../recognition/capture_recognizer.dart';
+import '../../domain/recognition/recognition_result.dart';
 import '../../domain/parser/notify.dart';
 import '../../domain/parser/page_extension.dart';
 import '../../domain/parser/page_extension_parser.dart';
@@ -164,4 +166,30 @@ CsvParseResult parsePaymentPageEvent(
       if (packageTreeDisabled) return const CsvParseResult();
       return parsePaymentPage(page, recordedAt: event.occurredAt);
   }
+}
+
+final class LegacyCaptureRecognizer implements CaptureRecognizer {
+  LegacyCaptureRecognizer({
+    required this.id,
+    required int Function() version,
+    required this.kinds,
+    required this.parse,
+  }) : _version = version;
+
+  @override
+  final String id;
+  final int Function() _version;
+
+  @override
+  int get version => _version();
+
+  final Set<CaptureKind> kinds;
+  final CsvParseResult Function(CapturedEvent event) parse;
+
+  @override
+  bool supports(CapturedEvent event) => kinds.contains(event.kind);
+
+  @override
+  Future<RecognitionResult> recognize(RecognitionRequest request) async =>
+      parse(request.event);
 }
