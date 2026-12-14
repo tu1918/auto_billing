@@ -1,4 +1,5 @@
 import 'budget.dart';
+import 'budget_transfer.dart';
 import 'category.dart';
 import 'draft.dart';
 import 'payment_method.dart';
@@ -60,6 +61,9 @@ enum OpKind {
   budgetPlanCreated,
   budgetPlanRevised,
   budgetPlanClosed,
+  budgetTransferAdded,
+  budgetTransferSettled,
+  budgetTransferForgiven,
   planCreated,
   planRevised,
   planClosed,
@@ -153,6 +157,9 @@ sealed class Op {
       OpKind.budgetPlanCreated => BudgetPlanCreated.fromJson(json),
       OpKind.budgetPlanRevised => BudgetPlanRevised.fromJson(json),
       OpKind.budgetPlanClosed => BudgetPlanClosed.fromJson(json),
+      OpKind.budgetTransferAdded => BudgetTransferAdded.fromJson(json),
+      OpKind.budgetTransferSettled => BudgetTransferSettled.fromJson(json),
+      OpKind.budgetTransferForgiven => BudgetTransferForgiven.fromJson(json),
       OpKind.planCreated => PlanCreated.fromJson(json),
       OpKind.planRevised => PlanRevised.fromJson(json),
       OpKind.planClosed => PlanClosed.fromJson(json),
@@ -2006,6 +2013,123 @@ final class BudgetPlanClosed extends Op {
         recordedAt: _time(json, 'recordedAt'),
         planId: json['planId']! as String,
         effectiveFrom: _time(json, 'effectiveFrom'),
+      );
+}
+
+/// 预算池之间的调拨记录。transfer 是正式转移（不需要补回），
+/// borrow 是临时借调（源池挂一笔应收额度，直到结清或豁免）。
+final class BudgetTransferAdded extends Op {
+  const BudgetTransferAdded({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.transferId,
+    required this.fromBudgetId,
+    required this.toBudgetId,
+    required this.amountCents,
+    required this.occurredAt,
+    required this.semantics,
+    this.note,
+  });
+
+  /// 预算调拨业务 id；与 op.id 分离，便于反向还款单指向同一 id。
+  final String transferId;
+  final String fromBudgetId;
+  final String toBudgetId;
+
+  /// 恒为正数；方向由 from / to 决定。
+  final int amountCents;
+  final DateTime occurredAt;
+  final BudgetTransferSemantics semantics;
+  final String? note;
+
+  @override
+  OpKind get kind => OpKind.budgetTransferAdded;
+
+  @override
+  Map<String, Object?> fields() => {
+    'transferId': transferId,
+    'fromBudgetId': fromBudgetId,
+    'toBudgetId': toBudgetId,
+    'amountCents': amountCents,
+    'occurredAt': occurredAt.toIso8601String(),
+    'semantics': semantics.name,
+    if (note != null) 'note': note,
+  };
+
+  factory BudgetTransferAdded.fromJson(Map<String, Object?> json) =>
+      BudgetTransferAdded(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        transferId: json['transferId']! as String,
+        fromBudgetId: json['fromBudgetId']! as String,
+        toBudgetId: json['toBudgetId']! as String,
+        amountCents: json['amountCents']! as int,
+        occurredAt: _time(json, 'occurredAt'),
+        semantics: BudgetTransferSemantics.values.asNameMap()[json['semantics']] ??
+            BudgetTransferSemantics.transfer,
+        note: json['note'] as String?,
+      );
+}
+
+/// 结清一笔借调：生成反向转移，指向原借调单。
+final class BudgetTransferSettled extends Op {
+  const BudgetTransferSettled({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.transferId,
+    required this.viaTransferId,
+  });
+
+  final String transferId;
+
+  /// 结清所用的反向调拨单 id（本身也是一条 BudgetTransferAdded）。
+  final String viaTransferId;
+
+  @override
+  OpKind get kind => OpKind.budgetTransferSettled;
+
+  @override
+  Map<String, Object?> fields() => {
+    'transferId': transferId,
+    'viaTransferId': viaTransferId,
+  };
+
+  factory BudgetTransferSettled.fromJson(Map<String, Object?> json) =>
+      BudgetTransferSettled(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        transferId: json['transferId']! as String,
+        viaTransferId: json['viaTransferId']! as String,
+      );
+}
+
+/// 豁免一笔借调：不需要补回，直接核销。
+final class BudgetTransferForgiven extends Op {
+  const BudgetTransferForgiven({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.transferId,
+  });
+
+  final String transferId;
+
+  @override
+  OpKind get kind => OpKind.budgetTransferForgiven;
+
+  @override
+  Map<String, Object?> fields() => {'transferId': transferId};
+
+  factory BudgetTransferForgiven.fromJson(Map<String, Object?> json) =>
+      BudgetTransferForgiven(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        transferId: json['transferId']! as String,
       );
 }
 

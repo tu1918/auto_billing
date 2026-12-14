@@ -20,6 +20,7 @@ final class BudgetUseCase {
     int periodInterval = 1,
     bool customPeriod = false,
     bool dailyPacingEnabled = true,
+    int? dailyPaceCents,
     bool incomeLinked = false,
   }) async {
     if (periodInterval < 1) {
@@ -64,6 +65,7 @@ final class BudgetUseCase {
             categoryId: category,
             rolloverPolicy: rolloverPolicy,
             dailyPacingEnabled: dailyPacingEnabled,
+            dailyPaceCents: dailyPaceCents,
             incomeLinked: incomeLinked,
           ),
         );
@@ -82,6 +84,9 @@ final class BudgetUseCase {
     BudgetRolloverPolicy? rolloverPolicy,
     DateTime? endDate,
     bool? dailyPacingEnabled,
+
+    /// 目标日均节奏。null = 保持不变；0 = 清除节奏模式；> 0 = 设置。
+    int? dailyPaceCents,
     bool? incomeLinked,
   }) async {
     final plan = _requirePlan(planId);
@@ -121,6 +126,9 @@ final class BudgetUseCase {
             endDate: endDate ?? current.endDate,
             dailyPacingEnabled:
                 dailyPacingEnabled ?? current.dailyPacingEnabled,
+            dailyPaceCents: dailyPaceCents == null
+                ? current.dailyPaceCents
+                : (dailyPaceCents <= 0 ? null : dailyPaceCents),
             incomeLinked: nextIncomeLinked,
           ),
         ),

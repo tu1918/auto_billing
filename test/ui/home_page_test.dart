@@ -1161,6 +1161,31 @@ void main() {
     expect(find.text('暂时没有预算，点击去创建'), findsNothing);
   });
 
+  testWidgets('首页预算卡片显示节奏偏离', (tester) async {
+    usePhoneHeight(tester);
+    final session = await sessionWith(sampleOps());
+    await BudgetUseCase(session: session).create(
+      direction: PlanDirection.outflow,
+      period: BudgetPeriodUnit.month,
+      scope: BudgetScope.total,
+      allocatedCents: 200000,
+      anchorDate: DateTime(t0.year, t0.month, 1),
+      dailyPaceCents: 5000,
+    );
+    await AddTxnUseCase(session: session).call(
+      accountHint: '零钱',
+      amountCents: 20000,
+      flow: FlowKind.expense,
+      direction: Direction.outflow,
+      occurredAt: DateTime(t0.year, t0.month, 2),
+    );
+    await pumpHome(tester, session);
+
+    // t0 = 11 月 5 号：已过 5 天应花 250 元，实际花 200 元 → 低于节奏 ¥ 50。
+    expect(find.textContaining('低于节奏'), findsOneWidget);
+    expect(find.textContaining('¥ 50.00'), findsWidgets);
+  });
+
   testWidgets('回顶按钮融入左侧工具组，首页与流水页都能回到顶部', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;

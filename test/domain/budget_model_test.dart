@@ -5,6 +5,7 @@ import 'package:flowledger/domain/model/budget.dart';
 import 'package:flowledger/domain/model/planning.dart';
 
 void main() {
+  budgetPaceModelTests();
   test('BM-01 月预算跨年按本地日历推进', () {
     // 存量预设月预算的锚点在创建时已归一化为 1 号。
     final period = budgetPeriodContaining(
@@ -161,5 +162,46 @@ void main() {
     expect(legacy.rolloverPolicy, BudgetRolloverPolicy.none);
     expect(legacy.dailyPacingEnabled, isTrue);
     expect(legacy.incomeLinked, isFalse);
+  });
+}
+
+void budgetPaceModelTests() {
+  test('BM-P01 dailyPaceCents JSON 往返且旧数据缺省为 null', () {
+    final withPace = BudgetPlanVersion(
+      effectiveFrom: DateTime(2026, 11, 1),
+      direction: PlanDirection.outflow,
+      scope: BudgetScope.total,
+      allocatedCents: 200000,
+      dailyPaceCents: 5000,
+    );
+    final encoded = withPace.toJson();
+    expect(encoded['dailyPaceCents'], 5000);
+    final decoded = BudgetPlanVersion.fromJson(encoded);
+    expect(decoded.dailyPaceCents, 5000);
+
+    final legacyJson = <String, Object?>{
+      'effectiveFrom': '2026-11-01T00:00:00.000',
+      'direction': 'outflow',
+      'scope': 'total',
+      'allocatedCents': 200000,
+      'rolloverPolicy': 'none',
+    };
+    expect(
+      BudgetPlanVersion.fromJson(legacyJson).dailyPaceCents,
+      isNull,
+    );
+  });
+
+  test('BM-P02 dailyPaceCents 必须大于 0', () {
+    expect(
+      () => BudgetPlanVersion(
+        effectiveFrom: DateTime(2026, 11, 1),
+        direction: PlanDirection.outflow,
+        scope: BudgetScope.total,
+        allocatedCents: 200000,
+        dailyPaceCents: 0,
+      ),
+      throwsArgumentError,
+    );
   });
 }

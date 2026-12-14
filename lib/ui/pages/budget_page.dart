@@ -3,12 +3,14 @@ import 'package:flutter/material.dart';
 
 import '../../application/session/ledger_session.dart';
 import '../../application/usecases/budget.dart';
+import '../../application/usecases/budget_transfer.dart';
 import '../../core/money.dart';
 import '../../domain/model/budget.dart';
 import '../../domain/model/budget_view.dart';
 import '../../domain/model/planning.dart';
 import '../theme/ledger_theme.dart';
 import '../widgets/budget_entry_dialog.dart';
+import '../widgets/budget_transfer_dialog.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_dropdown.dart';
@@ -49,7 +51,41 @@ class _BudgetPageState extends State<BudgetPage> {
         customPeriod: input.customPeriod,
         rolloverPolicy: input.rolloverPolicy,
         dailyPacingEnabled: input.dailyPacingEnabled,
+        dailyPaceCents: input.dailyPaceCents,
       ),
+    );
+  }
+
+  Future<void> _addTransfer() async {
+    final input = await showBudgetTransferDialog(
+      context,
+      view: widget.session.budgetNow,
+      now: widget.session.now,
+    );
+    if (input == null) return;
+    await _run(
+      () => BudgetTransferUseCase(session: widget.session).add(
+        fromBudgetId: input.fromBudgetId,
+        toBudgetId: input.toBudgetId,
+        amountCents: input.amountCents,
+        occurredAt: input.occurredAt,
+        semantics: input.semantics,
+        note: input.note,
+      ),
+    );
+  }
+
+  Future<void> _settle(String transferId) async {
+    await _run(
+      () => BudgetTransferUseCase(
+        session: widget.session,
+      ).settle(transferId: transferId, occurredAt: widget.session.now),
+    );
+  }
+
+  Future<void> _forgive(String transferId) async {
+    await _run(
+      () => BudgetTransferUseCase(session: widget.session).forgive(transferId),
     );
   }
 
@@ -106,6 +142,7 @@ class _BudgetPageState extends State<BudgetPage> {
         allocatedCents: input.allocatedCents,
         rolloverPolicy: input.rolloverPolicy,
         dailyPacingEnabled: input.dailyPacingEnabled,
+        dailyPaceCents: input.dailyPaceCents,
       ),
     );
   }
@@ -144,6 +181,12 @@ class _BudgetPageState extends State<BudgetPage> {
         title: const Text('预算'),
         actions: [
           IconButton(
+            key: const ValueKey('budget-transfer-add'),
+            tooltip: '预算调拨',
+            onPressed: _busy ? null : _addTransfer,
+            icon: const Icon(Icons.swap_horiz),
+          ),
+          IconButton(
             key: const ValueKey('budget-add'),
             tooltip: '添加预算',
             onPressed: _busy ? null : _add,
@@ -159,6 +202,12 @@ class _BudgetPageState extends State<BudgetPage> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
         children: [
+          _OpenBorrowsSection(
+            session: widget.session,
+            busy: _busy,
+            onSettle: _settle,
+            onForgive: _forgive,
+          ),
           if (view.envelopes.isEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 20),
@@ -327,6 +376,10 @@ class _BudgetCard extends StatelessWidget {
                     ),
                 ],
               ),
+              if (envelope.hasPace) ...[
+                const SizedBox(height: 12),
+                _PaceTracker(envelope: envelope),
+              ],
               if (envelope.incomeLinked &&
                   envelope.direction == PlanDirection.outflow &&
                   envelope.scope == BudgetScope.total) ...[
@@ -364,6 +417,183 @@ class _BudgetCard extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// 节奏追踪条：已花 vs 应花，偏离展示在右侧。
+class _PaceTracker extends StatelessWidget {
+  const _PaceTracker({required this.envelope});
+
+  final BudgetEnvelope envelope;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final shapes =
+        theme.extension<LedgerShapes>() ?? const LedgerShapes.fallback();
+    final variance = envelope.paceVarianceCents;
+    final over = variance > 0;
+    final expected = envelope.expectedSpentCents;
+    // 进度基于目标节奏，方便看实际是不是走超了。
+    final ratio = expected > 0
+        ? (envelope.actualCents / expected).clamp(0.0, 1.5)
+        : 0.0;
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: .35),
+        borderRadius: shapes.chipRadius,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '节奏追踪 · 目标 ¥ ${Money(envelope.dailyPaceCents ?? 0)}/天',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              Text(
+                over
+                    ? '超节奏 ¥ ${Money(variance)}'
+                    : '低于节奏 ¥ ${Money(-variance)}',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: over
+                      ? theme.colorScheme.error
+                      : theme.colorScheme.primary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: shapes.chipRadius,
+            child: LinearProgressIndicator(
+              minHeight: 4,
+              value: ratio.clamp(0.0, 1.0),
+              color: over
+                  ? theme.colorScheme.error
+                  : theme.colorScheme.primary,
+              backgroundColor: theme.colorScheme.surfaceContainerHighest,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '已花 ¥ ${Money(envelope.actualCents)} / '
+            '应花 ¥ ${Money(expected)}（第 ${envelope.daysElapsed} 天）',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 未结清借调列表。空则不渲染，有内容时置于预算卡片上方。
+class _OpenBorrowsSection extends StatelessWidget {
+  const _OpenBorrowsSection({
+    required this.session,
+    required this.busy,
+    required this.onSettle,
+    required this.onForgive,
+  });
+
+  final LedgerSession session;
+  final bool busy;
+  final ValueChanged<String> onSettle;
+  final ValueChanged<String> onForgive;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final borrows = session.budgetTransfers.openBorrows;
+    if (borrows.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: LedgerGlassCard(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                '未结清借调',
+                key: const ValueKey('budget-borrows-title'),
+                style: theme.textTheme.titleMedium,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '预算池之间的临时借调，补回或豁免后从列表消失。',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 8),
+              for (final (index, record) in borrows.indexed) ...[
+                if (index > 0) const Divider(height: 20),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${_budgetLabel(record.fromBudgetId)} '
+                            '→ ${_budgetLabel(record.toBudgetId)} · '
+                            '¥ ${Money(record.amountCents)}',
+                            key: ValueKey('budget-borrow:${record.id}'),
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          if (record.note case final note?)
+                            Text(
+                              note,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    TextButton(
+                      key: ValueKey('budget-borrow-settle:${record.id}'),
+                      onPressed: busy ? null : () => onSettle(record.id),
+                      child: const Text('补回'),
+                    ),
+                    TextButton(
+                      key: ValueKey('budget-borrow-forgive:${record.id}'),
+                      onPressed: busy ? null : () => onForgive(record.id),
+                      child: const Text('豁免'),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _budgetLabel(String planId) {
+    final envelopes = session.budgetNow.envelopes;
+    for (final envelope in envelopes) {
+      if (envelope.planId != planId) continue;
+      final scope = envelope.scope == BudgetScope.category
+          ? session.view.categories.pathOf(envelope.categoryId) ?? planId
+          : '总计';
+      return scope;
+    }
+    return planId;
   }
 }
 

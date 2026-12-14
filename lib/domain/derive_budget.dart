@@ -1,4 +1,5 @@
 import 'model/budget.dart';
+import 'model/budget_transfer.dart';
 import 'model/budget_view.dart';
 import 'model/category.dart';
 import 'model/evidence.dart';
@@ -24,6 +25,7 @@ BudgetView deriveBudgetView({
   required DateTime at,
 }) {
   final plans = extractBudgetPlans(evidence);
+  final transferView = extractBudgetTransfers(evidence);
   final envelopes = <BudgetEnvelope>[];
   final normalizedAt = DateTime(at.year, at.month, at.day);
   final tree = ledger.categories;
@@ -174,7 +176,13 @@ BudgetView deriveBudgetView({
         direction: version.direction,
         scope: version.scope,
         categoryId: version.categoryId,
-        allocatedCents: version.allocatedCents,
+        allocatedCents: version.allocatedCents +
+            budgetTransferNetForPeriod(
+              transfers: transferView,
+              planId: plan.id,
+              start: period.start,
+              end: period.end,
+            ),
         actualCents: actual,
         committedCents: committed,
         forecastCents: forecast,
@@ -183,6 +191,7 @@ BudgetView deriveBudgetView({
         reservedForPlansCents: reservedTotal,
         reservedByPlan: Map.unmodifiable(reservedByPlan),
         dailyPacingEnabled: version.dailyPacingEnabled,
+        dailyPaceCents: version.dailyPaceCents,
         incomeLinked: version.incomeLinked,
         incomeLinkedReferenceCents:
             version.incomeLinked &&
@@ -222,6 +231,7 @@ BudgetView deriveBudgetViewForRange({
   }
   final rangeStart = DateTime(start.year, start.month, start.day);
   final rangeEnd = DateTime(end.year, end.month, end.day);
+  final transferView = extractBudgetTransfers(evidence);
   final envelopes = <BudgetEnvelope>[];
 
   for (final plan in extractBudgetPlans(evidence)) {
@@ -311,12 +321,19 @@ BudgetView deriveBudgetViewForRange({
             direction: version.direction,
             scope: version.scope,
             categoryId: version.categoryId,
-            allocatedCents: version.allocatedCents,
+            allocatedCents: version.allocatedCents +
+                budgetTransferNetForPeriod(
+                  transfers: transferView,
+                  planId: plan.id,
+                  start: cursor.start,
+                  end: cursor.end,
+                ),
             actualCents: actual,
             committedCents: committed,
             forecastCents: forecast,
             rolloverPolicy: version.rolloverPolicy,
             carriedCents: carriedCents,
+            dailyPaceCents: version.dailyPaceCents,
           ),
         );
       }
@@ -489,4 +506,84 @@ final class _BudgetPlanBuilder {
     versions: versions,
     stoppedFrom: stoppedFrom,
   );
+}
+
+/// 从证据里提取预算调拨单。结清/豁免只是改状态，
+/// 本身不改变额度（反向转移另起一条 BudgetTransferAdded）。
+BudgetTransferView extractBudgetTransfers(Evidence evidence) {
+  final added = <String, BudgetTransferAdded>{};
+  final settledAt = <String, DateTime>{};
+  final settledBy = <String, String>{};
+  final forgivenAt = <String, DateTime>{};
+  for (final op in evidence.decisions) {
+    switch (op) {
+      case BudgetTransferAdded():
+        added[op.transferId] = op;
+      case BudgetTransferSettled():
+        settledAt[op.transferId] = op.recordedAt;
+        settledBy[op.transferId] = op.viaTransferId;
+      case BudgetTransferForgiven():
+        forgivenAt[op.transferId] = op.recordedAt;
+      default:
+        break;
+    }
+  }
+  final records = <BudgetTransferRecord>[];
+  for (final op in added.values) {
+    var status = BudgetTransferStatus.open;
+    DateTime? settled;
+    String? via;
+    DateTime? forgiven;
+    if (settledAt.containsKey(op.transferId)) {
+      status = BudgetTransferStatus.settled;
+      settled = settledAt[op.transferId];
+      via = settledBy[op.transferId];
+    } else if (forgivenAt.containsKey(op.transferId)) {
+      status = BudgetTransferStatus.forgiven;
+      forgiven = forgivenAt[op.transferId];
+    }
+    if (op.semantics == BudgetTransferSemantics.transfer) {
+      // transfer 语义没有 open 状态，只有记录本身。
+      status = BudgetTransferStatus.settled;
+    }
+    records.add(
+      BudgetTransferRecord(
+        id: op.transferId,
+        fromBudgetId: op.fromBudgetId,
+        toBudgetId: op.toBudgetId,
+        amountCents: op.amountCents,
+        occurredAt: op.occurredAt,
+        semantics: op.semantics,
+        status: status,
+        note: op.note,
+        settledAt: settled,
+        settledByTransferId: via,
+        forgivenAt: forgiven,
+      ),
+    );
+  }
+  records.sort((a, b) => a.occurredAt.compareTo(b.occurredAt));
+  return BudgetTransferView(
+    at: evidence.decisions.isEmpty
+        ? null
+        : evidence.decisions.last.recordedAt,
+    transfers: List.unmodifiable(records),
+  );
+}
+
+/// 汇总某条预算在 [start, end) 区间内从调拨中获得的净额度变化。
+int budgetTransferNetForPeriod({
+  required BudgetTransferView transfers,
+  required String planId,
+  required DateTime start,
+  required DateTime end,
+}) {
+  var net = 0;
+  for (final record in transfers.transfers) {
+    if (record.occurredAt.isBefore(start)) continue;
+    if (!record.occurredAt.isBefore(end)) continue;
+    if (record.toBudgetId == planId) net += record.amountCents;
+    if (record.fromBudgetId == planId) net -= record.amountCents;
+  }
+  return net;
 }

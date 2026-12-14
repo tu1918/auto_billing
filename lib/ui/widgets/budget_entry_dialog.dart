@@ -23,6 +23,7 @@ final class BudgetEntryInput {
     this.categoryId,
     this.rolloverPolicy = BudgetRolloverPolicy.none,
     this.dailyPacingEnabled = true,
+    this.dailyPaceCents,
   });
 
   final PlanDirection direction;
@@ -42,6 +43,9 @@ final class BudgetEntryInput {
 
   /// 是否展示「今日还能花」。
   final bool dailyPacingEnabled;
+
+  /// 目标日均节奏；null = 不启用节奏模式，退回动态均摊。
+  final int? dailyPaceCents;
 }
 
 Future<BudgetEntryInput?> showBudgetEntryDialog(
@@ -71,6 +75,7 @@ class _BudgetEntryDialogState extends State<_BudgetEntryDialog> {
   bool _customPeriod = false;
   BudgetRolloverPolicy _rolloverPolicy = BudgetRolloverPolicy.none;
   bool _dailyPacingEnabled = true;
+  final _paceController = TextEditingController();
   late final TextEditingController _intervalController = TextEditingController(
     text: '2',
   );
@@ -78,6 +83,7 @@ class _BudgetEntryDialogState extends State<_BudgetEntryDialog> {
   @override
   void dispose() {
     _amountController.dispose();
+    _paceController.dispose();
     _intervalController.dispose();
     super.dispose();
   }
@@ -119,6 +125,19 @@ class _BudgetEntryDialogState extends State<_BudgetEntryDialog> {
     if (interval == null) return;
     final money = Money.tryParse(_amountController.text);
     if (money == null || money.cents < 0) return;
+    int? paceCents;
+    final paceText = _paceController.text.trim();
+    if (_dailyPacingEnabled &&
+        _direction == PlanDirection.outflow &&
+        paceText.isNotEmpty) {
+      final pace = Money.tryParse(paceText);
+      if (pace == null || pace.cents <= 0) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('目标日均需要是大于 0 的金额')));
+        return;
+      }
+      paceCents = pace.cents;
+    }
     Navigator.of(context).pop(
       BudgetEntryInput(
         direction: _direction,
@@ -130,6 +149,7 @@ class _BudgetEntryDialogState extends State<_BudgetEntryDialog> {
         categoryId: _scope == BudgetScope.category ? _categoryId : null,
         rolloverPolicy: _rolloverPolicy,
         dailyPacingEnabled: _dailyPacingEnabled,
+        dailyPaceCents: paceCents,
       ),
     );
   }
@@ -320,6 +340,21 @@ class _BudgetEntryDialogState extends State<_BudgetEntryDialog> {
                   onChanged: (value) =>
                       setState(() => _dailyPacingEnabled = value),
                 ),
+                if (_dailyPacingEnabled) ...[
+                  const SizedBox(height: 8),
+                  TextFormField(
+                    key: const ValueKey('budget-pace'),
+                    controller: _paceController,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: '目标日均（可选）',
+                      hintText: '例如 ¥ 50',
+                      helperText: '设定后优先按这个节奏展示，超节奏才退回动态均摊',
+                    ),
+                  ),
+                ],
               ],
             ],
           ),
@@ -334,11 +369,15 @@ final class BudgetReviseInput {
     required this.allocatedCents,
     required this.rolloverPolicy,
     this.dailyPacingEnabled = true,
+    this.dailyPaceCents,
   });
 
   final int allocatedCents;
   final BudgetRolloverPolicy rolloverPolicy;
   final bool dailyPacingEnabled;
+
+  /// null = 保持不变；0 = 清除节奏；> 0 = 设置目标日均。
+  final int? dailyPaceCents;
 }
 
 Future<BudgetReviseInput?> showBudgetReviseDialog(
@@ -346,12 +385,14 @@ Future<BudgetReviseInput?> showBudgetReviseDialog(
   required int initialCents,
   required BudgetRolloverPolicy initialRolloverPolicy,
   bool initialDailyPacingEnabled = true,
+  int? initialDailyPaceCents,
 }) => showLedgerDialog<BudgetReviseInput>(
   context: context,
   builder: (_) => _BudgetReviseDialog(
     initialCents: initialCents,
     initialRolloverPolicy: initialRolloverPolicy,
     initialDailyPacingEnabled: initialDailyPacingEnabled,
+    initialDailyPaceCents: initialDailyPaceCents,
   ),
 );
 
@@ -360,11 +401,13 @@ class _BudgetReviseDialog extends StatefulWidget {
     required this.initialCents,
     required this.initialRolloverPolicy,
     required this.initialDailyPacingEnabled,
+    required this.initialDailyPaceCents,
   });
 
   final int initialCents;
   final BudgetRolloverPolicy initialRolloverPolicy;
   final bool initialDailyPacingEnabled;
+  final int? initialDailyPaceCents;
 
   @override
   State<_BudgetReviseDialog> createState() => _BudgetReviseDialogState();
@@ -374,12 +417,18 @@ class _BudgetReviseDialogState extends State<_BudgetReviseDialog> {
   late final TextEditingController _amountController = TextEditingController(
     text: Money(widget.initialCents).toString(),
   );
+  late final TextEditingController _paceController = TextEditingController(
+    text: widget.initialDailyPaceCents == null
+        ? ''
+        : Money(widget.initialDailyPaceCents!).toString(),
+  );
   late BudgetRolloverPolicy _rolloverPolicy = widget.initialRolloverPolicy;
   late bool _dailyPacingEnabled = widget.initialDailyPacingEnabled;
 
   @override
   void dispose() {
     _amountController.dispose();
+    _paceController.dispose();
     super.dispose();
   }
 
@@ -387,11 +436,26 @@ class _BudgetReviseDialogState extends State<_BudgetReviseDialog> {
     if (!_formKey.currentState!.validate()) return;
     final money = Money.tryParse(_amountController.text);
     if (money == null || money.cents < 0) return;
+    final paceText = _paceController.text.trim();
+    final int? paceCents;
+    if (!_dailyPacingEnabled || paceText.isEmpty) {
+      // 空 = 清除节奏（0 在 usecase 层映射为 null）。
+      paceCents = 0;
+    } else {
+      final pace = Money.tryParse(paceText);
+      if (pace == null || pace.cents <= 0) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('目标日均需要是大于 0 的金额')));
+        return;
+      }
+      paceCents = pace.cents;
+    }
     Navigator.of(context).pop(
       BudgetReviseInput(
         allocatedCents: money.cents,
         rolloverPolicy: _rolloverPolicy,
         dailyPacingEnabled: _dailyPacingEnabled,
+        dailyPaceCents: paceCents,
       ),
     );
   }
@@ -457,6 +521,20 @@ class _BudgetReviseDialogState extends State<_BudgetReviseDialog> {
                   }
                 },
               ),
+              const SizedBox(height: 16),
+              TextFormField(
+                key: const ValueKey('budget-revise-pace'),
+                controller: _paceController,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(
+                  labelText: '目标日均（可选）',
+                  hintText: '留空清除',
+                  helperText: '设定后优先按这个节奏展示，超节奏才退回动态均摊',
+                ),
+              ),
+              const SizedBox(height: 8),
               LedgerSwitchListTile(
                 controlKey: const ValueKey('budget-revise-pacing'),
                 contentPadding: EdgeInsets.zero,

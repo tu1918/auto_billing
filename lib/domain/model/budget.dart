@@ -133,6 +133,7 @@ final class BudgetPlanVersion {
     this.rolloverPolicy = BudgetRolloverPolicy.none,
     this.endDate,
     this.dailyPacingEnabled = true,
+    this.dailyPaceCents,
     this.incomeLinked = false,
   }) {
     if (allocatedCents < 0) {
@@ -148,6 +149,13 @@ final class BudgetPlanVersion {
     if (endDate != null && endDate!.isBefore(effectiveFrom)) {
       throw ArgumentError('预算结束日不能早于生效日');
     }
+    if (dailyPaceCents != null && dailyPaceCents! <= 0) {
+      throw ArgumentError.value(
+        dailyPaceCents,
+        'dailyPaceCents',
+        '目标日均节奏必须大于 0',
+      );
+    }
   }
 
   final DateTime effectiveFrom;
@@ -161,6 +169,10 @@ final class BudgetPlanVersion {
   /// 是否展示期内动态日均；仅支出类生效。
   final bool dailyPacingEnabled;
 
+  /// 目标日均节奏；null = 不启用节奏模式，退回动态均摊。
+  /// 仅支出类预算生效，且与 [dailyPacingEnabled] 一起构成「按节奏管理」。
+  final int? dailyPaceCents;
+
   /// 是否计算收入联动参考上限；仅支出类总预算生效，第二步启用计算。
   final bool incomeLinked;
 
@@ -173,6 +185,7 @@ final class BudgetPlanVersion {
     'rolloverPolicy': rolloverPolicy.name,
     if (endDate != null) 'endDate': endDate!.toIso8601String(),
     if (!dailyPacingEnabled) 'dailyPacingEnabled': false,
+    if (dailyPaceCents != null) 'dailyPaceCents': dailyPaceCents,
     if (incomeLinked) 'incomeLinked': true,
   };
 
@@ -188,6 +201,7 @@ final class BudgetPlanVersion {
             BudgetRolloverPolicy.none,
         endDate: _parseOptionalTime(json['endDate']),
         dailyPacingEnabled: json['dailyPacingEnabled'] as bool? ?? true,
+        dailyPaceCents: json['dailyPaceCents'] as int?,
         incomeLinked: json['incomeLinked'] as bool? ?? false,
       );
 }

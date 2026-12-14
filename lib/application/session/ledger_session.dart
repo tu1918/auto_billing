@@ -9,6 +9,7 @@ import '../../domain/derive_rolling_forecast.dart';
 import '../../domain/fold.dart';
 import '../../domain/forecast.dart';
 import '../../domain/model/evidence.dart';
+import '../../domain/model/budget_transfer.dart';
 import '../../domain/model/budget_view.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/op.dart';
@@ -101,6 +102,10 @@ final class LedgerSession {
         start: start,
         end: end,
       );
+
+  /// 所有预算调拨记录，含 transfer 与 borrow。
+  BudgetTransferView get budgetTransfers =>
+      extractBudgetTransfers(_evidence);
 
   DerivationConfig get config => _config;
 

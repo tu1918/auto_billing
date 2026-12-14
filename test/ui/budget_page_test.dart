@@ -3,9 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flowledger/application/usecases/add_txn.dart';
 import 'package:flowledger/application/usecases/budget.dart';
+import 'package:flowledger/application/usecases/budget_transfer.dart';
 import 'package:flowledger/application/usecases/plan.dart';
 import 'package:flowledger/application/usecases/planning.dart';
 import 'package:flowledger/domain/model/budget.dart';
+import 'package:flowledger/domain/model/budget_transfer.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/plan.dart';
@@ -317,4 +319,114 @@ void main() {
     expect(find.byKey(const ValueKey('budget-income-missing')), findsOneWidget);
     expect(find.byKey(const ValueKey('budget-income-apply')), findsNothing);
   });
+  testWidgets('BP-P01 创建预算时填写目标日均，卡片显示节奏追踪', (tester) async {
+    usePhoneHeight(tester);
+    final (session, _) = await planningSession();
+    await tester.pumpWidget(MaterialApp(home: BudgetPage(session: session)));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('budget-add')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('budget-amount')), '2000');
+    await tester.enterText(find.byKey(const ValueKey('budget-pace')), '50');
+    await tester.tap(find.byKey(const ValueKey('budget-save')));
+    await tester.pumpAndSettle();
+
+    final envelope = session.budgetNow.envelopes.single;
+    expect(envelope.dailyPaceCents, 5000);
+    expect(envelope.hasPace, isTrue);
+    expect(find.text('节奏追踪 · 目标 ¥ 50.00/天'), findsOneWidget);
+    expect(find.textContaining('低于节奏'), findsOneWidget);
+  });
+
+  testWidgets('BP-P02 预算调拨按钮弹出选择框', (tester) async {
+    usePhoneHeight(tester);
+    final (session, _) = await planningSession();
+    final usecase = BudgetUseCase(session: session);
+    await usecase.create(
+      direction: PlanDirection.outflow,
+      period: BudgetPeriodUnit.month,
+      scope: BudgetScope.category,
+      allocatedCents: 80000,
+      categoryId: 'cat:expense.food',
+      anchorDate: DateTime(2026, 11, 1),
+    );
+    await usecase.create(
+      direction: PlanDirection.outflow,
+      period: BudgetPeriodUnit.month,
+      scope: BudgetScope.category,
+      allocatedCents: 30000,
+      categoryId: 'cat:expense.transport',
+      anchorDate: DateTime(2026, 11, 1),
+    );
+    await tester.pumpWidget(MaterialApp(home: BudgetPage(session: session)));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('budget-transfer-add')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('预算调拨'), findsOneWidget);
+    expect(find.byKey(const ValueKey('budget-transfer-amount')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('budget-transfer-save')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('BP-P03 临时借调出现在未结清列表且补回后消失', (tester) async {
+    usePhoneHeight(tester);
+    final (session, _) = await planningSession();
+    final usecase = BudgetUseCase(session: session);
+    final foodPlanId = await usecase.create(
+      direction: PlanDirection.outflow,
+      period: BudgetPeriodUnit.month,
+      scope: BudgetScope.category,
+      allocatedCents: 80000,
+      categoryId: 'cat:expense.food',
+      anchorDate: DateTime(2026, 11, 1),
+    );
+    final transportPlanId = await usecase.create(
+      direction: PlanDirection.outflow,
+      period: BudgetPeriodUnit.month,
+      scope: BudgetScope.category,
+      allocatedCents: 30000,
+      categoryId: 'cat:expense.transport',
+      anchorDate: DateTime(2026, 11, 1),
+    );
+    final transferCase = BudgetTransferUseCase(session: session);
+    final borrowId = await transferCase.add(
+      fromBudgetId: transportPlanId,
+      toBudgetId: foodPlanId,
+      amountCents: 5000,
+      occurredAt: DateTime(2026, 11, 15),
+      semantics: BudgetTransferSemantics.borrow,
+    );
+    await tester.pumpWidget(MaterialApp(home: BudgetPage(session: session)));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('budget-borrows-title')), findsOneWidget);
+    expect(
+      find.byKey(ValueKey('budget-borrow:$borrowId')),
+      findsOneWidget,
+    );
+
+    await tester.tap(
+      find.byKey(ValueKey('budget-borrow-settle:$borrowId')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('budget-borrows-title')), findsNothing);
+    final record = session.budgetTransfers.byId(borrowId);
+    expect(record?.status, BudgetTransferStatus.settled);
+    final envelopes = session.budgetNow.envelopes;
+    final food = envelopes.firstWhere(
+      (envelope) => envelope.categoryId == 'cat:expense.food',
+    );
+    final transport = envelopes.firstWhere(
+      (envelope) => envelope.categoryId == 'cat:expense.transport',
+    );
+    expect(food.effectiveAllocatedCents, 80000);
+    expect(transport.effectiveAllocatedCents, 30000);
+  });
+
 }

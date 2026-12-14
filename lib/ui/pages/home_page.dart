@@ -2781,6 +2781,20 @@ class _BudgetFooter extends StatelessWidget {
                   ),
                 ),
               const Spacer(),
+              if (envelope.hasPace && !obscured) ...[
+                Text(
+                  envelope.paceVarianceCents > 0
+                      ? '超节奏 ¥ ${Money(envelope.paceVarianceCents)}'
+                      : '低于节奏 ¥ ${Money(-envelope.paceVarianceCents)}',
+                  style: captionStyle?.copyWith(
+                    color: envelope.paceVarianceCents > 0
+                        ? colors.error
+                        : colors.primary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
               Text(
                 over
                     ? '已超支'

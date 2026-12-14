@@ -19,6 +19,7 @@ final class BudgetEnvelope {
     this.reservedForPlansCents = 0,
     this.reservedByPlan = const {},
     this.dailyPacingEnabled = true,
+    this.dailyPaceCents,
     this.incomeLinked = false,
     this.incomeLinkedReferenceCents,
     this.daysRemaining = 1,
@@ -42,6 +43,10 @@ final class BudgetEnvelope {
   /// 各专项目标在本期让出的明细：planId → 分。
   final Map<String, int> reservedByPlan;
   final bool dailyPacingEnabled;
+
+  /// 目标日均节奏；null = 不启用节奏模式。
+  final int? dailyPaceCents;
+
   final bool incomeLinked;
 
   /// 收入联动参考上限（现金口径）：本期已承诺收入 − 固定承诺流出 − 目标让出。
@@ -71,14 +76,45 @@ final class BudgetEnvelope {
   /// 本期实际可花额度扣掉已花。
   int get spendableAvailableCents => spendableCents - actualCents;
 
-  /// 今日还能花（动态日均）；收入预算或关掉动态日均时为 null。
+  /// 今日还能花。
+  /// 设置了目标节奏时：`min(节奏, 动态均摊)` —— 正常节奏走时显示节奏，
+  /// 消耗超节奏导致动态均摊吃紧时切换到动态均摊作为兜底。
+  /// 未设置节奏时退回纯动态均摊。收入预算或关掉动态日均时为 null。
   int? get dailyAvailableCents {
     if (!dailyPacingEnabled || direction != PlanDirection.outflow) return null;
     final left = spendableAvailableCents;
     if (left <= 0) return 0;
     final days = daysRemaining > 0 ? daysRemaining : 1;
-    return left ~/ days;
+    final dynamicAverage = left ~/ days;
+    final pace = dailyPaceCents;
+    if (pace == null || pace <= 0) return dynamicAverage;
+    return pace < dynamicAverage ? pace : dynamicAverage;
   }
+
+  /// 本期总自然天数（start 含 end 不含）。
+  int get periodDaysTotal {
+    final total = periodEnd.difference(periodStart).inDays;
+    return total > 0 ? total : 1;
+  }
+
+  /// 已过天数（含今天）。
+  int get daysElapsed {
+    final elapsed = periodDaysTotal - daysRemaining + 1;
+    return elapsed > 0 ? elapsed : 1;
+  }
+
+  /// 是否启用了目标节奏模式。
+  bool get hasPace =>
+      dailyPacingEnabled &&
+      direction == PlanDirection.outflow &&
+      (dailyPaceCents ?? 0) > 0;
+
+  /// 到今天为止按目标节奏应花的累计；未启用节奏时为 0。
+  int get expectedSpentCents =>
+      hasPace ? (dailyPaceCents! * daysElapsed) : 0;
+
+  /// 节奏偏离：正 = 超节奏，负 = 低于节奏。未启用节奏时为 0。
+  int get paceVarianceCents => hasPace ? actualCents - expectedSpentCents : 0;
 
   int get availableCents => effectiveAllocatedCents - actualCents;
 
