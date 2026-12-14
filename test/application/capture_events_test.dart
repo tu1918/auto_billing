@@ -347,6 +347,30 @@ void main() {
     expect(session.evidence.decisions.whereType<TxnRestored>(), hasLength(1));
   });
 
+  test('删除后不再识别关闭时同一账单的新截图重新入账', () async {
+    final session = await sessionWithDeletedScreenshot();
+    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
+    await prefs.load();
+    await prefs.setIgnoreDeletedCaptures(false);
+    final watcher = FakeWatcher(
+      source: TxnSource.notify,
+      parser: parseNotifyEvent,
+      events: [notification(id: 'page-reshot', imageSha256: 'new-image')],
+    );
+
+    final report = await useCaseWith(
+      session,
+      watcher,
+      RecordingDiagnostics(),
+      uiPrefs: prefs,
+    )();
+
+    expect(report.received, 1);
+    expect(report.stored, 1);
+    expect(report.skipped, 0);
+    expect(session.view.txns.single.amountCents, 1200);
+  });
+
   test('解析失败也保留原文，并把问题挂到同一条 raw 上', () async {
     final session = await emptySession();
     final diagnostics = RecordingDiagnostics();
