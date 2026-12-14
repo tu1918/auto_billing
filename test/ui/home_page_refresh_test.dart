@@ -167,7 +167,7 @@ void main() {
     await runner.poll();
     await tester.pumpAndSettle();
 
-    expect(find.text('待入账'), findsOneWidget);
+    expect(find.byKey(const ValueKey('capture-review-stack')), findsOneWidget);
     expect(find.text('对方'), findsOneWidget);
   });
 
@@ -192,7 +192,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(device.takePendingCaptureReviewCount, greaterThanOrEqualTo(1));
-    expect(find.text('待入账'), findsOneWidget);
+    expect(find.byKey(const ValueKey('capture-review-stack')), findsOneWidget);
     expect(find.text('对方'), findsOneWidget);
   });
 

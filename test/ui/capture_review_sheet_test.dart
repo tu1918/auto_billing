@@ -5,6 +5,7 @@ import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/edit_txn.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/domain/model/draft.dart';
+import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/ui/theme/ledger_theme.dart';
@@ -100,7 +101,6 @@ void main() {
     await tester.tap(find.text('打开待入账'));
     await tester.pumpAndSettle();
 
-    expect(find.text('待入账'), findsOneWidget);
     expect(find.text('对方'), findsOneWidget);
     expect(find.text('说明'), findsOneWidget);
     expect(find.text('类目'), findsOneWidget);
@@ -126,47 +126,133 @@ void main() {
     expect(find.text('没有待入账流水'), findsOneWidget);
   });
 
-  testWidgets('左右滑动直接入账并清掉页面模板说明', (tester) async {
+  testWidgets('左滑删除待入账，撤销后回到牌堆', (tester) async {
     usePhoneHeight(tester);
     final session = await _session();
+    await _openSheet(tester, session, accountTrackingEnabled: false);
 
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildLedgerTheme(),
-        home: Scaffold(
-          body: Builder(
-            builder: (context) => Center(
-              child: FilledButton(
-                onPressed: () => showCaptureReviewSheet(
-                  context,
-                  session: session,
-                  editTxn: EditTxnUseCase(session: session),
-                  accountTrackingEnabled: false,
-                ),
-                child: const Text('打开待入账'),
-              ),
-            ),
-          ),
-        ),
-      ),
+    expect(find.text('剩余 1 笔'), findsOneWidget);
+
+    final bounds = tester.getRect(
+      find.byKey(const ValueKey('capture-review-stack-top')),
     );
-    await tester.tap(find.text('打开待入账'));
+    await _flick(tester, bounds, -320);
     await tester.pumpAndSettle();
 
-    final cardBounds = tester.getRect(find.byType(Dismissible));
-    final gesture = await tester.startGesture(
-      Offset(cardBounds.right - 32, cardBounds.top + 42),
+    expect(session.view.captureReviewTxns, isEmpty);
+    expect(session.view.txns.where((txn) => txn.isEffective), isEmpty);
+    expect(find.text('没有待入账流水'), findsOneWidget);
+
+    await tester.tap(find.byType(SnackBarAction).last);
+    await tester.pumpAndSettle();
+    expect(session.view.captureReviewTxns, hasLength(1));
+  });
+
+  testWidgets('右滑按识别方向入账并清掉页面模板说明', (tester) async {
+    usePhoneHeight(tester);
+    final session = await _session();
+    await _openSheet(tester, session, accountTrackingEnabled: false);
+
+    final bounds = tester.getRect(
+      find.byKey(const ValueKey('capture-review-stack-top')),
     );
-    await gesture.moveBy(const Offset(-180, 0));
-    await tester.pump();
-    await gesture.moveBy(const Offset(-360, 0));
-    await tester.pump();
-    await gesture.up();
+    await _flick(tester, bounds, 320);
     await tester.pumpAndSettle();
 
     expect(session.view.captureReviewTxns, isEmpty);
     expect(session.view.txns.single.counterparty, '便利店');
     expect(session.view.txns.single.description, '');
+    expect(session.view.txns.single.flow, FlowKind.expense);
+    expect(session.view.txns.single.direction, Direction.outflow);
     expect(find.text('没有待入账流水'), findsOneWidget);
   });
+
+  testWidgets('慢速拖动松手弹回，待入账保留', (tester) async {
+    usePhoneHeight(tester);
+    final session = await _session();
+    await _openSheet(tester, session, accountTrackingEnabled: false);
+
+    final bounds = tester.getRect(
+      find.byKey(const ValueKey('capture-review-stack-top')),
+    );
+    final center = Offset(bounds.center.dx, bounds.top + 42);
+    final gesture = await tester.startGesture(center);
+    for (var i = 1; i <= 5; i++) {
+      await gesture.moveBy(
+        const Offset(-30, 0),
+        timeStamp: Duration(milliseconds: i * 300),
+      );
+    }
+    await gesture.up(timeStamp: const Duration(milliseconds: 1560));
+    await tester.pumpAndSettle();
+
+    expect(session.view.captureReviewTxns, hasLength(1));
+    expect(session.view.txns.single.needsReview, isTrue);
+  });
+
+  testWidgets('底部按钮代替滑动：右键入账', (tester) async {
+    usePhoneHeight(tester);
+    final session = await _session();
+    await _openSheet(tester, session, accountTrackingEnabled: false);
+
+    await tester.tap(find.byTooltip('入账'));
+    await tester.pumpAndSettle();
+
+    expect(session.view.captureReviewTxns, isEmpty);
+    expect(session.view.txns.single.flow, FlowKind.expense);
+  });
+
+  testWidgets('底部按钮代替滑动：左键删除', (tester) async {
+    usePhoneHeight(tester);
+    final session = await _session();
+    await _openSheet(tester, session, accountTrackingEnabled: false);
+
+    await tester.tap(find.byTooltip('删除'));
+    await tester.pumpAndSettle();
+
+    expect(session.view.captureReviewTxns, isEmpty);
+    expect(session.view.txns, isEmpty);
+  });
+}
+
+Future<void> _openSheet(
+  WidgetTester tester,
+  LedgerSession session, {
+  required bool accountTrackingEnabled,
+}) async {
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: buildLedgerTheme(),
+      home: Scaffold(
+        body: Builder(
+          builder: (context) => Center(
+            child: FilledButton(
+              onPressed: () => showCaptureReviewSheet(
+                context,
+                session: session,
+                editTxn: EditTxnUseCase(session: session),
+                accountTrackingEnabled: accountTrackingEnabled,
+              ),
+              child: const Text('打开待入账'),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.tap(find.text('打开待入账'));
+  await tester.pumpAndSettle();
+}
+
+/// 带时间戳的快速手势：让水平速度超过卡堆的飞出阈值。
+Future<void> _flick(WidgetTester tester, Rect bounds, double dxTotal) async {
+  final center = Offset(bounds.center.dx, bounds.top + 42);
+  final gesture = await tester.startGesture(center);
+  for (var i = 1; i <= 5; i++) {
+    await gesture.moveBy(
+      Offset(dxTotal / 5, 0),
+      timeStamp: Duration(milliseconds: i * 16),
+    );
+  }
+  await gesture.up(timeStamp: const Duration(milliseconds: 88));
 }

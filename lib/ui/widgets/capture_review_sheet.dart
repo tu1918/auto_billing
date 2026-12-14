@@ -1,10 +1,13 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../core/money.dart';
 import '../../application/session/ledger_session.dart';
+import '../../application/usecases/delete_txn.dart';
 import '../../application/usecases/edit_txn.dart';
 import '../../domain/model/budget.dart';
 import '../../domain/model/budget_view.dart';
@@ -17,14 +20,14 @@ import '../theme/page_themes.dart';
 import 'account_picker.dart';
 import 'category_picker_sheet.dart';
 import 'ledger_dropdown.dart';
+import 'ledger_glass_button.dart';
 import 'ledger_glass_card.dart';
-import 'ledger_money_text.dart';
-import 'ledger_modal_sheet.dart';
 import 'recurring_params_dialog.dart';
 import 'source_badge.dart';
+import 'swipe_card_stack.dart';
 import 'txn_edit_sheets.dart';
 
-/// 截图识别后的待入账卡片。所有确认动作走 [EditTxnUseCase]，并在同一次
+/// 打开截图识别后的待入账卡组。所有确认动作走 [EditTxnUseCase]，并在同一次
 /// 写入里完成复核标记，避免只补了账户却从列表消失。
 Future<void> showCaptureReviewSheet(
   BuildContext context, {
@@ -35,24 +38,44 @@ Future<void> showCaptureReviewSheet(
   AdvanceActions? advanceActions,
   RecurringActions? recurringActions,
 }) {
-  return showLedgerModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
-    builder: (_) => CaptureReviewSheet(
-      session: session,
-      editTxn: editTxn,
-      accountTrackingEnabled: accountTrackingEnabled,
-      onChanged: onChanged,
-      advanceActions: advanceActions,
-      recurringActions: recurringActions,
+  // 透明路由让来源页面继续留在背后；卡组浮在真实工作台上，而不是整页盖住。
+  final pageTheme = ledgerPageThemeOf(context);
+  final page = _CaptureReviewPage(
+    session: session,
+    editTxn: editTxn,
+    accountTrackingEnabled: accountTrackingEnabled,
+    onChanged: onChanged,
+    advanceActions: advanceActions,
+    recurringActions: recurringActions,
+  );
+
+  return Navigator.of(context, rootNavigator: true).push<void>(
+    PageRouteBuilder<void>(
+      opaque: false,
+      transitionDuration: const Duration(milliseconds: 280),
+      reverseTransitionDuration: const Duration(milliseconds: 220),
+      pageBuilder: (_, _, _) =>
+          pageTheme == null ? page : Theme(data: pageTheme, child: page),
+      transitionsBuilder: (_, animation, _, child) {
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOutCubic,
+        );
+        return FadeTransition(
+          opacity: curved,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.96, end: 1).animate(curved),
+            alignment: Alignment.bottomCenter,
+            child: child,
+          ),
+        );
+      },
     ),
   );
 }
 
-final class CaptureReviewSheet extends StatefulWidget {
-  const CaptureReviewSheet({
-    super.key,
+final class _CaptureReviewPage extends StatefulWidget {
+  const _CaptureReviewPage({
     required this.session,
     required this.editTxn,
     required this.accountTrackingEnabled,
@@ -69,15 +92,25 @@ final class CaptureReviewSheet extends StatefulWidget {
   final RecurringActions? recurringActions;
 
   @override
-  State<CaptureReviewSheet> createState() => _CaptureReviewSheetState();
+  State<_CaptureReviewPage> createState() => _CaptureReviewPageState();
 }
 
-class _CaptureReviewSheetState extends State<CaptureReviewSheet> {
+class _CaptureReviewPageState extends State<_CaptureReviewPage> {
   late final List<Txn> _items = List.of(widget.session.view.captureReviewTxns);
+  final SwipeCardStackController _stackController = SwipeCardStackController();
+  bool _collapsed = false;
+  static const _collapseMotion = Duration(milliseconds: 440);
+  static const _collapseCurve = Curves.easeInOutQuart;
   final Map<String, GlobalKey<_CaptureReviewCardState>> _cardKeys = {};
 
   GlobalKey<_CaptureReviewCardState> _cardKey(String txnId) =>
       _cardKeys.putIfAbsent(txnId, () => GlobalKey<_CaptureReviewCardState>());
+
+  @override
+  void dispose() {
+    _stackController.dispose();
+    super.dispose();
+  }
 
   void _sessionChanged() {
     setState(() {
@@ -99,63 +132,224 @@ class _CaptureReviewSheetState extends State<CaptureReviewSheet> {
     widget.onChanged?.call();
   }
 
-  Future<bool> _confirmForSwipe(Txn txn) async {
-    final state = _cardKey(txn.id).currentState;
-    if (state == null) return false;
-    return state.confirm(notify: false);
+  void _collapse() {
+    if (_collapsed) return;
+    setState(() => _collapsed = true);
+  }
+
+  void _toggleCollapsed() {
+    if (!mounted || _items.isEmpty) return;
+    setState(() => _collapsed = !_collapsed);
+  }
+
+  /// 卡堆动作：左 = 删除这笔待入账，右 = 按识别方向确认入账。
+  /// 返回 false 时卡片弹簧回弹，不移除。
+  Future<bool> _runStackAction(StackSwipeAction action) async {
+    if (_items.isEmpty) return false;
+    final txn = _items.first;
+    switch (action) {
+      case StackSwipeAction.left:
+        try {
+          await DeleteTxnUseCase(session: widget.session)(txn.id);
+          return true;
+        } catch (error) {
+          if (mounted) _message('删除失败：$error');
+          return false;
+        }
+      case StackSwipeAction.right:
+        final state = _cardKey(txn.id).currentState;
+        if (state == null) return false;
+        return state.confirm(notify: false);
+    }
+  }
+
+  /// 飞出动画结束后才把卡片移出牌堆，避免列表变化和动画抢同一帧。
+  void _stackActionDone(StackSwipeAction action) {
+    if (_items.isEmpty) return;
+    final txn = _items.first;
+    _remove(txn.id);
+    if (action == StackSwipeAction.left) _offerUndoDelete(txn);
+  }
+
+  void _offerUndoDelete(Txn txn) {
+    final title = txn.displayTitle.trim().isNotEmpty
+        ? txn.displayTitle.trim()
+        : txn.counterparty.trim();
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('已删除待入账：$title'),
+          action: SnackBarAction(
+            label: '撤销',
+            onPressed: () async {
+              try {
+                await DeleteTxnUseCase(
+                  session: widget.session,
+                ).restore(txn.id);
+                _sessionChanged();
+              } catch (error) {
+                _message('撤销失败：$error');
+              }
+            },
+          ),
+        ),
+      );
+  }
+
+  void _message(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    return LedgerModalSheet(
-      title: '待入账',
-      subtitle: _items.isEmpty ? '截图识别结果已全部处理' : '左右滑入账，或点开卡片补全',
-      trailing: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-        decoration: BoxDecoration(
-          color: _items.isEmpty
-              ? colors.surfaceContainerHigh
-              : colors.tertiaryContainer,
-          borderRadius: context.ledgerShapes.chipRadius,
-        ),
-        child: Text(
-          '${_items.length} 笔',
-          style: theme.textTheme.labelMedium?.copyWith(
-            color: _items.isEmpty
-                ? colors.onSurfaceVariant
-                : colors.onTertiaryContainer,
-          ),
-        ),
-      ),
-      maxHeightFactor: 0.92,
-      footer: Row(
-        children: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text(_items.isEmpty ? '完成' : '稍后处理'),
-          ),
-          const Spacer(),
-          if (_items.isNotEmpty)
-            Text(
-              '关闭后仍会保留在待入账',
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: colors.onSurfaceVariant,
+    final hasItems = _items.isNotEmpty;
+
+    // Scaffold 只提供键盘尺寸和命中的小控件；背景保持透明，来源页面透出来。
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: SafeArea(
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                onVerticalDragEnd: (details) {
+                  if ((details.primaryVelocity ?? 0) < -220) _collapse();
+                },
+                behavior: HitTestBehavior.opaque,
+                child: IgnorePointer(
+                  child: ClipRect(
+                    child: BackdropFilter(
+                      filter: ui.ImageFilter.blur(sigmaX: 7, sigmaY: 7),
+                      child: ColoredBox(
+                        color: colors.scrim.withValues(alpha: 0.18),
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
-        ],
-      ),
-      child: _items.isEmpty
-          ? const _ReviewEmptyState()
-          : _CaptureReviewDeck(
-              items: _items,
-              sheet: widget,
-              onSessionChanged: _sessionChanged,
-              cardKeyOf: _cardKey,
-              confirmBySwipe: _confirmForSwipe,
-              onCompleted: (txn) => _remove(txn.id),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 4, 10, 0),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      LedgerGlassButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        tooltip: '返回',
+                        semanticLabel: '返回',
+                        size: GlassButtonSize.small,
+                        width: 34,
+                        height: 34,
+                        child: const Icon(
+                          Icons.arrow_back_ios_new_rounded,
+                          size: 16,
+                        ),
+                      ),
+                      const Spacer(),
+                      if (hasItems)
+                        _MiniDeckCorner(
+                          count: _items.length,
+                          expanded: !_collapsed,
+                          onTap: _toggleCollapsed,
+                        ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: AnimatedSlide(
+                    offset: _collapsed ? const Offset(0, -1.28) : Offset.zero,
+                    duration: _collapseMotion,
+                    curve: _collapseCurve,
+                    child: AnimatedScale(
+                      scale: _collapsed ? 0.14 : 1,
+                      alignment: Alignment.topCenter,
+                      duration: _collapseMotion,
+                      curve: _collapseCurve,
+                      child: AnimatedOpacity(
+                        opacity: _collapsed ? 0 : 1,
+                        duration: _collapseMotion,
+                        curve: _collapseCurve,
+                        child: IgnorePointer(
+                          ignoring: _collapsed,
+                          child: hasItems
+                              ? LayoutBuilder(
+                                  builder: (context, constraints) {
+                                    final cardWidth = math.min(
+                                      360.0,
+                                      math.max(
+                                        288.0,
+                                        constraints.maxWidth * 0.86,
+                                      ),
+                                    );
+                                    final cardHeight = math.min(
+                                      568.0,
+                                      math.max(
+                                        420.0,
+                                        constraints.maxHeight * 0.74,
+                                      ),
+                                    );
+                                    return Column(
+                                      children: [
+                                        Expanded(
+                                          child: Align(
+                                            alignment: const Alignment(0, 0.22),
+                                            child: SizedBox(
+                                              width: cardWidth,
+                                              height: cardHeight,
+                                              child: SwipeCardStack(
+                                                key: const ValueKey(
+                                                  'capture-review-stack',
+                                                ),
+                                                controller: _stackController,
+                                                itemCount: _items.length,
+                                                cardBuilder: (context, index) {
+                                                  final txn = _items[index];
+                                                  return _CaptureReviewCard(
+                                                    key: _cardKey(txn.id),
+                                                    sheet: widget,
+                                                    txn: txn,
+                                                    onCompleted: () =>
+                                                        _remove(txn.id),
+                                                    onSessionChanged:
+                                                        _sessionChanged,
+                                                    onCollapse: _collapse,
+                                                  );
+                                                },
+                                                onAction: (_, action) =>
+                                                    _runStackAction(action),
+                                                onActionDone: (_, action) =>
+                                                    _stackActionDone(action),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        _StackActionBar(
+                                          count: _items.length,
+                                          controller: _stackController,
+                                        ),
+                                      ],
+                                    );
+                                  },
+                                )
+                              : const Center(child: _ReviewEmptyState()),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -190,113 +384,95 @@ final class _ReviewEmptyState extends StatelessWidget {
   }
 }
 
-/// 待入账的卡片叠放。只有最上层可交互；左右滑动按当前字段直接入账。
-final class _CaptureReviewDeck extends StatelessWidget {
-  const _CaptureReviewDeck({
-    required this.items,
-    required this.cardKeyOf,
-    required this.sheet,
-    required this.onSessionChanged,
-    required this.confirmBySwipe,
-    required this.onCompleted,
+/// 顶栏常驻的小角牌；收起时它是整套卡组的入口。
+final class _MiniDeckCorner extends StatelessWidget {
+  const _MiniDeckCorner({
+    required this.count,
+    required this.expanded,
+    required this.onTap,
   });
 
-  final List<Txn> items;
-  final CaptureReviewSheet sheet;
-  final VoidCallback onSessionChanged;
-  final GlobalKey<_CaptureReviewCardState> Function(String txnId) cardKeyOf;
-  final Future<bool> Function(Txn txn) confirmBySwipe;
-  final ValueChanged<Txn> onCompleted;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final peekCount = math.min(2, items.length - 1);
-    final height = math.min(620.0, MediaQuery.sizeOf(context).height * 0.62);
-
-    return SizedBox(
-      height: math.max(420.0, height),
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          for (var index = peekCount; index >= 1; index--)
-            Positioned(
-              left: 16.0 * index,
-              right: 16.0 * index,
-              top: 14.0 * index,
-              bottom: 0,
-              child: IgnorePointer(child: _DeckPreviewCard(txn: items[index])),
-            ),
-          Positioned(
-            left: 0,
-            right: 0,
-            top: 0,
-            bottom: peekCount > 0 ? 18 : 0,
-            child: Dismissible(
-              key: ValueKey('capture-review-card-${items.first.id}'),
-              direction: DismissDirection.horizontal,
-              confirmDismiss: (_) => confirmBySwipe(items.first),
-              onDismissed: (_) => onCompleted(items.first),
-              background: _SwipeBackground(
-                color: colors.primary,
-                icon: Icons.check_rounded,
-                label: '右滑入账',
-                alignment: Alignment.centerLeft,
-              ),
-              secondaryBackground: _SwipeBackground(
-                color: colors.primary,
-                icon: Icons.check_rounded,
-                label: '左滑入账',
-                alignment: Alignment.centerRight,
-              ),
-              child: _CaptureReviewCard(
-                key: cardKeyOf(items.first.id),
-                sheet: sheet,
-                txn: items.first,
-                onCompleted: () => onCompleted(items.first),
-                onSessionChanged: onSessionChanged,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-final class _DeckPreviewCard extends StatelessWidget {
-  const _DeckPreviewCard({required this.txn});
-
-  final Txn txn;
+  final int count;
+  final bool expanded;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final direction = txn.direction == Direction.inflow ? '+¥ ' : '-¥ ';
+    final shapes = context.ledgerShapes;
 
-    return Opacity(
-      opacity: 0.62,
-      child: LedgerGlassCard(
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  txn.displayTitle.trim().isEmpty ? '截图识别流水' : txn.displayTitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleSmall,
-                ),
-              ),
-              LedgerMoneyText(
-                txn.amountCents,
-                prefix: direction,
-                size: 14,
-                color: colors.onSurfaceVariant,
+    Widget corner({
+      required double rotation,
+      required Color color,
+      required Color borderColor,
+      double? width = 31,
+      double? height = 41,
+      Widget? child,
+    }) {
+      return Transform.rotate(
+        angle: rotation,
+        alignment: Alignment.bottomRight,
+        child: Container(
+          width: width,
+          height: height,
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: shapes.chipRadius,
+            border: Border.all(color: borderColor, width: 1),
+            boxShadow: [
+              BoxShadow(
+                color: colors.shadow.withValues(alpha: 0.18),
+                blurRadius: 14,
+                offset: const Offset(0, 5),
               ),
             ],
+          ),
+          alignment: Alignment.center,
+          child: child,
+        ),
+      );
+    }
+
+    return Semantics(
+      button: true,
+      label: expanded ? '收起待入账' : '展开待入账',
+      child: Tooltip(
+        message: expanded ? '收起' : '展开',
+        child: GestureDetector(
+          onTap: onTap,
+          behavior: HitTestBehavior.opaque,
+          child: SizedBox(
+            width: 58,
+            height: 56,
+            child: Stack(
+              clipBehavior: Clip.none,
+              alignment: Alignment.bottomRight,
+              children: [
+                corner(
+                  rotation: 0.10,
+                  color: colors.surfaceContainerHigh.withValues(alpha: 0.42),
+                  borderColor: colors.outlineVariant.withValues(alpha: 0.36),
+                ),
+                corner(
+                  rotation: -0.02,
+                  color: colors.surfaceContainerHighest.withValues(alpha: 0.62),
+                  borderColor: colors.outlineVariant.withValues(alpha: 0.46),
+                ),
+                corner(
+                  rotation: 0.03,
+                  color: colors.surfaceContainerLow.withValues(alpha: 0.92),
+                  borderColor: colors.outlineVariant.withValues(alpha: 0.58),
+                  child: Text(
+                    count.toString(),
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -304,41 +480,81 @@ final class _DeckPreviewCard extends StatelessWidget {
   }
 }
 
-final class _SwipeBackground extends StatelessWidget {
-  const _SwipeBackground({
-    required this.color,
-    required this.icon,
-    required this.label,
-    required this.alignment,
-  });
+/// 卡组底部的常驻操作条：左删除、右入账、中间剩余数量。
+/// 按钮与滑动手势走同一条 [SwipeCardStackController] 动画管线。
+final class _StackActionBar extends StatelessWidget {
+  const _StackActionBar({required this.count, required this.controller});
 
-  final Color color;
-  final IconData icon;
-  final String label;
-  final Alignment alignment;
+  final int count;
+  final SwipeCardStackController controller;
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final shapes = context.ledgerShapes;
-    return Container(
-      decoration: BoxDecoration(color: color, borderRadius: shapes.cardRadius),
-      alignment: alignment,
-      padding: const EdgeInsets.symmetric(horizontal: 24),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, color: colors.onPrimary),
-          const SizedBox(width: 8),
-          Text(
-            label,
-            style: Theme.of(context).textTheme.titleMedium?.copyWith(
-              color: colors.onPrimary,
-              fontWeight: FontWeight.w600,
-            ),
+    return AnimatedBuilder(
+      animation: controller,
+      builder: (context, _) {
+        final busy = controller.busy;
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(0, 6, 0, 10),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              LedgerGlassButton(
+                onPressed: busy
+                    ? null
+                    : () => unawaited(
+                        controller.trigger(StackSwipeAction.left),
+                      ),
+                tooltip: '删除',
+                semanticLabel: '删除这笔待入账',
+                width: 58,
+                height: 58,
+                tintColor: colors.error,
+                child: Icon(Icons.close_rounded, size: 22, color: colors.error),
+              ),
+              const SizedBox(width: 22),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: colors.surfaceContainerHigh.withValues(alpha: 0.55),
+                  borderRadius: shapes.chipRadius,
+                  border: Border.all(
+                    color: colors.outlineVariant.withValues(alpha: 0.4),
+                  ),
+                ),
+                child: Text(
+                  '剩余 $count 笔',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 22),
+              LedgerGlassButton(
+                onPressed: busy
+                    ? null
+                    : () => unawaited(
+                        controller.trigger(StackSwipeAction.right),
+                      ),
+                tooltip: '入账',
+                semanticLabel: '确认入账',
+                width: 58,
+                height: 58,
+                tintColor: colors.primary,
+                child: Icon(Icons.check_rounded, size: 22, color: colors.primary),
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
@@ -350,12 +566,14 @@ final class _CaptureReviewCard extends StatefulWidget {
     required this.txn,
     this.onCompleted,
     this.onSessionChanged,
+    this.onCollapse,
   });
 
-  final CaptureReviewSheet sheet;
+  final _CaptureReviewPage sheet;
   final Txn txn;
   final VoidCallback? onCompleted;
   final VoidCallback? onSessionChanged;
+  final VoidCallback? onCollapse;
 
   @override
   State<_CaptureReviewCard> createState() => _CaptureReviewCardState();
@@ -386,11 +604,11 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
     super.dispose();
   }
 
-  CaptureReviewSheet get _sheet => widget.sheet;
+  _CaptureReviewPage get _sheet => widget.sheet;
 
   /// [notify] 为 false 时由 Dismissible 在滑动动画结束后统一移除，
   /// 避免 confirm 和 dismiss 同时改列表。
-  Future<bool> confirm({bool notify = true}) async {
+  Future<bool> confirm({bool notify = true, FlowKind? flowOverride}) async {
     if (_saving) return false;
     final txn = widget.txn;
     final sheet = _sheet;
@@ -399,16 +617,35 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
       _message('请选择入账账户');
       return false;
     }
+
+    // 滑动是显式改方向。如果选中的类目与新方向冲突，就退回未分类，
+    // 避免一次手势被类目锁否决。
+    final targetCategory = flowOverride == null
+        ? _categoryId
+        : _categoryKindFor(flowOverride) == null
+        ? null
+        : _categoryId;
+    final categoryKind = _categoryKindFor(flowOverride);
+    final selectedCategoryKind = targetCategory == null
+        ? null
+        : sheet.session.view.categories.byId(targetCategory)?.kind;
+    final useCategory = selectedCategoryKind == null
+        ? null
+        : selectedCategoryKind == categoryKind
+        ? targetCategory
+        : null;
+
     setState(() => _saving = true);
     try {
       await sheet.editTxn(
         txnId: txn.id,
+        flow: flowOverride,
         amountCents: _amountCents == txn.amountCents ? null : _amountCents,
         accountId: sheet.accountTrackingEnabled ? accountId : null,
         counterparty: _counterparty.text.trim(),
         description: _description.text.trim(),
-        categoryId: _categoryId,
-        clearCategory: _categoryId == null,
+        categoryId: useCategory,
+        clearCategory: useCategory == null,
         completeReview: true,
       );
       if (notify) widget.onCompleted?.call();
@@ -425,6 +662,12 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
     FlowKind.expense => CategoryKind.expense,
     FlowKind.income || FlowKind.yieldIncome => CategoryKind.income,
     _ => null,
+  };
+
+  CategoryKind? _categoryKindFor(FlowKind? flow) => switch (flow) {
+    FlowKind.expense => CategoryKind.expense,
+    FlowKind.income || FlowKind.yieldIncome => CategoryKind.income,
+    _ => _categoryKind,
   };
 
   PlanDirection get _budgetDirection => widget.txn.direction == Direction.inflow
@@ -610,103 +853,113 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        InkWell(
-                          key: ValueKey('capture-review-amount-${txn.id}'),
-                          onTap: _saving ? null : _editAmount,
-                          borderRadius: context.ledgerShapes.chipRadius,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 2),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  '${txn.direction == Direction.inflow ? '+' : '-'}'
-                                  '¥ ${Money(_amountCents)}',
-                                  style: theme.textTheme.headlineSmall
-                                      ?.copyWith(
-                                        fontWeight: FontWeight.w700,
-                                        fontFeatures: const [
-                                          FontFeature.tabularFigures(),
-                                        ],
-                                      ),
-                                ),
-                                const SizedBox(width: 6),
-                                Icon(
-                                  Icons.edit_outlined,
-                                  size: 18,
-                                  color: colors.onSurfaceVariant,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          '${date.month}月${date.day}日 '
-                          '${date.hour.toString().padLeft(2, '0')}:'
-                          '${date.minute.toString().padLeft(2, '0')} · $source',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: colors.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (showMoreMenu) ...[
-                    const SizedBox(width: 6),
-                    LedgerPopupMenu<String>(
-                      tooltip: '更多操作',
-                      icon: const Icon(Icons.more_horiz),
-                      onSelected: (value) {
-                        if (value == 'payable') {
-                          unawaited(_markPayable());
-                        } else if (value == 'installment') {
-                          unawaited(_setInstallment());
+              GestureDetector(
+                onVerticalDragEnd: widget.onCollapse == null
+                    ? null
+                    : (details) {
+                        if ((details.primaryVelocity ?? 0) < -80) {
+                          widget.onCollapse!();
                         }
                       },
-                      itemBuilder: (context) => [
-                        if (canMarkPayable)
-                          const PopupMenuItem<String>(
-                            key: ValueKey('capture-review-payable'),
-                            value: 'payable',
-                            height: 44,
-                            child: Row(
-                              children: [
-                                Icon(
-                                  Icons.assignment_return_outlined,
-                                  size: 20,
-                                ),
-                                SizedBox(width: 12),
-                                Text('标记待还'),
-                              ],
+                behavior: HitTestBehavior.deferToChild,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          InkWell(
+                            key: ValueKey('capture-review-amount-${txn.id}'),
+                            onTap: _saving ? null : _editAmount,
+                            borderRadius: context.ledgerShapes.chipRadius,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 2),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    '${txn.direction == Direction.inflow ? '+' : '-'}'
+                                    '¥ ${Money(_amountCents)}',
+                                    style: theme.textTheme.headlineSmall
+                                        ?.copyWith(
+                                          fontWeight: FontWeight.w700,
+                                          fontFeatures: const [
+                                            FontFeature.tabularFigures(),
+                                          ],
+                                        ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Icon(
+                                    Icons.edit_outlined,
+                                    size: 18,
+                                    color: colors.onSurfaceVariant,
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
-                        if (canSetInstallment)
-                          const PopupMenuItem<String>(
-                            key: ValueKey('capture-review-installment'),
-                            value: 'installment',
-                            height: 44,
-                            child: Row(
-                              children: [
-                                Icon(Icons.view_timeline_outlined, size: 20),
-                                SizedBox(width: 12),
-                                Text('设分期'),
-                              ],
+                          const SizedBox(height: 6),
+                          Text(
+                            '${date.month}月${date.day}日 '
+                            '${date.hour.toString().padLeft(2, '0')}:'
+                            '${date.minute.toString().padLeft(2, '0')} · $source',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.onSurfaceVariant,
                             ),
                           ),
-                      ],
+                        ],
+                      ),
                     ),
+                    if (showMoreMenu) ...[
+                      const SizedBox(width: 6),
+                      LedgerPopupMenu<String>(
+                        tooltip: '更多操作',
+                        icon: const Icon(Icons.more_horiz),
+                        onSelected: (value) {
+                          if (value == 'payable') {
+                            unawaited(_markPayable());
+                          } else if (value == 'installment') {
+                            unawaited(_setInstallment());
+                          }
+                        },
+                        itemBuilder: (context) => [
+                          if (canMarkPayable)
+                            const PopupMenuItem<String>(
+                              key: ValueKey('capture-review-payable'),
+                              value: 'payable',
+                              height: 44,
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.assignment_return_outlined,
+                                    size: 20,
+                                  ),
+                                  SizedBox(width: 12),
+                                  Text('标记待还'),
+                                ],
+                              ),
+                            ),
+                          if (canSetInstallment)
+                            const PopupMenuItem<String>(
+                              key: ValueKey('capture-review-installment'),
+                              value: 'installment',
+                              height: 44,
+                              child: Row(
+                                children: [
+                                  Icon(Icons.view_timeline_outlined, size: 20),
+                                  SizedBox(width: 12),
+                                  Text('设分期'),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
               const SizedBox(height: 16),
               if (categoryKind != null) ...[
