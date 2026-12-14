@@ -2851,33 +2851,40 @@ class _CaptureReviewCard extends StatelessWidget {
     final colors = theme.colorScheme;
     return Padding(
       padding: const EdgeInsets.only(top: 12),
-      child: Material(
-        color: colors.primaryContainer,
-        borderRadius: context.ledgerShapes.tileRadius,
-        child: InkWell(
-          key: const ValueKey('home-capture-review'),
-          onTap: onTap,
+      child: Hero(
+        tag: captureReviewHeroTag,
+        curve: Curves.easeOutCubic,
+        child: Material(
+          color: colors.primaryContainer,
           borderRadius: context.ledgerShapes.tileRadius,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.playlist_add_check_circle_outlined,
-                  color: colors.primary,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text('$count 笔待入账', style: theme.textTheme.titleSmall),
-                ),
-                Text(
-                  '去补全',
-                  style: theme.textTheme.labelMedium?.copyWith(
+          child: InkWell(
+            key: const ValueKey('home-capture-review'),
+            onTap: onTap,
+            borderRadius: context.ledgerShapes.tileRadius,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.playlist_add_check_circle_outlined,
                     color: colors.primary,
                   ),
-                ),
-                Icon(Icons.chevron_right, size: 20, color: colors.primary),
-              ],
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      '$count 笔待入账',
+                      style: theme.textTheme.titleSmall,
+                    ),
+                  ),
+                  Text(
+                    '去补全',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: colors.primary,
+                    ),
+                  ),
+                  Icon(Icons.chevron_right, size: 20, color: colors.primary),
+                ],
+              ),
             ),
           ),
         ),

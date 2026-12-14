@@ -40,6 +40,9 @@ final class LedgerGlassButton extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final liquid = ledgerUsesLiquidGlass(context);
     final tint = tintColor ?? colors.primary;
+    // 液态玻璃的彩色填充很容易显塑料感：普通按钮保持无色玻璃，
+    // 语义色交给图标 / 文案自己承载。常规模式仍沿用原来的淡色底。
+    final neutralLiquid = liquid && variant == LedgerGlassButtonVariant.filled;
     final content = foregroundColor == null
         ? child
         : DefaultTextStyle.merge(
@@ -63,10 +66,15 @@ final class LedgerGlassButton extends StatelessWidget {
       },
       surfaceStyle: ledgerGlassButtonStyleOf(context),
       color: liquid ? null : tint.withValues(alpha: 0.08),
-      tintColor: tint,
+      tintColor: neutralLiquid ? null : tint,
       quality: liquid ? ledgerGlassQualityOf(context) : null,
       useOwnLayer: liquid,
-      settings: liquid ? ledgerGlassSettingsOf(context, tint: tint) : null,
+      settings: liquid
+          ? ledgerGlassSettingsOf(
+              context,
+              tint: neutralLiquid ? colors.surfaceContainerHigh : tint,
+            )
+          : null,
       stretch: liquid ? 0.38 : 0.18,
       interactionScale: liquid ? 1.04 : 1.02,
       child: content,

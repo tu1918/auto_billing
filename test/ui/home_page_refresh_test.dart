@@ -27,6 +27,7 @@ import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/ports/billing_watcher.dart';
 import 'package:flowledger/ports/diagnostics.dart';
 import 'package:flowledger/ui/pages/home_page.dart';
+import 'package:flowledger/ui/widgets/capture_review_sheet.dart';
 
 import '../ui/phone_viewport.dart';
 import 'fake_device_bridge.dart';
@@ -180,6 +181,28 @@ void main() {
 
     expect(find.byKey(const ValueKey('home-capture-review')), findsOneWidget);
     expect(find.text('1 笔待入账'), findsOneWidget);
+  });
+
+  testWidgets('点首页待入账提醒卡片后由 Hero 展开复核卡片', (tester) async {
+    final (_, watcher, runner) = await pumpHome(tester);
+
+    watcher.events.add(manualScreenshot('manual-hero'));
+    await runner.poll();
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byWidgetPredicate(
+        (widget) => widget is Hero && widget.tag == captureReviewHeroTag,
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('home-capture-review')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 160));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('capture-review-stack')), findsOneWidget);
   });
 
   testWidgets('回到前台消费分享请求后直接打开待入账卡片', (tester) async {

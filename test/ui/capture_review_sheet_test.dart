@@ -105,7 +105,8 @@ void main() {
     expect(find.text('说明'), findsOneWidget);
     expect(find.text('类目'), findsOneWidget);
     expect(find.text('预算'), findsOneWidget);
-    expect(find.textContaining('支付页面'), findsOneWidget);
+    // 复核卡片不再把「支付页面记账」这类采集来源当作说明展示。
+    expect(find.textContaining('支付页面'), findsNothing);
 
     await tester.enterText(
       find.byKey(ValueKey('capture-review-counterparty-${txn.id}')),
@@ -212,6 +213,81 @@ void main() {
 
     expect(session.view.captureReviewTxns, isEmpty);
     expect(session.view.txns, isEmpty);
+  });
+
+  testWidgets('金额居中、时间靠右，不再显示来源说明和顶部数量角标', (tester) async {
+    usePhoneHeight(tester);
+    final session = await _session();
+    final txn = session.view.captureReviewTxns.single;
+    await _openSheet(tester, session, accountTrackingEnabled: false);
+
+    final card = tester.getRect(
+      find.byKey(const ValueKey('capture-review-stack-top')),
+    );
+    final amount = tester.getRect(
+      find.byKey(ValueKey('capture-review-amount-${txn.id}')),
+    );
+    expect((amount.center.dx - card.center.dx).abs(), lessThan(4));
+
+    final time = tester.getRect(find.textContaining('12月14日 10:30'));
+    expect(time.right, greaterThan(card.center.dx + 40));
+
+    expect(find.text('支付页面记账'), findsNothing);
+    expect(find.text('1'), findsNothing);
+    expect(find.text('剩余 1 笔'), findsOneWidget);
+  });
+
+  testWidgets('上滑复核页直接退出，不留下无卡片的空壳', (tester) async {
+    usePhoneHeight(tester);
+    final session = await _session();
+    final txn = session.view.captureReviewTxns.single;
+    await _openSheet(tester, session, accountTrackingEnabled: false);
+
+    final amount = tester.getCenter(
+      find.byKey(ValueKey('capture-review-amount-${txn.id}')),
+    );
+    final gesture = await tester.startGesture(amount);
+    for (var i = 1; i <= 5; i++) {
+      await gesture.moveBy(
+        const Offset(0, -24),
+        timeStamp: Duration(milliseconds: i * 16),
+      );
+    }
+    await gesture.up(timeStamp: const Duration(milliseconds: 88));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('capture-review-stack')), findsNothing);
+    expect(find.text('打开待入账'), findsOneWidget);
+  });
+
+  testWidgets('左上角返回按钮与底部操作按钮同尺寸', (tester) async {
+    usePhoneHeight(tester);
+    final session = await _session();
+    await _openSheet(tester, session, accountTrackingEnabled: false);
+
+    final back = tester.getSize(find.byTooltip('返回'));
+    final delete = tester.getSize(find.byTooltip('删除'));
+    final confirm = tester.getSize(find.byTooltip('入账'));
+    expect(back, const Size(58, 58));
+    expect(back, delete);
+    expect(back, confirm);
+  });
+
+  testWidgets('遮罩覆盖状态栏和底部安全区，返回按钮仍避开状态栏', (tester) async {
+    usePhoneHeight(tester);
+    final dpr = tester.view.devicePixelRatio;
+    tester.view.padding = FakeViewPadding(top: 47 * dpr, bottom: 34 * dpr);
+    addTearDown(tester.view.resetPadding);
+    final session = await _session();
+    await _openSheet(tester, session, accountTrackingEnabled: false);
+
+    final screen =
+        Offset.zero & (tester.view.physicalSize / tester.view.devicePixelRatio);
+    final scrim = tester.getRect(
+      find.byKey(const ValueKey('capture-review-scrim')),
+    );
+    expect(scrim, screen);
+    expect(tester.getRect(find.byTooltip('返回')).top, greaterThanOrEqualTo(47));
   });
 }
 
