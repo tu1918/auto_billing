@@ -14,7 +14,6 @@ import '../../application/session/ledger_session.dart';
 import '../../application/usecases/account_prefs.dart';
 import '../../application/usecases/add_txn.dart';
 import '../../application/usecases/advances.dart';
-import '../../application/usecases/capture_events.dart';
 import '../../application/usecases/claim_account.dart';
 import '../../application/usecases/confirm_transfer.dart';
 import '../../application/usecases/delete_txn.dart';

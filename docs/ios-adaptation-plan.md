@@ -8,7 +8,7 @@
 ## 0. 结论与原则
 
 1. iOS 没有通知监听、短信读取、无障碍读其他 App 这三件事的公开 API。数据来源必须换成：**快捷指令触发 + 截图 OCR + 账单导入**。
-2. 截图 OCR 的文本结果与 Android 无障碍读到的文本同构，解析链路可以复用；需要补的是 **`pageKind`（页面类型）** 一个语义字段。它由系统适配层判定，核心层不再用包名/Activity 推断页面类型。
+2. 截图 OCR 的文本结果与 Android 无障碍读到的文本同构，解析链路可以复用；识别结果由 Dart 的 `RecognitionRegistry` 统一判定；原生层不再生成 `pageKind`。
 3. iOS 没有后台常驻。采集发生在两个时刻：**快捷指令调用 App Intent 时**（系统后台拉起 App）和**用户回到 App 时**（补 drain）。
 4. 用户必须手动建快捷指令自动化，App 不能代建。引导是产品的一部分，不是设置页的脚注；所有渠道都必须可跳过、可降级。
 5. 不做的方案：读通知、读短信收件箱、后台读屏、ReplayKit 持续录屏、越狱、私有 API。
@@ -20,7 +20,7 @@
 | 通知采集 | `NotificationListenerService` | **无**。不提供假入口 | 微信/支付宝支付通知在 iOS 完全拿不到 |
 | 短信采集 | `SMS_RECEIVED` 广播 | 快捷指令「信息」自动化 → `LogBankSmsIntent` | 需要用户建自动化；只处理触发的那一条；正文送达 App |
 | 页面采集 | `AccessibilityService` 读节点树 | 快捷指令「截屏」→ `RecordPaymentScreenshotIntent`；或相册/分享导入 | 用户主动截屏；只有一帧；没有 Activity/窗口/隐藏节点 |
-| 页面粗筛 | `PageGate.kt`（包名/Activity/成功词/数字） | Swift 侧内容粗筛（隐私词/成功词/数字/行数上限） | 没有包名，只能按内容；规则从 Dart 生成，避免第二份词表 |
+| 页面入口守卫 | `PageGate.kt` + `PageIngressGate.kt`（来源/Activity/可编辑/截断/隐私词） | Swift `PageIngressGuard`（隐私词/行数上限/字符上限） | 没有包名，只能做技术检查；成功词和数字判断移到识别器 |
 | 页面补充证据 | 详情页 5 分钟窗口 | 同一订单号/金额在短窗口内出现两次 → 第二次标 enrichment | 由截图时间与内容判断 |
 | 解压码读取 | 无障碍悬浮球 `PasswordBall.kt`：点一下截当前窗口 + 设备端 OCR | 快捷指令「截屏」→ App Intent → Vision OCR，绑定轻点背面 | 同为手动触发；都写 `passwordPage` 事件，Dart 侧统一取码、不进流水 |
 | 队列与 ack | `CaptureStore` 按来源分目录 | 同一套文件队列，Swift 写入，Dart drain/ack | 目录结构可完全复用 |
@@ -45,7 +45,7 @@
 ```
 
 - 队列格式与 Android 一致，字段见 §5；`source` 字段写 `CaptureKind` 名（支付截图统一写 `page`；短信写 `bankSms`）。
-- Swift 侧只做「取事件、粗筛、OCR、写队列」，不做金额与方向判断。
+- Swift 侧只做「取事件、OCR、技术守卫、写队列」，不做支付语义和业务结论判断。
 - 两条分支在 `RawCaptured` 汇合，Domain 与派生层不感知平台。
 
 ## 3. 各层实现要点
@@ -73,14 +73,14 @@ final watcher = Platform.isAndroid
 
 | Intent | 参数 | 行为 |
 |---|---|---|
-| `LogBankSmsIntent` | `text`、`sender`、`at` | 粗筛银行关键词 → 写 `capture/sms/pending/`，`source=bankSms` |
-| `RecordPaymentScreenshotIntent` | `image: IntentFile`、`at`、可选 `hint` | 裁状态栏 → Vision OCR → 内容粗筛 → 推断 `pageKind` 与来源 key → 写 `capture/page/pending/` |
+| `LogBankSmsIntent` | `text`、`sender`、`at` | 检查同意与空内容 → 写 `capture/sms/pending/`，`source=bankSms` |
+| `RecordPaymentScreenshotIntent` | `image: IntentFile`、`at`、可选 `hint` | 裁状态栏 → Vision OCR → 技术守卫 → 写 `capture/page/pending/`，`package=ios.manual` |
 | `LogAppActivityIntent`（M1） | `app: PlatformApp`、`event: open/close`、`at` | 追加 `activity.jsonl`，供截图归属使用 |
 
 - OCR：`VNRecognizeTextRequest`，`recognitionLevel = .accurate`，语言 `zh-Hans`、`en`；按 bounding box 中心点排序成行。
 - 截图不落盘：识别完立即释放；队列里只放文本与元数据。
-- 粗筛与 Android 同义：隐私词（密码/验证码）整页丢弃；成功词 + 数字放行；转账详情页允许「转账给 / 收款时间 / 已存入零钱」替代成功词；行数上限 400、字符上限 8000。
-- 成功词、隐私词、平台关键词由 Dart 生成 `page_words_ios.json`（构建脚本），避免 Swift 维护第二份词表。
+- 入口守卫与 Android 只保留同一类技术检查：隐私词（密码/验证码/解压密码）整页丢弃；行数上限 400、字符上限 8000。任何没有关键词的文本都进入识别。
+- 隐私词、平台关键词、页面识别提示由 Dart 生成 `page_words_ios.json`（构建脚本）；`successWords` 不再作为入口字段。
 - Intent 返回 `ProvidesDialog`：`已记录 ¥23.00，待确认`；解析失败返回原因，用户能在快捷指令里看到。
 
 ### 3.3 页面类型（pageKind）与来源 key
@@ -91,7 +91,7 @@ final watcher = Platform.isAndroid
 
 | pageKind | 含义 | Android 判定材料 | iOS 判定材料 |
 |---|---|---|---|
-| `result` | 支付结果页 | Activity 命中结果页 + 成功词 + 金额 | 成功词 + 金额 |
+| `result` | 支付结果页 | Dart 识别器按页面结构和金额判定 | 页面结构 + 金额 |
 | `transferDetail` | 微信转账/红包详情 | `.remittance.` / `.luckymoney.` Activity | `转账给`、`收款时间`、`待你收款`、`已存入零钱` |
 | `detail` | 单笔账单/交易详情 | 详情 Activity 或详情标题 | `账单详情`、`交易详情`、单号 + 时间 |
 | `history` | 历史账单列表 | `detail\|orderinfo\|billhistory\|transactionrecord` | Activity 列表特征 |
@@ -123,7 +123,7 @@ final watcher = Platform.isAndroid
 - `parseWechatTransferPage` 的门槛从「包名 + `.remittance.` / 结果页 Activity」改为「来源渠道 == `wechat` 且 `pageKind` 为 `transferDetail` 或 `result`」。渠道仍从来源配置里取，核心不硬编码 Android 包名；`result` 页进来后由状态机按内容决定是发起、终态还是交给通用解析。
 - **旧数据兼容**：`pageKind` 为空时，解析器回退到现有 Activity/包名判断，Android 历史队列重放行为不变；新版 Kotlin 开始填 `meta.pageKind`。
 - **history 不进队**：Android 现有 `PageGate` 已拒收；iOS 在 Swift 丢弃，只写 `capture.page_rejected` 元数据。
-- **detail 只作补充证据**：`pageKind == detail` 的事件默认 `enrichment=true`，按现有派生规则贴字段，不单独生成流水；找不到匹配目标时按现有待处理逻辑处理。
+- **detail 是可信识别输入**：详情页文本先过技术守卫再交给识别器；能识别为完整主证据就生成流水，只能补字段时由业务提交入口按派生规则合并，不再要求必须紧跟结果页。
 - `PageExtensionMatch` 增加可选 `sources: []` 与 `pageKinds: []`；`package` / `activityContains` 保留为 Android 兼容字段。内置文件补 `sources`：
   - 微信三份（`wechat_transfer_in/out`、`wechat_luckymoney_in`）：`["com.tencent.mm", "ios.wechat"]`
   - 支付宝四份：`["com.eg.android.AlipayGphone", "ios.alipay"]`
@@ -214,7 +214,7 @@ final watcher = Platform.isAndroid
 - Android：Kotlin 在 `PageWatcher` / `PageGate` 填 `meta.pageKind`，先让新契约在现有平台跑起来。
 - Infra：`IosFileBillingWatcher` + 文件队列 + ack/去重/坏文件跳过，用临时目录造队列做单测。
 - 端口：`WatcherStatus.lastEventAt` / `setupHint`，用 fake watcher 在现有 UI 上跑通状态卡。
-- 词表：`page_words_ios.json` 生成脚本，成功词/隐私词/渠道关键词只保留 Dart 一份。
+- 词表：`page_words_ios.json` 生成脚本，隐私词/渠道关键词/识别提示只保留 Dart 一份。
 - 引导：步骤、文案、完成标记、跳过路径；纯 Flutter，不依赖 iOS。
 - 验收：`flutter test` 全绿；Android 行为与测试不变；桌面用 fake watcher 看到三行渠道状态。
 - **做不了**：编译 iOS、验证快捷指令自动化、真机 OCR、App Intent 行为。这些留到 M0。
@@ -224,7 +224,7 @@ final watcher = Platform.isAndroid
 ### M0 iOS 基础可跑（需要 Mac + 真机，1.5–2.5 周）
 
 - [x] iOS 工程；Swift 侧填 `meta.pageKind`，Flutter 通过 `IosFileBillingWatcher` drain/ack。
-- [x] `RecordPaymentScreenshotIntent` + Vision OCR + 粗筛；App 内「从相册导入截图」。
+- [x] `RecordPaymentScreenshotIntent` + Vision OCR + 技术入口守卫；App 内「从相册导入截图」。
 - [x] `LogBankSmsIntent` 与可选的 `LogAppActivityIntent`。
 - [x] 本地通知、设置页渠道状态（最小版）、快捷指令/本 App 设置入口。
 - [x] 模拟器验收：iOS fixture 从 `capture/page/pending` 移入 `processed`，诊断记录 `newTxns: 1`，账本生成 2300 分待确认流水；App 包包含三个 App Intent 的元数据。

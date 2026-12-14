@@ -13,7 +13,7 @@ void main() {
     expect(raw, isA<Map>());
     final json = (raw as Map).cast<String, Object?>();
 
-    expect(json['successWords'], pagePrompts);
+    expect(json['successWords'], isNull);
     expect(json['privacyWords'], pagePrivacyWords);
     expect(
       (json['channels'] as Map).cast<String, Object?>(),

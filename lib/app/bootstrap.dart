@@ -5,7 +5,6 @@ import 'dart:math';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
-import '../application/capture/capture_commit_gateway.dart';
 import '../application/capture/capture_commit_service.dart';
 import '../application/capture/capture_runner.dart';
 import '../application/capture/watcher_parsers.dart';
@@ -41,7 +40,6 @@ import '../domain/model/ledger_view.dart';
 import '../domain/model/op.dart';
 import '../domain/parser/notify.dart';
 import '../domain/parser/page_extension.dart';
-import '../domain/parser/page_rules.dart';
 import '../domain/parser/sms.dart';
 import '../infra/capture/android_billing_watcher.dart';
 import '../infra/capture/android_capture_signals.dart';
@@ -265,6 +263,36 @@ Future<BootData> bootstrap() async {
       },
     );
     await pageExtensions.load();
+    final recognizers = RecognitionRegistry([
+      LegacyCaptureRecognizer(
+        id: 'payment-method',
+        version: () => 1,
+        kinds: const {CaptureKind.paymentMethod},
+        parse: parsePaymentMethodEvent,
+      ),
+      LegacyCaptureRecognizer(
+        id: 'notify',
+        version: () => notifyParserVersion,
+        kinds: const {CaptureKind.wechatNotify, CaptureKind.alipayNotify},
+        parse: parseNotifyEvent,
+      ),
+      LegacyCaptureRecognizer(
+        id: 'sms',
+        version: () => smsParserVersion,
+        kinds: const {CaptureKind.bankSms},
+        parse: parseSmsEvent,
+      ),
+      LegacyCaptureRecognizer(
+        id: 'page',
+        version: () => pageExtensions.parserVersion,
+        kinds: const {
+          CaptureKind.wechatPage,
+          CaptureKind.alipayPage,
+          CaptureKind.page,
+        },
+        parse: pageExtensions.parser,
+      ),
+    ]);
     // 解析器升级后重放旧事件：新的 Parsed 版本更高，折叠时会替换旧流水。
     // 未同意或已撤回时不做任何解析处理，等用户重新同意后再跑。
     final replayed = uiPrefs.privacyAccepted
@@ -432,36 +460,6 @@ Future<BootData> bootstrap() async {
         : Platform.isIOS
         ? IosCaptureSignals()
         : const UnsupportedCaptureSignals();
-    final recognizers = RecognitionRegistry([
-      LegacyCaptureRecognizer(
-        id: 'payment-method',
-        version: () => 1,
-        kinds: const {CaptureKind.paymentMethod},
-        parse: parsePaymentMethodEvent,
-      ),
-      LegacyCaptureRecognizer(
-        id: 'notify',
-        version: () => notifyParserVersion,
-        kinds: const {CaptureKind.wechatNotify, CaptureKind.alipayNotify},
-        parse: parseNotifyEvent,
-      ),
-      LegacyCaptureRecognizer(
-        id: 'sms',
-        version: () => smsParserVersion,
-        kinds: const {CaptureKind.bankSms},
-        parse: parseSmsEvent,
-      ),
-      LegacyCaptureRecognizer(
-        id: 'page',
-        version: () => pageExtensions.parserVersion,
-        kinds: const {
-          CaptureKind.wechatPage,
-          CaptureKind.alipayPage,
-          CaptureKind.page,
-        },
-        parse: pageExtensions.parser,
-      ),
-    ]);
     final commitGateway = CaptureCommitService(
       session: session,
       diagnostics: diagnostics,

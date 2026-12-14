@@ -13,7 +13,6 @@ import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/domain/model/bill_password.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
-import 'package:flowledger/domain/parser/csv_result.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/ports/bill_password_store.dart';
 import 'package:flowledger/ports/billing_watcher.dart';

@@ -3,13 +3,12 @@ import 'dart:io';
 
 import 'package:flowledger/domain/parser/page_rules.dart';
 
-/// 生成 iOS 适配层用的词表，避免 Swift 再维护第二份成功词/隐私词。
+/// 生成 iOS 适配层用的词表，避免 Swift 再维护第二份隐私词/页面提示词。
 ///
 /// 用法：dart run tool/gen_ios_page_words.dart
 void main() {
   final payload = <String, Object?>{
     'version': 1,
-    'successWords': pagePrompts,
     'privacyWords': pagePrivacyWords,
     'channels': iosChannelKeywords,
     'pageKinds': <String, Object?>{

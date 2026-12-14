@@ -1,9 +1,7 @@
 import 'package:flowledger/application/capture/watcher_parsers.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/parser/csv_result.dart';
-import 'package:flowledger/application/recognition/capture_recognizer.dart';
 import 'package:flowledger/application/recognition/recognition_registry.dart';
-import 'package:flowledger/domain/parser/page_extension.dart';
 import 'package:flowledger/ports/billing_watcher.dart';
 
 /// Test helper for the queue-only watcher contract: recognition is assembled

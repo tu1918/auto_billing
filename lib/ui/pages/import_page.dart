@@ -7,7 +7,6 @@ import '../../application/capture/capture_commit_gateway.dart';
 import '../../application/capture/capture_runner.dart';
 import '../../application/usecases/bill_archive.dart';
 import '../../application/usecases/bill_passwords.dart';
-import '../../application/usecases/capture_events.dart';
 import '../../application/usecases/import_from_mailbox.dart';
 import '../../application/usecases/import_local_bills.dart';
 import '../../application/usecases/mail_settings.dart';

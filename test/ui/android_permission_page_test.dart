@@ -12,7 +12,6 @@ import 'package:flowledger/application/usecases/capture_events.dart';
 import 'package:flowledger/application/usecases/ui_prefs.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
-import 'package:flowledger/domain/parser/csv_result.dart';
 import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/ports/billing_watcher.dart';

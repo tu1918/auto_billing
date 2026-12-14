@@ -10,7 +10,6 @@ import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
-import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/domain/model/page_text.dart';
 import 'package:flowledger/domain/model/payment_method.dart';
 import 'package:flowledger/domain/parser/payment_page.dart';

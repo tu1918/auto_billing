@@ -1,9 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:flowledger/application/capture/watcher_parsers.dart';
+import 'package:flowledger/application/recognition/capture_recognizer.dart';
+import 'package:flowledger/application/recognition/recognition_registry.dart';
+
 import 'package:flowledger/application/capture/watcher_registry.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
-import 'package:flowledger/domain/parser/csv_result.dart';
 import 'package:flowledger/ports/billing_watcher.dart';
 import 'package:flowledger/ports/diagnostics.dart';
 
@@ -51,13 +54,6 @@ final class FakeWatcher implements BillingWatcher {
   int startCount = 0;
   int stopCount = 0;
   int permissionCount = 0;
-
-  @override
-  int get parserVersion => 1;
-
-  @override
-  BillingEventParser get parser =>
-      (_) => const CsvParseResult();
 
   @override
   Future<WatcherStatus> status() async {
@@ -189,5 +185,29 @@ void main() {
     expect(registry.bySource(TxnSource.notify), same(notify));
     expect(registry.bySource(TxnSource.sms), same(sms));
     expect(registry.bySource(TxnSource.csv), isNull);
+  });
+  test('旧队列事件没有 trigger 元数据时仍进入统一识别入口', () async {
+    final event = CapturedEvent(
+      id: 'legacy-1',
+      kind: CaptureKind.page,
+      payload: '支付成功\n-12.00\n支付时间 2026-12-14 10:00:00\n付款方式 零钱',
+      occurredAt: DateTime(2026, 12, 14, 10),
+      meta: const {'package': 'ios.manual', 'manual': 'true'},
+    );
+    final registry = RecognitionRegistry([
+      LegacyCaptureRecognizer(
+        id: 'legacy-page',
+        version: () => 1,
+        kinds: const {CaptureKind.page},
+        parse: parsePaymentPageEvent,
+      ),
+    ]);
+
+    final recognized = await registry.recognize(
+      RecognitionRequest(event: event),
+    );
+
+    expect(recognized.recognizerId, 'legacy-page');
+    expect(recognized.result.drafts.single.amountCents, 1200);
   });
 }

@@ -12,7 +12,6 @@ import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/capture_events.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
-import 'package:flowledger/domain/parser/csv_result.dart';
 import 'package:flowledger/infra/device/unsupported_device_bridge.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/ports/billing_watcher.dart';
@@ -60,13 +59,6 @@ final class CountingWatcher implements BillingWatcher {
 
   @override
   TxnSource get source => TxnSource.notify;
-
-  @override
-  int get parserVersion => 1;
-
-  @override
-  BillingEventParser get parser =>
-      (_) => const CsvParseResult();
 
   @override
   Future<WatcherStatus> status() async =>

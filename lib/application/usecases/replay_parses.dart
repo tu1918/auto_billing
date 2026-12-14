@@ -4,6 +4,9 @@ import '../../domain/model/ledger_view.dart';
 import '../../domain/model/op.dart';
 import '../../domain/parser/csv_result.dart';
 import '../../ports/billing_watcher.dart';
+import '../capture/watcher_parsers.dart';
+import '../recognition/capture_recognizer.dart';
+import '../recognition/recognition_registry.dart';
 import '../session/ledger_session.dart';
 
 /// 一个来源当前的解析器与版本号。
@@ -19,21 +22,44 @@ final class ReplaySpec {
 /// 结果以新的 `Parsed` 写回证据层；`Evidence.apply` 只保留 parserVersion
 /// 最高的那一份，所以旧流水会被替换而不是叠加。没有版本变化时不写任何 op。
 final class ReplayParsedUseCase {
-  const ReplayParsedUseCase({required this.session, required this.parsers});
+  ReplayParsedUseCase({
+    required this.session,
+    required Map<TxnSource, ReplaySpec> parsers,
+  }) : _registry = RecognitionRegistry([
+         for (final MapEntry(key: source, value: spec) in parsers.entries)
+           LegacyCaptureRecognizer(
+             id: source.name,
+             version: () => spec.version,
+             kinds: _kindsOf(source),
+             parse: spec.parse,
+           ),
+       ]);
 
   final LedgerSession session;
-  final Map<TxnSource, ReplaySpec> parsers;
+  final RecognitionRegistry _registry;
 
   Future<int> call() async {
     final touched = _touchedTxnIds(session.evidence.decisions);
-    final stale = <({RawCaptured raw, ReplaySpec spec, CsvParseResult? parsed})>[];
+    final stale = <({RawCaptured raw, RecognizedEvent recognized})>[];
     for (final raw in session.evidence.raws.values) {
       // 到期清理后原文已不在本机，重放只会把解析结果覆盖成空。
       if (raw.purged) continue;
-      final spec = parsers[sourceOf(raw.source)];
-      if (spec == null) continue;
+      final recognized = await _registry.recognize(
+        RecognitionRequest(
+          event: CapturedEvent(
+            id: raw.id,
+            kind: raw.source,
+            payload: raw.payload,
+            occurredAt: raw.occurredAt ?? raw.recordedAt,
+            meta: raw.meta,
+          ),
+        ),
+      );
+      if (recognized.recognizerId == 'unavailable') continue;
       final parsed = session.evidence.parsedByRaw[raw.id];
-      if (parsed != null && parsed.parserVersion >= spec.version) continue;
+      if (parsed != null && parsed.parserVersion >= recognized.parserVersion) {
+        continue;
+      }
       if (_wechatTransferRaw(raw)) {
         // 出账页由状态机负责，页面重放只会得到 0 drafts，覆盖旧 JSON 转出
         // draft 会让历史支出凭空消失；收款页能直接产出收入草稿，这类必须
@@ -44,11 +70,10 @@ final class ReplayParsedUseCase {
         if (_hasExplicitTime(parsed) || _isTouched(touched, raw, parsed)) {
           continue;
         }
-        final result = _parse(spec, raw);
-        if (result.drafts.isEmpty) continue;
-        stale.add((raw: raw, spec: spec, parsed: result));
+        if (recognized.result.drafts.isEmpty) continue;
+        stale.add((raw: raw, recognized: recognized));
       } else {
-        stale.add((raw: raw, spec: spec, parsed: null));
+        stale.add((raw: raw, recognized: recognized));
       }
     }
     if (stale.isEmpty) return 0;
@@ -56,17 +81,15 @@ final class ReplayParsedUseCase {
 
     await session.run((tx) async {
       for (final item in stale) {
-        final raw = item.raw;
-        final result = item.parsed ?? _parse(item.spec, raw);
         tx.append(
           (id, now) => Parsed(
             id: id,
             deviceId: tx.deviceId,
             recordedAt: now,
-            rawId: raw.id,
-            parserVersion: item.spec.version,
-            drafts: result.drafts,
-            issues: result.issues,
+            rawId: item.raw.id,
+            parserVersion: item.recognized.parserVersion,
+            drafts: item.recognized.result.drafts,
+            issues: item.recognized.result.issues,
           ),
         );
       }
@@ -104,7 +127,11 @@ final class ReplayParsedUseCase {
             TxnMergeRejected(:final txnIds) ||
             PathRejected(:final txnIds):
           ids.addAll(txnIds);
-        case PathLinked(:final orderTxnId, :final paymentTxnId, :final legTxnId):
+        case PathLinked(
+          :final orderTxnId,
+          :final paymentTxnId,
+          :final legTxnId,
+        ):
           for (final id in [orderTxnId, paymentTxnId, legTxnId]) {
             if (id != null) ids.add(id);
           }
@@ -115,23 +142,18 @@ final class ReplayParsedUseCase {
     return ids;
   }
 
-  CsvParseResult _parse(ReplaySpec spec, RawCaptured raw) {
-    try {
-      return spec.parse(
-        CapturedEvent(
-          id: raw.id,
-          kind: raw.source,
-          payload: raw.payload,
-          occurredAt: raw.occurredAt ?? raw.recordedAt,
-          meta: raw.meta,
-        ),
-      );
-    } catch (error) {
-      return CsvParseResult(
-        issues: [
-          ParseIssue(rowIndex: 0, field: '重放', message: '重新解析失败：$error'),
-        ],
-      );
-    }
-  }
+  static Set<CaptureKind> _kindsOf(TxnSource source) => switch (source) {
+    TxnSource.notify => const {
+      CaptureKind.wechatNotify,
+      CaptureKind.alipayNotify,
+    },
+    TxnSource.sms => const {CaptureKind.bankSms},
+    TxnSource.page => const {
+      CaptureKind.wechatPage,
+      CaptureKind.alipayPage,
+      CaptureKind.page,
+      CaptureKind.paymentMethod,
+    },
+    _ => const {},
+  };
 }

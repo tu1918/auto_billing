@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/domain/model/ledger_view.dart';
-import 'package:flowledger/domain/parser/csv_result.dart';
 import 'package:flowledger/infra/capture/ios_file_billing_watcher.dart';
 import 'package:flowledger/ports/billing_watcher.dart';
 import 'package:flowledger/ports/diagnostics.dart';

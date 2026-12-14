@@ -4,7 +4,6 @@ import '../../domain/model/bill_password.dart';
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/op.dart';
-import '../../domain/model/payment_method.dart';
 import '../../domain/parser/bill_password_extract.dart';
 import '../../domain/parser/csv_result.dart';
 import '../../ports/billing_watcher.dart';

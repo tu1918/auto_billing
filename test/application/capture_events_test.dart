@@ -3,7 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/capture_test_support.dart';
 
 import 'package:flowledger/application/capture/watcher_parsers.dart';
-import 'package:flowledger/application/recognition/capture_recognizer.dart';
 import 'package:flowledger/application/recognition/recognition_registry.dart';
 import 'package:flowledger/application/capture/watcher_registry.dart';
 import 'package:flowledger/application/session/ledger_session.dart';
@@ -15,7 +14,6 @@ import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/domain/model/wechat_transfer.dart';
 import 'package:flowledger/domain/parser/csv_result.dart';
-import 'package:flowledger/domain/parser/notify.dart';
 import 'package:flowledger/domain/parser/sms.dart';
 import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
