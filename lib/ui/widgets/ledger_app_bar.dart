@@ -25,8 +25,6 @@ final class LedgerAppBar extends EditableComponent
     this.toolbarHeight,
     this.automaticallyImplyLeading = true,
     this.primary = true,
-    this.showScrollToTop = false,
-    this.onScrollToTop,
   }) : super(kind: ThemeComponentKind.appBar);
 
   final Widget? title;
@@ -40,23 +38,34 @@ final class LedgerAppBar extends EditableComponent
   final bool automaticallyImplyLeading;
   final bool primary;
 
-  /// 根页签滚动后显示回顶钮；返回按钮优先级更高。
-  final bool showScrollToTop;
-  final VoidCallback? onScrollToTop;
-
   @override
   Size get preferredSize => Size.fromHeight(
     (toolbarHeight ?? kToolbarHeight) + (bottom?.preferredSize.height ?? 0),
   );
 
   @override
-  Widget buildContent(BuildContext context) => _LedgerBar(widget: this);
+  Widget buildContent(BuildContext context) => _LedgerBar(bar: this);
 }
 
-final class _LedgerBar extends StatelessWidget {
-  const _LedgerBar({required this.widget});
+final class _LedgerBar extends StatefulWidget {
+  const _LedgerBar({required this.bar});
 
-  final LedgerAppBar widget;
+  final LedgerAppBar bar;
+
+  @override
+  State<_LedgerBar> createState() => _LedgerBarState();
+}
+
+final class _LedgerBarState extends State<_LedgerBar> {
+  /// 上一次真正渲染出来的 leading 宽度。回顶键出现 / 消失时用它作为
+  /// 动画起点；`TweenAnimationBuilder` 只比较 tween.end，直接把当前目标
+  /// 同时写进 begin/end 会让宽度瞬间跳变。
+  double? _renderedLeadingWidth;
+
+  LedgerAppBar get bar => widget.bar;
+
+  /// 当前帧真正生效的 leading 槽宽，由 TweenAnimationBuilder 写入。
+  double _slotWidth = 0;
 
   @override
   Widget build(BuildContext context) {
@@ -76,27 +85,8 @@ final class _LedgerBar extends StatelessWidget {
         ? colors.surfaceContainerLowest
         : Color(navStyle!.background!);
 
-    final appBar = AppBar(
-      key: const ValueKey('ledger-app-bar'),
-      title: _buildTitle(context, foreground),
-      leading: _buildLeading(context, foreground),
-      automaticallyImplyLeading: false,
-      centerTitle: widget.centerTitle ?? true,
-      actions: [?_buildActions(context)],
-      bottom: widget.bottom,
-      toolbarHeight: widget.toolbarHeight,
-      primary: widget.primary,
-      backgroundColor: Colors.transparent,
-      foregroundColor: foreground,
-      surfaceTintColor: Colors.transparent,
-      elevation: 0,
-      scrolledUnderElevation: 0,
-      titleSpacing: widget.leadingToolbar == null
-          ? horizontalInset
-          : 8 * context.ledgerSpacing.scale,
-      leadingWidth: widget.leadingWidth ?? horizontalInset * 2 + 48,
-      actionsPadding: EdgeInsets.only(right: horizontalInset),
-    );
+    final targetLeadingWidth = bar.leadingWidth ?? horizontalInset * 2 + 48;
+    final beginLeadingWidth = _renderedLeadingWidth ?? targetLeadingWidth;
 
     return Stack(
       children: [
@@ -112,13 +102,49 @@ final class _LedgerBar extends StatelessWidget {
             ),
           ),
         ),
-        appBar,
+        // AppBar 的 leadingWidth 是布局属性，无法被子控件自己的尺寸动画
+        // 带动。这里让标题让位与回顶钮的展开同步，避免按钮出现时标题
+        // 和右侧工具瞬移。
+        TweenAnimationBuilder<double>(
+          tween: Tween<double>(
+            begin: beginLeadingWidth,
+            end: targetLeadingWidth,
+          ),
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          builder: (context, animatedLeadingWidth, _) {
+            _renderedLeadingWidth = animatedLeadingWidth;
+            _slotWidth = animatedLeadingWidth;
+            return AppBar(
+              key: const ValueKey('ledger-app-bar'),
+              title: _buildTitle(context, foreground),
+              leading: _buildLeading(context, foreground),
+              automaticallyImplyLeading: false,
+              centerTitle: bar.centerTitle ?? true,
+              actions: [?_buildActions(context)],
+              bottom: bar.bottom,
+              toolbarHeight: bar.toolbarHeight,
+              primary: bar.primary,
+              backgroundColor: Colors.transparent,
+              foregroundColor: foreground,
+              surfaceTintColor: Colors.transparent,
+              elevation: 0,
+              scrolledUnderElevation: 0,
+              // 工具栏自带内距，中间不再额外留白：标题能否精确居中取决于
+              // `leadingWidth + titleSpacing` 不超过半宽减去标题半径，左侧
+              // 三枚圆钮时这段余量只有几 px，必须由工具栏自己算准。
+              titleSpacing: bar.leadingToolbar == null ? horizontalInset : 0.0,
+              leadingWidth: animatedLeadingWidth,
+              actionsPadding: EdgeInsets.only(right: horizontalInset),
+            );
+          },
+        ),
       ],
     );
   }
 
   Widget? _buildTitle(BuildContext context, Color foreground) {
-    final title = widget.title;
+    final title = bar.title;
     if (title == null) return null;
     final style = context.ledgerComponentStyle(ThemeComponentKind.appBar);
     return DefaultTextStyle.merge(
@@ -137,26 +163,32 @@ final class _LedgerBar extends StatelessWidget {
 
   Widget? _buildLeading(BuildContext context, Color foreground) {
     final Widget? button;
-    if (widget.leadingToolbar != null) {
+    if (bar.leadingToolbar != null) {
       final horizontalInset = 20 * context.ledgerSpacing.scale;
-      return Padding(
-        padding: EdgeInsets.only(left: horizontalInset),
-        child: Align(
-          alignment: Alignment.centerLeft,
-          child: widget.leadingToolbar,
+      // leadingWidth 是 AppBar 的布局属性，整槽让位；工具自己按同样的
+      // duration/curve 展开。同一帧里槽位仍会短暂比内容窄几像素，直接
+      // 交给 Row 就是溢出告警。这里让工具按自然宽度排布，再由外层裁掉
+      // 槽位以外的部分，两者视觉上保持同步。
+      return SizedBox(
+        width: _slotWidth - horizontalInset,
+        child: ClipRect(
+          child: Padding(
+            padding: EdgeInsets.only(left: horizontalInset),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: OverflowBox(
+                alignment: Alignment.centerLeft,
+                maxWidth: double.infinity,
+                child: bar.leadingToolbar,
+              ),
+            ),
+          ),
         ),
       );
-    } else if (widget.leading != null) {
-      button = widget.leading;
-    } else if (!widget.automaticallyImplyLeading) {
-      button = widget.showScrollToTop
-          ? _CircleGlassButton(
-              tooltip: '返回顶部',
-              foregroundColor: foreground,
-              onPressed: () => _handleScrollToTop(context),
-              child: const Icon(Icons.vertical_align_top_rounded, size: 18),
-            )
-          : null;
+    } else if (bar.leading != null) {
+      button = bar.leading;
+    } else if (!bar.automaticallyImplyLeading) {
+      button = null;
     } else {
       final canPop = ModalRoute.of(context)?.canPop ?? false;
       button = canPop
@@ -173,13 +205,6 @@ final class _LedgerBar extends StatelessWidget {
                 ),
               ),
             )
-          : widget.showScrollToTop
-          ? _CircleGlassButton(
-              tooltip: '返回顶部',
-              foregroundColor: foreground,
-              onPressed: () => _handleScrollToTop(context),
-              child: const Icon(Icons.vertical_align_top_rounded, size: 18),
-            )
           : null;
     }
 
@@ -192,24 +217,9 @@ final class _LedgerBar extends StatelessWidget {
   }
 
   Widget? _buildActions(BuildContext context) {
-    final actions = widget.actions;
+    final actions = bar.actions;
     if (actions == null || actions.isEmpty) return null;
     return Row(mainAxisSize: MainAxisSize.min, children: actions);
-  }
-
-  void _handleScrollToTop(BuildContext context) {
-    if (widget.onScrollToTop case final callback?) {
-      callback();
-      return;
-    }
-    final controller = PrimaryScrollController.maybeOf(context);
-    if (controller != null && controller.hasClients) {
-      controller.animateTo(
-        0,
-        duration: const Duration(milliseconds: 260),
-        curve: Curves.easeOutCubic,
-      );
-    }
   }
 }
 

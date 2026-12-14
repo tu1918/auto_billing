@@ -19,7 +19,6 @@ class HomeStripsSection extends StatelessWidget {
     required this.settings,
     required this.upcomingLabel,
     this.obscured = false,
-    this.onEdit,
     this.onOpenReceivables,
     this.onOpenPayables,
     this.onOpenPlannedTransfers,
@@ -39,8 +38,6 @@ class HomeStripsSection extends StatelessWidget {
   /// 「未来 7 天」这类窗口标签，由调用方按 now 生成。
   final String upcomingLabel;
 
-  /// 打开编辑弹层；为空时不显示编辑入口。
-  final VoidCallback? onEdit;
   final VoidCallback? onOpenReceivables;
   final VoidCallback? onOpenPayables;
   final VoidCallback? onOpenPlannedTransfers;
@@ -96,8 +93,9 @@ class HomeStripsSection extends StatelessWidget {
           onTap: onOpenReceivables,
         ),
     ];
-    // 全部关掉时也要留下编辑入口，否则没有地方再打开。
-    if (rows.isEmpty && onEdit == null) return const SizedBox.shrink();
+    // 编辑入口统一收在首页顶栏的「更多工具」里；没有可提醒的数字时
+    // 整块收起，避免留下一个只有重复操作的空卡。
+    if (rows.isEmpty) return const SizedBox.shrink();
 
     return Material(
       key: const ValueKey('home-strips'),
@@ -108,27 +106,8 @@ class HomeStripsSection extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
         child: Column(
           children: [
-            if (onEdit != null)
-              Row(
-                children: [
-                  Text(
-                    '提醒',
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const Spacer(),
-                  IconButton(
-                    key: const ValueKey('strip-edit'),
-                    tooltip: '编辑提示条',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: onEdit,
-                    icon: const Icon(Icons.tune, size: 18),
-                  ),
-                ],
-              ),
             for (final (index, row) in rows.indexed) ...[
-              if (index > 0 || onEdit != null)
+              if (index > 0)
                 Divider(
                   height: 1,
                   color: theme.colorScheme.outlineVariant.withValues(

@@ -653,27 +653,6 @@ class TxnsViewState extends State<TxnsView> {
     widget.onModeChanged?.call(next);
   }
 
-  /// 顶栏触发筛选展开；返回当前展开状态，便于测试和调用方判断。
-  bool toggleFilters() {
-    final next = !_filtersExpanded;
-    setState(() => _filtersExpanded = next);
-    return next;
-  }
-
-  /// 顶栏一键恢复默认口径。
-  void clearFilters() {
-    _dismissReveal();
-    setState(() {
-      _preset = TxnRangePreset.all;
-      _custom = null;
-      _platform = null;
-      _categoryId = null;
-      _advanceState = null;
-    });
-  }
-
-  int get activeFilterCount => _activeFilterCount;
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);

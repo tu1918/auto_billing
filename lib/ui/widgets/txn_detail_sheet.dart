@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../core/money.dart';
 import '../../domain/model/category.dart';
@@ -6,12 +7,15 @@ import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/payment_path.dart';
 import '../../domain/model/planning.dart';
+import '../../domain/theme/theme_tokens.dart';
 import '../advance_labels.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
 import 'account_picker.dart';
 import 'account_visuals.dart';
 import 'ledger_backdrop.dart';
+import 'ledger_glass_adaptation.dart';
+import 'ledger_glass_button.dart';
 import 'recurring_params_dialog.dart';
 import 'source_badge.dart';
 import 'transfer_mark_dialog.dart';
@@ -657,8 +661,79 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
     if (ok && mounted) Navigator.of(context).pop();
   }
 
-  /// 底部操作栏中间的周期记法：以流水为模板创建周期事件，
-  /// 或修改 / 停止已经挂上的规则。
+  /// 底栏只保留破坏性的删除动作；待收 / 待还与周期记法都收进右上角
+  /// 的「更多」菜单，避免一排同级按钮抢走主信息。
+  bool get _hasBottomActions =>
+      _actions != null && _txn.advanceRole != AdvanceRole.settlement;
+
+  bool get _canMarkAdvance =>
+      _advance == null &&
+      widget.advanceActions != null &&
+      (_txn.flow == FlowKind.expense || _txn.flow == FlowKind.income);
+
+  String get _recurringActionLabel {
+    if (_recurringVersion == null) {
+      return _canInstallment ? '分期 / 周期' : '周期';
+    }
+    return recurringRuleLabel(_recurringVersion!);
+  }
+
+  Widget? _moreActionsMenu(BuildContext context) {
+    if (!_hasBottomActions) return null;
+    final menuItems = <Widget>[
+      if (_canMarkAdvance)
+        GlassMenuItem(
+          key: ValueKey(
+            _txn.flow == FlowKind.income
+                ? 'txn-mark-payable'
+                : 'txn-mark-receivable',
+          ),
+          title: _txn.flow == FlowKind.income ? '待还' : '待收',
+          icon: Icon(
+            _txn.flow == FlowKind.income
+                ? Icons.assignment_return_outlined
+                : Icons.call_received_outlined,
+          ),
+          enabled: !_busy,
+          onTap: () => _markAdvance(payable: _txn.flow == FlowKind.income),
+        ),
+      if (_canRecur)
+        GlassMenuItem(
+          key: const ValueKey('txn-recurring'),
+          title: _recurringActionLabel,
+          icon: const Icon(Icons.event_repeat_outlined),
+          enabled: !_busy,
+          onTap: _openRecurringSheet,
+        ),
+    ];
+    if (menuItems.isEmpty) return null;
+
+    final navStyle = context.ledgerComponentStyle(
+      ThemeComponentKind.navigation,
+    );
+    final navColor = navStyle?.background == null
+        ? Theme.of(context).colorScheme.surfaceContainerLowest
+        : Color(navStyle!.background!);
+    return GlassButtonGroup.icons(
+      key: const ValueKey('txn-actions-menu'),
+      items: [
+        GlassButtonGroupItem.menu(
+          icon: const Icon(Icons.more_horiz_rounded),
+          label: '更多操作',
+          menuAlignment: GlassMenuAlignment.topRight,
+          menuItems: menuItems,
+          menuWidth: 230,
+        ),
+      ],
+      borderRadius: 1000,
+      iconSize: 22,
+      itemPadding: const EdgeInsets.all(13),
+      settings: ledgerTraySurfaceSettingsOf(context, tint: navColor),
+      quality: ledgerGlassQualityOf(context),
+    );
+  }
+
+  /// 底栏的周期记法：以流水为模板创建周期事件，或修改 / 停止规则。
   Future<void> _openRecurringSheet() async {
     final actions = widget.recurringActions;
     if (actions == null || _busy) return;
@@ -867,6 +942,7 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
       }
     }
 
+    final actionsMenu = _moreActionsMenu(context);
     return Scaffold(
       body: SafeArea(
         child: SizedBox.expand(
@@ -892,13 +968,16 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
                           icon: const Icon(Icons.close),
                         ),
                         const Spacer(),
-                        if (_txn.status != TxnStatus.ok)
+                        if (_txn.status != TxnStatus.ok) ...[
                           _StatusPill(
                             label: _statusLabel(_txn.status),
                             color: _txn.status == TxnStatus.pending
                                 ? colors.tertiary
                                 : colors.error,
                           ),
+                          if (actionsMenu != null) const SizedBox(width: 8),
+                        ],
+                        ?actionsMenu,
                       ],
                     ),
                     if (_busy) ...[
@@ -1266,8 +1345,7 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
                   ),
                 ),
               ),
-              if (_actions != null &&
-                  _txn.advanceRole != AdvanceRole.settlement)
+              if (_hasBottomActions)
                 Container(
                   width: double.infinity,
                   decoration: BoxDecoration(
@@ -1275,113 +1353,34 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
                       top: BorderSide(color: colors.outlineVariant),
                     ),
                   ),
-                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-                  child: Row(
-                    children: [
-                      if (_advance == null &&
-                          widget.advanceActions != null &&
-                          (_txn.flow == FlowKind.expense ||
-                              _txn.flow == FlowKind.income)) ...[
-                        Expanded(
-                          child: FilledButton.tonalIcon(
-                            key: ValueKey(
-                              _txn.flow == FlowKind.income
-                                  ? 'txn-mark-payable'
-                                  : 'txn-mark-receivable',
-                            ),
-                            onPressed: _busy
-                                ? null
-                                : () => _markAdvance(
-                                    payable: _txn.flow == FlowKind.income,
-                                  ),
-                            icon: Icon(
-                              _txn.flow == FlowKind.income
-                                  ? Icons.assignment_return_outlined
-                                  : Icons.call_received_outlined,
-                              size: 18,
-                            ),
-                            label: Text(
-                              _txn.flow == FlowKind.income ? '待还' : '待收',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.labelLarge?.copyWith(
-                                fontSize: context.ledgerType(12),
-                              ),
-                            ),
-                            style: FilledButton.styleFrom(
-                              minimumSize: const Size.fromHeight(46),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                              ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: context.ledgerShapes.circular(14),
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                      ],
-                      if (_canRecur) ...[
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            key: const ValueKey('txn-recurring'),
-                            onPressed: _busy ? null : _openRecurringSheet,
-                            icon: const Icon(
-                              Icons.event_repeat_outlined,
-                              size: 18,
-                            ),
-                            label: Text(
-                              // 「一次性」是账单本身的状态，不是可选项；
-                              // 这里只出现动作：创建周期事件或已有规则的标签。
-                              _recurringVersion == null
-                                  ? (_canInstallment ? '分期 / 周期' : '周期')
-                                  : recurringRuleLabel(_recurringVersion!),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.labelLarge?.copyWith(
-                                fontSize: context.ledgerType(12),
-                              ),
-                            ),
-                            style: OutlinedButton.styleFrom(
-                              minimumSize: const Size.fromHeight(46),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                              ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: context.ledgerShapes.circular(14),
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                      ],
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          key: const ValueKey('txn-delete'),
-                          onPressed: _busy ? null : _delete,
-                          icon: const Icon(Icons.delete_outline, size: 18),
-                          label: Text(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: LedgerGlassButton(
+                      key: const ValueKey('txn-delete'),
+                      onPressed: _busy ? null : _delete,
+                      height: 50,
+                      size: GlassButtonSize.large,
+                      variant: LedgerGlassButtonVariant.filled,
+                      tintColor: colors.error,
+                      foregroundColor: colors.error,
+                      semanticLabel: '删除',
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.delete_outline, size: 18),
+                          const SizedBox(width: 8),
+                          Text(
                             '删除',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.labelLarge?.copyWith(
-                              fontSize: context.ledgerType(12),
+                              fontSize: context.ledgerType(15),
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: colors.error,
-                            minimumSize: const Size.fromHeight(46),
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                            side: BorderSide(
-                              color: colors.error.withValues(alpha: 0.48),
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: context.ledgerShapes.circular(14),
-                            ),
-                          ),
-                        ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
             ],

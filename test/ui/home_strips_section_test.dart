@@ -4,18 +4,15 @@ import 'package:flowledger/domain/derive_window_dues.dart';
 import 'package:flowledger/domain/model/home_strips.dart';
 import 'package:flowledger/ui/widgets/home_strips_section.dart';
 
-WindowDues _dues({
-  int receivable = 0,
-  int payable = 0,
-  int transfer = 0,
-}) => WindowDues(
-  receivableCents: receivable,
-  receivableCount: receivable == 0 ? 0 : 1,
-  payableCents: payable,
-  payableCount: payable == 0 ? 0 : 1,
-  plannedTransferCents: transfer,
-  plannedTransferCount: transfer == 0 ? 0 : 1,
-);
+WindowDues _dues({int receivable = 0, int payable = 0, int transfer = 0}) =>
+    WindowDues(
+      receivableCents: receivable,
+      receivableCount: receivable == 0 ? 0 : 1,
+      payableCents: payable,
+      payableCount: payable == 0 ? 0 : 1,
+      plannedTransferCents: transfer,
+      plannedTransferCount: transfer == 0 ? 0 : 1,
+    );
 
 Future<void> _pump(
   WidgetTester tester, {
@@ -27,11 +24,11 @@ Future<void> _pump(
     MaterialApp(
       home: Scaffold(
         body: HomeStripsSection(
-          month: month ?? _dues(receivable: 30000, payable: 20000, transfer: 5000),
+          month:
+              month ?? _dues(receivable: 30000, payable: 20000, transfer: 5000),
           upcoming: upcoming ?? _dues(receivable: 8000, payable: 6000),
           settings: settings,
           upcomingLabel: '未来 7 天',
-          onEdit: () {},
           onOpenReceivables: () {},
           onOpenPayables: () {},
           onOpenPlannedTransfers: () {},
@@ -67,7 +64,7 @@ void main() {
     expect(find.text('¥ 140.00'), findsOneWidget);
   });
 
-  testWidgets('ST-03 全部关闭时只剩编辑入口', (tester) async {
+  testWidgets('ST-03 全部关闭时整块收起，编辑入口只在顶栏', (tester) async {
     await _pump(
       tester,
       settings: const HomeStripsSettings(
@@ -77,9 +74,9 @@ void main() {
         upcomingDues: false,
       ),
     );
-    // 区块保留编辑入口，条目一个都不显示。
-    expect(find.byKey(const ValueKey('home-strips')), findsOneWidget);
-    expect(find.byKey(const ValueKey('strip-edit')), findsOneWidget);
+    // 编辑入口统一收在首页顶栏「更多工具」里，没有数字时不留空卡。
+    expect(find.byKey(const ValueKey('home-strips')), findsNothing);
+    expect(find.byKey(const ValueKey('strip-edit')), findsNothing);
     expect(find.text('本月待收'), findsNothing);
     expect(find.text('本月待还'), findsNothing);
   });

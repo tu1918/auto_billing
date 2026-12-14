@@ -1482,8 +1482,6 @@ class _HomePageState extends State<HomePage>
                 now: now,
                 basis: widget.statsBasis,
                 obscured: _amountsHidden,
-                onToggleObscured: () =>
-                    setState(() => _amountsHidden = !_amountsHidden),
               ),
               const SizedBox(height: 12),
               HomeStripsSection(
@@ -1492,7 +1490,6 @@ class _HomePageState extends State<HomePage>
                 settings: strips,
                 upcomingLabel: '未来 ${strips.upcomingDays} 天',
                 obscured: _amountsHidden,
-                onEdit: widget.uiPrefs == null ? null : _editHomeStrips,
                 onOpenReceivables: _openItems,
                 onOpenPayables: () => _openItems(initialTab: 1),
                 onOpenPlannedTransfers: () =>
@@ -1591,12 +1588,7 @@ class _HomePageState extends State<HomePage>
           onImport: widget.onImport,
           batchMode: _batchMode,
           onBatchExit: () => setState(() => _batchMode = false),
-          header: _AssetsCard(
-            view: view,
-            obscured: _amountsHidden,
-            onToggleObscured: () =>
-                setState(() => _amountsHidden = !_amountsHidden),
-          ),
+          header: _AssetsCard(view: view, obscured: _amountsHidden),
         ),
       ],
       // 规划：预算与未来收支（计划的口径）。
@@ -1809,10 +1801,6 @@ class _HomePageState extends State<HomePage>
         unawaited(_editHomeStrips());
       case PageTool.import:
         widget.onImport?.call();
-      case PageTool.filters:
-        _txnsKey.currentState?.toggleFilters();
-      case PageTool.clearFilters:
-        _txnsKey.currentState?.clearFilters();
       case PageTool.txnSummary:
         _txnsKey.currentState?.setMode(TxnViewMode.summary);
       case PageTool.txnDetail:
@@ -1924,7 +1912,7 @@ class _HomePageState extends State<HomePage>
             PageTool.nextPeriod,
           ];
         } else {
-          pinned = [PageTool.filters, PageTool.batch, PageTool.txnSummary];
+          pinned = [PageTool.batch, PageTool.txnSummary];
           collapsed = [
             if (widget.onImport != null) PageTool.import,
             PageTool.notifications,
@@ -1939,7 +1927,7 @@ class _HomePageState extends State<HomePage>
           if (widget.onImport != null) PageTool.import,
         ];
       case ThemePageKind.planning:
-        pinned = [PageTool.managePlanning, PageTool.manageBudget];
+        pinned = [PageTool.manageBudget];
         collapsed = const [];
       case ThemePageKind.settings:
         pinned = const [];
@@ -2000,17 +1988,20 @@ class _HomePageState extends State<HomePage>
             badgeCounts: {PageTool.notifications: unreadTodos},
             onAction: _handlePageTool,
           );
-    final navStyle = context.ledgerComponentStyle(
-      ThemeComponentKind.navigation,
-    );
     final scale = context.ledgerSpacing.scale;
-    final toolbarItemWidth = (navStyle?.iconSize ?? 22 * scale) + 24 * scale;
+    // 左侧槽位宽度必须等于 PageToolbar 真正渲染出的宽度：工具拼成一颗
+    // 药丸，回顶钮独立成圆，只有两者同时出现时才有分桶间距。
+    final toolbarItemWidth = PageToolbar.itemExtentOf(context);
+    final leadingToolbarWidth =
+        leadingPinned.length * toolbarItemWidth +
+        (showScrollToTop
+            ? toolbarItemWidth +
+                  (leadingPinned.isEmpty ? 0 : PageToolbar.groupGapOf(context))
+            : 0);
+    // 槽宽与工具实际宽度严格相等：多留的松弛量会把标题从屏幕正中挤开。
     final leadingWidth = leadingToolbar == null
         ? null
-        : 20 * scale +
-              leadingVisibleCount * toolbarItemWidth +
-              (leadingVisibleCount > 1 ? 8 * scale : 0) +
-              4;
+        : 20 * scale + leadingToolbarWidth;
 
     return LedgerAppBar(
       toolbarHeight: appBarStyle?.height ?? 56,
@@ -2020,7 +2011,6 @@ class _HomePageState extends State<HomePage>
       leadingToolbar: leadingToolbar,
       leadingWidth: leadingWidth,
       automaticallyImplyLeading: false,
-      onScrollToTop: _scrollCurrentPageToTop,
       actions: trailingToolbar == null ? null : [trailingToolbar],
       bottom: shell == PageShell.topTabs
           ? TabBar(
@@ -2408,15 +2398,11 @@ String _flowName(FlowKind flow) => switch (flow) {
 };
 
 class _AssetsCard extends EditableComponent {
-  const _AssetsCard({
-    required this.view,
-    required this.obscured,
-    required this.onToggleObscured,
-  }) : super(kind: ThemeComponentKind.assetsCard);
+  const _AssetsCard({required this.view, required this.obscured})
+    : super(kind: ThemeComponentKind.assetsCard);
 
   final LedgerView view;
   final bool obscured;
-  final VoidCallback onToggleObscured;
 
   @override
   Widget buildContent(BuildContext context) {
@@ -2459,26 +2445,9 @@ class _AssetsCard extends EditableComponent {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Text(
-                    '总资产',
-                    style: theme.textTheme.labelLarge?.copyWith(color: muted),
-                  ),
-                  const Spacer(),
-                  IconButton(
-                    onPressed: onToggleObscured,
-                    tooltip: obscured ? '显示金额' : '隐藏金额',
-                    visualDensity: VisualDensity.compact,
-                    icon: Icon(
-                      obscured
-                          ? Icons.visibility_off_outlined
-                          : Icons.visibility_outlined,
-                      size: 20,
-                      color: muted,
-                    ),
-                  ),
-                ],
+              Text(
+                '总资产',
+                style: theme.textTheme.labelLarge?.copyWith(color: muted),
               ),
               LedgerMoneyText(
                 view.assetsCents,
@@ -2502,14 +2471,12 @@ class _MonthCard extends StatelessWidget {
     required this.now,
     required this.basis,
     required this.obscured,
-    required this.onToggleObscured,
   });
 
   final LedgerView view;
   final DateTime now;
   final StatsBasis basis;
   final bool obscured;
-  final VoidCallback onToggleObscured;
 
   @override
   Widget build(BuildContext context) {
@@ -2548,19 +2515,6 @@ class _MonthCard extends StatelessWidget {
                 Text(
                   '${now.year} 年 ${now.month} 月',
                   style: theme.textTheme.labelSmall?.copyWith(color: muted),
-                ),
-                const Spacer(),
-                IconButton(
-                  onPressed: onToggleObscured,
-                  tooltip: obscured ? '显示金额' : '隐藏金额',
-                  visualDensity: VisualDensity.compact,
-                  icon: Icon(
-                    obscured
-                        ? Icons.visibility_off_outlined
-                        : Icons.visibility_outlined,
-                    size: 20,
-                    color: muted,
-                  ),
                 ),
               ],
             ),

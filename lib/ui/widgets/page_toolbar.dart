@@ -15,8 +15,6 @@ extension _PageToolVisuals on PageTool {
     PageTool.recurring => '本月周期性收支',
     PageTool.editStrips => '编辑提示条',
     PageTool.import => '导入账单',
-    PageTool.filters => '筛选',
-    PageTool.clearFilters => '清除筛选',
     PageTool.batch => '批量操作',
     PageTool.themeEdit => '主题编辑',
     PageTool.previousPeriod => '上一期',
@@ -34,8 +32,6 @@ extension _PageToolVisuals on PageTool {
     PageTool.recurring => Icons.event_repeat_outlined,
     PageTool.editStrips => Icons.dashboard_customize_outlined,
     PageTool.import => Icons.file_download_outlined,
-    PageTool.filters => Icons.tune,
-    PageTool.clearFilters => Icons.filter_alt_off_outlined,
     PageTool.batch => Icons.checklist_rtl,
     PageTool.themeEdit => Icons.palette_outlined,
     PageTool.previousPeriod => Icons.chevron_left,
@@ -48,8 +44,10 @@ extension _PageToolVisuals on PageTool {
 
 /// 页面工具；按钮尺寸在页面滚动时保持不变。
 ///
-/// 常用工具直接平铺，低频工具由最后一颗按钮展开。三个工具按 `1 + 2`
-/// 分成两组，四个工具按 `1 + 1 + 2` 分成三组，让常用动作更容易扫读。
+/// 每颗工具占一个 `iconSize + 2 * 13 * scale` 的正方形槽位：单枚工具因此
+/// 是真正的圆，多枚工具拼成等高药丸。常用工具直接平铺，低频工具由最后
+/// 一颗按钮展开；三个工具按 `1 + 2` 分成两组，四个工具按 `1 + 1 + 2` 分成
+/// 三组，让常用动作更容易扫读。
 final class PageToolbar extends StatelessWidget {
   const PageToolbar({
     super.key,
@@ -73,6 +71,22 @@ final class PageToolbar extends StatelessWidget {
   final bool showScrollToTop;
   final VoidCallback? onScrollToTop;
   final bool singleGroup;
+
+  /// 单枚工具占的方形边长，也是独立圆钮的直径。
+  ///
+  /// 顶栏要为左侧工具预留宽度，必须和这里真正渲染出的药丸完全一致，
+  /// 所以把槽位几何收在一个地方，避免两处各自算 `iconSize + padding`。
+  static double itemExtentOf(BuildContext context) {
+    final navStyle = context.ledgerComponentStyle(
+      ThemeComponentKind.navigation,
+    );
+    final scale = context.ledgerSpacing.scale;
+    return (navStyle?.iconSize ?? 22 * scale) + 26 * scale;
+  }
+
+  /// [itemExtentOf] 之间的分桶间距；只有拆成多颗控件时才存在。
+  static double groupGapOf(BuildContext context) =>
+      8 * context.ledgerSpacing.scale;
 
   Widget _icon(BuildContext context, PageTool item, {Key? key, double? size}) {
     final count = badgeCounts[item] ?? 0;
@@ -166,14 +180,17 @@ final class PageToolbar extends StatelessWidget {
         ? Theme.of(context).colorScheme.surfaceContainerLowest
         : Color(navStyle!.background!);
     final iconSize = navStyle?.iconSize ?? 22 * scale;
-    final items = [
-      if (showScrollToTop)
-        GlassButtonGroupItem(
-          icon: _scrollTopIcon(context, iconSize),
-          label: '返回顶部',
-          enabled: onScrollToTop != null,
-          onTap: onScrollToTop,
-        ),
+    // 横向内距必须与纵向相等，否则单枚工具是 46x48 的椭圆而不是圆。
+    final itemPadding = EdgeInsets.all(13 * scale);
+    final itemExtent = PageToolbar.itemExtentOf(context);
+    final groupGap = PageToolbar.groupGapOf(context);
+    final scrollTopItem = GlassButtonGroupItem(
+      icon: _scrollTopIcon(context, iconSize),
+      label: '返回顶部',
+      enabled: onScrollToTop != null,
+      onTap: onScrollToTop,
+    );
+    final toolItems = [
       for (final item in pinned) _tapItem(context, item, iconSize: iconSize),
       if (collapsed.isNotEmpty)
         GlassButtonGroupItem.menu(
@@ -185,31 +202,86 @@ final class PageToolbar extends StatelessWidget {
         ),
     ];
 
-    final groupSizes = singleGroup
-        ? [items.length]
-        : switch (items.length) {
-            4 => const [1, 1, 2],
-            3 => const [1, 2],
-            _ => [items.length],
-          };
-    final itemPadding = EdgeInsets.symmetric(
-      horizontal: 12 * scale,
-      vertical: 13 * scale,
-    );
+    Widget buildGroup(List<GlassButtonGroupItem> groupItems, int index) {
+      return GlassButtonGroup.icons(
+        key: ValueKey('$id-group-$index-${groupItems.length}'),
+        items: groupItems,
+        borderRadius: 1000,
+        iconSize: iconSize,
+        itemPadding: itemPadding,
+        settings: ledgerTraySurfaceSettingsOf(context, tint: navColor),
+        quality: ledgerGlassQualityOf(context),
+      );
+    }
+
+    // 左侧单组把回顶键单独拆成一枚圆钮。这样插入时尺寸、透明度和
+    // 缩放能同时过渡，已有工具不会瞬移；普通工具组仍保持原来的
+    // 1 + 2 / 1 + 1 + 2 分组。
+    if (singleGroup) {
+      final gapWidth = showScrollToTop && toolItems.isNotEmpty ? groupGap : 0.0;
+      return Row(
+        key: ValueKey(id),
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ClipRect(
+            child: AnimatedSize(
+              key: ValueKey('$id-scrollTop-size'),
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.centerLeft,
+              child: SizedBox(
+                width: showScrollToTop ? itemExtent : 0,
+                height: itemExtent,
+                child: OverflowBox(
+                  alignment: Alignment.centerLeft,
+                  minWidth: itemExtent,
+                  maxWidth: itemExtent,
+                  minHeight: itemExtent,
+                  maxHeight: itemExtent,
+                  child: IgnorePointer(
+                    ignoring: !showScrollToTop,
+                    child: AnimatedOpacity(
+                      key: ValueKey('$id-scrollTop-opacity'),
+                      opacity: showScrollToTop ? 1 : 0,
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeOutCubic,
+                      child: AnimatedScale(
+                        scale: showScrollToTop ? 1 : 0.82,
+                        duration: const Duration(milliseconds: 220),
+                        curve: Curves.easeOutBack,
+                        child: buildGroup([scrollTopItem], 0),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            width: gapWidth,
+          ),
+          if (toolItems.isNotEmpty) buildGroup(toolItems, 1),
+        ],
+      );
+    }
+
+    final items = [if (showScrollToTop) scrollTopItem, ...toolItems];
+    final groupSizes = switch (items.length) {
+      4 => const [1, 1, 2],
+      3 => const [1, 2],
+      _ => [items.length],
+    };
     final groups = <Widget>[];
     var itemOffset = 0;
     for (var groupIndex = 0; groupIndex < groupSizes.length; groupIndex++) {
-      if (groupIndex > 0) groups.add(SizedBox(width: 8 * scale));
+      if (groupIndex > 0) groups.add(SizedBox(width: groupGap));
       final groupSize = groupSizes[groupIndex];
       groups.add(
-        GlassButtonGroup.icons(
-          key: ValueKey('$id-group-$groupIndex-$groupSize'),
-          items: items.sublist(itemOffset, itemOffset + groupSize),
-          borderRadius: 1000,
-          iconSize: iconSize,
-          itemPadding: itemPadding,
-          settings: ledgerTraySurfaceSettingsOf(context, tint: navColor),
-          quality: ledgerGlassQualityOf(context),
+        buildGroup(
+          items.sublist(itemOffset, itemOffset + groupSize),
+          groupIndex,
         ),
       );
       itemOffset += groupSize;

@@ -793,12 +793,14 @@ void main() {
     expect(find.text('收入'), findsOneWidget);
     expect(find.text('支出'), findsOneWidget);
     expect(find.text('净收支'), findsNothing);
-    await tester.tap(find.byTooltip('隐藏金额'));
+    final amountToggle = find.byKey(const ValueKey('page-tool-toggleAmounts'));
+    expect(find.byTooltip('隐藏金额'), findsNothing);
+    await tester.tap(amountToggle);
     await tester.pump();
 
     expect(find.text('¥ ••••••'), findsWidgets);
     expect(session.view.assetsCents, 30000);
-    await tester.tap(find.byTooltip('显示金额'));
+    await tester.tap(amountToggle);
     await tester.pump();
     expect(find.text('¥ ••••••'), findsNothing);
 
@@ -806,10 +808,14 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')).first);
     await tester.pumpAndSettle();
     expect(find.text('总资产'), findsOneWidget);
-    await tester.tap(find.byTooltip('隐藏金额'));
+    final accountAmountToggle = find.byKey(
+      const ValueKey('page-tool-toggleAmounts'),
+    );
+    expect(find.byTooltip('隐藏金额'), findsNothing);
+    await tester.tap(accountAmountToggle);
     await tester.pump();
     expect(find.text('¥ ••••••'), findsWidgets);
-    await tester.tap(find.byTooltip('显示金额'));
+    await tester.tap(accountAmountToggle);
     await tester.pump();
     expect(find.text('¥ ••••••'), findsNothing);
   });
@@ -904,7 +910,10 @@ void main() {
 
     expect(tray.horizontalPadding, 20);
     expect(appBar.actionsPadding, const EdgeInsets.only(right: 20));
-    expect(appBar.leadingWidth, 70);
+    // 顶栏为左侧工具预留的槽宽必须等于工具真实宽度 + 左边距，
+    // 否则要么裁掉按钮，要么把标题从正中挤开。
+    final leading = find.byKey(const ValueKey('page-toolbar-leading'));
+    expect(appBar.leadingWidth, 20 + tester.getSize(leading).width);
     expect(tester.getSize(toolbar).height, 48);
     final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
     expect(scaffold.extendBodyBehindAppBar, isTrue);
@@ -918,6 +927,141 @@ void main() {
     expect(rect.right, 370);
     final trayRect = tester.getRect(find.byType(GlassTabBar));
     expect(tester.view.physicalSize.height - trayRect.bottom, 3);
+  });
+
+  testWidgets('顶栏单枚工具是正圆，多枚拼成等高药丸', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final session = await sessionWith(scrollableOps());
+    await pumpHome(tester, session);
+
+    final groups = tester
+        .widgetList<GlassButtonGroup>(find.byType(GlassButtonGroup))
+        .toList();
+    expect(groups, isNotEmpty);
+    for (final group in groups) {
+      final size = tester.getSize(find.byWidget(group));
+      if (size.width > size.height) {
+        // 药丸：高度与单枚圆钮一致，端点是半圆。
+        expect(size.width % size.height, 0);
+      }
+      expect(size.height, size.shortestSide);
+      // 横向内距与纵向相等，槽位才是正方形，单枚工具看起来是圆而不是椭圆。
+      final padding = group.itemPadding as EdgeInsets;
+      expect(padding.left, padding.top);
+      expect(padding.right, padding.bottom);
+    }
+
+    final single = groups.firstWhere(
+      (group) => tester.getSize(find.byWidget(group)).width <= 48,
+    );
+    final singleSize = tester.getSize(find.byWidget(single));
+    expect(singleSize, const Size(48, 48));
+  });
+
+  testWidgets('返回顶部按钮带过渡出现，标题始终居中', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final session = await sessionWith(scrollableOps());
+    await pumpHome(tester, session);
+
+    final leading = find.byKey(const ValueKey('page-toolbar-leading'));
+    // 回顶钮常驻在同一棵树上，靠宽度、透明度、缩放过渡出现；若改成条件
+    // 插入，按钮就会是硬切。这里用可观测的中间态证明它真的在插值。
+    expect(tester.getSize(leading).width, 48);
+
+    final scrollView = find.byType(CustomScrollView).hitTestable().first;
+    await tester.drag(scrollView, const Offset(0, -320));
+    // 逐帧采样：宽度必须连续爬升，中间出现严格介于隐藏态与展开态之间的值，
+    // 才说明按钮是过渡出现的。若是条件插入或瞬变，只会看到 48 直接跳 104。
+    final ramp = <double>[];
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+      ramp.add(tester.getSize(leading).width);
+    }
+    expect(ramp.first, greaterThanOrEqualTo(48));
+    expect(ramp.last, 104);
+    final between = ramp.where((w) => w > 48 && w < 104);
+    expect(between.length, greaterThanOrEqualTo(2), reason: 'ramp=$ramp');
+    // 渐显与缩放层存在，按钮才会淡入而不是硬出现。
+    expect(
+      find.descendant(of: leading, matching: find.byType(FadeTransition)),
+      findsWidgets,
+    );
+    expect(
+      find.descendant(of: leading, matching: find.byType(AnimatedScale)),
+      findsWidgets,
+    );
+
+    // 回到顶部时同样要过渡收起，而不是瞬移。
+    await tester.tap(find.byKey(const ValueKey('page-tool-scrollTop')));
+    final shrink = <double>[];
+    for (var i = 0; i < 30; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+      shrink.add(tester.getSize(leading).width);
+    }
+    expect(
+      shrink.where((w) => w < 104 && w > 48).length,
+      greaterThanOrEqualTo(2),
+      reason: 'shrink=$shrink',
+    );
+    await tester.pumpAndSettle();
+    expect(tester.getSize(leading).width, 48);
+  });
+
+  testWidgets('流水页滚动后回顶钮出现且标题保持居中', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final session = await sessionWith(scrollableOps());
+    await pumpHome(tester, session);
+
+    await tester.tap(find.byKey(const ValueKey('tray-tab-txns')).first);
+    await tester.pumpAndSettle();
+    final leading = find.byKey(const ValueKey('page-toolbar-leading'));
+    await tester.drag(
+      find.byType(CustomScrollView).hitTestable().first,
+      const Offset(0, -320),
+    );
+    await tester.pumpAndSettle();
+    // 流水页左侧：独立回顶圆钮 + 「批量 / 汇总」一枚药丸。
+    expect(tester.getSize(leading).width, 104);
+    final appBar = tester.widget<AppBar>(find.byType(AppBar).first);
+    expect(appBar.leadingWidth, 20 + 104);
+    final txnTitle = find.descendant(
+      of: find.byType(AppBar),
+      matching: find.text('流水'),
+    );
+    expect(tester.getCenter(txnTitle).dx, closeTo(195, 0.5));
+  });
+
+  testWidgets('金额显隐只有顶栏一个入口', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final session = await sessionWith(sampleOps());
+    await pumpHome(tester, session);
+
+    expect(find.byTooltip('隐藏金额'), findsNothing);
+    expect(find.byTooltip('显示金额'), findsNothing);
+    expect(
+      find.byKey(const ValueKey('page-tool-toggleAmounts')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')).first);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('page-tool-toggleAmounts')),
+      findsOneWidget,
+    );
+    expect(find.byTooltip('隐藏金额'), findsNothing);
   });
 
   testWidgets('根页签标题居中，页面工具分居左右', (tester) async {

@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'package:flowledger/domain/model/category.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/planning.dart';
 import 'package:flowledger/domain/rules/category_classify.dart';
-import 'package:flowledger/domain/rules/recurrence.dart';
+import 'package:flowledger/ui/widgets/ledger_glass_button.dart';
 import 'package:flowledger/ui/widgets/recurring_params_dialog.dart';
 import 'package:flowledger/ui/widgets/txn_detail_sheet.dart';
 import 'package:flowledger/ui/widgets/txn_edit_sheets.dart';
@@ -118,6 +119,12 @@ Future<void> _pumpSheet(
   await tester.tap(find.text('打开详情'));
   await tester.pumpAndSettle();
   await tester.pump(const Duration(milliseconds: 350));
+}
+
+/// 右上角「更多操作」与顶栏的更多工具共用同一套玻璃菜单组件。
+Future<void> _openTxnMenu(WidgetTester tester) async {
+  await tester.tap(find.byKey(const ValueKey('txn-actions-menu')));
+  await tester.pumpAndSettle();
 }
 
 RecurringActions _recurringActions({
@@ -351,15 +358,21 @@ void main() {
       ),
     );
 
-    final mark = find.byKey(const ValueKey('txn-mark-payable'));
     final delete = find.byKey(const ValueKey('txn-delete'));
-    expect(find.text('待还'), findsOneWidget);
-    expect(tester.widget(mark), isA<FilledButton>());
-    expect(tester.widget(delete), isA<OutlinedButton>());
-    expect(tester.getSize(mark).height, greaterThanOrEqualTo(44));
-    expect(tester.getSize(delete).height, tester.getSize(mark).height);
+    final deleteSize = tester.getSize(delete);
+    expect(tester.widget(delete), isA<LedgerGlassButton>());
+    expect(deleteSize.height, 50);
+    // 长条药丸：铺满底栏内容宽，远宽于高。
+    expect(deleteSize.width, greaterThan(deleteSize.height * 4));
 
-    await tester.tap(mark);
+    // 待还与删除分开：待还收在右上角「更多操作」，删除是底部长条药丸。
+    await _openTxnMenu(tester);
+    expect(find.text('待还'), findsOneWidget);
+    expect(
+      tester.widget(find.byKey(const ValueKey('txn-mark-payable'))),
+      isA<GlassMenuItem>(),
+    );
+    await tester.tap(find.byKey(const ValueKey('txn-mark-payable')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).last, '小李');
     await tester.pumpAndSettle();
@@ -423,14 +436,17 @@ void main() {
       recurringActions: _recurringActions(created: created),
     );
 
-    // 一次性是账单本身的状态，不再作为按钮出现；底部只有创建周期事件的入口。
-    final recurring = find.byKey(const ValueKey('txn-recurring'));
+    // 一次性是账单本身的状态，不再作为按钮出现；周期动作收在「更多操作」，
+    // 菜单收起时这些动作不在树上。
     expect(find.text('一次性'), findsNothing);
-    expect(find.text('周期'), findsOneWidget);
     expect(find.text('删除'), findsOneWidget);
+    expect(find.byKey(const ValueKey('txn-recurring')), findsNothing);
 
-    // 点开向上展开的记法弹层，选周期。
-    await tester.tap(recurring);
+    await _openTxnMenu(tester);
+    expect(find.text('周期'), findsOneWidget);
+
+    // 点开记法弹层，选周期。
+    await tester.tap(find.byKey(const ValueKey('txn-recurring')));
     await tester.pumpAndSettle();
     // 正常账户的流水已经发生，不提供分期。
     expect(
@@ -455,11 +471,12 @@ void main() {
     expect(input.categoryId, 'cat:expense.food.lunch');
     expect(input.firstDueAt, DateTime(2027, 1, 9));
 
-    // 创建后按钮显示频率标签，再点开是修改与停止。
-    expect(find.text('每月'), findsOneWidget);
+    // 创建后菜单项显示频率标签，再点开是修改与停止。
     // 等创建提示的 SnackBar 自动消失，别挡住底部按钮。
     await tester.pump(const Duration(seconds: 4));
     await tester.pumpAndSettle();
+    await _openTxnMenu(tester);
+    expect(find.text('每月'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('txn-recurring')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('txn-recurring-edit')), findsOneWidget);
@@ -482,6 +499,7 @@ void main() {
     );
 
     // 待收的流水同时提供分期与周期。
+    await _openTxnMenu(tester);
     expect(find.text('分期 / 周期'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('txn-recurring')));
     await tester.pumpAndSettle();
@@ -539,8 +557,9 @@ void main() {
       ),
     );
 
-    // 打开详情就知道这笔已经挂在周期规则上：每月 · 12期。
+    // 打开更多操作就知道这笔已经挂在周期规则上：每月 · 12期。
     expect(find.text('一次性'), findsNothing);
+    await _openTxnMenu(tester);
     expect(find.text('每月 · 12期'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('txn-recurring')));
@@ -549,8 +568,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(stoppedRuleId, 'rule-1');
-    // 停止后按钮回到「周期」动作，不再出现「一次性」这个伪选项。
+    // 停止后菜单项回到「周期」动作，不再出现「一次性」这个伪选项。
     expect(find.text('一次性'), findsNothing);
+    await _openTxnMenu(tester);
     expect(find.text('周期'), findsOneWidget);
   });
 
@@ -560,6 +580,6 @@ void main() {
       actions: _actions(),
       txn: _txn().copyWith(flow: FlowKind.excluded),
     );
-    expect(find.byKey(const ValueKey('txn-recurring')), findsNothing);
+    expect(find.byKey(const ValueKey('txn-actions-menu')), findsNothing);
   });
 }

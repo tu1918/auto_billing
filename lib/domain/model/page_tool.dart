@@ -10,8 +10,6 @@ enum PageTool {
   recurring,
   editStrips,
   import,
-  filters,
-  clearFilters,
   batch,
   themeEdit,
   previousPeriod,
