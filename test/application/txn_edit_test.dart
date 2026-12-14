@@ -196,6 +196,20 @@ void main() {
     );
   });
 
+  test('修改流水日期时间写 occurredAt 字段锁并立即生效', () async {
+    final session = await sessionWith(singleOutflowOps());
+    final txn = session.view.txns.single;
+    final changed = DateTime(2026, 11, 8, 9, 45);
+
+    await EditTxnUseCase(session: session)(txnId: txn.id, occurredAt: changed);
+
+    final lock = session.evidence.decisions.whereType<FieldLocked>().single;
+    expect(lock.txnId, txn.id);
+    expect(lock.field, 'occurredAt');
+    expect(lock.value, changed.toIso8601String());
+    expect(session.view.txns.single.occurredAt, changed);
+  });
+
   test('A-01 改状态写一条 flow 字段锁并立即生效', () async {
     final session = await sessionWith(duplicateOps());
     final txn = session.view.txns.first;

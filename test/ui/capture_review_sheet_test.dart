@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart' show CupertinoPicker;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -27,41 +28,48 @@ final class _SeqIdGen implements IdGen {
   String newId() => 'review-${_next++}';
 }
 
-Future<LedgerSession> _session() async {
+Future<LedgerSession> _session({int count = 1}) async {
   final store = MemoryStore();
-  await store.append([
-    RawCaptured(
-      id: 'raw-manual',
-      deviceId: 'dev',
-      recordedAt: _at,
-      source: CaptureKind.alipayPage,
-      payload: '支付成功 ¥12.00 收款方：便利店',
-      occurredAt: _at,
-      meta: const {'manual': 'true'},
-    ),
-    Parsed(
-      id: 'parsed-manual',
-      deviceId: 'dev',
-      recordedAt: _at,
-      rawId: 'raw-manual',
-      parserVersion: 1,
-      drafts: [
-        TxnDraft(
-          accountHint: '支付宝余额',
-          occurredAt: _at,
-          amountCents: 1200,
-          direction: Direction.outflow,
-          counterparty: '便利店',
-          description: '支付宝页面',
-          externalId: null,
-          status: TxnStatus.ok,
-          flowHint: FlowHint.none,
-          rowIndex: 0,
-        ),
-      ],
-      issues: const [],
-    ),
-  ], base: 0);
+  final ops = <Op>[];
+  for (var i = 0; i < count; i++) {
+    final suffix = count == 1 ? '' : '-$i';
+    final occurredAt = _at.subtract(Duration(minutes: i));
+    final amountCents = 1200 + i * 100;
+    ops.addAll([
+      RawCaptured(
+        id: 'raw-manual$suffix',
+        deviceId: 'dev',
+        recordedAt: occurredAt,
+        source: CaptureKind.alipayPage,
+        payload: '支付成功 ¥${amountCents / 100} 收款方：便利店$suffix',
+        occurredAt: occurredAt,
+        meta: const {'manual': 'true'},
+      ),
+      Parsed(
+        id: 'parsed-manual$suffix',
+        deviceId: 'dev',
+        recordedAt: occurredAt,
+        rawId: 'raw-manual$suffix',
+        parserVersion: 1,
+        drafts: [
+          TxnDraft(
+            accountHint: '支付宝余额',
+            occurredAt: occurredAt,
+            amountCents: amountCents,
+            direction: Direction.outflow,
+            counterparty: '便利店$suffix',
+            description: '支付宝页面',
+            externalId: null,
+            status: TxnStatus.ok,
+            flowHint: FlowHint.none,
+            rowIndex: 0,
+          ),
+        ],
+        issues: const [],
+      ),
+    ]);
+  }
+  await store.append(ops, base: 0);
   final session = LedgerSession(
     store: store,
     clock: _FixedClock(),
@@ -215,26 +223,137 @@ void main() {
     expect(session.view.txns, isEmpty);
   });
 
-  testWidgets('金额居中、时间靠右，不再显示来源说明和顶部数量角标', (tester) async {
+  testWidgets('金额最大，日期时间居中显示并可分别编辑', (tester) async {
     usePhoneHeight(tester);
     final session = await _session();
     final txn = session.view.captureReviewTxns.single;
     await _openSheet(tester, session, accountTrackingEnabled: false);
 
     final card = tester.getRect(
-      find.byKey(const ValueKey('capture-review-stack-top')),
+      find.byKey(ValueKey('capture-review-card-${txn.id}')),
     );
-    final amount = tester.getRect(
-      find.byKey(ValueKey('capture-review-amount-${txn.id}')),
+    final amount = find.byKey(ValueKey('capture-review-amount-text-${txn.id}'));
+    final date = find.byKey(ValueKey('capture-review-date-${txn.id}'));
+    final time = find.byKey(ValueKey('capture-review-time-${txn.id}'));
+
+    expect(
+      tester.widget<Text>(amount).style?.fontSize,
+      32,
+      reason: '金额必须是卡片里字号最大的内容',
     );
-    expect((amount.center.dx - card.center.dx).abs(), lessThan(4));
+    final amountRect = tester.getRect(amount);
+    final dateRect = tester.getRect(date);
+    final timeRect = tester.getRect(time);
+    expect((amountRect.center.dx - card.center.dx).abs(), lessThan(4));
+    expect(
+      ((dateRect.left + timeRect.right) / 2 - card.center.dx).abs(),
+      lessThan(4),
+    );
+    expect(dateRect.top, greaterThan(amountRect.bottom));
 
-    final time = tester.getRect(find.textContaining('12月14日 10:30'));
-    expect(time.right, greaterThan(card.center.dx + 40));
+    await tester.tap(date);
+    await tester.pumpAndSettle();
+    expect(find.text('选择流水日期'), findsOneWidget);
+    expect(find.byType(CupertinoPicker), findsNWidgets(3));
+    final dayPicker = tester.widget<CupertinoPicker>(
+      find.byType(CupertinoPicker).last,
+    );
+    dayPicker.scrollController!.jumpToItem(
+      dayPicker.scrollController!.selectedItem + 1,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
 
-    expect(find.text('支付页面记账'), findsNothing);
-    expect(find.text('1'), findsNothing);
-    expect(find.text('剩余 1 笔'), findsOneWidget);
+    await tester.tap(time);
+    await tester.pumpAndSettle();
+    expect(find.text('选择流水时间'), findsOneWidget);
+    final minutePicker = tester.widget<CupertinoPicker>(
+      find.byType(CupertinoPicker).last,
+    );
+    minutePicker.scrollController!.jumpToItem(
+      minutePicker.scrollController!.selectedItem + 1,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+
+    final confirm = find.byKey(ValueKey('capture-review-confirm-${txn.id}'));
+    await tester.ensureVisible(confirm);
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+
+    final updated = session.view.txns.single;
+    expect(
+      updated.occurredAt.year != _at.year || updated.occurredAt.day != _at.day,
+      isTrue,
+    );
+    expect(
+      updated.occurredAt.hour != _at.hour ||
+          updated.occurredAt.minute != _at.minute,
+      isTrue,
+    );
+  });
+
+  testWidgets('后卡从上方露出：第二张露出约四分之一金额，第三张只露顶边', (tester) async {
+    usePhoneHeight(tester);
+    final session = await _session(count: 3);
+    await _openSheet(tester, session, accountTrackingEnabled: false);
+    final txns = session.view.captureReviewTxns;
+    expect(txns, hasLength(3));
+
+    Rect cardRect(int index) => tester.getRect(
+      find.byKey(ValueKey('capture-review-card-${txns[index].id}')),
+    );
+    final top = cardRect(0);
+    final second = cardRect(1);
+    final third = cardRect(2);
+
+    expect(top.top - second.top, closeTo(26, 0.5));
+    expect(second.top - third.top, closeTo(9, 0.5));
+
+    final secondAmount = tester.getRect(
+      find.byKey(ValueKey('capture-review-amount-text-${txns[1].id}')),
+    );
+    final visibleAmount = (top.top - secondAmount.top).clamp(
+      0.0,
+      secondAmount.height,
+    );
+    expect(visibleAmount / secondAmount.height, closeTo(0.25, 0.06));
+
+    final thirdAmount = tester.getRect(
+      find.byKey(ValueKey('capture-review-amount-text-${txns[2].id}')),
+    );
+    expect(thirdAmount.top, greaterThan(second.top));
+
+    final card = tester.widget<DecoratedBox>(
+      find.byKey(ValueKey('capture-review-card-${txns.first.id}')),
+    );
+    final decoration = card.decoration as ShapeDecoration;
+    expect(decoration.shadows, hasLength(2));
+    expect(decoration.shadows!.first.blurRadius, greaterThanOrEqualTo(28));
+    expect(decoration.shadows!.first.color.a, greaterThan(0));
+  });
+
+  testWidgets('卡片外壳到位后内容再柔和显现，不瞬间弹出', (tester) async {
+    usePhoneHeight(tester);
+    final session = await _session();
+    final txn = session.view.captureReviewTxns.single;
+    await _pumpReviewHost(tester, session, accountTrackingEnabled: false);
+
+    await tester.tap(find.text('打开待入账'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+    final reveal = find.byKey(ValueKey('capture-review-content-${txn.id}'));
+    expect(tester.widget<FadeTransition>(reveal).opacity.value, 0);
+
+    await tester.pump(const Duration(milliseconds: 100));
+    final midway = tester.widget<FadeTransition>(reveal).opacity.value;
+    expect(midway, greaterThan(0));
+    expect(midway, lessThan(1));
+
+    await tester.pumpAndSettle();
+    expect(tester.widget<FadeTransition>(reveal).opacity.value, 1);
   });
 
   testWidgets('上滑复核页直接退出，不留下无卡片的空壳', (tester) async {
@@ -296,6 +415,20 @@ Future<void> _openSheet(
   LedgerSession session, {
   required bool accountTrackingEnabled,
 }) async {
+  await _pumpReviewHost(
+    tester,
+    session,
+    accountTrackingEnabled: accountTrackingEnabled,
+  );
+  await tester.tap(find.text('打开待入账'));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _pumpReviewHost(
+  WidgetTester tester,
+  LedgerSession session, {
+  required bool accountTrackingEnabled,
+}) async {
   await tester.pumpWidget(
     MaterialApp(
       theme: buildLedgerTheme(),
@@ -316,8 +449,6 @@ Future<void> _openSheet(
       ),
     ),
   );
-  await tester.tap(find.text('打开待入账'));
-  await tester.pumpAndSettle();
 }
 
 /// 带时间戳的快速手势：让水平速度超过卡堆的飞出阈值。

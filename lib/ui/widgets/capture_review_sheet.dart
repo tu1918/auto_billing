@@ -2,6 +2,12 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/cupertino.dart'
+    show
+        CupertinoDatePicker,
+        CupertinoDatePickerMode,
+        CupertinoTheme,
+        CupertinoThemeData;
 import 'package:flutter/material.dart';
 
 import '../../core/money.dart';
@@ -520,6 +526,7 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
   );
 
   late int _amountCents = widget.txn.amountCents;
+  late DateTime _occurredAt = widget.txn.occurredAt;
   late String _accountId = widget.txn.accountId ?? '';
   late String? _categoryId = widget.txn.categoryId;
   bool _saving = false;
@@ -568,6 +575,7 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
         txnId: txn.id,
         flow: flowOverride,
         amountCents: _amountCents == txn.amountCents ? null : _amountCents,
+        occurredAt: _occurredAt == txn.occurredAt ? null : _occurredAt,
         accountId: sheet.accountTrackingEnabled ? accountId : null,
         counterparty: _counterparty.text.trim(),
         description: _description.text.trim(),
@@ -681,6 +689,103 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
     setState(() => _amountCents = amount.cents);
   }
 
+  Future<DateTime?> _showDateTimeWheel({
+    required String title,
+    required CupertinoDatePickerMode mode,
+  }) {
+    var picked = _occurredAt;
+    return showLedgerModalBottomSheet<DateTime>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        final theme = Theme.of(sheetContext);
+        return SafeArea(
+          child: SizedBox(
+            height: 300,
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+                  child: Row(
+                    children: [
+                      TextButton(
+                        onPressed: () => Navigator.of(sheetContext).pop(),
+                        child: const Text('取消'),
+                      ),
+                      const Spacer(),
+                      Text(title, style: theme.textTheme.titleSmall),
+                      const Spacer(),
+                      TextButton(
+                        onPressed: () => Navigator.of(sheetContext).pop(picked),
+                        child: const Text('确定'),
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: CupertinoTheme(
+                    data: CupertinoThemeData(brightness: theme.brightness),
+                    child: CupertinoDatePicker(
+                      key: ValueKey(
+                        mode == CupertinoDatePickerMode.date
+                            ? 'capture-review-date-picker'
+                            : 'capture-review-time-picker',
+                      ),
+                      mode: mode,
+                      use24hFormat: true,
+                      initialDateTime: _occurredAt,
+                      minimumDate: DateTime(2000),
+                      maximumDate: DateTime(2100),
+                      onDateTimeChanged: (value) => picked = value,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _pickDate() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final current = _occurredAt;
+    final picked = await _showDateTimeWheel(
+      title: '选择流水日期',
+      mode: CupertinoDatePickerMode.date,
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _occurredAt = DateTime(
+        picked.year,
+        picked.month,
+        picked.day,
+        current.hour,
+        current.minute,
+      );
+    });
+  }
+
+  Future<void> _pickTime() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final current = _occurredAt;
+    final picked = await _showDateTimeWheel(
+      title: '选择流水时间',
+      mode: CupertinoDatePickerMode.time,
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _occurredAt = DateTime(
+        current.year,
+        current.month,
+        current.day,
+        picked.hour,
+        picked.minute,
+      );
+    });
+  }
+
   Future<void> _markPayable() async {
     final txn = widget.txn;
     final sheet = _sheet;
@@ -743,7 +848,7 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
     final txn = widget.txn;
     final sheet = _sheet;
     final categoryKind = _categoryKind;
-    final date = txn.occurredAt;
+    final date = _occurredAt;
     final categoryPath = sheet.session.view.categories.pathOf(_categoryId);
     final accountId = _accountId;
     final accountOptions = [
@@ -798,12 +903,21 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
+                                    // 与右侧「间距 + 编辑图标」等宽，让金额数字
+                                    // 本身，而不是「金额 + 图标」组合保持居中。
+                                    const SizedBox(width: 24),
                                     Text(
                                       '${txn.direction == Direction.inflow ? '+' : '-'}'
                                       '¥ ${Money(_amountCents)}',
+                                      key: ValueKey(
+                                        'capture-review-amount-text-${txn.id}',
+                                      ),
                                       style: theme.textTheme.headlineSmall
                                           ?.copyWith(
-                                            fontWeight: FontWeight.w700,
+                                            fontSize: 32,
+                                            height: 1.05,
+                                            fontWeight: FontWeight.w800,
+                                            letterSpacing: -0.6,
                                             fontFeatures: const [
                                               FontFeature.tabularFigures(),
                                             ],
@@ -822,17 +936,29 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
                           ),
                         ),
                       ),
-                      const SizedBox(height: 6),
-                      Text(
-                        '${date.month}月${date.day}日 '
-                        '${date.hour.toString().padLeft(2, '0')}:'
-                        '${date.minute.toString().padLeft(2, '0')}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.right,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colors.onSurfaceVariant,
-                        ),
+                      const SizedBox(height: 8),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          ActionChip(
+                            key: ValueKey('capture-review-date-${txn.id}'),
+                            avatar: const Icon(Icons.calendar_today, size: 15),
+                            label: Text('${date.month}月${date.day}日'),
+                            onPressed: _saving ? null : _pickDate,
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          const SizedBox(width: 8),
+                          ActionChip(
+                            key: ValueKey('capture-review-time-${txn.id}'),
+                            avatar: const Icon(Icons.schedule, size: 15),
+                            label: Text(
+                              '${date.hour.toString().padLeft(2, '0')}:'
+                              '${date.minute.toString().padLeft(2, '0')}',
+                            ),
+                            onPressed: _saving ? null : _pickTime,
+                            visualDensity: VisualDensity.compact,
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -1022,8 +1148,10 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
         : widget.entrance.drive(
             CurveTween(curve: const Interval(0.28, 0.8, curve: Curves.easeOut)),
           );
-    final contentFade = widget.entrance.drive(
-      CurveTween(curve: const Interval(0.42, 0.94, curve: Curves.easeOut)),
+    final contentReveal = widget.entrance.drive(
+      Tween<double>(begin: 0, end: 1).chain(
+        CurveTween(curve: const Interval(0.54, 1, curve: Curves.easeOutCubic)),
+      ),
     );
     Widget shell = LedgerGlassCard(child: const SizedBox.expand());
     if (widget.hero) {
@@ -1034,25 +1162,60 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
         child: shell,
       );
     }
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: FadeTransition(opacity: shellFade, child: shell),
+    return DecoratedBox(
+      key: ValueKey('capture-review-card-${txn.id}'),
+      decoration: ShapeDecoration(
+        shape: RoundedSuperellipseBorder(
+          borderRadius: shapes.exact(shapes.card),
         ),
-        Positioned.fill(
-          child: FadeTransition(
-            opacity: contentFade,
-            child: Material(
-              type: MaterialType.transparency,
-              clipBehavior: Clip.antiAlias,
-              shape: RoundedSuperellipseBorder(
-                borderRadius: shapes.exact(shapes.card),
+        shadows: [
+          BoxShadow(
+            color: colors.shadow.withValues(alpha: 0.2),
+            blurRadius: 28,
+            spreadRadius: -4,
+            offset: const Offset(0, 14),
+          ),
+          BoxShadow(
+            color: colors.shadow.withValues(alpha: 0.08),
+            blurRadius: 8,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: FadeTransition(opacity: shellFade, child: shell),
+          ),
+          Positioned.fill(
+            child: AnimatedBuilder(
+              animation: contentReveal,
+              child: Material(
+                type: MaterialType.transparency,
+                clipBehavior: Clip.antiAlias,
+                shape: RoundedSuperellipseBorder(
+                  borderRadius: shapes.exact(shapes.card),
+                ),
+                child: content,
               ),
-              child: content,
+              builder: (context, child) {
+                final reveal = contentReveal.value;
+                return Transform.translate(
+                  offset: Offset(0, 10 * (1 - reveal)),
+                  child: Transform.scale(
+                    scale: 0.985 + 0.015 * reveal,
+                    child: FadeTransition(
+                      key: ValueKey('capture-review-content-${txn.id}'),
+                      opacity: contentReveal,
+                      child: child,
+                    ),
+                  ),
+                );
+              },
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

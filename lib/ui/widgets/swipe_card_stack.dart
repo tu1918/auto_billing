@@ -31,9 +31,10 @@ final class SwipeCardStackController extends ChangeNotifier {
 
 enum _StackPhase { idle, dragging, holding, flying, settling }
 
-/// 可拖拽的卡片堆叠：顶部卡片跟随横向位移平移 + 旋转倾斜，露出下面的卡片；
+/// 可拖拽的卡片堆叠：当前卡在最前，后续卡片依次从它的上方露出顶边；
+/// 顶部卡片跟随横向位移平移 + 旋转倾斜，下一张随之向上、放大补位。
 /// 松手时横向速度超过 [velocityThreshold] 就沿手势方向飞出并回调移除，
-/// 下一张从 0.95 放大到 1 补位；没到阈值则用欠阻尼弹簧弹回原位。
+/// 没到阈值则用欠阻尼弹簧弹回原位。
 ///
 /// 每张卡片都由 [cardBuilder] 按真实内容渲染，最多同时显示 [maxVisible] 张。
 final class SwipeCardStack extends StatefulWidget {
@@ -48,6 +49,7 @@ final class SwipeCardStack extends StatefulWidget {
     this.velocityThreshold = 600,
     this.maxRotation = 0.18,
     this.stackStep = 26.0,
+    this.stackDepthStep = 9.0,
     this.stackScaleStep = 0.05,
     this.flyDuration = const Duration(milliseconds: 320),
   });
@@ -75,8 +77,11 @@ final class SwipeCardStack extends StatefulWidget {
   /// 顶卡满偏旋转角（弧度）。
   final double maxRotation;
 
-  /// 每深一层向下露出的像素。
+  /// 第二张相对当前卡上移的距离，也就是它露出的顶边高度。
   final double stackStep;
+
+  /// 第三张起每深一层额外上移的距离，只留下一点顶部轮廓。
+  final double stackDepthStep;
 
   /// 每深一层缩小的比例（0.05 => 下一张 0.95）。
   final double stackScaleStep;
@@ -101,7 +106,11 @@ class _SwipeCardStackState extends State<SwipeCardStack>
     upperBound: 2,
   );
 
-  static const _spring = SpringDescription(mass: 1, stiffness: 420, damping: 24);
+  static const _spring = SpringDescription(
+    mass: 1,
+    stiffness: 420,
+    damping: 24,
+  );
 
   _StackPhase _phase = _StackPhase.idle;
   double _width = 0;
@@ -205,10 +214,8 @@ class _SwipeCardStackState extends State<SwipeCardStack>
     }
   }
 
-  Future<void> triggerAction(StackSwipeAction action) => _runAction(
-    action,
-    action == StackSwipeAction.left ? -1200.0 : 1200.0,
-  );
+  Future<void> triggerAction(StackSwipeAction action) =>
+      _runAction(action, action == StackSwipeAction.left ? -1200.0 : 1200.0);
 
   Future<void> _runAction(StackSwipeAction action, double vx) async {
     if (_busy || widget.itemCount == 0) return;
@@ -296,9 +303,14 @@ class _SwipeCardStackState extends State<SwipeCardStack>
                         0.0,
                         widget.maxVisible.toDouble(),
                       );
+                      final cover = pos <= 1
+                          ? widget.stackStep * pos
+                          : widget.stackStep +
+                                widget.stackDepthStep * (pos - 1);
                       return Transform.translate(
-                        offset: Offset(0, widget.stackStep * pos),
+                        offset: Offset(0, -cover),
                         child: Transform.scale(
+                          alignment: Alignment.topCenter,
                           scale: 1 - widget.stackScaleStep * pos,
                           child: RepaintBoundary(
                             child: widget.cardBuilder(context, index),

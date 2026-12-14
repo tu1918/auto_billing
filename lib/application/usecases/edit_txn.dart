@@ -36,6 +36,7 @@ final class EditTxnUseCase {
     String? counterparty,
     String? title,
     int? amountCents,
+    DateTime? occurredAt,
     String? description,
     String? transferFromAccountId,
     String? transferToAccountId,
@@ -51,6 +52,7 @@ final class EditTxnUseCase {
         counterparty == null &&
         title == null &&
         amountCents == null &&
+        occurredAt == null &&
         description == null &&
         transferFromAccountId == null &&
         transferToAccountId == null &&
@@ -103,6 +105,7 @@ final class EditTxnUseCase {
     final lockedTitle = title?.trim();
     final lockedDescription = description?.trim();
     final lockedAmount = amountCents;
+    final lockedOccurredAt = occurredAt;
     final lockedFlow = flow;
     final lockedAccount = account;
     final lockedParty = party;
@@ -174,6 +177,9 @@ final class EditTxnUseCase {
       if (lockedParty != null) lock('counterparty', lockedParty);
       if (lockedTitle != null) lock('title', lockedTitle);
       if (lockedAmount != null) lock('amountCents', lockedAmount);
+      if (lockedOccurredAt != null) {
+        lock('occurredAt', lockedOccurredAt.toIso8601String());
+      }
       if (lockedDescription != null) lock('description', lockedDescription);
       if (completeReview) {
         tx.append(
