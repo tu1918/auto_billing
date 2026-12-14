@@ -1,6 +1,17 @@
 import 'dart:convert';
 
-/// 首页提示条的显示配置。
+/// 首页流水的时间范围。
+enum HomeFlowPeriod {
+  today('今日'),
+  month('本月'),
+  quarter('本季度'),
+  year('今年');
+
+  const HomeFlowPeriod(this.label);
+  final String label;
+}
+
+/// 首页内容的显示配置。
 ///
 /// 口径只有一套：待收 / 待还是实际债务（欠条）按时间窗的到期切片，
 /// 预计转移是计划层期次的窗口合计。这里只决定首页显示哪几条，
@@ -12,6 +23,8 @@ final class HomeStripsSettings {
     this.monthPlannedTransfer = false,
     this.upcomingDues = false,
     this.upcomingDays = 7,
+    this.showCalendar = false,
+    this.flowPeriod = HomeFlowPeriod.month,
   });
 
   /// 未配置过时的默认值：只显示本月待收 / 待还，保持首页干净。
@@ -35,18 +48,28 @@ final class HomeStripsSettings {
   /// 自定义时间窗的天数，[1, 365]。
   final int upcomingDays;
 
+  /// 首页是否显示收支日历。
+  final bool showCalendar;
+
+  /// 首页流水范围；日 / 月视图只按天分组，季度和年保留月份分组。
+  final HomeFlowPeriod flowPeriod;
+
   HomeStripsSettings copyWith({
     bool? monthReceivable,
     bool? monthPayable,
     bool? monthPlannedTransfer,
     bool? upcomingDues,
     int? upcomingDays,
+    bool? showCalendar,
+    HomeFlowPeriod? flowPeriod,
   }) => HomeStripsSettings(
     monthReceivable: monthReceivable ?? this.monthReceivable,
     monthPayable: monthPayable ?? this.monthPayable,
     monthPlannedTransfer: monthPlannedTransfer ?? this.monthPlannedTransfer,
     upcomingDues: upcomingDues ?? this.upcomingDues,
     upcomingDays: upcomingDays ?? this.upcomingDays,
+    showCalendar: showCalendar ?? this.showCalendar,
+    flowPeriod: flowPeriod ?? this.flowPeriod,
   );
 
   Map<String, Object?> toJson() => {
@@ -55,23 +78,30 @@ final class HomeStripsSettings {
     'monthPlannedTransfer': monthPlannedTransfer,
     'upcomingDues': upcomingDues,
     'upcomingDays': upcomingDays,
+    'showCalendar': showCalendar,
+    'flowPeriod': flowPeriod.name,
   };
 
   /// JSON 里缺字段或数值越界时回落到默认值，保证旧配置可读。
   factory HomeStripsSettings.fromJson(Map<String, Object?> json) {
-    bool flag(String key, bool fallback) => json[key] is bool
-        ? json[key]! as bool
-        : fallback;
+    bool flag(String key, bool fallback) =>
+        json[key] is bool ? json[key]! as bool : fallback;
     final days = json['upcomingDays'];
     final upcomingDays = days is int
         ? days.clamp(_minUpcomingDays, _maxUpcomingDays)
         : 7;
+    final periodName = json['flowPeriod'];
     return HomeStripsSettings(
       monthReceivable: flag('monthReceivable', true),
       monthPayable: flag('monthPayable', true),
       monthPlannedTransfer: flag('monthPlannedTransfer', false),
       upcomingDues: flag('upcomingDues', false),
       upcomingDays: upcomingDays,
+      showCalendar: flag('showCalendar', false),
+      flowPeriod: HomeFlowPeriod.values.firstWhere(
+        (period) => period.name == periodName,
+        orElse: () => HomeFlowPeriod.month,
+      ),
     );
   }
 

@@ -13,6 +13,7 @@ import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/account_prefs.dart';
 import 'package:flowledger/application/usecases/capture_events.dart';
 import 'package:flowledger/application/usecases/add_txn.dart';
+import 'package:flowledger/application/usecases/budget.dart';
 import 'package:flowledger/application/usecases/claim_account.dart';
 import 'package:flowledger/application/usecases/planning.dart';
 import 'package:flowledger/application/usecases/delete_txn.dart';
@@ -24,6 +25,8 @@ import 'package:flowledger/application/usecases/ui_prefs.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
+import 'package:flowledger/domain/model/budget.dart';
+import 'package:flowledger/domain/model/home_strips.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/domain/model/page_shell.dart';
@@ -40,6 +43,8 @@ import 'package:flowledger/ui/theme/theme_edit_scope.dart';
 import 'package:flowledger/ui/theme/theme_edit_session.dart';
 import 'package:flowledger/ui/widgets/background_preset_page.dart';
 import 'package:flowledger/ui/widgets/theme_edit_tray.dart';
+import 'package:flowledger/ui/widgets/txn_month_section.dart';
+import 'package:flowledger/ui/widgets/txns_view.dart';
 import 'package:flowledger/ui/pages/home_page.dart';
 import 'package:flowledger/ui/theme/ledger_theme.dart';
 import 'package:flowledger/ui/theme/page_themes.dart';
@@ -466,9 +471,10 @@ void main() {
     expect(find.text('寄己记'), findsNothing);
     expect(find.byIcon(Icons.menu_book_rounded), findsNothing);
     expect(
-      find.byKey(const ValueKey('page-tool-toggleAmounts')),
+      find.byKey(const ValueKey('page-tool-openSettings')),
       findsOneWidget,
     );
+    expect(find.byKey(const ValueKey('home-toggle-amounts')), findsOneWidget);
     expect(find.text('本月收支'), findsOneWidget);
     expect(find.text('张三'), findsOneWidget);
     expect(find.text('自动记账采集'), findsNothing);
@@ -793,8 +799,8 @@ void main() {
     expect(find.text('收入'), findsOneWidget);
     expect(find.text('支出'), findsOneWidget);
     expect(find.text('净收支'), findsNothing);
-    final amountToggle = find.byKey(const ValueKey('page-tool-toggleAmounts'));
-    expect(find.byTooltip('隐藏金额'), findsNothing);
+    final amountToggle = find.byKey(const ValueKey('home-toggle-amounts'));
+    expect(find.byTooltip('隐藏金额'), findsOneWidget);
     await tester.tap(amountToggle);
     await tester.pump();
 
@@ -1048,12 +1054,10 @@ void main() {
     final session = await sessionWith(sampleOps());
     await pumpHome(tester, session);
 
-    expect(find.byTooltip('隐藏金额'), findsNothing);
+    expect(find.byTooltip('隐藏金额'), findsOneWidget);
     expect(find.byTooltip('显示金额'), findsNothing);
-    expect(
-      find.byKey(const ValueKey('page-tool-toggleAmounts')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const ValueKey('home-toggle-amounts')), findsOneWidget);
+    expect(find.byKey(const ValueKey('page-tool-toggleAmounts')), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')).first);
     await tester.pumpAndSettle();
@@ -1089,6 +1093,72 @@ void main() {
     );
     expect(tester.getCenter(txnTitle).dx, closeTo(195, 0.5));
     expect(find.byKey(const ValueKey('page-toolbar-leading')), findsOneWidget);
+  });
+
+  testWidgets('首页左侧进设置，卡片承载金额显隐、预算与内容配置', (tester) async {
+    usePhoneHeight(tester);
+    final store = MemoryUiPrefsStore();
+    final prefs = UiPrefsUseCase(store: store);
+    await prefs.load();
+    final session = await sessionWith(sampleOps());
+    await pumpHome(tester, session, uiPrefs: prefs);
+
+    expect(
+      find.byKey(const ValueKey('page-tool-openSettings')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('home-toggle-amounts')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-budget-footer')), findsNothing);
+    expect(find.text('暂时没有预算，点击去创建'), findsOneWidget);
+
+    // 左上角设置进入同一个设置页签；首页内容设置立即反映在首页。
+    await tester.tap(find.byKey(const ValueKey('page-tool-openSettings')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('settings-home-calendar')),
+    );
+    await tester.tap(find.byKey(const ValueKey('settings-home-calendar')));
+    await tester.pumpAndSettle();
+    expect(prefs.homeStrips.showCalendar, isTrue);
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('settings-home-flow-year')),
+    );
+    await tester.tap(find.byKey(const ValueKey('settings-home-flow-year')));
+    await tester.pumpAndSettle();
+    expect(prefs.homeStrips.flowPeriod, HomeFlowPeriod.year);
+
+    await tester.tap(find.byKey(const ValueKey('tray-tab-home')).first);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('planning-calendar-card')),
+      findsOneWidget,
+    );
+    await tester.drag(
+      find.byType(CustomScrollView).hitTestable().first,
+      const Offset(0, -680),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(TxnMonthHeader), findsOneWidget);
+  });
+
+  testWidgets('收支卡底部展示预算进度和今日可用预算', (tester) async {
+    usePhoneHeight(tester);
+    final session = await sessionWith(sampleOps());
+    await BudgetUseCase(session: session).create(
+      direction: PlanDirection.outflow,
+      period: BudgetPeriodUnit.month,
+      scope: BudgetScope.total,
+      allocatedCents: 200000,
+      anchorDate: DateTime(t0.year, t0.month, 1),
+    );
+    await pumpHome(tester, session);
+
+    expect(find.byKey(const ValueKey('home-budget-footer')), findsOneWidget);
+    expect(find.text('预算进度'), findsOneWidget);
+    expect(find.text('今日可用'), findsOneWidget);
+    expect(find.textContaining('¥ 0.00 / ¥ 2000.00'), findsOneWidget);
+    expect(find.text('暂时没有预算，点击去创建'), findsNothing);
   });
 
   testWidgets('回顶按钮融入左侧工具组，首页与流水页都能回到顶部', (tester) async {

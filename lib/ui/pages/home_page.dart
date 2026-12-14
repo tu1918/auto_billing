@@ -14,6 +14,7 @@ import '../../application/session/ledger_session.dart';
 import '../../application/usecases/account_prefs.dart';
 import '../../application/usecases/add_txn.dart';
 import '../../application/usecases/advances.dart';
+import '../../application/usecases/budget.dart';
 import '../../application/usecases/claim_account.dart';
 import '../../application/usecases/confirm_transfer.dart';
 import '../../application/usecases/delete_txn.dart';
@@ -28,7 +29,11 @@ import '../../application/usecases/planning.dart';
 import '../../application/usecases/theme_extensions.dart';
 import '../../application/usecases/ui_prefs.dart';
 import '../../application/usecases/wechat_transfers.dart';
+import '../../core/money.dart';
 import '../../domain/derive_window_dues.dart';
+import '../../domain/model/budget.dart';
+import '../../domain/model/budget_view.dart';
+import '../../domain/rules/report.dart';
 import '../../domain/model/home_strips.dart';
 import '../../domain/model/page_tool.dart';
 import '../../domain/model/ledger_view.dart';
@@ -45,6 +50,7 @@ import '../ledger_reveal.dart';
 import '../widgets/accounts_view.dart';
 import '../widgets/add_open_item_dialog.dart';
 import '../widgets/add_txn_dialog.dart';
+import '../widgets/budget_entry_dialog.dart';
 import '../widgets/capture_review_sheet.dart';
 import '../widgets/ledger_backdrop.dart';
 import '../widgets/ledger_glass_surface.dart';
@@ -56,6 +62,7 @@ import '../widgets/monthly_recurring_sheet.dart';
 import '../widgets/merge_candidate_sheet.dart';
 import '../widgets/page_capture_alert_card.dart';
 import '../widgets/payment_path_sheet.dart';
+import '../widgets/planning_calendar_card.dart';
 import '../widgets/tab_swipe_physics.dart';
 import '../widgets/reconciliation_todo_sheet.dart';
 import '../widgets/transfer_mark_dialog.dart';
@@ -89,6 +96,32 @@ List<ThemePageKind> _enabledTabPageKinds(bool accountsEnabled) => [
   ThemePageKind.planning,
   ThemePageKind.settings,
 ];
+
+/// 首页内容的时间口径；所有区间都是左闭右开。
+ReportPeriod _homeContentPeriod(DateTime now, HomeFlowPeriod period) =>
+    ReportPeriod.covering(now, switch (period) {
+      HomeFlowPeriod.today => ReportPeriodUnit.day,
+      HomeFlowPeriod.month => ReportPeriodUnit.month,
+      HomeFlowPeriod.quarter => ReportPeriodUnit.quarter,
+      HomeFlowPeriod.year => ReportPeriodUnit.year,
+    });
+
+/// 卡片底部优先展示“总计支出预算”；没有总计预算时退回任一支出预算。
+BudgetEnvelope? _displayBudgetEnvelope(BudgetView budget) {
+  final outflow = budget.envelopes
+      .where((envelope) => envelope.direction == PlanDirection.outflow)
+      .toList();
+  if (outflow.isEmpty) return null;
+  return outflow.firstWhere(
+    (envelope) =>
+        envelope.scope == BudgetScope.total &&
+        envelope.dailyAvailableCents != null,
+    orElse: () => outflow.firstWhere(
+      (envelope) => envelope.scope == BudgetScope.total,
+      orElse: () => outflow.first,
+    ),
+  );
+}
 
 String _tabLabel(ThemePageKind kind) => switch (kind) {
   ThemePageKind.home => '首页',
@@ -1378,6 +1411,28 @@ class _HomePageState extends State<HomePage>
     if (index >= 0) _tabs.animateTo(index);
   }
 
+  Future<void> _addBudget() async {
+    final input = await showBudgetEntryDialog(
+      context,
+      view: widget.session.view,
+    );
+    if (input == null) return;
+    await BudgetUseCase(session: widget.session).create(
+      direction: input.direction,
+      period: input.period,
+      scope: input.scope,
+      allocatedCents: input.allocatedCents,
+      categoryId: input.categoryId,
+      anchorDate: widget.session.now,
+      periodInterval: input.periodInterval,
+      customPeriod: input.customPeriod,
+      rolloverPolicy: input.rolloverPolicy,
+      dailyPacingEnabled: input.dailyPacingEnabled,
+    );
+    if (!mounted) return;
+    _refresh();
+  }
+
   /// 首页提示条的编辑弹层；配置落在界面偏好里，口径不跟着变。
   Future<void> _editHomeStrips() async {
     final prefs = widget.uiPrefs;
@@ -1423,6 +1478,7 @@ class _HomePageState extends State<HomePage>
     // 两套口径分开算，永不合计。
     final strips =
         widget.uiPrefs?.homeStrips ?? const HomeStripsSettings.fallback();
+    final homePeriod = _homeContentPeriod(now, strips.flowPeriod);
     final monthDues = deriveWindowDues(
       view: view,
       planning: widget.session.planning,
@@ -1447,6 +1503,13 @@ class _HomePageState extends State<HomePage>
         basis: widget.statsBasis,
         scrollController: _pageScrollControllers[ThemePageKind.home],
         initialPreset: TxnRangePreset.thisMonth,
+        fixedRange: DateTimeRange(
+          start: homePeriod.start,
+          end: homePeriod.end.subtract(const Duration(microseconds: 1)),
+        ),
+        showMonthHeaders:
+            strips.flowPeriod == HomeFlowPeriod.quarter ||
+            strips.flowPeriod == HomeFlowPeriod.year,
         contentTopInset: contentTopInset,
         showFilters: false,
         onTxnTap: _openTxnDetail,
@@ -1482,6 +1545,10 @@ class _HomePageState extends State<HomePage>
                 now: now,
                 basis: widget.statsBasis,
                 obscured: _amountsHidden,
+                budget: _displayBudgetEnvelope(widget.session.budgetNow),
+                onToggleObscured: () =>
+                    setState(() => _amountsHidden = !_amountsHidden),
+                onCreateBudget: () => unawaited(_addBudget()),
               ),
               const SizedBox(height: 12),
               HomeStripsSection(
@@ -1495,6 +1562,19 @@ class _HomePageState extends State<HomePage>
                 onOpenPlannedTransfers: () =>
                     _gotoTabPage(ThemePageKind.planning),
               ),
+              if (strips.showCalendar) ...[
+                const SizedBox(height: 12),
+                ThemeEditTarget(
+                  kind: ThemeComponentKind.card,
+                  child: PlanningCalendarCard(
+                    period: homePeriod,
+                    today: now,
+                    entries: planningCalendarEntriesFromFlows(
+                      widget.session.planning.flows,
+                    ),
+                  ),
+                ),
+              ],
               if (widget.capture != null &&
                   defaultTargetPlatform != TargetPlatform.iOS &&
                   (widget.uiPrefs?.privacyAccepted ?? true))
@@ -1791,6 +1871,8 @@ class _HomePageState extends State<HomePage>
 
   void _handlePageTool(PageTool item) {
     switch (item) {
+      case PageTool.openSettings:
+        _gotoTabPage(ThemePageKind.settings);
       case PageTool.toggleAmounts:
         setState(() => _amountsHidden = !_amountsHidden);
       case PageTool.notifications:
@@ -1895,7 +1977,7 @@ class _HomePageState extends State<HomePage>
     var collapsed = const <PageTool>[];
     switch (page) {
       case ThemePageKind.home:
-        pinned = [PageTool.toggleAmounts, PageTool.notifications];
+        pinned = [PageTool.openSettings, PageTool.notifications];
         collapsed = [
           PageTool.recurring,
           PageTool.editStrips,
@@ -2464,19 +2546,25 @@ class _AssetsCard extends EditableComponent {
 }
 
 /// 首页的本月收支卡：只回答「这个月收了多少、花了多少」，不含资产；
-/// 总资产、待收、待还在账户页。
+/// 底部附带当前预算节奏，总资产、待收、待还在账户页。
 class _MonthCard extends StatelessWidget {
   const _MonthCard({
     required this.view,
     required this.now,
     required this.basis,
     required this.obscured,
+    required this.budget,
+    required this.onToggleObscured,
+    required this.onCreateBudget,
   });
 
   final LedgerView view;
   final DateTime now;
   final StatsBasis basis;
   final bool obscured;
+  final BudgetEnvelope? budget;
+  final VoidCallback onToggleObscured;
+  final VoidCallback onCreateBudget;
 
   @override
   Widget build(BuildContext context) {
@@ -2498,27 +2586,47 @@ class _MonthCard extends StatelessWidget {
     );
     final balance = income - expense;
     final muted = colors.onSurfaceVariant;
+
     return Material(
       key: const ValueKey('home-month-card'),
       color: colors.surfaceContainerLow,
       borderRadius: context.ledgerShapes.tileRadius,
       clipBehavior: Clip.antiAlias,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 8, 16),
+        padding: const EdgeInsets.fromLTRB(16, 10, 8, 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                Text('本月收支', style: theme.textTheme.labelLarge),
-                const SizedBox(width: 8),
-                Text(
-                  '${now.year} 年 ${now.month} 月',
-                  style: theme.textTheme.labelSmall?.copyWith(color: muted),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('本月收支', style: theme.textTheme.labelLarge),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${now.year} 年 ${now.month} 月',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  key: const ValueKey('home-toggle-amounts'),
+                  tooltip: obscured ? '显示金额' : '隐藏金额',
+                  onPressed: onToggleObscured,
+                  icon: Icon(
+                    obscured
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                    size: 20,
+                  ),
                 ),
               ],
             ),
-            const SizedBox(height: 4),
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -2551,8 +2659,137 @@ class _MonthCard extends StatelessWidget {
                 ),
               ],
             ),
+            const SizedBox(height: 12),
+            Divider(
+              height: 1,
+              color: colors.outlineVariant.withValues(alpha: .55),
+            ),
+            _BudgetFooter(
+              envelope: budget,
+              obscured: obscured,
+              onCreate: onCreateBudget,
+            ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// 收支卡底部的预算节奏；没有支出预算时保持一个明确的创建入口。
+class _BudgetFooter extends StatelessWidget {
+  const _BudgetFooter({
+    required this.envelope,
+    required this.obscured,
+    required this.onCreate,
+  });
+
+  final BudgetEnvelope? envelope;
+  final bool obscured;
+  final VoidCallback onCreate;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final envelope = this.envelope;
+    final captionStyle = theme.textTheme.labelSmall?.copyWith(
+      color: colors.onSurfaceVariant,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+
+    if (envelope == null) {
+      return InkWell(
+        key: const ValueKey('home-budget-create'),
+        onTap: onCreate,
+        borderRadius: context.ledgerShapes.circular(10),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 12, 8, 0),
+          child: Row(
+            children: [
+              Icon(Icons.add_circle_outline, size: 18, color: colors.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '暂时没有预算，点击去创建',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: colors.onSurface,
+                  ),
+                ),
+              ),
+              Icon(Icons.chevron_right, size: 18, color: colors.primary),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final available = envelope.spendableAvailableCents;
+    final over = available < 0;
+    final progress = envelope.progress.clamp(0.0, 1.0);
+    final daily = envelope.dailyAvailableCents;
+    return Padding(
+      key: const ValueKey('home-budget-footer'),
+      padding: const EdgeInsets.fromLTRB(8, 12, 8, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(child: Text('预算进度', style: theme.textTheme.labelMedium)),
+              Text(
+                obscured
+                    ? '¥ ••••••'
+                    : '¥ ${Money(envelope.actualCents)} / '
+                          '¥ ${Money(envelope.spendableCents)}',
+                style: captionStyle,
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: context.ledgerShapes.circular(3),
+            child: LinearProgressIndicator(
+              value: progress,
+              minHeight: 6,
+              color: over ? colors.error : null,
+              backgroundColor: colors.outlineVariant.withValues(alpha: .45),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              if (daily != null) ...[
+                Text('今日可用', style: captionStyle),
+                const SizedBox(width: 5),
+                Text(
+                  obscured ? '¥ ••••••' : '¥ ${Money(daily)}',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: daily <= 0 ? colors.error : colors.onSurface,
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ] else
+                Text(
+                  obscured ? '今日可用 ¥ ••••••' : '本期剩余 ¥ ${Money(available)}',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: colors.onSurfaceVariant,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              const Spacer(),
+              Text(
+                over
+                    ? '已超支'
+                    : '剩余 ${progress > 0 ? '${(100 - progress * 100).round()}%' : '100%'}',
+                style: captionStyle?.copyWith(
+                  color: over ? colors.error : colors.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

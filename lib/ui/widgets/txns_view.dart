@@ -33,6 +33,8 @@ final class TxnsView extends StatefulWidget {
     this.footer,
     this.initialPreset = TxnRangePreset.all,
     this.showFilters = true,
+    this.showMonthHeaders = true,
+    this.fixedRange,
     this.onShowAll,
     this.onTxnTap,
     this.onSetFlow,
@@ -81,6 +83,13 @@ final class TxnsView extends StatefulWidget {
   /// 是否显示区间切换与筛选区；首页的月视图隐藏它们，保持干净。
   /// 隐藏时行内仍然保留「疑似同一笔」等可操作标记。
   final bool showFilters;
+
+  /// 首页这类固定区间视图是否保留月份分组头。
+  /// 今日 / 本月只按日呈现，季度 / 年可先看月份再看每一天。
+  final bool showMonthHeaders;
+
+  /// 由宿主直接给定的区间；设置后忽略内部预设筛选。
+  final DateTimeRange? fixedRange;
 
   /// 「没有流水」空态里点「看全部」时的回调；提供后替代本视图内部的
   /// 重置（首页用它跳到完整流水页）。为空且 [showFilters] 为 false 时
@@ -571,6 +580,8 @@ class TxnsViewState extends State<TxnsView> {
 
   DateTimeRange? get _range {
     final now = widget.now;
+    final fixed = widget.fixedRange;
+    if (fixed != null) return fixed;
     switch (_preset) {
       case TxnRangePreset.all:
         return null;
@@ -866,6 +877,31 @@ class TxnsViewState extends State<TxnsView> {
                     : widget.onShowAll,
               ),
             )
+          else if (!widget.showMonthHeaders)
+            if (revealEager)
+              SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final month in months)
+                      for (final entry in month.days) daySection(entry),
+                  ],
+                ),
+              )
+            else
+              SliverList.builder(
+                itemCount: months.fold<int>(0, (sum, m) => sum + m.days.length),
+                itemBuilder: (context, index) {
+                  var remaining = index;
+                  for (final month in months) {
+                    if (remaining < month.days.length) {
+                      return daySection(month.days[remaining]);
+                    }
+                    remaining -= month.days.length;
+                  }
+                  throw StateError('unreachable');
+                },
+              )
           else
             for (final month in months) ...[
               SliverPersistentHeader(

@@ -9,6 +9,8 @@ void main() {
     expect(settings.monthPlannedTransfer, isFalse);
     expect(settings.upcomingDues, isFalse);
     expect(settings.upcomingDays, 7);
+    expect(settings.showCalendar, isFalse);
+    expect(settings.flowPeriod, HomeFlowPeriod.month);
   });
 
   test('HS-02 JSON 往返保持字段', () {
@@ -18,15 +20,17 @@ void main() {
       monthPlannedTransfer: true,
       upcomingDues: true,
       upcomingDays: 14,
+      showCalendar: true,
+      flowPeriod: HomeFlowPeriod.quarter,
     );
-    final restored = HomeStripsSettings.fromJsonString(
-      settings.toJsonString(),
-    );
+    final restored = HomeStripsSettings.fromJsonString(settings.toJsonString());
     expect(restored.monthReceivable, isFalse);
     expect(restored.monthPayable, isTrue);
     expect(restored.monthPlannedTransfer, isTrue);
     expect(restored.upcomingDues, isTrue);
     expect(restored.upcomingDays, 14);
+    expect(restored.showCalendar, isTrue);
+    expect(restored.flowPeriod, HomeFlowPeriod.quarter);
   });
 
   test('HS-03 缺字段与越界值回落', () {

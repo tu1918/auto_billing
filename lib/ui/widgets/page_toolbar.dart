@@ -8,6 +8,7 @@ import 'ledger_glass_adaptation.dart';
 
 extension _PageToolVisuals on PageTool {
   String get label => switch (this) {
+    PageTool.openSettings => '设置',
     PageTool.toggleAmounts => '金额显隐',
     PageTool.txnSummary => '汇总',
     PageTool.txnDetail => '明细',
@@ -25,6 +26,7 @@ extension _PageToolVisuals on PageTool {
   };
 
   IconData get icon => switch (this) {
+    PageTool.openSettings => Icons.settings_outlined,
     PageTool.toggleAmounts => Icons.visibility_off_outlined,
     PageTool.txnSummary => Icons.bar_chart_outlined,
     PageTool.txnDetail => Icons.receipt_long_outlined,

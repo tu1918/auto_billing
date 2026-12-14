@@ -8,6 +8,7 @@ import '../../application/usecases/page_extensions.dart';
 import '../../application/usecases/replay_wechat_transfers.dart';
 import '../../application/usecases/theme_extensions.dart';
 import '../../application/usecases/ui_prefs.dart';
+import '../../domain/model/home_strips.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/page_shell.dart';
 import '../../ports/device_bridge.dart';
@@ -301,6 +302,11 @@ final class SettingsPage extends StatelessWidget {
             pill: appearanceRows.length == 1,
             child: Column(children: _rowGroup(theme, appearanceRows)),
           ),
+          if (uiPrefs != null) ...[
+            const _SectionHeader('首页内容'),
+            _HomeContentCard(prefs: uiPrefs!, onChanged: onChanged),
+            const SizedBox(height: 12),
+          ],
           if (onImport != null) ...[
             const _SectionHeader('账单'),
             LedgerGlassCard(
@@ -537,6 +543,107 @@ final class SettingsPage extends StatelessWidget {
           _PrivacyCard(prefs: uiPrefs, capture: capture, onChanged: onChanged),
           const SizedBox(height: 24),
           Text('账本、采集原文与日志只存在本机。', style: theme.settingsCaption),
+        ],
+      ),
+    );
+  }
+}
+
+final class _HomeContentCard extends StatefulWidget {
+  const _HomeContentCard({required this.prefs, this.onChanged});
+
+  final UiPrefsUseCase prefs;
+  final VoidCallback? onChanged;
+
+  @override
+  State<_HomeContentCard> createState() => _HomeContentCardState();
+}
+
+class _HomeContentCardState extends State<_HomeContentCard> {
+  late HomeStripsSettings _value = widget.prefs.homeStrips;
+  bool _saving = false;
+
+  @override
+  void didUpdateWidget(covariant _HomeContentCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_saving && widget.prefs.homeStrips != oldWidget.prefs.homeStrips) {
+      _value = widget.prefs.homeStrips;
+    }
+  }
+
+  Future<void> _update(HomeStripsSettings value) async {
+    if (_saving) return;
+    final previous = _value;
+    setState(() {
+      _saving = true;
+      _value = value;
+    });
+    try {
+      await widget.prefs.setHomeStrips(value);
+      widget.onChanged?.call();
+    } catch (error) {
+      if (mounted) {
+        setState(() => _value = previous);
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('保存首页设置失败：$error')));
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return LedgerGlassCard(
+      key: const ValueKey('settings-home-content'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          LedgerSwitchListTile(
+            key: const ValueKey('settings-home-calendar'),
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            liquid: true,
+            value: _value.showCalendar,
+            onChanged: _saving
+                ? null
+                : (value) => _update(_value.copyWith(showCalendar: value)),
+            leading: const _SettingsIcon(
+              Icons.calendar_month_outlined,
+              SettingsIconColors.blue,
+            ),
+            title: Text('显示收支日历', style: theme.settingsCardTitle),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            child: Text('流水范围', style: theme.settingsCardTitle),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final period in HomeFlowPeriod.values)
+                  ChoiceChip(
+                    key: ValueKey('settings-home-flow-${period.name}'),
+                    label: Text(period.label),
+                    selected: _value.flowPeriod == period,
+                    onSelected: _saving
+                        ? null
+                        : (_) => _update(_value.copyWith(flowPeriod: period)),
+                  ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: Text(
+              '今日和本月只按日分组；季度和年会保留月份分组。',
+              style: theme.settingsCaption,
+            ),
+          ),
         ],
       ),
     );
