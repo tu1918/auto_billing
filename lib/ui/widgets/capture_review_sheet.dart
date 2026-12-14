@@ -906,36 +906,22 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
                                     vertical: 2,
                                     horizontal: 6,
                                   ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      // 与右侧「间距 + 编辑图标」等宽，让金额数字
-                                      // 本身，而不是「金额 + 图标」组合保持居中。
-                                      const SizedBox(width: 24),
-                                      Text(
-                                        '${txn.direction == Direction.inflow ? '+' : '-'}'
-                                        '¥ ${Money(_amountCents)}',
-                                        key: ValueKey(
-                                          'capture-review-amount-text-${txn.id}',
+                                  child: Text(
+                                    '${txn.direction == Direction.inflow ? '+' : '-'}'
+                                    '¥ ${Money(_amountCents)}',
+                                    key: ValueKey(
+                                      'capture-review-amount-text-${txn.id}',
+                                    ),
+                                    style: theme.textTheme.headlineSmall
+                                        ?.copyWith(
+                                          fontSize: context.ledgerType(32),
+                                          height: 1.05,
+                                          fontWeight: FontWeight.w800,
+                                          letterSpacing: -0.6,
+                                          fontFeatures: const [
+                                            FontFeature.tabularFigures(),
+                                          ],
                                         ),
-                                        style: theme.textTheme.headlineSmall
-                                            ?.copyWith(
-                                              fontSize: context.ledgerType(32),
-                                              height: 1.05,
-                                              fontWeight: FontWeight.w800,
-                                              letterSpacing: -0.6,
-                                              fontFeatures: const [
-                                                FontFeature.tabularFigures(),
-                                              ],
-                                            ),
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Icon(
-                                        Icons.edit_outlined,
-                                        size: 18,
-                                        color: colors.onSurfaceVariant,
-                                      ),
-                                    ],
                                   ),
                                 ),
                               ),

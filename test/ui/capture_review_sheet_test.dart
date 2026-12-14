@@ -485,6 +485,14 @@ void main() {
       32,
       reason: '金额必须是卡片里字号最大的内容',
     );
+    expect(
+      find.descendant(
+        of: find.byKey(ValueKey('capture-review-amount-${txn.id}')),
+        matching: find.byIcon(Icons.edit_outlined),
+      ),
+      findsNothing,
+      reason: '金额本身可点即可，不再在数字旁重复放编辑图标',
+    );
     final amountRect = tester.getRect(amount);
     final dateRect = tester.getRect(date);
     final timeRect = tester.getRect(time);
