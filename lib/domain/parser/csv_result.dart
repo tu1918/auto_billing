@@ -1,8 +1,9 @@
 import '../model/draft.dart';
 import '../model/payment_method.dart';
+import '../recognition/recognition_result.dart';
 import 'wechat_transfer.dart';
 
-final class CsvParseResult {
+final class CsvParseResult implements RecognitionResult {
   const CsvParseResult({
     this.drafts = const [],
     this.issues = const [],
@@ -14,23 +15,29 @@ final class CsvParseResult {
     this.paymentOutcome,
   });
 
+  @override
   final List<TxnDraft> drafts;
+  @override
   final List<ParseIssue> issues;
   final List<String> headerColumns;
 
   /// 只有银行短信带余额。
+  @override
   final int? balanceCents;
 
   /// 列名是否已与真实导出样本核对过。M1 全部为 false。
   final bool verified;
 
   /// 微信转账页/通知观察到的生命周期状态。非空时由应用层写成证据 op。
+  @override
   final WechatTransferObservation? wechatTransfer;
 
   /// 用户切换付款方式时观察到的账户；只补证据，不直接生成流水。
+  @override
   final PaymentMethodObservation? paymentMethod;
 
   /// 一次支付尝试的结果；成功时消费已识别的账户，取消时清空。
+  @override
   final PaymentOutcomeObservation? paymentOutcome;
 }
 
