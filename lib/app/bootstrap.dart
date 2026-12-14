@@ -596,7 +596,6 @@ Future<void> _injectPageWords(
     );
     diagnostics.log(LogLevel.info, 'capture.page_words_injected', {
       'version': PageWordsChannel.version,
-      'prompts': pagePrompts.length,
       'extensions': extensions.length,
       'disabledTree': disabledTree.length,
       'disabledOcr': disabledOcr.length,

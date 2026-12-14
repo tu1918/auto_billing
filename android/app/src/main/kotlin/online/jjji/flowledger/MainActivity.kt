@@ -61,13 +61,9 @@ class MainActivity : FlutterActivity() {
                 }
                 "injectPageWords" -> {
                     val version = call.argument<Int>("version") ?: 0
-                    val prompts = call.argument<List<String>>("prompts") ?: emptyList()
                     val cancelPrompts =
                         call.argument<List<String>>("cancelPrompts") ?: emptyList()
                     val privacy = call.argument<List<String>>("privacy") ?: emptyList()
-                    val detailTitles =
-                        call.argument<List<String>>("detailTitles") ?: emptyList()
-                    val historyActivity = call.argument<String>("historyActivity")
                     val rawSources =
                         call.argument<List<Map<String, Any?>>>("sources") ?: emptyList()
                     val sources = rawSources.mapNotNull { raw ->
@@ -88,11 +84,8 @@ class MainActivity : FlutterActivity() {
                     PageGateWords.update(
                         this,
                         version,
-                        prompts,
                         cancelPrompts,
                         privacy,
-                        detailTitles,
-                        historyActivity,
                         sources,
                     )
                     CaptureLog.log(
@@ -101,7 +94,6 @@ class MainActivity : FlutterActivity() {
                         "capture.page_words_injected",
                         mapOf(
                             "version" to version,
-                            "prompts" to prompts.size,
                             "sources" to sources.size,
                         ),
                     )

@@ -84,9 +84,7 @@ void main() {
 
     final args = calls.single;
     expect(args['version'], PageWordsChannel.version);
-    expect(args['prompts'], pagePrompts);
     expect(args['privacy'], pagePrivacyWords);
-    expect(args['historyActivity'], pageHistoryActivityPattern);
 
     final sources = sourcesOf(args);
     expect(
@@ -112,7 +110,6 @@ void main() {
         .inject(extensions: [_demo()]);
 
     final args = calls.single;
-    expect(args['prompts'], contains('支付成功'));
 
     final sources = sourcesOf(args);
     final demo = sourceOf(sources, 'com.example.pay');
@@ -251,10 +248,8 @@ void main() {
   "account": { "default": "示例余额" }
 }
 ''');
-    await const PageWordsChannel(channel: channel).inject(
-      extensions: [custom],
-      disabledTree: {'demo.custom'},
-    );
+    await const PageWordsChannel(channel: channel)
+        .inject(extensions: [custom], disabledTree: {'demo.custom'});
 
     final args = calls.single;
     final sources = sourcesOf(args);
@@ -267,10 +262,8 @@ void main() {
 
   test('停用 OCR 页后 ocrGated 清空，页面文字页仍保留', () async {
     calls.clear();
-    await const PageWordsChannel(channel: channel).inject(
-      extensions: [_demo(), _blankTree()],
-      disabledOcr: {'demo.ocr'},
-    );
+    await const PageWordsChannel(channel: channel)
+        .inject(extensions: [_demo(), _blankTree()], disabledOcr: {'demo.ocr'});
 
     final source = sourceOf(sourcesOf(calls.single), 'com.example.pay');
     expect(source['hints'], contains('ResultActivity'));
@@ -279,9 +272,8 @@ void main() {
 
   test('停用整包放行应用后不再注入它的来源', () async {
     calls.clear();
-    await const PageWordsChannel(channel: channel).inject(
-      disabledTree: {packagePageKey('com.sankuai.meituan')},
-    );
+    await const PageWordsChannel(channel: channel)
+        .inject(disabledTree: {packagePageKey('com.sankuai.meituan')});
     expect(
       sourceOfOrNull(sourcesOf(calls.single), 'com.sankuai.meituan'),
       isNull,
@@ -333,24 +325,24 @@ void main() {
   });
 
   test('停用内置页面时，内置来源自己的提示词算共享 Activity', () async {
-  calls.clear();
-  final douyin = PageExtension.fromJsonString(
-    File('assets/pages/douyin_bill_detail.json').readAsStringSync(),
-  );
-  await const PageWordsChannel(channel: channel).inject(
-    extensions: [douyin],
-    disabledTree: {'douyin.bill_detail'},
-  );
-  final source = sourceOf(sourcesOf(calls.single), 'com.ss.android.ugc.aweme');
-  expect(source['blocked'], isNot(contains('bulletcontaineractivity')));
-  expect(source['hints'], contains('BulletContainerActivity'));
-});
-
-test('微信转账与红包都停用后不再注入内置 OCR 片段', () async {
     calls.clear();
-    await const PageWordsChannel(channel: channel).inject(
-      disabledOcr: {wechatTransferGroupKey, 'wechat.luckymoney_in'},
+    final douyin = PageExtension.fromJsonString(
+      File('assets/pages/douyin_bill_detail.json').readAsStringSync(),
     );
+    await const PageWordsChannel(channel: channel)
+        .inject(extensions: [douyin], disabledTree: {'douyin.bill_detail'});
+    final source = sourceOf(
+      sourcesOf(calls.single),
+      'com.ss.android.ugc.aweme',
+    );
+    expect(source['blocked'], isNot(contains('bulletcontaineractivity')));
+    expect(source['hints'], contains('BulletContainerActivity'));
+  });
+
+  test('微信转账与红包都停用后不再注入内置 OCR 片段', () async {
+    calls.clear();
+    await const PageWordsChannel(channel: channel)
+        .inject(disabledOcr: {wechatTransferGroupKey, 'wechat.luckymoney_in'});
     final wechat = sourceOf(sourcesOf(calls.single), 'com.tencent.mm');
     expect(wechat['ocr'], isEmpty);
   });

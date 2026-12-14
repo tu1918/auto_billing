@@ -14,11 +14,8 @@ import org.json.JSONObject
  */
 object PageGateWords {
     private const val PREFS = "page_gate"
-    private const val KEY_PROMPTS = "prompts"
     private const val KEY_CANCEL_PROMPTS = "cancel_prompts"
     private const val KEY_PRIVACY = "privacy"
-    private const val KEY_DETAIL_TITLES = "detail_titles"
-    private const val KEY_HISTORY = "history_activity"
     private const val KEY_SOURCES = "sources"
     private const val KEY_VERSION = "version"
 
@@ -34,7 +31,7 @@ object PageGateWords {
         val explicitActivities: List<String> = emptyList(),
         /** 无障碍读不到文字、需要截图 OCR 的 Activity 片段（微信转账/红包）。 */
         val ocrActivities: List<String> = emptyList(),
-        /** 适配文件声明的 OCR Activity：识别结果还要过成功词粗筛才入队。 */
+        /** 适配文件声明的 OCR Activity：触发范围仍由来源与 Activity 控制。 */
         val gatedOcrActivities: List<String> = emptyList(),
     ) {
         val effectiveHints: List<String>
@@ -52,11 +49,8 @@ object PageGateWords {
 
     /** 一次注入的全部页面规则。 */
     final class Rules(
-        val prompts: List<String>,
         val cancelPrompts: List<String>,
         val privacy: List<String>,
-        val detailTitles: List<String>,
-        val historyActivity: Regex?,
         val sources: List<Source>,
     ) {
         fun sourceOf(packageName: String): Source? =
@@ -79,32 +73,21 @@ object PageGateWords {
     fun update(
         context: Context,
         version: Int,
-        prompts: List<String>,
         cancelPrompts: List<String>,
         privacy: List<String>,
-        detailTitles: List<String>,
-        historyActivity: String?,
         sources: List<Source>,
     ) {
         val rules = Rules(
-            prompts = prompts.filter { it.isNotBlank() },
             cancelPrompts = cancelPrompts.filter { it.isNotBlank() },
             privacy = privacy.filter { it.isNotBlank() },
-            detailTitles = detailTitles.filter { it.isNotBlank() },
-            historyActivity = historyActivity
-                ?.takeIf { it.isNotBlank() }
-                ?.let { Regex(it, RegexOption.IGNORE_CASE) },
             sources = sources.filter { it.packageName.isNotBlank() },
         )
         loaded = rules
         this.version = version
         // 无障碍服务可能比 Flutter 引擎活得久，落盘后服务重连也能读到。
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(KEY_PROMPTS, rules.prompts.joinToString("\n"))
             .putString(KEY_CANCEL_PROMPTS, rules.cancelPrompts.joinToString("\n"))
             .putString(KEY_PRIVACY, rules.privacy.joinToString("\n"))
-            .putString(KEY_DETAIL_TITLES, rules.detailTitles.joinToString("\n"))
-            .putString(KEY_HISTORY, historyActivity)
             .putString(KEY_SOURCES, encodeSources(rules.sources))
             .putInt(KEY_VERSION, version)
             .apply()
@@ -114,24 +97,13 @@ object PageGateWords {
     fun load(context: Context) {
         if (loaded != null) return
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val prompts = prefs.getString(KEY_PROMPTS, null) ?: return
+        val cancelPrompts = prefs.getString(KEY_CANCEL_PROMPTS, null) ?: return
         loaded = Rules(
-            prompts = prompts.lines().filter { it.isNotBlank() },
-            cancelPrompts = prefs.getString(KEY_CANCEL_PROMPTS, null)
-                ?.lines()
-                ?.filter { it.isNotBlank() }
-                ?: emptyList(),
+            cancelPrompts = cancelPrompts.lines().filter { it.isNotBlank() },
             privacy = prefs.getString(KEY_PRIVACY, null)
                 ?.lines()
                 ?.filter { it.isNotBlank() }
                 ?: emptyList(),
-            detailTitles = prefs.getString(KEY_DETAIL_TITLES, null)
-                ?.lines()
-                ?.filter { it.isNotBlank() }
-                ?: emptyList(),
-            historyActivity = prefs.getString(KEY_HISTORY, null)
-                ?.takeIf { it.isNotBlank() }
-                ?.let { Regex(it, RegexOption.IGNORE_CASE) },
             sources = decodeSources(prefs.getString(KEY_SOURCES, null)),
         )
         version = prefs.getInt(KEY_VERSION, 0)

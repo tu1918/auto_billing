@@ -27,11 +27,6 @@ object PageWatcher : BillingWatcher {
     private const val MAX_OCR_RETRIES = 2
     private const val OCR_RETRY_DELAY_MS = 1200L
 
-    /** 页面渲染是异步的：第一次读不到成功词时重试几次，而不是持续轮询。 */
-    private val retryableReasons = setOf(
-        PageGate.REASON_SUCCESS_WORD,
-        PageGate.REASON_CURRENCY,
-    )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -87,20 +82,11 @@ object PageWatcher : BillingWatcher {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ->
                 requestCheck(service, windowIdOf(service, event))
 
-            // 内容变化很频繁。只有页面已经读过（用户可能刚点了「展开」）、
-            // 详情页还在补充、或事件自带成功词时，才值得再读整棵节点树。
+            // 内容变化很频繁；读取本身由窗口与时间间隔做技术性限流，
+            // 是否值得入账由 Dart 识别器判断。
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
                 val windowId = windowIdOf(service, event)
                 if (windowId < 0) return
-                val activity = PageWindowTracker.activityOf(windowId)
-                val readingVisit = PageClaim.hasActiveVisit(windowId, activity)
-                val readingDetail = PageClaim.hasActiveDetailWindow(windowId, activity)
-                if (!readingVisit &&
-                    !readingDetail &&
-                    !PageGate.looksRelevant(eventText(event))
-                ) {
-                    return
-                }
                 if (!allowContentRead(windowId)) return
                 requestCheck(service, windowId)
             }
@@ -216,48 +202,7 @@ object PageWatcher : BillingWatcher {
                 return
             }
 
-            val hasRecentVisit =
-                PageClaim.hasActiveVisitForPackage(snapshot.packageName)
-            val detailPage = PageGate.isDetailActivity(snapshot) ||
-                (
-                    hasRecentVisit &&
-                        PageGate.hasDetailTitle(snapshot) &&
-                        !PageGate.hasResultActions(snapshot)
-                    )
-            if (detailPage) {
-                val reason = PageGate.detailRejectReason(
-                    snapshot,
-                    hasRecentVisit,
-                )
-                if (reason == null) {
-                    val visitId = PageClaim.claimDetail(snapshot) ?: return
-                    PageClaim.markDetailWindow(snapshot.windowId, snapshot.activity)
-                    enqueueSnapshot(
-                        current.service,
-                        snapshot,
-                        visitId = visitId,
-                        enrichment = true,
-                        detail = true,
-                    )
-                    return
-                }
-                if (reason == PageGate.REASON_DETAIL_NO_FIELDS &&
-                    attempt < MAX_ATTEMPTS - 1
-                ) {
-                    attempt++
-                    delay(RETRY_DELAY_MS)
-                    continue
-                }
-                logRejected(current.service, snapshot, reason)
-                return
-            }
-
-            val reason = PageGate.rejectReason(snapshot)
-            // 取消付款页没有成功词，但页面本身要通过同样的包名 / Activity /
-            // 隐私检查；它只用来清空收银台上识别的账户，不生成流水。
-            if (reason == PageGate.REASON_SUCCESS_WORD &&
-                PageGate.isCancelPage(snapshot)
-            ) {
+            if (PageGate.isCancelPage(snapshot)) {
                 enqueueSnapshot(
                     current.service,
                     snapshot,
@@ -268,33 +213,33 @@ object PageWatcher : BillingWatcher {
                 )
                 return
             }
+            val reason = PageGate.rejectReason(snapshot)
             if (reason == null) {
                 val claim = PageClaim.claim(snapshot)
+                val isDetail = false
                 when (claim.kind) {
-                    ClaimKind.NEW -> enqueueSnapshot(
-                        current.service,
-                        snapshot,
-                        visitId = claim.visitId,
-                        enrichment = false,
-                        detail = false,
-                    )
-                    ClaimKind.ENRICHMENT -> enqueueSnapshot(
-                        current.service,
-                        snapshot,
-                        visitId = claim.visitId,
-                        enrichment = true,
-                        detail = false,
-                    )
+                    ClaimKind.NEW ->
+                        enqueueSnapshot(
+                            current.service,
+                            snapshot,
+                            visitId = claim.visitId,
+                            enrichment = false,
+                            detail = isDetail,
+                        )
+                    ClaimKind.ENRICHMENT ->
+                        enqueueSnapshot(
+                            current.service,
+                            snapshot,
+                            visitId = claim.visitId,
+                            enrichment = true,
+                            detail = isDetail,
+                        )
                     ClaimKind.DUPLICATE -> Unit
                 }
                 return
             }
-            if (reason !in retryableReasons || attempt == MAX_ATTEMPTS - 1) {
-                logRejected(current.service, snapshot, reason)
-                return
-            }
-            attempt++
-            delay(RETRY_DELAY_MS)
+            logRejected(current.service, snapshot, reason)
+            return
         }
     }
 
@@ -446,8 +391,13 @@ object PageWatcher : BillingWatcher {
             .distinct()
             .take(200)
             .toList()
-        // 空的或没有数字的截图不当成账单页，避免把聊天、菜单文字写进队列。
-        if (lines.size < 2 || lines.none { line -> line.any { it.isDigit() } }) {
+        val ingressReason = PageIngressGate.rejectReason(
+            editable = false,
+            truncated = false,
+            lines = lines,
+            privacyWords = privacy,
+        )
+        if (ingressReason == "empty" || lines.isEmpty()) {
             CaptureLog.log(
                 service,
                 "info",
@@ -483,33 +433,7 @@ object PageWatcher : BillingWatcher {
             windowId = snapshot.windowId,
             nodes = lines.size,
         )
-        // 适配文件声明的 OCR 页要像普通结果页一样先过粗筛：页面上没有成功词
-        // 就不入队，避免把同一容器里的其它页面文字写进账本。
-        if (gated) {
-            val reason = PageGate.rejectReason(ocrSnapshot)
-            if (reason != null) {
-                CaptureLog.log(
-                    service,
-                    "info",
-                    "capture.page_ocr",
-                    mapOf(
-                        "activity" to activity,
-                        "ok" to true,
-                        "used" to false,
-                        "gated" to reason,
-                        "lines" to lines.size,
-                        "attempt" to attempt,
-                    ),
-                )
-                if (attempt < MAX_OCR_RETRIES) {
-                    Handler(Looper.getMainLooper()).postDelayed(
-                        { requestOcr(service, snapshot, attempt + 1) },
-                        OCR_RETRY_DELAY_MS,
-                    )
-                }
-                return
-            }
-        }
+        // 触发层只做技术守卫；语义识别交给 Dart。
         val claim = PageClaim.claim(ocrSnapshot)
         if (claim.kind != ClaimKind.NEW) {
             CaptureLog.log(

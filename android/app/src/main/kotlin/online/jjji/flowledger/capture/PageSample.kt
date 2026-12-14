@@ -26,10 +26,7 @@ object PageSample {
 
     /** 只采「可能是支付页」的拒绝原因；密码页、历史列表不采。 */
     private val SAMPLE_REASONS = setOf(
-        PageGate.REASON_SUCCESS_WORD,
-        PageGate.REASON_ACTIVITY,
-        PageGate.REASON_DETAIL_NO_VISIT,
-        PageGate.REASON_DETAIL_NO_FIELDS,
+        PageGate.REASON_NOT_RESULT_ACTIVITY,
     )
 
     private val MONEY = Regex("[¥￥]|\\d+\\s*元|\\d+\\.\\d{1,2}")
@@ -42,16 +39,6 @@ object PageSample {
         "订单",
         "金额",
         "实付",
-    )
-    private val RESULT_WORDS = listOf(
-        "成功",
-        "完成",
-        "已支付",
-        "已付款",
-        "到账",
-        "已收款",
-        "回首页",
-        "返回商家",
     )
 
     fun record(context: Context, snapshot: PageSnapshot, reason: String) {
@@ -70,13 +57,7 @@ object PageSample {
         if (lines.none { MONEY.containsMatchIn(it) }) return
         if (lines.none { line -> PAYMENT_WORDS.any { line.contains(it) } }) return
 
-        // 详情/历史页必须露出单号，或时间 + 付款方式；结果页没有成功词时，
-        // 才允许用「成功 / 完成 / 到账」这类结果词兜底，避免把聊天页当样本。
-        val singleBill = PageFields.hasDetailFields(lines) ||
-            (
-                reason == PageGate.REASON_SUCCESS_WORD &&
-                    lines.any { line -> RESULT_WORDS.any { line.contains(it) } }
-                )
+        val singleBill = PageFields.hasDetailFields(lines)
         if (!singleBill) return
 
         val key = "${snapshot.packageName}|${snapshot.activity}|${lines.joinToString("\n")}"

@@ -12,7 +12,7 @@ final class PageWordsChannel {
     : _channel = channel ?? const MethodChannel('flowledger/capture');
 
   /// 规则结构变化时递增，Kotlin 侧据此判断注入的是哪一版。
-  static const version = 10;
+  static const version = 11;
 
   final MethodChannel _channel;
 
@@ -23,11 +23,8 @@ final class PageWordsChannel {
     Set<String> disabledOcr = const {},
   }) => _channel.invokeMethod<void>('injectPageWords', {
     'version': version,
-    'prompts': _promptsOf(extensions, disabledTree, disabledOcr),
     'cancelPrompts': paymentCancelPrompts,
     'privacy': pagePrivacyWords,
-    'detailTitles': pageDetailTitles,
-    'historyActivity': pageHistoryActivityPattern,
     'sources': _sourcesOf(extensions, disabledTree, disabledOcr),
   });
 }
@@ -41,20 +38,6 @@ bool _isDisabled(
       ? disabledOcr
       : disabledTree;
   return disabled.contains(pageKeyOf(extension));
-}
-
-/// 页面至少要命中一个提示词才会被读；只合并仍启用的页面的成功词。
-List<String> _promptsOf(
-  List<PageExtension> extensions,
-  Set<String> disabledTree,
-  Set<String> disabledOcr,
-) {
-  final prompts = <String>{...pagePrompts};
-  for (final extension in extensions) {
-    if (_isDisabled(extension, disabledTree, disabledOcr)) continue;
-    prompts.addAll(extension.successWords);
-  }
-  return prompts.toList();
 }
 
 /// 内置来源 ∪ 适配文件声明的包与 Activity。
