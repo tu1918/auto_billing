@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../../application/capture/capture_commit_gateway.dart';
 import '../../application/capture/capture_runner.dart';
 import '../../application/usecases/bill_archive.dart';
 import '../../application/usecases/bill_passwords.dart';
@@ -94,7 +95,7 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
   WatcherStatus? _pageStatus;
   String? _parsingId;
   String? _error;
-  StreamSubscription<CaptureReport>? _captureSub;
+  StreamSubscription<CaptureCommit>? _captureSub;
 
   @override
   void initState() {

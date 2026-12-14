@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:flowledger/application/capture/capture_commit_gateway.dart';
 import 'package:flowledger/application/capture/watcher_registry.dart';
 import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/bill_passwords.dart';
@@ -89,7 +90,7 @@ LedgerSession newSession() => LedgerSession(
   deviceId: 'dev',
 );
 
-Future<CaptureReport> runCapture(
+Future<CaptureCommit> runCapture(
   List<CapturedEvent> events,
   BillPasswords passwords, {
   NewBillPasswords? onNewPasswords,

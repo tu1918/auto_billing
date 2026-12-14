@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback, SystemNavigator;
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
+import '../../application/capture/capture_commit_gateway.dart';
 import '../../application/capture/capture_runner.dart';
 import '../../application/session/ledger_session.dart';
 import '../../application/usecases/account_prefs.dart';
@@ -226,7 +227,7 @@ class _HomePageState extends State<HomePage>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final List<ThemePageKind> _tabPageKinds;
   late final TabController _tabs;
-  StreamSubscription<CaptureReport>? _captureSub;
+  StreamSubscription<CaptureCommit>? _captureSub;
   StreamSubscription<String>? _openTxnSub;
   bool _reloading = false;
   bool _batchMode = false;

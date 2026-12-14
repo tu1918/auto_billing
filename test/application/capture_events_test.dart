@@ -504,7 +504,7 @@ void main() {
       diagnostics.logs
           .singleWhere((entry) => entry.event == 'capture.watcher_failed')
           .fields!['phase'],
-      'parse',
+      'recognize',
     );
     expect(watcher.ackCount, 1);
   });

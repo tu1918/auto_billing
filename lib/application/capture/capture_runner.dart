@@ -9,6 +9,7 @@ import '../../ports/device_bridge.dart';
 import '../../ports/diagnostics.dart';
 import '../../ports/txn_notifier.dart';
 import '../../ports/ui_prefs.dart';
+import 'capture_commit_gateway.dart';
 import '../usecases/capture_events.dart';
 import '../usecases/ui_prefs.dart';
 import 'watcher_registry.dart';
@@ -51,12 +52,12 @@ final class CaptureRunner {
   StreamSubscription<String>? _signalSub;
   bool _busy = false;
   bool _repeat = false;
-  final _reports = StreamController<CaptureReport>.broadcast();
+  final _reports = StreamController<CaptureCommit>.broadcast();
 
   bool get running => _timer != null;
 
   /// 每轮真正写入了新证据时发一次，界面据此重建。
-  Stream<CaptureReport> get reports => _reports.stream;
+  Stream<CaptureCommit> get reports => _reports.stream;
 
   void start() {
     if (_timer != null) return;
@@ -95,7 +96,7 @@ final class CaptureRunner {
     _wakeup = Timer(wakeupDelay, () => unawaited(poll()));
   }
 
-  Future<CaptureReport?> poll() async {
+  Future<CaptureCommit?> poll() async {
     if (_busy) {
       // 正在处理时又落盘：当前轮结束后立即补一轮，不等下一个定时器。
       _repeat = true;
@@ -139,7 +140,7 @@ final class CaptureRunner {
   bool _notifyEnabled(TxnNotifyType type) =>
       uiPrefs?.isNotificationEnabled(type) ?? true;
 
-  Future<void> _notify(CaptureReport report) async {
+  Future<void> _notify(CaptureCommit report) async {
     final notifier = this.notifier;
     if (notifier == null) return;
 
@@ -186,7 +187,7 @@ final class CaptureRunner {
     }
   }
 
-  List<Txn> _unreadNewTxns(CaptureReport report) {
+  List<Txn> _unreadNewTxns(CaptureCommit report) {
     if (report.newTxnIds.isEmpty) return const [];
     final byId = {for (final txn in capture.session.view.txns) txn.id: txn};
     return [

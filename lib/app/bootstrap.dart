@@ -5,10 +5,13 @@ import 'dart:math';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../application/capture/capture_commit_gateway.dart';
+import '../application/capture/capture_commit_service.dart';
 import '../application/capture/capture_runner.dart';
 import '../application/capture/watcher_parsers.dart';
 import '../application/capture/watcher_registry.dart';
 import '../application/recognition/account_recognition_post_processor.dart';
+import '../application/recognition/recognition_registry.dart';
 import '../application/session/ledger_session.dart';
 import '../application/usecases/account_prefs.dart';
 import '../application/usecases/backfill_wechat_transfer_received_at.dart';
@@ -33,6 +36,7 @@ import '../application/usecases/merge_txns.dart';
 import '../application/usecases/ui_prefs.dart';
 import '../core/clock.dart';
 import '../domain/derivation_config.dart';
+import '../domain/model/draft.dart';
 import '../domain/model/ledger_view.dart';
 import '../domain/model/op.dart';
 import '../domain/parser/notify.dart';
@@ -435,12 +439,54 @@ Future<BootData> bootstrap() async {
         : Platform.isIOS
         ? IosCaptureSignals()
         : const UnsupportedCaptureSignals();
+    final recognizers = RecognitionRegistry([
+      LegacyCaptureRecognizer(
+        id: 'payment-method',
+        version: () => 1,
+        kinds: const {CaptureKind.paymentMethod},
+        parse: parsePaymentMethodEvent,
+      ),
+      LegacyCaptureRecognizer(
+        id: 'notify',
+        version: () => notifyParserVersion,
+        kinds: const {CaptureKind.wechatNotify, CaptureKind.alipayNotify},
+        parse: parseNotifyEvent,
+      ),
+      LegacyCaptureRecognizer(
+        id: 'sms',
+        version: () => smsParserVersion,
+        kinds: const {CaptureKind.bankSms},
+        parse: parseSmsEvent,
+      ),
+      LegacyCaptureRecognizer(
+        id: 'page',
+        version: () => pageExtensions.parserVersion,
+        kinds: const {
+          CaptureKind.wechatPage,
+          CaptureKind.alipayPage,
+          CaptureKind.page,
+        },
+        parse: pageExtensions.parser,
+      ),
+    ]);
+    final commitGateway = CaptureCommitService(
+      session: session,
+      diagnostics: diagnostics,
+      trace: ChannelCaptureTrace(),
+      passwords: billPasswords,
+      postProcessors: accountTrackingEnabled
+          ? const [AccountRecognitionPostProcessor()]
+          : const [],
+      uiPrefs: uiPrefs,
+    );
     final captureRunner = CaptureRunner(
       registry: registry,
       capture: CaptureEventsUseCase(
         session: session,
         registry: registry,
         diagnostics: diagnostics,
+        recognizers: recognizers,
+        commitGateway: commitGateway,
         trace: ChannelCaptureTrace(),
         passwords: billPasswords,
         postProcessors: accountTrackingEnabled
