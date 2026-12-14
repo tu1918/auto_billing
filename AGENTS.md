@@ -140,6 +140,35 @@ Windows 防火墙默认不放行 8000 端口，直接访问 `http://<IP>:8000` �
 
 Flutter 不在默认 `PATH` 里，用绝对路径 `/home/tutu/flutter/bin/flutter`。
 
+### iPhone 安装流程（macOS）
+
+实体 iPhone 的安装和验收按下面顺序执行；重点是先确认设备通道，再只用仓库脚本安装。
+
+1. 确认安装基线和设备：
+   ```bash
+   git status --short --branch
+   xcrun devicectl list devices
+   ```
+   实体 iPhone 需要处于 `physical` 且 `State: connected`。多台 iPhone 时必须显式传 `IOS_DEVICE_ID`。
+2. 如果设备显示 `available (paired)` 但不是 `connected`，先用只读信息命令唤醒/建立通道，并检查开发者模式：
+   ```bash
+   xcrun devicectl device info details --device <UDID>
+   ```
+   确认 `Developer Mode Status: Enabled`、`Device State: connected`。必要时解锁手机、信任电脑或检查 USB 连接后重试。
+3. 安装一律使用仓库脚本：
+   ```bash
+   tool/install_ios.sh
+   # 或
+   IOS_DEVICE_ID=<UDID> tool/install_ios.sh
+   ```
+   需要覆盖签名时才加：
+   ```bash
+   IOS_TEAM_ID=<team-id> tool/install_ios.sh
+   ```
+4. 标准流程是：`flutter build ios --release --no-codesign` → Xcode 自动签名 → `xcrun devicectl device install app` 覆盖安装 → 启动 App。不要手动重复这些步骤。
+5. 验收时至少确认脚本输出 `App installed` 和 `Launched application`；如果只是要更新 App，不要执行卸载、重置、清理沙盒或删除 App Group 的操作。
+6. **禁止对实体 iPhone 使用 `flutter install`**。它可能打印 `Uninstalling old version...` 并先卸载旧版本，导致 iOS 沙盒数据丢失。如果已经看到该输出，应立即停止，不要继续用其他命令“补救”。
+
 ## 工作区
 
 仓库有多个 worktree，UI 改动可能不在当前目录：
