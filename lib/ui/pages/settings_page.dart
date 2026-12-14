@@ -717,11 +717,7 @@ class _AutoOpenCaptureReviewRowState extends State<_AutoOpenCaptureReviewRow> {
           Icons.open_in_new_outlined,
           SettingsIconColors.blue,
         ),
-        title: Text('识别后自动进入', style: theme.settingsCardTitle),
-        subtitle: Text(
-          '分享截图识别完成后直接打开待入账；系统未允许时会保留手动入口。',
-          style: theme.textTheme.bodySmall,
-        ),
+        title: Text('识别后自动打开应用', style: theme.settingsCardTitle),
       ),
     );
   }

@@ -10,7 +10,7 @@ import 'package:flowledger/ui/theme/ledger_theme.dart';
 import 'fake_device_bridge.dart';
 
 void main() {
-  testWidgets('iOS 可开启截图识别后自动进入待入账', (tester) async {
+  testWidgets('iOS 可开启识别后自动打开应用', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
@@ -30,7 +30,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
-      find.text('识别后自动进入'),
+      find.text('识别后自动打开应用'),
       300,
       scrollable: find.byType(Scrollable).first,
     );

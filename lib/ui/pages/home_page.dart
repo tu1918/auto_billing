@@ -2622,19 +2622,15 @@ class _CaptureReviewCard extends StatelessWidget {
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('$count 笔待入账', style: theme.textTheme.titleSmall),
-                      Text(
-                        '截图已识别，补充对方、说明和预算类目',
-                        style: theme.textTheme.bodySmall,
-                      ),
-                    ],
+                  child: Text('$count 笔待入账', style: theme.textTheme.titleSmall),
+                ),
+                Text(
+                  '去补全',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: colors.primary,
                   ),
                 ),
-                Text('去补全', style: TextStyle(color: colors.primary)),
-                Icon(Icons.chevron_right, color: colors.primary),
+                Icon(Icons.chevron_right, size: 20, color: colors.primary),
               ],
             ),
           ),
