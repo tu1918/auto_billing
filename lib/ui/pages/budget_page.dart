@@ -10,6 +10,7 @@ import '../../domain/model/budget_view.dart';
 import '../../domain/model/planning.dart';
 import '../theme/ledger_theme.dart';
 import '../widgets/budget_entry_dialog.dart';
+import '../widgets/budget_pace_bar.dart';
 import '../widgets/budget_transfer_dialog.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_glass_card.dart';
@@ -261,8 +262,6 @@ class _BudgetCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final shapes =
-        theme.extension<LedgerShapes>() ?? const LedgerShapes.fallback();
     final over = envelope.availableCents < 0;
     final category = envelope.scope == BudgetScope.category
         ? session.view.categories.pathOf(envelope.categoryId) ?? '未分类'
@@ -319,17 +318,7 @@ class _BudgetCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 12),
-              ClipRRect(
-                borderRadius: shapes.chipRadius,
-                child: LinearProgressIndicator(
-                  minHeight: 6,
-                  value: envelope.progress.clamp(0, 1).toDouble(),
-                  color: over
-                      ? theme.colorScheme.error
-                      : theme.colorScheme.primary,
-                  backgroundColor: theme.colorScheme.surfaceContainerHighest,
-                ),
-              ),
+              BudgetPaceBar(envelope: envelope),
               const SizedBox(height: 12),
               Wrap(
                 spacing: 16,

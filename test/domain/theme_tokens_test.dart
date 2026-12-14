@@ -41,6 +41,7 @@ const roles = '''
 ''';
 
 void main() {
+  budgetBarTokenTests();
   test('完整主题包解析出颜色、圆角与字号', () {
     final tokens = parseThemeTokens(sample);
     expect(tokens.id, 'ink-wash');
@@ -1002,5 +1003,84 @@ void main() {
         );
       }
     });
+  });
+}
+
+void budgetBarTokenTests() {
+  test('budgetBar 段解析与往返', () {
+    final json = '''
+{
+  "schema": 1,
+  "id": "budget-bar",
+  "name": "节奏条",
+  "version": 1,
+  "light": {"seed": "#123E35"},
+  "budgetBar": {
+    "spentFixed": "#3B82C4",
+    "leftFixed": "#E8ECEF",
+    "spentBuffer": "#D9A441",
+    "leftBuffer": "#4C9A6A"
+  }
+}
+''';
+    final tokens = parseThemeTokens(json);
+    final bar = tokens.budgetBar!;
+    expect(bar.spentFixed, 0xFF3B82C4);
+    expect(bar.leftFixed, 0xFFE8ECEF);
+    expect(bar.spentBuffer, 0xFFD9A441);
+    expect(bar.leftBuffer, 0xFF4C9A6A);
+
+    final roundTrip = themeTokensToJson(tokens);
+    expect(roundTrip['budgetBar'], isA<Map>());
+    final reparsed = parseThemeTokens(jsonEncode(roundTrip));
+    expect(reparsed.budgetBar!.spentFixed, 0xFF3B82C4);
+    expect(reparsed.budgetBar!.leftBuffer, 0xFF4C9A6A);
+  });
+
+  test('budgetBar 缺省与部分覆盖', () {
+    final partial = parseThemeTokens('''
+{
+  "schema": 1,
+  "id": "budget-bar-partial",
+  "name": "部分",
+  "version": 1,
+  "light": {"seed": "#123E35"},
+  "budgetBar": {"spentFixed": "#111111"}
+}
+''');
+    expect(partial.budgetBar!.spentFixed, 0xFF111111);
+    expect(partial.budgetBar!.leftFixed, isNull);
+
+    // 段里所有键都是可选的，但未知键要拒绝。
+    expect(
+      () => parseThemeTokens('''
+{
+  "schema": 1,
+  "id": "budget-bar-bad",
+  "name": "坏",
+  "version": 1,
+  "light": {"seed": "#123E35"},
+  "budgetBar": {"unknown": "#111111"}
+}
+'''),
+      throwsA(isA<ThemeTokensError>()),
+    );
+    expect(
+      () => parseThemeTokens('''
+{
+  "schema": 1,
+  "id": "budget-bar-badcolor",
+  "name": "坏色",
+  "version": 1,
+  "light": {"seed": "#123E35"},
+  "budgetBar": {"spentFixed": "red"}
+}
+'''),
+      throwsA(isA<ThemeTokensError>()),
+    );
+
+    // 不带 budgetBar 段时为 null，主题走内置配色。
+    final legacy = parseThemeTokens(sample);
+    expect(legacy.budgetBar, isNull);
   });
 }

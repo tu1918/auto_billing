@@ -186,6 +186,7 @@ final class ThemeTokens {
     this.trayGlass,
     this.background,
     this.brand,
+    this.budgetBar,
     this.textScale = 1.0,
     this.lightComponentStyles = const {},
     this.darkComponentStyles = const {},
@@ -213,6 +214,9 @@ final class ThemeTokens {
   final ThemeTrayGlass? trayGlass;
   final ThemeBackground? background;
   final ThemeBrandColors? brand;
+
+  /// 预算节奏条的四段配色覆盖；null 段回落到内置配色。
+  final ThemeBudgetBar? budgetBar;
   final double textScale;
   final Map<ThemeComponentKind, ThemeComponentStyle> lightComponentStyles;
   final Map<ThemeComponentKind, ThemeComponentStyle> darkComponentStyles;
@@ -334,6 +338,7 @@ final class ThemeTokens {
     ThemeBackground? background,
     bool clearBackground = false,
     ThemeBrandColors? brand,
+    ThemeBudgetBar? budgetBar,
     double? textScale,
     Map<ThemeComponentKind, ThemeComponentStyle>? lightComponentStyles,
     Map<ThemeComponentKind, ThemeComponentStyle>? darkComponentStyles,
@@ -355,6 +360,7 @@ final class ThemeTokens {
     trayGlass: trayGlass ?? this.trayGlass,
     background: clearBackground ? null : background ?? this.background,
     brand: brand ?? this.brand,
+    budgetBar: budgetBar ?? this.budgetBar,
     textScale: textScale ?? this.textScale,
     lightComponentStyles: lightComponentStyles ?? this.lightComponentStyles,
     darkComponentStyles: darkComponentStyles ?? this.darkComponentStyles,
@@ -1058,6 +1064,42 @@ final class ThemeTrayGlass {
   );
 }
 
+/// 预算节奏条四段配色。语义：
+/// `spentFixed` 固定部分已用、`leftFixed` 固定部分剩余可用、
+/// `spentBuffer` 占用缓冲、`leftBuffer` 缓冲剩余。
+/// 全部可选；缺省段回落到亮 / 暗内置配色。
+final class ThemeBudgetBar {
+  const ThemeBudgetBar({
+    this.spentFixed,
+    this.leftFixed,
+    this.spentBuffer,
+    this.leftBuffer,
+  });
+
+  final int? spentFixed;
+  final int? leftFixed;
+  final int? spentBuffer;
+  final int? leftBuffer;
+
+  bool get isEmpty =>
+      spentFixed == null &&
+      leftFixed == null &&
+      spentBuffer == null &&
+      leftBuffer == null;
+
+  ThemeBudgetBar copyWith({
+    int? spentFixed,
+    int? leftFixed,
+    int? spentBuffer,
+    int? leftBuffer,
+  }) => ThemeBudgetBar(
+    spentFixed: spentFixed ?? this.spentFixed,
+    leftFixed: leftFixed ?? this.leftFixed,
+    spentBuffer: spentBuffer ?? this.spentBuffer,
+    leftBuffer: leftBuffer ?? this.leftBuffer,
+  );
+}
+
 const _tokenFields = {
   'schema',
   'id',
@@ -1075,6 +1117,7 @@ const _tokenFields = {
   'trayGlass',
   'background',
   'brand',
+  'budgetBar',
   'textScale',
   'componentStyles',
   'componentImages',
@@ -1433,6 +1476,7 @@ ThemeTokens parseThemeTokens(String source) {
     trayGlass: _parseTrayGlass(map['trayGlass']),
     background: _parseBackground(map['background']),
     brand: _parseBrand(map['brand']),
+    budgetBar: _parseBudgetBar(map['budgetBar']),
     textScale: _parseTextScale(map['textScale']),
     lightComponentStyles: migrated.$1,
     darkComponentStyles: migrated.$2,
@@ -1527,6 +1571,8 @@ Map<String, Object?> themeTokensToJson(ThemeTokens tokens) => {
       tokens.darkComponentStyles.isNotEmpty)
     'componentStyles': _componentStylesToJson(tokens),
   if (tokens.brand != null) 'brand': _brandToJson(tokens.brand!),
+  if (tokens.budgetBar != null && !tokens.budgetBar!.isEmpty)
+    'budgetBar': _budgetBarToJson(tokens.budgetBar!),
   if (tokens.componentImages.isNotEmpty)
     'componentImages': {
       for (final entry in tokens.componentImages.entries)
@@ -1688,6 +1734,31 @@ Map<String, Object?> _backgroundToJson(ThemeBackground background) => {
   if (background.image != null && background.scrimOpacity != 0.45)
     'scrimOpacity': background.scrimOpacity,
 };
+
+Map<String, Object?> _budgetBarToJson(ThemeBudgetBar bar) => {
+  if (bar.spentFixed != null) 'spentFixed': _colorToJson(bar.spentFixed!),
+  if (bar.leftFixed != null) 'leftFixed': _colorToJson(bar.leftFixed!),
+  if (bar.spentBuffer != null) 'spentBuffer': _colorToJson(bar.spentBuffer!),
+  if (bar.leftBuffer != null) 'leftBuffer': _colorToJson(bar.leftBuffer!),
+};
+
+ThemeBudgetBar? _parseBudgetBar(Object? value) {
+  if (value == null) return null;
+  final map = _expectMap(value, 'budgetBar');
+  _rejectUnknown(map, const {
+    'spentFixed',
+    'leftFixed',
+    'spentBuffer',
+    'leftBuffer',
+  }, 'budgetBar');
+  final bar = ThemeBudgetBar(
+    spentFixed: _optionalColor(map, 'spentFixed', 'budgetBar'),
+    leftFixed: _optionalColor(map, 'leftFixed', 'budgetBar'),
+    spentBuffer: _optionalColor(map, 'spentBuffer', 'budgetBar'),
+    leftBuffer: _optionalColor(map, 'leftBuffer', 'budgetBar'),
+  );
+  return bar.isEmpty ? null : bar;
+}
 
 Map<String, Object?> _brandToJson(ThemeBrandColors brand) => {
   if (brand.wechat != null) 'wechat': _colorToJson(brand.wechat!),

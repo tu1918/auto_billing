@@ -310,6 +310,7 @@ ThemeData _buildLedgerTheme(
       LedgerTrayGlass(trayGlass, explicit: tokens?.trayGlass != null),
       LedgerTypeScale(scale: textScale),
       colorRoles,
+      LedgerBudgetBarColors.from(tokens?.budgetBar, dark: dark),
       LedgerBrandColors.from(tokens?.brand),
       LedgerComponents.from(components),
       LedgerMotif.from(
@@ -1331,6 +1332,85 @@ final class LedgerColorRoles extends ThemeExtension<LedgerColorRoles> {
   }
 }
 
+/// 预算节奏条四段配色：固定已用 / 固定剩余 / 占用缓冲 / 缓冲剩余。
+/// 主题 JSON 的 `budgetBar` 段可逐项覆盖，缺省段回落到亮 / 暗内置配色。
+final class LedgerBudgetBarColors
+    extends ThemeExtension<LedgerBudgetBarColors> {
+  const LedgerBudgetBarColors({
+    required this.spentFixed,
+    required this.leftFixed,
+    required this.spentBuffer,
+    required this.leftBuffer,
+  });
+
+  factory LedgerBudgetBarColors.light() => const LedgerBudgetBarColors(
+    spentFixed: Color(0xFF3B82C4),
+    leftFixed: Color(0xFFE8ECEF),
+    spentBuffer: Color(0xFFD9A441),
+    leftBuffer: Color(0xFF4C9A6A),
+  );
+
+  factory LedgerBudgetBarColors.dark() => const LedgerBudgetBarColors(
+    spentFixed: Color(0xFF6FA8D8),
+    leftFixed: Color(0xFF333B40),
+    spentBuffer: Color(0xFFE0B85C),
+    leftBuffer: Color(0xFF6FBF8B),
+  );
+
+  factory LedgerBudgetBarColors.from(
+    ThemeBudgetBar? tokens, {
+    required bool dark,
+  }) {
+    final fallback = dark
+        ? LedgerBudgetBarColors.dark()
+        : LedgerBudgetBarColors.light();
+    if (tokens == null) return fallback;
+    return LedgerBudgetBarColors(
+      spentFixed: tokens.spentFixed == null
+          ? fallback.spentFixed
+          : Color(tokens.spentFixed!),
+      leftFixed: tokens.leftFixed == null
+          ? fallback.leftFixed
+          : Color(tokens.leftFixed!),
+      spentBuffer: tokens.spentBuffer == null
+          ? fallback.spentBuffer
+          : Color(tokens.spentBuffer!),
+      leftBuffer: tokens.leftBuffer == null
+          ? fallback.leftBuffer
+          : Color(tokens.leftBuffer!),
+    );
+  }
+
+  final Color spentFixed;
+  final Color leftFixed;
+  final Color spentBuffer;
+  final Color leftBuffer;
+
+  @override
+  LedgerBudgetBarColors copyWith({
+    Color? spentFixed,
+    Color? leftFixed,
+    Color? spentBuffer,
+    Color? leftBuffer,
+  }) => LedgerBudgetBarColors(
+    spentFixed: spentFixed ?? this.spentFixed,
+    leftFixed: leftFixed ?? this.leftFixed,
+    spentBuffer: spentBuffer ?? this.spentBuffer,
+    leftBuffer: leftBuffer ?? this.leftBuffer,
+  );
+
+  @override
+  LedgerBudgetBarColors lerp(covariant LedgerBudgetBarColors? other, double t) {
+    if (other == null) return this;
+    return LedgerBudgetBarColors(
+      spentFixed: Color.lerp(spentFixed, other.spentFixed, t)!,
+      leftFixed: Color.lerp(leftFixed, other.leftFixed, t)!,
+      spentBuffer: Color.lerp(spentBuffer, other.spentBuffer, t)!,
+      leftBuffer: Color.lerp(leftBuffer, other.leftBuffer, t)!,
+    );
+  }
+}
+
 extension LedgerThemeContext on BuildContext {
   LedgerColorRoles get ledgerColorRoles =>
       Theme.of(this).extension<LedgerColorRoles>() ??
@@ -1338,6 +1418,12 @@ extension LedgerThemeContext on BuildContext {
 
   LedgerShapes get ledgerShapes =>
       Theme.of(this).extension<LedgerShapes>() ?? const LedgerShapes.fallback();
+
+  LedgerBudgetBarColors get ledgerBudgetBarColors =>
+      Theme.of(this).extension<LedgerBudgetBarColors>() ??
+      (Theme.of(this).brightness == Brightness.dark
+          ? LedgerBudgetBarColors.dark()
+          : LedgerBudgetBarColors.light());
 
   LedgerEffects get ledgerEffects =>
       Theme.of(this).extension<LedgerEffects>() ??

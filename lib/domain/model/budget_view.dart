@@ -103,6 +103,11 @@ final class BudgetEnvelope {
     return elapsed > 0 ? elapsed : 1;
   }
 
+  /// 固定部分总额 = 目标节奏 × 本期总天数；未启用节奏时为 0。
+  /// 缓冲部分 = spendableCents − 固定部分（隐含推导，不单独存储）。
+  int get fixedBudgetCents =>
+      hasPace ? (dailyPaceCents! * periodDaysTotal) : 0;
+
   /// 是否启用了目标节奏模式。
   bool get hasPace =>
       dailyPacingEnabled &&

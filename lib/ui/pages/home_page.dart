@@ -51,6 +51,7 @@ import '../widgets/accounts_view.dart';
 import '../widgets/add_open_item_dialog.dart';
 import '../widgets/add_txn_dialog.dart';
 import '../widgets/budget_entry_dialog.dart';
+import '../widgets/budget_pace_bar.dart';
 import '../widgets/capture_review_sheet.dart';
 import '../widgets/ledger_backdrop.dart';
 import '../widgets/ledger_glass_surface.dart';
@@ -2749,15 +2750,7 @@ class _BudgetFooter extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 8),
-          ClipRRect(
-            borderRadius: context.ledgerShapes.circular(3),
-            child: LinearProgressIndicator(
-              value: progress,
-              minHeight: 6,
-              color: over ? colors.error : null,
-              backgroundColor: colors.outlineVariant.withValues(alpha: .45),
-            ),
-          ),
+          BudgetPaceBar(envelope: envelope),
           const SizedBox(height: 8),
           Row(
             children: [
