@@ -203,13 +203,20 @@ class _CaptureReviewPageState extends State<_CaptureReviewPage> {
         CurveTween(curve: const Interval(0.34, 1, curve: Curves.easeOutCubic)),
       ),
     );
-    final chromeBottom = entrance.drive(
-      Tween<Offset>(begin: const Offset(0, 0.55), end: Offset.zero).chain(
+    final contentFade = entrance.drive(
+      CurveTween(curve: const Interval(0.22, 0.86, curve: Curves.easeOut)),
+    );
+    final actionReveal = entrance.drive(
+      Tween<double>(begin: 0, end: 1).chain(
         CurveTween(curve: const Interval(0.34, 1, curve: Curves.easeOutCubic)),
       ),
     );
-    final contentFade = entrance.drive(
-      CurveTween(curve: const Interval(0.22, 0.86, curve: Curves.easeOut)),
+    // 托盘贴近屏幕底边，而操作条在安全区内。变形起点先与托盘中心重合，
+    // 展开时再随液滴向安全区上移，避免两个阶段之间出现位置跳变。
+    final dockLift = math.max(
+      0.0,
+      MediaQuery.paddingOf(context).bottom * 0.75 -
+          4 * context.ledgerSpacing.scale,
     );
 
     // Scaffold 只提供键盘尺寸和命中的小控件；背景保持透明，来源页面透出来。
@@ -312,8 +319,21 @@ class _CaptureReviewPageState extends State<_CaptureReviewPage> {
                                     ),
                                   ),
                                 ),
-                                SlideTransition(
-                                  position: chromeBottom,
+                                AnimatedBuilder(
+                                  animation: actionReveal,
+                                  builder: (context, child) =>
+                                      Transform.translate(
+                                        offset: Offset(
+                                          0,
+                                          dockLift * (1 - actionReveal.value),
+                                        ),
+                                        child: Transform.scale(
+                                          scale:
+                                              0.015 +
+                                              0.985 * actionReveal.value,
+                                          child: child,
+                                        ),
+                                      ),
                                   child: FadeTransition(
                                     opacity: chrome,
                                     child: _StackActionBar(
@@ -395,16 +415,17 @@ final class _StackActionBar extends StatelessWidget {
       animation: controller,
       builder: (context, _) {
         final busy = controller.busy;
+        final enabled = !busy && count > 0;
         return Padding(
+          key: const ValueKey('capture-review-actions'),
           padding: const EdgeInsets.fromLTRB(0, 6, 0, 10),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               LedgerGlassButton(
-                onPressed: busy
-                    ? null
-                    : () =>
-                          unawaited(controller.trigger(StackSwipeAction.left)),
+                onPressed: enabled
+                    ? () => unawaited(controller.trigger(StackSwipeAction.left))
+                    : null,
                 tooltip: '删除',
                 semanticLabel: '删除这笔待入账',
                 width: 58,
@@ -436,10 +457,10 @@ final class _StackActionBar extends StatelessWidget {
               ),
               const SizedBox(width: 22),
               LedgerGlassButton(
-                onPressed: busy
-                    ? null
-                    : () =>
-                          unawaited(controller.trigger(StackSwipeAction.right)),
+                onPressed: enabled
+                    ? () =>
+                          unawaited(controller.trigger(StackSwipeAction.right))
+                    : null,
                 tooltip: '入账',
                 semanticLabel: '确认入账',
                 width: 58,

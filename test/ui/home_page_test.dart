@@ -187,6 +187,41 @@ List<Op> sampleOps() => [
   ),
 ];
 
+List<Op> captureReviewOps() => [
+  ...sampleOps(),
+  RawCaptured(
+    id: 'raw-manual',
+    deviceId: 'dev',
+    recordedAt: t0,
+    source: CaptureKind.alipayPage,
+    payload: '支付成功 ¥12.00 收款方：便利店',
+    occurredAt: t0,
+    meta: const {'manual': 'true'},
+  ),
+  Parsed(
+    id: 'parsed-manual',
+    deviceId: 'dev',
+    recordedAt: t0,
+    rawId: 'raw-manual',
+    parserVersion: 1,
+    drafts: [
+      TxnDraft(
+        accountHint: '支付宝余额',
+        occurredAt: t0,
+        amountCents: 1200,
+        direction: Direction.outflow,
+        counterparty: '便利店',
+        description: '支付宝页面',
+        externalId: null,
+        status: TxnStatus.ok,
+        flowHint: FlowHint.none,
+        rowIndex: 0,
+      ),
+    ],
+    issues: const [],
+  ),
+];
+
 List<Op> twoAccountOps() => [
   ...sampleOps(),
   AccountClaimed(
@@ -882,6 +917,72 @@ void main() {
       expect(find.byType(BottomAppBar), findsNothing);
       expect(tester.getSize(find.byType(GlassTabBar)), regularSize);
     }
+  });
+
+  testWidgets('待入账打开时底部托盘在顶层互斥变形为两个操作按钮', (tester) async {
+    final session = await sessionWith(captureReviewOps());
+    await pumpHome(
+      tester,
+      session,
+      glassMode: GlassEffectMode.liquid,
+      accountTrackingEnabled: false,
+    );
+
+    final homeBar = find.byType(GlassTabBar);
+    final actions = find.byKey(const ValueKey('capture-review-actions'));
+    final entry = find.byKey(const ValueKey('home-capture-review'));
+    expect(homeBar, findsOneWidget);
+
+    await tester.ensureVisible(entry);
+    await tester.pumpAndSettle();
+    await tester.tap(entry);
+    await tester.pump();
+
+    // 先在首页顶层把托盘收成液滴，再卸载底栏并推入待入账路由。
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(homeBar, findsOneWidget);
+      expect(actions, findsNothing);
+    }
+    // 路由入场时托盘已完全卸载；之后每一帧都只能有其中一种玻璃组件。
+    for (var i = 0; i < 16; i++) {
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(
+        homeBar.evaluate().isNotEmpty && actions.evaluate().isNotEmpty,
+        isFalse,
+        reason: '第 $i 帧不能出现两个玻璃组件重叠',
+      );
+    }
+    await tester.pumpAndSettle();
+
+    expect(homeBar, findsNothing);
+    expect(actions, findsOneWidget);
+    final delete = find.byTooltip('删除');
+    final confirm = find.byTooltip('入账');
+    expect(delete, findsOneWidget);
+    expect(confirm, findsOneWidget);
+    expect(tester.getRect(delete).overlaps(tester.getRect(confirm)), isFalse);
+
+    // 顶栏里的操作按钮仍驱动同一组卡片。
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(session.view.captureReviewTxns, isEmpty);
+    expect(find.text('没有待入账流水'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pump();
+    for (var i = 0; i < 16; i++) {
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(
+        homeBar.evaluate().isNotEmpty && actions.evaluate().isNotEmpty,
+        isFalse,
+        reason: '退出第 $i 帧不能出现两个玻璃组件重叠',
+      );
+    }
+    await tester.pumpAndSettle();
+
+    expect(actions, findsNothing);
+    expect(homeBar, findsOneWidget);
   });
 
   testWidgets('首页是独立圆钮，其余四项位于药丸托盘', (tester) async {

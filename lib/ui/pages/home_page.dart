@@ -257,7 +257,7 @@ final class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage>
-    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   late final List<ThemePageKind> _tabPageKinds;
   late final TabController _tabs;
   StreamSubscription<CaptureCommit>? _captureSub;
@@ -271,6 +271,8 @@ class _HomePageState extends State<HomePage>
   bool _consumePendingReview = false;
   bool _reviewSheetOpen = false;
   bool _reviewRequested = false;
+  bool _captureReviewBarHidden = false;
+  late final AnimationController _captureReviewBar;
   LedgerReveal? _reveal;
   Timer? _revealTimer;
   String? _reconcileId;
@@ -386,6 +388,11 @@ class _HomePageState extends State<HomePage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _captureReviewBar = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 160),
+      reverseDuration: const Duration(milliseconds: 240),
+    );
     _tabPageKinds = _enabledTabPageKinds(widget.accountTrackingEnabled);
     _pageScrollControllers = {
       for (final kind in _tabPageKinds) kind: ScrollController(),
@@ -522,6 +529,7 @@ class _HomePageState extends State<HomePage>
     _captureSub?.cancel();
     _openTxnSub?.cancel();
     WidgetsBinding.instance.removeObserver(this);
+    _captureReviewBar.dispose();
     widget.capture?.stop();
     _tabs.removeListener(_onTabChanged);
     _tabs.dispose();
@@ -577,6 +585,24 @@ class _HomePageState extends State<HomePage>
     }
     _reviewSheetOpen = true;
     _reviewRequested = false;
+    _trayMinimize.expand();
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    if (!reduceMotion) {
+      try {
+        await _captureReviewBar
+            .animateTo(1, curve: Curves.easeInCubic)
+            .orCancel;
+      } on TickerCanceled {
+        return;
+      }
+    } else {
+      _captureReviewBar.value = 1;
+    }
+    if (!mounted) return;
+
+    // 先卸载底栏，再推入透明路由：路由里的操作条从同一中心点展开，
+    // 两层玻璃在时间上严格错开。
+    setState(() => _captureReviewBarHidden = true);
     try {
       await showCaptureReviewSheet(
         context,
@@ -588,8 +614,22 @@ class _HomePageState extends State<HomePage>
         recurringActions: _recurringActions,
       );
     } finally {
-      _reviewSheetOpen = false;
-      if (mounted) setState(() {});
+      if (mounted) {
+        setState(() => _captureReviewBarHidden = false);
+        if (reduceMotion) {
+          _captureReviewBar.value = 0;
+        } else {
+          try {
+            await _captureReviewBar
+                .animateTo(0, curve: Curves.easeOutCubic)
+                .orCancel;
+          } on TickerCanceled {
+            // 首页已销毁时由 AnimationController.dispose 收尾。
+          }
+        }
+        _reviewSheetOpen = false;
+        if (mounted) setState(() {});
+      }
     }
   }
 
@@ -1735,6 +1775,7 @@ class _HomePageState extends State<HomePage>
             (trayGlass.trayGlass.regular?.blur ?? 0) > 0 ||
             trayEffects.navigationSurfaceOpacity < 1 ||
             trayEffects.hasNavigationBlur);
+    final bottomBar = _buildBottomBar(context);
     final scaffold = Scaffold(
       extendBody: glassOn,
       extendBodyBehindAppBar: appBar != null,
@@ -1773,7 +1814,19 @@ class _HomePageState extends State<HomePage>
           },
         ),
       ),
-      bottomNavigationBar: _buildBottomBar(context),
+      bottomNavigationBar: _captureReviewBarHidden || bottomBar == null
+          ? null
+          : AnimatedBuilder(
+              animation: _captureReviewBar,
+              child: bottomBar,
+              builder: (context, child) => Transform.scale(
+                scale: 1 - (1 - 0.015) * _captureReviewBar.value,
+                child: IgnorePointer(
+                  ignoring: _captureReviewBar.value > 0,
+                  child: child!,
+                ),
+              ),
+            ),
     );
 
     final screenHeight = MediaQuery.sizeOf(context).height;
