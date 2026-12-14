@@ -583,6 +583,8 @@ class _HomePageState extends State<HomePage>
         editTxn: widget.editTxn,
         accountTrackingEnabled: widget.accountTrackingEnabled,
         onChanged: _refresh,
+        advanceActions: _advanceActions,
+        recurringActions: _recurringActions,
       );
     } finally {
       _reviewSheetOpen = false;
