@@ -44,32 +44,36 @@ Future<void> showCaptureReviewSheet(
   VoidCallback? onChanged,
   AdvanceActions? advanceActions,
   RecurringActions? recurringActions,
-}) {
+}) async {
   // 透明路由让来源页面继续留在背后；卡组浮在真实工作台上，而不是整页盖住。
   final pageTheme = ledgerPageThemeOf(context);
 
-  return Navigator.of(context, rootNavigator: true).push<void>(
-    PageRouteBuilder<void>(
-      opaque: false,
-      transitionDuration: const Duration(milliseconds: 340),
-      reverseTransitionDuration: const Duration(milliseconds: 280),
-      pageBuilder: (_, animation, _) {
-        final page = _CaptureReviewPage(
-          session: session,
-          editTxn: editTxn,
-          accountTrackingEnabled: accountTrackingEnabled,
-          entrance: animation,
-          onChanged: onChanged,
-          advanceActions: advanceActions,
-          recurringActions: recurringActions,
-        );
-        return pageTheme == null ? page : Theme(data: pageTheme, child: page);
-      },
-      // 动画全部由页面内部按 route animation 驱动：遮罩淡入、卡片 Hero
-      // 放大、顶栏与操作条滑入。避免整页透明 / 缩放让液态玻璃按钮闪入。
-      transitionsBuilder: (_, _, _, child) => child,
-    ),
+  final route = PageRouteBuilder<void>(
+    opaque: false,
+    transitionDuration: const Duration(milliseconds: 340),
+    reverseTransitionDuration: const Duration(milliseconds: 280),
+    pageBuilder: (_, animation, _) {
+      final page = _CaptureReviewPage(
+        session: session,
+        editTxn: editTxn,
+        accountTrackingEnabled: accountTrackingEnabled,
+        entrance: animation,
+        onChanged: onChanged,
+        advanceActions: advanceActions,
+        recurringActions: recurringActions,
+      );
+      return pageTheme == null ? page : Theme(data: pageTheme, child: page);
+    },
+    // 动画全部由页面内部按 route animation 驱动：卡片 Hero 放大、
+    // 操作条展开。避免整页透明 / 缩放让液态玻璃按钮闪入。
+    transitionsBuilder: (_, _, _, child) => child,
   );
+  final navigator = Navigator.of(context, rootNavigator: true);
+  final result = navigator.push<void>(route);
+  await result;
+  // push 的结果在 didPop 时就会完成；等路由真正销毁，确保退场玻璃已经
+  // 卸载后，首页再恢复自己的顶栏和底栏。
+  await route.completed;
 }
 
 final class _CaptureReviewPage extends StatefulWidget {
@@ -101,6 +105,7 @@ class _CaptureReviewPageState extends State<_CaptureReviewPage> {
   late final List<Txn> _items = List.of(widget.session.view.captureReviewTxns);
   final SwipeCardStackController _stackController = SwipeCardStackController();
   final Map<String, GlobalKey<_CaptureReviewCardState>> _cardKeys = {};
+  bool _dismissing = false;
 
   GlobalKey<_CaptureReviewCardState> _cardKey(String txnId) =>
       _cardKeys.putIfAbsent(txnId, () => GlobalKey<_CaptureReviewCardState>());
@@ -112,6 +117,12 @@ class _CaptureReviewPageState extends State<_CaptureReviewPage> {
   }
 
   void _sessionChanged() {
+    if (!mounted) return;
+    if (widget.session.view.captureReviewTxns.isEmpty) {
+      widget.onChanged?.call();
+      _dismiss();
+      return;
+    }
     setState(() {
       _items
         ..clear()
@@ -124,6 +135,12 @@ class _CaptureReviewPageState extends State<_CaptureReviewPage> {
   }
 
   void _remove(String txnId) {
+    if (!mounted) return;
+    if (_items.length == 1) {
+      widget.onChanged?.call();
+      _dismiss();
+      return;
+    }
     setState(() {
       _items.removeWhere((txn) => txn.id == txnId);
       _cardKeys.remove(txnId);
@@ -132,8 +149,14 @@ class _CaptureReviewPageState extends State<_CaptureReviewPage> {
   }
 
   void _dismiss() {
-    if (!mounted) return;
-    Navigator.of(context).maybePop();
+    if (!mounted || _dismissing) return;
+    _dismissing = true;
+    final navigator = Navigator.of(context);
+    if (!navigator.canPop()) {
+      _dismissing = false;
+      return;
+    }
+    navigator.maybePop();
   }
 
   /// 卡堆动作：左 = 删除这笔待入账，右 = 按识别方向确认入账。
@@ -169,7 +192,10 @@ class _CaptureReviewPageState extends State<_CaptureReviewPage> {
     final title = txn.displayTitle.trim().isNotEmpty
         ? txn.displayTitle.trim()
         : txn.counterparty.trim();
-    ScaffoldMessenger.of(context)
+    final messenger = ScaffoldMessenger.of(context);
+    final session = widget.session;
+    final onChanged = widget.onChanged;
+    messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
@@ -178,10 +204,16 @@ class _CaptureReviewPageState extends State<_CaptureReviewPage> {
             label: '撤销',
             onPressed: () async {
               try {
-                await DeleteTxnUseCase(session: widget.session).restore(txn.id);
-                _sessionChanged();
+                await DeleteTxnUseCase(session: session).restore(txn.id);
+                if (mounted) {
+                  _sessionChanged();
+                } else {
+                  onChanged?.call();
+                }
               } catch (error) {
-                _message('撤销失败：$error');
+                messenger
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(SnackBar(content: Text('撤销失败：$error')));
               }
             },
           ),
@@ -199,13 +231,9 @@ class _CaptureReviewPageState extends State<_CaptureReviewPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final hasItems = _items.isNotEmpty;
     final entrance = widget.entrance;
     final chrome = entrance.drive(
       CurveTween(curve: const Interval(0.34, 1, curve: Curves.easeOutCubic)),
-    );
-    final contentFade = entrance.drive(
-      CurveTween(curve: const Interval(0.22, 0.86, curve: Curves.easeOut)),
     );
     final actionReveal = entrance.drive(
       Tween<double>(begin: 0, end: 1).chain(
@@ -220,23 +248,13 @@ class _CaptureReviewPageState extends State<_CaptureReviewPage> {
           4 * context.ledgerSpacing.scale,
     );
 
-    // Scaffold 只提供键盘尺寸和命中的小控件；背景保持透明，来源页面透出来。
-    // 遮罩不做模糊，直接铺满整屏（包括状态栏和底部手势区），避免打开时
-    // BackdropFilter 突然出现，也避免 SafeArea 把上下两头裁掉。
+    // Scaffold 只提供键盘尺寸和命中的小控件；背景保持透明，来源页面
+    // 原亮度透出来。空白点击层不绘画，也不使用模糊或压暗色。
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: Stack(
         children: [
-          Positioned.fill(
-            child: FadeTransition(
-              opacity: entrance,
-              child: ColoredBox(
-                key: const ValueKey('capture-review-scrim'),
-                color: colors.scrim.withValues(alpha: 0.32),
-              ),
-            ),
-          ),
-          // 遮罩空白处上滑直接退出；卡片的滚动内容仍优先处理自己的手势。
+          // 卡片外的空白处点击或上滑直接退出；卡片仍优先处理自己的手势。
           Positioned.fill(
             child: GestureDetector(
               key: const ValueKey('capture-review-dismiss-area'),
@@ -252,124 +270,75 @@ class _CaptureReviewPageState extends State<_CaptureReviewPage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Expanded(
-                  child: hasItems
-                      ? LayoutBuilder(
-                          builder: (context, constraints) {
-                            final cardWidth = math.min(
-                              360.0,
-                              math.max(288.0, constraints.maxWidth * 0.86),
-                            );
-                            final cardHeight = math.min(
-                              568.0,
-                              math.max(420.0, constraints.maxHeight * 0.72),
-                            );
-                            return Column(
-                              children: [
-                                Expanded(
-                                  child: Align(
-                                    alignment: const Alignment(0, 0.2),
-                                    child: SizedBox(
-                                      width: cardWidth,
-                                      height: cardHeight,
-                                      child: SwipeCardStack(
-                                        key: const ValueKey(
-                                          'capture-review-stack',
-                                        ),
-                                        controller: _stackController,
-                                        itemCount: _items.length,
-                                        cardBuilder: (context, index) {
-                                          final txn = _items[index];
-                                          return _CaptureReviewCard(
-                                            key: _cardKey(txn.id),
-                                            sheet: widget,
-                                            txn: txn,
-                                            hero: index == 0,
-                                            entrance: entrance,
-                                            onCompleted: () => _remove(txn.id),
-                                            onSessionChanged: _sessionChanged,
-                                            onDismiss: _dismiss,
-                                          );
-                                        },
-                                        onAction: (_, action) =>
-                                            _runStackAction(action),
-                                        onActionDone: (_, action) =>
-                                            _stackActionDone(action),
-                                      ),
-                                    ),
-                                  ),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final cardWidth = math.min(
+                        360.0,
+                        math.max(288.0, constraints.maxWidth * 0.86),
+                      );
+                      final cardHeight = math.min(
+                        568.0,
+                        math.max(420.0, constraints.maxHeight * 0.72),
+                      );
+                      return Column(
+                        children: [
+                          Expanded(
+                            child: Align(
+                              alignment: const Alignment(0, 0.2),
+                              child: SizedBox(
+                                width: cardWidth,
+                                height: cardHeight,
+                                child: SwipeCardStack(
+                                  key: const ValueKey('capture-review-stack'),
+                                  controller: _stackController,
+                                  itemCount: _items.length,
+                                  cardBuilder: (context, index) {
+                                    final txn = _items[index];
+                                    return _CaptureReviewCard(
+                                      key: _cardKey(txn.id),
+                                      sheet: widget,
+                                      txn: txn,
+                                      hero: index == 0,
+                                      entrance: entrance,
+                                      onCompleted: () => _remove(txn.id),
+                                      onSessionChanged: _sessionChanged,
+                                      onDismiss: _dismiss,
+                                    );
+                                  },
+                                  onAction: (_, action) =>
+                                      _runStackAction(action),
+                                  onActionDone: (_, action) =>
+                                      _stackActionDone(action),
                                 ),
-                                AnimatedBuilder(
-                                  animation: actionReveal,
-                                  builder: (context, child) =>
-                                      Transform.translate(
-                                        offset: Offset(
-                                          0,
-                                          dockLift * (1 - actionReveal.value),
-                                        ),
-                                        child: Transform.scale(
-                                          scale:
-                                              0.015 +
-                                              0.985 * actionReveal.value,
-                                          child: child,
-                                        ),
-                                      ),
-                                  child: FadeTransition(
-                                    opacity: chrome,
-                                    child: _StackActionBar(
-                                      count: _items.length,
-                                      controller: _stackController,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            );
-                          },
-                        )
-                      : GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: _dismiss,
-                          onVerticalDragEnd: (details) {
-                            if ((details.primaryVelocity ?? 0) < -220) {
-                              _dismiss();
-                            }
-                          },
-                          child: FadeTransition(
-                            opacity: contentFade,
-                            child: const Center(child: _ReviewEmptyState()),
+                              ),
+                            ),
                           ),
-                        ),
+                          AnimatedBuilder(
+                            animation: actionReveal,
+                            builder: (context, child) => Transform.translate(
+                              offset: Offset(
+                                0,
+                                dockLift * (1 - actionReveal.value),
+                              ),
+                              child: Transform.scale(
+                                scale: 0.015 + 0.985 * actionReveal.value,
+                                child: child,
+                              ),
+                            ),
+                            child: FadeTransition(
+                              opacity: chrome,
+                              child: _StackActionBar(
+                                count: _items.length,
+                                controller: _stackController,
+                              ),
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
                 ),
               ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-final class _ReviewEmptyState extends StatelessWidget {
-  const _ReviewEmptyState();
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 44),
-      child: Column(
-        children: [
-          Icon(
-            Icons.task_alt_rounded,
-            size: 44,
-            color: theme.colorScheme.primary,
-          ),
-          const SizedBox(height: 12),
-          Text('没有待入账流水', style: theme.textTheme.titleMedium),
-          const SizedBox(height: 6),
-          Text(
-            '新的截图识别完成后会出现在这里。',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
         ],
@@ -1144,15 +1113,15 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
         ),
         shadows: [
           BoxShadow(
-            color: colors.shadow.withValues(alpha: 0.2),
-            blurRadius: 28,
-            spreadRadius: -4,
-            offset: const Offset(0, 14),
+            color: colors.shadow.withValues(alpha: 0.22),
+            blurRadius: 48,
+            spreadRadius: -2,
+            offset: const Offset(0, 18),
           ),
           BoxShadow(
             color: colors.shadow.withValues(alpha: 0.08),
-            blurRadius: 8,
-            offset: const Offset(0, 3),
+            blurRadius: 14,
+            offset: const Offset(0, 4),
           ),
         ],
       ),

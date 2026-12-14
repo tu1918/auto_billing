@@ -972,12 +972,6 @@ void main() {
 
     // 顶栏里的操作按钮仍驱动同一组卡片。
     await tester.tap(confirm);
-    await tester.pumpAndSettle();
-    expect(session.view.captureReviewTxns, isEmpty);
-    expect(find.text('没有待入账流水'), findsOneWidget);
-
-    // 卡片外空白区就是待入账页唯一的手动退出入口。
-    await tester.tapAt(const Offset(12, 300));
     await tester.pump();
     for (var i = 0; i < 16; i++) {
       await tester.pump(const Duration(milliseconds: 40));
@@ -989,6 +983,9 @@ void main() {
     }
     await tester.pumpAndSettle();
 
+    expect(session.view.captureReviewTxns, isEmpty);
+    expect(find.text('没有待入账流水'), findsNothing);
+    expect(find.text('打开待入账'), findsNothing);
     expect(actions, findsNothing);
     expect(homeBar, findsOneWidget);
     expect(topTools, findsOneWidget);

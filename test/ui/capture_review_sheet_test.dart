@@ -132,10 +132,11 @@ void main() {
     expect(session.view.captureReviewTxns, isEmpty);
     expect(session.view.txns.single.counterparty, '街角咖啡');
     expect(session.view.txns.single.description, '早餐');
-    expect(find.text('没有待入账流水'), findsOneWidget);
+    expect(find.text('没有待入账流水'), findsNothing);
+    expect(find.text('打开待入账'), findsOneWidget);
   });
 
-  testWidgets('左滑删除待入账，撤销后回到牌堆', (tester) async {
+  testWidgets('左滑删除最后一条后自动返回，仍可撤销恢复', (tester) async {
     usePhoneHeight(tester);
     final session = await _session();
     await _openSheet(tester, session, accountTrackingEnabled: false);
@@ -150,7 +151,8 @@ void main() {
 
     expect(session.view.captureReviewTxns, isEmpty);
     expect(session.view.txns.where((txn) => txn.isEffective), isEmpty);
-    expect(find.text('没有待入账流水'), findsOneWidget);
+    expect(find.byKey(const ValueKey('capture-review-stack')), findsNothing);
+    expect(find.text('打开待入账'), findsOneWidget);
 
     await tester.tap(find.byType(SnackBarAction).last);
     await tester.pumpAndSettle();
@@ -173,7 +175,7 @@ void main() {
     expect(session.view.txns.single.description, '');
     expect(session.view.txns.single.flow, FlowKind.expense);
     expect(session.view.txns.single.direction, Direction.outflow);
-    expect(find.text('没有待入账流水'), findsOneWidget);
+    expect(find.text('打开待入账'), findsOneWidget);
   });
 
   testWidgets('慢速拖动松手弹回，待入账保留', (tester) async {
@@ -331,7 +333,7 @@ void main() {
     );
     final decoration = card.decoration as ShapeDecoration;
     expect(decoration.shadows, hasLength(2));
-    expect(decoration.shadows!.first.blurRadius, greaterThanOrEqualTo(28));
+    expect(decoration.shadows!.first.blurRadius, greaterThanOrEqualTo(48));
     expect(decoration.shadows!.first.color.a, greaterThan(0));
   });
 
@@ -391,7 +393,7 @@ void main() {
     expect(confirm, delete);
   });
 
-  testWidgets('遮罩覆盖全屏，点击卡片外的空白区域直接收起', (tester) async {
+  testWidgets('不压暗背景，点击卡片外的空白区域直接收起', (tester) async {
     usePhoneHeight(tester);
     final dpr = tester.view.devicePixelRatio;
     tester.view.padding = FakeViewPadding(top: 47 * dpr, bottom: 34 * dpr);
@@ -401,10 +403,11 @@ void main() {
 
     final screen =
         Offset.zero & (tester.view.physicalSize / tester.view.devicePixelRatio);
-    final scrim = tester.getRect(
-      find.byKey(const ValueKey('capture-review-scrim')),
+    expect(find.byKey(const ValueKey('capture-review-scrim')), findsNothing);
+    expect(
+      tester.getRect(find.byKey(const ValueKey('capture-review-dismiss-area'))),
+      screen,
     );
-    expect(scrim, screen);
     expect(find.byTooltip('返回'), findsNothing);
 
     await tester.tapAt(Offset(12, screen.height / 2));
