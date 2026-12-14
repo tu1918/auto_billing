@@ -81,7 +81,7 @@ Future<LedgerSession> _session({int count = 1}) async {
 }
 
 void main() {
-  testWidgets('待入账卡片补全对方说明后确认并移出列表', (tester) async {
+  testWidgets('待入账卡片在说明输入完成后回车自动入账', (tester) async {
     usePhoneHeight(tester);
     final session = await _session();
     final txn = session.view.captureReviewTxns.single;
@@ -124,16 +124,66 @@ void main() {
       find.byKey(ValueKey('capture-review-description-${txn.id}')),
       '早餐',
     );
-    final confirm = find.byKey(ValueKey('capture-review-confirm-${txn.id}'));
-    await tester.ensureVisible(confirm);
-    await tester.tap(confirm);
+    final description = find.byKey(
+      ValueKey('capture-review-description-${txn.id}'),
+    );
+    await tester.showKeyboard(description);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
 
     expect(session.view.captureReviewTxns, isEmpty);
     expect(session.view.txns.single.counterparty, '街角咖啡');
     expect(session.view.txns.single.description, '早餐');
+    expect(
+      find.byKey(ValueKey('capture-review-confirm-${txn.id}')),
+      findsNothing,
+    );
     expect(find.text('没有待入账流水'), findsNothing);
     expect(find.text('打开待入账'), findsOneWidget);
+  });
+
+  testWidgets('待入账表单内容与卡片上下边保持均衡留白', (tester) async {
+    usePhoneHeight(tester);
+    final session = await _session();
+    final txn = session.view.captureReviewTxns.single;
+    await _openSheet(tester, session, accountTrackingEnabled: false);
+
+    final card = tester.getRect(
+      find.byKey(ValueKey('capture-review-card-${txn.id}')),
+    );
+    final first = tester.getRect(
+      find.byKey(ValueKey('capture-review-amount-${txn.id}')),
+    );
+    final last = tester.getRect(
+      find.byKey(ValueKey('capture-review-description-${txn.id}')),
+    );
+    final topGap = first.top - card.top;
+    final bottomGap = card.bottom - last.bottom;
+
+    expect(topGap, greaterThanOrEqualTo(12));
+    expect(bottomGap, closeTo(topGap, 1));
+  });
+
+  testWidgets('带账户选择的待入账表单也保持均衡的上下留白', (tester) async {
+    usePhoneHeight(tester);
+    final session = await _session();
+    final txn = session.view.captureReviewTxns.single;
+    await _openSheet(tester, session, accountTrackingEnabled: true);
+
+    final card = tester.getRect(
+      find.byKey(ValueKey('capture-review-card-${txn.id}')),
+    );
+    final first = tester.getRect(
+      find.byKey(ValueKey('capture-review-amount-${txn.id}')),
+    );
+    final last = tester.getRect(
+      find.byKey(ValueKey('capture-review-account-${txn.id}')),
+    );
+    final topGap = first.top - card.top;
+    final bottomGap = card.bottom - last.bottom;
+
+    expect(topGap, greaterThanOrEqualTo(12));
+    expect(bottomGap, closeTo(topGap, 1));
   });
 
   testWidgets('左滑删除最后一条后自动返回，仍可撤销恢复', (tester) async {
@@ -213,6 +263,37 @@ void main() {
     expect(session.view.txns.single.flow, FlowKind.expense);
   });
 
+  testWidgets('最后一张卡片入账后飞出，收起时不回弹闪动', (tester) async {
+    usePhoneHeight(tester);
+    final session = await _session();
+    final txn = session.view.captureReviewTxns.single;
+    await _openSheet(tester, session, accountTrackingEnabled: false);
+
+    const stackKey = ValueKey('capture-review-stack');
+    final card = find.byKey(ValueKey('capture-review-card-${txn.id}'));
+    final positions = <double>[];
+    await tester.tap(find.byTooltip('入账'));
+    for (
+      var frame = 0;
+      frame < 50 && find.byKey(stackKey).evaluate().isNotEmpty;
+      frame++
+    ) {
+      await tester.pump(const Duration(milliseconds: 16));
+      if (card.evaluate().isNotEmpty) {
+        positions.add(tester.getRect(card).center.dx);
+      }
+    }
+
+    expect(positions, isNotEmpty);
+    for (var i = 1; i < positions.length; i++) {
+      expect(
+        positions[i],
+        greaterThanOrEqualTo(positions[i - 1] - 0.5),
+        reason: '最后一张卡片应一直向右飞出，退场途中不能回到中间',
+      );
+    }
+  });
+
   testWidgets('底部按钮代替滑动：左键删除', (tester) async {
     usePhoneHeight(tester);
     final session = await _session();
@@ -280,9 +361,11 @@ void main() {
     await tester.tap(find.text('确定'));
     await tester.pumpAndSettle();
 
-    final confirm = find.byKey(ValueKey('capture-review-confirm-${txn.id}'));
-    await tester.ensureVisible(confirm);
-    await tester.tap(confirm);
+    final description = find.byKey(
+      ValueKey('capture-review-description-${txn.id}'),
+    );
+    await tester.showKeyboard(description);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
 
     final updated = session.view.txns.single;

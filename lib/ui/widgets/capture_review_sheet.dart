@@ -136,16 +136,13 @@ class _CaptureReviewPageState extends State<_CaptureReviewPage> {
 
   void _remove(String txnId) {
     if (!mounted) return;
-    if (_items.length == 1) {
-      widget.onChanged?.call();
-      _dismiss();
-      return;
-    }
+    final willDismiss = _items.length == 1;
     setState(() {
       _items.removeWhere((txn) => txn.id == txnId);
       _cardKeys.remove(txnId);
     });
     widget.onChanged?.call();
+    if (willDismiss) _dismiss();
   }
 
   void _dismiss() {
@@ -229,8 +226,6 @@ class _CaptureReviewPageState extends State<_CaptureReviewPage> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final entrance = widget.entrance;
     final chrome = entrance.drive(
       CurveTween(curve: const Interval(0.34, 1, curve: Curves.easeOutCubic)),
@@ -276,9 +271,14 @@ class _CaptureReviewPageState extends State<_CaptureReviewPage> {
                         360.0,
                         math.max(288.0, constraints.maxWidth * 0.86),
                       );
+                      // 表单已由回车提交，不再为底部按钮预留高度；有账户
+                      // 选择时多一行，两处都保持内容上下各约 16 的留白。
+                      final preferredCardHeight = widget.accountTrackingEnabled
+                          ? 492.0
+                          : 390.0;
                       final cardHeight = math.min(
-                        568.0,
-                        math.max(420.0, constraints.maxHeight * 0.72),
+                        preferredCardHeight,
+                        constraints.maxHeight,
                       );
                       return Column(
                         children: [
@@ -534,6 +534,12 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+  }
+
+  Future<void> _confirmFromKeyboard() async {
+    if (_saving) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    await confirm();
   }
 
   CategoryKind? get _categoryKind => switch (widget.txn.flow) {
@@ -1039,6 +1045,7 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
               minLines: 1,
               maxLines: 2,
               textInputAction: TextInputAction.done,
+              onSubmitted: (_) => unawaited(_confirmFromKeyboard()),
               decoration: const InputDecoration(
                 labelText: '说明',
                 hintText: '可选，写清楚用途',
@@ -1059,23 +1066,6 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
                 onChanged: (value) => setState(() => _accountId = value),
               ),
             ],
-            const SizedBox(height: 14),
-            FilledButton.icon(
-              key: ValueKey('capture-review-confirm-${txn.id}'),
-              onPressed: _saving
-                  ? null
-                  : () async {
-                      final ok = await confirm();
-                      if (ok && mounted) sheet.onChanged?.call();
-                    },
-              icon: _saving
-                  ? const SizedBox.square(
-                      dimension: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.check),
-              label: Text(_saving ? '正在入账…' : '确认入账'),
-            ),
           ],
         ),
       ),
