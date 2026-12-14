@@ -100,6 +100,7 @@ Future<TxnClassificationChoice?> showTxnClassificationChoice(
   required CategoryTree tree,
   required FlowKind initialFlow,
   required String? initialCategoryId,
+  bool showVariants = true,
 }) {
   return showLedgerModalBottomSheet<TxnClassificationChoice>(
     context: context,
@@ -109,6 +110,7 @@ Future<TxnClassificationChoice?> showTxnClassificationChoice(
       tree: tree,
       initialFlow: initialFlow,
       initialCategoryId: initialCategoryId,
+      showVariants: showVariants,
     ),
   );
 }
@@ -171,11 +173,13 @@ class TxnClassificationSheet extends StatefulWidget {
     required this.tree,
     required this.initialFlow,
     required this.initialCategoryId,
+    this.showVariants = true,
   });
 
   final CategoryTree tree;
   final FlowKind initialFlow;
   final String? initialCategoryId;
+  final bool showVariants;
 
   @override
   State<TxnClassificationSheet> createState() => _TxnClassificationSheetState();
@@ -281,6 +285,7 @@ class _TxnClassificationSheetState extends State<TxnClassificationSheet> {
                 variant: _variant,
                 onGroupChanged: _setGroup,
                 onVariantChanged: _setVariant,
+                showVariants: widget.showVariants,
               ),
             ),
             const SizedBox(height: 12),
@@ -651,8 +656,9 @@ final class TxnRecurringEditResult {
 /// 以这笔流水为模板创建 / 修改 / 停止周期事件；流水本身保持不变。
 /// 返回编辑后的规则状态，供调用方同步本地展示；取消返回 null。
 ///
-/// [allowInstallment] 为 false 时只提供「周期」：正常账户的流水已经发生，
-/// 不再拆期；待收 / 待还的流水才同时提供「分期」。
+/// [preferredMode] 用于流水右上角已经明确选择了「分期」或「周期」的入口：
+/// 新计划直接打开对应参数窗；已有计划时仍进入修改 / 停止面板，避免重复创建。
+/// [allowInstallment] 用于没有单独拆出「分期」入口的旧调用点。
 Future<TxnRecurringEditResult?> editTxnRecurring(
   BuildContext context, {
   required Txn txn,
@@ -662,8 +668,21 @@ Future<TxnRecurringEditResult?> editTxnRecurring(
   required RecurringRuleVersion? existingVersion,
   required void Function()? onChanged,
   bool allowInstallment = true,
+  RecurringPlanMode? preferredMode,
 }) async {
   final hasRule = existingVersion != null;
+  if (!hasRule && preferredMode != null) {
+    return _applyRecurring(
+      context,
+      txn: txn,
+      transferGroup: transferGroup,
+      recurringActions: recurringActions,
+      existingRuleId: existingRuleId,
+      existingVersion: existingVersion,
+      onChanged: onChanged,
+      mode: preferredMode,
+    );
+  }
   final choice = await showLedgerModalBottomSheet<_RecurringChoice>(
     context: context,
     showDragHandle: true,
@@ -1201,14 +1220,14 @@ bool txnRecurrenceEditable(
   return true;
 }
 
-/// 待收 / 待还的流水可以记分期：挂在对外欠条上的流水，或负债账户（待还）的流水。
-/// 正常账户的流水已经发生，只能创建周期事件。
+/// 一笔流水能否继续规划为分期。
+///
+/// 待收 / 待还继续挂在对外欠条上；普通收支可以把这笔流水当作模板，
+/// 生成未来固定期数的分期计划。资金转移和不计入没有分期含义。
 bool txnAllowsInstallment(LedgerView view, Txn txn) {
   if (txnIsExternalAdvance(txn)) return true;
-  final account = view.accounts
-      .where((item) => item.id == txn.accountId)
-      .firstOrNull;
-  return account?.isLiability ?? false;
+  final kind = planKindOfTxnFlow(txn.flow);
+  return kind != null && kind != PlanKind.transfer;
 }
 
 /// 这条流水是否已挂在未停止的周期规则上。

@@ -451,11 +451,12 @@ void main() {
     expect(savedDueAt, DateTime(now.year, now.month, 15, 12));
   });
 
-  testWidgets('R-01 底部按钮是「周期」动作，选周期后弹参数窗并创建规则', (tester) async {
+  testWidgets('R-01 右上角把待收、分期、周期作为三个独立规划动作', (tester) async {
     final created = <RecurringFromTxn>[];
     await _pumpSheet(
       tester,
       actions: _actions(),
+      advanceActions: _advanceActions(),
       recurringActions: _recurringActions(created: created),
     );
 
@@ -466,17 +467,12 @@ void main() {
     expect(find.byKey(const ValueKey('txn-recurring')), findsNothing);
 
     await _openTxnMenu(tester);
+    expect(find.text('待收'), findsOneWidget);
+    expect(find.text('分期'), findsOneWidget);
     expect(find.text('周期'), findsOneWidget);
 
-    // 点开记法弹层，选周期。
+    // 「周期」直接进入参数窗，不再先进入中间的二选一弹层。
     await tester.tap(find.byKey(const ValueKey('txn-recurring')));
-    await tester.pumpAndSettle();
-    // 正常账户的流水已经发生，不提供分期。
-    expect(
-      find.byKey(const ValueKey('txn-recurring-installment')),
-      findsNothing,
-    );
-    await tester.tap(find.byKey(const ValueKey('txn-recurring-period')));
     await tester.pumpAndSettle();
 
     // 参数窗：默认每月、首期推到下一期，保存后规则带上来源流水。
@@ -521,16 +517,11 @@ void main() {
       recurringActions: _recurringActions(created: created),
     );
 
-    // 待收的流水同时提供分期与周期。
+    // 待收流水同样通过右上角的三个入口规划；分期是独立动作。
     await _openTxnMenu(tester);
-    expect(find.text('分期 / 周期'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('txn-recurring')));
-    await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey('txn-recurring-installment')),
-      findsOneWidget,
-    );
-    await tester.tap(find.byKey(const ValueKey('txn-recurring-installment')));
+    expect(find.text('分期'), findsOneWidget);
+    expect(find.text('周期'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('txn-installment')));
     await tester.pumpAndSettle();
 
     await tester.enterText(

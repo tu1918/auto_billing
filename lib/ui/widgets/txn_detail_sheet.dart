@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
@@ -7,20 +9,19 @@ import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/payment_path.dart';
 import '../../domain/model/planning.dart';
-import '../../domain/theme/theme_tokens.dart';
 import '../advance_labels.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
 import 'account_picker.dart';
 import 'account_visuals.dart';
 import 'ledger_backdrop.dart';
-import 'ledger_glass_adaptation.dart';
 import 'ledger_glass_button.dart';
 import 'recurring_params_dialog.dart';
 import 'source_badge.dart';
 import 'transfer_mark_dialog.dart';
 import 'txn_day_section.dart';
 import 'txn_edit_sheets.dart';
+import 'txn_planning_menu.dart';
 import 'txn_visuals.dart';
 import './ledger_list_tile.dart';
 import './ledger_form_dialog.dart';
@@ -671,70 +672,48 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
       widget.advanceActions != null &&
       (_txn.flow == FlowKind.expense || _txn.flow == FlowKind.income);
 
-  String get _recurringActionLabel {
-    if (_recurringVersion == null) {
-      return _canInstallment ? '分期 / 周期' : '周期';
-    }
-    return recurringRuleLabel(_recurringVersion!);
-  }
-
   Widget? _moreActionsMenu(BuildContext context) {
     if (!_hasBottomActions) return null;
-    final menuItems = <Widget>[
-      if (_canMarkAdvance)
-        GlassMenuItem(
-          key: ValueKey(
-            _txn.flow == FlowKind.income
-                ? 'txn-mark-payable'
-                : 'txn-mark-receivable',
-          ),
-          title: _txn.flow == FlowKind.income ? '待还' : '待收',
-          icon: Icon(
-            _txn.flow == FlowKind.income
-                ? Icons.assignment_return_outlined
-                : Icons.call_received_outlined,
-          ),
-          enabled: !_busy,
-          onTap: () => _markAdvance(payable: _txn.flow == FlowKind.income),
-        ),
-      if (_canRecur)
-        GlassMenuItem(
-          key: const ValueKey('txn-recurring'),
-          title: _recurringActionLabel,
-          icon: const Icon(Icons.event_repeat_outlined),
-          enabled: !_busy,
-          onTap: _openRecurringSheet,
-        ),
-    ];
-    if (menuItems.isEmpty) return null;
-
-    final navStyle = context.ledgerComponentStyle(
-      ThemeComponentKind.navigation,
-    );
-    final navColor = navStyle?.background == null
-        ? Theme.of(context).colorScheme.surfaceContainerLowest
-        : Color(navStyle!.background!);
-    return GlassButtonGroup.icons(
-      key: const ValueKey('txn-actions-menu'),
-      items: [
-        GlassButtonGroupItem.menu(
-          icon: const Icon(Icons.more_horiz_rounded),
-          label: '更多操作',
-          menuAlignment: GlassMenuAlignment.topRight,
-          menuItems: menuItems,
-          menuWidth: 230,
-        ),
-      ],
-      borderRadius: 1000,
-      iconSize: 22,
-      itemPadding: const EdgeInsets.all(13),
-      settings: ledgerTraySurfaceSettingsOf(context, tint: navColor),
-      quality: ledgerGlassQualityOf(context),
+    final payable = _txn.flow == FlowKind.income;
+    return TxnPlanningMenu(
+      menuKey: const ValueKey('txn-actions-menu'),
+      advanceKey: ValueKey(
+        payable ? 'txn-mark-payable' : 'txn-mark-receivable',
+      ),
+      installmentKey: const ValueKey('txn-installment'),
+      recurringKey: const ValueKey('txn-recurring'),
+      advanceTitle: payable ? '待还' : '待收',
+      canAdvance: _canMarkAdvance,
+      canInstallment: _canRecur && _canInstallment,
+      canRecurring: _canRecur,
+      recurringStatus: _recurringVersion == null
+          ? null
+          : recurringRuleLabel(_recurringVersion!),
+      enabled: !_busy,
+      onSelected: (action) {
+        switch (action) {
+          case TxnPlanningAction.advance:
+            unawaited(_markAdvance(payable: payable));
+            break;
+          case TxnPlanningAction.installment:
+            unawaited(
+              _openRecurringSheet(preferredMode: RecurringPlanMode.installment),
+            );
+            break;
+          case TxnPlanningAction.recurring:
+            unawaited(
+              _openRecurringSheet(preferredMode: RecurringPlanMode.period),
+            );
+            break;
+          case TxnPlanningAction.transfer:
+            break;
+        }
+      },
     );
   }
 
   /// 底栏的周期记法：以流水为模板创建周期事件，或修改 / 停止规则。
-  Future<void> _openRecurringSheet() async {
+  Future<void> _openRecurringSheet({RecurringPlanMode? preferredMode}) async {
     final actions = widget.recurringActions;
     if (actions == null || _busy) return;
     FocusManager.instance.primaryFocus?.unfocus();
@@ -747,6 +726,7 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
       existingVersion: _recurringVersion,
       onChanged: () => _actions?.onChanged?.call(),
       allowInstallment: _canInstallment,
+      preferredMode: preferredMode,
     );
     if (result == null || !mounted) return;
     setState(() {

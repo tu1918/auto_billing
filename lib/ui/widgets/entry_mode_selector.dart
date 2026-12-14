@@ -33,6 +33,7 @@ final class LedgerEntryModeSelector extends StatelessWidget {
     required this.onGroupChanged,
     required this.onVariantChanged,
     this.showTransfer = true,
+    this.showVariants = true,
   });
 
   final LedgerEntryGroup group;
@@ -40,6 +41,7 @@ final class LedgerEntryModeSelector extends StatelessWidget {
   final ValueChanged<LedgerEntryGroup> onGroupChanged;
   final ValueChanged<LedgerEntryVariant> onVariantChanged;
   final bool showTransfer;
+  final bool showVariants;
 
   @override
   Widget build(BuildContext context) {
@@ -63,21 +65,23 @@ final class LedgerEntryModeSelector extends StatelessWidget {
           selected: {group},
           onSelectionChanged: (selection) => onGroupChanged(selection.first),
         ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 4,
-          children: [
-            for (final item in ledgerEntryVariantsFor(group))
-              if (showTransfer || item.value != LedgerEntryVariant.transfer)
-                ChoiceChip(
-                  key: ValueKey('entry-variant-${item.value.name}'),
-                  label: Text(item.label),
-                  selected: variant == item.value,
-                  onSelected: (_) => onVariantChanged(item.value),
-                ),
-          ],
-        ),
+        if (showVariants) ...[
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              for (final item in ledgerEntryVariantsFor(group))
+                if (showTransfer || item.value != LedgerEntryVariant.transfer)
+                  ChoiceChip(
+                    key: ValueKey('entry-variant-${item.value.name}'),
+                    label: Text(item.label),
+                    selected: variant == item.value,
+                    onSelected: (_) => onVariantChanged(item.value),
+                  ),
+            ],
+          ),
+        ],
       ],
     );
   }

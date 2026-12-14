@@ -59,6 +59,7 @@ import '../widgets/page_toolbar.dart';
 import '../widgets/home_strips_section.dart';
 import '../widgets/recurring_params_dialog.dart';
 import '../widgets/ledger_money_text.dart';
+import '../widgets/ledger_undo_snackbar.dart';
 import '../widgets/monthly_recurring_sheet.dart';
 import '../widgets/merge_candidate_sheet.dart';
 import '../widgets/page_capture_alert_card.dart';
@@ -351,7 +352,7 @@ class _HomePageState extends State<HomePage>
         toAccountId: input.toAccountId,
         advanceId: input.advanceId,
         principalCents: input.principalCents,
-        sourceTxnId: input.sourceTxnId,
+        sourceTxnId: input.sourceTxnId.isEmpty ? null : input.sourceTxnId,
       ),
       revise: (ruleId, input) => usecase.reviseRecurring(
         ruleId: ruleId,
@@ -367,7 +368,7 @@ class _HomePageState extends State<HomePage>
         toAccountId: input.toAccountId,
         advanceId: input.advanceId,
         principalCents: input.principalCents,
-        sourceTxnId: input.sourceTxnId,
+        sourceTxnId: input.sourceTxnId.isEmpty ? null : input.sourceTxnId,
       ),
       stop: (ruleId, {required effectiveFrom}) =>
           usecase.stopRecurring(ruleId, effectiveFrom: effectiveFrom),
@@ -745,10 +746,7 @@ class _HomePageState extends State<HomePage>
       await widget.confirmMerge([draggedId, targetId], keepTxnId: targetId);
       _refresh();
       if (!mounted) return;
-      _showUndo(
-        '已合并为一笔',
-        () => widget.confirmMerge.split([draggedId, targetId]),
-      );
+      _showUndo('已合并', () => widget.confirmMerge.split([draggedId, targetId]));
     } catch (error) {
       if (mounted) _showMessage('合并失败：$error');
     }
@@ -759,21 +757,17 @@ class _HomePageState extends State<HomePage>
       await widget.deleteTxn(txnId);
       _refresh();
       if (!mounted) return;
-      _showUndo('已删除这条导入流水', () => widget.deleteTxn.restore(txnId));
+      _showUndo('已删除流水', () => widget.deleteTxn.restore(txnId));
     } catch (error) {
       if (mounted) _showMessage('删除失败：$error');
     }
   }
 
   void _showUndo(String message, Future<void> Function() undo) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        action: SnackBarAction(
-          label: '撤销',
-          onPressed: () => unawaited(_runUndo(undo)),
-        ),
-      ),
+    showLedgerUndoSnackBar(
+      context,
+      message: message,
+      onUndo: () => unawaited(_runUndo(undo)),
     );
   }
 
@@ -1285,15 +1279,17 @@ class _HomePageState extends State<HomePage>
 
     switch (result) {
       case AddOpenItemEntry(:final input):
-        await _createOpenItem(input);
+        await _createOpenItem(input, planMode: result.planMode);
       case AddTxnEntry(:final input):
         await _createTxn(input);
     }
   }
 
   Future<void> _createTxn(ManualTxnInput input) async {
+    final beforeTxnIds = widget.session.view.txns.map((txn) => txn.id).toSet();
+    String? txnId;
     try {
-      await widget.addTxn(
+      txnId = await widget.addTxn(
         accountHint: input.accountHint,
         amountCents: input.amountCents,
         flow: input.flow,
@@ -1312,18 +1308,48 @@ class _HomePageState extends State<HomePage>
     }
     if (!mounted) return;
 
-    _showMessage(
-      input.flow == FlowKind.transfer
-          ? '已保存资金转移'
-          : input.transfer == null
-          ? '已保存流水'
-          : '已保存流水与资金转移',
-    );
+    var planned = false;
+    final planMode = input.planMode;
+    if (txnId != null && planMode != null) {
+      // 写入用例返回的是证据 op id；派生后的流水 id 可能带来源前缀，
+      // 所以用写入前后的差集找到刚保存的这条普通流水。
+      final created = widget.session.view.txns.where(
+        (item) => !beforeTxnIds.contains(item.id),
+      );
+      final txn = created.length == 1 ? created.single : null;
+      if (txn != null) {
+        final result = await editTxnRecurring(
+          context,
+          txn: txn,
+          transferGroup: null,
+          recurringActions: _recurringActions,
+          existingRuleId: null,
+          existingVersion: null,
+          onChanged: _refresh,
+          preferredMode: planMode,
+        );
+        planned = result != null;
+      }
+    }
+    if (!mounted) return;
+    if (!planned) {
+      _showMessage(
+        input.flow == FlowKind.transfer
+            ? '已保存资金转移'
+            : input.transfer == null
+            ? '已保存流水'
+            : '已保存流水与资金转移',
+      );
+    }
     _refresh();
   }
 
-  Future<void> _createOpenItem(OpenItemInput input) async {
+  Future<void> _createOpenItem(
+    OpenItemInput input, {
+    RecurringPlanMode? planMode,
+  }) async {
     final payable = input.kind == OpenItemKind.payable;
+    late final String borrowId;
     try {
       if (input.partyIsNew) {
         try {
@@ -1333,7 +1359,7 @@ class _HomePageState extends State<HomePage>
         }
       }
       if (payable) {
-        await _advances.createPayable(
+        borrowId = await _advances.createPayable(
           externalParty: input.party,
           amountCents: input.amountCents,
           borrowedAt: input.borrowedAt,
@@ -1343,7 +1369,7 @@ class _HomePageState extends State<HomePage>
           settleToOrigin: input.settleToOrigin,
         );
       } else {
-        await _advances.createReceivable(
+        borrowId = await _advances.createReceivable(
           externalParty: input.party,
           amountCents: input.amountCents,
           borrowedAt: input.borrowedAt,
@@ -1358,8 +1384,61 @@ class _HomePageState extends State<HomePage>
       return;
     }
     if (!mounted) return;
-    _showMessage(payable ? '已保存待还' : '已保存待收');
+    var planned = false;
+    if (planMode != null) {
+      planned = await _planNewOpenItem(input, borrowId, planMode);
+    }
+    if (!mounted) return;
+    if (!planned) {
+      _showMessage(payable ? '已保存待还' : '已保存待收');
+    }
     _refresh();
+  }
+
+  Future<bool> _planNewOpenItem(
+    OpenItemInput input,
+    String borrowId,
+    RecurringPlanMode mode,
+  ) async {
+    final params = await showRecurringParamsDialog(
+      context,
+      mode: mode,
+      anchor: input.borrowedAt,
+      now: widget.session.now,
+    );
+    if (params == null || !mounted) return false;
+    var amountCents = input.amountCents;
+    if (mode == RecurringPlanMode.installment) {
+      final count = recurringPeriodCount(
+        firstDueAt: params.firstDueAt,
+        recurrence: params.recurrence,
+        endDate: params.endDate,
+      );
+      if (count > 1) amountCents = (amountCents / count).ceil();
+    }
+    try {
+      await _recurringActions.createFromTxn(
+        RecurringFromTxn(
+          kind: input.kind == OpenItemKind.payable
+              ? PlanKind.payable
+              : PlanKind.receivable,
+          title: input.party,
+          amountCents: amountCents,
+          sourceTxnId: '',
+          firstDueAt: params.firstDueAt,
+          recurrence: params.recurrence,
+          endDate: params.endDate,
+          advanceId: borrowId,
+        ),
+      );
+    } catch (error) {
+      if (mounted) _showMessage('创建计划失败：$error');
+      return false;
+    }
+    if (mounted) {
+      _showMessage(mode == RecurringPlanMode.installment ? '已创建分期' : '已创建周期');
+    }
+    return true;
   }
 
   Future<void> _batchSetFlow(Set<String> ids, FlowKind flow) async {

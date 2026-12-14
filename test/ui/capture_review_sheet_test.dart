@@ -13,6 +13,8 @@ import 'package:flowledger/domain/model/planning.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/ui/theme/ledger_theme.dart';
 import 'package:flowledger/ui/widgets/capture_review_sheet.dart';
+import 'package:flowledger/ui/widgets/recurring_params_dialog.dart';
+import 'package:flowledger/ui/widgets/txn_edit_sheets.dart';
 
 import 'phone_viewport.dart';
 
@@ -192,6 +194,84 @@ void main() {
     expect(bottomGap, closeTo(topGap, 1));
   });
 
+  testWidgets('待入账可以直接纠正识别错的收支方向', (tester) async {
+    usePhoneHeight(tester);
+    final session = await _session();
+    final txn = session.view.captureReviewTxns.single;
+    await _openSheet(tester, session, accountTrackingEnabled: false);
+
+    await tester.tap(find.byKey(ValueKey('capture-review-category-${txn.id}')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('entry-primary-group')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('entry-variant-receivable')),
+      findsNothing,
+    );
+
+    await tester.tap(find.text('收入'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+
+    expect(session.view.txns.single.flow, FlowKind.income);
+    expect(
+      tester
+          .widget<Text>(find.byKey(ValueKey('capture-review-flow-${txn.id}')))
+          .data,
+      '收入',
+    );
+  });
+
+  testWidgets('待入账右上角的三个规划入口与流水详情一致', (tester) async {
+    usePhoneHeight(tester);
+    final session = await _session();
+    final advanceActions = AdvanceActions(
+      markReimbursable: ({
+        required txnId,
+        required externalParty,
+        dueAt,
+        reason,
+        settleToOrigin = true,
+      }) async {},
+      markPayable: ({
+        required txnId,
+        required externalParty,
+        dueAt,
+        reason,
+        settleToOrigin = true,
+      }) async {},
+      settle: ({required borrowId, required amountCents, txnId}) async {},
+      close: (_) async {},
+      cancel: (_) async {},
+    );
+    final recurringActions = RecurringActions(
+      createFromTxn: (_) async => 'rule-1',
+      revise: (_, __) async {},
+      stop: (_, {required effectiveFrom}) async {},
+    );
+    await _openSheet(
+      tester,
+      session,
+      accountTrackingEnabled: false,
+      advanceActions: advanceActions,
+      recurringActions: recurringActions,
+    );
+
+    expect(
+      find.byKey(const ValueKey('capture-review-actions-menu')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('capture-review-actions-menu')));
+    await tester.pumpAndSettle();
+    expect(find.text('待收'), findsOneWidget);
+    expect(find.text('分期'), findsOneWidget);
+    expect(find.text('周期'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('capture-review-installment')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('recurring-save')), findsOneWidget);
+  });
+
   testWidgets('选择计入总预算不改掉上方已经选好的类目', (tester) async {
     usePhoneHeight(tester);
     final session = await _session();
@@ -275,7 +355,10 @@ void main() {
       find.byKey(const ValueKey('capture-review-stack-top')),
     );
     await _flick(tester, bounds, -320);
-    await tester.pumpAndSettle();
+    // 只推进卡片飞出与页面退场；让 6 秒撤销倒计时仍处于可点击阶段。
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 400));
 
     expect(session.view.captureReviewTxns, isEmpty);
     expect(session.view.txns.where((txn) => txn.isEffective), isEmpty);
@@ -582,11 +665,15 @@ Future<void> _openSheet(
   WidgetTester tester,
   LedgerSession session, {
   required bool accountTrackingEnabled,
+  AdvanceActions? advanceActions,
+  RecurringActions? recurringActions,
 }) async {
   await _pumpReviewHost(
     tester,
     session,
     accountTrackingEnabled: accountTrackingEnabled,
+    advanceActions: advanceActions,
+    recurringActions: recurringActions,
   );
   await tester.tap(find.text('打开待入账'));
   await tester.pumpAndSettle();
@@ -596,6 +683,8 @@ Future<void> _pumpReviewHost(
   WidgetTester tester,
   LedgerSession session, {
   required bool accountTrackingEnabled,
+  AdvanceActions? advanceActions,
+  RecurringActions? recurringActions,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
@@ -609,6 +698,8 @@ Future<void> _pumpReviewHost(
                 session: session,
                 editTxn: EditTxnUseCase(session: session),
                 accountTrackingEnabled: accountTrackingEnabled,
+                advanceActions: advanceActions,
+                recurringActions: recurringActions,
               ),
               child: const Text('打开待入账'),
             ),

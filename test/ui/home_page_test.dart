@@ -437,6 +437,11 @@ Future<void> pumpHome(
   await tester.pumpWidget(MaterialApp(theme: theme, home: home));
 }
 
+Future<void> _openAddTxnActions(WidgetTester tester) async {
+  await tester.tap(find.byKey(const ValueKey('add-txn-actions-menu')));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   testWidgets('规划页签顶栏下拉控制唯一时间区间', (tester) async {
     final (session, _) = await planningSession();
@@ -494,9 +499,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('账户'), findsNothing);
-    expect(find.byKey(const ValueKey('entry-variant-transfer')), findsNothing);
+    await _openAddTxnActions(tester);
     expect(find.text('待收'), findsOneWidget);
-    expect(find.text('待还'), findsNothing);
+    expect(find.text('分期'), findsOneWidget);
+    expect(find.text('周期'), findsOneWidget);
+    expect(find.text('资金转移'), findsNothing);
   });
 
   testWidgets('首页只放本月收支与明细，总资产在账户页签，筛选在流水页签', (tester) async {
@@ -1750,11 +1757,10 @@ void main() {
 
     await tester.tap(find.byTooltip('记一笔'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('待收'));
+    await _openAddTxnActions(tester);
+    await tester.tap(find.byKey(const ValueKey('add-txn-plan-receivable')));
     await tester.pumpAndSettle();
 
-    expect(find.text('待收'), findsOneWidget);
-    expect(find.text('待还'), findsNothing);
     expect(find.text('待收对象'), findsOneWidget);
 
     await tester.enterText(
@@ -1792,7 +1798,8 @@ void main() {
 
     await tester.tap(find.byTooltip('记一笔'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('待收'));
+    await _openAddTxnActions(tester);
+    await tester.tap(find.byKey(const ValueKey('add-txn-plan-receivable')));
     await tester.pumpAndSettle();
 
     expect(find.text('待收对象'), findsOneWidget);
@@ -1800,7 +1807,8 @@ void main() {
 
     await tester.tap(find.text('收入'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('待还'));
+    await _openAddTxnActions(tester);
+    await tester.tap(find.byKey(const ValueKey('add-txn-plan-payable')));
     await tester.pumpAndSettle();
 
     expect(find.text('还款对象'), findsOneWidget);
@@ -1820,7 +1828,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('不计入'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('资金转移'));
+    await _openAddTxnActions(tester);
+    await tester.tap(find.byKey(const ValueKey('add-txn-plan-transfer')));
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
@@ -1836,7 +1845,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('不计入'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('资金转移'));
+    await _openAddTxnActions(tester);
+    await tester.tap(find.byKey(const ValueKey('add-txn-plan-transfer')));
     await tester.pumpAndSettle();
 
     expect(find.text('资金转移至少需要两个账户'), findsOneWidget);
@@ -1872,7 +1882,8 @@ void main() {
 
     await tester.tap(find.text('不计入'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('资金转移'));
+    await _openAddTxnActions(tester);
+    await tester.tap(find.byKey(const ValueKey('add-txn-plan-transfer')));
     await tester.pumpAndSettle();
     expect(find.text('转出账户'), findsOneWidget);
   });
@@ -1921,7 +1932,7 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('记一笔按支出收入不计入组织，并保留周期性占位', (tester) async {
+  testWidgets('记一笔把待收、分期、周期统一收进右上角规划菜单', (tester) async {
     final session = await sessionWith(twoAccountOps());
     await pumpHome(tester, session);
 
@@ -1934,50 +1945,128 @@ void main() {
     expect(find.text('收入'), findsOneWidget);
     expect(find.text('不计入'), findsOneWidget);
     expect(find.text('普通支出'), findsNothing);
-    expect(find.text('待收'), findsOneWidget);
-    // 周期是方式不是类型：记一笔里不再有方式型的选项，
-    // 周期性收支去计划层建。
-    expect(find.text('周期性支出'), findsNothing);
-    expect(find.text('周期性收入'), findsNothing);
+    expect(find.text('待收'), findsNothing);
+    expect(find.text('分期'), findsNothing);
+    expect(find.text('周期'), findsNothing);
     expect(find.text('资金转移'), findsNothing);
-    expect(find.text('同时记录资金转移'), findsNothing);
+    expect(find.text('金额（元）'), findsOneWidget);
+
+    await _openAddTxnActions(tester);
+    expect(find.text('待收'), findsOneWidget);
+    expect(find.text('分期'), findsOneWidget);
+    expect(find.text('周期'), findsOneWidget);
+    expect(find.text('资金转移'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('add-txn-plan-installment')));
+    await tester.pumpAndSettle();
     expect(find.text('金额（元）'), findsOneWidget);
 
     await tester.tap(find.text('收入'));
     await tester.pumpAndSettle();
     expect(find.text('普通收入'), findsNothing);
+    await _openAddTxnActions(tester);
     expect(find.text('待还'), findsOneWidget);
-    expect(find.text('周期性收入'), findsNothing);
-    expect(find.text('周期性支出'), findsNothing);
+    expect(find.text('分期'), findsOneWidget);
+    expect(find.text('周期'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('add-txn-plan-recurring')));
+    await tester.pumpAndSettle();
 
-    // 不计入本身是默认记法，资金转移只是可选项。
     await tester.tap(find.text('不计入'));
     await tester.pumpAndSettle();
-    expect(find.text('资金转移'), findsOneWidget);
     expect(find.text('普通收入'), findsNothing);
     expect(find.text('待收'), findsNothing);
     expect(find.text('待还'), findsNothing);
     expect(find.text('金额（元）'), findsOneWidget);
-    final transferChip = tester.widget<ChoiceChip>(
-      find.byKey(const ValueKey('entry-variant-transfer')),
-    );
-    expect(transferChip.selected, isFalse);
 
-    await tester.tap(find.text('资金转移'));
+    await _openAddTxnActions(tester);
+    expect(find.text('待收'), findsNothing);
+    expect(find.text('分期'), findsNothing);
+    expect(find.text('周期'), findsNothing);
+    expect(find.text('资金转移'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('add-txn-plan-transfer')));
     await tester.pumpAndSettle();
     expect(find.text('转移金额（元）'), findsOneWidget);
-    expect(
-      tester
-          .widget<ChoiceChip>(
-            find.byKey(const ValueKey('entry-variant-transfer')),
-          )
-          .selected,
-      isTrue,
-    );
 
-    await tester.tap(find.text('资金转移'));
+    await _openAddTxnActions(tester);
+    await tester.tap(find.byKey(const ValueKey('add-txn-plan-transfer')));
     await tester.pumpAndSettle();
     expect(find.text('金额（元）'), findsOneWidget);
+  });
+
+  testWidgets('记一笔选择分期后保存流水并继续设置分期计划', (tester) async {
+    final session = await sessionWith(twoAccountOps());
+    await pumpHome(tester, session);
+    final beforeIds = session.view.txns.map((txn) => txn.id).toSet();
+
+    await tester.tap(find.byTooltip('记一笔'));
+    await tester.pumpAndSettle();
+    await _openAddTxnActions(tester);
+    await tester.tap(find.byKey(const ValueKey('add-txn-plan-installment')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, '金额（元）'),
+      '1200.00',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, '保存'));
+    await tester.pumpAndSettle();
+
+    final created = session.view.txns.singleWhere(
+      (txn) => !beforeIds.contains(txn.id),
+    );
+    expect(find.byKey(const ValueKey('recurring-save')), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const ValueKey('recurring-occurrences')),
+      '12',
+    );
+    await tester.tap(find.byKey(const ValueKey('recurring-save')));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('创建周期失败'), findsNothing);
+    final rule = session.planning.rules.single;
+    expect(rule.versions.single.kind, PlanKind.expense);
+    expect(rule.versions.single.sourceTxnId, created.id);
+    expect(rule.versions.single.endDate, isNotNull);
+  });
+
+  testWidgets('创建时可以把待收和分期组合成同一笔分期欠条', (tester) async {
+    final session = await sessionWith(const []);
+    await pumpHome(tester, session);
+
+    await tester.tap(find.byTooltip('记一笔'));
+    await tester.pumpAndSettle();
+    await _openAddTxnActions(tester);
+    await tester.tap(find.byKey(const ValueKey('add-txn-plan-receivable')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, '借出金额（元）'),
+      '1200.00',
+    );
+    await tester.tap(find.byKey(const ValueKey('txn-party')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, '搜索或新建待收对象'), '分期对象');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('party-create')));
+    await tester.pumpAndSettle();
+
+    await _openAddTxnActions(tester);
+    await tester.tap(find.byKey(const ValueKey('add-txn-plan-installment')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '保存'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('recurring-save')), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const ValueKey('recurring-occurrences')),
+      '12',
+    );
+    await tester.tap(find.byKey(const ValueKey('recurring-save')));
+    await tester.pumpAndSettle();
+
+    final borrow = session.view.borrows.single;
+    final rule = session.planning.rules.single;
+    expect(rule.versions.single.kind, PlanKind.receivable);
+    expect(rule.versions.single.advanceId, borrow.id);
+    expect(rule.versions.single.endDate, isNotNull);
   });
 
   testWidgets('不选待还时按普通收入保存', (tester) async {
@@ -2034,7 +2123,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('不计入'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('资金转移'));
+    await _openAddTxnActions(tester);
+    await tester.tap(find.byKey(const ValueKey('add-txn-plan-transfer')));
     await tester.pumpAndSettle();
 
     await tester.enterText(
@@ -2529,7 +2619,8 @@ void main() {
     await gesture.up();
     await tester.pumpAndSettle();
 
-    expect(find.text('已合并为一笔'), findsOneWidget);
+    expect(find.text('已合并'), findsOneWidget);
+    expect(find.byKey(const ValueKey('ledger-undo-progress')), findsOneWidget);
     expect(find.text('对账完成'), findsOneWidget);
   });
 
@@ -2548,13 +2639,20 @@ void main() {
     await gesture.moveTo(Offset(20, start.dy));
     await tester.pump(const Duration(milliseconds: 100));
     await gesture.up();
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 700));
+    await tester.pump(const Duration(milliseconds: 300));
 
-    expect(find.text('已删除这条导入流水'), findsOneWidget);
+    expect(find.text('已删除流水'), findsOneWidget);
+    expect(find.byKey(const ValueKey('ledger-undo-progress')), findsOneWidget);
+    expect(
+      tester.widget<SnackBar>(find.byType(SnackBar)).duration,
+      const Duration(seconds: 6),
+    );
     expect(find.text('对账完成'), findsOneWidget);
 
     await tester.tap(find.text('完成'));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.text('撤销'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('page-tool-trigger')), findsOneWidget);

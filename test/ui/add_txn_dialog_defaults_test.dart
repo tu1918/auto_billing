@@ -3,8 +3,47 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/ui/widgets/add_txn_dialog.dart';
+import 'package:flowledger/ui/widgets/recurring_params_dialog.dart';
 
 void main() {
+  testWidgets('创建入口选中的分期意图随流水一起返回', (tester) async {
+    AddTxnResult? result;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () async {
+                result = await showAddTxnDialog(
+                  context,
+                  view: LedgerView.empty(),
+                  now: DateTime(2026, 12, 9),
+                  accountTrackingEnabled: false,
+                );
+              },
+              child: const Text('打开'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('add-txn-actions-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('add-txn-plan-installment')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextFormField, '金额（元）'), '1200');
+    await tester.tap(find.widgetWithText(FilledButton, '保存'));
+    await tester.pumpAndSettle();
+
+    expect(result, isA<AddTxnEntry>());
+    expect(
+      (result as AddTxnEntry).input.planMode,
+      RecurringPlanMode.installment,
+    );
+  });
+
   testWidgets('通知补记预填金额、时间和说明，并要求选择账户', (tester) async {
     await tester.pumpWidget(
       MaterialApp(

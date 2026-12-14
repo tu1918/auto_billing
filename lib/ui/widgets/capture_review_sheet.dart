@@ -23,13 +23,14 @@ import '../../domain/model/planning.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
 import 'account_picker.dart';
-import 'category_picker_sheet.dart';
 import 'ledger_dropdown.dart';
 import 'ledger_glass_button.dart';
 import 'ledger_glass_card.dart';
+import 'ledger_undo_snackbar.dart';
 import 'recurring_params_dialog.dart';
 import 'swipe_card_stack.dart';
 import 'txn_edit_sheets.dart';
+import 'txn_planning_menu.dart';
 
 /// 首页「N 笔待入账」提醒卡片和待入账复核卡片之间的 Hero 飞行标签。
 const captureReviewHeroTag = 'capture-review-active-card';
@@ -186,36 +187,27 @@ class _CaptureReviewPageState extends State<_CaptureReviewPage> {
   }
 
   void _offerUndoDelete(Txn txn) {
-    final title = txn.displayTitle.trim().isNotEmpty
-        ? txn.displayTitle.trim()
-        : txn.counterparty.trim();
     final messenger = ScaffoldMessenger.of(context);
     final session = widget.session;
     final onChanged = widget.onChanged;
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text('已删除待入账：$title'),
-          action: SnackBarAction(
-            label: '撤销',
-            onPressed: () async {
-              try {
-                await DeleteTxnUseCase(session: session).restore(txn.id);
-                if (mounted) {
-                  _sessionChanged();
-                } else {
-                  onChanged?.call();
-                }
-              } catch (error) {
-                messenger
-                  ..hideCurrentSnackBar()
-                  ..showSnackBar(SnackBar(content: Text('撤销失败：$error')));
-              }
-            },
-          ),
-        ),
-      );
+    showLedgerUndoSnackBar(
+      context,
+      message: '已删除待入账',
+      onUndo: () async {
+        try {
+          await DeleteTxnUseCase(session: session).restore(txn.id);
+          if (mounted) {
+            _sessionChanged();
+          } else {
+            onChanged?.call();
+          }
+        } catch (error) {
+          messenger
+            ..hideCurrentSnackBar()
+            ..showSnackBar(SnackBar(content: Text('撤销失败：$error')));
+        }
+      },
+    );
   }
 
   void _message(String message) {
@@ -274,8 +266,8 @@ class _CaptureReviewPageState extends State<_CaptureReviewPage> {
                       // 表单已由回车提交，不再为底部按钮预留高度；有账户
                       // 选择时多一行，两处都保持内容上下各约 16 的留白。
                       final preferredCardHeight = widget.accountTrackingEnabled
-                          ? 492.0
-                          : 390.0;
+                          ? 524.0
+                          : 422.0;
                       final cardHeight = math.min(
                         preferredCardHeight,
                         constraints.maxHeight,
@@ -471,6 +463,7 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
   late int _amountCents = widget.txn.amountCents;
   late DateTime _occurredAt = widget.txn.occurredAt;
   late String _accountId = widget.txn.accountId ?? '';
+  late FlowKind _flow = widget.txn.flow;
   late String? _categoryId = widget.txn.categoryId;
   bool _saving = false;
 
@@ -482,6 +475,12 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
   }
 
   _CaptureReviewPage get _sheet => widget.sheet;
+
+  Txn get _currentTxn =>
+      _sheet.session.view.txns
+          .where((txn) => txn.id == widget.txn.id)
+          .firstOrNull ??
+      widget.txn;
 
   /// [notify] 为 false 时由 Dismissible 在滑动动画结束后统一移除，
   /// 避免 confirm 和 dismiss 同时改列表。
@@ -497,12 +496,11 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
 
     // 滑动是显式改方向。如果选中的类目与新方向冲突，就退回未分类，
     // 避免一次手势被类目锁否决。
-    final targetCategory = flowOverride == null
-        ? _categoryId
-        : _categoryKindFor(flowOverride) == null
+    final targetFlow = flowOverride ?? _flow;
+    final targetCategory = _categoryKindFor(targetFlow) == null
         ? null
         : _categoryId;
-    final categoryKind = _categoryKindFor(flowOverride);
+    final categoryKind = _categoryKindFor(targetFlow);
     final selectedCategoryKind = targetCategory == null
         ? null
         : sheet.session.view.categories.byId(targetCategory)?.kind;
@@ -516,7 +514,7 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
     try {
       await sheet.editTxn(
         txnId: txn.id,
-        flow: flowOverride,
+        flow: targetFlow == txn.flow ? null : targetFlow,
         amountCents: _amountCents == txn.amountCents ? null : _amountCents,
         occurredAt: _occurredAt == txn.occurredAt ? null : _occurredAt,
         accountId: sheet.accountTrackingEnabled ? accountId : null,
@@ -542,21 +540,26 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
     await confirm();
   }
 
-  CategoryKind? get _categoryKind => switch (widget.txn.flow) {
+  CategoryKind? get _categoryKind => switch (_flow) {
     FlowKind.expense => CategoryKind.expense,
     FlowKind.income || FlowKind.yieldIncome => CategoryKind.income,
     _ => null,
   };
 
-  CategoryKind? _categoryKindFor(FlowKind? flow) => switch (flow) {
+  CategoryKind? _categoryKindFor(FlowKind flow) => switch (flow) {
     FlowKind.expense => CategoryKind.expense,
     FlowKind.income || FlowKind.yieldIncome => CategoryKind.income,
-    _ => _categoryKind,
+    _ => null,
   };
 
-  PlanDirection get _budgetDirection => widget.txn.direction == Direction.inflow
-      ? PlanDirection.inflow
-      : PlanDirection.outflow;
+  PlanDirection get _budgetDirection => switch (_flow) {
+    FlowKind.income || FlowKind.yieldIncome => PlanDirection.inflow,
+    FlowKind.expense => PlanDirection.outflow,
+    _ =>
+      widget.txn.direction == Direction.inflow
+          ? PlanDirection.inflow
+          : PlanDirection.outflow,
+  };
 
   /// 预算和流水之间当前用类目归属建立关系。这里只列与方向一致的类目预算；
   /// 选择预算就是把这笔流水归到该预算的类目范围。
@@ -594,17 +597,43 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
     return null;
   }
 
-  Future<void> _pickCategory() async {
-    final kind = _categoryKind;
-    if (kind == null) return;
-    final choice = await showCategoryPicker(
+  Future<void> _pickClassification() async {
+    if (_saving) return;
+    final choice = await showTxnClassificationChoice(
       context,
       tree: _sheet.session.view.categories,
-      kind: kind,
-      selectedId: _categoryId,
+      initialFlow: editableFlowOf(_flow),
+      initialCategoryId: _categoryId,
+      showVariants: false,
     );
     if (choice == null || !mounted) return;
-    setState(() => _categoryId = choice.id);
+    final txn = widget.txn;
+    final flow = choice.flow;
+    final categoryId = choice.categoryId;
+    final flowChanged = _flow != flow;
+    final categoryChanged = _categoryId != categoryId;
+    if (!flowChanged && !categoryChanged) return;
+
+    setState(() => _saving = true);
+    try {
+      await _sheet.editTxn(
+        txnId: txn.id,
+        flow: flowChanged ? flow : null,
+        categoryId: categoryId,
+        clearCategory: categoryId == null,
+        completeReview: false,
+      );
+      if (!mounted) return;
+      setState(() {
+        _flow = flow;
+        _categoryId = categoryId;
+      });
+      widget.onSessionChanged?.call();
+    } catch (error) {
+      if (mounted) _message('修改分类失败：$error');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   void _selectBudget(String? value) {
@@ -731,24 +760,30 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
     });
   }
 
-  Future<void> _markPayable() async {
-    final txn = widget.txn;
+  Future<void> _markAdvance() async {
+    final txn = _currentTxn;
     final sheet = _sheet;
     final actions = sheet.advanceActions;
-    if (actions == null || txn.advanceId != null) return;
+    if (actions == null ||
+        txn.advanceId != null ||
+        (_flow != FlowKind.expense && _flow != FlowKind.income)) {
+      return;
+    }
     final ok = await markTxnAdvance(
       context,
       txn: txn,
       view: sheet.session.view,
-      payable: true,
+      payable: _flow == FlowKind.income,
       advanceActions: actions,
       onChanged: null,
     );
     if (ok && mounted) widget.onSessionChanged?.call();
   }
 
-  Future<void> _setInstallment() async {
-    final txn = widget.txn;
+  Future<void> _openRecurring({
+    required RecurringPlanMode preferredMode,
+  }) async {
+    final txn = _currentTxn;
     final sheet = _sheet;
     final actions = sheet.recurringActions;
     if (actions == null) return;
@@ -762,9 +797,10 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
       existingRuleId: rule?.id,
       existingVersion: existingVersion,
       onChanged: null,
-      allowInstallment: txnAllowsInstallment(sheet.session.view, txn),
+      allowInstallment: true,
+      preferredMode: preferredMode,
     );
-    widget.onSessionChanged?.call();
+    if (mounted) widget.onSessionChanged?.call();
   }
 
   void _message(String message) {
@@ -794,174 +830,207 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
     final sheet = _sheet;
     final categoryKind = _categoryKind;
     final date = _occurredAt;
+    final planningTxn = _currentTxn;
     final categoryPath = sheet.session.view.categories.pathOf(_categoryId);
     final accountId = _accountId;
     final accountOptions = [
       for (final account in sheet.session.view.accounts)
         if (!account.deleted) LedgerAccountOption.account(account),
     ];
-    final canMarkPayable =
+    final canMarkAdvance =
         sheet.advanceActions != null &&
-        txn.advanceId == null &&
-        txn.flow == FlowKind.income;
-    final canSetInstallment =
+        planningTxn.advanceId == null &&
+        (_flow == FlowKind.expense || _flow == FlowKind.income);
+    final canRecurring =
         sheet.recurringActions != null &&
-        txnAllowsInstallment(sheet.session.view, txn);
-    final showMoreMenu = canMarkPayable || canSetInstallment;
+        (txnIsExternalAdvance(planningTxn) || planKindOfTxnFlow(_flow) != null);
+    final canInstallment =
+        canRecurring &&
+        (txnIsExternalAdvance(planningTxn) ||
+            (planKindOfTxnFlow(_flow) != null &&
+                planKindOfTxnFlow(_flow) != PlanKind.transfer));
+    final recurringRule = sheet.recurringActions?.ruleOf?.call(planningTxn);
+    final recurringVersion = recurringRule?.versionAt(planningTxn.occurredAt);
+    final showMoreMenu = canMarkAdvance || canInstallment || canRecurring;
+    final classificationValue = categoryKind == null
+        ? '不计入'
+        : categoryPath ?? '未分类';
+    final flowLabel = switch (_flow) {
+      FlowKind.expense => '支出',
+      FlowKind.income || FlowKind.yieldIncome => '收入',
+      FlowKind.excluded => '不计入',
+      FlowKind.transfer => '资金转移',
+      _ => '支出',
+    };
 
-    final content = Padding(
-      padding: const EdgeInsets.all(16),
-      child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            GestureDetector(
-              onVerticalDragEnd: widget.onDismiss == null
-                  ? null
-                  : (details) {
-                      if ((details.primaryVelocity ?? 0) < -80) {
-                        widget.onDismiss!();
-                      }
-                    },
-              behavior: HitTestBehavior.deferToChild,
-              child: Stack(
-                children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: showMoreMenu ? 44 : 0,
-                        ),
-                        child: Center(
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: InkWell(
-                              key: ValueKey('capture-review-amount-${txn.id}'),
-                              onTap: _saving ? null : _editAmount,
-                              borderRadius: context.ledgerShapes.chipRadius,
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 2,
-                                  horizontal: 6,
+    final content = LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: math.max(0, constraints.maxHeight - 32),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              GestureDetector(
+                onVerticalDragEnd: widget.onDismiss == null
+                    ? null
+                    : (details) {
+                        if ((details.primaryVelocity ?? 0) < -80) {
+                          widget.onDismiss!();
+                        }
+                      },
+                behavior: HitTestBehavior.deferToChild,
+                child: Stack(
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: showMoreMenu ? 44 : 0,
+                          ),
+                          child: Center(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: InkWell(
+                                key: ValueKey(
+                                  'capture-review-amount-${txn.id}',
                                 ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    // 与右侧「间距 + 编辑图标」等宽，让金额数字
-                                    // 本身，而不是「金额 + 图标」组合保持居中。
-                                    const SizedBox(width: 24),
-                                    Text(
-                                      '${txn.direction == Direction.inflow ? '+' : '-'}'
-                                      '¥ ${Money(_amountCents)}',
-                                      key: ValueKey(
-                                        'capture-review-amount-text-${txn.id}',
-                                      ),
-                                      style: theme.textTheme.headlineSmall
-                                          ?.copyWith(
-                                            fontSize: 32,
-                                            height: 1.05,
-                                            fontWeight: FontWeight.w800,
-                                            letterSpacing: -0.6,
-                                            fontFeatures: const [
-                                              FontFeature.tabularFigures(),
-                                            ],
-                                          ),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Icon(
-                                      Icons.edit_outlined,
-                                      size: 18,
-                                      color: colors.onSurfaceVariant,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          ActionChip(
-                            key: ValueKey('capture-review-date-${txn.id}'),
-                            avatar: const Icon(Icons.calendar_today, size: 15),
-                            label: Text('${date.month}月${date.day}日'),
-                            onPressed: _saving ? null : _pickDate,
-                            visualDensity: VisualDensity.compact,
-                          ),
-                          const SizedBox(width: 8),
-                          ActionChip(
-                            key: ValueKey('capture-review-time-${txn.id}'),
-                            avatar: const Icon(Icons.schedule, size: 15),
-                            label: Text(
-                              '${date.hour.toString().padLeft(2, '0')}:'
-                              '${date.minute.toString().padLeft(2, '0')}',
-                            ),
-                            onPressed: _saving ? null : _pickTime,
-                            visualDensity: VisualDensity.compact,
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                  if (showMoreMenu)
-                    Positioned(
-                      top: 0,
-                      right: 0,
-                      child: LedgerPopupMenu<String>(
-                        tooltip: '更多操作',
-                        icon: const Icon(Icons.more_horiz),
-                        onSelected: (value) {
-                          if (value == 'payable') {
-                            unawaited(_markPayable());
-                          } else if (value == 'installment') {
-                            unawaited(_setInstallment());
-                          }
-                        },
-                        itemBuilder: (context) => [
-                          if (canMarkPayable)
-                            const PopupMenuItem<String>(
-                              key: ValueKey('capture-review-payable'),
-                              value: 'payable',
-                              height: 44,
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    Icons.assignment_return_outlined,
-                                    size: 20,
+                                onTap: _saving ? null : _editAmount,
+                                borderRadius: context.ledgerShapes.chipRadius,
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 2,
+                                    horizontal: 6,
                                   ),
-                                  SizedBox(width: 12),
-                                  Text('标记待还'),
-                                ],
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      // 与右侧「间距 + 编辑图标」等宽，让金额数字
+                                      // 本身，而不是「金额 + 图标」组合保持居中。
+                                      const SizedBox(width: 24),
+                                      Text(
+                                        '${txn.direction == Direction.inflow ? '+' : '-'}'
+                                        '¥ ${Money(_amountCents)}',
+                                        key: ValueKey(
+                                          'capture-review-amount-text-${txn.id}',
+                                        ),
+                                        style: theme.textTheme.headlineSmall
+                                            ?.copyWith(
+                                              fontSize: context.ledgerType(32),
+                                              height: 1.05,
+                                              fontWeight: FontWeight.w800,
+                                              letterSpacing: -0.6,
+                                              fontFeatures: const [
+                                                FontFeature.tabularFigures(),
+                                              ],
+                                            ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Icon(
+                                        Icons.edit_outlined,
+                                        size: 18,
+                                        color: colors.onSurfaceVariant,
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               ),
                             ),
-                          if (canSetInstallment)
-                            const PopupMenuItem<String>(
-                              key: ValueKey('capture-review-installment'),
-                              value: 'installment',
-                              height: 44,
-                              child: Row(
-                                children: [
-                                  Icon(Icons.view_timeline_outlined, size: 20),
-                                  SizedBox(width: 12),
-                                  Text('设分期'),
-                                ],
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            ActionChip(
+                              key: ValueKey('capture-review-date-${txn.id}'),
+                              avatar: const Icon(
+                                Icons.calendar_today,
+                                size: 15,
                               ),
+                              label: Text('${date.month}月${date.day}日'),
+                              onPressed: _saving ? null : _pickDate,
+                              visualDensity: VisualDensity.compact,
                             ),
-                        ],
-                      ),
+                            const SizedBox(width: 8),
+                            ActionChip(
+                              key: ValueKey('capture-review-time-${txn.id}'),
+                              avatar: const Icon(Icons.schedule, size: 15),
+                              label: Text(
+                                '${date.hour.toString().padLeft(2, '0')}:'
+                                '${date.minute.toString().padLeft(2, '0')}',
+                              ),
+                              onPressed: _saving ? null : _pickTime,
+                              visualDensity: VisualDensity.compact,
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
-                ],
+                    if (showMoreMenu)
+                      Positioned(
+                        top: 0,
+                        right: 0,
+                        child: TxnPlanningMenu(
+                          menuKey: const ValueKey(
+                            'capture-review-actions-menu',
+                          ),
+                          advanceKey: ValueKey(
+                            _flow == FlowKind.income
+                                ? 'capture-review-payable'
+                                : 'capture-review-receivable',
+                          ),
+                          installmentKey: const ValueKey(
+                            'capture-review-installment',
+                          ),
+                          recurringKey: const ValueKey(
+                            'capture-review-recurring',
+                          ),
+                          advanceTitle: _flow == FlowKind.income ? '待还' : '待收',
+                          canAdvance: canMarkAdvance,
+                          canInstallment: canInstallment,
+                          canRecurring: canRecurring,
+                          recurringStatus: recurringVersion == null
+                              ? null
+                              : recurringRuleLabel(recurringVersion),
+                          enabled: !_saving,
+                          onSelected: (action) {
+                            switch (action) {
+                              case TxnPlanningAction.advance:
+                                unawaited(_markAdvance());
+                                break;
+                              case TxnPlanningAction.installment:
+                                unawaited(
+                                  _openRecurring(
+                                    preferredMode:
+                                        RecurringPlanMode.installment,
+                                  ),
+                                );
+                                break;
+                              case TxnPlanningAction.recurring:
+                                unawaited(
+                                  _openRecurring(
+                                    preferredMode: RecurringPlanMode.period,
+                                  ),
+                                );
+                                break;
+                              case TxnPlanningAction.transfer:
+                                break;
+                            }
+                          },
+                        ),
+                      ),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(height: 16),
-            if (categoryKind != null) ...[
+              const SizedBox(height: 16),
               OutlinedButton(
                 key: ValueKey('capture-review-category-${txn.id}'),
-                onPressed: _pickCategory,
+                onPressed: _saving ? null : _pickClassification,
                 style: OutlinedButton.styleFrom(
                   alignment: Alignment.centerLeft,
                   padding: const EdgeInsets.symmetric(
@@ -971,21 +1040,38 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
                 ),
                 child: Row(
                   children: [
-                    const Icon(Icons.category_outlined, size: 20),
+                    Icon(
+                      categoryKind == null
+                          ? Icons.block_outlined
+                          : Icons.category_outlined,
+                      size: 20,
+                    ),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            '类目',
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              color: colors.onSurfaceVariant,
-                            ),
+                          Row(
+                            children: [
+                              Text(
+                                '类目',
+                                style: theme.textTheme.labelMedium?.copyWith(
+                                  color: colors.onSurfaceVariant,
+                                ),
+                              ),
+                              const Spacer(),
+                              Text(
+                                flowLabel,
+                                key: ValueKey('capture-review-flow-${txn.id}'),
+                                style: theme.textTheme.labelMedium?.copyWith(
+                                  color: colors.primary,
+                                ),
+                              ),
+                            ],
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            categoryPath ?? '未分类',
+                            classificationValue,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -996,73 +1082,75 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
                   ],
                 ),
               ),
-              const SizedBox(height: 12),
-              LedgerSelect<String?>(
-                key: ValueKey('capture-review-budget-${txn.id}'),
-                initialValue: _matchedBudgetCategoryId ?? _unselectedBudget,
-                items: [
-                  for (final envelope in _budgetOptions)
-                    if (envelope.categoryId != null)
-                      LedgerSelectItem(
-                        value: envelope.categoryId!,
-                        label:
-                            sheet.session.view.categories.pathOf(
-                              envelope.categoryId,
-                            ) ??
-                            '预算类目',
-                      ),
-                  const LedgerSelectItem(
-                    value: _unselectedBudget,
-                    label: '计入总预算',
+              if (categoryKind != null) ...[
+                const SizedBox(height: 12),
+                LedgerSelect<String?>(
+                  key: ValueKey('capture-review-budget-${txn.id}'),
+                  initialValue: _matchedBudgetCategoryId ?? _unselectedBudget,
+                  items: [
+                    for (final envelope in _budgetOptions)
+                      if (envelope.categoryId != null)
+                        LedgerSelectItem(
+                          value: envelope.categoryId!,
+                          label:
+                              sheet.session.view.categories.pathOf(
+                                envelope.categoryId,
+                              ) ??
+                              '预算类目',
+                        ),
+                    const LedgerSelectItem(
+                      value: _unselectedBudget,
+                      label: '计入总预算',
+                    ),
+                  ],
+                  onChanged: _selectBudget,
+                  decoration: const InputDecoration(
+                    labelText: '预算',
+                    prefixIcon: Icon(Icons.savings_outlined),
                   ),
-                ],
-                onChanged: _selectBudget,
+                ),
+              ],
+              const SizedBox(height: 12),
+              TextField(
+                key: ValueKey('capture-review-counterparty-${txn.id}'),
+                controller: _counterparty,
+                textInputAction: TextInputAction.next,
                 decoration: const InputDecoration(
-                  labelText: '预算',
-                  prefixIcon: Icon(Icons.savings_outlined),
+                  labelText: '对方',
+                  hintText: '商户、收款人或转账对象',
+                  prefixIcon: Icon(Icons.person_outline),
                 ),
               ),
               const SizedBox(height: 12),
+              TextField(
+                key: ValueKey('capture-review-description-${txn.id}'),
+                controller: _description,
+                minLines: 1,
+                maxLines: 2,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => unawaited(_confirmFromKeyboard()),
+                decoration: const InputDecoration(
+                  labelText: '说明',
+                  hintText: '可选，写清楚用途',
+                  prefixIcon: Icon(Icons.notes_outlined),
+                ),
+              ),
+              if (sheet.accountTrackingEnabled) ...[
+                const SizedBox(height: 12),
+                LedgerAccountPicker(
+                  controlKey: ValueKey('capture-review-account-${txn.id}'),
+                  fieldLabel: '入账账户',
+                  options: accountOptions,
+                  value: accountId,
+                  unselectedLabel: '请选择入账账户',
+                  unselectedSubtitle: accountOptions.isEmpty
+                      ? '还没有可用账户'
+                      : '点击选择资金原来所在的账户',
+                  onChanged: (value) => setState(() => _accountId = value),
+                ),
+              ],
             ],
-            TextField(
-              key: ValueKey('capture-review-counterparty-${txn.id}'),
-              controller: _counterparty,
-              textInputAction: TextInputAction.next,
-              decoration: const InputDecoration(
-                labelText: '对方',
-                hintText: '商户、收款人或转账对象',
-                prefixIcon: Icon(Icons.person_outline),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              key: ValueKey('capture-review-description-${txn.id}'),
-              controller: _description,
-              minLines: 1,
-              maxLines: 2,
-              textInputAction: TextInputAction.done,
-              onSubmitted: (_) => unawaited(_confirmFromKeyboard()),
-              decoration: const InputDecoration(
-                labelText: '说明',
-                hintText: '可选，写清楚用途',
-                prefixIcon: Icon(Icons.notes_outlined),
-              ),
-            ),
-            if (sheet.accountTrackingEnabled) ...[
-              const SizedBox(height: 12),
-              LedgerAccountPicker(
-                controlKey: ValueKey('capture-review-account-${txn.id}'),
-                fieldLabel: '入账账户',
-                options: accountOptions,
-                value: accountId,
-                unselectedLabel: '请选择入账账户',
-                unselectedSubtitle: accountOptions.isEmpty
-                    ? '还没有可用账户'
-                    : '点击选择资金原来所在的账户',
-                onChanged: (value) => setState(() => _accountId = value),
-              ),
-            ],
-          ],
+          ),
         ),
       ),
     );

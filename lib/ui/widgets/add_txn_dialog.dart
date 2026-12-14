@@ -11,6 +11,8 @@ import 'add_open_item_dialog.dart';
 import 'category_grid.dart';
 import 'entry_mode_selector.dart';
 import 'party_picker.dart';
+import 'recurring_params_dialog.dart';
+import 'txn_planning_menu.dart';
 
 /// 手动补记时可选附带的一笔自己账户之间的资金转移。
 final class ManualTransferInput {
@@ -38,6 +40,7 @@ final class ManualTxnInput {
     required this.description,
     this.categoryId,
     this.transfer,
+    this.planMode,
   });
 
   final String? accountHint;
@@ -52,6 +55,9 @@ final class ManualTxnInput {
 
   /// 同一笔操作里附带记录的资金转移。
   final ManualTransferInput? transfer;
+
+  /// 保存流水后继续创建的计划；为空表示一次性流水。
+  final RecurringPlanMode? planMode;
 }
 
 /// 「记一笔」保存的结果：一条流水，或一笔对外往来。
@@ -66,9 +72,10 @@ final class AddTxnEntry extends AddTxnResult {
 }
 
 final class AddOpenItemEntry extends AddTxnResult {
-  const AddOpenItemEntry(this.input);
+  const AddOpenItemEntry(this.input, {this.planMode});
 
   final OpenItemInput input;
+  final RecurringPlanMode? planMode;
 }
 
 /// 从采集通知等入口打开“记一笔”时的预填值。
@@ -151,6 +158,7 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
   late DateTime _occurredAt;
   late LedgerEntryGroup _group;
   LedgerEntryVariant _variant = LedgerEntryVariant.standard;
+  RecurringPlanMode? _plannedMode;
   String? _categoryId;
   String? _party;
   bool _partyIsNew = false;
@@ -212,14 +220,62 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
     setState(() {
       _group = group;
       _variant = LedgerEntryVariant.standard;
+      _plannedMode = null;
       _categoryId = null;
       _pruneCategory();
     });
   }
 
-  void _selectVariant(LedgerEntryVariant variant) {
+  Set<TxnPlanningAction> get _selectedPlanningActions => {
+    if (_variant == LedgerEntryVariant.receivable ||
+        _variant == LedgerEntryVariant.payable)
+      TxnPlanningAction.advance,
+    if (_variant == LedgerEntryVariant.transfer) TxnPlanningAction.transfer,
+    if (_plannedMode == RecurringPlanMode.installment)
+      TxnPlanningAction.installment,
+    if (_plannedMode == RecurringPlanMode.period) TxnPlanningAction.recurring,
+  };
+
+  void _selectPlanningAction(TxnPlanningAction action) {
     setState(() {
-      _variant = _variant == variant ? LedgerEntryVariant.standard : variant;
+      switch (action) {
+        case TxnPlanningAction.advance:
+          if (_group != LedgerEntryGroup.expense &&
+              _group != LedgerEntryGroup.income) {
+            return;
+          }
+          final target = _income
+              ? LedgerEntryVariant.payable
+              : LedgerEntryVariant.receivable;
+          _variant = _variant == target ? LedgerEntryVariant.standard : target;
+          if (_variant != LedgerEntryVariant.standard) _categoryId = null;
+        case TxnPlanningAction.installment:
+          if (_group == LedgerEntryGroup.excluded) return;
+          final selected = _plannedMode == RecurringPlanMode.installment;
+          if (_variant == LedgerEntryVariant.transfer) {
+            _variant = LedgerEntryVariant.standard;
+            _categoryId = null;
+          }
+          _plannedMode = selected ? null : RecurringPlanMode.installment;
+        case TxnPlanningAction.recurring:
+          if (_group == LedgerEntryGroup.excluded) return;
+          final selected = _plannedMode == RecurringPlanMode.period;
+          if (_variant == LedgerEntryVariant.transfer) {
+            _variant = LedgerEntryVariant.standard;
+            _categoryId = null;
+          }
+          _plannedMode = selected ? null : RecurringPlanMode.period;
+        case TxnPlanningAction.transfer:
+          if (!widget.accountTrackingEnabled ||
+              _group != LedgerEntryGroup.excluded) {
+            return;
+          }
+          _variant = _variant == LedgerEntryVariant.transfer
+              ? LedgerEntryVariant.standard
+              : LedgerEntryVariant.transfer;
+          _plannedMode = null;
+          _categoryId = null;
+      }
       _pruneCategory();
     });
   }
@@ -473,6 +529,7 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
           description: _descriptionController.text.trim(),
           categoryId: isTransfer ? null : _categoryId,
           transfer: transfer,
+          planMode: isTransfer ? null : _plannedMode,
         ),
       ),
     );
@@ -497,7 +554,7 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
         reason: _descriptionController.text.trim(),
         accountId: _openItemAccountId == _noAccount ? null : _openItemAccountId,
         settleToOrigin: true,
-      )),
+      ), planMode: _plannedMode),
     );
   }
 
@@ -590,6 +647,33 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
           ),
           const SizedBox(width: 4),
           Expanded(child: Text('记一笔', style: theme.textTheme.titleLarge)),
+          TxnPlanningMenu(
+            menuKey: const ValueKey('add-txn-actions-menu'),
+            advanceKey: ValueKey(
+              _income ? 'add-txn-plan-payable' : 'add-txn-plan-receivable',
+            ),
+            installmentKey: const ValueKey('add-txn-plan-installment'),
+            recurringKey: const ValueKey('add-txn-plan-recurring'),
+            transferKey: const ValueKey('add-txn-plan-transfer'),
+            advanceTitle: _income ? '待还' : '待收',
+            canAdvance:
+                _group == LedgerEntryGroup.expense ||
+                _group == LedgerEntryGroup.income,
+            canInstallment: _group != LedgerEntryGroup.excluded,
+            canRecurring: _group != LedgerEntryGroup.excluded,
+            canTransfer:
+                widget.accountTrackingEnabled &&
+                _group == LedgerEntryGroup.excluded,
+            selectedActions: _selectedPlanningActions,
+            installmentStatus: _plannedMode == RecurringPlanMode.installment
+                ? '保存后设置'
+                : null,
+            recurringStatus: _plannedMode == RecurringPlanMode.period
+                ? '保存后设置'
+                : null,
+            enabled: true,
+            onSelected: _selectPlanningAction,
+          ),
         ],
       ),
     );
@@ -630,8 +714,9 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
       group: _group,
       variant: _variant,
       onGroupChanged: _setGroup,
-      onVariantChanged: _selectVariant,
+      onVariantChanged: (_) {},
       showTransfer: widget.accountTrackingEnabled,
+      showVariants: false,
     );
   }
 
