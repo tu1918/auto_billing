@@ -1,6 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/capture_test_support.dart';
+
 import 'package:flowledger/application/capture/watcher_parsers.dart';
+import 'package:flowledger/application/recognition/capture_recognizer.dart';
+import 'package:flowledger/application/recognition/recognition_registry.dart';
 import 'package:flowledger/application/capture/watcher_registry.dart';
 import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/capture_events.dart';
@@ -10,6 +14,7 @@ import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/domain/model/wechat_transfer.dart';
+import 'package:flowledger/domain/parser/csv_result.dart';
 import 'package:flowledger/domain/parser/notify.dart';
 import 'package:flowledger/domain/parser/sms.dart';
 import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
@@ -48,20 +53,12 @@ final class RecordingDiagnostics implements Diagnostics {
 final class FakeWatcher implements BillingWatcher {
   FakeWatcher({
     required this.source,
-    required this.parser,
-    this.parserVersion = 1,
     this.events = const [],
     this.failDrains = 0,
   });
 
   @override
   final TxnSource source;
-
-  @override
-  final int parserVersion;
-
-  @override
-  final BillingEventParser parser;
 
   /// 每次 drain 都返回同一批事件，用来验证幂等跳过。
   final List<CapturedEvent> events;
@@ -113,9 +110,40 @@ CaptureEventsUseCase useCaseWith(
   BillingWatcher watcher,
   Diagnostics diagnostics, {
   UiPrefsUseCase? uiPrefs,
+  CsvParseResult Function(CapturedEvent event)? notify,
 }) => CaptureEventsUseCase(
   session: session,
   registry: WatcherRegistry([watcher]),
+  recognizers: RecognitionRegistry([
+    LegacyCaptureRecognizer(
+      id: 'notify',
+      version: () => 7,
+      kinds: const {CaptureKind.wechatNotify, CaptureKind.alipayNotify},
+      parse: notify ?? parseNotifyEvent,
+    ),
+    LegacyCaptureRecognizer(
+      id: 'sms',
+      version: () => smsParserVersion,
+      kinds: const {CaptureKind.bankSms},
+      parse: parseSmsEvent,
+    ),
+    LegacyCaptureRecognizer(
+      id: 'page',
+      version: () => 1,
+      kinds: const {
+        CaptureKind.wechatPage,
+        CaptureKind.alipayPage,
+        CaptureKind.page,
+      },
+      parse: parsePaymentPageEvent,
+    ),
+    LegacyCaptureRecognizer(
+      id: 'payment-method',
+      version: () => 1,
+      kinds: const {CaptureKind.paymentMethod},
+      parse: parsePaymentMethodEvent,
+    ),
+  ]),
   diagnostics: diagnostics,
   uiPrefs: uiPrefs,
 );
@@ -154,7 +182,7 @@ Future<LedgerSession> sessionWithDeletedScreenshot({
         deviceId: tx.deviceId,
         recordedAt: now,
         rawId: 'raw:old-page',
-        parserVersion: 1,
+        parserVersion: 7,
         drafts: [
           TxnDraft(
             accountHint: '零钱',
@@ -198,8 +226,6 @@ void main() {
     final diagnostics = RecordingDiagnostics();
     final watcher = FakeWatcher(
       source: TxnSource.notify,
-      parserVersion: 7,
-      parser: parseNotifyEvent,
       events: [notification()],
     );
     final useCase = useCaseWith(session, watcher, diagnostics);
@@ -243,12 +269,7 @@ void main() {
 
   test('银行短信写入余额，供后续对账使用', () async {
     final session = await emptySession();
-    final watcher = FakeWatcher(
-      source: TxnSource.sms,
-      parserVersion: smsParserVersion,
-      parser: parseSmsEvent,
-      events: [bankSms()],
-    );
+    final watcher = FakeWatcher(source: TxnSource.sms, events: [bankSms()]);
     final useCase = useCaseWith(session, watcher, RecordingDiagnostics());
 
     final report = await useCase();
@@ -268,8 +289,6 @@ void main() {
     final diagnostics = RecordingDiagnostics();
     final watcher = FakeWatcher(
       source: TxnSource.notify,
-      parserVersion: notifyParserVersion,
-      parser: parseNotifyEvent,
       events: [notification()],
     );
     final useCase = useCaseWith(session, watcher, diagnostics);
@@ -299,7 +318,6 @@ void main() {
     final diagnostics = RecordingDiagnostics();
     final watcher = FakeWatcher(
       source: TxnSource.notify,
-      parser: parseNotifyEvent,
       events: [notification(id: 'page-again', imageSha256: 'same-image')],
     );
 
@@ -329,7 +347,6 @@ void main() {
     await prefs.setIgnoreDeletedCaptures(false);
     final watcher = FakeWatcher(
       source: TxnSource.notify,
-      parser: parseNotifyEvent,
       events: [notification(id: 'page-again', imageSha256: 'same-image')],
     );
 
@@ -354,7 +371,6 @@ void main() {
     await prefs.setIgnoreDeletedCaptures(false);
     final watcher = FakeWatcher(
       source: TxnSource.notify,
-      parser: parseNotifyEvent,
       events: [notification(id: 'page-reshot', imageSha256: 'new-image')],
     );
 
@@ -375,7 +391,6 @@ void main() {
     final session = await emptySession();
     final watcher = FakeWatcher(
       source: TxnSource.page,
-      parser: (event) => parsePaymentPageEvent(event),
       events: [
         CapturedEvent(
           id: 'alipay-result',
@@ -447,8 +462,6 @@ void main() {
     final diagnostics = RecordingDiagnostics();
     final watcher = FakeWatcher(
       source: TxnSource.notify,
-      parserVersion: notifyParserVersion,
-      parser: parseNotifyEvent,
       events: [notification(id: 'e-bad', payload: '支付宝\n一条没有金额的通知')],
     );
     final useCase = useCaseWith(session, watcher, diagnostics);
@@ -479,11 +492,14 @@ void main() {
     final diagnostics = RecordingDiagnostics();
     final watcher = FakeWatcher(
       source: TxnSource.notify,
-      parserVersion: notifyParserVersion,
-      parser: (_) => throw StateError('解析器崩了'),
       events: [notification(id: 'e-throw')],
     );
-    final useCase = useCaseWith(session, watcher, diagnostics);
+    final useCase = useCaseWith(
+      session,
+      watcher,
+      diagnostics,
+      notify: (_) => throw StateError('解析器崩了'),
+    );
 
     final report = await useCase();
 
@@ -514,20 +530,22 @@ void main() {
     final diagnostics = RecordingDiagnostics();
     final notify = FakeWatcher(
       source: TxnSource.notify,
-      parserVersion: notifyParserVersion,
-      parser: parseNotifyEvent,
       events: [notification()],
     );
     final sms = FakeWatcher(
       source: TxnSource.sms,
-      parserVersion: smsParserVersion,
-      parser: parseSmsEvent,
       events: [bankSms()],
       failDrains: 1,
     );
     final useCase = CaptureEventsUseCase(
       session: session,
       registry: WatcherRegistry([notify, sms], diagnostics: diagnostics),
+      recognizers: legacyRecognitionRegistry(
+        notify: parseNotifyEvent,
+        sms: parseSmsEvent,
+        page: parsePaymentPageEvent,
+        method: parsePaymentMethodEvent,
+      ),
       diagnostics: diagnostics,
     );
 
@@ -573,11 +591,7 @@ void main() {
 
   test('空队列不写账本也不 ack', () async {
     final session = await emptySession();
-    final watcher = FakeWatcher(
-      source: TxnSource.notify,
-      parser: parseNotifyEvent,
-      events: const [],
-    );
+    final watcher = FakeWatcher(source: TxnSource.notify, events: const []);
     final useCase = useCaseWith(session, watcher, RecordingDiagnostics());
 
     final report = await useCase();
@@ -591,7 +605,6 @@ void main() {
     final session = await emptySession();
     final watcher = FakeWatcher(
       source: TxnSource.page,
-      parser: parsePaymentPageEvent,
       events: [
         CapturedEvent(
           id: 'e1',
@@ -629,7 +642,6 @@ void main() {
     final session = await emptySession();
     final watcher = FakeWatcher(
       source: TxnSource.page,
-      parser: parsePaymentPageEvent,
       events: [
         CapturedEvent(
           id: 'e-result',
@@ -656,7 +668,6 @@ void main() {
     final session = await emptySession();
     final watcher = FakeWatcher(
       source: TxnSource.page,
-      parser: parsePaymentPageEvent,
       events: [
         CapturedEvent(
           id: 'e-confirm',

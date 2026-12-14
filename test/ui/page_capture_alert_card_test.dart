@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:flowledger/application/capture/watcher_parsers.dart';
+
+import '../support/capture_test_support.dart';
+
 import 'package:flowledger/application/capture/capture_runner.dart';
 import 'package:flowledger/application/capture/watcher_registry.dart';
 import 'package:flowledger/application/session/ledger_session.dart';
@@ -42,19 +46,10 @@ final class SilentDiagnostics implements Diagnostics {
 final class FakeWatcher implements BillingWatcher {
   FakeWatcher({required this.source, required this.watcherStatus});
 
-  static CsvParseResult _noDrafts(CapturedEvent event) =>
-      const CsvParseResult();
-
   @override
   final TxnSource source;
 
   WatcherStatus watcherStatus;
-
-  @override
-  BillingEventParser get parser => _noDrafts;
-
-  @override
-  int get parserVersion => 1;
 
   @override
   Future<WatcherStatus> status() async => watcherStatus;
@@ -89,6 +84,12 @@ Future<CaptureRunner> runnerWith(List<BillingWatcher> watchers) async {
     capture: CaptureEventsUseCase(
       session: session,
       registry: registry,
+      recognizers: legacyRecognitionRegistry(
+        notify: parseNotifyEvent,
+        sms: parseSmsEvent,
+        page: parsePaymentPageEvent,
+        method: parsePaymentMethodEvent,
+      ),
       diagnostics: SilentDiagnostics(),
     ),
     diagnostics: SilentDiagnostics(),
@@ -111,10 +112,7 @@ FakeWatcher pageWatcher({
 
 Widget host(CaptureRunner runner, {VoidCallback? onEnable}) => MaterialApp(
   home: Scaffold(
-    body: PageCaptureAlertCard(
-      runner: runner,
-      onEnable: onEnable ?? () {},
-    ),
+    body: PageCaptureAlertCard(runner: runner, onEnable: onEnable ?? () {}),
   ),
 );
 

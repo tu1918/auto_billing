@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:flowledger/application/capture/watcher_parsers.dart';
+
+import '../support/capture_test_support.dart';
+
 import 'package:flowledger/application/capture/capture_runner.dart';
 import 'package:flowledger/application/capture/watcher_registry.dart';
 import 'package:flowledger/application/session/ledger_session.dart';
@@ -98,13 +102,6 @@ final class FakeWatcher implements BillingWatcher {
   int permissionCount = 0;
 
   @override
-  int get parserVersion => 1;
-
-  @override
-  BillingEventParser get parser =>
-      (_) => const CsvParseResult();
-
-  @override
   Future<WatcherStatus> status() async => WatcherStatus(
     source: source,
     running: granted,
@@ -144,6 +141,12 @@ Future<CaptureRunner> runnerWith(List<BillingWatcher> watchers) async {
     capture: CaptureEventsUseCase(
       session: session,
       registry: registry,
+      recognizers: legacyRecognitionRegistry(
+        notify: parseNotifyEvent,
+        sms: parseSmsEvent,
+        page: parsePaymentPageEvent,
+        method: parsePaymentMethodEvent,
+      ),
       diagnostics: FakeDiagnostics(),
     ),
     diagnostics: FakeDiagnostics(),

@@ -2,6 +2,10 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:flowledger/application/capture/watcher_parsers.dart';
+
+import '../support/capture_test_support.dart';
+
 import 'package:flowledger/application/capture/capture_runner.dart';
 import 'package:flowledger/application/capture/watcher_registry.dart';
 import 'package:flowledger/application/session/ledger_session.dart';
@@ -61,14 +65,12 @@ final class CountingWatcher implements BillingWatcher {
   int get parserVersion => 1;
 
   @override
-  BillingEventParser get parser => (_) => const CsvParseResult();
+  BillingEventParser get parser =>
+      (_) => const CsvParseResult();
 
   @override
-  Future<WatcherStatus> status() async => WatcherStatus(
-    source: source,
-    running: true,
-    permissionGranted: true,
-  );
+  Future<WatcherStatus> status() async =>
+      WatcherStatus(source: source, running: true, permissionGranted: true);
 
   @override
   Future<List<CapturedEvent>> drain() async {
@@ -117,6 +119,12 @@ Future<CaptureRunner> runnerWith(
     capture: CaptureEventsUseCase(
       session: session,
       registry: registry,
+      recognizers: legacyRecognitionRegistry(
+        notify: parseNotifyEvent,
+        sms: parseSmsEvent,
+        page: parsePaymentPageEvent,
+        method: parsePaymentMethodEvent,
+      ),
       diagnostics: SilentDiagnostics(),
     ),
     diagnostics: SilentDiagnostics(),

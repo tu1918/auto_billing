@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:flowledger/application/capture/watcher_parsers.dart';
+
+import '../support/capture_test_support.dart';
+
 import 'package:flowledger/application/capture/capture_runner.dart';
 import 'package:flowledger/application/capture/watcher_registry.dart';
 import 'package:flowledger/application/session/ledger_session.dart';
@@ -41,7 +45,6 @@ final class RecordingDiagnostics implements Diagnostics {
 final class FakeWatcher implements BillingWatcher {
   FakeWatcher({
     required this.source,
-    this.parser = _noDrafts,
     this.events = const [],
     WatcherStatus? watcherStatus,
   }) : watcherStatus =
@@ -52,14 +55,8 @@ final class FakeWatcher implements BillingWatcher {
              permissionGranted: false,
            );
 
-  static CsvParseResult _noDrafts(CapturedEvent event) =>
-      const CsvParseResult();
-
   @override
   final TxnSource source;
-
-  @override
-  final BillingEventParser parser;
 
   final List<CapturedEvent> events;
   WatcherStatus watcherStatus;
@@ -68,9 +65,6 @@ final class FakeWatcher implements BillingWatcher {
   int startCount = 0;
   int ackCount = 0;
   VoidCallback? onStart;
-
-  @override
-  int get parserVersion => 1;
 
   @override
   Future<WatcherStatus> status() async => watcherStatus;
@@ -111,6 +105,12 @@ Future<CaptureRunner> runnerWith(
     capture: CaptureEventsUseCase(
       session: session,
       registry: registry,
+      recognizers: legacyRecognitionRegistry(
+        notify: parseNotifyEvent,
+        sms: parseSmsEvent,
+        page: parsePaymentPageEvent,
+        method: parsePaymentMethodEvent,
+      ),
       diagnostics: RecordingDiagnostics(),
     ),
     diagnostics: RecordingDiagnostics(),

@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/capture_test_support.dart';
+
 import 'package:flowledger/app/app.dart';
 import 'package:flowledger/app/bootstrap.dart';
 import 'package:flowledger/application/capture/capture_runner.dart';
@@ -144,16 +146,8 @@ Future<BootData> testBootData({
   final diagnostics = FakeDiagnostics();
   const device = UnsupportedDeviceBridge();
   final registry = WatcherRegistry([
-    const UnsupportedBillingWatcher(
-      source: TxnSource.notify,
-      parserVersion: notifyParserVersion,
-      parser: parseNotifyEvent,
-    ),
-    const UnsupportedBillingWatcher(
-      source: TxnSource.sms,
-      parserVersion: smsParserVersion,
-      parser: parseSmsEvent,
-    ),
+    const UnsupportedBillingWatcher(source: TxnSource.notify),
+    const UnsupportedBillingWatcher(source: TxnSource.sms),
   ]);
   // 这是首页导航测试，不进入首次启动的隐私与权限引导。
   final uiPrefs = UiPrefsUseCase(
@@ -192,6 +186,12 @@ Future<BootData> testBootData({
       capture: CaptureEventsUseCase(
         session: session,
         registry: registry,
+        recognizers: legacyRecognitionRegistry(
+          notify: parseNotifyEvent,
+          sms: parseSmsEvent,
+          page: parsePaymentPageEvent,
+          method: parsePaymentMethodEvent,
+        ),
         diagnostics: diagnostics,
       ),
       diagnostics: diagnostics,

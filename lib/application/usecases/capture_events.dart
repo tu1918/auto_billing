@@ -24,28 +24,14 @@ final class CaptureEventsUseCase {
     required this.session,
     required this.registry,
     required this.diagnostics,
-    RecognitionRegistry? recognizers,
+    required this.recognizers,
     CaptureCommitGateway? commitGateway,
     this.passwords,
     this.onNewPasswords,
     this.postProcessors = const [AccountRecognitionPostProcessor()],
     this.uiPrefs,
     this.trace,
-  }) : recognizers =
-           recognizers ??
-           RecognitionRegistry(
-             registry.all
-                 .map(
-                   (watcher) => LegacyCaptureRecognizer(
-                     id: watcher.source.name,
-                     version: () => watcher.parserVersion,
-                     kinds: _watcherKinds(watcher.source),
-                     parse: watcher.parser,
-                   ),
-                 )
-                 .toList(),
-           ),
-       commitGateway =
+  }) : commitGateway =
            commitGateway ??
            CaptureCommitService(
              session: session,
@@ -80,21 +66,6 @@ final class CaptureEventsUseCase {
 
   /// 付款方式只在一次支付尝试内有效；超过这个窗口就不再补账户。
   static const _paymentMethodHintWindow = Duration(minutes: 30);
-
-  static Set<CaptureKind> _watcherKinds(TxnSource source) => switch (source) {
-    TxnSource.notify => const {
-      CaptureKind.wechatNotify,
-      CaptureKind.alipayNotify,
-    },
-    TxnSource.sms => const {CaptureKind.bankSms},
-    TxnSource.page => const {
-      CaptureKind.wechatPage,
-      CaptureKind.alipayPage,
-      CaptureKind.page,
-      CaptureKind.paymentMethod,
-    },
-    _ => const {},
-  };
 
   Future<CaptureCommit> call() async {
     final batches = await registry.drainAll();
@@ -139,7 +110,7 @@ final class CaptureEventsUseCase {
           });
           recognized = RecognizedEvent(
             recognizerId: 'failed',
-            parserVersion: batch.watcher.parserVersion,
+            parserVersion: 0,
             result: CsvParseResult(
               issues: [
                 ParseIssue(rowIndex: 0, field: '采集', message: '解析异常：$error'),

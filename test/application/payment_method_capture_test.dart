@@ -1,11 +1,14 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/capture_test_support.dart';
+
 import 'package:flowledger/application/capture/watcher_parsers.dart';
 import 'package:flowledger/application/capture/watcher_registry.dart';
 import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/capture_events.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/domain/model/draft.dart';
+import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/domain/model/page_text.dart';
@@ -54,20 +57,10 @@ final class RecordingTrace implements CaptureTrace {
 }
 
 final class FakeWatcher implements BillingWatcher {
-  FakeWatcher({
-    required this.events,
-    required this.parser,
-    this.parserVersion = 1,
-  });
+  FakeWatcher({required this.events});
 
   @override
   TxnSource get source => TxnSource.page;
-
-  @override
-  final int parserVersion;
-
-  @override
-  final BillingEventParser parser;
 
   final List<CapturedEvent> events;
 
@@ -215,13 +208,16 @@ void main() {
         deviceId: 'dev',
       );
       await session.load();
-      final watcher = FakeWatcher(
-        events: [paymentMethodEvent()],
-        parser: parsePaymentMethodEvent,
-      );
+      final watcher = FakeWatcher(events: [paymentMethodEvent()]);
       final useCase = CaptureEventsUseCase(
         session: session,
         registry: WatcherRegistry([watcher]),
+        recognizers: legacyRecognitionRegistry(
+          notify: parseNotifyEvent,
+          sms: parseSmsEvent,
+          page: parsePaymentPageEvent,
+          method: parsePaymentMethodEvent,
+        ),
         diagnostics: RecordingDiagnostics(),
       );
 
@@ -261,14 +257,17 @@ void main() {
             },
           ),
         ],
-        parser: (event) => event.kind == CaptureKind.paymentMethod
-            ? parsePaymentMethodEvent(event)
-            : parsePaymentPageEvent(event),
       );
       final trace = RecordingTrace();
       final useCase = CaptureEventsUseCase(
         session: session,
         registry: WatcherRegistry([watcher]),
+        recognizers: legacyRecognitionRegistry(
+          notify: parseNotifyEvent,
+          sms: parseSmsEvent,
+          page: parsePaymentPageEvent,
+          method: parsePaymentMethodEvent,
+        ),
         diagnostics: RecordingDiagnostics(),
         trace: trace,
       );
@@ -329,13 +328,16 @@ void main() {
           },
         ),
       ],
-      parser: (event) => event.kind == CaptureKind.paymentMethod
-          ? parsePaymentMethodEvent(event)
-          : parsePaymentPageEvent(event),
     );
     final useCase = CaptureEventsUseCase(
       session: session,
       registry: WatcherRegistry([watcher]),
+      recognizers: legacyRecognitionRegistry(
+        notify: parseNotifyEvent,
+        sms: parseSmsEvent,
+        page: parsePaymentPageEvent,
+        method: parsePaymentMethodEvent,
+      ),
       diagnostics: RecordingDiagnostics(),
     );
 
@@ -381,13 +383,16 @@ void main() {
           },
         ),
       ],
-      parser: (event) => event.kind == CaptureKind.paymentMethod
-          ? parsePaymentMethodEvent(event)
-          : parsePaymentPageEvent(event),
     );
     final useCase = CaptureEventsUseCase(
       session: session,
       registry: WatcherRegistry([watcher]),
+      recognizers: legacyRecognitionRegistry(
+        notify: parseNotifyEvent,
+        sms: parseSmsEvent,
+        page: parsePaymentPageEvent,
+        method: parsePaymentMethodEvent,
+      ),
       diagnostics: RecordingDiagnostics(),
     );
 
@@ -427,13 +432,16 @@ void main() {
           },
         ),
       ],
-      parser: (event) => event.kind == CaptureKind.paymentMethod
-          ? parsePaymentMethodEvent(event)
-          : parsePaymentPageEvent(event),
     );
     final useCase = CaptureEventsUseCase(
       session: session,
       registry: WatcherRegistry([watcher]),
+      recognizers: legacyRecognitionRegistry(
+        notify: parseNotifyEvent,
+        sms: parseSmsEvent,
+        page: parsePaymentPageEvent,
+        method: parsePaymentMethodEvent,
+      ),
       diagnostics: RecordingDiagnostics(),
     );
 
@@ -481,14 +489,17 @@ void main() {
           },
         ),
       ],
-      parser: (event) => event.kind == CaptureKind.paymentMethod
-          ? parsePaymentMethodEvent(event)
-          : parsePaymentPageEvent(event),
     );
 
     await CaptureEventsUseCase(
       session: session,
       registry: WatcherRegistry([watcher]),
+      recognizers: legacyRecognitionRegistry(
+        notify: parseNotifyEvent,
+        sms: parseSmsEvent,
+        page: parsePaymentPageEvent,
+        method: parsePaymentMethodEvent,
+      ),
       diagnostics: RecordingDiagnostics(),
     )();
 
@@ -534,14 +545,17 @@ void main() {
           },
         ),
       ],
-      parser: (event) => event.kind == CaptureKind.paymentMethod
-          ? parsePaymentMethodEvent(event)
-          : parsePaymentPageEvent(event),
     );
 
     await CaptureEventsUseCase(
       session: session,
       registry: WatcherRegistry([watcher]),
+      recognizers: legacyRecognitionRegistry(
+        notify: parseNotifyEvent,
+        sms: parseSmsEvent,
+        page: parsePaymentPageEvent,
+        method: parsePaymentMethodEvent,
+      ),
       diagnostics: RecordingDiagnostics(),
     )();
 

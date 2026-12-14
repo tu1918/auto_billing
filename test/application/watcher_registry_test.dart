@@ -10,7 +10,8 @@ import 'package:flowledger/ports/diagnostics.dart';
 final t0 = DateTime(2026, 11, 9, 10, 30);
 
 final class RecordingDiagnostics implements Diagnostics {
-  final logs = <({LogLevel level, String event, Map<String, Object?>? fields})>[];
+  final logs =
+      <({LogLevel level, String event, Map<String, Object?>? fields})>[];
 
   @override
   void log(LogLevel level, String event, [Map<String, Object?>? fields]) {
@@ -55,7 +56,8 @@ final class FakeWatcher implements BillingWatcher {
   int get parserVersion => 1;
 
   @override
-  BillingEventParser get parser => (_) => const CsvParseResult();
+  BillingEventParser get parser =>
+      (_) => const CsvParseResult();
 
   @override
   Future<WatcherStatus> status() async {

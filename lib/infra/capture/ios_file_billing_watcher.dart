@@ -15,29 +15,19 @@ import '../../ports/diagnostics.dart';
 final class IosFileBillingWatcher implements BillingWatcher {
   IosFileBillingWatcher({
     required this.source,
-    required int parserVersion,
-    required this.parser,
     required this.root,
     this.diagnostics,
     SetupHint? setupHint,
-    int Function()? liveParserVersion,
-  }) : _liveParserVersion = liveParserVersion ?? (() => parserVersion),
-       _setupHint = setupHint ?? _defaultHint(source);
+  }) : _setupHint = setupHint ?? _defaultHint(source);
 
   @override
   final TxnSource source;
-  @override
-  final BillingEventParser parser;
-  final int Function() _liveParserVersion;
   final Directory root;
   final Diagnostics? diagnostics;
   final SetupHint _setupHint;
 
   final List<File> _drained = [];
   bool _running = true;
-
-  @override
-  int get parserVersion => _liveParserVersion();
 
   Directory get _pendingDirectory => Directory(
     '${root.path}${Platform.pathSeparator}${source.name}'
@@ -186,11 +176,11 @@ final class IosFileBillingWatcher implements BillingWatcher {
       }
       final kind = CaptureKind.values.asNameMap()[sourceName];
       if (kind == null || !_accepts(kind)) {
-        diagnostics?.log(LogLevel.warning, 'capture.ios_event_source_rejected', {
-          'source': source.name,
-          'file': name,
-          'eventSource': sourceName,
-        });
+        diagnostics?.log(
+          LogLevel.warning,
+          'capture.ios_event_source_rejected',
+          {'source': source.name, 'file': name, 'eventSource': sourceName},
+        );
         return null;
       }
 

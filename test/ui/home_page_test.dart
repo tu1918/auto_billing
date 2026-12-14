@@ -3,6 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:flowledger/application/capture/watcher_parsers.dart';
+
+import '../support/capture_test_support.dart';
+
 import 'package:flowledger/application/capture/capture_runner.dart';
 import 'package:flowledger/application/capture/watcher_registry.dart';
 import 'package:flowledger/application/session/ledger_session.dart';
@@ -91,17 +95,8 @@ final class _PageWatcher implements BillingWatcher {
 
   WatcherStatus watcherStatus;
 
-  static CsvParseResult _noDrafts(CapturedEvent event) =>
-      const CsvParseResult();
-
   @override
   TxnSource get source => TxnSource.page;
-
-  @override
-  BillingEventParser get parser => _noDrafts;
-
-  @override
-  int get parserVersion => 1;
 
   @override
   Future<WatcherStatus> status() async => watcherStatus;
@@ -141,6 +136,12 @@ CaptureRunner pageRunner(
     capture: CaptureEventsUseCase(
       session: session,
       registry: registry,
+      recognizers: legacyRecognitionRegistry(
+        notify: parseNotifyEvent,
+        sms: parseSmsEvent,
+        page: parsePaymentPageEvent,
+        method: parsePaymentMethodEvent,
+      ),
       diagnostics: _SilentDiagnostics(),
     ),
     diagnostics: _SilentDiagnostics(),

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/capture_test_support.dart';
+
 import 'package:flowledger/application/capture/capture_runner.dart';
 import 'package:flowledger/application/capture/watcher_parsers.dart';
 import 'package:flowledger/application/capture/watcher_registry.dart';
@@ -61,12 +63,6 @@ final class QueueWatcher implements BillingWatcher {
   TxnSource get source => TxnSource.notify;
 
   @override
-  int get parserVersion => notifyParserVersion;
-
-  @override
-  BillingEventParser get parser => parseNotifyEvent;
-
-  @override
   Future<WatcherStatus> status() async =>
       WatcherStatus(source: source, running: true, permissionGranted: true);
 
@@ -123,6 +119,12 @@ Future<(LedgerSession, QueueWatcher, CaptureRunner)> pumpHome(
     capture: CaptureEventsUseCase(
       session: session,
       registry: registry,
+      recognizers: legacyRecognitionRegistry(
+        notify: parseNotifyEvent,
+        sms: parseSmsEvent,
+        page: parsePaymentPageEvent,
+        method: parsePaymentMethodEvent,
+      ),
       diagnostics: SilentDiagnostics(),
     ),
     diagnostics: SilentDiagnostics(),

@@ -3,20 +3,10 @@ import '../../ports/billing_watcher.dart';
 
 /// 非 Android 环境（测试、未来 iOS）不采集，只返回一个明确的状态。
 final class UnsupportedBillingWatcher implements BillingWatcher {
-  const UnsupportedBillingWatcher({
-    required this.source,
-    required this.parserVersion,
-    required this.parser,
-  });
+  const UnsupportedBillingWatcher({required this.source});
 
   @override
   final TxnSource source;
-
-  @override
-  final int parserVersion;
-
-  @override
-  final BillingEventParser parser;
 
   @override
   Future<WatcherStatus> status() async => WatcherStatus(

@@ -62,10 +62,6 @@ typedef BillingEventParser = CsvParseResult Function(CapturedEvent event);
 abstract interface class BillingWatcher {
   TxnSource get source;
 
-  /// 解析器版本，写入 [Parsed] 时随事件一起落库。
-  int get parserVersion;
-  BillingEventParser get parser;
-
   Future<WatcherStatus> status();
   Future<List<CapturedEvent>> drain();
   Future<void> ack();

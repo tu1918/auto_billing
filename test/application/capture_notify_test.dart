@@ -1,7 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/capture_test_support.dart';
+
 import 'package:flowledger/application/capture/capture_runner.dart';
 import 'package:flowledger/application/capture/watcher_parsers.dart';
+import 'package:flowledger/application/recognition/recognition_registry.dart';
 import 'package:flowledger/application/capture/watcher_registry.dart';
 import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/capture_events.dart';
@@ -90,25 +93,13 @@ final class RecordingNotifier implements TxnNotifier {
 
 /// 每次 drain 都返回同一批事件；重复入库由 raw id 幂等拦住。
 final class FakeWatcher implements BillingWatcher {
-  FakeWatcher({
-    required this.events,
-    this.source = TxnSource.notify,
-    this.customParser,
-  });
+  FakeWatcher({required this.events, this.source = TxnSource.notify});
 
   final List<CapturedEvent> events;
   int ackCount = 0;
 
   @override
   final TxnSource source;
-
-  final BillingEventParser? customParser;
-
-  @override
-  int get parserVersion => notifyParserVersion;
-
-  @override
-  BillingEventParser get parser => customParser ?? parseNotifyEvent;
 
   @override
   Future<WatcherStatus> status() async =>
@@ -142,6 +133,7 @@ Future<CaptureRunner> runnerWith(
   LedgerSession session,
   BillingWatcher watcher,
   TxnNotifier notifier, {
+  RecognitionRegistry? recognizers,
   UiPrefsUseCase? prefs,
 }) async {
   final registry = WatcherRegistry([watcher]);
@@ -150,6 +142,14 @@ Future<CaptureRunner> runnerWith(
     capture: CaptureEventsUseCase(
       session: session,
       registry: registry,
+      recognizers:
+          recognizers ??
+          legacyRecognitionRegistry(
+            notify: parseNotifyEvent,
+            sms: parseSmsEvent,
+            page: parsePaymentPageEvent,
+            method: parsePaymentMethodEvent,
+          ),
       diagnostics: SilentDiagnostics(),
     ),
     diagnostics: SilentDiagnostics(),
@@ -281,12 +281,9 @@ void main() {
     ];
     final runner = await runnerWith(
       session,
-      FakeWatcher(
-        source: TxnSource.page,
-        customParser: parsePaymentPageEvent,
-        events: events,
-      ),
+      FakeWatcher(source: TxnSource.page, events: events),
       notifier,
+      recognizers: legacyRecognitionRegistry(page: parsePaymentPageEvent),
     );
 
     await runner.poll();
@@ -339,7 +336,6 @@ void main() {
       session,
       FakeWatcher(
         source: TxnSource.page,
-        customParser: unreadAccountDraft,
         events: [
           CapturedEvent(
             id: 'e-unread',
@@ -350,6 +346,7 @@ void main() {
         ],
       ),
       notifier,
+      recognizers: legacyRecognitionRegistry(page: unreadAccountDraft),
     );
 
     await runner.poll();
@@ -377,7 +374,6 @@ void main() {
       session,
       FakeWatcher(
         source: TxnSource.page,
-        customParser: unreadAccountDraft,
         events: [
           CapturedEvent(
             id: 'e-unread',
@@ -388,6 +384,7 @@ void main() {
         ],
       ),
       notifier,
+      recognizers: legacyRecognitionRegistry(page: unreadAccountDraft),
       prefs: prefs,
     );
 
@@ -414,7 +411,6 @@ void main() {
       session,
       FakeWatcher(
         source: TxnSource.page,
-        customParser: parsePaymentPageEvent,
         events: [
           CapturedEvent(
             id: 'e-pending',
@@ -435,6 +431,7 @@ void main() {
         ],
       ),
       notifier,
+      recognizers: legacyRecognitionRegistry(page: parsePaymentPageEvent),
       prefs: prefs,
     );
 
@@ -456,7 +453,6 @@ void main() {
       session,
       FakeWatcher(
         source: TxnSource.page,
-        customParser: parsePaymentPageEvent,
         events: [
           CapturedEvent(
             id: 'e-pending',

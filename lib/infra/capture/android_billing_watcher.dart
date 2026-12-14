@@ -7,26 +7,11 @@ import '../../ports/billing_watcher.dart';
 /// 通过 platform channel 读取 Kotlin 侧按来源分目录的队列与权限状态。
 /// 队列名与来源枚举同名：`notify`、`sms`、`page`。
 final class AndroidBillingWatcher implements BillingWatcher {
-  AndroidBillingWatcher({
-    required this.source,
-    required int parserVersion,
-    required this.parser,
-    int Function()? liveParserVersion,
-    MethodChannel? channel,
-  }) : _liveParserVersion = liveParserVersion ?? (() => parserVersion),
-       _channel = channel ?? const MethodChannel('flowledger/capture');
+  AndroidBillingWatcher({required this.source, MethodChannel? channel})
+    : _channel = channel ?? const MethodChannel('flowledger/capture');
 
   @override
   final TxnSource source;
-
-  /// 页面适配文件在运行中导入时会推进版本号；其它来源用固定值。
-  final int Function() _liveParserVersion;
-
-  @override
-  int get parserVersion => _liveParserVersion();
-
-  @override
-  final BillingEventParser parser;
 
   final MethodChannel _channel;
 

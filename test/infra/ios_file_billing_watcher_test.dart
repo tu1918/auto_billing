@@ -60,16 +60,9 @@ final class RecordingDiagnostics implements Diagnostics {
 IosFileBillingWatcher watcher(
   TxnSource source,
   Directory root, {
-  int Function()? liveParserVersion,
   Diagnostics? diagnostics,
-}) => IosFileBillingWatcher(
-  source: source,
-  parserVersion: 1,
-  parser: (_) => const CsvParseResult(),
-  root: root,
-  diagnostics: diagnostics,
-  liveParserVersion: liveParserVersion,
-);
+}) =>
+    IosFileBillingWatcher(source: source, root: root, diagnostics: diagnostics);
 
 void main() {
   test('I-01 drain 读完整文件，坏文件与错来源进 processed，ack 只移本轮文件', () async {
@@ -165,9 +158,7 @@ void main() {
     await queue.ack();
 
     expect(events, hasLength(1));
-    final eventsSeen = diagnostics.logs
-        .map((entry) => entry.event)
-        .toList();
+    final eventsSeen = diagnostics.logs.map((entry) => entry.event).toList();
     expect(eventsSeen, contains('capture.ios_drain_started'));
     expect(eventsSeen, contains('capture.ios_event_file_read'));
     expect(eventsSeen, contains('capture.ios_drained'));
@@ -206,20 +197,5 @@ void main() {
         .toList();
     expect(invalid, contains('bankSms'));
     expect(invalid, contains('required_field'));
-  });
-
-  test('I-03 parserVersion 跟随适配文件动态变化', () async {
-    final tmp = await Directory.systemTemp.createTemp('ios_queue');
-    addTearDown(() => tmp.delete(recursive: true));
-    var version = 1;
-    final queue = watcher(
-      TxnSource.page,
-      Directory('${tmp.path}${sep}capture'),
-      liveParserVersion: () => version,
-    );
-
-    expect(queue.parserVersion, 1);
-    version = 3;
-    expect(queue.parserVersion, 3);
   });
 }

@@ -15,7 +15,8 @@ void main() {
 
   setUp(() {
     calls.clear();
-    messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(channel, (call) async {
       calls.add(call);
       return switch (call.method) {
@@ -38,11 +39,7 @@ void main() {
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
   test('状态、drain 与生命周期方法都带上来源队列名', () async {
-    final watcher = AndroidBillingWatcher(
-      source: TxnSource.notify,
-      parserVersion: 1,
-      parser: (_) => const CsvParseResult(),
-    );
+    final watcher = AndroidBillingWatcher(source: TxnSource.notify);
 
     final status = await watcher.status();
     expect(status.source, TxnSource.notify);
@@ -79,16 +76,9 @@ void main() {
   test('缺权限字段时按未授权处理，并保留 lastError', () async {
     messenger.setMockMethodCallHandler(
       channel,
-      (call) async => {
-        'pending': 2,
-        'lastError': '权限被系统回收',
-      },
+      (call) async => {'pending': 2, 'lastError': '权限被系统回收'},
     );
-    final watcher = AndroidBillingWatcher(
-      source: TxnSource.sms,
-      parserVersion: 1,
-      parser: (_) => const CsvParseResult(),
-    );
+    final watcher = AndroidBillingWatcher(source: TxnSource.sms);
 
     final status = await watcher.status();
 
