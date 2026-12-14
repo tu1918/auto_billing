@@ -379,20 +379,19 @@ void main() {
     expect(find.text('打开待入账'), findsOneWidget);
   });
 
-  testWidgets('左上角返回按钮与底部操作按钮同尺寸', (tester) async {
+  testWidgets('不再显示返回按钮，底部操作按钮保持同尺寸', (tester) async {
     usePhoneHeight(tester);
     final session = await _session();
     await _openSheet(tester, session, accountTrackingEnabled: false);
 
-    final back = tester.getSize(find.byTooltip('返回'));
+    expect(find.byTooltip('返回'), findsNothing);
     final delete = tester.getSize(find.byTooltip('删除'));
     final confirm = tester.getSize(find.byTooltip('入账'));
-    expect(back, const Size(58, 58));
-    expect(back, delete);
-    expect(back, confirm);
+    expect(delete, const Size(58, 58));
+    expect(confirm, delete);
   });
 
-  testWidgets('遮罩覆盖状态栏和底部安全区，返回按钮仍避开状态栏', (tester) async {
+  testWidgets('遮罩覆盖全屏，点击卡片外的空白区域直接收起', (tester) async {
     usePhoneHeight(tester);
     final dpr = tester.view.devicePixelRatio;
     tester.view.padding = FakeViewPadding(top: 47 * dpr, bottom: 34 * dpr);
@@ -406,7 +405,12 @@ void main() {
       find.byKey(const ValueKey('capture-review-scrim')),
     );
     expect(scrim, screen);
-    expect(tester.getRect(find.byTooltip('返回')).top, greaterThanOrEqualTo(47));
+    expect(find.byTooltip('返回'), findsNothing);
+
+    await tester.tapAt(Offset(12, screen.height / 2));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('capture-review-stack')), findsNothing);
+    expect(find.text('打开待入账'), findsOneWidget);
   });
 }
 

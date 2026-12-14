@@ -961,7 +961,7 @@ void main() {
 
     expect(homeBar, findsNothing);
     expect(actions, findsOneWidget);
-    // 首页顶栏的玻璃工具也必须退出，不能隔着透明路由和顶层返回键重叠。
+    // 首页顶栏的玻璃工具也必须退出，不能隔着透明路由和顶层操作按钮重叠。
     expect(topTools, findsNothing);
     expect(leadingTools, findsNothing);
     final delete = find.byTooltip('删除');
@@ -976,7 +976,8 @@ void main() {
     expect(session.view.captureReviewTxns, isEmpty);
     expect(find.text('没有待入账流水'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('返回'));
+    // 卡片外空白区就是待入账页唯一的手动退出入口。
+    await tester.tapAt(const Offset(12, 300));
     await tester.pump();
     for (var i = 0; i < 16; i++) {
       await tester.pump(const Duration(milliseconds: 40));

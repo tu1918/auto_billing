@@ -204,11 +204,6 @@ class _CaptureReviewPageState extends State<_CaptureReviewPage> {
     final chrome = entrance.drive(
       CurveTween(curve: const Interval(0.34, 1, curve: Curves.easeOutCubic)),
     );
-    final chromeTop = entrance.drive(
-      Tween<Offset>(begin: const Offset(0, -0.45), end: Offset.zero).chain(
-        CurveTween(curve: const Interval(0.34, 1, curve: Curves.easeOutCubic)),
-      ),
-    );
     final contentFade = entrance.drive(
       CurveTween(curve: const Interval(0.22, 0.86, curve: Curves.easeOut)),
     );
@@ -244,7 +239,9 @@ class _CaptureReviewPageState extends State<_CaptureReviewPage> {
           // 遮罩空白处上滑直接退出；卡片的滚动内容仍优先处理自己的手势。
           Positioned.fill(
             child: GestureDetector(
+              key: const ValueKey('capture-review-dismiss-area'),
               behavior: HitTestBehavior.translucent,
+              onTap: _dismiss,
               onVerticalDragEnd: (details) {
                 if ((details.primaryVelocity ?? 0) < -220) _dismiss();
               },
@@ -254,30 +251,6 @@ class _CaptureReviewPageState extends State<_CaptureReviewPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                SlideTransition(
-                  position: chromeTop,
-                  child: FadeTransition(
-                    opacity: chrome,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 4, 10, 0),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: LedgerGlassButton(
-                          onPressed: _dismiss,
-                          tooltip: '返回',
-                          semanticLabel: '返回',
-                          width: 58,
-                          height: 58,
-                          child: Icon(
-                            Icons.arrow_back_ios_new_rounded,
-                            size: 22,
-                            color: colors.onSurface,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
                 Expanded(
                   child: hasItems
                       ? LayoutBuilder(
@@ -354,6 +327,7 @@ class _CaptureReviewPageState extends State<_CaptureReviewPage> {
                         )
                       : GestureDetector(
                           behavior: HitTestBehavior.opaque,
+                          onTap: _dismiss,
                           onVerticalDragEnd: (details) {
                             if ((details.primaryVelocity ?? 0) < -220) {
                               _dismiss();
