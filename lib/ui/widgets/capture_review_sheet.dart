@@ -608,12 +608,8 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
   }
 
   void _selectBudget(String? value) {
-    if (value == null) return;
+    if (value == null || value == _unselectedBudget) return;
     final tree = _sheet.session.view.categories;
-    if (value == _unselectedBudget) {
-      setState(() => _categoryId = null);
-      return;
-    }
     final node = tree.byId(value);
     if (node == null || node.kind != _categoryKind) return;
     setState(() => _categoryId = value);
@@ -1017,7 +1013,7 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
                       ),
                   const LedgerSelectItem(
                     value: _unselectedBudget,
-                    label: '未分类（计入总预算）',
+                    label: '计入总预算',
                   ),
                 ],
                 onChanged: _selectBudget,

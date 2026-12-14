@@ -5,9 +5,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/edit_txn.dart';
 import 'package:flowledger/core/clock.dart';
+import 'package:flowledger/domain/model/budget.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
+import 'package:flowledger/domain/model/planning.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/ui/theme/ledger_theme.dart';
 import 'package:flowledger/ui/widgets/capture_review_sheet.dart';
@@ -28,7 +30,10 @@ final class _SeqIdGen implements IdGen {
   String newId() => 'review-${_next++}';
 }
 
-Future<LedgerSession> _session({int count = 1}) async {
+Future<LedgerSession> _session({
+  int count = 1,
+  List<Op> extraOps = const [],
+}) async {
   final store = MemoryStore();
   final ops = <Op>[];
   for (var i = 0; i < count; i++) {
@@ -69,6 +74,7 @@ Future<LedgerSession> _session({int count = 1}) async {
       ),
     ]);
   }
+  ops.addAll(extraOps);
   await store.append(ops, base: 0);
   final session = LedgerSession(
     store: store,
@@ -184,6 +190,78 @@ void main() {
 
     expect(topGap, greaterThanOrEqualTo(12));
     expect(bottomGap, closeTo(topGap, 1));
+  });
+
+  testWidgets('选择计入总预算不改掉上方已经选好的类目', (tester) async {
+    usePhoneHeight(tester);
+    final session = await _session();
+    final txn = session.view.captureReviewTxns.single;
+    await _openSheet(tester, session, accountTrackingEnabled: false);
+
+    await tester.tap(find.byKey(ValueKey('capture-review-category-${txn.id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('餐饮'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+    expect(find.text('餐饮'), findsOneWidget);
+
+    await tester.tap(find.byKey(ValueKey('capture-review-budget-${txn.id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('计入总预算').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('餐饮'), findsOneWidget);
+    await tester.tap(find.byTooltip('入账'));
+    await tester.pumpAndSettle();
+    expect(
+      session.view.txns.single.categoryId,
+      'cat:expense.food',
+      reason: '总预算覆盖全部类目，选择它不应该清空流水类目',
+    );
+  });
+
+  testWidgets('选择绑定类目的预算会同步到上方类目', (tester) async {
+    usePhoneHeight(tester);
+    final session = await _session(
+      extraOps: [
+        BudgetPlanCreated(
+          id: 'budget-food-created',
+          deviceId: 'dev',
+          recordedAt: DateTime(2026, 12, 1),
+          planId: 'budget-food',
+          period: BudgetPeriodUnit.month,
+          anchorDate: DateTime(2026, 12, 1),
+          version: BudgetPlanVersion(
+            effectiveFrom: DateTime(2026, 12, 1),
+            direction: PlanDirection.outflow,
+            scope: BudgetScope.category,
+            categoryId: 'cat:expense.food',
+            allocatedCents: 100000,
+          ),
+        ),
+      ],
+    );
+    final txn = session.view.captureReviewTxns.single;
+    await _openSheet(tester, session, accountTrackingEnabled: false);
+
+    await tester.tap(find.byKey(ValueKey('capture-review-category-${txn.id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('交通'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+    expect(find.text('交通'), findsOneWidget);
+
+    await tester.tap(find.byKey(ValueKey('capture-review-budget-${txn.id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('餐饮').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('餐饮'), findsNWidgets(2));
+    await tester.tap(find.byTooltip('入账'));
+    await tester.pumpAndSettle();
+    expect(session.view.txns.single.categoryId, 'cat:expense.food');
   });
 
   testWidgets('左滑删除最后一条后自动返回，仍可撤销恢复', (tester) async {
