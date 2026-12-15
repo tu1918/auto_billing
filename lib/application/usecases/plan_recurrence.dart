@@ -190,6 +190,9 @@ final class PlanRecurrenceUseCase {
               counterpartyId: rule.defaults.counterpartyId,
               preferredAccountId: rule.defaults.preferredAccountId,
               commitment: rule.defaults.commitment,
+              rolloverPolicy: rule.defaults.rolloverPolicy,
+              dailyPacingEnabled: rule.defaults.dailyPacingEnabled,
+              dailyPaceCents: rule.defaults.dailyPaceCents,
             ),
           ),
         );
@@ -291,6 +294,9 @@ final class PlanRecurrenceUseCase {
           (account) => account.id == defaults.preferredAccountId,
         )) {
       throw ArgumentError('周期计划的首选账户不存在');
+    }
+    if (defaults.dailyPaceCents != null && defaults.dailyPaceCents! <= 0) {
+      throw ArgumentError('目标日均节奏必须大于 0');
     }
   }
 }

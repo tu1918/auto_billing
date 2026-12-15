@@ -1,4 +1,5 @@
 import 'planning.dart';
+import 'budget.dart';
 
 /// 计划节点上可以替换的产品语义。
 ///
@@ -11,6 +12,9 @@ final class PlanSemantics {
     this.categoryId,
     this.counterpartyId,
     this.preferredAccountId,
+    this.rolloverPolicy = BudgetRolloverPolicy.none,
+    this.dailyPacingEnabled = true,
+    this.dailyPaceCents,
   });
 
   final String nodeId;
@@ -18,6 +22,9 @@ final class PlanSemantics {
   final String? counterpartyId;
   final String? preferredAccountId;
   final CommitmentKind commitment;
+  final BudgetRolloverPolicy rolloverPolicy;
+  final bool dailyPacingEnabled;
+  final int? dailyPaceCents;
 
   Map<String, Object?> toJson() => {
     'nodeId': nodeId,
@@ -25,6 +32,9 @@ final class PlanSemantics {
     if (counterpartyId != null) 'counterpartyId': counterpartyId,
     if (preferredAccountId != null) 'preferredAccountId': preferredAccountId,
     'commitment': commitment.name,
+    'rolloverPolicy': rolloverPolicy.name,
+    'dailyPacingEnabled': dailyPacingEnabled,
+    if (dailyPaceCents != null) 'dailyPaceCents': dailyPaceCents,
   };
 
   factory PlanSemantics.fromJson(Map<String, Object?> json) => PlanSemantics(
@@ -33,6 +43,11 @@ final class PlanSemantics {
     counterpartyId: json['counterpartyId'] as String?,
     preferredAccountId: json['preferredAccountId'] as String?,
     commitment: CommitmentKind.values.byName(json['commitment']! as String),
+    rolloverPolicy:
+        BudgetRolloverPolicy.values.asNameMap()[json['rolloverPolicy']] ??
+        BudgetRolloverPolicy.none,
+    dailyPacingEnabled: json['dailyPacingEnabled'] as bool? ?? true,
+    dailyPaceCents: json['dailyPaceCents'] as int?,
   );
 }
 
@@ -43,6 +58,9 @@ final class ConfigurePlanSemantics {
     this.categoryId,
     this.counterpartyId,
     this.preferredAccountId,
+    this.rolloverPolicy = BudgetRolloverPolicy.none,
+    this.dailyPacingEnabled = true,
+    this.dailyPaceCents,
   });
 
   final String nodeId;
@@ -50,6 +68,9 @@ final class ConfigurePlanSemantics {
   final String? counterpartyId;
   final String? preferredAccountId;
   final CommitmentKind commitment;
+  final BudgetRolloverPolicy rolloverPolicy;
+  final bool dailyPacingEnabled;
+  final int? dailyPaceCents;
 }
 
 final class PlanSemanticsView {

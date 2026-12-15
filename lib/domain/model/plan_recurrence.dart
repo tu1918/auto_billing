@@ -1,7 +1,8 @@
 import 'plan_budget.dart';
 import 'planning.dart';
+import 'budget.dart';
 
-enum PlanRecurrenceUnit { day, week, month, year }
+enum PlanRecurrenceUnit { day, week, month, quarter, year }
 
 /// 每次生成的额度怎样投影到该期日期。
 enum PlanRecurrencePlacement {
@@ -19,18 +20,27 @@ final class PlanRecurrenceDefaults {
     this.counterpartyId,
     this.preferredAccountId,
     this.commitment = CommitmentKind.discretionary,
+    this.rolloverPolicy = BudgetRolloverPolicy.none,
+    this.dailyPacingEnabled = true,
+    this.dailyPaceCents,
   });
 
   final String? categoryId;
   final String? counterpartyId;
   final String? preferredAccountId;
   final CommitmentKind commitment;
+  final BudgetRolloverPolicy rolloverPolicy;
+  final bool dailyPacingEnabled;
+  final int? dailyPaceCents;
 
   Map<String, Object?> toJson() => {
     if (categoryId != null) 'categoryId': categoryId,
     if (counterpartyId != null) 'counterpartyId': counterpartyId,
     if (preferredAccountId != null) 'preferredAccountId': preferredAccountId,
     'commitment': commitment.name,
+    'rolloverPolicy': rolloverPolicy.name,
+    'dailyPacingEnabled': dailyPacingEnabled,
+    if (dailyPaceCents != null) 'dailyPaceCents': dailyPaceCents,
   };
 
   factory PlanRecurrenceDefaults.fromJson(Map<String, Object?> json) =>
@@ -41,6 +51,11 @@ final class PlanRecurrenceDefaults {
         commitment: CommitmentKind.values.byName(
           json['commitment'] as String? ?? CommitmentKind.discretionary.name,
         ),
+        rolloverPolicy:
+            BudgetRolloverPolicy.values.asNameMap()[json['rolloverPolicy']] ??
+            BudgetRolloverPolicy.none,
+        dailyPacingEnabled: json['dailyPacingEnabled'] as bool? ?? true,
+        dailyPaceCents: json['dailyPaceCents'] as int?,
       );
 }
 

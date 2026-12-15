@@ -16,6 +16,7 @@ import '../../domain/model/plan_view.dart';
 import '../../domain/model/planning.dart';
 import '../../domain/model/rolling_forecast_view.dart';
 import '../../domain/rules/report.dart';
+import '../adapters/budget_entry_plan_adapter.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
 import '../widgets/budget_entry_dialog.dart';
@@ -124,19 +125,15 @@ class _PlanningOverviewPageState extends State<PlanningOverviewPage> {
       view: widget.session.view,
     );
     if (input == null) return;
-    await BudgetUseCase(session: widget.session).create(
-      direction: input.direction,
-      period: input.period,
-      scope: input.scope,
-      allocatedCents: input.allocatedCents,
-      categoryId: input.categoryId,
-      anchorDate: widget.session.now,
-      periodInterval: input.periodInterval,
-      customPeriod: input.customPeriod,
-      rolloverPolicy: input.rolloverPolicy,
-      dailyPacingEnabled: input.dailyPacingEnabled,
-      dailyPaceCents: input.dailyPaceCents,
-    );
+    try {
+      await createUnifiedBudgetFromEntry(session: widget.session, input: input);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('保存失败：$error')));
+      }
+      return;
+    }
     if (!mounted) return;
     setState(() {});
     widget.onChanged?.call();
@@ -151,14 +148,30 @@ class _PlanningOverviewPageState extends State<PlanningOverviewPage> {
       initialDailyPaceCents: envelope.dailyPaceCents,
     );
     if (input == null) return;
-    await BudgetUseCase(session: widget.session).revise(
-      planId: envelope.planId,
-      effectiveFrom: widget.session.now,
-      allocatedCents: input.allocatedCents,
-      rolloverPolicy: input.rolloverPolicy,
-      dailyPacingEnabled: input.dailyPacingEnabled,
-      dailyPaceCents: input.dailyPaceCents,
-    );
+    try {
+      if (isUnifiedBudgetNode(widget.session, envelope.planId)) {
+        await reviseUnifiedBudgetFromEntry(
+          session: widget.session,
+          nodeId: envelope.planId,
+          input: input,
+        );
+      } else {
+        await BudgetUseCase(session: widget.session).revise(
+          planId: envelope.planId,
+          effectiveFrom: widget.session.now,
+          allocatedCents: input.allocatedCents,
+          rolloverPolicy: input.rolloverPolicy,
+          dailyPacingEnabled: input.dailyPacingEnabled,
+          dailyPaceCents: input.dailyPaceCents,
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('保存失败：$error')));
+      }
+      return;
+    }
     if (!mounted) return;
     setState(() {});
     widget.onChanged?.call();

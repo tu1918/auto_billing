@@ -15,6 +15,9 @@ final class PlanSemanticsUseCase {
     final categoryId = _nonEmpty(command.categoryId);
     final counterpartyId = _nonEmpty(command.counterpartyId);
     final preferredAccountId = _nonEmpty(command.preferredAccountId);
+    if (command.dailyPaceCents != null && command.dailyPaceCents! <= 0) {
+      throw ArgumentError('目标日均节奏必须大于 0');
+    }
 
     await session.run((tx) async {
       final node = derivePlanBudgetView(tx.evidence).byId(command.nodeId);
@@ -49,6 +52,9 @@ final class PlanSemanticsUseCase {
         counterpartyId: counterpartyId,
         preferredAccountId: preferredAccountId,
         commitment: command.commitment,
+        rolloverPolicy: command.rolloverPolicy,
+        dailyPacingEnabled: command.dailyPacingEnabled,
+        dailyPaceCents: command.dailyPaceCents,
       );
       tx.append(
         (id, now) => PlanSemanticsChanged(

@@ -60,6 +60,7 @@ PlanBudgetPeriod _periodAt(
       anchor.day + index * interval * 7,
     ),
     PlanRecurrenceUnit.month => _addMonths(anchor, index * interval),
+    PlanRecurrenceUnit.quarter => _addMonths(anchor, index * interval * 3),
     PlanRecurrenceUnit.year => _addMonths(anchor, index * interval * 12),
   };
   final end = switch (unit) {
@@ -67,6 +68,9 @@ PlanBudgetPeriod _periodAt(
     PlanRecurrenceUnit.week => DateTime(start.year, start.month, start.day + 6),
     PlanRecurrenceUnit.month => _dayBefore(
       _addMonths(anchor, (index + 1) * interval),
+    ),
+    PlanRecurrenceUnit.quarter => _dayBefore(
+      _addMonths(anchor, (index + 1) * interval * 3),
     ),
     PlanRecurrenceUnit.year => _dayBefore(
       _addMonths(anchor, (index + 1) * interval * 12),

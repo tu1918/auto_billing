@@ -33,6 +33,7 @@ import '../../domain/model/plan_recurrence.dart';
 import '../../domain/model/planning_view.dart';
 import '../../domain/model/spending_guidance.dart';
 import '../../domain/plan_budget_history.dart' as plan_history;
+import '../../domain/plan_budget_compatibility.dart';
 import '../../ports/ledger_store.dart';
 
 /// 一次写入里可用的上下文。append 接收构造闭包，
@@ -102,7 +103,17 @@ final class LedgerSession {
     for (final state in fundingAllocationStates) state.allocation,
   ]);
 
-  BudgetView get budgetNow => deriveBudgetView(
+  BudgetView get budgetNow => compatibleBudgetView(
+    legacy: _legacyBudgetNow,
+    tree: planBudgetView,
+    semantics: planSemantics,
+    funding: planFunding,
+    from: now,
+    to: DateTime(now.year, now.month, now.day + 1),
+    now: now,
+  );
+
+  BudgetView get _legacyBudgetNow => deriveBudgetView(
     evidence: _evidence,
     ledger: _view,
     planning: _planning,
@@ -161,13 +172,21 @@ final class LedgerSession {
 
   /// 时间区间采用左闭右开口径；展开所有相交的预算周期。
   BudgetView budgetForRange(DateTime start, DateTime end) =>
-      deriveBudgetViewForRange(
-        evidence: _evidence,
-        ledger: _view,
-        planning: _planning,
-        start: start,
-        end: end,
-        at: now,
+      compatibleBudgetView(
+        legacy: deriveBudgetViewForRange(
+          evidence: _evidence,
+          ledger: _view,
+          planning: _planning,
+          start: start,
+          end: end,
+          at: now,
+        ),
+        tree: planBudgetViewOn(start),
+        semantics: planSemantics,
+        funding: planFunding,
+        from: start,
+        to: end,
+        now: now,
       );
 
   /// 所有预算调拨记录，含 transfer 与 borrow。

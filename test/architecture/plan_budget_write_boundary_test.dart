@@ -1,0 +1,16 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  test('规划总览的新增预算入口不再调用旧预算创建用例', () {
+    final source = File('lib/ui/pages/planning_overview_page.dart')
+        .readAsStringSync();
+    expect(
+      source,
+      isNot(contains('BudgetUseCase(session: widget.session).create')),
+    );
+    expect(source, contains('createUnifiedBudgetFromEntry'));
+    expect(source, contains('budgetForRange'));
+  });
+}
