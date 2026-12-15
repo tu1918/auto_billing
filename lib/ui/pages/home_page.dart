@@ -1807,7 +1807,7 @@ class _HomePageState extends State<HomePage>
         customRange: _planningCustomRange,
         onRangeChanged: (range, customRange) =>
             unawaited(_selectPlanningRange(range, customRange)),
-        showInlineRangeSelector: false,
+        showInlineRangeSelector: true,
       ),
       SettingsPage(
         capture: widget.capture,
@@ -2166,19 +2166,6 @@ class _HomePageState extends State<HomePage>
       return null;
     }
 
-    final planningSelector = page == ThemePageKind.planning
-        ? PlanningRangeSelector(
-            selected: _planningRange,
-            period: planningReportPeriod(
-              now: widget.session.now,
-              range: _planningRange,
-              customRange: _planningCustomRange,
-            ),
-            now: widget.session.now,
-            onSelected: _selectPlanningRange,
-          )
-        : null;
-
     final visibleCount = pinned.length + (collapsed.isEmpty ? 0 : 1);
     final splitCount = visibleCount ~/ 2;
     final leadingPinned = pinned
@@ -2226,7 +2213,7 @@ class _HomePageState extends State<HomePage>
 
     return LedgerAppBar(
       toolbarHeight: appBarStyle?.height ?? 56,
-      title: planningSelector ?? Text(_tabLabel(page)),
+      title: Text(_tabLabel(page)),
       centerTitle: true,
       leading: null,
       leadingToolbar: leadingToolbar,

@@ -63,12 +63,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('下月房租'), findsNothing);
 
-    await tester.tap(
-      find.descendant(
-        of: find.byKey(const ValueKey('planning-range-selector')),
-        matching: find.text('本周'),
-      ),
-    );
+    await tester.tap(find.byKey(const ValueKey('planning-range-selector')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('planning-range-nextMonth')));
     await tester.pumpAndSettle();
@@ -92,22 +87,84 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(
-      find.descendant(
-        of: find.byKey(const ValueKey('planning-range-selector')),
-        matching: find.text('本周'),
-      ),
-    );
+    await tester.tap(find.byKey(const ValueKey('planning-range-selector')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('planning-range-custom')));
     await tester.pumpAndSettle();
 
     expect(find.text('自定义区间'), findsOneWidget);
-    expect(find.byType(GlassDatePicker), findsOneWidget);
-    expect(find.byType(GlassSegmentedControl), findsOneWidget);
-    final picker = tester.widget<GlassDatePicker>(find.byType(GlassDatePicker));
-    expect(picker.surfaceStyle, GlassSurfaceStyle.glass);
-    expect(picker.settings, isNotNull);
+    expect(find.byType(GlassDatePicker), findsNothing);
+    expect(find.byType(GlassSegmentedControl), findsNothing);
+    expect(
+      find.byKey(const ValueKey('planning-picker-day-16')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('PP-02e 同一张月历选择区间，终点为空心', (tester) async {
+    usePhoneHeight(tester);
+    final (session, _) = await planningSession();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: PlanningOverviewPage(session: session)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('planning-range-selector')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('planning-range-custom')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('planning-picker-next')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('planning-picker-day-16')));
+    await tester.pumpAndSettle();
+    expect(find.text('选择结束日'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('planning-picker-day-20')));
+    await tester.pumpAndSettle();
+
+    final start = tester.widget<Container>(
+      find.byKey(const ValueKey('planning-picker-start')),
+    );
+    final end = tester.widget<Ink>(
+      find.byKey(const ValueKey('planning-picker-end')),
+    );
+    final startDecoration = start.decoration! as BoxDecoration;
+    final endDecoration = end.decoration! as BoxDecoration;
+    expect(startDecoration.color, isNotNull);
+    expect(startDecoration.border, isNull);
+    expect(endDecoration.color, isNull);
+    expect(endDecoration.border, isNotNull);
+
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+    expect(find.text('12月16日 – 12月20日'), findsOneWidget);
+  });
+
+  testWidgets('PP-02f 区间头随页面滚动连续收起', (tester) async {
+    usePhoneHeight(tester);
+    final (session, _) = await planningSession();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: PlanningOverviewPage(session: session)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      tester
+          .widget<PlanningRangeSelector>(find.byType(PlanningRangeSelector))
+          .collapse,
+      0,
+    );
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -96));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<PlanningRangeSelector>(find.byType(PlanningRangeSelector))
+          .collapse,
+      1,
+    );
   });
 
   testWidgets('PP-02d 空区间也显示收支日历', (tester) async {
@@ -125,7 +182,11 @@ void main() {
       160,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('收支日历'), findsOneWidget);
+    expect(find.text('收支日历'), findsNothing);
+    expect(
+      find.byKey(const ValueKey('planning-calendar-card')),
+      findsOneWidget,
+    );
     expect(
       find.byKey(const ValueKey('planning-calendar-prev')),
       findsOneWidget,

@@ -77,10 +77,19 @@ RollingForecastView deriveRollingForecast({
   required DateTime now,
   required int days,
   required bool accountTrackingEnabled,
+  DateTime? windowStart,
 }) {
   if (days <= 0) throw ArgumentError.value(days, 'days', '滚动窗口必须大于 0');
   final today = DateTime(now.year, now.month, now.day);
   final windowEnd = DateTime(today.year, today.month, today.day + days);
+  final requestedStart = windowStart == null
+      ? today
+      : DateTime(windowStart.year, windowStart.month, windowStart.day);
+  final reportFrom = requestedStart.isBefore(today) ? today : requestedStart;
+  if (!reportFrom.isBefore(windowEnd)) {
+    throw ArgumentError.value(windowStart, 'windowStart', '区间必须延伸到今天以后');
+  }
+  final recordStartingBalance = reportFrom.isAfter(today);
 
   // ---- 现金池起点（5.1） --------------------------------------------
   final poolAccountIds = <String>{
@@ -319,19 +328,31 @@ RollingForecastView deriveRollingForecast({
   });
 
   // ---- 两档最低值（5.4） ---------------------------------------------
-  final committedMin = _walkSeries(events, freePool, fundingById, (event) {
-    final participating =
+  final committedMin = _walkSeries(
+    events,
+    freePool,
+    fundingById,
+    (event) =>
         event.kind == _EventKind.budget ||
-        event.tier == CommitmentKind.committed;
-    return participating;
-  });
-  final allInMin = _walkSeries(events, freePool, fundingById, (_) => true);
+        event.tier == CommitmentKind.committed,
+    trackFrom: reportFrom,
+    recordStartingBalance: recordStartingBalance,
+  );
+  final allInMin = _walkSeries(
+    events,
+    freePool,
+    fundingById,
+    (_) => true,
+    trackFrom: reportFrom,
+    recordStartingBalance: recordStartingBalance,
+  );
 
   const planMonthlySaving = 0;
 
   var hasCommittedOut = false;
   var hasCommittedIn = false;
   for (final event in events) {
+    if (event.at.isBefore(reportFrom)) continue;
     if (event.tier != CommitmentKind.committed) continue;
     if (event.kind == _EventKind.externalIn) {
       hasCommittedIn = true;
@@ -351,10 +372,12 @@ RollingForecastView deriveRollingForecast({
     committedMin: committedMin.cents,
     allInMin: allInMin.cents,
     specById: specById,
+    trackFrom: reportFrom,
+    recordStartingBalance: recordStartingBalance,
   );
 
   return RollingForecastView(
-    from: today,
+    from: reportFrom,
     to: windowEnd,
     accountTrackingEnabled: accountTrackingEnabled,
     totalPoolCents: totalPool,
@@ -391,8 +414,10 @@ _SeriesPoint _walkSeries(
   List<_Event> events,
   int freePool,
   Map<String, PlanFunding> fundingById,
-  bool Function(_Event event) include,
-) {
+  bool Function(_Event event) include, {
+  required DateTime trackFrom,
+  required bool recordStartingBalance,
+}) {
   final slots = <String, int>{
     for (final entry in fundingById.entries) entry.key: entry.value.savedCents,
   };
@@ -401,6 +426,11 @@ _SeriesPoint _walkSeries(
   DateTime? minAt;
   for (final event in events) {
     if (!include(event)) continue;
+    if (recordStartingBalance &&
+        minCents == null &&
+        !event.at.isBefore(trackFrom)) {
+      minCents = running;
+    }
     switch (event.kind) {
       case _EventKind.slotOut:
         final planId = event.planId!;
@@ -424,12 +454,13 @@ _SeriesPoint _walkSeries(
       case _EventKind.transferIn:
         running += event.cents;
     }
+    if (event.at.isBefore(trackFrom)) continue;
     if (minCents == null || running < minCents) {
       minCents = running;
       minAt = event.at;
     }
   }
-  return _SeriesPoint(minCents ?? freePool, minAt);
+  return _SeriesPoint(minCents ?? running, minAt);
 }
 
 List<PlanConclusion> _concludePlans({
@@ -439,6 +470,8 @@ List<PlanConclusion> _concludePlans({
   required int committedMin,
   required int allInMin,
   required Map<String, PlanSpec> specById,
+  required DateTime trackFrom,
+  required bool recordStartingBalance,
 }) {
   final conclusions = <PlanConclusion>[];
   if (specById.isEmpty) return conclusions;
@@ -477,6 +510,8 @@ List<PlanConclusion> _concludePlans({
       freePool,
       fundingById,
       ownEventsOf(planId),
+      trackFrom: trackFrom,
+      recordStartingBalance: recordStartingBalance,
     );
     if (single.cents < 0) {
       conclusions.add(

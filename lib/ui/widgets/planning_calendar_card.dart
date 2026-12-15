@@ -161,14 +161,16 @@ final class PlanningCalendarCard extends StatefulWidget {
     this.title = '收支日历',
     this.caption,
     this.timeline,
+    this.showContainer = true,
   });
 
   final ReportPeriod period;
   final List<PlanningCalendarEntry> entries;
   final DateTime today;
-  final String title;
+  final String? title;
   final String? caption;
   final FinancialTimeline? timeline;
+  final bool showContainer;
 
   @override
   State<PlanningCalendarCard> createState() => _PlanningCalendarCardState();
@@ -281,118 +283,122 @@ final class _PlanningCalendarCardState extends State<PlanningCalendarCard> {
       widget.period.start.year,
       widget.period.start.month,
     );
-    return LedgerGlassCard(
-      key: const ValueKey('planning-calendar-card'),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (widget.title case final title?)
+          Row(
+            children: [
+              Expanded(child: Text(title, style: theme.textTheme.titleMedium)),
+              const LedgerHelpTip(
+                message:
+                    '点击日期查看当天计划明细；'
+                    '日历只作规划参考，不会改动账户余额。',
+              ),
+            ],
+          ),
+        if (widget.caption case final caption?) ...[
+          const SizedBox(height: 3),
+          Text(
+            caption,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+        if (widget.timeline case final timeline?) ...[
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 12,
+            runSpacing: 4,
+            children: [
+              Text(
+                timeline.points.first.freeFundsCents == null
+                    ? '当前可用资金未知'
+                    : '当前可用 ¥ ${Money(timeline.points.first.freeFundsCents!)}',
+                style: theme.textTheme.labelMedium,
+              ),
+              if (timeline.lowestProjectedCents case final lowest?)
+                Text(
+                  '预测最低 ¥ ${Money(lowest)}',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: lowest < 0 ? theme.colorScheme.error : null,
+                  ),
+                ),
+              if (timeline.conditionalIncomeCents > 0)
+                Text(
+                  '待收另列 ¥ ${Money(timeline.conditionalIncomeCents)}',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+            ],
+          ),
+        ],
+        const SizedBox(height: 12),
+        Row(
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(widget.title, style: theme.textTheme.titleMedium),
-                ),
-                const LedgerHelpTip(
-                  message:
-                      '点击日期查看当天计划明细；'
-                      '日历只作规划参考，不会改动账户余额。',
-                ),
-              ],
+            IconButton(
+              key: const ValueKey('planning-calendar-prev'),
+              tooltip: '上一月',
+              onPressed: _month.isAfter(firstMonth)
+                  ? () => _shiftMonth(-1)
+                  : null,
+              icon: const Icon(Icons.chevron_left_rounded),
             ),
-            if (widget.caption case final caption?) ...[
-              const SizedBox(height: 3),
-              Text(
-                caption,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
+            Expanded(
+              child: Text(
+                '${_month.year} 年 ${_month.month} 月',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
-            ],
-            if (widget.timeline case final timeline?) ...[
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 12,
-                runSpacing: 4,
-                children: [
-                  Text(
-                    timeline.points.first.freeFundsCents == null
-                        ? '当前可用资金未知'
-                        : '当前可用 ¥ ${Money(timeline.points.first.freeFundsCents!)}',
-                    style: theme.textTheme.labelMedium,
-                  ),
-                  if (timeline.lowestProjectedCents case final lowest?)
-                    Text(
-                      '预测最低 ¥ ${Money(lowest)}',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: lowest < 0 ? theme.colorScheme.error : null,
-                      ),
-                    ),
-                  if (timeline.conditionalIncomeCents > 0)
-                    Text(
-                      '待收另列 ¥ ${Money(timeline.conditionalIncomeCents)}',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                ],
-              ),
-            ],
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                IconButton(
-                  key: const ValueKey('planning-calendar-prev'),
-                  tooltip: '上一月',
-                  onPressed: _month.isAfter(firstMonth)
-                      ? () => _shiftMonth(-1)
-                      : null,
-                  icon: const Icon(Icons.chevron_left_rounded),
-                ),
-                Expanded(
-                  child: Text(
-                    '${_month.year} 年 ${_month.month} 月',
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ),
-                IconButton(
-                  key: const ValueKey('planning-calendar-next'),
-                  tooltip: '下一月',
-                  onPressed: _month.isBefore(_lastMonth)
-                      ? () => _shiftMonth(1)
-                      : null,
-                  icon: const Icon(Icons.chevron_right_rounded),
-                ),
-              ],
             ),
-            const SizedBox(height: 4),
-            _MonthGrid(
-              month: _month,
-              period: widget.period,
-              byDay: byDay,
-              today: widget.today,
-              selectedDay: _selectedDay,
-              onDayTap: _openDay,
+            IconButton(
+              key: const ValueKey('planning-calendar-next'),
+              tooltip: '下一月',
+              onPressed: _month.isBefore(_lastMonth)
+                  ? () => _shiftMonth(1)
+                  : null,
+              icon: const Icon(Icons.chevron_right_rounded),
             ),
-            if (unknown.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              _UnscheduledRow(count: unknown.length, onTap: _openUnscheduled),
-            ],
-            if (byDay.isEmpty && unknown.isEmpty) ...[
-              const SizedBox(height: 10),
-              Text(
-                '这个区间暂无计划收支。',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
           ],
         ),
-      ),
+        const SizedBox(height: 4),
+        _MonthGrid(
+          month: _month,
+          period: widget.period,
+          byDay: byDay,
+          today: widget.today,
+          selectedDay: _selectedDay,
+          onDayTap: _openDay,
+        ),
+        if (unknown.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          _UnscheduledRow(count: unknown.length, onTap: _openUnscheduled),
+        ],
+        if (byDay.isEmpty && unknown.isEmpty) ...[
+          const SizedBox(height: 10),
+          Text(
+            '这个区间暂无计划收支。',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ],
+    );
+    if (!widget.showContainer) {
+      return Padding(
+        key: const ValueKey('planning-calendar-card'),
+        padding: const EdgeInsets.all(16),
+        child: content,
+      );
+    }
+    return LedgerGlassCard(
+      key: const ValueKey('planning-calendar-card'),
+      child: Padding(padding: const EdgeInsets.all(16), child: content),
     );
   }
 }

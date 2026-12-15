@@ -43,11 +43,13 @@ final class PlanEditorPage extends StatefulWidget {
     super.key,
     required this.session,
     required this.initialPeriod,
+    this.planId,
     this.onChanged,
   });
 
   final LedgerSession session;
   final ReportPeriod initialPeriod;
+  final String? planId;
   final VoidCallback? onChanged;
 
   @override
@@ -79,11 +81,39 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
   @override
   void initState() {
     super.initState();
-    final start = widget.initialPeriod.start.isAfter(_today)
-        ? widget.initialPeriod.start
-        : _today;
+    final existing = widget.planId == null
+        ? null
+        : widget.session.planView.summaryById(widget.planId!);
+    final spec = existing?.plan.spec;
+    final start =
+        spec?.startAt ??
+        (widget.initialPeriod.start.isAfter(_today)
+            ? widget.initialPeriod.start
+            : _today);
     _startAt = DateTime(start.year, start.month, start.day);
-    _endAt = addClampedMonths(_startAt, 6);
+    _endAt = spec?.endAt ?? addClampedMonths(_startAt, 6);
+    if (spec != null) {
+      _titleController.text = spec.title;
+      _kind = spec.targetDirection == PlanTargetDirection.inflow
+          ? _PlanEditorKind.saving
+          : _PlanEditorKind.spending;
+      _sinkingMode = spec.sinkingMode;
+      _savingMode = spec.periodicSaveCents != null
+          ? _SavingEstimateMode.byMonthly
+          : _SavingEstimateMode.byDeadline;
+      final target =
+          spec.targetCents ??
+          (spec.targetDirection == PlanTargetDirection.outflow
+              ? existing!.totalOutCents
+              : 0);
+      if (target > 0) _targetController.text = Money(target).toString();
+      if (spec.periodicSaveCents case final monthly?) {
+        _monthlyController.text = Money(monthly).toString();
+      }
+      if (existing?.funding case final funding?) {
+        _savedController.text = Money(funding.savedCents).toString();
+      }
+    }
     _startController = TextEditingController(text: _dateText(_startAt));
     _endController = TextEditingController(text: _dateText(_endAt));
   }
@@ -293,11 +323,17 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
       _showError('请添加支出明细，或填写计划总预算');
       return;
     }
-    if (!saving && !_sinkingMode && _initialSavedCents > 0) {
+    if (widget.planId == null &&
+        !saving &&
+        !_sinkingMode &&
+        _initialSavedCents > 0) {
       _showError('按期直付的计划不记录已预留；请打开提前留存');
       return;
     }
 
+    final original = widget.planId == null
+        ? null
+        : widget.session.planView.summaryById(widget.planId!)?.plan.spec;
     late final PlanSpec spec;
     try {
       final spendingTarget = _targetCents;
@@ -318,6 +354,10 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
                   : PlanTargetDirection.outflow),
         sinkingMode: !saving && _sinkingMode,
         periodicSaveCents: monthlyOnly ? _monthlyRateCents : null,
+        fundedByBudgetId: original?.fundedByBudgetId,
+        priority: original?.priority ?? PlanPriority.normal,
+        collect: original?.collect ?? PlanCollect.none,
+        collectCategoryId: original?.collectCategoryId,
       );
     } on ArgumentError catch (error) {
       _showError(error.message);
@@ -326,6 +366,13 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
 
     setState(() => _busy = true);
     try {
+      if (widget.planId case final planId?) {
+        await PlanUseCase(session: widget.session).revise(planId, spec);
+        widget.onChanged?.call();
+        if (!mounted) return;
+        Navigator.of(context).pop(true);
+        return;
+      }
       final planId = await PlanUseCase(session: widget.session)
           .create(spec, initialSavedCents: _initialSavedCents);
       final planning = PlanningUseCase(session: widget.session);
@@ -369,7 +416,7 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
     return Scaffold(
       key: const ValueKey('plan-editor-page'),
       appBar: LedgerAppBar(
-        title: const Text('新建计划'),
+        title: Text(widget.planId == null ? '新建计划' : '编辑计划'),
         actions: [
           IconButton(
             key: const ValueKey('plan-editor-save-action'),
@@ -427,10 +474,7 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
                     controller: _titleController,
                     autofocus: true,
                     textInputAction: TextInputAction.next,
-                    decoration: const InputDecoration(
-                      labelText: '计划名称',
-                      hintText: '例如：日本旅行、明年项目',
-                    ),
+                    decoration: const InputDecoration(labelText: '计划名称'),
                   ),
                   const SizedBox(height: 16),
                   LedgerSegmentedButton<_PlanEditorKind>(
@@ -461,13 +505,6 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text('时间范围', style: theme.textTheme.titleMedium),
-                  const SizedBox(height: 4),
-                  Text(
-                    '日历和每期金额都按这段日期计算。',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
                   const SizedBox(height: 14),
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -557,6 +594,7 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
               savedController: _savedController,
               monthlyController: _monthlyController,
               monthlyOnly: monthlyOnly,
+              editing: widget.planId != null,
               onChanged: () => setState(() {}),
             )
           else
@@ -566,6 +604,7 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
               items: _items,
               draftTotalCents: _draftItemsCents,
               sinkingMode: _sinkingMode,
+              editing: widget.planId != null,
               onChanged: () => setState(() {}),
               onSinkingChanged: (value) => setState(() => _sinkingMode = value),
               onAddItem: _addItem,
@@ -604,7 +643,9 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
             onPressed: _busy ? null : _save,
             height: 48,
             variant: LedgerGlassButtonVariant.prominent,
-            child: Text(_busy ? '保存中…' : '创建计划'),
+            child: Text(
+              _busy ? '保存中…' : (widget.planId == null ? '创建计划' : '保存修改'),
+            ),
           ),
         ),
       ),
@@ -618,6 +659,7 @@ final class _SavingDetailsCard extends StatelessWidget {
     required this.savedController,
     required this.monthlyController,
     required this.monthlyOnly,
+    required this.editing,
     required this.onChanged,
   });
 
@@ -625,6 +667,7 @@ final class _SavingDetailsCard extends StatelessWidget {
   final TextEditingController savedController;
   final TextEditingController monthlyController;
   final bool monthlyOnly;
+  final bool editing;
   final VoidCallback onChanged;
 
   @override
@@ -637,13 +680,6 @@ final class _SavingDetailsCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text('攒钱节奏', style: theme.textTheme.titleMedium),
-            const SizedBox(height: 4),
-            Text(
-              '攒钱与账户无关，钱仍可以放在任意账户里。',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
             const SizedBox(height: 14),
             TextFormField(
               key: const ValueKey('plan-editor-target'),
@@ -667,26 +703,26 @@ final class _SavingDetailsCard extends StatelessWidget {
                 ),
                 decoration: const InputDecoration(
                   labelText: '每月预计能攒',
-                  helperText: '按每月一次估算达成日期',
                   prefixText: '¥ ',
                 ),
                 onChanged: (_) => onChanged(),
               ),
             ],
-            const SizedBox(height: 12),
-            TextFormField(
-              key: const ValueKey('plan-editor-initial-saved'),
-              controller: savedController,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
+            if (!editing) ...[
+              const SizedBox(height: 12),
+              TextFormField(
+                key: const ValueKey('plan-editor-initial-saved'),
+                controller: savedController,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(
+                  labelText: '已经攒下（可选）',
+                  prefixText: '¥ ',
+                ),
+                onChanged: (_) => onChanged(),
               ),
-              decoration: const InputDecoration(
-                labelText: '已经攒下（可选）',
-                helperText: '记一笔逻辑留存，不改任何账户余额',
-                prefixText: '¥ ',
-              ),
-              onChanged: (_) => onChanged(),
-            ),
+            ],
           ],
         ),
       ),
@@ -701,6 +737,7 @@ final class _SpendingDetailsCard extends StatelessWidget {
     required this.items,
     required this.draftTotalCents,
     required this.sinkingMode,
+    required this.editing,
     required this.onChanged,
     required this.onSinkingChanged,
     required this.onAddItem,
@@ -712,6 +749,7 @@ final class _SpendingDetailsCard extends StatelessWidget {
   final List<_DraftPlanItem> items;
   final int draftTotalCents;
   final bool sinkingMode;
+  final bool editing;
   final VoidCallback onChanged;
   final ValueChanged<bool> onSinkingChanged;
   final Future<void> Function() onAddItem;
@@ -733,19 +771,7 @@ final class _SpendingDetailsCard extends StatelessWidget {
             Row(
               children: [
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('支出明细', style: theme.textTheme.titleMedium),
-                      const SizedBox(height: 2),
-                      Text(
-                        '逐笔加入机票、酒店等，合计会自动更新。',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
+                  child: Text('支出明细', style: theme.textTheme.titleMedium),
                 ),
                 IconButton(
                   key: const ValueKey('plan-add-item'),
@@ -755,7 +781,7 @@ final class _SpendingDetailsCard extends StatelessWidget {
                 ),
               ],
             ),
-            if (items.isEmpty)
+            if (items.isEmpty && !editing)
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(16),
@@ -765,7 +791,7 @@ final class _SpendingDetailsCard extends StatelessWidget {
                   ),
                   borderRadius: context.ledgerShapes.circular(12),
                 ),
-                child: const Text('还没有明细。添加第一笔后，计划总额会自动汇总。'),
+                child: const Text('还没有支出明细。'),
               )
             else ...[
               const SizedBox(height: 12),
@@ -833,7 +859,6 @@ final class _SpendingDetailsCard extends StatelessWidget {
               ),
               decoration: const InputDecoration(
                 labelText: '总预算（可选）',
-                helperText: '不填时按明细合计；填了就把它当作支出上限',
                 prefixText: '¥ ',
               ),
               onChanged: (_) => onChanged(),
@@ -844,11 +869,11 @@ final class _SpendingDetailsCard extends StatelessWidget {
               controlKey: const ValueKey('plan-editor-sinking-switch'),
               contentPadding: EdgeInsets.zero,
               title: const Text('提前从日常预算留存'),
-              subtitle: const Text('到旅行的花钱日之前，每月慢慢留出一部分'),
+              subtitle: const Text('在计划用钱前分月准备'),
               value: sinkingMode,
               onChanged: onSinkingChanged,
             ),
-            if (sinkingMode) ...[
+            if (sinkingMode && !editing) ...[
               const SizedBox(height: 8),
               TextFormField(
                 key: const ValueKey('plan-editor-initial-saved'),
@@ -858,7 +883,6 @@ final class _SpendingDetailsCard extends StatelessWidget {
                 ),
                 decoration: const InputDecoration(
                   labelText: '已经预留（可选）',
-                  helperText: '只记录计划份额，不改账户余额',
                   prefixText: '¥ ',
                 ),
                 onChanged: (_) => onChanged(),
@@ -1014,10 +1038,7 @@ class _PlanItemDialogState extends State<_PlanItemDialog> {
               key: const ValueKey('plan-item-title'),
               controller: _titleController,
               autofocus: true,
-              decoration: const InputDecoration(
-                labelText: '名称',
-                hintText: '例如：机票、酒店',
-              ),
+              decoration: const InputDecoration(labelText: '名称'),
             ),
             const SizedBox(height: 12),
             TextFormField(

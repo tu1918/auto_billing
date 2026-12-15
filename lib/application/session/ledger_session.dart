@@ -146,7 +146,7 @@ final class LedgerSession {
       deriveForecast(ledger: _view, planning: _planning, from: from, to: to);
 
   /// 滚动预测：从今天起向前看 [days] 天，随今天推进，不在月底截断。
-  RollingForecastView rollingForecast({required int days}) =>
+  RollingForecastView rollingForecast({required int days, DateTime? from}) =>
       deriveRollingForecast(
         evidence: _evidence,
         ledger: _view,
@@ -154,6 +154,7 @@ final class LedgerSession {
         now: now,
         days: days,
         accountTrackingEnabled: _config.accountTrackingEnabled,
+        windowStart: from,
       );
 
   /// 应用默认账户变了之后重跑派生：未读流水要按新的默认账户显示。

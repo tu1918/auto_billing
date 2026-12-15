@@ -19,6 +19,32 @@ Future<void> _seedPool(LedgerSession session, int cents) async {
 }
 
 void main() {
+  test('RF-00 最低值只统计所选区间，仍沿用区间前的余额变化', () async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 1, 12));
+    await _seedPool(session, 200000);
+    final planning = PlanningUseCase(session: session);
+    await planning.addFutureFlow(
+      kind: PlanKind.expense,
+      title: '区间前',
+      amountCents: 50000,
+      expectedAt: DateTime(2026, 12, 5),
+    );
+    await planning.addFutureFlow(
+      kind: PlanKind.expense,
+      title: '区间内',
+      amountCents: 30000,
+      expectedAt: DateTime(2026, 12, 15),
+    );
+
+    final view = session.rollingForecast(
+      days: 40,
+      from: DateTime(2026, 12, 10),
+    );
+    expect(view.from, DateTime(2026, 12, 10));
+    expect(view.allInMinCents, 120000);
+    expect(view.allInMinAt, DateTime(2026, 12, 15));
+  });
+
   test('RF-01 S7 两档最低值：只算已承诺 1 万，全部计入 1/20 见底 −5000', () async {
     final (session, clock) = await planningSession(
       now: DateTime(2026, 12, 1, 12),

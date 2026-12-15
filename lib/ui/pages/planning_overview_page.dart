@@ -6,6 +6,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../application/session/ledger_session.dart';
 import '../../application/usecases/budget.dart';
+import '../../application/usecases/plan.dart';
 import '../../core/money.dart';
 import '../../domain/model/budget.dart';
 import '../../domain/model/budget_view.dart';
@@ -19,12 +20,11 @@ import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
 import '../widgets/budget_entry_dialog.dart';
 import '../widgets/glass_effect.dart';
-import '../widgets/ledger_controls.dart';
 import '../widgets/ledger_glass_adaptation.dart';
 import '../widgets/ledger_glass_button.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_dropdown.dart';
-import '../widgets/ledger_help_tip.dart';
+import '../widgets/ledger_form_dialog.dart';
 import '../widgets/planning_calendar_card.dart';
 import 'plan_editor_page.dart';
 import 'plan_detail_page.dart';
@@ -33,6 +33,8 @@ import 'planning_page.dart';
 /// 规划页的时间口径。所有区间都是左闭右开；
 /// 自定义日期选择器里的结束日含当天，存入状态前统一加一天。
 enum PlanningRange { week, month, year, nextMonth, custom }
+
+enum _PlanTypeFilter { all, saving, spending, closed }
 
 /// 由首页顶栏与规划页共同持有的时间区间。
 ReportPeriod planningReportPeriod({
@@ -93,6 +95,8 @@ class _PlanningOverviewPageState extends State<PlanningOverviewPage> {
   /// 没有外部状态（例如直接预览本页）时的兜底区间。
   PlanningRange _localRange = PlanningRange.week;
   DateTimeRange? _localCustomRange;
+  _PlanTypeFilter _planFilter = _PlanTypeFilter.all;
+  String? _expandedPlanId;
 
   PlanningRange get _range => widget.range ?? _localRange;
   DateTimeRange? get _customRange => widget.customRange ?? _localCustomRange;
@@ -197,6 +201,99 @@ class _PlanningOverviewPageState extends State<PlanningOverviewPage> {
     }
   }
 
+  Future<void> _editPlan(PlanSummary summary) async {
+    final changed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => PlanEditorPage(
+          session: widget.session,
+          initialPeriod: _period,
+          planId: summary.plan.id,
+          onChanged: widget.onChanged,
+        ),
+      ),
+    );
+    if (changed == true && mounted) {
+      setState(() {});
+      widget.onChanged?.call();
+    }
+  }
+
+  Future<void> _showPlanActions(PlanSummary summary) async {
+    await showLedgerModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                title: Text(
+                  summary.plan.spec.title,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                subtitle: Text(_phaseLabel(summary.phase)),
+              ),
+              if (!summary.plan.closed)
+                ListTile(
+                  key: const ValueKey('plan-action-edit'),
+                  leading: const Icon(Icons.edit_outlined),
+                  title: const Text('编辑计划'),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    _editPlan(summary);
+                  },
+                ),
+              if (!summary.plan.closed)
+                ListTile(
+                  key: const ValueKey('plan-action-close'),
+                  leading: const Icon(Icons.flag_outlined),
+                  title: const Text('结束计划'),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    _closePlan(summary);
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _closePlan(PlanSummary summary) async {
+    final confirmed = await showLedgerDialog<bool>(
+      context: context,
+      builder: (dialogContext) => LedgerFormDialog(
+        title: const Text('结束这个计划？'),
+        confirmLabel: '结束',
+        confirmKey: const ValueKey('plan-close-confirm'),
+        onConfirm: () => Navigator.of(dialogContext).pop(true),
+        child: const Text('结束后不再为它留存，也不再从日常预算让出。'),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final usecase = PlanUseCase(session: widget.session);
+    try {
+      await usecase.close(
+        summary.plan.id,
+        mode: summary.openMemberCount > 0
+            ? PlanCloseMode.moveOpenMembers
+            : null,
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('保存失败：$error')));
+      }
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _expandedPlanId = null);
+    widget.onChanged?.call();
+  }
+
   @override
   Widget build(BuildContext context) {
     final period = _period;
@@ -207,94 +304,161 @@ class _PlanningOverviewPageState extends State<PlanningOverviewPage> {
       widget.session.now.month,
       widget.session.now.day,
     );
-    // 现金池预测只能从「现在的余额」走时间线；这里复用共用区间的终点，
-    // 不再维护第二个 30/90/365 窗口。
+    // 现金池余额只能从今天向后推演，但最低值和可行性只统计所选区间。
     final forecastDays = period.end.difference(today).inDays;
-    final rolling = widget.session.rollingForecast(
-      days: forecastDays <= 0 ? 1 : forecastDays,
-    );
+    final rolling = period.end.isAfter(today)
+        ? widget.session.rollingForecast(days: forecastDays, from: period.start)
+        : null;
     final net = forecast.expectedIncomeCents - forecast.expectedExpenseCents;
     final pendingConfirm = widget.session.planning.flows
         .where((flow) => flow.state == FutureFlowState.overdue)
         .length;
+    final planItems = [
+      for (final item in widget.session.unifiedPlans)
+        if (item case SpecialPlanItem(:final summary)) summary,
+    ];
+    final visiblePlans = planItems.where((summary) {
+      return switch (_planFilter) {
+        _PlanTypeFilter.all => summary.phase != PlanPhase.closed,
+        _PlanTypeFilter.saving =>
+          !summary.plan.closed &&
+              summary.plan.spec.targetDirection == PlanTargetDirection.inflow,
+        _PlanTypeFilter.spending =>
+          !summary.plan.closed &&
+              summary.plan.spec.targetDirection != PlanTargetDirection.inflow,
+        _PlanTypeFilter.closed => summary.phase == PlanPhase.closed,
+      };
+    }).toList();
 
-    return ListView(
-      padding: EdgeInsets.fromLTRB(20, 8 + widget.contentTopInset, 20, 168),
-      children: [
-        _ForecastCard(
-          rolling: rolling,
-          incomeLinkedEnvelopes: [
-            for (final envelope in widget.session.budgetNow.envelopes)
-              if (envelope.incomeLinked &&
-                  envelope.direction == PlanDirection.outflow &&
-                  envelope.scope == BudgetScope.total)
-                envelope,
-          ],
-        ),
-        const SizedBox(height: 20),
-        if (widget.showInlineRangeSelector) ...[
-          PlanningRangeSelector(
-            selected: _range,
-            period: period,
-            now: widget.session.now,
-            onSelected: _selectRange,
+    return CustomScrollView(
+      slivers: [
+        if (widget.showInlineRangeSelector)
+          SliverPersistentHeader(
+            pinned: true,
+            delegate: _PlanningRangeHeaderDelegate(
+              topInset: widget.contentTopInset,
+              selector: PlanningRangeSelector(
+                selected: _range,
+                period: period,
+                now: widget.session.now,
+                onSelected: _selectRange,
+              ),
+            ),
           ),
-          const SizedBox(height: 12),
-        ],
-        _BudgetCard(
-          budget: budget,
-          session: widget.session,
-          onAdd: _addBudget,
-          onEdit: _editBudget,
-        ),
-        const SizedBox(height: 20),
-        _PlanningCard(
-          forecast: forecast,
-          net: net,
-          pendingConfirm: pendingConfirm,
-          onManage: _openPlanning,
-        ),
-        const SizedBox(height: 20),
-        const SizedBox(height: 20),
-        Text('计划', style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 8),
-        _SpecialPlanSection(
-          rolling: rolling,
-          items: [
-            for (final item in widget.session.unifiedPlans)
-              if (item case SpecialPlanItem(:final summary)) summary,
-          ],
-          onOpen: (summary) => Navigator.of(context)
-              .push(
-                MaterialPageRoute<void>(
-                  builder: (_) => PlanDetailPage(
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            widget.showInlineRangeSelector ? 4 : 8 + widget.contentTopInset,
+            20,
+            168,
+          ),
+          sliver: SliverList.list(
+            children: [
+              _BudgetCard(
+                budget: budget,
+                session: widget.session,
+                onAdd: _addBudget,
+                onEdit: _editBudget,
+              ),
+              const SizedBox(height: 20),
+              _PlanningCard(
+                forecast: forecast,
+                net: net,
+                pendingConfirm: pendingConfirm,
+                rolling: rolling,
+                incomeLinkedEnvelopes: [
+                  for (final envelope in widget.session.budgetNow.envelopes)
+                    if (envelope.incomeLinked &&
+                        envelope.direction == PlanDirection.outflow &&
+                        envelope.scope == BudgetScope.total)
+                      envelope,
+                ],
+                calendar: PlanningCalendarCard(
+                  period: period,
+                  entries: planningCalendarEntriesForSession(
                     session: widget.session,
-                    planId: summary.plan.id,
-                    onChanged: widget.onChanged,
-                    accountTrackingEnabled: widget.accountTrackingEnabled,
+                    flows: widget.session.planning.flows,
                   ),
+                  today: widget.session.now,
+                  title: null,
+                  showContainer: false,
                 ),
-              )
-              .then((_) {
-                if (mounted) setState(() {});
-              }),
-        ),
-        const SizedBox(height: 8),
-        OutlinedButton.icon(
-          key: const ValueKey('plan-add'),
-          onPressed: _openPlanEditor,
-          icon: const Icon(Icons.flag_outlined),
-          label: const Text('新建计划'),
-        ),
-        const SizedBox(height: 20),
-        PlanningCalendarCard(
-          period: period,
-          entries: planningCalendarEntriesForSession(
-            session: widget.session,
-            flows: widget.session.planning.flows,
+                onManage: _openPlanning,
+              ),
+              const SizedBox(height: 20),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '计划',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                  FilledButton.tonalIcon(
+                    key: const ValueKey('plan-add'),
+                    onPressed: _openPlanEditor,
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: const Text('新建'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final (value, label) in const [
+                      (_PlanTypeFilter.all, '全部'),
+                      (_PlanTypeFilter.saving, '攒钱'),
+                      (_PlanTypeFilter.spending, '支出'),
+                      (_PlanTypeFilter.closed, '已结束'),
+                    ]) ...[
+                      ChoiceChip(
+                        key: ValueKey('plan-filter-${value.name}'),
+                        label: Text(label),
+                        selected: _planFilter == value,
+                        onSelected: (_) => setState(() => _planFilter = value),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+              _SpecialPlanSection(
+                rolling: rolling,
+                items: visiblePlans,
+                expandedPlanId: _expandedPlanId,
+                emptyMessage: switch (_planFilter) {
+                  _PlanTypeFilter.all => '还没有进行中的计划。',
+                  _PlanTypeFilter.saving => '没有攒钱计划。',
+                  _PlanTypeFilter.spending => '没有支出计划。',
+                  _PlanTypeFilter.closed => '没有已结束的计划。',
+                },
+                onToggle: (summary) => setState(
+                  () => _expandedPlanId = _expandedPlanId == summary.plan.id
+                      ? null
+                      : summary.plan.id,
+                ),
+                onLongPress: _showPlanActions,
+                onEdit: _editPlan,
+                onOpen: (summary) => Navigator.of(context)
+                    .push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => PlanDetailPage(
+                          session: widget.session,
+                          planId: summary.plan.id,
+                          onChanged: widget.onChanged,
+                          accountTrackingEnabled: widget.accountTrackingEnabled,
+                        ),
+                      ),
+                    )
+                    .then((_) {
+                      if (mounted) setState(() {});
+                    }),
+              ),
+            ],
           ),
-          timeline: widget.session.cashTimeline(end: period.end),
-          today: widget.session.now,
         ),
       ],
     );
@@ -320,6 +484,7 @@ final class PlanningRangeSelector extends StatelessWidget {
     required this.period,
     required this.now,
     required this.onSelected,
+    this.collapse = 1,
   });
 
   final PlanningRange selected;
@@ -327,14 +492,18 @@ final class PlanningRangeSelector extends StatelessWidget {
   final DateTime now;
   final Future<void> Function(PlanningRange range, DateTimeRange? customRange)
   onSelected;
+  final double collapse;
 
-  String get _label => switch (selected) {
-    PlanningRange.week => '本周',
-    PlanningRange.month => '本月',
-    PlanningRange.year => '今年',
-    PlanningRange.nextMonth => '次月',
-    PlanningRange.custom => _dateLabel(period),
-  };
+  String get _rangeLabel {
+    final start = period.start;
+    final end = period.end.subtract(const Duration(days: 1));
+    final startText = '${start.month}月${start.day}日';
+    final endText = '${end.month}月${end.day}日';
+    if (start.year != end.year) {
+      return '${start.year}年$startText – ${end.year}年$endText';
+    }
+    return '$startText – $endText';
+  }
 
   Future<void> _select(BuildContext dialogContext, PlanningRange value) async {
     if (value != PlanningRange.custom) {
@@ -384,6 +553,10 @@ final class PlanningRangeSelector extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final collapsed = collapse.clamp(0.0, 1.0);
+    final largeSize = theme.textTheme.headlineSmall?.fontSize ?? 24;
+    final smallSize = theme.textTheme.titleSmall?.fontSize ?? 14;
+    final fontSize = largeSize - (largeSize - smallSize) * collapsed;
     const items = [
       (PlanningRange.week, '本周'),
       (PlanningRange.month, '本月'),
@@ -418,35 +591,106 @@ final class PlanningRangeSelector extends StatelessWidget {
           ),
       ],
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 180),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Flexible(
-              child: Text(
-                _label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.titleSmall?.copyWith(
-                  color: theme.colorScheme.onSurface,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+        constraints: const BoxConstraints(maxWidth: 330),
+        child: Container(
+          height: 48,
+          padding: EdgeInsets.symmetric(horizontal: 12 * collapsed),
+          decoration: BoxDecoration(
+            color: theme.colorScheme.surfaceContainerHigh.withValues(
+              alpha: collapsed,
+            ),
+            borderRadius: context.ledgerShapes.circular(18),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Text(
+                  _rangeLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onSurface,
+                    fontSize: fontSize,
+                    height: 1.05,
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: 4),
-            Icon(
-              Icons.keyboard_arrow_down_rounded,
-              size: 21,
-              color: theme.colorScheme.onSurface,
-            ),
-          ],
+              SizedBox(width: 6 * collapsed),
+              Opacity(
+                opacity: collapsed,
+                child: Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  size: 21,
+                  color: theme.colorScheme.onSurface,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-/// 自定义区间弹层：日期网格本身直接使用 liquid_glass_widgets 的玻璃表面。
+class _PlanningRangeHeaderDelegate extends SliverPersistentHeaderDelegate {
+  const _PlanningRangeHeaderDelegate({
+    required this.topInset,
+    required this.selector,
+  });
+
+  final double topInset;
+  final PlanningRangeSelector selector;
+
+  @override
+  double get minExtent => topInset + 54;
+
+  @override
+  double get maxExtent => topInset + 84;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) {
+    final progress = (shrinkOffset / (maxExtent - minExtent)).clamp(0.0, 1.0);
+    final theme = Theme.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surface.withValues(
+          alpha: overlapsContent ? 1 : progress,
+        ),
+        border: Border(
+          bottom: BorderSide(
+            color: theme.colorScheme.outlineVariant.withValues(alpha: progress),
+          ),
+        ),
+      ),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(20, topInset, 20, 4),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: PlanningRangeSelector(
+            selected: selector.selected,
+            period: selector.period,
+            now: selector.now,
+            onSelected: selector.onSelected,
+            collapse: progress,
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  bool shouldRebuild(covariant _PlanningRangeHeaderDelegate oldDelegate) =>
+      oldDelegate.topInset != topInset || oldDelegate.selector != selector;
+}
+
+/// 自定义区间弹层：在一张月历里直接选择起点与终点。
 class _PlanningRangePickerDialog extends StatefulWidget {
   const _PlanningRangePickerDialog({
     required this.initialStart,
@@ -477,36 +721,36 @@ class _PlanningRangePickerDialogState
     widget.initialEnd.month,
     widget.initialEnd.day,
   );
-  bool _selectingStart = true;
+  late DateTime _month = DateTime(_start.year, _start.month);
+  bool _selectingEnd = false;
 
-  static const _monthNames = [
-    '一月',
-    '二月',
-    '三月',
-    '四月',
-    '五月',
-    '六月',
-    '七月',
-    '八月',
-    '九月',
-    '十月',
-    '十一月',
-    '十二月',
-  ];
   static const _weekdayNames = ['一', '二', '三', '四', '五', '六', '日'];
 
   void _pick(DateTime value) {
     final date = DateTime(value.year, value.month, value.day);
     setState(() {
-      if (_selectingStart) {
+      if (!_selectingEnd) {
         _start = date;
-        if (date.isAfter(_end)) _end = date;
-        _selectingStart = false;
-      } else {
         _end = date;
-        if (date.isBefore(_start)) _start = date;
+        _selectingEnd = true;
+      } else {
+        if (date.isBefore(_start)) {
+          _end = _start;
+          _start = date;
+        } else {
+          _end = date;
+        }
+        _selectingEnd = false;
       }
     });
+  }
+
+  void _shiftMonth(int delta) {
+    final next = DateTime(_month.year, _month.month + delta);
+    final first = DateTime(widget.firstDate.year, widget.firstDate.month);
+    final last = DateTime(widget.lastDate.year, widget.lastDate.month);
+    if (next.isBefore(first) || next.isAfter(last)) return;
+    setState(() => _month = next);
   }
 
   LiquidGlassSettings? _settings(BuildContext context) =>
@@ -522,10 +766,6 @@ class _PlanningRangePickerDialogState
     final theme = Theme.of(context);
     final liquid = ledgerUsesLiquidGlass(context);
     final settings = _settings(context);
-    final pickerKey = ValueKey(
-      'planning-date-picker-${_selectingStart ? 'start' : 'end'}-'
-      '${_selectingStart ? _start : _end}',
-    );
     return Dialog(
       backgroundColor: Colors.transparent,
       insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
@@ -541,35 +781,63 @@ class _PlanningRangePickerDialogState
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text('自定义区间', style: theme.textTheme.titleLarge),
-              const SizedBox(height: 4),
+              const SizedBox(height: 6),
               Text(
-                '${_dateText(_start)} 至 ${_dateText(_end)}（结束日含当天）',
-                style: theme.textTheme.bodySmall,
-              ),
-              const SizedBox(height: 12),
-              LedgerSegmentedButton<bool>(
-                segments: const [
-                  ButtonSegment(value: true, label: Text('开始')),
-                  ButtonSegment(value: false, label: Text('结束')),
-                ],
-                selected: {_selectingStart},
-                onSelectionChanged: (selection) =>
-                    setState(() => _selectingStart = selection.single),
+                _selectingEnd
+                    ? '选择结束日'
+                    : '${_dateText(_start)} → ${_dateText(_end)}',
+                key: const ValueKey('planning-picker-range'),
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
               ),
               const SizedBox(height: 14),
-              GlassDatePicker.graphical(
-                key: pickerKey,
-                initialDateTime: _selectingStart ? _start : _end,
-                minimumDate: widget.firstDate,
-                maximumDate: widget.lastDate,
-                onDateTimeChanged: _pick,
-                tintColor: theme.colorScheme.primary,
-                firstDayOfWeek: 1,
-                monthNames: _monthNames,
-                weekdayNames: _weekdayNames,
-                settings: settings,
-                quality: liquid ? ledgerGlassQualityOf(context) : null,
-                surfaceStyle: ledgerGlassButtonStyleOf(context),
+              Row(
+                children: [
+                  IconButton(
+                    key: const ValueKey('planning-picker-prev'),
+                    tooltip: '上个月',
+                    onPressed: () => _shiftMonth(-1),
+                    icon: const Icon(Icons.chevron_left_rounded),
+                  ),
+                  Expanded(
+                    child: Text(
+                      '${_month.year}年 ${_month.month}月',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.titleMedium,
+                    ),
+                  ),
+                  IconButton(
+                    key: const ValueKey('planning-picker-next'),
+                    tooltip: '下个月',
+                    onPressed: () => _shiftMonth(1),
+                    icon: const Icon(Icons.chevron_right_rounded),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  for (final day in _weekdayNames)
+                    Expanded(
+                      child: Text(
+                        day,
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              _RangeCalendarGrid(
+                month: _month,
+                start: _start,
+                end: _end,
+                firstDate: widget.firstDate,
+                lastDate: widget.lastDate,
+                onSelected: _pick,
               ),
               const SizedBox(height: 16),
               Row(
@@ -585,7 +853,7 @@ class _PlanningRangePickerDialogState
                   const SizedBox(width: 10),
                   Expanded(
                     child: LedgerGlassButton(
-                      onPressed: !_end.isBefore(_start)
+                      onPressed: !_selectingEnd && !_end.isBefore(_start)
                           ? () => Navigator.of(context)
                                 .pop(DateTimeRange(start: _start, end: _end))
                           : null,
@@ -600,6 +868,99 @@ class _PlanningRangePickerDialogState
           ),
         ),
       ),
+    );
+  }
+}
+
+/// 一张月历同时选择起止日。起点为实心，终点为空心，中间日期用浅色带
+/// 连成区间，避免在两个日期选择器之间来回切换。
+class _RangeCalendarGrid extends StatelessWidget {
+  const _RangeCalendarGrid({
+    required this.month,
+    required this.start,
+    required this.end,
+    required this.firstDate,
+    required this.lastDate,
+    required this.onSelected,
+  });
+
+  final DateTime month;
+  final DateTime start;
+  final DateTime end;
+  final DateTime firstDate;
+  final DateTime lastDate;
+  final ValueChanged<DateTime> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final first = DateTime(month.year, month.month);
+    final next = DateTime(month.year, month.month + 1);
+    final leading = first.weekday - 1;
+    final total = leading + next.difference(first).inDays;
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      itemCount: (total / 7).ceil() * 7,
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 7,
+        childAspectRatio: 1.08,
+      ),
+      itemBuilder: (context, index) {
+        final dayNumber = index - leading + 1;
+        final count = next.difference(first).inDays;
+        if (dayNumber < 1 || dayNumber > count) return const SizedBox.shrink();
+        final date = DateTime(month.year, month.month, dayNumber);
+        final enabled = !date.isBefore(firstDate) && !date.isAfter(lastDate);
+        final isStart = date == start;
+        final isEnd = date == end && end != start;
+        final inRange = date.isAfter(start) && date.isBefore(end);
+        return InkWell(
+          key: ValueKey('planning-picker-day-$dayNumber'),
+          borderRadius: context.ledgerShapes.circular(14),
+          onTap: enabled ? () => onSelected(date) : null,
+          child: Ink(
+            key: isEnd ? const ValueKey('planning-picker-end') : null,
+            decoration: BoxDecoration(
+              color: inRange
+                  ? theme.colorScheme.primaryContainer.withValues(alpha: 0.55)
+                  : null,
+              shape: BoxShape.circle,
+              border: isEnd
+                  ? Border.all(color: theme.colorScheme.primary, width: 1.6)
+                  : null,
+            ),
+            child: Center(
+              child: Container(
+                key: isStart ? const ValueKey('planning-picker-start') : null,
+                width: 34,
+                height: 34,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: isStart ? theme.colorScheme.primary : null,
+                ),
+                child: Text(
+                  '$dayNumber',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: !enabled
+                        ? theme.colorScheme.onSurface.withValues(alpha: 0.28)
+                        : isStart
+                        ? theme.colorScheme.onPrimary
+                        : isEnd
+                        ? theme.colorScheme.primary
+                        : null,
+                    fontWeight: isStart || isEnd
+                        ? FontWeight.w700
+                        : FontWeight.w400,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -629,6 +990,7 @@ class _BudgetCard extends StatelessWidget {
         if (envelope.availableCents < 0) envelope,
     ];
     return LedgerGlassCard(
+      key: const ValueKey('planning-budget-card'),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -719,10 +1081,11 @@ class _EnvelopeRow extends StatelessWidget {
     final category = envelope.scope == BudgetScope.category
         ? categoryName ?? '类目预算'
         : '总计';
-    final progress = envelope.allocatedCents <= 0
+    final progress = envelope.spendableCents <= 0
         ? 0.0
-        : (envelope.actualCents / envelope.allocatedCents).clamp(0.0, 1.0);
-    final over = envelope.actualCents > envelope.allocatedCents;
+        : (envelope.actualCents / envelope.spendableCents).clamp(0.0, 1.0);
+    final available = envelope.spendableAvailableCents;
+    final over = available < 0;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Column(
@@ -740,15 +1103,26 @@ class _EnvelopeRow extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 10),
-              Text(
-                '¥ ${Money(envelope.actualCents)}'
-                ' / ¥ ${Money(envelope.effectiveAllocatedCents)}',
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: over
-                      ? theme.colorScheme.error
-                      : theme.colorScheme.onSurfaceVariant,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    '预算 ¥ ${Money(envelope.effectiveAllocatedCents)}',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  Text(
+                    '可用 ¥ ${Money(available)}',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: over
+                          ? theme.colorScheme.error
+                          : theme.colorScheme.primary,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -761,24 +1135,22 @@ class _EnvelopeRow extends StatelessWidget {
               color: over ? theme.colorScheme.error : null,
             ),
           ),
-          const SizedBox(height: 4),
-          Text(
-            '已承诺 ¥ ${Money(envelope.committedCents)} · '
-            '预计 ¥ ${Money(envelope.forecastCents)}',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-          if (envelope.reservedForPlansCents > 0)
+          if (envelope.reservedForPlansCents > 0 ||
+              envelope.dailyAvailableCents != null) ...[
+            const SizedBox(height: 4),
             Text(
-              '为计划安排 ¥ ${Money(envelope.reservedForPlansCents)} · '
-              '实际可花 ¥ ${Money(envelope.spendableCents)}'
-              '${envelope.dailyAvailableCents == null ? '' : ' · 今日 ¥ ${Money(envelope.dailyAvailableCents!)}'}',
+              [
+                if (envelope.reservedForPlansCents > 0)
+                  '为计划安排 ¥ ${Money(envelope.reservedForPlansCents)}',
+                if (envelope.dailyAvailableCents != null)
+                  '今日可用 ¥ ${Money(envelope.dailyAvailableCents!)}',
+              ].join(' · '),
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
+          ],
         ],
       ),
     );
@@ -790,12 +1162,18 @@ class _PlanningCard extends StatelessWidget {
     required this.forecast,
     required this.net,
     required this.pendingConfirm,
+    required this.rolling,
+    required this.incomeLinkedEnvelopes,
+    required this.calendar,
     required this.onManage,
   });
 
   final ForecastView forecast;
   final int net;
   final int pendingConfirm;
+  final RollingForecastView? rolling;
+  final List<BudgetEnvelope> incomeLinkedEnvelopes;
+  final Widget calendar;
   final VoidCallback onManage;
 
   @override
@@ -817,35 +1195,14 @@ class _PlanningCard extends StatelessWidget {
       ),
     );
     return LedgerGlassCard(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    key: const ValueKey('planning-overview-title'),
-                    '规划',
-                    style: theme.textTheme.titleMedium,
-                  ),
-                ),
-                const LedgerHelpTip(
-                  message:
-                      '净收支 = 预计收入 − 预计支出。只统计收支类计划；'
-                      '资金转移和归还本金不进净收支，归还利息会分别计入收入/支出。',
-                ),
-                IconButton(
-                  key: const ValueKey('plan-open-planning'),
-                  tooltip: '管理规划',
-                  onPressed: onManage,
-                  icon: const Icon(Icons.event_repeat_outlined),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
+      key: const ValueKey('planning-summary-calendar-card'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 8, 0),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
                   child: _NetMetric(
@@ -855,46 +1212,74 @@ class _PlanningCard extends StatelessWidget {
                         : theme.colorScheme.error,
                   ),
                 ),
+                IconButton(
+                  key: const ValueKey('plan-open-planning'),
+                  tooltip: '管理未来收支',
+                  onPressed: onManage,
+                  icon: const Icon(Icons.tune_rounded),
+                ),
               ],
             ),
-            const SizedBox(height: 12),
-            Row(
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                cell(
-                  '预计收入',
-                  forecast.expectedIncomeCents,
-                  theme.colorScheme.primary,
+                Row(
+                  children: [
+                    cell(
+                      '预计收入',
+                      forecast.expectedIncomeCents,
+                      theme.colorScheme.primary,
+                    ),
+                    const SizedBox(width: 12),
+                    cell(
+                      '预计支出',
+                      forecast.expectedExpenseCents,
+                      theme.colorScheme.error,
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 12),
-                cell(
-                  '预计支出',
-                  forecast.expectedExpenseCents,
-                  theme.colorScheme.error,
+                const SizedBox(height: 10),
+                Text(
+                  '资金转移 ¥ ${Money(forecast.expectedTransferCents)} · '
+                  '归还本金 ¥ ${Money(forecast.expectedRepaymentCents)}',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
                 ),
+                if (forecast.unplacedIncomeCents != 0 ||
+                    forecast.unplacedExpenseCents != 0)
+                  Text(
+                    '日期未定：收入 ¥ ${Money(forecast.unplacedIncomeCents)} / '
+                    '支出 ¥ ${Money(forecast.unplacedExpenseCents)}',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                if (pendingConfirm > 0) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    '$pendingConfirm 笔期次待确认',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.error,
+                    ),
+                  ),
+                ],
               ],
             ),
-            const SizedBox(height: 12),
-            Text(
-              '资金转移 ¥ ${Money(forecast.expectedTransferCents)} · '
-              '归还本金 ¥ ${Money(forecast.expectedRepaymentCents)}\n'
-              '日期未定：收入 ¥ ${Money(forecast.unplacedIncomeCents)} / '
-              '支出 ¥ ${Money(forecast.unplacedExpenseCents)}',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
+          ),
+          if (rolling case final RollingForecastView rolling)
+            _AllocationSummary(
+              rolling: rolling,
+              incomeLinkedEnvelopes: incomeLinkedEnvelopes,
             ),
-            if (pendingConfirm > 0) ...[
-              const SizedBox(height: 8),
-              Text(
-                '$pendingConfirm 笔期次待确认',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.error,
-                ),
-              ),
-            ],
-          ],
-        ),
+          const Divider(height: 24),
+          calendar,
+        ],
       ),
     );
   }
@@ -926,14 +1311,6 @@ class _NetMetric extends StatelessWidget {
   }
 }
 
-String _dateLabel(ReportPeriod period) {
-  final last = period.end.subtract(const Duration(days: 1));
-  final start = '${period.start.month}/${period.start.day}';
-  final end = '${last.month}/${last.day}';
-  if (period.start.year == last.year) return '$start–$end';
-  return '${period.start.year} $start–${last.year} $end';
-}
-
 String _periodLabel(BudgetEnvelope envelope) {
   final unitName = switch (envelope.period) {
     BudgetPeriodUnit.day => '日',
@@ -953,34 +1330,36 @@ String _periodLabel(BudgetEnvelope envelope) {
 String _directionName(PlanDirection direction) =>
     direction == PlanDirection.inflow ? '收入' : '支出';
 
-class _SpecialPlanSection extends StatefulWidget {
+class _SpecialPlanSection extends StatelessWidget {
   const _SpecialPlanSection({
     required this.rolling,
     required this.items,
+    required this.expandedPlanId,
+    required this.emptyMessage,
+    required this.onToggle,
+    required this.onLongPress,
+    required this.onEdit,
     required this.onOpen,
   });
 
-  final RollingForecastView rolling;
+  final RollingForecastView? rolling;
   final List<PlanSummary> items;
+  final String? expandedPlanId;
+  final String emptyMessage;
+  final ValueChanged<PlanSummary> onToggle;
+  final ValueChanged<PlanSummary> onLongPress;
+  final ValueChanged<PlanSummary> onEdit;
   final ValueChanged<PlanSummary> onOpen;
-
-  @override
-  State<_SpecialPlanSection> createState() => _SpecialPlanSectionState();
-}
-
-class _SpecialPlanSectionState extends State<_SpecialPlanSection> {
-  bool _showClosed = false;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    if (widget.items.isEmpty) {
+    if (items.isEmpty) {
       return LedgerGlassCard(
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Text(
-            '还没有计划。为旅行、采购或要攒的钱建一个，逐笔加入明细，'
-            '系统会算出每月要从日常预算留多少。',
+            emptyMessage,
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
@@ -988,42 +1367,20 @@ class _SpecialPlanSectionState extends State<_SpecialPlanSection> {
         ),
       );
     }
-    final active = [
-      for (final item in widget.items)
-        if (item.phase != PlanPhase.closed) item,
-    ];
-    final closed = [
-      for (final item in widget.items)
-        if (item.phase == PlanPhase.closed) item,
-    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final (index, summary) in active.indexed) ...[
+        for (final (index, summary) in items.indexed) ...[
           if (index > 0) const SizedBox(height: 12),
           _PlanCard(
             summary: summary,
-            conclusion: widget.rolling.conclusionOf(summary.plan.id),
-            onTap: () => widget.onOpen(summary),
+            conclusion: rolling?.conclusionOf(summary.plan.id),
+            expanded: expandedPlanId == summary.plan.id,
+            onTap: () => onToggle(summary),
+            onLongPress: () => onLongPress(summary),
+            onEdit: () => onEdit(summary),
+            onOpen: () => onOpen(summary),
           ),
-        ],
-        if (closed.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          TextButton.icon(
-            key: const ValueKey('plan-closed-toggle'),
-            onPressed: () => setState(() => _showClosed = !_showClosed),
-            icon: Icon(_showClosed ? Icons.expand_less : Icons.expand_more),
-            label: Text('已结束（${closed.length}）'),
-          ),
-          if (_showClosed)
-            for (final summary in closed) ...[
-              const SizedBox(height: 8),
-              _PlanCard(
-                summary: summary,
-                conclusion: widget.rolling.conclusionOf(summary.plan.id),
-                onTap: () => widget.onOpen(summary),
-              ),
-            ],
         ],
       ],
     );
@@ -1034,11 +1391,19 @@ class _PlanCard extends StatelessWidget {
   const _PlanCard({
     required this.summary,
     required this.onTap,
+    required this.onLongPress,
+    required this.onEdit,
+    required this.onOpen,
+    required this.expanded,
     this.conclusion,
   });
 
   final PlanSummary summary;
   final VoidCallback onTap;
+  final VoidCallback onLongPress;
+  final VoidCallback onEdit;
+  final VoidCallback onOpen;
+  final bool expanded;
   final PlanConclusion? conclusion;
 
   @override
@@ -1068,6 +1433,7 @@ class _PlanCard extends StatelessWidget {
       key: ValueKey('plan-card:${summary.plan.id}'),
       child: InkWell(
         onTap: onTap,
+        onLongPress: onLongPress,
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -1122,6 +1488,38 @@ class _PlanCard extends StatelessWidget {
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
+              if (expanded) ...[
+                const Divider(height: 24),
+                Text(
+                  '计划详情',
+                  key: ValueKey('plan-expanded:${summary.plan.id}'),
+                  style: theme.textTheme.labelLarge,
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '范围：${summary.effectiveStartAt == null ? '长期' : _dateText(summary.effectiveStartAt!)}'
+                  '${summary.effectiveEndAt == null ? '' : ' 至 ${_dateText(summary.effectiveEndAt!)}'}',
+                ),
+                Text('未结成员：${summary.openMemberCount} 笔'),
+                if (funding != null) Text('已留存 ¥ ${Money(funding.savedCents)}'),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    if (!summary.plan.closed)
+                      TextButton.icon(
+                        key: ValueKey('plan-edit:${summary.plan.id}'),
+                        onPressed: onEdit,
+                        icon: const Icon(Icons.edit_outlined, size: 18),
+                        label: const Text('编辑'),
+                      ),
+                    TextButton(
+                      key: ValueKey('plan-members:${summary.plan.id}'),
+                      onPressed: onOpen,
+                      child: const Text('成员与资金'),
+                    ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),
@@ -1162,10 +1560,9 @@ String _dateText(DateTime value) =>
     '${value.year}-${value.month.toString().padLeft(2, '0')}-'
     '${value.day.toString().padLeft(2, '0')}';
 
-/// 分配与滚动预测卡（spec 4.9 第 1 段）：
-/// 统一滚动窗口、自由现金池、两档最低值、月留存合计与收入联动参考上限。
-class _ForecastCard extends StatelessWidget {
-  const _ForecastCard({
+/// 规划卡里的资金余量摘要。区间入口由页面头部统一提供，这里不重复写日期。
+class _AllocationSummary extends StatelessWidget {
+  const _AllocationSummary({
     required this.rolling,
     required this.incomeLinkedEnvelopes,
   });
@@ -1206,101 +1603,84 @@ class _ForecastCard extends StatelessWidget {
         ],
       ),
     );
-    return LedgerGlassCard(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (tracking) ...[
+            Text.rich(
+              TextSpan(
+                text: '自由现金池 ¥ ${Money(rolling.freePoolCents)}',
+                children: [
+                  if (rolling.reservedSavedCents > 0)
+                    TextSpan(
+                      text: ' · 已留存 ¥ ${Money(rolling.reservedSavedCents)}',
+                      style: theme.textTheme.labelMedium,
+                    ),
+                ],
+              ),
+              style: theme.textTheme.titleMedium?.copyWith(
+                color: rolling.freePoolCents < 0
+                    ? theme.colorScheme.error
+                    : null,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+            const SizedBox(height: 10),
             Row(
               children: [
-                Expanded(
-                  child: Text('分配与滚动预测', style: theme.textTheme.bodyMedium),
+                cell(
+                  '只算已承诺最低',
+                  rolling.committedMinCents,
+                  rolling.committedMinAt,
                 ),
-                Text(
-                  '${_dateText(rolling.from)} – ${_dateText(rolling.to)}',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
+                const SizedBox(width: 12),
+                cell(
+                  '全部计入最低',
+                  rolling.allInMinCents,
+                  rolling.allInMinAt,
+                  highlight: true,
                 ),
               ],
             ),
-            const SizedBox(height: 10),
-            if (tracking) ...[
-              Text.rich(
-                TextSpan(
-                  text: '自由现金池 ¥ ${Money(rolling.freePoolCents)}',
-                  children: [
-                    if (rolling.reservedSavedCents > 0)
-                      TextSpan(
-                        text: ' · 已留存 ¥ ${Money(rolling.reservedSavedCents)}',
-                        style: theme.textTheme.labelMedium,
-                      ),
-                  ],
-                ),
-                style: theme.textTheme.titleMedium?.copyWith(
-                  color: rolling.freePoolCents < 0
-                      ? theme.colorScheme.error
-                      : null,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  cell(
-                    '只算已承诺最低',
-                    rolling.committedMinCents,
-                    rolling.committedMinAt,
-                  ),
-                  const SizedBox(width: 12),
-                  cell(
-                    '全部计入最低',
-                    rolling.allInMinCents,
-                    rolling.allInMinAt,
-                    highlight: true,
-                  ),
-                ],
-              ),
-            ],
-            if (rolling.planMonthlySavingCents > 0) ...[
-              const SizedBox(height: 10),
-              Text(
-                '计划月留合计 ¥ ${Money(rolling.planMonthlySavingCents)}',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-            ],
-            if (tracking && rolling.incomeMissing) ...[
-              const SizedBox(height: 8),
-              Text(
-                '未录入收入计划，长周期结论仅供参考',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.error,
-                ),
-              ),
-            ],
-            for (final (index, envelope) in incomeLinkedEnvelopes.indexed) ...[
-              if (index == 0) const SizedBox(height: 8),
-              Builder(
-                builder: (context) {
-                  final reference = envelope.incomeLinkedReferenceCents;
-                  return Text(
-                    reference == null
-                        ? '收入联动：请先录入收入计划'
-                        : '收入联动参考上限 ¥ ${Money(reference)}（软约束）',
-                    key: const ValueKey('income-linked-reference'),
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  );
-                },
-              ),
-            ],
           ],
-        ),
+          if (rolling.planMonthlySavingCents > 0) ...[
+            const SizedBox(height: 10),
+            Text(
+              '计划月留合计 ¥ ${Money(rolling.planMonthlySavingCents)}',
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
+          if (tracking && rolling.incomeMissing) ...[
+            const SizedBox(height: 8),
+            Text(
+              '未录入收入计划，长周期结论仅供参考',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.error,
+              ),
+            ),
+          ],
+          for (final (index, envelope) in incomeLinkedEnvelopes.indexed) ...[
+            if (index == 0) const SizedBox(height: 8),
+            Builder(
+              builder: (context) {
+                final reference = envelope.incomeLinkedReferenceCents;
+                return Text(
+                  reference == null
+                      ? '收入联动：请先录入收入计划'
+                      : '收入联动参考上限 ¥ ${Money(reference)}（软约束）',
+                  key: const ValueKey('income-linked-reference'),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                );
+              },
+            ),
+          ],
+        ],
       ),
     );
   }
