@@ -166,6 +166,59 @@ USE_WSL_ADB=1 BUSID=1-1 tool/install_android.sh # 强制 WSL adb + usbip
 
 > usbipd 透传时流式安装容易在传输中断链，直接装 APK 用 `adb install --no-streaming -r build/app/outputs/flutter-apk/app-debug.apk`。
 
+#### 通过 Tailscale 从本机下载安装（适合大 APK）
+
+大 APK 不走 adb 传输，而由手机浏览器从开发机的 Tailscale Serve 地址下载；adb 只用来让已连接的手机打开下载地址。覆盖安装会保留本地数据，但 APK 必须与手机上现有安装使用同一签名。需要重新构建时先执行：
+
+```bash
+flutter build apk --release --target-platform android-arm64
+```
+
+1. 进入 APK 目录，启动只监听本机回环地址的 HTTP 服务，并保持这个终端运行：
+
+   ```bash
+   cd build/app/outputs/flutter-apk
+   python3 -m http.server 8000 --bind 127.0.0.1
+   ```
+
+2. 在另一个终端用 Tailscale Serve 把该端口暴露到 tailnet：
+
+   ```bash
+   tailscale serve --bg --http=8000 http://127.0.0.1:8000
+   tailscale serve status
+   ```
+
+   `serve status` 会打印 `http://<开发机 MagicDNS 名>:8000/`。下载时使用这个 MagicDNS 地址，不要换成 `100.x.x.x` 形式的 Tailscale IP；Serve 按主机名匹配，直接用 IP 在当前版本可能返回 404。
+
+3. 确认手机在线，并且通过无线调试建立了可用的 adb 连接。用 adb 直接让手机默认浏览器打开下载地址：
+
+   ```bash
+   adb devices -l
+   ADB_SERIAL=<手机 Tailscale IP>:<无线调试连接端口>
+   DOWNLOAD_URL=http://<开发机 MagicDNS 名>:8000/app-release.apk
+
+   adb -s "$ADB_SERIAL" shell am start -W \
+     -a android.intent.action.VIEW \
+     -c android.intent.category.BROWSABLE \
+     -d "$DOWNLOAD_URL"
+   ```
+
+4. 手机浏览器会下载 `app-release.apk`，部分系统下载完成后会直接打开安装器。按提示确认覆盖安装；安装完成后启动应用。
+
+5. 用 SHA-256 确认手机安装的 APK 就是本机刚下载的那一份：
+
+   ```bash
+   shasum -a 256 build/app/outputs/flutter-apk/app-release.apk
+   adb -s "$ADB_SERIAL" shell \
+     'p=$(pm path online.jjji.flowledger | head -1 | cut -d: -f2); sha256sum "$p"'
+   ```
+
+   两个哈希应完全一致。还可以在手机的 `dumpsys package online.jjji.flowledger` 中确认 `lastUpdateTime` 已刷新。安装结束后停止第 1 步的 HTTP 服务，并删除临时 Serve 配置：
+
+   ```bash
+   tailscale serve --http=8000 off
+   ```
+
 iPhone 需要 macOS、Xcode 和可用的 Apple Development 签名账号。手机连接并信任电脑、开启开发者模式后：
 
 > 真机功能验收必须装 Release 包；debug 真机包用不了，不要用它验收快捷指令、分享或 OCR。

@@ -111,32 +111,52 @@ $ADB connect 192.168.0.107:41485
 
 ### 远程安装大 APK（Tailscale）
 
-手机和 Windows 都在同一个 tailnet、但 Windows 侧没有 USB 时，大 APK 不要走无线 adb（见上面的 16MB 断连），改用手机浏览器从电脑下载：
+手机和开发机在同一个 tailnet 时，大 APK 不要走 adb 传输（尤其无线 adb 可能复制约 16MB 后断连），改让手机浏览器从开发机下载。adb 只负责唤起浏览器和安装后校验；覆盖安装必须保持签名一致，数据会保留。
 
-1. 在 WSL 里起 HTTP 服务（Windows 的 `localhost` 默认会转发到 WSL）：
+1. 在最新 APK 所在目录启动只监听本机回环地址的 HTTP 服务，并保持该进程运行。macOS / Linux：
    ```bash
-   cd <apk 所在目录>
+   cd build/app/outputs/flutter-apk
+   python3 -m http.server 8000 --bind 127.0.0.1
+   ```
+   WSL 中如果由 Windows 的 Tailscale 转发，则保持原来的：
+   ```bash
    python3 -m http.server 8000 --bind 0.0.0.0
    ```
-2. 用 Windows 侧的 tailscale 把本机端口暴露到 tailnet：
+2. 用 Tailscale Serve 把本机端口以 HTTP 暴露到 tailnet，并记下输出中的 MagicDNS URL：
+   macOS / Linux：
+   ```bash
+   tailscale serve --bg --http=8000 http://127.0.0.1:8000
+   tailscale serve status
+   ```
+   Windows 侧：
    ```bash
    TS='/mnt/c/Program Files/Tailscale/tailscale.exe'
-   "$TS" serve --bg --tcp=8000 tcp://127.0.0.1:8000
+   "$TS" serve --bg --http=8000 http://127.0.0.1:8000
    "$TS" serve status
    ```
-   后端必须写 `127.0.0.1`，不要写 WSL 的 `172.x` 地址：Serve 会接受配置但不转发数据。
-3. 查 Windows 的 Tailscale IP：
+   下载地址必须使用 `serve status` 打印的 `http://<开发机 MagicDNS 名>:8000/`，不要改成 `100.x.x.x` 形式的 Tailscale IP；Serve 按主机名匹配，当前版本直接用 IP 可能返回 404。后端必须写 `127.0.0.1`，不要写 WSL 的 `172.x` 地址：Serve 会接受配置但不转发数据。
+3. 确认手机在 tailnet 且 `adb devices -l` 能看到无线调试连接，然后用系统浏览器 Intent 直接打开 APK：
    ```bash
-   "$TS" ip -4
+   ADB_SERIAL=<手机 Tailscale IP>:<无线调试连接端口>
+   DOWNLOAD_URL=http://<开发机 MagicDNS 名>:8000/app-release.apk
+   adb -s "$ADB_SERIAL" shell am start -W \
+     -a android.intent.action.VIEW \
+     -c android.intent.category.BROWSABLE \
+     -d "$DOWNLOAD_URL"
    ```
-4. 手机浏览器打开 `http://<Windows Tailscale IP>:8000/<文件名>`；也可以用 `tailscale status` 里的 MagicDNS 主机名 + `:8000`。
-5. 用完关闭：
+   手机浏览器会下载 APK，部分 ROM 下载完会自动进入安装器。确认覆盖安装并启动应用后，核对手机内 APK 与本机产物的 SHA-256：
    ```bash
-   "$TS" serve --tcp=8000 off
+   shasum -a 256 build/app/outputs/flutter-apk/app-release.apk
+   adb -s "$ADB_SERIAL" shell \
+     'p=$(pm path online.jjji.flowledger | head -1 | cut -d: -f2); sha256sum "$p"'
    ```
-   并停掉第 1 步的 Python 进程。
+   两个哈希必须一致；`dumpsys package online.jjji.flowledger` 中的 `lastUpdateTime` 应已刷新。
+4. 用完停掉第 1 步的 Python 进程，并删除临时 Serve 配置：
+   ```bash
+   tailscale serve --http=8000 off
+   ```
 
-Windows 防火墙默认不放行 8000 端口，直接访问 `http://<IP>:8000` 会失败；Tailscale Serve 走 tailnet 内部转发，不需要额外开防火墙端口。
+Tailscale Serve 走 tailnet 内部转发，不需要额外开放防火墙端口。
 
 Flutter 不在默认 `PATH` 里，用绝对路径 `/home/tutu/flutter/bin/flutter`。
 
