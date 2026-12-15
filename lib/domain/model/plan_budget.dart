@@ -201,4 +201,26 @@ final class PlanBudgetView {
     if (node == null) throw ArgumentError.value(id, 'id', '计划预算不存在');
     return node.amountCents - allocatedByParent(id);
   }
+
+  bool isLeaf(String id) => childrenOf(id).isEmpty;
+}
+
+/// 指定日期由执行预算产生的计划金额。
+///
+/// [byNode] 包含每个节点的当日值：叶子是自己的投影，内部节点只汇总直接和间接
+/// 子计划。未分配的父额度不是具体计划，不进入每日金额。
+final class PlanBudgetDayView {
+  PlanBudgetDayView({required this.day, required Map<String, int> byNode})
+    : byNode = Map.unmodifiable(byNode);
+
+  final DateTime day;
+  final Map<String, int> byNode;
+
+  int amountOf(String nodeId) => byNode[nodeId] ?? 0;
+
+  int totalOf(PlanBudgetDirection direction, PlanBudgetView tree) {
+    return tree.nodes
+        .where((node) => node.parentId == null && node.direction == direction)
+        .fold(0, (sum, node) => sum + amountOf(node.id));
+  }
 }

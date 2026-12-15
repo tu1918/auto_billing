@@ -123,6 +123,9 @@ final class LedgerSession {
 
   PlanBudgetView get planBudgetView => derivePlanBudgetView(_evidence);
 
+  PlanBudgetDayView planBudgetDay(DateTime day) =>
+      derivePlanBudgetDayView(evidence: _evidence, day: day);
+
   /// 联合规划视图：日常消费预算（特殊规划）与专项目标平级呈现。
   List<UnifiedPlanItem> get unifiedPlans => List.unmodifiable([
     for (final envelope in budgetNow.envelopes) RoutineBudgetPlanItem(envelope),

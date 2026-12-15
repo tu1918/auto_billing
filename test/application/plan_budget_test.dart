@@ -192,4 +192,139 @@ void main() {
       hasLength(2),
     );
   });
+
+  test('PB-05 平摊精确到分，余数由最后一天承接', () async {
+    final (session, _) = await planningSession();
+    final usecase = PlanBudgetUseCase(session: session);
+    final ref = await usecase.create(
+      CreatePlanBudget(
+        title: '三天预算',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 10000,
+        period: PlanBudgetPeriod(
+          start: DateTime(2026, 12, 1),
+          end: DateTime(2026, 12, 3),
+        ),
+        projection: const PlanBudgetStraightLineProjection(),
+      ),
+    );
+
+    expect(session.planBudgetDay(DateTime(2026, 12, 1)).amountOf(ref.id), 3333);
+    expect(session.planBudgetDay(DateTime(2026, 12, 2)).amountOf(ref.id), 3333);
+    expect(session.planBudgetDay(DateTime(2026, 12, 3)).amountOf(ref.id), 3334);
+  });
+
+  test('PB-06 父级只汇总子计划，未分配额度不冒充每日支出', () async {
+    final (session, _) = await planningSession();
+    final usecase = PlanBudgetUseCase(session: session);
+    final parent = await usecase.create(
+      CreatePlanBudget(
+        title: '十二月生活费',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 120000,
+        period: PlanBudgetPeriod(
+          start: DateTime(2026, 12, 1),
+          end: DateTime(2026, 12, 31),
+        ),
+        projection: const PlanBudgetStraightLineProjection(),
+      ),
+    );
+    final food = await usecase.create(
+      CreatePlanBudget(
+        parentId: parent.id,
+        title: '吃饭',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 31000,
+        period: PlanBudgetPeriod(
+          start: DateTime(2026, 12, 1),
+          end: DateTime(2026, 12, 31),
+        ),
+      ),
+    );
+    final travel = await usecase.create(
+      CreatePlanBudget(
+        parentId: parent.id,
+        title: '一次出行',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 5000,
+        period: PlanBudgetPeriod(
+          start: DateTime(2026, 12, 15),
+          end: DateTime(2026, 12, 15),
+        ),
+        projection: PlanBudgetByDayProjection(
+          entries: [
+            PlanBudgetAmountOnDay(
+              day: DateTime(2026, 12, 15),
+              amountCents: 5000,
+            ),
+          ],
+        ),
+      ),
+    );
+
+    final ordinaryDay = session.planBudgetDay(DateTime(2026, 12, 10));
+    expect(ordinaryDay.amountOf(food.id), 1000);
+    expect(ordinaryDay.amountOf(travel.id), 0);
+    expect(ordinaryDay.amountOf(parent.id), 1000);
+    expect(
+      ordinaryDay.totalOf(PlanBudgetDirection.outflow, session.planBudgetView),
+      1000,
+    );
+
+    final travelDay = session.planBudgetDay(DateTime(2026, 12, 15));
+    expect(travelDay.amountOf(food.id), 1000);
+    expect(travelDay.amountOf(travel.id), 5000);
+    expect(travelDay.amountOf(parent.id), 6000);
+    expect(
+      travelDay.totalOf(PlanBudgetDirection.outflow, session.planBudgetView),
+      6000,
+    );
+  });
+
+  test('PB-07 收入树和支出树分别汇总，父级金额不会再加进全树总额', () async {
+    final (session, _) = await planningSession();
+    final usecase = PlanBudgetUseCase(session: session);
+    final expense = await usecase.create(
+      CreatePlanBudget(
+        title: '本月支出',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 10000,
+        period: PlanBudgetPeriod(
+          start: DateTime(2026, 12, 1),
+          end: DateTime(2026, 12, 1),
+        ),
+        projection: const PlanBudgetStraightLineProjection(),
+      ),
+    );
+    await usecase.create(
+      CreatePlanBudget(
+        parentId: expense.id,
+        title: '本月支出中的一天',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 6000,
+        period: day(DateTime(2026, 12, 1)),
+        projection: const PlanBudgetStraightLineProjection(),
+      ),
+    );
+    final income = await usecase.create(
+      CreatePlanBudget(
+        title: '本月收入',
+        direction: PlanBudgetDirection.inflow,
+        amountCents: 20000,
+        period: day(DateTime(2026, 12, 1)),
+        projection: const PlanBudgetStraightLineProjection(),
+      ),
+    );
+
+    final view = session.planBudgetDay(DateTime(2026, 12, 1));
+    expect(
+      view.totalOf(PlanBudgetDirection.outflow, session.planBudgetView),
+      6000,
+    );
+    expect(
+      view.totalOf(PlanBudgetDirection.inflow, session.planBudgetView),
+      20000,
+    );
+    expect(view.amountOf(income.id), 20000);
+  });
 }
