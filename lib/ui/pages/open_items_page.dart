@@ -298,6 +298,72 @@ class _OpenItemsPageState extends State<OpenItemsPage>
     }
   }
 
+  Future<void> _showBorrowActions(Borrow borrow) async {
+    await showLedgerModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                title: Text(
+                  borrow.isPayable
+                      ? '待还'
+                      : borrow.isInternal
+                      ? '待补回'
+                      : '待收',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                subtitle: Text('未结 ¥ ${Money(borrow.outstandingCents)}'),
+              ),
+              if (!borrow.isInternal) ...[
+                ListTile(
+                  key: const ValueKey('open-item-action-settle'),
+                  leading: const Icon(Icons.payments_outlined),
+                  title: Text(borrow.isPayable ? '记还款' : '记收回'),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    _settleBorrow(borrow);
+                  },
+                ),
+                ListTile(
+                  key: const ValueKey('open-item-action-once'),
+                  leading: const Icon(Icons.event_available_outlined),
+                  title: const Text('记一笔归还计划'),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    _openPlanEntry(borrow, repeat: false);
+                  },
+                ),
+                ListTile(
+                  key: const ValueKey('open-item-action-installments'),
+                  leading: const Icon(Icons.event_repeat_outlined),
+                  title: const Text('设分期计划'),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    _openPlanEntry(borrow, repeat: true);
+                  },
+                ),
+              ] else
+                ListTile(
+                  key: const ValueKey('open-item-action-repay-internal'),
+                  leading: const Icon(Icons.swap_horiz_rounded),
+                  title: const Text('记补回'),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    _repayInternal(borrow);
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _run(Future<int> Function() action, String success) async {
     setState(() => _busy = true);
     try {
@@ -664,6 +730,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
               ),
           ],
         ),
+        onLongPress: _busy ? null : () => _showBorrowActions(borrow),
         onTap: external
             ? (_busy ? null : () => _settleBorrow(borrow))
             : widget.onOpenBorrow == null
@@ -759,6 +826,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
               ),
           ],
         ),
+        onLongPress: _busy ? null : () => _showBorrowActions(borrow),
         onTap: _busy
             ? null
             : openable

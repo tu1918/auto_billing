@@ -62,6 +62,26 @@ Future<LedgerSession> sessionWithExpenses(List<int> amounts) async {
 }
 
 void main() {
+  testWidgets('待收待还长按显示对应操作', (tester) async {
+    final session = await sessionWithExpenses([10000]);
+    final borrowId = await AdvanceUseCase(session: session)
+        .markReimbursable(txnId: 'txn:raw-expense:1', externalParty: '甲公司');
+    await tester.pumpWidget(MaterialApp(home: OpenItemsPage(session: session)));
+    await tester.pumpAndSettle();
+
+    await tester.longPress(find.byKey(ValueKey('receivable-$borrowId')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('open-item-action-settle')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('open-item-action-once')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('open-item-action-installments')),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('待收页可全选并批量记收回', (tester) async {
     final session = await sessionWithExpenses([10000, 6000]);
     final advances = AdvanceUseCase(session: session);
