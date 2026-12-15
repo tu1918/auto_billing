@@ -134,6 +134,7 @@ class _BudgetPageState extends State<BudgetPage> {
       initialCents: envelope.allocatedCents,
       initialRolloverPolicy: envelope.rolloverPolicy,
       initialDailyPacingEnabled: envelope.dailyPacingEnabled,
+      initialDailyPaceCents: envelope.dailyPaceCents,
     );
     if (input == null) return;
     await _run(
@@ -318,7 +319,7 @@ class _BudgetCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 12),
-              BudgetPaceBar(envelope: envelope),
+              BudgetAvailabilityBars(envelope: envelope),
               const SizedBox(height: 12),
               Wrap(
                 spacing: 16,
@@ -327,11 +328,6 @@ class _BudgetCard extends StatelessWidget {
                   _Metric(label: '已用', cents: envelope.actualCents),
                   _Metric(label: '已承诺', cents: envelope.committedCents),
                   _Metric(label: '预计', cents: envelope.forecastCents),
-                  _Metric(
-                    label: '可用',
-                    cents: envelope.availableCents,
-                    color: over ? theme.colorScheme.error : null,
-                  ),
                   _Metric(
                     label: '扣除承诺后可用',
                     cents: envelope.freeAfterCommittedCents,
@@ -357,12 +353,6 @@ class _BudgetCard extends StatelessWidget {
                         color: theme.colorScheme.error,
                       ),
                   ],
-                  if (envelope.dailyAvailableCents case final daily?)
-                    _Metric(
-                      label: '今日还能花',
-                      cents: daily,
-                      key: ValueKey('budget-daily:${envelope.planId}'),
-                    ),
                 ],
               ),
               if (envelope.hasPace) ...[

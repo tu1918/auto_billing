@@ -340,6 +340,59 @@ void main() {
     expect(find.byKey(ValueKey('planning-flow:$freeId')), findsNothing);
   });
 
+  testWidgets('PLP-05b 周期收入以一个计划展示，并可编辑整条规则', (tester) async {
+    usePhoneHeight(tester);
+    final (session, _) = await planningSession();
+    final planning = PlanningUseCase(session: session);
+    final ruleId = await planning.createRecurring(
+      kind: PlanKind.income,
+      title: '工资',
+      amountCents: 1000000,
+      firstDueAt: DateTime(2026, 12, 1),
+      recurrence: const RecurrenceSpec(interval: 1, unit: RecurrenceUnit.month),
+      endDate: DateTime(2027, 3, 1),
+    );
+    final occurrences = session.planning.flows
+        .where((flow) => flow.spec.sourceRuleId == ruleId)
+        .toList();
+    expect(occurrences.length, greaterThan(1));
+
+    await tester.pumpWidget(MaterialApp(home: PlanningPage(session: session)));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(ValueKey('planning-rule:$ruleId')), findsOneWidget);
+    for (final occurrence in occurrences) {
+      expect(
+        find.byKey(ValueKey('planning-flow:${occurrence.spec.id}')),
+        findsNothing,
+      );
+    }
+
+    await tester.tap(find.byKey(ValueKey('planning-rule-menu:$ruleId')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('编辑周期'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('编辑周期计划'), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const ValueKey('planning-title')),
+      '调整后工资',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('planning-amount')),
+      '12000',
+    );
+    await tester.tap(find.byKey(const ValueKey('planning-save')));
+    await tester.pumpAndSettle();
+
+    final rule = session.planning.ruleById(ruleId)!;
+    expect(rule.versions.length, 2);
+    expect(rule.versions.last.title, '调整后工资');
+    expect(rule.versions.last.amount.expectedCents, 1200000);
+    expect(find.byKey(ValueKey('planning-rule:$ruleId')), findsOneWidget);
+    expect(find.text('调整后工资'), findsOneWidget);
+  });
+
   testWidgets('PLP-06 已结束计划在独立筛选中查看', (tester) async {
     final (session, _) = await planningSession();
     final plans = PlanUseCase(session: session);

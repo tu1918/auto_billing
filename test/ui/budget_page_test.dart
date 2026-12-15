@@ -165,7 +165,7 @@ void main() {
     expect(envelope.periodEnd, DateTime(2026, 12, 22));
   });
 
-  testWidgets('BP-10 预算卡显示明确安排、实际可花与今日还能花', (tester) async {
+  testWidgets('BP-10 预算卡把本月可用和今日可用拆成两条进度', (tester) async {
     usePhoneHeight(tester);
     final (session, _) = await planningSession();
     final budgetId = await BudgetUseCase(session: session).create(
@@ -208,13 +208,36 @@ void main() {
     // 11-22 含今天剩 9 天：200000 ~/ 9 = 22222。
     expect(find.text('为计划安排'), findsOneWidget);
     expect(find.text('实际可花'), findsOneWidget);
-    expect(find.text('今日还能花'), findsOneWidget);
+    expect(find.text('本月预算'), findsOneWidget);
+    expect(find.text('本月可用'), findsOneWidget);
+    expect(find.text('今日预算'), findsOneWidget);
+    expect(find.text('今日可用'), findsOneWidget);
     expect(find.textContaining('5000.00'), findsWidgets);
     expect(find.textContaining('3000.00'), findsWidgets);
     expect(
       find.descendant(
-        of: find.byKey(ValueKey('budget-daily:${envelope.planId}')),
-        matching: find.textContaining('222.22'),
+        of: find.byKey(
+          ValueKey('budget-daily-availability:${envelope.planId}'),
+        ),
+        matching: find.text('¥ 222.22'),
+      ),
+      findsWidgets,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(
+          ValueKey('budget-period-availability:${envelope.planId}'),
+        ),
+        matching: find.byType(LinearProgressIndicator),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(
+          ValueKey('budget-daily-availability:${envelope.planId}'),
+        ),
+        matching: find.byType(LinearProgressIndicator),
       ),
       findsOneWidget,
     );
@@ -241,7 +264,42 @@ void main() {
     final envelope = session.budgetNow.envelopes.single;
     expect(envelope.rolloverPolicy, BudgetRolloverPolicy.carryBoth);
     expect(envelope.dailyPacingEnabled, isFalse);
-    expect(find.text('今日还能花'), findsNothing);
+    expect(find.text('今日可用'), findsNothing);
+  });
+
+  testWidgets('BP-11b 今日消费会消耗今日可用进度', (tester) async {
+    usePhoneHeight(tester);
+    final (session, _) = await planningSession();
+    await BudgetUseCase(session: session).create(
+      direction: PlanDirection.outflow,
+      period: BudgetPeriodUnit.month,
+      scope: BudgetScope.total,
+      allocatedCents: 100000,
+      anchorDate: DateTime(2026, 11, 1),
+    );
+    await AddTxnUseCase(session: session).call(
+      accountHint: '零钱',
+      amountCents: 10000,
+      flow: FlowKind.expense,
+      direction: Direction.outflow,
+      occurredAt: DateTime(2026, 11, 22, 9),
+    );
+
+    await tester.pumpWidget(MaterialApp(home: BudgetPage(session: session)));
+    await tester.pumpAndSettle();
+
+    final envelope = session.budgetNow.envelopes.single;
+    expect(envelope.todayActualCents, 10000);
+    expect(envelope.todayBudgetCents, 20000);
+    final dailyBar = tester.widget<LinearProgressIndicator>(
+      find.descendant(
+        of: find.byKey(
+          ValueKey('budget-daily-availability:${envelope.planId}'),
+        ),
+        matching: find.byType(LinearProgressIndicator),
+      ),
+    );
+    expect(dailyBar.value, closeTo(0.5, 0.001));
   });
 
   testWidgets('BP-12 修订对话框切换结转三档', (tester) async {
@@ -346,6 +404,28 @@ void main() {
     expect(envelope.hasPace, isTrue);
     expect(find.text('节奏追踪 · 目标 ¥ 50.00/天'), findsOneWidget);
     expect(find.textContaining('低于节奏'), findsOneWidget);
+
+    // 设置过目标日均后，再次编辑必须带回原值，不能把字段留空或丢节奏。
+    await tester.tap(find.byKey(ValueKey('budget-edit:${envelope.planId}')));
+    await tester.pumpAndSettle();
+    final paceField = tester.widget<TextFormField>(
+      find.byKey(const ValueKey('budget-revise-pace')),
+    );
+    expect(paceField.controller!.text, '50.00');
+    await tester.enterText(
+      find.byKey(const ValueKey('budget-revise-amount')),
+      '2500',
+    );
+    await tester.tap(find.byKey(const ValueKey('budget-revise-save')));
+    await tester.pumpAndSettle();
+
+    final revised = session.budgetNow.envelopes.single;
+    expect(revised.allocatedCents, 250000);
+    expect(revised.dailyPaceCents, 5000);
+    expect(revised.hasPace, isTrue);
+    await tester.tap(find.byKey(ValueKey('budget-edit:${revised.planId}')));
+    await tester.pumpAndSettle();
+    expect(find.text('编辑预算'), findsOneWidget);
   });
 
   testWidgets('BP-P02 预算调拨按钮弹出选择框', (tester) async {

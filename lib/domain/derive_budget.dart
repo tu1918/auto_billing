@@ -85,6 +85,7 @@ BudgetView deriveBudgetView({
     final daysRemaining = rawDays > 0 ? rawDays : 1;
 
     var actual = 0;
+    var todayActual = 0;
     for (final txn in ledger.txns) {
       if (!period.contains(txn.occurredAt)) continue;
       if (!_matchesCategory(
@@ -98,7 +99,15 @@ BudgetView deriveBudgetView({
       final effect = version.direction == PlanDirection.inflow
           ? txn.effects.economicIncomeCents
           : txn.effects.economicExpenseCents;
-      if (effect > 0) actual += effect;
+      if (effect > 0) {
+        actual += effect;
+        final occurredOn = DateTime(
+          txn.occurredAt.year,
+          txn.occurredAt.month,
+          txn.occurredAt.day,
+        );
+        if (occurredOn == normalizedAt) todayActual += effect;
+      }
     }
 
     var committed = 0;
@@ -180,6 +189,7 @@ BudgetView deriveBudgetView({
             ? committedIncomeCash - committedOutflowCash
             : null,
         daysRemaining: daysRemaining,
+        todayActualCents: todayActual,
       ),
     );
   }

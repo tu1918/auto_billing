@@ -146,6 +146,7 @@ class _PlanningOverviewPageState extends State<PlanningOverviewPage> {
       initialCents: envelope.allocatedCents,
       initialRolloverPolicy: envelope.rolloverPolicy,
       initialDailyPacingEnabled: envelope.dailyPacingEnabled,
+      initialDailyPaceCents: envelope.dailyPaceCents,
     );
     if (input == null) return;
     await BudgetUseCase(session: widget.session)
@@ -155,6 +156,7 @@ class _PlanningOverviewPageState extends State<PlanningOverviewPage> {
           allocatedCents: input.allocatedCents,
           rolloverPolicy: input.rolloverPolicy,
           dailyPacingEnabled: input.dailyPacingEnabled,
+          dailyPaceCents: input.dailyPaceCents,
         )
         .then((_) => widget.onChanged?.call());
   }

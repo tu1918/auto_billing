@@ -24,6 +24,7 @@ final class BudgetEnvelope {
     this.incomeLinkedReferenceCents,
     this.daysRemaining = 1,
     this.categoryId,
+    this.todayActualCents = 0,
   });
 
   final String planId;
@@ -56,6 +57,10 @@ final class BudgetEnvelope {
   /// 本期含今天在内的剩余自然天数，至少为 1。
   final int daysRemaining;
   final int actualCents;
+
+  /// 今天已经发生的实际支出；用于把今日预算拆成「今天已花 + 今日可用」。
+  /// 历史区间视图不计算今日口径，保持为 0。
+  final int todayActualCents;
   final int committedCents;
   final int forecastCents;
   final BudgetRolloverPolicy rolloverPolicy;
@@ -100,6 +105,12 @@ final class BudgetEnvelope {
     if (pace == null || pace <= 0) return dynamicAverage;
     return pace < dynamicAverage ? pace : dynamicAverage;
   }
+
+  /// 今天这条进度应使用的总额度。已经花掉的部分也包含在内，
+  /// 这样当天消费会消耗进度，而不会把进度条重新撑满。
+  int? get todayBudgetCents => dailyAvailableCents == null
+      ? null
+      : todayActualCents + dailyAvailableCents!;
 
   /// 本期总自然天数（start 含 end 不含）。
   int get periodDaysTotal {

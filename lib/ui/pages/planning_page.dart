@@ -8,6 +8,7 @@ import '../../application/usecases/planning.dart';
 import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/planning.dart';
+import '../../domain/model/planning_view.dart';
 import '../../domain/rules/plan_match.dart';
 import '../theme/page_themes.dart';
 import '../widgets/ledger_app_bar.dart';
@@ -15,6 +16,7 @@ import '../widgets/settle_open_item_dialog.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/move_to_plan_sheet.dart';
 import '../widgets/planning_entry_dialog.dart';
+import '../widgets/recurring_params_dialog.dart';
 import '../widgets/ledger_dropdown.dart';
 import '../widgets/ledger_form_dialog.dart';
 
@@ -89,6 +91,78 @@ class _PlanningPageState extends State<PlanningPage> {
 
   Future<void> _cancel(FutureFlow flow) =>
       _run(() => _usecase.cancelFutureFlow(flow.spec.id));
+
+  Future<void> _editRecurring(RecurringRule rule) async {
+    final version = rule.versionAt(widget.session.now);
+    final input = await showPlanningEntryDialog(
+      context,
+      view: widget.session.view,
+      now: widget.session.now,
+      accountTrackingEnabled: widget.accountTrackingEnabled,
+      initial: PlanningEntryInput(
+        kind: version.kind,
+        title: version.title,
+        amountCents: version.amount.expectedCents,
+        firstDueAt: version.effectiveFrom,
+        repeat: true,
+        recurrence: version.recurrence,
+        endDate: version.endDate,
+        windowDays: version.windowDays,
+        categoryId: version.categoryId,
+        accountId: version.accountId,
+        fromAccountId: version.fromAccountId,
+        toAccountId: version.toAccountId,
+        advanceId: version.advanceId,
+        principalCents: version.principalCents,
+        committed: version.commitment == CommitmentKind.committed,
+      ),
+    );
+    if (input == null) return;
+    await _run(
+      () => _usecase.reviseRecurring(
+        ruleId: rule.id,
+        effectiveFrom: input.firstDueAt,
+        kind: input.kind,
+        title: input.title,
+        amountCents: input.amountCents,
+        recurrence: input.recurrence,
+        endDate: input.endDate,
+        windowDays: input.windowDays,
+        categoryId: input.categoryId,
+        accountId: input.accountId,
+        fromAccountId: input.fromAccountId,
+        toAccountId: input.toAccountId,
+        advanceId: input.advanceId,
+        principalCents: input.principalCents,
+        counterparty: version.counterparty,
+        autoDebit: version.autoDebit,
+        timingCertainty: version.timingCertainty,
+        commitment: version.commitment,
+        sourceTxnId: version.sourceTxnId,
+      ),
+    );
+  }
+
+  Future<void> _stopRecurring(RecurringRule rule) async {
+    final confirmed = await showLedgerDialog<bool>(
+      context: context,
+      builder: (dialogContext) => LedgerFormDialog(
+        title: const Text('停止后续周期？'),
+        confirmLabel: '停止',
+        confirmKey: const ValueKey('planning-rule-stop-confirm'),
+        onConfirm: () => Navigator.of(dialogContext).pop(true),
+        child: const Text('已经结算或跳过的期次会保留，之后的期次不再生成。'),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final now = widget.session.now;
+    await _run(
+      () => _usecase.stopRecurring(
+        rule.id,
+        effectiveFrom: DateTime(now.year, now.month, now.day),
+      ),
+    );
+  }
 
   /// 未排期往来的记收回 / 记还款：与待收页同一个对话框与用例。
   Future<void> _settleBorrow(Borrow borrow) async {
@@ -209,32 +283,7 @@ class _PlanningPageState extends State<PlanningPage> {
     final end = DateTime(now.year, now.month, now.day + 30);
     final forecast = widget.session.forecast(now, end);
     final planning = widget.session.planning;
-    final upcoming = planning.flows
-        .where(
-          (flow) =>
-              flow.planId == null &&
-              _openStates.contains(flow.state) &&
-              flow.state != FutureFlowState.overdue &&
-              _scheduledAt(flow.spec) != null,
-        )
-        .toList();
-    // 到了该确认的时候：首日已过、末日也过了仍未结清。
-    final overdue = planning.flows
-        .where((flow) => flow.state == FutureFlowState.overdue)
-        .toList();
-    final unknown = planning.flows
-        .where(
-          (flow) =>
-              _openStates.contains(flow.state) &&
-              flow.state != FutureFlowState.overdue &&
-              _scheduledAt(flow.spec) == null,
-        )
-        .toList();
-    final closed = planning.flows
-        .where(
-          (flow) => flow.planId == null && !_openStates.contains(flow.state),
-        )
-        .toList();
+    final sections = _planningFlowSections(planning, now: now);
     // 没挂期次、也没填到期日的未结往来：进不了时间窗，单独成桶，
     // 显示为没有具体的结清时间。
     final unscheduled = planning.unscheduledBorrows(
@@ -317,7 +366,7 @@ class _PlanningPageState extends State<PlanningPage> {
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    '日期未定：${unknown.length} 笔'
+                    '日期未定：${sections.unknown.length} 笔'
                     ' · 收入 ¥ ${Money(forecast.unplacedIncomeCents)}'
                     ' / 支出 ¥ ${Money(forecast.unplacedExpenseCents)}',
                     style: theme.textTheme.bodySmall,
@@ -343,32 +392,38 @@ class _PlanningPageState extends State<PlanningPage> {
           _FlowSection(
             title: '即将发生',
             empty: '暂无有日期的未来收支',
-            flows: upcoming,
+            items: sections.upcoming,
             session: widget.session,
             onSkip: _skip,
             onCancel: _cancel,
             onLink: _chooseSettlement,
             onMove: _moveToPlan,
+            onEditRecurring: _editRecurring,
+            onStopRecurring: _stopRecurring,
           ),
           _FlowSection(
             title: '待确认',
             empty: '暂无待确认项目',
-            flows: overdue,
+            items: sections.overdue,
             session: widget.session,
             onSkip: _skip,
             onCancel: _cancel,
             onLink: _chooseSettlement,
             onMove: _moveToPlan,
+            onEditRecurring: _editRecurring,
+            onStopRecurring: _stopRecurring,
           ),
           _FlowSection(
             title: '日期未定',
             empty: '暂无日期未定的项目',
-            flows: unknown,
+            items: sections.unknown,
             session: widget.session,
             onSkip: _skip,
             onCancel: _cancel,
             onLink: _chooseSettlement,
             onMove: _moveToPlan,
+            onEditRecurring: _editRecurring,
+            onStopRecurring: _stopRecurring,
           ),
           _BorrowSection(
             title: '未排期往来',
@@ -380,12 +435,14 @@ class _PlanningPageState extends State<PlanningPage> {
           _FlowSection(
             title: '已结算 / 已跳过',
             empty: '暂无已结束项目',
-            flows: closed,
+            items: sections.closed,
             session: widget.session,
             onSkip: _skip,
             onCancel: _cancel,
             onLink: _chooseSettlement,
             onMove: _moveToPlan,
+            onEditRecurring: _editRecurring,
+            onStopRecurring: _stopRecurring,
           ),
         ],
       ),
@@ -403,26 +460,175 @@ const _openStates = {
 DateTime? _scheduledAt(PlannedFlowSpec spec) =>
     spec.expectedAt ?? spec.expectedWindow?.from;
 
+final class _FlowItem {
+  const _FlowItem.flow(this.flow) : rule = null, hasOverdueOccurrence = false;
+
+  const _FlowItem.recurring({
+    required this.flow,
+    required RecurringRule this.rule,
+    required this.hasOverdueOccurrence,
+  });
+
+  final FutureFlow flow;
+  final RecurringRule? rule;
+  final bool hasOverdueOccurrence;
+}
+
+final class _PlanningFlowSections {
+  const _PlanningFlowSections({
+    required this.upcoming,
+    required this.overdue,
+    required this.unknown,
+    required this.closed,
+  });
+
+  final List<_FlowItem> upcoming;
+  final List<_FlowItem> overdue;
+  final List<_FlowItem> unknown;
+  final List<_FlowItem> closed;
+}
+
+_PlanningFlowSections _planningFlowSections(
+  PlanningView planning, {
+  required DateTime now,
+}) {
+  final today = DateTime(now.year, now.month, now.day);
+  final upcoming = <_FlowItem>[];
+  final overdue = <_FlowItem>[];
+  final unknown = <_FlowItem>[];
+  final closed = <_FlowItem>[];
+  final recurring = <String, List<FutureFlow>>{};
+  bool isOverdue(FutureFlow flow) {
+    final at = _scheduledAt(flow.spec);
+    return flow.state == FutureFlowState.overdue ||
+        (at != null && at.isBefore(today));
+  }
+
+  for (final flow in planning.flows) {
+    if (!_openStates.contains(flow.state)) {
+      if (flow.planId == null) closed.add(_FlowItem.flow(flow));
+      continue;
+    }
+    final ruleId = flow.spec.sourceRuleId;
+    if (ruleId != null && planning.ruleById(ruleId) != null) {
+      recurring.putIfAbsent(ruleId, () => []).add(flow);
+      continue;
+    }
+    final scheduledAt = _scheduledAt(flow.spec);
+    if (isOverdue(flow)) {
+      overdue.add(_FlowItem.flow(flow));
+    } else if (scheduledAt == null) {
+      unknown.add(_FlowItem.flow(flow));
+    } else if (flow.planId == null) {
+      upcoming.add(_FlowItem.flow(flow));
+    }
+  }
+
+  for (final entry in recurring.entries) {
+    final rule = planning.ruleById(entry.key)!;
+    final flows = entry.value;
+    final future = [
+      for (final flow in flows)
+        if (_scheduledAt(flow.spec) case final at?)
+          if (!at.isBefore(today) && flow.state != FutureFlowState.overdue)
+            flow,
+    ]..sort(_compareFlowItems);
+    final scheduled = [
+      for (final flow in flows)
+        if (_scheduledAt(flow.spec) != null) flow,
+    ]..sort(_compareFlowItems);
+    if (future.isNotEmpty) {
+      if (rule.planId == null) {
+        upcoming.add(
+          _FlowItem.recurring(
+            flow: future.first,
+            rule: rule,
+            hasOverdueOccurrence: flows.any(isOverdue),
+          ),
+        );
+      }
+      // 后续期次合并成一条规则，但已经到期未处理的期次仍逐条进入
+      // 「待确认」，保留跳过、关联流水和取消单期的入口。
+      for (final flow in flows.where(isOverdue)) {
+        overdue.add(_FlowItem.flow(flow));
+      }
+    } else if (scheduled.isNotEmpty) {
+      overdue.add(
+        _FlowItem.recurring(
+          flow: scheduled.first,
+          rule: rule,
+          hasOverdueOccurrence: true,
+        ),
+      );
+    } else {
+      unknown.add(
+        _FlowItem.recurring(
+          flow: flows.first,
+          rule: rule,
+          hasOverdueOccurrence: false,
+        ),
+      );
+    }
+  }
+
+  int byDate(_FlowItem a, _FlowItem b) {
+    final at = _scheduledAt(a.flow.spec);
+    final bt = _scheduledAt(b.flow.spec);
+    if (at == null && bt == null) {
+      return a.flow.spec.id.compareTo(b.flow.spec.id);
+    }
+    if (at == null) return 1;
+    if (bt == null) return -1;
+    final byTime = at.compareTo(bt);
+    return byTime != 0 ? byTime : a.flow.spec.id.compareTo(b.flow.spec.id);
+  }
+
+  upcoming.sort(byDate);
+  overdue.sort(byDate);
+  unknown.sort(byDate);
+  closed.sort(byDate);
+  return _PlanningFlowSections(
+    upcoming: upcoming,
+    overdue: overdue,
+    unknown: unknown,
+    closed: closed,
+  );
+}
+
+int _compareFlowItems(FutureFlow a, FutureFlow b) {
+  final at = _scheduledAt(a.spec);
+  final bt = _scheduledAt(b.spec);
+  if (at == null && bt == null) return a.spec.id.compareTo(b.spec.id);
+  if (at == null) return 1;
+  if (bt == null) return -1;
+  final byTime = at.compareTo(bt);
+  return byTime != 0 ? byTime : a.spec.id.compareTo(b.spec.id);
+}
+
 class _FlowSection extends StatelessWidget {
   const _FlowSection({
     required this.title,
     required this.empty,
-    required this.flows,
+    required this.items,
     required this.session,
     required this.onSkip,
     required this.onCancel,
     required this.onLink,
     required this.onMove,
+    required this.onEditRecurring,
+    required this.onStopRecurring,
   });
 
   final String title;
   final String empty;
-  final List<FutureFlow> flows;
+  final List<_FlowItem> items;
   final LedgerSession session;
   final Future<void> Function(FutureFlow flow) onSkip;
   final Future<void> Function(FutureFlow flow) onCancel;
   final Future<void> Function(FutureFlow flow) onLink;
   final Future<void> Function(FutureFlow flow) onMove;
+  final Future<void> Function(RecurringRule rule) onEditRecurring;
+  final Future<void> Function(RecurringRule rule) onStopRecurring;
 
   @override
   Widget build(BuildContext context) {
@@ -434,7 +640,7 @@ class _FlowSection extends StatelessWidget {
         children: [
           Text(title, style: theme.textTheme.titleSmall),
           const SizedBox(height: 8),
-          if (flows.isEmpty)
+          if (items.isEmpty)
             LedgerGlassCard(
               child: Padding(
                 padding: const EdgeInsets.all(16),
@@ -450,16 +656,18 @@ class _FlowSection extends StatelessWidget {
             LedgerGlassCard(
               child: Column(
                 children: [
-                  for (var index = 0; index < flows.length; index++) ...[
+                  for (var index = 0; index < items.length; index++) ...[
                     _FlowRow(
-                      flow: flows[index],
+                      item: items[index],
                       session: session,
                       onSkip: onSkip,
                       onCancel: onCancel,
                       onLink: onLink,
                       onMove: onMove,
+                      onEditRecurring: onEditRecurring,
+                      onStopRecurring: onStopRecurring,
                     ),
-                    if (index != flows.length - 1)
+                    if (index != items.length - 1)
                       Divider(
                         height: 1,
                         color: theme.colorScheme.outlineVariant.withValues(
@@ -478,24 +686,30 @@ class _FlowSection extends StatelessWidget {
 
 class _FlowRow extends StatelessWidget {
   const _FlowRow({
-    required this.flow,
+    required this.item,
     required this.session,
     required this.onSkip,
     required this.onCancel,
     required this.onLink,
     required this.onMove,
+    required this.onEditRecurring,
+    required this.onStopRecurring,
   });
 
-  final FutureFlow flow;
+  final _FlowItem item;
   final LedgerSession session;
   final Future<void> Function(FutureFlow flow) onSkip;
   final Future<void> Function(FutureFlow flow) onCancel;
   final Future<void> Function(FutureFlow flow) onLink;
   final Future<void> Function(FutureFlow flow) onMove;
+  final Future<void> Function(RecurringRule rule) onEditRecurring;
+  final Future<void> Function(RecurringRule rule) onStopRecurring;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final flow = item.flow;
+    final rule = item.rule;
     final spec = flow.spec;
     final scheduledAt = _scheduledAt(spec);
     final accountNames = {
@@ -551,16 +765,32 @@ class _FlowRow extends StatelessWidget {
       PlanKind.transfer => Icons.swap_horiz,
     };
     final amount = Money(spec.amount.expectedCents);
+    final recurringVersion = rule?.versionAt(session.now);
+    final kindLabel = switch (kind) {
+      PlanKind.income => '周期收入',
+      PlanKind.expense => '周期支出',
+      PlanKind.transfer => '周期转移',
+      PlanKind.receivable || PlanKind.payable => '周期归还',
+    };
 
     return ListTile(
-      key: ValueKey('planning-flow:${spec.id}'),
-      leading: CircleAvatar(child: Icon(icon, size: 18)),
+      key: rule == null
+          ? ValueKey('planning-flow:${spec.id}')
+          : ValueKey('planning-rule:${rule.id}'),
+      leading: CircleAvatar(
+        child: Icon(
+          rule == null ? icon : Icons.event_repeat_outlined,
+          size: 18,
+        ),
+      ),
       title: Text(spec.title),
       subtitle: Text(
         [
           scheduledAt == null ? '日期未定' : _dateText(scheduledAt),
+          if (rule != null && recurringVersion != null)
+            '$kindLabel · ${recurringFrequencyLabel(recurringVersion.recurrence)}',
           ...metaParts,
-          _stateLabel(flow),
+          if (item.hasOverdueOccurrence) '有逾期待确认的期次' else _stateLabel(flow),
         ].join('\n'),
       ),
       isThreeLine: true,
@@ -573,18 +803,27 @@ class _FlowRow extends StatelessWidget {
             style: theme.textTheme.titleSmall?.copyWith(color: amountColor),
           ),
           LedgerPopupMenu<String>(
-            key: ValueKey('planning-flow-menu:${spec.id}'),
+            key: rule == null
+                ? ValueKey('planning-flow-menu:${spec.id}')
+                : ValueKey('planning-rule-menu:${rule.id}'),
             enabled: open,
             onSelected: (value) {
+              if (value == 'edit' && rule != null) onEditRecurring(rule);
+              if (value == 'stop' && rule != null) onStopRecurring(rule);
               if (value == 'skip') onSkip(flow);
               if (value == 'cancel') onCancel(flow);
               if (value == 'link') onLink(flow);
               if (value == 'move') onMove(flow);
             },
             itemBuilder: (_) => [
+              if (rule != null)
+                const PopupMenuItem(value: 'edit', child: Text('编辑周期')),
               const PopupMenuItem(value: 'move', child: Text('加入计划')),
               const PopupMenuItem(value: 'skip', child: Text('跳过')),
-              const PopupMenuItem(value: 'cancel', child: Text('取消')),
+              if (rule == null)
+                const PopupMenuItem(value: 'cancel', child: Text('取消'))
+              else
+                const PopupMenuItem(value: 'stop', child: Text('停止后续周期')),
               PopupMenuItem(
                 value: 'link',
                 enabled: candidates.isNotEmpty,

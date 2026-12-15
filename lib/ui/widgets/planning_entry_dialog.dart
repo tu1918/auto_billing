@@ -65,6 +65,7 @@ Future<PlanningEntryInput?> showPlanningEntryDialog(
   BuildContext context, {
   required LedgerView view,
   required DateTime now,
+  PlanningEntryInput? initial,
   PlanKind? initialKind,
   String? initialAdvanceId,
   String? initialTitle,
@@ -76,6 +77,7 @@ Future<PlanningEntryInput?> showPlanningEntryDialog(
   builder: (_) => _PlanningEntryDialog(
     view: view,
     now: now,
+    initial: initial,
     initialKind: initialKind,
     initialAdvanceId: initialAdvanceId,
     initialTitle: initialTitle,
@@ -89,6 +91,7 @@ class _PlanningEntryDialog extends StatefulWidget {
   const _PlanningEntryDialog({
     required this.view,
     required this.now,
+    this.initial,
     this.initialKind,
     this.initialAdvanceId,
     this.initialTitle,
@@ -99,6 +102,7 @@ class _PlanningEntryDialog extends StatefulWidget {
 
   final LedgerView view;
   final DateTime now;
+  final PlanningEntryInput? initial;
   final PlanKind? initialKind;
   final String? initialAdvanceId;
   final String? initialTitle;
@@ -174,6 +178,32 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
   void initState() {
     super.initState();
     _firstDueAt = DateTime(widget.now.year, widget.now.month, widget.now.day);
+    final initial = widget.initial;
+    if (initial != null) {
+      _firstDueAt = initial.firstDueAt;
+      _titleController.text = initial.title;
+      _amountController.text = Money(initial.amountCents).toString();
+      _kind = initial.kind;
+      _repeat = initial.repeat;
+      _endDate = initial.endDate;
+      _windowDays = initial.windowDays;
+      _categoryId = initial.categoryId;
+      _accountId = initial.accountId ?? _noAccount;
+      _fromAccountId = initial.fromAccountId ?? _noAccount;
+      _toAccountId = initial.toAccountId ?? _noAccount;
+      _advanceId = initial.advanceId;
+      if (initial.principalCents case final cents?) {
+        _principalController.text = Money(cents).toString();
+      }
+      _committed = initial.committed;
+      final frequencyIndex = _repeatOptions.indexWhere(
+        (option) =>
+            option.recurrence.interval == initial.recurrence.interval &&
+            option.recurrence.unit == initial.recurrence.unit,
+      );
+      if (frequencyIndex >= 0) _repeatIndex = frequencyIndex;
+      return;
+    }
     final presetTitle = widget.initialTitle?.trim();
     if (presetTitle != null && presetTitle.isNotEmpty) {
       _titleController.text = presetTitle;
@@ -329,7 +359,7 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
     final advanceValid = borrows.any((item) => item.id == _advanceId);
 
     return LedgerFormDialog(
-      title: const Text('添加未来收支'),
+      title: Text(widget.initial == null ? '添加未来收支' : '编辑周期计划'),
       confirmLabel: '保存',
       confirmKey: const ValueKey('planning-save'),
       onConfirm: _submit,
@@ -531,7 +561,9 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
                 contentPadding: EdgeInsets.zero,
                 title: const Text('重复'),
                 value: _repeat,
-                onChanged: (value) => setState(() => _repeat = value),
+                onChanged: widget.initial == null
+                    ? (value) => setState(() => _repeat = value)
+                    : null,
               ),
               if (!_repeat)
                 LedgerSwitchListTile(
