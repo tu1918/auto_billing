@@ -22,4 +22,10 @@ void main() {
     );
     expect(source, contains('createUnifiedBudgetFromEntry'));
   });
+
+  test('独立预算页也复用统一创建适配器', () {
+    final source = File('lib/ui/pages/budget_page.dart').readAsStringSync();
+    expect(source, isNot(contains('BudgetUseCase(session: widget.session).create')));
+    expect(source, contains('createUnifiedBudgetFromEntry'));
+  });
 }

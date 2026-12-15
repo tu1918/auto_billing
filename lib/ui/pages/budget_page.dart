@@ -44,18 +44,9 @@ class _BudgetPageState extends State<BudgetPage> {
     );
     if (input == null) return;
     await _run(
-      () => _usecase.create(
-        direction: input.direction,
-        period: input.period,
-        scope: input.scope,
-        allocatedCents: input.allocatedCents,
-        categoryId: input.categoryId,
-        anchorDate: widget.session.now,
-        periodInterval: input.periodInterval,
-        customPeriod: input.customPeriod,
-        rolloverPolicy: input.rolloverPolicy,
-        dailyPacingEnabled: input.dailyPacingEnabled,
-        dailyPaceCents: input.dailyPaceCents,
+      () => createUnifiedBudgetFromEntry(
+        session: widget.session,
+        input: input,
       ),
     );
   }
