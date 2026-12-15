@@ -29,6 +29,7 @@ import '../widgets/ledger_form_dialog.dart';
 import '../widgets/planning_calendar_card.dart';
 import 'plan_editor_page.dart';
 import 'plan_detail_page.dart';
+import 'plan_budget_workspace_page.dart';
 import 'planning_page.dart';
 
 /// 规划页的时间口径。所有区间都是左闭右开；
@@ -174,6 +175,16 @@ class _PlanningOverviewPageState extends State<PlanningOverviewPage> {
     }
     if (!mounted) return;
     setState(() {});
+    widget.onChanged?.call();
+  }
+
+  Future<void> _openBudgetWorkspace() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => PlanBudgetWorkspacePage(session: widget.session),
+      ),
+    );
+    if (mounted) setState(() {});
     widget.onChanged?.call();
   }
 
@@ -377,6 +388,7 @@ class _PlanningOverviewPageState extends State<PlanningOverviewPage> {
                 session: widget.session,
                 onAdd: _addBudget,
                 onEdit: _editBudget,
+                onManage: _openBudgetWorkspace,
               ),
               const SizedBox(height: 20),
               _PlanningCard(
@@ -989,12 +1001,14 @@ class _BudgetCard extends StatelessWidget {
     required this.session,
     required this.onAdd,
     required this.onEdit,
+    required this.onManage,
   });
 
   final BudgetView budget;
   final LedgerSession session;
   final Future<void> Function() onAdd;
   final Future<void> Function(BudgetEnvelope) onEdit;
+  final Future<void> Function() onManage;
 
   @override
   Widget build(BuildContext context) {
@@ -1017,6 +1031,12 @@ class _BudgetCard extends StatelessWidget {
             Row(
               children: [
                 Expanded(child: Text('预算', style: theme.textTheme.titleMedium)),
+                IconButton(
+                  key: const ValueKey('plan-manage-budgets'),
+                  tooltip: '管理计划预算',
+                  onPressed: onManage,
+                  icon: const Icon(Icons.account_tree_outlined),
+                ),
                 IconButton(
                   key: const ValueKey('plan-add-budget'),
                   tooltip: envelopes.isEmpty ? '添加预算' : '添加预算',
