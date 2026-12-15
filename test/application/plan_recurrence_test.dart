@@ -1,0 +1,208 @@
+import 'package:flowledger/application/usecases/plan_recurrence.dart';
+import 'package:flowledger/domain/model/op.dart';
+import 'package:flowledger/domain/model/plan_budget.dart';
+import 'package:flowledger/domain/model/plan_recurrence.dart';
+import 'package:flowledger/domain/model/planning.dart';
+import 'package:flowledger/domain/plan_recurrence_schedule.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../support/planning_test_support.dart';
+
+DateTime _date(int year, int month, int day) => DateTime(year, month, day);
+
+void main() {
+  test('月度周期保持原锚点并被短月钳制，期次连续且不超过次数上限', () {
+    final rule = PlanRecurrenceRule(
+      id: 'rule',
+      title: '月末',
+      direction: PlanBudgetDirection.outflow,
+      amountCents: 1000,
+      ownAmountCents: 1000,
+      unit: PlanRecurrenceUnit.month,
+      interval: 1,
+      anchorDate: _date(2027, 1, 31),
+      maxOccurrences: 3,
+      placement: PlanRecurrencePlacement.spread,
+      effectiveFrom: _date(2027, 1, 31),
+    );
+
+    final slots = planRecurrenceSlots(rule, _date(2027, 6, 1));
+    expect(slots.map((slot) => slot.period.start), [
+      _date(2027, 1, 31),
+      _date(2027, 2, 28),
+      _date(2027, 3, 31),
+    ]);
+    expect(slots[0].period.end, _date(2027, 2, 27));
+    expect(slots[1].period.end, _date(2027, 3, 30));
+    expect(slots[2].period.end, _date(2027, 4, 29));
+  });
+
+  test('按需物化普通节点、附带语义，重复运行不生成第二份', () async {
+    final (session, _) = await planningSession();
+    final usecase = PlanRecurrenceUseCase(session: session);
+    final ruleId = await usecase.create(
+      CreatePlanRecurrence(
+        title: '每月生活费',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 310000,
+        unit: PlanRecurrenceUnit.month,
+        anchorDate: _date(2026, 12, 1),
+        maxOccurrences: 3,
+        defaults: const PlanRecurrenceDefaults(
+          commitment: CommitmentKind.committed,
+        ),
+      ),
+    );
+
+    final first = await usecase.materialize(
+      MaterializePlanRecurrence(ruleId: ruleId, throughDay: _date(2027, 1, 15)),
+    );
+    final second = await usecase.materialize(
+      MaterializePlanRecurrence(ruleId: ruleId, throughDay: _date(2027, 1, 15)),
+    );
+
+    expect(first, 2);
+    expect(second, 0);
+    final occurrences = session.planRecurrences.occurrencesOf(ruleId);
+    expect(occurrences, hasLength(2));
+    expect(occurrences.map((value) => value.period.start), [
+      _date(2026, 12, 1),
+      _date(2027, 1, 1),
+    ]);
+    for (final occurrence in occurrences) {
+      final node = session.planBudgetView.byId(occurrence.nodeId)!;
+      expect(node.title, '每月生活费');
+      expect(node.amountCents, 310000);
+      expect(node.parentId, isNull);
+      expect(
+        session.planSemantics.of(node.id)?.commitment,
+        CommitmentKind.committed,
+      );
+    }
+    expect(
+      session
+          .planBudgetDay(_date(2026, 12, 1))
+          .amountOf(occurrences.first.nodeId),
+      10000,
+    );
+    expect(session.view.txns, isEmpty);
+
+    final materialized = session.evidence.decisions
+        .whereType<PlanRecurrenceMaterialized>()
+        .single;
+    expect(Op.fromJson(materialized.toJson()).toJson(), materialized.toJson());
+    final created = session.evidence.decisions
+        .whereType<PlanRecurrenceRuleCreated>()
+        .single;
+    expect(Op.fromJson(created.toJson()).toJson(), created.toJson());
+  });
+
+  test('规则修订只影响尚未物化的生效期次，停止后不再生成', () async {
+    final (session, _) = await planningSession();
+    final usecase = PlanRecurrenceUseCase(session: session);
+    final ruleId = await usecase.create(
+      CreatePlanRecurrence(
+        title: '月度预算',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 31000,
+        unit: PlanRecurrenceUnit.month,
+        anchorDate: _date(2026, 12, 1),
+        maxOccurrences: 4,
+      ),
+    );
+    await usecase.materialize(
+      MaterializePlanRecurrence(
+        ruleId: ruleId,
+        throughDay: _date(2026, 12, 31),
+      ),
+    );
+
+    await usecase.revise(
+      RevisePlanRecurrence(
+        ruleId: ruleId,
+        effectiveFrom: _date(2027, 1, 1),
+        title: '调整后的月度预算',
+        amountCents: 62000,
+        ownAmountCents: 62000,
+        placement: PlanRecurrencePlacement.spread,
+        maxOccurrences: 4,
+      ),
+    );
+    await usecase.stop(
+      StopPlanRecurrence(ruleId: ruleId, effectiveOn: _date(2027, 3, 1)),
+    );
+    await usecase.materialize(
+      MaterializePlanRecurrence(ruleId: ruleId, throughDay: _date(2027, 4, 30)),
+    );
+
+    final occurrences = session.planRecurrences.occurrencesOf(ruleId);
+    expect(occurrences, hasLength(3));
+    expect(
+      session.planBudgetView.byId(occurrences[0].nodeId)?.amountCents,
+      31000,
+    );
+    expect(
+      session.planBudgetView.byId(occurrences[1].nodeId)?.amountCents,
+      62000,
+    );
+    expect(
+      session.planBudgetView.byId(occurrences[1].nodeId)?.title,
+      '调整后的月度预算',
+    );
+    expect(
+      session.planBudgetView.byId(occurrences[2].nodeId)?.amountCents,
+      62000,
+    );
+    final revised = session.evidence.decisions
+        .whereType<PlanRecurrenceRuleRevised>()
+        .single;
+    final stopped = session.evidence.decisions
+        .whereType<PlanRecurrenceRuleStopped>()
+        .single;
+    expect(Op.fromJson(revised.toJson()).toJson(), revised.toJson());
+    expect(Op.fromJson(stopped.toJson()).toJson(), stopped.toJson());
+  });
+
+  test('按发生日安排全部金额，非法规则不会留下任何事件', () async {
+    final (session, _) = await planningSession();
+    final usecase = PlanRecurrenceUseCase(session: session);
+    final ruleId = await usecase.create(
+      CreatePlanRecurrence(
+        title: '周收入',
+        direction: PlanBudgetDirection.inflow,
+        amountCents: 100000,
+        unit: PlanRecurrenceUnit.week,
+        anchorDate: _date(2026, 12, 1),
+        maxOccurrences: 1,
+        placement: PlanRecurrencePlacement.onStartDay,
+      ),
+    );
+    await usecase.materialize(
+      MaterializePlanRecurrence(
+        ruleId: ruleId,
+        throughDay: _date(2026, 12, 31),
+      ),
+    );
+    final nodeId = session.planRecurrences.occurrencesOf(ruleId).single.nodeId;
+    expect(session.planBudgetDay(_date(2026, 12, 1)).amountOf(nodeId), 100000);
+    expect(session.planBudgetDay(_date(2026, 12, 2)).amountOf(nodeId), 0);
+
+    await expectLater(
+      usecase.create(
+        CreatePlanRecurrence(
+          title: '非法',
+          direction: PlanBudgetDirection.outflow,
+          amountCents: 100,
+          ownAmountCents: 101,
+          unit: PlanRecurrenceUnit.month,
+          anchorDate: _date(2026, 12, 1),
+        ),
+      ),
+      throwsArgumentError,
+    );
+    expect(
+      session.evidence.decisions.whereType<PlanRecurrenceRuleCreated>(),
+      hasLength(1),
+    );
+  });
+}

@@ -311,15 +311,18 @@ PlanBudgetTreeNode planBudgetTree(DateTime on)
 **Interfaces:**
 
 ```dart
-SetPlanClassification(nodeId, categoryId?)
-SetPlanCounterparty(nodeId, counterpartyId?)
-SetPlanPaymentPreference(nodeId, accountId?)
-SetPlanCommitment(nodeId, commitment)
+ConfigurePlanSemantics(
+  nodeId,
+  categoryId?,
+  counterpartyId?,
+  preferredAccountId?,
+  commitment,
+)
 ```
 
-- [ ] 分类、往来对象、账户偏好和承诺程度是可替换的计划语义，用节点 ID 关联，不复制金额、期间和方向。
-- [ ] 账户偏好只是付款或收款位置建议，既不预留资金，也不保证届时可用；实际付款账户由结算命令记录。
-- [ ] 不同创建入口复用同一个语义写入口，表单默认值不可直接变成另一份节点副本。
+- [x] 分类、往来对象、账户偏好和承诺程度是可替换的计划语义，用节点 ID 关联，不复制金额、期间和方向。
+- [x] 账户偏好只是付款或收款位置建议，既不预留资金，也不保证届时可用；实际付款账户由结算命令记录。
+- [x] 不同创建入口复用同一个语义写入口，表单默认值不可直接变成另一份节点副本。
 
 ### Task 9: 周期规则只生成明确实例
 
@@ -327,6 +330,7 @@ SetPlanCommitment(nodeId, commitment)
 - Create: `lib/domain/model/plan_recurrence.dart`
 - Create: `lib/application/usecases/plan_recurrence.dart`
 - Create: `lib/domain/derive_plan_recurrence.dart`
+- Create: `lib/domain/plan_recurrence_schedule.dart`
 - Test: `test/application/plan_recurrence_test.dart`
 
 **Interfaces:**
@@ -338,10 +342,10 @@ StopPlanRecurrence(ruleId, effectiveOn)
 MaterializePlanRecurrence(ruleId, throughDay)
 ```
 
-- [ ] 重复规则保存周期、锚点、结束条件和初始预算模板，不伪装成某个无限期间的预算。
-- [ ] 生成器为每个发生日期创建幂等实例，保留 `seriesId` 和发生序号；重复运行不产生第二个实例。
-- [ ] 后续单独修改某一期不改变已生成实例，也不改变未来规则，除非用户显式提交对系列规则的修改。
-- [ ] 闰月、月末、夏令时边界和停止生效日用固定日期测试覆盖。
+- [x] 重复规则保存周期、锚点、结束条件和初始预算模板，不伪装成某个无限期间的预算。
+- [x] 生成器为每个发生日期创建幂等实例，保留 `seriesId` 和发生序号；重复运行不产生第二个实例。
+- [x] 后续单独修改某一期不改变已生成实例，也不改变未来规则，除非用户显式提交对系列规则的修改。
+- [x] 闰月、月末、夏令时边界和停止生效日用固定日历日期规则与固定日期测试覆盖；日期运算不使用跨时区时长平移。
 
 ### Task 10: 一次性旧数据转换和读取切换
 

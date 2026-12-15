@@ -7,6 +7,8 @@ import 'payment_method.dart';
 import 'ledger_view.dart';
 import 'plan.dart';
 import 'plan_budget.dart';
+import 'plan_semantics.dart';
+import 'plan_recurrence.dart';
 import 'planning.dart';
 import 'wechat_transfer.dart';
 
@@ -80,6 +82,11 @@ enum OpKind {
   planBudgetNodeClosed,
   planBudgetNodeReopened,
   planBudgetNodeMoved,
+  planSemanticsChanged,
+  planRecurrenceRuleCreated,
+  planRecurrenceRuleRevised,
+  planRecurrenceRuleStopped,
+  planRecurrenceMaterialized,
   fundingAllocationCreated,
   fundingAllocationRevoked,
 }
@@ -190,6 +197,19 @@ sealed class Op {
       OpKind.planBudgetNodeClosed => PlanBudgetNodeClosed.fromJson(json),
       OpKind.planBudgetNodeReopened => PlanBudgetNodeReopened.fromJson(json),
       OpKind.planBudgetNodeMoved => PlanBudgetNodeMoved.fromJson(json),
+      OpKind.planSemanticsChanged => PlanSemanticsChanged.fromJson(json),
+      OpKind.planRecurrenceRuleCreated => PlanRecurrenceRuleCreated.fromJson(
+        json,
+      ),
+      OpKind.planRecurrenceRuleRevised => PlanRecurrenceRuleRevised.fromJson(
+        json,
+      ),
+      OpKind.planRecurrenceRuleStopped => PlanRecurrenceRuleStopped.fromJson(
+        json,
+      ),
+      OpKind.planRecurrenceMaterialized => PlanRecurrenceMaterialized.fromJson(
+        json,
+      ),
       OpKind.fundingAllocationCreated => FundingAllocationCreated.fromJson(
         json,
       ),
@@ -2606,6 +2626,155 @@ final class PlanBudgetNodeMoved extends Op {
         nodeId: json['nodeId']! as String,
         parentId: json['parentId'] as String?,
         effectiveOn: _time(json, 'effectiveOn'),
+      );
+}
+
+final class PlanSemanticsChanged extends Op {
+  const PlanSemanticsChanged({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.semantics,
+  });
+
+  final PlanSemantics semantics;
+
+  @override
+  OpKind get kind => OpKind.planSemanticsChanged;
+
+  @override
+  Map<String, Object?> fields() => {'semantics': semantics.toJson()};
+
+  factory PlanSemanticsChanged.fromJson(Map<String, Object?> json) =>
+      PlanSemanticsChanged(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        semantics: PlanSemantics.fromJson(
+          json['semantics']! as Map<String, Object?>,
+        ),
+      );
+}
+
+final class PlanRecurrenceRuleCreated extends Op {
+  const PlanRecurrenceRuleCreated({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.rule,
+  });
+
+  final PlanRecurrenceRule rule;
+
+  @override
+  OpKind get kind => OpKind.planRecurrenceRuleCreated;
+
+  @override
+  Map<String, Object?> fields() => {'rule': rule.toJson()};
+
+  factory PlanRecurrenceRuleCreated.fromJson(Map<String, Object?> json) =>
+      PlanRecurrenceRuleCreated(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        rule: PlanRecurrenceRule.fromJson(
+          json['rule']! as Map<String, Object?>,
+        ),
+      );
+}
+
+final class PlanRecurrenceRuleRevised extends Op {
+  const PlanRecurrenceRuleRevised({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.rule,
+  });
+
+  final PlanRecurrenceRule rule;
+
+  @override
+  OpKind get kind => OpKind.planRecurrenceRuleRevised;
+
+  @override
+  Map<String, Object?> fields() => {'rule': rule.toJson()};
+
+  factory PlanRecurrenceRuleRevised.fromJson(Map<String, Object?> json) =>
+      PlanRecurrenceRuleRevised(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        rule: PlanRecurrenceRule.fromJson(
+          json['rule']! as Map<String, Object?>,
+        ),
+      );
+}
+
+final class PlanRecurrenceRuleStopped extends Op {
+  const PlanRecurrenceRuleStopped({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.ruleId,
+    required this.effectiveOn,
+  });
+
+  final String ruleId;
+  final DateTime effectiveOn;
+
+  @override
+  OpKind get kind => OpKind.planRecurrenceRuleStopped;
+
+  @override
+  Map<String, Object?> fields() => {
+    'ruleId': ruleId,
+    'effectiveOn': effectiveOn.toIso8601String(),
+  };
+
+  factory PlanRecurrenceRuleStopped.fromJson(Map<String, Object?> json) =>
+      PlanRecurrenceRuleStopped(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        ruleId: json['ruleId']! as String,
+        effectiveOn: _time(json, 'effectiveOn'),
+      );
+}
+
+final class PlanRecurrenceMaterialized extends Op {
+  const PlanRecurrenceMaterialized({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.ruleId,
+    required this.occurrences,
+  });
+
+  final String ruleId;
+  final List<PlanRecurrenceOccurrence> occurrences;
+
+  @override
+  OpKind get kind => OpKind.planRecurrenceMaterialized;
+
+  @override
+  Map<String, Object?> fields() => {
+    'ruleId': ruleId,
+    'occurrences': occurrences.map((value) => value.toJson()).toList(),
+  };
+
+  factory PlanRecurrenceMaterialized.fromJson(Map<String, Object?> json) =>
+      PlanRecurrenceMaterialized(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        ruleId: json['ruleId']! as String,
+        occurrences: (json['occurrences']! as List<Object?>)
+            .map(
+              (value) => PlanRecurrenceOccurrence.fromJson(
+                value! as Map<String, Object?>,
+              ),
+            )
+            .toList(growable: false),
       );
 }
 

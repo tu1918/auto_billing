@@ -6,6 +6,8 @@ import '../../domain/derive_budget.dart';
 import '../../domain/derive_cash_timeline.dart';
 import '../../domain/derive_plan.dart';
 import '../../domain/derive_plan_budget.dart';
+import '../../domain/derive_plan_semantics.dart';
+import '../../domain/derive_plan_recurrence.dart';
 import '../../domain/derive_planning.dart';
 import '../../domain/derive_rolling_forecast.dart';
 import '../../domain/derive_spending_guidance.dart';
@@ -22,6 +24,8 @@ import '../../domain/model/op.dart';
 import '../../domain/model/plan_view.dart';
 import '../../domain/model/plan_budget.dart';
 import '../../domain/model/plan_budget_lifecycle.dart';
+import '../../domain/model/plan_semantics.dart';
+import '../../domain/model/plan_recurrence.dart';
 import '../../domain/model/planning_view.dart';
 import '../../domain/model/spending_guidance.dart';
 import '../../domain/plan_budget_history.dart' as plan_history;
@@ -136,6 +140,10 @@ final class LedgerSession {
 
   List<plan_history.PlanBudgetHistoryEntry> planBudgetHistory(String nodeId) =>
       plan_history.planBudgetHistory(_evidence, nodeId);
+
+  PlanSemanticsView get planSemantics => derivePlanSemantics(_evidence);
+
+  PlanRecurrenceView get planRecurrences => derivePlanRecurrenceView(_evidence);
 
   /// 联合规划视图：日常消费预算（特殊规划）与专项目标平级呈现。
   List<UnifiedPlanItem> get unifiedPlans => List.unmodifiable([

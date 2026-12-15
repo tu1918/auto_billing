@@ -1,0 +1,68 @@
+import '../../domain/derive_plan_budget.dart';
+import '../../domain/model/category.dart';
+import '../../domain/model/op.dart';
+import '../../domain/model/plan_budget.dart';
+import '../../domain/model/plan_semantics.dart';
+import '../session/ledger_session.dart';
+
+/// 所有计划入口共用的附加语义写入口。
+final class PlanSemanticsUseCase {
+  const PlanSemanticsUseCase({required this.session});
+
+  final LedgerSession session;
+
+  Future<void> configure(ConfigurePlanSemantics command) async {
+    final categoryId = _nonEmpty(command.categoryId);
+    final counterpartyId = _nonEmpty(command.counterpartyId);
+    final preferredAccountId = _nonEmpty(command.preferredAccountId);
+
+    await session.run((tx) async {
+      final node = derivePlanBudgetView(tx.evidence).byId(command.nodeId);
+      if (node == null) throw ArgumentError('计划预算不存在');
+
+      final category = categoryId == null
+          ? null
+          : session.view.categories.byId(categoryId);
+      if (categoryId != null && category == null) {
+        throw ArgumentError('分类不存在');
+      }
+      final expectedKind = node.direction == PlanBudgetDirection.inflow
+          ? CategoryKind.income
+          : CategoryKind.expense;
+      if (category != null && category.kind != expectedKind) {
+        throw ArgumentError('分类方向与计划方向不一致');
+      }
+      if (counterpartyId != null &&
+          session.view.parties.byId(counterpartyId) == null) {
+        throw ArgumentError('往来对象不存在');
+      }
+      if (preferredAccountId != null &&
+          !session.view.accounts.any(
+            (account) => account.id == preferredAccountId,
+          )) {
+        throw ArgumentError('首选账户不存在');
+      }
+
+      final semantics = PlanSemantics(
+        nodeId: node.id,
+        categoryId: categoryId,
+        counterpartyId: counterpartyId,
+        preferredAccountId: preferredAccountId,
+        commitment: command.commitment,
+      );
+      tx.append(
+        (id, now) => PlanSemanticsChanged(
+          id: id,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          semantics: semantics,
+        ),
+      );
+    });
+  }
+
+  String? _nonEmpty(String? value) {
+    final trimmed = value?.trim();
+    return trimmed == null || trimmed.isEmpty ? null : trimmed;
+  }
+}

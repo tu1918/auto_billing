@@ -1,0 +1,87 @@
+import 'model/plan_budget.dart';
+import 'model/plan_recurrence.dart';
+
+final class PlanRecurrenceSlot {
+  const PlanRecurrenceSlot({
+    required this.index,
+    required this.key,
+    required this.period,
+  });
+
+  final int index;
+  final String key;
+  final PlanBudgetPeriod period;
+}
+
+/// 按固定的周期锚点枚举截至 [throughDay] 开始的期次。
+///
+/// 月度和年度周期始终从原锚点计算并钳制日期，不会因为二月变短而永久改变
+/// 后续月份的日期。
+List<PlanRecurrenceSlot> planRecurrenceSlots(
+  PlanRecurrenceRule rule,
+  DateTime throughDay,
+) {
+  final through = planBudgetDay(throughDay);
+  final anchor = planBudgetDay(rule.anchorDate);
+  final endingOn = rule.endingOn == null ? null : planBudgetDay(rule.endingOn!);
+  final hardLimit = rule.maxOccurrences ?? 1000000;
+  final slots = <PlanRecurrenceSlot>[];
+  for (var index = 0; index < hardLimit; index++) {
+    final period = _periodAt(anchor, rule.unit, rule.interval, index);
+    if (period.start.isAfter(through)) break;
+    if (endingOn != null && period.start.isAfter(endingOn)) break;
+    if (rule.maxOccurrences != null && index >= rule.maxOccurrences!) break;
+    slots.add(
+      PlanRecurrenceSlot(
+        index: index,
+        key: '${rule.id}:${period.start.toIso8601String().substring(0, 10)}',
+        period: period,
+      ),
+    );
+  }
+  return slots;
+}
+
+PlanBudgetPeriod _periodAt(
+  DateTime anchor,
+  PlanRecurrenceUnit unit,
+  int interval,
+  int index,
+) {
+  final start = switch (unit) {
+    PlanRecurrenceUnit.day => DateTime(
+      anchor.year,
+      anchor.month,
+      anchor.day + index * interval,
+    ),
+    PlanRecurrenceUnit.week => DateTime(
+      anchor.year,
+      anchor.month,
+      anchor.day + index * interval * 7,
+    ),
+    PlanRecurrenceUnit.month => _addMonths(anchor, index * interval),
+    PlanRecurrenceUnit.year => _addMonths(anchor, index * interval * 12),
+  };
+  final end = switch (unit) {
+    PlanRecurrenceUnit.day => start,
+    PlanRecurrenceUnit.week => DateTime(start.year, start.month, start.day + 6),
+    PlanRecurrenceUnit.month => _dayBefore(
+      _addMonths(anchor, (index + 1) * interval),
+    ),
+    PlanRecurrenceUnit.year => _dayBefore(
+      _addMonths(anchor, (index + 1) * interval * 12),
+    ),
+  };
+  return PlanBudgetPeriod(start: start, end: end);
+}
+
+DateTime _dayBefore(DateTime value) =>
+    DateTime(value.year, value.month, value.day - 1);
+
+DateTime _addMonths(DateTime anchor, int months) {
+  final total = anchor.month - 1 + months;
+  final year = anchor.year + total ~/ 12;
+  final month = total % 12 + 1;
+  final lastDay = DateTime(year, month + 1, 0).day;
+  return DateTime(year, month, anchor.day > lastDay ? lastDay : anchor.day);
+}
