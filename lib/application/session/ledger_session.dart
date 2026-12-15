@@ -8,6 +8,7 @@ import '../../domain/derive_plan.dart';
 import '../../domain/derive_plan_budget.dart';
 import '../../domain/derive_plan_funding.dart';
 import '../../domain/derive_internal_loan.dart';
+import '../../domain/derive_plan_migration.dart';
 import '../../domain/derive_plan_semantics.dart';
 import '../../domain/derive_plan_recurrence.dart';
 import '../../domain/derive_planning.dart';
@@ -26,8 +27,8 @@ import '../../domain/model/op.dart';
 import '../../domain/model/plan_view.dart';
 import '../../domain/model/plan_budget.dart';
 import '../../domain/model/plan_budget_lifecycle.dart';
-import '../../domain/model/plan_funding.dart';
 import '../../domain/model/internal_loan.dart';
+import '../../domain/model/plan_migration.dart';
 import '../../domain/model/plan_semantics.dart';
 import '../../domain/model/plan_recurrence.dart';
 import '../../domain/model/planning_view.dart';
@@ -104,16 +105,17 @@ final class LedgerSession {
   ]);
 
   BudgetView get budgetNow => compatibleBudgetView(
-    legacy: _legacyBudgetNow,
+    legacy: legacyBudgetNow,
     tree: planBudgetView,
     semantics: planSemantics,
     funding: planFunding,
     from: now,
     to: DateTime(now.year, now.month, now.day + 1),
     now: now,
+    migratedBudgetSourceIds: _migratedBudgetSourceIds,
   );
 
-  BudgetView get _legacyBudgetNow => deriveBudgetView(
+  BudgetView get legacyBudgetNow => deriveBudgetView(
     evidence: _evidence,
     ledger: _view,
     planning: _planning,
@@ -164,6 +166,8 @@ final class LedgerSession {
 
   InternalLoanView get internalLoans => deriveInternalLoanView(_evidence);
 
+  PlanMigrationView get planMigration => derivePlanMigration(_evidence);
+
   /// 联合规划视图：日常消费预算（特殊规划）与专项目标平级呈现。
   List<UnifiedPlanItem> get unifiedPlans => List.unmodifiable([
     for (final envelope in budgetNow.envelopes) RoutineBudgetPlanItem(envelope),
@@ -187,7 +191,13 @@ final class LedgerSession {
         from: start,
         to: end,
         now: now,
+        migratedBudgetSourceIds: _migratedBudgetSourceIds,
       );
+
+  Set<String> get _migratedBudgetSourceIds => {
+    for (final link in planMigration.resolved)
+      if (link.sourceKind == LegacyPlanSourceKind.budget) link.sourceId,
+  };
 
   /// 所有预算调拨记录，含 transfer 与 borrow。
   BudgetTransferView get budgetTransfers => extractBudgetTransfers(_evidence);

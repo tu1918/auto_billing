@@ -18,12 +18,16 @@ BudgetView compatibleBudgetView({
   required DateTime from,
   required DateTime to,
   required DateTime now,
+  Set<String> migratedBudgetSourceIds = const {},
 }) {
   final start = _day(from);
   final endExclusive = _day(to);
   final today = _day(now);
   final knownIds = {for (final envelope in legacy.envelopes) envelope.planId};
-  final envelopes = [...legacy.envelopes];
+  final envelopes = [
+    for (final envelope in legacy.envelopes)
+      if (!migratedBudgetSourceIds.contains(envelope.planId)) envelope,
+  ];
   for (final node in tree.nodes) {
     if (node.parentId != null || knownIds.contains(node.id)) continue;
     final nodeEndExclusive = DateTime(

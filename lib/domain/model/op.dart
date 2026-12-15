@@ -11,6 +11,7 @@ import 'plan_semantics.dart';
 import 'plan_recurrence.dart';
 import 'plan_funding.dart';
 import 'internal_loan.dart';
+import 'plan_migration.dart';
 import 'planning.dart';
 import 'wechat_transfer.dart';
 
@@ -98,6 +99,7 @@ enum OpKind {
   internalLoanOpened,
   internalLoanRepaid,
   internalLoanForgiven,
+  planMigrationLinkRecorded,
   fundingAllocationCreated,
   fundingAllocationRevoked,
 }
@@ -231,6 +233,9 @@ sealed class Op {
       OpKind.internalLoanOpened => InternalLoanOpened.fromJson(json),
       OpKind.internalLoanRepaid => InternalLoanRepaid.fromJson(json),
       OpKind.internalLoanForgiven => InternalLoanForgiven.fromJson(json),
+      OpKind.planMigrationLinkRecorded => PlanMigrationLinkRecorded.fromJson(
+        json,
+      ),
       OpKind.fundingAllocationCreated => FundingAllocationCreated.fromJson(
         json,
       ),
@@ -3059,6 +3064,31 @@ final class InternalLoanForgiven extends Op {
         amountCents: json['amountCents']! as int,
         forgivenOn: _time(json, 'forgivenOn'),
         reason: json['reason']! as String,
+      );
+}
+
+final class PlanMigrationLinkRecorded extends Op {
+  const PlanMigrationLinkRecorded({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.link,
+  });
+
+  final PlanMigrationLink link;
+
+  @override
+  OpKind get kind => OpKind.planMigrationLinkRecorded;
+
+  @override
+  Map<String, Object?> fields() => {'link': link.toJson()};
+
+  factory PlanMigrationLinkRecorded.fromJson(Map<String, Object?> json) =>
+      PlanMigrationLinkRecorded(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        link: PlanMigrationLink.fromJson(json['link']! as Map<String, Object?>),
       );
 }
 
