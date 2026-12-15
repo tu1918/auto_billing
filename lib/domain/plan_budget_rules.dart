@@ -1,6 +1,7 @@
 import 'model/plan_budget.dart';
 
 enum PlanBudgetIssueKind {
+  invalidCommand,
   invalidTotal,
   ownShareOutsideTotal,
   commitmentsExceedTotal,
