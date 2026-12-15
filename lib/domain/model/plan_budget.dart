@@ -108,6 +108,7 @@ final class PlanBudgetNode {
     required this.title,
     required this.direction,
     required this.amountCents,
+    this.ownAmountCents,
     required this.period,
     this.parentId,
     this.projection,
@@ -120,6 +121,12 @@ final class PlanBudgetNode {
 
   /// 支出时是可用额度，收入时是收入目标；两种方向使用同一个字段。
   final int amountCents;
+
+  /// 这个节点自己直接负责的部分。
+  ///
+  /// 父节点没有子项时，二者通常相等；作为分配容器时可以是 0。旧事件没有这个
+  /// 字段，读取时由 [PlanBudgetView.ownAmountAt] 按旧叶子规则解释。
+  final int? ownAmountCents;
   final PlanBudgetPeriod period;
 
   /// 空表示沿用父节点的平摊规则。根节点必须明确指定投影。
@@ -131,6 +138,7 @@ final class PlanBudgetNode {
     'title': title,
     'direction': direction.name,
     'amountCents': amountCents,
+    if (ownAmountCents != null) 'ownAmountCents': ownAmountCents,
     'period': period.toJson(),
     if (projection != null) 'projection': projection!.toJson(),
   };
@@ -141,6 +149,7 @@ final class PlanBudgetNode {
     title: json['title']! as String,
     direction: PlanBudgetDirection.values.byName(json['direction']! as String),
     amountCents: json['amountCents']! as int,
+    ownAmountCents: json['ownAmountCents'] as int?,
     period: PlanBudgetPeriod.fromJson(json['period']! as Map<String, Object?>),
     projection: switch (json['projection']) {
       null => null,
@@ -157,6 +166,7 @@ final class CreatePlanBudget {
     required this.title,
     required this.direction,
     required this.amountCents,
+    this.ownAmountCents,
     required this.period,
     this.parentId,
     this.projection,
@@ -166,8 +176,80 @@ final class CreatePlanBudget {
   final String title;
   final PlanBudgetDirection direction;
   final int amountCents;
+
+  /// 创建后由节点自己直接负责的额度，其余额度留给以后分配。
+  ///
+  /// 未提供时整笔额度都由自己负责。要创建只负责分配的容器，应明确传 0。
+  final int? ownAmountCents;
   final PlanBudgetPeriod period;
   final PlanBudgetProjection? projection;
+}
+
+/// 修订节点的名称、总额、期间和投影，不暗中改动自己负责的额度。
+///
+/// [projection] 是修订后的完整投影；`null` 明确表示改为继承父级平摊规则。
+final class RevisePlanBudget {
+  const RevisePlanBudget({
+    required this.nodeId,
+    required this.title,
+    required this.amountCents,
+    required this.period,
+    required this.projection,
+  });
+
+  final String nodeId;
+  final String title;
+  final int amountCents;
+  final PlanBudgetPeriod period;
+  final PlanBudgetProjection? projection;
+}
+
+/// 在自己直接负责和未分配之间调整额度。
+final class SetPlanBudgetOwnShare {
+  const SetPlanBudgetOwnShare({
+    required this.nodeId,
+    required this.ownAmountCents,
+  });
+
+  final String nodeId;
+  final int ownAmountCents;
+}
+
+/// 一个直接子项的新分配额；可选择在同一个决定里更新完整投影。
+final class PlanBudgetAllocationChange {
+  const PlanBudgetAllocationChange({
+    required this.childId,
+    required this.amountCents,
+    this.ownAmountCents,
+  }) : changesProjection = false,
+       projection = null;
+
+  const PlanBudgetAllocationChange.withProjection({
+    required this.childId,
+    required this.amountCents,
+    this.ownAmountCents,
+    required this.projection,
+  }) : changesProjection = true;
+
+  final String childId;
+  final int amountCents;
+
+  /// 同时调整自己直接负责的额度；空表示保留原职责。
+  ///
+  /// 收回一个叶子的额度时通常同时降低这个值，不能只减少总额而让承诺超出总额。
+  final int? ownAmountCents;
+  final bool changesProjection;
+  final PlanBudgetProjection? projection;
+}
+
+/// 只调整一个父节点的直接子项。
+///
+/// 子项新额度的净增加只能使用父节点尚未分配的额度；净减少自动回到该额度。
+final class RebalancePlanBudget {
+  const RebalancePlanBudget({required this.parentId, required this.children});
+
+  final String parentId;
+  final List<PlanBudgetAllocationChange> children;
 }
 
 /// 计划与预算共用的引用。
@@ -192,6 +274,13 @@ final class PlanBudgetView {
   Iterable<PlanBudgetNode> childrenOf(String id) =>
       nodes.where((node) => node.parentId == id);
 
+  /// 节点自己直接负责的额度。旧节点按“叶子全部负责、父节点只负责分配”解释。
+  int ownAmountAt(String id) {
+    final node = byId(id);
+    if (node == null) throw ArgumentError.value(id, 'id', '计划预算不存在');
+    return node.ownAmountCents ?? (isLeaf(id) ? node.amountCents : 0);
+  }
+
   /// 父预算已经向直接子计划分配的总额。
   int allocatedByParent(String id) =>
       childrenOf(id).fold(0, (sum, child) => sum + child.amountCents);
@@ -199,7 +288,7 @@ final class PlanBudgetView {
   int availableAt(String id) {
     final node = byId(id);
     if (node == null) throw ArgumentError.value(id, 'id', '计划预算不存在');
-    return node.amountCents - allocatedByParent(id);
+    return node.amountCents - ownAmountAt(id) - allocatedByParent(id);
   }
 
   bool isLeaf(String id) => childrenOf(id).isEmpty;
@@ -210,12 +299,21 @@ final class PlanBudgetView {
 /// [byNode] 包含每个节点的当日值：叶子是自己的投影，内部节点只汇总直接和间接
 /// 子计划。未分配的父额度不是具体计划，不进入每日金额。
 final class PlanBudgetDayView {
-  PlanBudgetDayView({required this.day, required Map<String, int> byNode})
-    : byNode = Map.unmodifiable(byNode);
+  PlanBudgetDayView({
+    required this.day,
+    required Map<String, int> ownByNode,
+    required Map<String, int> byNode,
+  }) : ownByNode = Map.unmodifiable(ownByNode),
+       byNode = Map.unmodifiable(byNode);
 
   final DateTime day;
+  final Map<String, int> ownByNode;
   final Map<String, int> byNode;
 
+  /// 节点自己直接负责部分在这一天的金额，不含子项。
+  int ownAmountOf(String nodeId) => ownByNode[nodeId] ?? 0;
+
+  /// 节点自己直接负责部分加全部后代在这一天的汇总额。
   int amountOf(String nodeId) => byNode[nodeId] ?? 0;
 
   int totalOf(PlanBudgetDirection direction, PlanBudgetView tree) {

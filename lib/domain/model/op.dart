@@ -74,6 +74,9 @@ enum OpKind {
   planMemberMoved,
   planSavedAdjusted,
   planBudgetNodeCreated,
+  planBudgetNodeRevised,
+  planBudgetOwnShareChanged,
+  planBudgetAllocationsRebalanced,
   fundingAllocationCreated,
   fundingAllocationRevoked,
 }
@@ -175,6 +178,12 @@ sealed class Op {
       OpKind.planMemberMoved => PlanMemberMoved.fromJson(json),
       OpKind.planSavedAdjusted => PlanSavedAdjusted.fromJson(json),
       OpKind.planBudgetNodeCreated => PlanBudgetNodeCreated.fromJson(json),
+      OpKind.planBudgetNodeRevised => PlanBudgetNodeRevised.fromJson(json),
+      OpKind.planBudgetOwnShareChanged => PlanBudgetOwnShareChanged.fromJson(
+        json,
+      ),
+      OpKind.planBudgetAllocationsRebalanced =>
+        PlanBudgetAllocationsRebalanced.fromJson(json),
       OpKind.fundingAllocationCreated => FundingAllocationCreated.fromJson(
         json,
       ),
@@ -2384,6 +2393,99 @@ final class PlanBudgetNodeCreated extends Op {
         deviceId: json['deviceId']! as String,
         recordedAt: _time(json, 'recordedAt'),
         node: PlanBudgetNode.fromJson(json['node']! as Map<String, Object?>),
+      );
+}
+
+/// 用一个完整节点快照替换当前状态；创建事件和旧快照仍保留在历史中。
+final class PlanBudgetNodeRevised extends Op {
+  const PlanBudgetNodeRevised({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.node,
+  });
+
+  final PlanBudgetNode node;
+
+  @override
+  OpKind get kind => OpKind.planBudgetNodeRevised;
+
+  @override
+  Map<String, Object?> fields() => {'node': node.toJson()};
+
+  factory PlanBudgetNodeRevised.fromJson(Map<String, Object?> json) =>
+      PlanBudgetNodeRevised(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        node: PlanBudgetNode.fromJson(json['node']! as Map<String, Object?>),
+      );
+}
+
+final class PlanBudgetOwnShareChanged extends Op {
+  const PlanBudgetOwnShareChanged({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.nodeId,
+    required this.ownAmountCents,
+  });
+
+  final String nodeId;
+  final int ownAmountCents;
+
+  @override
+  OpKind get kind => OpKind.planBudgetOwnShareChanged;
+
+  @override
+  Map<String, Object?> fields() => {
+    'nodeId': nodeId,
+    'ownAmountCents': ownAmountCents,
+  };
+
+  factory PlanBudgetOwnShareChanged.fromJson(Map<String, Object?> json) =>
+      PlanBudgetOwnShareChanged(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        nodeId: json['nodeId']! as String,
+        ownAmountCents: json['ownAmountCents']! as int,
+      );
+}
+
+/// 一次决定同时替换一组直接子项，读取者不会看到额度守恒的中间状态。
+final class PlanBudgetAllocationsRebalanced extends Op {
+  const PlanBudgetAllocationsRebalanced({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.parentId,
+    required this.children,
+  });
+
+  final String parentId;
+  final List<PlanBudgetNode> children;
+
+  @override
+  OpKind get kind => OpKind.planBudgetAllocationsRebalanced;
+
+  @override
+  Map<String, Object?> fields() => {
+    'parentId': parentId,
+    'children': children.map((node) => node.toJson()).toList(),
+  };
+
+  factory PlanBudgetAllocationsRebalanced.fromJson(Map<String, Object?> json) =>
+      PlanBudgetAllocationsRebalanced(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        parentId: json['parentId']! as String,
+        children: (json['children']! as List<Object?>)
+            .map(
+              (node) => PlanBudgetNode.fromJson(node! as Map<String, Object?>),
+            )
+            .toList(growable: false),
       );
 }
 

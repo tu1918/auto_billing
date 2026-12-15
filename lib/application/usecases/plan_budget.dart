@@ -1,18 +1,20 @@
 import '../../domain/derive_plan_budget.dart';
 import '../../domain/model/op.dart';
 import '../../domain/model/plan_budget.dart';
+import '../../domain/plan_budget_rules.dart';
 import '../session/ledger_session.dart';
 
-/// 计划与预算唯一的创建入口。
+/// 计划与预算唯一的写入入口。
 ///
-/// 不同界面先形成同一种 [CreatePlanBudget]。这里不转调某个按界面命名的旧用例，
-/// 而是直接验证计划树并写入计划预算节点。
+/// 不同界面先形成同一种领域命令。这里不转调某个按界面命名的旧用例，也不修改
+/// 账户事实，而是直接验证完整的候选计划树后写入一组事件。
 final class PlanBudgetUseCase {
   const PlanBudgetUseCase({required this.session});
 
   final LedgerSession session;
 
   Future<PlanBudgetRef> create(CreatePlanBudget command) async {
+    final ownAmountCents = command.ownAmountCents ?? command.amountCents;
     final title = command.title.trim();
     if (title.isEmpty) throw ArgumentError('计划名称不能为空');
     if (command.amountCents <= 0) {
@@ -21,6 +23,9 @@ final class PlanBudgetUseCase {
         'amountCents',
         '预算额必须大于 0',
       );
+    }
+    if (ownAmountCents < 0 || ownAmountCents > command.amountCents) {
+      throw ArgumentError('自己负责的额度必须在零和计划总额之间');
     }
 
     late PlanBudgetRef ref;
@@ -50,7 +55,7 @@ final class PlanBudgetUseCase {
       }
       _validateProjection(
         projection: projection,
-        amountCents: command.amountCents,
+        amountCents: ownAmountCents,
         period: command.period,
       );
 
@@ -66,6 +71,7 @@ final class PlanBudgetUseCase {
             title: title,
             direction: command.direction,
             amountCents: command.amountCents,
+            ownAmountCents: ownAmountCents,
             period: command.period,
             projection: command.projection,
           ),
@@ -73,6 +79,180 @@ final class PlanBudgetUseCase {
       });
     });
     return ref;
+  }
+
+  /// 修订节点本身，保留已经作出的分配和自己负责额度。
+  ///
+  /// 增加总额只会增加未分配额度；减少总额低于已有承诺，或新期间容纳不下子项时，
+  /// 整个修订被拒绝。
+  Future<void> revise(RevisePlanBudget command) async {
+    final title = command.title.trim();
+    if (title.isEmpty) throw ArgumentError('计划名称不能为空');
+    if (command.amountCents <= 0) {
+      throw ArgumentError('计划总额必须大于 0');
+    }
+
+    await session.run((tx) async {
+      final view = derivePlanBudgetView(tx.evidence);
+      final current = _requireNode(view, command.nodeId);
+      final revised = PlanBudgetNode(
+        id: current.id,
+        parentId: current.parentId,
+        title: title,
+        direction: current.direction,
+        amountCents: command.amountCents,
+        ownAmountCents: view.ownAmountAt(current.id),
+        period: command.period,
+        projection: command.projection,
+      );
+      final candidate = _replaceNodes(view, [revised]);
+      _validateTree(candidate);
+
+      tx.append(
+        (id, now) => PlanBudgetNodeRevised(
+          id: id,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          node: revised,
+        ),
+      );
+    });
+  }
+
+  /// 在自己直接负责和未分配之间移动额度，不改总额或子项。
+  Future<void> setOwnShare(SetPlanBudgetOwnShare command) async {
+    if (command.ownAmountCents < 0) {
+      throw ArgumentError('自己负责的额度不能小于 0');
+    }
+    await session.run((tx) async {
+      final view = derivePlanBudgetView(tx.evidence);
+      final current = _requireNode(view, command.nodeId);
+      final changed = _copyNode(
+        current,
+        ownAmountCents: command.ownAmountCents,
+      );
+      _validateTree(_replaceNodes(view, [changed]));
+
+      tx.append(
+        (id, now) => PlanBudgetOwnShareChanged(
+          id: id,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          nodeId: current.id,
+          ownAmountCents: command.ownAmountCents,
+        ),
+      );
+    });
+  }
+
+  /// 一次决定调整父节点直接子项的额度。
+  ///
+  /// 可以只改一个子项来追加或收回，也可以同时改多个子项完成转移。净增加只能
+  /// 来自父节点未分配额度，净减少自动回到父节点未分配额度。需要改变逐日安排
+  /// 时，用 [PlanBudgetAllocationChange.withProjection] 让安排和额度一起生效。
+  Future<void> rebalance(RebalancePlanBudget command) async {
+    if (command.children.isEmpty) {
+      throw ArgumentError('重分配至少需要一个直接子项');
+    }
+
+    await session.run((tx) async {
+      final view = derivePlanBudgetView(tx.evidence);
+      final parent = _requireNode(view, command.parentId);
+      final seen = <String>{};
+      final changed = <PlanBudgetNode>[];
+
+      for (final change in command.children) {
+        if (!seen.add(change.childId)) {
+          throw ArgumentError('同一次重分配不能重复指定子项 ${change.childId}');
+        }
+        if (change.amountCents <= 0) {
+          throw ArgumentError('子计划的新额度必须大于 0');
+        }
+        final child = _requireNode(view, change.childId);
+        if (child.parentId != parent.id) {
+          throw ArgumentError('只能调整父节点的直接子项');
+        }
+        final nextOwn = change.ownAmountCents ?? view.ownAmountAt(child.id);
+        if (nextOwn < 0 || nextOwn > change.amountCents) {
+          throw ArgumentError('子计划自己负责的额度必须在零和新总额之间');
+        }
+        final ownChanged = view.ownAmountAt(child.id) != nextOwn;
+        final nextProjection = change.changesProjection
+            ? change.projection
+            : child.projection;
+        final amountChanged = child.amountCents != change.amountCents;
+        final projectionChanged =
+            change.changesProjection && child.projection != nextProjection;
+        if (!amountChanged && !ownChanged && !projectionChanged) continue;
+
+        changed.add(
+          PlanBudgetNode(
+            id: child.id,
+            parentId: child.parentId,
+            title: child.title,
+            direction: child.direction,
+            amountCents: change.amountCents,
+            ownAmountCents: nextOwn,
+            period: child.period,
+            projection: nextProjection,
+          ),
+        );
+      }
+      if (changed.isEmpty) throw ArgumentError('重分配没有改变任何额度或投影');
+
+      _validateTree(_replaceNodes(view, changed));
+      final committed = List<PlanBudgetNode>.unmodifiable(changed);
+      tx.append(
+        (id, now) => PlanBudgetAllocationsRebalanced(
+          id: id,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          parentId: parent.id,
+          children: committed,
+        ),
+      );
+    });
+  }
+
+  PlanBudgetNode _requireNode(PlanBudgetView view, String id) {
+    final node = view.byId(id);
+    if (node == null) {
+      throw ArgumentError.value(id, 'nodeId', '计划预算不存在');
+    }
+    return node;
+  }
+
+  PlanBudgetView _replaceNodes(
+    PlanBudgetView view,
+    Iterable<PlanBudgetNode> replacements,
+  ) {
+    final nodes = {for (final node in view.nodes) node.id: node};
+    for (final node in replacements) {
+      nodes[node.id] = node;
+    }
+    return PlanBudgetView(nodes: nodes.values.toList(growable: false));
+  }
+
+  PlanBudgetNode _copyNode(
+    PlanBudgetNode node, {
+    required int ownAmountCents,
+  }) => PlanBudgetNode(
+    id: node.id,
+    parentId: node.parentId,
+    title: node.title,
+    direction: node.direction,
+    amountCents: node.amountCents,
+    ownAmountCents: ownAmountCents,
+    period: node.period,
+    projection: node.projection,
+  );
+
+  void _validateTree(PlanBudgetView tree) {
+    final issues = diagnosePlanBudget(tree);
+    if (issues.isNotEmpty) {
+      final issue = issues.first;
+      throw ArgumentError('${issue.message}：${issue.nodeId}');
+    }
   }
 
   PlanBudgetProjection? _inheritedFlat(
@@ -101,7 +281,6 @@ final class PlanBudgetUseCase {
       case PlanBudgetStraightLineProjection():
         return;
       case PlanBudgetByDayProjection(:final entries):
-        if (entries.isEmpty) throw ArgumentError('逐日投影至少需要一天');
         final days = <DateTime>{};
         var total = 0;
         for (final entry in entries) {
@@ -116,7 +295,7 @@ final class PlanBudgetUseCase {
           total += entry.amountCents;
         }
         if (total != amountCents) {
-          throw ArgumentError('逐日投影金额之和必须等于计划预算额');
+          throw ArgumentError('逐日投影金额之和必须等于自己负责的额度');
         }
     }
   }

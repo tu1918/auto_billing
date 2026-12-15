@@ -63,6 +63,7 @@ void main() {
         title: '十二月生活费',
         direction: PlanBudgetDirection.outflow,
         amountCents: 120000,
+        ownAmountCents: 0,
         period: PlanBudgetPeriod(
           start: DateTime(2026, 12, 1),
           end: DateTime(2026, 12, 31),
@@ -100,6 +101,7 @@ void main() {
         title: '十二月生活费',
         direction: PlanBudgetDirection.outflow,
         amountCents: 10000,
+        ownAmountCents: 0,
         period: PlanBudgetPeriod(
           start: DateTime(2026, 12, 1),
           end: DateTime(2026, 12, 31),
@@ -222,6 +224,7 @@ void main() {
         title: '十二月生活费',
         direction: PlanBudgetDirection.outflow,
         amountCents: 120000,
+        ownAmountCents: 0,
         period: PlanBudgetPeriod(
           start: DateTime(2026, 12, 1),
           end: DateTime(2026, 12, 31),
@@ -289,6 +292,7 @@ void main() {
         title: '本月支出',
         direction: PlanBudgetDirection.outflow,
         amountCents: 10000,
+        ownAmountCents: 0,
         period: PlanBudgetPeriod(
           start: DateTime(2026, 12, 1),
           end: DateTime(2026, 12, 1),
