@@ -419,13 +419,13 @@ ConfirmPlanExpensePaid(nodeId, accountId, amountCents, occurredOn, needId?, rese
 ```dart
 LendBudgetCapacity(lenderNodeId, borrowerNodeId, amountCents, repayBy)
 RepayBorrowedCapacity(loanId, amountCents, on)
-ForgeInternalLoan(loanId, reason)
+ForgiveInternalLoan(loanId, amountCents, on, reason)
 ```
 
-- [ ] 借用单独记录借出、借入和待归还余额；普通重分配没有这项关系。
-- [ ] 出借和借入各自经过同一父层允许的直接分配命令，借贷关系本身不越过中间父项改写额度。
-- [ ] 归还可以来自借入方重新获得或归还的额度；冲销保留原因和原关系，不删除历史。
-- [ ] 到期未归还形成预算容量问题，不自动产生账户转账或收入。
+- [x] 借用单独记录借出、借入和待归还余额；普通重分配没有这项关系。
+- [x] 出借和借入各自经过同一父层允许的直接分配命令，借贷关系本身不越过中间父项改写额度。
+- [x] 归还可以来自借入方重新获得或归还的额度；冲销保留原因和原关系，不删除历史。
+- [x] 到期未归还形成预算容量问题，不自动产生账户转账或收入。
 
 ## 第五阶段：完整查询和运营视图
 

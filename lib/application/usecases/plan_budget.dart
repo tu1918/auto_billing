@@ -156,69 +156,77 @@ final class PlanBudgetUseCase {
   /// 来自父节点未分配额度，净减少自动回到父节点未分配额度。需要改变逐日安排
   /// 时，用 [PlanBudgetAllocationChange.withProjection] 让安排和额度一起生效。
   Future<void> rebalance(RebalancePlanBudget command) async {
+    await session.run((tx) async {
+      rebalanceWithin(tx, command);
+    });
+  }
+
+  /// 在其他领域命令的同一事务里追加一次直接子项重分配。
+  ///
+  /// 调用者负责把它和产生原因的决定放进同一个 [LedgerSession.run]，这样内部
+  /// 借用不会出现只记账、或只移动额度的半成品。
+  void rebalanceWithin(LedgerTx tx, RebalancePlanBudget command) {
     final effectiveOn = _effectiveDay(command.effectiveOn);
     if (command.children.isEmpty) {
       throw ArgumentError('重分配至少需要一个直接子项');
     }
 
-    await session.run((tx) async {
-      final view = derivePlanBudgetView(tx.evidence);
-      final parent = _requireNode(view, command.parentId);
-      final seen = <String>{};
-      final changed = <PlanBudgetNode>[];
+    final view = derivePlanBudgetView(tx.evidence);
+    final parent = _requireNode(view, command.parentId);
+    final seen = <String>{};
+    final changed = <PlanBudgetNode>[];
 
-      for (final change in command.children) {
-        if (!seen.add(change.childId)) {
-          throw ArgumentError('同一次重分配不能重复指定子项 ${change.childId}');
-        }
-        if (change.amountCents <= 0) {
-          throw ArgumentError('子计划的新额度必须大于 0');
-        }
-        final child = _requireNode(view, change.childId);
-        if (child.parentId != parent.id) {
-          throw ArgumentError('只能调整父节点的直接子项');
-        }
-        final nextOwn = change.ownAmountCents ?? view.ownAmountAt(child.id);
-        if (nextOwn < 0 || nextOwn > change.amountCents) {
-          throw ArgumentError('子计划自己负责的额度必须在零和新总额之间');
-        }
-        final ownChanged = view.ownAmountAt(child.id) != nextOwn;
-        final nextProjection = change.changesProjection
-            ? change.projection
-            : child.projection;
-        final amountChanged = child.amountCents != change.amountCents;
-        final projectionChanged =
-            change.changesProjection && child.projection != nextProjection;
-        if (!amountChanged && !ownChanged && !projectionChanged) continue;
-
-        changed.add(
-          PlanBudgetNode(
-            id: child.id,
-            parentId: child.parentId,
-            title: child.title,
-            direction: child.direction,
-            amountCents: change.amountCents,
-            ownAmountCents: nextOwn,
-            period: child.period,
-            projection: nextProjection,
-          ),
-        );
+    for (final change in command.children) {
+      if (!seen.add(change.childId)) {
+        throw ArgumentError('同一次重分配不能重复指定子项 ${change.childId}');
       }
-      if (changed.isEmpty) throw ArgumentError('重分配没有改变任何额度或投影');
+      if (change.amountCents <= 0) {
+        throw ArgumentError('子计划的新额度必须大于 0');
+      }
+      final child = _requireNode(view, change.childId);
+      if (child.parentId != parent.id) {
+        throw ArgumentError('只能调整父节点的直接子项');
+      }
+      final nextOwn = change.ownAmountCents ?? view.ownAmountAt(child.id);
+      if (nextOwn < 0 || nextOwn > change.amountCents) {
+        throw ArgumentError('子计划自己负责的额度必须在零和新总额之间');
+      }
+      final ownChanged = view.ownAmountAt(child.id) != nextOwn;
+      final nextProjection = change.changesProjection
+          ? change.projection
+          : child.projection;
+      final amountChanged = child.amountCents != change.amountCents;
+      final projectionChanged =
+          change.changesProjection && child.projection != nextProjection;
+      if (!amountChanged && !ownChanged && !projectionChanged) continue;
 
-      _validateTree(_replaceNodes(view, changed));
-      final committed = List<PlanBudgetNode>.unmodifiable(changed);
-      tx.append(
-        (id, now) => PlanBudgetAllocationsRebalanced(
-          id: id,
-          deviceId: tx.deviceId,
-          recordedAt: now,
-          parentId: parent.id,
-          children: committed,
-          effectiveOn: effectiveOn,
+      changed.add(
+        PlanBudgetNode(
+          id: child.id,
+          parentId: child.parentId,
+          title: child.title,
+          direction: child.direction,
+          amountCents: change.amountCents,
+          ownAmountCents: nextOwn,
+          period: child.period,
+          projection: nextProjection,
         ),
       );
-    });
+    }
+    if (changed.isEmpty) throw ArgumentError('重分配没有改变任何额度或投影');
+
+    _validateTree(_replaceNodes(view, changed));
+    final committed = List<PlanBudgetNode>.unmodifiable(changed);
+    tx.append(
+      (id, now) => PlanBudgetAllocationsRebalanced(
+        id: id,
+        deviceId: tx.deviceId,
+        recordedAt: now,
+        parentId: parent.id,
+        children: committed,
+        effectiveOn: effectiveOn,
+      ),
+    );
   }
 
   Future<void> seal(SealPlanBudget command) async {

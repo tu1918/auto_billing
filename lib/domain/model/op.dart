@@ -10,6 +10,7 @@ import 'plan_budget.dart';
 import 'plan_semantics.dart';
 import 'plan_recurrence.dart';
 import 'plan_funding.dart';
+import 'internal_loan.dart';
 import 'planning.dart';
 import 'wechat_transfer.dart';
 
@@ -94,6 +95,9 @@ enum OpKind {
   incomeCoverageAdded,
   incomeCoverageWithdrawn,
   planFundingSettlementConfirmed,
+  internalLoanOpened,
+  internalLoanRepaid,
+  internalLoanForgiven,
   fundingAllocationCreated,
   fundingAllocationRevoked,
 }
@@ -224,6 +228,9 @@ sealed class Op {
       OpKind.incomeCoverageWithdrawn => IncomeCoverageWithdrawn.fromJson(json),
       OpKind.planFundingSettlementConfirmed =>
         PlanFundingSettlementConfirmed.fromJson(json),
+      OpKind.internalLoanOpened => InternalLoanOpened.fromJson(json),
+      OpKind.internalLoanRepaid => InternalLoanRepaid.fromJson(json),
+      OpKind.internalLoanForgiven => InternalLoanForgiven.fromJson(json),
       OpKind.fundingAllocationCreated => FundingAllocationCreated.fromJson(
         json,
       ),
@@ -2953,6 +2960,105 @@ final class PlanFundingSettlementConfirmed extends Op {
         settlement: PlanSettlementConfirmed.fromJson(
           json['settlement']! as Map<String, Object?>,
         ),
+      );
+}
+
+final class InternalLoanOpened extends Op {
+  const InternalLoanOpened({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.loan,
+  });
+
+  final InternalLoan loan;
+
+  @override
+  OpKind get kind => OpKind.internalLoanOpened;
+
+  @override
+  Map<String, Object?> fields() => {'loan': loan.toJson()};
+
+  factory InternalLoanOpened.fromJson(Map<String, Object?> json) =>
+      InternalLoanOpened(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        loan: InternalLoan.fromJson(json['loan']! as Map<String, Object?>),
+      );
+}
+
+final class InternalLoanRepaid extends Op {
+  const InternalLoanRepaid({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.loanId,
+    required this.amountCents,
+    required this.repaidOn,
+  });
+
+  final String loanId;
+  final int amountCents;
+  final DateTime repaidOn;
+
+  @override
+  OpKind get kind => OpKind.internalLoanRepaid;
+
+  @override
+  Map<String, Object?> fields() => {
+    'loanId': loanId,
+    'amountCents': amountCents,
+    'repaidOn': repaidOn.toIso8601String(),
+  };
+
+  factory InternalLoanRepaid.fromJson(Map<String, Object?> json) =>
+      InternalLoanRepaid(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        loanId: json['loanId']! as String,
+        amountCents: json['amountCents']! as int,
+        repaidOn: _time(json, 'repaidOn'),
+      );
+}
+
+final class InternalLoanForgiven extends Op {
+  const InternalLoanForgiven({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.loanId,
+    required this.amountCents,
+    required this.forgivenOn,
+    required this.reason,
+  });
+
+  final String loanId;
+  final int amountCents;
+  final DateTime forgivenOn;
+  final String reason;
+
+  @override
+  OpKind get kind => OpKind.internalLoanForgiven;
+
+  @override
+  Map<String, Object?> fields() => {
+    'loanId': loanId,
+    'amountCents': amountCents,
+    'forgivenOn': forgivenOn.toIso8601String(),
+    'reason': reason,
+  };
+
+  factory InternalLoanForgiven.fromJson(Map<String, Object?> json) =>
+      InternalLoanForgiven(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        loanId: json['loanId']! as String,
+        amountCents: json['amountCents']! as int,
+        forgivenOn: _time(json, 'forgivenOn'),
+        reason: json['reason']! as String,
       );
 }
 

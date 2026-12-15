@@ -7,6 +7,7 @@ import '../../domain/derive_cash_timeline.dart';
 import '../../domain/derive_plan.dart';
 import '../../domain/derive_plan_budget.dart';
 import '../../domain/derive_plan_funding.dart';
+import '../../domain/derive_internal_loan.dart';
 import '../../domain/derive_plan_semantics.dart';
 import '../../domain/derive_plan_recurrence.dart';
 import '../../domain/derive_planning.dart';
@@ -26,6 +27,7 @@ import '../../domain/model/plan_view.dart';
 import '../../domain/model/plan_budget.dart';
 import '../../domain/model/plan_budget_lifecycle.dart';
 import '../../domain/model/plan_funding.dart';
+import '../../domain/model/internal_loan.dart';
 import '../../domain/model/plan_semantics.dart';
 import '../../domain/model/plan_recurrence.dart';
 import '../../domain/model/planning_view.dart';
@@ -148,6 +150,8 @@ final class LedgerSession {
   PlanRecurrenceView get planRecurrences => derivePlanRecurrenceView(_evidence);
 
   PlanFundingView get planFunding => derivePlanFundingView(_evidence);
+
+  InternalLoanView get internalLoans => deriveInternalLoanView(_evidence);
 
   /// 联合规划视图：日常消费预算（特殊规划）与专项目标平级呈现。
   List<UnifiedPlanItem> get unifiedPlans => List.unmodifiable([
