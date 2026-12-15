@@ -21,8 +21,6 @@ extension _PageToolVisuals on PageTool {
     PageTool.previousPeriod => '上一期',
     PageTool.cyclePeriod => '切换周期',
     PageTool.nextPeriod => '下一期',
-    PageTool.managePlanning => '管理未来收支',
-    PageTool.manageBudget => '管理预算',
   };
 
   IconData get icon => switch (this) {
@@ -39,8 +37,6 @@ extension _PageToolVisuals on PageTool {
     PageTool.previousPeriod => Icons.chevron_left,
     PageTool.cyclePeriod => Icons.calendar_month_outlined,
     PageTool.nextPeriod => Icons.chevron_right,
-    PageTool.managePlanning => Icons.event_repeat_outlined,
-    PageTool.manageBudget => Icons.savings_outlined,
   };
 }
 

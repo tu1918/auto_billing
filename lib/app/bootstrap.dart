@@ -15,6 +15,7 @@ import '../application/session/ledger_session.dart';
 import '../application/usecases/account_prefs.dart';
 import '../application/usecases/backfill_wechat_transfer_received_at.dart';
 import '../application/usecases/bill_archive.dart';
+import '../application/usecases/budget_cleanup.dart';
 import '../application/usecases/bill_password_feedback.dart';
 import '../application/usecases/bill_passwords.dart';
 import '../application/usecases/add_txn.dart';
@@ -233,6 +234,15 @@ Future<BootData> bootstrap() async {
       config: DerivationConfig(appDefaultAccounts: appDefaults),
     );
     await session.load();
+    final cleanup = BudgetCleanupUseCase(session: session);
+    final removedLegacyBudgets = await cleanup.closeLegacyBudgets();
+    final removedBudgets = await cleanup.closeRoutineBudgets();
+    if (removedLegacyBudgets > 0 || removedBudgets > 0) {
+      diagnostics.log(LogLevel.info, 'legacy_budgets_closed', {
+        'legacyPlans': removedLegacyBudgets,
+        'budgetNodes': removedBudgets,
+      });
+    }
     final accountTrackingEnabled = await uiPrefs.ensureAccountTrackingEnabled(
       hasAccountEvidence: session.evidence.decisions.any(
         (op) => op is AccountClaimed,

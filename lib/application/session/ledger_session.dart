@@ -122,6 +122,7 @@ final class LedgerSession {
     to: DateTime(now.year, now.month, now.day + 1),
     now: now,
     migratedBudgetSourceIds: _migratedBudgetSourceIds,
+    closedNodeIds: planBudgetLifecycleOn(now).closedNodeIds,
   );
 
   BudgetView get legacyBudgetNow => deriveBudgetView(
@@ -230,6 +231,7 @@ final class LedgerSession {
         to: end,
         now: now,
         migratedBudgetSourceIds: _migratedBudgetSourceIds,
+        closedNodeIds: planBudgetLifecycleOn(now).closedNodeIds,
       );
 
   Set<String> get _migratedBudgetSourceIds => {

@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../../application/session/ledger_session.dart';
 import '../../core/money.dart';
 import '../../domain/model/planning.dart';
-import '../pages/planning_page.dart';
 import '../theme/page_themes.dart';
 
 /// 弹出当月周期性收支汇总。
@@ -37,14 +36,6 @@ Future<void> showMonthlyRecurringSheet(
         for (final account in session.view.accounts)
           account.id: account.displayName,
       },
-      onManageAll: () {
-        Navigator.of(context).pop();
-        Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => PlanningPage(session: session),
-          ),
-        );
-      },
     ),
   );
 }
@@ -57,7 +48,6 @@ final class _MonthlyRecurringSheet extends StatelessWidget {
     required this.month,
     required this.flows,
     required this.accountNames,
-    required this.onManageAll,
   });
 
   final DateTime month;
@@ -65,7 +55,6 @@ final class _MonthlyRecurringSheet extends StatelessWidget {
 
   /// 账户 id → 显示名，用于转移行的「转出 → 转入」。
   final Map<String, String> accountNames;
-  final VoidCallback onManageAll;
 
   @override
   Widget build(BuildContext context) {
@@ -110,14 +99,7 @@ final class _MonthlyRecurringSheet extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text('本月周期性收支', style: theme.textTheme.titleLarge),
-                ),
-                TextButton(onPressed: onManageAll, child: const Text('管理全部')),
-              ],
-            ),
+            Text('本月周期性收支', style: theme.textTheme.titleLarge),
             const SizedBox(height: 8),
             Text(
               '${month.year} 年 ${month.month} 月 · '

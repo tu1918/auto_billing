@@ -771,8 +771,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('预算'), findsOneWidget);
-    expect(find.byKey(const ValueKey('plan-add-budget')), findsOneWidget);
+    expect(find.byKey(const ValueKey('planning-add-plan')), findsOneWidget);
+    expect(find.byKey(const ValueKey('plan-add-budget')), findsNothing);
 
     await tester.tap(
       find.descendant(

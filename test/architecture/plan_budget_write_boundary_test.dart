@@ -3,24 +3,27 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('规划总览的新增预算入口不再调用旧预算创建用例', () {
+  test('规划总览不再提供创建预算入口，只保留新建计划', () {
     final source = File('lib/ui/pages/planning_overview_page.dart')
         .readAsStringSync();
     expect(
       source,
       isNot(contains('BudgetUseCase(session: widget.session).create')),
     );
-    expect(source, contains('createUnifiedBudgetFromEntry'));
+    expect(source, isNot(contains('createUnifiedBudgetFromEntry')));
+    expect(source, isNot(contains('showBudgetEntryDialog')));
     expect(source, contains('budgetForRange'));
+    expect(source, contains('planning-add-plan'));
   });
 
-  test('首页新增预算复用同一个适配器和统一写入口', () {
+  test('首页不再保留创建预算入口', () {
     final source = File('lib/ui/pages/home_page.dart').readAsStringSync();
     expect(
       source,
       isNot(contains('BudgetUseCase(session: widget.session).create')),
     );
-    expect(source, contains('createUnifiedBudgetFromEntry'));
+    expect(source, isNot(contains('createUnifiedBudgetFromEntry')));
+    expect(source, isNot(contains('showBudgetEntryDialog')));
   });
 
   test('独立预算页也复用统一创建适配器', () {

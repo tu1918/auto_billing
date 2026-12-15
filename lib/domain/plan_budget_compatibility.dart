@@ -19,6 +19,7 @@ BudgetView compatibleBudgetView({
   required DateTime to,
   required DateTime now,
   Set<String> migratedBudgetSourceIds = const {},
+  Set<String> closedNodeIds = const {},
 }) {
   final start = _day(from);
   final endExclusive = _day(to);
@@ -29,7 +30,11 @@ BudgetView compatibleBudgetView({
       if (!migratedBudgetSourceIds.contains(envelope.planId)) envelope,
   ];
   for (final node in tree.nodes) {
-    if (node.parentId != null || knownIds.contains(node.id)) continue;
+    if (node.parentId != null ||
+        knownIds.contains(node.id) ||
+        closedNodeIds.contains(node.id)) {
+      continue;
+    }
     final nodeEndExclusive = DateTime(
       node.period.end.year,
       node.period.end.month,

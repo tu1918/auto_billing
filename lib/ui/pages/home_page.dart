@@ -33,7 +33,6 @@ import '../../domain/derive_window_dues.dart';
 import '../../domain/model/budget_view.dart';
 import '../../domain/model/budget.dart';
 import '../../domain/rules/report.dart';
-import '../adapters/budget_entry_plan_adapter.dart';
 import '../adapters/planning_entry_plan_adapter.dart';
 import '../../domain/model/home_strips.dart';
 import '../../domain/model/page_tool.dart';
@@ -52,7 +51,6 @@ import '../ledger_reveal.dart';
 import '../widgets/accounts_view.dart';
 import '../widgets/add_open_item_dialog.dart';
 import '../widgets/add_txn_dialog.dart';
-import '../widgets/budget_entry_dialog.dart';
 import '../widgets/budget_pace_bar.dart';
 import '../widgets/capture_review_sheet.dart';
 import '../widgets/ledger_backdrop.dart';
@@ -77,9 +75,7 @@ import '../widgets/txns_view.dart';
 import '../widgets/wechat_transfer_sheet.dart';
 import 'account_detail_page.dart';
 import 'open_items_page.dart';
-import 'budget_page.dart';
 import 'planning_overview_page.dart';
-import 'planning_page.dart';
 import 'report_page.dart';
 import 'settings_page.dart';
 import '../theme/ledger_theme.dart';
@@ -1561,25 +1557,6 @@ class _HomePageState extends State<HomePage>
     if (index >= 0) _tabs.animateTo(index);
   }
 
-  Future<void> _addBudget() async {
-    final input = await showBudgetEntryDialog(
-      context,
-      view: widget.session.view,
-    );
-    if (input == null) return;
-    try {
-      await createUnifiedBudgetFromEntry(session: widget.session, input: input);
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('保存失败：$error')));
-      }
-      return;
-    }
-    if (!mounted) return;
-    _refresh();
-  }
-
   /// 首页提示条的编辑弹层；配置落在界面偏好里，口径不跟着变。
   Future<void> _editHomeStrips() async {
     final prefs = widget.uiPrefs;
@@ -1696,7 +1673,6 @@ class _HomePageState extends State<HomePage>
                 guidance: widget.session.spendingGuidance,
                 onToggleObscured: () =>
                     setState(() => _amountsHidden = !_amountsHidden),
-                onCreateBudget: () => unawaited(_addBudget()),
               ),
               const SizedBox(height: 12),
               HomeStripsSection(
@@ -2060,24 +2036,6 @@ class _HomePageState extends State<HomePage>
         _reportKey.currentState?.cyclePeriodUnit();
       case PageTool.nextPeriod:
         _reportKey.currentState?.shiftPeriod(1);
-      case PageTool.managePlanning:
-        unawaited(
-          Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) =>
-                  PlanningPage(session: widget.session, onChanged: _refresh),
-            ),
-          ),
-        );
-      case PageTool.manageBudget:
-        unawaited(
-          Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) =>
-                  BudgetPage(session: widget.session, onChanged: _refresh),
-            ),
-          ),
-        );
     }
   }
 
@@ -2172,7 +2130,7 @@ class _HomePageState extends State<HomePage>
           if (widget.onImport != null) PageTool.import,
         ];
       case ThemePageKind.planning:
-        pinned = [PageTool.manageBudget];
+        pinned = const [];
         collapsed = const [];
       case ThemePageKind.settings:
         pinned = const [];
@@ -2377,18 +2335,10 @@ class _HomePageState extends State<HomePage>
         // 报表不再是独立页签；枚举值只为兼容旧主题数据保留。
         case ThemePageKind.reports:
           return null;
+        // 规划页签的主操作是“新建计划”，由页面内的日历与计划列表提供；
+        // 独立的未来收支管理页已经并入收支日历，不再保留第二个入口。
         case ThemePageKind.planning:
-          return GlassTabBarTrailingButton(
-            icon: KeyedSubtree(
-              key: const ValueKey('tray-action'),
-              child: Tooltip(
-                message: '管理未来收支',
-                child: const Icon(Icons.event_repeat_outlined),
-              ),
-            ),
-            label: '管理未来收支',
-            onTap: () => _handlePageTool(PageTool.managePlanning),
-          );
+          return null;
         case ThemePageKind.settings:
           if (widget.onStartThemeEdit == null) return null;
           return GlassTabBarTrailingButton(
@@ -2706,7 +2656,6 @@ class _MonthCard extends StatelessWidget {
     required this.budget,
     required this.guidance,
     required this.onToggleObscured,
-    required this.onCreateBudget,
   });
 
   final LedgerView view;
@@ -2716,7 +2665,6 @@ class _MonthCard extends StatelessWidget {
   final BudgetEnvelope? budget;
   final SpendingGuidance guidance;
   final VoidCallback onToggleObscured;
-  final VoidCallback onCreateBudget;
 
   @override
   Widget build(BuildContext context) {
@@ -2820,7 +2768,6 @@ class _MonthCard extends StatelessWidget {
               envelope: budget,
               guidance: guidance,
               obscured: obscured,
-              onCreate: onCreateBudget,
             ),
           ],
         ),
@@ -2829,19 +2776,17 @@ class _MonthCard extends StatelessWidget {
   }
 }
 
-/// 收支卡底部的预算节奏；没有支出预算时保持一个明确的创建入口。
+/// 收支卡底部的预算节奏；预算已并入计划，这里只做展示，不再提供创建入口。
 class _BudgetFooter extends StatelessWidget {
   const _BudgetFooter({
     required this.envelope,
     required this.guidance,
     required this.obscured,
-    required this.onCreate,
   });
 
   final BudgetEnvelope? envelope;
   final SpendingGuidance guidance;
   final bool obscured;
-  final VoidCallback onCreate;
 
   @override
   Widget build(BuildContext context) {
@@ -2860,28 +2805,14 @@ class _BudgetFooter extends StatelessWidget {
         GuidanceValueState.unlimited => '消费与资金均未设上限',
         GuidanceValueState.unknown => '消费未设上限 · 可用资金未知',
       };
-      return InkWell(
-        key: const ValueKey('home-budget-create'),
-        onTap: onCreate,
-        borderRadius: context.ledgerShapes.circular(10),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 12, 8, 0),
-          child: Row(
-            children: [
-              Icon(Icons.add_circle_outline, size: 18, color: colors.primary),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  obscured && usable.state == GuidanceValueState.value
-                      ? '消费未设上限 · 今日可用 ¥ ••••••'
-                      : caption,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: colors.onSurface,
-                  ),
-                ),
-              ),
-              Icon(Icons.chevron_right, size: 18, color: colors.primary),
-            ],
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(8, 12, 8, 0),
+        child: Text(
+          obscured && usable.state == GuidanceValueState.value
+              ? '消费未设上限 · 今日可用 ¥ ••••••'
+              : caption,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: colors.onSurfaceVariant,
           ),
         ),
       );

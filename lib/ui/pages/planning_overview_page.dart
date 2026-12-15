@@ -31,8 +31,6 @@ import '../widgets/ledger_form_dialog.dart';
 import '../widgets/planning_calendar_card.dart';
 import 'plan_editor_page.dart';
 import 'plan_detail_page.dart';
-import 'plan_budget_workspace_page.dart';
-import 'planning_page.dart';
 
 /// 规划页的时间口径。所有区间都是左闭右开；
 /// 自定义日期选择器里的结束日含当天，存入状态前统一加一天。
@@ -122,26 +120,6 @@ class _PlanningOverviewPageState extends State<PlanningOverviewPage> {
     });
   }
 
-  Future<void> _addBudget() async {
-    final input = await showBudgetEntryDialog(
-      context,
-      view: widget.session.view,
-    );
-    if (input == null) return;
-    try {
-      await createUnifiedBudgetFromEntry(session: widget.session, input: input);
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('保存失败：$error')));
-      }
-      return;
-    }
-    if (!mounted) return;
-    setState(() {});
-    widget.onChanged?.call();
-  }
-
   Future<void> _editBudget(BudgetEnvelope envelope) async {
     final input = await showBudgetReviseDialog(
       context,
@@ -177,16 +155,6 @@ class _PlanningOverviewPageState extends State<PlanningOverviewPage> {
     }
     if (!mounted) return;
     setState(() {});
-    widget.onChanged?.call();
-  }
-
-  Future<void> _openBudgetWorkspace() async {
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder: (_) => PlanBudgetWorkspacePage(session: widget.session),
-      ),
-    );
-    if (mounted) setState(() {});
     widget.onChanged?.call();
   }
 
@@ -393,14 +361,14 @@ class _PlanningOverviewPageState extends State<PlanningOverviewPage> {
           ),
           sliver: SliverList.list(
             children: [
-              _BudgetCard(
-                budget: budget,
-                session: widget.session,
-                onAdd: _addBudget,
-                onEdit: _editBudget,
-                onManage: _openBudgetWorkspace,
-              ),
-              const SizedBox(height: 20),
+              if (budget.envelopes.isNotEmpty) ...[
+                _BudgetCard(
+                  budget: budget,
+                  session: widget.session,
+                  onEdit: _editBudget,
+                ),
+                const SizedBox(height: 20),
+              ],
               _PlanningCard(
                 forecast: forecast,
                 net: net,
@@ -423,7 +391,7 @@ class _PlanningOverviewPageState extends State<PlanningOverviewPage> {
                   title: null,
                   showContainer: false,
                 ),
-                onManage: _openPlanning,
+                onCreatePlan: _openPlanEditor,
               ),
               const SizedBox(height: 20),
               Row(
@@ -501,18 +469,6 @@ class _PlanningOverviewPageState extends State<PlanningOverviewPage> {
           ),
         ),
       ],
-    );
-  }
-
-  void _openPlanning() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => PlanningPage(
-          session: widget.session,
-          onChanged: widget.onChanged,
-          accountTrackingEnabled: widget.accountTrackingEnabled,
-        ),
-      ),
     );
   }
 }
@@ -1009,16 +965,12 @@ class _BudgetCard extends StatelessWidget {
   const _BudgetCard({
     required this.budget,
     required this.session,
-    required this.onAdd,
     required this.onEdit,
-    required this.onManage,
   });
 
   final BudgetView budget;
   final LedgerSession session;
-  final Future<void> Function() onAdd;
   final Future<void> Function(BudgetEnvelope) onEdit;
-  final Future<void> Function() onManage;
 
   @override
   Widget build(BuildContext context) {
@@ -1041,18 +993,6 @@ class _BudgetCard extends StatelessWidget {
             Row(
               children: [
                 Expanded(child: Text('预算', style: theme.textTheme.titleMedium)),
-                IconButton(
-                  key: const ValueKey('plan-manage-budgets'),
-                  tooltip: '管理计划预算',
-                  onPressed: onManage,
-                  icon: const Icon(Icons.account_tree_outlined),
-                ),
-                IconButton(
-                  key: const ValueKey('plan-add-budget'),
-                  tooltip: envelopes.isEmpty ? '添加预算' : '添加预算',
-                  onPressed: onAdd,
-                  icon: const Icon(Icons.add),
-                ),
               ],
             ),
             const SizedBox(height: 4),
@@ -1213,7 +1153,7 @@ class _PlanningCard extends StatelessWidget {
     required this.rolling,
     required this.incomeLinkedEnvelopes,
     required this.calendar,
-    required this.onManage,
+    required this.onCreatePlan,
   });
 
   final ForecastView forecast;
@@ -1222,7 +1162,7 @@ class _PlanningCard extends StatelessWidget {
   final RollingForecastView? rolling;
   final List<BudgetEnvelope> incomeLinkedEnvelopes;
   final Widget calendar;
-  final VoidCallback onManage;
+  final VoidCallback onCreatePlan;
 
   @override
   Widget build(BuildContext context) {
@@ -1260,11 +1200,11 @@ class _PlanningCard extends StatelessWidget {
                         : theme.colorScheme.error,
                   ),
                 ),
-                IconButton(
-                  key: const ValueKey('plan-open-planning'),
-                  tooltip: '管理未来收支',
-                  onPressed: onManage,
-                  icon: const Icon(Icons.tune_rounded),
+                TextButton.icon(
+                  key: const ValueKey('planning-add-plan'),
+                  onPressed: onCreatePlan,
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: const Text('新建计划'),
                 ),
               ],
             ),

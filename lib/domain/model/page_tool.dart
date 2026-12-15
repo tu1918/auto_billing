@@ -16,6 +16,4 @@ enum PageTool {
   previousPeriod,
   cyclePeriod,
   nextPeriod,
-  managePlanning,
-  manageBudget,
 }
