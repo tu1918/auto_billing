@@ -117,11 +117,14 @@ Future<void> reviseUnifiedGoalFromEditor({
       effectiveOn: _day(session.now),
     ),
   );
+  final current = session.planSemantics.of(nodeId);
   await _configure(
     session,
     nodeId,
     spec,
-    initialSavedCents: session.planSemantics.of(nodeId)?.initialSavedCents ?? 0,
+    initialSavedCents: current?.initialSavedCents ?? 0,
+    servesBudgetId: current?.servesBudgetId,
+    savingPlan: current?.savingPlan ?? false,
   );
 }
 
@@ -135,6 +138,8 @@ Future<void> _configure(
   String? categoryId,
   int initialSavedCents = 0,
   int? goalTargetCents,
+  String? servesBudgetId,
+  bool savingPlan = false,
 }) => PlanSemanticsUseCase(session: session).configure(
   ConfigurePlanSemantics(
     nodeId: nodeId,
@@ -149,6 +154,8 @@ Future<void> _configure(
     collectCategoryId: spec.collectCategoryId,
     initialSavedCents: initialSavedCents,
     goalTargetCents: goalTargetCents,
+    servesBudgetId: servesBudgetId,
+    savingPlan: savingPlan,
   ),
 );
 

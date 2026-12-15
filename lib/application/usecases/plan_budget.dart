@@ -15,52 +15,146 @@ final class PlanBudgetUseCase {
   final LedgerSession session;
 
   Future<PlanBudgetRef> create(CreatePlanBudget command) async {
-    final ownAmountCents = command.ownAmountCents ?? command.amountCents;
-    final title = command.title.trim();
-    if (title.isEmpty) throw ArgumentError('计划名称不能为空');
-    if (command.amountCents <= 0) {
-      throw ArgumentError.value(
-        command.amountCents,
-        'amountCents',
-        '预算额必须大于 0',
+    late PlanBudgetRef ref;
+    await session.run((tx) async {
+      final view = derivePlanBudgetView(tx.evidence);
+      final planning = _prepareCreate(
+        view: view,
+        command: command,
+        forcedParentId: command.parentId,
       );
+
+      final candidate = _replaceNodes(view, [
+        ...planning.replacedNodes,
+        planning.newNode,
+      ]);
+      _validateTree(candidate);
+
+      for (final rebalance in planning.rebalances) {
+        tx.append(
+          (id, now) => PlanBudgetAllocationsRebalanced(
+            id: id,
+            deviceId: tx.deviceId,
+            recordedAt: now,
+            parentId: rebalance.parentId,
+            children: [rebalance.child],
+            effectiveOn: _effectiveDay(null),
+          ),
+        );
+      }
+      tx.append((id, now) {
+        ref = PlanBudgetRef(id);
+        final node = planning.newNode;
+        return PlanBudgetNodeCreated(
+          id: id,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          node: PlanBudgetNode(
+            id: id,
+            parentId: node.parentId,
+            title: node.title,
+            direction: node.direction,
+            amountCents: node.amountCents,
+            ownAmountCents: node.ownAmountCents,
+            period: node.period,
+            projection: node.projection,
+          ),
+        );
+      });
+    });
+    return ref;
+  }
+
+  /// 动态预算：根节点和已经汇总好的直接子项在同一个事务里写入。
+  Future<PlanBudgetRef> createTree(CreatePlanBudgetTree command) async {
+    final rootOwn = command.root.ownAmountCents ?? command.root.amountCents;
+    final title = command.root.title.trim();
+    if (title.isEmpty) throw ArgumentError('计划名称不能为空');
+    if (command.root.amountCents <= 0) {
+      throw ArgumentError('预算额必须大于 0');
     }
-    if (ownAmountCents < 0 || ownAmountCents > command.amountCents) {
+    if (rootOwn < 0 || rootOwn > command.root.amountCents) {
       throw ArgumentError('自己负责的额度必须在零和计划总额之间');
+    }
+    if (command.root.parentId != null) {
+      throw ArgumentError('批量创建树的根节点必须是根计划');
+    }
+    var childTotal = 0;
+    for (final child in command.children) {
+      if (child.parentId != null) {
+        throw ArgumentError('树的子项不能预先指定父节点');
+      }
+      if (child.direction != command.root.direction) {
+        throw ArgumentError('子计划必须与父计划属于同一方向');
+      }
+      if (!command.root.period.contains(child.period)) {
+        throw ArgumentError('子计划期间必须位于父计划期间内');
+      }
+      final own = child.ownAmountCents ?? child.amountCents;
+      if (own <= 0 || own > child.amountCents) {
+        throw ArgumentError('子项自己负责的额度必须大于 0 且不超过总额');
+      }
+      childTotal += child.amountCents;
+    }
+    if (rootOwn + childTotal > command.root.amountCents) {
+      throw ArgumentError('子项合计超过根计划总额');
     }
 
     late PlanBudgetRef ref;
     await session.run((tx) async {
-      final view = derivePlanBudgetView(tx.evidence);
-      final parent = command.parentId == null
-          ? null
-          : view.byId(command.parentId!);
-      if (command.parentId != null && parent == null) {
-        throw ArgumentError.value(command.parentId, 'parentId', '父计划不存在');
-      }
-      if (parent != null) {
-        if (parent.direction != command.direction) {
-          throw ArgumentError('子计划必须与父计划属于同一方向');
-        }
-        if (!parent.period.contains(command.period)) {
-          throw ArgumentError('子计划期间必须位于父计划期间内');
-        }
-        if (command.amountCents > view.availableAt(parent.id)) {
-          throw ArgumentError('子计划额度超过父计划尚未分配的额度');
-        }
-      }
-
-      final projection = command.projection ?? _inheritedFlat(parent, view);
-      if (projection == null) {
-        throw ArgumentError('根计划必须指定时间投影，或从父级平摊规则继承');
+      const rootId = '__tree_root__';
+      final rootProjection = command.root.projection;
+      if (rootProjection == null) {
+        throw ArgumentError('根计划必须指定时间投影');
       }
       _validateProjection(
-        projection: projection,
-        amountCents: ownAmountCents,
-        period: command.period,
+        projection: rootProjection,
+        amountCents: rootOwn,
+        period: command.root.period,
       );
+      final rootNode = PlanBudgetNode(
+        id: rootId,
+        title: title,
+        direction: command.root.direction,
+        amountCents: command.root.amountCents,
+        ownAmountCents: rootOwn,
+        period: command.root.period,
+        projection: rootProjection,
+      );
+      final childNodes = <PlanBudgetNode>[];
+      for (final (index, child) in command.children.indexed) {
+        final own = child.ownAmountCents ?? child.amountCents;
+        final projection =
+            child.projection ??
+            (rootProjection is PlanBudgetStraightLineProjection
+                ? rootProjection
+                : null);
+        if (projection == null) {
+          throw ArgumentError('子项没有可继承的平摊投影');
+        }
+        _validateProjection(
+          projection: projection,
+          amountCents: own,
+          period: child.period,
+        );
+        childNodes.add(
+          PlanBudgetNode(
+            id: '__tree_child_${index}__',
+            parentId: rootId,
+            title: child.title.trim(),
+            direction: child.direction,
+            amountCents: child.amountCents,
+            ownAmountCents: own,
+            period: child.period,
+            projection: child.projection,
+          ),
+        );
+      }
+      _validateTree(PlanBudgetView(nodes: [rootNode, ...childNodes]));
 
+      late String rootRef;
       tx.append((id, now) {
+        rootRef = id;
         ref = PlanBudgetRef(id);
         return PlanBudgetNodeCreated(
           id: id,
@@ -68,16 +162,34 @@ final class PlanBudgetUseCase {
           recordedAt: now,
           node: PlanBudgetNode(
             id: id,
-            parentId: parent?.id,
             title: title,
-            direction: command.direction,
-            amountCents: command.amountCents,
-            ownAmountCents: ownAmountCents,
-            period: command.period,
-            projection: command.projection,
+            direction: command.root.direction,
+            amountCents: command.root.amountCents,
+            ownAmountCents: rootOwn,
+            period: command.root.period,
+            projection: rootProjection,
           ),
         );
       });
+      for (final child in childNodes) {
+        tx.append(
+          (id, now) => PlanBudgetNodeCreated(
+            id: id,
+            deviceId: tx.deviceId,
+            recordedAt: now,
+            node: PlanBudgetNode(
+              id: id,
+              parentId: rootRef,
+              title: child.title,
+              direction: child.direction,
+              amountCents: child.amountCents,
+              ownAmountCents: child.ownAmountCents,
+              period: child.period,
+              projection: child.projection,
+            ),
+          ),
+        );
+      }
     });
     return ref;
   }
@@ -254,6 +366,41 @@ final class PlanBudgetUseCase {
     });
   }
 
+  /// 关闭节点及其全部后代。预算删除按子树处理，避免留下孤儿明细。
+  Future<int> sealTree(SealPlanBudget command) async {
+    final effectiveOn = _effectiveDay(command.effectiveOn);
+    var closed = 0;
+    await session.run((tx) async {
+      final view = derivePlanBudgetView(tx.evidence);
+      final root = _requireNode(view, command.nodeId);
+      final lifecycle = derivePlanBudgetLifecycleView(
+        evidence: tx.evidence,
+        day: effectiveOn,
+      );
+      final ids = <String>[];
+      final pending = <PlanBudgetNode>[root];
+      while (pending.isNotEmpty) {
+        final node = pending.removeLast();
+        ids.add(node.id);
+        pending.addAll(view.childrenOf(node.id));
+      }
+      for (final id in ids) {
+        if (!lifecycle.isActive(view, id)) continue;
+        closed++;
+        tx.append(
+          (opId, now) => PlanBudgetNodeClosed(
+            id: opId,
+            deviceId: tx.deviceId,
+            recordedAt: now,
+            nodeId: id,
+            effectiveOn: effectiveOn,
+          ),
+        );
+      }
+    });
+    return closed;
+  }
+
   Future<void> reopen(ReopenPlanBudget command) async {
     final effectiveOn = _effectiveDay(command.effectiveOn);
     await session.run((tx) async {
@@ -350,6 +497,133 @@ final class PlanBudgetUseCase {
       );
     });
   }
+
+  _PlannedCreate _prepareCreate({
+    required PlanBudgetView view,
+    required CreatePlanBudget command,
+    required String? forcedParentId,
+  }) {
+    final ownAmountCents = command.ownAmountCents ?? command.amountCents;
+    final title = command.title.trim();
+    if (title.isEmpty) throw ArgumentError('计划名称不能为空');
+    if (command.amountCents <= 0) {
+      throw ArgumentError.value(
+        command.amountCents,
+        'amountCents',
+        '预算额必须大于 0',
+      );
+    }
+    if (ownAmountCents < 0 || ownAmountCents > command.amountCents) {
+      throw ArgumentError('自己负责的额度必须在零和计划总额之间');
+    }
+    final parent = forcedParentId == null ? null : view.byId(forcedParentId);
+    if (forcedParentId != null && parent == null) {
+      throw ArgumentError.value(forcedParentId, 'parentId', '父计划不存在');
+    }
+    if (parent != null) {
+      if (parent.direction != command.direction) {
+        throw ArgumentError('子计划必须与父计划属于同一方向');
+      }
+      if (!parent.period.contains(command.period)) {
+        throw ArgumentError('子计划期间必须位于父计划期间内');
+      }
+    }
+    final projection = command.projection ?? _inheritedFlat(parent, view);
+    if (projection == null) {
+      throw ArgumentError('根计划必须指定时间投影，或从父级平摊规则继承');
+    }
+    _validateProjection(
+      projection: projection,
+      amountCents: ownAmountCents,
+      period: command.period,
+    );
+
+    final newNode = PlanBudgetNode(
+      id: '__new_plan_budget__',
+      parentId: parent?.id,
+      title: title,
+      direction: command.direction,
+      amountCents: command.amountCents,
+      ownAmountCents: ownAmountCents,
+      period: command.period,
+      projection: command.projection,
+    );
+    if (parent == null) {
+      return _PlannedCreate(newNode: newNode);
+    }
+
+    final available = view.availableAt(parent.id);
+    if (command.amountCents <= available) {
+      return _PlannedCreate(newNode: newNode);
+    }
+    if (!command.fundFromAncestors) {
+      throw ArgumentError('子计划额度超过父计划尚未分配的额度');
+    }
+
+    final path = <PlanBudgetNode>[];
+    PlanBudgetNode? cursor = parent;
+    while (cursor != null) {
+      path.add(cursor);
+      cursor = cursor.parentId == null ? null : view.byId(cursor.parentId!);
+    }
+    final extraByNode = <String, int>{};
+    var remaining = command.amountCents - available;
+
+    int effectiveAmount(PlanBudgetNode node) =>
+        node.amountCents + (extraByNode[node.id] ?? 0);
+    int effectiveAvailable(PlanBudgetNode node) {
+      final allocated = view
+          .childrenOf(node.id)
+          .fold<int>(0, (sum, child) => sum + effectiveAmount(child));
+      return effectiveAmount(node) - view.ownAmountAt(node.id) - allocated;
+    }
+
+    for (var index = 1; index < path.length && remaining > 0; index++) {
+      final lender = path[index];
+      final lendable = effectiveAvailable(lender);
+      if (lendable <= 0) continue;
+      final take = remaining < lendable ? remaining : lendable;
+      // 把这一层让出的额度沿路径逐级传下去。
+      for (var childIndex = 0; childIndex < index; childIndex++) {
+        extraByNode[path[childIndex].id] =
+            (extraByNode[path[childIndex].id] ?? 0) + take;
+      }
+      remaining -= take;
+    }
+    if (remaining > 0) {
+      throw ArgumentError('父计划及上层预算都没有足够的未分配额度');
+    }
+
+    final replaced = <PlanBudgetNode>[];
+    final rebalances = <_PlannedRebalance>[];
+    for (var index = path.length - 1; index >= 0; index--) {
+      final node = path[index];
+      final extra = extraByNode[node.id] ?? 0;
+      if (extra <= 0) continue;
+      final changed = _nodeWithAmount(node, node.amountCents + extra);
+      replaced.add(changed);
+      final parentId = node.parentId;
+      if (parentId == null) continue;
+      rebalances.add(_PlannedRebalance(parentId: parentId, child: changed));
+    }
+    return _PlannedCreate(
+      newNode: newNode,
+      replacedNodes: replaced,
+      rebalances: rebalances,
+    );
+  }
+
+  PlanBudgetNode _nodeWithAmount(PlanBudgetNode node, int amountCents) =>
+      PlanBudgetNode(
+        id: node.id,
+        parentId: node.parentId,
+        title: node.title,
+        direction: node.direction,
+        amountCents: amountCents,
+        ownAmountCents: node.ownAmountCents,
+        period: node.period,
+        projection: node.projection,
+      );
 
   DateTime _effectiveDay(DateTime? requested) {
     final effectiveOn = planBudgetDay(requested ?? session.now);
@@ -510,4 +784,23 @@ final class PlanBudgetUseCase {
         }
     }
   }
+}
+
+final class _PlannedCreate {
+  const _PlannedCreate({
+    required this.newNode,
+    this.replacedNodes = const [],
+    this.rebalances = const [],
+  });
+
+  final PlanBudgetNode newNode;
+  final List<PlanBudgetNode> replacedNodes;
+  final List<_PlannedRebalance> rebalances;
+}
+
+final class _PlannedRebalance {
+  const _PlannedRebalance({required this.parentId, required this.child});
+
+  final String parentId;
+  final PlanBudgetNode child;
 }

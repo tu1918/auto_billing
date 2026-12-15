@@ -170,6 +170,7 @@ final class CreatePlanBudget {
     required this.period,
     this.parentId,
     this.projection,
+    this.fundFromAncestors = false,
   });
 
   final String? parentId;
@@ -183,6 +184,19 @@ final class CreatePlanBudget {
   final int? ownAmountCents;
   final PlanBudgetPeriod period;
   final PlanBudgetProjection? projection;
+
+  /// 父计划未分配额度不足时，是否沿父链向上借用未分配额度。
+  final bool fundFromAncestors;
+}
+
+/// 一次创建一棵计划预算树：根节点加上已经确定好的直接子项。
+///
+/// 动态预算先由明细汇总出总额，再由这个命令把根和明细放进同一个事务。
+final class CreatePlanBudgetTree {
+  const CreatePlanBudgetTree({required this.root, this.children = const []});
+
+  final CreatePlanBudget root;
+  final List<CreatePlanBudget> children;
 }
 
 /// 修订节点的名称、总额、期间和投影，不暗中改动自己负责的额度。

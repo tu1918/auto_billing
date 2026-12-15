@@ -235,12 +235,11 @@ Future<BootData> bootstrap() async {
     );
     await session.load();
     final cleanup = BudgetCleanupUseCase(session: session);
+    // 只清旧 BudgetPlan；统一预算节点已重新成为正式入口，不能每次启动封存。
     final removedLegacyBudgets = await cleanup.closeLegacyBudgets();
-    final removedBudgets = await cleanup.closeRoutineBudgets();
-    if (removedLegacyBudgets > 0 || removedBudgets > 0) {
+    if (removedLegacyBudgets > 0) {
       diagnostics.log(LogLevel.info, 'legacy_budgets_closed', {
         'legacyPlans': removedLegacyBudgets,
-        'budgetNodes': removedBudgets,
       });
     }
     final accountTrackingEnabled = await uiPrefs.ensureAccountTrackingEnabled(

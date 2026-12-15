@@ -90,6 +90,8 @@ void main() {
 
     key.currentState!.openPlanEditor();
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('plan-create-savingPlan')));
+    await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('plan-editor-page')), findsOneWidget);
     expect(find.text('参考收支日历'), findsOneWidget);
     expect(find.textContaining('例如'), findsNothing);
@@ -129,6 +131,8 @@ void main() {
     final key = await pumpOverview(tester, session);
 
     key.currentState!.openPlanEditor();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('plan-create-savingPlan')));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('plan-editor-title')),
@@ -184,6 +188,8 @@ void main() {
     final key = await pumpOverview(tester, session);
 
     key.currentState!.openPlanEditor();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('plan-create-savingPlan')));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('plan-editor-title')),

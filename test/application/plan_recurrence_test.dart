@@ -205,4 +205,39 @@ void main() {
       hasLength(1),
     );
   });
+  test('停止规则时一并关闭未来已物化期次', () async {
+    final (session, _) = await planningSession(now: DateTime(2027, 1, 15));
+    final usecase = PlanRecurrenceUseCase(session: session);
+    final ruleId = await usecase.create(
+      CreatePlanRecurrence(
+        title: '房租',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 300000,
+        unit: PlanRecurrenceUnit.month,
+        anchorDate: _date(2027, 1, 5),
+        placement: PlanRecurrencePlacement.onStartDay,
+      ),
+    );
+    await usecase.materialize(
+      MaterializePlanRecurrence(ruleId: ruleId, throughDay: _date(2027, 4, 30)),
+    );
+    final occurrences = session.planRecurrences.occurrencesOf(ruleId);
+    expect(occurrences, hasLength(4));
+
+    final closed = await usecase.stopAndCloseFuture(
+      ruleId: ruleId,
+      effectiveOn: _date(2027, 2, 5),
+    );
+    expect(closed, 3);
+    final lifecycle = session.planBudgetLifecycleOn(DateTime(2027, 2, 5));
+    expect(
+      lifecycle.isActive(session.planBudgetView, occurrences[1].nodeId),
+      isFalse,
+    );
+    expect(
+      lifecycle.isActive(session.planBudgetView, occurrences[2].nodeId),
+      isFalse,
+    );
+    expect(session.planRecurrences.stoppedOn[ruleId], DateTime(2027, 2, 5));
+  });
 }

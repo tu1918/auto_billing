@@ -1,0 +1,100 @@
+import '../../application/session/ledger_session.dart';
+import '../../application/usecases/plan_recurrence.dart';
+import '../../domain/model/plan_budget.dart';
+import '../../domain/model/plan_recurrence.dart';
+import '../../domain/model/plan_semantics.dart';
+import '../../domain/model/planning.dart';
+
+Future<String> createRecurringActivity({
+  required LedgerSession session,
+  required String title,
+  required PlanBudgetDirection direction,
+  required int amountCents,
+  required PlanRecurrenceUnit unit,
+  required int interval,
+  required DateTime firstDate,
+  DateTime? endingOn,
+  String? categoryId,
+  bool savingPlan = false,
+}) async {
+  final recurrence = PlanRecurrenceUseCase(session: session);
+  final ruleId = await recurrence.create(
+    CreatePlanRecurrence(
+      title: title,
+      direction: direction,
+      amountCents: amountCents,
+      unit: unit,
+      interval: interval,
+      anchorDate: firstDate,
+      endingOn: endingOn,
+      placement: PlanRecurrencePlacement.onStartDay,
+      defaults: PlanRecurrenceDefaults(
+        categoryId: categoryId,
+        commitment: CommitmentKind.committed,
+        usage: PlanUsage.activity,
+        timingCertainty: TimingCertainty.fixed,
+        savingPlan: savingPlan,
+      ),
+    ),
+  );
+  await recurrence.materialize(
+    MaterializePlanRecurrence(
+      ruleId: ruleId,
+      throughDay: _horizon(session.now),
+    ),
+  );
+  return ruleId;
+}
+
+Future<String> replaceRecurringActivity({
+  required LedgerSession session,
+  required String oldRuleId,
+  required String title,
+  required PlanBudgetDirection direction,
+  required int amountCents,
+  required PlanRecurrenceUnit unit,
+  required int interval,
+  required DateTime firstDate,
+  DateTime? endingOn,
+  String? categoryId,
+  bool savingPlan = false,
+}) async {
+  final recurrence = PlanRecurrenceUseCase(session: session);
+  await recurrence.stopAndCloseFuture(
+    ruleId: oldRuleId,
+    effectiveOn: firstDate,
+  );
+  return createRecurringActivity(
+    session: session,
+    title: title,
+    direction: direction,
+    amountCents: amountCents,
+    unit: unit,
+    interval: interval,
+    firstDate: firstDate,
+    endingOn: endingOn,
+    categoryId: categoryId,
+    savingPlan: savingPlan,
+  );
+}
+
+Future<void> deleteRecurringActivity({
+  required LedgerSession session,
+  required String ruleId,
+}) =>
+    PlanRecurrenceUseCase(session: session)
+        .stopAndCloseFuture(ruleId: ruleId, effectiveOn: _day(session.now));
+
+List<PlanRecurrenceRule> activeActivityRules(LedgerSession session) {
+  final stopped = session.planRecurrences.stoppedOn;
+  return [
+    for (final rule in session.planRecurrences.current.values)
+      if (rule.defaults.usage == PlanUsage.activity &&
+          !stopped.containsKey(rule.id))
+        rule,
+  ]..sort((a, b) => a.title.compareTo(b.title));
+}
+
+DateTime _horizon(DateTime now) => DateTime(now.year + 1, now.month, now.day);
+
+DateTime _day(DateTime value) => DateTime(value.year, value.month, value.day);

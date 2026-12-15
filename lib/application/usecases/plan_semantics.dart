@@ -46,6 +46,15 @@ final class PlanSemanticsUseCase {
         throw ArgumentError('首选账户不存在');
       }
 
+      final servesBudgetId = _nonEmpty(command.servesBudgetId);
+      if (servesBudgetId != null) {
+        final target = session.planBudgetView.byId(servesBudgetId);
+        if (target == null) throw ArgumentError('伴生支出预算不存在');
+        if (target.direction != PlanBudgetDirection.outflow) {
+          throw ArgumentError('攒钱计划只能服务于支出预算');
+        }
+      }
+
       final semantics = PlanSemantics(
         nodeId: node.id,
         categoryId: categoryId,
@@ -67,6 +76,8 @@ final class PlanSemanticsUseCase {
         initialSavedCents: command.initialSavedCents,
         goalTargetCents: command.goalTargetCents,
         sourceTxnId: command.sourceTxnId,
+        servesBudgetId: servesBudgetId,
+        savingPlan: command.savingPlan,
       );
       tx.append(
         (id, now) => PlanSemanticsChanged(
@@ -115,6 +126,8 @@ final class PlanSemanticsUseCase {
         initialSavedCents: nextSaved,
         goalTargetCents: semantics.goalTargetCents,
         sourceTxnId: semantics.sourceTxnId,
+        servesBudgetId: semantics.servesBudgetId,
+        savingPlan: semantics.savingPlan,
       );
       tx.append(
         (id, now) => PlanSemanticsChanged(

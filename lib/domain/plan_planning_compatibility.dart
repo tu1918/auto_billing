@@ -18,6 +18,7 @@ PlanningView compatiblePlanningView({
   required PlanFundingView funding,
   required DateTime now,
   Set<String> migratedFlowIds = const {},
+  Set<String> closedNodeIds = const {},
 }) {
   final flows = [
     for (final flow in legacy.flows)
@@ -26,6 +27,7 @@ PlanningView compatiblePlanningView({
   final goalFundings = <PlanFunding>[];
   final savedByPlan = {...legacy.savedByPlan};
   for (final node in tree.nodes) {
+    if (closedNodeIds.contains(node.id)) continue;
     final policy = semantics.of(node.id);
     if (policy?.usage != PlanUsage.goal) continue;
     goalFundings.add(goalFundingFor(node, policy!, now));
@@ -34,6 +36,7 @@ PlanningView compatiblePlanningView({
     }
   }
   for (final node in tree.nodes) {
+    if (closedNodeIds.contains(node.id)) continue;
     final policy = semantics.of(node.id);
     if (policy?.usage != PlanUsage.activity) continue;
     final kind = node.direction == PlanBudgetDirection.inflow

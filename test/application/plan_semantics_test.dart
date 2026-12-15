@@ -76,6 +76,33 @@ void main() {
     expect(session.planBudgetView.byId(ref.id)?.amountCents, 60000);
   });
 
+  test('伴生攒钱计划只能指向存在的支出预算', () async {
+    final (session, _) = await planningSession();
+    final ref = await PlanBudgetUseCase(session: session).create(
+      CreatePlanBudget(
+        title: '攒钱',
+        direction: PlanBudgetDirection.inflow,
+        amountCents: 1000,
+        period: PlanBudgetPeriod(
+          start: DateTime(2026, 12, 1),
+          end: DateTime(2026, 12, 1),
+        ),
+        projection: const PlanBudgetStraightLineProjection(),
+      ),
+    );
+    await expectLater(
+      PlanSemanticsUseCase(session: session).configure(
+        ConfigurePlanSemantics(
+          nodeId: ref.id,
+          commitment: CommitmentKind.discretionary,
+          usage: PlanUsage.goal,
+          servesBudgetId: 'missing',
+        ),
+      ),
+      throwsArgumentError,
+    );
+  });
+
   test('方向不一致和悬空引用不会留下语义事件', () async {
     final (session, _) = await planningSession();
     final incomeCategory = await CategoryUseCase(session: session)
@@ -138,11 +165,13 @@ void main() {
       ConfigurePlanSemantics(
         nodeId: node.id,
         commitment: CommitmentKind.committed,
+        savingPlan: true,
       ),
     );
     final event = session.evidence.decisions
         .whereType<PlanSemanticsChanged>()
         .single;
+    expect(event.semantics.savingPlan, isTrue);
     expect(Op.fromJson(event.toJson()).toJson(), event.toJson());
   });
 }

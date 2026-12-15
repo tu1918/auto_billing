@@ -28,6 +28,7 @@ final class PlanRecurrenceDefaults {
     this.timingCertainty = TimingCertainty.fixed,
     this.windowDays = 0,
     this.sourceTxnId,
+    this.savingPlan = false,
   });
 
   final String? categoryId;
@@ -41,6 +42,7 @@ final class PlanRecurrenceDefaults {
   final TimingCertainty timingCertainty;
   final int windowDays;
   final String? sourceTxnId;
+  final bool savingPlan;
 
   Map<String, Object?> toJson() => {
     if (categoryId != null) 'categoryId': categoryId,
@@ -54,6 +56,7 @@ final class PlanRecurrenceDefaults {
     'timingCertainty': timingCertainty.name,
     'windowDays': windowDays,
     if (sourceTxnId != null) 'sourceTxnId': sourceTxnId,
+    if (savingPlan) 'savingPlan': true,
   };
 
   factory PlanRecurrenceDefaults.fromJson(Map<String, Object?> json) =>
@@ -75,6 +78,7 @@ final class PlanRecurrenceDefaults {
             TimingCertainty.fixed,
         windowDays: json['windowDays'] as int? ?? 0,
         sourceTxnId: json['sourceTxnId'] as String?,
+        savingPlan: json['savingPlan'] as bool? ?? false,
       );
 }
 

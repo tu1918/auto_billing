@@ -380,17 +380,10 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
             : input.kind == PlanKind.income;
         if (!matches) throw ArgumentError('成员方向必须与专项目标一致');
         final own = widget.session.planBudgetView.ownAmountAt(parent.id);
-        final available =
-            own + widget.session.planBudgetView.availableAt(parent.id);
-        if (input.amountCents > available) {
-          throw ArgumentError('成员金额超过目标仍可分配的空间');
-        }
-        final reduceOwn =
-            input.amountCents >
-                widget.session.planBudgetView.availableAt(parent.id)
-            ? input.amountCents -
-                  widget.session.planBudgetView.availableAt(parent.id)
-            : 0;
+        final deficit =
+            input.amountCents -
+            widget.session.planBudgetView.availableAt(parent.id);
+        final reduceOwn = deficit <= 0 ? 0 : (deficit < own ? deficit : own);
         if (reduceOwn > 0) {
           await PlanBudgetUseCase(session: widget.session).setOwnShare(
             SetPlanBudgetOwnShare(
@@ -423,6 +416,7 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
                     ],
                   )
                 : const PlanBudgetStraightLineProjection(),
+            fundFromAncestors: true,
           ),
         );
         await PlanSemanticsUseCase(session: widget.session).configure(

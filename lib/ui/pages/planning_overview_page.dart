@@ -14,9 +14,12 @@ import '../../domain/model/budget_view.dart';
 import '../../domain/model/forecast_view.dart';
 import '../../domain/model/plan.dart';
 import '../../domain/model/plan_budget.dart';
+import '../../domain/model/plan_recurrence.dart';
+import '../../domain/model/plan_semantics.dart';
 import '../../domain/model/plan_view.dart';
 import '../../domain/model/planning.dart';
 import '../../domain/model/rolling_forecast_view.dart';
+import '../../domain/plan_recurrence_schedule.dart';
 import '../../domain/rules/report.dart';
 import '../adapters/budget_entry_plan_adapter.dart';
 import '../theme/ledger_theme.dart';
@@ -29,8 +32,11 @@ import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_dropdown.dart';
 import '../widgets/ledger_form_dialog.dart';
 import '../widgets/planning_calendar_card.dart';
-import 'plan_editor_page.dart';
+import 'expense_budget_editor_page.dart';
+import 'plan_create_sheet.dart';
 import 'plan_detail_page.dart';
+import 'plan_editor_page.dart';
+import 'recurring_event_editor_page.dart';
 
 /// 规划页的时间口径。所有区间都是左闭右开；
 /// 自定义日期选择器里的结束日含当天，存入状态前统一加一天。
@@ -121,6 +127,23 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
   }
 
   Future<void> _editBudget(BudgetEnvelope envelope) async {
+    if (isUnifiedBudgetNode(widget.session, envelope.planId)) {
+      final changed = await Navigator.of(context).push<bool>(
+        MaterialPageRoute<bool>(
+          builder: (_) => ExpenseBudgetEditorPage(
+            session: widget.session,
+            initialPeriod: _period,
+            nodeId: envelope.planId,
+            onChanged: widget.onChanged,
+          ),
+        ),
+      );
+      if (changed == true && mounted) {
+        setState(() {});
+        widget.onChanged?.call();
+      }
+      return;
+    }
     final input = await showBudgetReviseDialog(
       context,
       initialCents: envelope.allocatedCents,
@@ -162,6 +185,42 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
   Future<void> openPlanEditor() => _openPlanEditor();
 
   Future<void> _openPlanEditor() async {
+    final kind = await showPlanCreateSheet(context);
+    if (kind == null || !mounted) return;
+    switch (kind) {
+      case PlanCreateKind.expenseBudget:
+        final created = await Navigator.of(context).push<bool>(
+          MaterialPageRoute<bool>(
+            builder: (_) => ExpenseBudgetEditorPage(
+              session: widget.session,
+              initialPeriod: _period,
+              onChanged: widget.onChanged,
+            ),
+          ),
+        );
+        if (created == true && mounted) {
+          setState(() {});
+          widget.onChanged?.call();
+        }
+        return;
+      case PlanCreateKind.recurringEvent:
+        final created = await Navigator.of(context).push<bool>(
+          MaterialPageRoute<bool>(
+            builder: (_) => RecurringEventEditorPage(
+              session: widget.session,
+              initialPeriod: _period,
+              onChanged: widget.onChanged,
+            ),
+          ),
+        );
+        if (created == true && mounted) {
+          setState(() {});
+          widget.onChanged?.call();
+        }
+        return;
+      case PlanCreateKind.savingPlan:
+        break;
+    }
     final before = {for (final plan in widget.session.planning.plans) plan.id};
     final created = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
@@ -320,6 +379,17 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
         ? widget.session.rollingForecast(days: forecastDays, from: period.start)
         : null;
     final net = forecast.expectedIncomeCents - forecast.expectedExpenseCents;
+    final recurringRules =
+        widget.session.planRecurrences.current.values
+            .where(
+              (rule) =>
+                  rule.defaults.usage == PlanUsage.activity &&
+                  !widget.session.planRecurrences.stoppedOn.containsKey(
+                    rule.id,
+                  ),
+            )
+            .toList(growable: false)
+          ..sort((a, b) => a.title.compareTo(b.title));
     final pendingConfirm = widget.session.planning.flows
         .where((flow) => flow.state == FutureFlowState.overdue)
         .length;
@@ -451,6 +521,29 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
                     .then((_) {
                       if (mounted) setState(() {});
                     }),
+              ),
+              const SizedBox(height: 20),
+              Text('周期事件', style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 10),
+              _RecurringEventSection(
+                session: widget.session,
+                rules: recurringRules,
+                onEdit: (rule) async {
+                  await Navigator.of(context).push<bool>(
+                    MaterialPageRoute<bool>(
+                      builder: (_) => RecurringEventEditorPage(
+                        session: widget.session,
+                        initialPeriod: _period,
+                        ruleId: rule.id,
+                        onChanged: widget.onChanged,
+                      ),
+                    ),
+                  );
+                  if (mounted) {
+                    setState(() {});
+                    widget.onChanged?.call();
+                  }
+                },
               ),
             ],
           ),
@@ -1039,6 +1132,9 @@ class _BudgetCard extends StatelessWidget {
                     categoryName: envelope.categoryId == null
                         ? null
                         : categoryNames[envelope.categoryId!],
+                    hasCompanion: session.planSemantics.all.any(
+                      (policy) => policy.servesBudgetId == envelope.planId,
+                    ),
                   ),
                 ),
               ],
@@ -1051,10 +1147,15 @@ class _BudgetCard extends StatelessWidget {
 }
 
 class _EnvelopeRow extends StatelessWidget {
-  const _EnvelopeRow({required this.envelope, this.categoryName});
+  const _EnvelopeRow({
+    required this.envelope,
+    this.categoryName,
+    this.hasCompanion = false,
+  });
 
   final BudgetEnvelope envelope;
   final String? categoryName;
+  final bool hasCompanion;
 
   @override
   Widget build(BuildContext context) {
@@ -1117,7 +1218,8 @@ class _EnvelopeRow extends StatelessWidget {
             ),
           ),
           if (envelope.reservedForPlansCents > 0 ||
-              envelope.dailyAvailableCents != null) ...[
+              envelope.dailyAvailableCents != null ||
+              hasCompanion) ...[
             const SizedBox(height: 4),
             Text(
               [
@@ -1125,6 +1227,7 @@ class _EnvelopeRow extends StatelessWidget {
                   '为计划安排 ¥ ${Money(envelope.reservedForPlansCents)}',
                 if (envelope.dailyAvailableCents != null)
                   '今日可用 ¥ ${Money(envelope.dailyAvailableCents!)}',
+                if (hasCompanion) '有伴生攒钱计划',
               ].join(' · '),
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
@@ -1651,3 +1754,107 @@ class _AllocationSummary extends StatelessWidget {
     );
   }
 }
+
+class _RecurringEventSection extends StatelessWidget {
+  const _RecurringEventSection({
+    required this.session,
+    required this.rules,
+    required this.onEdit,
+  });
+
+  final LedgerSession session;
+  final List<PlanRecurrenceRule> rules;
+  final ValueChanged<PlanRecurrenceRule> onEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    if (rules.isEmpty) {
+      return LedgerGlassCard(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Text(
+            '还没有周期事件。工资、房租、订阅等重复收支会在这里管理。',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      );
+    }
+    final today = DateTime(
+      session.now.year,
+      session.now.month,
+      session.now.day,
+    );
+    return LedgerGlassCard(
+      child: Column(
+        children: [
+          for (final (index, rule) in rules.indexed) ...[
+            if (index > 0) const Divider(height: 1),
+            ListTile(
+              key: ValueKey('recurring-event-row:${rule.id}'),
+              leading: CircleAvatar(
+                child: Icon(
+                  rule.defaults.savingPlan
+                      ? Icons.savings_outlined
+                      : rule.direction == PlanBudgetDirection.inflow
+                      ? Icons.south_west
+                      : Icons.north_east,
+                  size: 18,
+                ),
+              ),
+              title: Text(rule.title),
+              subtitle: Text(
+                '${rule.defaults.savingPlan
+                    ? '存钱'
+                    : rule.direction == PlanBudgetDirection.inflow
+                    ? '收入'
+                    : '支出'}'
+                ' · ${_recurrenceLabel(rule)}'
+                ' · 下次 ${_recurringDate(_nextRecurringDay(rule, today))}',
+              ),
+              trailing: Text(
+                '¥ ${Money(rule.amountCents)}',
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color:
+                      rule.defaults.savingPlan ||
+                          rule.direction == PlanBudgetDirection.inflow
+                      ? theme.colorScheme.primary
+                      : theme.colorScheme.error,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              onTap: () => onEdit(rule),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+String _recurrenceLabel(PlanRecurrenceRule rule) {
+  final unit = switch (rule.unit) {
+    PlanRecurrenceUnit.week => '周',
+    PlanRecurrenceUnit.month => '月',
+    PlanRecurrenceUnit.quarter => '季',
+    PlanRecurrenceUnit.year => '年',
+    PlanRecurrenceUnit.day => '日',
+  };
+  return rule.interval == 1 ? '每$unit' : '每 ${rule.interval} $unit';
+}
+
+DateTime _nextRecurringDay(PlanRecurrenceRule rule, DateTime today) {
+  for (final slot in planRecurrenceSlots(
+    rule,
+    DateTime(today.year + 2, today.month, today.day),
+  )) {
+    if (!slot.period.start.isBefore(today)) return slot.period.start;
+  }
+  return rule.anchorDate;
+}
+
+String _recurringDate(DateTime value) =>
+    '${value.year}-${value.month.toString().padLeft(2, '0')}-'
+    '${value.day.toString().padLeft(2, '0')}';

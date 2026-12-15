@@ -30,6 +30,8 @@ final class PlanSemantics {
     this.initialSavedCents = 0,
     this.goalTargetCents,
     this.sourceTxnId,
+    this.servesBudgetId,
+    this.savingPlan = false,
   });
 
   final String nodeId;
@@ -53,6 +55,12 @@ final class PlanSemantics {
   final int? goalTargetCents;
   final String? sourceTxnId;
 
+  /// 攒钱计划服务的支出预算节点；只表达用途，不参与金额守恒。
+  final String? servesBudgetId;
+
+  /// 无目标的存钱计划；用于把周期存钱从普通收支中区分出来。
+  final bool savingPlan;
+
   Map<String, Object?> toJson() => {
     'nodeId': nodeId,
     if (categoryId != null) 'categoryId': categoryId,
@@ -74,6 +82,8 @@ final class PlanSemantics {
     'initialSavedCents': initialSavedCents,
     if (goalTargetCents != null) 'goalTargetCents': goalTargetCents,
     if (sourceTxnId != null) 'sourceTxnId': sourceTxnId,
+    if (servesBudgetId != null) 'servesBudgetId': servesBudgetId,
+    if (savingPlan) 'savingPlan': true,
   };
 
   factory PlanSemantics.fromJson(Map<String, Object?> json) => PlanSemantics(
@@ -104,6 +114,8 @@ final class PlanSemantics {
     initialSavedCents: json['initialSavedCents'] as int? ?? 0,
     goalTargetCents: json['goalTargetCents'] as int?,
     sourceTxnId: json['sourceTxnId'] as String?,
+    servesBudgetId: json['servesBudgetId'] as String?,
+    savingPlan: json['savingPlan'] as bool? ?? false,
   );
 }
 
@@ -129,6 +141,8 @@ final class ConfigurePlanSemantics {
     this.initialSavedCents = 0,
     this.goalTargetCents,
     this.sourceTxnId,
+    this.servesBudgetId,
+    this.savingPlan = false,
   });
 
   final String nodeId;
@@ -151,6 +165,8 @@ final class ConfigurePlanSemantics {
   final int initialSavedCents;
   final int? goalTargetCents;
   final String? sourceTxnId;
+  final String? servesBudgetId;
+  final bool savingPlan;
 }
 
 final class PlanSemanticsView {

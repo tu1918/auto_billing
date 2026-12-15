@@ -35,6 +35,12 @@ BudgetView compatibleBudgetView({
         closedNodeIds.contains(node.id)) {
       continue;
     }
+    final policy = semantics.of(node.id);
+    // 预算卡只展示日常预算。目标与收支计划由计划列表和收支日历读取，
+    // 不能再因为兼容映射而同时出现在预算里。
+    if ((policy?.usage ?? PlanUsage.budget) != PlanUsage.budget) {
+      continue;
+    }
     final nodeEndExclusive = DateTime(
       node.period.end.year,
       node.period.end.month,
@@ -47,10 +53,18 @@ BudgetView compatibleBudgetView({
     final direction = node.direction == PlanBudgetDirection.inflow
         ? PlanDirection.inflow
         : PlanDirection.outflow;
-    final policy = semantics.of(node.id);
+    final subtreeIds = <String>{};
+    void collect(PlanBudgetNode current) {
+      subtreeIds.add(current.id);
+      for (final child in tree.childrenOf(current.id)) {
+        collect(child);
+      }
+    }
+
+    collect(node);
     final settlements = funding.settlements.where(
       (value) =>
-          value.nodeId == node.id &&
+          subtreeIds.contains(value.nodeId) &&
           (direction == PlanDirection.inflow
               ? value.kind == PlanSettlementKind.incomeReceived
               : value.kind == PlanSettlementKind.expensePaid) &&
@@ -64,6 +78,30 @@ BudgetView compatibleBudgetView({
     final todayActual = settlements
         .where((settlement) => settlement.occurredOn == today)
         .fold(0, (sum, settlement) => sum + settlement.amountCents);
+    var committed = 0;
+    var forecast = 0;
+    for (final descendantId in subtreeIds) {
+      if (descendantId == node.id || closedNodeIds.contains(descendantId)) {
+        continue;
+      }
+      final descendant = tree.byId(descendantId);
+      final childPolicy = semantics.of(descendantId);
+      if (descendant == null ||
+          childPolicy == null ||
+          childPolicy.usage != PlanUsage.activity) {
+        continue;
+      }
+      final settled = settlements
+          .where((settlement) => settlement.nodeId == descendantId)
+          .fold(0, (sum, settlement) => sum + settlement.amountCents);
+      final left = descendant.amountCents - settled;
+      if (left <= 0) continue;
+      if (childPolicy.commitment == CommitmentKind.committed) {
+        committed += left;
+      } else {
+        forecast += left;
+      }
+    }
     final remaining = today.isAfter(node.period.end)
         ? 1
         : node.period.end.difference(today).inDays + 1;
@@ -79,8 +117,8 @@ BudgetView compatibleBudgetView({
         categoryId: categoryId,
         allocatedCents: node.amountCents,
         actualCents: actual,
-        committedCents: 0,
-        forecastCents: 0,
+        committedCents: committed,
+        forecastCents: forecast,
         rolloverPolicy: policy?.rolloverPolicy ?? BudgetRolloverPolicy.none,
         dailyPacingEnabled: policy?.dailyPacingEnabled ?? true,
         dailyPaceCents: policy?.dailyPaceCents,

@@ -1,3 +1,4 @@
+import '../../domain/derive_plan_budget.dart';
 import '../../domain/derive_plan_recurrence.dart';
 import '../../domain/model/category.dart';
 import '../../domain/model/op.dart';
@@ -135,6 +136,58 @@ final class PlanRecurrenceUseCase {
     });
   }
 
+  /// 停止规则，并把生效日起尚未结算的已物化期次一并封存。
+  ///
+  /// 删除一条周期事件时使用；历史期次和已结算事实不受影响。
+  Future<int> stopAndCloseFuture({
+    required String ruleId,
+    required DateTime effectiveOn,
+  }) async {
+    final day = _futureDay(effectiveOn);
+    var closed = 0;
+    await session.run((tx) async {
+      final recurrence = derivePlanRecurrenceView(tx.evidence);
+      final current = recurrence.byId(ruleId);
+      if (current == null) throw ArgumentError('周期规则不存在');
+      if (recurrence.stoppedOn.containsKey(ruleId)) {
+        throw ArgumentError('周期规则已经停止');
+      }
+      if (day.isBefore(current.effectiveFrom) ||
+          day.isBefore(planBudgetDay(current.anchorDate))) {
+        throw ArgumentError('停止日期不能早于当前模板的生效日期');
+      }
+      tx.append(
+        (id, now) => PlanRecurrenceRuleStopped(
+          id: id,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          ruleId: ruleId,
+          effectiveOn: day,
+        ),
+      );
+      final tree = derivePlanBudgetView(tx.evidence);
+      final lifecycle = derivePlanBudgetLifecycleView(
+        evidence: tx.evidence,
+        day: day,
+      );
+      for (final occurrence in recurrence.occurrencesOf(ruleId)) {
+        if (occurrence.period.start.isBefore(day)) continue;
+        if (!lifecycle.isActive(tree, occurrence.nodeId)) continue;
+        closed++;
+        tx.append(
+          (id, now) => PlanBudgetNodeClosed(
+            id: id,
+            deviceId: tx.deviceId,
+            recordedAt: now,
+            nodeId: occurrence.nodeId,
+            effectiveOn: day,
+          ),
+        );
+      }
+    });
+    return closed;
+  }
+
   /// 把截至 [throughDay] 开始且尚未生成的期次一次物化为普通预算节点。
   Future<int> materialize(MaterializePlanRecurrence command) async {
     var createdCount = 0;
@@ -197,6 +250,7 @@ final class PlanRecurrenceUseCase {
               timingCertainty: rule.defaults.timingCertainty,
               windowDays: rule.defaults.windowDays,
               sourceTxnId: rule.defaults.sourceTxnId,
+              savingPlan: rule.defaults.savingPlan,
             ),
           ),
         );

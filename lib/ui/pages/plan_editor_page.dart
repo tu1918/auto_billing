@@ -5,7 +5,10 @@ import '../../application/session/ledger_session.dart';
 import '../../application/usecases/plan.dart';
 import '../../core/money.dart';
 import '../../domain/model/plan.dart';
+import '../../domain/model/plan_budget.dart';
+import '../../domain/model/plan_recurrence.dart';
 import '../adapters/plan_editor_plan_adapter.dart';
+import '../adapters/recurring_event_plan_adapter.dart';
 import '../../domain/plan_effects.dart';
 import '../../domain/rules/report.dart';
 import '../theme/ledger_theme.dart';
@@ -19,7 +22,7 @@ import '../widgets/planning_calendar_card.dart';
 
 enum _PlanEditorKind { saving, spending }
 
-enum _SavingEstimateMode { byDeadline, byMonthly }
+enum _SavingEstimateMode { byDeadline, byMonthly, openEnded }
 
 final class _DraftPlanItem {
   const _DraftPlanItem({
@@ -68,6 +71,7 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
   late DateTime _startAt;
   late DateTime _endAt;
   bool _sinkingMode = false;
+  bool _openEndedHasEnd = false;
   bool _busy = false;
   int _nextDraftId = 1;
   final List<_DraftPlanItem> _items = [];
@@ -303,18 +307,20 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
 
     final saving = _kind == _PlanEditorKind.saving;
     final monthlyOnly = saving && _savingMode == _SavingEstimateMode.byMonthly;
+    final openEnded = saving && _savingMode == _SavingEstimateMode.openEnded;
     final startText = _startController.text.trim();
     final endText = _endController.text.trim();
     if (DateTime.tryParse(startText) == null ||
-        (!monthlyOnly && DateTime.tryParse(endText) == null)) {
+        (!monthlyOnly && !openEnded && DateTime.tryParse(endText) == null)) {
       _showError('请选择有效的开始日和截止日');
       return;
     }
-    if (saving && (_targetCents == null || _targetCents! <= 0)) {
+    if (saving && !openEnded && (_targetCents == null || _targetCents! <= 0)) {
       _showError('请填写大于 0 的攒钱目标');
       return;
     }
-    if (monthlyOnly && (_monthlyRateCents == null || _monthlyRateCents! <= 0)) {
+    if ((monthlyOnly || openEnded) &&
+        (_monthlyRateCents == null || _monthlyRateCents! <= 0)) {
       _showError('请填写每月预计能攒下的金额');
       return;
     }
@@ -330,6 +336,31 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
       return;
     }
 
+    if (openEnded) {
+      setState(() => _busy = true);
+      try {
+        final now = widget.session.now;
+        final today = DateTime(now.year, now.month, now.day);
+        await createRecurringActivity(
+          session: widget.session,
+          title: title,
+          direction: PlanBudgetDirection.inflow,
+          amountCents: _monthlyRateCents!,
+          unit: PlanRecurrenceUnit.month,
+          interval: 1,
+          firstDate: _startAt.isBefore(today) ? today : _startAt,
+          endingOn: _openEndedHasEnd ? _endAt : null,
+          savingPlan: true,
+        );
+        widget.onChanged?.call();
+        if (mounted) Navigator.of(context).pop(true);
+      } catch (error) {
+        _showError('保存失败：$error');
+      } finally {
+        if (mounted) setState(() => _busy = false);
+      }
+      return;
+    }
     final original = widget.planId == null
         ? null
         : widget.session.planView.summaryById(widget.planId!)?.plan.spec;
@@ -415,9 +446,12 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
     final theme = Theme.of(context);
     final saving = _kind == _PlanEditorKind.saving;
     final monthlyOnly = saving && _savingMode == _SavingEstimateMode.byMonthly;
+    final openEnded = saving && _savingMode == _SavingEstimateMode.openEnded;
     final rangeEnd = _referenceEnd;
     final pace = saving
-        ? (monthlyOnly ? _monthlyRateCents ?? 0 : _deadlineMonthlyCents)
+        ? ((monthlyOnly || openEnded)
+              ? _monthlyRateCents ?? 0
+              : _deadlineMonthlyCents)
         : 0;
 
     return Scaffold(
@@ -535,7 +569,7 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
                         ),
                       ),
                       const SizedBox(width: 12),
-                      if (!monthlyOnly)
+                      if (!monthlyOnly && (!openEnded || _openEndedHasEnd))
                         Expanded(
                           child: _PlanDateField(
                             fieldKey: const ValueKey('plan-editor-end'),
@@ -569,6 +603,10 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
                           value: _SavingEstimateMode.byMonthly,
                           label: Text('按月攒'),
                         ),
+                        ButtonSegment(
+                          value: _SavingEstimateMode.openEnded,
+                          label: Text('无目标'),
+                        ),
                       ],
                       selected: {_savingMode},
                       onSelectionChanged: (selection) =>
@@ -576,7 +614,9 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
                     ),
                     const SizedBox(height: 10),
                     Text(
-                      monthlyOnly
+                      openEnded
+                          ? '无目标存钱：每月存 ¥ ${Money(_monthlyRateCents ?? 0)}，不计算达成日。'
+                          : monthlyOnly
                           ? (_remainingToSave == 0
                                 ? '按当前留存已经达成目标。'
                                 : '按每月 ¥ ${Money(_monthlyRateCents ?? 0)} '
@@ -601,6 +641,10 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
               savedController: _savedController,
               monthlyController: _monthlyController,
               monthlyOnly: monthlyOnly,
+              openEnded: openEnded,
+              openEndedHasEnd: _openEndedHasEnd,
+              onOpenEndedHasEndChanged: (value) =>
+                  setState(() => _openEndedHasEnd = value),
               editing: widget.planId != null,
               onChanged: () => setState(() {}),
             )
@@ -666,6 +710,9 @@ final class _SavingDetailsCard extends StatelessWidget {
     required this.savedController,
     required this.monthlyController,
     required this.monthlyOnly,
+    required this.openEnded,
+    required this.openEndedHasEnd,
+    required this.onOpenEndedHasEndChanged,
     required this.editing,
     required this.onChanged,
   });
@@ -674,6 +721,9 @@ final class _SavingDetailsCard extends StatelessWidget {
   final TextEditingController savedController;
   final TextEditingController monthlyController;
   final bool monthlyOnly;
+  final bool openEnded;
+  final bool openEndedHasEnd;
+  final ValueChanged<bool> onOpenEndedHasEndChanged;
   final bool editing;
   final VoidCallback onChanged;
 
@@ -687,20 +737,32 @@ final class _SavingDetailsCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text('攒钱节奏', style: theme.textTheme.titleMedium),
+            if (openEnded) ...[
+              const SizedBox(height: 6),
+              LedgerSwitchListTile(
+                key: const ValueKey('plan-editor-open-ended-end'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('设置结束日'),
+                subtitle: const Text('不设结束日就一直按每月金额存下去'),
+                value: openEndedHasEnd,
+                onChanged: onOpenEndedHasEndChanged,
+              ),
+            ],
             const SizedBox(height: 14),
-            TextFormField(
-              key: const ValueKey('plan-editor-target'),
-              controller: targetController,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
+            if (!openEnded)
+              TextFormField(
+                key: const ValueKey('plan-editor-target'),
+                controller: targetController,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(
+                  labelText: '目标金额',
+                  prefixText: '¥ ',
+                ),
+                onChanged: (_) => onChanged(),
               ),
-              decoration: const InputDecoration(
-                labelText: '目标金额',
-                prefixText: '¥ ',
-              ),
-              onChanged: (_) => onChanged(),
-            ),
-            if (monthlyOnly) ...[
+            if (monthlyOnly || openEnded) ...[
               const SizedBox(height: 12),
               TextFormField(
                 key: const ValueKey('plan-editor-periodic'),
@@ -715,7 +777,7 @@ final class _SavingDetailsCard extends StatelessWidget {
                 onChanged: (_) => onChanged(),
               ),
             ],
-            if (!editing) ...[
+            if (!editing && !openEnded) ...[
               const SizedBox(height: 12),
               TextFormField(
                 key: const ValueKey('plan-editor-initial-saved'),

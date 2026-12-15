@@ -508,6 +508,8 @@ void main() {
 
     await tester.tap(find.byTooltip('创建计划'));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('plan-create-savingPlan')));
+    await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('plan-editor-page')), findsOneWidget);
   });
 
