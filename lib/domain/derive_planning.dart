@@ -20,6 +20,7 @@ PlanningView derivePlanning(
   final directSpecs = <String, PlannedFlowSpec>{};
   final skipped = <String>{};
   final cancelled = <String>{};
+  final deleted = <String>{};
   final settlementAmounts = <String, Map<String, int>>{};
 
   // 欠条的未结金额，用来折出挂欠条期次的状态：
@@ -50,6 +51,8 @@ PlanningView derivePlanning(
         skipped.add(futureFlowId);
       case FutureFlowCancelled(:final futureFlowId):
         cancelled.add(futureFlowId);
+      case FutureFlowDeleted(:final futureFlowId):
+        deleted.add(futureFlowId);
       case FutureFlowSettlementLinked(
         :final futureFlowId,
         :final txnId,
@@ -178,25 +181,26 @@ PlanningView derivePlanning(
 
   final flows = [
     for (final spec in generated.values)
-      FutureFlow(
-        spec: spec,
-        state: _stateOf(
-          spec,
-          now: now,
-          isSuperseded:
-              spec.occurrenceKey != null &&
-              supersededKeys.contains(spec.occurrenceKey),
-          cancelled: cancelled.contains(spec.id),
-          skipped: skipped.contains(spec.id),
+      if (!deleted.contains(spec.id))
+        FutureFlow(
+          spec: spec,
+          state: _stateOf(
+            spec,
+            now: now,
+            isSuperseded:
+                spec.occurrenceKey != null &&
+                supersededKeys.contains(spec.occurrenceKey),
+            cancelled: cancelled.contains(spec.id),
+            skipped: skipped.contains(spec.id),
+            settledCents: _settledOf(spec.id, settlementAmounts),
+            advanceId: spec.advanceId,
+            borrowOutstandingOf: borrowOutstandingOf,
+          ),
           settledCents: _settledOf(spec.id, settlementAmounts),
-          advanceId: spec.advanceId,
-          borrowOutstandingOf: borrowOutstandingOf,
+          planId: spec.sourceRuleId != null
+              ? membership.ofRule(spec.sourceRuleId!)
+              : membership.ofDirectFlow(spec.id),
         ),
-        settledCents: _settledOf(spec.id, settlementAmounts),
-        planId: spec.sourceRuleId != null
-            ? membership.ofRule(spec.sourceRuleId!)
-            : membership.ofDirectFlow(spec.id),
-      ),
   ]..sort(_compareFlows);
 
   rules.sort((a, b) => a.id.compareTo(b.id));

@@ -203,7 +203,7 @@ void main() {
     final flowId = session.planning.flows.single.spec.id;
     await tester.pumpWidget(MaterialApp(home: PlanningPage(session: session)));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(ValueKey('planning-flow-menu:$flowId')));
+    await tester.longPress(find.byKey(ValueKey('planning-flow:$flowId')));
     await tester.pumpAndSettle();
     await tester.tap(find.textContaining('关联流水'));
     await tester.pumpAndSettle();

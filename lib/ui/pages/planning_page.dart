@@ -17,8 +17,8 @@ import '../widgets/ledger_glass_card.dart';
 import '../widgets/move_to_plan_sheet.dart';
 import '../widgets/planning_entry_dialog.dart';
 import '../widgets/recurring_params_dialog.dart';
-import '../widgets/ledger_dropdown.dart';
 import '../widgets/ledger_form_dialog.dart';
+import 'planning_record_detail_page.dart';
 
 final class PlanningPage extends StatefulWidget {
   const PlanningPage({
@@ -92,8 +92,23 @@ class _PlanningPageState extends State<PlanningPage> {
   Future<void> _cancel(FutureFlow flow) =>
       _run(() => _usecase.cancelFutureFlow(flow.spec.id));
 
+  Future<void> _deleteFlow(FutureFlow flow) async {
+    final confirmed = await showLedgerDialog<bool>(
+      context: context,
+      builder: (dialogContext) => LedgerFormDialog(
+        title: const Text('删除这条规划记录？'),
+        confirmLabel: '删除',
+        confirmKey: const ValueKey('planning-flow-delete-confirm'),
+        onConfirm: () => Navigator.of(dialogContext).pop(true),
+        child: const Text('只会从规划中移除这条记录，不会删除真实流水或改变账户余额。'),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _run(() => _usecase.deleteFutureFlow(flow.spec.id));
+  }
+
   Future<void> _editRecurring(RecurringRule rule) async {
-    final version = rule.versionAt(widget.session.now);
+    final version = rule.versions.last;
     final input = await showPlanningEntryDialog(
       context,
       view: widget.session.view,
@@ -162,6 +177,22 @@ class _PlanningPageState extends State<PlanningPage> {
         effectiveFrom: DateTime(now.year, now.month, now.day),
       ),
     );
+  }
+
+  Future<void> _openDetail(_FlowItem item) async {
+    final changed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => PlanningRecordDetailPage(
+          session: widget.session,
+          flowId: item.flow.spec.id,
+          showRecurringRule: item.rule != null,
+          onChanged: widget.onChanged,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    setState(() {});
+    if (changed == true) widget.onChanged?.call();
   }
 
   /// 未排期往来的记收回 / 记还款：与待收页同一个对话框与用例。
@@ -396,8 +427,10 @@ class _PlanningPageState extends State<PlanningPage> {
             session: widget.session,
             onSkip: _skip,
             onCancel: _cancel,
+            onDelete: _deleteFlow,
             onLink: _chooseSettlement,
             onMove: _moveToPlan,
+            onOpen: _openDetail,
             onEditRecurring: _editRecurring,
             onStopRecurring: _stopRecurring,
           ),
@@ -408,8 +441,10 @@ class _PlanningPageState extends State<PlanningPage> {
             session: widget.session,
             onSkip: _skip,
             onCancel: _cancel,
+            onDelete: _deleteFlow,
             onLink: _chooseSettlement,
             onMove: _moveToPlan,
+            onOpen: _openDetail,
             onEditRecurring: _editRecurring,
             onStopRecurring: _stopRecurring,
           ),
@@ -420,8 +455,10 @@ class _PlanningPageState extends State<PlanningPage> {
             session: widget.session,
             onSkip: _skip,
             onCancel: _cancel,
+            onDelete: _deleteFlow,
             onLink: _chooseSettlement,
             onMove: _moveToPlan,
+            onOpen: _openDetail,
             onEditRecurring: _editRecurring,
             onStopRecurring: _stopRecurring,
           ),
@@ -439,8 +476,10 @@ class _PlanningPageState extends State<PlanningPage> {
             session: widget.session,
             onSkip: _skip,
             onCancel: _cancel,
+            onDelete: _deleteFlow,
             onLink: _chooseSettlement,
             onMove: _moveToPlan,
+            onOpen: _openDetail,
             onEditRecurring: _editRecurring,
             onStopRecurring: _stopRecurring,
           ),
@@ -613,8 +652,10 @@ class _FlowSection extends StatelessWidget {
     required this.session,
     required this.onSkip,
     required this.onCancel,
+    required this.onDelete,
     required this.onLink,
     required this.onMove,
+    required this.onOpen,
     required this.onEditRecurring,
     required this.onStopRecurring,
   });
@@ -625,8 +666,10 @@ class _FlowSection extends StatelessWidget {
   final LedgerSession session;
   final Future<void> Function(FutureFlow flow) onSkip;
   final Future<void> Function(FutureFlow flow) onCancel;
+  final Future<void> Function(FutureFlow flow) onDelete;
   final Future<void> Function(FutureFlow flow) onLink;
   final Future<void> Function(FutureFlow flow) onMove;
+  final Future<void> Function(_FlowItem item) onOpen;
   final Future<void> Function(RecurringRule rule) onEditRecurring;
   final Future<void> Function(RecurringRule rule) onStopRecurring;
 
@@ -662,8 +705,10 @@ class _FlowSection extends StatelessWidget {
                       session: session,
                       onSkip: onSkip,
                       onCancel: onCancel,
+                      onDelete: onDelete,
                       onLink: onLink,
                       onMove: onMove,
+                      onOpen: onOpen,
                       onEditRecurring: onEditRecurring,
                       onStopRecurring: onStopRecurring,
                     ),
@@ -690,8 +735,10 @@ class _FlowRow extends StatelessWidget {
     required this.session,
     required this.onSkip,
     required this.onCancel,
+    required this.onDelete,
     required this.onLink,
     required this.onMove,
+    required this.onOpen,
     required this.onEditRecurring,
     required this.onStopRecurring,
   });
@@ -700,8 +747,10 @@ class _FlowRow extends StatelessWidget {
   final LedgerSession session;
   final Future<void> Function(FutureFlow flow) onSkip;
   final Future<void> Function(FutureFlow flow) onCancel;
+  final Future<void> Function(FutureFlow flow) onDelete;
   final Future<void> Function(FutureFlow flow) onLink;
   final Future<void> Function(FutureFlow flow) onMove;
+  final Future<void> Function(_FlowItem item) onOpen;
   final Future<void> Function(RecurringRule rule) onEditRecurring;
   final Future<void> Function(RecurringRule rule) onStopRecurring;
 
@@ -745,7 +794,6 @@ class _FlowRow extends StatelessWidget {
       txns: session.view.txns,
       groups: session.view.groups,
     );
-    final open = _openStates.contains(flow.state);
     final kind = spec.kind;
     final neutral = kind == PlanKind.transfer || kind.isAdvance;
     final income = spec.direction == PlanDirection.inflow;
@@ -765,7 +813,7 @@ class _FlowRow extends StatelessWidget {
       PlanKind.transfer => Icons.swap_horiz,
     };
     final amount = Money(spec.amount.expectedCents);
-    final recurringVersion = rule?.versionAt(session.now);
+    final recurringVersion = rule?.versions.last;
     final kindLabel = switch (kind) {
       PlanKind.income => '周期收入',
       PlanKind.expense => '周期支出',
@@ -777,6 +825,9 @@ class _FlowRow extends StatelessWidget {
       key: rule == null
           ? ValueKey('planning-flow:${spec.id}')
           : ValueKey('planning-rule:${rule.id}'),
+      onTap: () => onOpen(item),
+      onLongPress: () =>
+          _showActions(context, flow: flow, rule: rule, candidates: candidates),
       leading: CircleAvatar(
         child: Icon(
           rule == null ? icon : Icons.event_repeat_outlined,
@@ -796,48 +847,134 @@ class _FlowRow extends StatelessWidget {
       isThreeLine: true,
       trailing: Wrap(
         crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 4,
         children: [
           Text(
             '$amountSign ¥ $amount',
             style: theme.textTheme.titleSmall?.copyWith(color: amountColor),
           ),
-          LedgerPopupMenu<String>(
-            key: rule == null
-                ? ValueKey('planning-flow-menu:${spec.id}')
-                : ValueKey('planning-rule-menu:${rule.id}'),
-            enabled: open,
-            onSelected: (value) {
-              if (value == 'edit' && rule != null) onEditRecurring(rule);
-              if (value == 'stop' && rule != null) onStopRecurring(rule);
-              if (value == 'skip') onSkip(flow);
-              if (value == 'cancel') onCancel(flow);
-              if (value == 'link') onLink(flow);
-              if (value == 'move') onMove(flow);
-            },
-            itemBuilder: (_) => [
-              if (rule != null)
-                const PopupMenuItem(value: 'edit', child: Text('编辑周期')),
-              const PopupMenuItem(value: 'move', child: Text('加入计划')),
-              const PopupMenuItem(value: 'skip', child: Text('跳过')),
-              if (rule == null)
-                const PopupMenuItem(value: 'cancel', child: Text('取消'))
-              else
-                const PopupMenuItem(value: 'stop', child: Text('停止后续周期')),
-              PopupMenuItem(
-                value: 'link',
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showActions(
+    BuildContext context, {
+    required FutureFlow flow,
+    required RecurringRule? rule,
+    required List<SettlementCandidate> candidates,
+  }) async {
+    final parentRule =
+        rule ??
+        (flow.spec.sourceRuleId == null
+            ? null
+            : session.planning.ruleById(flow.spec.sourceRuleId!));
+    final open = _openStates.contains(flow.state);
+    final canDelete =
+        flow.settledCents == 0 &&
+        flow.state != FutureFlowState.settled &&
+        flow.state != FutureFlowState.partiallySettled;
+    final canStop =
+        rule != null ||
+        (parentRule != null &&
+            {
+              FutureFlowState.skipped,
+              FutureFlowState.cancelled,
+            }.contains(flow.state));
+    final action = await showLedgerModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (open && parentRule != null)
+              ListTile(
+                key: const ValueKey('planning-flow-action-edit'),
+                leading: const Icon(Icons.edit_outlined),
+                title: const Text('编辑周期'),
+                onTap: () => Navigator.of(sheetContext).pop('edit'),
+              ),
+            if (open)
+              ListTile(
+                leading: const Icon(Icons.playlist_add),
+                title: const Text('加入计划'),
+                onTap: () => Navigator.of(sheetContext).pop('move'),
+              ),
+            if (open)
+              ListTile(
+                leading: const Icon(Icons.skip_next_outlined),
+                title: Text(rule == null ? '跳过' : '跳过本期'),
+                onTap: () => Navigator.of(sheetContext).pop('skip'),
+              ),
+            if (open && rule != null)
+              ListTile(
+                leading: const Icon(Icons.event_busy_outlined),
+                title: const Text('停止后续周期'),
+                onTap: () => Navigator.of(sheetContext).pop('stop'),
+              ),
+            if (open && rule == null)
+              ListTile(
+                leading: const Icon(Icons.cancel_outlined),
+                title: const Text('取消'),
+                onTap: () => Navigator.of(sheetContext).pop('cancel'),
+              ),
+            if (canDelete && !open)
+              ListTile(
+                key: const ValueKey('planning-flow-action-delete'),
+                leading: Icon(
+                  Icons.delete_outline,
+                  color: Theme.of(sheetContext).colorScheme.error,
+                ),
+                title: Text(
+                  '删除规划记录',
+                  style: TextStyle(
+                    color: Theme.of(sheetContext).colorScheme.error,
+                  ),
+                ),
+                onTap: () => Navigator.of(sheetContext).pop('delete'),
+              ),
+            if (canStop && open && rule == null && parentRule != null)
+              ListTile(
+                leading: const Icon(Icons.event_busy_outlined),
+                title: const Text('停止这条周期的后续期次'),
+                onTap: () => Navigator.of(sheetContext).pop('parent-stop'),
+              ),
+            if (open)
+              ListTile(
                 enabled: candidates.isNotEmpty,
-                child: Text(
+                leading: const Icon(Icons.link_outlined),
+                title: Text(
                   candidates.isEmpty
                       ? '没有匹配的真实流水'
                       : '关联流水（${candidates.length}）',
                 ),
+                onTap: candidates.isEmpty
+                    ? null
+                    : () => Navigator.of(sheetContext).pop('link'),
               ),
-            ],
-          ),
-        ],
+          ],
+        ),
       ),
     );
+    if (!context.mounted) return;
+    switch (action) {
+      case 'edit' when parentRule != null:
+        await onEditRecurring(parentRule);
+      case 'move':
+        await onMove(flow);
+      case 'skip':
+        await onSkip(flow);
+      case 'cancel':
+        await onCancel(flow);
+      case 'stop' when rule != null:
+        await onStopRecurring(rule);
+      case 'parent-stop' when parentRule != null:
+        await onStopRecurring(parentRule);
+      case 'link':
+        await onLink(flow);
+      case 'delete':
+        await onDelete(flow);
+    }
   }
 }
 
@@ -1111,6 +1248,42 @@ class _BorrowRow extends StatelessWidget {
 
     return ListTile(
       key: ValueKey('planning-borrow:${borrow.id}'),
+      onTap: () => onSettle(borrow),
+      onLongPress: () async {
+        final action = await showLedgerModalBottomSheet<String>(
+          context: context,
+          showDragHandle: true,
+          builder: (sheetContext) => SafeArea(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.payments_outlined),
+                  title: Text(payable ? '记还款' : '记收回'),
+                  onTap: () => Navigator.of(sheetContext).pop('settle'),
+                ),
+                ListTile(
+                  enabled:
+                      borrow.repaidCents == 0 && borrow.writtenOffCents == 0,
+                  leading: Icon(
+                    Icons.cancel_outlined,
+                    color: Theme.of(sheetContext).colorScheme.error,
+                  ),
+                  title: const Text('取消往来'),
+                  onTap: borrow.repaidCents == 0 && borrow.writtenOffCents == 0
+                      ? () => Navigator.of(sheetContext).pop('cancel')
+                      : null,
+                ),
+              ],
+            ),
+          ),
+        );
+        if (action == 'settle') {
+          await onSettle(borrow);
+        } else if (action == 'cancel') {
+          await onCancel(borrow);
+        }
+      },
       leading: CircleAvatar(
         child: Icon(payable ? Icons.north_east : Icons.south_west, size: 18),
       ),
@@ -1119,29 +1292,10 @@ class _BorrowRow extends StatelessWidget {
       isThreeLine: subtitle.contains('\n'),
       trailing: Wrap(
         crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 4,
         children: [
           Text(
             '¥ ${Money(borrow.outstandingCents)}',
             style: theme.textTheme.titleSmall,
-          ),
-          LedgerPopupMenu<String>(
-            key: ValueKey('planning-borrow-menu:${borrow.id}'),
-            onSelected: (value) {
-              if (value == 'settle') onSettle(borrow);
-              if (value == 'cancel') onCancel(borrow);
-            },
-            itemBuilder: (_) => [
-              PopupMenuItem(
-                value: 'settle',
-                child: Text(payable ? '记还款' : '记收回'),
-              ),
-              PopupMenuItem(
-                value: 'cancel',
-                enabled: borrow.repaidCents == 0 && borrow.writtenOffCents == 0,
-                child: const Text('取消往来'),
-              ),
-            ],
           ),
         ],
       ),

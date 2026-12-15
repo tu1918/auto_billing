@@ -100,6 +100,102 @@ final class PlanningUseCase {
     return flowId;
   }
 
+  /// 用一条新版本替换一次性计划。旧记录留墓碑，新增与替换在同一个事务里；
+  /// 这样详情页可以编辑名称、金额、日期、账户和类目，而不会丢掉原计划归属。
+  Future<String> reviseFutureFlow({
+    required String futureFlowId,
+    required PlanKind kind,
+    required String title,
+    required int amountCents,
+    DateTime? expectedAt,
+    int windowDays = 0,
+    String? categoryId,
+    String? accountId,
+    String? fromAccountId,
+    String? toAccountId,
+    String? advanceId,
+    int? principalCents,
+    CommitmentKind commitment = CommitmentKind.discretionary,
+  }) async {
+    final current = _requireFlow(futureFlowId);
+    if (current.spec.sourceRuleId != null) {
+      throw ArgumentError('周期期次请在整条周期计划里修改');
+    }
+    if (current.settledCents > 0 ||
+        current.state == FutureFlowState.settled ||
+        current.state == FutureFlowState.partiallySettled) {
+      throw ArgumentError('已经结算或部分结算的计划记录不能修改');
+    }
+    final cleanTitle = _validateTitleAmount(title, amountCents);
+    if (windowDays < 0) throw ArgumentError('浮动天数不能为负');
+    _validateKind(
+      kind: kind,
+      amountCents: amountCents,
+      categoryId: categoryId,
+      accountId: accountId,
+      fromAccountId: fromAccountId,
+      toAccountId: toAccountId,
+      advanceId: advanceId,
+      principalCents: principalCents,
+    );
+    final category = _optional(categoryId);
+    final account = _optional(accountId);
+    final from = _optional(fromAccountId);
+    final to = _optional(toAccountId);
+    final advance = _optional(advanceId);
+    final targetPlanId = _requireOpenPlan(current.planId);
+    var expectedWindow = current.spec.expectedWindow;
+    if (windowDays > 0) {
+      if (expectedAt == null) throw ArgumentError('浮动天数需要先有首日');
+      final day = DateTime(expectedAt.year, expectedAt.month, expectedAt.day);
+      expectedWindow = TimeWindow(
+        day,
+        DateTime(day.year, day.month, day.day + windowDays + 1),
+      );
+    } else if (expectedAt != null) {
+      expectedWindow = null;
+    }
+
+    late String revisedId;
+    await session.run((tx) async {
+      tx.append(
+        (id, now) => FutureFlowDeleted(
+          id: id,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          futureFlowId: futureFlowId,
+        ),
+      );
+      tx.append((id, now) {
+        revisedId = id;
+        return FutureFlowAdded(
+          id: id,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          planId: targetPlanId,
+          spec: PlannedFlowSpec(
+            id: id,
+            kind: kind,
+            title: cleanTitle,
+            amount: AmountPolicy.fixed(amountCents),
+            timingCertainty: current.spec.timingCertainty,
+            commitment: commitment,
+            categoryId: category,
+            accountId: account,
+            fromAccountId: from,
+            toAccountId: to,
+            advanceId: advance,
+            principalCents: principalCents,
+            counterparty: current.spec.counterparty,
+            expectedAt: expectedAt,
+            expectedWindow: expectedWindow,
+          ),
+        );
+      });
+    });
+    return revisedId;
+  }
+
   Future<String> createRecurring({
     required PlanKind kind,
     required String title,
@@ -311,6 +407,65 @@ final class PlanningUseCase {
           futureFlowId: futureFlowId,
         ),
       );
+    });
+  }
+
+  /// 从规划里移除一条期次记录。这是计划层的墓碑，不删除或改写真实流水；
+  /// 已经发生部分结算的期次必须保留结算证据，不能直接删掉。
+  Future<void> deleteFutureFlow(String futureFlowId) async {
+    final flow = _requireFlow(futureFlowId);
+    if (flow.settledCents > 0 ||
+        flow.state == FutureFlowState.settled ||
+        flow.state == FutureFlowState.partiallySettled) {
+      throw ArgumentError('已经结算或部分结算的计划记录不能删除');
+    }
+    await session.run((tx) async {
+      tx.append(
+        (id, now) => FutureFlowDeleted(
+          id: id,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          futureFlowId: futureFlowId,
+        ),
+      );
+    });
+  }
+
+  /// 删除整条周期计划：停止之后的生成，并移除当前视图里所有未发生结算的
+  /// 期次。已结算、部分结算的期次保留，已经计入账本的流水也不会变化。
+  Future<void> deleteRecurringRule(String ruleId) async {
+    if (session.planning.ruleById(ruleId) == null) {
+      throw ArgumentError('周期规则不存在');
+    }
+    final removable = [
+      for (final flow in session.planning.flows)
+        if (flow.spec.sourceRuleId == ruleId &&
+            flow.settledCents == 0 &&
+            flow.state != FutureFlowState.settled &&
+            flow.state != FutureFlowState.partiallySettled)
+          flow.spec.id,
+    ];
+    await session.run((tx) async {
+      for (final flowId in removable) {
+        tx.append(
+          (id, now) => FutureFlowDeleted(
+            id: id,
+            deviceId: tx.deviceId,
+            recordedAt: now,
+            futureFlowId: flowId,
+          ),
+        );
+      }
+      tx.append((id, now) {
+        final today = DateTime(now.year, now.month, now.day);
+        return RecurringRuleStopped(
+          id: id,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          ruleId: ruleId,
+          effectiveFrom: today,
+        );
+      });
     });
   }
 

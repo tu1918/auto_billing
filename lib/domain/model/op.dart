@@ -57,6 +57,7 @@ enum OpKind {
   futureFlowAdded,
   futureFlowSkipped,
   futureFlowCancelled,
+  futureFlowDeleted,
   futureFlowSettlementLinked,
   futureFlowSettlementUnlinked,
   budgetPlanCreated,
@@ -152,6 +153,7 @@ sealed class Op {
       OpKind.futureFlowAdded => FutureFlowAdded.fromJson(json),
       OpKind.futureFlowSkipped => FutureFlowSkipped.fromJson(json),
       OpKind.futureFlowCancelled => FutureFlowCancelled.fromJson(json),
+      OpKind.futureFlowDeleted => FutureFlowDeleted.fromJson(json),
       OpKind.futureFlowSettlementLinked => FutureFlowSettlementLinked.fromJson(
         json,
       ),
@@ -1841,6 +1843,33 @@ final class FutureFlowCancelled extends Op {
 
   factory FutureFlowCancelled.fromJson(Map<String, Object?> json) =>
       FutureFlowCancelled(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        futureFlowId: json['futureFlowId']! as String,
+      );
+}
+
+/// 从规划视图永久移除一条计划期次；真实流水与结算证据不受影响。
+/// 周期规则的期次用期次 id 建墓碑，因此规则继续运行时也不会重新出现。
+final class FutureFlowDeleted extends Op {
+  const FutureFlowDeleted({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.futureFlowId,
+  });
+
+  final String futureFlowId;
+
+  @override
+  OpKind get kind => OpKind.futureFlowDeleted;
+
+  @override
+  Map<String, Object?> fields() => {'futureFlowId': futureFlowId};
+
+  factory FutureFlowDeleted.fromJson(Map<String, Object?> json) =>
+      FutureFlowDeleted(
         id: json['id']! as String,
         deviceId: json['deviceId']! as String,
         recordedAt: _time(json, 'recordedAt'),

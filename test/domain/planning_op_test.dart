@@ -65,5 +65,16 @@ void main() {
       (Op.fromJson(link.toJson()) as FutureFlowSettlementLinked).amountCents,
       500000,
     );
+
+    final deleted = FutureFlowDeleted(
+      id: 'op:delete',
+      deviceId: 'dev',
+      recordedAt: at,
+      futureFlowId: spec.id,
+    );
+    expect(
+      (Op.fromJson(deleted.toJson()) as FutureFlowDeleted).futureFlowId,
+      spec.id,
+    );
   });
 }
