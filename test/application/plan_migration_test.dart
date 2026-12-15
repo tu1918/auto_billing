@@ -62,6 +62,17 @@ void main() {
       100000,
     );
     expect(
+      session.planView.summaries.map((value) => value.plan.id),
+      isNot(contains(planId)),
+    );
+    expect(
+      session
+          .budgetForRange(DateTime(2026, 12, 1), DateTime(2027, 1, 1))
+          .envelopes
+          .map((value) => value.planId),
+      contains(planLink.targetId),
+    );
+    expect(
       session.planBudgetView.byId(flowLink.targetId!)?.projection,
       isA<PlanBudgetByDayProjection>(),
     );

@@ -148,8 +148,28 @@ final class LedgerSession {
     end: end,
   );
 
-  PlanView get planView =>
-      derivePlanView(ledger: _view, planning: _planning, now: now);
+  PlanView get planView {
+    final derived = derivePlanView(
+      ledger: _view,
+      planning: _planning,
+      now: now,
+    );
+    final migratedPlanIds = {
+      for (final link in planMigration.resolved)
+        if (link.sourceKind == LegacyPlanSourceKind.plan) link.sourceId,
+    };
+    if (migratedPlanIds.isEmpty) return derived;
+    return PlanView(
+      summaries: [
+        for (final summary in derived.summaries)
+          if (!migratedPlanIds.contains(summary.plan.id)) summary,
+      ],
+      allSummaries: [
+        for (final summary in derived.allSummaries)
+          if (!migratedPlanIds.contains(summary.plan.id)) summary,
+      ],
+    );
+  }
 
   PlanBudgetView get planBudgetView => derivePlanBudgetView(_evidence);
 
