@@ -536,6 +536,7 @@ final class PlanningRangeSelector extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final liquid = ledgerUsesLiquidGlass(context);
     final collapsed = collapse.clamp(0.0, 1.0);
     final largeSize = theme.textTheme.headlineSmall?.fontSize ?? 24;
     final smallSize = theme.textTheme.titleSmall?.fontSize ?? 14;
@@ -549,6 +550,7 @@ final class PlanningRangeSelector extends StatelessWidget {
     ];
     return LedgerPopupMenu<PlanningRange>(
       key: const ValueKey('planning-range-selector'),
+      glassTrigger: true,
       initialValue: selected,
       offset: const Offset(0, 10),
       constraints: const BoxConstraints(minWidth: 172, maxWidth: 236),
@@ -579,9 +581,13 @@ final class PlanningRangeSelector extends StatelessWidget {
           height: 48,
           padding: EdgeInsets.symmetric(horizontal: 12 * collapsed),
           decoration: BoxDecoration(
-            color: theme.colorScheme.surfaceContainerHigh.withValues(
-              alpha: collapsed,
-            ),
+            // 液态玻璃由下拉触发器自己绘制；自定义容器只在常规档位
+            // 保留实色底，避免静态时把玻璃盖住。
+            color: liquid
+                ? Colors.transparent
+                : theme.colorScheme.surfaceContainerHigh.withValues(
+                    alpha: collapsed,
+                  ),
             borderRadius: context.ledgerShapes.circular(18),
           ),
           child: Row(

@@ -1809,7 +1809,7 @@ class _HomePageState extends State<HomePage>
         customRange: _planningCustomRange,
         onRangeChanged: (range, customRange) =>
             unawaited(_selectPlanningRange(range, customRange)),
-        showInlineRangeSelector: true,
+        showInlineRangeSelector: false,
       ),
       SettingsPage(
         capture: widget.capture,
@@ -2142,6 +2142,11 @@ class _HomePageState extends State<HomePage>
         break;
     }
 
+    // 规划页托盘形态把日期直接放进标题位；回顶钮作为标题层里的左侧浮层，
+    // 不参与 AppBar 的 leading 布局，滚动出现时不会把日期推来推去。
+    final planningTrayTitle =
+        page == ThemePageKind.planning && shell == PageShell.tray;
+
     // 非托盘形态没有右侧主操作，规划页在顶栏保留一个创建计划入口。
     final showPlanningCreate =
         page == ThemePageKind.planning && shell != PageShell.tray;
@@ -2150,6 +2155,7 @@ class _HomePageState extends State<HomePage>
     if (pinned.isEmpty &&
         collapsed.isEmpty &&
         page != ThemePageKind.settings &&
+        page != ThemePageKind.planning &&
         !showPlanningCreate &&
         shell != PageShell.topTabs) {
       return null;
@@ -2163,7 +2169,7 @@ class _HomePageState extends State<HomePage>
     final trailingPinned = pinned
         .skip(leadingPinned.length)
         .toList(growable: false);
-    final showScrollToTop = _topChromeCompact;
+    final showScrollToTop = _topChromeCompact && !planningTrayTitle;
     final leadingVisibleCount =
         leadingPinned.length + (showScrollToTop ? 1 : 0);
     final leadingToolbar = leadingVisibleCount == 0
@@ -2211,9 +2217,53 @@ class _HomePageState extends State<HomePage>
       ?trailingToolbar,
     ];
 
+    Widget title = Text(_tabLabel(page));
+    if (page == ThemePageKind.planning) {
+      Widget selector = PlanningRangeSelector(
+        selected: _planningRange,
+        period: planningReportPeriod(
+          now: widget.session.now,
+          range: _planningRange,
+          customRange: _planningCustomRange,
+        ),
+        now: widget.session.now,
+        onSelected: _selectPlanningRange,
+      );
+      if (planningTrayTitle) {
+        selector = SizedBox(
+          width: double.infinity,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              selector,
+              Positioned(
+                left: 0,
+                top: 0,
+                bottom: 0,
+                child: Center(
+                  child: PageToolbar(
+                    id: 'page-toolbar-planning-leading',
+                    pinned: const [],
+                    onAction: _handlePageTool,
+                    showScrollToTop: _topChromeCompact,
+                    onScrollToTop: _scrollCurrentPageToTop,
+                    singleGroup: true,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      }
+      title = selector;
+    }
+
     return LedgerAppBar(
+      key: page == ThemePageKind.planning
+          ? const ValueKey('appbar-planning')
+          : null,
       toolbarHeight: appBarStyle?.height ?? 56,
-      title: Text(_tabLabel(page)),
+      title: title,
       centerTitle: true,
       leading: null,
       leadingToolbar: leadingToolbar,

@@ -475,9 +475,36 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('tray-tab-planning')));
     await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('appbar-planning')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('appbar-planning')),
+        matching: find.byKey(const ValueKey('planning-range-selector')),
+      ),
+      findsOneWidget,
+    );
     expect(find.byKey(const ValueKey('planning-add-plan')), findsNothing);
     expect(find.byKey(const ValueKey('plan-add')), findsNothing);
     expect(find.byTooltip('创建计划'), findsOneWidget);
+    final viewportWidth = tester.getSize(find.byType(Scaffold).first).width;
+    final selector = find.byKey(const ValueKey('planning-range-selector'));
+    final selectorRect = tester.getRect(selector);
+    expect(selectorRect.center.dx, closeTo(viewportWidth / 2, 1));
+
+    // 滚动后规划页和首页、流水页一样出现左上角回顶按钮。
+    await tester.drag(
+      find.byType(CustomScrollView).hitTestable().first,
+      const Offset(0, -320),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('page-tool-scrollTop')), findsOneWidget);
+    final scrolledSelectorRect = tester.getRect(selector);
+    expect(scrolledSelectorRect.left, closeTo(selectorRect.left, 0.5));
+    expect(scrolledSelectorRect.top, closeTo(selectorRect.top, 0.5));
+    expect(scrolledSelectorRect.width, closeTo(selectorRect.width, 0.5));
+    await tester.tap(find.byKey(const ValueKey('page-tool-scrollTop')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('page-tool-scrollTop')), findsNothing);
 
     await tester.tap(find.byTooltip('创建计划'));
     await tester.pumpAndSettle();

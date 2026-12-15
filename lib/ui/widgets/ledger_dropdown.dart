@@ -277,6 +277,7 @@ final class LedgerPopupMenu<T extends Object?> extends StatelessWidget {
     this.menuPadding,
     this.constraints,
     this.menuMaxHeight = kLedgerMenuMaxHeight,
+    this.glassTrigger = false,
   });
 
   final PopupMenuItemBuilder<T> itemBuilder;
@@ -298,10 +299,15 @@ final class LedgerPopupMenu<T extends Object?> extends StatelessWidget {
   final BoxConstraints? constraints;
   final double menuMaxHeight;
 
+  /// 宽形触发器需要自己的液态玻璃底时置为 true；默认仍保持透明触发器，
+  /// 由调用方的图标或容器负责静态外观。
+  final bool glassTrigger;
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final liquid = ledgerUsesLiquidGlass(context);
+    final showGlassTrigger = liquid && glassTrigger;
     final width = constraints?.maxWidth;
     final popoverColor = color ?? colors.surfaceContainerLow;
     final roundedShape = shape;
@@ -335,9 +341,11 @@ final class LedgerPopupMenu<T extends Object?> extends StatelessWidget {
         onTap: toggle,
         enabled: enabled ?? true,
         shape: _ledgerCapsuleShape,
-        style: GlassButtonStyle.transparent,
+        style: showGlassTrigger
+            ? GlassButtonStyle.filled
+            : GlassButtonStyle.transparent,
         surfaceStyle: ledgerGlassButtonStyleOf(context),
-        color: liquid ? null : Colors.transparent,
+        color: showGlassTrigger || liquid ? null : Colors.transparent,
         tintColor: popoverColor,
         quality: liquid ? ledgerGlassQualityOf(context) : null,
         useOwnLayer: liquid,
