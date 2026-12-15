@@ -6,6 +6,7 @@ import 'funding_allocation.dart';
 import 'payment_method.dart';
 import 'ledger_view.dart';
 import 'plan.dart';
+import 'plan_budget.dart';
 import 'planning.dart';
 import 'wechat_transfer.dart';
 
@@ -72,6 +73,7 @@ enum OpKind {
   planClosed,
   planMemberMoved,
   planSavedAdjusted,
+  planBudgetNodeCreated,
   fundingAllocationCreated,
   fundingAllocationRevoked,
 }
@@ -172,6 +174,7 @@ sealed class Op {
       OpKind.planClosed => PlanClosed.fromJson(json),
       OpKind.planMemberMoved => PlanMemberMoved.fromJson(json),
       OpKind.planSavedAdjusted => PlanSavedAdjusted.fromJson(json),
+      OpKind.planBudgetNodeCreated => PlanBudgetNodeCreated.fromJson(json),
       OpKind.fundingAllocationCreated => FundingAllocationCreated.fromJson(
         json,
       ),
@@ -2355,6 +2358,32 @@ final class PlanSavedAdjusted extends Op {
         planId: json['planId']! as String,
         deltaCents: json['deltaCents']! as int,
         note: json['note'] as String?,
+      );
+}
+
+/// 创建一个计划预算节点。子节点创建与父预算占用由同一条事实原子表达。
+final class PlanBudgetNodeCreated extends Op {
+  const PlanBudgetNodeCreated({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.node,
+  });
+
+  final PlanBudgetNode node;
+
+  @override
+  OpKind get kind => OpKind.planBudgetNodeCreated;
+
+  @override
+  Map<String, Object?> fields() => {'node': node.toJson()};
+
+  factory PlanBudgetNodeCreated.fromJson(Map<String, Object?> json) =>
+      PlanBudgetNodeCreated(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        node: PlanBudgetNode.fromJson(json['node']! as Map<String, Object?>),
       );
 }
 
