@@ -1,20 +1,16 @@
 #!/usr/bin/env bash
-# 把当前代码装到 Android 真机。
-#
-# 默认走 Windows 侧 adb：手机在 Windows 的本地 USB 上，不经过 usbip，传输最快。
-# 找不到 Windows adb 时回退到 WSL 的 adb + usbip。
+# 构建最新 release 包，并通过 Tailscale Serve 交给 Android 手机浏览器下载安装。
 #
 # 用法：
-#   tool/install_android.sh
-#   BUILD_NUMBER=2010 tool/install_android.sh
-#   ADB=/mnt/c/Users/xxx/AppData/Local/Temp/platform-tools/adb.exe tool/install_android.sh
-#   USE_WSL_ADB=1 BUSID=1-1 tool/install_android.sh
+#   ANDROID_SERIAL=<Tailscale 地址>:<无线调试端口> tool/install_android.sh
+#   ANDROID_SERIAL=100.95.34.47:43687 BUILD_NUMBER=2010 tool/install_android.sh
 #
 # 环境变量：
-#   ADB            指定 adb 可执行文件
-#   USE_WSL_ADB=1  强制使用 WSL 侧 adb（会按需 usbip attach）
-#   BUSID          指定 usbipd 设备，例如 1-1；默认自动找 Android ADB 设备
-#   BUILD_NUMBER   传给 flutter 的 --build-number
+#   ANDROID_SERIAL  无线 adb 设备；未设置时自动选择唯一已连接的 TCP 设备
+#   BUILD_NUMBER    传给 flutter 的 --build-number
+#   SERVE_PORT      Tailscale Serve 使用端口；默认自动选择未占用端口
+#   WAIT_SECONDS    等待手机确认安装的时间，默认 900 秒
+#   FLUTTER / ADB / TAILSCALE / PYTHON  指定工具路径
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -22,227 +18,217 @@ cd "$ROOT"
 
 PACKAGE="online.jjji.flowledger"
 ACCESSIBILITY_SERVICE="$PACKAGE/$PACKAGE.capture.PaymentPageCaptureService"
-APK="build/app/outputs/flutter-apk/app-debug.apk"
+APK="build/app/outputs/flutter-apk/app-release.apk"
+APK_DIR="$(dirname "$APK")"
+WAIT_SECONDS="${WAIT_SECONDS:-900}"
+
+die() {
+  echo "错误：$*" >&2
+  exit 1
+}
 
 FLUTTER="${FLUTTER:-flutter}"
 if ! command -v "$FLUTTER" >/dev/null 2>&1 && [ -x "$HOME/flutter/bin/flutter" ]; then
   FLUTTER="$HOME/flutter/bin/flutter"
 fi
-if ! command -v "$FLUTTER" >/dev/null 2>&1; then
-  echo "找不到 flutter；设置 FLUTTER 或把 flutter 放进 PATH。" >&2
-  exit 1
-fi
+command -v "$FLUTTER" >/dev/null 2>&1 || die "找不到 flutter；设置 FLUTTER。"
 
-find_windows_adb() {
-  if [ -n "${ADB:-}" ] && [ -x "$ADB" ]; then
-    printf '%s\n' "$ADB"
-    return 0
+ADB="${ADB:-adb}"
+command -v "$ADB" >/dev/null 2>&1 || die "找不到 adb；设置 ADB。"
+
+TAILSCALE="${TAILSCALE:-tailscale}"
+command -v "$TAILSCALE" >/dev/null 2>&1 || die "找不到 tailscale；设置 TAILSCALE。"
+
+PYTHON="${PYTHON:-python3}"
+command -v "$PYTHON" >/dev/null 2>&1 || die "找不到 python3；设置 PYTHON。"
+
+sha256_file() {
+  if command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1" | awk '{print $1}'
+  else
+    sha256sum "$1" | awk '{print $1}'
   fi
-  local candidates=() d
-  for d in \
-    /mnt/d/apps/pcsuite/adb/adb.exe \
-    /mnt/c/Users/*/AppData/Local/Temp/platform-tools/adb.exe \
-    /mnt/c/Users/*/AppData/Local/Android/Sdk/platform-tools/adb.exe \
-    /mnt/c/platform-tools/adb.exe \
-    /mnt/c/Android/platform-tools/adb.exe; do
-    [ -x "$d" ] && candidates+=("$d")
-  done
-  if [ ${#candidates[@]} -gt 0 ]; then
-    ls -t "${candidates[@]}" | head -1
-    return 0
-  fi
-  return 1
 }
 
-find_wsl_adb() {
-  local d
-  for d in \
-    "$HOME/Android/Sdk/platform-tools/adb" \
-    "$(command -v adb 2>/dev/null || true)"; do
-    if [ -n "$d" ] && [ -x "$d" ]; then
-      printf '%s\n' "$d"
-      return 0
+adb_state() {
+  "$ADB" -s "$1" get-state 2>/dev/null | tr -d '\r' || true
+}
+
+resolve_device() {
+  if [ -z "${ANDROID_SERIAL:-}" ]; then
+    local candidates=() serial
+    while IFS= read -r serial; do
+      [ -n "$serial" ] && candidates+=("$serial")
+    done < <(
+      "$ADB" devices 2>/dev/null | tr -d '\r' |
+        awk 'NR > 1 && $2 == "device" && $1 ~ /:/ {print $1}'
+    )
+    if [ "${#candidates[@]}" -eq 1 ]; then
+      ANDROID_SERIAL="${candidates[0]}"
+    elif [ "${#candidates[@]}" -gt 1 ]; then
+      die "发现多个 TCP adb 设备：${candidates[*]}；用 ANDROID_SERIAL 指定目标。"
+    else
+      die "没有已连接的无线 adb 设备；先 adb connect <Tailscale 地址>:<端口>，或设置 ANDROID_SERIAL。"
     fi
-  done
-  return 1
-}
-
-usbipd_android_busid() {
-  command -v usbipd.exe >/dev/null 2>&1 || return 1
-  usbipd.exe list 2>/dev/null |
-    awk 'tolower($0) ~ /adb interface|android/ && $1 != "BUSID" {print $1; exit}'
-}
-
-attached_usbipd_busids() {
-  command -v usbipd.exe >/dev/null 2>&1 || return 0
-  usbipd.exe list 2>/dev/null | awk 'tolower($0) ~ /attached/ {print $1}'
-}
-
-first_device() {
-  # Windows adb 输出 CRLF，不先去掉 \r 会把 "device" 读成 "device\r"。
-  "$1" devices 2>/dev/null | tr -d '\r' |
-    awk 'NR > 1 && $2 == "device" {print $1; exit}'
-}
-
-attach_to_wsl() {
-  command -v usbipd.exe >/dev/null 2>&1 || return 0
-  local busid="${BUSID:-$(usbipd_android_busid || true)}"
-  if [ -z "$busid" ]; then
-    echo "WSL adb 看不到设备，也自动找不到 usbipd BUSID；用 BUSID=1-1 指定。" >&2
-    return 1
   fi
-  echo "==> usbip attach $busid 到 WSL"
-  usbipd.exe attach --wsl --busid "$busid"
+
+  case "$ANDROID_SERIAL" in
+    *:*) ;;
+    *) die "ANDROID_SERIAL 必须是无线调试的 <地址>:<端口>，不能使用 USB 序列号。" ;;
+  esac
+
+  if [ "$(adb_state "$ANDROID_SERIAL")" != "device" ]; then
+    echo "==> 连接无线 adb：$ANDROID_SERIAL"
+    "$ADB" connect "$ANDROID_SERIAL" >/dev/null 2>&1 || true
+  fi
+  [ "$(adb_state "$ANDROID_SERIAL")" = "device" ] ||
+    die "无法连接 Android 设备：$ANDROID_SERIAL"
+  export ANDROID_SERIAL
 }
 
-build_apk() {
-  local args=(build apk --debug --target-platform android-arm64)
+device_apk_hash() {
+  "$ADB" -s "$ANDROID_SERIAL" shell \
+    "p=\$(pm path $PACKAGE | head -1 | cut -d: -f2); [ -n \"\$p\" ] && sha256sum \"\$p\"" \
+    2>/dev/null | tr -d '\r' |
+    awk 'NF {value=$1} END {if (value) print value}'
+}
+
+device_update_time() {
+  "$ADB" -s "$ANDROID_SERIAL" shell "dumpsys package $PACKAGE 2>/dev/null" |
+    tr -d '\r' |
+    awk -F= '/lastUpdateTime=/ {value=$2} END {if (value) print value}'
+}
+
+build_release() {
+  local args=(build apk --release --target-platform android-arm64)
   if [ -n "${BUILD_NUMBER:-}" ]; then
     args+=("--build-number=$BUILD_NUMBER")
   fi
+
+  # 删除旧产物，保证后面提供的文件一定来自这一次构建。
+  rm -f "$APK"
   echo "==> flutter ${args[*]}"
   "$FLUTTER" "${args[@]}"
+  [ -s "$APK" ] || die "构建结束后仍找不到 ${APK}。"
+
+  APK_SHA256="$(sha256_file "$APK")"
+  [ "${#APK_SHA256}" -eq 64 ] || die "无法计算 APK SHA-256。"
+  echo "==> 最新 release：$APK"
+  echo "==> SHA-256：$APK_SHA256"
 }
 
-wait_for_device() {
-  local adb="$1"
-  local i
-  for i in 1 2 3 4 5 6 7 8 9 10; do
-    if [ -n "$(first_device "$adb")" ]; then
+port_is_available() {
+  "$PYTHON" - "$1" <<'PY'
+import socket
+import sys
+
+sock = socket.socket()
+try:
+    sock.bind(("127.0.0.1", int(sys.argv[1])))
+except OSError:
+    raise SystemExit(1)
+finally:
+    sock.close()
+PY
+}
+
+choose_serve_port() {
+  local status="$($TAILSCALE serve status 2>&1 || true)"
+  local candidate
+  local candidates=()
+  if [ -n "${SERVE_PORT:-}" ]; then
+    candidates=("$SERVE_PORT")
+  else
+    candidates=(8000 8766 8767 8768 8769)
+  fi
+
+  for candidate in "${candidates[@]}"; do
+    if printf '%s\n' "$status" |
+      grep -Eq "(^|[:/])${candidate}([^0-9]|$)"; then
+      if [ "$candidate" = "${SERVE_PORT:-}" ]; then
+        die "Tailscale Serve 端口 $candidate 已被现有配置使用。"
+      fi
+      continue
+    fi
+    if port_is_available "$candidate"; then
+      SERVE_PORT="$candidate"
       return 0
     fi
-    sleep 1
   done
+
+  die "找不到可用的 Tailscale Serve 端口；用 SERVE_PORT 指定一个未被配置的端口。"
+}
+
+tailnet_dns_name() {
+  "$TAILSCALE" status --json |
+    "$PYTHON" -c 'import json, sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))'
+}
+
+HTTP_PID=""
+SERVER_LOG=""
+SERVE_CONFIGURED=0
+
+cleanup() {
+  trap - EXIT INT TERM HUP
+  if [ -n "$HTTP_PID" ]; then
+    kill "$HTTP_PID" 2>/dev/null || true
+    wait "$HTTP_PID" 2>/dev/null || true
+  fi
+  if [ "$SERVE_CONFIGURED" = "1" ]; then
+    "$TAILSCALE" serve --http="$SERVE_PORT" off >/dev/null 2>&1 || true
+  fi
+  [ -z "$SERVER_LOG" ] || rm -f "$SERVER_LOG"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM HUP
+
+wait_for_install() {
+  local deadline=$((SECONDS + WAIT_SECONDS))
+  local current_hash="" current_update="" last_notice=0
+
+  echo "==> 请在手机上确认系统安装提示；最多等待 ${WAIT_SECONDS} 秒。"
+  while [ "$SECONDS" -lt "$deadline" ]; do
+    current_hash="$(device_apk_hash || true)"
+    current_update="$(device_update_time || true)"
+    if [ "$current_hash" = "$APK_SHA256" ] &&
+      [ -n "$current_update" ] &&
+      [ "$current_update" != "$BEFORE_UPDATE" ]; then
+      return 0
+    fi
+
+    if [ $((SECONDS - last_notice)) -ge 30 ]; then
+      echo "==> 等待手机完成安装（${SECONDS}s）"
+      last_notice="$SECONDS"
+    fi
+    sleep 2
+  done
+
+  echo "==> 超时：手机 APK 哈希=${current_hash}，更新时间=${current_update}" >&2
+  echo "==> 期望哈希=${APK_SHA256}，安装前更新时间=${BEFORE_UPDATE}" >&2
   return 1
 }
 
-# 荣耀/华为息屏后会掉 USB adb；打开「充电时保持亮屏」。
-keep_screen_awake() {
-  "$adb" shell "input keyevent KEYCODE_WAKEUP; \
-    svc power stayon true; \
-    settings put global stay_on_while_plugged_in 7" >/dev/null 2>&1 || true
-}
-
-# 部分 ROM（荣耀/华为）在 adb install 时弹「继续」「继续安装」确认框。
-# 按 uiautomator 里的按钮文字找坐标，不写死分辨率。
-tap_installer_prompt() {
-  local xml node bounds x1 y1 x2 y2 label
-  xml="$("$adb" shell \
-    'uiautomator dump /sdcard/window.xml >/dev/null 2>&1; cat /sdcard/window.xml' \
-    2>/dev/null | tr -d '\r')"
-  [ -n "$xml" ] || return 0
-  node=""
-  label=""
-  for label in 继续安装 仍要安装 安装 继续; do
-    node="$(printf '%s' "$xml" | tr '>' '\n' |
-      grep -F "text=\"$label\"" | head -1 || true)"
-    if [ -n "$node" ]; then
-      break
-    fi
-  done
-  [ -n "$node" ] || return 0
-  bounds="$(printf '%s' "$node" |
-    sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p')"
-  [ -n "$bounds" ] || return 0
-  read -r x1 y1 x2 y2 <<<"$bounds"
-  "$adb" shell input tap "$(((x1 + x2) / 2))" "$(((y1 + y2) / 2))" \
-    >/dev/null 2>&1 || true
-  echo "==> 已点安装确认「${label}」"
-}
-
-# adb install 会被 ROM 的确认框挡住；后台跑安装，前台轮询并点掉弹框。
-install_with_prompts() {
-  local log rc pid i
-  log="$(mktemp)"
-  "$adb" install -r -d "$@" >"$log" 2>&1 &
-  pid=$!
-  for i in $(seq 1 180); do
-    kill -0 "$pid" 2>/dev/null || break
-    tap_installer_prompt
-    sleep 1
-  done
-  rc=0
-  wait "$pid" || rc=$?
-  cat "$log"
-  rm -f "$log"
-  return "$rc"
-}
-
-install_with_windows_adb() {
-  local adb="$1"
-  # 手机若还挂在 WSL，Windows adb 看不到；先解绑回 Windows。
-  local busid
-  for busid in $(attached_usbipd_busids); do
-    echo "==> usbip detach $busid（把手机还给 Windows）"
-    usbipd.exe detach --busid "$busid" || true
-  done
-  if ! wait_for_device "$adb"; then
-    echo "==> adb 看不到设备，重启 adb server 再试"
-    "$adb" kill-server >/dev/null 2>&1 || true
-    "$adb" start-server >/dev/null 2>&1 || true
-  fi
-  if ! wait_for_device "$adb"; then
-    echo "Windows adb 看不到设备。检查 USB 调试授权，或运行：$adb devices -l" >&2
-    return 1
-  fi
-
-  local win_temp win_temp_unix win_apk
-  win_temp="$(powershell.exe -NoProfile -Command '[IO.Path]::GetTempPath()' | tr -d '\r')"
-  win_temp_unix="$(wslpath -u "$win_temp")"
-  win_apk="$win_temp_unix/flowledger-debug.apk"
-  cp "$APK" "$win_apk"
-
-  echo "==> adb install -r -d（Windows adb，本地 USB）"
-  keep_screen_awake
-  install_with_prompts "$(wslpath -w "$win_apk")"
-  rm -f "$win_apk"
-}
-
-# 本机原生 adb（macOS / Linux 直连 USB），不经过 Windows 侧。
-install_with_local_adb() {
-  local adb="$1"
-  if ! wait_for_device "$adb"; then
-    echo "本机 adb 看不到设备：$adb devices -l" >&2
-    return 1
-  fi
-  echo "==> adb install -r -d（本机 adb）"
-  keep_screen_awake
-  install_with_prompts "$APK"
-}
-
-install_with_wsl_adb() {
-  local adb="$1"
-  if [ -z "$(first_device "$adb")" ]; then
-    attach_to_wsl || return 1
-    sleep 2
-  fi
-  if ! wait_for_device "$adb"; then
-    echo "WSL adb 看不到设备：$adb devices -l" >&2
-    return 1
-  fi
-  echo "==> adb install --no-streaming -r -d（WSL adb / usbip）"
-  keep_screen_awake
-  install_with_prompts --no-streaming "$APK"
-}
-
-# 覆盖安装本身不会掉授权；会掉的是 force-stop（本脚本与部分 ROM 都会做）和
-# 系统清理。先停干净再写回，否则服务可能停在「列表里有、实际没绑定」。
 restore_accessibility() {
   echo "==> 恢复页面识别授权"
-  "$adb" shell am force-stop "$PACKAGE" >/dev/null 2>&1 || true
-  "$adb" shell settings put secure enabled_accessibility_services \
-    "$ACCESSIBILITY_SERVICE" >/dev/null 2>&1 || true
-  "$adb" shell settings put secure accessibility_enabled 1 >/dev/null 2>&1 || true
+  "$ADB" -s "$ANDROID_SERIAL" shell am force-stop "$PACKAGE" >/dev/null 2>&1 || true
+  "$ADB" -s "$ANDROID_SERIAL" shell settings put secure \
+    enabled_accessibility_services "$ACCESSIBILITY_SERVICE" >/dev/null 2>&1 || true
+  "$ADB" -s "$ANDROID_SERIAL" shell settings put secure accessibility_enabled 1 \
+    >/dev/null 2>&1 || true
 }
 
-# 授权只是设置值：服务是否真的连上要看 Bound services。
 report_accessibility() {
   local granted bound
-  granted="$("$adb" shell settings get secure accessibility_enabled 2>/dev/null |
-    tr -d '\r')"
-  bound="$("$adb" shell dumpsys accessibility 2>/dev/null | tr -d '\r' |
-    sed -n '/Bound services/,/Enabled services/p' |
-    grep -c 'PaymentPageCaptureService' || true)"
+  granted="$(
+    "$ADB" -s "$ANDROID_SERIAL" shell settings get secure accessibility_enabled \
+      2>/dev/null | tr -d '\r'
+  )"
+  bound="$(
+    "$ADB" -s "$ANDROID_SERIAL" shell dumpsys accessibility 2>/dev/null |
+      tr -d '\r' |
+      sed -n '/Bound services/,/Enabled services/p' |
+      grep -c 'PaymentPageCaptureService' || true
+  )"
   if [ "$granted" = "1" ] && [ "${bound:-0}" -gt 0 ]; then
     echo "==> 页面识别：已开启并绑定"
   else
@@ -251,50 +237,46 @@ report_accessibility() {
   fi
 }
 
-adb=""
-USE_LOCAL_ADB=0
-if [ -n "${ADB:-}" ] && [ -x "$ADB" ] && [ "${ADB##*.}" != "exe" ]; then
-  adb="$ADB"
-  USE_LOCAL_ADB=1
-elif [ "${USE_WSL_ADB:-}" = "1" ]; then
-  adb="$(find_wsl_adb || true)"
-  [ -n "$adb" ] || { echo "找不到 WSL adb。" >&2; exit 1; }
-else
-  adb="$(find_windows_adb || true)"
-  if [ -z "$adb" ]; then
-    echo "没找到 Windows adb，回退 WSL adb。"
-    adb="$(find_wsl_adb || true)"
-    [ -n "$adb" ] || { echo "找不到任何 adb。" >&2; exit 1; }
-    USE_WSL_ADB=1
-  fi
-fi
+resolve_device
+echo "==> 设备：$ANDROID_SERIAL"
 
-echo "==> adb: $adb"
-if [ -z "${ANDROID_SERIAL:-}" ]; then
-  ANDROID_SERIAL="$(first_device "$adb" || true)"
-  if [ -n "$ANDROID_SERIAL" ]; then
-    export ANDROID_SERIAL
-  fi
-fi
-if [ -n "${ANDROID_SERIAL:-}" ]; then
-  echo "==> 设备: $ANDROID_SERIAL"
-fi
-build_apk
+build_release
 
-if [ "$USE_LOCAL_ADB" = "1" ]; then
-  install_with_local_adb "$adb"
-elif [ "${USE_WSL_ADB:-}" = "1" ]; then
-  install_with_wsl_adb "$adb"
-else
-  install_with_windows_adb "$adb"
+BEFORE_UPDATE="$(device_update_time || true)"
+choose_serve_port
+SERVER_LOG="$(mktemp "${TMPDIR:-/tmp}/flowledger-http.XXXXXX")"
+"$PYTHON" -m http.server "$SERVE_PORT" --bind 127.0.0.1 \
+  --directory "$APK_DIR" >"$SERVER_LOG" 2>&1 &
+HTTP_PID=$!
+sleep 1
+kill -0 "$HTTP_PID" 2>/dev/null || die "临时 HTTP 服务启动失败：$SERVER_LOG"
+
+echo "==> 启动临时 Tailscale Serve（端口 ${SERVE_PORT}）"
+if ! "$TAILSCALE" serve --bg --http="$SERVE_PORT" "http://127.0.0.1:$SERVE_PORT"; then
+  die "Tailscale Serve 配置失败。"
 fi
+SERVE_CONFIGURED=1
 
-restore_accessibility
+MAGIC_DNS="$(tailnet_dns_name)"
+[ -n "$MAGIC_DNS" ] || die "无法读取当前设备的 Tailscale MagicDNS 名称。"
+DOWNLOAD_URL="http://$MAGIC_DNS:$SERVE_PORT/app-release.apk?v=$APK_SHA256"
 
-echo "==> 启动 $PACKAGE"
-"$adb" shell monkey -p "$PACKAGE" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || true
+echo "==> 在手机浏览器中打开：$DOWNLOAD_URL"
+"$ADB" -s "$ANDROID_SERIAL" shell am start -W \
+  -a android.intent.action.VIEW \
+  -c android.intent.category.BROWSABLE \
+  -d "$DOWNLOAD_URL" >/dev/null
+
+wait_for_install
+echo "==> 安装校验通过：APK SHA-256 一致，更新时间已刷新"
+
 sleep 2
-"$adb" shell dumpsys package "$PACKAGE" 2>/dev/null |
-  grep -E 'versionCode|lastUpdateTime' | head -2 || true
+restore_accessibility
+echo "==> 启动 $PACKAGE"
+"$ADB" -s "$ANDROID_SERIAL" shell monkey \
+  -p "$PACKAGE" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || true
+sleep 2
+"$ADB" -s "$ANDROID_SERIAL" shell dumpsys package "$PACKAGE" 2>/dev/null |
+  tr -d '\r' | grep -E 'versionCode|versionName|lastUpdateTime' | head -3 || true
 report_accessibility
 echo "==> 安装完成"

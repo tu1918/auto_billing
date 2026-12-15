@@ -151,24 +151,33 @@ Android 需要 Android SDK（`platform-tools`、`platforms;android-36`、`build-
 - usbipd-win：Windows 侧 `usbipd bind --busid <id>`、`usbipd attach --wsl --busid <id>`，Linux 侧 `adb devices`
 - 无线调试：手机开启无线调试后 `adb pair <ip>:<配对端口>`、`adb connect <ip>:<连接端口>`
 
-装到真机直接用项目脚本，默认走 Windows 侧 adb（手机在本地 USB 上，比 usbip 快）：
+装到真机直接用项目脚本。脚本会重新构建当前源码的 arm64 release APK，再通过
+Tailscale Serve 让已连接的手机浏览器下载；APK 不经无线 adb 传输：
 
 ```bash
-tool/install_android.sh                         # debug + arm64
-BUILD_NUMBER=2010 tool/install_android.sh       # 指定 build number
-ADB=/path/to/adb.exe tool/install_android.sh    # 指定 adb
-USE_WSL_ADB=1 BUSID=1-1 tool/install_android.sh # 强制 WSL adb + usbip
+ANDROID_SERIAL=100.95.34.47:43687 tool/install_android.sh
+ANDROID_SERIAL=100.95.34.47:43687 BUILD_NUMBER=2010 tool/install_android.sh
 ```
 
-脚本会自动：找 Windows adb（常见在 `%TEMP%\platform-tools` 或 Android SDK）→ 必要时把 usbip 设备 detach 回 Windows → 构建 arm64 debug APK → 复制到 Windows 临时目录 → `adb install -r -d` → 启动应用。找不到 Windows adb 时回退 WSL adb + usbip attach。`-d` 用于覆盖手机上 versionCode 更高的旧安装，数据保留。
+`ANDROID_SERIAL` 是手机无线调试的 Tailscale 地址和端口。也可以先自行
+`adb connect`；如果只有一个 TCP 设备在线，脚本会自动选中它。脚本会依次：
+
+1. 删除旧 `app-release.apk`，用当前源码重新执行 release 构建。
+2. 启动仅监听本机回环地址的临时 HTTP 服务，登记一个临时 Tailscale Serve 端口。
+3. 让手机默认浏览器打开带 APK 哈希的 MagicDNS 下载地址，避免复用旧缓存。
+4. 等待手机上的系统安装确认，并轮询设备 APK 的 SHA-256 与更新时间；两者都确认后才算成功。
+5. 恢复页面识别授权、启动应用，并关闭临时 HTTP 服务和 Tailscale Serve 配置。
+
+覆盖安装要求新旧 APK 使用同一签名，本地数据会保留。页面识别授权是否恢复成功会由脚本再次检查；系统没有实际绑定时仍需在手机的「无障碍」设置里重新打开。
 
 `flutter devices` 能看到设备后，`flutter run -d <deviceId>`。首页右上角「设置」里显示 op 条数、数据目录与采集诊断；诊断日志在应用私有目录的 `diagnostics/` 下。
 
 > usbipd 透传时流式安装容易在传输中断链，直接装 APK 用 `adb install --no-streaming -r build/app/outputs/flutter-apk/app-debug.apk`。
 
-#### 通过 Tailscale 从本机下载安装（适合大 APK）
+#### Tailscale 下载流程的手工排障步骤
 
-大 APK 不走 adb 传输，而由手机浏览器从开发机的 Tailscale Serve 地址下载；adb 只用来让已连接的手机打开下载地址。覆盖安装会保留本地数据，但 APK 必须与手机上现有安装使用同一签名。需要重新构建时先执行：
+正常情况下直接运行 `tool/install_android.sh`，不需要手工执行下面步骤。需要在手机上单独
+验收下载或排查 Tailscale Serve 时，可以先构建 release：
 
 ```bash
 flutter build apk --release --target-platform android-arm64
