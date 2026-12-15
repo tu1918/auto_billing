@@ -366,44 +366,45 @@ MaterializePlanRecurrence(ruleId, throughDay)
 ### Task 11: 账户可用额、预留与覆盖
 
 **Files:**
-- Create: `lib/domain/model/account_funds.dart`
-- Create: `lib/application/usecases/account_funds.dart`
-- Create: `lib/domain/derive_account_funds.dart`
-- Test: `test/domain/account_funds_test.dart`
+- Create: `lib/domain/model/plan_funding.dart`
+- Create: `lib/application/usecases/plan_funding.dart`
+- Create: `lib/domain/derive_plan_funding.dart`
+- Test: `test/application/plan_funding_test.dart`
 
 **Interfaces:**
 
 ```dart
-ReserveFunds(fundingNeedId, accountId, amountCents)
-ReleaseFund(holdId, amountCents)
-CoverFundingNeed(fundingNeedId, source)
-WithdrawCoverage(coverageId, amountCents)
+CreatePlanFundingNeed(nodeId, amountCents, dueOn)
+ReserveAccountFunds(needId, accountId, amountCents, reservedOn)
+ReleaseAccountFunds(reservationId, amountCents, releasedOn)
+CoverPlanFundingNeed(needId, inflowNodeId, amountCents, expectedOn)
+WithdrawIncomeCoverage(coverageId)
 ```
 
-- [ ] 可用余额扣减已有预留；同一笔预留支付时只消耗一次资金。
-- [ ] 支出需求可以由多个账户和多项收入来源覆盖，一个账户也可以支持多个用途。
-- [ ] 覆盖收入带承诺程度和可用日期；预期收入未被当成现有余额。
-- [ ] 预留只属于账户域。撤销或改变预算分配不会隐式转移预留。
+- [x] 可用余额扣减已有预留；同一笔预留支付时只消耗一次资金。
+- [x] 支出需求可以由多个账户和多项收入来源覆盖，一个账户也可以支持多个用途。
+- [x] 覆盖收入带承诺程度和可用日期；预期收入未被当成现有余额。
+- [x] 预留只属于账户域。撤销或改变预算分配不会隐式转移预留。
 
 ### Task 12: 账户划转、实际到账和付款
 
 **Files:**
-- Create: `lib/domain/model/account_execution.dart`
-- Create: `lib/application/usecases/account_execution.dart`
-- Modify: `lib/domain/derive.dart`
-- Test: `test/application/account_execution_test.dart`
+- Modify: `lib/domain/model/plan_funding.dart`
+- Modify: `lib/application/usecases/plan_funding.dart`
+- Modify: `lib/domain/derive_plan_funding.dart`
+- Test: `test/application/plan_funding_test.dart`
 
 **Interfaces:**
 
 ```dart
-TransferBetweenOwnAccounts(fromAccountId, toAccountId, amountCents, on)
-RecordPlannedIncomeReceived(nodeId, accountId, amountCents, on, coverageId?)
-RecordPlannedExpensePaid(nodeId, accountId, amountCents, on, holdId?)
+PlanFundingUseCase.transferBetweenOwnAccounts(fromAccountId, toAccountId, amountCents, occurredOn)
+ConfirmPlanIncomeReceived(nodeId, accountId, amountCents, occurredOn)
+ConfirmPlanExpensePaid(nodeId, accountId, amountCents, occurredOn, needId?, reservationId?)
 ```
 
-- [ ] 内部划转只改变两个账户的位置，不增加资产、收入或支出，也不改变预算额度。
-- [ ] 实际到账和付款可以归属具体执行预算；确认后更新实际进度和账户余额。
-- [ ] 实际结果与计划投影分开保存。逾期未发生不会自动改写过去投影，超支也不会反向偷偷修改预算，只产生可处理的预算与资金诊断。
+- [x] 内部划转只改变两个账户的位置，不增加资产、收入或支出，也不改变预算额度。
+- [x] 实际到账和付款可以归属具体执行预算；确认后更新实际进度和账户余额。
+- [x] 实际结果与计划投影分开保存。逾期未发生不会自动改写过去投影，超支也不会反向偷偷修改预算，只产生可处理的预算与资金诊断。
 
 ### Task 13: 内部借用和归还关系
 

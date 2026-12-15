@@ -9,6 +9,7 @@ import 'plan.dart';
 import 'plan_budget.dart';
 import 'plan_semantics.dart';
 import 'plan_recurrence.dart';
+import 'plan_funding.dart';
 import 'planning.dart';
 import 'wechat_transfer.dart';
 
@@ -87,6 +88,12 @@ enum OpKind {
   planRecurrenceRuleRevised,
   planRecurrenceRuleStopped,
   planRecurrenceMaterialized,
+  planFundingNeedCreated,
+  accountFundsReserved,
+  accountFundsReleased,
+  incomeCoverageAdded,
+  incomeCoverageWithdrawn,
+  planFundingSettlementConfirmed,
   fundingAllocationCreated,
   fundingAllocationRevoked,
 }
@@ -210,6 +217,13 @@ sealed class Op {
       OpKind.planRecurrenceMaterialized => PlanRecurrenceMaterialized.fromJson(
         json,
       ),
+      OpKind.planFundingNeedCreated => PlanFundingNeedCreated.fromJson(json),
+      OpKind.accountFundsReserved => AccountFundsReserved.fromJson(json),
+      OpKind.accountFundsReleased => AccountFundsReleasedOp.fromJson(json),
+      OpKind.incomeCoverageAdded => IncomeCoverageAdded.fromJson(json),
+      OpKind.incomeCoverageWithdrawn => IncomeCoverageWithdrawn.fromJson(json),
+      OpKind.planFundingSettlementConfirmed =>
+        PlanFundingSettlementConfirmed.fromJson(json),
       OpKind.fundingAllocationCreated => FundingAllocationCreated.fromJson(
         json,
       ),
@@ -2775,6 +2789,170 @@ final class PlanRecurrenceMaterialized extends Op {
               ),
             )
             .toList(growable: false),
+      );
+}
+
+final class PlanFundingNeedCreated extends Op {
+  const PlanFundingNeedCreated({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.need,
+  });
+
+  final PlanFundingNeed need;
+
+  @override
+  OpKind get kind => OpKind.planFundingNeedCreated;
+
+  @override
+  Map<String, Object?> fields() => {'need': need.toJson()};
+
+  factory PlanFundingNeedCreated.fromJson(Map<String, Object?> json) =>
+      PlanFundingNeedCreated(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        need: PlanFundingNeed.fromJson(json['need']! as Map<String, Object?>),
+      );
+}
+
+final class AccountFundsReserved extends Op {
+  const AccountFundsReserved({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.reservation,
+  });
+
+  final AccountFundReservation reservation;
+
+  @override
+  OpKind get kind => OpKind.accountFundsReserved;
+
+  @override
+  Map<String, Object?> fields() => {'reservation': reservation.toJson()};
+
+  factory AccountFundsReserved.fromJson(Map<String, Object?> json) =>
+      AccountFundsReserved(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        reservation: AccountFundReservation.fromJson(
+          json['reservation']! as Map<String, Object?>,
+        ),
+      );
+}
+
+final class AccountFundsReleasedOp extends Op {
+  const AccountFundsReleasedOp({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.release,
+  });
+
+  final AccountFundsReleased release;
+
+  @override
+  OpKind get kind => OpKind.accountFundsReleased;
+
+  @override
+  Map<String, Object?> fields() => {'release': release.toJson()};
+
+  factory AccountFundsReleasedOp.fromJson(Map<String, Object?> json) =>
+      AccountFundsReleasedOp(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        release: AccountFundsReleased.fromJson(
+          json['release']! as Map<String, Object?>,
+        ),
+      );
+}
+
+final class IncomeCoverageAdded extends Op {
+  const IncomeCoverageAdded({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.coverage,
+  });
+
+  final IncomeFundingCoverage coverage;
+
+  @override
+  OpKind get kind => OpKind.incomeCoverageAdded;
+
+  @override
+  Map<String, Object?> fields() => {'coverage': coverage.toJson()};
+
+  factory IncomeCoverageAdded.fromJson(Map<String, Object?> json) =>
+      IncomeCoverageAdded(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        coverage: IncomeFundingCoverage.fromJson(
+          json['coverage']! as Map<String, Object?>,
+        ),
+      );
+}
+
+final class IncomeCoverageWithdrawn extends Op {
+  const IncomeCoverageWithdrawn({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.coverageId,
+    required this.withdrawnOn,
+  });
+
+  final String coverageId;
+  final DateTime withdrawnOn;
+
+  @override
+  OpKind get kind => OpKind.incomeCoverageWithdrawn;
+
+  @override
+  Map<String, Object?> fields() => {
+    'coverageId': coverageId,
+    'withdrawnOn': withdrawnOn.toIso8601String(),
+  };
+
+  factory IncomeCoverageWithdrawn.fromJson(Map<String, Object?> json) =>
+      IncomeCoverageWithdrawn(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        coverageId: json['coverageId']! as String,
+        withdrawnOn: _time(json, 'withdrawnOn'),
+      );
+}
+
+final class PlanFundingSettlementConfirmed extends Op {
+  const PlanFundingSettlementConfirmed({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.settlement,
+  });
+
+  final PlanSettlementConfirmed settlement;
+
+  @override
+  OpKind get kind => OpKind.planFundingSettlementConfirmed;
+
+  @override
+  Map<String, Object?> fields() => {'settlement': settlement.toJson()};
+
+  factory PlanFundingSettlementConfirmed.fromJson(Map<String, Object?> json) =>
+      PlanFundingSettlementConfirmed(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        settlement: PlanSettlementConfirmed.fromJson(
+          json['settlement']! as Map<String, Object?>,
+        ),
       );
 }
 

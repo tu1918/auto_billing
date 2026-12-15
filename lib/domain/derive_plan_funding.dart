@@ -1,0 +1,195 @@
+import 'dart:math' as math;
+
+import 'model/evidence.dart';
+import 'model/op.dart';
+import 'model/plan_funding.dart';
+
+final class PlanFundingNeedProgress {
+  const PlanFundingNeedProgress({
+    required this.need,
+    required this.paidCents,
+    required this.reservedCents,
+    required this.conditionalIncomeCents,
+  });
+
+  final PlanFundingNeed need;
+  final int paidCents;
+  final int reservedCents;
+  final int conditionalIncomeCents;
+
+  int get confirmedGapCents =>
+      math.max(0, need.amountCents - paidCents - reservedCents);
+
+  int get unbackedGapCents => math.max(
+    0,
+    need.amountCents - paidCents - reservedCents - conditionalIncomeCents,
+  );
+}
+
+final class PlanFundingView {
+  PlanFundingView({
+    required Map<String, PlanFundingNeed> needs,
+    required Map<String, AccountFundReservation> reservations,
+    required Map<String, int> releasedByReservation,
+    required Map<String, int> consumedByReservation,
+    required Map<String, IncomeFundingCoverage> coverages,
+    required Set<String> withdrawnCoverages,
+    required List<PlanSettlementConfirmed> settlements,
+  }) : _needs = Map.unmodifiable(needs),
+       _reservations = Map.unmodifiable(reservations),
+       _releasedByReservation = Map.unmodifiable(releasedByReservation),
+       _consumedByReservation = Map.unmodifiable(consumedByReservation),
+       _coverages = Map.unmodifiable(coverages),
+       _withdrawnCoverages = Set.unmodifiable(withdrawnCoverages),
+       _settlements = List.unmodifiable(settlements);
+
+  final Map<String, PlanFundingNeed> _needs;
+  final Map<String, AccountFundReservation> _reservations;
+  final Map<String, int> _releasedByReservation;
+  final Map<String, int> _consumedByReservation;
+  final Map<String, IncomeFundingCoverage> _coverages;
+  final Set<String> _withdrawnCoverages;
+  final List<PlanSettlementConfirmed> _settlements;
+
+  Iterable<PlanFundingNeed> get needs => _needs.values;
+  Iterable<AccountFundReservation> get reservations => _reservations.values;
+  Iterable<IncomeFundingCoverage> get coverages => _coverages.values;
+  List<PlanSettlementConfirmed> get settlements => _settlements;
+
+  PlanFundingNeed? needById(String id) => _needs[id];
+  AccountFundReservation? reservationById(String id) => _reservations[id];
+
+  int remainingReservation(String reservationId) {
+    final reservation = _reservations[reservationId];
+    if (reservation == null) return 0;
+    return math.max(
+      0,
+      reservation.amountCents -
+          (_releasedByReservation[reservationId] ?? 0) -
+          (_consumedByReservation[reservationId] ?? 0),
+    );
+  }
+
+  int reservedFromAccount(String accountId) => _reservations.values
+      .where((reservation) => reservation.accountId == accountId)
+      .fold(
+        0,
+        (sum, reservation) => sum + remainingReservation(reservation.id),
+      );
+
+  int usableBalance(String accountId, int ledgerBalanceCents) =>
+      math.max(0, ledgerBalanceCents - reservedFromAccount(accountId));
+
+  bool isCoverageActive(String coverageId) =>
+      !_withdrawnCoverages.contains(coverageId);
+
+  PlanFundingNeedProgress progressOf(String needId) {
+    final need = _needs[needId];
+    if (need == null) throw ArgumentError.value(needId, 'needId', '资金需求不存在');
+    final paid = _settlements
+        .where(
+          (settlement) =>
+              settlement.needId == needId &&
+              settlement.kind == PlanSettlementKind.expensePaid,
+        )
+        .fold(0, (sum, settlement) => sum + settlement.amountCents);
+    final reserved = _reservations.values
+        .where((reservation) => reservation.needId == needId)
+        .fold(
+          0,
+          (sum, reservation) => sum + remainingReservation(reservation.id),
+        );
+    final conditional = _coverages.values
+        .where(
+          (coverage) =>
+              coverage.needId == needId &&
+              !_withdrawnCoverages.contains(coverage.id),
+        )
+        .fold(0, (sum, coverage) => sum + coverage.amountCents);
+    return PlanFundingNeedProgress(
+      need: need,
+      paidCents: paid,
+      reservedCents: reserved,
+      conditionalIncomeCents: conditional,
+    );
+  }
+
+  int confirmedCoverageForNeed(String needId) {
+    final progress = progressOf(needId);
+    return progress.paidCents + progress.reservedCents;
+  }
+
+  int activeIncomeCoverageOfNode(String inflowNodeId) => _coverages.values
+      .where(
+        (coverage) =>
+            coverage.inflowNodeId == inflowNodeId &&
+            !_withdrawnCoverages.contains(coverage.id),
+      )
+      .fold(0, (sum, coverage) => sum + coverage.amountCents);
+
+  int actualReceivedByNode(String nodeId) => _settlements
+      .where(
+        (settlement) =>
+            settlement.nodeId == nodeId &&
+            settlement.kind == PlanSettlementKind.incomeReceived,
+      )
+      .fold(0, (sum, settlement) => sum + settlement.amountCents);
+
+  int actualPaidByNode(String nodeId) => _settlements
+      .where(
+        (settlement) =>
+            settlement.nodeId == nodeId &&
+            settlement.kind == PlanSettlementKind.expensePaid,
+      )
+      .fold(0, (sum, settlement) => sum + settlement.amountCents);
+}
+
+PlanFundingView derivePlanFundingView(Evidence evidence) {
+  final needs = <String, PlanFundingNeed>{};
+  final reservations = <String, AccountFundReservation>{};
+  final released = <String, int>{};
+  final consumed = <String, int>{};
+  final coverages = <String, IncomeFundingCoverage>{};
+  final withdrawn = <String>{};
+  final settlements = <PlanSettlementConfirmed>[];
+
+  for (final op in evidence.decisions) {
+    switch (op) {
+      case PlanFundingNeedCreated(:final need):
+        needs[need.id] = need;
+      case AccountFundsReserved(:final reservation):
+        reservations[reservation.id] = reservation;
+      case AccountFundsReleasedOp(:final release):
+        released.update(
+          release.reservationId,
+          (value) => value + release.amountCents,
+          ifAbsent: () => release.amountCents,
+        );
+      case IncomeCoverageAdded(:final coverage):
+        coverages[coverage.id] = coverage;
+      case IncomeCoverageWithdrawn(:final coverageId):
+        withdrawn.add(coverageId);
+      case PlanFundingSettlementConfirmed(:final settlement):
+        settlements.add(settlement);
+        final reservationId = settlement.reservationId;
+        if (reservationId != null) {
+          consumed.update(
+            reservationId,
+            (value) => value + settlement.amountCents,
+            ifAbsent: () => settlement.amountCents,
+          );
+        }
+      default:
+        break;
+    }
+  }
+  return PlanFundingView(
+    needs: needs,
+    reservations: reservations,
+    releasedByReservation: released,
+    consumedByReservation: consumed,
+    coverages: coverages,
+    withdrawnCoverages: withdrawn,
+    settlements: settlements,
+  );
+}
