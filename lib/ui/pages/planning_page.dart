@@ -5,12 +5,16 @@ import '../../application/session/ledger_session.dart';
 import '../../application/usecases/advances.dart';
 import '../../application/usecases/plan.dart';
 import '../../application/usecases/planning.dart';
+import '../../application/usecases/plan_budget.dart';
+import '../../application/usecases/plan_funding.dart';
 import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/planning.dart';
+import '../../domain/model/plan_budget.dart';
 import '../../domain/model/planning_view.dart';
 import '../../domain/rules/plan_match.dart';
 import '../theme/page_themes.dart';
+import '../adapters/planning_entry_plan_adapter.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/settle_open_item_dialog.dart';
 import '../widgets/ledger_glass_card.dart';
@@ -50,6 +54,11 @@ class _PlanningPageState extends State<PlanningPage> {
     );
     if (input == null) return;
     await _run(() async {
+      final unified = await createUnifiedActivityFromPlanningEntry(
+        session: widget.session,
+        input: input,
+      );
+      if (unified != null) return;
       if (input.repeat) {
         await _usecase.createRecurring(
           kind: input.kind,
@@ -86,14 +95,45 @@ class _PlanningPageState extends State<PlanningPage> {
     });
   }
 
-  Future<void> _skip(FutureFlow flow) =>
-      _run(() => _usecase.skipFutureFlow(flow.spec.id));
+  Future<void> _skip(FutureFlow flow) => _run(() {
+    final node = widget.session.planBudgetView.byId(flow.spec.id);
+    if (node != null) {
+      return PlanBudgetUseCase(
+        session: widget.session,
+      ).seal(SealPlanBudget(nodeId: node.id, effectiveOn: node.period.start));
+    }
+    return _usecase.skipFutureFlow(flow.spec.id);
+  });
 
-  Future<void> _undoSkip(FutureFlow flow) =>
-      _run(() => _usecase.undoSkipFutureFlow(flow.spec.id));
+  Future<void> _undoSkip(FutureFlow flow) => _run(() {
+    final node = widget.session.planBudgetView.byId(flow.spec.id);
+    if (node != null) {
+      return PlanBudgetUseCase(session: widget.session).reopen(
+        ReopenPlanBudget(nodeId: node.id, effectiveOn: node.period.start),
+      );
+    }
+    return _usecase.undoSkipFutureFlow(flow.spec.id);
+  });
 
-  Future<void> _cancel(FutureFlow flow) =>
-      _run(() => _usecase.cancelFutureFlow(flow.spec.id));
+  Future<void> _cancel(FutureFlow flow) => _run(() {
+    final node = widget.session.planBudgetView.byId(flow.spec.id);
+    if (node != null) {
+      final today = DateTime(
+        widget.session.now.year,
+        widget.session.now.month,
+        widget.session.now.day,
+      );
+      return PlanBudgetUseCase(session: widget.session).seal(
+        SealPlanBudget(
+          nodeId: node.id,
+          effectiveOn: node.period.start.isAfter(today)
+              ? node.period.start
+              : today,
+        ),
+      );
+    }
+    return _usecase.cancelFutureFlow(flow.spec.id);
+  });
 
   Future<void> _deleteFlow(FutureFlow flow) async {
     final confirmed = await showLedgerDialog<bool>(
@@ -107,7 +147,25 @@ class _PlanningPageState extends State<PlanningPage> {
       ),
     );
     if (confirmed != true || !mounted) return;
-    await _run(() => _usecase.deleteFutureFlow(flow.spec.id));
+    await _run(() {
+      final node = widget.session.planBudgetView.byId(flow.spec.id);
+      if (node != null) {
+        final today = DateTime(
+          widget.session.now.year,
+          widget.session.now.month,
+          widget.session.now.day,
+        );
+        return PlanBudgetUseCase(session: widget.session).seal(
+          SealPlanBudget(
+            nodeId: node.id,
+            effectiveOn: node.period.start.isAfter(today)
+                ? node.period.start
+                : today,
+          ),
+        );
+      }
+      return _usecase.deleteFutureFlow(flow.spec.id);
+    });
   }
 
   Future<void> _editRecurring(RecurringRule rule) async {
@@ -265,6 +323,23 @@ class _PlanningPageState extends State<PlanningPage> {
         );
         if (confirmed != true) return;
       }
+    }
+    final unified = widget.session.planBudgetView.byId(flow.spec.id);
+    if (unified != null) {
+      await _run(
+        () => unified.direction == PlanBudgetDirection.inflow
+            ? PlanFundingUseCase(session: widget.session).linkExistingIncome(
+                nodeId: unified.id,
+                txnId: choice.txnId,
+                amountCents: choice.amountCents,
+              )
+            : PlanFundingUseCase(session: widget.session).linkExistingExpense(
+                nodeId: unified.id,
+                txnId: choice.txnId,
+                amountCents: choice.amountCents,
+              ),
+      );
+      return;
     }
     await _run(
       () => _usecase.linkSettlement(

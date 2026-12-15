@@ -1,6 +1,8 @@
 import 'planning.dart';
 import 'budget.dart';
 
+enum PlanUsage { budget, activity }
+
 /// 计划节点上可以替换的产品语义。
 ///
 /// 这些字段不参与金额守恒，也不复制标题、方向、期间或投影。分类和往来对象
@@ -15,6 +17,9 @@ final class PlanSemantics {
     this.rolloverPolicy = BudgetRolloverPolicy.none,
     this.dailyPacingEnabled = true,
     this.dailyPaceCents,
+    this.usage = PlanUsage.budget,
+    this.timingCertainty = TimingCertainty.fixed,
+    this.windowDays = 0,
   });
 
   final String nodeId;
@@ -25,6 +30,9 @@ final class PlanSemantics {
   final BudgetRolloverPolicy rolloverPolicy;
   final bool dailyPacingEnabled;
   final int? dailyPaceCents;
+  final PlanUsage usage;
+  final TimingCertainty timingCertainty;
+  final int windowDays;
 
   Map<String, Object?> toJson() => {
     'nodeId': nodeId,
@@ -35,6 +43,9 @@ final class PlanSemantics {
     'rolloverPolicy': rolloverPolicy.name,
     'dailyPacingEnabled': dailyPacingEnabled,
     if (dailyPaceCents != null) 'dailyPaceCents': dailyPaceCents,
+    'usage': usage.name,
+    'timingCertainty': timingCertainty.name,
+    'windowDays': windowDays,
   };
 
   factory PlanSemantics.fromJson(Map<String, Object?> json) => PlanSemantics(
@@ -48,6 +59,11 @@ final class PlanSemantics {
         BudgetRolloverPolicy.none,
     dailyPacingEnabled: json['dailyPacingEnabled'] as bool? ?? true,
     dailyPaceCents: json['dailyPaceCents'] as int?,
+    usage: PlanUsage.values.asNameMap()[json['usage']] ?? PlanUsage.budget,
+    timingCertainty:
+        TimingCertainty.values.asNameMap()[json['timingCertainty']] ??
+        TimingCertainty.fixed,
+    windowDays: json['windowDays'] as int? ?? 0,
   );
 }
 
@@ -61,6 +77,9 @@ final class ConfigurePlanSemantics {
     this.rolloverPolicy = BudgetRolloverPolicy.none,
     this.dailyPacingEnabled = true,
     this.dailyPaceCents,
+    this.usage = PlanUsage.budget,
+    this.timingCertainty = TimingCertainty.fixed,
+    this.windowDays = 0,
   });
 
   final String nodeId;
@@ -71,6 +90,9 @@ final class ConfigurePlanSemantics {
   final BudgetRolloverPolicy rolloverPolicy;
   final bool dailyPacingEnabled;
   final int? dailyPaceCents;
+  final PlanUsage usage;
+  final TimingCertainty timingCertainty;
+  final int windowDays;
 }
 
 final class PlanSemanticsView {

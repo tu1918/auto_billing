@@ -35,6 +35,7 @@ import '../../domain/model/planning_view.dart';
 import '../../domain/model/spending_guidance.dart';
 import '../../domain/plan_budget_history.dart' as plan_history;
 import '../../domain/plan_budget_compatibility.dart';
+import '../../domain/plan_planning_compatibility.dart';
 import '../../ports/ledger_store.dart';
 
 /// 一次写入里可用的上下文。append 接收构造闭包，
@@ -95,7 +96,13 @@ final class LedgerSession {
 
   LedgerView get view => _view;
 
-  PlanningView get planning => _planning;
+  PlanningView get planning => compatiblePlanningView(
+    legacy: _planning,
+    tree: planBudgetView,
+    semantics: planSemantics,
+    funding: planFunding,
+    migratedFlowIds: _migratedFlowIds,
+  );
 
   List<AllocationState> get fundingAllocationStates =>
       List.unmodifiable(extractFundingAllocationStates(_evidence.decisions));
@@ -197,6 +204,11 @@ final class LedgerSession {
   Set<String> get _migratedBudgetSourceIds => {
     for (final link in planMigration.resolved)
       if (link.sourceKind == LegacyPlanSourceKind.budget) link.sourceId,
+  };
+
+  Set<String> get _migratedFlowIds => {
+    for (final link in planMigration.resolved)
+      if (link.sourceKind == LegacyPlanSourceKind.futureFlow) link.sourceId,
   };
 
   /// 所有预算调拨记录，含 transfer 与 borrow。

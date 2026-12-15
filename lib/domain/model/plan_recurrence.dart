@@ -1,6 +1,7 @@
 import 'plan_budget.dart';
 import 'planning.dart';
 import 'budget.dart';
+import 'plan_semantics.dart';
 
 enum PlanRecurrenceUnit { day, week, month, quarter, year }
 
@@ -23,6 +24,9 @@ final class PlanRecurrenceDefaults {
     this.rolloverPolicy = BudgetRolloverPolicy.none,
     this.dailyPacingEnabled = true,
     this.dailyPaceCents,
+    this.usage = PlanUsage.budget,
+    this.timingCertainty = TimingCertainty.fixed,
+    this.windowDays = 0,
   });
 
   final String? categoryId;
@@ -32,6 +36,9 @@ final class PlanRecurrenceDefaults {
   final BudgetRolloverPolicy rolloverPolicy;
   final bool dailyPacingEnabled;
   final int? dailyPaceCents;
+  final PlanUsage usage;
+  final TimingCertainty timingCertainty;
+  final int windowDays;
 
   Map<String, Object?> toJson() => {
     if (categoryId != null) 'categoryId': categoryId,
@@ -41,6 +48,9 @@ final class PlanRecurrenceDefaults {
     'rolloverPolicy': rolloverPolicy.name,
     'dailyPacingEnabled': dailyPacingEnabled,
     if (dailyPaceCents != null) 'dailyPaceCents': dailyPaceCents,
+    'usage': usage.name,
+    'timingCertainty': timingCertainty.name,
+    'windowDays': windowDays,
   };
 
   factory PlanRecurrenceDefaults.fromJson(Map<String, Object?> json) =>
@@ -56,6 +66,11 @@ final class PlanRecurrenceDefaults {
             BudgetRolloverPolicy.none,
         dailyPacingEnabled: json['dailyPacingEnabled'] as bool? ?? true,
         dailyPaceCents: json['dailyPaceCents'] as int?,
+        usage: PlanUsage.values.asNameMap()[json['usage']] ?? PlanUsage.budget,
+        timingCertainty:
+            TimingCertainty.values.asNameMap()[json['timingCertainty']] ??
+            TimingCertainty.fixed,
+        windowDays: json['windowDays'] as int? ?? 0,
       );
 }
 

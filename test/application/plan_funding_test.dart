@@ -1,8 +1,10 @@
 import 'package:flowledger/application/usecases/claim_account.dart';
+import 'package:flowledger/application/usecases/add_txn.dart';
 import 'package:flowledger/application/usecases/plan_budget.dart';
 import 'package:flowledger/application/usecases/plan_funding.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/op.dart';
+import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/plan_budget.dart';
 import 'package:flowledger/domain/model/plan_funding.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -269,5 +271,45 @@ void main() {
       before.amountCents,
     );
     expect(session.planFunding.needs, isEmpty);
+  });
+
+  test('已有真实流水可以归属计划，但不会再次记账或改变余额', () async {
+    final (session, clock) = await planningSession();
+    await ClaimAccountUseCase(session: session)(
+      name: '日常账户',
+      type: AccountType.cash,
+      openingBalanceCents: 100000,
+    );
+    final account = session.view.accounts.single;
+    clock.value = DateTime(2026, 11, 22, 12, 1);
+    final addedOpId = await AddTxnUseCase(session: session)(
+      accountHint: account.displayName,
+      amountCents: 2000,
+      flow: FlowKind.expense,
+      direction: Direction.outflow,
+      occurredAt: clock.value,
+      description: '已有支出',
+    );
+    final txnId = session.view.txns.single.id;
+    expect(txnId, 'manual:$addedOpId');
+    final plan = await PlanBudgetUseCase(session: session).create(
+      CreatePlanBudget(
+        title: '餐饮',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 5000,
+        period: _period(),
+        projection: const PlanBudgetStraightLineProjection(),
+      ),
+    );
+    final balanceBefore = session.view.balancesCents[account.id];
+    final txnCount = session.view.txns.length;
+
+    await PlanFundingUseCase(session: session)
+        .linkExistingExpense(nodeId: plan.id, txnId: txnId, amountCents: 2000);
+
+    expect(session.view.balancesCents[account.id], balanceBefore);
+    expect(session.view.txns, hasLength(txnCount));
+    expect(session.planFunding.actualPaidByNode(plan.id), 2000);
+    expect(session.planFunding.settlements.single.ledgerTxnId, txnId);
   });
 }

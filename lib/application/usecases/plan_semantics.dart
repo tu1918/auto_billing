@@ -55,6 +55,9 @@ final class PlanSemanticsUseCase {
         rolloverPolicy: command.rolloverPolicy,
         dailyPacingEnabled: command.dailyPacingEnabled,
         dailyPaceCents: command.dailyPaceCents,
+        usage: command.usage,
+        timingCertainty: command.timingCertainty,
+        windowDays: command.windowDays,
       );
       tx.append(
         (id, now) => PlanSemanticsChanged(

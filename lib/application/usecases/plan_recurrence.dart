@@ -193,6 +193,9 @@ final class PlanRecurrenceUseCase {
               rolloverPolicy: rule.defaults.rolloverPolicy,
               dailyPacingEnabled: rule.defaults.dailyPacingEnabled,
               dailyPaceCents: rule.defaults.dailyPaceCents,
+              usage: rule.defaults.usage,
+              timingCertainty: rule.defaults.timingCertainty,
+              windowDays: rule.defaults.windowDays,
             ),
           ),
         );

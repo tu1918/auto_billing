@@ -204,6 +204,83 @@ final class PlanFundingUseCase {
     reservationId: command.reservationId,
   );
 
+  /// 把账本里已经存在的流水归属到计划，不再次写入流水或改变余额。
+  Future<void> linkExistingIncome({
+    required String nodeId,
+    required String txnId,
+    required int amountCents,
+  }) => _linkExisting(
+    PlanSettlementKind.incomeReceived,
+    nodeId,
+    txnId,
+    amountCents,
+  );
+
+  Future<void> linkExistingExpense({
+    required String nodeId,
+    required String txnId,
+    required int amountCents,
+  }) =>
+      _linkExisting(PlanSettlementKind.expensePaid, nodeId, txnId, amountCents);
+
+  Future<void> _linkExisting(
+    PlanSettlementKind kind,
+    String nodeId,
+    String txnId,
+    int amountCents,
+  ) async {
+    await session.run((tx) async {
+      if (amountCents <= 0) throw ArgumentError('关联金额必须大于 0');
+      final node = derivePlanBudgetView(tx.evidence).byId(nodeId);
+      if (node == null) throw ArgumentError('计划预算不存在');
+      final expectedDirection = kind == PlanSettlementKind.incomeReceived
+          ? PlanBudgetDirection.inflow
+          : PlanBudgetDirection.outflow;
+      if (node.direction != expectedDirection) {
+        throw ArgumentError('流水方向与计划方向不一致');
+      }
+      Txn? txn;
+      for (final value in session.view.txns) {
+        if (value.id == txnId) txn = value;
+      }
+      if (txn == null) throw ArgumentError('流水不存在');
+      if (txn.accountId == null) throw ArgumentError('流水还没有归属到账户');
+      final accountId = txn.accountId!;
+      final transactionId = txn.id;
+      final occurredAt = txn.occurredAt;
+      final expectedTxnDirection = kind == PlanSettlementKind.incomeReceived
+          ? Direction.inflow
+          : Direction.outflow;
+      if (txn.direction != expectedTxnDirection ||
+          (txn.flow != FlowKind.income && txn.flow != FlowKind.expense)) {
+        throw ArgumentError('只能关联同类真实收支流水');
+      }
+      final funding = derivePlanFundingView(tx.evidence);
+      final alreadyLinked = funding.settlements
+          .where((value) => value.ledgerTxnId == txnId)
+          .fold(0, (sum, value) => sum + value.amountCents);
+      if (alreadyLinked + amountCents > txn.amountCents) {
+        throw ArgumentError('关联金额超过这笔流水尚未归属的金额');
+      }
+      tx.append(
+        (opId, now) => PlanFundingSettlementConfirmed(
+          id: opId,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          settlement: PlanSettlementConfirmed(
+            id: opId,
+            kind: kind,
+            nodeId: node.id,
+            accountId: accountId,
+            amountCents: amountCents,
+            occurredOn: occurredAt,
+            ledgerTxnId: transactionId,
+          ),
+        ),
+      );
+    });
+  }
+
   Future<String> _settle(
     PlanSettlementKind kind,
     String nodeId,
@@ -268,7 +345,7 @@ final class PlanFundingUseCase {
           ? Direction.inflow
           : Direction.outflow;
       tx.append((opId, now) {
-        ledgerTxnId = opId;
+        ledgerTxnId = 'manual:$opId';
         return TxnAdded(
           id: opId,
           deviceId: tx.deviceId,
