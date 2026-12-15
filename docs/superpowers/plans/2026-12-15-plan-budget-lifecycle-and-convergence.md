@@ -256,12 +256,14 @@ List<PlanBudgetHistoryEntry> planBudgetHistory(Evidence evidence, String nodeId)
 SealPlanBudget(nodeId, effectiveOn)
 ReopenPlanBudget(nodeId, effectiveOn)
 MovePlanBudget(nodeId, newParentId, effectiveOn)
+PlanBudgetView derivePlanBudgetViewOn(Evidence evidence, DateTime day)
+PlanBudgetLifecycleView derivePlanBudgetLifecycleView(evidence, day)
 ```
 
-- [ ] 关闭不删除历史、子项或已经发生的实际收支；从生效日起不再形成未来计划，诊断明确区分历史节点和可调度节点。
-- [ ] 重新打开只恢复未来投影，不重写过去的实际值。
-- [ ] 移动只连接同一方向的直接父节点，重新检查期间、额度来源和所有祖先约束；改变归属的额度来源必须明确，不能从新父节点未分配额度之外无依据地借入。
-- [ ] 用一个决定记录一次移动，读取者在同一状态中看到旧父释放和新父占用。
+- [x] 关闭不删除历史、子项或已经发生的实际收支；从生效日起不再形成未来计划，诊断明确区分历史节点和可调度节点。
+- [x] 重新打开只恢复未来投影，不重写过去的实际值。
+- [x] 移动只连接同一方向的直接父节点，重新检查期间、额度来源和所有祖先约束；改变归属的额度来源必须明确，不能从新父节点未分配额度之外无依据地借入。
+- [x] 用一个决定记录一次移动，读取者在同一状态中看到旧父释放和新父占用。
 
 ### Task 6: 建立兼容读模型
 

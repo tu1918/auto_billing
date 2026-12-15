@@ -195,6 +195,7 @@ final class RevisePlanBudget {
     required this.amountCents,
     required this.period,
     required this.projection,
+    this.effectiveOn,
   });
 
   final String nodeId;
@@ -202,6 +203,9 @@ final class RevisePlanBudget {
   final int amountCents;
   final PlanBudgetPeriod period;
   final PlanBudgetProjection? projection;
+
+  /// 修订从哪一天开始生效；空表示决定发生的当天。
+  final DateTime? effectiveOn;
 }
 
 /// 在自己直接负责和未分配之间调整额度。
@@ -209,10 +213,12 @@ final class SetPlanBudgetOwnShare {
   const SetPlanBudgetOwnShare({
     required this.nodeId,
     required this.ownAmountCents,
+    this.effectiveOn,
   });
 
   final String nodeId;
   final int ownAmountCents;
+  final DateTime? effectiveOn;
 }
 
 /// 一个直接子项的新分配额；可选择在同一个决定里更新完整投影。
@@ -246,10 +252,43 @@ final class PlanBudgetAllocationChange {
 ///
 /// 子项新额度的净增加只能使用父节点尚未分配的额度；净减少自动回到该额度。
 final class RebalancePlanBudget {
-  const RebalancePlanBudget({required this.parentId, required this.children});
+  const RebalancePlanBudget({
+    required this.parentId,
+    required this.children,
+    this.effectiveOn,
+  });
 
   final String parentId;
   final List<PlanBudgetAllocationChange> children;
+  final DateTime? effectiveOn;
+}
+
+final class SealPlanBudget {
+  const SealPlanBudget({required this.nodeId, required this.effectiveOn});
+
+  final String nodeId;
+  final DateTime effectiveOn;
+}
+
+final class ReopenPlanBudget {
+  const ReopenPlanBudget({required this.nodeId, required this.effectiveOn});
+
+  final String nodeId;
+  final DateTime effectiveOn;
+}
+
+final class MovePlanBudget {
+  const MovePlanBudget({
+    required this.nodeId,
+    required this.newParentId,
+    required this.effectiveOn,
+  });
+
+  final String nodeId;
+
+  /// 空表示移动到该方向的根层。
+  final String? newParentId;
+  final DateTime effectiveOn;
 }
 
 /// 计划与预算共用的引用。

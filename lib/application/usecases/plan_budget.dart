@@ -1,4 +1,5 @@
 import '../../domain/derive_plan_budget.dart';
+import '../../domain/model/evidence.dart';
 import '../../domain/model/op.dart';
 import '../../domain/model/plan_budget.dart';
 import '../../domain/plan_budget_rules.dart';
@@ -86,6 +87,7 @@ final class PlanBudgetUseCase {
   /// 增加总额只会增加未分配额度；减少总额低于已有承诺，或新期间容纳不下子项时，
   /// 整个修订被拒绝。
   Future<void> revise(RevisePlanBudget command) async {
+    final effectiveOn = _effectiveDay(command.effectiveOn);
     final title = command.title.trim();
     if (title.isEmpty) throw ArgumentError('计划名称不能为空');
     if (command.amountCents <= 0) {
@@ -114,6 +116,7 @@ final class PlanBudgetUseCase {
           deviceId: tx.deviceId,
           recordedAt: now,
           node: revised,
+          effectiveOn: effectiveOn,
         ),
       );
     });
@@ -121,6 +124,7 @@ final class PlanBudgetUseCase {
 
   /// 在自己直接负责和未分配之间移动额度，不改总额或子项。
   Future<void> setOwnShare(SetPlanBudgetOwnShare command) async {
+    final effectiveOn = _effectiveDay(command.effectiveOn);
     if (command.ownAmountCents < 0) {
       throw ArgumentError('自己负责的额度不能小于 0');
     }
@@ -140,6 +144,7 @@ final class PlanBudgetUseCase {
           recordedAt: now,
           nodeId: current.id,
           ownAmountCents: command.ownAmountCents,
+          effectiveOn: effectiveOn,
         ),
       );
     });
@@ -151,6 +156,7 @@ final class PlanBudgetUseCase {
   /// 来自父节点未分配额度，净减少自动回到父节点未分配额度。需要改变逐日安排
   /// 时，用 [PlanBudgetAllocationChange.withProjection] 让安排和额度一起生效。
   Future<void> rebalance(RebalancePlanBudget command) async {
+    final effectiveOn = _effectiveDay(command.effectiveOn);
     if (command.children.isEmpty) {
       throw ArgumentError('重分配至少需要一个直接子项');
     }
@@ -209,9 +215,206 @@ final class PlanBudgetUseCase {
           recordedAt: now,
           parentId: parent.id,
           children: committed,
+          effectiveOn: effectiveOn,
         ),
       );
     });
+  }
+
+  Future<void> seal(SealPlanBudget command) async {
+    final effectiveOn = _effectiveDay(command.effectiveOn);
+    await session.run((tx) async {
+      final view = derivePlanBudgetView(tx.evidence);
+      _requireNode(view, command.nodeId);
+      final probe = PlanBudgetNodeClosed(
+        id: '__plan_budget_lifecycle_probe__',
+        deviceId: tx.deviceId,
+        recordedAt: session.now,
+        nodeId: command.nodeId,
+        effectiveOn: effectiveOn,
+      );
+      _validateLifecycleTimeline(tx.evidence.apply(probe));
+      tx.append(
+        (id, now) => PlanBudgetNodeClosed(
+          id: id,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          nodeId: command.nodeId,
+          effectiveOn: effectiveOn,
+        ),
+      );
+    });
+  }
+
+  Future<void> reopen(ReopenPlanBudget command) async {
+    final effectiveOn = _effectiveDay(command.effectiveOn);
+    await session.run((tx) async {
+      final view = derivePlanBudgetView(tx.evidence);
+      _requireNode(view, command.nodeId);
+      final probe = PlanBudgetNodeReopened(
+        id: '__plan_budget_lifecycle_probe__',
+        deviceId: tx.deviceId,
+        recordedAt: session.now,
+        nodeId: command.nodeId,
+        effectiveOn: effectiveOn,
+      );
+      _validateLifecycleTimeline(tx.evidence.apply(probe));
+      tx.append(
+        (id, now) => PlanBudgetNodeReopened(
+          id: id,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          nodeId: command.nodeId,
+          effectiveOn: effectiveOn,
+        ),
+      );
+    });
+  }
+
+  /// 从生效日起把节点及其子树移到另一个直接父节点或根层。
+  ///
+  /// 旧父节点同时释放该额度，新父节点必须拥有足够未分配额度。移动不增减节点
+  /// 总额、自己负责额度或子项，也不触碰账户余额。
+  Future<void> move(MovePlanBudget command) async {
+    final effectiveOn = _effectiveDay(command.effectiveOn);
+    await session.run((tx) async {
+      final viewOnDay = derivePlanBudgetViewOn(tx.evidence, effectiveOn);
+      final node = _requireNode(viewOnDay, command.nodeId);
+      if (node.parentId == command.newParentId) {
+        throw ArgumentError('节点已经位于指定的父计划下');
+      }
+      final newParent = command.newParentId == null
+          ? null
+          : _requireNode(viewOnDay, command.newParentId!);
+      if (newParent != null) {
+        if (newParent.direction != node.direction) {
+          throw ArgumentError('只能把计划移到同一方向的父计划下');
+        }
+        if (!newParent.period.contains(node.period)) {
+          throw ArgumentError('新父计划的期间不能容纳当前计划');
+        }
+        var ancestor = newParent;
+        while (true) {
+          if (ancestor.id == node.id) {
+            throw ArgumentError('不能把计划移动到自己的后代下面');
+          }
+          final parentId = ancestor.parentId;
+          if (parentId == null) break;
+          final next = viewOnDay.byId(parentId);
+          if (next == null) break;
+          ancestor = next;
+        }
+      }
+      for (final op in tx.evidence.decisions) {
+        if (op is! PlanBudgetAllocationsRebalanced) continue;
+        final changeDay = planBudgetDay(op.effectiveOn ?? op.recordedAt);
+        if (changeDay.isAfter(effectiveOn) &&
+            op.parentId == node.parentId &&
+            op.children.any((child) => child.id == node.id)) {
+          throw ArgumentError('移动与已经安排的后续分配变更冲突');
+        }
+      }
+
+      final probe = PlanBudgetNodeMoved(
+        id: '__plan_budget_move_probe__',
+        deviceId: tx.deviceId,
+        recordedAt: session.now,
+        nodeId: node.id,
+        parentId: newParent?.id,
+        effectiveOn: effectiveOn,
+      );
+      final candidate = tx.evidence.apply(probe);
+      _validatePlanBudgetTimeline(candidate);
+      final movedOnDay = derivePlanBudgetViewOn(candidate, effectiveOn);
+      if (movedOnDay.byId(node.id)?.parentId != newParent?.id) {
+        throw ArgumentError('移动与已经安排的后续计划变更冲突');
+      }
+
+      tx.append(
+        (id, now) => PlanBudgetNodeMoved(
+          id: id,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          nodeId: node.id,
+          parentId: newParent?.id,
+          effectiveOn: effectiveOn,
+        ),
+      );
+    });
+  }
+
+  DateTime _effectiveDay(DateTime? requested) {
+    final effectiveOn = planBudgetDay(requested ?? session.now);
+    if (effectiveOn.isBefore(planBudgetDay(session.now))) {
+      throw ArgumentError('生效日期不能早于今天');
+    }
+    return effectiveOn;
+  }
+
+  void _validateLifecycleTimeline(Evidence evidence) {
+    final entries = <({DateTime day, int index, String nodeId, bool close})>[];
+    for (final indexed in evidence.decisions.indexed) {
+      final op = indexed.$2;
+      switch (op) {
+        case PlanBudgetNodeClosed(:final nodeId, :final effectiveOn):
+          entries.add((
+            day: planBudgetDay(effectiveOn),
+            index: indexed.$1,
+            nodeId: nodeId,
+            close: true,
+          ));
+        case PlanBudgetNodeReopened(:final nodeId, :final effectiveOn):
+          entries.add((
+            day: planBudgetDay(effectiveOn),
+            index: indexed.$1,
+            nodeId: nodeId,
+            close: false,
+          ));
+        default:
+          break;
+      }
+    }
+    entries.sort((left, right) {
+      final byDay = left.day.compareTo(right.day);
+      return byDay != 0 ? byDay : left.index.compareTo(right.index);
+    });
+    final closed = <String>{};
+    for (final entry in entries) {
+      if (entry.close) {
+        if (!closed.add(entry.nodeId)) {
+          throw ArgumentError('计划已经关闭，不能重复关闭');
+        }
+      } else if (!closed.remove(entry.nodeId)) {
+        throw ArgumentError('计划尚未关闭，不能重新打开');
+      }
+    }
+  }
+
+  void _validatePlanBudgetTimeline(Evidence evidence) {
+    final dates = <DateTime>{};
+    for (final op in evidence.decisions) {
+      final day = switch (op) {
+        PlanBudgetNodeCreated(:final node) => planBudgetDay(node.period.start),
+        PlanBudgetNodeRevised(:final effectiveOn) => planBudgetDay(
+          effectiveOn ?? op.recordedAt,
+        ),
+        PlanBudgetOwnShareChanged(:final effectiveOn) => planBudgetDay(
+          effectiveOn ?? op.recordedAt,
+        ),
+        PlanBudgetAllocationsRebalanced(:final effectiveOn) => planBudgetDay(
+          effectiveOn ?? op.recordedAt,
+        ),
+        PlanBudgetNodeMoved(:final effectiveOn) => planBudgetDay(effectiveOn),
+        _ => null,
+      };
+      if (day != null) dates.add(day);
+    }
+    dates.add(planBudgetDay(session.now));
+    final ordered = dates.toList()..sort();
+    for (final day in ordered) {
+      _validateTree(derivePlanBudgetViewOn(evidence, day));
+    }
+    _validateTree(derivePlanBudgetView(evidence));
   }
 
   PlanBudgetNode _requireNode(PlanBudgetView view, String id) {

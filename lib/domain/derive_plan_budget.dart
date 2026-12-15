@@ -1,10 +1,25 @@
 import 'model/evidence.dart';
 import 'model/op.dart';
 import 'model/plan_budget.dart';
+import 'model/plan_budget_lifecycle.dart';
 
-PlanBudgetView derivePlanBudgetView(Evidence evidence) {
+PlanBudgetView derivePlanBudgetView(Evidence evidence) =>
+    _derivePlanBudgetView(evidence, asOf: null);
+
+/// 读取某一天当时已经生效的计划树。
+///
+/// 新决定保留在证据中，晚于这一天的修订、分配、移动和生命周期变化都不会回头
+/// 改成这一天的历史。
+PlanBudgetView derivePlanBudgetViewOn(Evidence evidence, DateTime day) =>
+    _derivePlanBudgetView(evidence, asOf: planBudgetDay(day));
+
+PlanBudgetView _derivePlanBudgetView(
+  Evidence evidence, {
+  required DateTime? asOf,
+}) {
   final nodes = <String, PlanBudgetNode>{};
-  for (final op in evidence.decisions) {
+  for (final op in _orderedTreeOperations(evidence)) {
+    if (!_appliesOn(op, asOf)) continue;
     switch (op) {
       case PlanBudgetNodeCreated(:final node):
         nodes[node.id] = node;
@@ -21,11 +36,62 @@ PlanBudgetView derivePlanBudgetView(Evidence evidence) {
             nodes[child.id] = child;
           }
         }
+      case PlanBudgetNodeMoved(:final nodeId, :final parentId):
+        final node = nodes[nodeId];
+        if (node != null) {
+          nodes[nodeId] = _withParent(node, parentId);
+        }
       default:
         break;
     }
   }
   return PlanBudgetView(nodes: nodes.values.toList(growable: false));
+}
+
+List<Op> _orderedTreeOperations(Evidence evidence) {
+  final indexed = evidence.decisions.indexed
+      .where((entry) => _treeOrderDay(entry.$2) != null)
+      .toList(growable: false);
+  indexed.sort((left, right) {
+    final byDay = _treeOrderDay(left.$2)!.compareTo(_treeOrderDay(right.$2)!);
+    return byDay != 0 ? byDay : left.$1.compareTo(right.$1);
+  });
+  return indexed.map((entry) => entry.$2).toList(growable: false);
+}
+
+DateTime? _treeOrderDay(Op op) => switch (op) {
+  PlanBudgetNodeCreated() => DateTime.utc(0),
+  PlanBudgetNodeRevised(:final effectiveOn) => planBudgetDay(
+    effectiveOn ?? op.recordedAt,
+  ),
+  PlanBudgetOwnShareChanged(:final effectiveOn) => planBudgetDay(
+    effectiveOn ?? op.recordedAt,
+  ),
+  PlanBudgetAllocationsRebalanced(:final effectiveOn) => planBudgetDay(
+    effectiveOn ?? op.recordedAt,
+  ),
+  PlanBudgetNodeMoved(:final effectiveOn) => planBudgetDay(effectiveOn),
+  _ => null,
+};
+
+bool _appliesOn(Op op, DateTime? asOf) {
+  if (asOf == null) return true;
+  final effectiveOn = switch (op) {
+    PlanBudgetNodeRevised(:final effectiveOn) => planBudgetDay(
+      effectiveOn ?? op.recordedAt,
+    ),
+    PlanBudgetOwnShareChanged(:final effectiveOn) => planBudgetDay(
+      effectiveOn ?? op.recordedAt,
+    ),
+    PlanBudgetAllocationsRebalanced(:final effectiveOn) => planBudgetDay(
+      effectiveOn ?? op.recordedAt,
+    ),
+    PlanBudgetNodeMoved(:final effectiveOn) => planBudgetDay(effectiveOn),
+    PlanBudgetNodeClosed(:final effectiveOn) => planBudgetDay(effectiveOn),
+    PlanBudgetNodeReopened(:final effectiveOn) => planBudgetDay(effectiveOn),
+    _ => null,
+  };
+  return effectiveOn == null || !effectiveOn.isAfter(asOf);
 }
 
 PlanBudgetNode _withOwnAmount(PlanBudgetNode node, int ownAmountCents) =>
@@ -40,12 +106,66 @@ PlanBudgetNode _withOwnAmount(PlanBudgetNode node, int ownAmountCents) =>
       projection: node.projection,
     );
 
+PlanBudgetNode _withParent(PlanBudgetNode node, String? parentId) =>
+    PlanBudgetNode(
+      id: node.id,
+      parentId: parentId,
+      title: node.title,
+      direction: node.direction,
+      amountCents: node.amountCents,
+      ownAmountCents: node.ownAmountCents,
+      period: node.period,
+      projection: node.projection,
+    );
+
+PlanBudgetLifecycleView derivePlanBudgetLifecycleView({
+  required Evidence evidence,
+  required DateTime day,
+}) {
+  final date = planBudgetDay(day);
+  final closed = <String>{};
+  final lifecycleOps = evidence.decisions.indexed
+      .where((entry) {
+        return entry.$2 is PlanBudgetNodeClosed ||
+            entry.$2 is PlanBudgetNodeReopened;
+      })
+      .toList(growable: false);
+  lifecycleOps.sort((left, right) {
+    final byDay = _lifecycleDay(left.$2).compareTo(_lifecycleDay(right.$2));
+    return byDay != 0 ? byDay : left.$1.compareTo(right.$1);
+  });
+  for (final indexed in lifecycleOps) {
+    final op = indexed.$2;
+    final effectiveOn = _lifecycleDay(op);
+    if (effectiveOn.isAfter(date)) continue;
+    switch (op) {
+      case PlanBudgetNodeClosed(:final nodeId):
+        closed.add(nodeId);
+      case PlanBudgetNodeReopened(:final nodeId):
+        closed.remove(nodeId);
+      default:
+        break;
+    }
+  }
+  return PlanBudgetLifecycleView(closedNodeIds: closed);
+}
+
+DateTime _lifecycleDay(Op op) => switch (op) {
+  PlanBudgetNodeClosed(:final effectiveOn) => planBudgetDay(effectiveOn),
+  PlanBudgetNodeReopened(:final effectiveOn) => planBudgetDay(effectiveOn),
+  _ => throw ArgumentError.value(op, 'op', '不是生命周期决定'),
+};
+
 PlanBudgetDayView derivePlanBudgetDayView({
   required Evidence evidence,
   required DateTime day,
 }) {
-  final tree = derivePlanBudgetView(evidence);
   final date = planBudgetDay(day);
+  final tree = derivePlanBudgetViewOn(evidence, date);
+  final lifecycle = derivePlanBudgetLifecycleView(
+    evidence: evidence,
+    day: date,
+  );
   final ownAmounts = <String, int>{};
   final amounts = <String, int>{};
 
@@ -53,12 +173,14 @@ PlanBudgetDayView derivePlanBudgetDayView({
     final cached = amounts[node.id];
     if (cached != null) return cached;
     final children = tree.childrenOf(node.id).toList(growable: false);
-    final ownAmount = _ownAmountOn(
-      node: node,
-      ownAmountCents: tree.ownAmountAt(node.id),
-      day: date,
-      tree: tree,
-    );
+    final ownAmount = lifecycle.isActive(tree, node.id)
+        ? _ownAmountOn(
+            node: node,
+            ownAmountCents: tree.ownAmountAt(node.id),
+            day: date,
+            tree: tree,
+          )
+        : 0;
     ownAmounts[node.id] = ownAmount;
     final amount =
         ownAmount + children.fold<int>(0, (sum, child) => sum + rollup(child));

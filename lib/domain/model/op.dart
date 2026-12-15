@@ -77,6 +77,9 @@ enum OpKind {
   planBudgetNodeRevised,
   planBudgetOwnShareChanged,
   planBudgetAllocationsRebalanced,
+  planBudgetNodeClosed,
+  planBudgetNodeReopened,
+  planBudgetNodeMoved,
   fundingAllocationCreated,
   fundingAllocationRevoked,
 }
@@ -184,6 +187,9 @@ sealed class Op {
       ),
       OpKind.planBudgetAllocationsRebalanced =>
         PlanBudgetAllocationsRebalanced.fromJson(json),
+      OpKind.planBudgetNodeClosed => PlanBudgetNodeClosed.fromJson(json),
+      OpKind.planBudgetNodeReopened => PlanBudgetNodeReopened.fromJson(json),
+      OpKind.planBudgetNodeMoved => PlanBudgetNodeMoved.fromJson(json),
       OpKind.fundingAllocationCreated => FundingAllocationCreated.fromJson(
         json,
       ),
@@ -196,6 +202,9 @@ sealed class Op {
 
 DateTime _time(Map<String, Object?> json, String key) =>
     DateTime.parse(json[key]! as String);
+
+DateTime? _optionalTime(Map<String, Object?> json, String key) =>
+    json[key] == null ? null : DateTime.parse(json[key]! as String);
 
 List<String> _strings(Object? raw) =>
     (raw as List<Object?>? ?? const []).cast<String>();
@@ -2403,15 +2412,20 @@ final class PlanBudgetNodeRevised extends Op {
     required super.deviceId,
     required super.recordedAt,
     required this.node,
+    this.effectiveOn,
   });
 
   final PlanBudgetNode node;
+  final DateTime? effectiveOn;
 
   @override
   OpKind get kind => OpKind.planBudgetNodeRevised;
 
   @override
-  Map<String, Object?> fields() => {'node': node.toJson()};
+  Map<String, Object?> fields() => {
+    'node': node.toJson(),
+    if (effectiveOn != null) 'effectiveOn': effectiveOn!.toIso8601String(),
+  };
 
   factory PlanBudgetNodeRevised.fromJson(Map<String, Object?> json) =>
       PlanBudgetNodeRevised(
@@ -2419,6 +2433,7 @@ final class PlanBudgetNodeRevised extends Op {
         deviceId: json['deviceId']! as String,
         recordedAt: _time(json, 'recordedAt'),
         node: PlanBudgetNode.fromJson(json['node']! as Map<String, Object?>),
+        effectiveOn: _optionalTime(json, 'effectiveOn'),
       );
 }
 
@@ -2429,10 +2444,12 @@ final class PlanBudgetOwnShareChanged extends Op {
     required super.recordedAt,
     required this.nodeId,
     required this.ownAmountCents,
+    this.effectiveOn,
   });
 
   final String nodeId;
   final int ownAmountCents;
+  final DateTime? effectiveOn;
 
   @override
   OpKind get kind => OpKind.planBudgetOwnShareChanged;
@@ -2441,6 +2458,7 @@ final class PlanBudgetOwnShareChanged extends Op {
   Map<String, Object?> fields() => {
     'nodeId': nodeId,
     'ownAmountCents': ownAmountCents,
+    if (effectiveOn != null) 'effectiveOn': effectiveOn!.toIso8601String(),
   };
 
   factory PlanBudgetOwnShareChanged.fromJson(Map<String, Object?> json) =>
@@ -2450,6 +2468,7 @@ final class PlanBudgetOwnShareChanged extends Op {
         recordedAt: _time(json, 'recordedAt'),
         nodeId: json['nodeId']! as String,
         ownAmountCents: json['ownAmountCents']! as int,
+        effectiveOn: _optionalTime(json, 'effectiveOn'),
       );
 }
 
@@ -2461,10 +2480,12 @@ final class PlanBudgetAllocationsRebalanced extends Op {
     required super.recordedAt,
     required this.parentId,
     required this.children,
+    this.effectiveOn,
   });
 
   final String parentId;
   final List<PlanBudgetNode> children;
+  final DateTime? effectiveOn;
 
   @override
   OpKind get kind => OpKind.planBudgetAllocationsRebalanced;
@@ -2473,6 +2494,7 @@ final class PlanBudgetAllocationsRebalanced extends Op {
   Map<String, Object?> fields() => {
     'parentId': parentId,
     'children': children.map((node) => node.toJson()).toList(),
+    if (effectiveOn != null) 'effectiveOn': effectiveOn!.toIso8601String(),
   };
 
   factory PlanBudgetAllocationsRebalanced.fromJson(Map<String, Object?> json) =>
@@ -2486,6 +2508,104 @@ final class PlanBudgetAllocationsRebalanced extends Op {
               (node) => PlanBudgetNode.fromJson(node! as Map<String, Object?>),
             )
             .toList(growable: false),
+        effectiveOn: _optionalTime(json, 'effectiveOn'),
+      );
+}
+
+final class PlanBudgetNodeClosed extends Op {
+  const PlanBudgetNodeClosed({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.nodeId,
+    required this.effectiveOn,
+  });
+
+  final String nodeId;
+  final DateTime effectiveOn;
+
+  @override
+  OpKind get kind => OpKind.planBudgetNodeClosed;
+
+  @override
+  Map<String, Object?> fields() => {
+    'nodeId': nodeId,
+    'effectiveOn': effectiveOn.toIso8601String(),
+  };
+
+  factory PlanBudgetNodeClosed.fromJson(Map<String, Object?> json) =>
+      PlanBudgetNodeClosed(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        nodeId: json['nodeId']! as String,
+        effectiveOn: _time(json, 'effectiveOn'),
+      );
+}
+
+final class PlanBudgetNodeReopened extends Op {
+  const PlanBudgetNodeReopened({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.nodeId,
+    required this.effectiveOn,
+  });
+
+  final String nodeId;
+  final DateTime effectiveOn;
+
+  @override
+  OpKind get kind => OpKind.planBudgetNodeReopened;
+
+  @override
+  Map<String, Object?> fields() => {
+    'nodeId': nodeId,
+    'effectiveOn': effectiveOn.toIso8601String(),
+  };
+
+  factory PlanBudgetNodeReopened.fromJson(Map<String, Object?> json) =>
+      PlanBudgetNodeReopened(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        nodeId: json['nodeId']! as String,
+        effectiveOn: _time(json, 'effectiveOn'),
+      );
+}
+
+final class PlanBudgetNodeMoved extends Op {
+  const PlanBudgetNodeMoved({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.nodeId,
+    required this.parentId,
+    required this.effectiveOn,
+  });
+
+  final String nodeId;
+  final String? parentId;
+  final DateTime effectiveOn;
+
+  @override
+  OpKind get kind => OpKind.planBudgetNodeMoved;
+
+  @override
+  Map<String, Object?> fields() => {
+    'nodeId': nodeId,
+    if (parentId != null) 'parentId': parentId,
+    'effectiveOn': effectiveOn.toIso8601String(),
+  };
+
+  factory PlanBudgetNodeMoved.fromJson(Map<String, Object?> json) =>
+      PlanBudgetNodeMoved(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        nodeId: json['nodeId']! as String,
+        parentId: json['parentId'] as String?,
+        effectiveOn: _time(json, 'effectiveOn'),
       );
 }
 

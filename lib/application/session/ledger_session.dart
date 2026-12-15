@@ -21,6 +21,7 @@ import '../../domain/model/ledger_view.dart';
 import '../../domain/model/op.dart';
 import '../../domain/model/plan_view.dart';
 import '../../domain/model/plan_budget.dart';
+import '../../domain/model/plan_budget_lifecycle.dart';
 import '../../domain/model/planning_view.dart';
 import '../../domain/model/spending_guidance.dart';
 import '../../domain/plan_budget_history.dart' as plan_history;
@@ -123,6 +124,12 @@ final class LedgerSession {
       derivePlanView(ledger: _view, planning: _planning, now: now);
 
   PlanBudgetView get planBudgetView => derivePlanBudgetView(_evidence);
+
+  PlanBudgetView planBudgetViewOn(DateTime day) =>
+      derivePlanBudgetViewOn(_evidence, day);
+
+  PlanBudgetLifecycleView planBudgetLifecycleOn(DateTime day) =>
+      derivePlanBudgetLifecycleView(evidence: _evidence, day: day);
 
   PlanBudgetDayView planBudgetDay(DateTime day) =>
       derivePlanBudgetDayView(evidence: _evidence, day: day);

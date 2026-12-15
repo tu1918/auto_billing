@@ -5,6 +5,7 @@ enum PlanBudgetIssueKind {
   ownShareOutsideTotal,
   commitmentsExceedTotal,
   missingParent,
+  cycle,
   directionMismatch,
   periodOutsideParent,
   missingRootProjection,
@@ -52,6 +53,17 @@ List<PlanBudgetIssue> diagnosePlanBudget(PlanBudgetView tree) {
     final parent = node.parentId == null ? null : tree.byId(node.parentId!);
     if (node.parentId != null && parent == null) {
       add(PlanBudgetIssueKind.missingParent, '父计划不存在');
+    }
+    final ancestors = <String>{node.id};
+    var ancestor = parent;
+    while (ancestor != null) {
+      if (!ancestors.add(ancestor.id)) {
+        add(PlanBudgetIssueKind.cycle, '父子关系形成循环');
+        break;
+      }
+      ancestor = ancestor.parentId == null
+          ? null
+          : tree.byId(ancestor.parentId!);
     }
     if (parent != null) {
       if (parent.direction != node.direction) {
