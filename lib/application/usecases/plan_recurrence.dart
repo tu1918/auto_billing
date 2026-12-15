@@ -196,6 +196,7 @@ final class PlanRecurrenceUseCase {
               usage: rule.defaults.usage,
               timingCertainty: rule.defaults.timingCertainty,
               windowDays: rule.defaults.windowDays,
+              sourceTxnId: rule.defaults.sourceTxnId,
             ),
           ),
         );

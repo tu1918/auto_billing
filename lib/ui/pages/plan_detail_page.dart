@@ -6,10 +6,14 @@ import '../../application/session/ledger_session.dart';
 import '../../application/usecases/plan.dart';
 import '../../application/usecases/funding_allocation.dart';
 import '../../application/usecases/planning.dart';
+import '../../application/usecases/plan_budget.dart';
+import '../../application/usecases/plan_semantics.dart';
 import '../../core/money.dart';
 import '../../domain/model/plan.dart';
+import '../../domain/model/plan_budget.dart';
 import '../../domain/model/funding_allocation.dart';
 import '../../domain/model/planning.dart';
+import '../../domain/model/plan_semantics.dart';
 import '../theme/page_themes.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_dropdown.dart';
@@ -17,6 +21,7 @@ import '../widgets/ledger_form_dialog.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/planning_entry_dialog.dart';
 import '../widgets/funding_allocation_dialog.dart';
+import 'plan_funding_page.dart';
 
 final class PlanDetailPage extends StatefulWidget {
   const PlanDetailPage({
@@ -61,12 +66,26 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
   Future<void> _adjustSaved() async {
     final delta = await _showSavedDialog(context);
     if (delta == null) return;
-    await _run(
-      () => _usecase.adjustSaved(planId: widget.planId, deltaCents: delta),
-    );
+    await _run(() {
+      if (widget.session.planBudgetView.byId(widget.planId) != null) {
+        return PlanSemanticsUseCase(session: widget.session)
+            .adjustGoalSaved(nodeId: widget.planId, deltaCents: delta);
+      }
+      return _usecase.adjustSaved(planId: widget.planId, deltaCents: delta);
+    });
   }
 
   Future<void> _arrangeFunding() async {
+    if (widget.session.planBudgetView.byId(widget.planId) != null) {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => PlanFundingPage(session: widget.session),
+        ),
+      );
+      if (mounted) setState(() {});
+      widget.onChanged?.call();
+      return;
+    }
     final budgets = widget.session.budgetNow.envelopes
         .where((envelope) => envelope.direction == PlanDirection.outflow)
         .toList();
@@ -114,6 +133,16 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
     );
     if (confirmed != true) return;
     await _run(() async {
+      if (widget.session.planBudgetView.byId(widget.planId) != null) {
+        await PlanBudgetUseCase(session: widget.session).seal(
+          SealPlanBudget(
+            nodeId: widget.planId,
+            effectiveOn: widget.session.now,
+          ),
+        );
+        if (mounted) Navigator.of(context).pop();
+        return;
+      }
       try {
         await _usecase.close(widget.planId);
       } on ArgumentError catch (error) {
@@ -140,14 +169,27 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
     });
   }
 
-  Future<void> _skip(FutureFlow flow) => _run(
-    () => PlanningUseCase(session: widget.session).skipFutureFlow(flow.spec.id),
-  );
+  Future<void> _skip(FutureFlow flow) => _run(() {
+    final node = widget.session.planBudgetView.byId(flow.spec.id);
+    if (node != null) {
+      return PlanBudgetUseCase(
+        session: widget.session,
+      ).seal(SealPlanBudget(nodeId: node.id, effectiveOn: node.period.start));
+    }
+    return PlanningUseCase(session: widget.session)
+        .skipFutureFlow(flow.spec.id);
+  });
 
-  Future<void> _cancel(FutureFlow flow) => _run(
-    () =>
-        PlanningUseCase(session: widget.session).cancelFutureFlow(flow.spec.id),
-  );
+  Future<void> _cancel(FutureFlow flow) => _run(() {
+    final node = widget.session.planBudgetView.byId(flow.spec.id);
+    if (node != null) {
+      return PlanBudgetUseCase(
+        session: widget.session,
+      ).seal(SealPlanBudget(nodeId: node.id, effectiveOn: widget.session.now));
+    }
+    return PlanningUseCase(session: widget.session)
+        .cancelFutureFlow(flow.spec.id);
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -289,11 +331,21 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
               onCancel: _cancel,
               onMoveOut: summary.plan.closed
                   ? null
-                  : () => _run(
-                      () => flow.spec.sourceRuleId != null
+                  : () => _run(() {
+                      if (widget.session.planBudgetView.byId(flow.spec.id) !=
+                          null) {
+                        return PlanBudgetUseCase(session: widget.session).move(
+                          MovePlanBudget(
+                            nodeId: flow.spec.id,
+                            newParentId: null,
+                            effectiveOn: widget.session.now,
+                          ),
+                        );
+                      }
+                      return flow.spec.sourceRuleId != null
                           ? _usecase.moveRecurringRule(flow.spec.sourceRuleId!)
-                          : _usecase.moveFutureFlow(flow.spec.id),
-                    ),
+                          : _usecase.moveFutureFlow(flow.spec.id);
+                    }),
             ),
           if (!summary.plan.closed) ...[
             const SizedBox(height: 20),
@@ -318,6 +370,74 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
     );
     if (input == null) return;
     await _run(() async {
+      final parent = widget.session.planBudgetView.byId(widget.planId);
+      if (parent != null) {
+        if (input.repeat) {
+          throw ArgumentError('统一专项目标暂不能把周期规则作为子项');
+        }
+        final matches = parent.direction == PlanBudgetDirection.outflow
+            ? input.kind == PlanKind.expense
+            : input.kind == PlanKind.income;
+        if (!matches) throw ArgumentError('成员方向必须与专项目标一致');
+        final own = widget.session.planBudgetView.ownAmountAt(parent.id);
+        final available =
+            own + widget.session.planBudgetView.availableAt(parent.id);
+        if (input.amountCents > available) {
+          throw ArgumentError('成员金额超过目标仍可分配的空间');
+        }
+        final reduceOwn =
+            input.amountCents >
+                widget.session.planBudgetView.availableAt(parent.id)
+            ? input.amountCents -
+                  widget.session.planBudgetView.availableAt(parent.id)
+            : 0;
+        if (reduceOwn > 0) {
+          await PlanBudgetUseCase(session: widget.session).setOwnShare(
+            SetPlanBudgetOwnShare(
+              nodeId: parent.id,
+              ownAmountCents: own - reduceOwn,
+              effectiveOn: widget.session.now,
+            ),
+          );
+        }
+        final day = DateTime(
+          input.firstDueAt.year,
+          input.firstDueAt.month,
+          input.firstDueAt.day,
+        );
+        final end = DateTime(day.year, day.month, day.day + input.windowDays);
+        await PlanBudgetUseCase(session: widget.session).create(
+          CreatePlanBudget(
+            parentId: parent.id,
+            title: input.title,
+            direction: parent.direction,
+            amountCents: input.amountCents,
+            period: PlanBudgetPeriod(start: day, end: end),
+            projection: input.windowDays == 0
+                ? PlanBudgetByDayProjection(
+                    entries: [
+                      PlanBudgetAmountOnDay(
+                        day: day,
+                        amountCents: input.amountCents,
+                      ),
+                    ],
+                  )
+                : const PlanBudgetStraightLineProjection(),
+          ),
+        );
+        await PlanSemanticsUseCase(session: widget.session).configure(
+          ConfigurePlanSemantics(
+            nodeId: widget.session.planBudgetView.childrenOf(parent.id).last.id,
+            categoryId: input.categoryId,
+            preferredAccountId: input.accountId,
+            commitment: input.committed
+                ? CommitmentKind.committed
+                : CommitmentKind.discretionary,
+            usage: PlanUsage.activity,
+          ),
+        );
+        return;
+      }
       final usecase = PlanningUseCase(session: widget.session);
       if (input.repeat) {
         await usecase.createRecurring(

@@ -1,0 +1,166 @@
+import '../../application/session/ledger_session.dart';
+import '../../application/usecases/plan_budget.dart';
+import '../../application/usecases/plan_semantics.dart';
+import '../../domain/model/plan.dart';
+import '../../domain/model/plan_budget.dart';
+import '../../domain/model/plan_semantics.dart';
+import '../../domain/model/planning.dart';
+
+final class PlanGoalItemInput {
+  const PlanGoalItemInput({
+    required this.title,
+    required this.amountCents,
+    required this.date,
+  });
+
+  final String title;
+  final int amountCents;
+  final DateTime date;
+}
+
+Future<String> createUnifiedGoalFromEditor({
+  required LedgerSession session,
+  required PlanSpec spec,
+  List<PlanGoalItemInput> items = const [],
+  int initialSavedCents = 0,
+}) async {
+  final start = _day(spec.startAt ?? session.now);
+  final periodic = spec.periodicSaveCents;
+  final calculatedEnd = periodic != null && spec.targetCents != null
+      ? _addMonths(start, _ceilDiv(spec.targetCents!, periodic))
+      : null;
+  final end = _day(spec.endAt ?? calculatedEnd ?? start);
+  if (end.isBefore(start)) throw ArgumentError('目标结束日期不能早于开始日期');
+
+  final direction = spec.targetDirection == PlanTargetDirection.inflow
+      ? PlanBudgetDirection.inflow
+      : PlanBudgetDirection.outflow;
+  final itemTotal = items.fold(0, (sum, item) => sum + item.amountCents);
+  final target = spec.targetCents;
+  final amount =
+      target ??
+      (itemTotal > 0 ? itemTotal : throw ArgumentError('目标金额和明细金额不能同时为空'));
+  if (amount <= 0) throw ArgumentError('目标金额必须大于 0');
+
+  final own = direction == PlanBudgetDirection.inflow
+      ? amount
+      : (itemTotal == 0
+            ? amount
+            : (amount > itemTotal ? amount - itemTotal : 0));
+  final total = own + itemTotal;
+  final root = await PlanBudgetUseCase(session: session).create(
+    CreatePlanBudget(
+      title: spec.title,
+      direction: direction,
+      amountCents: total,
+      ownAmountCents: own,
+      period: PlanBudgetPeriod(start: start, end: end),
+      projection: const PlanBudgetStraightLineProjection(),
+    ),
+  );
+  await _configure(
+    session,
+    root.id,
+    spec,
+    initialSavedCents: initialSavedCents,
+    goalTargetCents: spec.targetCents,
+  );
+
+  for (final item in items) {
+    final day = _day(item.date);
+    final child = await PlanBudgetUseCase(session: session).create(
+      CreatePlanBudget(
+        parentId: root.id,
+        title: item.title,
+        direction: PlanBudgetDirection.outflow,
+        amountCents: item.amountCents,
+        period: PlanBudgetPeriod(start: day, end: day),
+        projection: PlanBudgetByDayProjection(
+          entries: [
+            PlanBudgetAmountOnDay(day: day, amountCents: item.amountCents),
+          ],
+        ),
+      ),
+    );
+    await PlanSemanticsUseCase(session: session).configure(
+      ConfigurePlanSemantics(
+        nodeId: child.id,
+        commitment: CommitmentKind.discretionary,
+        usage: PlanUsage.activity,
+      ),
+    );
+  }
+  return root.id;
+}
+
+Future<void> reviseUnifiedGoalFromEditor({
+  required LedgerSession session,
+  required String nodeId,
+  required PlanSpec spec,
+}) async {
+  final node = session.planBudgetView.byId(nodeId);
+  if (node == null) throw ArgumentError('统一专项目标不存在');
+  final periodic = spec.periodicSaveCents;
+  final start = _day(spec.startAt ?? session.now);
+  final calculatedEnd = periodic != null && spec.targetCents != null
+      ? _addMonths(start, _ceilDiv(spec.targetCents!, periodic))
+      : null;
+  final end = _day(spec.endAt ?? calculatedEnd ?? start);
+  final target = spec.targetCents ?? node.amountCents;
+  await PlanBudgetUseCase(session: session).revise(
+    RevisePlanBudget(
+      nodeId: nodeId,
+      title: spec.title,
+      amountCents: target + _allocatedToChildren(session, nodeId),
+      period: PlanBudgetPeriod(start: start, end: end),
+      projection: node.projection,
+      effectiveOn: _day(session.now),
+    ),
+  );
+  await _configure(
+    session,
+    nodeId,
+    spec,
+    initialSavedCents: session.planSemantics.of(nodeId)?.initialSavedCents ?? 0,
+  );
+}
+
+int _allocatedToChildren(LedgerSession session, String nodeId) =>
+    session.planBudgetView.allocatedByParent(nodeId);
+
+Future<void> _configure(
+  LedgerSession session,
+  String nodeId,
+  PlanSpec spec, {
+  String? categoryId,
+  int initialSavedCents = 0,
+  int? goalTargetCents,
+}) => PlanSemanticsUseCase(session: session).configure(
+  ConfigurePlanSemantics(
+    nodeId: nodeId,
+    categoryId: categoryId ?? spec.collectCategoryId,
+    commitment: CommitmentKind.committed,
+    usage: PlanUsage.goal,
+    sinkingMode: spec.sinkingMode,
+    periodicSaveCents: spec.periodicSaveCents,
+    fundedByBudgetId: spec.fundedByBudgetId,
+    priority: spec.priority,
+    collect: spec.collect,
+    collectCategoryId: spec.collectCategoryId,
+    initialSavedCents: initialSavedCents,
+    goalTargetCents: goalTargetCents,
+  ),
+);
+
+int _ceilDiv(int value, int divisor) =>
+    divisor == 0 ? 0 : (value + divisor - 1) ~/ divisor;
+
+DateTime _addMonths(DateTime value, int months) {
+  final total = value.month - 1 + months;
+  final year = value.year + total ~/ 12;
+  final month = total % 12 + 1;
+  final last = DateTime(year, month + 1, 0).day;
+  return DateTime(year, month, value.day > last ? last : value.day);
+}
+
+DateTime _day(DateTime value) => DateTime(value.year, value.month, value.day);

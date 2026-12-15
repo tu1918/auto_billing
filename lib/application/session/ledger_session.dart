@@ -35,6 +35,7 @@ import '../../domain/model/planning_view.dart';
 import '../../domain/model/spending_guidance.dart';
 import '../../domain/plan_budget_history.dart' as plan_history;
 import '../../domain/plan_budget_compatibility.dart';
+import '../../domain/plan_goal_compatibility.dart';
 import '../../domain/plan_planning_compatibility.dart';
 import '../../ports/ledger_store.dart';
 
@@ -101,6 +102,7 @@ final class LedgerSession {
     tree: planBudgetView,
     semantics: planSemantics,
     funding: planFunding,
+    now: now,
     migratedFlowIds: _migratedFlowIds,
   );
 
@@ -158,16 +160,25 @@ final class LedgerSession {
       for (final link in planMigration.resolved)
         if (link.sourceKind == LegacyPlanSourceKind.plan) link.sourceId,
     };
-    if (migratedPlanIds.isEmpty) return derived;
-    return PlanView(
-      summaries: [
-        for (final summary in derived.summaries)
-          if (!migratedPlanIds.contains(summary.plan.id)) summary,
-      ],
-      allSummaries: [
-        for (final summary in derived.allSummaries)
-          if (!migratedPlanIds.contains(summary.plan.id)) summary,
-      ],
+    final filtered = migratedPlanIds.isEmpty
+        ? derived
+        : PlanView(
+            summaries: [
+              for (final summary in derived.summaries)
+                if (!migratedPlanIds.contains(summary.plan.id)) summary,
+            ],
+            allSummaries: [
+              for (final summary in derived.allSummaries)
+                if (!migratedPlanIds.contains(summary.plan.id)) summary,
+            ],
+          );
+    return compatibleGoalPlanView(
+      legacy: filtered,
+      tree: planBudgetView,
+      semantics: planSemantics,
+      funding: planFunding,
+      lifecycle: planBudgetLifecycleOn(now),
+      now: now,
     );
   }
 

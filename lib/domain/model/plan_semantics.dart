@@ -1,7 +1,8 @@
 import 'planning.dart';
 import 'budget.dart';
+import 'plan.dart';
 
-enum PlanUsage { budget, activity }
+enum PlanUsage { budget, activity, goal }
 
 /// 计划节点上可以替换的产品语义。
 ///
@@ -20,6 +21,15 @@ final class PlanSemantics {
     this.usage = PlanUsage.budget,
     this.timingCertainty = TimingCertainty.fixed,
     this.windowDays = 0,
+    this.sinkingMode = false,
+    this.periodicSaveCents,
+    this.fundedByBudgetId,
+    this.priority = PlanPriority.normal,
+    this.collect = PlanCollect.none,
+    this.collectCategoryId,
+    this.initialSavedCents = 0,
+    this.goalTargetCents,
+    this.sourceTxnId,
   });
 
   final String nodeId;
@@ -33,6 +43,15 @@ final class PlanSemantics {
   final PlanUsage usage;
   final TimingCertainty timingCertainty;
   final int windowDays;
+  final bool sinkingMode;
+  final int? periodicSaveCents;
+  final String? fundedByBudgetId;
+  final PlanPriority priority;
+  final PlanCollect collect;
+  final String? collectCategoryId;
+  final int initialSavedCents;
+  final int? goalTargetCents;
+  final String? sourceTxnId;
 
   Map<String, Object?> toJson() => {
     'nodeId': nodeId,
@@ -46,6 +65,15 @@ final class PlanSemantics {
     'usage': usage.name,
     'timingCertainty': timingCertainty.name,
     'windowDays': windowDays,
+    'sinkingMode': sinkingMode,
+    if (periodicSaveCents != null) 'periodicSaveCents': periodicSaveCents,
+    if (fundedByBudgetId != null) 'fundedByBudgetId': fundedByBudgetId,
+    'priority': priority.name,
+    'collect': collect.name,
+    if (collectCategoryId != null) 'collectCategoryId': collectCategoryId,
+    'initialSavedCents': initialSavedCents,
+    if (goalTargetCents != null) 'goalTargetCents': goalTargetCents,
+    if (sourceTxnId != null) 'sourceTxnId': sourceTxnId,
   };
 
   factory PlanSemantics.fromJson(Map<String, Object?> json) => PlanSemantics(
@@ -64,6 +92,18 @@ final class PlanSemantics {
         TimingCertainty.values.asNameMap()[json['timingCertainty']] ??
         TimingCertainty.fixed,
     windowDays: json['windowDays'] as int? ?? 0,
+    sinkingMode: json['sinkingMode'] as bool? ?? false,
+    periodicSaveCents: json['periodicSaveCents'] as int?,
+    fundedByBudgetId: json['fundedByBudgetId'] as String?,
+    priority:
+        PlanPriority.values.asNameMap()[json['priority']] ??
+        PlanPriority.normal,
+    collect:
+        PlanCollect.values.asNameMap()[json['collect']] ?? PlanCollect.none,
+    collectCategoryId: json['collectCategoryId'] as String?,
+    initialSavedCents: json['initialSavedCents'] as int? ?? 0,
+    goalTargetCents: json['goalTargetCents'] as int?,
+    sourceTxnId: json['sourceTxnId'] as String?,
   );
 }
 
@@ -80,6 +120,15 @@ final class ConfigurePlanSemantics {
     this.usage = PlanUsage.budget,
     this.timingCertainty = TimingCertainty.fixed,
     this.windowDays = 0,
+    this.sinkingMode = false,
+    this.periodicSaveCents,
+    this.fundedByBudgetId,
+    this.priority = PlanPriority.normal,
+    this.collect = PlanCollect.none,
+    this.collectCategoryId,
+    this.initialSavedCents = 0,
+    this.goalTargetCents,
+    this.sourceTxnId,
   });
 
   final String nodeId;
@@ -93,6 +142,15 @@ final class ConfigurePlanSemantics {
   final PlanUsage usage;
   final TimingCertainty timingCertainty;
   final int windowDays;
+  final bool sinkingMode;
+  final int? periodicSaveCents;
+  final String? fundedByBudgetId;
+  final PlanPriority priority;
+  final PlanCollect collect;
+  final String? collectCategoryId;
+  final int initialSavedCents;
+  final int? goalTargetCents;
+  final String? sourceTxnId;
 }
 
 final class PlanSemanticsView {

@@ -1,0 +1,119 @@
+import 'derive_plan_funding.dart';
+import 'model/plan.dart';
+import 'model/plan_budget.dart';
+import 'model/plan_budget_lifecycle.dart';
+import 'model/plan_semantics.dart';
+import 'model/plan_view.dart';
+
+PlanView compatibleGoalPlanView({
+  required PlanView legacy,
+  required PlanBudgetView tree,
+  required PlanSemanticsView semantics,
+  required PlanFundingView funding,
+  required PlanBudgetLifecycleView lifecycle,
+  required DateTime now,
+}) {
+  final existing = {for (final summary in legacy.allSummaries) summary.plan.id};
+  final summaries = [...legacy.summaries];
+  final all = [...legacy.allSummaries];
+  final today = _day(now);
+  for (final node in tree.nodes) {
+    if (existing.contains(node.id)) continue;
+    final policy = semantics.of(node.id);
+    if (policy?.usage != PlanUsage.goal) continue;
+    final spec = PlanSpec(
+      title: node.title,
+      startAt: node.period.start,
+      endAt: policy!.periodicSaveCents == null ? node.period.end : null,
+      targetCents: policy.goalTargetCents,
+      targetDirection: policy.goalTargetCents == null && !policy.sinkingMode
+          ? null
+          : node.direction == PlanBudgetDirection.inflow
+          ? PlanTargetDirection.inflow
+          : PlanTargetDirection.outflow,
+      sinkingMode: policy.sinkingMode,
+      periodicSaveCents: policy.periodicSaveCents,
+      fundedByBudgetId: policy.fundedByBudgetId,
+      priority: policy.priority,
+      collect: policy.collect,
+      collectCategoryId: policy.collectCategoryId,
+    );
+    final active = lifecycle.isActive(tree, node.id);
+    final plan = Plan(id: node.id, spec: spec, closed: !active);
+    final children = tree.childrenOf(node.id).toList(growable: false);
+    final openOut = children
+        .where((child) => child.direction == PlanBudgetDirection.outflow)
+        .fold(0, (sum, child) => sum + child.amountCents);
+    final actualOut = children.fold(
+      0,
+      (sum, child) => sum + funding.actualPaidByNode(child.id),
+    );
+    summaries.add(
+      PlanSummary(
+        plan: plan,
+        phase: plan.phaseAt(today),
+        settled: const PlanSettledTotals(),
+        openInCents: 0,
+        openOutCents: openOut,
+        openExpenseCents: openOut,
+        openIncomeCents: 0,
+        openTransferCents: 0,
+        openRepaymentCents: 0,
+        collectedExpenseCents: actualOut,
+        openDirectFlowIds: [for (final child in children) child.id],
+        openRuleIds: const [],
+        hidden: false,
+        effectiveStartAt: node.period.start,
+        effectiveEndAt: node.period.end,
+        funding: goalFundingFor(node, policy, today),
+      ),
+    );
+    all.add(summaries.last);
+  }
+  return PlanView(summaries: summaries, allSummaries: all);
+}
+
+PlanFunding goalFundingFor(
+  PlanBudgetNode node,
+  PlanSemantics policy,
+  DateTime today,
+) {
+  final need = node.amountCents;
+  final saved = policy.initialSavedCents.clamp(0, need);
+  final gap = need - saved;
+  final deadline = policy.periodicSaveCents == null ? node.period.end : null;
+  final months = _monthsBetween(
+    today,
+    deadline ?? node.period.end,
+  ).clamp(1, 100000);
+  final monthly = (gap + months - 1) ~/ months;
+  final periodic = policy.periodicSaveCents;
+  final expectedDate = periodic != null && periodic > 0
+      ? _addMonths(today, (gap + periodic - 1) ~/ periodic)
+      : null;
+  return PlanFunding(
+    planId: node.id,
+    needCents: need,
+    savedCents: saved,
+    expectedExternalCents: 0,
+    externalCents: saved,
+    dailyNeedCents: gap,
+    monthlyContributionCents: periodic ?? monthly,
+    savingStart: today,
+    deadline: deadline,
+    expectedDate: expectedDate,
+  );
+}
+
+int _monthsBetween(DateTime from, DateTime to) =>
+    (to.year * 12 + to.month) - (from.year * 12 + from.month);
+
+DateTime _addMonths(DateTime value, int months) {
+  final total = value.month - 1 + months;
+  final year = value.year + total ~/ 12;
+  final month = total % 12 + 1;
+  final last = DateTime(year, month + 1, 0).day;
+  return DateTime(year, month, value.day > last ? last : value.day);
+}
+
+DateTime _day(DateTime value) => DateTime(value.year, value.month, value.day);

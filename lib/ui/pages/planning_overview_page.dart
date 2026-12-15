@@ -7,11 +7,13 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import '../../application/session/ledger_session.dart';
 import '../../application/usecases/budget.dart';
 import '../../application/usecases/plan.dart';
+import '../../application/usecases/plan_budget.dart';
 import '../../core/money.dart';
 import '../../domain/model/budget.dart';
 import '../../domain/model/budget_view.dart';
 import '../../domain/model/forecast_view.dart';
 import '../../domain/model/plan.dart';
+import '../../domain/model/plan_budget.dart';
 import '../../domain/model/plan_view.dart';
 import '../../domain/model/planning.dart';
 import '../../domain/model/rolling_forecast_view.dart';
@@ -303,14 +305,22 @@ class _PlanningOverviewPageState extends State<PlanningOverviewPage> {
       ),
     );
     if (confirmed != true || !mounted) return;
-    final usecase = PlanUseCase(session: widget.session);
     try {
-      await usecase.close(
-        summary.plan.id,
-        mode: summary.openMemberCount > 0
-            ? PlanCloseMode.moveOpenMembers
-            : null,
-      );
+      if (widget.session.planBudgetView.byId(summary.plan.id) != null) {
+        await PlanBudgetUseCase(session: widget.session).seal(
+          SealPlanBudget(
+            nodeId: summary.plan.id,
+            effectiveOn: widget.session.now,
+          ),
+        );
+      } else {
+        await PlanUseCase(session: widget.session).close(
+          summary.plan.id,
+          mode: summary.openMemberCount > 0
+              ? PlanCloseMode.moveOpenMembers
+              : null,
+        );
+      }
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)

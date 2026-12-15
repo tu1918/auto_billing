@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../application/session/ledger_session.dart';
+import '../adapters/planning_entry_plan_adapter.dart';
 import '../../application/usecases/claim_account.dart';
 import '../../application/usecases/advances.dart';
 import '../../application/usecases/delete_txn.dart';
@@ -188,39 +189,65 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
   RecurringActions _recurringActions() {
     final usecase = PlanningUseCase(session: widget.session);
     return RecurringActions(
-      createFromTxn: (input) => usecase.createRecurring(
-        kind: input.kind,
-        title: input.title,
-        amountCents: input.amountCents,
-        firstDueAt: input.firstDueAt,
-        recurrence: input.recurrence,
-        endDate: input.endDate,
-        categoryId: input.categoryId,
-        accountId: input.accountId,
-        fromAccountId: input.fromAccountId,
-        toAccountId: input.toAccountId,
-        advanceId: input.advanceId,
-        principalCents: input.principalCents,
-        sourceTxnId: input.sourceTxnId,
-      ),
-      revise: (ruleId, input) => usecase.reviseRecurring(
-        ruleId: ruleId,
-        effectiveFrom: input.firstDueAt,
-        kind: input.kind,
-        title: input.title,
-        amountCents: input.amountCents,
-        recurrence: input.recurrence,
-        endDate: input.endDate,
-        categoryId: input.categoryId,
-        accountId: input.accountId,
-        fromAccountId: input.fromAccountId,
-        toAccountId: input.toAccountId,
-        advanceId: input.advanceId,
-        principalCents: input.principalCents,
-        sourceTxnId: input.sourceTxnId,
-      ),
-      stop: (ruleId, {required effectiveFrom}) =>
-          usecase.stopRecurring(ruleId, effectiveFrom: effectiveFrom),
+      createFromTxn: (input) async {
+        final unified = await createUnifiedRecurringFromTxn(
+          session: widget.session,
+          input: input,
+        );
+        if (unified != null) return unified;
+        return usecase.createRecurring(
+          kind: input.kind,
+          title: input.title,
+          amountCents: input.amountCents,
+          firstDueAt: input.firstDueAt,
+          recurrence: input.recurrence,
+          endDate: input.endDate,
+          categoryId: input.categoryId,
+          accountId: input.accountId,
+          fromAccountId: input.fromAccountId,
+          toAccountId: input.toAccountId,
+          advanceId: input.advanceId,
+          principalCents: input.principalCents,
+          sourceTxnId: input.sourceTxnId,
+        );
+      },
+      revise: (ruleId, input) async {
+        if (isUnifiedRecurrenceRule(widget.session, ruleId)) {
+          await reviseUnifiedRecurringFromTxn(
+            session: widget.session,
+            ruleId: ruleId,
+            input: input,
+          );
+          return;
+        }
+        await usecase.reviseRecurring(
+          ruleId: ruleId,
+          effectiveFrom: input.firstDueAt,
+          kind: input.kind,
+          title: input.title,
+          amountCents: input.amountCents,
+          recurrence: input.recurrence,
+          endDate: input.endDate,
+          categoryId: input.categoryId,
+          accountId: input.accountId,
+          fromAccountId: input.fromAccountId,
+          toAccountId: input.toAccountId,
+          advanceId: input.advanceId,
+          principalCents: input.principalCents,
+          sourceTxnId: input.sourceTxnId,
+        );
+      },
+      stop: (ruleId, {required effectiveFrom}) async {
+        if (isUnifiedRecurrenceRule(widget.session, ruleId)) {
+          await stopUnifiedRecurrence(
+            session: widget.session,
+            ruleId: ruleId,
+            effectiveFrom: effectiveFrom,
+          );
+          return;
+        }
+        await usecase.stopRecurring(ruleId, effectiveFrom: effectiveFrom);
+      },
       ruleOf: (txn) => widget.session.planning.rules
           .where(
             (rule) =>

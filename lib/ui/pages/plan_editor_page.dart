@@ -3,10 +3,9 @@ import 'package:flutter/material.dart';
 
 import '../../application/session/ledger_session.dart';
 import '../../application/usecases/plan.dart';
-import '../../application/usecases/planning.dart';
 import '../../core/money.dart';
 import '../../domain/model/plan.dart';
-import '../../domain/model/planning.dart';
+import '../adapters/plan_editor_plan_adapter.dart';
 import '../../domain/plan_effects.dart';
 import '../../domain/rules/report.dart';
 import '../theme/ledger_theme.dart';
@@ -367,25 +366,33 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
     setState(() => _busy = true);
     try {
       if (widget.planId case final planId?) {
-        await PlanUseCase(session: widget.session).revise(planId, spec);
+        if (widget.session.planBudgetView.byId(planId) != null) {
+          await reviseUnifiedGoalFromEditor(
+            session: widget.session,
+            nodeId: planId,
+            spec: spec,
+          );
+        } else {
+          await PlanUseCase(session: widget.session).revise(planId, spec);
+        }
         widget.onChanged?.call();
         if (!mounted) return;
         Navigator.of(context).pop(true);
         return;
       }
-      final planId = await PlanUseCase(session: widget.session)
-          .create(spec, initialSavedCents: _initialSavedCents);
-      final planning = PlanningUseCase(session: widget.session);
-      for (final item in _items) {
-        await planning.addFutureFlow(
-          kind: PlanKind.expense,
-          title: item.title,
-          amountCents: item.amountCents,
-          expectedAt: item.date,
-          planId: planId,
-          commitment: CommitmentKind.discretionary,
-        );
-      }
+      await createUnifiedGoalFromEditor(
+        session: widget.session,
+        spec: spec,
+        initialSavedCents: _initialSavedCents,
+        items: [
+          for (final item in _items)
+            PlanGoalItemInput(
+              title: item.title,
+              amountCents: item.amountCents,
+              date: item.date,
+            ),
+        ],
+      );
       widget.onChanged?.call();
       if (!mounted) return;
       Navigator.of(context).pop(true);

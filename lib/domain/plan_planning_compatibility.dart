@@ -2,8 +2,10 @@ import 'model/plan_budget.dart';
 import 'model/plan_semantics.dart';
 import 'model/planning.dart';
 import 'model/planning_view.dart';
+import 'model/plan_view.dart';
 import 'model/time_window.dart';
 import 'derive_plan_funding.dart';
+import 'plan_goal_compatibility.dart';
 
 /// 旧规划列表看到统一活动节点的只读投影。
 ///
@@ -14,12 +16,23 @@ PlanningView compatiblePlanningView({
   required PlanBudgetView tree,
   required PlanSemanticsView semantics,
   required PlanFundingView funding,
+  required DateTime now,
   Set<String> migratedFlowIds = const {},
 }) {
   final flows = [
     for (final flow in legacy.flows)
       if (!migratedFlowIds.contains(flow.spec.id)) flow,
   ];
+  final goalFundings = <PlanFunding>[];
+  final savedByPlan = {...legacy.savedByPlan};
+  for (final node in tree.nodes) {
+    final policy = semantics.of(node.id);
+    if (policy?.usage != PlanUsage.goal) continue;
+    goalFundings.add(goalFundingFor(node, policy!, now));
+    if (policy.initialSavedCents > 0) {
+      savedByPlan[node.id] = policy.initialSavedCents;
+    }
+  }
   for (final node in tree.nodes) {
     final policy = semantics.of(node.id);
     if (policy?.usage != PlanUsage.activity) continue;
@@ -38,6 +51,11 @@ PlanningView compatiblePlanningView({
       FutureFlow(
         state: state,
         settledCents: settled,
+        planId:
+            node.parentId != null &&
+                semantics.of(node.parentId!)?.usage == PlanUsage.goal
+            ? node.parentId
+            : null,
         spec: PlannedFlowSpec(
           id: node.id,
           kind: kind,
@@ -66,9 +84,9 @@ PlanningView compatiblePlanningView({
     rules: legacy.rules,
     flows: flows,
     plans: legacy.plans,
-    savedByPlan: legacy.savedByPlan,
+    savedByPlan: savedByPlan,
     settledByPlan: legacy.settledByPlan,
-    fundings: legacy.fundings,
+    fundings: [...legacy.fundings, ...goalFundings],
     settledTxnIds: legacy.settledTxnIds,
     referencedPlans: legacy.referencedPlans,
   );
