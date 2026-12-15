@@ -115,6 +115,48 @@ void main() {
     expect(view.flows.single.spec.expectedAt, isNull);
   });
 
+  test('PD-03b 撤销跳过不会补回已经删除的期次', () {
+    final view = derivePlanning(
+      fold([
+        FutureFlowAdded(
+          id: 'flow:report',
+          deviceId: 'dev',
+          recordedAt: now,
+          spec: PlannedFlowSpec(
+            id: 'flow:report',
+            kind: PlanKind.income,
+            title: '报销',
+            amount: AmountPolicy.fixed(80000),
+            timingCertainty: TimingCertainty.fixed,
+            commitment: CommitmentKind.committed,
+            expectedAt: DateTime(2026, 11, 20),
+          ),
+        ),
+        FutureFlowSkipped(
+          id: 'skip:report',
+          deviceId: 'dev',
+          recordedAt: now,
+          futureFlowId: 'flow:report',
+        ),
+        FutureFlowDeleted(
+          id: 'delete:report',
+          deviceId: 'dev',
+          recordedAt: now,
+          futureFlowId: 'flow:report',
+        ),
+        FutureFlowSkipUndone(
+          id: 'undo:report',
+          deviceId: 'dev',
+          recordedAt: now,
+          futureFlowId: 'flow:report',
+        ),
+      ]),
+      now: now,
+    );
+
+    expect(view.flows.where((flow) => flow.spec.id == 'flow:report'), isEmpty);
+  });
+
   test('PD-04 排期改变时旧未来实例标为 superseded', () {
     final view = derivePlanning(
       fold([
@@ -196,22 +238,20 @@ void main() {
           deviceId: 'dev',
           recordedAt: now,
           ruleId: 'rule:salary',
-          version: rentVersion(
-            DateTime(2026, 12, 10),
-            1000000,
-            windowDays: 5,
-          ),
+          version: rentVersion(DateTime(2026, 12, 10), 1000000, windowDays: 5),
         ),
       ]),
       now: now,
     );
-    final occurrence = view.flows
-        .firstWhere(
-          (flow) =>
-              flow.spec.occurrenceKey ==
-              recurringOccurrenceKey('rule:salary', DateTime(2026, 12, 10)),
-        );
-    expect(occurrence.spec.occurrenceKey, recurringOccurrenceKey('rule:salary', DateTime(2026, 12, 10)));
+    final occurrence = view.flows.firstWhere(
+      (flow) =>
+          flow.spec.occurrenceKey ==
+          recurringOccurrenceKey('rule:salary', DateTime(2026, 12, 10)),
+    );
+    expect(
+      occurrence.spec.occurrenceKey,
+      recurringOccurrenceKey('rule:salary', DateTime(2026, 12, 10)),
+    );
     expect(occurrence.spec.expectedAt, DateTime(2026, 12, 10));
     // 首日 0 点到首日 + 5 + 1 天 0 点，左闭右开。
     expect(occurrence.spec.expectedWindow!.from, DateTime(2026, 12, 10));
@@ -274,22 +314,21 @@ void main() {
     // 浮动范围：首日 + 5 天内都算到期，过后是待确认。
     expect(
       derivePlanning(
-        fold([
-          RecurringRuleCreated(
-            id: 'rule:salary',
-            deviceId: 'dev',
-            recordedAt: now,
-            ruleId: 'rule:salary',
-            version: rentVersion(
-              DateTime(2026, 12, 10),
-              1000000,
-              windowDays: 5,
-            ),
-          ),
-        ]),
-        now: DateTime(2026, 12, 15),
-      )
-          .flows
+            fold([
+              RecurringRuleCreated(
+                id: 'rule:salary',
+                deviceId: 'dev',
+                recordedAt: now,
+                ruleId: 'rule:salary',
+                version: rentVersion(
+                  DateTime(2026, 12, 10),
+                  1000000,
+                  windowDays: 5,
+                ),
+              ),
+            ]),
+            now: DateTime(2026, 12, 15),
+          ).flows
           .firstWhere(
             (flow) =>
                 flow.spec.occurrenceKey ==
@@ -300,22 +339,21 @@ void main() {
     );
     expect(
       derivePlanning(
-        fold([
-          RecurringRuleCreated(
-            id: 'rule:salary',
-            deviceId: 'dev',
-            recordedAt: now,
-            ruleId: 'rule:salary',
-            version: rentVersion(
-              DateTime(2026, 12, 10),
-              1000000,
-              windowDays: 5,
-            ),
-          ),
-        ]),
-        now: DateTime(2026, 12, 16),
-      )
-          .flows
+            fold([
+              RecurringRuleCreated(
+                id: 'rule:salary',
+                deviceId: 'dev',
+                recordedAt: now,
+                ruleId: 'rule:salary',
+                version: rentVersion(
+                  DateTime(2026, 12, 10),
+                  1000000,
+                  windowDays: 5,
+                ),
+              ),
+            ]),
+            now: DateTime(2026, 12, 16),
+          ).flows
           .firstWhere(
             (flow) =>
                 flow.spec.occurrenceKey ==
@@ -421,14 +459,8 @@ void main() {
     expect(summary!.openCount, greaterThan(0));
     expect(summary.nextFirstDay, DateTime(2026, 12, 15));
     final monthly = 680000;
-    expect(
-      summary.remainingCents,
-      summary.openCount * monthly,
-    );
-    expect(
-      summary.principalCents,
-      summary.openCount * 380000,
-    );
+    expect(summary.remainingCents, summary.openCount * monthly);
+    expect(summary.principalCents, summary.openCount * 380000);
     expect(summary.borrowOutstandingCents, 62000000);
     expect(summary.inconsistent, isTrue);
   });

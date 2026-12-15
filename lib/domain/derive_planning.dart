@@ -49,6 +49,8 @@ PlanningView derivePlanning(
         directSpecs[spec.id] = spec;
       case FutureFlowSkipped(:final futureFlowId):
         skipped.add(futureFlowId);
+      case FutureFlowSkipUndone(:final futureFlowId):
+        skipped.remove(futureFlowId);
       case FutureFlowCancelled(:final futureFlowId):
         cancelled.add(futureFlowId);
       case FutureFlowDeleted(:final futureFlowId):

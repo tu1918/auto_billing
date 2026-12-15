@@ -391,6 +391,23 @@ final class PlanningUseCase {
     });
   }
 
+  Future<void> undoSkipFutureFlow(String futureFlowId) async {
+    final flow = _requireFlow(futureFlowId);
+    if (flow.state != FutureFlowState.skipped) {
+      throw ArgumentError('只有已跳过的计划收支可以撤销跳过');
+    }
+    await session.run((tx) async {
+      tx.append(
+        (id, now) => FutureFlowSkipUndone(
+          id: id,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          futureFlowId: futureFlowId,
+        ),
+      );
+    });
+  }
+
   Future<void> cancelFutureFlow(String futureFlowId) async {
     final flow = _requireFlow(futureFlowId);
     if (flow.state == FutureFlowState.settled ||

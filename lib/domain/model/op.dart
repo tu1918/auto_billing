@@ -56,6 +56,7 @@ enum OpKind {
   recurringRuleStopped,
   futureFlowAdded,
   futureFlowSkipped,
+  futureFlowSkipUndone,
   futureFlowCancelled,
   futureFlowDeleted,
   futureFlowSettlementLinked,
@@ -152,6 +153,7 @@ sealed class Op {
       OpKind.recurringRuleStopped => RecurringRuleStopped.fromJson(json),
       OpKind.futureFlowAdded => FutureFlowAdded.fromJson(json),
       OpKind.futureFlowSkipped => FutureFlowSkipped.fromJson(json),
+      OpKind.futureFlowSkipUndone => FutureFlowSkipUndone.fromJson(json),
       OpKind.futureFlowCancelled => FutureFlowCancelled.fromJson(json),
       OpKind.futureFlowDeleted => FutureFlowDeleted.fromJson(json),
       OpKind.futureFlowSettlementLinked => FutureFlowSettlementLinked.fromJson(
@@ -1818,6 +1820,33 @@ final class FutureFlowSkipped extends Op {
 
   factory FutureFlowSkipped.fromJson(Map<String, Object?> json) =>
       FutureFlowSkipped(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        futureFlowId: json['futureFlowId']! as String,
+      );
+}
+
+/// 撤销此前对一条计划期次的跳过；之后的日期状态重新生效。
+/// 已删除的期次仍由 [FutureFlowDeleted] 的墓碑过滤，不会被补回。
+final class FutureFlowSkipUndone extends Op {
+  const FutureFlowSkipUndone({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.futureFlowId,
+  });
+
+  final String futureFlowId;
+
+  @override
+  OpKind get kind => OpKind.futureFlowSkipUndone;
+
+  @override
+  Map<String, Object?> fields() => {'futureFlowId': futureFlowId};
+
+  factory FutureFlowSkipUndone.fromJson(Map<String, Object?> json) =>
+      FutureFlowSkipUndone(
         id: json['id']! as String,
         deviceId: json['deviceId']! as String,
         recordedAt: _time(json, 'recordedAt'),

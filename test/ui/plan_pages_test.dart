@@ -375,6 +375,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('编辑周期计划'), findsWidgets);
+    expect(
+      find.descendant(of: find.byType(Form), matching: find.text('重复')),
+      findsNothing,
+    );
+    expect(find.text('重复频率'), findsOneWidget);
     await tester.enterText(
       find.byKey(const ValueKey('planning-title')),
       '调整后工资',
@@ -399,6 +404,34 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(ValueKey('planning-rule:$ruleId')), findsOneWidget);
     expect(find.text('调整后工资'), findsOneWidget);
+  });
+
+  testWidgets('PLP-05bb 编辑一次性计划不再冒充周期计划', (tester) async {
+    usePhoneHeight(tester);
+    final (session, _) = await planningSession();
+    final planning = PlanningUseCase(session: session);
+    await planning.addFutureFlow(
+      kind: PlanKind.expense,
+      title: '房租',
+      amountCents: 139800,
+      expectedAt: DateTime(2026, 12, 30),
+      categoryId: 'cat:expense.other',
+    );
+    final flow = session.planning.flows.single;
+
+    await tester.pumpWidget(MaterialApp(home: PlanningPage(session: session)));
+    await tester.pumpAndSettle();
+    final row = find.byKey(ValueKey('planning-flow:${flow.spec.id}'));
+    await reveal(tester, row);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('planning-detail-edit')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('编辑计划收支'), findsWidgets);
+    expect(find.text('编辑周期计划'), findsNothing);
+    expect(find.text('重复'), findsNothing);
+    expect(find.text('已承诺'), findsOneWidget);
   });
 
   testWidgets('PLP-05c 已跳过的周期工资可以在详情里删除且不影响其他期次', (tester) async {
@@ -434,6 +467,7 @@ void main() {
     expect(find.text('已跳过'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('planning-detail-delete')));
     await tester.pumpAndSettle();
+    expect(find.text('删除后，这条计划收支不会补回，也不会影响真实流水和账户余额。是否确认删除？'), findsOneWidget);
     await tester.tap(
       find.byKey(const ValueKey('planning-flow-delete-confirm')),
     );
@@ -448,6 +482,94 @@ void main() {
       isNotEmpty,
     );
     expect(find.byKey(ValueKey('planning-flow:$skippedId')), findsNothing);
+  });
+
+  testWidgets('PLP-05d 已跳过周期工资可在详情里撤销跳过', (tester) async {
+    usePhoneHeight(tester);
+    final (session, _) = await planningSession();
+    final planning = PlanningUseCase(session: session);
+    final ruleId = await planning.createRecurring(
+      kind: PlanKind.income,
+      title: '工资',
+      amountCents: 1000000,
+      firstDueAt: DateTime(2026, 12, 1),
+      recurrence: const RecurrenceSpec(interval: 1, unit: RecurrenceUnit.month),
+      endDate: DateTime(2027, 3, 1),
+    );
+    final skipped = session.planning.flows.firstWhere(
+      (flow) => flow.spec.sourceRuleId == ruleId,
+    );
+    final skippedId = skipped.spec.id;
+    await planning.skipFutureFlow(skippedId);
+
+    await tester.pumpWidget(MaterialApp(home: PlanningPage(session: session)));
+    await tester.pumpAndSettle();
+    final row = find.byKey(ValueKey('planning-flow:$skippedId'));
+    await tester.scrollUntilVisible(
+      row,
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+
+    expect(find.text('已跳过'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('planning-detail-undo-skip')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('planning-detail-undo-skip')));
+    await tester.pumpAndSettle();
+
+    final restored = session.planning.flows.singleWhere(
+      (flow) => flow.spec.id == skippedId,
+    );
+    expect(restored.state, isNot(FutureFlowState.skipped));
+    expect(find.byKey(const ValueKey('planning-record-detail')), findsNothing);
+  });
+
+  testWidgets('PLP-05e 已跳过周期工资的长按菜单区分撤销和删除', (tester) async {
+    usePhoneHeight(tester);
+    final (session, _) = await planningSession();
+    final planning = PlanningUseCase(session: session);
+    final ruleId = await planning.createRecurring(
+      kind: PlanKind.income,
+      title: '工资',
+      amountCents: 1000000,
+      firstDueAt: DateTime(2026, 12, 1),
+      recurrence: const RecurrenceSpec(interval: 1, unit: RecurrenceUnit.month),
+      endDate: DateTime(2027, 3, 1),
+    );
+    final skipped = session.planning.flows.firstWhere(
+      (flow) => flow.spec.sourceRuleId == ruleId,
+    );
+    final skippedId = skipped.spec.id;
+    await planning.skipFutureFlow(skippedId);
+
+    await tester.pumpWidget(MaterialApp(home: PlanningPage(session: session)));
+    await tester.pumpAndSettle();
+    final row = find.byKey(ValueKey('planning-flow:$skippedId'));
+    await tester.scrollUntilVisible(
+      row,
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.longPress(row);
+    await tester.pumpAndSettle();
+
+    expect(find.text('撤销跳过'), findsOneWidget);
+    expect(find.text('删除规划记录'), findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey('planning-flow-action-undo-skip')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      session.planning.flows
+          .singleWhere((flow) => flow.spec.id == skippedId)
+          .state,
+      isNot(FutureFlowState.skipped),
+    );
   });
 
   testWidgets('PLP-06 已结束计划在独立筛选中查看', (tester) async {

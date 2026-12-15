@@ -335,6 +335,12 @@ List<Op> allOps() => [
     recordedAt: t,
     futureFlowId: 'future:one',
   ),
+  FutureFlowSkipUndone(
+    id: 'plan-flow-skip-undone',
+    deviceId: 'dev',
+    recordedAt: t,
+    futureFlowId: 'future:one',
+  ),
   FutureFlowCancelled(
     id: 'plan-flow-cancelled',
     deviceId: 'dev',
@@ -412,9 +418,9 @@ List<Op> allOps() => [
 ];
 
 void main() {
-  test('O-01 四十八种 op 都能 JSON 往返', () {
+  test('O-01 四十九种 op 都能 JSON 往返', () {
     final ops = allOps();
-    expect(ops, hasLength(48));
+    expect(ops, hasLength(49));
     for (final op in ops) {
       expect(
         Op.fromJson(op.toJson()).toJson(),
@@ -619,7 +625,7 @@ void main() {
   });
 
   test('O-11 规划 op 往返，归属 op 省略空规划，旧 op 没有 planId 时为空', () {
-    final created = allOps()[42] as PlanCreated;
+    final created = allOps().whereType<PlanCreated>().single;
     final restored = Op.fromJson(created.toJson()) as PlanCreated;
     expect(restored.spec.priority, PlanPriority.high);
     expect(restored.spec.toJson().containsKey('sinkingMode'), isFalse);
@@ -636,7 +642,9 @@ void main() {
     expect(restoredMove.planId, isNull);
     expect(restoredMove.memberKind, PlanMemberKind.flow);
 
-    final saved = Op.fromJson(allOps()[46].toJson()) as PlanSavedAdjusted;
+    final saved = Op.fromJson(
+      allOps().whereType<PlanSavedAdjusted>().single.toJson(),
+    ) as PlanSavedAdjusted;
     expect(saved.deltaCents, 100000);
     expect(saved.note, '已经攒下的钱');
 

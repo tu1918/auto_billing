@@ -6,7 +6,6 @@ import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/domain/model/planning.dart';
 
-
 import '../support/planning_test_support.dart';
 
 void main() {
@@ -34,6 +33,45 @@ void main() {
       ),
       throwsArgumentError,
     );
+  });
+
+  test('PU-01b 撤销跳过会把当前期次恢复到日期状态', () async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 15, 12));
+    final usecase = PlanningUseCase(session: session);
+    final ruleId = await usecase.createRecurring(
+      kind: PlanKind.income,
+      title: '工资',
+      amountCents: 1000000,
+      firstDueAt: DateTime(2026, 12, 10),
+      recurrence: const RecurrenceSpec(interval: 1, unit: RecurrenceUnit.month),
+    );
+    final salary = session.planning.flows.singleWhere(
+      (flow) =>
+          flow.spec.sourceRuleId == ruleId &&
+          flow.spec.expectedAt == DateTime(2026, 12, 10),
+    );
+
+    await expectLater(
+      usecase.undoSkipFutureFlow(salary.spec.id),
+      throwsArgumentError,
+    );
+    await usecase.skipFutureFlow(salary.spec.id);
+    expect(
+      session.planning.flows
+          .singleWhere((flow) => flow.spec.id == salary.spec.id)
+          .state,
+      FutureFlowState.skipped,
+    );
+
+    await usecase.undoSkipFutureFlow(salary.spec.id);
+
+    expect(
+      session.planning.flows
+          .singleWhere((flow) => flow.spec.id == salary.spec.id)
+          .state,
+      FutureFlowState.overdue,
+    );
+    expect(session.view.txns, isEmpty);
   });
 
   test('PU-02 周期创建、修订和停止', () async {
@@ -142,7 +180,10 @@ void main() {
       throwsArgumentError,
     );
 
-    final forecast = session.forecast(DateTime(2026, 12, 1), DateTime(2027, 1, 1));
+    final forecast = session.forecast(
+      DateTime(2026, 12, 1),
+      DateTime(2027, 1, 1),
+    );
     expect(forecast.expectedTransferCents, 200000);
     expect(forecast.expectedExpenseCents, 0);
   });
@@ -216,7 +257,9 @@ void main() {
       txnId: txnId,
       amountCents: 680000,
     );
-    final repayment = session.evidence.decisions.whereType<BorrowRepaid>().single;
+    final repayment = session.evidence.decisions
+        .whereType<BorrowRepaid>()
+        .single;
     expect(repayment.borrowId, 'borrow:mortgage');
     // 还款金额取每期本金。
     expect(repayment.amountCents, 380000);
@@ -303,8 +346,9 @@ void main() {
       toAccountId: 'acct:应急金',
       advanceId: 'borrow:pouch',
     );
-    final occurrence = session.planning.flows
-        .firstWhere((flow) => flow.spec.expectedAt == DateTime(2026, 12, 1));
+    final occurrence = session.planning.flows.firstWhere(
+      (flow) => flow.spec.expectedAt == DateTime(2026, 12, 1),
+    );
 
     await usecase.linkSettlement(
       futureFlowId: occurrence.spec.id,
@@ -361,8 +405,9 @@ void main() {
       counterparty: '学校',
       description: '学费',
     );
-    final account = session.view.accounts
-        .firstWhere((item) => item.id == 'acct:家人垫付');
+    final account = session.view.accounts.firstWhere(
+      (item) => item.id == 'acct:家人垫付',
+    );
     expect(account.isLiability, isTrue);
     expect(session.view.balancesCents['acct:家人垫付'], -300000);
     // 还钱是一笔资金转移：不计支出，欠款清零。
@@ -381,8 +426,7 @@ void main() {
     expect(session.view.balancesCents['acct:家人垫付'], 0);
     final repayLeg = session.view.txns.firstWhere(
       (item) =>
-          item.direction == Direction.inflow &&
-          item.accountId == 'acct:家人垫付',
+          item.direction == Direction.inflow && item.accountId == 'acct:家人垫付',
     );
     expect(repayLeg.effects.economicExpenseCents, 0);
     expect(repayLeg.effects.economicIncomeCents, 0);
@@ -401,8 +445,9 @@ void main() {
       windowDays: 3,
     );
     expect(session.planning.ruleById(ruleId), isNotNull);
-    final occurrence = session.planning.flows
-        .firstWhere((flow) => flow.spec.expectedAt == DateTime(2026, 12, 10));
+    final occurrence = session.planning.flows.firstWhere(
+      (flow) => flow.spec.expectedAt == DateTime(2026, 12, 10),
+    );
     expect(occurrence.spec.expectedWindow!.from, DateTime(2026, 12, 10));
     expect(occurrence.spec.expectedWindow!.to, DateTime(2026, 12, 14));
 
@@ -412,7 +457,10 @@ void main() {
         title: '错误',
         amountCents: 100,
         firstDueAt: DateTime(2026, 12, 10),
-        recurrence: const RecurrenceSpec(interval: 1, unit: RecurrenceUnit.month),
+        recurrence: const RecurrenceSpec(
+          interval: 1,
+          unit: RecurrenceUnit.month,
+        ),
         windowDays: -1,
       ),
       throwsArgumentError,

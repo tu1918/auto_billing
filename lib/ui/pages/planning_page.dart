@@ -89,6 +89,9 @@ class _PlanningPageState extends State<PlanningPage> {
   Future<void> _skip(FutureFlow flow) =>
       _run(() => _usecase.skipFutureFlow(flow.spec.id));
 
+  Future<void> _undoSkip(FutureFlow flow) =>
+      _run(() => _usecase.undoSkipFutureFlow(flow.spec.id));
+
   Future<void> _cancel(FutureFlow flow) =>
       _run(() => _usecase.cancelFutureFlow(flow.spec.id));
 
@@ -100,7 +103,7 @@ class _PlanningPageState extends State<PlanningPage> {
         confirmLabel: '删除',
         confirmKey: const ValueKey('planning-flow-delete-confirm'),
         onConfirm: () => Navigator.of(dialogContext).pop(true),
-        child: const Text('只会从规划中移除这条记录，不会删除真实流水或改变账户余额。'),
+        child: const Text('删除后，这条计划收支不会补回，也不会影响真实流水和账户余额。是否确认删除？'),
       ),
     );
     if (confirmed != true || !mounted) return;
@@ -426,6 +429,7 @@ class _PlanningPageState extends State<PlanningPage> {
             items: sections.upcoming,
             session: widget.session,
             onSkip: _skip,
+            onUndoSkip: _undoSkip,
             onCancel: _cancel,
             onDelete: _deleteFlow,
             onLink: _chooseSettlement,
@@ -440,6 +444,7 @@ class _PlanningPageState extends State<PlanningPage> {
             items: sections.overdue,
             session: widget.session,
             onSkip: _skip,
+            onUndoSkip: _undoSkip,
             onCancel: _cancel,
             onDelete: _deleteFlow,
             onLink: _chooseSettlement,
@@ -454,6 +459,7 @@ class _PlanningPageState extends State<PlanningPage> {
             items: sections.unknown,
             session: widget.session,
             onSkip: _skip,
+            onUndoSkip: _undoSkip,
             onCancel: _cancel,
             onDelete: _deleteFlow,
             onLink: _chooseSettlement,
@@ -475,6 +481,7 @@ class _PlanningPageState extends State<PlanningPage> {
             items: sections.closed,
             session: widget.session,
             onSkip: _skip,
+            onUndoSkip: _undoSkip,
             onCancel: _cancel,
             onDelete: _deleteFlow,
             onLink: _chooseSettlement,
@@ -651,6 +658,7 @@ class _FlowSection extends StatelessWidget {
     required this.items,
     required this.session,
     required this.onSkip,
+    required this.onUndoSkip,
     required this.onCancel,
     required this.onDelete,
     required this.onLink,
@@ -665,6 +673,7 @@ class _FlowSection extends StatelessWidget {
   final List<_FlowItem> items;
   final LedgerSession session;
   final Future<void> Function(FutureFlow flow) onSkip;
+  final Future<void> Function(FutureFlow flow) onUndoSkip;
   final Future<void> Function(FutureFlow flow) onCancel;
   final Future<void> Function(FutureFlow flow) onDelete;
   final Future<void> Function(FutureFlow flow) onLink;
@@ -704,6 +713,7 @@ class _FlowSection extends StatelessWidget {
                       item: items[index],
                       session: session,
                       onSkip: onSkip,
+                      onUndoSkip: onUndoSkip,
                       onCancel: onCancel,
                       onDelete: onDelete,
                       onLink: onLink,
@@ -734,6 +744,7 @@ class _FlowRow extends StatelessWidget {
     required this.item,
     required this.session,
     required this.onSkip,
+    required this.onUndoSkip,
     required this.onCancel,
     required this.onDelete,
     required this.onLink,
@@ -746,6 +757,7 @@ class _FlowRow extends StatelessWidget {
   final _FlowItem item;
   final LedgerSession session;
   final Future<void> Function(FutureFlow flow) onSkip;
+  final Future<void> Function(FutureFlow flow) onUndoSkip;
   final Future<void> Function(FutureFlow flow) onCancel;
   final Future<void> Function(FutureFlow flow) onDelete;
   final Future<void> Function(FutureFlow flow) onLink;
@@ -894,6 +906,13 @@ class _FlowRow extends StatelessWidget {
                 title: const Text('编辑周期'),
                 onTap: () => Navigator.of(sheetContext).pop('edit'),
               ),
+            if (flow.state == FutureFlowState.skipped)
+              ListTile(
+                key: const ValueKey('planning-flow-action-undo-skip'),
+                leading: const Icon(Icons.undo),
+                title: const Text('撤销跳过'),
+                onTap: () => Navigator.of(sheetContext).pop('undo-skip'),
+              ),
             if (open)
               ListTile(
                 leading: const Icon(Icons.playlist_add),
@@ -964,6 +983,8 @@ class _FlowRow extends StatelessWidget {
         await onMove(flow);
       case 'skip':
         await onSkip(flow);
+      case 'undo-skip':
+        await onUndoSkip(flow);
       case 'cancel':
         await onCancel(flow);
       case 'stop' when rule != null:

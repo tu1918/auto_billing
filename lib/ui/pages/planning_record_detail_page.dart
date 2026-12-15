@@ -199,7 +199,7 @@ class _PlanningRecordDetailPageState extends State<PlanningRecordDetailPage> {
   Future<void> _deleteOccurrence(FutureFlow flow) async {
     final confirmed = await _confirmDelete(
       title: '删除这条规划记录？',
-      message: '只会从规划中移除这条记录，不会删除已经记入账本的真实流水。',
+      message: '删除后，这条计划收支不会补回，也不会影响真实流水和账户余额。是否确认删除？',
       confirmKey: const ValueKey('planning-flow-delete-confirm'),
     );
     if (!confirmed) return;
@@ -207,6 +207,20 @@ class _PlanningRecordDetailPageState extends State<PlanningRecordDetailPage> {
       () => _usecase.deleteFutureFlow(flow.spec.id),
       success: '已删除规划记录',
     );
+  }
+
+  Future<void> _undoSkip(FutureFlow flow) async {
+    try {
+      await _usecase.undoSkipFutureFlow(flow.spec.id);
+      if (!mounted) return;
+      widget.onChanged?.call();
+      Navigator.of(context).pop(true);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('撤销失败：$error')));
+      }
+    }
   }
 
   Future<bool> _confirmDelete({
@@ -331,6 +345,15 @@ class _PlanningRecordDetailPageState extends State<PlanningRecordDetailPage> {
             ),
           ),
           const SizedBox(height: 18),
+          if (!isRecurringDetail && flow?.state == FutureFlowState.skipped) ...[
+            FilledButton.icon(
+              key: const ValueKey('planning-detail-undo-skip'),
+              onPressed: () => _undoSkip(flow!),
+              icon: const Icon(Icons.undo),
+              label: const Text('撤销跳过'),
+            ),
+            const SizedBox(height: 10),
+          ],
           if (isRecurringDetail) ...[
             FilledButton.icon(
               key: const ValueKey('planning-detail-edit'),

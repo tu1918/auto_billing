@@ -357,9 +357,14 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
     final categoryLabel = widget.view.categories.pathOf(_categoryId) ?? '未分类';
     final borrows = _repayableBorrows;
     final advanceValid = borrows.any((item) => item.id == _advanceId);
+    final title = widget.initial == null
+        ? '添加未来收支'
+        : _repeat
+        ? '编辑周期计划'
+        : '编辑计划收支';
 
     return LedgerFormDialog(
-      title: Text(widget.initial == null ? '添加未来收支' : '编辑周期计划'),
+      title: Text(title),
       confirmLabel: '保存',
       confirmKey: const ValueKey('planning-save'),
       onConfirm: _submit,
@@ -557,14 +562,13 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
                 ),
               ],
               const SizedBox(height: 8),
-              LedgerSwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('重复'),
-                value: _repeat,
-                onChanged: widget.initial == null
-                    ? (value) => setState(() => _repeat = value)
-                    : null,
-              ),
+              if (widget.initial == null)
+                LedgerSwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('重复'),
+                  value: _repeat,
+                  onChanged: (value) => setState(() => _repeat = value),
+                ),
               if (!_repeat)
                 LedgerSwitchListTile(
                   controlKey: const ValueKey('planning-committed'),
