@@ -282,6 +282,7 @@ class _HomePageState extends State<HomePage>
   final _txnsKey = GlobalKey<TxnsViewState>();
   final _accountsKey = GlobalKey<AccountsViewState>();
   final _reportKey = GlobalKey<ReportViewState>();
+  final _planningKey = GlobalKey<PlanningOverviewPageState>();
 
   // 规划页签的唯一时间区间；顶栏下拉与页面内容共用这一份状态。
   PlanningRange _planningRange = PlanningRange.week;
@@ -1799,6 +1800,7 @@ class _HomePageState extends State<HomePage>
       ],
       // 规划：预算与未来收支（计划的口径）。
       PlanningOverviewPage(
+        key: _planningKey,
         session: widget.session,
         onChanged: _refresh,
         accountTrackingEnabled: widget.accountTrackingEnabled,
@@ -2140,10 +2142,15 @@ class _HomePageState extends State<HomePage>
         break;
     }
 
+    // 非托盘形态没有右侧主操作，规划页在顶栏保留一个创建计划入口。
+    final showPlanningCreate =
+        page == ThemePageKind.planning && shell != PageShell.tray;
+
     // 设置页没有页面工具，但仍保留标题栏与返回顶部入口。
     if (pinned.isEmpty &&
         collapsed.isEmpty &&
         page != ThemePageKind.settings &&
+        !showPlanningCreate &&
         shell != PageShell.topTabs) {
       return null;
     }
@@ -2193,6 +2200,17 @@ class _HomePageState extends State<HomePage>
         ? null
         : 20 * scale + leadingToolbarWidth;
 
+    final actions = <Widget>[
+      if (showPlanningCreate)
+        IconButton(
+          key: const ValueKey('appbar-create-plan'),
+          tooltip: '创建计划',
+          onPressed: () => _planningKey.currentState?.openPlanEditor(),
+          icon: const Icon(Icons.add),
+        ),
+      ?trailingToolbar,
+    ];
+
     return LedgerAppBar(
       toolbarHeight: appBarStyle?.height ?? 56,
       title: Text(_tabLabel(page)),
@@ -2201,7 +2219,7 @@ class _HomePageState extends State<HomePage>
       leadingToolbar: leadingToolbar,
       leadingWidth: leadingWidth,
       automaticallyImplyLeading: false,
-      actions: trailingToolbar == null ? null : [trailingToolbar],
+      actions: actions.isEmpty ? null : actions,
       bottom: shell == PageShell.topTabs
           ? TabBar(
               key: const ValueKey('shell-top-tabs'),
@@ -2335,10 +2353,15 @@ class _HomePageState extends State<HomePage>
         // 报表不再是独立页签；枚举值只为兼容旧主题数据保留。
         case ThemePageKind.reports:
           return null;
-        // 规划页签的主操作是“新建计划”，由页面内的日历与计划列表提供；
-        // 独立的未来收支管理页已经并入收支日历，不再保留第二个入口。
         case ThemePageKind.planning:
-          return null;
+          return GlassTabBarTrailingButton(
+            icon: KeyedSubtree(
+              key: const ValueKey('tray-action'),
+              child: Tooltip(message: '创建计划', child: const Icon(Icons.add)),
+            ),
+            label: '创建计划',
+            onTap: () => _planningKey.currentState?.openPlanEditor(),
+          );
         case ThemePageKind.settings:
           if (widget.onStartThemeEdit == null) return null;
           return GlassTabBarTrailingButton(

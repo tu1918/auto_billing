@@ -469,6 +469,21 @@ void main() {
     expect(find.text('下月房租'), findsOneWidget);
   });
 
+  testWidgets('规划页签托盘右侧按钮创建计划', (tester) async {
+    final (session, _) = await planningSession();
+    await pumpHome(tester, session);
+
+    await tester.tap(find.byKey(const ValueKey('tray-tab-planning')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('planning-add-plan')), findsNothing);
+    expect(find.byKey(const ValueKey('plan-add')), findsNothing);
+    expect(find.byTooltip('创建计划'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('创建计划'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('plan-editor-page')), findsOneWidget);
+  });
+
   testWidgets('账户关闭时首页没有账户页但仍保留流水和设置', (tester) async {
     final session = await sessionWith(sampleOps());
     await pumpHome(tester, session, accountTrackingEnabled: false);
@@ -771,7 +786,9 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('planning-add-plan')), findsOneWidget);
+    expect(find.byKey(const ValueKey('planning-add-plan')), findsNothing);
+    expect(find.byKey(const ValueKey('plan-add')), findsNothing);
+    expect(find.byKey(const ValueKey('appbar-create-plan')), findsOneWidget);
     expect(find.byKey(const ValueKey('plan-add-budget')), findsNothing);
 
     await tester.tap(

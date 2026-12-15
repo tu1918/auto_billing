@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('规划总览不再提供创建预算入口，只保留新建计划', () {
+  test('规划总览不再提供页内创建入口，创建计划统一走底部托盘', () {
     final source = File('lib/ui/pages/planning_overview_page.dart')
         .readAsStringSync();
     expect(
@@ -13,7 +13,9 @@ void main() {
     expect(source, isNot(contains('createUnifiedBudgetFromEntry')));
     expect(source, isNot(contains('showBudgetEntryDialog')));
     expect(source, contains('budgetForRange'));
-    expect(source, contains('planning-add-plan'));
+    expect(source, contains('openPlanEditor'));
+    expect(source, isNot(contains('planning-add-plan')));
+    expect(source, isNot(contains("ValueKey('plan-add')")));
   });
 
   test('首页不再保留创建预算入口', () {

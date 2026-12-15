@@ -17,14 +17,21 @@ import 'package:flowledger/ui/widgets/planning_entry_dialog.dart';
 import '../support/planning_test_support.dart';
 import 'phone_viewport.dart';
 
-Future<void> pumpOverview(WidgetTester tester, LedgerSession session) async {
+Future<GlobalKey<PlanningOverviewPageState>> pumpOverview(
+  WidgetTester tester,
+  LedgerSession session,
+) async {
   usePhoneHeight(tester);
+  final key = GlobalKey<PlanningOverviewPageState>();
   await tester.pumpWidget(
     MaterialApp(
-      home: Scaffold(body: PlanningOverviewPage(session: session)),
+      home: Scaffold(
+        body: PlanningOverviewPage(key: key, session: session),
+      ),
     ),
   );
   await tester.pumpAndSettle();
+  return key;
 }
 
 Future<void> reveal(WidgetTester tester, Finder finder) async {
@@ -50,20 +57,38 @@ void main() {
     );
     await pumpOverview(tester, session);
 
-    await reveal(tester, find.byKey(const ValueKey('plan-add')));
+    await reveal(tester, find.text('明年项目'));
     expect(find.text('计划'), findsOneWidget);
     expect(find.text('明年项目'), findsOneWidget);
     // 外部 1 万 + 10 期 → 日常月留 4000。
     expect(find.textContaining('4000.00'), findsWidgets);
-    expect(find.byKey(const ValueKey('plan-add')), findsOneWidget);
+    // 页内不再保留创建入口，统一走底部托盘。
+    expect(find.byKey(const ValueKey('plan-add')), findsNothing);
+    expect(find.byKey(const ValueKey('planning-add-plan')), findsNothing);
+  });
+
+  testWidgets('PLP-01b 日期区间选择保持可下拉并水平居中', (tester) async {
+    final (session, _) = await planningSession();
+    await pumpOverview(tester, session);
+
+    final selector = find.byKey(const ValueKey('planning-range-selector'));
+    expect(selector, findsOneWidget);
+    final viewport = tester.getSize(find.byType(Scaffold));
+    expect(tester.getRect(selector).center.dx, closeTo(viewport.width / 2, 1));
+
+    await tester.tap(selector);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('planning-range-nextMonth')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('PLP-02 独立计划页按目标日计算每月需留', (tester) async {
     final (session, _) = await planningSession();
-    await pumpOverview(tester, session);
+    final key = await pumpOverview(tester, session);
 
-    await reveal(tester, find.byKey(const ValueKey('plan-add')));
-    await tester.tap(find.byKey(const ValueKey('plan-add')));
+    key.currentState!.openPlanEditor();
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('plan-editor-page')), findsOneWidget);
     expect(find.text('参考收支日历'), findsOneWidget);
@@ -95,15 +120,15 @@ void main() {
     expect(funding.needCents, 5000000);
     expect(funding.savedCents, 1000000);
     expect(funding.monthlyContributionCents, 400000);
+    await reveal(tester, find.text('明年项目'));
     expect(find.text('明年项目'), findsOneWidget);
   });
 
   testWidgets('PLP-02b 旅行计划逐笔添加支出并自动汇总', (tester) async {
     final (session, _) = await planningSession();
-    await pumpOverview(tester, session);
+    final key = await pumpOverview(tester, session);
 
-    await reveal(tester, find.byKey(const ValueKey('plan-add')));
-    await tester.tap(find.byKey(const ValueKey('plan-add')));
+    key.currentState!.openPlanEditor();
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('plan-editor-title')),
@@ -156,10 +181,9 @@ void main() {
 
   testWidgets('PLP-02c 按月攒钱反推预计达成日', (tester) async {
     final (session, _) = await planningSession();
-    await pumpOverview(tester, session);
+    final key = await pumpOverview(tester, session);
 
-    await reveal(tester, find.byKey(const ValueKey('plan-add')));
-    await tester.tap(find.byKey(const ValueKey('plan-add')));
+    key.currentState!.openPlanEditor();
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('plan-editor-title')),
@@ -290,12 +314,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('plan-adjust-saved')), findsNothing);
   });
-
-
-
-
-
-
 
   testWidgets('PLP-06 已结束计划在独立筛选中查看', (tester) async {
     final (session, _) = await planningSession();
@@ -438,7 +456,8 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.byKey(const ValueKey('planning-add-plan')), findsOneWidget);
+    expect(find.byKey(const ValueKey('planning-add-plan')), findsNothing);
+    expect(find.byKey(const ValueKey('plan-add')), findsNothing);
     expect(find.byKey(const ValueKey('plan-add-budget')), findsNothing);
   });
 
@@ -474,7 +493,6 @@ void main() {
     expect(find.byKey(ValueKey('plan-expanded:$savingId')), findsOneWidget);
     expect(find.byKey(ValueKey('plan-edit:$savingId')), findsOneWidget);
   });
-
 
   testWidgets('PLP-15b 规划页关闭今日可用后立即生效', (tester) async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 15, 12));

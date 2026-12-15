@@ -90,10 +90,10 @@ final class PlanningOverviewPage extends StatefulWidget {
   final bool showInlineRangeSelector;
 
   @override
-  State<PlanningOverviewPage> createState() => _PlanningOverviewPageState();
+  State<PlanningOverviewPage> createState() => PlanningOverviewPageState();
 }
 
-class _PlanningOverviewPageState extends State<PlanningOverviewPage> {
+class PlanningOverviewPageState extends State<PlanningOverviewPage> {
   /// 没有外部状态（例如直接预览本页）时的兜底区间。
   PlanningRange _localRange = PlanningRange.week;
   DateTimeRange? _localCustomRange;
@@ -157,6 +157,9 @@ class _PlanningOverviewPageState extends State<PlanningOverviewPage> {
     setState(() {});
     widget.onChanged?.call();
   }
+
+  /// 供首页底部托盘的「创建计划」按钮调用。
+  Future<void> openPlanEditor() => _openPlanEditor();
 
   Future<void> _openPlanEditor() async {
     final before = {for (final plan in widget.session.planning.plans) plan.id};
@@ -391,25 +394,9 @@ class _PlanningOverviewPageState extends State<PlanningOverviewPage> {
                   title: null,
                   showContainer: false,
                 ),
-                onCreatePlan: _openPlanEditor,
               ),
               const SizedBox(height: 20),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '计划',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                  ),
-                  FilledButton.tonalIcon(
-                    key: const ValueKey('plan-add'),
-                    onPressed: _openPlanEditor,
-                    icon: const Icon(Icons.add_rounded, size: 18),
-                    label: const Text('新建'),
-                  ),
-                ],
-              ),
+              Text('计划', style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 10),
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
@@ -668,7 +655,7 @@ class _PlanningRangeHeaderDelegate extends SliverPersistentHeaderDelegate {
       child: Padding(
         padding: EdgeInsets.fromLTRB(20, topInset, 20, 4),
         child: Align(
-          alignment: Alignment.centerLeft,
+          alignment: Alignment.center,
           child: PlanningRangeSelector(
             selected: selector.selected,
             period: selector.period,
@@ -1153,7 +1140,6 @@ class _PlanningCard extends StatelessWidget {
     required this.rolling,
     required this.incomeLinkedEnvelopes,
     required this.calendar,
-    required this.onCreatePlan,
   });
 
   final ForecastView forecast;
@@ -1162,7 +1148,6 @@ class _PlanningCard extends StatelessWidget {
   final RollingForecastView? rolling;
   final List<BudgetEnvelope> incomeLinkedEnvelopes;
   final Widget calendar;
-  final VoidCallback onCreatePlan;
 
   @override
   Widget build(BuildContext context) {
@@ -1188,25 +1173,12 @@ class _PlanningCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 8, 0),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: _NetMetric(
-                    cents: net,
-                    color: net >= 0
-                        ? theme.colorScheme.onSurface
-                        : theme.colorScheme.error,
-                  ),
-                ),
-                TextButton.icon(
-                  key: const ValueKey('planning-add-plan'),
-                  onPressed: onCreatePlan,
-                  icon: const Icon(Icons.add_rounded, size: 18),
-                  label: const Text('新建计划'),
-                ),
-              ],
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+            child: _NetMetric(
+              cents: net,
+              color: net >= 0
+                  ? theme.colorScheme.onSurface
+                  : theme.colorScheme.error,
             ),
           ),
           Padding(

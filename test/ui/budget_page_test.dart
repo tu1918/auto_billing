@@ -65,7 +65,7 @@ void main() {
     expect(find.byKey(const ValueKey('budget-add')), findsOneWidget);
   });
 
-  testWidgets('BP-02 规划页签只保留新建计划入口，不再有创建预算', (tester) async {
+  testWidgets('BP-02 规划页签不再有页内创建入口，也不再有创建预算', (tester) async {
     usePhoneHeight(tester);
     final (session, _) = await planningSession();
     await tester.pumpWidget(
@@ -76,7 +76,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('plan-add-budget')), findsNothing);
-    expect(find.byKey(const ValueKey('planning-add-plan')), findsOneWidget);
+    expect(find.byKey(const ValueKey('planning-add-plan')), findsNothing);
+    expect(find.byKey(const ValueKey('plan-add')), findsNothing);
   });
 
   testWidgets('BP-03 点击预算项可以修订额度', (tester) async {
