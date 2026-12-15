@@ -1,10 +1,9 @@
 import 'dart:math' as math;
 
-import 'funding_allocation_effects.dart';
+import 'funding_reservation_usage.dart';
 import 'model/budget.dart';
 import 'model/budget_view.dart';
 import 'model/evidence.dart';
-import 'model/funding_allocation.dart';
 import 'model/ledger_view.dart';
 import 'model/planning.dart';
 import 'model/planning_view.dart';
@@ -45,16 +44,12 @@ SpendingGuidance deriveSpendingGuidance({
       0,
       (sum, funding) => sum + funding.savedCents,
     );
-    final allocations =
-        effectiveFundingAllocationsAt(
-          extractFundingAllocationStates(evidence.decisions),
-          at,
-        ).fold<int>(
-          0,
-          (sum, allocation) => allocation.source is FreeFundsSource
-              ? sum + allocation.amountCents
-              : sum,
-        );
+    final allocations = remainingFreeFundsReservations(
+      evidence: evidence,
+      ledger: ledger,
+      planning: planning,
+      at: at,
+    ).values.fold<int>(0, (sum, cents) => sum + cents);
     freeFunds = GuidanceValue.value(
       math.max(0, ledger.assetsCents - saved - allocations),
     );

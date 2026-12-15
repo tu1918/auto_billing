@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../application/session/ledger_session.dart';
 import '../../core/money.dart';
 import '../../domain/model/funding_allocation.dart';
+import '../../domain/model/cash_timeline.dart';
 import '../../domain/model/planning.dart';
 import '../../domain/rules/report.dart';
 import '../theme/ledger_theme.dart';
@@ -159,6 +160,7 @@ final class PlanningCalendarCard extends StatefulWidget {
     required this.today,
     this.title = '收支日历',
     this.caption,
+    this.timeline,
   });
 
   final ReportPeriod period;
@@ -166,6 +168,7 @@ final class PlanningCalendarCard extends StatefulWidget {
   final DateTime today;
   final String title;
   final String? caption;
+  final FinancialTimeline? timeline;
 
   @override
   State<PlanningCalendarCard> createState() => _PlanningCalendarCardState();
@@ -304,6 +307,35 @@ final class _PlanningCalendarCardState extends State<PlanningCalendarCard> {
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
+              ),
+            ],
+            if (widget.timeline case final timeline?) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 12,
+                runSpacing: 4,
+                children: [
+                  Text(
+                    timeline.points.first.freeFundsCents == null
+                        ? '当前可用资金未知'
+                        : '当前可用 ¥ ${Money(timeline.points.first.freeFundsCents!)}',
+                    style: theme.textTheme.labelMedium,
+                  ),
+                  if (timeline.lowestProjectedCents case final lowest?)
+                    Text(
+                      '预测最低 ¥ ${Money(lowest)}',
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: lowest < 0 ? theme.colorScheme.error : null,
+                      ),
+                    ),
+                  if (timeline.conditionalIncomeCents > 0)
+                    Text(
+                      '待收另列 ¥ ${Money(timeline.conditionalIncomeCents)}',
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                ],
               ),
             ],
             const SizedBox(height: 12),

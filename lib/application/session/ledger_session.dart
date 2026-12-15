@@ -3,6 +3,7 @@ import 'dart:async';
 import '../../core/clock.dart';
 import '../../domain/derive.dart';
 import '../../domain/derive_budget.dart';
+import '../../domain/derive_cash_timeline.dart';
 import '../../domain/derive_plan.dart';
 import '../../domain/derive_planning.dart';
 import '../../domain/derive_rolling_forecast.dart';
@@ -14,6 +15,7 @@ import '../../domain/model/evidence.dart';
 import '../../domain/model/funding_allocation.dart';
 import '../../domain/model/budget_transfer.dart';
 import '../../domain/model/budget_view.dart';
+import '../../domain/model/cash_timeline.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/op.dart';
 import '../../domain/model/plan_view.dart';
@@ -102,6 +104,16 @@ final class LedgerSession {
     budget: budgetNow,
     accountTrackingEnabled: _config.accountTrackingEnabled,
     at: now,
+  );
+
+  FinancialTimeline cashTimeline({required DateTime end}) => deriveCashTimeline(
+    evidence: _evidence,
+    ledger: _view,
+    planning: _planning,
+    budget: budgetNow,
+    accountTrackingEnabled: _config.accountTrackingEnabled,
+    now: now,
+    end: end,
   );
 
   PlanView get planView =>

@@ -1697,6 +1697,7 @@ class _HomePageState extends State<HomePage>
                       session: widget.session,
                       flows: widget.session.planning.flows,
                     ),
+                    timeline: widget.session.cashTimeline(end: homePeriod.end),
                   ),
                 ),
               ],

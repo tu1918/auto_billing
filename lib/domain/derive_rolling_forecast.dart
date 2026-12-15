@@ -1,8 +1,7 @@
 import 'derive_budget.dart';
-import 'funding_allocation_effects.dart';
+import 'funding_reservation_usage.dart';
 import 'model/budget.dart';
 import 'model/evidence.dart';
-import 'model/funding_allocation.dart';
 import 'model/ledger_view.dart';
 import 'model/plan.dart';
 import 'model/plan_view.dart';
@@ -102,16 +101,12 @@ RollingForecastView deriveRollingForecast({
     fundingById[funding.planId] = funding;
     reservedSaved += funding.savedCents;
   }
-  reservedSaved +=
-      effectiveFundingAllocationsAt(
-        extractFundingAllocationStates(evidence.decisions),
-        now,
-      ).fold<int>(
-        0,
-        (sum, allocation) => allocation.source is FreeFundsSource
-            ? sum + allocation.amountCents
-            : sum,
-      );
+  reservedSaved += remainingFreeFundsReservations(
+    evidence: evidence,
+    ledger: ledger,
+    planning: planning,
+    at: now,
+  ).values.fold<int>(0, (sum, cents) => sum + cents);
   final freePool = totalPool - reservedSaved;
   final specById = {for (final plan in planning.plans) plan.id: plan.spec};
 

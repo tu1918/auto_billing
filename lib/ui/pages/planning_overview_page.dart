@@ -156,6 +156,7 @@ class _PlanningOverviewPageState extends State<PlanningOverviewPage> {
   }
 
   Future<void> _openPlanEditor() async {
+    final before = {for (final plan in widget.session.planning.plans) plan.id};
     final created = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
         builder: (_) => PlanEditorPage(
@@ -165,7 +166,35 @@ class _PlanningOverviewPageState extends State<PlanningOverviewPage> {
         ),
       ),
     );
-    if (created == true && mounted) setState(() {});
+    if (created == true && mounted) {
+      setState(() {});
+      final added = widget.session.planning.plans
+          .where((plan) => !before.contains(plan.id))
+          .toList();
+      if (added.isNotEmpty) {
+        final planId = added.last.id;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text('计划已保存。下一步可以安排资金，也可以暂时不安排。'),
+            action: SnackBarAction(
+              key: const ValueKey('plan-next-arrange'),
+              label: '安排资金',
+              onPressed: () {
+                Navigator.of(context).push<void>(
+                  MaterialPageRoute<void>(
+                    builder: (_) => PlanDetailPage(
+                      session: widget.session,
+                      planId: planId,
+                      onChanged: widget.onChanged,
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        );
+      }
+    }
   }
 
   @override
@@ -264,6 +293,7 @@ class _PlanningOverviewPageState extends State<PlanningOverviewPage> {
             session: widget.session,
             flows: widget.session.planning.flows,
           ),
+          timeline: widget.session.cashTimeline(end: period.end),
           today: widget.session.now,
         ),
       ],
