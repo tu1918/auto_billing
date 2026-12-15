@@ -2,6 +2,7 @@ import 'package:flowledger/application/usecases/plan.dart';
 import 'package:flowledger/application/usecases/budget.dart';
 import 'package:flowledger/application/usecases/plan_migration.dart';
 import 'package:flowledger/application/usecases/planning.dart';
+import 'package:flowledger/application/queries/planned_activity_query.dart';
 import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/domain/model/plan.dart';
 import 'package:flowledger/domain/model/plan_budget.dart';
@@ -70,6 +71,14 @@ void main() {
           ?.pendingReason,
       contains('唯一到期日'),
     );
+    final activity = PlannedActivityQuery(session: session)
+        .inRange(DateTime(2026, 12, 10), DateTime(2026, 12, 10));
+    final migratedFlow = activity.items.singleWhere(
+      (item) => item.nodeId == flowLink.targetId,
+    );
+    expect(migratedFlow.legacySourceId, flowId);
+    expect(migratedFlow.plannedCents, 20000);
+    expect(activity.pendingLegacy.map((item) => item.sourceId), [pendingId]);
 
     final second = await migration.migrate();
     expect(second.migratedPlans, 0);
