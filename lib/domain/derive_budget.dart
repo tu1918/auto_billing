@@ -214,12 +214,14 @@ BudgetView deriveBudgetViewForRange({
   required PlanningView planning,
   required DateTime start,
   required DateTime end,
+  DateTime? at,
 }) {
   if (!end.isAfter(start)) {
     throw ArgumentError.value(end, 'end', '区间终点必须晚于起点');
   }
   final rangeStart = DateTime(start.year, start.month, start.day);
   final rangeEnd = DateTime(end.year, end.month, end.day);
+  final normalizedAt = at == null ? null : DateTime(at.year, at.month, at.day);
   final transferView = extractBudgetTransfers(evidence);
   final envelopes = <BudgetEnvelope>[];
 
@@ -240,11 +242,32 @@ BudgetView deriveBudgetViewForRange({
 
     while (cursor.start.isBefore(rangeEnd)) {
       final beforeStop = stop == null || cursor.start.isBefore(stop);
-      final version = plan.versionAt(cursor.start);
+      // 当前周期采用今天已生效的最新修订；历史周期保留期末前最后版本，
+      // 未来周期则从周期起点取版本。
+      final versionAt = at == null
+          ? cursor.start
+          : at.isBefore(cursor.start)
+          ? cursor.start
+          : at.isBefore(cursor.end)
+          ? at
+          : cursor.end.subtract(const Duration(microseconds: 1));
+      final version = plan.versionAt(versionAt);
       final endDate = version.endDate;
       final active =
           beforeStop && (endDate == null || cursor.start.isBefore(endDate));
       if (active) {
+        final totalDays = cursor.end.difference(cursor.start).inDays;
+        final periodDays = totalDays > 0 ? totalDays : 1;
+        // 今日可用只按今天到周期结束的剩余自然日折算；未来周期从满周期开始。
+        final int daysRemaining;
+        if (normalizedAt == null || normalizedAt.isBefore(cursor.start)) {
+          daysRemaining = periodDays;
+        } else if (normalizedAt.isBefore(cursor.end)) {
+          final left = cursor.end.difference(normalizedAt).inDays;
+          daysRemaining = left > 0 ? left : 1;
+        } else {
+          daysRemaining = 1;
+        }
         final carriedCents = version.rolloverPolicy == BudgetRolloverPolicy.none
             ? 0
             : _carryBalanceFromPriorPeriods(
@@ -255,6 +278,7 @@ BudgetView deriveBudgetViewForRange({
               );
 
         var actual = 0;
+        var todayActual = 0;
         for (final txn in ledger.txns) {
           if (!cursor.contains(txn.occurredAt)) continue;
           if (txn.occurredAt.isBefore(rangeStart)) continue;
@@ -271,6 +295,16 @@ BudgetView deriveBudgetViewForRange({
               ? txn.effects.economicIncomeCents
               : txn.effects.economicExpenseCents;
           if (effect > 0) actual += effect;
+          if (effect > 0 &&
+              normalizedAt != null &&
+              DateTime(
+                    txn.occurredAt.year,
+                    txn.occurredAt.month,
+                    txn.occurredAt.day,
+                  ) ==
+                  normalizedAt) {
+            todayActual += effect;
+          }
         }
 
         var committed = 0;
@@ -323,7 +357,10 @@ BudgetView deriveBudgetViewForRange({
             forecastCents: forecast,
             rolloverPolicy: version.rolloverPolicy,
             carriedCents: carriedCents,
+            dailyPacingEnabled: version.dailyPacingEnabled,
             dailyPaceCents: version.dailyPaceCents,
+            daysRemaining: daysRemaining,
+            todayActualCents: todayActual,
           ),
         );
       }

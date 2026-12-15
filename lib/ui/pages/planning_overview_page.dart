@@ -124,20 +124,22 @@ class _PlanningOverviewPageState extends State<PlanningOverviewPage> {
       view: widget.session.view,
     );
     if (input == null) return;
-    await BudgetUseCase(session: widget.session)
-        .create(
-          direction: input.direction,
-          period: input.period,
-          scope: input.scope,
-          allocatedCents: input.allocatedCents,
-          categoryId: input.categoryId,
-          anchorDate: widget.session.now,
-          periodInterval: input.periodInterval,
-          customPeriod: input.customPeriod,
-          rolloverPolicy: input.rolloverPolicy,
-          dailyPacingEnabled: input.dailyPacingEnabled,
-        )
-        .then((_) => widget.onChanged?.call());
+    await BudgetUseCase(session: widget.session).create(
+      direction: input.direction,
+      period: input.period,
+      scope: input.scope,
+      allocatedCents: input.allocatedCents,
+      categoryId: input.categoryId,
+      anchorDate: widget.session.now,
+      periodInterval: input.periodInterval,
+      customPeriod: input.customPeriod,
+      rolloverPolicy: input.rolloverPolicy,
+      dailyPacingEnabled: input.dailyPacingEnabled,
+      dailyPaceCents: input.dailyPaceCents,
+    );
+    if (!mounted) return;
+    setState(() {});
+    widget.onChanged?.call();
   }
 
   Future<void> _editBudget(BudgetEnvelope envelope) async {
@@ -149,16 +151,17 @@ class _PlanningOverviewPageState extends State<PlanningOverviewPage> {
       initialDailyPaceCents: envelope.dailyPaceCents,
     );
     if (input == null) return;
-    await BudgetUseCase(session: widget.session)
-        .revise(
-          planId: envelope.planId,
-          effectiveFrom: widget.session.now,
-          allocatedCents: input.allocatedCents,
-          rolloverPolicy: input.rolloverPolicy,
-          dailyPacingEnabled: input.dailyPacingEnabled,
-          dailyPaceCents: input.dailyPaceCents,
-        )
-        .then((_) => widget.onChanged?.call());
+    await BudgetUseCase(session: widget.session).revise(
+      planId: envelope.planId,
+      effectiveFrom: widget.session.now,
+      allocatedCents: input.allocatedCents,
+      rolloverPolicy: input.rolloverPolicy,
+      dailyPacingEnabled: input.dailyPacingEnabled,
+      dailyPaceCents: input.dailyPaceCents,
+    );
+    if (!mounted) return;
+    setState(() {});
+    widget.onChanged?.call();
   }
 
   Future<void> _openPlanEditor() async {

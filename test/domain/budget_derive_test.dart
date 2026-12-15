@@ -119,6 +119,62 @@ void main() {
     expect(view.envelopes[1].actualCents, 40000);
   });
 
+  test('BD-02c 当前周期的区间预算采用今天保存的版本', () async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 15, 12));
+    final usecase = BudgetUseCase(session: session);
+    final planId = await usecase.create(
+      direction: PlanDirection.outflow,
+      period: BudgetPeriodUnit.month,
+      scope: BudgetScope.total,
+      allocatedCents: 100000,
+      anchorDate: DateTime(2026, 12, 1),
+    );
+    await usecase.revise(
+      planId: planId,
+      effectiveFrom: DateTime(2026, 12, 15, 12),
+      allocatedCents: 120000,
+      dailyPacingEnabled: false,
+      dailyPaceCents: 5000,
+    );
+
+    final envelope = session
+        .budgetForRange(DateTime(2026, 12, 1), DateTime(2027, 1, 1))
+        .envelopes
+        .single;
+
+    expect(envelope.allocatedCents, 120000);
+    expect(envelope.dailyPaceCents, 5000);
+    expect(envelope.dailyPacingEnabled, isFalse);
+    expect(envelope.dailyAvailableCents, isNull);
+  });
+
+  test('BD-02d 区间视图的今日可用按剩余自然日折算', () async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 15, 12));
+    await BudgetUseCase(session: session).create(
+      direction: PlanDirection.outflow,
+      period: BudgetPeriodUnit.month,
+      scope: BudgetScope.total,
+      allocatedCents: 100000,
+      anchorDate: DateTime(2026, 12, 1),
+    );
+    await AddTxnUseCase(session: session).call(
+      accountHint: '零钱',
+      amountCents: 10000,
+      flow: FlowKind.expense,
+      direction: Direction.outflow,
+      occurredAt: DateTime(2026, 12, 15, 9),
+    );
+
+    final envelope = session
+        .budgetForRange(DateTime(2026, 12, 1), DateTime(2027, 1, 1))
+        .envelopes
+        .single;
+
+    expect(envelope.daysRemaining, 17);
+    expect(envelope.todayActualCents, 10000);
+    expect(envelope.dailyAvailableCents, 90000 ~/ 17);
+  });
+
   test('BD-03 未来计划与预算不改实际账本', () async {
     final (session, _) = await planningSession();
     await AddTxnUseCase(session: session).call(

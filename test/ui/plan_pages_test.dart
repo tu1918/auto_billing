@@ -3,9 +3,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flowledger/application/session/ledger_session.dart';
+import 'package:flowledger/application/usecases/budget.dart';
 import 'package:flowledger/application/usecases/plan.dart';
 import 'package:flowledger/application/usecases/claim_account.dart';
 import 'package:flowledger/application/usecases/planning.dart';
+import 'package:flowledger/domain/model/budget.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/plan.dart';
 import 'package:flowledger/domain/model/planning.dart';
@@ -753,6 +755,63 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(ValueKey('plan-expanded:$savingId')), findsOneWidget);
     expect(find.byKey(ValueKey('plan-edit:$savingId')), findsOneWidget);
+  });
+
+  testWidgets('PLP-15a 规划页创建预算会保存目标日均', (tester) async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 15, 12));
+    await pumpOverview(tester, session);
+
+    await tester.tap(find.byKey(const ValueKey('plan-add-budget')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('budget-amount')), '2000');
+    await tester.enterText(find.byKey(const ValueKey('budget-pace')), '50');
+    await tester.tap(find.byKey(const ValueKey('budget-save')));
+    await tester.pumpAndSettle();
+
+    final envelope = session.budgetNow.envelopes.single;
+    expect(envelope.dailyPaceCents, 5000);
+    expect(find.text('今日可用 ¥ 50.00'), findsOneWidget);
+  });
+
+  testWidgets('PLP-15b 规划页关闭今日可用后立即生效', (tester) async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 15, 12));
+    await BudgetUseCase(session: session).create(
+      direction: PlanDirection.outflow,
+      period: BudgetPeriodUnit.month,
+      scope: BudgetScope.total,
+      allocatedCents: 200000,
+      anchorDate: DateTime(2026, 12, 1),
+      dailyPaceCents: 5000,
+    );
+    final envelope = session.budgetNow.envelopes.single;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StatefulBuilder(
+          builder: (context, setState) => PlanningOverviewPage(
+            session: session,
+            onChanged: () => setState(() {}),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('今日可用 ¥ 50.00'), findsOneWidget);
+
+    final row = find.byKey(
+      ValueKey(
+        'budget-row:${envelope.planId}:'
+        '${envelope.periodStart.microsecondsSinceEpoch}',
+      ),
+    );
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('budget-revise-pacing')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('budget-revise-save')));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('今日可用'), findsNothing);
+    expect(session.budgetNow.envelopes.single.dailyPacingEnabled, isFalse);
   });
 
   testWidgets('PLP-14 长按计划执行编辑与结束操作', (tester) async {

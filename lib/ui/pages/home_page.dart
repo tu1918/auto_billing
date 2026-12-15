@@ -1551,6 +1551,7 @@ class _HomePageState extends State<HomePage>
       customPeriod: input.customPeriod,
       rolloverPolicy: input.rolloverPolicy,
       dailyPacingEnabled: input.dailyPacingEnabled,
+      dailyPaceCents: input.dailyPaceCents,
     );
     if (!mounted) return;
     _refresh();

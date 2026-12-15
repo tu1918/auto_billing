@@ -133,6 +133,7 @@ final class LedgerSession {
         planning: _planning,
         start: start,
         end: end,
+        at: now,
       );
 
   /// 所有预算调拨记录，含 transfer 与 borrow。
