@@ -4,10 +4,13 @@ import 'package:flutter/material.dart';
 import '../../application/session/ledger_session.dart';
 import '../../application/usecases/budget.dart';
 import '../../application/usecases/budget_transfer.dart';
+import '../../application/usecases/plan_budget.dart';
 import '../../core/money.dart';
 import '../../domain/model/budget.dart';
 import '../../domain/model/budget_view.dart';
 import '../../domain/model/planning.dart';
+import '../../domain/model/plan_budget.dart';
+import '../adapters/budget_entry_plan_adapter.dart';
 import '../theme/ledger_theme.dart';
 import '../widgets/budget_entry_dialog.dart';
 import '../widgets/budget_pace_bar.dart';
@@ -97,15 +100,28 @@ class _BudgetPageState extends State<BudgetPage> {
   ) async {
     setState(() => _busy = true);
     try {
-      await BudgetUseCase(session: widget.session).revise(
-        planId: envelope.planId,
-        effectiveFrom: DateTime(
-          widget.session.now.year,
-          widget.session.now.month,
-          widget.session.now.day,
-        ),
-        allocatedCents: referenceCents,
-      );
+      if (isUnifiedBudgetNode(widget.session, envelope.planId)) {
+        await reviseUnifiedBudgetFromEntry(
+          session: widget.session,
+          nodeId: envelope.planId,
+          input: BudgetReviseInput(
+            allocatedCents: referenceCents,
+            rolloverPolicy: envelope.rolloverPolicy,
+            dailyPacingEnabled: envelope.dailyPacingEnabled,
+            dailyPaceCents: envelope.dailyPaceCents,
+          ),
+        );
+      } else {
+        await BudgetUseCase(session: widget.session).revise(
+          planId: envelope.planId,
+          effectiveFrom: DateTime(
+            widget.session.now.year,
+            widget.session.now.month,
+            widget.session.now.day,
+          ),
+          allocatedCents: referenceCents,
+        );
+      }
       widget.onChanged?.call();
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -123,9 +139,17 @@ class _BudgetPageState extends State<BudgetPage> {
       ),
     );
     if (confirmed != true) return;
-    await _run(
-      () => _usecase.close(envelope.planId, effectiveFrom: widget.session.now),
-    );
+    await _run(() {
+      if (isUnifiedBudgetNode(widget.session, envelope.planId)) {
+        return PlanBudgetUseCase(session: widget.session).seal(
+          SealPlanBudget(
+            nodeId: envelope.planId,
+            effectiveOn: widget.session.now,
+          ),
+        );
+      }
+      return _usecase.close(envelope.planId, effectiveFrom: widget.session.now);
+    });
   }
 
   Future<void> _revise(BudgetEnvelope envelope) async {
@@ -137,16 +161,23 @@ class _BudgetPageState extends State<BudgetPage> {
       initialDailyPaceCents: envelope.dailyPaceCents,
     );
     if (input == null) return;
-    await _run(
-      () => _usecase.revise(
+    await _run(() {
+      if (isUnifiedBudgetNode(widget.session, envelope.planId)) {
+        return reviseUnifiedBudgetFromEntry(
+          session: widget.session,
+          nodeId: envelope.planId,
+          input: input,
+        );
+      }
+      return _usecase.revise(
         planId: envelope.planId,
         effectiveFrom: widget.session.now,
         allocatedCents: input.allocatedCents,
         rolloverPolicy: input.rolloverPolicy,
         dailyPacingEnabled: input.dailyPacingEnabled,
         dailyPaceCents: input.dailyPaceCents,
-      ),
-    );
+      );
+    });
   }
 
   Future<void> _run(Future<Object?> Function() action) async {

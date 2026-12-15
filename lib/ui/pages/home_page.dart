@@ -34,6 +34,7 @@ import '../../domain/derive_window_dues.dart';
 import '../../domain/model/budget.dart';
 import '../../domain/model/budget_view.dart';
 import '../../domain/rules/report.dart';
+import '../adapters/budget_entry_plan_adapter.dart';
 import '../../domain/model/home_strips.dart';
 import '../../domain/model/page_tool.dart';
 import '../../domain/model/ledger_view.dart';
@@ -1540,19 +1541,15 @@ class _HomePageState extends State<HomePage>
       view: widget.session.view,
     );
     if (input == null) return;
-    await BudgetUseCase(session: widget.session).create(
-      direction: input.direction,
-      period: input.period,
-      scope: input.scope,
-      allocatedCents: input.allocatedCents,
-      categoryId: input.categoryId,
-      anchorDate: widget.session.now,
-      periodInterval: input.periodInterval,
-      customPeriod: input.customPeriod,
-      rolloverPolicy: input.rolloverPolicy,
-      dailyPacingEnabled: input.dailyPacingEnabled,
-      dailyPaceCents: input.dailyPaceCents,
-    );
+    try {
+      await createUnifiedBudgetFromEntry(session: widget.session, input: input);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('保存失败：$error')));
+      }
+      return;
+    }
     if (!mounted) return;
     _refresh();
   }

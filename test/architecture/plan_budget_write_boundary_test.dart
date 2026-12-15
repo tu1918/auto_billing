@@ -13,4 +13,13 @@ void main() {
     expect(source, contains('createUnifiedBudgetFromEntry'));
     expect(source, contains('budgetForRange'));
   });
+
+  test('首页新增预算复用同一个适配器和统一写入口', () {
+    final source = File('lib/ui/pages/home_page.dart').readAsStringSync();
+    expect(
+      source,
+      isNot(contains('BudgetUseCase(session: widget.session).create')),
+    );
+    expect(source, contains('createUnifiedBudgetFromEntry'));
+  });
 }
