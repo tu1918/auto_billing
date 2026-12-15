@@ -39,6 +39,7 @@ import '../../domain/model/page_tool.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/page_shell.dart';
 import '../../domain/model/planning.dart';
+import '../../domain/model/spending_guidance.dart';
 import '../../domain/theme/theme_tokens.dart';
 import '../../domain/model/wechat_transfer.dart';
 import '../../ports/device_bridge.dart';
@@ -1668,6 +1669,7 @@ class _HomePageState extends State<HomePage>
                 basis: widget.statsBasis,
                 obscured: _amountsHidden,
                 budget: _displayBudgetEnvelope(widget.session.budgetNow),
+                guidance: widget.session.spendingGuidance,
                 onToggleObscured: () =>
                     setState(() => _amountsHidden = !_amountsHidden),
                 onCreateBudget: () => unawaited(_addBudget()),
@@ -1691,8 +1693,9 @@ class _HomePageState extends State<HomePage>
                   child: PlanningCalendarCard(
                     period: homePeriod,
                     today: now,
-                    entries: planningCalendarEntriesFromFlows(
-                      widget.session.planning.flows,
+                    entries: planningCalendarEntriesForSession(
+                      session: widget.session,
+                      flows: widget.session.planning.flows,
                     ),
                   ),
                 ),
@@ -2689,6 +2692,7 @@ class _MonthCard extends StatelessWidget {
     required this.basis,
     required this.obscured,
     required this.budget,
+    required this.guidance,
     required this.onToggleObscured,
     required this.onCreateBudget,
   });
@@ -2698,6 +2702,7 @@ class _MonthCard extends StatelessWidget {
   final StatsBasis basis;
   final bool obscured;
   final BudgetEnvelope? budget;
+  final SpendingGuidance guidance;
   final VoidCallback onToggleObscured;
   final VoidCallback onCreateBudget;
 
@@ -2801,6 +2806,7 @@ class _MonthCard extends StatelessWidget {
             ),
             _BudgetFooter(
               envelope: budget,
+              guidance: guidance,
               obscured: obscured,
               onCreate: onCreateBudget,
             ),
@@ -2815,11 +2821,13 @@ class _MonthCard extends StatelessWidget {
 class _BudgetFooter extends StatelessWidget {
   const _BudgetFooter({
     required this.envelope,
+    required this.guidance,
     required this.obscured,
     required this.onCreate,
   });
 
   final BudgetEnvelope? envelope;
+  final SpendingGuidance guidance;
   final bool obscured;
   final VoidCallback onCreate;
 
@@ -2834,6 +2842,12 @@ class _BudgetFooter extends StatelessWidget {
     );
 
     if (envelope == null) {
+      final usable = guidance.usableNow;
+      final caption = switch (usable.state) {
+        GuidanceValueState.value => '消费未设上限 · 今日可用 ¥ ${Money(usable.cents!)}',
+        GuidanceValueState.unlimited => '消费与资金均未设上限',
+        GuidanceValueState.unknown => '消费未设上限 · 可用资金未知',
+      };
       return InkWell(
         key: const ValueKey('home-budget-create'),
         onTap: onCreate,
@@ -2846,7 +2860,9 @@ class _BudgetFooter extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  '暂时没有预算，点击去创建',
+                  obscured && usable.state == GuidanceValueState.value
+                      ? '消费未设上限 · 今日可用 ¥ ••••••'
+                      : caption,
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: colors.onSurface,
                   ),
@@ -2862,7 +2878,9 @@ class _BudgetFooter extends StatelessWidget {
     final available = envelope.spendableAvailableCents;
     final over = available < 0;
     final progress = envelope.progress.clamp(0.0, 1.0);
-    final daily = envelope.dailyAvailableCents;
+    final daily = guidance.usableNow.cents;
+    final knownBudgetOnly =
+        guidance.freeFunds.state == GuidanceValueState.unknown;
     return Padding(
       key: const ValueKey('home-budget-footer'),
       padding: const EdgeInsets.fromLTRB(8, 12, 8, 0),
@@ -2886,7 +2904,7 @@ class _BudgetFooter extends StatelessWidget {
           const SizedBox(height: 8),
           Row(
             children: [
-              if (daily != null) ...[
+              if (daily != null && !knownBudgetOnly) ...[
                 Text('今日可用', style: captionStyle),
                 const SizedBox(width: 5),
                 Text(
@@ -2897,7 +2915,14 @@ class _BudgetFooter extends StatelessWidget {
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
-              ] else
+              ] else if (knownBudgetOnly)
+                Text(
+                  '今日可用资金未知',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                )
+              else
                 Text(
                   obscured ? '今日可用 ¥ ••••••' : '本期剩余 ¥ ${Money(available)}',
                   style: theme.textTheme.labelMedium?.copyWith(

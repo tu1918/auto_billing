@@ -62,6 +62,13 @@ final class BudgetEnvelope {
 
   int get effectiveAllocatedCents => allocatedCents + carriedCents;
 
+  /// 本期明确安排给专项目标的消费额度。
+  int get planAllocatedCents => reservedForPlansCents;
+
+  /// 尚未作专项安排的消费额度；允许为负的结转先保留在
+  /// [effectiveAllocatedCents] 中，消费空间按非负额度计算。
+  int get availableBeforePlansCents => effectiveAllocatedCents;
+
   /// 扣掉为专项目标预留的份额后，本期日常实际可花额度，不为负。
   int get spendableCents => effectiveAllocatedCents > reservedForPlansCents
       ? effectiveAllocatedCents - reservedForPlansCents
@@ -72,6 +79,9 @@ final class BudgetEnvelope {
     final base = effectiveAllocatedCents > 0 ? effectiveAllocatedCents : 0;
     return reservedForPlansCents > base ? reservedForPlansCents - base : 0;
   }
+
+  /// 安排额超过本周期实际基础额度的部分。它是一项缺口，不截掉安排本身。
+  int get overAllocatedCents => overReservedCents;
 
   /// 本期实际可花额度扣掉已花。
   int get spendableAvailableCents => spendableCents - actualCents;
@@ -105,8 +115,7 @@ final class BudgetEnvelope {
 
   /// 固定部分总额 = 目标节奏 × 本期总天数；未启用节奏时为 0。
   /// 缓冲部分 = spendableCents − 固定部分（隐含推导，不单独存储）。
-  int get fixedBudgetCents =>
-      hasPace ? (dailyPaceCents! * periodDaysTotal) : 0;
+  int get fixedBudgetCents => hasPace ? (dailyPaceCents! * periodDaysTotal) : 0;
 
   /// 是否启用了目标节奏模式。
   bool get hasPace =>
@@ -115,8 +124,7 @@ final class BudgetEnvelope {
       (dailyPaceCents ?? 0) > 0;
 
   /// 到今天为止按目标节奏应花的累计；未启用节奏时为 0。
-  int get expectedSpentCents =>
-      hasPace ? (dailyPaceCents! * daysElapsed) : 0;
+  int get expectedSpentCents => hasPace ? (dailyPaceCents! * daysElapsed) : 0;
 
   /// 节奏偏离：正 = 超节奏，负 = 低于节奏。未启用节奏时为 0。
   int get paceVarianceCents => hasPace ? actualCents - expectedSpentCents : 0;

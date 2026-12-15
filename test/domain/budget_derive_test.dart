@@ -467,7 +467,7 @@ void main() {
     expect(envelope.periodEnd, DateTime(2027, 3, 31));
   });
 
-  test('BD-11 S3 专项目标让出扣减日常预算可花额度与动态日均', () async {
+  test('BD-11 专项目标建议留存不扣减日常预算可花额度与动态日均', () async {
     final (session, _) = await planningSession(now: DateTime(2026, 11, 1, 10));
     await BudgetUseCase(session: session).create(
       direction: PlanDirection.outflow,
@@ -524,13 +524,12 @@ void main() {
 
     final envelope = session.budgetNow.envelopes.single;
     expect(envelope.effectiveAllocatedCents, 800000);
-    expect(envelope.reservedForPlansCents, 300000);
-    expect(envelope.reservedByPlan, {'p1': 300000});
-    expect(envelope.spendableCents, 500000);
-    expect(envelope.overReservedCents, 0);
-    // 11 月共 30 天，11-01 含今天剩 30 天：500000 ~/ 30 = 16666。
+    expect(envelope.reservedForPlansCents, 0);
+    expect(envelope.reservedByPlan, isEmpty);
+    expect(envelope.spendableCents, 800000);
+    // 11 月共 30 天，11-01 含今天剩 30 天：800000 ~/ 30 = 26666。
     expect(envelope.daysRemaining, 30);
-    expect(envelope.dailyAvailableCents, 16666);
+    expect(envelope.dailyAvailableCents, 26666);
   });
 
   test('BD-12 S3b 双向结转把上期超支扣进本期，动态日均按剩余天数收紧', () async {
@@ -568,7 +567,7 @@ void main() {
     expect(envelope.dailyAvailableCents, 260000 ~/ 30);
   });
 
-  test('BD-13 未来起始的攒钱目标不提前挤占本期日常，负有效额度不放大超挤占', () async {
+  test('BD-13 目标建议不改变负有效额度', () async {
     final (session, clock) = await planningSession(now: DateTime(2026, 11, 1));
     await BudgetUseCase(session: session).create(
       direction: PlanDirection.outflow,
@@ -599,7 +598,7 @@ void main() {
     expect(session.budgetNow.envelopes.single.reservedForPlansCents, 0);
     expect(session.planning.fundings.single.monthlyContributionCents, 300000);
 
-    // 11 月花掉 2500，12 月有效额度变为 1000 - 1500 = -500；目标让出 3000 → 超挤占为 3000 而非 3500。
+    // 11 月花掉 2500，12 月有效额度变为 1000 - 1500 = -500；目标仅给建议，不再形成安排。
     await AddTxnUseCase(session: session).call(
       accountHint: '零钱',
       amountCents: 250000,
@@ -611,9 +610,9 @@ void main() {
     await session.reload();
     final dec = session.budgetNow.envelopes.single;
     expect(dec.effectiveAllocatedCents, -50000);
-    expect(dec.reservedForPlansCents, 300000);
+    expect(dec.reservedForPlansCents, 0);
     expect(dec.spendableCents, 0);
-    expect(dec.overReservedCents, 300000);
+    expect(dec.overReservedCents, 0);
     expect(dec.dailyAvailableCents, 0);
   });
 
@@ -689,10 +688,10 @@ void main() {
       commitment: CommitmentKind.committed,
     );
     final envelope = session.budgetNow.envelopes.single;
-    // 本金不进统计：已承诺统计 0；现金基数 12000 − 4000 − 让出 3000 = 5000。
+    // 本金不进统计：已承诺统计 0；建议留存不自动进入现金基数。
     expect(envelope.committedCents, 0);
-    expect(envelope.reservedForPlansCents, 300000);
-    expect(envelope.incomeLinkedReferenceCents, 500000);
+    expect(envelope.reservedForPlansCents, 0);
+    expect(envelope.incomeLinkedReferenceCents, 800000);
   });
 
   test('BD-16 收入联动没有已承诺收入时不出 0 元上限', () async {

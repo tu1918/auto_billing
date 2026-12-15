@@ -260,8 +260,9 @@ class _PlanningOverviewPageState extends State<PlanningOverviewPage> {
         const SizedBox(height: 20),
         PlanningCalendarCard(
           period: period,
-          entries: planningCalendarEntriesFromFlows(
-            widget.session.planning.flows,
+          entries: planningCalendarEntriesForSession(
+            session: widget.session,
+            flows: widget.session.planning.flows,
           ),
           today: widget.session.now,
         ),
@@ -741,7 +742,7 @@ class _EnvelopeRow extends StatelessWidget {
           ),
           if (envelope.reservedForPlansCents > 0)
             Text(
-              '为计划预留 ¥ ${Money(envelope.reservedForPlansCents)} · '
+              '为计划安排 ¥ ${Money(envelope.reservedForPlansCents)} · '
               '实际可花 ¥ ${Money(envelope.spendableCents)}'
               '${envelope.dailyAvailableCents == null ? '' : ' · 今日 ¥ ${Money(envelope.dailyAvailableCents!)}'}',
               style: theme.textTheme.bodySmall?.copyWith(
@@ -1029,7 +1030,7 @@ class _PlanCard extends StatelessWidget {
         '预计支出 ¥ ${Money(summary.totalOutCents)}'
             '${spec.targetCents == null ? '' : ' / 上限 ¥ ${Money(spec.targetCents!)}'}',
       if (funding != null && funding.monthlyContributionCents > 0)
-        '外部 ¥ ${Money(funding.externalCents)} · 日常月留 ¥ ${Money(funding.monthlyContributionCents)}'
+        '外部 ¥ ${Money(funding.externalCents)} · 建议月留 ¥ ${Money(funding.monthlyContributionCents)}（未自动安排）'
       else if (funding != null)
         '外部已覆盖',
     ];

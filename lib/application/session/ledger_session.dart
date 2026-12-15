@@ -6,15 +6,19 @@ import '../../domain/derive_budget.dart';
 import '../../domain/derive_plan.dart';
 import '../../domain/derive_planning.dart';
 import '../../domain/derive_rolling_forecast.dart';
+import '../../domain/derive_spending_guidance.dart';
 import '../../domain/fold.dart';
 import '../../domain/forecast.dart';
+import '../../domain/funding_allocation_effects.dart';
 import '../../domain/model/evidence.dart';
+import '../../domain/model/funding_allocation.dart';
 import '../../domain/model/budget_transfer.dart';
 import '../../domain/model/budget_view.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/op.dart';
 import '../../domain/model/plan_view.dart';
 import '../../domain/model/planning_view.dart';
+import '../../domain/model/spending_guidance.dart';
 import '../../ports/ledger_store.dart';
 
 /// 一次写入里可用的上下文。append 接收构造闭包，
@@ -77,10 +81,26 @@ final class LedgerSession {
 
   PlanningView get planning => _planning;
 
+  List<AllocationState> get fundingAllocationStates =>
+      List.unmodifiable(extractFundingAllocationStates(_evidence.decisions));
+
+  List<FundingAllocation> get fundingAllocations => List.unmodifiable([
+    for (final state in fundingAllocationStates) state.allocation,
+  ]);
+
   BudgetView get budgetNow => deriveBudgetView(
     evidence: _evidence,
     ledger: _view,
     planning: _planning,
+    at: now,
+  );
+
+  SpendingGuidance get spendingGuidance => deriveSpendingGuidance(
+    evidence: _evidence,
+    ledger: _view,
+    planning: _planning,
+    budget: budgetNow,
+    accountTrackingEnabled: _config.accountTrackingEnabled,
     at: now,
   );
 
@@ -104,8 +124,7 @@ final class LedgerSession {
       );
 
   /// 所有预算调拨记录，含 transfer 与 borrow。
-  BudgetTransferView get budgetTransfers =>
-      extractBudgetTransfers(_evidence);
+  BudgetTransferView get budgetTransfers => extractBudgetTransfers(_evidence);
 
   DerivationConfig get config => _config;
 

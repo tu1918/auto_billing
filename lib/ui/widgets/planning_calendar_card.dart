@@ -1,7 +1,9 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
+import '../../application/session/ledger_session.dart';
 import '../../core/money.dart';
+import '../../domain/model/funding_allocation.dart';
 import '../../domain/model/planning.dart';
 import '../../domain/rules/report.dart';
 import '../theme/ledger_theme.dart';
@@ -18,6 +20,7 @@ final class PlanningCalendarEntry {
     required this.amountCents,
     required this.tone,
     this.date,
+    this.endDate,
     this.kindLabel,
     this.tag,
   });
@@ -26,8 +29,72 @@ final class PlanningCalendarEntry {
   final int amountCents;
   final PlanningCalendarTone tone;
   final DateTime? date;
+
+  /// 影响持续到该日之前；空表示只在 [date] 当天发生。
+  final DateTime? endDate;
   final String? kindLabel;
   final String? tag;
+}
+
+/// 统一列出需求及其明确资金安排。预算安排和资金预留会覆盖整个有效区间，
+/// 条件收入不会被画成已经到账。
+List<PlanningCalendarEntry> planningCalendarEntriesForSession({
+  required LedgerSession session,
+  required Iterable<FutureFlow> flows,
+}) {
+  final entries = planningCalendarEntriesFromFlows(flows);
+  String demandTitle(String id) =>
+      session.planView.summaryById(id)?.plan.spec.title ?? '专项目标';
+  for (final state in session.fundingAllocationStates) {
+    final allocation = state.allocation;
+    final rawEnd =
+        state.revokedFrom != null &&
+            state.revokedFrom!.isBefore(allocation.endsOn)
+        ? state.revokedFrom!
+        : allocation.endsOn;
+    final title = demandTitle(allocation.demandId);
+    switch (allocation.source) {
+      case SpendingAllowanceSource():
+        if (!rawEnd.isAfter(allocation.startsOn)) continue;
+        entries.add(
+          PlanningCalendarEntry(
+            title: '为「$title」安排预算',
+            amountCents: allocation.amountCents,
+            tone: PlanningCalendarTone.neutral,
+            date: allocation.startsOn,
+            endDate: rawEnd,
+            kindLabel: '预算安排',
+            tag: '只减少消费额度',
+          ),
+        );
+      case FreeFundsSource():
+        if (!rawEnd.isAfter(allocation.startsOn)) continue;
+        entries.add(
+          PlanningCalendarEntry(
+            title: '为「$title」预留资金',
+            amountCents: allocation.amountCents,
+            tone: PlanningCalendarTone.neutral,
+            date: allocation.startsOn,
+            endDate: rawEnd,
+            kindLabel: '资金预留',
+            tag: '占用可支配资金',
+          ),
+        );
+      case ExpectedIncomeSource(:final occurrenceDate):
+        entries.add(
+          PlanningCalendarEntry(
+            title: '用预期收入安排「$title」',
+            amountCents: allocation.amountCents,
+            tone: PlanningCalendarTone.neutral,
+            date: occurrenceDate,
+            kindLabel: '收入安排',
+            tag: '到账前为条件项',
+          ),
+        );
+    }
+  }
+  entries.sort(_compareEntries);
+  return entries;
 }
 
 /// 把未来收支转成日历条目。调用方仍可自行追加未保存的计划草稿。
@@ -154,9 +221,17 @@ final class _PlanningCalendarCardState extends State<PlanningCalendarCard> {
     for (final entry in widget.entries) {
       final date = entry.date;
       if (date == null) continue;
-      if (date.year != _month.year || date.month != _month.month) continue;
-      if (!widget.period.contains(date)) continue;
-      (byDay[date.day] ??= []).add(entry);
+      final end =
+          entry.endDate ?? DateTime(date.year, date.month, date.day + 1);
+      var day = date;
+      while (day.isBefore(end)) {
+        if (day.year == _month.year &&
+            day.month == _month.month &&
+            widget.period.contains(day)) {
+          (byDay[day.day] ??= []).add(entry);
+        }
+        day = DateTime(day.year, day.month, day.day + 1);
+      }
     }
     for (final list in byDay.values) {
       list.sort(_compareEntries);
@@ -424,9 +499,7 @@ class _DayCell extends StatelessWidget {
     } else {
       number = SizedBox(
         height: 24,
-        child: Center(
-          child: Text('${date.day}', style: numberStyle),
-        ),
+        child: Center(child: Text('${date.day}', style: numberStyle)),
       );
     }
     return InkWell(

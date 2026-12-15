@@ -5,12 +5,14 @@ import 'package:flowledger/application/usecases/add_txn.dart';
 import 'package:flowledger/application/usecases/budget.dart';
 import 'package:flowledger/application/usecases/budget_transfer.dart';
 import 'package:flowledger/application/usecases/plan.dart';
+import 'package:flowledger/application/usecases/funding_allocation.dart';
 import 'package:flowledger/application/usecases/planning.dart';
 import 'package:flowledger/domain/model/budget.dart';
 import 'package:flowledger/domain/model/budget_transfer.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/plan.dart';
+import 'package:flowledger/domain/model/funding_allocation.dart';
 import 'package:flowledger/domain/model/planning.dart';
 import 'package:flowledger/ui/pages/budget_page.dart';
 import 'package:flowledger/ui/pages/planning_overview_page.dart';
@@ -163,10 +165,10 @@ void main() {
     expect(envelope.periodEnd, DateTime(2026, 12, 22));
   });
 
-  testWidgets('BP-10 预算卡显示计划让出、实际可花与今日还能花', (tester) async {
+  testWidgets('BP-10 预算卡显示明确安排、实际可花与今日还能花', (tester) async {
     usePhoneHeight(tester);
     final (session, _) = await planningSession();
-    await BudgetUseCase(session: session).create(
+    final budgetId = await BudgetUseCase(session: session).create(
       direction: PlanDirection.outflow,
       period: BudgetPeriodUnit.month,
       scope: BudgetScope.total,
@@ -174,13 +176,20 @@ void main() {
       anchorDate: DateTime(2026, 11, 1),
     );
     // 目标 5 万、到 2027-09-22 约 10 期 → 日常月留 5000。
-    await PlanUseCase(session: session).create(
+    final planId = await PlanUseCase(session: session).create(
       PlanSpec(
         title: '明年项目',
         endAt: DateTime(2027, 9, 22),
         targetCents: 5000000,
         targetDirection: PlanTargetDirection.inflow,
       ),
+    );
+    await FundingAllocationUseCase(session: session).allocate(
+      demandId: planId,
+      source: SpendingAllowanceSource(budgetId),
+      amountCents: 500000,
+      startsOn: DateTime(2026, 11),
+      endsOn: DateTime(2026, 12),
     );
     await AddTxnUseCase(session: session).call(
       accountHint: '零钱',
@@ -197,7 +206,7 @@ void main() {
     expect(envelope.reservedForPlansCents, 500000);
     expect(envelope.spendableCents, 300000);
     // 11-22 含今天剩 9 天：200000 ~/ 9 = 22222。
-    expect(find.text('为计划预留'), findsOneWidget);
+    expect(find.text('为计划安排'), findsOneWidget);
     expect(find.text('实际可花'), findsOneWidget);
     expect(find.text('今日还能花'), findsOneWidget);
     expect(find.textContaining('5000.00'), findsWidgets);
@@ -366,11 +375,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('预算调拨'), findsOneWidget);
-    expect(find.byKey(const ValueKey('budget-transfer-amount')), findsOneWidget);
     expect(
-      find.byKey(const ValueKey('budget-transfer-save')),
+      find.byKey(const ValueKey('budget-transfer-amount')),
       findsOneWidget,
     );
+    expect(find.byKey(const ValueKey('budget-transfer-save')), findsOneWidget);
   });
 
   testWidgets('BP-P03 临时借调出现在未结清列表且补回后消失', (tester) async {
@@ -405,14 +414,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('budget-borrows-title')), findsOneWidget);
-    expect(
-      find.byKey(ValueKey('budget-borrow:$borrowId')),
-      findsOneWidget,
-    );
+    expect(find.byKey(ValueKey('budget-borrow:$borrowId')), findsOneWidget);
 
-    await tester.tap(
-      find.byKey(ValueKey('budget-borrow-settle:$borrowId')),
-    );
+    await tester.tap(find.byKey(ValueKey('budget-borrow-settle:$borrowId')));
     await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('budget-borrows-title')), findsNothing);
@@ -428,5 +432,4 @@ void main() {
     expect(food.effectiveAllocatedCents, 80000);
     expect(transport.effectiveAllocatedCents, 30000);
   });
-
 }

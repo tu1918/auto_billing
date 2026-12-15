@@ -1,13 +1,14 @@
 import 'derive_budget.dart';
+import 'funding_allocation_effects.dart';
 import 'model/budget.dart';
 import 'model/evidence.dart';
+import 'model/funding_allocation.dart';
 import 'model/ledger_view.dart';
 import 'model/plan.dart';
 import 'model/plan_view.dart';
 import 'model/planning.dart';
 import 'model/planning_view.dart';
 import 'model/rolling_forecast_view.dart';
-import 'plan_effects.dart';
 
 export 'model/rolling_forecast_view.dart';
 
@@ -101,6 +102,16 @@ RollingForecastView deriveRollingForecast({
     fundingById[funding.planId] = funding;
     reservedSaved += funding.savedCents;
   }
+  reservedSaved +=
+      effectiveFundingAllocationsAt(
+        extractFundingAllocationStates(evidence.decisions),
+        now,
+      ).fold<int>(
+        0,
+        (sum, allocation) => allocation.source is FreeFundsSource
+            ? sum + allocation.amountCents
+            : sum,
+      );
   final freePool = totalPool - reservedSaved;
   final specById = {for (final plan in planning.plans) plan.id: plan.spec};
 
@@ -144,18 +155,8 @@ RollingForecastView deriveRollingForecast({
     BudgetPeriodUnit unit,
     int interval,
   ) {
-    if (funding.monthlyContributionCents <= 0) return 0;
-    final deadline = funding.deadline;
-    final effectiveEnd = deadline == null
-        ? null
-        : (deadline.isBefore(today) ? today : deadline);
-    if (!period.end.isAfter(funding.savingStart)) return 0;
-    if (effectiveEnd != null && period.start.isAfter(effectiveEnd)) return 0;
-    return scaleMonthlyToPeriod(
-      funding.monthlyContributionCents,
-      unit,
-      interval,
-    );
+    // 预算只扣用户明确创建的资金安排；目标上的建议留存不参与预测。
+    return 0;
   }
 
   // ---- 预算限额占位 ---------------------------------------------------
@@ -238,33 +239,6 @@ RollingForecastView deriveRollingForecast({
     }
   }
 
-  // ---- 月留存占位与成员事件 -------------------------------------------
-  for (final funding in planning.fundings) {
-    final monthly = funding.monthlyContributionCents;
-    if (monthly <= 0) continue;
-    var toSave = funding.dailyNeedCents;
-    var anchor = funding.savingStart.isAfter(today)
-        ? funding.savingStart
-        : today;
-    final deadline = funding.deadline;
-    while (toSave > 0 && anchor.isBefore(windowEnd)) {
-      if (deadline != null && anchor.isAfter(deadline)) break;
-      final amount = monthly < toSave ? monthly : toSave;
-      events.add(
-        _Event(
-          anchor,
-          'saving:${funding.planId}@${anchor.toIso8601String()}',
-          amount,
-          CommitmentKind.discretionary,
-          _EventKind.saving,
-          planId: funding.planId,
-        ),
-      );
-      toSave -= amount;
-      anchor = DateTime(anchor.year, anchor.month + 1, 1);
-    }
-  }
-
   for (final flow in planning.flows) {
     if (!_openStates.contains(flow.state)) continue;
     final spec = flow.spec;
@@ -274,7 +248,9 @@ RollingForecastView deriveRollingForecast({
     final lastDay = spec.expectedAt ?? spec.expectedWindow?.to;
     if (firstDay == null || lastDay == null) continue;
     final funding = flow.planId == null ? null : fundingById[flow.planId];
-    final accumulates = funding != null;
+    // 只有明确留下过资金的目标才把成员当作已占用槽位的使用；
+    // 仅填写每月建议不会改变普通未来收支的预测性质。
+    final accumulates = funding != null && funding.savedCents > 0;
     switch (spec.kind) {
       case PlanKind.expense || PlanKind.payable:
         final day = DateTime(firstDay.year, firstDay.month, firstDay.day);
@@ -356,10 +332,7 @@ RollingForecastView deriveRollingForecast({
   });
   final allInMin = _walkSeries(events, freePool, fundingById, (_) => true);
 
-  var planMonthlySaving = 0;
-  for (final funding in planning.fundings) {
-    planMonthlySaving += funding.monthlyContributionCents;
-  }
+  const planMonthlySaving = 0;
 
   var hasCommittedOut = false;
   var hasCommittedIn = false;

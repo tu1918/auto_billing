@@ -1224,7 +1224,7 @@ void main() {
     );
     expect(find.byKey(const ValueKey('home-toggle-amounts')), findsOneWidget);
     expect(find.byKey(const ValueKey('home-budget-footer')), findsNothing);
-    expect(find.text('暂时没有预算，点击去创建'), findsOneWidget);
+    expect(find.textContaining('消费未设上限'), findsOneWidget);
 
     // 左上角设置进入同一个设置页签；首页内容设置立即反映在首页。
     await tester.tap(find.byKey(const ValueKey('page-tool-openSettings')));

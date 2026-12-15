@@ -3,8 +3,10 @@ import 'model/budget_transfer.dart';
 import 'model/budget_view.dart';
 import 'model/category.dart';
 import 'model/evidence.dart';
+import 'model/funding_allocation.dart';
 import 'model/ledger_view.dart';
 import 'model/op.dart';
+import 'funding_allocation_effects.dart';
 import 'plan_effects.dart';
 import 'model/planning.dart';
 import 'model/planning_view.dart';
@@ -26,13 +28,15 @@ BudgetView deriveBudgetView({
 }) {
   final plans = extractBudgetPlans(evidence);
   final transferView = extractBudgetTransfers(evidence);
+  final allocations = effectiveFundingAllocationsAt(
+    extractFundingAllocationStates(evidence.decisions),
+    at,
+  );
   final envelopes = <BudgetEnvelope>[];
   final normalizedAt = DateTime(at.year, at.month, at.day);
   final tree = ledger.categories;
 
   final activePlans = <(BudgetPlan, BudgetPlanVersion, BudgetPeriod)>[];
-  final activeOutflowIds = <String>{};
-  final totalOutflowIds = <String>[];
   for (final plan in plans) {
     final anchor = DateTime(
       plan.anchorDate.year,
@@ -52,15 +56,7 @@ BudgetView deriveBudgetView({
       interval: plan.periodInterval,
     );
     activePlans.add((plan, version, period));
-    if (version.direction == PlanDirection.outflow) {
-      activeOutflowIds.add(plan.id);
-      if (version.scope == BudgetScope.total) totalOutflowIds.add(plan.id);
-    }
   }
-  final defaultTotalOutflowId = totalOutflowIds.length == 1
-      ? totalOutflowIds.single
-      : null;
-  final planSpecs = {for (final p in planning.plans) p.id: p.spec};
 
   for (final (plan, version, period) in activePlans) {
     final carriedCents = version.rolloverPolicy == BudgetRolloverPolicy.none
@@ -71,37 +67,19 @@ BudgetView deriveBudgetView({
             ledger: ledger,
             policy: version.rolloverPolicy,
           );
-    final reservedByPlan = <String, int>{};
-    var reservedTotal = 0;
-    if (version.direction == PlanDirection.outflow) {
-      for (final funding in planning.fundings) {
-        if (funding.monthlyContributionCents <= 0) continue;
-        final targetSpec = planSpecs[funding.planId];
-        if (targetSpec == null) continue;
-        final assignedBudgetId = targetSpec.fundedByBudgetId != null
-            ? (activeOutflowIds.contains(targetSpec.fundedByBudgetId)
-                  ? targetSpec.fundedByBudgetId
-                  : null)
-            : defaultTotalOutflowId;
-        if (assignedBudgetId != plan.id) continue;
-        final deadline = funding.deadline;
-        final effectiveEnd = deadline == null
-            ? null
-            : (deadline.isBefore(normalizedAt) ? normalizedAt : deadline);
-        if (!period.end.isAfter(funding.savingStart)) continue;
-        if (effectiveEnd != null && period.start.isAfter(effectiveEnd)) {
-          continue;
-        }
-        final portion = scaleMonthlyToPeriod(
-          funding.monthlyContributionCents,
-          plan.period,
-          plan.periodInterval,
-        );
-        if (portion > 0) {
-          reservedByPlan[funding.planId] = portion;
-          reservedTotal += portion;
-        }
+    final allocatedByPlan = <String, int>{};
+    var allocatedToPlans = 0;
+    for (final allocation in allocations) {
+      final source = allocation.source;
+      if (source is! SpendingAllowanceSource ||
+          source.budgetPlanId != plan.id ||
+          allocation.startsOn != period.start ||
+          allocation.endsOn != period.end) {
+        continue;
       }
+      allocatedByPlan[allocation.demandId] =
+          (allocatedByPlan[allocation.demandId] ?? 0) + allocation.amountCents;
+      allocatedToPlans += allocation.amountCents;
     }
     final rawDays = period.end.difference(normalizedAt).inDays;
     final daysRemaining = rawDays > 0 ? rawDays : 1;
@@ -176,7 +154,8 @@ BudgetView deriveBudgetView({
         direction: version.direction,
         scope: version.scope,
         categoryId: version.categoryId,
-        allocatedCents: version.allocatedCents +
+        allocatedCents:
+            version.allocatedCents +
             budgetTransferNetForPeriod(
               transfers: transferView,
               planId: plan.id,
@@ -188,8 +167,8 @@ BudgetView deriveBudgetView({
         forecastCents: forecast,
         rolloverPolicy: version.rolloverPolicy,
         carriedCents: carriedCents,
-        reservedForPlansCents: reservedTotal,
-        reservedByPlan: Map.unmodifiable(reservedByPlan),
+        reservedForPlansCents: allocatedToPlans,
+        reservedByPlan: Map.unmodifiable(allocatedByPlan),
         dailyPacingEnabled: version.dailyPacingEnabled,
         dailyPaceCents: version.dailyPaceCents,
         incomeLinked: version.incomeLinked,
@@ -198,7 +177,7 @@ BudgetView deriveBudgetView({
                 version.direction == PlanDirection.outflow &&
                 version.scope == BudgetScope.total &&
                 committedIncomeCash > 0
-            ? committedIncomeCash - committedOutflowCash - reservedTotal
+            ? committedIncomeCash - committedOutflowCash
             : null,
         daysRemaining: daysRemaining,
       ),
@@ -321,7 +300,8 @@ BudgetView deriveBudgetViewForRange({
             direction: version.direction,
             scope: version.scope,
             categoryId: version.categoryId,
-            allocatedCents: version.allocatedCents +
+            allocatedCents:
+                version.allocatedCents +
                 budgetTransferNetForPeriod(
                   transfers: transferView,
                   planId: plan.id,
@@ -564,9 +544,7 @@ BudgetTransferView extractBudgetTransfers(Evidence evidence) {
   }
   records.sort((a, b) => a.occurredAt.compareTo(b.occurredAt));
   return BudgetTransferView(
-    at: evidence.decisions.isEmpty
-        ? null
-        : evidence.decisions.last.recordedAt,
+    at: evidence.decisions.isEmpty ? null : evidence.decisions.last.recordedAt,
     transfers: List.unmodifiable(records),
   );
 }

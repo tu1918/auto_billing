@@ -2,6 +2,7 @@ import 'budget.dart';
 import 'budget_transfer.dart';
 import 'category.dart';
 import 'draft.dart';
+import 'funding_allocation.dart';
 import 'payment_method.dart';
 import 'ledger_view.dart';
 import 'plan.dart';
@@ -69,6 +70,8 @@ enum OpKind {
   planClosed,
   planMemberMoved,
   planSavedAdjusted,
+  fundingAllocationCreated,
+  fundingAllocationRevoked,
 }
 
 /// 证据层的一步。只追加，不可修改。
@@ -165,6 +168,12 @@ sealed class Op {
       OpKind.planClosed => PlanClosed.fromJson(json),
       OpKind.planMemberMoved => PlanMemberMoved.fromJson(json),
       OpKind.planSavedAdjusted => PlanSavedAdjusted.fromJson(json),
+      OpKind.fundingAllocationCreated => FundingAllocationCreated.fromJson(
+        json,
+      ),
+      OpKind.fundingAllocationRevoked => FundingAllocationRevoked.fromJson(
+        json,
+      ),
     };
   }
 }
@@ -2067,7 +2076,8 @@ final class BudgetTransferAdded extends Op {
         toBudgetId: json['toBudgetId']! as String,
         amountCents: json['amountCents']! as int,
         occurredAt: _time(json, 'occurredAt'),
-        semantics: BudgetTransferSemantics.values.asNameMap()[json['semantics']] ??
+        semantics:
+            BudgetTransferSemantics.values.asNameMap()[json['semantics']] ??
             BudgetTransferSemantics.transfer,
         note: json['note'] as String?,
       );
@@ -2287,5 +2297,63 @@ final class PlanSavedAdjusted extends Op {
         planId: json['planId']! as String,
         deltaCents: json['deltaCents']! as int,
         note: json['note'] as String?,
+      );
+}
+
+final class FundingAllocationCreated extends Op {
+  const FundingAllocationCreated({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.allocation,
+  });
+
+  final FundingAllocation allocation;
+
+  @override
+  OpKind get kind => OpKind.fundingAllocationCreated;
+
+  @override
+  Map<String, Object?> fields() => {'allocation': allocation.toJson()};
+
+  factory FundingAllocationCreated.fromJson(Map<String, Object?> json) =>
+      FundingAllocationCreated(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        allocation: FundingAllocation.fromJson(
+          json['allocation']! as Map<String, Object?>,
+        ),
+      );
+}
+
+final class FundingAllocationRevoked extends Op {
+  const FundingAllocationRevoked({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.allocationId,
+    required this.effectiveFrom,
+  });
+
+  final String allocationId;
+  final DateTime effectiveFrom;
+
+  @override
+  OpKind get kind => OpKind.fundingAllocationRevoked;
+
+  @override
+  Map<String, Object?> fields() => {
+    'allocationId': allocationId,
+    'effectiveFrom': effectiveFrom.toIso8601String(),
+  };
+
+  factory FundingAllocationRevoked.fromJson(Map<String, Object?> json) =>
+      FundingAllocationRevoked(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        allocationId: json['allocationId']! as String,
+        effectiveFrom: _time(json, 'effectiveFrom'),
       );
 }

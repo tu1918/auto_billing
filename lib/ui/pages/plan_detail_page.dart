@@ -4,9 +4,11 @@ import 'package:flutter/material.dart';
 
 import '../../application/session/ledger_session.dart';
 import '../../application/usecases/plan.dart';
+import '../../application/usecases/funding_allocation.dart';
 import '../../application/usecases/planning.dart';
 import '../../core/money.dart';
 import '../../domain/model/plan.dart';
+import '../../domain/model/funding_allocation.dart';
 import '../../domain/model/planning.dart';
 import '../theme/page_themes.dart';
 import '../widgets/ledger_app_bar.dart';
@@ -14,6 +16,7 @@ import '../widgets/ledger_dropdown.dart';
 import '../widgets/ledger_form_dialog.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/planning_entry_dialog.dart';
+import '../widgets/funding_allocation_dialog.dart';
 
 final class PlanDetailPage extends StatefulWidget {
   const PlanDetailPage({
@@ -60,6 +63,41 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
     if (delta == null) return;
     await _run(
       () => _usecase.adjustSaved(planId: widget.planId, deltaCents: delta),
+    );
+  }
+
+  Future<void> _arrangeFunding() async {
+    final budgets = widget.session.budgetNow.envelopes
+        .where((envelope) => envelope.direction == PlanDirection.outflow)
+        .toList();
+    final input = await showFundingAllocationDialog(
+      context,
+      budgets: budgets,
+      guidance: widget.session.spendingGuidance,
+    );
+    if (input == null) return;
+    final now = widget.session.now;
+    final today = DateTime(now.year, now.month, now.day);
+    final planEnd = widget.session.planView
+        .summaryById(widget.planId)
+        ?.plan
+        .spec
+        .endAt;
+    final budget = input.budget;
+    await _run(
+      () => FundingAllocationUseCase(session: widget.session).allocate(
+        demandId: widget.planId,
+        source: budget == null
+            ? const FreeFundsSource()
+            : SpendingAllowanceSource(budget.planId),
+        amountCents: input.amountCents,
+        startsOn: budget?.periodStart ?? today,
+        endsOn:
+            budget?.periodEnd ??
+            (planEnd == null
+                ? DateTime(today.year, today.month, today.day + 90)
+                : DateTime(planEnd.year, planEnd.month, planEnd.day + 1)),
+      ),
     );
   }
 
@@ -126,6 +164,9 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
     final members = widget.session.planning.flows
         .where((flow) => flow.planId == widget.planId)
         .toList();
+    final allocations = widget.session.fundingAllocationStates
+        .where((state) => state.allocation.demandId == widget.planId)
+        .toList();
 
     return Scaffold(
       appBar: LedgerAppBar(title: Text(spec.title)),
@@ -156,13 +197,38 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
                     _line(theme, '其中已留存', '¥ ${Money(funding.savedCents)}'),
                     _line(
                       theme,
-                      '日常月留',
+                      '建议月留（未自动安排）',
                       '¥ ${Money(funding.monthlyContributionCents)}',
                     ),
                     if (funding.expectedDate case final date?)
                       _line(theme, '预计达成', _dateText(date)),
                     if (funding.deadline case final deadline?)
                       _line(theme, '蓄水截止', _dateText(deadline)),
+                  ],
+                  for (final state in allocations) ...[
+                    _line(theme, switch (state.allocation.source) {
+                      SpendingAllowanceSource() => '已从消费预算安排',
+                      FreeFundsSource() => '已预留资金',
+                      ExpectedIncomeSource() => '已指定收入',
+                    }, '¥ ${Money(state.allocation.amountCents)}'),
+                    if (state.revokedFrom == null)
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: _busy
+                              ? null
+                              : () => _run(
+                                  () =>
+                                      FundingAllocationUseCase(
+                                        session: widget.session,
+                                      ).revoke(
+                                        state.allocation.id,
+                                        effectiveFrom: widget.session.now,
+                                      ),
+                                ),
+                          child: const Text('收回这项安排'),
+                        ),
+                      ),
                   ],
                   if (summary.netCurve case final curve?) ...[
                     _line(
@@ -190,6 +256,15 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
                           label: const Text('记一笔留存'),
                         ),
                       ],
+                    ),
+                  ],
+                  if (!summary.plan.closed) ...[
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      key: const ValueKey('plan-arrange-funding'),
+                      onPressed: _busy ? null : _arrangeFunding,
+                      icon: const Icon(Icons.account_balance_wallet_outlined),
+                      label: const Text('安排资金'),
                     ),
                   ],
                 ],

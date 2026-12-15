@@ -78,9 +78,9 @@ class _BudgetPageState extends State<BudgetPage> {
 
   Future<void> _settle(String transferId) async {
     await _run(
-      () => BudgetTransferUseCase(
-        session: widget.session,
-      ).settle(transferId: transferId, occurredAt: widget.session.now),
+      () =>
+          BudgetTransferUseCase(session: widget.session)
+              .settle(transferId: transferId, occurredAt: widget.session.now),
     );
   }
 
@@ -341,7 +341,7 @@ class _BudgetCard extends StatelessWidget {
                   ),
                   if (envelope.reservedForPlansCents > 0)
                     _Metric(
-                      label: '为计划预留',
+                      label: '为计划安排',
                       cents: envelope.reservedForPlansCents,
                     ),
                   if (envelope.reservedForPlansCents > 0) ...[
@@ -465,9 +465,7 @@ class _PaceTracker extends StatelessWidget {
             child: LinearProgressIndicator(
               minHeight: 4,
               value: ratio.clamp(0.0, 1.0),
-              color: over
-                  ? theme.colorScheme.error
-                  : theme.colorScheme.primary,
+              color: over ? theme.colorScheme.error : theme.colorScheme.primary,
               backgroundColor: theme.colorScheme.surfaceContainerHighest,
             ),
           ),

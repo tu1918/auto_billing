@@ -136,7 +136,7 @@ void main() {
     expect(conclusion.shortfallAt, DateTime(2026, 12, 20));
   });
 
-  test('RF-05 S5 攒钱目标：外部专款锁入 slot，不误增自由池', () async {
+  test('RF-05 已留存资金仍锁定，未安排的月留建议不自动进入资金预测', () async {
     final (session, _) = await planningSession();
     await _seedPool(session, 2000000);
     final plans = PlanUseCase(session: session);
@@ -159,10 +159,10 @@ void main() {
     final view = session.rollingForecast(days: 90);
     // 当前自由现金池 = 20000 − 10000 = 10000；专款预期流入不误增。
     expect(view.freePoolCents, 1000000);
-    expect(view.planMonthlySavingCents, 300000);
-    // 90 天窗口内月留存占位：11/22、12/1、1/1、2/1 各 3000。
-    expect(view.allInMinCents, -200000);
-    expect(view.allInMinAt, DateTime(2027, 2, 1));
+    expect(view.planMonthlySavingCents, 0);
+    // 只有用户明确留下的一万占用资金；三万元的月留只是建议。
+    expect(view.allInMinCents, 1000000);
+    expect(view.allInMinAt, DateTime(2027, 1, 25));
     // 全部成员为裁量档时，只算已承诺档不动。
     expect(view.committedMinCents, 1000000);
   });
