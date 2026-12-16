@@ -1,12 +1,24 @@
 import AppIntents
 import Foundation
 
+/// 快捷指令识别失败时把原因交给系统弹窗；成功时不返回 dialog，
+/// 否则那个弹窗会一直停在屏幕上等用户点「完成」。
+struct CaptureIntentError: LocalizedError {
+    let message: String
+
+    var errorDescription: String? { message }
+}
+
 struct RecordPaymentScreenshotIntent: AppIntent {
     static var title: LocalizedStringResource = "记录支付截图"
     static var description = IntentDescription(
         "在本机识别快捷指令传入的单笔支付成功截图，并写入待确认队列。"
     )
-    static var openAppWhenRun = false
+
+    /// 识别结果要交给用户确认，所以 App 必须回到前台；这个值只能是编译期
+    /// 字面量，AppIntents 元数据不接受运行时条件。是否直接跳进待入账卡片
+    /// 仍由「识别后自动打开应用」开关决定，与分享扩展复用同一份设置。
+    static var openAppWhenRun = true
 
     @Parameter(title: "截图")
     var image: IntentFile
@@ -17,27 +29,52 @@ struct RecordPaymentScreenshotIntent: AppIntent {
     @Parameter(title: "截图时间")
     var at: Date?
 
-    func perform() async throws -> some IntentResult & ProvidesDialog {
+    func perform() async throws -> some IntentResult {
+        let capturedAt = at ?? Date()
+        let autoOpen = SharedCaptureConsent.autoOpenCaptureReviewAllowed()
         CaptureLog.log(.info, "capture.ios_intent_started", [
             "bytes": image.data.count,
             "imageSha256": CaptureLog.imageHash(image.data),
             "hint": hint ?? "",
-            "capturedAt": ISO8601DateFormatter().string(from: at ?? Date()),
+            "capturedAt": ISO8601DateFormatter().string(from: capturedAt),
+            "autoOpenReview": autoOpen,
         ])
+        if autoOpen {
+            // 先写交接再识别：App 可能因为 openAppWhenRun 在识别完成前就
+            // 回到前台，先落盘可以保证那次回前台一定能消费到跳转请求。
+            SharedCaptureReviewHandoff.request(openAutomatically: true)
+        }
         let outcome = await PageCaptureService.shared.recordScreenshot(
             image.data,
             hint: hint,
-            at: at ?? Date(),
+            at: capturedAt,
             entry: "shortcut"
         )
         CaptureLog.log(.info, "capture.ios_intent_finished", [
             "accepted": outcome.accepted,
             "duplicate": outcome.duplicate,
             "message": outcome.message,
+            "autoOpenReview": autoOpen,
         ])
-        return .result(
-            dialog: IntentDialog(stringLiteral: outcome.message)
-        )
+        guard outcome.accepted else {
+            if autoOpen { SharedCaptureReviewHandoff.cancel() }
+            throw CaptureIntentError(message: outcome.message)
+        }
+        if autoOpen {
+            // 与分享扩展共用同一条交接：App 回前台后由 Dart 消费并打开
+            // 待入账卡片。识别可能晚于回前台完成，主页还会在采集提交后
+            // 再消费一次，避免启动竞态吃掉这次跳转。
+            CaptureLog.log(.info, "capture.ios_intent_review_requested", [
+                "duplicate": outcome.duplicate,
+            ])
+        } else {
+            await CaptureNotificationService.shared.postCapture(
+                title: "截图已收到",
+                body: "打开寄己记确认待入账",
+                txnId: nil
+            )
+        }
+        return .result()
     }
 }
 

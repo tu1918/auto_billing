@@ -251,6 +251,11 @@ final class ShareViewController: UIViewController {
                 }
                 let openAutomatically = capture.accepted
                     && SharedCaptureConsent.autoOpenCaptureReviewAllowed()
+                CaptureLog.log(.info, "capture.ios_share_open_decision", [
+                    "accepted": capture.accepted,
+                    "openAutomatically": openAutomatically,
+                    "imageSha256": capture.imageHash,
+                ])
                 if capture.accepted {
                     SharedCaptureReviewHandoff.request(
                         openAutomatically: openAutomatically
@@ -312,10 +317,28 @@ final class ShareViewController: UIViewController {
         }
         openAppButton.isEnabled = false
         openAppButton.setTitle("正在打开…", for: .normal)
-        context.open(SharedCaptureReviewHandoff.openURL) {
-            [weak self] success in
+        let url = SharedCaptureReviewHandoff.openURL
+        // 分享扩展里 extensionContext.open 通常直接返回 false，而页面会在
+        // 0.7 秒后自行关闭；所以先趁扩展视图还在时走响应链拉起宿主 App。
+        if openURLThroughResponderChain(url) {
+            CaptureLog.log(.info, "capture.ios_share_open_result", [
+                "via": "application",
+                "dispatched": true,
+                "automatically": automatically,
+            ])
+            if automatically {
+                finish(success: true, message: "正在打开待入账…")
+            }
+            return
+        }
+        context.open(url) { [weak self] success in
             DispatchQueue.main.async {
                 guard let self else { return }
+                CaptureLog.log(.info, "capture.ios_share_open_result", [
+                    "via": "extensionContext",
+                    "success": success,
+                    "automatically": automatically,
+                ])
                 if success {
                     if automatically {
                         self.finish(
@@ -341,6 +364,23 @@ final class ShareViewController: UIViewController {
         } else {
             openAppButton.isHidden = false
         }
+    }
+
+    /// 扩展进程拿不到 UIApplication.shared，但 iOS 18 起响应链上可以找到
+    /// UIApplication 实例，由它 open 才能真的把宿主 App 拉到前台。
+    private func openURLThroughResponderChain(_ url: URL) -> Bool {
+        let chain = sequence(first: self as UIResponder, next: { $0.next })
+        guard let application = chain.first(where: { $0 is UIApplication })
+                as? UIApplication else {
+            return false
+        }
+        application.open(url, options: [:]) { success in
+            CaptureLog.log(.info, "capture.ios_share_open_result", [
+                "via": "application.open",
+                "success": success,
+            ])
+        }
+        return true
     }
 
     private func showOpenReviewButton() {

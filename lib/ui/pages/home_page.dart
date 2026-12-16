@@ -43,6 +43,7 @@ import '../../domain/model/spending_guidance.dart';
 import '../../domain/theme/theme_tokens.dart';
 import '../../domain/model/wechat_transfer.dart';
 import '../../ports/device_bridge.dart';
+import '../../ports/diagnostics.dart';
 import '../../ports/local_data.dart';
 import '../../ports/theme_extensions.dart';
 import '../../ports/txn_notifier.dart';
@@ -270,6 +271,7 @@ class _HomePageState extends State<HomePage>
   bool _consumePendingReview = false;
   bool _reviewSheetOpen = false;
   bool _reviewRequested = false;
+  DateTime? _reviewRequestedAt;
   bool _captureReviewChromeHidden = false;
   late final AnimationController _captureReviewBar;
   LedgerReveal? _reveal;
@@ -428,13 +430,7 @@ class _HomePageState extends State<HomePage>
     _captureSub = widget.capture?.reports.listen((report) {
       if (!mounted) return;
       setState(() {});
-      if (report.received > 0 &&
-          (_reviewRequested ||
-              (widget.uiPrefs?.autoOpenCaptureReview ?? false))) {
-        final explicit = _reviewRequested;
-        _reviewRequested = false;
-        unawaited(_openCaptureReview(showEmptyMessage: explicit));
-      }
+      if (report.received > 0) unawaited(_consumeReviewAfterCommit());
     });
     _openTxnSub = widget.notifier?.openTxnRequests.listen(
       (txnId) => unawaited(_openTxnById(txnId)),
@@ -587,14 +583,14 @@ class _HomePageState extends State<HomePage>
     try {
       final pending = await widget.device.takePendingCaptureReview();
       if (!pending || !mounted) return;
-      _reviewRequested = true;
+      _markReviewRequested();
+      _log('capture.review_request_consumed', {'entry': 'resume'});
       await widget.capture?.poll();
       await widget.session.reload();
       if (!mounted) return;
       setState(() {});
       if (widget.session.view.captureReviewTxns.isNotEmpty) {
-        _reviewRequested = false;
-        await _openCaptureReview();
+        await _openCaptureReview(showEmptyMessage: true);
       }
     } catch (error) {
       if (mounted) _showMessage('打开待入账失败：$error');
@@ -603,14 +599,61 @@ class _HomePageState extends State<HomePage>
     }
   }
 
+  /// 快捷指令的识别在 App 回前台之后才落盘。启动时消费的一次性请求
+  /// 可能早于事件写入，所以每次采集提交后再消费一次，避免跳转被竞态吃掉。
+  Future<void> _consumeReviewAfterCommit() async {
+    var requested = false;
+    try {
+      requested = await widget.device.takePendingCaptureReview();
+    } catch (error) {
+      _log('capture.review_request_failed', {'error': '$error'});
+    }
+    if (!mounted) return;
+    if (requested) {
+      _markReviewRequested();
+      _log('capture.review_request_consumed', {'entry': 'commit'});
+    }
+    final explicit = _hasReviewRequest;
+    final autoOpen = widget.uiPrefs?.autoOpenCaptureReview ?? false;
+    if (!explicit && !autoOpen) return;
+    await _openCaptureReview(showEmptyMessage: explicit);
+  }
+
+  /// 自动跳转请求只在该次识别前后有效，避免隔了很久才误开待入账。
+  static const _reviewRequestTtl = Duration(seconds: 30);
+
+  void _markReviewRequested() {
+    _reviewRequested = true;
+    _reviewRequestedAt = DateTime.now();
+  }
+
+  bool get _hasReviewRequest {
+    final at = _reviewRequestedAt;
+    if (!_reviewRequested || at == null) return false;
+    if (DateTime.now().difference(at) <= _reviewRequestTtl) return true;
+    _reviewRequested = false;
+    _reviewRequestedAt = null;
+    return false;
+  }
+
+  void _log(String event, [Map<String, Object?>? fields]) {
+    widget.capture?.diagnostics.log(LogLevel.info, event, fields);
+  }
+
   Future<void> _openCaptureReview({bool showEmptyMessage = false}) async {
     if (_reviewSheetOpen || !mounted) return;
     if (widget.session.view.captureReviewTxns.isEmpty) {
+      _reviewRequested = false;
+      _reviewRequestedAt = null;
       if (showEmptyMessage) _showMessage('截图识别结果已全部处理');
       return;
     }
+    _log('capture.review_opened', {
+      'count': widget.session.view.captureReviewTxns.length,
+    });
     _reviewSheetOpen = true;
     _reviewRequested = false;
+    _reviewRequestedAt = null;
     _trayMinimize.expand();
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     if (!reduceMotion) {

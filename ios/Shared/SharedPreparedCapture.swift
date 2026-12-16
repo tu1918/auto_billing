@@ -116,6 +116,13 @@ enum SharedCaptureReviewHandoff {
         }
     }
 
+    /// 识别最终被拒时撤销这次自动跳转，避免下一次打开 App 误开空卡片。
+    static func cancel() {
+        guard let url = requestURL else { return }
+        try? FileManager.default.removeItem(at: url)
+        CaptureLog.log(.info, "capture.ios_review_request_cancelled")
+    }
+
     /// 用户在分享扩展里主动点“查看待入账”时，把下一次前台请求升级为
     /// 立即打开卡片；无开关时仅打开 App 不触发自动跳转。
     static func markUserRequested() {
@@ -168,6 +175,126 @@ enum SharedCaptureReviewHandoff {
             .appendingPathComponent("Library", isDirectory: true)
             .appendingPathComponent("capture-state", isDirectory: true)
             .appendingPathComponent(fileName, isDirectory: false)
+    }
+}
+
+/// 「记录应用活动」快捷指令把 App 打开/关闭时间写进 App Group：截图进来时
+/// 主 App 与分享扩展读同一份记录，把来源线索交给 Dart 的来源判断流程。
+enum SharedActivityHint {
+    private static let maxBytes = 64 * 1024
+    /// 只认截图时刻附近的活动记录，超出窗口不猜来源。
+    static let window: TimeInterval = 120
+
+    static func record(app: String, event: String, at: Date = Date()) {
+        let name = app.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        do {
+            let url = try logURL()
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            let isOpen = event.lowercased().hasPrefix("open") || event == "打开"
+            let record: [String: Any] = [
+                "app": name,
+                "event": isOpen ? "open" : "close",
+                "at": ISO8601DateFormatter().string(from: at),
+            ]
+            let line = try JSONSerialization.data(
+                withJSONObject: record,
+                options: [.sortedKeys]
+            )
+            trimIfNeeded(url)
+            if !FileManager.default.fileExists(atPath: url.path) {
+                FileManager.default.createFile(atPath: url.path, contents: nil)
+            }
+            let handle = try FileHandle(forWritingTo: url)
+            defer { try? handle.close() }
+            try handle.seekToEnd()
+            try handle.write(contentsOf: line)
+            try handle.write(contentsOf: Data("\n".utf8))
+            CaptureLog.log(.debug, "capture.ios_activity_recorded", [
+                "app": name,
+                "event": isOpen ? "open" : "close",
+            ])
+        } catch {
+            CaptureLog.log(.warning, "capture.ios_activity_write_failed", [
+                "error": error.localizedDescription,
+            ])
+        }
+    }
+
+    /// 返回截图时刻前后最近一次「打开」的 App。最近一次是「关闭」或超出
+    /// 窗口时返回 nil，交给来源提示与截图文字判断。
+    static func recentApp(
+        before date: Date = Date(),
+        window: TimeInterval = window
+    ) -> String? {
+        guard let url = try? logURL(),
+              let data = try? Data(contentsOf: url),
+              let text = String(data: data, encoding: .utf8) else {
+            return nil
+        }
+        let formatter = ISO8601DateFormatter()
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        var latest: (app: String, open: Bool, at: Date)?
+        for line in text.split(separator: "\n").reversed() {
+            guard let lineData = line.data(using: .utf8),
+                  let raw = try? JSONSerialization.jsonObject(with: lineData),
+                  let json = raw as? [String: Any],
+                  let app = json["app"] as? String,
+                  let event = json["event"] as? String,
+                  let atText = json["at"] as? String,
+                  let at = fractional.date(from: atText)
+                    ?? formatter.date(from: atText) else {
+                continue
+            }
+            if at > date.addingTimeInterval(5) { continue }
+            latest = (app, event == "open", at)
+            break
+        }
+        guard let latest, date.timeIntervalSince(latest.at) <= window else {
+            return nil
+        }
+        return latest.open ? latest.app : nil
+    }
+
+    private static func logURL() throws -> URL {
+        if let root = FileManager.default.containerURL(
+            forSecurityApplicationGroupIdentifier:
+                SharedScreenshotQueue.appGroupID
+        ) {
+            return root
+                .appendingPathComponent("Library", isDirectory: true)
+                .appendingPathComponent("capture-state", isDirectory: true)
+                .appendingPathComponent("activity.jsonl", isDirectory: false)
+        }
+        // 单元测试或不支持 App Group 的环境退到本进程沙盒，采集仍能继续。
+        guard let support = FileManager.default.urls(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask
+        ).first else {
+            throw SharedScreenshotQueue.QueueError.containerUnavailable
+        }
+        return support
+            .appendingPathComponent("capture-state", isDirectory: true)
+            .appendingPathComponent("activity.jsonl", isDirectory: false)
+    }
+
+    private static func trimIfNeeded(_ url: URL) {
+        guard let attributes = try? FileManager.default.attributesOfItem(
+                atPath: url.path
+            ),
+            let size = attributes[.size] as? Int, size > maxBytes,
+            let data = try? Data(contentsOf: url) else {
+            return
+        }
+        var start = max(0, data.count - maxBytes)
+        while start < data.count, data[start] != 0x0A { start += 1 }
+        if start < data.count { start += 1 }
+        try? data.subdata(in: start..<data.count)
+            .write(to: url, options: .atomic)
     }
 }
 
@@ -345,6 +472,10 @@ enum PreparedCaptureQueue {
             "meta": [
                 "package": capture.sourceKey,
                 "sourceHint": "",
+                // 分享扩展与快捷指令共用同一份应用活动记录，截图来自哪个
+                // App 由 Dart 的来源判断流程决定，这里只交原始线索。
+                "activityHint": SharedActivityHint.recentApp(before: at) ?? "",
+                "entry": "share",
                 "manual": "true",
                 "hintConfidence": capture.hintConfidence,
                 "capturedAt": ISO8601DateFormatter().string(from: at),
