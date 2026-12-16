@@ -166,6 +166,32 @@ final class PlanMigrationUseCase {
     );
   }
 
+  /// 丢弃所有无法转换的旧记录。
+  ///
+  /// 不删除事件，只写一条丢弃决定：这些旧来源不再被任何视图读取。迁移本
+  /// 身不猜测，不符合条件的记录只在这里由用户手动丢弃。
+  Future<int> discardPending() async {
+    final pending = session.planMigration.pending.toList();
+    if (pending.isEmpty) return 0;
+    await session.run((tx) async {
+      for (final link in pending) {
+        tx.append(
+          (id, now) => PlanMigrationLinkRecorded(
+            id: id,
+            deviceId: tx.deviceId,
+            recordedAt: now,
+            link: PlanMigrationLink(
+              sourceKind: link.sourceKind,
+              sourceId: link.sourceId,
+              discarded: true,
+            ),
+          ),
+        );
+      }
+    });
+    return pending.length;
+  }
+
   // ---- 旧周期规则 ----
 
   String? _rulePendingReason(RecurringRule rule) {

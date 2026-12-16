@@ -183,6 +183,48 @@ void main() {
     expect(again.pendingRules, 0);
   });
 
+  test('无法转换的旧记录留在原地，手动丢弃后不再被任何视图读取', () async {
+    final (session, _) = await planningSession();
+    final planning = PlanningUseCase(session: session);
+    final flowId = await planning.addFutureFlow(
+      kind: PlanKind.expense,
+      title: '浮动时间',
+      amountCents: 5000,
+      expectedAt: DateTime(2026, 12, 10),
+      windowDays: 2,
+    );
+
+    final migration = PlanMigrationUseCase(session: session);
+    final summary = await migration.migrate();
+    expect(summary.pendingFlows, 1);
+    expect(session.planMigration.pending, hasLength(1));
+    expect(
+      session.planning.flows.where((flow) => flow.spec.id == flowId),
+      hasLength(1),
+    );
+
+    expect(await migration.discardPending(), 1);
+    expect(session.planMigration.pending, isEmpty);
+    expect(
+      session.planning.flows.where((flow) => flow.spec.id == flowId),
+      isEmpty,
+    );
+    expect(
+      session
+          .planMigration
+          .linkOf(LegacyPlanSourceKind.futureFlow, flowId)!
+          .discarded,
+      isTrue,
+    );
+    // 重跑迁移与再次丢弃都不会复活或重复处理。
+    expect((await migration.migrate()).pendingFlows, 0);
+    expect(await migration.discardPending(), 0);
+    expect(
+      session.planning.flows.where((flow) => flow.spec.id == flowId),
+      isEmpty,
+    );
+  });
+
   test('资金转移的旧周期规则属于账户层事实，只进待处理', () async {
     final (session, _) = await planningSession();
     await session.run((tx) async {

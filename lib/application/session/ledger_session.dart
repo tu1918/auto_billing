@@ -162,8 +162,9 @@ final class LedgerSession {
       now: now,
     );
     final migratedPlanIds = {
-      for (final link in planMigration.resolved)
-        if (link.sourceKind == LegacyPlanSourceKind.plan) link.sourceId,
+      for (final link in planMigration.links)
+        if (link.isSettled && link.sourceKind == LegacyPlanSourceKind.plan)
+          link.sourceId,
     };
     final filtered = migratedPlanIds.isEmpty
         ? derived
@@ -240,19 +241,23 @@ final class LedgerSession {
         closedNodeIds: planBudgetLifecycleOn(now).closedNodeIds,
       );
 
+  // 已迁移或已丢弃的旧来源都不再被兼容视图读取。
   Set<String> get _migratedBudgetSourceIds => {
-    for (final link in planMigration.resolved)
-      if (link.sourceKind == LegacyPlanSourceKind.budget) link.sourceId,
+    for (final link in planMigration.links)
+      if (link.isSettled && link.sourceKind == LegacyPlanSourceKind.budget)
+        link.sourceId,
   };
 
   Set<String> get _migratedFlowIds => {
-    for (final link in planMigration.resolved)
-      if (link.sourceKind == LegacyPlanSourceKind.futureFlow) link.sourceId,
+    for (final link in planMigration.links)
+      if (link.isSettled && link.sourceKind == LegacyPlanSourceKind.futureFlow)
+        link.sourceId,
   };
 
   Set<String> get _migratedRuleIds => {
-    for (final link in planMigration.resolved)
-      if (link.sourceKind == LegacyPlanSourceKind.recurringRule) link.sourceId,
+    for (final link in planMigration.links)
+      if (link.isSettled && link.sourceKind == LegacyPlanSourceKind.recurringRule)
+        link.sourceId,
   };
 
   /// 未经过兼容层的旧规划视图。迁移只读它，避免把统一节点当成旧流水再迁一次。

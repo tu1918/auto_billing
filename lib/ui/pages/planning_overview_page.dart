@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../application/session/ledger_session.dart';
 import '../../application/usecases/budget.dart';
 import '../../application/usecases/plan_lifecycle.dart';
+import '../../application/usecases/plan_migration.dart';
 import '../../application/usecases/plan_recurrence.dart';
 import '../../core/money.dart';
 import '../../domain/model/budget.dart';
@@ -161,6 +162,45 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
     if (!mounted) return;
     setState(() {});
     widget.onChanged?.call();
+  }
+
+  /// 手动丢弃无法转换的旧计划：迁移不猜测，不符合条件的由用户决定丢掉。
+  Future<void> _discardPending() async {
+    final count = widget.session.planMigration.pending.length;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('丢弃无法转换的旧计划？'),
+        content: Text('有 $count 条旧计划不符合转换条件，丢弃后不再显示，也无法恢复。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            key: const ValueKey('plan-migration-discard-confirm'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('丢弃'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      final discarded = await PlanMigrationUseCase(
+        session: widget.session,
+      ).discardPending();
+      if (!mounted) return;
+      setState(() {});
+      widget.onChanged?.call();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('已丢弃 $discarded 条旧计划')),
+      );
+    } on Object catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('丢弃失败：$error')));
+    }
   }
 
   /// 统一列表与日历里的计划共用同一个入口：按来源打开对应的编辑 / 详情页。
@@ -489,6 +529,7 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
     final pendingConfirm = widget.session.planning.flows
         .where((flow) => flow.state == FutureFlowState.overdue)
         .length;
+    final pendingMigration = widget.session.planMigration.pending.toList();
     final ledger = buildPlanningLedger(session: widget.session, period: period);
     final visibleEntries = [
       for (final entry in ledger.entries)
@@ -616,6 +657,36 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
                         ),
                       ),
                     ],
+                  ),
+                ),
+              ],
+              if (pendingMigration.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                LedgerGlassCard(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.warning_amber_rounded,
+                          size: 17,
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Text(
+                            '有 ${pendingMigration.length} 条旧计划无法自动转换',
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        TextButton(
+                          key: const ValueKey('plan-migration-discard'),
+                          onPressed: _discardPending,
+                          child: const Text('丢弃'),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ],

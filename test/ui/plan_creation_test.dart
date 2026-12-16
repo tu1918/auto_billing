@@ -2,6 +2,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flowledger/application/session/ledger_session.dart';
+import 'package:flowledger/application/usecases/plan_migration.dart';
+import 'package:flowledger/application/usecases/planning.dart';
 import 'package:flowledger/domain/model/plan.dart';
 import 'package:flowledger/domain/model/plan_budget.dart';
 import 'package:flowledger/domain/model/plan_recurrence.dart';
@@ -292,6 +294,29 @@ void main() {
       ),
       isEmpty,
     );
+  });
+
+  testWidgets('无法转换的旧计划由按钮手动丢弃', (tester) async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
+    await PlanningUseCase(session: session).addFutureFlow(
+      kind: PlanKind.expense,
+      title: '浮动时间',
+      amountCents: 5000,
+      expectedAt: DateTime(2026, 12, 16),
+      windowDays: 2,
+    );
+    await PlanMigrationUseCase(session: session).migrate();
+    await pumpOverview(tester, session);
+
+    expect(find.text('有 1 条旧计划无法自动转换'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('plan-migration-discard')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('plan-migration-discard-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('有 1 条旧计划无法自动转换'), findsNothing);
+    expect(session.planMigration.pending, isEmpty);
+    expect(find.text('浮动时间'), findsNothing);
   });
 
   test('伴生攒钱计划保留 servesBudgetId', () async {
