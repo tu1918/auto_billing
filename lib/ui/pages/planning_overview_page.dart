@@ -25,6 +25,7 @@ import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_form_dialog.dart';
 import '../planning/planning_ledger.dart';
 import '../widgets/planning_cashflow_calendar.dart';
+import '../widgets/plan_archive_sheet.dart';
 import '../widgets/planning_unified_list.dart';
 import '../widgets/recurrence_rule_sheet.dart';
 import 'expense_budget_editor_page.dart';
@@ -500,15 +501,15 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
     final pendingMigration = widget.session.planMigration.pending.toList();
     final ledger = buildPlanningLedger(session: widget.session, period: period);
     final visibleEntries = [
-      for (final entry in ledger.entries)
+      for (final entry in ledger.activeEntries)
         if (_tagFilterMatches(_planFilter, entry)) entry,
     ];
     final counts = <PlanningEntryTag, int>{
       for (final tag in PlanningEntryTag.values)
-        tag: ledger.entries.where((entry) => entry.tag == tag).length,
+        tag: ledger.activeEntries.where((entry) => entry.tag == tag).length,
     };
     final overspentBudgets = [
-      for (final entry in ledger.entries)
+      for (final entry in ledger.activeEntries)
         if (entry.source case BudgetEntrySource(:final envelope))
           if (envelope.availableCents < 0) entry,
     ];
@@ -665,7 +666,7 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
                               const SizedBox(width: 4),
                               Text(
                                 '${switch (filter) {
-                                  _PlanningTagFilter.all => ledger.entries.length,
+                                  _PlanningTagFilter.all => ledger.activeEntries.length,
                                   _PlanningTagFilter.due => counts[PlanningEntryTag.due] ?? 0,
                                   _PlanningTagFilter.recurring => counts[PlanningEntryTag.recurring] ?? 0,
                                   _PlanningTagFilter.income => counts[PlanningEntryTag.income] ?? 0,
@@ -687,6 +688,19 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
                         ),
                         const SizedBox(width: 8),
                       ],
+                    if (ledger.archivedEntries.isNotEmpty) ...[
+                      ActionChip(
+                        key: const ValueKey('plan-archive'),
+                        avatar: const Icon(Icons.inventory_2_outlined, size: 16),
+                        label: Text('归档 ${ledger.archivedEntries.length}'),
+                        onPressed: () => showPlanArchiveSheet(
+                          context,
+                          ledger: ledger,
+                          onEntryTap: _openEntry,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
                     if (widget.session.planRecurrences.current.isNotEmpty) ...[
                       ActionChip(
                         key: const ValueKey('plan-recurrence-rules'),

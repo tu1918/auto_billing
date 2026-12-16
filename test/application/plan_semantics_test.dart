@@ -14,6 +14,70 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/planning_test_support.dart';
 
 void main() {
+  test('预计落点账户只允许挂在叶子上，且始终可选', () async {
+    final (session, _) = await planningSession();
+    await ClaimAccountUseCase(session: session)(
+      name: '日常账户',
+      type: AccountType.cash,
+      openingBalanceCents: 100000,
+    );
+    final accountId = session.view.accounts.single.id;
+    final budget = PlanBudgetUseCase(session: session);
+    final parent = await budget.create(
+      CreatePlanBudget(
+        title: '本月餐饮',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 50000,
+        ownAmountCents: 0,
+        period: PlanBudgetPeriod(
+          start: DateTime(2026, 12, 1),
+          end: DateTime(2026, 12, 31),
+        ),
+        projection: const PlanBudgetStraightLineProjection(),
+      ),
+    );
+    final child = await budget.create(
+      CreatePlanBudget(
+        parentId: parent.id,
+        title: '工作餐',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 20000,
+        period: PlanBudgetPeriod(
+          start: DateTime(2026, 12, 1),
+          end: DateTime(2026, 12, 31),
+        ),
+      ),
+    );
+    final usecase = PlanSemanticsUseCase(session: session);
+
+    await expectLater(
+      usecase.configure(
+        ConfigurePlanSemantics(
+          nodeId: parent.id,
+          preferredAccountId: accountId,
+          commitment: CommitmentKind.committed,
+        ),
+      ),
+      throwsArgumentError,
+    );
+    // 叶子可以关联，也可以不关联。
+    await usecase.configure(
+      ConfigurePlanSemantics(
+        nodeId: child.id,
+        preferredAccountId: accountId,
+        commitment: CommitmentKind.committed,
+      ),
+    );
+    await usecase.configure(
+      ConfigurePlanSemantics(
+        nodeId: parent.id,
+        commitment: CommitmentKind.committed,
+      ),
+    );
+    expect(session.planSemantics.of(parent.id)!.preferredAccountId, isNull);
+    expect(session.planSemantics.of(child.id)!.preferredAccountId, accountId);
+  });
+
   test('分类、往来对象、首选账户和承诺程度只作为节点的附加语义', () async {
     final (session, _) = await planningSession();
     final categoryId = await CategoryUseCase(session: session)

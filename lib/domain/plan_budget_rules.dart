@@ -1,4 +1,5 @@
 import 'model/plan_budget.dart';
+import 'model/plan_semantics.dart';
 
 enum PlanBudgetIssueKind {
   invalidCommand,
@@ -12,6 +13,7 @@ enum PlanBudgetIssueKind {
   missingRootProjection,
   missingEffectiveProjection,
   invalidProjection,
+  accountOnNonLeaf,
 }
 
 final class PlanBudgetIssue {
@@ -126,4 +128,30 @@ bool _validByDay(
     total += entry.amountCents;
   }
   return total == ownAmountCents;
+}
+
+/// 检查语义是否仍满足计划与账户的边界：账户关联只允许出现在叶子上。
+///
+/// 写入口拦得住「当前不是叶子却带账户」，拦不住「先带账户、后长出子节点」，
+/// 所以这条规则由诊断兜底暴露。账户关联是可选的预计落点，不构成约束。
+List<PlanBudgetIssue> diagnosePlanSemantics({
+  required PlanBudgetView tree,
+  required PlanSemanticsView semantics,
+}) {
+  final issues = <PlanBudgetIssue>[];
+  for (final policy in semantics.all) {
+    final accountId = policy.preferredAccountId;
+    if (accountId == null || accountId.isEmpty) continue;
+    final node = tree.byId(policy.nodeId);
+    if (node == null) continue;
+    if (tree.childrenOf(node.id).isEmpty) continue;
+    issues.add(
+      PlanBudgetIssue(
+        nodeId: node.id,
+        kind: PlanBudgetIssueKind.accountOnNonLeaf,
+        message: '只有叶子计划可以关联预计落点账户',
+      ),
+    );
+  }
+  return issues;
 }

@@ -20,8 +20,12 @@ final class PlanSemanticsUseCase {
     }
 
     await session.run((tx) async {
-      final node = derivePlanBudgetView(tx.evidence).byId(command.nodeId);
+      final tree = derivePlanBudgetView(tx.evidence);
+      final node = tree.byId(command.nodeId);
       if (node == null) throw ArgumentError('计划预算不存在');
+      if (preferredAccountId != null && tree.childrenOf(node.id).isNotEmpty) {
+        throw ArgumentError('只有叶子计划可以关联预计落点账户');
+      }
 
       final category = categoryId == null
           ? null

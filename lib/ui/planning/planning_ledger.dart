@@ -80,6 +80,7 @@ final class PlanningEntry {
     this.progress,
     this.progressLabel,
     this.plainAmount = false,
+    this.archived = false,
   });
 
   final String id;
@@ -103,6 +104,9 @@ final class PlanningEntry {
 
   /// 预算额度是上限，不是一笔流出，列表和色带都不加正负号。
   final bool plainAmount;
+
+  /// 已完成并归档：不占统一列表的主区，只在归档入口里出现。
+  final bool archived;
 
   bool get undated => start == null;
 }
@@ -163,6 +167,18 @@ final class PlanningLedger {
 
   /// entry.id → 稳定颜色种子；全局唯一，灰/黄不在调色板内。
   final Map<String, int> colorSeeds;
+
+  /// 主区条目：未归档的计划。
+  List<PlanningEntry> get activeEntries => [
+    for (final entry in entries)
+      if (!entry.archived) entry,
+  ];
+
+  /// 已完成并归档的条目。
+  List<PlanningEntry> get archivedEntries => [
+    for (final entry in entries)
+      if (entry.archived) entry,
+  ];
 
   List<PlanningEntry> get undatedEntries => [
     for (final entry in entries)
@@ -236,6 +252,7 @@ PlanningLedger buildPlanningLedger({
             ? '已用 ${limit <= 0 ? 0 : (actual * 100 / limit).round()}%'
             : '今日可用 ¥ ${Money(envelope.dailyAvailableCents!)}',
         plainAmount: true,
+        archived: status == PlanningEntryStatus.completed,
       ),
     );
   }
@@ -371,9 +388,11 @@ PlanningEntry _entryForFlow(
       ? null
       : categoryNames[spec.categoryId];
   final counterparty = spec.counterparty.trim();
+  final status = _flowStatus(flow, start, end, today);
   final suffix = [
     if (counterparty.isNotEmpty) counterparty,
     if (category != null) category,
+    if (status == PlanningEntryStatus.unfinished) _overdueText(end, today),
   ].join(' · ');
   return PlanningEntry(
     id: 'flow:${spec.id}',
@@ -393,7 +412,7 @@ PlanningEntry _entryForFlow(
     },
     amountCents: amount,
     inflow: inflow,
-    status: _flowStatus(flow, start, end, today),
+    status: status,
     source: FlowEntrySource(flow),
     start: start,
     end: end,
@@ -406,7 +425,16 @@ PlanningEntry _entryForFlow(
     progressLabel: flow.settledCents <= 0
         ? null
         : '已结 ¥ ${_money(flow.settledCents)} / ¥ ${_money(spec.amount.expectedCents)}',
+    archived: status == PlanningEntryStatus.completed,
   );
+}
+
+/// 未完成的计划带时间标签：应于是哪天、已经逾期几天。
+String _overdueText(DateTime? end, DateTime today) {
+  if (end == null) return '没有具体的结清时间';
+  final days = today.difference(end).inDays;
+  final label = '${end.month.toString().padLeft(2, '0')}.${end.day.toString().padLeft(2, '0')}';
+  return days > 0 ? '应于 $label · 逾期 $days 天' : '应于 $label';
 }
 
 PlanningEntryStatus _flowStatus(

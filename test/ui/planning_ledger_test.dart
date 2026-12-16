@@ -137,6 +137,81 @@ void main() {
     ];
     expect(colors.toSet(), hasLength(colors.length));
   });
+  test('已完成的计划归档，不占统一列表主区', () async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 16, 12));
+    final planning = PlanningUseCase(session: session);
+    final doneId = await planning.addFutureFlow(
+      kind: PlanKind.expense,
+      title: '已结清',
+      amountCents: 12000,
+      expectedAt: DateTime(2026, 12, 10),
+    );
+    await planning.addFutureFlow(
+      kind: PlanKind.expense,
+      title: '还没发生',
+      amountCents: 8000,
+      expectedAt: DateTime(2026, 12, 20),
+    );
+    await AddTxnUseCase(session: session)(
+      accountHint: '零钱',
+      amountCents: 12000,
+      flow: FlowKind.expense,
+      direction: Direction.outflow,
+      occurredAt: DateTime(2026, 12, 10, 9),
+      description: '已结清',
+    );
+    await planning.linkSettlement(
+      futureFlowId: doneId,
+      txnId: session.view.txns.last.id,
+      amountCents: 12000,
+    );
+
+    final ledger = buildPlanningLedger(
+      session: session,
+      period: ReportPeriod.covering(
+        DateTime(2026, 12, 16),
+        ReportPeriodUnit.month,
+      ),
+    );
+    expect(
+      ledger.activeEntries.map((entry) => entry.title),
+      contains('还没发生'),
+    );
+    expect(
+      ledger.activeEntries.map((entry) => entry.title),
+      isNot(contains('已结清')),
+    );
+    expect(
+      ledger.archivedEntries.map((entry) => entry.title),
+      contains('已结清'),
+    );
+  });
+
+  test('过期未结清的计划带时间标签并留在主区', () async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 16, 12));
+    await PlanningUseCase(session: session).addFutureFlow(
+      kind: PlanKind.expense,
+      title: '逾期',
+      amountCents: 8000,
+      expectedAt: DateTime(2026, 12, 11),
+    );
+
+    final ledger = buildPlanningLedger(
+      session: session,
+      period: ReportPeriod.covering(
+        DateTime(2026, 12, 16),
+        ReportPeriodUnit.month,
+      ),
+    );
+    final entry = ledger.activeEntries.firstWhere(
+      (item) => item.title == '逾期',
+    );
+    expect(entry.status, PlanningEntryStatus.unfinished);
+    expect(entry.archived, isFalse);
+    expect(entry.meta, contains('应于 12.11'));
+    expect(entry.meta, contains('逾期 5 天'));
+  });
+
   testWidgets('日历把跨日计划画成同一条色带，并在当天首行显示超额', (tester) async {
     tester.view.physicalSize = const Size(420, 900);
     tester.view.devicePixelRatio = 1;
