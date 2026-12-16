@@ -88,6 +88,14 @@ final class RecordingNotifier implements TxnNotifier {
     transfers.add((title: title, body: body));
     return true;
   }
+
+  @override
+  Future<bool> notifyCaptureMissed() async {
+    missed++;
+    return true;
+  }
+
+  int missed = 0;
 }
 
 /// 每次 drain 都返回同一批事件；重复入库由 raw id 幂等拦住。
@@ -236,6 +244,117 @@ void main() {
     expect(second!.newTxns, 0);
     expect(notifier.counts, [1]);
     expect(session.view.txns, hasLength(1));
+  });
+
+  test('用户分享截图没识别出流水时发「未识别到流水」通知', () async {
+    final session = LedgerSession(
+      store: MemoryStore(),
+      clock: FixedClock(),
+      idGen: SeqIdGen(),
+      deviceId: 'dev',
+    );
+    await session.load();
+    final notifier = RecordingNotifier();
+    final runner = await runnerWith(
+      session,
+      FakeWatcher(
+        source: TxnSource.page,
+        events: [
+          CapturedEvent(
+            id: 'share-unrecognized',
+            kind: CaptureKind.page,
+            payload: '今天天气 22 度',
+            occurredAt: t0,
+            meta: const {'package': 'android.share', 'manual': 'true'},
+          ),
+        ],
+      ),
+      notifier,
+      recognizers: legacyRecognitionRegistry(
+        page: (_) => const CsvParseResult(),
+      ),
+    );
+
+    final report = await runner.poll();
+
+    expect(report!.manualReceived, 1);
+    expect(report.newReviewIds, isEmpty);
+    expect(notifier.missed, 1);
+    expect(notifier.counts, isEmpty);
+  });
+
+  test('后台采集没有草稿时不发「未识别到流水」通知', () async {
+    final session = LedgerSession(
+      store: MemoryStore(),
+      clock: FixedClock(),
+      idGen: SeqIdGen(),
+      deviceId: 'dev',
+    );
+    await session.load();
+    final notifier = RecordingNotifier();
+    final runner = await runnerWith(
+      session,
+      FakeWatcher(
+        source: TxnSource.page,
+        events: [
+          CapturedEvent(
+            id: 'background-page',
+            kind: CaptureKind.page,
+            payload: '今天天气 22 度',
+            occurredAt: t0,
+          ),
+        ],
+      ),
+      notifier,
+      recognizers: legacyRecognitionRegistry(
+        page: (_) => const CsvParseResult(),
+      ),
+    );
+
+    await runner.poll();
+
+    expect(notifier.missed, 0);
+  });
+
+  test('关闭「未识别流水通知」后分享截图失败不再提醒', () async {
+    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
+    await prefs.load();
+    await prefs.setNotificationEnabled(
+      TxnNotifyType.captureMissed,
+      enabled: false,
+    );
+    final session = LedgerSession(
+      store: MemoryStore(),
+      clock: FixedClock(),
+      idGen: SeqIdGen(),
+      deviceId: 'dev',
+    );
+    await session.load();
+    final notifier = RecordingNotifier();
+    final runner = await runnerWith(
+      session,
+      FakeWatcher(
+        source: TxnSource.page,
+        events: [
+          CapturedEvent(
+            id: 'share-disabled',
+            kind: CaptureKind.page,
+            payload: '今天天气 22 度',
+            occurredAt: t0,
+            meta: const {'package': 'android.share', 'manual': 'true'},
+          ),
+        ],
+      ),
+      notifier,
+      recognizers: legacyRecognitionRegistry(
+        page: (_) => const CsvParseResult(),
+      ),
+      prefs: prefs,
+    );
+
+    await runner.poll();
+
+    expect(notifier.missed, 0);
   });
 
   test('同批的两条重复来源各算一条新流水，交给人合并', () async {
@@ -573,4 +692,7 @@ final class _ThrowingNotifier implements TxnNotifier {
   }) async {
     throw StateError('通知渠道不可用');
   }
+
+  @override
+  Future<bool> notifyCaptureMissed() async => true;
 }

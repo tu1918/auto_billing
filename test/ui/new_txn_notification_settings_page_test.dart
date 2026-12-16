@@ -46,6 +46,9 @@ final class FakeNotifier implements TxnNotifier {
     required String title,
     required String body,
   }) async => true;
+
+  @override
+  Future<bool> notifyCaptureMissed() async => true;
 }
 
 Future<void> pumpCard(
@@ -74,6 +77,7 @@ void main() {
     expect(find.text('支出账户确认通知'), findsOneWidget);
     expect(find.text('新流水通知'), findsOneWidget);
     expect(find.text('微信转账通知'), findsOneWidget);
+    expect(find.text('未识别到流水通知'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('notify-newTxn')));
     await tester.pumpAndSettle();

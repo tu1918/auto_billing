@@ -128,7 +128,13 @@ final class PageCaptureService {
                 "imageSha256": imageHash,
                 "payload": lines.joined(separator: "\n"),
             ])
-            let decision = PageIngressGuard.inspect(lines: lines, rules: rules)
+            // 用户主动提交的截图（分享扩展 / 快捷指令 / 相册导入）只在本机识别，
+            // 不因出现「密码 / 验证码」整条丢弃。
+            let decision = PageIngressGuard.inspect(
+                lines: lines,
+                rules: rules,
+                enforcePrivacyWords: false
+            )
             CaptureLog.log(
                 decision.allowed ? .info : .warning,
                 "capture.ios_filter_finished",

@@ -214,4 +214,5 @@ String _labelOf(TxnNotifyType type) => switch (type) {
   TxnNotifyType.accountConfirm => '支出账户确认通知',
   TxnNotifyType.newTxn => '新流水通知',
   TxnNotifyType.wechatTransfer => '微信转账通知',
+  TxnNotifyType.captureMissed => '未识别到流水通知',
 };

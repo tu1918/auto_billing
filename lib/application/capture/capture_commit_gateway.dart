@@ -39,6 +39,8 @@ final class CaptureCommit {
     this.drafts = 0,
     this.issues = 0,
     this.newTxnIds = const [],
+    this.newReviewIds = const [],
+    this.manualReceived = 0,
     this.perSource = const {},
     this.storedBySource = const {},
     this.skippedBySource = const {},
@@ -62,6 +64,12 @@ final class CaptureCommit {
   /// 本轮新增流水的 id，按时间从新到旧。通知点开时用第一条。
   final List<String> newTxnIds;
 
+  /// 本轮新增流水里进入待入账的 id；只有这些才值得自动跳转复核卡片。
+  final List<String> newReviewIds;
+
+  /// 本轮提交的用户主动识别事件数（分享截图 / 快捷指令）。
+  final int manualReceived;
+
   /// 每个来源本轮 drain 到的事件数。
   final Map<TxnSource, int> perSource;
 
@@ -70,6 +78,8 @@ final class CaptureCommit {
   final Map<TxnSource, int> skippedBySource;
 
   int get newTxns => newTxnIds.length;
+
+  bool get hasNewReview => newReviewIds.isNotEmpty;
 }
 
 abstract interface class CaptureCommitGateway {

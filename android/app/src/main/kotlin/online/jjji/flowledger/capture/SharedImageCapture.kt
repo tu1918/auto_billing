@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Log
+import online.jjji.flowledger.TxnNotifications
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.security.MessageDigest
@@ -22,9 +23,10 @@ import java.util.concurrent.Executors
  * 与 [BillFileQueue] 分开：那边收的是账单文件（csv/xlsx/pdf/zip），这边只收图片。
  * 图片本身不落盘，识别完就回收，队列里只有文字行与元数据。
  *
- * 触发层只做技术守卫——整体同意、大小、解码、隐私词、空行、短窗口重复图片；
+ * 触发层只做技术守卫——整体同意、大小、解码、空行、短窗口重复图片；
  * 「是不是支付页」不在这里判断。这条入口是用户主动触发的，因此只看整体隐私同意，
  * 不受 `pageRead` / `pageOcr` 两个后台采集开关管辖（那两个只管无障碍页面采集）。
+ * 截图只在本机识别，也不因为出现「密码 / 验证码」词丢弃。
  */
 object SharedImageCapture {
     private const val TAG = "FlowLedgerShare"
@@ -46,10 +48,6 @@ object SharedImageCapture {
     /** 同一张图短窗口内重复分享只识别一次；窗口外允许用户重新提交。 */
     private const val DEDUPE_WINDOW_MS = 10 * 60 * 1000L
     private const val DEDUPE_MAX_ENTRIES = 64
-
-    /** 冷启动时 Dart 可能还没注入页面规则；等注入，不要放宽隐私词过滤。 */
-    private const val RULES_WAIT_MS = 5_000L
-    private const val RULES_POLL_MS = 250L
 
     private val executor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "flowledger-share-image").apply {
@@ -170,7 +168,11 @@ object SharedImageCapture {
             )
             return
         }
-        val bytes = readBytes(context, uri, traceId, index) ?: return
+        val bytes = readBytes(context, uri, traceId, index)
+        if (bytes == null) {
+            notifyMissed(context)
+            return
+        }
         val hash = sha256(bytes)
         if (isDuplicate(hash)) {
             CaptureLog.log(
@@ -202,37 +204,17 @@ object SharedImageCapture {
                     "reason" to "decode_failed",
                 ),
             )
-            return
-        }
-        // 冷启动时 Dart 可能还没注入页面规则。在本线程等，不占用 OCR 线程——
-        // 那条线程同时服务无障碍页面采集的截图识别。
-        val rules = awaitRules(context)
-        if (rules == null) {
-            bitmap.recycle()
-            CaptureLog.log(
-                context,
-                "warning",
-                "capture.share_image",
-                mapOf(
-                    "ok" to true,
-                    "used" to false,
-                    "index" to index,
-                    "traceId" to traceId,
-                    "imageSha256" to hash,
-                    "reason" to "no_rules",
-                ),
-            )
+            notifyMissed(context)
             return
         }
         remember(hash)
         PageOcr.recognizeShared(bitmap, "share|$hash") { lines, error ->
-            onLines(context, rules.privacy, lines, error, hash, hint, traceId, index)
+            onLines(context, lines, error, hash, hint, traceId, index)
         }
     }
 
     private fun onLines(
         context: Context,
-        privacy: List<String>,
         rawLines: List<String>,
         error: String?,
         hash: String,
@@ -253,20 +235,22 @@ object SharedImageCapture {
                     "error" to error,
                 ),
             )
+            notifyMissed(context)
             return
         }
         val lines = rawLines.asSequence()
             .map { it.trim() }
             .filter { it.isNotEmpty() }
-            .filter { line -> privacy.none { line.contains(it) } }
             .distinct()
             .take(MAX_LINES)
             .toList()
+        // 用户主动分享的截图只在本机识别，不再因为出现「密码 / 验证码」整条丢弃；
+        // 是不是可入账的流水交给 Dart 解析后判断。
         val reason = PageIngressGate.rejectReason(
             editable = false,
             truncated = false,
             lines = lines,
-            privacyWords = privacy,
+            privacyWords = emptyList(),
         ) ?: "empty".takeIf { lines.isEmpty() }
         if (reason != null) {
             CaptureLog.log(
@@ -283,6 +267,7 @@ object SharedImageCapture {
                     "reason" to reason,
                 ),
             )
+            notifyMissed(context)
             return
         }
         val now = System.currentTimeMillis()
@@ -388,25 +373,14 @@ object SharedImageCapture {
         }
     }
 
-    private fun awaitRules(context: Context): PageGateWords.Rules? {
-        PageGateWords.load(context)
-        PageGateWords.current?.let { return it }
-        val deadline = System.currentTimeMillis() + RULES_WAIT_MS
-        while (System.currentTimeMillis() < deadline) {
-            try {
-                Thread.sleep(RULES_POLL_MS)
-            } catch (_: InterruptedException) {
-                Thread.currentThread().interrupt()
-                return PageGateWords.current
-            }
-            PageGateWords.load(context)
-            PageGateWords.current?.let { return it }
-        }
-        return null
-    }
-
     private fun iso8601(milliseconds: Long): String =
         SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
             .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
             .format(Date(milliseconds))
+
+    /** 用户主动分享的截图在这层就没能入队时，按设置开关补一条结果通知。 */
+    private fun notifyMissed(context: Context) {
+        if (!PrivacyGate.captureMissedNotify(context)) return
+        TxnNotifications.notifyCaptureMissed(context)
+    }
 }

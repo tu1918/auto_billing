@@ -18,6 +18,7 @@ object PrivacyGate {
         val granted: Boolean,
         val pageRead: Boolean,
         val pageOcr: Boolean,
+        val captureMissedNotify: Boolean,
     )
 
     private data class Cached(val modified: Long, val state: State)
@@ -35,6 +36,10 @@ object PrivacyGate {
         it.granted && it.pageRead && it.pageOcr
     }
 
+    /** 用户主动分享截图识别失败时的系统通知开关；旧镜像缺字段时默认开启。 */
+    fun captureMissedNotify(context: Context): Boolean =
+        state(context).let { it.granted && it.captureMissedNotify }
+
     private fun state(context: Context): State {
         val file = File(context.filesDir, FILE_NAME)
         val modified = if (file.exists()) file.lastModified() else -1L
@@ -43,7 +48,12 @@ object PrivacyGate {
 
         val state = try {
             if (modified < 0) {
-                State(granted = false, pageRead = false, pageOcr = false)
+                State(
+                    granted = false,
+                    pageRead = false,
+                    pageOcr = false,
+                    captureMissedNotify = false,
+                )
             } else {
                 val json = JSONObject(file.readText())
                 State(
@@ -51,10 +61,19 @@ object PrivacyGate {
                         json.optString("policyVersion").isNotEmpty(),
                     pageRead = json.optBoolean("pageRead", false),
                     pageOcr = json.optBoolean("pageOcr", false),
+                    captureMissedNotify = json.optBoolean(
+                        "captureMissedNotify",
+                        true,
+                    ),
                 )
             }
         } catch (_: Exception) {
-            State(granted = false, pageRead = false, pageOcr = false)
+            State(
+                granted = false,
+                pageRead = false,
+                pageOcr = false,
+                captureMissedNotify = false,
+            )
         }
         cached = Cached(modified, state)
         return state

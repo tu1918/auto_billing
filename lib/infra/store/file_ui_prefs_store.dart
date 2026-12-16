@@ -14,16 +14,26 @@ final class FileUiPrefsStore implements UiPrefsStore {
 
   final File _file;
 
+  /// 通知类型列表的格式版本。旧版本没有这个字段，升级时按「新类型默认开启」
+  /// 迁移，用户主动关掉之后才按保存的列表为准。
+  static const _notificationsVersion = 2;
+
   @override
   Future<Set<TxnNotifyType>> loadNotificationTypes() async {
     final raw = await _read();
     final saved = raw['notifications'];
     if (saved is! List) return {...TxnNotifyType.values};
     final names = TxnNotifyType.values.asNameMap();
-    return {
+    final enabled = {
       for (final name in saved)
         if (name is String && names[name] != null) names[name]!,
     };
+    final version = raw['notificationsVersion'];
+    if (version is! int || version < _notificationsVersion) {
+      // v1 只有三种通知；新增的「未识别流水」默认开启，之后由开关决定。
+      enabled.add(TxnNotifyType.captureMissed);
+    }
+    return enabled;
   }
 
   @override
@@ -33,6 +43,7 @@ final class FileUiPrefsStore implements UiPrefsStore {
       for (final type in TxnNotifyType.values)
         if (enabled.contains(type)) type.name,
     ];
+    raw['notificationsVersion'] = _notificationsVersion;
     await _write(raw);
   }
 

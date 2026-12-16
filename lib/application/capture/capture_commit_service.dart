@@ -49,11 +49,14 @@ final class CaptureCommitService implements CaptureCommitGateway {
   @override
   Future<CaptureCommit> submit(CaptureSubmission submission) async {
     final perSource = <TxnSource, int>{};
+    var manualReceived = 0;
     for (final capture in submission.captures) {
       perSource.update(capture.source, (value) => value + 1, ifAbsent: () => 1);
+      if (capture.event.meta['manual'] == 'true') manualReceived++;
     }
     if (submission.captures.isEmpty) {
       return CaptureCommit(
+        manualReceived: manualReceived,
         perSource: Map<TxnSource, int>.unmodifiable(perSource),
         storedBySource: const {},
         skippedBySource: const {},
@@ -215,6 +218,7 @@ final class CaptureCommitService implements CaptureCommitGateway {
     var drafts = 0;
     var issues = 0;
     final newTxnIds = <String>[];
+    final newReviewIds = <String>[];
     final storedBySource = <TxnSource, int>{};
     if (fresh.isNotEmpty) {
       final beforeIds = {for (final txn in session.view.txns) txn.id};
@@ -290,6 +294,10 @@ final class CaptureCommitService implements CaptureCommitGateway {
               return byTime != 0 ? byTime : b.id.compareTo(a.id);
             });
       newTxnIds.addAll([for (final txn in freshTxns) txn.id]);
+      newReviewIds.addAll([
+        for (final txn in freshTxns)
+          if (txn.needsReview && txn.isEffective) txn.id,
+      ]);
       for (final txn in freshTxns) {
         diagnostics.log(LogLevel.info, 'capture.txn_created', {
           'txnId': txn.id,
@@ -311,6 +319,8 @@ final class CaptureCommitService implements CaptureCommitGateway {
       drafts: drafts,
       issues: issues,
       newTxnIds: List.unmodifiable(newTxnIds),
+      newReviewIds: List.unmodifiable(newReviewIds),
+      manualReceived: manualReceived,
       perSource: Map<TxnSource, int>.unmodifiable(perSource),
       storedBySource: Map<TxnSource, int>.unmodifiable(storedBySource),
       skippedBySource: Map<TxnSource, int>.unmodifiable(skippedBySource),
@@ -323,6 +333,8 @@ final class CaptureCommitService implements CaptureCommitGateway {
       'issues': commit.issues,
       'newTxns': commit.newTxns,
       'newTxnIds': commit.newTxnIds,
+      'newReviewIds': commit.newReviewIds,
+      'manualReceived': commit.manualReceived,
     });
     return commit;
   }

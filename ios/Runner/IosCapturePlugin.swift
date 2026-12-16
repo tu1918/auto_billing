@@ -182,6 +182,13 @@ final class IosCapturePlugin: NSObject {
                 txnId: nil,
                 result: result
             )
+        case "notifyCaptureMissed":
+            post(
+                title: "未识别到流水",
+                body: "这张截图里没有识别到可入账的流水，可以重新截图再试",
+                txnId: nil,
+                result: result
+            )
         case "pendingTxn":
             let value = pendingTxnId
             pendingTxnId = nil

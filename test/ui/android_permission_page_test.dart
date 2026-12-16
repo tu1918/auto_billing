@@ -57,6 +57,9 @@ final class FakeNotifier implements TxnNotifier {
   }) async => true;
 
   @override
+  Future<bool> notifyCaptureMissed() async => true;
+
+  @override
   Stream<String> get openTxnRequests => const Stream.empty();
 
   @override

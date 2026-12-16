@@ -27,6 +27,9 @@ final class UnsupportedTxnNotifier implements TxnNotifier {
   }) async => false;
 
   @override
+  Future<bool> notifyCaptureMissed() async => false;
+
+  @override
   Stream<String> get openTxnRequests => const Stream.empty();
 
   @override

@@ -25,6 +25,9 @@ abstract interface class TxnNotifier {
     required String body,
   });
 
+  /// 用户主动识别截图后没有产出待入账；只说明结果，不带截图内容。
+  Future<bool> notifyCaptureMissed();
+
   /// 应用已在运行时用户点了通知：推送要打开的流水 id。
   Stream<String> get openTxnRequests;
 

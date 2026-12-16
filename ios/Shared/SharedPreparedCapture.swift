@@ -30,6 +30,13 @@ enum SharedCaptureConsent {
         return json["autoOpenCaptureReview"] as? Bool == true
     }
 
+    /// 未识别到流水 / 截图未识别 的通知开关；旧镜像没有这个键时默认开启，
+    /// 与 Dart 侧新增通知类型的默认值保持一致。
+    static func captureMissedNotificationAllowed() -> Bool {
+        guard pageCaptureAllowed(), let json = load() else { return false }
+        return json["captureMissedNotify"] as? Bool ?? true
+    }
+
     static func mirror(_ json: [String: Any]) {
         do {
             let directory = consentURL.deletingLastPathComponent()
@@ -359,7 +366,13 @@ enum SharedPageCaptureProcessor {
                 "imageSha256": imageHash,
                 "payload": lines.joined(separator: "\n"),
             ])
-            let decision = PageIngressGuard.inspect(lines: lines, rules: rules)
+            // 用户主动提交的截图只在本机识别，不因出现「密码 / 验证码」整条丢弃；
+            // 是否可入账交给 Dart 解析判断。
+            let decision = PageIngressGuard.inspect(
+                lines: lines,
+                rules: rules,
+                enforcePrivacyWords: false
+            )
             CaptureLog.log(
                 decision.allowed ? .info : .warning,
                 "capture.ios_filter_finished",
@@ -709,6 +722,14 @@ enum SharedCaptureNotification {
         _ capture: PreparedPageCapture,
         openPending: Bool
     ) async -> Bool {
+        // 预筛阶段就被拒的截图和「已收到但没识别出待入账」是两种结果：
+        // 前者在扩展里直接说明原因，后者由主 App 识别完再发另一条通知。
+        if !capture.accepted && !SharedCaptureConsent.captureMissedNotificationAllowed() {
+            CaptureLog.log(.info, "capture.ios_result_notify_disabled", [
+                "captureAccepted": false,
+            ])
+            return false
+        }
         let center = UNUserNotificationCenter.current()
         let settings = await center.notificationSettings()
         guard settings.authorizationStatus == .authorized

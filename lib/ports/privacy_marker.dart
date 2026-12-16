@@ -9,5 +9,6 @@ abstract interface class PrivacyMarker {
     required bool pageRead,
     required bool pageOcr,
     bool autoOpenCaptureReview = false,
+    bool captureMissedNotify = false,
   });
 }

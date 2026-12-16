@@ -240,6 +240,8 @@ class MainActivity : FlutterActivity() {
                             TxnNotifications.notifyBillPassword(this, title, body),
                         )
                     }
+                    "notifyCaptureMissed" ->
+                        result.success(TxnNotifications.notifyCaptureMissed(this))
                     "pendingTxn" -> {
                         // 冷启动时通知带来的流水 id；取一次就清空，避免重复打开。
                         result.success(pendingOpenTxnId)

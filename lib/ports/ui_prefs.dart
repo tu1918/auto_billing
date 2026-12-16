@@ -93,6 +93,9 @@ enum TxnNotifyType {
 
   /// 微信转账发起、收款或缺少出账账户。
   wechatTransfer,
+
+  /// 用户主动分享截图或快捷指令识别后，没有产出待入账流水。
+  captureMissed,
 }
 
 /// 界面偏好的本地存储：目前只有通知类型开关。

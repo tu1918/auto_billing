@@ -64,6 +64,27 @@ void main() {
     expect(await store.loadGlassTuning(), GlassTuning.defaults);
   });
 
+  test('旧版通知列表迁移时新增的「未识别流水」默认开启', () async {
+    final directory = await Directory.systemTemp.createTemp('ui_prefs');
+    addTearDown(() => directory.delete(recursive: true));
+    final file = File(
+      '${directory.path}${Platform.pathSeparator}ui_prefs.json',
+    );
+    // v1 只有三种通知，没有版本号。
+    await file.writeAsString('{"notifications":["newTxn"]}');
+
+    final store = FileUiPrefsStore(directory: directory);
+    expect(await store.loadNotificationTypes(), {
+      TxnNotifyType.newTxn,
+      TxnNotifyType.captureMissed,
+    });
+
+    // 用户主动关掉之后，保存的列表里没有再出现，重新读取也不会被默认打开。
+    await store.saveNotificationTypes({TxnNotifyType.newTxn});
+    final reopened = FileUiPrefsStore(directory: directory);
+    expect(await reopened.loadNotificationTypes(), {TxnNotifyType.newTxn});
+  });
+
   test('旧玻璃档位迁移到常规或液态', () async {
     final directory = await Directory.systemTemp.createTemp('ui_prefs');
     addTearDown(() => directory.delete(recursive: true));

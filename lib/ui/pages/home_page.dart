@@ -430,7 +430,7 @@ class _HomePageState extends State<HomePage>
     _captureSub = widget.capture?.reports.listen((report) {
       if (!mounted) return;
       setState(() {});
-      if (report.received > 0) unawaited(_consumeReviewAfterCommit());
+      if (report.received > 0) unawaited(_consumeReviewAfterCommit(report));
     });
     _openTxnSub = widget.notifier?.openTxnRequests.listen(
       (txnId) => unawaited(_openTxnById(txnId)),
@@ -589,9 +589,6 @@ class _HomePageState extends State<HomePage>
       await widget.session.reload();
       if (!mounted) return;
       setState(() {});
-      if (widget.session.view.captureReviewTxns.isNotEmpty) {
-        await _openCaptureReview(showEmptyMessage: true);
-      }
     } catch (error) {
       if (mounted) _showMessage('打开待入账失败：$error');
     } finally {
@@ -601,7 +598,7 @@ class _HomePageState extends State<HomePage>
 
   /// 快捷指令的识别在 App 回前台之后才落盘。启动时消费的一次性请求
   /// 可能早于事件写入，所以每次采集提交后再消费一次，避免跳转被竞态吃掉。
-  Future<void> _consumeReviewAfterCommit() async {
+  Future<void> _consumeReviewAfterCommit(CaptureCommit report) async {
     var requested = false;
     try {
       requested = await widget.device.takePendingCaptureReview();
@@ -613,10 +610,21 @@ class _HomePageState extends State<HomePage>
       _markReviewRequested();
       _log('capture.review_request_consumed', {'entry': 'commit'});
     }
+    // 自动进入只针对用户主动提交的截图；后台轮询不能把复核卡片顶出来。
+    if (report.manualReceived <= 0) return;
     final explicit = _hasReviewRequest;
     final autoOpen = widget.uiPrefs?.autoOpenCaptureReview ?? false;
     if (!explicit && !autoOpen) return;
-    await _openCaptureReview(showEmptyMessage: explicit);
+    // 只有本次识别真的新增了待入账才跳转；历史遗留的待入账不能顶替这次结果。
+    if (!report.hasNewReview) {
+      _clearReviewRequest();
+      _log('capture.review_skipped_no_new_review', {
+        'manualReceived': report.manualReceived,
+        'explicit': explicit,
+      });
+      return;
+    }
+    await _openCaptureReview();
   }
 
   /// 自动跳转请求只在该次识别前后有效，避免隔了很久才误开待入账。
@@ -636,24 +644,26 @@ class _HomePageState extends State<HomePage>
     return false;
   }
 
+  void _clearReviewRequest() {
+    _reviewRequested = false;
+    _reviewRequestedAt = null;
+  }
+
   void _log(String event, [Map<String, Object?>? fields]) {
     widget.capture?.diagnostics.log(LogLevel.info, event, fields);
   }
 
-  Future<void> _openCaptureReview({bool showEmptyMessage = false}) async {
+  Future<void> _openCaptureReview() async {
     if (_reviewSheetOpen || !mounted) return;
     if (widget.session.view.captureReviewTxns.isEmpty) {
-      _reviewRequested = false;
-      _reviewRequestedAt = null;
-      if (showEmptyMessage) _showMessage('截图识别结果已全部处理');
+      _clearReviewRequest();
       return;
     }
     _log('capture.review_opened', {
       'count': widget.session.view.captureReviewTxns.length,
     });
     _reviewSheetOpen = true;
-    _reviewRequested = false;
-    _reviewRequestedAt = null;
+    _clearReviewRequest();
     _trayMinimize.expand();
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     if (!reduceMotion) {

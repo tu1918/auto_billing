@@ -145,6 +145,7 @@ void main() {
       pageRead: false,
       pageOcr: false,
       autoOpenCaptureReview: true,
+      captureMissedNotify: true,
     );
 
     expect(mirrored, hasLength(1));
@@ -152,5 +153,6 @@ void main() {
     expect(mirrored.single['pageRead'], isTrue);
     expect(mirrored.single['pageOcr'], isTrue);
     expect(mirrored.single['autoOpenCaptureReview'], isTrue);
+    expect(mirrored.single['captureMissedNotify'], isTrue);
   });
 }

@@ -118,6 +118,7 @@ final class CaptureRunner {
         await _notify(report);
       }
       if (report.received > 0) {
+        await _notifyMissedCapture(report);
         await _notifyTransfers(transfersBefore);
         _reports.add(report);
       }
@@ -139,6 +140,31 @@ final class CaptureRunner {
 
   bool _notifyEnabled(TxnNotifyType type) =>
       uiPrefs?.isNotificationEnabled(type) ?? true;
+
+  /// 用户主动分享截图或跑快捷指令，但这次没有识别出任何流水时提醒一次。
+  /// 后台通知 / 短信 / 页面采集不触发，避免把日常轮询变成噪音。
+  Future<void> _notifyMissedCapture(CaptureCommit report) async {
+    if (report.manualReceived <= 0) return;
+    if (report.newTxns > 0 || report.skipped > 0) return;
+    if (!_notifyEnabled(TxnNotifyType.captureMissed)) return;
+    final notifier = this.notifier;
+    if (notifier == null) return;
+    try {
+      final posted = await notifier.notifyCaptureMissed();
+      diagnostics.log(LogLevel.info, 'capture.missed_notified', {
+        'manualReceived': report.manualReceived,
+        'stored': report.stored,
+        'issues': report.issues,
+        'posted': posted,
+      });
+    } catch (error, stack) {
+      diagnostics.log(LogLevel.error, 'capture.missed_notify_failed', {
+        'manualReceived': report.manualReceived,
+        'error': '$error',
+        'stack': '$stack',
+      });
+    }
+  }
 
   Future<void> _notify(CaptureCommit report) async {
     final notifier = this.notifier;

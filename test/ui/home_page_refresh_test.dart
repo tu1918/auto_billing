@@ -98,6 +98,14 @@ CapturedEvent manualScreenshot(String id) => CapturedEvent(
   meta: const {'package': 'com.tencent.mm', 'manual': 'true'},
 );
 
+CapturedEvent manualUnrecognized(String id) => CapturedEvent(
+  id: id,
+  kind: CaptureKind.page,
+  payload: '今天天气 22 度',
+  occurredAt: t0,
+  meta: const {'package': 'android.share', 'manual': 'true'},
+);
+
 Future<(LedgerSession, QueueWatcher, CaptureRunner)> pumpHome(
   WidgetTester tester, {
   FakeDeviceBridge? device,
@@ -181,6 +189,40 @@ void main() {
 
     expect(find.byKey(const ValueKey('home-capture-review')), findsOneWidget);
     expect(find.text('1 笔待入账'), findsOneWidget);
+  });
+
+  testWidgets('自动进入只在本次识别出待入账时打开卡片', (tester) async {
+    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
+    await prefs.load();
+    final (_, watcher, runner) = await pumpHome(tester, prefs: prefs);
+
+    // 先留下一条历史待入账，但不开自动进入。
+    watcher.events.add(manualScreenshot('manual-old'));
+    await runner.poll();
+    await tester.pumpAndSettle();
+    expect(find.text('1 笔待入账'), findsOneWidget);
+
+    await prefs.setAutoOpenCaptureReview(true);
+    watcher.events.add(manualUnrecognized('manual-unrecognized'));
+    await runner.poll();
+    await tester.pumpAndSettle();
+
+    // 这次没有新增待入账，不能拿历史待入账顶替，也不该自动打开卡片。
+    expect(find.byKey(const ValueKey('capture-review-stack')), findsNothing);
+    expect(find.text('1 笔待入账'), findsOneWidget);
+  });
+
+  testWidgets('回前台消费跳转请求时没有新增待入账就不打开卡片', (tester) async {
+    final device = FakeDeviceBridge();
+    final (_, watcher, _) = await pumpHome(tester, device: device);
+    watcher.events.add(manualUnrecognized('manual-resume-empty'));
+    device.pendingCaptureReview = true;
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+
+    expect(device.takePendingCaptureReviewCount, greaterThanOrEqualTo(1));
+    expect(find.byKey(const ValueKey('capture-review-stack')), findsNothing);
   });
 
   testWidgets('点首页待入账提醒卡片后由 Hero 展开复核卡片', (tester) async {

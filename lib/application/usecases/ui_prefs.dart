@@ -197,6 +197,7 @@ final class UiPrefsUseCase {
     }
     await store.saveNotificationTypes(next);
     _notifications = next;
+    await _syncPrivacyMarker();
   }
 
   Future<void> setAutoRecognizePasswords(bool enabled) async {
@@ -310,6 +311,7 @@ final class UiPrefsUseCase {
       pageRead: pageReadEnabled,
       pageOcr: pageOcrEnabled,
       autoOpenCaptureReview: autoOpenCaptureReview,
+      captureMissedNotify: isNotificationEnabled(TxnNotifyType.captureMissed),
     );
   }
 }

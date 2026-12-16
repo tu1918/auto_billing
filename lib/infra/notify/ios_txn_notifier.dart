@@ -70,6 +70,12 @@ final class IosTxnNotifier implements TxnNotifier {
   }
 
   @override
+  Future<bool> notifyCaptureMissed() async {
+    final posted = await _channel.invokeMethod<bool>('notifyCaptureMissed');
+    return posted ?? false;
+  }
+
+  @override
   Stream<String> get openTxnRequests => _openTxns.stream;
 
   @override

@@ -15,7 +15,8 @@ struct PageIngressDecision {
 enum PageIngressGuard {
     static func inspect(
         lines rawLines: [String],
-        rules: PageWordRules
+        rules: PageWordRules,
+        enforcePrivacyWords: Bool = true
     ) -> PageIngressDecision {
         let lines = rawLines
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -27,7 +28,7 @@ enum PageIngressGuard {
         guard lines.count <= 400, payload.utf8.count <= 8_000 else {
             return .rejected(.tooLarge, payload: payload)
         }
-        guard !rules.privacyWords.contains(where: { word in
+        guard !enforcePrivacyWords || !rules.privacyWords.contains(where: { word in
             lines.contains(where: { $0.contains(word) })
         }) else {
             return .rejected(.privacy, payload: payload)

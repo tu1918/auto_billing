@@ -24,10 +24,12 @@ object TxnNotifications {
     private const val TRANSFER_CHANNEL_ID = "wechat_transfer"
     private const val ACCOUNT_CHANNEL_ID = "account_confirm"
     private const val PASSWORD_CHANNEL_ID = "bill_password"
+    private const val CAPTURE_MISSED_CHANNEL_ID = "capture_missed"
     private const val NOTIFICATION_ID = 2001
     private const val TRANSFER_NOTIFICATION_ID = 2002
     private const val ACCOUNT_NOTIFICATION_ID = 2003
     private const val PASSWORD_NOTIFICATION_ID = 2004
+    private const val CAPTURE_MISSED_NOTIFICATION_ID = 2005
 
     /** 通知点开时要打开的流水 id。 */
     const val EXTRA_OPEN_TXN = "flowledger.open_txn_id"
@@ -160,6 +162,45 @@ object TxnNotifications {
             .build()
         return try {
             NotificationManagerCompat.from(context).notify(TRANSFER_NOTIFICATION_ID, notification)
+            true
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
+    /** 用户主动分享截图识别后没有产出待入账；不展示截图内容。 */
+    fun notifyCaptureMissed(context: Context): Boolean {
+        if (!granted(context)) return false
+        ensureChannel(
+            context,
+            CAPTURE_MISSED_CHANNEL_ID,
+            "未识别到流水通知",
+            "分享截图后没有识别到待入账流水时提醒",
+        )
+
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val pending = PendingIntent.getActivity(
+            context,
+            CAPTURE_MISSED_NOTIFICATION_ID,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notification = NotificationCompat.Builder(context, CAPTURE_MISSED_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_ledger)
+            .setContentTitle("未识别到流水")
+            .setContentText("这张截图里没有识别到可入账的流水，可以重新截图再试")
+            .setContentIntent(pending)
+            .setAutoCancel(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .build()
+        return try {
+            NotificationManagerCompat.from(context)
+                .notify(CAPTURE_MISSED_NOTIFICATION_ID, notification)
             true
         } catch (_: SecurityException) {
             false
