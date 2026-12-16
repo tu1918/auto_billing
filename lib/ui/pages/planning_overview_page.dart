@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../application/session/ledger_session.dart';
 import '../../application/usecases/budget.dart';
 import '../../application/usecases/plan_lifecycle.dart';
+import '../../application/usecases/plan_recurrence.dart';
 import '../../core/money.dart';
 import '../../domain/model/budget.dart';
 import '../../domain/model/budget_view.dart';
@@ -25,6 +26,7 @@ import '../widgets/ledger_form_dialog.dart';
 import '../planning/planning_ledger.dart';
 import '../widgets/planning_cashflow_calendar.dart';
 import '../widgets/planning_unified_list.dart';
+import '../widgets/recurrence_rule_sheet.dart';
 import 'expense_budget_editor_page.dart';
 import 'open_items_page.dart';
 import 'plan_create_sheet.dart';
@@ -88,6 +90,19 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
       widget.session.now.year,
       widget.session.now.month,
     );
+    unawaited(_ensureOccurrences());
+  }
+
+  /// 列表与日历只渲染期次节点、不渲染规则：看哪个区间，就先把该区间的期次补齐。
+  Future<void> _ensureOccurrences() async {
+    try {
+      final created = await PlanRecurrenceUseCase(
+        session: widget.session,
+      ).materializeAllThrough(_period.end);
+      if (created > 0 && mounted) setState(() {});
+    } on Object {
+      // 物化失败不影响既有节点照常展示。
+    }
   }
 
   ReportPeriod get _period =>
@@ -164,17 +179,6 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
             ),
           ),
         );
-      case RecurrenceEntrySource(:final rule):
-        await Navigator.of(context).push<bool>(
-          MaterialPageRoute<bool>(
-            builder: (_) => RecurringEventEditorPage(
-              session: widget.session,
-              initialPeriod: _period,
-              ruleId: rule.id,
-              onChanged: widget.onChanged,
-            ),
-          ),
-        );
       case GoalEntrySource(:final summary):
         await Navigator.of(context).push<bool>(
           MaterialPageRoute<bool>(
@@ -188,18 +192,6 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
         );
       case BorrowGroupEntrySource(:final borrows):
         await _openBorrowParty(borrows.first);
-      case PlanRuleEntrySource(:final flows):
-        if (flows.isEmpty) return;
-        await Navigator.of(context).push<bool>(
-          MaterialPageRoute<bool>(
-            builder: (_) => PlanningRecordDetailPage(
-              session: widget.session,
-              flowId: flows.first.spec.id,
-              showRecurringRule: true,
-              onChanged: widget.onChanged,
-            ),
-          ),
-        );
     }
     if (!mounted) return;
     setState(() {});
@@ -559,6 +551,7 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
                   onEntryTap: _openEntry,
                   onMonthChanged: (month) {
                     setState(() => _calendarMonth = month);
+                    unawaited(_ensureOccurrences());
                   },
                 ),
               ),
@@ -665,6 +658,22 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
                         ),
                         const SizedBox(width: 8),
                       ],
+                    if (widget.session.planRecurrences.current.isNotEmpty) ...[
+                      ActionChip(
+                        key: const ValueKey('plan-recurrence-rules'),
+                        avatar: const Icon(Icons.repeat_rounded, size: 16),
+                        label: Text(
+                          '生成规则 ${widget.session.planRecurrences.current.length}',
+                        ),
+                        onPressed: () => showRecurrenceRuleSheet(
+                          context,
+                          session: widget.session,
+                          period: period,
+                          onChanged: widget.onChanged,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
                   ],
                 ),
               ),

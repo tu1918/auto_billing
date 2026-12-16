@@ -257,10 +257,12 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('recurring-event-save')));
     await tester.pumpAndSettle();
 
+    // 规则不进统一列表：只在生成规则管理里出现。
+    expect(find.byKey(const ValueKey('planning-entry:rule:')), findsNothing);
     final first = session.planRecurrences.current.values.single;
-    final firstKey = ValueKey('planning-entry:rule:${first.id}');
-    await revealPlanningKey(tester, firstKey);
-    await tester.tap(find.byKey(firstKey));
+    await tester.tap(find.byKey(const ValueKey('plan-recurrence-rules')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(ValueKey('recurrence-rule:${first.id}')));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('recurring-event-amount')),
@@ -276,9 +278,9 @@ void main() {
         .single;
     expect(active.amountCents, 350000);
 
-    final activeKey = ValueKey('planning-entry:rule:${active.id}');
-    await revealPlanningKey(tester, activeKey);
-    await tester.tap(find.byKey(activeKey));
+    await tester.tap(find.byKey(const ValueKey('plan-recurrence-rules')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(ValueKey('recurrence-rule:${active.id}')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('recurring-event-delete')));
     await tester.pumpAndSettle();

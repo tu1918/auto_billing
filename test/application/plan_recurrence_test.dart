@@ -97,6 +97,43 @@ void main() {
     expect(Op.fromJson(created.toJson()).toJson(), created.toJson());
   });
 
+  test('按区间一次补齐所有规则的期次，重复调用不生成第二份', () async {
+    final (session, _) = await planningSession();
+    final usecase = PlanRecurrenceUseCase(session: session);
+    final salary = await usecase.create(
+      CreatePlanRecurrence(
+        title: '工资',
+        direction: PlanBudgetDirection.inflow,
+        amountCents: 1500000,
+        unit: PlanRecurrenceUnit.month,
+        anchorDate: _date(2026, 12, 10),
+      ),
+    );
+    final rent = await usecase.create(
+      CreatePlanRecurrence(
+        title: '房租',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 420000,
+        unit: PlanRecurrenceUnit.month,
+        anchorDate: _date(2026, 12, 20),
+      ),
+    );
+
+    final created = await usecase.materializeAllThrough(_date(2027, 2, 1));
+    expect(created, 4);
+    expect(
+      session.planRecurrences.occurrencesOf(salary).map((o) => o.period.start),
+      [_date(2026, 12, 10), _date(2027, 1, 10)],
+    );
+    expect(
+      session.planRecurrences.occurrencesOf(rent).map((o) => o.period.start),
+      [_date(2026, 12, 20), _date(2027, 1, 20)],
+    );
+
+    expect(await usecase.materializeAllThrough(_date(2027, 2, 1)), 0);
+    expect(await usecase.materializeAllThrough(_date(2027, 3, 1)), 2);
+  });
+
   test('规则修订只影响尚未物化的生效期次，停止后不再生成', () async {
     final (session, _) = await planningSession();
     final usecase = PlanRecurrenceUseCase(session: session);

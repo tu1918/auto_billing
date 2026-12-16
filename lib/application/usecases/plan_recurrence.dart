@@ -188,6 +188,20 @@ final class PlanRecurrenceUseCase {
     return closed;
   }
 
+  /// 把每条规则截至 [throughDay] 开始且尚未生成的期次一次补齐。
+  ///
+  /// 列表与日历只渲染节点、不渲染规则，所以读某个区间之前要先保证该区间的
+  /// 期次都已经物化。物化按 key 去重，重复调用不会重复生成。
+  Future<int> materializeAllThrough(DateTime throughDay) async {
+    var created = 0;
+    for (final ruleId in session.planRecurrences.current.keys) {
+      created += await materialize(
+        MaterializePlanRecurrence(ruleId: ruleId, throughDay: throughDay),
+      );
+    }
+    return created;
+  }
+
   /// 把截至 [throughDay] 开始且尚未生成的期次一次物化为普通预算节点。
   Future<int> materialize(MaterializePlanRecurrence command) async {
     var createdCount = 0;

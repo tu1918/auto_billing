@@ -6,12 +6,9 @@ import '../../domain/model/budget.dart';
 import '../../domain/model/budget_view.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/plan.dart';
-import '../../domain/model/plan_budget.dart';
-import '../../domain/model/plan_recurrence.dart';
 import '../../domain/model/plan_view.dart';
 import '../../domain/model/planning.dart';
 import '../../domain/model/planning_view.dart';
-import '../../domain/plan_recurrence_schedule.dart';
 import '../../domain/rules/report.dart';
 import '../theme/brand_colors.dart';
 
@@ -61,31 +58,13 @@ final class FlowEntrySource extends PlanningEntrySource {
   final FutureFlow flow;
 }
 
-final class RecurrenceEntrySource extends PlanningEntrySource {
-  const RecurrenceEntrySource(this.rule, this.flows);
-
-  final PlanRecurrenceRule rule;
-  final List<FutureFlow> flows;
-}
-
 final class GoalEntrySource extends PlanningEntrySource {
   const GoalEntrySource(this.summary);
 
   final PlanSummary summary;
 }
 
-/// 计划层的周期规则（kind 体系）：一条规则一条计划。
-final class PlanRuleEntrySource extends PlanningEntrySource {
-  const PlanRuleEntrySource(this.rule, this.flows);
-
-  final RecurringRule rule;
-  final List<FutureFlow> flows;
-}
-
 /// 往来按对象聚合：一个对象一条待收待还计划，展开看它下面的每笔债。
-///
-/// 欠条的未结部分就是往来的一次性归还计划（业务模型重构设计 3.3）。
-/// 期次是这笔债的还款安排，不再单列，否则同一笔债会在列表里出现两次。
 final class BorrowGroupEntrySource extends PlanningEntrySource {
   const BorrowGroupEntrySource(this.borrows, this.summaries);
 
@@ -274,14 +253,12 @@ PlanningLedger buildPlanningLedger({
     );
   }
 
-  // 2. 一次性收支与往来；重复期次统一交给下面的规则承载。
-  final flowsByRule = <String, List<FutureFlow>>{};
+  // 2. 一次性收支、周期期次与往来：每一条计划各自成条，规则本身不成条。
+  final occurrenceNodeIds = {
+    for (final occurrences in session.planRecurrences.occurrences.values)
+      for (final occurrence in occurrences) occurrence.nodeId,
+  };
   for (final flow in session.planning.flows) {
-    final ruleId = flow.spec.sourceRuleId;
-    if (ruleId != null) {
-      (flowsByRule[ruleId] ??= []).add(flow);
-      continue;
-    }
     if (!_visibleFlow(flow)) continue;
     // 往来的期次由欠条代表，同一笔债不占两条计划。
     if (flow.spec.kind.isAdvance && _hasBorrow(flow.spec.advanceId, borrows)) {
@@ -299,48 +276,21 @@ PlanningLedger buildPlanningLedger({
         flow.state != FutureFlowState.overdue) {
       continue;
     }
-    entries.add(_entryForFlow(flow, start, end, today, categoryNames));
-  }
-
-  // 3. 周期规则：一条规则只出现一次，不再把每个期次拆成多条计划。
-  for (final rule in session.planRecurrences.current.values) {
-    final flows = flowsByRule[rule.id] ?? const <FutureFlow>[];
-    final slots = planRecurrenceSlots(
-      rule,
-      period.end.subtract(const Duration(days: 1)),
-    ).where((slot) => slot.period.end.isAfter(period.start)).toList();
-    final stoppedOn = session.planRecurrences.stoppedOn[rule.id];
-    final endedOn = stoppedOn ?? rule.endingOn;
-    if (endedOn != null && dateOnly(endedOn).isBefore(dateOnly(period.start))) {
-      continue;
-    }
-    final inRange = slots
-        .where((slot) => !slot.period.start.isAfter(period.end))
-        .toList();
-    if (inRange.isEmpty && stoppedOn == null) continue;
-    final start = inRange.isEmpty ? null : dateOnly(inRange.first.period.start);
-    final end = inRange.isEmpty ? null : dateOnly(inRange.last.period.end);
-    final status = _ruleStatus(rule, flows, today, stoppedOn);
-    final next = _nextRuleDate(rule, today);
     entries.add(
-      PlanningEntry(
-        id: 'rule:${rule.id}',
-        title: rule.title,
-        tag: PlanningEntryTag.recurring,
-        amountCents: rule.amountCents,
-        inflow: rule.direction == PlanBudgetDirection.inflow,
-        status: status,
-        source: RecurrenceEntrySource(rule, flows),
-        start: start,
-        end: end,
-        meta:
-            '${_recurrenceLabel(rule)}'
-            '${next == null ? '' : ' · 下次 ${_monthDay(next)}'}',
+      _entryForFlow(
+        flow,
+        start,
+        end,
+        today,
+        categoryNames,
+        fromRule:
+            flow.spec.sourceRuleId != null ||
+            occurrenceNodeIds.contains(flow.spec.id),
       ),
     );
   }
 
-  // 4. 专项目标：按目标方向落进收入计划 / 支出预算标签。
+  // 3. 专项目标：按目标方向落进收入计划 / 支出预算标签。
   for (final item in session.unifiedPlans) {
     if (item is! SpecialPlanItem) continue;
     final summary = item.summary;
@@ -382,14 +332,9 @@ PlanningLedger buildPlanningLedger({
     );
   }
 
-  // 5. 待收待还：一笔对外未结欠条一条计划。
+  // 4. 待收待还：一笔对外未结欠条一条计划。
   entries.addAll(
     _borrowEntries(session: session, period: period, today: today),
-  );
-
-  // 6. 计划层的 kind 家族：往来的期次由欠条代表，其余按自己的标签。
-  entries.addAll(
-    _planRuleEntries(session: session, period: period, today: today),
   );
 
   entries.sort(_compareEntries);
@@ -577,95 +522,14 @@ String borrowDetailMeta(Borrow borrow, BorrowPlanSummary? summary) {
 String planningDayLabel(DateTime value) =>
     '${value.month.toString().padLeft(2, '0')}.${value.day.toString().padLeft(2, '0')}';
 
-/// 计划层的周期规则（kind 体系）：往来期次由欠条代表，其余按自己的标签。
-List<PlanningEntry> _planRuleEntries({
-  required LedgerSession session,
-  required ReportPeriod period,
-  required DateTime today,
-}) {
-  final planning = session.planning;
-  final periodStart = dateOnly(period.start);
-  final periodEnd = dateOnly(period.end.subtract(const Duration(days: 1)));
-  final entries = <PlanningEntry>[];
-  for (final rule in planning.rules) {
-    if (rule.versions.isEmpty) continue;
-    final version = rule.versionAt(today);
-    // 往来的期次由欠条代表，不在这里再列一次。
-    if (version.kind.isAdvance) continue;
-    final flows = [
-      for (final flow in planning.flows)
-        if (flow.spec.sourceRuleId == rule.id) flow,
-    ];
-    if (flows.isEmpty) continue;
-    final open = [
-      for (final flow in flows)
-        if (_openFlowStates.contains(flow.state)) flow,
-    ];
-    final relevant = open.isNotEmpty ? open : flows;
-    final dates = [
-      for (final flow in relevant) _scheduledAt(flow.spec),
-    ].whereType<DateTime>().toList()..sort();
-    if (dates.isEmpty) continue;
-    final start = dateOnly(dates.first);
-    final end = dateOnly(dates.last);
-    final overdue = open.any((flow) => flow.state == FutureFlowState.overdue);
-    if (!_rangesOverlap(start, end, periodStart, periodEnd) && !overdue) {
-      continue;
-    }
-    var amount = 0;
-    for (final flow in open) {
-      amount += flow.remainingCents;
-    }
-    if (open.isEmpty) {
-      for (final flow in flows) {
-        amount += flow.spec.amount.expectedCents;
-      }
-    }
-    entries.add(
-      PlanningEntry(
-        id: 'planrule:${rule.id}',
-        title: version.title,
-        tag: version.kind == PlanKind.transfer
-            ? PlanningEntryTag.transfer
-            : PlanningEntryTag.recurring,
-        amountCents: amount,
-        inflow: version.kind.direction == PlanDirection.inflow,
-        status: overdue
-            ? PlanningEntryStatus.unfinished
-            : open.isEmpty
-            ? PlanningEntryStatus.completed
-            : start.isAfter(today)
-            ? PlanningEntryStatus.upcoming
-            : PlanningEntryStatus.active,
-        source: PlanRuleEntrySource(rule, flows),
-        start: start,
-        end: end,
-        meta: _planRuleMeta(version, dates),
-      ),
-    );
-  }
-  return entries;
-}
-
-String _planRuleMeta(RecurringRuleVersion version, List<DateTime> dates) {
-  final unit = switch (version.recurrence.unit) {
-    RecurrenceUnit.week => '周',
-    RecurrenceUnit.month => '月',
-    RecurrenceUnit.year => '年',
-  };
-  final interval = version.recurrence.interval;
-  final base = interval == 1 ? '每$unit' : '每 $interval $unit';
-  if (dates.isEmpty) return base;
-  return '$base · 下次 ${_monthDay(dates.first)}';
-}
-
 PlanningEntry _entryForFlow(
   FutureFlow flow,
   DateTime? start,
   DateTime? end,
   DateTime today,
-  Map<String, String> categoryNames,
-) {
+  Map<String, String> categoryNames, {
+  bool fromRule = false,
+}) {
   final spec = flow.spec;
   final inflow = spec.direction == PlanDirection.inflow;
   final amount = flow.state == FutureFlowState.settled
@@ -684,9 +548,14 @@ PlanningEntry _entryForFlow(
     title: spec.title,
     tag: switch (spec.kind) {
       PlanKind.receivable || PlanKind.payable => PlanningEntryTag.due,
-      PlanKind.income => PlanningEntryTag.income,
-      PlanKind.expense => PlanningEntryTag.budget,
       PlanKind.transfer => PlanningEntryTag.transfer,
+      // 周期规则的期次：脱离规则后仍是独立计划，只用标签说明它来自周期。
+      PlanKind.income => fromRule
+          ? PlanningEntryTag.recurring
+          : PlanningEntryTag.income,
+      PlanKind.expense => fromRule
+          ? PlanningEntryTag.recurring
+          : PlanningEntryTag.budget,
     },
     amountCents: amount,
     inflow: inflow,
@@ -737,26 +606,6 @@ PlanningEntryStatus _budgetStatus(BudgetEnvelope envelope, DateTime today) {
   return PlanningEntryStatus.active;
 }
 
-PlanningEntryStatus _ruleStatus(
-  PlanRecurrenceRule rule,
-  List<FutureFlow> flows,
-  DateTime today,
-  DateTime? stoppedOn,
-) {
-  if (flows.any((flow) => flow.state == FutureFlowState.overdue)) {
-    return PlanningEntryStatus.unfinished;
-  }
-  final ended = stoppedOn ?? rule.endingOn;
-  if (ended != null && dateOnly(ended).isBefore(today)) {
-    return PlanningEntryStatus.completed;
-  }
-  final anchor = dateOnly(rule.anchorDate);
-  if (anchor.isAfter(today) && stoppedOn == null) {
-    return PlanningEntryStatus.upcoming;
-  }
-  return PlanningEntryStatus.active;
-}
-
 PlanningEntryStatus _goalStatus(PlanSummary summary, DateTime today) {
   if (summary.plan.closed) return PlanningEntryStatus.completed;
   if (summary.phase == PlanPhase.expired) return PlanningEntryStatus.unfinished;
@@ -793,16 +642,6 @@ bool _visibleFlow(FutureFlow flow) {
     FutureFlowState.cancelled ||
     FutureFlowState.superseded => false,
   };
-}
-
-DateTime? _nextRuleDate(PlanRecurrenceRule rule, DateTime today) {
-  for (final slot in planRecurrenceSlots(
-    rule,
-    DateTime(today.year + 3, today.month, today.day),
-  )) {
-    if (!slot.period.start.isBefore(today)) return slot.period.start;
-  }
-  return null;
 }
 
 Map<DateTime, PlanningDaySnapshot> _buildDays({
@@ -975,17 +814,6 @@ String _group(int value) {
     buffer.write(digits[index]);
   }
   return buffer.toString();
-}
-
-String _recurrenceLabel(PlanRecurrenceRule rule) {
-  final unit = switch (rule.unit) {
-    PlanRecurrenceUnit.day => '日',
-    PlanRecurrenceUnit.week => '周',
-    PlanRecurrenceUnit.month => '月',
-    PlanRecurrenceUnit.quarter => '季',
-    PlanRecurrenceUnit.year => '年',
-  };
-  return rule.interval == 1 ? '每$unit' : '每 ${rule.interval} $unit';
 }
 
 String _phaseLabel(PlanPhase phase) => switch (phase) {

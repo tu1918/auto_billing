@@ -12,6 +12,7 @@ import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/plan.dart';
 import 'package:flowledger/domain/model/plan_budget.dart';
 import 'package:flowledger/domain/model/plan_recurrence.dart';
+import 'package:flowledger/domain/model/plan_semantics.dart';
 import 'package:flowledger/domain/model/planning.dart';
 import 'package:flowledger/domain/rules/report.dart';
 import 'package:flowledger/ui/planning/planning_ledger.dart';
@@ -69,8 +70,13 @@ void main() {
         amountCents: 420000,
         unit: PlanRecurrenceUnit.month,
         anchorDate: DateTime(2026, 12, 20),
+        defaults: const PlanRecurrenceDefaults(usage: PlanUsage.activity),
       ),
     );
+    // 列表与日历只渲染期次节点、不渲染规则：读区间之前先按需物化。
+    await PlanRecurrenceUseCase(
+      session: session,
+    ).materializeAllThrough(DateTime(2027, 1, 1));
 
     final ledger = buildPlanningLedger(
       session: session,
@@ -88,10 +94,17 @@ void main() {
         PlanningEntryTag.recurring,
       ]),
     );
+    // 规则本身不占条目，只有它物化出来的期次成条。
     expect(
-      ledger.entries.where((entry) => entry.title == '房贷月供'),
-      hasLength(1),
+      ledger.entries.where((entry) => entry.id.startsWith('rule:')),
+      isEmpty,
     );
+    final occurrence = ledger.entries.firstWhere(
+      (entry) => entry.title == '房贷月供',
+    );
+    expect(occurrence.tag, PlanningEntryTag.recurring);
+    expect(occurrence.start, DateTime(2026, 12, 20));
+    expect(occurrence.amountCents, 420000);
 
     final budget = ledger.entries.firstWhere(
       (entry) => entry.tag == PlanningEntryTag.budget,
