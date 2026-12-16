@@ -6,6 +6,7 @@ import 'package:flowledger/application/capture/watcher_parsers.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/wechat_transfer.dart';
 import 'package:flowledger/domain/parser/page_extension.dart';
+import 'package:flowledger/domain/parser/page_rules.dart';
 import 'package:flowledger/ports/billing_watcher.dart';
 
 final t0 = DateTime(2026, 11, 9, 10, 31);
@@ -470,5 +471,131 @@ void main() {
 
     expect(result.issues, isEmpty);
     expect(result.drafts.single.channel, 'alipay');
+  });
+  // Android 分享截图入口：Kotlin 只做技术守卫，送来的是 `page` 事件 +
+  // `manual=true` + `entry=share`，没有包名也没有 Activity。
+  CapturedEvent sharedScreenshot({
+    required String id,
+    required List<String> lines,
+    String activityHint = '',
+    String ocr = 'true',
+  }) => CapturedEvent(
+    id: id,
+    kind: CaptureKind.page,
+    payload: lines.join('\n'),
+    occurredAt: t0,
+    meta: {
+      'package': 'android.share',
+      'sourceHint': '',
+      'activityHint': activityHint,
+      'entry': 'share',
+      'manual': 'true',
+      'ocr': ocr,
+      'imageSha256': 'a' * 64,
+      'enrichment': 'false',
+      'truncated': 'false',
+    },
+  );
+
+  test('分享截图：没有 Activity 也能按渠道词识别成微信支付，OCR 误字归一', () {
+    final result = parsePaymentPageEvent(
+      sharedScreenshot(
+        id: 'share-wechat-1',
+        lines: const [
+          '微信支付',
+          '支付成功',
+          '¥ 12.00',
+          '商戶全称：便利店',
+          '交易单号 4200001234202611091234567890',
+        ],
+      ),
+    );
+
+    expect(result.issues, isEmpty);
+    final draft = result.drafts.single;
+    expect(draft.channel, 'wechat');
+    expect(draft.amountCents, 1200);
+    expect(draft.accountHint, '零钱');
+    // 「商戶全称」是中文 OCR 的常见误字，归一后才能按标签取到对方。
+    expect(draft.counterparty, '便利店');
+    expect(draft.externalId, '4200001234202611091234567890');
+  });
+
+  test('分享截图：支付宝渠道词命中时按支付宝解析', () {
+    final result = parsePaymentPageEvent(
+      sharedScreenshot(
+        id: 'share-alipay-1',
+        lines: const ['支付宝', '收款到账', '收款金额 5.00', '付款方 张三'],
+      ),
+    );
+
+    expect(result.issues, isEmpty);
+    final draft = result.drafts.single;
+    expect(draft.channel, 'alipay');
+    expect(draft.amountCents, 500);
+    expect(draft.direction, Direction.inflow);
+  });
+
+  test('分享截图：来源 App 是微信时用 activityHint 定渠道，且不因缺 Activity 被拒', () {
+    final result = parsePaymentPageEvent(
+      sharedScreenshot(
+        id: 'share-wechat-2',
+        // 页面文字里没有渠道词，只能靠分享来源。
+        lines: const ['支付成功', '¥ 12.00'],
+        activityHint: 'com.tencent.mm',
+      ),
+    );
+
+    expect(result.issues, isEmpty);
+    expect(result.drafts.single.channel, 'wechat');
+    expect(result.drafts.single.amountCents, 1200);
+  });
+
+  test('分享截图：不是支付页的图片只出问题，不生成流水', () {
+    final result = parsePaymentPageEvent(
+      sharedScreenshot(id: 'share-noise-1', lines: const ['今天天气不错', '气温 22 度']),
+    );
+
+    expect(result.drafts, isEmpty);
+    expect(result.issues, isNotEmpty);
+  });
+
+  test('分享截图：非 OCR 来源不做微信误字归一', () {
+    final result = parsePaymentPageEvent(
+      sharedScreenshot(
+        id: 'share-wechat-3',
+        lines: const ['微信支付', '支付成功', '¥ 12.00', '商戶全称：便利店'],
+        ocr: 'false',
+      ),
+    );
+
+    expect(result.issues, isEmpty);
+    expect(result.drafts.single.counterparty, isNot('便利店'));
+  });
+
+  test('后台页面采集仍按 Activity 校验，手动豁免不外溢', () {
+    final result = parsePaymentPageEvent(
+      CapturedEvent(
+        id: 'page-background-1',
+        kind: CaptureKind.wechatPage,
+        payload: ['支付成功', '¥ 12.00'].join('\n'),
+        occurredAt: t0,
+        meta: const {
+          'package': 'com.tencent.mm',
+          'activity': 'com.tencent.mm.ui.LauncherUI',
+        },
+      ),
+    );
+
+    expect(result.drafts, isEmpty);
+    expect(result.issues.single.message, contains('非结果页 Activity'));
+  });
+
+  test('channelHintOfLines：命中最多的渠道胜出，没有渠道词返回 null', () {
+    expect(channelHintOfLines(const ['微信支付', '已存入零钱']), 'wechat');
+    expect(channelHintOfLines(const ['支付宝', '余额宝']), 'alipay');
+    expect(channelHintOfLines(const ['微信支付', '支付宝', '支付宝', '花呗']), 'alipay');
+    expect(channelHintOfLines(const ['今天天气不错']), isNull);
+    expect(channelHintOfLines(const []), isNull);
   });
 }

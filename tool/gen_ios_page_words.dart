@@ -10,7 +10,7 @@ void main() {
   final payload = <String, Object?>{
     'version': 1,
     'privacyWords': pagePrivacyWords,
-    'channels': iosChannelKeywords,
+    'channels': channelKeywords,
     'pageKinds': <String, Object?>{
       'transferDetail': iosTransferDetailWords,
       'detail': pageDetailTitles,

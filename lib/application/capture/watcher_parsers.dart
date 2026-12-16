@@ -76,10 +76,10 @@ String? pageSourceHintOf(CapturedEvent event) =>
     _nonEmpty(event.meta['sourceHint']) ??
     _nonEmpty(event.meta['activityHint']);
 
-String resolvedPagePackage(CapturedEvent event) {
+String resolvedPagePackage(CapturedEvent event, {String? hint}) {
   final rawPackage = event.meta['package'] ?? '';
   if (pageSourceOf(rawPackage) != null) return rawPackage;
-  final hinted = pageSourceFromHint(pageSourceHintOf(event));
+  final hinted = pageSourceFromHint(hint ?? pageSourceHintOf(event));
   return hinted?.packageName ?? rawPackage;
 }
 
@@ -109,10 +109,14 @@ CsvParseResult parsePaymentPageEvent(
   }
 
   final hidden = event.meta['hidden'];
-  final sourceHint = pageSourceHintOf(event);
-  final packageName = resolvedPagePackage(event);
   final manual = event.meta['manual'] == 'true';
   final lines = event.payload.split('\n');
+  // 用户主动提交的截图（Android 分享、iOS 分享扩展与快捷指令）没有前台包名：
+  // 先用它自带的来源线索，没有线索再按渠道词推断，都推不出才退回手动截图来源。
+  final sourceHint =
+      pageSourceHintOf(event) ?? (manual ? channelHintOfLines(lines) : null);
+  final packageName = resolvedPagePackage(event, hint: sourceHint);
+  final pageSource = pageSourceOf(packageName) ?? pageSourceFromHint(sourceHint);
   final hintPlatform = event.meta['paymentMethodPlatform'];
   final hintMethod = event.meta['paymentMethodHint'];
   final page = PaymentPageText(
@@ -120,7 +124,9 @@ CsvParseResult parsePaymentPageEvent(
     activity: event.meta['activity'] ?? '',
     // OCR 误字在进入解析前统一归一（己/已、商戶、储蓋卡），
     // 否则标签匹配不上会退到位置兜底，把页头文字当成对方。
-    lines: event.meta['ocr'] == 'true' && packageName == 'com.tencent.mm'
+    // 分享进来的截图和页面采集用同一个中文 OCR，误字一样，所以按渠道而不是按包名判断。
+    lines: event.meta['ocr'] == 'true' &&
+            (packageName == 'com.tencent.mm' || pageSource?.channel == 'wechat')
         ? [for (final line in lines) normalizeWechatOcr(line)]
         : lines,
     hiddenLines: hidden == null || hidden.isEmpty

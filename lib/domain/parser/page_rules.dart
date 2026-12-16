@@ -101,12 +101,32 @@ bool isPaymentCancelPage(Iterable<String> lines) =>
 /// `parsePaymentPage` 判断，不在传输层拦，避免两边规则漂移。
 const pagePrivacyWords = ['密码', '验证码'];
 
-/// iOS 适配层识别渠道与页面类型用的词；`page_words_ios.json` 只从这里生成。
-const iosChannelKeywords = <String, List<String>>{
+/// 识别渠道用的词：一方面生成 iOS 适配层的 `page_words_ios.json`，另一方面给
+/// 用户主动提交的截图（Android 分享、iOS 分享扩展与快捷指令）推断渠道——
+/// 这类输入没有前台包名，只能按页面文字定渠道。
+const channelKeywords = <String, List<String>>{
   'wechat': ['微信支付', '零钱', '微信转账', '转账给', '收款时间', '微信红包', '已存入零钱'],
   'alipay': ['支付宝', '余额宝', '花呗', '小荷包', '交易号', '提现到'],
   'douyin': ['抖音支付', '抖音'],
 };
+
+/// 按渠道词给整页文字定渠道：命中词最多的渠道胜出，一个都没命中返回 null。
+/// 只产出来源线索，不判断「是不是支付页」；解析不出证据仍由 Dart 出
+/// `unrecognized` 诊断，不在这里拦。
+String? channelHintOfLines(Iterable<String> lines) {
+  final text = lines.join('\n');
+  if (text.trim().isEmpty) return null;
+  String? best;
+  var bestHits = 0;
+  channelKeywords.forEach((channel, keywords) {
+    final hits = keywords.where(text.contains).length;
+    if (hits > bestHits) {
+      bestHits = hits;
+      best = channel;
+    }
+  });
+  return best;
+}
 
 const iosTransferDetailWords = ['转账给', '收款时间', '待你收款', '已存入零钱'];
 

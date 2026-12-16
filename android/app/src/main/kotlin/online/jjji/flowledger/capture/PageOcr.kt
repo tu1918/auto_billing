@@ -95,6 +95,33 @@ object PageOcr {
         }
     }
 
+    /**
+     * 用户主动分享进来的图片：不是无障碍截图，所以不受 SDK 34 与 3 秒节流限制，
+     * 也不读任何窗口。[bitmap] 交给本函数回收；[onDone] 可能在任何线程回调。
+     */
+    fun recognizeShared(
+        bitmap: Bitmap,
+        key: String,
+        onDone: (lines: List<String>, error: String?) -> Unit,
+    ) {
+        if (!synchronized(this) { inFlight.add(key) }) {
+            bitmap.recycle()
+            onDone(emptyList(), "in_flight")
+            return
+        }
+        try {
+            recognizeBitmap(key, bitmap, onDone)
+        } catch (error: Throwable) {
+            bitmap.recycle()
+            done(
+                key,
+                onDone,
+                emptyList(),
+                "recognize_failed:" + error.javaClass.simpleName + ":" + error.message,
+            )
+        }
+    }
+
     private fun handleShot(
         key: String,
         result: AccessibilityService.ScreenshotResult,

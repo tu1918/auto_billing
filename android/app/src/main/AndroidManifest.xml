@@ -73,6 +73,13 @@
                 <category android:name="android.intent.category.DEFAULT"/>
                 <data android:mimeType="application/octet-stream"/>
             </intent-filter>
+            <!-- 支付截图：用户主动分享进来，识别链路与 iOS 分享扩展一致。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <action android:name="android.intent.action.SEND_MULTIPLE"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="image/*"/>
+            </intent-filter>
         </activity>
         <!-- 银行短信：只把疑似银行通知写入本地采集队列。 -->
         <receiver

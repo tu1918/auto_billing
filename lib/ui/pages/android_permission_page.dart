@@ -431,7 +431,7 @@ class _AndroidPermissionPageState extends State<AndroidPermissionPage>
               title: const Text('空树页截图识别'),
               subtitle: Text(
                 read
-                    ? '只对已登记的微信转账、红包等空树页截一次屏并在本机识别；图片不保存、不上传。'
+                    ? '只对已登记的微信转账、红包等空树页截一次屏并在本机识别；图片不保存、不上传。你自己分享进来的截图不受这个开关影响。'
                     : '先开启“读取支付结果页文字”后才能使用。',
               ),
             ),

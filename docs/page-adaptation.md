@@ -241,7 +241,8 @@
 2. **记下三样东西**：`package`、`activity`、页面文字（按无障碍节点顺序，一行一个节点）。注意节点顺序不等于视觉顺序，`¥` 和数字可能被拆成两行。
 3. **判断卡在哪一层**：
    - `capture.page_rejected` 的 `reason` 说明传输层拒绝原因（见第 8 节）；
-   - 有 `capture.event` 但 `drafts=0`，说明已入队、Dart 拒绝，看同一行的 `issues`。
+   - 有 `capture.event` 但 `drafts=0`，说明已入队、Dart 拒绝，看同一行的 `issues`；
+   - 用户主动分享进来的截图看 `capture.share_image`：`reason` 为 `not_image` / `read_failed` / `decode_failed` / `duplicate` / `no_rules` / `privacy` / `empty` 时说明卡在原生技术守卫，`used=true` 表示已按 `page` 事件入队，之后与页面采集同一条链路（`manual=true`，不套 Activity 白名单，渠道按文字推断）。
 4. **写文件**：复制一份内置文件改 `id`、`match`、标签与方向；优先只加数据，昵称一类后缀文本再用 `counterparty.regex`。
 5. **导入**：设置 → 高级 → 无障碍识别管理 → 导入适配文件，选 JSON。文件里的包名、Activity 与成功词会在下次启动时并入传输层；不需要重装 App，也不用先改 `page_rules.dart`。已有规则处理同一页时会先要求确认。
 6. **看结果**：管理页会按应用列出内置与导入的页面、状态与错误；新规则不会改写历史流水，重启应用后按新规则解析。导入或编辑失败不会动现有规则。导入文件可以再次编辑或删除，内置规则只能启停。

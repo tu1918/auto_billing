@@ -763,7 +763,8 @@ class _ImportPageState extends State<ImportPage> with WidgetsBindingObserver {
             const SizedBox(height: 4),
             Text(
               '支持微信、支付宝等导出的 CSV、XLSX、ZIP、PDF。'
-              '也可以在系统分享面板里把账单直接分享给寄己记。',
+              '也可以在系统分享面板里把账单或支付截图直接分享给寄己记；'
+              '截图只在本机识别，图片不保存。',
               style: theme.textTheme.bodySmall,
             ),
             const SizedBox(height: 12),

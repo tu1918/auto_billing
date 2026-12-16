@@ -19,6 +19,7 @@ import online.jjji.flowledger.capture.CaptureStore
 import online.jjji.flowledger.capture.DeviceHealthBridge
 import online.jjji.flowledger.capture.PageGateWords
 import online.jjji.flowledger.capture.PasswordBall
+import online.jjji.flowledger.capture.SharedImageCapture
 import online.jjji.flowledger.capture.WatcherRegistry
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -249,6 +250,7 @@ class MainActivity : FlutterActivity() {
             }
         }
         BillFileQueue.importIntent(this, intent)
+        SharedImageCapture.importIntent(this, intent, referrerPackage())
         captureOpenTxn(intent, dispatch = false)
     }
 
@@ -256,6 +258,7 @@ class MainActivity : FlutterActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         BillFileQueue.importIntent(this, intent)
+        SharedImageCapture.importIntent(this, intent, referrerPackage())
         captureOpenTxn(intent, dispatch = true)
     }
 
@@ -263,6 +266,13 @@ class MainActivity : FlutterActivity() {
         super.onResume()
         // 厂商清理进程后，NotificationListenerService 可能保留授权但不自动重连。
         CaptureServiceControl.maintain(this, CaptureServiceKind.NOTIFICATION.queue)
+    }
+
+    /** 分享来源的包名；系统选择器或 ROM 不给时返回 null，不作为渠道线索。 */
+    private fun referrerPackage(): String? = try {
+        referrer?.host?.takeIf { it.isNotBlank() }
+    } catch (_: Exception) {
+        null
     }
 
     /// 通知带的是流水 id；Activity 已在栈里时推给 Dart，冷启动时留给 Dart 主动取。

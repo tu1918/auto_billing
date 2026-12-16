@@ -17,7 +17,7 @@ void main() {
     expect(json['privacyWords'], pagePrivacyWords);
     expect(
       (json['channels'] as Map).cast<String, Object?>(),
-      iosChannelKeywords,
+      channelKeywords,
     );
     final pageKinds = (json['pageKinds'] as Map).cast<String, Object?>();
     expect(pageKinds['transferDetail'], iosTransferDetailWords);

@@ -586,8 +586,11 @@ CsvParseResult parsePaymentPage(
     }
     // 手动转账详情可能没有「支付成功」，通用解析器按 pageKind 放行；
     // 来源提示只影响渠道配置，不影响页面信息识别。
+    // 用户主动提交的截图（分享、快捷指令）根本没有 Activity 上下文，不能因为
+    // 缺结果页 Activity 就拒收；是不是支付页交给后面的字段证据判断。
     if (page.pageKind != PageKind.transferDetail &&
         page.pageKind == null &&
+        !page.manualRecognition &&
         !source.matchesActivity(page.activity)) {
       return _issue('页面', '不是支付结果页：非结果页 Activity「${page.activity}」');
     }
