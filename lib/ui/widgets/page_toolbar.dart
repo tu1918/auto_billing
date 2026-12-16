@@ -1,3 +1,5 @@
+import 'dart:ui' show lerpDouble;
+
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
@@ -180,7 +182,10 @@ final class PageToolbar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (pinned.isEmpty && collapsed.isEmpty && !showScrollToTop) {
+    if (!singleGroup &&
+        pinned.isEmpty &&
+        collapsed.isEmpty &&
+        !showScrollToTop) {
       return const SizedBox.shrink();
     }
     final navStyle = context.ledgerComponentStyle(
@@ -224,56 +229,21 @@ final class PageToolbar extends StatelessWidget {
       );
     }
 
-    // 左侧单组把回顶键单独拆成一枚圆钮。这样插入时尺寸、透明度和
-    // 缩放能同时过渡，已有工具不会瞬移；普通工具组仍保持原来的
-    // 1 + 2 / 1 + 1 + 2 分组。
+    // 左侧工具始终共用一颗玻璃药丸：回顶键出现时只把同一颗药丸向右
+    // 展开，按压时整颗药丸一起膨胀，不会出现两片独立玻璃互相压盖。
     if (singleGroup) {
-      final gapWidth = showScrollToTop && toolItems.isNotEmpty ? groupGap : 0.0;
-      return Row(
+      return _AnimatedSinglePill(
         key: ValueKey(id),
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ClipRect(
-            child: AnimatedSize(
-              key: ValueKey('$id-scrollTop-size'),
-              duration: const Duration(milliseconds: 220),
-              curve: Curves.easeOutCubic,
-              alignment: Alignment.centerLeft,
-              child: SizedBox(
-                width: showScrollToTop ? itemExtent : 0,
-                height: itemExtent,
-                child: OverflowBox(
-                  alignment: Alignment.centerLeft,
-                  minWidth: itemExtent,
-                  maxWidth: itemExtent,
-                  minHeight: itemExtent,
-                  maxHeight: itemExtent,
-                  child: IgnorePointer(
-                    ignoring: !showScrollToTop,
-                    child: AnimatedOpacity(
-                      key: ValueKey('$id-scrollTop-opacity'),
-                      opacity: showScrollToTop ? 1 : 0,
-                      duration: const Duration(milliseconds: 220),
-                      curve: Curves.easeOutCubic,
-                      child: AnimatedScale(
-                        scale: showScrollToTop ? 1 : 0.82,
-                        duration: const Duration(milliseconds: 220),
-                        curve: Curves.easeOutBack,
-                        child: buildGroup([scrollTopItem], 0),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 220),
-            curve: Curves.easeOutCubic,
-            width: gapWidth,
-          ),
-          if (toolItems.isNotEmpty) buildGroup(toolItems, 1),
-        ],
+        id: id,
+        showScrollTop: showScrollToTop,
+        scrollTopIcon: _scrollTopIcon(context, iconSize),
+        onScrollToTop: onScrollToTop,
+        toolItems: toolItems,
+        iconSize: iconSize,
+        itemPadding: itemPadding,
+        itemExtent: itemExtent,
+        settings: ledgerTraySurfaceSettingsOf(context, tint: navColor),
+        quality: ledgerGlassQualityOf(context),
       );
     }
 
@@ -301,6 +271,151 @@ final class PageToolbar extends StatelessWidget {
       key: ValueKey(id),
       mainAxisSize: MainAxisSize.min,
       children: groups,
+    );
+  }
+}
+
+/// 单颗玻璃药丸，回顶键在右侧按需展开。
+///
+/// 回顶键与常用工具始终属于同一颗 [GlassButtonGroup]，所以按压时膨胀的是
+/// 一整片玻璃，而不是相邻的两片独立玻璃。展开/收起时只改变药丸的可见宽度，
+/// 完成后不再裁切，按压膨胀可以画出槽位。
+final class _AnimatedSinglePill extends StatefulWidget {
+  const _AnimatedSinglePill({
+    super.key,
+    required this.id,
+    required this.showScrollTop,
+    required this.scrollTopIcon,
+    required this.onScrollToTop,
+    required this.toolItems,
+    required this.iconSize,
+    required this.itemPadding,
+    required this.itemExtent,
+    required this.settings,
+    required this.quality,
+  });
+
+  final String id;
+  final bool showScrollTop;
+  final Widget scrollTopIcon;
+  final VoidCallback? onScrollToTop;
+  final List<GlassButtonGroupItem> toolItems;
+  final double iconSize;
+  final EdgeInsetsGeometry itemPadding;
+  final double itemExtent;
+  final LiquidGlassSettings settings;
+  final GlassQuality quality;
+
+  @override
+  State<_AnimatedSinglePill> createState() => _AnimatedSinglePillState();
+}
+
+final class _AnimatedSinglePillState extends State<_AnimatedSinglePill>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final CurvedAnimation _iconOpacity;
+  late final CurvedAnimation _iconScaleCurve;
+  late final Animation<double> _iconScale;
+  late bool _scrollTopMounted;
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollTopMounted = widget.showScrollTop;
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 220),
+      value: widget.showScrollTop ? 1 : 0,
+    )..addStatusListener(_handleStatus);
+    _iconOpacity = CurvedAnimation(
+      parent: _controller,
+      curve: Curves.easeOutCubic,
+    );
+    _iconScaleCurve = CurvedAnimation(
+      parent: _controller,
+      curve: Curves.easeOutBack,
+    );
+    _iconScale = Tween<double>(begin: 0.82, end: 1).animate(_iconScaleCurve);
+  }
+
+  void _handleStatus(AnimationStatus status) {
+    if (status == AnimationStatus.dismissed &&
+        _scrollTopMounted &&
+        !widget.showScrollTop) {
+      setState(() => _scrollTopMounted = false);
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _AnimatedSinglePill oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.showScrollTop == oldWidget.showScrollTop) return;
+    if (widget.showScrollTop) {
+      setState(() => _scrollTopMounted = true);
+      _controller.forward();
+    } else {
+      _controller.reverse();
+    }
+  }
+
+  @override
+  void dispose() {
+    _iconOpacity.dispose();
+    _iconScaleCurve.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  GlassButtonGroupItem _scrollTopItem() {
+    return GlassButtonGroupItem(
+      icon: FadeTransition(
+        opacity: _iconOpacity,
+        child: ScaleTransition(scale: _iconScale, child: widget.scrollTopIcon),
+      ),
+      label: '返回顶部',
+      enabled: widget.onScrollToTop != null,
+      onTap: widget.onScrollToTop,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final items = [
+      ...widget.toolItems,
+      if (_scrollTopMounted) _scrollTopItem(),
+    ];
+    if (items.isEmpty) return const SizedBox.shrink();
+    final collapsedWidth = widget.itemExtent * widget.toolItems.length;
+    final expandedWidth = widget.itemExtent * (widget.toolItems.length + 1);
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) {
+        final progress = Curves.easeOutCubic.transform(_controller.value);
+        final width = lerpDouble(collapsedWidth, expandedWidth, progress)!;
+        final group = GlassButtonGroup.icons(
+          key: ValueKey('${widget.id}-group-${items.length}'),
+          items: items,
+          borderRadius: 1000,
+          iconSize: widget.iconSize,
+          itemPadding: widget.itemPadding,
+          settings: widget.settings,
+          quality: widget.quality,
+        );
+        Widget content = OverflowBox(
+          alignment: Alignment.centerLeft,
+          maxWidth: double.infinity,
+          child: group,
+        );
+        // 只在展开/收起过程中裁切；静止后放开裁切，让按压膨胀画出槽位。
+        if (_controller.isAnimating) {
+          content = ClipRect(child: content);
+        }
+        return SizedBox(
+          width: width,
+          height: widget.itemExtent,
+          child: content,
+        );
+      },
     );
   }
 }

@@ -176,7 +176,9 @@ Flutter 逻辑像素（1pt = 1dp）。
   `contentTopInset = statusBar + appBarHeight` 下移，滚动后内容进入模糊层。
 - 顶栏和底栏都不得使用“从中心向四周缩放”的动画。
 - 顶部右侧操作组固定右边缘，使用 `Alignment.topRight` 作为尺寸变化锚点，
-  只向左和向下展开；顶部左侧按钮固定左边缘，向右侧展开。
+  只向左和向下展开；顶部左侧按钮固定左边缘，向右侧展开。左侧多个工具与
+  回顶键共用同一颗玻璃药丸，按压时整颗药丸一起膨胀，不能出现相邻独立玻璃
+  互相压盖。
 - 底部 Tab Bar 的左侧区域固定左下角；右侧 trailing action 固定右下角，
   只向左上展开。对应 Flutter 尺寸动画应使用 `bottomLeft` / `bottomRight`
   锚点，禁止裸 `Transform.scale`。

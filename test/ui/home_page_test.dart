@@ -1156,6 +1156,32 @@ void main() {
     }
   });
 
+  testWidgets('左上角两个工具共用一颗玻璃药丸，按压时整体膨胀', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final session = await sessionWith(scrollableOps());
+    await pumpHome(tester, session);
+
+    await tester.drag(
+      find.byType(CustomScrollView).hitTestable().first,
+      const Offset(0, -320),
+    );
+    await tester.pumpAndSettle();
+
+    final leading = find.byKey(const ValueKey('page-toolbar-leading'));
+    final groups = find.descendant(
+      of: leading,
+      matching: find.byType(GlassButtonGroup),
+    );
+    // 回顶与设置必须在同一颗玻璃壳里；两颗独立药丸按压时会互相压盖，
+    // 无法形成 iOS 液态玻璃的自动融合。
+    expect(groups, findsOneWidget);
+    expect(tester.widget<GlassButtonGroup>(groups).items!.length, 2);
+    expect(tester.getSize(groups), const Size(88, 44));
+  });
+
   testWidgets('返回顶部按钮带过渡出现，标题始终居中', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
@@ -1165,22 +1191,22 @@ void main() {
     await pumpHome(tester, session);
 
     final leading = find.byKey(const ValueKey('page-toolbar-leading'));
-    // 回顶钮常驻在同一棵树上，靠宽度、透明度、缩放过渡出现；若改成条件
-    // 插入，按钮就会是硬切。这里用可观测的中间态证明它真的在插值。
+    // 回顶钮在展开/收起期间保持挂载，靠药丸宽度、透明度、缩放过渡出现；
+    // 若改成条件插入，按钮就会是硬切。这里用中间态证明它真的在插值。
     expect(tester.getSize(leading).width, 44);
 
     final scrollView = find.byType(CustomScrollView).hitTestable().first;
     await tester.drag(scrollView, const Offset(0, -320));
     // 逐帧采样：宽度必须连续爬升，中间出现严格介于隐藏态与展开态之间的值，
-    // 才说明按钮是过渡出现的。若是条件插入或瞬变，只会看到 44 直接跳 96。
+    // 才说明按钮是过渡出现的。若是条件插入或瞬变，只会看到 44 直接跳 88。
     final ramp = <double>[];
     for (var i = 0; i < 12; i++) {
       await tester.pump(const Duration(milliseconds: 20));
       ramp.add(tester.getSize(leading).width);
     }
     expect(ramp.first, greaterThanOrEqualTo(44));
-    expect(ramp.last, 96);
-    final between = ramp.where((w) => w > 44 && w < 96);
+    expect(ramp.last, 88);
+    final between = ramp.where((w) => w > 44 && w < 88);
     expect(between.length, greaterThanOrEqualTo(2), reason: 'ramp=$ramp');
     // 渐显与缩放层存在，按钮才会淡入而不是硬出现。
     expect(
@@ -1188,7 +1214,7 @@ void main() {
       findsWidgets,
     );
     expect(
-      find.descendant(of: leading, matching: find.byType(AnimatedScale)),
+      find.descendant(of: leading, matching: find.byType(ScaleTransition)),
       findsWidgets,
     );
 
@@ -1200,7 +1226,7 @@ void main() {
       shrink.add(tester.getSize(leading).width);
     }
     expect(
-      shrink.where((w) => w < 96 && w > 44).length,
+      shrink.where((w) => w < 88 && w > 44).length,
       greaterThanOrEqualTo(2),
       reason: 'shrink=$shrink',
     );
@@ -1224,10 +1250,10 @@ void main() {
       const Offset(0, -320),
     );
     await tester.pumpAndSettle();
-    // 流水页左侧：独立回顶圆钮 + 「批量 / 汇总」一枚药丸。
-    expect(tester.getSize(leading).width, 96);
+    // 流水页左侧：「批量」与回顶钮共用一颗两格药丸。
+    expect(tester.getSize(leading).width, 88);
     final appBar = tester.widget<AppBar>(find.byType(AppBar).first);
-    expect(appBar.leadingWidth, 20 + 96);
+    expect(appBar.leadingWidth, 20 + 88);
     final txnTitle = find.descendant(
       of: find.byType(AppBar),
       matching: find.text('流水'),

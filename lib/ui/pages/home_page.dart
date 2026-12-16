@@ -2235,15 +2235,12 @@ class _HomePageState extends State<HomePage>
             onAction: _handlePageTool,
           );
     final scale = context.ledgerSpacing.scale;
-    // 左侧槽位宽度必须等于 PageToolbar 真正渲染出的宽度：工具拼成一颗
-    // 药丸，回顶钮独立成圆，只有两者同时出现时才有分桶间距。
+    // 左侧槽位宽度必须等于 PageToolbar 真正渲染出的宽度：常用工具与
+    // 回顶键同在一颗药丸里，没有额外的分桶间距。
     final toolbarItemWidth = PageToolbar.itemExtentOf(context);
     final leadingToolbarWidth =
-        leadingPinned.length * toolbarItemWidth +
-        (showScrollToTop
-            ? toolbarItemWidth +
-                  (leadingPinned.isEmpty ? 0 : PageToolbar.groupGapOf(context))
-            : 0);
+        (leadingPinned.length + (showScrollToTop ? 1 : 0)) *
+        toolbarItemWidth;
     // 槽宽与工具实际宽度严格相等：多留的松弛量会把标题从屏幕正中挤开。
     final leadingWidth = leadingToolbar == null
         ? null
