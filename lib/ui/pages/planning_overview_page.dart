@@ -12,7 +12,6 @@ import '../../core/money.dart';
 import '../../domain/model/budget.dart';
 import '../../domain/model/budget_view.dart';
 import '../../domain/model/forecast_view.dart';
-import '../../domain/model/ledger_view.dart';
 import '../../domain/model/plan.dart';
 import '../../domain/model/plan_view.dart';
 import '../../domain/model/planning.dart';
@@ -29,11 +28,9 @@ import '../widgets/planning_cashflow_calendar.dart';
 import '../widgets/planning_unified_list.dart';
 import '../widgets/recurrence_rule_sheet.dart';
 import 'expense_budget_editor_page.dart';
-import 'open_items_page.dart';
 import 'plan_create_sheet.dart';
 import 'plan_detail_page.dart';
 import 'plan_editor_page.dart';
-import 'party_detail_page.dart';
 import 'planning_record_detail_page.dart';
 import 'recurring_event_editor_page.dart';
 
@@ -230,39 +227,10 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
             ),
           ),
         );
-      case BorrowGroupEntrySource(:final borrows):
-        await _openBorrowParty(borrows.first);
     }
     if (!mounted) return;
     setState(() {});
     widget.onChanged?.call();
-  }
-
-  /// 打开待收待还对象的详情页；没有对象名时退回往来页。
-  Future<void> _openBorrowParty(Borrow borrow) async {
-    final party = borrow.externalParty?.trim();
-    if (party == null || party.isEmpty) {
-      await Navigator.of(context).push<bool>(
-        MaterialPageRoute<bool>(
-          builder: (_) => OpenItemsPage(
-            session: widget.session,
-            initialTab: borrow.isPayable ? 1 : 0,
-            onChanged: widget.onChanged,
-          ),
-        ),
-      );
-      return;
-    }
-    await Navigator.of(context).push<bool>(
-      MaterialPageRoute<bool>(
-        builder: (_) => PartyDetailPage(
-          session: widget.session,
-          partyName: party,
-          payable: borrow.isPayable,
-          onChanged: widget.onChanged,
-        ),
-      ),
-    );
   }
 
   /// 供首页底部托盘的「创建计划」按钮调用。
@@ -545,16 +513,6 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
           if (envelope.availableCents < 0) entry,
     ];
     final notices = <String, String>{};
-    for (final entry in ledger.entries) {
-      if (entry.source case BorrowGroupEntrySource(:final summaries)) {
-        final mismatch = summaries.values.any(
-          (summary) => summary != null && summary.inconsistent,
-        );
-        if (mismatch) {
-          notices[entry.id] = '有计划的金额与未结对不上';
-        }
-      }
-    }
     if (rolling != null) {
       for (final entry in ledger.entries) {
         if (entry.source case GoalEntrySource(:final summary)) {
@@ -754,7 +712,6 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
                 ledger: ledger,
                 notices: notices,
                 onEntryTap: _openEntry,
-                onBorrowTap: (borrow) => _openBorrowParty(borrow),
                 onLongPress: (entry) {
                   if (entry.source case GoalEntrySource(:final summary)) {
                     _showPlanActions(summary);

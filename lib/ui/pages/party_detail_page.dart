@@ -12,12 +12,10 @@ import '../../domain/model/ledger_view.dart';
 import '../../domain/model/planning.dart';
 import '../advance_labels.dart';
 import '../widgets/add_open_item_dialog.dart';
-import '../widgets/advance_plan_menu.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_empty_state.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
-import '../widgets/ledger_dropdown.dart';
 import '../widgets/recurring_params_dialog.dart';
 import '../widgets/settle_open_item_dialog.dart';
 import '../widgets/txn_day_section.dart';
@@ -157,16 +155,6 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
     }
   }
 
-  Future<void> _openPlanEntry(Borrow borrow, {required bool repeat}) async {
-    final saved = await openAdvancePlanEntry(
-      context,
-      session: widget.session,
-      borrow: borrow,
-      repeat: repeat,
-    );
-    if (!saved || !mounted) return;
-    _refresh();
-  }
 
   /// 这条流水已经挂的周期规则；徽标与「修改周期」用。
   RecurringRule? _recurringRuleOf(Txn txn) => widget.session.planning.rules
@@ -515,7 +503,6 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
                       accountNames: accountNames,
                       busy: _busy,
                       onSettle: _settleBorrow,
-                      onPlan: _openPlanEntry,
                     ),
                   ),
                 Padding(
@@ -663,7 +650,6 @@ class _AdvanceRecords extends StatelessWidget {
     required this.accountNames,
     required this.busy,
     required this.onSettle,
-    required this.onPlan,
   });
 
   final bool payable;
@@ -671,7 +657,6 @@ class _AdvanceRecords extends StatelessWidget {
   final Map<String, String> accountNames;
   final bool busy;
   final void Function(Borrow borrow) onSettle;
-  final void Function(Borrow borrow, {required bool repeat}) onPlan;
 
   String _dateText(DateTime at) => '${at.month}月${at.day}日';
 
@@ -726,21 +711,6 @@ class _AdvanceRecords extends StatelessWidget {
                     tooltip: payable ? '记还款' : '记收回',
                     onPressed: busy ? null : () => onSettle(borrow),
                     icon: const Icon(Icons.payments_outlined, size: 20),
-                  ),
-                  LedgerPopupMenu<String>(
-                    key: ValueKey('party-plan-${borrow.id}'),
-                    tooltip: '归还计划',
-                    enabled: !busy,
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(value: 'once', child: Text('记一笔计划归还')),
-                      PopupMenuItem(
-                        value: 'installments',
-                        child: Text('设分期计划'),
-                      ),
-                    ],
-                    onSelected: (value) =>
-                        onPlan(borrow, repeat: value == 'installments'),
-                    icon: const Icon(Icons.event_repeat, size: 20),
                   ),
                 ],
               ),

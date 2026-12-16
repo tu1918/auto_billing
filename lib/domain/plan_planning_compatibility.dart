@@ -46,7 +46,10 @@ PlanningView compatiblePlanningView({
   for (final node in tree.nodes) {
     if (closedNodeIds.contains(node.id)) continue;
     final policy = semantics.of(node.id);
-    if (policy?.usage != PlanUsage.activity) continue;
+    if (policy?.usage != PlanUsage.activity &&
+        policy?.usage != PlanUsage.due) {
+      continue;
+    }
     final kind = node.direction == PlanBudgetDirection.inflow
         ? PlanKind.income
         : PlanKind.expense;

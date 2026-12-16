@@ -75,10 +75,11 @@ void main() {
       find.byKey(const ValueKey('open-item-action-settle')),
       findsOneWidget,
     );
-    expect(find.byKey(const ValueKey('open-item-action-once')), findsOneWidget);
+    // 欠条的还款安排不属于计划层：往来页只留账户层的记收回 / 记还款。
+    expect(find.byKey(const ValueKey('open-item-action-once')), findsNothing);
     expect(
       find.byKey(const ValueKey('open-item-action-installments')),
-      findsOneWidget,
+      findsNothing,
     );
   });
 

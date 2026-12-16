@@ -6,9 +6,9 @@ import '../../domain/model/budget.dart';
 import '../../domain/model/budget_view.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/plan.dart';
+import '../../domain/model/plan_semantics.dart';
 import '../../domain/model/plan_view.dart';
 import '../../domain/model/planning.dart';
-import '../../domain/model/planning_view.dart';
 import '../../domain/rules/report.dart';
 import '../theme/brand_colors.dart';
 
@@ -62,19 +62,6 @@ final class GoalEntrySource extends PlanningEntrySource {
   const GoalEntrySource(this.summary);
 
   final PlanSummary summary;
-}
-
-/// 往来按对象聚合：一个对象一条待收待还计划，展开看它下面的每笔债。
-final class BorrowGroupEntrySource extends PlanningEntrySource {
-  const BorrowGroupEntrySource(this.borrows, this.summaries);
-
-  /// 这个对象名下的每笔未结对外往来。
-  final List<Borrow> borrows;
-
-  /// 每笔欠条的归还期次摘要，key 是欠条 id。
-  final Map<String, BorrowPlanSummary?> summaries;
-
-  BorrowPlanSummary? summaryOf(String borrowId) => summaries[borrowId];
 }
 
 /// 一条统一计划。列表与日历共用同一对象，颜色也由同一条种子分配。
@@ -258,6 +245,10 @@ PlanningLedger buildPlanningLedger({
     for (final occurrences in session.planRecurrences.occurrences.values)
       for (final occurrence in occurrences) occurrence.nodeId,
   };
+  final dueNodeIds = {
+    for (final policy in session.planSemantics.all)
+      if (policy.usage == PlanUsage.due) policy.nodeId,
+  };
   for (final flow in session.planning.flows) {
     if (!_visibleFlow(flow)) continue;
     // 往来的期次由欠条代表，同一笔债不占两条计划。
@@ -286,6 +277,7 @@ PlanningLedger buildPlanningLedger({
         fromRule:
             flow.spec.sourceRuleId != null ||
             occurrenceNodeIds.contains(flow.spec.id),
+        isDue: dueNodeIds.contains(flow.spec.id),
       ),
     );
   }
@@ -332,11 +324,6 @@ PlanningLedger buildPlanningLedger({
     );
   }
 
-  // 4. 待收待还：一笔对外未结欠条一条计划。
-  entries.addAll(
-    _borrowEntries(session: session, period: period, today: today),
-  );
-
   entries.sort(_compareEntries);
 
   final seeds = _assignColorSeeds(entries);
@@ -356,15 +343,7 @@ PlanningLedger buildPlanningLedger({
 }
 
 /// 未结的期次：还没收回、没取消、没结束的还款安排。
-const _openFlowStates = {
-  FutureFlowState.planned,
-  FutureFlowState.due,
-  FutureFlowState.overdue,
-  FutureFlowState.partiallySettled,
-};
 
-DateTime? _scheduledAt(PlannedFlowSpec spec) =>
-    spec.expectedAt ?? spec.expectedWindow?.from;
 
 bool _hasBorrow(String? advanceId, List<Borrow> borrows) {
   if (advanceId == null || advanceId.isEmpty) return false;
@@ -374,154 +353,6 @@ bool _hasBorrow(String? advanceId, List<Borrow> borrows) {
   return false;
 }
 
-/// 对外未结往来：按对象聚合成一条待收待还计划。
-///
-/// 一个对象一条，金额是它下面每笔债的未结合计；点开才看每笔债。
-/// 期次是这笔债的还款安排，不再单列，否则同一笔债会在列表里出现两次
-/// （不变量 9）。
-List<PlanningEntry> _borrowEntries({
-  required LedgerSession session,
-  required ReportPeriod period,
-  required DateTime today,
-}) {
-  final planning = session.planning;
-  final borrows = session.view.borrows;
-  final periodStart = dateOnly(period.start);
-  final periodEnd = dateOnly(period.end.subtract(const Duration(days: 1)));
-
-  final groups = <String, List<Borrow>>{};
-  for (final borrow in borrows) {
-    if (borrow.cancelled || borrow.isSettled) continue;
-    // 账户间欠条两侧相抵，不进对外往来口径。
-    if (!borrow.isPayable && !borrow.isExternalReceivable) continue;
-    final key =
-        '${borrow.isPayable ? 'pay' : 'recv'}|'
-        '${borrow.externalParty?.trim().isNotEmpty == true ? borrow.externalParty!.trim() : '外部'}';
-    (groups[key] ??= <Borrow>[]).add(borrow);
-  }
-
-  final entries = <PlanningEntry>[];
-  for (final group in groups.entries) {
-    var amount = 0;
-    var totalAmount = 0;
-    var repaid = 0;
-    var undatedCount = 0;
-    var overdue = false;
-    var hasInstallment = false;
-    DateTime? start;
-    DateTime? end;
-    DateTime? nextDue;
-    final summaries = <String, BorrowPlanSummary?>{};
-    for (final borrow in group.value) {
-      amount += borrow.outstandingCents;
-      totalAmount += borrow.amountCents;
-      repaid += borrow.repaidCents;
-      final installments = <FutureFlow>[
-        for (final flow in planning.flows)
-          if (flow.spec.advanceId == borrow.id &&
-              _openFlowStates.contains(flow.state))
-            flow,
-      ];
-      final dates = [
-        for (final flow in installments) _scheduledAt(flow.spec),
-      ].whereType<DateTime>().toList()..sort();
-      final dueAt = borrow.dueAt;
-      final borrowStart = dates.isNotEmpty
-          ? dateOnly(dates.first)
-          : dueAt == null
-          ? null
-          : dateOnly(dueAt);
-      final borrowEnd = dates.isNotEmpty
-          ? dateOnly(dates.last)
-          : dueAt == null
-          ? null
-          : dateOnly(dueAt);
-      if (installments.isNotEmpty) {
-        hasInstallment = true;
-      }
-      summaries[borrow.id] = planning.borrowPlanSummary(
-        borrow.id,
-        borrows: borrows,
-      );
-      if (borrowStart == null) {
-        undatedCount++;
-      } else {
-        if (start == null || borrowStart.isBefore(start)) start = borrowStart;
-        if (end == null || borrowEnd!.isAfter(end)) end = borrowEnd;
-      }
-      final borrowNext = dates.isNotEmpty ? dates.first : dueAt;
-      if (borrowNext != null) {
-        if (nextDue == null || borrowNext.isBefore(nextDue)) {
-          nextDue = borrowNext;
-        }
-        if (dateOnly(borrowNext).isBefore(today)) overdue = true;
-      }
-    }
-    if (start != null &&
-        !_rangesOverlap(start, end ?? start, periodStart, periodEnd) &&
-        !overdue) {
-      continue;
-    }
-    final count = group.value.length;
-    entries.add(
-      PlanningEntry(
-        id: 'borrow-group:${group.key}',
-        title: _borrowGroupTitle(group.value.first),
-        tag: PlanningEntryTag.due,
-        amountCents: amount,
-        inflow: !group.value.first.isPayable,
-        status: overdue
-            ? PlanningEntryStatus.unfinished
-            : PlanningEntryStatus.active,
-        source: BorrowGroupEntrySource(group.value, summaries),
-        start: start,
-        end: end,
-        meta: [
-          '$count 笔',
-          if (nextDue == null)
-            '没有具体的结清时间'
-          else ...[
-            hasInstallment
-                ? '下一期 ${_monthDay(nextDue)}'
-                : '约定 ${_monthDay(nextDue)}',
-            if (undatedCount > 0) '另有 $undatedCount 笔没有结清时间',
-          ],
-        ].join(' · '),
-        progress: repaid > 0 && totalAmount > 0
-            ? (repaid / totalAmount).clamp(0.0, 1.0)
-            : null,
-        progressLabel: repaid > 0
-            ? '已${group.value.first.isPayable ? '还' : '收回'} ¥ ${_money(repaid)}'
-                  ' / ¥ ${_money(totalAmount)}'
-            : null,
-      ),
-    );
-  }
-  return entries;
-}
-
-/// 待收待还对象的标题：对象名。
-String _borrowGroupTitle(Borrow borrow) {
-  final party = borrow.externalParty?.trim();
-  return party == null || party.isEmpty ? '外部' : party;
-}
-
-/// 一笔债的结清时间文案：期次优先，其次约定归还日。
-String borrowDetailMeta(Borrow borrow, BorrowPlanSummary? summary) {
-  final next = summary?.nextFirstDay;
-  if (next != null) {
-    final count = summary!.openCount;
-    final day = planningDayLabel(next);
-    return count > 1 ? '下一期 $day · 还剩 $count 期' : '下一期 $day';
-  }
-  if (borrow.dueAt != null) return '约定 ${planningDayLabel(borrow.dueAt!)}';
-  return '没有具体的结清时间';
-}
-
-/// 月日短标签：12.20。
-String planningDayLabel(DateTime value) =>
-    '${value.month.toString().padLeft(2, '0')}.${value.day.toString().padLeft(2, '0')}';
-
 PlanningEntry _entryForFlow(
   FutureFlow flow,
   DateTime? start,
@@ -529,6 +360,7 @@ PlanningEntry _entryForFlow(
   DateTime today,
   Map<String, String> categoryNames, {
   bool fromRule = false,
+  bool isDue = false,
 }) {
   final spec = flow.spec;
   final inflow = spec.direction == PlanDirection.inflow;
@@ -546,7 +378,9 @@ PlanningEntry _entryForFlow(
   return PlanningEntry(
     id: 'flow:${spec.id}',
     title: spec.title,
-    tag: switch (spec.kind) {
+    tag: isDue
+        ? PlanningEntryTag.due
+        : switch (spec.kind) {
       PlanKind.receivable || PlanKind.payable => PlanningEntryTag.due,
       PlanKind.transfer => PlanningEntryTag.transfer,
       // 周期规则的期次：脱离规则后仍是独立计划，只用标签说明它来自周期。

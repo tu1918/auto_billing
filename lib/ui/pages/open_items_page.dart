@@ -9,12 +9,10 @@ import '../../domain/model/ledger_view.dart';
 import '../advance_labels.dart';
 import '../widgets/account_visuals.dart';
 import '../widgets/add_open_item_dialog.dart';
-import '../widgets/advance_plan_menu.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../theme/page_themes.dart';
-import '../widgets/ledger_dropdown.dart';
 import '../widgets/settle_open_item_dialog.dart';
 import '../widgets/tab_swipe_physics.dart';
 import '../widgets/ledger_form_dialog.dart';
@@ -327,24 +325,6 @@ class _OpenItemsPageState extends State<OpenItemsPage>
                   onTap: () {
                     Navigator.of(sheetContext).pop();
                     _settleBorrow(borrow);
-                  },
-                ),
-                ListTile(
-                  key: const ValueKey('open-item-action-once'),
-                  leading: const Icon(Icons.event_available_outlined),
-                  title: const Text('记一笔归还计划'),
-                  onTap: () {
-                    Navigator.of(sheetContext).pop();
-                    _openPlanEntry(borrow, repeat: false);
-                  },
-                ),
-                ListTile(
-                  key: const ValueKey('open-item-action-installments'),
-                  leading: const Icon(Icons.event_repeat_outlined),
-                  title: const Text('设分期计划'),
-                  onTap: () {
-                    Navigator.of(sheetContext).pop();
-                    _openPlanEntry(borrow, repeat: true);
                   },
                 ),
               ] else
@@ -682,7 +662,6 @@ class _OpenItemsPageState extends State<OpenItemsPage>
       if (borrow.reason.trim().isNotEmpty) borrow.reason,
       if (origin != null) '来源 ${origin.displayTitle}',
       accountNote,
-      if (_planSummaryLine(borrow) != null) _planSummaryLine(borrow)!,
     ];
     return Card(
       key: ValueKey('payable-borrow-${borrow.id}'),
@@ -707,19 +686,6 @@ class _OpenItemsPageState extends State<OpenItemsPage>
                 tooltip: '记还款',
                 onPressed: _busy ? null : () => _settleBorrow(borrow),
                 icon: const Icon(Icons.payments_outlined, size: 20),
-              ),
-            if (external)
-              LedgerPopupMenu<String>(
-                key: ValueKey('payable-plan-${borrow.id}'),
-                tooltip: '归还计划',
-                enabled: !_busy,
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'once', child: Text('记一笔计划归还')),
-                  PopupMenuItem(value: 'installments', child: Text('设分期计划')),
-                ],
-                onSelected: (value) =>
-                    _openPlanEntry(borrow, repeat: value == 'installments'),
-                icon: const Icon(Icons.event_repeat, size: 20),
               ),
             if (!external)
               IconButton(
@@ -767,7 +733,6 @@ class _OpenItemsPageState extends State<OpenItemsPage>
       if (borrow.reason.trim().isNotEmpty) borrow.reason,
       if (origin != null) '来源 ${origin.displayTitle}',
       if (!borrow.isInternal && fromId == null) '只记欠条，未指定账户',
-      if (_planSummaryLine(borrow) != null) _planSummaryLine(borrow)!,
     ];
     final selected = _selected.contains(borrow.id);
     final openable = !borrow.isInternal && origin == null
@@ -811,19 +776,6 @@ class _OpenItemsPageState extends State<OpenItemsPage>
                 onPressed: _busy ? null : () => _settleBorrow(borrow),
                 icon: const Icon(Icons.payments_outlined, size: 20),
               ),
-            if (!borrow.isInternal)
-              LedgerPopupMenu<String>(
-                key: ValueKey('receivable-plan-${borrow.id}'),
-                tooltip: '归还计划',
-                enabled: !_busy,
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'once', child: Text('记一笔计划归还')),
-                  PopupMenuItem(value: 'installments', child: Text('设分期计划')),
-                ],
-                onSelected: (value) =>
-                    _openPlanEntry(borrow, repeat: value == 'installments'),
-                icon: const Icon(Icons.event_repeat, size: 20),
-              ),
           ],
         ),
         onLongPress: _busy ? null : () => _showBorrowActions(borrow),
@@ -842,43 +794,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
     );
   }
 
-  /// 欠条行上的归还计划摘要，比如「下一期 1月15日 · 还剩 58 期」。
-  /// 内部欠条没有归还计划（补回走资金转移，见后续阶段），返回空。
-  String? _planSummaryLine(Borrow borrow) {
-    if (borrow.isInternal) return null;
-    return _planSummaryOf(borrow);
-  }
 
-  String? _planSummaryOf(Borrow borrow) {
-    final summary = widget.session.planning.borrowPlanSummary(
-      borrow.id,
-      borrows: widget.session.view.borrows,
-    );
-    if (summary == null || summary.openCount == 0) return null;
-    final next = summary.nextFirstDay;
-    return [
-      if (next != null) '下一期 ${_dateText(next)}',
-      '还剩 ${summary.openCount} 期',
-      '合计 ¥ ${Money(summary.remainingCents)}',
-      if (summary.principalCents != summary.remainingCents)
-        '每期冲本金 ¥ ${Money(summary.principalCents ~/ summary.openCount)}',
-      if (summary.inconsistent)
-        '计划合计与未结 ¥ ${Money(summary.borrowOutstandingCents)} 不一致',
-    ].join(' · ');
-  }
-
-  /// 记一笔计划归还 / 设分期计划：入口预设欠条，方向跟着欠条走。
-  Future<void> _openPlanEntry(Borrow borrow, {required bool repeat}) async {
-    final saved = await openAdvancePlanEntry(
-      context,
-      session: widget.session,
-      borrow: borrow,
-      repeat: repeat,
-    );
-    if (!saved || !mounted) return;
-    setState(() {});
-    widget.onChanged?.call();
-  }
 
   /// 账户间欠条记补回：候选是欠条待收回那一侧、还没挂别的往来的
   /// 入账转移腿。候选只建议，不自动应用；关联后欠条按关联金额减少。

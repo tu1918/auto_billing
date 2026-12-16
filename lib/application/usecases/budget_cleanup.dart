@@ -54,7 +54,7 @@ final class BudgetCleanupUseCase {
         if (node.parentId == null &&
             !lifecycle.closedNodeIds.contains(node.id) &&
             switch (semantics.of(node.id)?.usage) {
-              PlanUsage.goal || PlanUsage.activity => false,
+              PlanUsage.goal || PlanUsage.activity || PlanUsage.due => false,
               PlanUsage.budget || null => true,
             })
           node,

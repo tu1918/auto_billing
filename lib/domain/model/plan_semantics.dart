@@ -2,7 +2,11 @@ import 'planning.dart';
 import 'budget.dart';
 import 'plan.dart';
 
-enum PlanUsage { budget, activity, goal }
+/// 节点的用途。
+///
+/// [due] 是待收待还的伴生计划：由一条真实流水标记而来的一次性外部流入 / 流出，
+/// 计划层不挂欠条，状态只看自己的结算记录。
+enum PlanUsage { budget, activity, goal, due }
 
 /// 计划节点上可以替换的产品语义。
 ///
