@@ -164,6 +164,22 @@ void main() {
     expect(report.trend[2].expenseCents, 10050);
   });
 
+  test('RP-03b 长区间趋势以区间末期为锚点往回收', () {
+    final view = sampleView();
+    final report = buildLedgerReport(
+      view,
+      ReportPeriod(
+        unit: ReportPeriodUnit.month,
+        start: DateTime(2026, 8, 1),
+        end: DateTime(2026, 12, 1),
+      ),
+      trendPoints: 3,
+    );
+    expect(report.trend, hasLength(3));
+    expect(report.trend.first.period.start, DateTime(2026, 9, 1));
+    expect(report.trend.last.period.start, DateTime(2026, 11, 1));
+  });
+
   test('RP-04 周期跨年移位与边界', () {
     final december = ReportPeriod.covering(
       DateTime(2026, 12),

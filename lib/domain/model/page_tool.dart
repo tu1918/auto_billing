@@ -13,7 +13,4 @@ enum PageTool {
   import,
   batch,
   themeEdit,
-  previousPeriod,
-  cyclePeriod,
-  nextPeriod,
 }

@@ -567,16 +567,16 @@ void main() {
     expect(find.text('总资产'), findsNothing);
     expect(find.byKey(const ValueKey('home-view-all')), findsOneWidget);
 
-    // 流水页签：区间切换与筛选收在摘要卡里，默认收起。
+    // 流水页签：时间 / 平台 / 类目收在同一张筛选卡里，默认展开。
     await tester.tap(find.byKey(const ValueKey('tray-tab-txns')).first);
     await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('txn-filter-card')), findsOneWidget);
     expect(find.text('筛选'), findsOneWidget);
     expect(find.widgetWithText(ChoiceChip, '本月'), findsOneWidget);
-    expect(find.widgetWithText(ChoiceChip, '全部平台'), findsNothing);
-
-    await tester.tap(find.text('筛选'));
-    await tester.pumpAndSettle();
-    expect(find.widgetWithText(ChoiceChip, '全部平台'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('txn-filter-platform-all')),
+      findsOneWidget,
+    );
 
     // 账户页签：总资产卡搬到这里。
     await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')).first);
@@ -607,36 +607,97 @@ void main() {
     expect(tester.getSize(control).height, expandedHeight);
   });
 
-  testWidgets('流水汇总态顶栏直接切换周期与上下一期', (tester) async {
+  testWidgets('切换汇总视图时按钮位置不变，筛选条件两边共用', (tester) async {
     final session = await sessionWith(sampleOps());
     await pumpHome(tester, session);
 
     await tester.tap(find.byKey(const ValueKey('tray-tab-txns')).first);
     await tester.pumpAndSettle();
-    // 流水页内切到汇总形态，报表内嵌其中。
+
+    // 明细态先选「上月」，再记下切换按钮的位置。
+    await tester.tap(find.byKey(const ValueKey('txn-filter-time-lastMonth')));
+    await tester.pumpAndSettle();
+    final toggleBefore = tester.getCenter(
+      find.byKey(const ValueKey('page-tool-txnSummary')),
+    );
+
     await tester.tap(find.byKey(const ValueKey('page-tool-txnSummary')));
     await tester.pumpAndSettle();
-    final initial = tester.widget<Text>(
-      find.byKey(const ValueKey('report-period-label')),
-    );
-    expect(initial.data, contains('11 月'));
 
-    await tester.tap(find.byKey(const ValueKey('page-tool-previousPeriod')));
+    // 汇总态：同一格显示「明细」，位置不跳；筛选条件仍是上月。
+    final toggleAfter = tester.getCenter(
+      find.byKey(const ValueKey('page-tool-txnDetail')),
+    );
+    expect(toggleAfter, toggleBefore);
+    expect(
+      tester
+          .widget<ChoiceChip>(
+            find.byKey(const ValueKey('txn-filter-time-lastMonth')),
+          )
+          .selected,
+      isTrue,
+    );
+    expect(
+      find.byKey(const ValueKey('report-section-summary')),
+      findsOneWidget,
+    );
+
+    // 汇总视图里改平台筛选，切回明细仍是同一份条件。
+    await tester.tap(find.byKey(const ValueKey('txn-filter-platform-wechat')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('计入 0 笔'), findsOneWidget);
+
+    // 托盘图标跟随形态变化；时间快切改的是同一份筛选条件。
+    final summaryTray = tester.widget<GlassTabBar>(find.byType(GlassTabBar));
+    expect(summaryTray.trailingButton!.label, '切换时间范围');
+    await tester.tap(find.byTooltip('切换时间范围'));
     await tester.pumpAndSettle();
     expect(
       tester
-          .widget<Text>(find.byKey(const ValueKey('report-period-label')))
-          .data,
-      contains('10 月'),
+          .widget<ChoiceChip>(
+            find.byKey(const ValueKey('txn-filter-time-recent90')),
+          )
+          .selected,
+      isTrue,
     );
 
-    await tester.tap(find.byKey(const ValueKey('page-tool-cyclePeriod')));
+    await tester.tap(find.byKey(const ValueKey('page-tool-txnDetail')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('report-unit-week')), findsOneWidget);
     expect(
-      find.widgetWithText(ChoiceChip, '周', skipOffstage: false),
+      tester
+          .widget<ChoiceChip>(
+            find.byKey(const ValueKey('txn-filter-platform-wechat')),
+          )
+          .selected,
+      isTrue,
+    );
+    expect(
+      tester
+          .widget<GlassTabBar>(find.byType(GlassTabBar))
+          .trailingButton!
+          .label,
+      '记一笔',
+    );
+  });
+
+  testWidgets('流水页形态记在界面偏好里，下次打开仍是汇总', (tester) async {
+    final store = MemoryUiPrefsStore();
+    final prefs = UiPrefsUseCase(store: store);
+    await prefs.setTxnsViewMode(TxnViewMode.summary);
+    final session = await sessionWith(sampleOps());
+    await pumpHome(tester, session, uiPrefs: prefs);
+
+    await tester.tap(find.byKey(const ValueKey('tray-tab-txns')).first);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('report-section-summary')),
       findsOneWidget,
     );
+
+    // 切回明细后偏好也跟着更新，下一次打开才会停在最后的视图。
+    await tester.tap(find.byKey(const ValueKey('page-tool-txnDetail')));
+    await tester.pumpAndSettle();
+    expect(prefs.txnsViewMode, TxnViewMode.detail);
   });
 
   testWidgets('总资产主卡使用主题种子色而不是生成的重点色', (tester) async {
@@ -1590,9 +1651,9 @@ void main() {
       find.byKey(const ValueKey('report-trend-line-chart')),
       findsOneWidget,
     );
-    // 汇总态托盘右侧换成报表周期按钮。
+    // 汇总态托盘右侧换成时间快切按钮。
     final summaryTray = tester.widget<GlassTabBar>(find.byType(GlassTabBar));
-    expect(summaryTray.trailingButton!.label, '切换报表周期');
+    expect(summaryTray.trailingButton!.label, '切换时间范围');
     // 切回明细后恢复记一笔。
     await tester.tap(find.byKey(const ValueKey('page-tool-txnDetail')));
     await tester.pumpAndSettle();

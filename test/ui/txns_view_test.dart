@@ -14,6 +14,8 @@ import 'package:flowledger/ui/widgets/txn_day_section.dart';
 import 'package:flowledger/ui/widgets/txn_edit_sheets.dart';
 import 'package:flowledger/ui/widgets/txns_view.dart';
 
+import 'phone_viewport.dart';
+
 final now = DateTime(2026, 11, 8, 12);
 
 TxnDraft draft({
@@ -360,6 +362,7 @@ Future<void> pumpTxns(
   VoidCallback? onRevealDismiss,
   StatsBasis basis = StatsBasis.economic,
 }) async {
+  usePhoneHeight(tester);
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
@@ -383,7 +386,8 @@ Future<void> pumpTxns(
 }
 
 Future<void> expandFilters(WidgetTester tester) async {
-  await tester.tap(find.text('筛选'));
+  if (find.text('展开').evaluate().isEmpty) return;
+  await tester.tap(find.byKey(const ValueKey('txn-filter-toggle')));
   await tester.pumpAndSettle();
 }
 
@@ -453,17 +457,26 @@ TxnRowActions rowActionsFor({
 );
 
 void main() {
-  testWidgets('常用时间直接可见，平台筛选默认收起', (tester) async {
+  testWidgets('筛选卡默认展开，时间 / 平台 / 类目共用一份条件', (tester) async {
     await pumpTxns(tester, sampleView());
 
     expect(find.text('筛选'), findsOneWidget);
+    expect(find.byKey(const ValueKey('txn-filter-card')), findsOneWidget);
+    expect(find.text('时间'), findsOneWidget);
+    expect(find.text('平台'), findsOneWidget);
+    expect(find.text('类目'), findsOneWidget);
     expect(find.widgetWithText(ChoiceChip, '本月'), findsOneWidget);
     expect(find.widgetWithText(ChoiceChip, '上月'), findsOneWidget);
-    expect(find.widgetWithText(ChoiceChip, '全部平台'), findsNothing);
+    expect(
+      find.byKey(const ValueKey('txn-filter-platform-all')),
+      findsOneWidget,
+    );
 
-    await expandFilters(tester);
-
-    expect(find.widgetWithText(ChoiceChip, '全部平台'), findsOneWidget);
+    // 收起后只留「筛选 / 展开」标题行，列表仍保留当前条件。
+    await tester.tap(find.byKey(const ValueKey('txn-filter-toggle')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('txn-filter-platform-all')), findsNothing);
+    expect(find.text('展开'), findsOneWidget);
   });
 
   testWidgets('按日倒序、组内按时间倒序，日头显示当日收支', (tester) async {
@@ -471,7 +484,8 @@ void main() {
 
     expect(find.text('周五'), findsOneWidget);
     expect(find.text('周四'), findsNWidgets(2));
-    expect(find.text('收入 ¥ 200.00'), findsOneWidget);
+    // 左上角筛选概览与当天日头都会显示合计，同文案可能出现多次。
+    expect(find.text('收入 ¥ 200.00'), findsWidgets);
     expect(find.text('支出 ¥ 100.50'), findsOneWidget);
     expect(find.text('支出 ¥ 10.00'), findsOneWidget);
 
@@ -537,13 +551,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('旧账单'), findsOneWidget);
     expect(find.text('超市'), findsNothing);
-    expect(find.text('1 笔 · 全部平台 · 2026-10-01 至 2026-10-31'), findsOneWidget);
+    expect(find.text('1 笔 · 全部平台 · 全部类目'), findsOneWidget);
+    expect(find.text('2026-10-01 至 2026-10-31'), findsOneWidget);
 
     await tester.tap(find.text('本月'));
     await tester.pumpAndSettle();
     expect(find.text('旧账单'), findsNothing);
     expect(find.text('超市'), findsOneWidget);
-    expect(find.text('3 笔 · 全部平台 · 2026-11-01 至 2026-11-30'), findsOneWidget);
+    expect(find.text('3 笔 · 全部平台 · 全部类目'), findsOneWidget);
+    expect(find.text('2026-11-01 至 2026-11-30'), findsOneWidget);
   });
 
   testWidgets('微信与支付宝流水分别标记，并可按平台筛选', (tester) async {
@@ -571,15 +587,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('张三'), findsOneWidget);
     expect(find.text('便利店'), findsNothing);
-    expect(find.text('1 笔 · 微信 · 全部时间'), findsOneWidget);
+    expect(find.text('1 笔 · 微信 · 全部类目'), findsOneWidget);
+    expect(find.text('全部时间'), findsOneWidget);
 
     await tester.tap(find.widgetWithText(ChoiceChip, '支付宝'));
     await tester.pumpAndSettle();
     expect(find.text('张三'), findsNothing);
     expect(find.text('便利店'), findsOneWidget);
-    expect(find.text('1 笔 · 支付宝 · 全部时间'), findsOneWidget);
+    expect(find.text('1 笔 · 支付宝 · 全部类目'), findsOneWidget);
+    expect(find.text('全部时间'), findsOneWidget);
 
-    await tester.tap(find.widgetWithText(ChoiceChip, '全部平台'));
+    await tester.tap(find.byKey(const ValueKey('txn-filter-platform-all')));
     await tester.pumpAndSettle();
     expect(find.text('张三'), findsOneWidget);
     expect(find.text('便利店'), findsOneWidget);
@@ -889,7 +907,8 @@ void main() {
 
     expect(find.text('零钱 → 支付宝余额'), findsOneWidget);
     expect(find.text('资金转移'), findsOneWidget);
-    expect(find.text('1 笔 · 全部平台 · 全部时间'), findsOneWidget);
+    expect(find.text('1 笔 · 全部平台 · 全部类目'), findsOneWidget);
+    expect(find.text('全部时间'), findsOneWidget);
     expect(find.text('转出到余额'), findsNothing);
     expect(find.text('转入'), findsNothing);
   });
@@ -982,7 +1001,8 @@ void main() {
     await pumpTxns(tester, view, onTxnTap: (txn) => picked = txn);
 
     expect(find.text('支付宝小荷包(生活费) → 支付宝小荷包(小猫基金)'), findsOneWidget);
-    expect(find.text('1 笔 · 全部平台 · 全部时间'), findsOneWidget);
+    expect(find.text('1 笔 · 全部平台 · 全部类目'), findsOneWidget);
+    expect(find.text('全部时间'), findsOneWidget);
 
     await tester.tap(find.text('支付宝小荷包(生活费) → 支付宝小荷包(小猫基金)'));
     await tester.pumpAndSettle();
@@ -1127,8 +1147,6 @@ void main() {
     expect(find.text('支出 ¥ 100.00'), findsNothing);
 
     // 切换入口在设置页；流水页只读口径，不重复放切换控件。
-    await tester.tap(find.byKey(const ValueKey('txn-more-filters')));
-    await tester.pumpAndSettle();
     expect(find.text('统计口径'), findsNothing);
     expect(find.text('现金流'), findsNothing);
 

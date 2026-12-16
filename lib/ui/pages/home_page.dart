@@ -133,9 +133,16 @@ String _tabLabel(ThemePageKind kind) => switch (kind) {
   ThemePageKind.settings => '设置',
 };
 
-IconData _tabIcon(ThemePageKind kind) => switch (kind) {
+/// 托盘图标跟随流水页形态：明细用流水图标，汇总用图表图标。
+IconData _tabIcon(
+  ThemePageKind kind, {
+  TxnViewMode txnsMode = TxnViewMode.detail,
+}) => switch (kind) {
   ThemePageKind.home => Icons.home_outlined,
-  ThemePageKind.transactions => Icons.receipt_long_outlined,
+  ThemePageKind.transactions =>
+    txnsMode == TxnViewMode.summary
+        ? Icons.bar_chart_outlined
+        : Icons.receipt_long_outlined,
   ThemePageKind.accounts => Icons.account_balance_wallet_outlined,
   ThemePageKind.reports => Icons.bar_chart_outlined,
   ThemePageKind.planning => Icons.insights_outlined,
@@ -422,6 +429,7 @@ class _HomePageState extends State<HomePage>
       reverseDuration: const Duration(milliseconds: 240),
     );
     _tabPageKinds = _enabledTabPageKinds(widget.accountTrackingEnabled);
+    _txnsMode = widget.uiPrefs?.txnsViewMode ?? TxnViewMode.detail;
     _pageScrollControllers = {
       for (final kind in _tabPageKinds) kind: ScrollController(),
     };
@@ -1697,8 +1705,6 @@ class _HomePageState extends State<HomePage>
         rowActions: _rowActions,
         onAddTxn: _addTxn,
         onImport: widget.onImport,
-        onOpenReceivables: _openItems,
-        onOpenPayables: () => _openItems(initialTab: 1),
         onShowAll: () => _gotoTabPage(ThemePageKind.transactions),
         footer: Padding(
           padding: const EdgeInsets.symmetric(vertical: 12),
@@ -1810,10 +1816,16 @@ class _HomePageState extends State<HomePage>
           session: widget.session,
           editTxn: widget.editTxn,
           batchMode: _batchMode,
+          contentTopInset: contentTopInset,
         ),
+        initialMode: _txnsMode,
         onModeChanged: (mode) {
           if (_txnsMode == mode) return;
           setState(() => _txnsMode = mode);
+          // 下次打开沿用这个视图；筛选条件仍只在本页内保留。
+          unawaited(
+            widget.uiPrefs?.setTxnsViewMode(mode) ?? Future<void>.value(),
+          );
         },
         reveal: _reveal,
         onRevealDismiss: _clearReveal,
@@ -1832,8 +1844,6 @@ class _HomePageState extends State<HomePage>
         onBatchDelete: _batchDelete,
         onAddTxn: _addTxn,
         onImport: widget.onImport,
-        onOpenReceivables: _openItems,
-        onOpenPayables: () => _openItems(initialTab: 1),
       ),
       if (widget.accountTrackingEnabled) ...[
         // 账户：总资产、待收、待还与账户列表。
@@ -2085,12 +2095,6 @@ class _HomePageState extends State<HomePage>
         setState(() => _batchMode = !_batchMode);
       case PageTool.themeEdit:
         _enterThemeEdit();
-      case PageTool.previousPeriod:
-        _reportKey.currentState?.shiftPeriod(-1);
-      case PageTool.cyclePeriod:
-        _reportKey.currentState?.cyclePeriodUnit();
-      case PageTool.nextPeriod:
-        _reportKey.currentState?.shiftPeriod(1);
     }
   }
 
@@ -2161,23 +2165,20 @@ class _HomePageState extends State<HomePage>
           if (widget.onImport != null) PageTool.import,
         ];
       case ThemePageKind.transactions:
-        if (_txnsMode == TxnViewMode.summary) {
-          // 汇总态：回到明细 + 原报表页签的周期工具。
-          pinned = [
-            PageTool.txnDetail,
-            PageTool.previousPeriod,
-            PageTool.cyclePeriod,
-            PageTool.nextPeriod,
-          ];
-        } else {
-          pinned = [PageTool.batch, PageTool.txnSummary];
-          collapsed = [
-            if (widget.onImport != null) PageTool.import,
-            PageTool.notifications,
-            PageTool.recurring,
-            ...themeEdit,
-          ];
-        }
+        // 切换视图永远占顶栏最右侧同一格，位置不随形态变化；
+        // 时间切换已经并入筛选卡，上一期 / 下一期工具不再需要。
+        pinned = [
+          PageTool.batch,
+          _txnsMode == TxnViewMode.summary
+              ? PageTool.txnDetail
+              : PageTool.txnSummary,
+        ];
+        collapsed = [
+          if (widget.onImport != null) PageTool.import,
+          PageTool.notifications,
+          PageTool.recurring,
+          ...themeEdit,
+        ];
       case ThemePageKind.accounts:
         pinned = [PageTool.batch, PageTool.toggleAmounts];
         collapsed = [
@@ -2422,12 +2423,12 @@ class _HomePageState extends State<HomePage>
               icon: KeyedSubtree(
                 key: const ValueKey('tray-action'),
                 child: Tooltip(
-                  message: '切换报表周期',
+                  message: '切换时间范围',
                   child: const Icon(Icons.calendar_month_outlined),
                 ),
               ),
-              label: '切换报表周期',
-              onTap: () => _reportKey.currentState?.cyclePeriodUnit(),
+              label: '切换时间范围',
+              onTap: () => _txnsKey.currentState?.cycleTimePreset(),
             );
           }
           return GlassTabBarTrailingButton(
@@ -2491,7 +2492,7 @@ class _HomePageState extends State<HomePage>
             for (final kind in _tabPageKinds)
               tab(
                 key: ValueKey('tray-tab-${_tabKeySuffix(kind)}'),
-                icon: _tabIcon(kind),
+                icon: _tabIcon(kind, txnsMode: _txnsMode),
                 label: _tabLabel(kind),
               ),
           ],
@@ -2655,7 +2656,7 @@ class _HomePageState extends State<HomePage>
       items: [
         for (final kind in _tabPageKinds)
           BottomNavigationBarItem(
-            icon: Icon(_tabIcon(kind), size: iconSize),
+            icon: Icon(_tabIcon(kind, txnsMode: _txnsMode), size: iconSize),
             label: _tabLabel(kind),
           ),
       ],

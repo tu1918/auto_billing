@@ -2,6 +2,7 @@ import '../../domain/model/home_strips.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/page_shell.dart';
 import '../../domain/model/privacy.dart';
+import '../../domain/model/txn_view_mode.dart';
 import '../../ports/privacy_marker.dart';
 import '../../ports/ui_prefs.dart';
 
@@ -28,6 +29,7 @@ final class UiPrefsUseCase {
   ThemePreference _theme;
   String? _themeId;
   PageShell _pageShell = PageShell.tray;
+  TxnViewMode _txnsViewMode = TxnViewMode.detail;
   GlassEffectMode _glassEffectMode = GlassEffectMode.regular;
   double _liquidGlassStrength = defaultLiquidGlassStrength;
   GlassTuning _glassTuning = GlassTuning.defaults;
@@ -55,6 +57,9 @@ final class UiPrefsUseCase {
 
   /// 首页骨架；与外观主题无关。
   PageShell get pageShell => _pageShell;
+
+  /// 流水页上次停留的形态；明细与汇总共用筛选条件。
+  TxnViewMode get txnsViewMode => _txnsViewMode;
 
   /// 玻璃表面效果档位；默认常规。
   GlassEffectMode get glassEffectMode => _glassEffectMode;
@@ -109,6 +114,7 @@ final class UiPrefsUseCase {
     _theme = await store.loadTheme();
     _themeId = await store.loadThemeId();
     _pageShell = await store.loadPageShell();
+    _txnsViewMode = await store.loadTxnsViewMode();
     _glassEffectMode = await store.loadGlassEffectMode();
     _liquidGlassStrength = await store.loadLiquidGlassStrength();
     _glassTuning = await store.loadGlassTuning();
@@ -158,6 +164,12 @@ final class UiPrefsUseCase {
   Future<void> setPageShell(PageShell shell) async {
     await store.savePageShell(shell);
     _pageShell = shell;
+  }
+
+  Future<void> setTxnsViewMode(TxnViewMode mode) async {
+    if (mode == _txnsViewMode) return;
+    await store.saveTxnsViewMode(mode);
+    _txnsViewMode = mode;
   }
 
   Future<void> setGlassEffectMode(GlassEffectMode mode) async {

@@ -3,25 +3,23 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../core/money.dart';
-import '../../domain/model/category.dart';
 import '../../domain/model/ledger_view.dart';
-import '../advance_labels.dart';
+import '../../domain/model/txn_view_mode.dart';
 import '../ledger_reveal.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
+import '../txn_filter.dart';
 import 'ledger_empty_state.dart';
 import 'txn_day_section.dart';
 import 'txn_edit_sheets.dart';
+import 'txn_filter_card.dart';
 import 'txn_month_section.dart';
 import './ledger_form_dialog.dart';
 
-enum TxnRangePreset { all, thisMonth, lastMonth, recent90, custom }
+export '../../domain/model/txn_view_mode.dart';
+export '../txn_filter.dart' show TxnFilter, TxnRangePreset;
 
-/// 流水页的两种形态：明细列表与汇总报表。
-enum TxnViewMode { detail, summary }
-
-/// 流水视图：按时间筛选，按自然日分组，每组可折叠。
-/// 常用时间筛选直接显示，平台筛选默认收进「筛选」面板。
+/// 流水视图：时间 / 平台 / 类目筛选卡两边共用，按自然日分组，每组可折叠。
 final class TxnsView extends StatefulWidget {
   const TxnsView({
     super.key,
@@ -32,6 +30,7 @@ final class TxnsView extends StatefulWidget {
     this.contentTopInset = 0,
     this.footer,
     this.initialPreset = TxnRangePreset.all,
+    this.initialMode = TxnViewMode.detail,
     this.showFilters = true,
     this.showMonthHeaders = true,
     this.fixedRange,
@@ -43,8 +42,6 @@ final class TxnsView extends StatefulWidget {
     this.rowActions,
     this.onAddTxn,
     this.onImport,
-    this.onOpenReceivables,
-    this.onOpenPayables,
     this.reveal,
     this.onRevealDismiss,
     this.reconciliation,
@@ -80,6 +77,9 @@ final class TxnsView extends StatefulWidget {
   /// 初始区间；首页嵌的小视图用「本月」，完整流水页保持「全部」。
   final TxnRangePreset initialPreset;
 
+  /// 上次停留的形态；由界面偏好持久化，下次打开仍是这个视图。
+  final TxnViewMode initialMode;
+
   /// 是否显示区间切换与筛选区；首页的月视图隐藏它们，保持干净。
   /// 隐藏时行内仍然保留「疑似同一笔」等可操作标记。
   final bool showFilters;
@@ -113,12 +113,6 @@ final class TxnsView extends StatefulWidget {
 
   final VoidCallback? onAddTxn;
   final VoidCallback? onImport;
-
-  /// 点「待收」时打开待收列表。
-  final VoidCallback? onOpenReceivables;
-
-  /// 点「待还」时打开待还列表。
-  final VoidCallback? onOpenPayables;
 
   /// 导入历史「去对账」：定位到这批流水所在的最新一天并临时高亮。
   final LedgerReveal? reveal;
@@ -162,10 +156,9 @@ class TxnsViewState extends State<TxnsView> {
   TxnRangePreset _preset = TxnRangePreset.all;
   DateTimeRange? _custom;
   TxnPlatform? _platform;
-  static const _uncategorized = '__uncategorized__';
   String? _categoryId;
-  AdvanceState? _advanceState;
-  bool _filtersExpanded = false;
+  bool _filtersExpanded = true;
+  TxnViewMode _mode = TxnViewMode.detail;
   final Set<DateTime> _collapsedMonths = {};
   late ScrollController _scroll;
   late bool _ownsScrollController;
@@ -195,6 +188,7 @@ class TxnsViewState extends State<TxnsView> {
     super.initState();
     _attachScrollController();
     _preset = widget.initialPreset;
+    _mode = widget.initialMode;
     // 被外层 TabBarView 回收后重建时，宿主的形态记录也要跟着复位。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) widget.onModeChanged?.call(_mode);
@@ -220,6 +214,10 @@ class TxnsViewState extends State<TxnsView> {
     }
     if (!widget.batchMode && oldWidget.batchMode) {
       _batchSelected = {};
+    }
+    if (widget.initialMode != oldWidget.initialMode &&
+        widget.initialMode != _mode) {
+      setState(() => _mode = widget.initialMode);
     }
     final reconciliation = widget.reconciliation;
     final signature = reconciliation == null
@@ -296,7 +294,6 @@ class TxnsViewState extends State<TxnsView> {
         _custom = DateTimeRange(start: date, end: date);
         _platform = null;
         _categoryId = null;
-        _advanceState = null;
         _collapsedMonths.remove(DateTime(date.year, date.month));
         _highlightIds = const {};
         _revealDay = date;
@@ -325,7 +322,6 @@ class TxnsViewState extends State<TxnsView> {
       _custom = null;
       _platform = null;
       _categoryId = null;
-      _advanceState = null;
       _collapsedMonths.remove(DateTime(day.year, day.month));
       _highlightIds = {for (final txn in found) txn.id};
       _revealDay = day;
@@ -377,7 +373,6 @@ class TxnsViewState extends State<TxnsView> {
       _custom = null;
       _platform = null;
       _categoryId = null;
-      _advanceState = null;
       _collapsedMonths.remove(DateTime(day.year, day.month));
       _revealDay = day;
       _revealDayKey = GlobalKey();
@@ -572,38 +567,36 @@ class TxnsViewState extends State<TxnsView> {
   static bool _sameDay(DateTime a, DateTime b) =>
       a.year == b.year && a.month == b.month && a.day == b.day;
 
-  int get _activeFilterCount =>
-      (_preset == TxnRangePreset.all ? 0 : 1) +
-      (_platform == null ? 0 : 1) +
-      (_categoryId == null ? 0 : 1) +
-      (_advanceState == null ? 0 : 1);
+  /// 明细与汇总共用的筛选条件；宿主只维护这一份。
+  TxnFilter get _filter => TxnFilter(
+    preset: _preset,
+    customRange: _custom,
+    platform: _platform,
+    categoryId: _categoryId,
+  );
 
-  DateTimeRange? get _range {
-    final now = widget.now;
-    final fixed = widget.fixedRange;
-    if (fixed != null) return fixed;
-    switch (_preset) {
-      case TxnRangePreset.all:
-        return null;
-      case TxnRangePreset.thisMonth:
-        return DateTimeRange(
-          start: DateTime(now.year, now.month, 1),
-          end: DateTime(now.year, now.month + 1, 0, 23, 59, 59, 999),
-        );
-      case TxnRangePreset.lastMonth:
-        return DateTimeRange(
-          start: DateTime(now.year, now.month - 1, 1),
-          end: DateTime(now.year, now.month, 0, 23, 59, 59, 999),
-        );
-      case TxnRangePreset.recent90:
-        final today = DateTime(now.year, now.month, now.day);
-        return DateTimeRange(
-          start: today.subtract(const Duration(days: 89)),
-          end: DateTime(now.year, now.month, now.day, 23, 59, 59, 999),
-        );
-      case TxnRangePreset.custom:
-        return _custom;
-    }
+  void _resetFilters() {
+    _dismissReveal();
+    setState(() {
+      _preset = TxnRangePreset.all;
+      _custom = null;
+      _platform = null;
+      _categoryId = null;
+    });
+  }
+
+  /// 托盘在汇总态提供的时间快切：全部 → 本月 → 上月 → 近 90 天。
+  void cycleTimePreset() {
+    const order = [
+      TxnRangePreset.all,
+      TxnRangePreset.thisMonth,
+      TxnRangePreset.lastMonth,
+      TxnRangePreset.recent90,
+    ];
+    final index = order.indexOf(_preset);
+    final next = order[(index < 0 ? 0 : index + 1) % order.length];
+    _dismissReveal();
+    setState(() => _preset = next);
   }
 
   Future<void> _selectPreset(TxnRangePreset preset) async {
@@ -653,9 +646,6 @@ class TxnsViewState extends State<TxnsView> {
     });
   }
 
-  /// 当前形态；汇总视图由宿主经 [TxnsView.summaryView] 注入。
-  TxnViewMode _mode = TxnViewMode.detail;
-
   /// 宿主顶栏触发的形态切换；对账进行中保持明细，避免对账条被藏住。
   void setMode(TxnViewMode next) {
     if (_reconciling) next = TxnViewMode.detail;
@@ -667,43 +657,15 @@ class TxnsViewState extends State<TxnsView> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final range = _range;
-
-    bool categoryMatches(Txn txn) {
-      final selected = _categoryId;
-      if (selected == null) return true;
-      if (selected == _uncategorized) {
-        return txn.categoryId == null &&
-            (txn.flow == FlowKind.expense ||
-                txn.flow == FlowKind.income ||
-                txn.flow == FlowKind.yieldIncome);
-      }
-      if (txn.categoryId == selected) return true;
-      var node = widget.view.categories.byId(txn.categoryId);
-      final seen = <String>{};
-      while (node != null) {
-        if (node.parentId == selected) return true;
-        final parentId = node.parentId;
-        if (parentId == null || !seen.add(node.id)) break;
-        node = widget.view.categories.byId(parentId);
-      }
-      return false;
-    }
-
-    bool advanceMatches(Txn txn) =>
-        _advanceState == null ||
-        (txn.advanceRole != AdvanceRole.none &&
-            txn.advanceState == _advanceState);
-
+    final filter = _filter;
+    final fixed = widget.fixedRange;
     final filtered = widget.view.txns
         .where(
           (txn) =>
-              (_platform == null || txn.platforms.contains(_platform)) &&
-              categoryMatches(txn) &&
-              advanceMatches(txn) &&
-              (range == null ||
-                  (!txn.occurredAt.isBefore(range.start) &&
-                      !txn.occurredAt.isAfter(range.end))),
+              filter.matches(txn, widget.view.categories, now: widget.now) &&
+              (fixed == null ||
+                  (!txn.occurredAt.isBefore(fixed.start) &&
+                      !txn.occurredAt.isAfter(fixed.end))),
         )
         .toList();
 
@@ -845,20 +807,18 @@ class TxnsViewState extends State<TxnsView> {
             SliverToBoxAdapter(child: SizedBox(height: widget.contentTopInset)),
           if (widget.header != null) SliverToBoxAdapter(child: widget.header),
           if (widget.showFilters) ...[
+            const SliverToBoxAdapter(child: TxnFilterHeader()),
             SliverToBoxAdapter(
-              child: _filterSummary(
+              child: _filterMeta(
                 context,
                 theme,
+                filter: filter,
                 count: shownCount,
-                range: range,
                 income: income,
                 expense: expense,
                 unreadCount: unreadCount,
               ),
             ),
-            SliverToBoxAdapter(child: _quickRangeChips(context)),
-            if (_filtersExpanded)
-              SliverToBoxAdapter(child: _filterChips(context)),
           ],
           if (months.isEmpty)
             SliverToBoxAdapter(
@@ -867,13 +827,7 @@ class TxnsViewState extends State<TxnsView> {
                 onAddTxn: widget.onAddTxn,
                 onImport: widget.onImport,
                 onShowAll: widget.showFilters
-                    ? () => setState(() {
-                        _preset = TxnRangePreset.all;
-                        _custom = null;
-                        _platform = null;
-                        _categoryId = null;
-                        _advanceState = null;
-                      })
+                    ? _resetFilters
                     : widget.onShowAll,
               ),
             )
@@ -967,7 +921,7 @@ class TxnsViewState extends State<TxnsView> {
         ],
       );
     }
-    return Stack(
+    final content = Stack(
       children: [
         Positioned.fill(child: body),
         if (!showSummary && widget.batchMode && !_reconciling)
@@ -1008,6 +962,26 @@ class TxnsViewState extends State<TxnsView> {
           ),
         ],
       ],
+    );
+    // 筛选条件挂在子树上一份：明细滚动的筛选卡与汇总报表内的筛选卡
+    // 读取同一份状态，切换视图时不会各自丢条件。
+    return TxnFilterScope(
+      filter: filter,
+      now: widget.now,
+      categories: widget.view.categories,
+      expanded: _filtersExpanded,
+      onPresetSelected: (preset) => unawaited(_selectPreset(preset)),
+      onPlatformSelected: (platform) {
+        _dismissReveal();
+        setState(() => _platform = platform);
+      },
+      onCategorySelected: (categoryId) {
+        _dismissReveal();
+        setState(() => _categoryId = categoryId);
+      },
+      onToggleExpanded: () =>
+          setState(() => _filtersExpanded = !_filtersExpanded),
+      child: content,
     );
   }
 
@@ -1292,93 +1266,72 @@ class TxnsViewState extends State<TxnsView> {
     );
   }
 
-  Widget _filterSummary(
+  /// 筛选结果概览：时间口径、笔数与各维度口径，加收入 / 支出合计。
+  /// 时间与平台、类目都在上方筛选卡里选择，这里不再放任何按钮。
+  Widget _filterMeta(
     BuildContext context,
     ThemeData theme, {
+    required TxnFilter filter,
     required int count,
-    required DateTimeRange? range,
     required int income,
     required int expense,
     required int unreadCount,
   }) {
+    final details = StringBuffer(
+      '$count 笔 · ${filter.platformLabel} · '
+      '${filter.categoryLabel(widget.view.categories)}',
+    );
+    if (unreadCount > 0) details.write(' · $unreadCount 笔未读');
+    TextStyle? amountStyle(Color color) =>
+        theme.textTheme.labelMedium?.copyWith(
+          color: color,
+          fontWeight: FontWeight.w600,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        );
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 12, 12, 0),
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Text('流水明细', style: theme.textTheme.titleLarge),
-              const Spacer(),
-              IconButton(
-                key: const ValueKey('txn-more-filters'),
-                tooltip: '更多筛选',
-                visualDensity: VisualDensity.compact,
-                onPressed: _openMoreFilters,
-                icon: const Icon(Icons.calculate_outlined, size: 18),
-              ),
-              TextButton.icon(
-                onPressed: () =>
-                    setState(() => _filtersExpanded = !_filtersExpanded),
-                icon: Icon(
-                  _filtersExpanded ? Icons.expand_less : Icons.tune,
-                  size: 18,
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.surfaceContainerHighest,
+                  borderRadius: context.ledgerShapes.circular(999),
                 ),
-                label: Text(
-                  _activeFilterCount == 0 ? '筛选' : '筛选 $_activeFilterCount',
+                child: Text(
+                  filter.rangeLabel(widget.now),
+                  style: theme.textTheme.labelSmall,
+                ),
+              ),
+              Text(
+                details.toString(),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
             ],
           ),
-          Text(
-            '$count 笔 · '
-            '${_platform == null ? '全部平台' : txnPlatformLabel(_platform!)} · '
-            '${_rangeLabel(range)}'
-            '${unreadCount == 0 ? '' : ' · $unreadCount 笔未读'}',
-            style: theme.textTheme.bodySmall,
-          ),
-          if (income > 0 ||
-              expense > 0 ||
-              (widget.view.receivablesCents > 0 &&
-                  widget.onOpenReceivables != null) ||
-              (widget.view.liabilitiesCents > 0 &&
-                  widget.onOpenPayables != null)) ...[
+          if (income > 0 || expense > 0) ...[
             const SizedBox(height: 6),
             Wrap(
-              spacing: 8,
+              spacing: 16,
               runSpacing: 4,
-              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                if (income > 0 || expense > 0)
+                if (income > 0)
                   Text(
-                    [
-                      if (income > 0) '收入 ¥ ${Money(income)}',
-                      if (expense > 0) '支出 ¥ ${Money(expense)}',
-                    ].join(' · '),
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
+                    '收入 ¥ ${Money(income)}',
+                    style: amountStyle(theme.colorScheme.primary),
                   ),
-                if (widget.view.receivablesCents > 0 &&
-                    widget.onOpenReceivables != null)
-                  ActionChip(
-                    key: const ValueKey('txn-open-receivables'),
-                    label: Text('待收 ¥ ${Money(widget.view.receivablesCents)}'),
-                    labelStyle: theme.textTheme.labelSmall,
-                    visualDensity: VisualDensity.compact,
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    onPressed: widget.onOpenReceivables,
-                  ),
-                if (widget.view.liabilitiesCents > 0 &&
-                    widget.onOpenPayables != null)
-                  ActionChip(
-                    key: const ValueKey('txn-open-payables'),
-                    label: Text('待还 ¥ ${Money(widget.view.liabilitiesCents)}'),
-                    labelStyle: theme.textTheme.labelSmall,
-                    visualDensity: VisualDensity.compact,
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    onPressed: widget.onOpenPayables,
+                if (expense > 0)
+                  Text(
+                    '支出 ¥ ${Money(expense)}',
+                    style: amountStyle(theme.colorScheme.error),
                   ),
               ],
             ),
@@ -1387,197 +1340,6 @@ class TxnsViewState extends State<TxnsView> {
       ),
     );
   }
-
-  Widget _quickRangeChips(BuildContext context) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-      child: Row(
-        children: [
-          for (final preset in TxnRangePreset.values)
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: ChoiceChip(
-                label: Text(_presetLabel(preset)),
-                selected: _preset == preset,
-                showCheckmark: false,
-                onSelected: (_) => _selectPreset(preset),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _openMoreFilters() async {
-    final tree = widget.view.categories;
-    final roots = [
-      ...tree.rootsOf(CategoryKind.expense),
-      ...tree.rootsOf(CategoryKind.income),
-    ];
-    await showLedgerModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (sheetContext, setSheetState) {
-          void update(VoidCallback fn) {
-            setSheetState(fn);
-            if (mounted) setState(fn);
-          }
-
-          return SafeArea(
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.75,
-              ),
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-                children: [
-                  Text(
-                    '按类目查看',
-                    style: Theme.of(sheetContext).textTheme.labelLarge,
-                  ),
-                  const SizedBox(height: 4),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    children: [
-                      ChoiceChip(
-                        label: const Text('全部类目'),
-                        selected: _categoryId == null,
-                        onSelected: (_) => update(() => _categoryId = null),
-                      ),
-                      ChoiceChip(
-                        label: const Text('未分类'),
-                        selected: _categoryId == _uncategorized,
-                        onSelected: (_) =>
-                            update(() => _categoryId = _uncategorized),
-                      ),
-                      for (final root in roots)
-                        ChoiceChip(
-                          label: Text(
-                            '${categoryKindLabel(root.kind)} · ${root.name}',
-                          ),
-                          selected: _categoryId == root.id,
-                          onSelected: (_) =>
-                              update(() => _categoryId = root.id),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    '按垫付状态',
-                    style: Theme.of(sheetContext).textTheme.labelLarge,
-                  ),
-                  const SizedBox(height: 4),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    children: [
-                      ChoiceChip(
-                        label: const Text('全部'),
-                        selected: _advanceState == null,
-                        onSelected: (_) => update(() => _advanceState = null),
-                      ),
-                      for (final state in const [
-                        AdvanceState.claimable,
-                        AdvanceState.partiallySettled,
-                        AdvanceState.settled,
-                        AdvanceState.writtenOff,
-                      ])
-                        ChoiceChip(
-                          label: Text(
-                            advanceStateLabel(AdvanceKind.reimbursement, state),
-                          ),
-                          selected: _advanceState == state,
-                          onSelected: (_) =>
-                              update(() => _advanceState = state),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-                  FilledButton.tonal(
-                    onPressed: () => Navigator.of(sheetContext).pop(),
-                    child: const Text('完成'),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _filterChips(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 12, 0),
-          child: Row(
-            children: [
-              Text('按平台查看', style: Theme.of(context).textTheme.labelLarge),
-              const Spacer(),
-              TextButton(
-                key: const ValueKey('txn-more-filter-sheet'),
-                onPressed: _openMoreFilters,
-                child: const Text('更多筛选'),
-              ),
-            ],
-          ),
-        ),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-          child: Row(
-            children: [
-              ChoiceChip(
-                label: const Text('全部平台'),
-                selected: _platform == null,
-                onSelected: (_) {
-                  _dismissReveal();
-                  setState(() => _platform = null);
-                },
-              ),
-              for (final platform in TxnPlatform.values)
-                Padding(
-                  padding: const EdgeInsets.only(left: 8),
-                  child: ChoiceChip(
-                    label: Text(txnPlatformLabel(platform)),
-                    selected: _platform == platform,
-                    onSelected: (_) {
-                      _dismissReveal();
-                      setState(() => _platform = platform);
-                    },
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-String _presetLabel(TxnRangePreset preset) => switch (preset) {
-  TxnRangePreset.all => '全部',
-  TxnRangePreset.thisMonth => '本月',
-  TxnRangePreset.lastMonth => '上月',
-  TxnRangePreset.recent90 => '近 90 天',
-  TxnRangePreset.custom => '自定义',
-};
-
-String _rangeLabel(DateTimeRange? range) {
-  if (range == null) return '全部时间';
-  return '${_shortDate(range.start)} 至 ${_shortDate(range.end)}';
-}
-
-String _shortDate(DateTime date) {
-  final month = date.month.toString().padLeft(2, '0');
-  final day = date.day.toString().padLeft(2, '0');
-  return '${date.year}-$month-$day';
 }
 
 class _EmptyTxns extends StatelessWidget {

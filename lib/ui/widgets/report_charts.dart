@@ -483,7 +483,8 @@ String _tickLabel(ReportPeriod period) {
   final start = period.start;
   return switch (period.unit) {
     ReportPeriodUnit.day => '${start.month}/${start.day}',
-    ReportPeriodUnit.week || ReportPeriodUnit.month => '${start.month}月',
+    ReportPeriodUnit.week => '${start.month}/${start.day}',
+    ReportPeriodUnit.month => '${start.month}月',
     ReportPeriodUnit.quarter => 'Q${((start.month - 1) ~/ 3) + 1}',
     ReportPeriodUnit.year => '${start.year}',
   };

@@ -167,10 +167,12 @@ LedgerReport buildLedgerReport(
   LedgerView view,
   ReportPeriod period, {
   int trendPoints = 6,
+  bool Function(Txn txn)? include,
 }) {
+  bool included(Txn txn) => include?.call(txn) ?? true;
   final inPeriod = [
     for (final txn in view.txns)
-      if (period.contains(txn.occurredAt)) txn,
+      if (period.contains(txn.occurredAt) && included(txn)) txn,
   ];
 
   var income = 0;
@@ -227,12 +229,17 @@ LedgerReport buildLedgerReport(
   ]..sort((a, b) => b.cents.compareTo(a.cents));
 
   final trend = <ReportTrendPoint>[];
+  // 趋势以区间最后一期为锚点回看；全部时间这类长区间才不会停在最早月份。
+  final trendAnchor = ReportPeriod.covering(
+    period.end.subtract(const Duration(microseconds: 1)),
+    period.unit,
+  );
   for (var i = trendPoints - 1; i >= 0; i--) {
-    final target = period.shifted(-i);
+    final target = trendAnchor.shifted(-i);
     var periodIncome = 0;
     var periodExpense = 0;
     for (final txn in view.txns) {
-      if (!target.contains(txn.occurredAt)) continue;
+      if (!target.contains(txn.occurredAt) || !included(txn)) continue;
       periodIncome += txn.effects.incomeUnder(StatsBasis.economic);
       periodExpense += txn.effects.expenseUnder(StatsBasis.economic);
     }

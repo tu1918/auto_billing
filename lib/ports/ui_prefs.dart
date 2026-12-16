@@ -1,6 +1,7 @@
 import '../domain/model/ledger_view.dart';
 import '../domain/model/page_shell.dart';
 import '../domain/model/privacy.dart';
+import '../domain/model/txn_view_mode.dart';
 
 /// 界面主题：跟随系统、白昼或暗夜。
 enum ThemePreference { system, light, dark }
@@ -119,6 +120,11 @@ abstract interface class UiPrefsStore {
   Future<PageShell> loadPageShell();
 
   Future<void> savePageShell(PageShell shell);
+
+  /// 流水页上次停留的形态；未配置过时为逐笔明细。
+  Future<TxnViewMode> loadTxnsViewMode();
+
+  Future<void> saveTxnsViewMode(TxnViewMode mode);
 
   /// 玻璃表面效果档位；未配置过时关闭。
   Future<GlassEffectMode> loadGlassEffectMode();

@@ -1,0 +1,232 @@
+import 'package:flutter/material.dart';
+
+import '../domain/model/category.dart';
+import '../domain/model/ledger_view.dart';
+import '../domain/rules/report.dart';
+import 'widgets/txn_day_section.dart' show txnPlatformLabel;
+
+/// 流水页的时间快捷区间；筛选卡与两套形态共用。
+enum TxnRangePreset { all, thisMonth, lastMonth, recent90, custom }
+
+/// 流水页的一份筛选条件：时间、平台、类目。
+///
+/// 明细和汇总只是同一组数据的两种表示，筛选条件由宿主持有一次，
+/// 不允许各形态各存一份，否则切换视图时会出现“筛选跟着丢”的问题。
+final class TxnFilter {
+  const TxnFilter({
+    this.preset = TxnRangePreset.all,
+    this.customRange,
+    this.platform,
+    this.categoryId,
+  });
+
+  /// 未分类流水在筛选里使用的哨兵 id，避免和真实类目 id 冲突。
+  static const uncategorizedCategoryId = '__uncategorized__';
+
+  final TxnRangePreset preset;
+  final DateTimeRange? customRange;
+  final TxnPlatform? platform;
+  final String? categoryId;
+
+  /// 时间区间；[TxnRangePreset.all] 返回 null 表示全部时间。
+  DateTimeRange? rangeAt(DateTime now) => switch (preset) {
+    TxnRangePreset.all => null,
+    TxnRangePreset.thisMonth => DateTimeRange(
+      start: DateTime(now.year, now.month, 1),
+      end: DateTime(now.year, now.month + 1, 0, 23, 59, 59, 999),
+    ),
+    TxnRangePreset.lastMonth => DateTimeRange(
+      start: DateTime(now.year, now.month - 1, 1),
+      end: DateTime(now.year, now.month, 0, 23, 59, 59, 999),
+    ),
+    TxnRangePreset.recent90 => DateTimeRange(
+      start: DateTime(
+        now.year,
+        now.month,
+        now.day,
+      ).subtract(const Duration(days: 89)),
+      end: DateTime(now.year, now.month, now.day, 23, 59, 59, 999),
+    ),
+    TxnRangePreset.custom => customRange,
+  };
+
+  /// 汇总视图使用的报表区间。
+  ///
+  /// 汇总与明细必须套同一段时间：这里把快捷区间换算成左闭右开的
+  /// [ReportPeriod]；趋势的分桶单位按区间长短选择，最长回看 6 期。
+  ReportPeriod reportPeriodAt(DateTime now, {DateTime? earliest}) {
+    final range = rangeAt(now);
+    final DateTime start;
+    final DateTime end;
+    if (range == null) {
+      final first = earliest ?? DateTime(now.year, now.month, 1);
+      start = DateTime(first.year, first.month, 1);
+      final monthAfterNow = DateTime(now.year, now.month + 1, 1);
+      final monthAfterFirst = DateTime(first.year, first.month + 1, 1);
+      end = monthAfterFirst.isAfter(monthAfterNow)
+          ? monthAfterFirst
+          : monthAfterNow;
+    } else {
+      start = DateTime(range.start.year, range.start.month, range.start.day);
+      end = DateTime(
+        range.end.year,
+        range.end.month,
+        range.end.day,
+      ).add(const Duration(days: 1));
+    }
+    final days = end.difference(start).inDays;
+    final unit = days <= 14
+        ? ReportPeriodUnit.day
+        : days <= 60
+        ? ReportPeriodUnit.week
+        : ReportPeriodUnit.month;
+    return ReportPeriod(unit: unit, start: start, end: end);
+  }
+
+  /// 趋势图回看期数；日粒度多看一天，其余统一 6 期。
+  int trendPointsFor(ReportPeriod period) =>
+      period.unit == ReportPeriodUnit.day ? 7 : 6;
+
+  /// 一条流水是否落在当前筛选里。
+  ///
+  /// [applyCategory] 供收支归类列表使用：那里本来只列未分类流水，
+  /// 再套类目筛选只会永远为空，所以只沿用时间与平台。
+  bool matches(
+    Txn txn,
+    CategoryTree categories, {
+    DateTime? now,
+    bool applyCategory = true,
+  }) {
+    final range = now == null ? null : rangeAt(now);
+    if (range != null &&
+        (txn.occurredAt.isBefore(range.start) ||
+            txn.occurredAt.isAfter(range.end))) {
+      return false;
+    }
+    final selectedPlatform = platform;
+    if (selectedPlatform != null && !txn.platforms.contains(selectedPlatform)) {
+      return false;
+    }
+    if (!applyCategory) return true;
+    final selectedCategory = categoryId;
+    if (selectedCategory == null) return true;
+    if (selectedCategory == uncategorizedCategoryId) {
+      return txn.categoryId == null &&
+          (txn.flow == FlowKind.expense ||
+              txn.flow == FlowKind.income ||
+              txn.flow == FlowKind.yieldIncome);
+    }
+    if (txn.categoryId == selectedCategory) return true;
+    var node = categories.byId(txn.categoryId);
+    final seen = <String>{};
+    while (node != null) {
+      if (node.parentId == selectedCategory) return true;
+      final parentId = node.parentId;
+      if (parentId == null || !seen.add(node.id)) break;
+      node = categories.byId(parentId);
+    }
+    return false;
+  }
+
+  /// 时间口径的展示文案。
+  String rangeLabel(DateTime now) {
+    final range = rangeAt(now);
+    if (range == null) return '全部时间';
+    return '${_shortDate(range.start)} 至 ${_shortDate(range.end)}';
+  }
+
+  /// 平台口径的展示文案。
+  String get platformLabel =>
+      platform == null ? '全部平台' : txnPlatformLabel(platform!);
+
+  /// 类目口径的展示文案。
+  String categoryLabel(CategoryTree categories) {
+    final id = categoryId;
+    if (id == null) return '全部类目';
+    if (id == uncategorizedCategoryId) return '未分类';
+    final path = categories.pathOf(id);
+    return path == null ? '未分类' : path.replaceAll(' / ', '·');
+  }
+
+  /// 类目筛选里展示的选项；父类目在前，子类目用「父·子」路径。
+  List<TxnFilterCategoryOption> categoryOptions(CategoryTree categories) {
+    final options = <TxnFilterCategoryOption>[];
+    for (final kind in CategoryKind.values) {
+      final prefix = kind == CategoryKind.income ? '收入·' : '';
+      for (final root in categories.rootsOf(kind)) {
+        options.add(TxnFilterCategoryOption(root.id, '$prefix${root.name}'));
+        for (final child in categories.childrenOf(root.id)) {
+          options.add(
+            TxnFilterCategoryOption(
+              child.id,
+              '$prefix${root.name}·${child.name}',
+            ),
+          );
+        }
+      }
+    }
+    return options;
+  }
+
+  static String _shortDate(DateTime date) {
+    String two(int value) => value.toString().padLeft(2, '0');
+    return '${date.year}-${two(date.month)}-${two(date.day)}';
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is TxnFilter &&
+      other.preset == preset &&
+      other.customRange == customRange &&
+      other.platform == platform &&
+      other.categoryId == categoryId;
+
+  @override
+  int get hashCode => Object.hash(preset, customRange, platform, categoryId);
+}
+
+/// 类目筛选的单个选项。
+final class TxnFilterCategoryOption {
+  const TxnFilterCategoryOption(this.id, this.label);
+
+  final String id;
+  final String label;
+}
+
+/// 把筛选条件、展开态与修改入口挂到流水页子树。
+///
+/// 明细列表与汇总报表都在这个子树里，各取所需地渲染筛选卡；
+/// 状态只存在宿主 [TxnsViewState] 一处。
+final class TxnFilterScope extends InheritedWidget {
+  const TxnFilterScope({
+    super.key,
+    required this.filter,
+    required this.now,
+    required this.categories,
+    required this.expanded,
+    required this.onPresetSelected,
+    required this.onPlatformSelected,
+    required this.onCategorySelected,
+    required this.onToggleExpanded,
+    required super.child,
+  });
+
+  final TxnFilter filter;
+  final DateTime now;
+  final CategoryTree categories;
+  final bool expanded;
+  final ValueChanged<TxnRangePreset> onPresetSelected;
+  final ValueChanged<TxnPlatform?> onPlatformSelected;
+  final ValueChanged<String?> onCategorySelected;
+  final VoidCallback onToggleExpanded;
+
+  static TxnFilterScope? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<TxnFilterScope>();
+
+  @override
+  bool updateShouldNotify(TxnFilterScope oldWidget) =>
+      filter != oldWidget.filter ||
+      now != oldWidget.now ||
+      categories != oldWidget.categories ||
+      expanded != oldWidget.expanded;
+}

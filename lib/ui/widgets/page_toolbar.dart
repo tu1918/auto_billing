@@ -20,9 +20,6 @@ extension _PageToolVisuals on PageTool {
     PageTool.import => '导入账单',
     PageTool.batch => '批量操作',
     PageTool.themeEdit => '主题编辑',
-    PageTool.previousPeriod => '上一期',
-    PageTool.cyclePeriod => '切换周期',
-    PageTool.nextPeriod => '下一期',
   };
 
   IconData get icon => switch (this) {
@@ -36,9 +33,6 @@ extension _PageToolVisuals on PageTool {
     PageTool.import => Icons.file_download_outlined,
     PageTool.batch => Icons.checklist_rtl,
     PageTool.themeEdit => Icons.palette_outlined,
-    PageTool.previousPeriod => Icons.chevron_left,
-    PageTool.cyclePeriod => Icons.calendar_month_outlined,
-    PageTool.nextPeriod => Icons.chevron_right,
   };
 }
 

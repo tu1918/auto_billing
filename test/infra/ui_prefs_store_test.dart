@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/domain/model/page_shell.dart';
 import 'package:flowledger/domain/model/privacy.dart';
+import 'package:flowledger/domain/model/txn_view_mode.dart';
 import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 import 'package:flowledger/ports/ui_prefs.dart';
 
@@ -205,6 +206,26 @@ void main() {
     expect(
       await FileUiPrefsStore(directory: directory).loadPageShell(),
       PageShell.ios,
+    );
+  });
+
+  test('流水页形态默认明细，切换后能被新实例读回', () async {
+    final directory = await Directory.systemTemp.createTemp('ui_prefs_txns');
+    addTearDown(() => directory.delete(recursive: true));
+
+    final store = FileUiPrefsStore(directory: directory);
+    expect(await store.loadTxnsViewMode(), TxnViewMode.detail);
+
+    await store.saveTxnsViewMode(TxnViewMode.summary);
+    expect(
+      await FileUiPrefsStore(directory: directory).loadTxnsViewMode(),
+      TxnViewMode.summary,
+    );
+
+    await store.saveTxnsViewMode(TxnViewMode.detail);
+    expect(
+      await FileUiPrefsStore(directory: directory).loadTxnsViewMode(),
+      TxnViewMode.detail,
     );
   });
 

@@ -14,10 +14,12 @@ import '../../domain/rules/report.dart';
 import '../../domain/theme/theme_tokens.dart';
 import '../advance_labels.dart';
 import '../theme/ledger_theme.dart';
+import '../txn_filter.dart';
 import '../widgets/category_picker_sheet.dart';
 import '../widgets/ledger_selection_page.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/report_charts.dart';
+import '../widgets/txn_filter_card.dart';
 
 /// 报表页：统计图表、收支归类与垫付收回共用一页。
 final class ReportPage extends StatefulWidget {
@@ -26,6 +28,7 @@ final class ReportPage extends StatefulWidget {
     required this.session,
     this.editTxn,
     this.batchMode = false,
+    this.contentTopInset = 0,
   });
 
   final LedgerSession session;
@@ -33,6 +36,9 @@ final class ReportPage extends StatefulWidget {
 
   /// 首页工具栏启动的批量模式；报表页只进入收支类型归类。
   final bool batchMode;
+
+  /// 顶栏改为透明浮层后，内容需要额外让出的高度。
+  final double contentTopInset;
 
   @override
   State<ReportPage> createState() => ReportViewState();
@@ -44,8 +50,6 @@ class ReportViewState extends State<ReportPage> {
   _ReportSection _section = _ReportSection.summary;
   bool _batchBusy = false;
 
-  ReportPeriodUnit _unit = ReportPeriodUnit.month;
-  late ReportPeriod _period = ReportPeriod.covering(widget.session.now, _unit);
   int? _selectedCategory;
   int? _selectedAccount;
 
@@ -56,6 +60,20 @@ class ReportViewState extends State<ReportPage> {
   void initState() {
     super.initState();
     if (widget.batchMode) _section = _ReportSection.classify;
+  }
+
+  TxnFilter? _lastFilter;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final filter = TxnFilterScope.maybeOf(context)?.filter;
+    if (filter != _lastFilter) {
+      _lastFilter = filter;
+      // 筛选条件变了，饼图选中项可能指向已经不存在的扇区。
+      _selectedCategory = null;
+      _selectedAccount = null;
+    }
   }
 
   @override
@@ -81,114 +99,61 @@ class ReportViewState extends State<ReportPage> {
     setState(() => _section = section);
   }
 
-  /// 顶栏直接切换周 / 月 / 年报表周期。
-  void cyclePeriodUnit() {
-    final next = ReportPeriodUnit
-        .values[(_unit.index + 1) % ReportPeriodUnit.values.length];
-    setState(() {
-      _unit = next;
-      _period = ReportPeriod.covering(_now, next);
-      _selectedCategory = null;
-      _selectedAccount = null;
-    });
-  }
-
-  /// 顶栏直接移动上一期 / 下一期。
-  void shiftPeriod(int steps) {
-    setState(() {
-      _period = _period.shifted(steps);
-      _selectedCategory = null;
-      _selectedAccount = null;
-    });
+  /// 全部时间口径从账本最早一笔开始，避免趋势图全是空月份。
+  DateTime? get _earliestTxn {
+    DateTime? earliest;
+    for (final txn in _view.txns) {
+      if (earliest == null || txn.occurredAt.isBefore(earliest)) {
+        earliest = txn.occurredAt;
+      }
+    }
+    return earliest;
   }
 
   @override
   Widget build(BuildContext context) {
     final view = _view;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _SectionBar(section: _section, onChanged: _setSection),
-        Expanded(
-          child: IndexedStack(
-            index: _section.index,
-            children: [
-              _buildSummary(context, view),
-              _buildClassify(context, view),
-              _buildAdvances(context, view),
-            ],
+    return Padding(
+      padding: EdgeInsets.only(top: widget.contentTopInset),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _SectionBar(section: _section, onChanged: _setSection),
+          Expanded(
+            child: IndexedStack(
+              index: _section.index,
+              children: [
+                _buildSummary(context, view),
+                _buildClassify(context, view),
+                _buildAdvances(context, view),
+              ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
   // ---------------------------------------------------------------- 报表
 
   Widget _buildSummary(BuildContext context, LedgerView view) {
+    final scope = TxnFilterScope.maybeOf(context);
+    final filter = scope?.filter ?? const TxnFilter();
+    final now = scope?.now ?? _now;
+    // 汇总与明细共用筛选卡：时间口径、平台与类目都来自同一份条件，
+    // 报表不再自带日 / 周 / 月 / 季 / 年切换。
+    final period = filter.reportPeriodAt(now, earliest: _earliestTxn);
     final report = buildLedgerReport(
       view,
-      _period,
-      trendPoints: switch (_unit) {
-        ReportPeriodUnit.day => 7,
-        ReportPeriodUnit.year => 5,
-        _ => 6,
-      },
+      period,
+      trendPoints: filter.trendPointsFor(period),
+      include: (txn) => filter.matches(txn, view.categories, now: now),
     );
     final theme = Theme.of(context);
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
       children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 4,
-          children: [
-            for (final unit in ReportPeriodUnit.values)
-              ChoiceChip(
-                key: ValueKey('report-unit-${unit.name}'),
-                label: Text(_unitLabel(unit)),
-                selected: _unit == unit,
-                onSelected: (_) => setState(() {
-                  _unit = unit;
-                  _period = ReportPeriod.covering(_now, unit);
-                  _selectedCategory = null;
-                  _selectedAccount = null;
-                }),
-              ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            IconButton(
-              key: const ValueKey('report-period-prev'),
-              onPressed: () => setState(() {
-                _period = _period.shifted(-1);
-                _selectedCategory = null;
-                _selectedAccount = null;
-              }),
-              icon: const Icon(Icons.chevron_left),
-            ),
-            Expanded(
-              child: Text(
-                key: const ValueKey('report-period-label'),
-                _periodLabel(_period),
-                textAlign: TextAlign.center,
-                style: theme.textTheme.titleMedium,
-              ),
-            ),
-            IconButton(
-              key: const ValueKey('report-period-next'),
-              onPressed: () => setState(() {
-                _period = _period.shifted(1);
-                _selectedCategory = null;
-                _selectedAccount = null;
-              }),
-              icon: const Icon(Icons.chevron_right),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
+        const TxnFilterHeader(padding: EdgeInsets.only(bottom: 12)),
         LedgerGlassCard(
           kind: ThemeComponentKind.reportCard,
           margin: EdgeInsets.zero,
@@ -207,6 +172,7 @@ class ReportViewState extends State<ReportPage> {
                             : theme.colorScheme.error,
                       ),
                     ),
+                    const SizedBox(width: 10),
                     Expanded(
                       child: _SummaryMetric(
                         label: '收入',
@@ -214,6 +180,7 @@ class ReportViewState extends State<ReportPage> {
                         color: theme.colorScheme.primary,
                       ),
                     ),
+                    const SizedBox(width: 10),
                     Expanded(
                       child: _SummaryMetric(
                         label: '支出',
@@ -325,11 +292,21 @@ class ReportViewState extends State<ReportPage> {
 
   Widget _buildClassify(BuildContext context, LedgerView view) {
     final theme = Theme.of(context);
+    // 归类列表只列未分类流水，类目筛选对它没有意义；时间与平台沿用筛选卡。
+    final scope = TxnFilterScope.maybeOf(context);
+    final filter = scope?.filter ?? const TxnFilter();
+    final now = scope?.now ?? _now;
     final candidates = [
       for (final txn in view.txns)
         if (txn.categoryId == null &&
             txn.isEffective &&
-            _matchesKind(txn, _classifyKind))
+            _matchesKind(txn, _classifyKind) &&
+            filter.matches(
+              txn,
+              view.categories,
+              now: now,
+              applyCategory: false,
+            ))
           txn,
     ]..sort((a, b) => b.occurredAt.compareTo(a.occurredAt));
     final selectedLive = {
@@ -1009,34 +986,6 @@ String _sectionLabel(_ReportSection section) => switch (section) {
   _ReportSection.classify => '收支类型',
   _ReportSection.advances => '垫付收回',
 };
-
-String _unitLabel(ReportPeriodUnit unit) => switch (unit) {
-  ReportPeriodUnit.day => '日',
-  ReportPeriodUnit.week => '周',
-  ReportPeriodUnit.month => '月',
-  ReportPeriodUnit.quarter => '季',
-  ReportPeriodUnit.year => '年',
-};
-
-String _periodLabel(ReportPeriod period) => switch (period.unit) {
-  ReportPeriodUnit.day =>
-    '${period.start.year} 年 ${period.start.month} 月 ${period.start.day} 日',
-  ReportPeriodUnit.week => _weekPeriodLabel(period),
-  ReportPeriodUnit.month => '${period.start.year} 年 ${period.start.month} 月',
-  ReportPeriodUnit.quarter =>
-    '${period.start.year} 年 Q${((period.start.month - 1) ~/ 3) + 1}',
-  ReportPeriodUnit.year => '${period.start.year} 年',
-};
-
-String _weekPeriodLabel(ReportPeriod period) {
-  final start = period.start;
-  final end = period.end.subtract(const Duration(days: 1));
-  final startLabel = '${start.year} 年 ${start.month} 月 ${start.day} 日';
-  final endLabel = end.year == start.year
-      ? '${end.month} 月 ${end.day} 日'
-      : '${end.year} 年 ${end.month} 月 ${end.day} 日';
-  return '$startLabel 至 $endLabel';
-}
 
 String _shortDate(DateTime at) =>
     '${at.year}-${_two(at.month)}-${_two(at.day)}';

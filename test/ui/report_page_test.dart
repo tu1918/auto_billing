@@ -190,16 +190,10 @@ void main() {
       findsOneWidget,
     );
 
-    await tester.tap(find.byKey(const ValueKey('report-unit-day')));
-    await tester.pumpAndSettle();
-    expect(find.text('2026 年 11 月 10 日'), findsOneWidget);
+    // 时间口径已并入流水页筛选卡，报表不再自带周期切换。
+    expect(find.byKey(const ValueKey('report-unit-day')), findsNothing);
+    expect(find.byKey(const ValueKey('report-period-prev')), findsNothing);
 
-    await tester.tap(find.byKey(const ValueKey('report-unit-week')));
-    await tester.pumpAndSettle();
-    expect(find.text('2026 年 11 月 9 日 至 11 月 15 日'), findsOneWidget);
-
-    await tester.tap(find.byKey(const ValueKey('report-unit-month')));
-    await tester.pumpAndSettle();
     await tester.drag(find.byType(ListView), const Offset(0, -320));
     await tester.pumpAndSettle();
     final categoryLabel = find.byKey(const ValueKey('report-category-label-0'));
@@ -264,9 +258,7 @@ void main() {
     await tester.tap(find.text('餐饮').last, warnIfMissed: false);
     await tester.pumpAndSettle();
 
-    final txn = session.view.txns.firstWhere(
-      (item) => item.id == 'txn:r1:4',
-    );
+    final txn = session.view.txns.firstWhere((item) => item.id == 'txn:r1:4');
     expect(txn.categoryId, 'cat:expense.food');
     expect(txn.amountCents, 1000);
     expect(txn.accountId, 'acct:零钱');

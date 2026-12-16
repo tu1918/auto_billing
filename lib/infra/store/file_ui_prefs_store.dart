@@ -4,6 +4,7 @@ import 'dart:io';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/page_shell.dart';
 import '../../domain/model/privacy.dart';
+import '../../domain/model/txn_view_mode.dart';
 import '../../ports/ui_prefs.dart';
 
 /// 界面偏好存成应用私有目录下的小 JSON：
@@ -95,6 +96,20 @@ final class FileUiPrefsStore implements UiPrefsStore {
   Future<void> savePageShell(PageShell shell) async {
     final raw = await _read();
     raw['pageShell'] = shell.name;
+    await _write(raw);
+  }
+
+  @override
+  Future<TxnViewMode> loadTxnsViewMode() async {
+    final name = (await _read())['txnsViewMode'];
+    if (name is! String) return TxnViewMode.detail;
+    return TxnViewMode.values.asNameMap()[name] ?? TxnViewMode.detail;
+  }
+
+  @override
+  Future<void> saveTxnsViewMode(TxnViewMode mode) async {
+    final raw = await _read();
+    raw['txnsViewMode'] = mode.name;
     await _write(raw);
   }
 
@@ -499,6 +514,14 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
 
   @override
   Future<void> savePageShell(PageShell shell) async => pageShell = shell;
+
+  TxnViewMode txnsViewMode = TxnViewMode.detail;
+
+  @override
+  Future<TxnViewMode> loadTxnsViewMode() async => txnsViewMode;
+
+  @override
+  Future<void> saveTxnsViewMode(TxnViewMode mode) async => txnsViewMode = mode;
 
   GlassEffectMode glassEffectMode = GlassEffectMode.regular;
   double liquidGlassStrength = defaultLiquidGlassStrength;
