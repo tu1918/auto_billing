@@ -62,10 +62,7 @@ final class BudgetTransferRecord {
 
 /// 预算调拨视图：所有调拨单按发生时间排序，外加当前 open 的借调单列表。
 final class BudgetTransferView {
-  const BudgetTransferView({
-    required this.at,
-    required this.transfers,
-  });
+  const BudgetTransferView({required this.at, required this.transfers});
 
   final DateTime? at;
   final List<BudgetTransferRecord> transfers;
@@ -82,4 +79,23 @@ final class BudgetTransferView {
     }
     return null;
   }
+}
+
+/// 汇总某个预算在 [start, end) 区间内从调拨中获得的净额度变化。
+///
+/// 统一节点的调拨单两端存的是节点 id，口径与旧预算一致。
+int budgetTransferNetForPeriod({
+  required BudgetTransferView transfers,
+  required String planId,
+  required DateTime start,
+  required DateTime end,
+}) {
+  var net = 0;
+  for (final record in transfers.transfers) {
+    if (record.occurredAt.isBefore(start)) continue;
+    if (!record.occurredAt.isBefore(end)) continue;
+    if (record.toBudgetId == planId) net += record.amountCents;
+    if (record.fromBudgetId == planId) net -= record.amountCents;
+  }
+  return net;
 }

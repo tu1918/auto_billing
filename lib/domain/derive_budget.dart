@@ -595,20 +595,3 @@ BudgetTransferView extractBudgetTransfers(Evidence evidence) {
     transfers: List.unmodifiable(records),
   );
 }
-
-/// 汇总某条预算在 [start, end) 区间内从调拨中获得的净额度变化。
-int budgetTransferNetForPeriod({
-  required BudgetTransferView transfers,
-  required String planId,
-  required DateTime start,
-  required DateTime end,
-}) {
-  var net = 0;
-  for (final record in transfers.transfers) {
-    if (record.occurredAt.isBefore(start)) continue;
-    if (!record.occurredAt.isBefore(end)) continue;
-    if (record.toBudgetId == planId) net += record.amountCents;
-    if (record.fromBudgetId == planId) net -= record.amountCents;
-  }
-  return net;
-}

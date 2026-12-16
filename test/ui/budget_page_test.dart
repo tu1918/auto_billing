@@ -14,8 +14,10 @@ import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/plan.dart';
 import 'package:flowledger/domain/model/funding_allocation.dart';
 import 'package:flowledger/domain/model/planning.dart';
+import 'package:flowledger/ui/adapters/budget_entry_plan_adapter.dart';
 import 'package:flowledger/ui/pages/budget_page.dart';
 import 'package:flowledger/ui/pages/planning_overview_page.dart';
+import 'package:flowledger/ui/widgets/budget_entry_dialog.dart';
 
 import '../support/planning_test_support.dart';
 import 'phone_viewport.dart';
@@ -512,5 +514,45 @@ void main() {
     );
     expect(food.effectiveAllocatedCents, 80000);
     expect(transport.effectiveAllocatedCents, 30000);
+  });
+
+  testWidgets('BP-P04 统一预算卡可以从菜单关联已有流水', (tester) async {
+    usePhoneHeight(tester);
+    final (session, _) = await planningSession();
+    final nodeId = await createUnifiedBudgetFromEntry(
+      session: session,
+      input: const BudgetEntryInput(
+        direction: PlanDirection.outflow,
+        period: BudgetPeriodUnit.month,
+        scope: BudgetScope.total,
+        allocatedCents: 100000,
+      ),
+    );
+    await AddTxnUseCase(session: session).call(
+      accountHint: '零钱',
+      amountCents: 30000,
+      flow: FlowKind.expense,
+      direction: Direction.outflow,
+      occurredAt: DateTime(2026, 11, 22),
+      counterparty: '便利店',
+    );
+    final txn = session.view.txns.single;
+
+    await tester.pumpWidget(MaterialApp(home: BudgetPage(session: session)));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(ValueKey('budget-menu:$nodeId')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('关联已有流水'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('plan-node-link-amount')),
+      '120',
+    );
+    await tester.tap(find.byKey(const ValueKey('plan-node-link-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(session.planFunding.actualPaidByNode(nodeId), 12000);
+    expect(session.planFunding.settlements.single.ledgerTxnId, txn.id);
   });
 }

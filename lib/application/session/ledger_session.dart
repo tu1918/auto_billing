@@ -127,6 +127,8 @@ final class LedgerSession {
     now: now,
     migratedBudgetSourceIds: _migratedBudgetSourceIds,
     closedNodeIds: planBudgetLifecycleOn(now).closedNodeIds,
+    recurrence: planRecurrences,
+    transfers: budgetTransfers,
   );
 
   BudgetView get legacyBudgetNow => deriveBudgetView(
@@ -239,6 +241,8 @@ final class LedgerSession {
         now: now,
         migratedBudgetSourceIds: _migratedBudgetSourceIds,
         closedNodeIds: planBudgetLifecycleOn(now).closedNodeIds,
+        recurrence: planRecurrences,
+        transfers: budgetTransfers,
       );
 
   // 已迁移或已丢弃的旧来源都不再被兼容视图读取。
@@ -256,7 +260,8 @@ final class LedgerSession {
 
   Set<String> get _migratedRuleIds => {
     for (final link in planMigration.links)
-      if (link.isSettled && link.sourceKind == LegacyPlanSourceKind.recurringRule)
+      if (link.isSettled &&
+          link.sourceKind == LegacyPlanSourceKind.recurringRule)
         link.sourceId,
   };
 

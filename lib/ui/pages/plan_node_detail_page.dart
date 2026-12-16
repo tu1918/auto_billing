@@ -11,6 +11,7 @@ import '../../domain/model/plan_semantics.dart';
 import '../../domain/model/planning.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_glass_card.dart';
+import '../widgets/plan_settlement_link.dart';
 
 /// 统一计划节点的详情：收支计划、周期期次与待收待还的伴生计划都走这里。
 ///
@@ -34,9 +35,11 @@ final class PlanNodeDetailPage extends StatefulWidget {
 class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
   bool _busy = false;
 
-  PlanBudgetNode? get _node => widget.session.planBudgetView.byId(widget.nodeId);
+  PlanBudgetNode? get _node =>
+      widget.session.planBudgetView.byId(widget.nodeId);
 
-  PlanSemantics? get _semantics => widget.session.planSemantics.of(widget.nodeId);
+  PlanSemantics? get _semantics =>
+      widget.session.planSemantics.of(widget.nodeId);
 
   int get _settled {
     final node = _node;
@@ -161,8 +164,16 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
               key: const ValueKey('plan-node-settle'),
               onPressed: _busy ? null : _settle,
               child: Text(
-                node.direction == PlanBudgetDirection.inflow ? '记一笔到账' : '记一笔付款',
+                node.direction == PlanBudgetDirection.inflow
+                    ? '记一笔到账'
+                    : '记一笔付款',
               ),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton(
+              key: const ValueKey('plan-node-link'),
+              onPressed: _busy ? null : _linkExisting,
+              child: const Text('关联已有流水'),
             ),
             const SizedBox(height: 8),
             OutlinedButton(
@@ -246,7 +257,9 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
             TextField(
               key: const ValueKey('plan-node-settle-amount'),
               controller: amountController,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
               decoration: const InputDecoration(labelText: '金额（元）'),
             ),
             const SizedBox(height: 12),
@@ -330,7 +343,9 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
             TextField(
               key: const ValueKey('plan-node-revise-amount'),
               controller: amountController,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
               decoration: const InputDecoration(labelText: '金额（元）'),
             ),
           ],
@@ -359,6 +374,18 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
           period: node.period,
           projection: node.projection,
         ),
+      ),
+    );
+  }
+
+  Future<void> _linkExisting() async {
+    final node = _node;
+    if (node == null) return;
+    await _run(
+      () => linkExistingTxnToNode(
+        context: context,
+        session: widget.session,
+        node: node,
       ),
     );
   }

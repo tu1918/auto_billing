@@ -21,6 +21,7 @@ import '../widgets/ledger_dropdown.dart';
 import '../theme/page_themes.dart';
 import '../widgets/ledger_form_dialog.dart';
 import '../widgets/ledger_help_tip.dart';
+import '../widgets/plan_settlement_link.dart';
 
 final class BudgetPage extends StatefulWidget {
   const BudgetPage({super.key, required this.session, this.onChanged});
@@ -44,10 +45,7 @@ class _BudgetPageState extends State<BudgetPage> {
     );
     if (input == null) return;
     await _run(
-      () => createUnifiedBudgetFromEntry(
-        session: widget.session,
-        input: input,
-      ),
+      () => createUnifiedBudgetFromEntry(session: widget.session, input: input),
     );
   }
 
@@ -171,6 +169,19 @@ class _BudgetPageState extends State<BudgetPage> {
     });
   }
 
+  Future<void> _link(BudgetEnvelope envelope) async {
+    final node = widget.session.planBudgetView.byId(envelope.planId);
+    if (node == null) return;
+    final linked = await linkExistingTxnToNode(
+      context: context,
+      session: widget.session,
+      node: node,
+    );
+    if (!linked || !mounted) return;
+    setState(() {});
+    widget.onChanged?.call();
+  }
+
   Future<void> _run(Future<Object?> Function() action) async {
     if (_busy) return;
     setState(() => _busy = true);
@@ -255,6 +266,7 @@ class _BudgetPageState extends State<BudgetPage> {
                   onClose: () => _close(envelope),
                   onEdit: () => _revise(envelope),
                   onRevise: () => _revise(envelope),
+                  onLink: () => _link(envelope),
                   onApplyIncomeLinked: (reference) =>
                       _applyIncomeLinked(envelope, reference),
                 ),
@@ -272,6 +284,7 @@ class _BudgetCard extends StatelessWidget {
     required this.onClose,
     required this.onEdit,
     required this.onRevise,
+    required this.onLink,
     required this.onApplyIncomeLinked,
   });
 
@@ -280,6 +293,7 @@ class _BudgetCard extends StatelessWidget {
   final VoidCallback onClose;
   final VoidCallback onEdit;
   final VoidCallback onRevise;
+  final VoidCallback onLink;
   final ValueChanged<int> onApplyIncomeLinked;
 
   @override
@@ -329,13 +343,20 @@ class _BudgetCard extends StatelessWidget {
                     onSelected: (value) {
                       if (value == 'revise') {
                         onRevise();
+                      } else if (value == 'link') {
+                        onLink();
                       } else if (value == 'close') {
                         onClose();
                       }
                     },
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(value: 'revise', child: Text('修订预算')),
-                      PopupMenuItem(value: 'close', child: Text('关闭预算')),
+                    itemBuilder: (_) => [
+                      const PopupMenuItem(value: 'revise', child: Text('修订预算')),
+                      if (session.planBudgetView.byId(envelope.planId) != null)
+                        const PopupMenuItem(
+                          value: 'link',
+                          child: Text('关联已有流水'),
+                        ),
+                      const PopupMenuItem(value: 'close', child: Text('关闭预算')),
                     ],
                   ),
                 ],
@@ -348,6 +369,12 @@ class _BudgetCard extends StatelessWidget {
                 runSpacing: 8,
                 children: [
                   _Metric(label: '已用', cents: envelope.actualCents),
+                  if (envelope.carriedCents != 0)
+                    _Metric(
+                      label: '结转',
+                      cents: envelope.carriedCents,
+                      key: ValueKey('budget-carried:${envelope.planId}'),
+                    ),
                   _Metric(label: '已承诺', cents: envelope.committedCents),
                   _Metric(label: '预计', cents: envelope.forecastCents),
                   _Metric(

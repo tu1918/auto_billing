@@ -1,7 +1,9 @@
 import 'model/budget.dart';
+import 'model/budget_transfer.dart';
 import 'model/budget_view.dart';
 import 'model/plan_budget.dart';
 import 'model/plan_funding.dart';
+import 'model/plan_recurrence.dart';
 import 'model/plan_semantics.dart';
 import 'model/planning.dart';
 import 'derive_plan_funding.dart';
@@ -20,6 +22,8 @@ BudgetView compatibleBudgetView({
   required DateTime now,
   Set<String> migratedBudgetSourceIds = const {},
   Set<String> closedNodeIds = const {},
+  PlanRecurrenceView? recurrence,
+  BudgetTransferView? transfers,
 }) {
   final start = _day(from);
   final endExclusive = _day(to);
@@ -109,6 +113,25 @@ BudgetView compatibleBudgetView({
         ? 1
         : node.period.end.difference(today).inDays + 1;
     final categoryId = policy?.categoryId;
+    final rolloverPolicy = policy?.rolloverPolicy ?? BudgetRolloverPolicy.none;
+    final carried =
+        recurrence == null || rolloverPolicy == BudgetRolloverPolicy.none
+        ? 0
+        : _carriedFromPriorPeriods(
+            node: node,
+            policy: rolloverPolicy,
+            recurrence: recurrence,
+            tree: tree,
+            funding: funding,
+          );
+    final transferNet = transfers == null
+        ? 0
+        : budgetTransferNetForPeriod(
+            transfers: transfers,
+            planId: node.id,
+            start: node.period.start,
+            end: nodeEndExclusive,
+          );
     envelopes.add(
       BudgetEnvelope(
         planId: node.id,
@@ -118,7 +141,8 @@ BudgetView compatibleBudgetView({
         direction: direction,
         scope: categoryId == null ? BudgetScope.total : BudgetScope.category,
         categoryId: categoryId,
-        allocatedCents: node.amountCents,
+        allocatedCents: node.amountCents + transferNet,
+        carriedCents: carried,
         actualCents: actual,
         committedCents: committed,
         forecastCents: forecast,
@@ -131,6 +155,58 @@ BudgetView compatibleBudgetView({
     );
   }
   return BudgetView(at: legacy.at, envelopes: envelopes);
+}
+
+/// 逐期回溯同一生成规则下更早的期次，把剩余额度累加到 [node] 所在期次。
+///
+/// 口径沿用旧预算引擎：
+/// - 每期剩余 = 该期额度 − 该期已结算；
+/// - 超支只在 [BudgetRolloverPolicy.carryBoth] 下扣减，否则不吞后面期次的额度；
+/// - 规则停用之后的期次不再产出结转；
+/// - 手工建的预算节点没有前序期次，结转为 0。
+int _carriedFromPriorPeriods({
+  required PlanBudgetNode node,
+  required BudgetRolloverPolicy policy,
+  required PlanRecurrenceView recurrence,
+  required PlanBudgetView tree,
+  required PlanFundingView funding,
+}) {
+  final ruleId = _ruleOf(recurrence, node.id);
+  if (ruleId == null) return 0;
+  var carry = 0;
+  for (final occurrence in recurrence.occurrencesOf(ruleId)) {
+    if (!occurrence.period.start.isBefore(node.period.start)) continue;
+    if (recurrence.isStoppedOn(ruleId, occurrence.period.start)) continue;
+    final prior = tree.byId(occurrence.nodeId);
+    if (prior == null) continue;
+    final leftover = prior.amountCents - _settledIn(funding, prior);
+    if (policy == BudgetRolloverPolicy.carryBoth || leftover > 0) {
+      carry += leftover;
+    }
+  }
+  return carry;
+}
+
+/// 物化出这个节点的生成规则；手工建的节点没有规则。
+String? _ruleOf(PlanRecurrenceView recurrence, String nodeId) {
+  for (final entry in recurrence.occurrences.entries) {
+    for (final occurrence in entry.value) {
+      if (occurrence.nodeId == nodeId) return entry.key;
+    }
+  }
+  return null;
+}
+
+int _settledIn(PlanFundingView funding, PlanBudgetNode node) {
+  final kind = node.direction == PlanBudgetDirection.inflow
+      ? PlanSettlementKind.incomeReceived
+      : PlanSettlementKind.expensePaid;
+  return funding
+      .settlementsOf(node.id)
+      .where((settlement) => settlement.kind == kind)
+      .where((settlement) => !settlement.occurredOn.isBefore(node.period.start))
+      .where((settlement) => !settlement.occurredOn.isAfter(node.period.end))
+      .fold(0, (sum, settlement) => sum + settlement.amountCents);
 }
 
 BudgetPeriodUnit _legacyPeriod(PlanBudgetPeriod period) {
