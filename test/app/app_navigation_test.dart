@@ -334,7 +334,7 @@ void main() {
     expect(find.text('导入账单'), findsOneWidget);
     expect(find.text('邮箱配置'), findsOneWidget);
 
-    await tester.tap(find.byType(BackButton));
+    await tester.tap(find.byTooltip('返回'));
     await tester.pumpAndSettle();
 
     await tester.scrollUntilVisible(

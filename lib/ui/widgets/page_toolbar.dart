@@ -70,17 +70,30 @@ final class PageToolbar extends StatelessWidget {
   final VoidCallback? onScrollToTop;
   final bool singleGroup;
 
+  /// 顶栏浮层控件的统一图标尺寸。
+  ///
+  /// iOS 原生工具栏按钮的视觉高度约 40pt、图标约 20pt；这里保留 20pt
+  /// 图标，圆钮 / 药丸统一收到 44pt，既贴近原生密度，也守住 44pt 最小
+  /// 命中区。页面工具栏、返回键、回顶键和规划页日期选择器都从这里取值。
+  static const double buttonIconSize = 20;
+  static const double buttonPadding = 12;
+
+  static double iconSizeOf(BuildContext context) {
+    final navStyle = context.ledgerComponentStyle(
+      ThemeComponentKind.navigation,
+    );
+    return navStyle?.iconSize ?? buttonIconSize * context.ledgerSpacing.scale;
+  }
+
+  static double itemPaddingOf(BuildContext context) =>
+      buttonPadding * context.ledgerSpacing.scale;
+
   /// 单枚工具占的方形边长，也是独立圆钮的直径。
   ///
   /// 顶栏要为左侧工具预留宽度，必须和这里真正渲染出的药丸完全一致，
   /// 所以把槽位几何收在一个地方，避免两处各自算 `iconSize + padding`。
-  static double itemExtentOf(BuildContext context) {
-    final navStyle = context.ledgerComponentStyle(
-      ThemeComponentKind.navigation,
-    );
-    final scale = context.ledgerSpacing.scale;
-    return (navStyle?.iconSize ?? 22 * scale) + 26 * scale;
-  }
+  static double itemExtentOf(BuildContext context) =>
+      iconSizeOf(context) + 2 * itemPaddingOf(context);
 
   /// [itemExtentOf] 之间的分桶间距；只有拆成多颗控件时才存在。
   static double groupGapOf(BuildContext context) =>
@@ -173,13 +186,12 @@ final class PageToolbar extends StatelessWidget {
     final navStyle = context.ledgerComponentStyle(
       ThemeComponentKind.navigation,
     );
-    final scale = context.ledgerSpacing.scale;
     final navColor = navStyle?.background == null
         ? Theme.of(context).colorScheme.surfaceContainerLowest
         : Color(navStyle!.background!);
-    final iconSize = navStyle?.iconSize ?? 22 * scale;
-    // 横向内距必须与纵向相等，否则单枚工具是 46x48 的椭圆而不是圆。
-    final itemPadding = EdgeInsets.all(13 * scale);
+    final iconSize = PageToolbar.iconSizeOf(context);
+    // 横向内距必须与纵向相等，否则单枚工具会变成椭圆而不是圆。
+    final itemPadding = EdgeInsets.all(PageToolbar.itemPaddingOf(context));
     final itemExtent = PageToolbar.itemExtentOf(context);
     final groupGap = PageToolbar.groupGapOf(context);
     final scrollTopItem = GlassButtonGroupItem(

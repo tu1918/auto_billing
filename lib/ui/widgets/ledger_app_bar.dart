@@ -5,6 +5,7 @@ import '../../domain/theme/theme_tokens.dart';
 import '../theme/ledger_theme.dart';
 import 'ledger_glass_adaptation.dart';
 import 'ledger_glass_surface.dart';
+import 'page_toolbar.dart';
 import 'theme_edit_target.dart';
 
 /// 统一顶栏：标题居中，返回 / 回顶与页面工具是独立液态玻璃控件。
@@ -85,7 +86,9 @@ final class _LedgerBarState extends State<_LedgerBar> {
         ? colors.surfaceContainerLowest
         : Color(navStyle!.background!);
 
-    final targetLeadingWidth = bar.leadingWidth ?? horizontalInset * 2 + 48;
+    final targetLeadingWidth =
+        bar.leadingWidth ??
+        horizontalInset * 2 + PageToolbar.itemExtentOf(context);
     final beginLeadingWidth = _renderedLeadingWidth ?? targetLeadingWidth;
 
     return Stack(
@@ -166,21 +169,19 @@ final class _LedgerBarState extends State<_LedgerBar> {
     if (bar.leadingToolbar != null) {
       final horizontalInset = 20 * context.ledgerSpacing.scale;
       // leadingWidth 是 AppBar 的布局属性，整槽让位；工具自己按同样的
-      // duration/curve 展开。同一帧里槽位仍会短暂比内容窄几像素，直接
-      // 交给 Row 就是溢出告警。这里让工具按自然宽度排布，再由外层裁掉
-      // 槽位以外的部分，两者视觉上保持同步。
+      // duration/curve 展开。工具按自然宽度排布在槽位左侧，允许按压膨胀
+      // 画出槽位边界：玻璃按钮点按时会向外长 17pt，若裁在槽宽内，圆钮
+      // 就会被切出一条直边。这里的 OverflowBox 只负责布局松弛，不裁剪。
       return SizedBox(
         width: _slotWidth - horizontalInset,
-        child: ClipRect(
-          child: Padding(
-            padding: EdgeInsets.only(left: horizontalInset),
-            child: Align(
+        child: Padding(
+          padding: EdgeInsets.only(left: horizontalInset),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: OverflowBox(
               alignment: Alignment.centerLeft,
-              child: OverflowBox(
-                alignment: Alignment.centerLeft,
-                maxWidth: double.infinity,
-                child: bar.leadingToolbar,
-              ),
+              maxWidth: double.infinity,
+              child: bar.leadingToolbar,
             ),
           ),
         ),
@@ -196,14 +197,9 @@ final class _LedgerBarState extends State<_LedgerBar> {
               tooltip: '返回',
               foregroundColor: foreground,
               onPressed: () => Navigator.of(context).maybePop(),
-              child: SizedBox.square(
-                dimension: 20,
-                child: FittedBox(
-                  child: BackButton(
-                    onPressed: () => Navigator.of(context).maybePop(),
-                  ),
-                ),
-              ),
+              // 直接用统一尺寸的图标，避免 BackButton 的 48pt 命中区被
+              // FittedBox 整体缩小后，箭头只剩 10pt。
+              child: const Icon(Icons.arrow_back_ios_new_rounded),
             )
           : null;
     }
@@ -211,12 +207,15 @@ final class _LedgerBarState extends State<_LedgerBar> {
     if (button == null) return null;
     final horizontalInset = 20 * context.ledgerSpacing.scale;
     // AppBar 的 leading 槽是紧约束；直接放 SizedBox.square 会被拉满整槽，
-    // 圆钮就被压成椭圆。用 Align 放松约束，让按钮保持 48×48 的圆形。
+    // 圆钮就被压成椭圆。用 Align 放松约束，让按钮保持与页面工具一致的圆形。
     return Padding(
       padding: EdgeInsets.only(left: horizontalInset),
       child: Align(
         alignment: Alignment.centerLeft,
-        child: SizedBox.square(dimension: 48, child: button),
+        child: SizedBox.square(
+          dimension: PageToolbar.itemExtentOf(context),
+          child: button,
+        ),
       ),
     );
   }
@@ -250,18 +249,22 @@ final class _CircleGlassButton extends StatelessWidget {
     final navColor = navStyle?.background == null
         ? Theme.of(context).colorScheme.surfaceContainerLowest
         : Color(navStyle!.background!);
+    final extent = PageToolbar.itemExtentOf(context);
     return Tooltip(
       message: tooltip,
       child: GlassButton.custom(
-        width: 48,
-        height: 48,
+        width: extent,
+        height: extent,
         onTap: onPressed ?? () {},
         enabled: onPressed != null,
         shape: const LiquidOval(),
         settings: ledgerTraySurfaceSettingsOf(context, tint: navColor),
         quality: ledgerGlassQualityOf(context),
         child: IconTheme.merge(
-          data: IconThemeData(color: foregroundColor, size: 20),
+          data: IconThemeData(
+            color: foregroundColor,
+            size: PageToolbar.iconSizeOf(context),
+          ),
           child: child,
         ),
       ),

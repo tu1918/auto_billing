@@ -1081,7 +1081,7 @@ void main() {
     // 否则要么裁掉按钮，要么把标题从正中挤开。
     final leading = find.byKey(const ValueKey('page-toolbar-leading'));
     expect(appBar.leadingWidth, 20 + tester.getSize(leading).width);
-    expect(tester.getSize(toolbar).height, 48);
+    expect(tester.getSize(toolbar).height, 44);
     final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
     expect(scaffold.extendBodyBehindAppBar, isTrue);
     final blur = tester.widget<LedgerGlassSurface>(
@@ -1122,10 +1122,36 @@ void main() {
     }
 
     final single = groups.firstWhere(
-      (group) => tester.getSize(find.byWidget(group)).width <= 48,
+      (group) => tester.getSize(find.byWidget(group)).width <= 44,
     );
     final singleSize = tester.getSize(find.byWidget(single));
-    expect(singleSize, const Size(48, 48));
+    expect(singleSize, const Size(44, 44));
+  });
+
+  testWidgets('顶栏工具按压膨胀不被槽位裁切', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final session = await sessionWith(scrollableOps());
+    await pumpHome(tester, session);
+
+    final leading = find.byKey(const ValueKey('page-toolbar-leading'));
+    // 玻璃按钮点按时会向槽位外长 17pt。leading 槽若包一层窄 ClipRect，
+    // 圆钮就会被切出一条直边。AppBar 自带的整条 ClipRect 不影响按钮，
+    // 这里要求 leading 的所有裁切祖先都必须是整条 AppBar 的宽度。
+    final clipAncestors = find.ancestor(
+      of: leading,
+      matching: find.byType(ClipRect),
+    );
+    expect(clipAncestors, findsWidgets);
+    for (var i = 0; i < clipAncestors.evaluate().length; i++) {
+      expect(
+        tester.getSize(clipAncestors.at(i)).width,
+        greaterThan(200),
+        reason: '顶栏工具必须允许按压膨胀画出 leading 槽位',
+      );
+    }
   });
 
   testWidgets('返回顶部按钮带过渡出现，标题始终居中', (tester) async {
@@ -1139,20 +1165,20 @@ void main() {
     final leading = find.byKey(const ValueKey('page-toolbar-leading'));
     // 回顶钮常驻在同一棵树上，靠宽度、透明度、缩放过渡出现；若改成条件
     // 插入，按钮就会是硬切。这里用可观测的中间态证明它真的在插值。
-    expect(tester.getSize(leading).width, 48);
+    expect(tester.getSize(leading).width, 44);
 
     final scrollView = find.byType(CustomScrollView).hitTestable().first;
     await tester.drag(scrollView, const Offset(0, -320));
     // 逐帧采样：宽度必须连续爬升，中间出现严格介于隐藏态与展开态之间的值，
-    // 才说明按钮是过渡出现的。若是条件插入或瞬变，只会看到 48 直接跳 104。
+    // 才说明按钮是过渡出现的。若是条件插入或瞬变，只会看到 44 直接跳 96。
     final ramp = <double>[];
     for (var i = 0; i < 12; i++) {
       await tester.pump(const Duration(milliseconds: 20));
       ramp.add(tester.getSize(leading).width);
     }
-    expect(ramp.first, greaterThanOrEqualTo(48));
-    expect(ramp.last, 104);
-    final between = ramp.where((w) => w > 48 && w < 104);
+    expect(ramp.first, greaterThanOrEqualTo(44));
+    expect(ramp.last, 96);
+    final between = ramp.where((w) => w > 44 && w < 96);
     expect(between.length, greaterThanOrEqualTo(2), reason: 'ramp=$ramp');
     // 渐显与缩放层存在，按钮才会淡入而不是硬出现。
     expect(
@@ -1172,12 +1198,12 @@ void main() {
       shrink.add(tester.getSize(leading).width);
     }
     expect(
-      shrink.where((w) => w < 104 && w > 48).length,
+      shrink.where((w) => w < 96 && w > 44).length,
       greaterThanOrEqualTo(2),
       reason: 'shrink=$shrink',
     );
     await tester.pumpAndSettle();
-    expect(tester.getSize(leading).width, 48);
+    expect(tester.getSize(leading).width, 44);
   });
 
   testWidgets('流水页滚动后回顶钮出现且标题保持居中', (tester) async {
@@ -1197,9 +1223,9 @@ void main() {
     );
     await tester.pumpAndSettle();
     // 流水页左侧：独立回顶圆钮 + 「批量 / 汇总」一枚药丸。
-    expect(tester.getSize(leading).width, 104);
+    expect(tester.getSize(leading).width, 96);
     final appBar = tester.widget<AppBar>(find.byType(AppBar).first);
-    expect(appBar.leadingWidth, 20 + 104);
+    expect(appBar.leadingWidth, 20 + 96);
     final txnTitle = find.descendant(
       of: find.byType(AppBar),
       matching: find.text('流水'),

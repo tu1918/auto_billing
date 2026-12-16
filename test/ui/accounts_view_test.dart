@@ -259,7 +259,7 @@ void main() {
     expect(account.openingBalanceCents, 10000);
     expect(session.view.assetsCents, 10000);
 
-    await tester.pageBack();
+    await tester.tap(find.byTooltip('返回'));
     await tester.pumpAndSettle();
 
     expect(find.text('1 个未注册账户'), findsNothing);

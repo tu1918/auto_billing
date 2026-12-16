@@ -30,6 +30,7 @@ import '../widgets/ledger_glass_button.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_dropdown.dart';
 import '../widgets/ledger_form_dialog.dart';
+import '../widgets/page_toolbar.dart';
 import '../widgets/planning_calendar_card.dart';
 import 'expense_budget_editor_page.dart';
 import 'plan_create_sheet.dart';
@@ -738,7 +739,7 @@ final class PlanningRangeSelector extends StatelessWidget {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 330),
         child: Container(
-          height: 48,
+          height: PageToolbar.itemExtentOf(context),
           padding: EdgeInsets.symmetric(horizontal: 12 * collapsed),
           decoration: BoxDecoration(
             // 液态玻璃由下拉触发器自己绘制；自定义容器只在常规档位
