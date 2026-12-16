@@ -1,3 +1,4 @@
+import 'package:flowledger/application/usecases/add_txn.dart';
 import 'package:flowledger/application/usecases/plan.dart';
 import 'package:flowledger/application/usecases/budget.dart';
 import 'package:flowledger/application/usecases/plan_migration.dart';
@@ -9,6 +10,8 @@ import 'package:flowledger/domain/model/plan_budget.dart';
 import 'package:flowledger/domain/model/plan_migration.dart';
 import 'package:flowledger/domain/model/planning.dart';
 import 'package:flowledger/domain/model/budget.dart';
+import 'package:flowledger/domain/model/draft.dart';
+import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/planning_test_support.dart';
@@ -99,6 +102,123 @@ void main() {
         .whereType<PlanMigrationLinkRecorded>()
         .first;
     expect(Op.fromJson(linkEvent.toJson()).toJson(), linkEvent.toJson());
+  });
+
+  test('旧周期规则连同历史期次、结算与跳过一起转换，转换后不再重复旧期次', () async {
+    final (session, _) = await planningSession();
+    final planning = PlanningUseCase(session: session);
+    final ruleId = await planning.createRecurring(
+      kind: PlanKind.income,
+      title: '工资',
+      amountCents: 1500000,
+      firstDueAt: DateTime(2026, 9, 10, 9),
+      recurrence: const RecurrenceSpec(interval: 1, unit: RecurrenceUnit.month),
+    );
+    await AddTxnUseCase(session: session)(
+      accountHint: '零钱',
+      amountCents: 1500000,
+      flow: FlowKind.income,
+      direction: Direction.inflow,
+      occurredAt: DateTime(2026, 10, 10, 10),
+      description: '工资到账',
+    );
+    final txnId = session.view.txns.single.id;
+    final legacy = session.legacyPlanning.flows
+        .where((flow) => flow.spec.sourceRuleId == ruleId)
+        .toList();
+    final october = legacy.firstWhere(
+      (flow) => flow.spec.expectedAt!.month == 10,
+    );
+    final november = legacy.firstWhere(
+      (flow) => flow.spec.expectedAt!.month == 11,
+    );
+    await planning.linkSettlement(
+      futureFlowId: october.spec.id,
+      txnId: txnId,
+      amountCents: 1500000,
+    );
+    await planning.skipFutureFlow(november.spec.id);
+
+    final summary = await PlanMigrationUseCase(session: session).migrate();
+    expect(summary.migratedRules, 1);
+    expect(summary.pendingRules, 0);
+
+    final link = session.planMigration.linkOf(
+      LegacyPlanSourceKind.recurringRule,
+      ruleId,
+    )!;
+    expect(link.isResolved, isTrue);
+    final occurrences = session.planRecurrences.occurrencesOf(link.targetId!);
+    expect(occurrences.map((value) => value.period.start), [
+      DateTime(2026, 9, 10),
+      DateTime(2026, 10, 10),
+      DateTime(2026, 11, 10),
+    ]);
+
+    final octoberNode = occurrences[1].nodeId;
+    final novemberNode = occurrences[2].nodeId;
+    expect(session.planFunding.actualReceivedByNode(octoberNode), 1500000);
+    expect(
+      session.planFunding.settlements.single.ledgerTxnId,
+      txnId,
+    );
+    expect(
+      session.planBudgetLifecycleOn(session.now).closedNodeIds,
+      contains(novemberNode),
+    );
+    // 旧期次不再出现在兼容视图里，否则同一笔钱会出两条。
+    expect(
+      session.planning.flows.where(
+        (flow) => flow.spec.sourceRuleId == ruleId,
+      ),
+      isEmpty,
+    );
+    expect(
+      session.planning.flows.where((flow) => flow.spec.id == octoberNode),
+      hasLength(1),
+    );
+
+    final again = await PlanMigrationUseCase(session: session).migrate();
+    expect(again.migratedRules, 0);
+    expect(again.pendingRules, 0);
+  });
+
+  test('资金转移的旧周期规则属于账户层事实，只进待处理', () async {
+    final (session, _) = await planningSession();
+    await session.run((tx) async {
+      for (final (id, name) in [('acct:零钱', '零钱'), ('acct:理财', '理财')]) {
+        tx.append(
+          (opId, now) => AccountClaimed(
+            id: opId,
+            deviceId: tx.deviceId,
+            recordedAt: now,
+            accountId: id,
+            name: name,
+            type: AccountType.cash,
+            openingBalanceCents: 0,
+          ),
+        );
+      }
+    });
+    final ruleId = await PlanningUseCase(session: session).createRecurring(
+      kind: PlanKind.transfer,
+      title: '每月转理财',
+      amountCents: 100000,
+      firstDueAt: DateTime(2026, 12, 1, 9),
+      recurrence: const RecurrenceSpec(interval: 1, unit: RecurrenceUnit.month),
+      fromAccountId: 'acct:零钱',
+      toAccountId: 'acct:理财',
+    );
+
+    final summary = await PlanMigrationUseCase(session: session).migrate();
+    expect(summary.migratedRules, 0);
+    expect(summary.pendingRules, 1);
+    final link = session.planMigration.linkOf(
+      LegacyPlanSourceKind.recurringRule,
+      ruleId,
+    )!;
+    expect(link.isResolved, isFalse);
+    expect(link.pendingReason, contains('账户层'));
   });
 
   test('旧周期预算迁成规则后兼容读取只显示统一节点，不再重复旧卡片', () async {

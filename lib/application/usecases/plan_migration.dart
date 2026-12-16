@@ -5,8 +5,11 @@ import '../../domain/model/plan.dart';
 import '../../domain/model/plan_budget.dart';
 import '../../domain/model/plan_migration.dart';
 import '../../domain/model/plan_recurrence.dart';
+import '../../domain/model/ledger_view.dart';
+import '../../domain/model/plan_funding.dart';
 import '../../domain/model/plan_semantics.dart';
 import '../../domain/model/planning.dart';
+import '../../domain/plan_recurrence_schedule.dart';
 import '../session/ledger_session.dart';
 import 'plan_budget.dart';
 import 'plan_recurrence.dart';
@@ -20,6 +23,8 @@ final class PlanMigrationSummary {
     required this.pendingFlows,
     required this.migratedBudgets,
     required this.pendingBudgets,
+    this.migratedRules = 0,
+    this.pendingRules = 0,
   });
 
   final int migratedPlans;
@@ -28,6 +33,26 @@ final class PlanMigrationSummary {
   final int pendingFlows;
   final int migratedBudgets;
   final int pendingBudgets;
+  final int migratedRules;
+  final int pendingRules;
+}
+
+/// 单条旧规则最多转换的期次数；超过只进待处理，不猜。
+const int _ruleOccurrenceCap = 240;
+
+/// 旧规则期次上留下的操作痕迹：关联的流水、跳过、取消、删除。
+final class _RuleOccurrenceRefs {
+  final Map<String, Map<String, int>> settlements = {};
+  final Set<String> skipped = {};
+  final Set<String> cancelled = {};
+  final Set<String> deleted = {};
+
+  Iterable<String> get allFlowIds => {
+    ...settlements.keys,
+    ...skipped,
+    ...cancelled,
+    ...deleted,
+  };
 }
 
 /// 把可以无损表达的旧计划与未来收支转换成统一节点。
@@ -42,7 +67,7 @@ final class PlanMigrationUseCase {
   Future<PlanMigrationSummary> migrate() async {
     var migratedPlans = 0;
     var pendingPlans = 0;
-    for (final plan in session.planning.plans) {
+    for (final plan in session.legacyPlanning.plans) {
       if (session.planMigration.linkOf(LegacyPlanSourceKind.plan, plan.id) !=
           null) {
         continue;
@@ -59,7 +84,9 @@ final class PlanMigrationUseCase {
 
     var migratedFlows = 0;
     var pendingFlows = 0;
-    for (final flow in session.planning.flows) {
+    for (final flow in session.legacyPlanning.flows) {
+      // 周期规则的期次随整条规则转换，不单独成条。
+      if (flow.spec.sourceRuleId != null) continue;
       if (session.planMigration.linkOf(
             LegacyPlanSourceKind.futureFlow,
             flow.spec.id,
@@ -104,6 +131,29 @@ final class PlanMigrationUseCase {
       await _migrateBudget(envelope);
       migratedBudgets++;
     }
+    var migratedRules = 0;
+    var pendingRules = 0;
+    for (final rule in session.legacyPlanning.rules) {
+      if (session.planMigration.linkOf(
+            LegacyPlanSourceKind.recurringRule,
+            rule.id,
+          ) !=
+          null) {
+        continue;
+      }
+      final reason = _rulePendingReason(rule);
+      if (reason != null) {
+        await _recordPending(
+          LegacyPlanSourceKind.recurringRule,
+          rule.id,
+          reason,
+        );
+        pendingRules++;
+        continue;
+      }
+      await _migrateRule(rule);
+      migratedRules++;
+    }
     return PlanMigrationSummary(
       migratedPlans: migratedPlans,
       migratedFlows: migratedFlows,
@@ -111,8 +161,254 @@ final class PlanMigrationUseCase {
       pendingFlows: pendingFlows,
       migratedBudgets: migratedBudgets,
       pendingBudgets: pendingBudgets,
+      migratedRules: migratedRules,
+      pendingRules: pendingRules,
     );
   }
+
+  // ---- 旧周期规则 ----
+
+  String? _rulePendingReason(RecurringRule rule) {
+    if (rule.versions.isEmpty) return '周期规则没有版本';
+    if (rule.planId != null) {
+      return '属于旧专项目标的周期规则需要先迁移目标与父子分配';
+    }
+    final first = rule.versions.first;
+    for (final version in rule.versions) {
+      if (version.kind == PlanKind.transfer) {
+        return '资金转移的周期规则属于账户层事实，不转换成计划';
+      }
+      if (version.kind.isAdvance) {
+        return '应收应付的归还期次属于往来事实，按分层不自动转换';
+      }
+      if (version.kind != first.kind) {
+        return '各版本的方向不一致，统一规则的方向固定';
+      }
+      if (version.recurrence.unit != first.recurrence.unit ||
+          version.recurrence.interval != first.recurrence.interval) {
+        return '各版本的周期单位或间隔不一致，统一规则只支持固定锚点';
+      }
+      if (version.endDate != first.endDate) {
+        return '各版本的结束日期不一致，统一规则只认最近一版';
+      }
+      if (version.amount.minCents != version.amount.expectedCents ||
+          version.amount.maxCents != version.amount.expectedCents) {
+        return '金额区间的上下界尚未在统一节点中表达';
+      }
+    }
+    final refs = _ruleRefs(rule.id);
+    final through = _ruleThroughDay(rule, refs);
+    final slotDays = {
+      for (final slot in planRecurrenceSlots(_ruleOf(rule, first, 'draft'), through))
+        slot.period.start,
+    };
+    if (slotDays.length > _ruleOccurrenceCap) {
+      return '期次超过 $_ruleOccurrenceCap 期，需要人工确认后再转换';
+    }
+    for (final flowId in refs.allFlowIds) {
+      final day = _occurrenceDay(flowId, rule.id);
+      if (day == null || !slotDays.contains(day)) {
+        return '有操作的旧期次不在规则生成范围内，不能猜测补期次';
+      }
+    }
+    for (final links in refs.settlements.values) {
+      for (final txnId in links.keys) {
+        final txn = _txn(txnId);
+        if (txn == null) {
+          return '已关联的流水不存在，结算记录无法无损迁移';
+        }
+        if (txn.accountId == null) {
+          return '已关联的流水没有归属账户，结算记录无法无损迁移';
+        }
+      }
+    }
+    return null;
+  }
+
+  Future<void> _migrateRule(RecurringRule rule) async {
+    final refs = _ruleRefs(rule.id);
+    final through = _ruleThroughDay(rule, refs);
+    var ruleId = '';
+    await session.run((tx) async {
+      tx.append((id, now) {
+        ruleId = id;
+        return PlanRecurrenceRuleCreated(
+          id: id,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          rule: _ruleOf(rule, rule.versions.first, id),
+        );
+      });
+      for (final version in rule.versions.skip(1)) {
+        tx.append(
+          (id, now) => PlanRecurrenceRuleRevised(
+            id: id,
+            deviceId: tx.deviceId,
+            recordedAt: now,
+            rule: _ruleOf(rule, version, ruleId),
+          ),
+        );
+      }
+      if (rule.stoppedFrom != null) {
+        tx.append(
+          (id, now) => PlanRecurrenceRuleStopped(
+            id: id,
+            deviceId: tx.deviceId,
+            recordedAt: now,
+            ruleId: ruleId,
+            effectiveOn: planBudgetDay(rule.stoppedFrom!),
+          ),
+        );
+      }
+    });
+    await PlanRecurrenceUseCase(
+      session: session,
+    ).materialize(MaterializePlanRecurrence(ruleId: ruleId, throughDay: through));
+
+    final nodeByDay = {
+      for (final occurrence in session.planRecurrences.occurrencesOf(ruleId))
+        occurrence.period.start: occurrence.nodeId,
+    };
+    final kind = rule.versions.first.kind == PlanKind.income
+        ? PlanSettlementKind.incomeReceived
+        : PlanSettlementKind.expensePaid;
+    await session.run((tx) async {
+      for (final entry in refs.settlements.entries) {
+        final nodeId = nodeByDay[_occurrenceDay(entry.key, rule.id)!]!;
+        for (final link in entry.value.entries) {
+          final txn = _txn(link.key)!;
+          tx.append(
+            (id, now) => PlanFundingSettlementConfirmed(
+              id: id,
+              deviceId: tx.deviceId,
+              recordedAt: now,
+              settlement: PlanSettlementConfirmed(
+                id: id,
+                kind: kind,
+                nodeId: nodeId,
+                accountId: txn.accountId!,
+                amountCents: link.value,
+                occurredOn: planBudgetDay(txn.occurredAt),
+                ledgerTxnId: txn.id,
+              ),
+            ),
+          );
+        }
+      }
+      for (final flowId in {
+        ...refs.skipped,
+        ...refs.cancelled,
+        ...refs.deleted,
+      }) {
+        final day = _occurrenceDay(flowId, rule.id)!;
+        tx.append(
+          (id, now) => PlanBudgetNodeClosed(
+            id: id,
+            deviceId: tx.deviceId,
+            recordedAt: now,
+            nodeId: nodeByDay[day]!,
+            effectiveOn: day,
+          ),
+        );
+      }
+    });
+    await _recordResolved(LegacyPlanSourceKind.recurringRule, rule.id, ruleId);
+  }
+
+  PlanRecurrenceRule _ruleOf(
+    RecurringRule rule,
+    RecurringRuleVersion version,
+    String id,
+  ) => PlanRecurrenceRule(
+    id: id,
+    title: version.title,
+    direction: version.kind == PlanKind.income
+        ? PlanBudgetDirection.inflow
+        : PlanBudgetDirection.outflow,
+    amountCents: version.amount.expectedCents,
+    ownAmountCents: version.amount.expectedCents,
+    unit: _legacyUnit(version.recurrence.unit),
+    interval: version.recurrence.interval,
+    anchorDate: planBudgetDay(rule.anchorDate),
+    endingOn: version.endDate == null ? null : planBudgetDay(version.endDate!),
+    placement: PlanRecurrencePlacement.onStartDay,
+    effectiveFrom: planBudgetDay(version.effectiveFrom),
+    defaults: PlanRecurrenceDefaults(
+      categoryId: version.categoryId,
+      counterpartyId: session.view.parties.byName(version.counterparty)?.id,
+      preferredAccountId: version.accountId,
+      commitment: version.commitment,
+      usage: PlanUsage.activity,
+      timingCertainty: version.timingCertainty,
+      windowDays: version.windowDays,
+      sourceTxnId: version.sourceTxnId,
+    ),
+  );
+
+  _RuleOccurrenceRefs _ruleRefs(String ruleId) {
+    final prefix = 'future:$ruleId@';
+    final refs = _RuleOccurrenceRefs();
+    for (final op in session.evidence.decisions) {
+      switch (op) {
+        case FutureFlowSettlementLinked(
+          :final futureFlowId,
+          :final txnId,
+          :final amountCents,
+        ):
+          if (futureFlowId.startsWith(prefix)) {
+            (refs.settlements[futureFlowId] ??= {})[txnId] = amountCents;
+          }
+        case FutureFlowSettlementUnlinked(:final futureFlowId, :final txnId):
+          refs.settlements[futureFlowId]?.remove(txnId);
+        case FutureFlowSkipped(:final futureFlowId):
+          if (futureFlowId.startsWith(prefix)) refs.skipped.add(futureFlowId);
+        case FutureFlowSkipUndone(:final futureFlowId):
+          refs.skipped.remove(futureFlowId);
+        case FutureFlowCancelled(:final futureFlowId):
+          if (futureFlowId.startsWith(prefix)) refs.cancelled.add(futureFlowId);
+        case FutureFlowDeleted(:final futureFlowId):
+          if (futureFlowId.startsWith(prefix)) refs.deleted.add(futureFlowId);
+        default:
+          break;
+      }
+    }
+    refs.settlements.removeWhere((_, links) => links.isEmpty);
+    return refs;
+  }
+
+  DateTime? _occurrenceDay(String flowId, String ruleId) {
+    final prefix = 'future:$ruleId@';
+    if (!flowId.startsWith(prefix)) return null;
+    final parsed = DateTime.tryParse(flowId.substring(prefix.length));
+    return parsed == null ? null : planBudgetDay(parsed);
+  }
+
+  DateTime _ruleThroughDay(RecurringRule rule, _RuleOccurrenceRefs refs) {
+    var through = _today();
+    for (final flowId in refs.allFlowIds) {
+      final day = _occurrenceDay(flowId, rule.id);
+      if (day != null && day.isAfter(through)) through = day;
+    }
+    return through;
+  }
+
+  DateTime _today() {
+    final now = session.now;
+    return DateTime(now.year, now.month, now.day);
+  }
+
+  Txn? _txn(String id) {
+    for (final txn in session.view.txns) {
+      if (txn.id == id) return txn;
+    }
+    return null;
+  }
+
+  PlanRecurrenceUnit _legacyUnit(RecurrenceUnit unit) => switch (unit) {
+    RecurrenceUnit.week => PlanRecurrenceUnit.week,
+    RecurrenceUnit.month => PlanRecurrenceUnit.month,
+    RecurrenceUnit.year => PlanRecurrenceUnit.year,
+  };
 
   String? _budgetPendingReason(BudgetEnvelope envelope) {
     if (envelope.carriedCents != 0) {

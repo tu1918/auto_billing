@@ -27,6 +27,7 @@ import '../application/usecases/import_from_mailbox.dart';
 import '../application/usecases/import_local_bills.dart';
 import '../application/usecases/link_paths.dart';
 import '../application/usecases/page_extensions.dart';
+import '../application/usecases/plan_migration.dart';
 import '../application/usecases/replay_parses.dart';
 import '../application/usecases/retention.dart';
 import '../application/usecases/theme_extensions.dart';
@@ -234,6 +235,30 @@ Future<BootData> bootstrap() async {
       config: DerivationConfig(appDefaultAccounts: appDefaults),
     );
     await session.load();
+    // 旧计划迁到统一节点：迁移幂等，已处理过的来源直接跳过，失败不挡启动。
+    try {
+      final migration = await PlanMigrationUseCase(session: session).migrate();
+      final migrated =
+          migration.migratedPlans +
+          migration.migratedFlows +
+          migration.migratedBudgets +
+          migration.migratedRules;
+      final pending =
+          migration.pendingPlans +
+          migration.pendingFlows +
+          migration.pendingBudgets +
+          migration.pendingRules;
+      if (migrated > 0 || pending > 0) {
+        diagnostics.log(LogLevel.info, 'plan_migration', {
+          'migrated': migrated,
+          'pending': pending,
+        });
+      }
+    } on Object catch (error) {
+      diagnostics.log(LogLevel.warning, 'plan_migration_failed', {
+        'error': '$error',
+      });
+    }
     final cleanup = BudgetCleanupUseCase(session: session);
     // 只清旧 BudgetPlan；统一预算节点已重新成为正式入口，不能每次启动封存。
     final removedLegacyBudgets = await cleanup.closeLegacyBudgets();

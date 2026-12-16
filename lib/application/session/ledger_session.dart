@@ -104,6 +104,7 @@ final class LedgerSession {
     funding: planFunding,
     now: now,
     migratedFlowIds: _migratedFlowIds,
+    migratedRuleIds: _migratedRuleIds,
     closedNodeIds: planBudgetLifecycleOn(now).closedNodeIds,
     pausedPlanIds: _planning.pausedPlans,
     deletedPlanIds: _planning.deletedPlans,
@@ -248,6 +249,14 @@ final class LedgerSession {
     for (final link in planMigration.resolved)
       if (link.sourceKind == LegacyPlanSourceKind.futureFlow) link.sourceId,
   };
+
+  Set<String> get _migratedRuleIds => {
+    for (final link in planMigration.resolved)
+      if (link.sourceKind == LegacyPlanSourceKind.recurringRule) link.sourceId,
+  };
+
+  /// 未经过兼容层的旧规划视图。迁移只读它，避免把统一节点当成旧流水再迁一次。
+  PlanningView get legacyPlanning => _planning;
 
   /// 所有预算调拨记录，含 transfer 与 borrow。
   BudgetTransferView get budgetTransfers => extractBudgetTransfers(_evidence);

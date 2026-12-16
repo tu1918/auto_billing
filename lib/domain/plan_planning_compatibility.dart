@@ -18,13 +18,17 @@ PlanningView compatiblePlanningView({
   required PlanFundingView funding,
   required DateTime now,
   Set<String> migratedFlowIds = const {},
+  Set<String> migratedRuleIds = const {},
   Set<String> closedNodeIds = const {},
   Set<String> pausedPlanIds = const {},
   Set<String> deletedPlanIds = const {},
 }) {
   final flows = [
     for (final flow in legacy.flows)
-      if (!migratedFlowIds.contains(flow.spec.id)) flow,
+      if (!migratedFlowIds.contains(flow.spec.id))
+        if (flow.spec.sourceRuleId == null ||
+            !migratedRuleIds.contains(flow.spec.sourceRuleId))
+          flow,
   ];
   final goalFundings = <PlanFunding>[];
   final savedByPlan = {...legacy.savedByPlan};
