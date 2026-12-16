@@ -157,6 +157,13 @@ void main() {
     expect(find.text('细节'), findsOneWidget);
     expect(find.text('边框宽度'), findsOneWidget);
     expect(find.text('更多设置'), findsNothing);
+    // 底部面板的收起键与顶栏按钮同为 44pt / 20pt。
+    final close = find.byTooltip('收起');
+    expect(tester.getSize(close), const Size(44, 44));
+    expect(
+      tester.getSize(find.descendant(of: close, matching: find.byIcon(Icons.close))),
+      const Size(20, 20),
+    );
 
     // 工具条始终留一个「应用背景」入口，密集页面不必找空白处。
     await tester.tap(find.byKey(const ValueKey('theme-edit-background')));

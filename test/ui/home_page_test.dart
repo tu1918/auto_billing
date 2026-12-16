@@ -599,6 +599,8 @@ void main() {
     await tester.pumpAndSettle();
     final minimizedHeight = tester.getSize(control).height;
     expect(minimizedHeight, lessThan(expandedHeight));
+    // 收起态玻璃条高 44pt，与顶部工具同尺寸；外层另有上下各 8pt 内距。
+    expect(minimizedHeight, 60);
 
     controller.expand();
     await tester.pumpAndSettle();

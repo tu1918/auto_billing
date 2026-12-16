@@ -223,7 +223,21 @@ final class _LedgerBarState extends State<_LedgerBar> {
   Widget? _buildActions(BuildContext context) {
     final actions = bar.actions;
     if (actions == null || actions.isEmpty) return null;
-    return Row(mainAxisSize: MainAxisSize.min, children: actions);
+    // 页面直接用 IconButton 声明顶栏动作时，也收进同一套 44pt / 20pt
+    // 几何，避免 Material 默认 48pt 命中区比页面工具高出一截。
+    final extent = PageToolbar.itemExtentOf(context);
+    return IconButtonTheme(
+      data: IconButtonThemeData(
+        style: IconButton.styleFrom(
+          minimumSize: Size.square(extent),
+          maximumSize: Size.square(extent),
+          padding: EdgeInsets.zero,
+          iconSize: PageToolbar.iconSizeOf(context),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: actions),
+    );
   }
 }
 

@@ -2499,10 +2499,8 @@ class _HomePageState extends State<HomePage>
           horizontalPadding: 20 * scale,
           verticalPadding: verticalPadding * scale,
           barHeight: barHeight,
-          minimizedBarHeight: (barHeight - 10 * scale).clamp(
-            44 * scale,
-            double.infinity,
-          ),
+          // 收起态只剩选中页签圆钮和右侧动作圆钮，两者与顶部工具同尺寸。
+          minimizedBarHeight: PageToolbar.itemExtentOf(context),
           barBorderRadius: barBorderRadius,
           iconSize: navStyle?.iconSize ?? 22 * scale,
           labelFontSize: context.ledgerType(navStyle?.fontSize ?? 10),

@@ -6,6 +6,7 @@ import '../../ports/device_bridge.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/theme_edit_session.dart';
 import 'color_field.dart';
+import 'page_toolbar.dart';
 import 'theme_component_controls.dart';
 import 'theme_image_picker.dart';
 
@@ -213,6 +214,7 @@ class _ThemeEditPanelState extends State<ThemeEditPanel> {
   }
 
   Widget _controls(ThemeData theme, ThemeComponentKind kind) {
+    final actionExtent = PageToolbar.itemExtentOf(context);
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
       child: Column(
@@ -230,13 +232,29 @@ class _ThemeEditPanelState extends State<ThemeEditPanel> {
               ),
               IconButton(
                 tooltip: '恢复此组件',
+                constraints: BoxConstraints.tightFor(
+                  width: actionExtent,
+                  height: actionExtent,
+                ),
+                padding: EdgeInsets.zero,
                 onPressed: () => session.resetKind(kind),
-                icon: const Icon(Icons.restart_alt, size: 20),
+                icon: Icon(
+                  Icons.restart_alt,
+                  size: PageToolbar.iconSizeOf(context),
+                ),
               ),
               IconButton(
                 tooltip: '收起',
+                constraints: BoxConstraints.tightFor(
+                  width: actionExtent,
+                  height: actionExtent,
+                ),
+                padding: EdgeInsets.zero,
                 onPressed: () => session.select(null),
-                icon: const Icon(Icons.close, size: 20),
+                icon: Icon(
+                  Icons.close,
+                  size: PageToolbar.iconSizeOf(context),
+                ),
               ),
             ],
           ),
