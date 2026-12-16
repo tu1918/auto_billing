@@ -339,56 +339,6 @@ void main() {
     );
   });
 
-  testWidgets('BP-21 收入联动显示参考上限并能一键套用', (tester) async {
-    usePhoneHeight(tester);
-    final (session, _) = await planningSession();
-    await BudgetUseCase(session: session).create(
-      direction: PlanDirection.outflow,
-      period: BudgetPeriodUnit.month,
-      scope: BudgetScope.total,
-      allocatedCents: 300000,
-      anchorDate: DateTime(2026, 11, 1),
-      incomeLinked: true,
-    );
-    await PlanningUseCase(session: session).addFutureFlow(
-      kind: PlanKind.income,
-      title: '工资',
-      amountCents: 1200000,
-      expectedAt: DateTime(2026, 11, 25),
-      commitment: CommitmentKind.committed,
-    );
-    await tester.pumpWidget(MaterialApp(home: BudgetPage(session: session)));
-    await tester.pumpAndSettle();
-
-    expect(
-      find.byKey(const ValueKey('budget-income-reference')),
-      findsOneWidget,
-    );
-    expect(find.textContaining('12000.00'), findsWidgets);
-
-    await tester.tap(find.byKey(const ValueKey('budget-income-apply')));
-    await tester.pumpAndSettle();
-    // 软约束只改额度：本期基础额度变成参考上限 12000。
-    expect(session.budgetNow.envelopes.single.allocatedCents, 1200000);
-  });
-
-  testWidgets('BP-22 收入联动没有已承诺收入时提示先录入收入计划', (tester) async {
-    usePhoneHeight(tester);
-    final (session, _) = await planningSession();
-    await BudgetUseCase(session: session).create(
-      direction: PlanDirection.outflow,
-      period: BudgetPeriodUnit.month,
-      scope: BudgetScope.total,
-      allocatedCents: 300000,
-      anchorDate: DateTime(2026, 11, 1),
-      incomeLinked: true,
-    );
-    await tester.pumpWidget(MaterialApp(home: BudgetPage(session: session)));
-    await tester.pumpAndSettle();
-
-    expect(find.byKey(const ValueKey('budget-income-missing')), findsOneWidget);
-    expect(find.byKey(const ValueKey('budget-income-apply')), findsNothing);
-  });
   testWidgets('BP-P01 创建预算时填写目标日均，卡片显示节奏追踪', (tester) async {
     usePhoneHeight(tester);
     final (session, _) = await planningSession();

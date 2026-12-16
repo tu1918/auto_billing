@@ -21,6 +21,7 @@ import 'source_badge.dart';
 import 'transfer_mark_dialog.dart';
 import 'txn_day_section.dart';
 import 'txn_edit_sheets.dart';
+import 'txn_plan_link.dart';
 import 'txn_planning_menu.dart';
 import 'txn_visuals.dart';
 import './ledger_list_tile.dart';
@@ -28,6 +29,12 @@ import './ledger_form_dialog.dart';
 
 /// 详情弹层与流水行共用同一套写操作契约，保留从详情模块导入的路径。
 export 'txn_edit_sheets.dart' show AdvanceActions, TxnDetailActions;
+export 'txn_plan_link.dart'
+    show
+        TxnPlanCandidate,
+        TxnPlanLink,
+        TxnPlanLinkActions,
+        txnPlanLinkActionsFor;
 
 /// 详情弹层里的写操作。调用方已经绑定好当前流水。
 typedef _TransferPerspective = ({String accountId, String name, Txn txn});
@@ -49,6 +56,7 @@ Future<void> showTxnDetailSheet(
   TxnDetailActions Function(Txn txn)? actionsFor,
   AdvanceActions? advanceActions,
   RecurringActions? recurringActions,
+  TxnPlanLinkActions? planLinkActions,
   void Function(Txn txn)? onOpenTxn,
   bool accountTrackingEnabled = true,
 }) {
@@ -65,6 +73,7 @@ Future<void> showTxnDetailSheet(
           actionsFor: actionsFor,
           advanceActions: advanceActions,
           recurringActions: recurringActions,
+          planLinkActions: planLinkActions,
           onOpenTxn: onOpenTxn,
           accountTrackingEnabled: accountTrackingEnabled,
         );
@@ -89,6 +98,7 @@ class _TxnDetailSheet extends StatefulWidget {
     this.actionsFor,
     this.advanceActions,
     this.recurringActions,
+    this.planLinkActions,
     this.onOpenTxn,
     this.accountTrackingEnabled = true,
   });
@@ -105,6 +115,9 @@ class _TxnDetailSheet extends StatefulWidget {
   final TxnDetailActions Function(Txn txn)? actionsFor;
   final AdvanceActions? advanceActions;
   final RecurringActions? recurringActions;
+
+  /// 流水详情里「选计划」的查询与写操作；不传就不显示入口。
+  final TxnPlanLinkActions? planLinkActions;
   final void Function(Txn txn)? onOpenTxn;
   final bool accountTrackingEnabled;
 
@@ -660,6 +673,48 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
       onChanged: actions.onChanged,
     );
     if (ok && mounted) Navigator.of(context).pop();
+  }
+
+  List<TxnPlanLink> get _planLinks =>
+      widget.planLinkActions?.linksOf(_txn) ?? const <TxnPlanLink>[];
+
+  /// 只有真实的收支流水能归属到计划（跟用例的口径一致）。
+  bool get _canPickPlan =>
+      widget.planLinkActions != null &&
+      (_txn.flow == FlowKind.income || _txn.flow == FlowKind.expense);
+
+  String get _planValue {
+    final links = _planLinks;
+    if (links.isEmpty) return '选计划';
+    if (links.length == 1) {
+      final link = links.single;
+      return '${link.title} · ¥ ${Money(link.amountCents)}';
+    }
+    final total = links.fold(0, (sum, link) => sum + link.amountCents);
+    return '${links.length} 个计划 · ¥ ${Money(total)}';
+  }
+
+  Future<void> _pickPlan() async {
+    final actions = widget.planLinkActions;
+    if (actions == null || _busy) return;
+    final picked = await choosePlanForTxn(
+      context: context,
+      txn: _txn,
+      actions: actions,
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await actions.link(_txn, picked.nodeId, picked.amountCents);
+      if (!mounted) return;
+      setState(() {});
+      _actions?.onChanged?.call();
+      _message('已归属到计划');
+    } catch (error) {
+      if (mounted) _message('归属失败：$error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   /// 底栏只保留破坏性的删除动作；待收 / 待还与周期记法都收进右上角
@@ -1234,6 +1289,23 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
                                       'txn-edit-description-label',
                                     ),
                                   ),
+                                  if (_canPickPlan) ...[
+                                    Divider(
+                                      height: 1,
+                                      color: colors.outlineVariant,
+                                    ),
+                                    _EditableDetailRow(
+                                      label: '计划',
+                                      value: _planValue,
+                                      onTap: _actions == null || _busy
+                                          ? null
+                                          : _pickPlan,
+                                      editKey: const ValueKey('txn-plan-link'),
+                                      labelKey: const ValueKey(
+                                        'txn-plan-link-label',
+                                      ),
+                                    ),
+                                  ],
                                 ],
                               ),
                             ),

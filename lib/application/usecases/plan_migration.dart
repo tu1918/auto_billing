@@ -447,9 +447,6 @@ final class PlanMigrationUseCase {
         (envelope.categoryId == null || envelope.categoryId!.isEmpty)) {
       return '类目预算缺少类目，不能猜测迁移';
     }
-    if (envelope.incomeLinked) {
-      return '收入联动开关尚未转换为统一策略';
-    }
     if (envelope.direction == PlanDirection.inflow &&
         envelope.dailyPaceCents != null) {
       return '收入预算不保留支出专用的固定日均节奏';

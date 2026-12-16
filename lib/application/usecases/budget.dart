@@ -21,7 +21,6 @@ final class BudgetUseCase {
     bool customPeriod = false,
     bool dailyPacingEnabled = true,
     int? dailyPaceCents,
-    bool incomeLinked = false,
   }) async {
     if (periodInterval < 1) {
       throw ArgumentError.value(
@@ -36,10 +35,6 @@ final class BudgetUseCase {
       allocatedCents: allocatedCents,
       categoryId: categoryId,
     );
-    if (incomeLinked &&
-        (direction != PlanDirection.outflow || scope != BudgetScope.total)) {
-      throw ArgumentError('收入联动只适用于支出类总预算');
-    }
     // 预设周期对齐日历边界；自定义周期保留锚点日（如每月 25 号）。
     final raw = anchorDate ?? session.now;
     final anchor = customPeriod
@@ -66,7 +61,6 @@ final class BudgetUseCase {
             rolloverPolicy: rolloverPolicy,
             dailyPacingEnabled: dailyPacingEnabled,
             dailyPaceCents: dailyPaceCents,
-            incomeLinked: incomeLinked,
           ),
         );
       });
@@ -87,14 +81,12 @@ final class BudgetUseCase {
 
     /// 目标日均节奏。null = 保持不变；0 = 清除节奏模式；> 0 = 设置。
     int? dailyPaceCents,
-    bool? incomeLinked,
   }) async {
     final plan = _requirePlan(planId);
     final current = _versionAt(plan.versions, effectiveFrom);
     final nextDirection = direction ?? current.direction;
     final nextScope = scope ?? current.scope;
     final nextAllocated = allocatedCents ?? current.allocatedCents;
-    final nextIncomeLinked = incomeLinked ?? current.incomeLinked;
     final hasCategoryArgument = categoryId != null;
     final nextCategory = hasCategoryArgument ? categoryId : current.categoryId;
     final category = _validateVersionInput(
@@ -103,12 +95,6 @@ final class BudgetUseCase {
       allocatedCents: nextAllocated,
       categoryId: nextCategory,
     );
-    if (nextIncomeLinked &&
-        (nextDirection != PlanDirection.outflow ||
-            nextScope != BudgetScope.total)) {
-      throw ArgumentError('收入联动只适用于支出类总预算');
-    }
-
     await session.run((tx) async {
       tx.append(
         (id, now) => BudgetPlanRevised(
@@ -129,7 +115,6 @@ final class BudgetUseCase {
             dailyPaceCents: dailyPaceCents == null
                 ? current.dailyPaceCents
                 : (dailyPaceCents <= 0 ? null : dailyPaceCents),
-            incomeLinked: nextIncomeLinked,
           ),
         ),
       );

@@ -1061,6 +1061,7 @@ class _HomePageState extends State<HomePage>
       ),
       advanceActions: _advanceActions,
       recurringActions: _recurringActions,
+      planLinkActions: txnPlanLinkActionsFor(widget.session),
       onOpenTxn: _openTxnDetail,
     );
     if (mounted) _refresh();

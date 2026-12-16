@@ -444,6 +444,7 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
       ),
       advanceActions: _advanceActions,
       recurringActions: _recurringActions(),
+      planLinkActions: txnPlanLinkActionsFor(widget.session),
     );
     if (mounted) setState(() {});
   }

@@ -702,7 +702,7 @@ void main() {
     expect(envelope.committedCents, isNot(680000));
   });
 
-  test('BD-15 S3b 收入联动参考上限 = 已承诺收入 − 承诺流出现金 − 目标让出', () async {
+  test('BD-15 应付本金等于全额时已承诺统计为 0，目标建议留存不自动进入预算', () async {
     final (session, _) = await planningSession();
     await BudgetUseCase(session: session).create(
       direction: PlanDirection.outflow,
@@ -710,7 +710,6 @@ void main() {
       scope: BudgetScope.total,
       allocatedCents: 300000,
       anchorDate: DateTime(2026, 11, 1),
-      incomeLinked: true,
     );
     await PlanUseCase(session: session).create(
       PlanSpec(
@@ -736,32 +735,9 @@ void main() {
       advanceId: borrowId,
       principalCents: 400000,
     );
-    await planning.addFutureFlow(
-      kind: PlanKind.income,
-      title: '工资',
-      amountCents: 1200000,
-      expectedAt: DateTime(2026, 11, 25),
-      commitment: CommitmentKind.committed,
-    );
     final envelope = session.budgetNow.envelopes.single;
     // 本金不进统计：已承诺统计 0；建议留存不自动进入现金基数。
     expect(envelope.committedCents, 0);
     expect(envelope.reservedForPlansCents, 0);
-    expect(envelope.incomeLinkedReferenceCents, 800000);
-  });
-
-  test('BD-16 收入联动没有已承诺收入时不出 0 元上限', () async {
-    final (session, _) = await planningSession();
-    await BudgetUseCase(session: session).create(
-      direction: PlanDirection.outflow,
-      period: BudgetPeriodUnit.month,
-      scope: BudgetScope.total,
-      allocatedCents: 300000,
-      anchorDate: DateTime(2026, 11, 1),
-      incomeLinked: true,
-    );
-    final envelope = session.budgetNow.envelopes.single;
-    expect(envelope.incomeLinked, isTrue);
-    expect(envelope.incomeLinkedReferenceCents, isNull);
   });
 }

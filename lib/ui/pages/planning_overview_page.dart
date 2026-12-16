@@ -9,7 +9,6 @@ import '../../application/usecases/plan_lifecycle.dart';
 import '../../application/usecases/plan_migration.dart';
 import '../../application/usecases/plan_recurrence.dart';
 import '../../core/money.dart';
-import '../../domain/model/budget.dart';
 import '../../domain/model/budget_view.dart';
 import '../../domain/model/forecast_view.dart';
 import '../../domain/model/plan.dart';
@@ -551,13 +550,6 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
                 net: net,
                 pendingConfirm: pendingConfirm,
                 rolling: rolling,
-                incomeLinkedEnvelopes: [
-                  for (final envelope in widget.session.budgetNow.envelopes)
-                    if (envelope.incomeLinked &&
-                        envelope.direction == PlanDirection.outflow &&
-                        envelope.scope == BudgetScope.total)
-                      envelope,
-                ],
                 calendar: PlanningCashflowCalendar(
                   ledger: ledger,
                   month: _calendarMonth,
@@ -768,7 +760,6 @@ class _PlanningCard extends StatelessWidget {
     required this.net,
     required this.pendingConfirm,
     required this.rolling,
-    required this.incomeLinkedEnvelopes,
     required this.calendar,
   });
 
@@ -776,7 +767,6 @@ class _PlanningCard extends StatelessWidget {
   final int net;
   final int pendingConfirm;
   final RollingForecastView? rolling;
-  final List<BudgetEnvelope> incomeLinkedEnvelopes;
   final Widget calendar;
 
   @override
@@ -863,10 +853,7 @@ class _PlanningCard extends StatelessWidget {
             ),
           ),
           if (rolling case final RollingForecastView rolling)
-            _AllocationSummary(
-              rolling: rolling,
-              incomeLinkedEnvelopes: incomeLinkedEnvelopes,
-            ),
+            _AllocationSummary(rolling: rolling),
           const Divider(height: 24),
           calendar,
         ],
@@ -925,13 +912,9 @@ String _phaseLabel(PlanPhase phase) => switch (phase) {
 };
 
 class _AllocationSummary extends StatelessWidget {
-  const _AllocationSummary({
-    required this.rolling,
-    required this.incomeLinkedEnvelopes,
-  });
+  const _AllocationSummary({required this.rolling});
 
   final RollingForecastView rolling;
-  final List<BudgetEnvelope> incomeLinkedEnvelopes;
 
   @override
   Widget build(BuildContext context) {
@@ -1024,23 +1007,6 @@ class _AllocationSummary extends StatelessWidget {
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.error,
               ),
-            ),
-          ],
-          for (final (index, envelope) in incomeLinkedEnvelopes.indexed) ...[
-            if (index == 0) const SizedBox(height: 8),
-            Builder(
-              builder: (context) {
-                final reference = envelope.incomeLinkedReferenceCents;
-                return Text(
-                  reference == null
-                      ? '收入联动：请先录入收入计划'
-                      : '收入联动参考上限 ¥ ${Money(reference)}（软约束）',
-                  key: const ValueKey('income-linked-reference'),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                );
-              },
             ),
           ],
         ],

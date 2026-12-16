@@ -82,41 +82,6 @@ class _BudgetPageState extends State<BudgetPage> {
     );
   }
 
-  /// 收入联动软约束：一键把本期额度改成参考上限；不动其他字段。
-  Future<void> _applyIncomeLinked(
-    BudgetEnvelope envelope,
-    int referenceCents,
-  ) async {
-    setState(() => _busy = true);
-    try {
-      if (isUnifiedBudgetNode(widget.session, envelope.planId)) {
-        await reviseUnifiedBudgetFromEntry(
-          session: widget.session,
-          nodeId: envelope.planId,
-          input: BudgetReviseInput(
-            allocatedCents: referenceCents,
-            rolloverPolicy: envelope.rolloverPolicy,
-            dailyPacingEnabled: envelope.dailyPacingEnabled,
-            dailyPaceCents: envelope.dailyPaceCents,
-          ),
-        );
-      } else {
-        await BudgetUseCase(session: widget.session).revise(
-          planId: envelope.planId,
-          effectiveFrom: DateTime(
-            widget.session.now.year,
-            widget.session.now.month,
-            widget.session.now.day,
-          ),
-          allocatedCents: referenceCents,
-        );
-      }
-      widget.onChanged?.call();
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
   Future<void> _close(BudgetEnvelope envelope) async {
     final confirmed = await showLedgerDialog<bool>(
       context: context,
@@ -267,8 +232,6 @@ class _BudgetPageState extends State<BudgetPage> {
                   onEdit: () => _revise(envelope),
                   onRevise: () => _revise(envelope),
                   onLink: () => _link(envelope),
-                  onApplyIncomeLinked: (reference) =>
-                      _applyIncomeLinked(envelope, reference),
                 ),
               ),
         ],
@@ -285,7 +248,6 @@ class _BudgetCard extends StatelessWidget {
     required this.onEdit,
     required this.onRevise,
     required this.onLink,
-    required this.onApplyIncomeLinked,
   });
 
   final BudgetEnvelope envelope;
@@ -294,7 +256,6 @@ class _BudgetCard extends StatelessWidget {
   final VoidCallback onEdit;
   final VoidCallback onRevise;
   final VoidCallback onLink;
-  final ValueChanged<int> onApplyIncomeLinked;
 
   @override
   Widget build(BuildContext context) {
@@ -407,38 +368,6 @@ class _BudgetCard extends StatelessWidget {
               if (envelope.hasPace) ...[
                 const SizedBox(height: 12),
                 _PaceTracker(envelope: envelope),
-              ],
-              if (envelope.incomeLinked &&
-                  envelope.direction == PlanDirection.outflow &&
-                  envelope.scope == BudgetScope.total) ...[
-                const SizedBox(height: 12),
-                switch (envelope.incomeLinkedReferenceCents) {
-                  null => Text(
-                    '收入联动：请先录入收入计划',
-                    key: const ValueKey('budget-income-missing'),
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  final reference => Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          '收入联动参考上限 ¥ ${Money(reference)}（软约束）',
-                          key: const ValueKey('budget-income-reference'),
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                      ),
-                      TextButton(
-                        key: const ValueKey('budget-income-apply'),
-                        onPressed: () => onApplyIncomeLinked(reference),
-                        child: const Text('一键套用'),
-                      ),
-                    ],
-                  ),
-                },
               ],
             ],
           ),

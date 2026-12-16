@@ -134,7 +134,6 @@ final class BudgetPlanVersion {
     this.endDate,
     this.dailyPacingEnabled = true,
     this.dailyPaceCents,
-    this.incomeLinked = false,
   }) {
     if (allocatedCents < 0) {
       throw ArgumentError.value(allocatedCents, 'allocatedCents', '预算不能为负');
@@ -173,9 +172,6 @@ final class BudgetPlanVersion {
   /// 仅支出类预算生效，且与 [dailyPacingEnabled] 一起构成「按节奏管理」。
   final int? dailyPaceCents;
 
-  /// 是否计算收入联动参考上限；仅支出类总预算生效，第二步启用计算。
-  final bool incomeLinked;
-
   Map<String, Object?> toJson() => {
     'effectiveFrom': effectiveFrom.toIso8601String(),
     'direction': direction.name,
@@ -186,7 +182,6 @@ final class BudgetPlanVersion {
     if (endDate != null) 'endDate': endDate!.toIso8601String(),
     if (!dailyPacingEnabled) 'dailyPacingEnabled': false,
     if (dailyPaceCents != null) 'dailyPaceCents': dailyPaceCents,
-    if (incomeLinked) 'incomeLinked': true,
   };
 
   factory BudgetPlanVersion.fromJson(Map<String, Object?> json) =>
@@ -202,7 +197,6 @@ final class BudgetPlanVersion {
         endDate: _parseOptionalTime(json['endDate']),
         dailyPacingEnabled: json['dailyPacingEnabled'] as bool? ?? true,
         dailyPaceCents: json['dailyPaceCents'] as int?,
-        incomeLinked: json['incomeLinked'] as bool? ?? false,
       );
 }
 

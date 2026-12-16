@@ -263,6 +263,43 @@ void main() {
     expect(link.pendingReason, contains('账户层'));
   });
 
+  test('旧预算带已删除的收入联动开关时照常迁移，只丢提示、额度不动', () async {
+    final (session, _) = await planningSession();
+    // 旧账本里可能留着 incomeLinked: true；按旧 JSON 反序列化，模拟升级后的读取。
+    final legacyVersion = BudgetPlanVersion.fromJson(const {
+      'effectiveFrom': '2026-11-01T00:00:00.000',
+      'direction': 'outflow',
+      'scope': 'total',
+      'allocatedCents': 300000,
+      'incomeLinked': true,
+    });
+    await session.run((tx) async {
+      tx.append(
+        (opId, now) => BudgetPlanCreated(
+          id: opId,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          planId: 'legacy-linked',
+          period: BudgetPeriodUnit.month,
+          anchorDate: DateTime(2026, 11, 1),
+          version: legacyVersion,
+        ),
+      );
+    });
+    expect(session.legacyBudgetNow.envelopes, hasLength(1));
+
+    final summary = await PlanMigrationUseCase(session: session).migrate();
+    expect(summary.migratedBudgets, 1);
+    final link = session.planMigration.linkOf(
+      LegacyPlanSourceKind.budget,
+      'legacy-linked',
+    )!;
+    expect(link.isResolved, isTrue);
+    final envelope = session.budgetNow.envelopes.single;
+    expect(envelope.allocatedCents, 300000);
+    expect(envelope.planId, isNot('legacy-linked'));
+  });
+
   test('旧周期预算迁成规则后兼容读取只显示统一节点，不再重复旧卡片', () async {
     final (session, _) = await planningSession();
     await BudgetUseCase(session: session).create(

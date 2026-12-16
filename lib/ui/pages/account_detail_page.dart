@@ -181,6 +181,7 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
         cancel: (borrowId) => advances.cancel(borrowId),
       ),
       recurringActions: _recurringActions(),
+      planLinkActions: txnPlanLinkActionsFor(widget.session),
     );
     if (mounted) setState(() {});
   }

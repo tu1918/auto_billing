@@ -138,7 +138,7 @@ void main() {
     expect(BudgetPlan.fromJson(legacy).periodInterval, 1);
   });
 
-  test('BM-09 预算版本新增双向结转、动态日均与收入联动，旧 JSON 按默认值恢复', () {
+  test('BM-09 预算版本带双向结转与动态日均，旧 JSON 按默认值恢复', () {
     final version = BudgetPlanVersion(
       effectiveFrom: DateTime(2026, 11, 1),
       direction: PlanDirection.outflow,
@@ -146,12 +146,10 @@ void main() {
       allocatedCents: 800000,
       rolloverPolicy: BudgetRolloverPolicy.carryBoth,
       dailyPacingEnabled: false,
-      incomeLinked: true,
     );
     final restored = BudgetPlanVersion.fromJson(version.toJson());
     expect(restored.rolloverPolicy, BudgetRolloverPolicy.carryBoth);
     expect(restored.dailyPacingEnabled, isFalse);
-    expect(restored.incomeLinked, isTrue);
 
     final legacy = BudgetPlanVersion.fromJson(const {
       'effectiveFrom': '2026-11-01T00:00:00.000',
@@ -161,7 +159,20 @@ void main() {
     });
     expect(legacy.rolloverPolicy, BudgetRolloverPolicy.none);
     expect(legacy.dailyPacingEnabled, isTrue);
-    expect(legacy.incomeLinked, isFalse);
+  });
+
+  test('BM-09b 已删除的收入联动字段：旧账本里的开关仍能读出，只是被忽略', () {
+    // 账本是追加式事件日志，旧 op 里的 incomeLinked 键会一直在；
+    // 读不出整本账本比丢一个提示严重得多。
+    final legacy = BudgetPlanVersion.fromJson(const {
+      'effectiveFrom': '2026-11-01T00:00:00.000',
+      'direction': 'outflow',
+      'scope': 'total',
+      'allocatedCents': 300000,
+      'incomeLinked': true,
+    });
+    expect(legacy.allocatedCents, 300000);
+    expect(legacy.toJson(), isNot(contains('incomeLinked')));
   });
 }
 
