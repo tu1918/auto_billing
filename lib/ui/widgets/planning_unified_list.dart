@@ -1,6 +1,9 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
+import '../../core/money.dart';
+import '../../domain/model/ledger_view.dart';
+import '../advance_labels.dart';
 import '../planning/planning_ledger.dart';
 import '../theme/brand_colors.dart';
 import '../theme/ledger_theme.dart';
@@ -8,13 +11,14 @@ import 'ledger_glass_card.dart';
 
 /// 所有计划共用的列表：预算、收支、周期、往来和专项目标只靠 tag 区分，
 /// 不再拆成多个卡片或分节。色条与收支日历里的色带使用同一颗颜色种子。
-final class PlanningUnifiedPlanList extends StatelessWidget {
+final class PlanningUnifiedPlanList extends StatefulWidget {
   const PlanningUnifiedPlanList({
     super.key,
     required this.entries,
     required this.ledger,
     required this.onEntryTap,
     this.onLongPress,
+    this.onBorrowTap,
     this.notices = const {},
     this.emptyMessage = '这个筛选下还没有计划。',
   });
@@ -23,18 +27,30 @@ final class PlanningUnifiedPlanList extends StatelessWidget {
   final PlanningLedger ledger;
   final ValueChanged<PlanningEntry> onEntryTap;
   final ValueChanged<PlanningEntry>? onLongPress;
+
+  /// 展开待收待还明细里的某一笔债时回调。
+  final ValueChanged<Borrow>? onBorrowTap;
   final Map<String, String> notices;
   final String emptyMessage;
 
   @override
+  State<PlanningUnifiedPlanList> createState() =>
+      _PlanningUnifiedPlanListState();
+}
+
+class _PlanningUnifiedPlanListState extends State<PlanningUnifiedPlanList> {
+  /// 展开了明细的待收待还条目。
+  final Set<String> _expanded = {};
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    if (entries.isEmpty) {
+    if (widget.entries.isEmpty) {
       return LedgerGlassCard(
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Text(
-            emptyMessage,
+            widget.emptyMessage,
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
@@ -46,7 +62,7 @@ final class PlanningUnifiedPlanList extends StatelessWidget {
       key: const ValueKey('planning-unified-list'),
       child: Column(
         children: [
-          for (final (index, entry) in entries.indexed) ...[
+          for (final (index, entry) in widget.entries.indexed) ...[
             if (index > 0)
               Divider(
                 height: 1,
@@ -57,13 +73,19 @@ final class PlanningUnifiedPlanList extends StatelessWidget {
             _PlanningEntryRow(
               entry: entry,
               color: _entryColor(entry, theme),
-              notice: notices[entry.id],
-              onTap: () => onEntryTap(entry),
+              notice: widget.notices[entry.id],
+              expanded: _expanded.contains(entry.id),
+              onTap: () => _tap(entry),
               onLongPress:
-                  entry.source is GoalEntrySource && onLongPress != null
-                  ? () => onLongPress!(entry)
+                  entry.source is GoalEntrySource && widget.onLongPress != null
+                  ? () => widget.onLongPress!(entry)
                   : null,
             ),
+            if (_expanded.contains(entry.id))
+              _BorrowDetails(
+                source: entry.source as BorrowGroupEntrySource,
+                onBorrowTap: widget.onBorrowTap,
+              ),
           ],
         ],
       ),
@@ -75,10 +97,85 @@ final class PlanningUnifiedPlanList extends StatelessWidget {
         PlanningEntryStatus.completed => PlanningColors.completed,
         PlanningEntryStatus.unfinished => PlanningColors.unfinished,
         _ => PlanningPalette.colorFor(
-          ledger.colorSeeds[entry.id] ?? 0,
+          widget.ledger.colorSeeds[entry.id] ?? 0,
           theme.brightness,
         ),
       };
+
+  /// 待收待还按对象聚合：点一行展开它下面的每笔债，其余照旧进详情页。
+  void _tap(PlanningEntry entry) {
+    if (entry.source case BorrowGroupEntrySource()) {
+      setState(() {
+        if (!_expanded.remove(entry.id)) _expanded.add(entry.id);
+      });
+      return;
+    }
+    widget.onEntryTap(entry);
+  }
+}
+
+/// 待收待还的明细：对象名下的每笔债。
+class _BorrowDetails extends StatelessWidget {
+  const _BorrowDetails({required this.source, this.onBorrowTap});
+
+  final BorrowGroupEntrySource source;
+  final ValueChanged<Borrow>? onBorrowTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(29, 0, 14, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final borrow in source.borrows)
+            InkWell(
+              key: ValueKey('borrow-detail-${borrow.id}'),
+              onTap: onBorrowTap == null ? null : () => onBorrowTap!(borrow),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            advanceKindLabel(borrow.advanceKind),
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            borrowDetailMeta(
+                              borrow,
+                              source.summaryOf(borrow.id),
+                            ),
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      '¥ ${Money(borrow.outstandingCents)}',
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 class _PlanningEntryRow extends StatelessWidget {
@@ -88,6 +185,7 @@ class _PlanningEntryRow extends StatelessWidget {
     required this.onTap,
     this.notice,
     this.onLongPress,
+    this.expanded = false,
   });
 
   final PlanningEntry entry;
@@ -95,6 +193,9 @@ class _PlanningEntryRow extends StatelessWidget {
   final String? notice;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
+
+  /// 明细是否展开：可展开的行右侧给一个箭头。
+  final bool expanded;
 
   @override
   Widget build(BuildContext context) {
@@ -168,6 +269,16 @@ class _PlanningEntryRow extends StatelessWidget {
                             fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
+                        if (entry.source case BorrowGroupEntrySource()) ...[
+                          const SizedBox(width: 6),
+                          Icon(
+                            expanded
+                                ? Icons.keyboard_arrow_up_rounded
+                                : Icons.keyboard_arrow_down_rounded,
+                            size: 18,
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ],
                       ],
                     ),
                     const SizedBox(height: 5),
