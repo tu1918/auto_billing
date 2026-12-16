@@ -32,6 +32,7 @@ import 'expense_budget_editor_page.dart';
 import 'plan_create_sheet.dart';
 import 'plan_detail_page.dart';
 import 'plan_editor_page.dart';
+import 'plan_node_detail_page.dart';
 import 'planning_record_detail_page.dart';
 import 'recurring_event_editor_page.dart';
 
@@ -208,6 +209,19 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
         await _editBudget(envelope);
         return;
       case FlowEntrySource(:final flow):
+        // 统一节点走节点详情；只剩还没丢弃的旧记录才走旧详情页。
+        if (widget.session.planBudgetView.byId(flow.spec.id) != null) {
+          await Navigator.of(context).push<bool>(
+            MaterialPageRoute<bool>(
+              builder: (_) => PlanNodeDetailPage(
+                session: widget.session,
+                nodeId: flow.spec.id,
+                onChanged: widget.onChanged,
+              ),
+            ),
+          );
+          break;
+        }
         await Navigator.of(context).push<bool>(
           MaterialPageRoute<bool>(
             builder: (_) => PlanningRecordDetailPage(
