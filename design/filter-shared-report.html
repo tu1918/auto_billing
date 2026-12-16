@@ -1,0 +1,666 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>流水 · 筛选与汇总共用</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#060a08;font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;color:#E4ECE7;display:flex;justify-content:center;padding:26px 10px 40px}
+.phone{width:430px;max-width:100%;height:min(880px,calc(100vh - 56px));display:flex;flex-direction:column;border-radius:38px;overflow:hidden;position:relative;background:radial-gradient(130% 90% at 50% -10%,#2a3d35 0%,#142019 42%,#0a0f0c 100%);box-shadow:0 30px 80px rgba(0,0,0,.65),inset 0 0 0 1px rgba(255,255,255,.07)}
+.scroll{flex:1;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none}
+.scroll::-webkit-scrollbar{display:none}
+.topbar{display:flex;align-items:center;justify-content:space-between;padding:20px 20px 8px}
+.title{font-size:20px;font-weight:600;letter-spacing:.4px}
+.viewbtn{display:flex;align-items:center;gap:6px;border:1px solid rgba(155,212,189,.35);background:rgba(155,212,189,.12);color:#cfe6da;font-size:13px;padding:6px 14px;border-radius:999px;cursor:pointer;transition:.15s}
+.viewbtn:hover{background:rgba(155,212,189,.20)}
+.viewbtn .ico{font-size:12px;color:#9BD4BD}
+.filters{margin:10px 14px 0;border-radius:18px;padding:11px 14px 9px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.07);transition:background .2s,border-color .2s}
+.filters.active{background:rgba(155,212,189,.10);border-color:rgba(155,212,189,.42)}
+.filters .fbody{display:none}
+.filters.open .fbody{display:block}
+.fold{margin-left:6px;border:0;background:transparent;color:#8ea298;font-size:12px;cursor:pointer;padding:4px 6px;border-radius:8px}
+.fold:hover{background:rgba(255,255,255,.06)}
+.fmini{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}
+.mchip{border:1px solid rgba(155,212,189,.35);background:rgba(155,212,189,.10);color:#cfe6da;font-size:11.5px;padding:3px 8px;border-radius:999px;cursor:pointer;display:flex;align-items:center;gap:6px}
+.mchip span{color:#7f938a;font-size:11px}
+.mchip:hover span{color:#FFB4A5}
+.mempty{font-size:11.5px;color:#7d9188}
+.drill{border:0;background:transparent;color:#9BD4BD;font-size:11.5px;cursor:pointer;padding:2px 4px;border-radius:8px;margin-left:auto}
+.drill:hover{background:rgba(155,212,189,.14)}
+.month .sum{cursor:pointer;border-radius:8px;padding:2px 6px}
+.month .sum:hover{background:rgba(255,255,255,.07)}
+.fhead{display:flex;align-items:center;gap:8px;margin-bottom:7px}
+.flabel{font-size:13px;color:#93a79e}
+.badge{display:none;align-items:center;gap:5px;font-size:12px;color:#9BD4BD;background:rgba(155,212,189,.15);border-radius:999px;padding:3px 9px}
+.badge i{width:6px;height:6px;border-radius:50%;background:#9BD4BD;display:inline-block}
+.clear{margin-left:auto;border:0;background:transparent;color:#8ea298;font-size:12px;cursor:pointer;padding:4px 6px;border-radius:8px}
+.clear:hover{background:rgba(255,255,255,.06)}
+.frow{display:flex;align-items:center;gap:10px;margin:5px 0}
+.fkey{font-size:12px;color:#7d9188;width:32px;flex:none}
+.chips{display:flex;gap:6px;flex:1;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+.chips::-webkit-scrollbar{display:none}
+.chip{border:1px solid rgba(255,255,255,.10);background:rgba(255,255,255,.03);color:#c6d3cd;font-size:12px;padding:5px 10px;border-radius:999px;cursor:pointer;transition:.15s;white-space:nowrap}
+.chip:hover{border-color:rgba(255,255,255,.24)}
+.chip.on{background:#9BD4BD;border-color:#9BD4BD;color:#0c2a21;font-weight:600}
+.strip{margin:13px 20px 0;font-variant-numeric:tabular-nums}
+.strip .l1{display:flex;align-items:center;gap:8px;margin-bottom:5px}
+.strip .l2{display:flex;align-items:baseline;gap:16px}
+.tag{font-size:11px;color:#9BD4BD;border:1px solid rgba(155,212,189,.45);border-radius:999px;padding:2px 8px;flex:none}
+.tag.off{color:#7f938a;border-color:rgba(255,255,255,.12)}
+.count{font-size:12px;color:#8ea298}
+.money{display:flex;gap:14px;font-size:13px}
+.money span{color:#93a79e}
+.money b{font-weight:600;font-size:14px}
+.inc{color:#9BD4BD}
+.exp{color:#FFB4A5}
+.view{padding:0 14px 24px}
+.month{margin:14px 4px 6px;display:flex;align-items:baseline;gap:10px;color:#dbe6e0}
+.month .m{font-size:22px;font-weight:700}
+.month .meta{font-size:11px;color:#8ea298}
+.month .sum{margin-left:auto;font-size:11px;color:#9fb3aa;font-variant-numeric:tabular-nums}
+.day{margin:10px 4px 4px;display:flex;align-items:center;gap:8px;color:#8ea298;font-size:11px}
+.day .d{width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.06);font-size:11px;color:#c6d3cd}
+.day .tot{margin-left:auto;font-variant-numeric:tabular-nums}
+.row{display:flex;align-items:center;gap:10px;padding:10px 12px;margin:4px 0;border-radius:14px;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.05)}
+.row .dot{width:8px;height:8px;border-radius:50%;flex:none}
+.row .name{font-size:14px;color:#e4ece7;flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.row .meta{font-size:11px;color:#8ea298;margin-top:2px}
+.row .amt{font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;flex:none}
+.card{margin:12px 0 0;border-radius:20px;padding:16px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.06)}
+.card .h{display:flex;align-items:baseline;gap:8px;margin-bottom:10px}
+.card .h b{font-size:14px;color:#dbe6e0}
+.card .h span{font-size:11px;color:#8ea298}
+.metrics{display:flex;gap:8px}
+.metric{flex:1}
+.metric .l{font-size:11px;color:#8ea298;margin-bottom:3px}
+.metric .v{font-size:17px;font-weight:700;font-variant-numeric:tabular-nums}
+.metric .v.neg{color:#FFB4A5}
+.note{font-size:11px;color:#7d9188;margin-top:10px}
+.legend{display:flex;gap:14px;margin-top:6px;font-size:11px;color:#9fb3aa;font-variant-numeric:tabular-nums}
+.legend i{width:7px;height:7px;border-radius:50%;display:inline-block;margin-right:5px}
+svg{display:block;width:100%}
+.hint{font-size:11px;color:#6f837a;text-align:center;margin-top:14px}
+.empty{padding:40px 10px;text-align:center;color:#8ea298;font-size:13px}
+
+/* ---------- 移动端交互 ---------- */
+*{-webkit-tap-highlight-color:transparent}
+button{-webkit-tap-highlight-color:transparent}
+.chip:active,.viewbtn:active,.clear:active,.sheet-actions button:active{transform:scale(.95)}
+.row{cursor:pointer;user-select:none;-webkit-user-select:none;transition:transform .12s,background .12s,border-color .12s}
+.row:active{transform:scale(.985);background:rgba(255,255,255,.06)}
+.row.sel{background:rgba(155,212,189,.13);border-color:rgba(155,212,189,.5)}
+.row .check{display:none;width:15px;height:15px;flex:none;border-radius:50%;background:#9BD4BD;color:#0c2a21;font-size:10px;line-height:15px;text-align:center;font-weight:700}
+.row.sel .check{display:block}
+#view.enter{animation:viewIn .22s ease}
+@keyframes viewIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.selbar{position:absolute;left:12px;right:12px;bottom:14px;display:flex;align-items:center;gap:8px;background:rgba(8,13,10,.94);border:1px solid rgba(155,212,189,.32);border-radius:16px;padding:9px 12px;z-index:20;opacity:0;transform:translateY(14px);pointer-events:none;transition:opacity .2s,transform .2s;backdrop-filter:blur(8px)}
+.selbar.on{opacity:1;transform:none;pointer-events:auto}
+.selbar b{margin-right:auto;font-size:12.5px;color:#dbe6e0;font-variant-numeric:tabular-nums}
+.selbar button{border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);color:#dbe6e0;font-size:12px;padding:7px 13px;border-radius:11px;cursor:pointer}
+.selbar button.danger{color:#FFB4A5;border-color:rgba(255,180,167,.4);background:rgba(255,180,167,.09)}
+.sheet-wrap{position:absolute;inset:0;z-index:30;display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden;border-radius:38px}
+.backdrop{position:absolute;inset:0;background:rgba(3,6,5,.62);opacity:0;transition:opacity .22s;cursor:pointer}
+.sheet-wrap.open .backdrop{opacity:1}
+.sheet{position:relative;background:#121b16;border:1px solid rgba(255,255,255,.09);border-radius:24px 24px 0 0;padding:4px 18px 18px;transform:translateY(110%);transition:transform .3s cubic-bezier(.2,.85,.3,1);box-shadow:0 -20px 60px rgba(0,0,0,.55);touch-action:none}
+.sheet-wrap.open .sheet{transform:none}
+.sheet-grab{height:14px;margin:0 auto 10px;width:54px;border-radius:99px;background:rgba(255,255,255,.12)}
+.sheet-top{display:flex;align-items:center;gap:8px}
+.sheet-top b{font-size:15px;color:#e4ece7}
+.s-sub{font-size:11px;color:#8ea298}
+.s-dot{width:9px;height:9px;border-radius:50%}
+.sheet-amt{font-size:27px;font-weight:700;margin:12px 0 6px;font-variant-numeric:tabular-nums}
+.sheet-amt.in{color:#9BD4BD}
+.sheet-amt.out{color:#e4ece7}
+.sheet-grid{display:grid;gap:8px;margin:6px 0 14px}
+.sheet-grid div{display:flex;justify-content:space-between;align-items:center;font-size:12.5px;padding:9px 11px;background:rgba(255,255,255,.045);border-radius:10px}
+.sheet-grid span{color:#8ea298}
+.sheet-grid b{color:#dbe6e0;font-variant-numeric:tabular-nums}
+.sheet-actions{display:flex;gap:10px}
+.sheet-actions button{flex:1;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.05);color:#dbe6e0;font-size:13px;padding:11px 0;border-radius:13px;cursor:pointer}
+.sheet-actions button.danger{color:#FFB4A5;border-color:rgba(255,180,167,.35);background:rgba(255,180,167,.08)}
+.toast{position:absolute;left:50%;bottom:26px;transform:translate(-50%,10px);background:rgba(155,212,189,.16);border:1px solid rgba(155,212,189,.4);color:#d9efe5;font-size:12px;padding:8px 14px;border-radius:999px;z-index:40;opacity:0;transition:opacity .22s,transform .22s;pointer-events:none;white-space:nowrap;max-width:90%;text-align:center}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+svg path{cursor:pointer}
+</style>
+</head>
+<body>
+<div class="phone">
+  <div class="scroll" id="scroll">
+  <div class="topbar">
+    <div class="title">流水</div>
+    <button class="viewbtn" id="viewbtn"><span class="ico">⇄</span><span id="viewbtnText">汇总</span></button>
+  </div>
+
+  <section class="filters" id="filters">
+    <div class="fhead">
+      <span class="flabel">筛选</span>
+      <span class="badge" id="badge"><i></i><span id="badgeText">筛选中</span></span>
+      <button class="clear" id="clear">清除</button>
+      <button class="fold" id="fold">收起</button>
+    </div>
+    <div class="fmini" id="fmini"></div>
+    <div class="fbody">
+      <div class="frow"><span class="fkey">时间</span><div class="chips" id="timeChips"></div></div>
+      <div class="frow"><span class="fkey">平台</span><div class="chips" id="platformChips"></div></div>
+      <div class="frow"><span class="fkey">类目</span><div class="chips" id="categoryChips"></div></div>
+    </div>
+  </section>
+
+  <div class="strip" id="strip"></div>
+  <main class="view" id="view"></main>
+  <div class="hint">筛选条件由明细与汇总共用 · 汇总数字随筛选变化</div>
+  </div>
+
+  <div class="selbar" id="selbar"><b id="selCount">已选 0 笔</b><button onclick="exitSel()">取消</button><button class="danger" onclick="deleteSel()">删除</button></div>
+  <div class="toast" id="toast"></div>
+  <div class="sheet-wrap" id="sheetWrap"></div>
+</div>
+<script>
+// ---------- 数据（演示用，按 app 的账户与类目口径取样） ----------
+const PLATFORMS = [
+  {key:'alipay', name:'支付宝', color:'#7FB3E6'},
+  {key:'wechat', name:'微信', color:'#7BCB94'},
+  {key:'meituan', name:'美团', color:'#E7B15E'},
+  {key:'jd', name:'京东', color:'#E58C8C'},
+  {key:'douyin', name:'抖音', color:'#A99BD8'},
+];
+const CATEGORIES = [
+  {key:'food-breakfast', name:'餐饮 / 早餐'},
+  {key:'food-lunch', name:'餐饮 / 午餐'},
+  {key:'food-dinner', name:'餐饮 / 晚餐'},
+  {key:'shopping-digital', name:'购物 / 数码电器'},
+  {key:'housing-rent', name:'居住 / 房租'},
+  {key:'transport', name:'交通 / 公交地铁'},
+  {key:'education', name:'教育 / 培训'},
+  {key:'pet', name:'宠物 / 洗护'},
+  {key:'none', name:'未分类'},
+];
+const ACCOUNTS = ['支付宝余额','零钱','工商银行储蓄卡(5590)','美团余额','京东余额','花呗'];
+
+let seed = 20261216;
+function rnd(){ seed = (seed*1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; }
+
+const TXNS = [];
+const START = new Date(2026, 6, 1);
+const END = new Date(2026, 11, 16);
+for (let t = new Date(START); t <= END; t.setDate(t.getDate() + 1)) {
+  const n = rnd() < 0.42 ? 0 : 1 + Math.floor(rnd() * 3);
+  for (let i = 0; i < n; i++) {
+    const platform = PLATFORMS[Math.floor(rnd() * PLATFORMS.length)];
+    const cat = CATEGORIES[Math.floor(rnd() * CATEGORIES.length)];
+    const inflow = rnd() < 0.07;
+    const amount = inflow
+      ? Math.round((80 + rnd() * 900) * 100) / 100
+      : Math.round((4 + rnd() * (cat.key === 'housing-rent' ? 3200 : 260)) * 100) / 100;
+    const hour = 7 + Math.floor(rnd() * 15);
+    const minute = Math.floor(rnd() * 60);
+    TXNS.push({
+      at: new Date(t.getFullYear(), t.getMonth(), t.getDate(), hour, minute),
+      platform, category: cat,
+      account: ACCOUNTS[Math.floor(rnd() * ACCOUNTS.length)],
+      amount, direction: inflow ? 'in' : 'out',
+    });
+  }
+}
+TXNS.sort((a,b)=> a.at - b.at);
+TXNS.forEach((t, i) => { t.id = i; });
+
+// ---------- 筛选状态（明细与汇总共用） ----------
+const state = { preset:'all', platform:null, category:null, open:true };  // open 随视图切换：明细展开、汇总收起
+const NOW = new Date(2026, 11, 16);
+const PRESETS = [
+  {key:'all', name:'全部'},
+  {key:'thisMonth', name:'本月'},
+  {key:'lastMonth', name:'上月'},
+  {key:'recent90', name:'近 90 天'},
+];
+function rangeOf(preset){
+  if (preset === 'all') return null;
+  const startOfMonth = m => new Date(NOW.getFullYear(), NOW.getMonth() + m, 1);
+  const endOfMonth = m => new Date(NOW.getFullYear(), NOW.getMonth() + m + 1, 1);
+  if (preset === 'thisMonth') return [startOfMonth(0), endOfMonth(0)];
+  if (preset === 'lastMonth') return [startOfMonth(-1), endOfMonth(-1)];
+  const today = new Date(NOW.getFullYear(), NOW.getMonth(), NOW.getDate());
+  return [new Date(today.getTime() - 89*864e5), new Date(today.getTime() + 864e5)];
+}
+function activeCount(){ return (state.preset!=='all'?1:0) + (state.platform?1:0) + (state.category?1:0); }
+function filtered(){
+  const range = rangeOf(state.preset);
+  return TXNS.filter(t =>
+    (!range || (t.at >= range[0] && t.at < range[1])) &&
+    (!state.platform || t.platform.key === state.platform) &&
+    (!state.category || t.category.key === state.category));
+}
+const fmt = n => n.toLocaleString('zh-CN',{minimumFractionDigits:2, maximumFractionDigits:2});
+const sumBy = (list, dir) => list.filter(t=>t.direction===dir).reduce((s,t)=>s+t.amount,0);
+
+// ---------- 筛选条 ----------
+function chip(label, on, onClick){
+  return `<button class="chip${on?' on':''}" onclick="${onClick}">${label}</button>`;
+}
+function removeFilter(kind){
+  if (kind === 'preset') state.preset = 'all';
+  if (kind === 'platform') state.platform = null;
+  if (kind === 'category') state.category = null;
+  render();
+}
+function renderFilters(){
+  const box = document.getElementById('filters');
+  const n = activeCount();
+  box.classList.toggle('active', n > 0);
+  box.classList.toggle('open', state.open);
+  document.getElementById('fold').textContent = state.open ? '收起' : '展开';
+  document.getElementById('viewbtnText').textContent = view === 'detail' ? '汇总' : '明细';
+  document.getElementById('badge').style.display = n ? 'flex' : 'none';
+  document.getElementById('badgeText').textContent = n ? `筛选中 · ${n} 项` : '';
+  document.getElementById('clear').style.display = n ? 'inline-block' : 'none';
+
+  // 收起时只留生效条件，逐项可撤；展开时这一行不占位，避免重复。
+  const mini = document.getElementById('fmini');
+  if (!state.open){
+    const chips = [];
+    if (state.preset !== 'all') chips.push(['preset', '时间', PRESETS.find(p=>p.key===state.preset).name]);
+    if (state.platform) chips.push(['platform', '平台', PLATFORMS.find(p=>p.key===state.platform).name]);
+    if (state.category) chips.push(['category', '类目', CATEGORIES.find(c=>c.key===state.category).name]);
+    mini.innerHTML = chips.length
+      ? chips.map(([k, key, val]) => `<button class="mchip" onclick="removeFilter('${k}')"><span>${key}</span>${val}<span>×</span></button>`).join('')
+      : '';
+  } else mini.innerHTML = '';
+  document.getElementById('fold').onclick = () => { state.open = !state.open; render(); };
+
+  const timeBox = document.getElementById('timeChips');
+  timeBox.innerHTML = PRESETS.map(p =>
+    chip(p.name, state.preset===p.key, `setPreset('${p.key}')`)).join('');
+
+  const pBox = document.getElementById('platformChips');
+  pBox.innerHTML = [chip('全部', !state.platform, `setPlatform(null)`)].concat(
+    PLATFORMS.map(p => chip(p.name, state.platform===p.key, `setPlatform('${p.key}')`))
+  ).join('');
+
+  const cBox = document.getElementById('categoryChips');
+  cBox.innerHTML = [chip('全部', !state.category, `setCategory(null)`)].concat(
+    CATEGORIES.map(c => chip(c.name, state.category===c.key, `setCategory('${c.key}')`))
+  ).join('');
+}
+function setPreset(p){ state.preset=p; render(); }
+function setPlatform(p){ state.platform=p; render(); }
+function setCategory(c){ state.category=c; render(); }
+document.getElementById('clear').onclick = () => { state.preset='all'; state.platform=null; state.category=null; render(); };
+
+// ---------- 明细视图 ----------
+function renderDetail(list){
+  if (!list.length) return `<div class="empty">没有符合条件的流水</div>`;
+  const byMonth = new Map();
+  for (const t of list){
+    const key = `${t.at.getFullYear()}-${t.at.getMonth()}`;
+    if (!byMonth.has(key)) byMonth.set(key, []);
+    byMonth.get(key).push(t);
+  }
+  const parts = [];
+  for (const [key, rows] of Array.from(byMonth.entries()).reverse()){
+    const inc = sumBy(rows,'in'), exp = sumBy(rows,'out');
+    const first = rows[0].at;
+    parts.push(`<div class="month"><span class="m">${first.getMonth()+1}月</span><span class="meta">${first.getFullYear()} · ${rows.length} 笔</span><span class="sum" data-ym="${first.getFullYear()}-${first.getMonth()}" title="按此月筛选">收 ¥${fmt(inc)} · 支 ¥${fmt(exp)}</span></div>`);
+    const byDay = new Map();
+    for (const t of rows){
+      const d = `${t.at.getFullYear()}-${t.at.getMonth()}-${t.at.getDate()}`;
+      if (!byDay.has(d)) byDay.set(d, []);
+      byDay.get(d).push(t);
+    }
+    for (const [day, items] of Array.from(byDay.entries()).reverse()){
+      const date = items[0].at;
+      const dayExp = sumBy(items,'out');
+      parts.push(`<div class="day"><span class="d">${date.getDate()}</span>${['日','一','二','三','四','五','六'][date.getDay()]}<span class="tot">支出 ¥${fmt(dayExp)}</span></div>`);
+      for (const t of items.reverse()){
+        const sign = t.direction === 'in' ? '¥' : '-¥';
+        const sel = selection.has(t.id) ? ' sel' : '';
+        parts.push(`<div class="row${sel}" data-id="${t.id}"><span class="dot" style="background:${t.platform.color}"></span><div style="flex:1;min-width:0"><div class="name">${t.category.name}</div><div class="meta">${t.platform.name} · ${String(t.at.getHours()).padStart(2,'0')}:${String(t.at.getMinutes()).padStart(2,'0')} · ${t.account}</div></div><span class="amt" style="color:${t.direction==='in'?'#9BD4BD':'#e4ece7'}">${sign}${fmt(t.amount)}</span><span class="check">✓</span></div>`);
+      }
+    }
+  }
+  return parts.join('');
+}
+
+// ---------- 汇总视图 ----------
+// 扇形图：每块扇区都用引线指向旁边的名称，不靠颜色认类型。
+function leaderPie(items, colorOf, accent){
+  const rows = items;
+  const rowH = 27, padY = 16, height = Math.max(170, rows.length * rowH + padY * 2);
+  const cx = 104, cy = height / 2, r = Math.min(84, height / 2 - 18);
+  const total = rows.reduce((s, it) => s + it.cents, 0) || 1;
+  const textX = 210;
+  let angle = -Math.PI / 2;
+  let svg = `<svg viewBox="0 0 430 ${height}" height="${height}" width="100%" xmlns="http://www.w3.org/2000/svg">`;
+  // 扇区
+  let a = angle;
+  for (const it of rows) {
+    const sweep = Math.PI * 2 * it.cents / total;
+    const full = sweep >= Math.PI * 2 - 1e-6;
+    const path = full ? '' : arcPath(cx, cy, r, a, a + sweep);
+    svg += full
+      ? `<circle class="slice" data-name="${escapeXml(it.name)}" data-cents="${it.cents}" cx="${cx}" cy="${cy}" r="${r}" fill="${colorOf(it)}" opacity=".92"/>`
+      : `<path class="slice" data-name="${escapeXml(it.name)}" data-cents="${it.cents}" d="${path}" fill="${colorOf(it)}" opacity=".92"/>`;
+    a += sweep;
+  }
+  svg += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="rgba(255,255,255,.10)" stroke-width="1"/>`;
+  // 引线 + 名称
+  let mid = angle;
+  rows.forEach((it, i) => {
+    const sweep = Math.PI * 2 * it.cents / total;
+    const m = mid + sweep / 2;
+    mid += sweep;
+    const ex = cx + Math.cos(m) * (r + 4);
+    const ey = cy + Math.sin(m) * (r + 4);
+    const rowY = padY + rowH * i + rowH / 2 - 3;
+    const elbowX = textX - 22;
+    const color = colorOf(it);
+    svg += `<circle cx="${ex}" cy="${ey}" r="2.6" fill="${color}"/>`;
+    svg += `<path d="M${ex} ${ey} L${elbowX} ${rowY} L${textX - 6} ${rowY}" fill="none" stroke="${color}" stroke-width="1" opacity=".55"/>`;
+    const pct = (it.cents / total * 100).toFixed(1);
+    const label = it.name.length > 10 ? it.name.slice(0, 9) + '…' : it.name;
+    svg += `<text x="${textX}" y="${rowY}" fill="#e4ece7" font-size="12.5" text-anchor="start" dominant-baseline="middle">${escapeXml(label)}</text>`;
+    svg += `<text x="410" y="${rowY}" fill="#8ea298" font-size="11.5" text-anchor="end" dominant-baseline="middle">${pct}% · ¥${fmt(it.cents)}</text>`;
+  });
+  svg += `</svg>`;
+  return svg;
+}
+function arcPath(cx, cy, r, from, to){
+  const x1 = cx + Math.cos(from) * r, y1 = cy + Math.sin(from) * r;
+  const x2 = cx + Math.cos(to) * r, y2 = cy + Math.sin(to) * r;
+  const big = to - from > Math.PI ? 1 : 0;
+  return `M${cx} ${cy} L${x1} ${y1} A${r} ${r} 0 ${big} 1 ${x2} ${y2} Z`;
+}
+function escapeXml(s){ return String(s).replace(/[<>&]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;'}[c])); }
+
+function trendSvg(points){
+  const w = 430, h = 150, padL = 16, padR = 16, padT = 14, padB = 24;
+  const plotW = w - padL - padR, plotH = h - padT - padB;
+  const peak = Math.max(1, ...points.map(p => Math.max(p.inc, p.exp)));
+  const xOf = i => points.length === 1 ? padL + plotW/2 : padL + plotW * i / (points.length - 1);
+  const yOf = v => padT + plotH - plotH * v / peak;
+  const line = (key, color) => {
+    const pts = points.map((p, i) => `${xOf(i)},${yOf(p[key])}`).join(' ');
+    return `<polyline points="${pts}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>` +
+      points.map((p, i) => `<circle class="hit" data-i="${i}" data-k="${key}" cx="${xOf(i)}" cy="${yOf(p[key])}" r="3.4" fill="${color}"/>`).join('');
+  };
+  let svg = `<svg data-points='${JSON.stringify(points)}' viewBox="0 0 ${w} ${h}" height="${h}" width="100%" xmlns="http://www.w3.org/2000/svg">`;
+  for (let i = 0; i <= 3; i++){
+    const y = padT + plotH * i / 3;
+    svg += `<line x1="${padL}" y1="${y}" x2="${w-padR}" y2="${y}" stroke="rgba(255,255,255,.08)" stroke-width="1"/>`;
+  }
+  svg += line('inc', '#9BD4BD');
+  svg += line('exp', '#FFB4A5');
+  points.forEach((p, i) => {
+    svg += `<text x="${xOf(i)}" y="${h - 4}" fill="#8ea298" font-size="11" text-anchor="middle">${p.label}</text>`;
+  });
+  svg += `</svg>`;
+  return svg;
+}
+
+function renderSummary(list){
+  const income = sumBy(list, 'in');
+  const expense = sumBy(list, 'out');
+  const balance = income - expense;
+
+  const catMap = new Map();
+  for (const t of list) if (t.direction === 'out'){
+    const cur = catMap.get(t.category.key) || { name: t.category.name, cents: 0 };
+    cur.cents += t.amount; catMap.set(t.category.key, cur);
+  }
+  const cats = Array.from(catMap.values()).filter(c => c.cents > 0).sort((a,b)=> b.cents - a.cents);
+
+  const accMap = new Map();
+  for (const t of list) if (t.direction === 'out'){
+    const cur = accMap.get(t.account) || { name: t.account, cents: 0 };
+    cur.cents += t.amount; accMap.set(t.account, cur);
+  }
+  const accounts = Array.from(accMap.values()).filter(a => a.cents > 0).sort((a,b)=> b.cents - a.cents);
+
+  // 最近 6 个月的收支趋势，同样只取筛选后的流水
+  const months = [];
+  for (let m = 5; m >= 0; m--){
+    const start = new Date(NOW.getFullYear(), NOW.getMonth() - m, 1);
+    const end = new Date(NOW.getFullYear(), NOW.getMonth() - m + 1, 1);
+    const inMonth = list.filter(t => t.at >= start && t.at < end);
+    months.push({
+      label: `${start.getMonth()+1}月`,
+      inc: sumBy(inMonth, 'in'),
+      exp: sumBy(inMonth, 'out'),
+    });
+  }
+
+  const palette = ['#8FB8E8','#C9A6DD','#E39AB4','#E7C97C','#9FD49B','#93C6BE','#E5A185','#AAB6D9','#DDA9A0'];
+  const colorByIndex = i => palette[i % palette.length];
+
+  const catItems = cats.map((c) => ({ name: c.name, cents: c.cents }));
+  const accItems = accounts.map((a) => ({ name: a.name, cents: a.cents }));
+  const catIndex = new Map(catItems.map((it, i) => [it.name, i]));
+  const accIndex = new Map(accItems.map((it, i) => [it.name, i]));
+
+  return `
+  <div class="card">
+    <div class="h"><b>收支</b><span>当前筛选结果</span><button class="drill" data-to="detail">看明细</button></div>
+    <div class="metrics">
+      <div class="metric"><div class="l">净收支</div><div class="v${balance<0?' neg':''}">¥${fmt(balance)}</div></div>
+      <div class="metric"><div class="l">收入</div><div class="v inc">¥${fmt(income)}</div></div>
+      <div class="metric"><div class="l">支出</div><div class="v exp">¥${fmt(expense)}</div></div>
+    </div>
+    <div class="note">${list.length} 笔计入 · 转账与垫付收回不计入合计</div>
+  </div>
+
+  <div class="card">
+    <div class="h"><b>趋势</b><span>近 6 个月</span></div>
+    ${trendSvg(months)}
+    <div class="legend"><span><i style="background:#9BD4BD"></i>收入 ¥${fmt(income)}</span><span><i style="background:#FFB4A5"></i>支出 ¥${fmt(expense)}</span></div>
+  </div>
+
+  <div class="card">
+    <div class="h"><b>类目占比</b><span>支出 ¥${fmt(expense)}</span></div>
+    ${catItems.length ? leaderPie(catItems, (it) => colorByIndex(catIndex.get(it.name)), '#9BD4BD') : '<div class="empty">没有支出</div>'}
+  </div>
+
+  <div class="card">
+    <div class="h"><b>账户占比</b><span>资金去向</span></div>
+    ${accItems.length ? leaderPie(accItems, (it) => colorByIndex(accIndex.get(it.name))) : '<div class="empty">没有支出</div>'}
+  </div>`;
+}
+
+// ---------- 移动端交互：选择、详情弹层、Toast ----------
+const selection = new Set();
+let longPressArmed = false;
+
+function toast(text){
+  const el = document.getElementById('toast');
+  el.textContent = text;
+  el.classList.add('on');
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove('on'), 1600);
+}
+
+function syncSelbar(){
+  const bar = document.getElementById('selbar');
+  document.getElementById('selCount').textContent =
+    selection.size ? `已选 ${selection.size} 笔 · ¥${fmt(selSum())}` : '已选 0 笔';
+  bar.classList.toggle('on', selection.size > 0);
+}
+function selSum(){
+  return TXNS.filter(t => selection.has(t.id) && t.direction === 'out').reduce((s,t)=>s+t.amount,0);
+}
+function exitSel(){
+  selection.clear();
+  render();
+}
+function deleteSel(){
+  const n = selection.size;
+  for (const id of selection) TXNS.splice(TXNS.findIndex(t => t.id === id), 1);
+  selection.clear();
+  render();
+  toast(`已删除 ${n} 笔（演示，不落盘）`);
+}
+
+// 点击流水行 → 详情弹层；长按 → 进入多选
+const viewBox = document.getElementById('view');
+viewBox.addEventListener('click', (e) => {
+  const row = e.target.closest('.row');
+  if (!row) return;
+  const id = Number(row.dataset.id);
+  if (selection.size > 0){
+    selection.has(id) ? selection.delete(id) : selection.add(id);
+    row.classList.toggle('sel', selection.has(id));
+    syncSelbar();
+    return;
+  }
+  openSheet(TXNS.find(t => t.id === id));
+});
+viewBox.addEventListener('pointerdown', (e) => {
+  const row = e.target.closest('.row');
+  if (!row) return;
+  longPressArmed = true;
+  const timer = setTimeout(() => {
+    if (!longPressArmed) return;
+    longPressArmed = false;
+    selection.add(Number(row.dataset.id));
+    row.classList.add('sel');
+    syncSelbar();
+    toast('已进入多选，再点其他流水可加选');
+  }, 420);
+  const cancel = () => { longPressArmed = false; clearTimeout(timer); };
+  row.addEventListener('pointerup', cancel, {once:true});
+  row.addEventListener('pointerout', cancel, {once:true});
+});
+
+function openSheet(t){
+  if (!t) return;
+  const mask = document.getElementById('sheetWrap');
+  mask.innerHTML = `
+    <div class="backdrop" onclick="closeSheet()"></div>
+    <div class="sheet" id="sheet">
+      <div class="sheet-grab"></div>
+      <div class="sheet-top">
+        <span class="s-dot" style="background:${t.platform.color}"></span>
+        <b>${t.category.name}</b>
+        <span class="s-sub">${t.direction === 'in' ? '收入' : '支出'}</span>
+      </div>
+      <div class="sheet-amt ${t.direction === 'in' ? 'in' : 'out'}">${t.direction === 'in' ? '' : '-¥'}${fmt(t.amount)}</div>
+      <div class="sheet-grid">
+        <div><span>时间</span><b>${t.at.getFullYear()}-${String(t.at.getMonth()+1).padStart(2,'0')}-${String(t.at.getDate()).padStart(2,'0')} ${String(t.at.getHours()).padStart(2,'0')}:${String(t.at.getMinutes()).padStart(2,'0')}</b></div>
+        <div><span>平台</span><b>${t.platform.name}</b></div>
+        <div><span>账户</span><b>${t.account}</b></div>
+        <div><span>单号</span><b>mock-${String(t.id).padStart(5,'0')}</b></div>
+      </div>
+      <div class="sheet-actions">
+        <button onclick="toast('编辑入口（演示）');closeSheet()">编辑</button>
+        <button class="danger" onclick="deleteOne(${t.id})">删除</button>
+      </div>
+    </div>`;
+  mask.classList.add('open');
+  const sheet = mask.querySelector('.sheet');
+  let startY = null;
+  sheet.addEventListener('pointerdown', (e) => { startY = e.clientY; sheet.style.transition = 'none'; });
+  sheet.addEventListener('pointermove', (e) => {
+    if (startY == null) return;
+    const dy = Math.max(0, e.clientY - startY);
+    sheet.style.transform = `translateY(${dy}px)`;
+  });
+  sheet.addEventListener('pointerup', () => {
+    const dy = Math.max(0, new DOMMatrixReadOnly(getComputedStyle(sheet).transform).m42);
+    sheet.style.transition = '';
+    sheet.style.transform = '';
+    if (dy > 70) closeSheet();
+    startY = null;
+  });
+}
+function closeSheet(){
+  const mask = document.getElementById('sheetWrap');
+  mask.classList.remove('open');
+  setTimeout(() => { if (!mask.classList.contains('open')) mask.innerHTML = ''; }, 320);
+}
+function deleteOne(id){
+  TXNS.splice(TXNS.findIndex(t => t.id === id), 1);
+  closeSheet(); render(); toast('已删除 1 笔（演示）');
+}
+
+// 饼图扇区点击 → 聚焦该类目
+document.getElementById('view').addEventListener('click', (e) => {
+  const slice = e.target.closest('path.slice, circle.slice');
+  if (!slice) return;
+  const name = slice.dataset.name;
+  const cat = CATEGORIES.find(c => c.name === name);
+  if (!cat){ toast(`${name} · ¥${fmt(Number(slice.dataset.cents)/1)}`); return; }
+  state.category = cat.key;
+  setView('summary');
+  toast(`已按类目筛选：${name}`);
+});
+
+// 趋势点点击 → 提示当月数字
+document.getElementById('view').addEventListener('click', (e) => {
+  const dot = e.target.closest('circle.hit, path.hit');
+  if (!dot) return;
+  const svg = dot.closest('svg');
+  const cell = svg && svg.dataset.points;
+  if (!cell) return;
+  const p = JSON.parse(cell)[Number(dot.dataset.i)];
+  toast(`${p.label} · 收入 ¥${fmt(p.inc)} · 支出 ¥${fmt(p.exp)}`);
+});
+// 汇总卡片标题右侧「看明细」：带着当前筛选结果回到明细，筛选条件原样保留
+document.getElementById('view').addEventListener('click', (e) => {
+  if (!e.target.closest('.drill')) return;
+  setView('detail');
+});
+
+// 明细月标题点击 → 时间筛选切到该月；已是该月则取消时间筛选
+document.getElementById('view').addEventListener('click', (e) => {
+  const sum = e.target.closest('.month .sum');
+  if (!sum || !sum.dataset.ym) return;
+  const [y, m] = sum.dataset.ym.split('-').map(Number);
+  const preset = (y === NOW.getFullYear() && m === NOW.getMonth()) ? 'thisMonth'
+               : (y === NOW.getFullYear() && m === NOW.getMonth() - 1) ? 'lastMonth' : null;
+  if (!preset){ toast(`${y}年${m+1}月不在快捷时间范围内`); return; }
+  state.preset = state.preset === preset ? 'all' : preset;
+  render();
+  toast(state.preset === 'all' ? '已取消时间筛选' : `已筛选：${PRESETS.find(p=>p.key===preset).name}`);
+});
+
+// ---------- 组装与切换 ----------
+// 可用 URL 预置筛选：...#summary&p=thisMonth&pl=alipay&c=food-lunch
+const hashParams = new URLSearchParams(location.hash.replace(/^#/, ''));
+let view = hashParams.has('summary') ? 'summary' : 'detail';
+if (view === 'summary') state.open = false;
+if (hashParams.get('p')) state.preset = hashParams.get('p');
+if (hashParams.get('pl')) state.platform = hashParams.get('pl');
+if (hashParams.get('c')) state.category = hashParams.get('c');
+
+// 一个按钮在明细 / 汇总之间切换；筛选条件由 state 共用，切换不重置
+function setView(next){
+  if (view === next) return;
+  view = next;
+  state.open = next === 'detail';   // 汇总页收起筛选条，明细页展开
+  render();
+}
+document.getElementById('viewbtn').addEventListener('click', () => {
+  setView(view === 'detail' ? 'summary' : 'detail');
+});
+
+function render(){
+  for (const id of Array.from(selection)) if (!TXNS.some(t => t.id === id)) selection.delete(id);
+  renderFilters();
+  const list = filtered();
+  const income = sumBy(list, 'in'), expense = sumBy(list, 'out');
+  const presetName = PRESETS.find(p => p.key === state.preset).name;
+  const platformName = state.platform ? PLATFORMS.find(p => p.key === state.platform).name : '全部平台';
+  const categoryName = state.category ? CATEGORIES.find(c => c.key === state.category).name : '全部类目';
+  document.getElementById('strip').innerHTML =
+    `<div class="l1"><span class="tag${activeCount()?'':' off'}">${activeCount() ? presetName : '全部时间'}</span>` +
+    `<span class="count">${list.length} 笔 · ${platformName} · ${categoryName}</span></div>` +
+    `<div class="l2 money"><span>收入</span><b class="inc">¥${fmt(income)}</b><span>支出</span><b class="exp">¥${fmt(expense)}</b></div>`;
+  const box = document.getElementById('view');
+  box.innerHTML = view === 'detail' ? renderDetail(list) : renderSummary(list);
+  box.classList.remove('enter');
+  requestAnimationFrame(() => box.classList.add('enter'));
+  syncSelbar();
+}
+render();
+</script>
+</body>
+</html>
