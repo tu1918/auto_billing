@@ -76,6 +76,9 @@ enum OpKind {
   planCreated,
   planRevised,
   planClosed,
+  planPaused,
+  planResumed,
+  planDeleted,
   planMemberMoved,
   planSavedAdjusted,
   planBudgetNodeCreated,
@@ -198,6 +201,9 @@ sealed class Op {
       OpKind.planCreated => PlanCreated.fromJson(json),
       OpKind.planRevised => PlanRevised.fromJson(json),
       OpKind.planClosed => PlanClosed.fromJson(json),
+      OpKind.planPaused => PlanPaused.fromJson(json),
+      OpKind.planResumed => PlanResumed.fromJson(json),
+      OpKind.planDeleted => PlanDeleted.fromJson(json),
       OpKind.planMemberMoved => PlanMemberMoved.fromJson(json),
       OpKind.planSavedAdjusted => PlanSavedAdjusted.fromJson(json),
       OpKind.planBudgetNodeCreated => PlanBudgetNodeCreated.fromJson(json),
@@ -2342,6 +2348,81 @@ final class PlanClosed extends Op {
   Map<String, Object?> fields() => {'planId': planId};
 
   factory PlanClosed.fromJson(Map<String, Object?> json) => PlanClosed(
+    id: json['id']! as String,
+    deviceId: json['deviceId']! as String,
+    recordedAt: _time(json, 'recordedAt'),
+    planId: json['planId']! as String,
+  );
+}
+
+/// 暂停：计划保留但不再要求留存，也不从日常预算让出。
+final class PlanPaused extends Op {
+  const PlanPaused({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.planId,
+  });
+
+  final String planId;
+
+  @override
+  OpKind get kind => OpKind.planPaused;
+
+  @override
+  Map<String, Object?> fields() => {'planId': planId};
+
+  factory PlanPaused.fromJson(Map<String, Object?> json) => PlanPaused(
+    id: json['id']! as String,
+    deviceId: json['deviceId']! as String,
+    recordedAt: _time(json, 'recordedAt'),
+    planId: json['planId']! as String,
+  );
+}
+
+/// 启动：撤销暂停，恢复留存与预算让出的推导。
+final class PlanResumed extends Op {
+  const PlanResumed({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.planId,
+  });
+
+  final String planId;
+
+  @override
+  OpKind get kind => OpKind.planResumed;
+
+  @override
+  Map<String, Object?> fields() => {'planId': planId};
+
+  factory PlanResumed.fromJson(Map<String, Object?> json) => PlanResumed(
+    id: json['id']! as String,
+    deviceId: json['deviceId']! as String,
+    recordedAt: _time(json, 'recordedAt'),
+    planId: json['planId']! as String,
+  );
+}
+
+/// 删除：这个计划不再出现在任何列表里。真实流水与已经结算的记录都留着。
+final class PlanDeleted extends Op {
+  const PlanDeleted({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.planId,
+  });
+
+  final String planId;
+
+  @override
+  OpKind get kind => OpKind.planDeleted;
+
+  @override
+  Map<String, Object?> fields() => {'planId': planId};
+
+  factory PlanDeleted.fromJson(Map<String, Object?> json) => PlanDeleted(
     id: json['id']! as String,
     deviceId: json['deviceId']! as String,
     recordedAt: _time(json, 'recordedAt'),

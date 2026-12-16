@@ -5,8 +5,9 @@ enum PlanTargetDirection { inflow, outflow }
 /// 一期不动流水时的派生归集规则：只展示，不写 op。
 enum PlanCollect { none, window, category }
 
-/// 展示阶段，由今天推出；`closed` 来自 `PlanClosed`。
-enum PlanPhase { upcoming, active, expired, closed }
+/// 展示阶段，由今天推出；`closed` 来自 `PlanClosed`，`paused` 来自
+/// `PlanPaused` —— 暂停只停留住与资金让出，不改期间也不动成员。
+enum PlanPhase { upcoming, active, expired, closed, paused }
 
 /// 只作冲突提示的排序参考，不参与任何计算。
 enum PlanPriority { low, normal, high }
@@ -140,14 +141,23 @@ final class PlanSpec {
 
 /// 派生出的规划：最近一次快照加是否已结束。
 final class Plan {
-  const Plan({required this.id, required this.spec, this.closed = false});
+  const Plan({
+    required this.id,
+    required this.spec,
+    this.closed = false,
+    this.paused = false,
+  });
 
   final String id;
   final PlanSpec spec;
   final bool closed;
 
+  /// 暂停：计划还在，但不再要求留存，也不从日常预算让出。
+  final bool paused;
+
   PlanPhase phaseAt(DateTime today) {
     if (closed) return PlanPhase.closed;
+    if (paused) return PlanPhase.paused;
     final day = DateTime(today.year, today.month, today.day);
     final start = spec.startAt;
     if (start != null && day.isBefore(start)) return PlanPhase.upcoming;

@@ -228,9 +228,10 @@ int _compareSummary(PlanSummary a, PlanSummary b) {
 
 int _phaseRank(PlanPhase phase) => switch (phase) {
   PlanPhase.active => 0,
-  PlanPhase.expired => 1,
-  PlanPhase.upcoming => 2,
-  PlanPhase.closed => 3,
+  PlanPhase.paused => 1,
+  PlanPhase.expired => 2,
+  PlanPhase.upcoming => 3,
+  PlanPhase.closed => 4,
 };
 
 final class _NetEvent {

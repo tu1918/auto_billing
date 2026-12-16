@@ -2,6 +2,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flowledger/application/usecases/budget.dart';
 import 'package:flowledger/application/usecases/plan.dart';
+import 'package:flowledger/application/usecases/plan_lifecycle.dart';
 import 'package:flowledger/application/usecases/planning.dart';
 import 'package:flowledger/domain/model/budget.dart';
 import 'package:flowledger/domain/model/plan.dart';
@@ -151,5 +152,67 @@ void main() {
     expect(session.unifiedPlans, hasLength(2));
     expect(session.unifiedPlans[0], isA<RoutineBudgetPlanItem>());
     expect(session.unifiedPlans[1], isA<SpecialPlanItem>());
+  });
+
+  test('PLU-07 暂停只停留存与让出，启动后恢复；已结束不能暂停', () async {
+    final (session, _) = await planningSession();
+    final plans = PlanUseCase(session: session);
+    final lifecycle = PlanLifecycleUseCase(session: session);
+    final id = await plans.create(
+      PlanSpec(
+        title: '储备',
+        targetCents: 1000000,
+        targetDirection: PlanTargetDirection.inflow,
+      ),
+      initialSavedCents: 200000,
+    );
+    expect(session.planning.fundingOf(id), isNotNull);
+
+    await lifecycle.pause(id);
+    expect(session.planView.summaryById(id)!.phase, PlanPhase.paused);
+    expect(session.planView.summaryById(id)!.plan.paused, isTrue);
+    expect(session.planning.fundingOf(id), isNull);
+
+    await lifecycle.resume(id);
+    expect(session.planView.summaryById(id)!.plan.paused, isFalse);
+    expect(session.planning.fundingOf(id), isNotNull);
+
+    await plans.close(id);
+    await expectLater(lifecycle.pause(id), throwsArgumentError);
+    await expectLater(lifecycle.resume(id), throwsArgumentError);
+  });
+
+  test('PLU-08 删除计划后列表里不再有它，成员回到未归组，真实流水不动', () async {
+    final (session, _) = await planningSessionWithExpense(120000);
+    final plans = PlanUseCase(session: session);
+    final lifecycle = PlanLifecycleUseCase(session: session);
+    final id = await plans.create(
+      PlanSpec(
+        title: '换季',
+        startAt: DateTime(2026, 12, 1),
+        endAt: DateTime(2026, 12, 31),
+        targetCents: 100000,
+        targetDirection: PlanTargetDirection.outflow,
+        sinkingMode: true,
+      ),
+    );
+    final flowId = await PlanningUseCase(session: session).addFutureFlow(
+      kind: PlanKind.expense,
+      title: '外套',
+      amountCents: 60000,
+      expectedAt: DateTime(2026, 12, 20),
+      planId: id,
+    );
+    final before = session.view.txns.length;
+
+    await lifecycle.delete(id);
+
+    expect(session.planView.summaryById(id), isNull);
+    expect(session.planView.summaries.map((item) => item.plan.id), isNot(contains(id)));
+    expect(
+      session.planning.flows.firstWhere((flow) => flow.spec.id == flowId).planId,
+      isNull,
+    );
+    expect(session.view.txns.length, before);
   });
 }

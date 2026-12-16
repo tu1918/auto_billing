@@ -17,6 +17,10 @@ const _openStates = {
 final class PlanStateFold {
   final specs = <String, PlanSpec>{};
   final closed = <String>{};
+  final paused = <String>{};
+
+  /// 已删除的规划：不再出现在任何列表，也不参与资金推导。
+  final deleted = <String>{};
   final savedByPlan = <String, int>{};
 
   /// 被成员引用过的规划：创建时带规划，或被移入过。
@@ -33,6 +37,16 @@ final class PlanStateFold {
         specs[planId] = spec;
       case PlanClosed(:final planId):
         closed.add(planId);
+      case PlanPaused(:final planId):
+        paused.add(planId);
+      case PlanResumed(:final planId):
+        paused.remove(planId);
+      case PlanDeleted(:final planId):
+        deleted.add(planId);
+        specs.remove(planId);
+        paused.remove(planId);
+        closed.remove(planId);
+        savedByPlan.remove(planId);
       case PlanMemberMoved(:final memberKind, :final memberId, :final planId):
         _memberPlans['${memberKind.name}:$memberId'] = planId;
         if (planId != null) referenced.add(planId);
@@ -166,6 +180,7 @@ List<PlanFunding> derivePlanFundings({
   required Map<String, int> savedByPlan,
   required Map<String, PlanSettledTotals> settledByPlan,
   required Set<String> closedPlans,
+  required Set<String> pausedPlans,
   required DateTime now,
 }) {
   final today = DateTime(now.year, now.month, now.day);
@@ -173,7 +188,11 @@ List<PlanFunding> derivePlanFundings({
   final fundings = <PlanFunding>[];
   for (final planId in ids) {
     final spec = membership.spec(planId)!;
-    if (closedPlans.contains(planId) || !spec.accumulates) continue;
+    if (closedPlans.contains(planId) ||
+        pausedPlans.contains(planId) ||
+        !spec.accumulates) {
+      continue;
+    }
     final direction = spec.targetDirection;
     final settled = settledByPlan[planId] ?? const PlanSettledTotals();
     var openOut = 0;

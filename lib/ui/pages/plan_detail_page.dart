@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../application/session/ledger_session.dart';
 import '../../application/usecases/plan.dart';
+import '../../application/usecases/plan_lifecycle.dart';
 import '../../application/usecases/funding_allocation.dart';
 import '../../application/usecases/planning.dart';
 import '../../application/usecases/plan_budget.dart';
@@ -45,6 +46,9 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
   bool _busy = false;
 
   PlanUseCase get _usecase => PlanUseCase(session: widget.session);
+
+  PlanLifecycleUseCase get _lifecycle =>
+      PlanLifecycleUseCase(session: widget.session);
 
   Future<void> _run(Future<void> Function() action) async {
     if (_busy) return;
@@ -133,18 +137,8 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
     );
     if (confirmed != true) return;
     await _run(() async {
-      if (widget.session.planBudgetView.byId(widget.planId) != null) {
-        await PlanBudgetUseCase(session: widget.session).seal(
-          SealPlanBudget(
-            nodeId: widget.planId,
-            effectiveOn: widget.session.now,
-          ),
-        );
-        if (mounted) Navigator.of(context).pop();
-        return;
-      }
       try {
-        await _usecase.close(widget.planId);
+        await _lifecycle.close(widget.planId);
       } on ArgumentError catch (error) {
         if (!mounted) return;
         // 还有未结成员：给出移出并结束的选择。
@@ -158,7 +152,7 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
           ),
         );
         if (moveOut == true) {
-          await _usecase.close(
+          await _lifecycle.close(
             widget.planId,
             mode: PlanCloseMode.moveOpenMembers,
           );
@@ -167,6 +161,33 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
       }
       if (mounted) Navigator.of(context).pop();
     });
+  }
+
+  Future<void> _setPaused(bool paused) => _run(() async {
+    if (paused) {
+      await _lifecycle.pause(widget.planId);
+    } else {
+      await _lifecycle.resume(widget.planId);
+    }
+    if (mounted) setState(() {});
+  });
+
+  Future<void> _delete() async {
+    final confirmed = await showLedgerDialog<bool>(
+      context: context,
+      builder: (dialogContext) => LedgerFormDialog(
+        title: const Text('删除这个计划？'),
+        confirmLabel: '删除',
+        confirmKey: const ValueKey('plan-delete-confirm'),
+        onConfirm: () => Navigator.of(dialogContext).pop(true),
+        child: const Text('删除后这个计划不会再出现在列表里；真实流水、账户余额和已经结算的记录都保留。'),
+      ),
+    );
+    if (confirmed != true) return;
+    await _run(() async {
+      await _lifecycle.delete(widget.planId);
+    });
+    if (mounted && _busy == false) Navigator.of(context).pop();
   }
 
   Future<void> _skip(FutureFlow flow) => _run(() {
@@ -212,7 +233,7 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
 
     return Scaffold(
       appBar: LedgerAppBar(title: Text(spec.title)),
-      floatingActionButton: summary.plan.closed
+      floatingActionButton: summary.plan.closed || summary.plan.paused
           ? null
           : FloatingActionButton.extended(
               key: const ValueKey('plan-member-add'),
@@ -286,7 +307,9 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
                       '期间内实际支出',
                       '¥ ${Money(summary.actualSpentCents)}',
                     ),
-                  if (spec.accumulates && !summary.plan.closed) ...[
+                  if (spec.accumulates &&
+                      !summary.plan.closed &&
+                      !summary.plan.paused) ...[
                     const SizedBox(height: 12),
                     Wrap(
                       spacing: 8,
@@ -300,7 +323,7 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
                       ],
                     ),
                   ],
-                  if (!summary.plan.closed) ...[
+                  if (!summary.plan.closed && !summary.plan.paused) ...[
                     const SizedBox(height: 8),
                     OutlinedButton.icon(
                       key: const ValueKey('plan-arrange-funding'),
@@ -347,8 +370,20 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
                           : _usecase.moveFutureFlow(flow.spec.id);
                     }),
             ),
+          const SizedBox(height: 20),
+          if (!summary.plan.closed)
+            OutlinedButton.icon(
+              key: const ValueKey('plan-detail-pause'),
+              onPressed: _busy ? null : () => _setPaused(!summary.plan.paused),
+              icon: Icon(
+                summary.plan.paused
+                    ? Icons.play_circle_outline
+                    : Icons.pause_circle_outline,
+              ),
+              label: Text(summary.plan.paused ? '启动计划' : '暂停计划'),
+            ),
           if (!summary.plan.closed) ...[
-            const SizedBox(height: 20),
+            const SizedBox(height: 8),
             OutlinedButton.icon(
               key: const ValueKey('plan-detail-close'),
               onPressed: _busy ? null : _close,
@@ -356,6 +391,16 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
               label: const Text('结束计划'),
             ),
           ],
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            key: const ValueKey('plan-detail-delete'),
+            onPressed: _busy ? null : _delete,
+            icon: const Icon(Icons.delete_outline),
+            label: const Text('删除计划'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: theme.colorScheme.error,
+            ),
+          ),
         ],
       ),
     );

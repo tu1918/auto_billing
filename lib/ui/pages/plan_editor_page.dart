@@ -456,16 +456,10 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
 
     return Scaffold(
       key: const ValueKey('plan-editor-page'),
+      // 保存只有一个入口：底部主按钮。顶栏右侧不再放第二颗确认，
+      // 免得和「保存修改」重复，也免得误以为点完要再点一次。
       appBar: LedgerAppBar(
         title: Text(widget.planId == null ? '新建计划' : '编辑计划'),
-        actions: [
-          IconButton(
-            key: const ValueKey('plan-editor-save-action'),
-            tooltip: '保存计划',
-            onPressed: _busy ? null : _save,
-            icon: const Icon(Icons.check_rounded),
-          ),
-        ],
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 112),

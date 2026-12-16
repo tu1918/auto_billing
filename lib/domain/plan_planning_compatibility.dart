@@ -19,6 +19,8 @@ PlanningView compatiblePlanningView({
   required DateTime now,
   Set<String> migratedFlowIds = const {},
   Set<String> closedNodeIds = const {},
+  Set<String> pausedPlanIds = const {},
+  Set<String> deletedPlanIds = const {},
 }) {
   final flows = [
     for (final flow in legacy.flows)
@@ -28,6 +30,8 @@ PlanningView compatiblePlanningView({
   final savedByPlan = {...legacy.savedByPlan};
   for (final node in tree.nodes) {
     if (closedNodeIds.contains(node.id)) continue;
+    if (deletedPlanIds.contains(node.id)) continue;
+    if (pausedPlanIds.contains(node.id)) continue;
     final policy = semantics.of(node.id);
     if (policy?.usage != PlanUsage.goal) continue;
     goalFundings.add(goalFundingFor(node, policy!, now));
@@ -92,5 +96,7 @@ PlanningView compatiblePlanningView({
     fundings: [...legacy.fundings, ...goalFundings],
     settledTxnIds: legacy.settledTxnIds,
     referencedPlans: legacy.referencedPlans,
+    pausedPlans: legacy.pausedPlans,
+    deletedPlans: legacy.deletedPlans,
   );
 }

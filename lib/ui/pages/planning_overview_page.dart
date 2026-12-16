@@ -6,8 +6,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../application/session/ledger_session.dart';
 import '../../application/usecases/budget.dart';
-import '../../application/usecases/plan.dart';
-import '../../application/usecases/plan_budget.dart';
+import '../../application/usecases/plan_lifecycle.dart';
 import '../../core/money.dart';
 import '../../domain/model/budget.dart';
 import '../../domain/model/budget_view.dart';
@@ -306,6 +305,27 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
                     _editPlan(summary);
                   },
                 ),
+              if (!summary.plan.closed && !summary.plan.paused)
+                ListTile(
+                  key: const ValueKey('plan-action-pause'),
+                  leading: const Icon(Icons.pause_circle_outline),
+                  title: const Text('暂停计划'),
+                  subtitle: const Text('暂停后不再要求留存，也不从预算让出'),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    _setPaused(summary, paused: true);
+                  },
+                ),
+              if (!summary.plan.closed && summary.plan.paused)
+                ListTile(
+                  key: const ValueKey('plan-action-resume'),
+                  leading: const Icon(Icons.play_circle_outline),
+                  title: const Text('启动计划'),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    _setPaused(summary, paused: false);
+                  },
+                ),
               if (!summary.plan.closed)
                 ListTile(
                   key: const ValueKey('plan-action-close'),
@@ -316,6 +336,15 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
                     _closePlan(summary);
                   },
                 ),
+              ListTile(
+                key: const ValueKey('plan-action-delete'),
+                leading: const Icon(Icons.delete_outline),
+                title: const Text('删除计划'),
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  _deletePlan(summary);
+                },
+              ),
             ],
           ),
         ),
@@ -336,25 +365,63 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
     );
     if (confirmed != true || !mounted) return;
     try {
-      if (widget.session.planBudgetView.byId(summary.plan.id) != null) {
-        await PlanBudgetUseCase(session: widget.session).seal(
-          SealPlanBudget(
-            nodeId: summary.plan.id,
-            effectiveOn: widget.session.now,
-          ),
-        );
-      } else {
-        await PlanUseCase(session: widget.session).close(
-          summary.plan.id,
-          mode: summary.openMemberCount > 0
-              ? PlanCloseMode.moveOpenMembers
-              : null,
-        );
-      }
+      await PlanLifecycleUseCase(
+        session: widget.session,
+      ).close(summary.plan.id);
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text('保存失败：$error')));
+      }
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _expandedPlanId = null);
+    widget.onChanged?.call();
+  }
+
+  Future<void> _setPaused(PlanSummary summary, {required bool paused}) async {
+    try {
+      final lifecycle = PlanLifecycleUseCase(session: widget.session);
+      if (paused) {
+        await lifecycle.pause(summary.plan.id);
+      } else {
+        await lifecycle.resume(summary.plan.id);
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('保存失败：$error')));
+      }
+      return;
+    }
+    if (!mounted) return;
+    setState(() {});
+    widget.onChanged?.call();
+  }
+
+  Future<void> _deletePlan(PlanSummary summary) async {
+    final confirmed = await showLedgerDialog<bool>(
+      context: context,
+      builder: (dialogContext) => LedgerFormDialog(
+        title: const Text('删除这个计划？'),
+        confirmLabel: '删除',
+        confirmKey: const ValueKey('plan-delete-confirm'),
+        onConfirm: () => Navigator.of(dialogContext).pop(true),
+        child: const Text('删除后这个计划不会再出现在列表里；真实流水、账户余额和已经结算的记录都保留。'),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await PlanLifecycleUseCase(
+        session: widget.session,
+      ).delete(summary.plan.id);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('删除失败：$error')));
       }
       return;
     }
@@ -1623,6 +1690,7 @@ String _phaseLabel(PlanPhase phase) => switch (phase) {
   PlanPhase.active => '进行中',
   PlanPhase.expired => '已过期',
   PlanPhase.closed => '已结束',
+  PlanPhase.paused => '已暂停',
 };
 
 String _dateText(DateTime value) =>

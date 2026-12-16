@@ -210,9 +210,14 @@ final class _LedgerBarState extends State<_LedgerBar> {
 
     if (button == null) return null;
     final horizontalInset = 20 * context.ledgerSpacing.scale;
+    // AppBar 的 leading 槽是紧约束；直接放 SizedBox.square 会被拉满整槽，
+    // 圆钮就被压成椭圆。用 Align 放松约束，让按钮保持 48×48 的圆形。
     return Padding(
       padding: EdgeInsets.only(left: horizontalInset),
-      child: SizedBox.square(dimension: 48, child: button),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: SizedBox.square(dimension: 48, child: button),
+      ),
     );
   }
 

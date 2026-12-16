@@ -218,6 +218,7 @@ PlanningView derivePlanning(
     savedByPlan: planState.savedByPlan,
     settledByPlan: settledByPlan,
     closedPlans: planState.closed,
+    pausedPlans: planState.paused,
     now: now,
   );
   final plans = [
@@ -226,6 +227,7 @@ PlanningView derivePlanning(
         id: entry.key,
         spec: entry.value,
         closed: planState.closed.contains(entry.key),
+        paused: planState.paused.contains(entry.key),
       ),
   ]..sort((a, b) => a.id.compareTo(b.id));
 
@@ -240,6 +242,8 @@ PlanningView derivePlanning(
       for (final links in settlementAmounts.values) ...links.keys,
     }),
     referencedPlans: Set.unmodifiable(planState.referenced),
+    pausedPlans: Set.unmodifiable(planState.paused),
+    deletedPlans: Set.unmodifiable(planState.deleted),
   );
 }
 

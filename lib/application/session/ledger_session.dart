@@ -105,6 +105,8 @@ final class LedgerSession {
     now: now,
     migratedFlowIds: _migratedFlowIds,
     closedNodeIds: planBudgetLifecycleOn(now).closedNodeIds,
+    pausedPlanIds: _planning.pausedPlans,
+    deletedPlanIds: _planning.deletedPlans,
   );
 
   List<AllocationState> get fundingAllocationStates =>
@@ -181,6 +183,8 @@ final class LedgerSession {
       funding: planFunding,
       lifecycle: planBudgetLifecycleOn(now),
       now: now,
+      pausedPlanIds: _planning.pausedPlans,
+      deletedPlanIds: _planning.deletedPlans,
     );
   }
 

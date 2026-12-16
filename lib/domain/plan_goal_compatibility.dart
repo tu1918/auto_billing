@@ -12,6 +12,8 @@ PlanView compatibleGoalPlanView({
   required PlanFundingView funding,
   required PlanBudgetLifecycleView lifecycle,
   required DateTime now,
+  Set<String> pausedPlanIds = const {},
+  Set<String> deletedPlanIds = const {},
 }) {
   final existing = {for (final summary in legacy.allSummaries) summary.plan.id};
   final summaries = [...legacy.summaries];
@@ -19,6 +21,7 @@ PlanView compatibleGoalPlanView({
   final today = _day(now);
   for (final node in tree.nodes) {
     if (existing.contains(node.id)) continue;
+    if (deletedPlanIds.contains(node.id)) continue;
     final policy = semantics.of(node.id);
     if (policy?.usage != PlanUsage.goal) continue;
     final spec = PlanSpec(
@@ -39,7 +42,12 @@ PlanView compatibleGoalPlanView({
       collectCategoryId: policy.collectCategoryId,
     );
     final active = lifecycle.isActive(tree, node.id);
-    final plan = Plan(id: node.id, spec: spec, closed: !active);
+    final plan = Plan(
+      id: node.id,
+      spec: spec,
+      closed: !active,
+      paused: pausedPlanIds.contains(node.id),
+    );
     final children = tree.childrenOf(node.id).toList(growable: false);
     final openOut = children
         .where((child) => child.direction == PlanBudgetDirection.outflow)
@@ -65,7 +73,7 @@ PlanView compatibleGoalPlanView({
         hidden: false,
         effectiveStartAt: node.period.start,
         effectiveEndAt: node.period.end,
-        funding: goalFundingFor(node, policy, today),
+        funding: plan.paused ? null : goalFundingFor(node, policy, today),
       ),
     );
     all.add(summaries.last);

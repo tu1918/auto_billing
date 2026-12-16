@@ -37,6 +37,8 @@ final class PlanningView {
     this.fundings = const [],
     this.settledTxnIds = const {},
     this.referencedPlans = const {},
+    this.pausedPlans = const {},
+    this.deletedPlans = const {},
   });
 
   static const empty = PlanningView(rules: [], flows: []);
@@ -61,6 +63,12 @@ final class PlanningView {
 
   /// 被成员引用过的规划。
   final Set<String> referencedPlans;
+
+  /// 已暂停的规划：还在，但不再要求留存。
+  final Set<String> pausedPlans;
+
+  /// 已删除的规划：不再出现在任何列表里。
+  final Set<String> deletedPlans;
 
   Plan? planById(String id) {
     for (final plan in plans) {

@@ -1,3 +1,4 @@
+import 'package:flowledger/application/usecases/plan_lifecycle.dart';
 import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/domain/model/plan.dart';
 import 'package:flowledger/domain/model/plan_budget.dart';
@@ -54,5 +55,39 @@ void main() {
     });
     expect(session.planning.fundings.single.planId, rootId);
     expect(session.planning.fundings.single.savedCents, 10000);
+  });
+
+  test('统一目标可以暂停、启动、结束和删除', () async {
+    final (session, _) = await planningSession();
+    final rootId = await createUnifiedGoalFromEditor(
+      session: session,
+      spec: PlanSpec(
+        title: '买房',
+        startAt: DateTime(2026, 11, 1),
+        endAt: DateTime(2027, 6, 15),
+        targetCents: 20000000,
+        targetDirection: PlanTargetDirection.inflow,
+      ),
+      initialSavedCents: 200000,
+    );
+    final lifecycle = PlanLifecycleUseCase(session: session);
+
+    expect(session.planView.summaryById(rootId)!.phase, PlanPhase.active);
+
+    await lifecycle.pause(rootId);
+    expect(session.planView.summaryById(rootId)!.phase, PlanPhase.paused);
+    expect(session.planning.fundingOf(rootId), isNull);
+
+    await lifecycle.resume(rootId);
+    expect(session.planView.summaryById(rootId)!.phase, PlanPhase.active);
+    expect(session.planning.fundingOf(rootId), isNotNull);
+
+    await lifecycle.close(rootId);
+    expect(session.planView.summaryById(rootId)!.plan.closed, isTrue);
+
+    await lifecycle.delete(rootId);
+    expect(session.planView.summaryById(rootId), isNull);
+    expect(session.planView.summaries, isEmpty);
+    expect(session.planBudgetView.byId(rootId), isNotNull);
   });
 }
