@@ -443,7 +443,7 @@ Future<void> _openAddTxnActions(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('规划页签顶栏下拉控制唯一时间区间', (tester) async {
+  testWidgets('规划页只有日历月份导航，不再单独选日期', (tester) async {
     final (session, _) = await planningSession();
     await PlanningUseCase(session: session).addFutureFlow(
       kind: PlanKind.expense,
@@ -456,21 +456,24 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('tray-tab-planning')));
     await tester.pumpAndSettle();
     expect(find.text('下月房租'), findsNothing);
-    expect(
-      find.byKey(const ValueKey('planning-range-selector')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const ValueKey('planning-range-selector')), findsNothing);
+    expect(find.text('2026年11月'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('planning-range-selector')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('planning-range-nextMonth')));
+    await tester.tap(find.byKey(const ValueKey('planning-calendar-next')));
     await tester.pumpAndSettle();
 
-    expect(find.text('下月房租'), findsOneWidget);
+    expect(find.text('2026年12月'), findsOneWidget);
+    expect(find.text('下月房租'), findsWidgets);
   });
 
   testWidgets('规划页签托盘右侧按钮创建计划', (tester) async {
     final (session, _) = await planningSession();
+    await PlanningUseCase(session: session).addFutureFlow(
+      kind: PlanKind.expense,
+      title: '房租',
+      amountCents: 100000,
+      expectedAt: DateTime(2026, 12, 20),
+    );
     await pumpHome(tester, session);
 
     await tester.tap(find.byKey(const ValueKey('tray-tab-planning')));
@@ -481,30 +484,11 @@ void main() {
         of: find.byKey(const ValueKey('appbar-planning')),
         matching: find.byKey(const ValueKey('planning-range-selector')),
       ),
-      findsOneWidget,
+      findsNothing,
     );
     expect(find.byKey(const ValueKey('planning-add-plan')), findsNothing);
     expect(find.byKey(const ValueKey('plan-add')), findsNothing);
     expect(find.byTooltip('创建计划'), findsOneWidget);
-    final viewportWidth = tester.getSize(find.byType(Scaffold).first).width;
-    final selector = find.byKey(const ValueKey('planning-range-selector'));
-    final selectorRect = tester.getRect(selector);
-    expect(selectorRect.center.dx, closeTo(viewportWidth / 2, 1));
-
-    // 滚动后规划页和首页、流水页一样出现左上角回顶按钮。
-    await tester.drag(
-      find.byType(CustomScrollView).hitTestable().first,
-      const Offset(0, -320),
-    );
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('page-tool-scrollTop')), findsOneWidget);
-    final scrolledSelectorRect = tester.getRect(selector);
-    expect(scrolledSelectorRect.left, closeTo(selectorRect.left, 0.5));
-    expect(scrolledSelectorRect.top, closeTo(selectorRect.top, 0.5));
-    expect(scrolledSelectorRect.width, closeTo(selectorRect.width, 0.5));
-    await tester.tap(find.byKey(const ValueKey('page-tool-scrollTop')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('page-tool-scrollTop')), findsNothing);
 
     await tester.tap(find.byTooltip('创建计划'));
     await tester.pumpAndSettle();

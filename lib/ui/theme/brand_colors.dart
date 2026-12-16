@@ -19,3 +19,37 @@ abstract final class SettingsIconColors {
   static const green = Color(0xFF34C759);
   static const gray = Color(0xFF8E8E93);
 }
+
+/// 规划页的语义色与计划标识色。
+///
+/// 灰与黄是占用色，只表示「已完成 / 未完成」；计划独立色不包含这两类，
+/// 也不包含每日超额红与结余绿。计划色固定不跟随主题，保证同一计划在
+/// 列表和收支日历里始终是同一种颜色。
+abstract final class PlanningColors {
+  static const completed = Color(0xFFA5A8AD);
+  static const completedSurface = Color(0xFFE9EAEC);
+  static const completedBorder = Color(0xFFD9DBDE);
+  static const unfinished = Color(0xFFD99A00);
+  static const unfinishedSurface = Color(0xFFF8C94C);
+  static const unfinishedText = Color(0xFF8A6100);
+  static const over = Color(0xFFD14343);
+  static const under = Color(0xFF0E9F6E);
+
+  /// 计划独立色。顺序固定；灰色、黄色、红色、绿色都不在表内。
+  static const palette = <int>[
+    0xFF2F6BFF,
+    0xFF00A6C8,
+    0xFF7C5CFC,
+    0xFFB14CF0,
+    0xFFE1569D,
+    0xFFF07A25,
+    0xFF5865E0,
+    0xFF0E8FA8,
+    0xFF9B5DE5,
+    0xFFE86A33,
+    0xFF3D8BFD,
+    0xFF8E44AD,
+    0xFFD94F8A,
+    0xFF2B9EB3,
+  ];
+}

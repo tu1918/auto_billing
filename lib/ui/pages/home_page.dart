@@ -293,10 +293,6 @@ class _HomePageState extends State<HomePage>
   final _reportKey = GlobalKey<ReportViewState>();
   final _planningKey = GlobalKey<PlanningOverviewPageState>();
 
-  // 规划页签的唯一时间区间；顶栏下拉与页面内容共用这一份状态。
-  PlanningRange _planningRange = PlanningRange.week;
-  DateTimeRange? _planningCustomRange;
-
   /// 流水页当前形态；汇总态时顶栏与托盘按钮换成报表工具。
   TxnViewMode _txnsMode = TxnViewMode.detail;
   final _trayFraction = ValueNotifier<double>(0.42);
@@ -1868,11 +1864,6 @@ class _HomePageState extends State<HomePage>
         onChanged: _refresh,
         accountTrackingEnabled: widget.accountTrackingEnabled,
         contentTopInset: contentTopInset,
-        range: _planningRange,
-        customRange: _planningCustomRange,
-        onRangeChanged: (range, customRange) =>
-            unawaited(_selectPlanningRange(range, customRange)),
-        showInlineRangeSelector: false,
       ),
       SettingsPage(
         capture: widget.capture,
@@ -2134,17 +2125,6 @@ class _HomePageState extends State<HomePage>
     );
   }
 
-  Future<void> _selectPlanningRange(
-    PlanningRange range,
-    DateTimeRange? customRange,
-  ) async {
-    if (range == _planningRange && customRange == _planningCustomRange) return;
-    setState(() {
-      _planningRange = range;
-      _planningCustomRange = customRange;
-    });
-  }
-
   PreferredSizeWidget? _buildAppBar(BuildContext context, int unreadTodos) {
     final shell = _shell;
     final page = _tabPageKinds[_tabs.index];
@@ -2196,11 +2176,6 @@ class _HomePageState extends State<HomePage>
         break;
     }
 
-    // 规划页托盘形态把日期直接放进标题位；回顶钮作为标题层里的左侧浮层，
-    // 不参与 AppBar 的 leading 布局，滚动出现时不会把日期推来推去。
-    final planningTrayTitle =
-        page == ThemePageKind.planning && shell == PageShell.tray;
-
     // 非托盘形态没有右侧主操作，规划页在顶栏保留一个创建计划入口。
     final showPlanningCreate =
         page == ThemePageKind.planning && shell != PageShell.tray;
@@ -2223,7 +2198,7 @@ class _HomePageState extends State<HomePage>
     final trailingPinned = pinned
         .skip(leadingPinned.length)
         .toList(growable: false);
-    final showScrollToTop = _topChromeCompact && !planningTrayTitle;
+    final showScrollToTop = _topChromeCompact;
     final leadingVisibleCount =
         leadingPinned.length + (showScrollToTop ? 1 : 0);
     final leadingToolbar = leadingVisibleCount == 0
@@ -2250,8 +2225,7 @@ class _HomePageState extends State<HomePage>
     // 回顶键同在一颗药丸里，没有额外的分桶间距。
     final toolbarItemWidth = PageToolbar.itemExtentOf(context);
     final leadingToolbarWidth =
-        (leadingPinned.length + (showScrollToTop ? 1 : 0)) *
-        toolbarItemWidth;
+        (leadingPinned.length + (showScrollToTop ? 1 : 0)) * toolbarItemWidth;
     // 槽宽与工具实际宽度严格相等：多留的松弛量会把标题从屏幕正中挤开。
     final leadingWidth = leadingToolbar == null
         ? null
@@ -2268,46 +2242,7 @@ class _HomePageState extends State<HomePage>
       ?trailingToolbar,
     ];
 
-    Widget title = Text(_tabLabel(page));
-    if (page == ThemePageKind.planning) {
-      Widget selector = PlanningRangeSelector(
-        selected: _planningRange,
-        period: planningReportPeriod(
-          now: widget.session.now,
-          range: _planningRange,
-          customRange: _planningCustomRange,
-        ),
-        now: widget.session.now,
-        onSelected: _selectPlanningRange,
-      );
-      if (planningTrayTitle) {
-        selector = SizedBox(
-          width: double.infinity,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              selector,
-              Positioned(
-                left: 0,
-                top: 0,
-                bottom: 0,
-                child: Center(
-                  child: PageToolbar(
-                    id: 'page-toolbar-planning-leading',
-                    pinned: const [],
-                    onAction: _handlePageTool,
-                    showScrollToTop: _topChromeCompact,
-                    onScrollToTop: _scrollCurrentPageToTop,
-                    singleGroup: true,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        );
-      }
-      title = selector;
-    }
+    final title = Text(_tabLabel(page));
 
     return LedgerAppBar(
       key: page == ThemePageKind.planning

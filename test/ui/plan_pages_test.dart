@@ -35,18 +35,24 @@ Future<GlobalKey<PlanningOverviewPageState>> pumpOverview(
 }
 
 Future<void> reveal(WidgetTester tester, Finder finder) async {
-  await tester.scrollUntilVisible(
-    finder,
-    260,
-    scrollable: find.byType(Scrollable).first,
-  );
-  await tester.pumpAndSettle();
+  for (var attempt = 0; attempt < 12; attempt++) {
+    if (finder.evaluate().isNotEmpty) return;
+    await tester.drag(
+      find.byType(CustomScrollView).first,
+      const Offset(0, -280),
+    );
+    await tester.pumpAndSettle();
+  }
+  if (finder.evaluate().isEmpty) {
+    await tester.ensureVisible(finder);
+    await tester.pumpAndSettle();
+  }
 }
 
 void main() {
   testWidgets('PLP-01 联合规划列表平级显示日常预算与计划', (tester) async {
     final (session, _) = await planningSession();
-    await PlanUseCase(session: session).create(
+    final planId = await PlanUseCase(session: session).create(
       PlanSpec(
         title: '明年项目',
         endAt: DateTime(2027, 9, 22),
@@ -57,31 +63,23 @@ void main() {
     );
     await pumpOverview(tester, session);
 
-    await reveal(tester, find.text('明年项目'));
-    expect(find.text('计划'), findsOneWidget);
-    expect(find.text('明年项目'), findsOneWidget);
-    // 外部 1 万 + 10 期 → 日常月留 4000。
-    expect(find.textContaining('4000.00'), findsWidgets);
+    await reveal(tester, find.byKey(ValueKey('plan-card:$planId')));
+    expect(find.text('所有计划'), findsOneWidget);
+    expect(find.byKey(ValueKey('plan-card:$planId')), findsOneWidget);
     // 页内不再保留创建入口，统一走底部托盘。
     expect(find.byKey(const ValueKey('plan-add')), findsNothing);
     expect(find.byKey(const ValueKey('planning-add-plan')), findsNothing);
   });
 
-  testWidgets('PLP-01b 日期区间选择保持可下拉并水平居中', (tester) async {
+  testWidgets('PLP-01b 规划页不再单独选日期，月份由收支日历切换', (tester) async {
     final (session, _) = await planningSession();
     await pumpOverview(tester, session);
 
-    final selector = find.byKey(const ValueKey('planning-range-selector'));
-    expect(selector, findsOneWidget);
-    final viewport = tester.getSize(find.byType(Scaffold));
-    expect(tester.getRect(selector).center.dx, closeTo(viewport.width / 2, 1));
-
-    await tester.tap(selector);
+    expect(find.byKey(const ValueKey('planning-range-selector')), findsNothing);
+    expect(find.text('2026年11月'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('planning-calendar-next')));
     await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey('planning-range-nextMonth')),
-      findsOneWidget,
-    );
+    expect(find.text('2026年12月'), findsOneWidget);
   });
 
   testWidgets('PLP-02 独立计划页按目标日计算每月需留', (tester) async {
@@ -122,8 +120,9 @@ void main() {
     expect(funding.needCents, 5000000);
     expect(funding.savedCents, 1000000);
     expect(funding.monthlyContributionCents, 400000);
-    await reveal(tester, find.text('明年项目'));
-    expect(find.text('明年项目'), findsOneWidget);
+    final createdId = session.planView.summaries.single.plan.id;
+    await reveal(tester, find.byKey(ValueKey('plan-card:$createdId')));
+    expect(find.byKey(ValueKey('plan-card:$createdId')), findsOneWidget);
   });
 
   testWidgets('PLP-02b 旅行计划逐笔添加支出并自动汇总', (tester) async {
@@ -252,9 +251,7 @@ void main() {
     await reveal(tester, find.byKey(ValueKey('plan-card:$planId')));
     await tester.tap(find.byKey(ValueKey('plan-card:$planId')));
     await tester.pumpAndSettle();
-    expect(find.byKey(ValueKey('plan-expanded:$planId')), findsOneWidget);
-    await tester.tap(find.byKey(ValueKey('plan-members:$planId')));
-    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('plan-member-add')), findsOneWidget);
 
     expect(find.text('所需总额'), findsOneWidget);
     expect(find.textContaining('20000.00'), findsWidgets);
@@ -316,8 +313,6 @@ void main() {
     await reveal(tester, find.byKey(ValueKey('plan-card:$planId')));
     await tester.tap(find.byKey(ValueKey('plan-card:$planId')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(ValueKey('plan-members:$planId')));
-    await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('plan-adjust-saved')), findsNothing);
   });
 
@@ -335,16 +330,13 @@ void main() {
     await plans.close(id);
 
     await pumpOverview(tester, session);
-    await reveal(tester, find.byKey(const ValueKey('plan-filter-closed')));
-    expect(find.text('旧目标'), findsNothing);
-
-    await tester.tap(find.byKey(const ValueKey('plan-filter-closed')));
-    await tester.pumpAndSettle();
-    expect(find.text('旧目标'), findsOneWidget);
+    await reveal(tester, find.byKey(ValueKey('plan-card:$id')));
+    expect(find.byKey(ValueKey('plan-card:$id')), findsOneWidget);
+    expect(find.text('已完成'), findsWidgets);
   });
 
-  testWidgets('PLP-10 滚动预测卡复用规划区间并显示缺口角标', (tester) async {
-    final (session, _) = await planningSession();
+  testWidgets('PLP-10 滚动预测卡复用当前日历月份并显示缺口角标', (tester) async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 16, 12));
     await ClaimAccountUseCase(session: session)
         .call(name: '零钱', type: AccountType.cash, openingBalanceCents: 2000000);
     final planId = await PlanUseCase(session: session).create(
@@ -366,10 +358,6 @@ void main() {
       planId: planId,
     );
     await pumpOverview(tester, session);
-    await tester.tap(find.byKey(const ValueKey('planning-range-selector')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('planning-range-year')));
-    await tester.pumpAndSettle();
 
     expect(find.text('分配与滚动预测'), findsNothing);
     expect(find.textContaining('自由现金池'), findsOneWidget);
@@ -477,7 +465,7 @@ void main() {
         targetDirection: PlanTargetDirection.inflow,
       ),
     );
-    await plans.create(
+    final spendingId = await plans.create(
       PlanSpec(
         title: '电脑采购',
         targetCents: 800000,
@@ -485,19 +473,18 @@ void main() {
       ),
     );
     await pumpOverview(tester, session);
-    await reveal(tester, find.byKey(const ValueKey('plan-filter-saving')));
+    await reveal(tester, find.byKey(const ValueKey('plan-filter-income')));
 
-    await tester.tap(find.byKey(const ValueKey('plan-filter-saving')));
+    await tester.tap(find.byKey(const ValueKey('plan-filter-income')));
     await tester.pumpAndSettle();
-    expect(find.text('备用金'), findsOneWidget);
-    expect(find.text('电脑采购'), findsNothing);
+    expect(find.byKey(ValueKey('plan-card:$savingId')), findsOneWidget);
+    expect(find.byKey(ValueKey('plan-card:$spendingId')), findsNothing);
 
     final card = find.byKey(ValueKey('plan-card:$savingId'));
     await tester.ensureVisible(card);
     await tester.tap(card);
     await tester.pumpAndSettle();
-    expect(find.byKey(ValueKey('plan-expanded:$savingId')), findsOneWidget);
-    expect(find.byKey(ValueKey('plan-edit:$savingId')), findsOneWidget);
+    expect(find.byKey(const ValueKey('plan-member-add')), findsOneWidget);
   });
 
   testWidgets('PLP-15b 规划页关闭今日可用后立即生效', (tester) async {
@@ -514,14 +501,17 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: StatefulBuilder(
-          builder: (context, setState) => PlanningOverviewPage(
-            session: session,
-            onChanged: () => setState(() {}),
+          builder: (context, setState) => Scaffold(
+            body: PlanningOverviewPage(
+              session: session,
+              onChanged: () => setState(() {}),
+            ),
           ),
         ),
       ),
     );
     await tester.pumpAndSettle();
+    await reveal(tester, find.text('今日可用 ¥ 50.00'));
     expect(find.text('今日可用 ¥ 50.00'), findsOneWidget);
 
     final row = find.byKey(

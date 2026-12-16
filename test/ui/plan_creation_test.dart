@@ -42,6 +42,22 @@ Future<void> openCreate(
   await tester.pumpAndSettle();
 }
 
+Future<void> revealPlanningKey(WidgetTester tester, Key key) async {
+  final finder = find.byKey(key);
+  for (var attempt = 0; attempt < 12; attempt++) {
+    if (finder.evaluate().isNotEmpty) {
+      await tester.ensureVisible(finder);
+      await tester.pumpAndSettle();
+      return;
+    }
+    await tester.drag(
+      find.byType(CustomScrollView).first,
+      const Offset(0, -300),
+    );
+    await tester.pumpAndSettle();
+  }
+}
+
 void main() {
   testWidgets('新建静态支出预算', (tester) async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
@@ -242,12 +258,9 @@ void main() {
     await tester.pumpAndSettle();
 
     final first = session.planRecurrences.current.values.single;
-    await tester.scrollUntilVisible(
-      find.byKey(ValueKey('recurring-event-row:${first.id}')),
-      300,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.tap(find.byKey(ValueKey('recurring-event-row:${first.id}')));
+    final firstKey = ValueKey('planning-entry:rule:${first.id}');
+    await revealPlanningKey(tester, firstKey);
+    await tester.tap(find.byKey(firstKey));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('recurring-event-amount')),
@@ -263,12 +276,9 @@ void main() {
         .single;
     expect(active.amountCents, 350000);
 
-    await tester.scrollUntilVisible(
-      find.byKey(ValueKey('recurring-event-row:${active.id}')),
-      300,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.tap(find.byKey(ValueKey('recurring-event-row:${active.id}')));
+    final activeKey = ValueKey('planning-entry:rule:${active.id}');
+    await revealPlanningKey(tester, activeKey);
+    await tester.tap(find.byKey(activeKey));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('recurring-event-delete')));
     await tester.pumpAndSettle();

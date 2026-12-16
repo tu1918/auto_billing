@@ -299,23 +299,22 @@ void main() {
     );
   });
 
-  testWidgets('垫付收回页自动匹配并处理溢余', (tester) async {
+  testWidgets('流水汇总不再显示垫付收回段', (tester) async {
     await tester.binding.setSurfaceSize(const Size(420, 860));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final session = await sessionWith(advanceOps());
     await tester.pumpWidget(page(session));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const ValueKey('report-section-advances')));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('1 笔未结'), findsOneWidget);
-    expect(find.textContaining('疑似收回'), findsOneWidget);
-    expect(find.textContaining('溢余'), findsWidgets);
-
-    await tester.tap(find.byKey(const ValueKey('report-advance-auto')));
-    await tester.pumpAndSettle();
-    expect(find.text('已自动关联 1 笔'), findsOneWidget);
-    expect(session.view.advances.single.isSettled, isTrue);
-    expect(session.view.incomeCents(DateTime(2026, 11)), 2000);
+    expect(find.byKey(const ValueKey('report-section-advances')), findsNothing);
+    expect(find.text('垫付收回'), findsNothing);
+    expect(
+      find.byKey(const ValueKey('report-section-summary')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('report-section-classify')),
+      findsOneWidget,
+    );
   });
 }

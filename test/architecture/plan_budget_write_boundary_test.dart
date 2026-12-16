@@ -12,7 +12,7 @@ void main() {
     );
     expect(source, isNot(contains('createUnifiedBudgetFromEntry')));
     expect(source, isNot(contains('showBudgetEntryDialog')));
-    expect(source, contains('budgetForRange'));
+    expect(source, contains('buildPlanningLedger'));
     expect(source, contains('openPlanEditor'));
     expect(source, isNot(contains('planning-add-plan')));
     expect(source, isNot(contains("ValueKey('plan-add')")));
