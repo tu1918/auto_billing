@@ -8,6 +8,7 @@ import '../../domain/parser/notify.dart';
 import '../../domain/parser/page_extension.dart';
 import '../../domain/parser/page_extension_parser.dart';
 import '../../domain/parser/page_recognition.dart';
+import '../../domain/parser/page_rules.dart';
 import '../../domain/parser/payment_method.dart';
 import '../../domain/parser/payment_method_recognizers.dart';
 import '../../domain/parser/payment_page.dart';
@@ -63,6 +64,25 @@ CsvParseResult parsePaymentMethodEvent(CapturedEvent event) {
   return CsvParseResult(paymentMethod: observation);
 }
 
+String? _nonEmpty(String? value) {
+  final trimmed = value?.trim();
+  return trimmed == null || trimmed.isEmpty ? null : trimmed;
+}
+
+/// iOS 适配层没有包名与 Activity，只能送来源提示（快捷指令填的）或
+/// 前台 App（记录应用活动）。这里统一归一成和 Android 等价的包名，
+/// 之后渠道、默认账户、平台标签都走同一张 [pageSources] 表。
+String? pageSourceHintOf(CapturedEvent event) =>
+    _nonEmpty(event.meta['sourceHint']) ??
+    _nonEmpty(event.meta['activityHint']);
+
+String resolvedPagePackage(CapturedEvent event) {
+  final rawPackage = event.meta['package'] ?? '';
+  if (pageSourceOf(rawPackage) != null) return rawPackage;
+  final hinted = pageSourceFromHint(pageSourceHintOf(event));
+  return hinted?.packageName ?? rawPackage;
+}
+
 /// 页面来源：Kotlin 只把可见文字按行放进 payload，包名与页面信息在 meta 里。
 /// 先按载入的适配文件解析；没有扩展命中时退回通用解析器。
 CsvParseResult parsePaymentPageEvent(
@@ -89,8 +109,8 @@ CsvParseResult parsePaymentPageEvent(
   }
 
   final hidden = event.meta['hidden'];
-  final packageName = event.meta['package'] ?? '';
-  final sourceHint = event.meta['sourceHint'];
+  final sourceHint = pageSourceHintOf(event);
+  final packageName = resolvedPagePackage(event);
   final manual = event.meta['manual'] == 'true';
   final lines = event.payload.split('\n');
   final hintPlatform = event.meta['paymentMethodPlatform'];

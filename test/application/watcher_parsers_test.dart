@@ -429,4 +429,46 @@ void main() {
     expect(draft.occurredAt, DateTime(2026, 11, 17, 8, 19, 50));
     expect(draft.externalId, '4200003235202611178826097450');
   });
+
+  test('iOS 截图没填来源提示时，用「记录应用活动」的前台 App 判断渠道', () {
+    final result = parsePaymentPageEvent(
+      CapturedEvent(
+        id: 'ios-activity-1',
+        kind: CaptureKind.page,
+        payload: ['支付成功', '¥12.00', '付款方式', '零钱'].join('\n'),
+        occurredAt: t0,
+        meta: const {
+          'package': 'ios.manual',
+          'pageKind': 'result',
+          'manual': 'true',
+          'sourceHint': '',
+          'activityHint': '微信',
+        },
+      ),
+    );
+
+    expect(result.issues, isEmpty);
+    expect(result.drafts.single.channel, 'wechat');
+  });
+
+  test('显式来源提示优先于前台 App 线索', () {
+    final result = parsePaymentPageEvent(
+      CapturedEvent(
+        id: 'ios-activity-2',
+        kind: CaptureKind.page,
+        payload: ['支付成功', '¥12.00', '付款方式', '余额宝'].join('\n'),
+        occurredAt: t0,
+        meta: const {
+          'package': 'ios.manual',
+          'pageKind': 'result',
+          'manual': 'true',
+          'sourceHint': '支付宝',
+          'activityHint': '微信',
+        },
+      ),
+    );
+
+    expect(result.issues, isEmpty);
+    expect(result.drafts.single.channel, 'alipay');
+  });
 }

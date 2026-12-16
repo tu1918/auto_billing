@@ -1,7 +1,9 @@
 import Foundation
 
 final class CaptureEventStore {
-    private static let duplicateWindow: TimeInterval = 10 * 60
+    /// 只压掉「手滑连点 / 连分享」这类秒级重复。更长时间的同图重送必须
+    /// 交给 Dart：用户删掉流水后重新截图，要按「删除后不再识别」偏好重放。
+    private static let duplicateWindow: TimeInterval = 60
     private let root: URL
     private let lock = NSRecursiveLock()
 
@@ -32,7 +34,6 @@ final class CaptureEventStore {
         if isDuplicate(
             queue: queue,
             imageHash: meta["imageSha256"],
-            pageKind: meta["pageKind"],
             occurredAtMs: occurredAtMs
         ) {
             return nil
@@ -70,44 +71,23 @@ final class CaptureEventStore {
         return url
     }
 
+    /// 应用活动写 App Group：主 App、快捷指令和分享扩展读同一份记录。
     func appendActivity(
         app: String,
         event: String,
         at: Date = Date()
     ) throws {
-        lock.lock()
-        defer { lock.unlock() }
-        try FileManager.default.createDirectory(
-            at: root,
-            withIntermediateDirectories: true
-        )
-        let record: [String: Any] = [
-            "app": app,
-            "event": event,
-            "at": ISO8601DateFormatter().string(from: at),
-        ]
-        let data = try JSONSerialization.data(withJSONObject: record)
-        let url = root.appendingPathComponent("activity.jsonl")
-        if !FileManager.default.fileExists(atPath: url.path) {
-            FileManager.default.createFile(atPath: url.path, contents: nil)
-        }
-        let handle = try FileHandle(forWritingTo: url)
-        defer { try? handle.close() }
-        try handle.seekToEnd()
-        try handle.write(contentsOf: data)
-        try handle.write(contentsOf: Data("\n".utf8))
+        SharedActivityHint.record(app: app, event: event, at: at)
     }
 
+    /// 分享扩展与快捷指令是两条入口，靠图片 SHA-256 在同一个 page 队列里
+    /// 合并；不要求 pageKind：iOS 截图没有系统页面类型，旧逻辑因此从未命中。
     private func isDuplicate(
         queue: String,
         imageHash: String?,
-        pageKind: String?,
         occurredAtMs: Int64
     ) -> Bool {
-        guard let imageHash, !imageHash.isEmpty,
-              let pageKind, !pageKind.isEmpty else {
-            return false
-        }
+        guard let imageHash, !imageHash.isEmpty else { return false }
         let queueRoot = root.appendingPathComponent(queue, isDirectory: true)
         for folder in ["pending", "processed"] {
             let directory = queueRoot.appendingPathComponent(folder, isDirectory: true)
@@ -125,8 +105,7 @@ final class CaptureEventStore {
                       abs(Int64(truncating: existingMs) - occurredAtMs)
                         <= Int64(Self.duplicateWindow * 1_000),
                       let existingMeta = event["meta"] as? [String: Any],
-                      existingMeta["imageSha256"] as? String == imageHash,
-                      existingMeta["pageKind"] as? String == pageKind else {
+                      existingMeta["imageSha256"] as? String == imageHash else {
                     continue
                 }
                 return true

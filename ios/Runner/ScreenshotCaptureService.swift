@@ -150,13 +150,27 @@ final class PageCaptureService {
                 )
             }
             let formatter = ISO8601DateFormatter()
+            let explicitHint = (hint ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            // 来源提示优先；没填时用「记录应用活动」留下的前台 App，
+            // 两者都作为线索交给 Dart 的来源判断，不在这里定死渠道。
+            let activityHint = SharedActivityHint.recentApp(before: at) ?? ""
+            CaptureLog.log(.info, "capture.ios_source_hint", [
+                "entry": entry,
+                "traceId": traceId,
+                "imageSha256": imageHash,
+                "explicitHint": explicitHint,
+                "activityHint": activityHint,
+            ])
             let url = try store.enqueue(
                 captureSource: "page",
                 payload: decision.payload,
                 occurredAt: at,
                 meta: [
                     "package": "ios.manual",
-                    "sourceHint": (hint ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
+                    "sourceHint": explicitHint,
+                    "activityHint": activityHint,
+                    "entry": entry,
                     "manual": "true",
                     "capturedAt": formatter.string(from: at),
                     "imageSha256": imageHash,

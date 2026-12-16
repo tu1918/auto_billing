@@ -161,6 +161,9 @@ final class CaptureCommitService implements CaptureCommitGateway {
             'eventId': event.id,
             'package': event.meta['package'],
             'activity': event.meta['activity'],
+            'sourceHint': event.meta['sourceHint'],
+            'activityHint': event.meta['activityHint'],
+            'channel': draft.channel,
             'accountHint': draft.accountHint,
             'accountInferred': draft.accountInferred,
             'amountCents': draft.amountCents,
@@ -170,6 +173,19 @@ final class CaptureCommitService implements CaptureCommitGateway {
         }
       }
 
+      if (parsed.issues.isNotEmpty) {
+        // 页面被拒时把来源线索和判定原因一起记下，方便对照截图排查。
+        diagnostics.log(LogLevel.info, 'capture.issue', {
+          'eventId': event.id,
+          'package': event.meta['package'],
+          'sourceHint': event.meta['sourceHint'],
+          'activityHint': event.meta['activityHint'],
+          'issues': [
+            for (final issue in parsed.issues)
+              '${issue.field}: ${issue.message}',
+          ],
+        });
+      }
       diagnostics.log(LogLevel.info, 'capture.event', {
         'id': event.id,
         'source': event.kind.name,

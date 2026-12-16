@@ -36,4 +36,67 @@ struct RunnerTests {
       ) < 0.001
     )
   }
+
+  @Test
+  func captureStoreDeduplicatesSameImageAcrossEntries() throws {
+    let root = FileManager.default.temporaryDirectory
+      .appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = CaptureEventStore(root: root)
+    let capturedAt = Date()
+
+    let first = try store.enqueue(
+      captureSource: "page",
+      payload: "支付成功\n¥12.00",
+      occurredAt: capturedAt,
+      meta: ["imageSha256": "hash-1", "manual": "true"]
+    )
+    #expect(first != nil)
+
+    // 分享扩展走 prepared 元数据，没有 pageKind，也必须命中同一张图。
+    let duplicate = try store.enqueue(
+      captureSource: "page",
+      payload: "支付成功\n¥12.00",
+      occurredAt: capturedAt.addingTimeInterval(15),
+      meta: ["imageSha256": "hash-1", "prepared": "true"]
+    )
+    #expect(duplicate == nil)
+
+    let different = try store.enqueue(
+      captureSource: "page",
+      payload: "支付成功\n¥19.00",
+      occurredAt: capturedAt.addingTimeInterval(15),
+      meta: ["imageSha256": "hash-2", "prepared": "true"]
+    )
+    #expect(different != nil)
+
+    // 删除流水后重新截图：超过秒级窗口必须重新入队，交给 Dart 按偏好处理。
+    let laterReshare = try store.enqueue(
+      captureSource: "page",
+      payload: "支付成功\n¥12.00",
+      occurredAt: capturedAt.addingTimeInterval(10 * 60),
+      meta: ["imageSha256": "hash-1", "prepared": "true"]
+    )
+    #expect(laterReshare != nil)
+  }
+
+  @Test
+  func activityHintReadsLatestOpenApp() throws {
+    let capturedAt = Date()
+    SharedActivityHint.record(app: "微信", event: "open", at: capturedAt)
+    #expect(
+      SharedActivityHint.recentApp(before: capturedAt.addingTimeInterval(5))
+        == "微信"
+    )
+    SharedActivityHint.record(
+      app: "微信",
+      event: "close",
+      at: capturedAt.addingTimeInterval(10)
+    )
+    #expect(
+      SharedActivityHint.recentApp(
+        before: capturedAt.addingTimeInterval(20)
+      ) == nil
+    )
+  }
 }

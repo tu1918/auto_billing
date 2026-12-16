@@ -71,7 +71,7 @@ typedef _DraftEntry = ({
   int parserVersion,
 });
 
-TxnPlatform? platformOf(CaptureKind? kind) => switch (kind) {
+TxnPlatform? platformOf(CaptureKind? kind, {String? channel}) => switch (kind) {
   CaptureKind.csvWechat || CaptureKind.wechatNotify => TxnPlatform.wechat,
   CaptureKind.csvAlipay ||
   CaptureKind.csvPouch ||
@@ -82,10 +82,23 @@ TxnPlatform? platformOf(CaptureKind? kind) => switch (kind) {
   CaptureKind.bankSms => TxnPlatform.bank,
   CaptureKind.wechatPage => TxnPlatform.wechat,
   CaptureKind.alipayPage => TxnPlatform.alipay,
-  // 其它来源的平台标记等页面扩展落地后再补。
-  CaptureKind.page || CaptureKind.paymentMethod => null,
+  // 通用页面没有平台信息，改看页面解析出的渠道：iOS 截图与快捷指令
+  // 都走这里，来源判断出支付宝/微信后流水下方的平台标签才显示得出来。
+  CaptureKind.page => _platformOfChannel(channel),
+  CaptureKind.paymentMethod => null,
   null => null,
 };
+
+TxnPlatform? _platformOfChannel(String? channel) =>
+    switch (channel?.trim().toLowerCase()) {
+      'wechat' => TxnPlatform.wechat,
+      'alipay' => TxnPlatform.alipay,
+      'jd' => TxnPlatform.jd,
+      'meituan' => TxnPlatform.meituan,
+      'douyin' => TxnPlatform.douyin,
+      'bank' => TxnPlatform.bank,
+      _ => null,
+    };
 
 /// 应用默认账户按渠道记；页面扩展没写渠道时退回包名。
 String? appKeyOf(String? channel, CaptureKind? kind, Map<String, String> meta) {
@@ -656,7 +669,7 @@ LedgerView derive(
           : useConfigured
           ? (claims[accountId]?.name ?? accountId.replaceFirst('acct:', ''))
           : canonicalAccountHint(draft.accountHint, source: raw?.source);
-      final platform = platformOf(raw?.source);
+      final platform = platformOf(raw?.source, channel: draft.channel);
       if (accountId != null && hint != null) {
         accounts.putIfAbsent(accountId, () {
           final claim = claims[accountId];

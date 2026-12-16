@@ -456,4 +456,50 @@ void main() {
     );
     expect(view.txns.single.accountId, 'acct:零钱');
   });
+
+  test('D-15 通用页面按解析出的渠道给流水补平台标签', () {
+    final raw = RawCaptured(
+      id: 'r-page',
+      deviceId: 'dev',
+      recordedAt: t,
+      source: CaptureKind.page,
+      payload: '支付成功',
+      occurredAt: t,
+      meta: const {
+        'package': 'ios.manual',
+        'manual': 'true',
+        'sourceHint': '支付宝',
+      },
+    );
+    final view = derive(
+      fold([
+        raw,
+        Parsed(
+          id: 'p-page',
+          deviceId: 'dev',
+          recordedAt: t,
+          rawId: 'r-page',
+          parserVersion: 1,
+          drafts: [
+            TxnDraft(
+              accountHint: '工商银行储蓄卡（5590）',
+              occurredAt: t,
+              amountCents: 1670,
+              direction: Direction.outflow,
+              counterparty: '闪购',
+              description: '闪购',
+              externalId: null,
+              status: TxnStatus.ok,
+              flowHint: FlowHint.none,
+              rowIndex: 0,
+              channel: 'alipay',
+            ),
+          ],
+          issues: const [],
+        ),
+      ]),
+    );
+
+    expect(view.txns.single.platforms, {TxnPlatform.alipay});
+  });
 }
