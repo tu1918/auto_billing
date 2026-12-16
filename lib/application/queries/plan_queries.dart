@@ -115,14 +115,13 @@ final class PlanQueries {
         day = DateTime(day.year, day.month, day.day + 1);
       }
     }
-    final actualThroughDay = session.planFunding.settlements
+    final actualThroughDay = session.planFunding
+        .settlementsOf(nodeId)
         .where((value) => !_day(value.occurredOn).isAfter(end))
         .where(
-          (value) =>
-              value.nodeId == nodeId &&
-              (node.direction == PlanBudgetDirection.inflow
-                  ? value.kind == PlanSettlementKind.incomeReceived
-                  : value.kind == PlanSettlementKind.expensePaid),
+          (value) => node.direction == PlanBudgetDirection.inflow
+              ? value.kind == PlanSettlementKind.incomeReceived
+              : value.kind == PlanSettlementKind.expensePaid,
         )
         .fold(0, (sum, value) => sum + value.amountCents);
     return PlanProgress(
@@ -145,8 +144,7 @@ final class PlanQueries {
     final node = session.planBudgetView.byId(nodeId);
     if (node == null) throw ArgumentError.value(nodeId, 'nodeId', '计划预算不存在');
     final actualByDay = <DateTime, int>{};
-    for (final settlement in session.planFunding.settlements) {
-      if (settlement.nodeId != nodeId) continue;
+    for (final settlement in session.planFunding.settlementsOf(nodeId)) {
       final matches = node.direction == PlanBudgetDirection.inflow
           ? settlement.kind == PlanSettlementKind.incomeReceived
           : settlement.kind == PlanSettlementKind.expensePaid;

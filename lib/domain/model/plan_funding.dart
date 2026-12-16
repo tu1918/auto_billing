@@ -183,6 +183,12 @@ final class CoverPlanFundingNeed {
 
 enum PlanSettlementKind { incomeReceived, expensePaid }
 
+/// 结算落在「内部资金池里没有细分到具体账户」的那部分时使用的账户 id。
+///
+/// 流水没有归属账户时结算照样成立：钱进了内部资金池，只是没有细分到某个账户。
+/// 真实账户 id 来自 op id，不会与这个哨兵值冲突。
+const String unassignedAccountId = '0';
+
 final class PlanSettlementConfirmed {
   PlanSettlementConfirmed({
     required this.id,
@@ -192,17 +198,27 @@ final class PlanSettlementConfirmed {
     required this.amountCents,
     required DateTime occurredOn,
     required this.ledgerTxnId,
+    List<String> path = const [],
     this.needId,
     this.reservationId,
-  }) : occurredOn = planBudgetDay(occurredOn);
+  }) : occurredOn = planBudgetDay(occurredOn),
+       path = List.unmodifiable(path);
 
   final String id;
   final PlanSettlementKind kind;
+
+  /// 结算直接归属的节点。
   final String nodeId;
   final String accountId;
   final int amountCents;
   final DateTime occurredOn;
   final String ledgerTxnId;
+
+  /// 结算发生时 [nodeId] 与它全部祖先的快照；只记走过哪些节点，不记顺序。
+  ///
+  /// 读侧据此判断一笔结算是否经过某个节点，之后移动节点不会改写已经发生的结算。
+  /// 早于路径快照的旧记录没有这个字段，读侧按当前树补出祖先。
+  final List<String> path;
   final String? needId;
   final String? reservationId;
 
@@ -214,6 +230,7 @@ final class PlanSettlementConfirmed {
     'amountCents': amountCents,
     'occurredOn': occurredOn.toIso8601String(),
     'ledgerTxnId': ledgerTxnId,
+    if (path.isNotEmpty) 'path': path,
     if (needId != null) 'needId': needId,
     if (reservationId != null) 'reservationId': reservationId,
   };
@@ -227,6 +244,7 @@ final class PlanSettlementConfirmed {
         amountCents: json['amountCents']! as int,
         occurredOn: DateTime.parse(json['occurredOn']! as String),
         ledgerTxnId: json['ledgerTxnId']! as String,
+        path: (json['path'] as List?)?.cast<String>() ?? const <String>[],
         needId: json['needId'] as String?,
         reservationId: json['reservationId'] as String?,
       );

@@ -1,6 +1,7 @@
 import '../../domain/derive_plan_budget.dart';
 import '../../domain/derive_plan_funding.dart';
 import '../../domain/model/draft.dart';
+import '../../domain/model/evidence.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/op.dart';
 import '../../domain/model/plan_budget.dart';
@@ -244,8 +245,8 @@ final class PlanFundingUseCase {
         if (value.id == txnId) txn = value;
       }
       if (txn == null) throw ArgumentError('流水不存在');
-      if (txn.accountId == null) throw ArgumentError('流水还没有归属到账户');
-      final accountId = txn.accountId!;
+      // 没有归属账户的流水照样可以结算：钱进了内部资金池，只是没有细分到某个账户。
+      final accountId = txn.accountId ?? unassignedAccountId;
       final transactionId = txn.id;
       final occurredAt = txn.occurredAt;
       final expectedTxnDirection = kind == PlanSettlementKind.incomeReceived
@@ -275,6 +276,7 @@ final class PlanFundingUseCase {
             amountCents: amountCents,
             occurredOn: occurredAt,
             ledgerTxnId: transactionId,
+            path: _settlementPath(tx.evidence, node.id, occurredAt),
           ),
         ),
       );
@@ -376,6 +378,7 @@ final class PlanFundingUseCase {
             amountCents: amountCents,
             occurredOn: occurredOn,
             ledgerTxnId: ledgerTxnId,
+            path: _settlementPath(tx.evidence, node.id, occurredOn),
             needId: effectiveNeedId,
             reservationId: reservationId,
           ),
@@ -405,6 +408,18 @@ final class PlanFundingUseCase {
       transferToAccountHint: to.displayName,
       transferAmountCents: amountCents,
     );
+  }
+
+  /// 结算发生那天的树里，[nodeId] 与它全部祖先的快照。
+  ///
+  /// 节点在那天还不存在时退回当前树，保证路径至少包含节点自己。
+  List<String> _settlementPath(Evidence evidence, String nodeId, DateTime day) {
+    final onDay = planSettlementPath(
+      derivePlanBudgetViewOn(evidence, day),
+      nodeId,
+    );
+    if (onDay.isNotEmpty) return onDay;
+    return planSettlementPath(derivePlanBudgetView(evidence), nodeId);
   }
 
   Account _account(String id) {

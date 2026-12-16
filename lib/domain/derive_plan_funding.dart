@@ -1,7 +1,9 @@
 import 'dart:math' as math;
 
+import 'derive_plan_budget.dart';
 import 'model/evidence.dart';
 import 'model/op.dart';
+import 'model/plan_budget.dart';
 import 'model/plan_funding.dart';
 
 final class PlanFundingNeedProgress {
@@ -35,6 +37,7 @@ final class PlanFundingView {
     required Map<String, IncomeFundingCoverage> coverages,
     required Set<String> withdrawnCoverages,
     required List<PlanSettlementConfirmed> settlements,
+    this._tree,
   }) : _needs = Map.unmodifiable(needs),
        _reservations = Map.unmodifiable(reservations),
        _releasedByReservation = Map.unmodifiable(releasedByReservation),
@@ -50,6 +53,9 @@ final class PlanFundingView {
   final Map<String, IncomeFundingCoverage> _coverages;
   final Set<String> _withdrawnCoverages;
   final List<PlanSettlementConfirmed> _settlements;
+
+  /// 只在补算旧结算（没有路径快照）的祖先时使用。
+  final PlanBudgetView? _tree;
 
   Iterable<PlanFundingNeed> get needs => _needs.values;
   Iterable<AccountFundReservation> get reservations => _reservations.values;
@@ -127,20 +133,26 @@ final class PlanFundingView {
       )
       .fold(0, (sum, coverage) => sum + coverage.amountCents);
 
-  int actualReceivedByNode(String nodeId) => _settlements
+  /// 这笔结算是否经过 [nodeId]：节点自己，或它的任意后代。
+  bool settlementTouches(PlanSettlementConfirmed settlement, String nodeId) {
+    if (settlement.path.isNotEmpty) return settlement.path.contains(nodeId);
+    final tree = _tree;
+    if (tree == null) return settlement.nodeId == nodeId;
+    return planSettlementPath(tree, settlement.nodeId).contains(nodeId);
+  }
+
+  /// 路径上经过 [nodeId] 的全部结算。
+  Iterable<PlanSettlementConfirmed> settlementsOf(String nodeId) =>
+      _settlements.where((settlement) => settlementTouches(settlement, nodeId));
+
+  int actualReceivedByNode(String nodeId) => settlementsOf(nodeId)
       .where(
-        (settlement) =>
-            settlement.nodeId == nodeId &&
-            settlement.kind == PlanSettlementKind.incomeReceived,
+        (settlement) => settlement.kind == PlanSettlementKind.incomeReceived,
       )
       .fold(0, (sum, settlement) => sum + settlement.amountCents);
 
-  int actualPaidByNode(String nodeId) => _settlements
-      .where(
-        (settlement) =>
-            settlement.nodeId == nodeId &&
-            settlement.kind == PlanSettlementKind.expensePaid,
-      )
+  int actualPaidByNode(String nodeId) => settlementsOf(nodeId)
+      .where((settlement) => settlement.kind == PlanSettlementKind.expensePaid)
       .fold(0, (sum, settlement) => sum + settlement.amountCents);
 }
 
@@ -183,6 +195,8 @@ PlanFundingView derivePlanFundingView(Evidence evidence) {
         break;
     }
   }
+  // 旧结算没有路径快照，读侧要按当前树补出祖先；全部带路径时不必推导整棵树。
+  final hasPathless = settlements.any((settlement) => settlement.path.isEmpty);
   return PlanFundingView(
     needs: needs,
     reservations: reservations,
@@ -191,5 +205,6 @@ PlanFundingView derivePlanFundingView(Evidence evidence) {
     coverages: coverages,
     withdrawnCoverages: withdrawn,
     settlements: settlements,
+    tree: hasPathless ? derivePlanBudgetView(evidence) : null,
   );
 }

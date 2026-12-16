@@ -62,15 +62,16 @@ BudgetView compatibleBudgetView({
     }
 
     collect(node);
-    final settlements = funding.settlements.where(
-      (value) =>
-          subtreeIds.contains(value.nodeId) &&
-          (direction == PlanDirection.inflow
-              ? value.kind == PlanSettlementKind.incomeReceived
-              : value.kind == PlanSettlementKind.expensePaid) &&
-          !value.occurredOn.isBefore(node.period.start) &&
-          !value.occurredOn.isAfter(node.period.end),
-    );
+    final settlements = funding
+        .settlementsOf(node.id)
+        .where(
+          (value) =>
+              (direction == PlanDirection.inflow
+                  ? value.kind == PlanSettlementKind.incomeReceived
+                  : value.kind == PlanSettlementKind.expensePaid) &&
+              !value.occurredOn.isBefore(node.period.start) &&
+              !value.occurredOn.isAfter(node.period.end),
+        );
     final actual = settlements.fold(
       0,
       (sum, settlement) => sum + settlement.amountCents,
@@ -92,7 +93,9 @@ BudgetView compatibleBudgetView({
         continue;
       }
       final settled = settlements
-          .where((settlement) => settlement.nodeId == descendantId)
+          .where(
+            (settlement) => funding.settlementTouches(settlement, descendantId),
+          )
           .fold(0, (sum, settlement) => sum + settlement.amountCents);
       final left = descendant.amountCents - settled;
       if (left <= 0) continue;

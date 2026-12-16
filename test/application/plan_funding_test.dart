@@ -1,12 +1,15 @@
+import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/claim_account.dart';
 import 'package:flowledger/application/usecases/add_txn.dart';
 import 'package:flowledger/application/usecases/plan_budget.dart';
 import 'package:flowledger/application/usecases/plan_funding.dart';
+import 'package:flowledger/domain/derivation_config.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/plan_budget.dart';
 import 'package:flowledger/domain/model/plan_funding.dart';
+import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/planning_test_support.dart';
@@ -311,5 +314,209 @@ void main() {
     expect(session.view.txns, hasLength(txnCount));
     expect(session.planFunding.actualPaidByNode(plan.id), 2000);
     expect(session.planFunding.settlements.single.ledgerTxnId, txnId);
+  });
+
+  test('结算写入路径快照，父节点与子节点看到同一笔已发生', () async {
+    final (session, clock) = await planningSession();
+    await ClaimAccountUseCase(session: session)(
+      name: '日常账户',
+      type: AccountType.cash,
+      openingBalanceCents: 100000,
+    );
+    final accountId = session.view.accounts.single.id;
+    final plans = PlanBudgetUseCase(session: session);
+    final parent = await plans.create(
+      CreatePlanBudget(
+        title: '本月支出',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 50000,
+        ownAmountCents: 0,
+        period: _period(),
+        projection: const PlanBudgetStraightLineProjection(),
+      ),
+    );
+    final child = await plans.create(
+      CreatePlanBudget(
+        title: '餐饮',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 20000,
+        parentId: parent.id,
+        period: _period(),
+        projection: const PlanBudgetStraightLineProjection(),
+      ),
+    );
+
+    await PlanFundingUseCase(session: session).confirmExpensePaid(
+      ConfirmPlanExpensePaid(
+        nodeId: child.id,
+        accountId: accountId,
+        amountCents: 8000,
+        occurredOn: clock.value,
+      ),
+    );
+
+    final settlement = session.planFunding.settlements.single;
+    expect(settlement.path, containsAll(<String>[parent.id, child.id]));
+    expect(session.planFunding.actualPaidByNode(child.id), 8000);
+    expect(session.planFunding.actualPaidByNode(parent.id), 8000);
+  });
+
+  test('结算之后移动节点，已经发生的结算不跟着搬家', () async {
+    final (session, clock) = await planningSession();
+    await ClaimAccountUseCase(session: session)(
+      name: '日常账户',
+      type: AccountType.cash,
+      openingBalanceCents: 100000,
+    );
+    final accountId = session.view.accounts.single.id;
+    final plans = PlanBudgetUseCase(session: session);
+    final from = await plans.create(
+      CreatePlanBudget(
+        title: '餐饮预算',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 50000,
+        ownAmountCents: 0,
+        period: _period(),
+        projection: const PlanBudgetStraightLineProjection(),
+      ),
+    );
+    final to = await plans.create(
+      CreatePlanBudget(
+        title: '出行预算',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 50000,
+        ownAmountCents: 0,
+        period: _period(),
+        projection: const PlanBudgetStraightLineProjection(),
+      ),
+    );
+    final child = await plans.create(
+      CreatePlanBudget(
+        title: '工作餐',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 20000,
+        parentId: from.id,
+        period: _period(),
+        projection: const PlanBudgetStraightLineProjection(),
+      ),
+    );
+    await PlanFundingUseCase(session: session).confirmExpensePaid(
+      ConfirmPlanExpensePaid(
+        nodeId: child.id,
+        accountId: accountId,
+        amountCents: 8000,
+        occurredOn: clock.value,
+      ),
+    );
+
+    await plans.move(
+      MovePlanBudget(
+        nodeId: child.id,
+        newParentId: to.id,
+        effectiveOn: clock.value,
+      ),
+    );
+
+    expect(session.planBudgetView.byId(child.id)?.parentId, to.id);
+    expect(session.planFunding.actualPaidByNode(child.id), 8000);
+    expect(session.planFunding.actualPaidByNode(from.id), 8000);
+    expect(session.planFunding.actualPaidByNode(to.id), 0);
+  });
+
+  test('没有归属账户的流水也能关联，结算落在总账户', () async {
+    final clock = PlanningTestClock(DateTime(2026, 11, 22, 12));
+    final session = LedgerSession(
+      store: MemoryStore(),
+      clock: clock,
+      idGen: PlanningTestIdGen(),
+      deviceId: 'test',
+      config: const DerivationConfig(accountTrackingEnabled: false),
+    );
+    await session.load();
+    await AddTxnUseCase(session: session)(
+      accountHint: null,
+      amountCents: 2000,
+      flow: FlowKind.expense,
+      direction: Direction.outflow,
+      occurredAt: clock.value,
+      description: '没有账户的支出',
+    );
+    final txn = session.view.txns.single;
+    expect(txn.accountId, isNull);
+    final plan = await PlanBudgetUseCase(session: session).create(
+      CreatePlanBudget(
+        title: '餐饮',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 5000,
+        period: _period(),
+        projection: const PlanBudgetStraightLineProjection(),
+      ),
+    );
+
+    await PlanFundingUseCase(session: session)
+        .linkExistingExpense(nodeId: plan.id, txnId: txn.id, amountCents: 2000);
+
+    expect(session.planFunding.actualPaidByNode(plan.id), 2000);
+    expect(
+      session.planFunding.settlements.single.accountId,
+      unassignedAccountId,
+    );
+  });
+
+  test('没有路径快照的旧结算按当前树补出祖先', () async {
+    final (session, clock) = await planningSession();
+    final plans = PlanBudgetUseCase(session: session);
+    final parent = await plans.create(
+      CreatePlanBudget(
+        title: '本月支出',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 50000,
+        ownAmountCents: 0,
+        period: _period(),
+        projection: const PlanBudgetStraightLineProjection(),
+      ),
+    );
+    final child = await plans.create(
+      CreatePlanBudget(
+        title: '餐饮',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 20000,
+        parentId: parent.id,
+        period: _period(),
+        projection: const PlanBudgetStraightLineProjection(),
+      ),
+    );
+    await session.run((tx) async {
+      tx.append(
+        (opId, now) => PlanFundingSettlementConfirmed(
+          id: opId,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          settlement: PlanSettlementConfirmed(
+            id: opId,
+            kind: PlanSettlementKind.expensePaid,
+            nodeId: child.id,
+            accountId: unassignedAccountId,
+            amountCents: 3000,
+            occurredOn: DateTime(2026, 11, 23),
+            ledgerTxnId: 'manual:legacy',
+          ),
+        ),
+      );
+    });
+
+    expect(session.planFunding.settlements.single.path, isEmpty);
+    expect(session.planFunding.actualPaidByNode(parent.id), 3000);
+
+    // 旧记录没有冻结路径，移动之后跟着当前树走。
+    await plans.move(
+      MovePlanBudget(
+        nodeId: child.id,
+        newParentId: null,
+        effectiveOn: clock.value,
+      ),
+    );
+    expect(session.planFunding.actualPaidByNode(parent.id), 0);
+    expect(session.planFunding.actualPaidByNode(child.id), 3000);
   });
 }

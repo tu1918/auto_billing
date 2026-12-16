@@ -48,6 +48,22 @@ PlanBudgetView _derivePlanBudgetView(
   return PlanBudgetView(nodes: nodes.values.toList(growable: false));
 }
 
+/// 结算时把节点自己与它全部祖先快照成一条路径。
+///
+/// 路径只记「走过哪些节点」，不记顺序：读侧只需要判断某个节点是否在这条路径上。
+/// 之后移动节点不会改写已经发生的结算。
+List<String> planSettlementPath(PlanBudgetView tree, String nodeId) {
+  final path = <String>[];
+  final seen = <String>{};
+  PlanBudgetNode? current = tree.byId(nodeId);
+  while (current != null && seen.add(current.id)) {
+    path.add(current.id);
+    final parentId = current.parentId;
+    current = parentId == null ? null : tree.byId(parentId);
+  }
+  return List.unmodifiable(path);
+}
+
 List<Op> _orderedTreeOperations(Evidence evidence) {
   final indexed = evidence.decisions.indexed
       .where((entry) => _treeOrderDay(entry.$2) != null)
