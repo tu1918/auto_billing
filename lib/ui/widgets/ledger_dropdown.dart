@@ -48,6 +48,7 @@ final class LedgerSelect<T extends Object?> extends StatefulWidget {
     this.isExpanded = true,
     this.isDense,
     this.menuMaxHeight = kLedgerMenuMaxHeight,
+    this.menuWidth,
   });
 
   /// 落在触发器上的测试/无障碍标识。
@@ -60,6 +61,10 @@ final class LedgerSelect<T extends Object?> extends StatefulWidget {
   final bool isExpanded;
   final bool? isDense;
   final double menuMaxHeight;
+
+  /// 菜单宽度；为空时按屏幕可用宽度取。放在窄容器里时可以显式收窄，
+  /// 让菜单和触发器对齐。
+  final double? menuWidth;
 
   @override
   State<LedgerSelect<T>> createState() => _LedgerSelectState<T>();
@@ -104,7 +109,7 @@ class _LedgerSelectState<T extends Object?> extends State<LedgerSelect<T>> {
         final hint = widget.decoration?.hintText;
         final value = selected?.label ?? hint ?? label ?? '';
         final menu = GlassMenu(
-          menuWidth: _popoverWidth(),
+          menuWidth: widget.menuWidth ?? _popoverWidth(),
           menuBorderRadius: kLedgerMenuRadius,
           itemBorderRadius: math.max(0.0, kLedgerMenuRadius - 4),
           autoAdjustToScreen: true,

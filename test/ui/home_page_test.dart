@@ -443,6 +443,30 @@ Future<void> _openAddTxnActions(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+/// 读出一枚下拉当前显示的文案。
+String _selectValue(WidgetTester tester, String key) => tester
+    .widgetList<Text>(
+      find.descendant(
+        of: find.byKey(ValueKey(key)),
+        matching: find.byType(Text),
+      ),
+    )
+    .map((widget) => widget.data ?? '')
+    .where((data) => data.isNotEmpty)
+    .join();
+
+/// 打开一枚下拉并选中其中一项。
+Future<void> _pickSelect(
+  WidgetTester tester,
+  String key,
+  String label,
+) async {
+  await tester.tap(find.byKey(ValueKey(key)));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(label).last);
+  await tester.pumpAndSettle();
+}
+
 void main() {
   testWidgets('规划页只有日历月份导航，不再单独选日期', (tester) async {
     final (session, _) = await planningSession();
@@ -572,35 +596,32 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(GlassPopover), findsOneWidget);
     expect(find.byKey(const ValueKey('txn-filter-panel')), findsOneWidget);
-    expect(find.widgetWithText(ChoiceChip, '本月'), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('txn-filter-platform-all')),
-      findsOneWidget,
-    );
+    // 时间 / 平台 / 类目各是一枚下拉，默认都是“不限”。
+    expect(find.byKey(const ValueKey('txn-filter-time')), findsOneWidget);
+    expect(find.byKey(const ValueKey('txn-filter-platform')), findsOneWidget);
+    expect(find.byKey(const ValueKey('txn-filter-category')), findsOneWidget);
+    expect(_selectValue(tester, 'txn-filter-time'), '全部');
+    expect(_selectValue(tester, 'txn-filter-platform'), '全部');
+    expect(_selectValue(tester, 'txn-filter-category'), '全部');
     expect(
       find.descendant(of: filterButton, matching: find.byType(Badge)),
       findsNothing,
     );
 
     // 选中条件后顶栏按钮出现角标；弹窗内的“清除”一次还原三个维度。
-    await tester.tap(find.byKey(const ValueKey('txn-filter-time-lastMonth')));
-    await tester.pumpAndSettle();
+    await _pickSelect(tester, 'txn-filter-time', '上月');
     expect(
       find.descendant(of: filterButton, matching: find.byType(Badge)),
       findsOneWidget,
     );
+    expect(_selectValue(tester, 'txn-filter-time'), '上月');
     await tester.tap(find.byKey(const ValueKey('txn-filter-reset')));
     await tester.pumpAndSettle();
     expect(
       find.descendant(of: filterButton, matching: find.byType(Badge)),
       findsNothing,
     );
-    expect(
-      tester
-          .widget<ChoiceChip>(find.byKey(const ValueKey('txn-filter-time-all')))
-          .selected,
-      isTrue,
-    );
+    expect(_selectValue(tester, 'txn-filter-time'), '全部');
     await tester.tap(find.byKey(const ValueKey('txn-filter-done')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('txn-filter-panel')), findsNothing);
@@ -644,8 +665,7 @@ void main() {
     // 明细态从顶栏玻璃弹窗选「上月」，关闭弹窗后再记下切换按钮的位置。
     await tester.tap(find.byKey(const ValueKey('page-tool-filter')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('txn-filter-time-lastMonth')));
-    await tester.pumpAndSettle();
+    await _pickSelect(tester, 'txn-filter-time', '上月');
     await tester.tap(find.byKey(const ValueKey('txn-filter-done')));
     await tester.pumpAndSettle();
     final toggleBefore = tester.getCenter(
@@ -662,22 +682,15 @@ void main() {
     expect(toggleAfter, toggleBefore);
     await tester.tap(find.byKey(const ValueKey('page-tool-filter')));
     await tester.pumpAndSettle();
-    expect(
-      tester
-          .widget<ChoiceChip>(
-            find.byKey(const ValueKey('txn-filter-time-lastMonth')),
-          )
-          .selected,
-      isTrue,
-    );
+    expect(_selectValue(tester, 'txn-filter-time'), '上月');
     expect(
       find.byKey(const ValueKey('report-section-summary')),
       findsOneWidget,
     );
 
     // 汇总视图里改平台筛选，切回明细仍是同一份条件。
-    await tester.tap(find.byKey(const ValueKey('txn-filter-platform-wechat')));
-    await tester.pumpAndSettle();
+    await _pickSelect(tester, 'txn-filter-platform', '微信');
+    expect(_selectValue(tester, 'txn-filter-platform'), '微信');
     expect(find.textContaining('计入 0 笔'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('txn-filter-done')));
     await tester.pumpAndSettle();
@@ -689,14 +702,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('page-tool-filter')));
     await tester.pumpAndSettle();
-    expect(
-      tester
-          .widget<ChoiceChip>(
-            find.byKey(const ValueKey('txn-filter-time-recent90')),
-          )
-          .selected,
-      isTrue,
-    );
+    expect(_selectValue(tester, 'txn-filter-time'), '近 90 天');
     await tester.tap(find.byKey(const ValueKey('txn-filter-done')));
     await tester.pumpAndSettle();
 
@@ -704,14 +710,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('page-tool-filter')));
     await tester.pumpAndSettle();
-    expect(
-      tester
-          .widget<ChoiceChip>(
-            find.byKey(const ValueKey('txn-filter-platform-wechat')),
-          )
-          .selected,
-      isTrue,
-    );
+    expect(_selectValue(tester, 'txn-filter-platform'), '微信');
     await tester.tap(find.byKey(const ValueKey('txn-filter-done')));
     await tester.pumpAndSettle();
     expect(
