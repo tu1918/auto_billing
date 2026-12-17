@@ -902,6 +902,73 @@ void main() {
     expect(draft.channel, 'manual');
   });
 
+  test('P-36 手动分享的订单详情按实付金额识别，不要求成功词', () {
+    final result = parsePaymentPage(
+      const PaymentPageText(
+        packageName: 'ios.manual',
+        activity: 'ios.share',
+        manualRecognition: true,
+        lines: [
+          '打包中',
+          '天然呆官方旗舰店 抖音旗舰',
+          '¥12.99',
+          '申请退款',
+          '实付',
+          '¥12.99',
+          '订单编号',
+          '6920624344693550226｜复制',
+        ],
+      ),
+      recordedAt: t0,
+    );
+
+    expect(result.issues, isEmpty);
+    final draft = result.drafts.single;
+    expect(draft.amountCents, 1299);
+    expect(draft.externalId, '6920624344693550226');
+  });
+
+  test('P-37 手动分享只有唯一货币金额时也可识别', () {
+    final result = parsePaymentPage(
+      const PaymentPageText(
+        packageName: 'ios.manual',
+        activity: 'ios.share',
+        manualRecognition: true,
+        lines: ['订单详情', '¥8.60', '订单编号 1234567890'],
+      ),
+      recordedAt: t0,
+    );
+
+    expect(result.issues, isEmpty);
+    expect(result.drafts.single.amountCents, 860);
+  });
+
+  test('P-38 手动分享没有实付金额或金额不唯一时不猜', () {
+    final missing = parsePaymentPage(
+      const PaymentPageText(
+        packageName: 'ios.manual',
+        activity: 'ios.share',
+        manualRecognition: true,
+        lines: ['打包中', '订单编号', '6920624344693550226'],
+      ),
+      recordedAt: t0,
+    );
+    final ambiguous = parsePaymentPage(
+      const PaymentPageText(
+        packageName: 'ios.manual',
+        activity: 'ios.share',
+        manualRecognition: true,
+        lines: ['商品 ¥12.99', '合计 ¥15.00'],
+      ),
+      recordedAt: t0,
+    );
+
+    expect(missing.drafts, isEmpty);
+    expect(missing.issues.single.message, contains('未识别到金额'));
+    expect(ambiguous.drafts, isEmpty);
+    expect(ambiguous.issues.single.message, contains('金额不唯一'));
+  });
+
   test('P-34 手动转账详情不需要支付成功词', () {
     final result = parsePaymentPage(
       const PaymentPageText(

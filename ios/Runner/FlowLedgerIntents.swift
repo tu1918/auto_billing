@@ -9,16 +9,15 @@ struct CaptureIntentError: LocalizedError {
     var errorDescription: String? { message }
 }
 
-struct RecordPaymentScreenshotIntent: AppIntent {
+struct RecordPaymentScreenshotIntent: AppIntent, ForegroundContinuableIntent {
     static var title: LocalizedStringResource = "记录支付截图"
     static var description = IntentDescription(
-        "在本机识别快捷指令传入的单笔支付成功截图，并写入待确认队列。"
+        "在本机识别快捷指令传入的含有效实付金额截图，并写入待确认队列。"
     )
 
-    /// 识别结果要交给用户确认，所以 App 必须回到前台；这个值只能是编译期
-    /// 字面量，AppIntents 元数据不接受运行时条件。是否直接跳进待入账卡片
-    /// 仍由「识别后自动打开应用」开关决定，与分享扩展复用同一份设置。
-    static var openAppWhenRun = true
+    /// 先让意图在后台完成 OCR 与实付金额校验；只有识别成功且用户开启了
+    /// 「识别后自动打开应用」，才在 perform() 内请求进入前台。
+    static var openAppWhenRun = false
 
     @Parameter(title: "截图")
     var image: IntentFile
@@ -39,11 +38,6 @@ struct RecordPaymentScreenshotIntent: AppIntent {
             "capturedAt": ISO8601DateFormatter().string(from: capturedAt),
             "autoOpenReview": autoOpen,
         ])
-        if autoOpen {
-            // 先写交接再识别：App 可能因为 openAppWhenRun 在识别完成前就
-            // 回到前台，先落盘可以保证那次回前台一定能消费到跳转请求。
-            SharedCaptureReviewHandoff.request(openAutomatically: true)
-        }
         let outcome = await PageCaptureService.shared.recordScreenshot(
             image.data,
             hint: hint,
@@ -57,19 +51,31 @@ struct RecordPaymentScreenshotIntent: AppIntent {
             "autoOpenReview": autoOpen,
         ])
         guard outcome.accepted else {
-            if autoOpen { SharedCaptureReviewHandoff.cancel() }
             throw CaptureIntentError(message: outcome.message)
         }
-        if autoOpen {
-            // 与分享扩展共用同一条交接：App 回前台后由 Dart 消费并打开
-            // 待入账卡片。识别可能晚于回前台完成，主页还会在采集提交后
-            // 再消费一次，避免启动竞态吃掉这次跳转。
+        if autoOpen && !outcome.duplicate {
+            // 与分享扩展共用同一条交接：先落盘，再请求进入前台，App 激活后
+            // 由 Dart 消费并打开待入账卡片。识别失败不会走到这里。
+            SharedCaptureReviewHandoff.request(openAutomatically: true)
             CaptureLog.log(.info, "capture.ios_intent_review_requested", [
                 "duplicate": outcome.duplicate,
             ])
+            do {
+                try await requestToContinueInForeground()
+            } catch {
+                SharedCaptureReviewHandoff.cancel()
+                CaptureLog.log(.warning, "capture.ios_intent_open_failed", [
+                    "error": error.localizedDescription,
+                ])
+                await CaptureNotificationService.shared.postCapture(
+                    title: "截图已识别",
+                    body: "打开寄己记确认待入账",
+                    txnId: nil
+                )
+            }
         } else {
             await CaptureNotificationService.shared.postCapture(
-                title: "截图已收到",
+                title: outcome.duplicate ? "截图已收到过" : "截图已识别",
                 body: "打开寄己记确认待入账",
                 txnId: nil
             )

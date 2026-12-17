@@ -53,3 +53,264 @@ extension PageIngressDecision {
         )
     }
 }
+
+/// 用户主动分享截图时的前景跳转预判：只确认画面里有没有唯一、正向的
+/// 实付金额，不决定最终流水字段。真正入账仍由 Dart 解析器完成。
+struct PaidAmountEvidence {
+    let recognized: Bool
+    let message: String
+    let amountCents: Int?
+
+    private static let rejectWords = [
+        "请输入支付密码", "确认支付", "确认付款", "支付失败", "交易关闭",
+        "已退还", "退款中", "待支付", "支付已取消", "已取消支付", "支付取消",
+        "付款已取消", "已取消付款", "交易已取消", "交易取消", "交易已关闭",
+    ]
+    private static let paidAmountLabels = [
+        "实付款", "实付金额", "实际付款", "实际支付", "支付金额", "付款金额",
+        "交易金额", "转账金额", "收款金额", "支出金额", "收入金额", "实付",
+        "支出", "收入",
+    ]
+    private static let originalAmountLabels = [
+        "订单金额", "商品金额", "商品总价", "原价",
+    ]
+    private static let marketingWords = [
+        "优惠", "红包", "立减", "积分", "返现", "优惠券", "代金券", "抵扣",
+        "补贴", "满减", "折扣", "领券", "领取", "奖励",
+    ]
+    private static let otherFieldLabels = [
+        "付款方式", "支付方式", "扣款方式", "付款账户", "支付账户", "支付渠道",
+        "商户全称", "商户名称", "收款方全称", "收款方", "收款人", "转账给",
+        "交易对方", "对方名称", "付款方全称", "付款方", "付款人",
+        "支付时间", "付款时间", "交易时间", "转账时间", "完成时间",
+        "创建时间", "下单时间", "交易单号", "交易号", "转账单号", "订单号",
+        "订单编号", "商户单号", "商家订单号", "流水号",
+    ]
+    private static let allLabels = Set(
+        paidAmountLabels + originalAmountLabels + otherFieldLabels
+    )
+    private static var orderedLabels: [String] {
+        allLabels.sorted { $0.count > $1.count }
+    }
+    private static var orderedPaidAmountLabels: [String] {
+        paidAmountLabels.sorted { $0.count > $1.count }
+    }
+    private static let pagePrompts = [
+        "支付成功", "付款成功", "交易成功", "转账成功", "对方已收款", "已被接收",
+        "收款到账", "收款成功", "已支付", "支付完成", "付款完成", "已付款",
+        "等待确认收货", "充值成功",
+    ]
+    private static let currencyRegex = try! NSRegularExpression(
+        pattern: #"(?:¥|￥)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)|([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*元"#
+    )
+    private static let bareAmountRegex = try! NSRegularExpression(
+        pattern: #"([0-9][0-9,]*(?:\.[0-9]{1,2})?)"#
+    )
+    private static let bareAmountLineRegex = try! NSRegularExpression(
+        pattern: #"^[+]?[-−－]?[0-9][0-9,]*\.[0-9]{1,2}$"#
+    )
+
+    static func inspect(lines rawLines: [String]) -> PaidAmountEvidence {
+        let lines = rawLines
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        if let word = rejectWords.first(where: { word in
+            lines.contains(where: { $0.contains(word) })
+        }) {
+            return rejected("不是支付结果页：出现「\(word)」")
+        }
+
+        let joined = joinCurrencyLines(lines)
+        let labelled = labelledAmounts(joined)
+        if let result = resolved(labelled) {
+            return result
+        }
+
+        let currencies = plainCurrencyAmounts(joined)
+        if let result = resolved(currencies) {
+            return result
+        }
+
+        let bareLines = plainBareAmounts(joined)
+        if let result = resolved(bareLines) {
+            return result
+        }
+        return rejected("未识别到有效的实付金额")
+    }
+
+    private static func rejected(_ message: String) -> PaidAmountEvidence {
+        PaidAmountEvidence(recognized: false, message: message, amountCents: nil)
+    }
+
+    private static func resolved(_ amounts: [Int]) -> PaidAmountEvidence? {
+        let distinct = Array(Set(amounts)).sorted()
+        guard !distinct.isEmpty else { return nil }
+        guard distinct.count == 1, let cents = distinct.first else {
+            let shown = distinct.map(moneyText).joined(separator: "、")
+            return rejected("金额不唯一：\(shown)")
+        }
+        return PaidAmountEvidence(
+            recognized: true,
+            message: "已识别实付 \(moneyText(cents))",
+            amountCents: cents
+        )
+    }
+
+    private static func moneyText(_ cents: Int) -> String {
+        String(
+            format: "¥%.2f",
+            locale: Locale(identifier: "en_US_POSIX"),
+            Double(cents) / 100
+        )
+    }
+
+    private static func joinCurrencyLines(_ lines: [String]) -> [String] {
+        var result: [String] = []
+        var index = 0
+        while index < lines.count {
+            let line = lines[index]
+            if index + 1 < lines.count,
+               line.hasSuffix("¥") || line.hasSuffix("￥"),
+               isBareAmountLine(lines[index + 1]) {
+                result.append(line + lines[index + 1])
+                index += 2
+            } else {
+                result.append(line)
+                index += 1
+            }
+        }
+        return result
+    }
+
+    private static func labelledAmounts(_ lines: [String]) -> [Int] {
+        var result: [Int] = []
+        for (index, line) in lines.enumerated() {
+            for label in orderedPaidAmountLabels where startsWithLabel(line, label: label) {
+                let inline = stripSeparators(String(line.dropFirst(label.count)))
+                let value = inline.isEmpty ? followingValue(lines, after: index) : inline
+                guard let value, !value.isEmpty else { continue }
+                if let amount = firstAmount(in: value) {
+                    result.append(amount)
+                }
+                break
+            }
+        }
+        return result
+    }
+
+    private static func followingValue(_ lines: [String], after index: Int) -> String? {
+        guard index + 1 < lines.count else { return nil }
+        let next = lines[index + 1]
+        guard !isBoundary(next) else { return nil }
+        return next
+    }
+
+    private static func startsWithLabel(_ line: String, label: String) -> Bool {
+        guard line.hasPrefix(label) else { return false }
+        if line.count == label.count { return true }
+        let rest = String(line.dropFirst(label.count))
+        if let first = rest.first,
+           first.isWhitespace || ":：·•".contains(first) {
+            return true
+        }
+        return !allLabels.contains { other in
+            other.count > label.count && line.hasPrefix(other)
+        }
+    }
+
+    private static func stripSeparators(_ text: String) -> String {
+        var value = text.drop { $0.isWhitespace || ":：·•".contains($0) }
+        while value.first.map({ ":：·•".contains($0) }) == true {
+            value = value.dropFirst()
+        }
+        return String(value).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func isBoundary(_ line: String) -> Bool {
+        marketingWords.contains(where: line.contains)
+            || rejectWords.contains(where: line.contains)
+            || pagePrompts.contains(where: line.contains)
+            || orderedLabels.contains(where: { startsWithLabel(line, label: $0) })
+    }
+
+    private static func firstAmount(in text: String) -> Int? {
+        let currencies = currencyAmounts(text)
+        if let first = currencies.first { return first }
+        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        guard let match = bareAmountRegex.firstMatch(in: text, range: range) else {
+            return nil
+        }
+        let raw = (text as NSString).substring(with: match.range(at: 1))
+        return cents(raw)
+    }
+
+    private static func currencyAmounts(_ line: String) -> [Int] {
+        let ns = line as NSString
+        let full = NSRange(location: 0, length: ns.length)
+        return currencyRegex.matches(in: line, range: full).compactMap { match in
+            let prefix = ns.substring(to: match.range.location)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if let last = prefix.last, "-−－".contains(last) { return nil }
+            let group = match.range(at: 1).location == NSNotFound ? 2 : 1
+            return cents(ns.substring(with: match.range(at: group)))
+        }
+    }
+
+    private static func cents(_ raw: String) -> Int? {
+        let value = raw.replacingOccurrences(of: ",", with: "")
+        let parts = value.split(separator: ".", omittingEmptySubsequences: false)
+        guard let whole = Int(parts.first ?? ""), whole >= 0 else { return nil }
+        var fraction = parts.count > 1 ? String(parts[1]) : ""
+        fraction = String(fraction.prefix(2)).padding(
+            toLength: 2,
+            withPad: "0",
+            startingAt: 0
+        )
+        guard let fractionValue = Int(fraction) else { return nil }
+        let result = whole * 100 + fractionValue
+        return result > 0 ? result : nil
+    }
+
+    private static func isNoiseLine(_ line: String) -> Bool {
+        marketingWords.contains(where: line.contains)
+            || originalAmountLabels.contains(where: { startsWithLabel(line, label: $0) })
+    }
+
+    private static func followsNoiseLabel(_ lines: [String], index: Int) -> Bool {
+        var cursor = index - 1
+        while cursor >= 0 {
+            let line = lines[cursor].trimmingCharacters(in: .whitespacesAndNewlines)
+            if !line.isEmpty { return isNoiseLine(line) }
+            cursor -= 1
+        }
+        return false
+    }
+
+    private static func plainCurrencyAmounts(_ lines: [String]) -> [Int] {
+        var result: [Int] = []
+        for (index, line) in lines.enumerated() {
+            if isNoiseLine(line) || followsNoiseLabel(lines, index: index) { continue }
+            result.append(contentsOf: currencyAmounts(line))
+        }
+        return result
+    }
+
+    private static func isBareAmountLine(_ line: String) -> Bool {
+        let range = NSRange(line.startIndex..<line.endIndex, in: line)
+        return bareAmountLineRegex.firstMatch(in: line, range: range) != nil
+    }
+
+    private static func plainBareAmounts(_ lines: [String]) -> [Int] {
+        var result: [Int] = []
+        for (index, line) in lines.enumerated() where isBareAmountLine(line) {
+            if isNoiseLine(line) || followsNoiseLabel(lines, index: index) { continue }
+            let cleaned = line.replacingOccurrences(
+                of: #"[+−－-]"#,
+                with: "",
+                options: .regularExpression
+            )
+            if let value = cents(cleaned) { result.append(value) }
+        }
+        return result
+    }
+}

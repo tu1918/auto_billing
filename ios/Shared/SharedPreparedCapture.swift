@@ -97,6 +97,14 @@ enum SharedCaptureReviewHandoff {
     static let openURL = URL(string: "flowledger://capture/review")!
     private static let fileName = "capture_review_request.json"
 
+    /// 用户打开自动跳转开关后，也只有已识别到有效实付金额的截图能拉起宿主 App。
+    static func opensAutomatically(
+        captureAccepted: Bool,
+        userEnabled: Bool
+    ) -> Bool {
+        captureAccepted && userEnabled
+    }
+
     static func request(openAutomatically: Bool, at: Date = Date()) {
         guard let url = requestURL else { return }
         let payload: [String: Any] = [
@@ -373,24 +381,33 @@ enum SharedPageCaptureProcessor {
                 rules: rules,
                 enforcePrivacyWords: false
             )
+            // 分享扩展需要在这里决定是否把宿主 App 拉到前台。先确认截图里
+            // 有唯一、正向的实付金额；没有就不启动 App，也不把无证据的图片
+            // 当作成功采集。最终金额、订单号与去重仍由 Dart 解析器决定。
+            let evidence = PaidAmountEvidence.inspect(lines: lines)
+            let accepted = decision.allowed && evidence.recognized
+            let message = decision.allowed
+                ? evidence.message
+                : rejectionMessage(decision.reason)
             CaptureLog.log(
-                decision.allowed ? .info : .warning,
+                accepted ? .info : .warning,
                 "capture.ios_filter_finished",
                 [
                     "entry": entry,
                     "traceId": traceId,
-                    "accepted": decision.allowed,
+                    "accepted": accepted,
+                    "technicalAccepted": decision.allowed,
+                    "paidAmountRecognized": evidence.recognized,
                     "reason": decision.reason.map(String.init(describing:)) ?? "",
+                    "message": message,
                     "payload": decision.payload,
                     "imageSha256": imageHash,
                 ]
             )
             return PreparedPageCapture(
-                accepted: decision.allowed,
+                accepted: accepted,
                 requiresConsent: false,
-                message: decision.allowed
-                    ? "已收到截图"
-                    : rejectionMessage(decision.reason),
+                message: message,
                 payload: decision.payload,
                 sourceKey: "ios.manual",
                 captureSource: "page",

@@ -249,8 +249,13 @@ final class ShareViewController: UIViewController {
                 if capture.accepted {
                     _ = try PreparedCaptureQueue.enqueue(capture, at: capturedAt)
                 }
-                let openAutomatically = capture.accepted
-                    && SharedCaptureConsent.autoOpenCaptureReviewAllowed()
+                let autoOpenEnabled =
+                    SharedCaptureConsent.autoOpenCaptureReviewAllowed()
+                let openAutomatically =
+                    SharedCaptureReviewHandoff.opensAutomatically(
+                        captureAccepted: capture.accepted,
+                        userEnabled: autoOpenEnabled
+                    )
                 CaptureLog.log(.info, "capture.ios_share_open_decision", [
                     "accepted": capture.accepted,
                     "openAutomatically": openAutomatically,
@@ -261,10 +266,11 @@ final class ShareViewController: UIViewController {
                         openAutomatically: openAutomatically
                     )
                 }
-                _ = await SharedCaptureNotification.postResult(
-                    capture,
-                    openPending: capture.accepted
-                )
+                let notificationPosted =
+                    await SharedCaptureNotification.postResult(
+                        capture,
+                        openPending: capture.accepted
+                    )
                 await MainActor.run {
                     if capture.requiresConsent {
                         self?.finish(
@@ -279,7 +285,10 @@ final class ShareViewController: UIViewController {
                                     ? "已收到截图\n正在打开待入账…"
                                     : "已收到截图")
                                 : capture.message,
-                            autoDismiss: !capture.accepted || openAutomatically
+                            // 失败时若系统没发出通知，就保留扩展页上的红色原因，
+                            // 不能静默关闭让用户既没跳转也不知道原因。
+                            autoDismiss: openAutomatically
+                                || (!capture.accepted && notificationPosted)
                         )
                         if capture.accepted {
                             if openAutomatically {

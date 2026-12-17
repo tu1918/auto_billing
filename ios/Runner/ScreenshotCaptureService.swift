@@ -155,6 +155,20 @@ final class PageCaptureService {
                     message: message
                 )
             }
+            let evidence = PaidAmountEvidence.inspect(lines: lines)
+            guard evidence.recognized else {
+                CaptureLog.log(.warning, "capture.ios_paid_amount_missing", [
+                    "entry": entry,
+                    "traceId": traceId,
+                    "imageSha256": imageHash,
+                    "message": evidence.message,
+                ])
+                return CaptureOutcome(
+                    accepted: false,
+                    duplicate: false,
+                    message: evidence.message
+                )
+            }
             let formatter = ISO8601DateFormatter()
             let explicitHint = (hint ?? "")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -213,7 +227,7 @@ final class PageCaptureService {
             return CaptureOutcome(
                 accepted: true,
                 duplicate: false,
-                message: "截图已收到，打开 App 后处理"
+                message: evidence.message
             )
         } catch {
             CaptureLog.log(.error, "capture.ios_recognize_failed", [

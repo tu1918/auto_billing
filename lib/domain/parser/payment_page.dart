@@ -10,7 +10,7 @@ import 'csv_result.dart';
 import 'page_rules.dart';
 import 'payment_method_recognizers.dart';
 
-const paymentPageParserVersion = 17;
+const paymentPageParserVersion = 18;
 
 /// 支付页、密码页、历史账单页都会出现金额，只有结果页才允许记账。
 const _rejectWords = [
@@ -31,6 +31,7 @@ final _historyActivity = RegExp(
 
 const _amountLabels = [
   '实付款',
+  '实付',
   '实付金额',
   '实际付款',
   '实际支付',
@@ -611,7 +612,10 @@ CsvParseResult parsePaymentPage(
   }
   final completeDetail =
       page.pageKind == PageKind.detail && _hasCompleteDetailEvidence(lines);
+  // 用户主动分享的截图不一定停在支付结果页：订单详情里的「实付」也可以是
+  // 唯一可信的金额证据。渠道自动化仍保留结果页闸门，避免把浏览页当流水。
   if (!page.enrichment &&
+      !page.manualRecognition &&
       page.pageKind != PageKind.transferDetail &&
       !_hasSuccessWord(lines) &&
       !completeDetail) {
