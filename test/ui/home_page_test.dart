@@ -456,11 +456,7 @@ String _selectValue(WidgetTester tester, String key) => tester
     .join();
 
 /// 打开一枚下拉并选中其中一项。
-Future<void> _pickSelect(
-  WidgetTester tester,
-  String key,
-  String label,
-) async {
+Future<void> _pickSelect(WidgetTester tester, String key, String label) async {
   await tester.tap(find.byKey(ValueKey(key)));
   await tester.pumpAndSettle();
   await tester.tap(find.text(label).last);
@@ -468,6 +464,69 @@ Future<void> _pickSelect(
 }
 
 void main() {
+  testWidgets('筛选的三个维度都是下拉，菜单里挑一项', (tester) async {
+    final session = await sessionWith(sampleOps());
+    await pumpHome(tester, session);
+
+    await tester.tap(find.byKey(const ValueKey('tray-tab-txns')).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('page-tool-filter')));
+    await tester.pumpAndSettle();
+
+    // 时间下拉展开后是一层菜单，不再把所有选项铺成排片。
+    await tester.tap(find.byKey(const ValueKey('txn-filter-time')));
+    await tester.pumpAndSettle();
+    expect(find.text('近 90 天'), findsOneWidget);
+    await tester.tap(find.text('近 90 天').last);
+    await tester.pumpAndSettle();
+    expect(_selectValue(tester, 'txn-filter-time'), '近 90 天');
+
+    // 平台下拉同样展开菜单，选中后弹窗仍然开着，方便继续调其他维度。
+    await tester.tap(find.byKey(const ValueKey('txn-filter-platform')));
+    await tester.pumpAndSettle();
+    expect(find.text('美团'), findsOneWidget);
+    await tester.tap(find.text('美团').last);
+    await tester.pumpAndSettle();
+    expect(_selectValue(tester, 'txn-filter-platform'), '美团');
+    expect(find.byKey(const ValueKey('txn-filter-panel')), findsOneWidget);
+
+    // 类目下拉至少给“全部 / 未分类”两个选项。
+    await tester.tap(find.byKey(const ValueKey('txn-filter-category')));
+    await tester.pumpAndSettle();
+    expect(find.text('未分类'), findsOneWidget);
+    await tester.tap(find.text('未分类').last);
+    await tester.pumpAndSettle();
+    expect(_selectValue(tester, 'txn-filter-category'), '未分类');
+
+    await tester.tap(find.byKey(const ValueKey('txn-filter-done')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('txn-filter-panel')), findsNothing);
+  });
+
+  testWidgets('时间下拉选自定义时弹出日期范围，取消后退回原条件', (tester) async {
+    final session = await sessionWith(sampleOps());
+    await pumpHome(tester, session);
+
+    await tester.tap(find.byKey(const ValueKey('tray-tab-txns')).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('page-tool-filter')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('txn-filter-time')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('自定义').last);
+    await tester.pumpAndSettle();
+
+    // 日期范围选择器盖在筛选弹窗上面。
+    expect(find.text('选择流水时间范围'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.close).first);
+    await tester.pumpAndSettle();
+
+    // 没选成区间，时间仍然是“全部”。
+    expect(_selectValue(tester, 'txn-filter-time'), '全部');
+    expect(find.byKey(const ValueKey('txn-filter-panel')), findsOneWidget);
+  });
+
   testWidgets('规划页只有日历月份导航，不再单独选日期', (tester) async {
     final (session, _) = await planningSession();
     await PlanningUseCase(session: session).addFutureFlow(
