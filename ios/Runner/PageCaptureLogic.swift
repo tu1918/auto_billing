@@ -109,6 +109,13 @@ struct PaidAmountEvidence {
     private static let bareAmountLineRegex = try! NSRegularExpression(
         pattern: #"^[+]?[-−－]?[0-9][0-9,]*\.[0-9]{1,2}$"#
     )
+    /// 标签不在行首时（例如「总优惠￥9.4实付￥21.8」），只认标签后紧跟的
+    /// 货币金额，避免把同一行里的优惠金额读成实付。标签按长度倒序拼接，
+    /// 同一位置优先匹配更长的标签（「实付款」先于「实付」）。
+    private static let midLineLabelledRegex = try! NSRegularExpression(
+        pattern: "(" + orderedPaidAmountLabels.joined(separator: "|") + ")"
+            + #"[\s:：·•]*(?:¥|￥)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)"#
+    )
 
     static func inspect(lines rawLines: [String]) -> PaidAmountEvidence {
         let lines = rawLines
@@ -185,6 +192,7 @@ struct PaidAmountEvidence {
     private static func labelledAmounts(_ lines: [String]) -> [Int] {
         var result: [Int] = []
         for (index, line) in lines.enumerated() {
+            var matchedPrefix = false
             for label in orderedPaidAmountLabels where startsWithLabel(line, label: label) {
                 let inline = stripSeparators(String(line.dropFirst(label.count)))
                 let value = inline.isEmpty ? followingValue(lines, after: index) : inline
@@ -192,10 +200,23 @@ struct PaidAmountEvidence {
                 if let amount = firstAmount(in: value) {
                     result.append(amount)
                 }
+                matchedPrefix = true
                 break
             }
+            if matchedPrefix { continue }
+            // OCR 把优惠和实付挤在同一行时标签不在行首（饿了么订单页的
+            // 「总优惠￥9.4实付￥21.8」），这里只取标签后紧跟的货币金额。
+            result.append(contentsOf: midLineLabelledAmounts(line))
         }
         return result
+    }
+
+    private static func midLineLabelledAmounts(_ line: String) -> [Int] {
+        let ns = line as NSString
+        let full = NSRange(location: 0, length: ns.length)
+        return midLineLabelledRegex.matches(in: line, range: full).compactMap { match in
+            cents(ns.substring(with: match.range(at: 2)))
+        }
     }
 
     private static func followingValue(_ lines: [String], after index: Int) -> String? {

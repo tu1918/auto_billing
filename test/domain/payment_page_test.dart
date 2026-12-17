@@ -969,6 +969,64 @@ void main() {
     expect(ambiguous.issues.single.message, contains('金额不唯一'));
   });
 
+  test('P-39 手动分享优惠与实付同一行时按实付记账', () {
+    final result = parsePaymentPage(
+      const PaymentPageText(
+        packageName: 'ios.manual',
+        activity: 'ios.share',
+        manualRecognition: true,
+        lines: [
+          '19:14イ',
+          '〈商家正在备餐',
+          '预计 19:29-19:44',
+          '闪购 猛味·老成都炸拌菜 ＞',
+          '闪购准时达',
+          '共1件',
+          '价格明细～',
+          '总优惠￥9.4实付￥21.8',
+          '备注',
+          '订单号',
+          '8094140409748444434|复制',
+        ],
+      ),
+      recordedAt: t0,
+    );
+
+    expect(result.issues, isEmpty);
+    final draft = result.drafts.single;
+    expect(draft.amountCents, 2180);
+    expect(draft.externalId, '8094140409748444434');
+  });
+
+  test('P-40 手动分享饿了么订单页独立实付行按实付记账', () {
+    final result = parsePaymentPage(
+      const PaymentPageText(
+        packageName: 'ios.manual',
+        activity: 'ios.share',
+        manualRecognition: true,
+        lines: [
+          '19:03イ',
+          '商家正在备餐＞',
+          '预计19:44-19:59',
+          '闪购 食夫指・手撕烤鸭（南京马群店）>',
+          '闪购准时达',
+          '共1件',
+          '价格明细～',
+          '实付¥16.7',
+          '备注',
+          '订单号',
+          '8094140408758654393|复制',
+        ],
+      ),
+      recordedAt: t0,
+    );
+
+    expect(result.issues, isEmpty);
+    final draft = result.drafts.single;
+    expect(draft.amountCents, 1670);
+    expect(draft.externalId, '8094140408758654393');
+  });
+
   test('P-34 手动转账详情不需要支付成功词', () {
     final result = parsePaymentPage(
       const PaymentPageText(

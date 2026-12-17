@@ -75,6 +75,39 @@ struct PaidAmountEvidenceTests {
   }
 
   @Test
+  func discountAndPaidOnSameLineStillRecognizesPaid() {
+    let evidence = PaidAmountEvidence.inspect(lines: [
+      "19:14イ",
+      "〈商家正在备餐",
+      "预计 19:29-19:44",
+      "闪购 猛味·老成都炸拌菜 ＞",
+      "共1件",
+      "价格明细～",
+      "总优惠￥9.4实付￥21.8",
+      "订单号",
+      "8094140409748444434|复制",
+    ])
+
+    #expect(evidence.recognized)
+    #expect(evidence.amountCents == 2180)
+    #expect(evidence.message.contains("21.80"))
+  }
+
+  @Test
+  func standalonePaidLineStillRecognizesPaid() {
+    let evidence = PaidAmountEvidence.inspect(lines: [
+      "共1件",
+      "价格明细～",
+      "实付¥16.7",
+      "订单号",
+      "8094140408758654393|复制",
+    ])
+
+    #expect(evidence.recognized)
+    #expect(evidence.amountCents == 1670)
+  }
+
+  @Test
   func missingOrAmbiguousAmountDoesNotOpenApp() {
     let missing = PaidAmountEvidence.inspect(lines: ["今天天气 22 度"])
     let ambiguous = PaidAmountEvidence.inspect(lines: ["商品 ¥12.99", "合计 ¥15.00"])

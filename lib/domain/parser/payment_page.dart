@@ -136,6 +136,14 @@ final _bareAmount = RegExp(r'([0-9][0-9,]*(?:\.[0-9]{1,2})?)');
 /// OCR 结果页常把支出显示成「-19.30」，负号不改变这笔金额本身。
 final _bareAmountLine = RegExp(r'^[+]?[-−－]?[0-9][0-9,]*\.[0-9]{1,2}$');
 
+/// OCR 把优惠和实付挤在同一行时（饿了么订单页的「总优惠￥9.4实付￥21.8」），
+/// 标签不在行首，_valueAt 读不到。标签按长度倒序拼接，只取标签后紧跟的
+/// 货币金额，避免把同一行里的优惠金额当成实付。
+final _midLineLabelledAmount = RegExp(
+  '(${([..._amountLabels]..sort((a, b) => b.length.compareTo(a.length))).join('|')})'
+  r'[\s:：·•]*(?:¥|￥)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)',
+);
+
 /// 无障碍节点会把「¥」和数字拆成两行或两段。
 final _currencyOnlyLine = RegExp(r'[¥￥]$');
 
@@ -353,12 +361,21 @@ List<Money> _firstAmountAround(List<String> lines, int index, int step) {
 List<Money> _labelledAmounts(List<String> lines) {
   final result = <Money>[];
   for (var index = 0; index < lines.length; index++) {
+    final line = lines[index];
+    var matchedPrefix = false;
     for (final label in _amountLabels) {
       final value = _valueAt(lines, index, label);
       if (value == null) continue;
+      matchedPrefix = true;
       final text = _firstBareAmount(value);
       if (text == null) continue;
       final amount = Money.tryParse(text);
+      if (amount != null && amount.cents > 0) result.add(amount);
+    }
+    if (matchedPrefix) continue;
+    // 标签不在行首时（「总优惠￥9.4实付￥21.8」）按行内标签补取实付。
+    for (final match in _midLineLabelledAmount.allMatches(line)) {
+      final amount = Money.tryParse(match.group(2)!);
       if (amount != null && amount.cents > 0) result.add(amount);
     }
   }
