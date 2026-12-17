@@ -812,6 +812,7 @@ class _PlanningCard extends StatelessWidget {
                   completed: ledger.planCompletedCount,
                   overdue: ledger.planOverdueCount,
                   total: ledger.planTotalCount,
+                  budgetCount: ledger.budgetCount,
                 ),
                 const SizedBox(height: 12),
                 Row(
@@ -935,11 +936,15 @@ class _PlanCounts extends StatelessWidget {
     required this.completed,
     required this.overdue,
     required this.total,
+    required this.budgetCount,
   });
 
   final int completed;
   final int overdue;
   final int total;
+
+  /// 预算个数。预算只占额度，不参与完成与逾期的计数。
+  final int budgetCount;
 
   @override
   Widget build(BuildContext context) {
@@ -966,6 +971,18 @@ class _PlanCounts extends StatelessWidget {
     );
     return Row(
       children: [
+        // 这三个数只数有到期日的事；预算是额度，单列出来，不混进来。
+        Flexible(
+          child: Text(
+            '期次与目标',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
         one('已完成', completed, theme.colorScheme.onSurface),
         const SizedBox(width: 14),
         one(
@@ -977,6 +994,15 @@ class _PlanCounts extends StatelessWidget {
         ),
         const SizedBox(width: 14),
         one('共', total, theme.colorScheme.onSurface),
+        if (budgetCount > 0) ...[
+          const SizedBox(width: 14),
+          Text(
+            '预算 $budgetCount 个',
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
       ],
     );
   }

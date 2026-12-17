@@ -562,6 +562,54 @@ void main() {
     );
   });
 
+  testWidgets('PLP-17 预算是额度，不算完成也不算逾期', (tester) async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 10, 12));
+    // 12 月第一周的总预算：周期已过，并且超支。
+    await BudgetUseCase(session: session).create(
+      direction: PlanDirection.outflow,
+      period: BudgetPeriodUnit.week,
+      scope: BudgetScope.total,
+      allocatedCents: 1000,
+      anchorDate: DateTime(2026, 12, 1),
+    );
+    await AddTxnUseCase(session: session)(
+      accountHint: '零钱',
+      amountCents: 50000,
+      flow: FlowKind.expense,
+      direction: Direction.outflow,
+      occurredAt: DateTime(2026, 12, 3, 19),
+      description: '聚餐',
+    );
+    // 一笔到期没做完的期次。
+    await PlanningUseCase(session: session).addFutureFlow(
+      kind: PlanKind.expense,
+      title: '拖掉的账单',
+      amountCents: 30000,
+      expectedAt: DateTime(2026, 12, 5),
+    );
+    await pumpOverview(tester, session);
+
+    final counts = find.byKey(const ValueKey('planning-plan-counts'));
+    expect(counts, findsOneWidget);
+    expect(
+      find.descendant(of: counts, matching: find.text('期次与目标')),
+      findsOneWidget,
+    );
+    // 逾期 1、共 1：超支的预算一条都不算。
+    expect(
+      find.descendant(of: counts, matching: find.text('1')),
+      findsNWidgets(2),
+    );
+    expect(
+      find.descendant(of: counts, matching: find.text('2')),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: counts, matching: find.text('预算 1 个')),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('PLP-13 计划独立筛选，点击展开后显示编辑入口', (tester) async {
     final (session, _) = await planningSession();
     final plans = PlanUseCase(session: session);

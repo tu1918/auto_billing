@@ -202,18 +202,35 @@ final class PlanningLedger {
       if (entry.undated) entry,
   ];
 
-  /// 计划总数：区间内统一列表里的全部计划。
-  int get planTotalCount => entries.length;
+  /// 有到期日的事：一次性收支、周期期次、往来期次与专项目标。
+  ///
+  /// 预算不进来。预算是「这段时间要花多少」的一个额度，没有到期日，
+  /// 既谈不上完成也谈不上逾期；它超支了是超支，不是逾期。
+  List<PlanningEntry> get datedEntries => [
+    for (final entry in entries)
+      if (entry.source is! BudgetEntrySource) entry,
+  ];
 
-  /// 已完成的计划条数。
-  int get planCompletedCount => entries
+  /// 有到期日的事一共有多少条。
+  int get planTotalCount => datedEntries.length;
+
+  /// 已经做完的条数：期次已结清、专项目标已结束。
+  int get planCompletedCount => datedEntries
       .where((entry) => entry.status == PlanningEntryStatus.completed)
       .length;
 
-  /// 逾期的计划条数：到期没做完的。
-  int get planOverdueCount => entries
+  /// 逾期的条数：到期了还没做完。
+  int get planOverdueCount => datedEntries
       .where((entry) => entry.status == PlanningEntryStatus.unfinished)
       .length;
+
+  /// 区间里的预算个数（按预算定义算，不按展开的周期条目算）。
+  /// 预算只占额度，不参与完成与逾期的计数。
+  int get budgetCount => {
+    for (final entry in entries)
+      if (entry.source case BudgetEntrySource(:final envelope))
+        envelope.planId,
+  }.length;
 
   /// 某一天落在区间内的计划条目。
   List<PlanningEntry> entriesOn(DateTime day) => [
