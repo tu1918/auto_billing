@@ -848,7 +848,9 @@ class _PlanningCard extends StatelessWidget {
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
-                if (pendingConfirm > 0) ...[
+                // 「逾期」条数已经说过一遍；只有期次比计划条数还多时
+                // （同一个计划有多笔没确认）才补这句，避免同一个数字出现两次。
+                if (pendingConfirm > ledger.planOverdueCount) ...[
                   const SizedBox(height: 4),
                   Text(
                     '$pendingConfirm 笔期次待确认',
