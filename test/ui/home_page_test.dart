@@ -1697,6 +1697,23 @@ void main() {
     // 汇总态托盘右侧换成时间快切按钮。
     final summaryTray = tester.widget<GlassTabBar>(find.byType(GlassTabBar));
     expect(summaryTray.trailingButton!.label, '切换时间范围');
+    // 汇总形态下托盘文案跟着换：图标变图表，文案也变「报表」。
+    expect(tabLabel('报表'), isTrue);
+    expect(tabLabel('流水'), isFalse);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('tray-tab-txns')),
+        matching: find.byIcon(Icons.bar_chart_outlined),
+      ),
+      findsWidgets,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('tray-tab-txns')),
+        matching: find.byIcon(Icons.receipt_long_outlined),
+      ),
+      findsNothing,
+    );
     // 切回明细后恢复记一笔。
     await tester.tap(find.byKey(const ValueKey('page-tool-txnDetail')));
     await tester.pumpAndSettle();
@@ -1707,6 +1724,9 @@ void main() {
           .label,
       '记一笔',
     );
+    // 明细形态下托盘文案也回到「流水」。
+    expect(tabLabel('流水'), isTrue);
+    expect(tabLabel('报表'), isFalse);
   });
 
   testWidgets('窄屏下六个页签与中间记一笔不溢出', (tester) async {

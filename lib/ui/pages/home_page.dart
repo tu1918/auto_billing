@@ -125,9 +125,15 @@ BudgetEnvelope? _displayBudgetEnvelope(BudgetView budget) {
   );
 }
 
-String _tabLabel(ThemePageKind kind) => switch (kind) {
+/// 页签文案跟随流水页形态：明细用「流水」，汇总用「报表」。
+/// 托盘图标同样跟随形态，两者必须一致，不能只换图标不换文案。
+String _tabLabel(
+  ThemePageKind kind, {
+  TxnViewMode txnsMode = TxnViewMode.detail,
+}) => switch (kind) {
   ThemePageKind.home => '首页',
-  ThemePageKind.transactions => '流水',
+  ThemePageKind.transactions =>
+    txnsMode == TxnViewMode.summary ? '报表' : '流水',
   ThemePageKind.accounts => '账户',
   ThemePageKind.reports => '报表',
   ThemePageKind.planning => '规划',
@@ -2279,7 +2285,7 @@ class _HomePageState extends State<HomePage>
       ?trailingToolbar,
     ];
 
-    final title = Text(_tabLabel(page));
+    final title = Text(_tabLabel(page, txnsMode: _txnsMode));
 
     return LedgerAppBar(
       key: page == ThemePageKind.planning
@@ -2298,7 +2304,8 @@ class _HomePageState extends State<HomePage>
               key: const ValueKey('shell-top-tabs'),
               controller: _tabs,
               tabs: [
-                for (final kind in _tabPageKinds) Tab(text: _tabLabel(kind)),
+                for (final kind in _tabPageKinds)
+                  Tab(text: _tabLabel(kind, txnsMode: _txnsMode)),
               ],
             )
           : null,
@@ -2465,7 +2472,7 @@ class _HomePageState extends State<HomePage>
               tab(
                 key: ValueKey('tray-tab-${_tabKeySuffix(kind)}'),
                 icon: _tabIcon(kind, txnsMode: _txnsMode),
-                label: _tabLabel(kind),
+                label: _tabLabel(kind, txnsMode: _txnsMode),
               ),
           ],
           selectedIndex: _tabs.index,
@@ -2629,7 +2636,7 @@ class _HomePageState extends State<HomePage>
         for (final kind in _tabPageKinds)
           BottomNavigationBarItem(
             icon: Icon(_tabIcon(kind, txnsMode: _txnsMode), size: iconSize),
-            label: _tabLabel(kind),
+            label: _tabLabel(kind, txnsMode: _txnsMode),
           ),
       ],
     );
