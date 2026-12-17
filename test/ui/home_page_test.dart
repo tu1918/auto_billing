@@ -16,6 +16,7 @@ import 'package:flowledger/application/usecases/add_txn.dart';
 import 'package:flowledger/application/usecases/budget.dart';
 import 'package:flowledger/application/usecases/claim_account.dart';
 import 'package:flowledger/application/usecases/planning.dart';
+import 'package:flowledger/application/usecases/plan_budget.dart';
 import 'package:flowledger/application/usecases/delete_txn.dart';
 import 'package:flowledger/application/usecases/link_paths.dart';
 import 'package:flowledger/application/usecases/merge_accounts.dart';
@@ -31,6 +32,8 @@ import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/domain/model/page_shell.dart';
 import 'package:flowledger/domain/model/planning.dart';
+import 'package:flowledger/domain/model/plan_budget.dart';
+import 'package:flowledger/domain/model/plan_funding.dart';
 import 'package:flowledger/domain/model/wechat_transfer.dart';
 import 'package:flowledger/domain/theme/theme_tokens.dart';
 import 'package:flowledger/infra/store/account_prefs_store.dart';
@@ -2785,6 +2788,107 @@ void main() {
     expect(session.view.txns.where((txn) => txn.id == txnId), isEmpty);
     expect(find.byKey(ValueKey('txn-batch-select-$txnId')), findsNothing);
     expect(find.text('已选 1 笔'), findsNothing);
+  });
+
+  testWidgets('流水批量模式可把混合收支关联到同一个计划', (tester) async {
+    final dpr = tester.view.devicePixelRatio;
+    tester.view.physicalSize = Size(390 * dpr, 844 * dpr);
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 16, 12));
+    await ClaimAccountUseCase(session: session)(
+      name: '零钱',
+      type: AccountType.cash,
+      openingBalanceCents: 100000,
+    );
+    final addTxn = AddTxnUseCase(session: session);
+    await addTxn(
+      accountHint: '零钱',
+      amountCents: 2000,
+      flow: FlowKind.expense,
+      direction: Direction.outflow,
+      occurredAt: DateTime(2026, 12, 15, 9),
+      description: '午饭',
+    );
+    await addTxn(
+      accountHint: '零钱',
+      amountCents: 3000,
+      flow: FlowKind.expense,
+      direction: Direction.outflow,
+      occurredAt: DateTime(2026, 12, 15, 19),
+      description: '晚饭',
+    );
+    await addTxn(
+      accountHint: '零钱',
+      amountCents: 8000,
+      flow: FlowKind.income,
+      direction: Direction.inflow,
+      occurredAt: DateTime(2026, 12, 15, 20),
+      description: '退款到账',
+    );
+    final plans = PlanBudgetUseCase(session: session);
+    final period = PlanBudgetPeriod(
+      start: DateTime(2027, 1, 1),
+      end: DateTime(2027, 1, 31),
+    );
+    final food = await plans.create(
+      CreatePlanBudget(
+        title: '下月餐饮',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 10000,
+        period: period,
+        projection: const PlanBudgetStraightLineProjection(),
+      ),
+    );
+    await plans.create(
+      CreatePlanBudget(
+        title: '本月收入',
+        direction: PlanBudgetDirection.inflow,
+        amountCents: 100000,
+        period: period,
+        projection: const PlanBudgetStraightLineProjection(),
+      ),
+    );
+    final txnIds = session.view.txns.map((txn) => txn.id).toList();
+    await pumpHome(tester, session);
+
+    await tester.tap(find.byKey(const ValueKey('tray-tab-txns')).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('page-tool-batch')));
+    await tester.pumpAndSettle();
+    for (final id in txnIds) {
+      await tester.tap(find.byKey(ValueKey('txn-batch-select-$id')));
+    }
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('txn-batch-plan-link')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(ValueKey('txn-batch-plan-link-node:${food.id}')),
+      findsOneWidget,
+    );
+    expect(find.text('关联 3 笔'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('txn-batch-plan-link-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(session.planFunding.settlements, hasLength(3));
+    expect(
+      session.planFunding.settlements.every((item) => item.nodeId == food.id),
+      isTrue,
+    );
+    expect(
+      session.planFunding.settlements
+          .where((item) => item.kind == PlanSettlementKind.incomeReceived)
+          .map((item) => item.amountCents),
+      [8000],
+    );
+    expect(
+      session.planFunding.settlements
+          .where((item) => item.kind == PlanSettlementKind.expensePaid)
+          .fold<int>(0, (sum, item) => sum + item.amountCents),
+      5000,
+    );
+    expect(find.text('已关联 3 笔流水'), findsOneWidget);
+    expect(find.text('已选 0 笔'), findsOneWidget);
   });
 
   testWidgets('待办入口显示未读并进入对账模式', (tester) async {

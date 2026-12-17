@@ -16,7 +16,7 @@ Future<bool> linkExistingTxnToNode({
   required LedgerSession session,
   required PlanBudgetNode node,
 }) async {
-  final candidates = _linkCandidates(session, node);
+  final candidates = _linkCandidates(session);
   if (candidates.isEmpty) {
     ScaffoldMessenger.of(context)
         .showSnackBar(const SnackBar(content: Text('没有可以关联的流水')));
@@ -27,20 +27,26 @@ Future<bool> linkExistingTxnToNode({
     builder: (context) => _LinkTxnDialog(candidates: candidates),
   );
   if (result == null) return false;
+  final txn = session.view.txns
+      .where((value) => value.id == result.txnId)
+      .firstOrNull;
+  if (txn == null) return false;
   final funding = PlanFundingUseCase(session: session);
   try {
-    if (node.direction == PlanBudgetDirection.inflow) {
+    if (txn.flow == FlowKind.income) {
       await funding.linkExistingIncome(
         nodeId: node.id,
         txnId: result.txnId,
         amountCents: result.amountCents,
       );
-    } else {
+    } else if (txn.flow == FlowKind.expense) {
       await funding.linkExistingExpense(
         nodeId: node.id,
         txnId: result.txnId,
         amountCents: result.amountCents,
       );
+    } else {
+      throw ArgumentError('这笔流水不能关联计划');
     }
   } on Object catch (error) {
     if (!context.mounted) return false;
@@ -51,11 +57,10 @@ Future<bool> linkExistingTxnToNode({
   return true;
 }
 
-/// 账本里方向一致、还有金额没被计划占用的流水。
-List<({Txn txn, int remainingCents})> _linkCandidates(
-  LedgerSession session,
-  PlanBudgetNode node,
-) {
+/// 账本里还有金额没被计划占用的真实收支流水。
+///
+/// 方向不限：收入可以扩充支出计划，支出也可以占用收入计划。
+List<({Txn txn, int remainingCents})> _linkCandidates(LedgerSession session) {
   final linked = <String, int>{};
   for (final settlement in session.planFunding.settlements) {
     linked.update(
@@ -64,13 +69,13 @@ List<({Txn txn, int remainingCents})> _linkCandidates(
       ifAbsent: () => settlement.amountCents,
     );
   }
-  final inflow = node.direction == PlanBudgetDirection.inflow;
   final candidates = <({Txn txn, int remainingCents})>[];
   for (final txn in session.view.txns) {
-    if (txn.direction != (inflow ? Direction.inflow : Direction.outflow)) {
-      continue;
-    }
-    if (txn.flow != (inflow ? FlowKind.income : FlowKind.expense)) continue;
+    final income =
+        txn.flow == FlowKind.income && txn.direction == Direction.inflow;
+    final expense =
+        txn.flow == FlowKind.expense && txn.direction == Direction.outflow;
+    if (!income && !expense) continue;
     final remaining = txn.amountCents - (linked[txn.id] ?? 0);
     if (remaining <= 0) continue;
     candidates.add((txn: txn, remainingCents: remaining));
@@ -179,6 +184,7 @@ class _LinkTxnDialogState extends State<_LinkTxnDialog> {
     final title = txn.counterparty.trim().isEmpty
         ? txn.description.trim()
         : txn.counterparty.trim();
-    return title.isEmpty ? day : '$day · $title';
+    final type = txn.flow == FlowKind.income ? '收入' : '支出';
+    return title.isEmpty ? '$day · $type' : '$day · $type · $title';
   }
 }

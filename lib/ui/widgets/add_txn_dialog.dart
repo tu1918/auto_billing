@@ -41,8 +41,10 @@ final class ManualPlanLink {
 }
 
 /// 「记一笔」按收支方向取候选计划。调用方已经绑定好当前会话。
-typedef EntryPlanCandidates =
-    List<TxnPlanCandidate> Function(FlowKind flow, DateTime occurredAt);
+typedef EntryPlanCandidates = List<TxnPlanCandidate> Function(
+  FlowKind flow,
+  DateTime occurredAt,
+);
 
 /// 手动补记一条流水的输入。金额恒为正数，方向由状态决定。
 final class ManualTxnInput {
@@ -219,7 +221,7 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
       !_isTransfer &&
       (_group == LedgerEntryGroup.expense || _group == LedgerEntryGroup.income);
 
-  /// 当前日期下、跟这条流水同方向的可选计划。
+  /// 当前可关联的全部有效计划；方向和日期都不限制。
   List<TxnPlanCandidate> get _planOptions {
     final candidates = widget.planCandidates;
     if (candidates == null) return const [];
@@ -284,15 +286,17 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
     final picked = await showPlanNodePicker(
       context,
       candidates: options,
-      title: _income ? '关联收入计划' : '关联支出预算',
+      title: '关联计划',
       selectedNodeId: _planCandidate?.nodeId,
-      emptyHint: _income ? '这个日期没有可选的收入计划' : '这个日期没有可选的支出预算',
+      emptyHint: '没有可选的计划',
     );
     if (picked == null || !mounted) return;
     setState(() {
       _planCandidate = picked.nodeId == null
           ? null
-          : options.where((option) => option.nodeId == picked.nodeId).firstOrNull;
+          : options
+                .where((option) => option.nodeId == picked.nodeId)
+                .firstOrNull;
     });
   }
 
@@ -951,10 +955,7 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
   Widget _planRow(ThemeData theme) {
     return Row(
       children: [
-        Text(
-          _income ? '收入计划' : '支出预算',
-          style: theme.textTheme.titleSmall,
-        ),
+        Text('关联计划', style: theme.textTheme.titleSmall),
         const Spacer(),
         Flexible(
           child: TextButton(

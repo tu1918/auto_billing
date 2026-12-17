@@ -154,6 +154,14 @@ final class PlanFundingView {
   int actualPaidByNode(String nodeId) => settlementsOf(nodeId)
       .where((settlement) => settlement.kind == PlanSettlementKind.expensePaid)
       .fold(0, (sum, settlement) => sum + settlement.amountCents);
+
+  /// 真实收支归属到节点后的有符号净额：收入为正，支出为负。
+  ///
+  /// 方向不要求与节点一致：
+  /// - 支出关联收入计划时，负值占用收入计划的预算；
+  /// - 收入关联支出计划时，正值扩充支出计划的可用额度。
+  int netSettledByNode(String nodeId) =>
+      actualReceivedByNode(nodeId) - actualPaidByNode(nodeId);
 }
 
 PlanFundingView derivePlanFundingView(Evidence evidence) {

@@ -224,6 +224,60 @@ final class PlanFundingUseCase {
   }) =>
       _linkExisting(PlanSettlementKind.expensePaid, nodeId, txnId, amountCents);
 
+  /// 把多笔流水的未归属金额一次性写进同一个计划。
+  ///
+  /// 整批先校验、再追加 op；任意一笔不适用时不会留下部分关联。
+  /// 已经全部归属的流水不重复写入，返回本次真正关联的笔数。
+  Future<int> linkExistingTransactions({
+    required String nodeId,
+    required Iterable<String> txnIds,
+  }) async {
+    final ids = txnIds.toSet().toList(growable: false);
+    if (ids.isEmpty) return 0;
+
+    var linked = 0;
+    await session.run((tx) async {
+      final node = derivePlanBudgetView(tx.evidence).byId(nodeId);
+      if (node == null) throw ArgumentError('计划预算不存在');
+      final txnsById = {for (final txn in session.view.txns) txn.id: txn};
+      final funding = derivePlanFundingView(tx.evidence);
+
+      final prepared =
+          <({Txn txn, int amountCents, PlanSettlementKind kind})>[];
+      for (final txnId in ids) {
+        final txn = txnsById[txnId];
+        if (txn == null) throw ArgumentError('流水不存在');
+        final kind = txn.flow == FlowKind.income
+            ? PlanSettlementKind.incomeReceived
+            : PlanSettlementKind.expensePaid;
+        final settledCents = funding.settlements
+            .where((value) => value.ledgerTxnId == txnId)
+            .fold<int>(0, (sum, value) => sum + value.amountCents);
+        _validateExistingTxnLink(
+          txn: txn,
+          kind: kind,
+          settledCents: settledCents,
+        );
+        final remainingCents = txn.amountCents - settledCents;
+        if (remainingCents > 0) {
+          prepared.add((txn: txn, amountCents: remainingCents, kind: kind));
+        }
+      }
+
+      for (final item in prepared) {
+        _appendExistingTxnLink(
+          tx,
+          node: node,
+          kind: item.kind,
+          txn: item.txn,
+          amountCents: item.amountCents,
+        );
+      }
+      linked = prepared.length;
+    });
+    return linked;
+  }
+
   Future<void> _linkExisting(
     PlanSettlementKind kind,
     String nodeId,
@@ -234,53 +288,74 @@ final class PlanFundingUseCase {
       if (amountCents <= 0) throw ArgumentError('关联金额必须大于 0');
       final node = derivePlanBudgetView(tx.evidence).byId(nodeId);
       if (node == null) throw ArgumentError('计划预算不存在');
-      final expectedDirection = kind == PlanSettlementKind.incomeReceived
-          ? PlanBudgetDirection.inflow
-          : PlanBudgetDirection.outflow;
-      if (node.direction != expectedDirection) {
-        throw ArgumentError('流水方向与计划方向不一致');
-      }
-      Txn? txn;
-      for (final value in session.view.txns) {
-        if (value.id == txnId) txn = value;
-      }
+      final txn = session.view.txns
+          .where((value) => value.id == txnId)
+          .firstOrNull;
       if (txn == null) throw ArgumentError('流水不存在');
-      // 没有归属账户的流水照样可以结算：钱进了内部资金池，只是没有细分到某个账户。
-      final accountId = txn.accountId ?? unassignedAccountId;
-      final transactionId = txn.id;
-      final occurredAt = txn.occurredAt;
-      final expectedTxnDirection = kind == PlanSettlementKind.incomeReceived
-          ? Direction.inflow
-          : Direction.outflow;
-      if (txn.direction != expectedTxnDirection ||
-          (txn.flow != FlowKind.income && txn.flow != FlowKind.expense)) {
-        throw ArgumentError('只能关联同类真实收支流水');
-      }
       final funding = derivePlanFundingView(tx.evidence);
       final alreadyLinked = funding.settlements
           .where((value) => value.ledgerTxnId == txnId)
           .fold(0, (sum, value) => sum + value.amountCents);
-      if (alreadyLinked + amountCents > txn.amountCents) {
+      _validateExistingTxnLink(
+        txn: txn,
+        kind: kind,
+        settledCents: alreadyLinked,
+      );
+      if (amountCents > txn.amountCents - alreadyLinked) {
         throw ArgumentError('关联金额超过这笔流水尚未归属的金额');
       }
-      tx.append(
-        (opId, now) => PlanFundingSettlementConfirmed(
-          id: opId,
-          deviceId: tx.deviceId,
-          recordedAt: now,
-          settlement: PlanSettlementConfirmed(
-            id: opId,
-            kind: kind,
-            nodeId: node.id,
-            accountId: accountId,
-            amountCents: amountCents,
-            occurredOn: occurredAt,
-            ledgerTxnId: transactionId,
-            path: _settlementPath(tx.evidence, node.id, occurredAt),
-          ),
-        ),
+      _appendExistingTxnLink(
+        tx,
+        node: node,
+        kind: kind,
+        txn: txn,
+        amountCents: amountCents,
       );
     });
+  }
+
+  void _validateExistingTxnLink({
+    required Txn txn,
+    required PlanSettlementKind kind,
+    required int settledCents,
+  }) {
+    final expectedTxnDirection = kind == PlanSettlementKind.incomeReceived
+        ? Direction.inflow
+        : Direction.outflow;
+    if (txn.direction != expectedTxnDirection ||
+        (txn.flow != FlowKind.income && txn.flow != FlowKind.expense)) {
+      throw ArgumentError('关联类型与流水的收支方向不一致');
+    }
+    if (settledCents > txn.amountCents) {
+      throw ArgumentError('这笔流水的关联金额已超过流水金额');
+    }
+  }
+
+  void _appendExistingTxnLink(
+    LedgerTx tx, {
+    required PlanBudgetNode node,
+    required PlanSettlementKind kind,
+    required Txn txn,
+    required int amountCents,
+  }) {
+    // 没有归属账户的流水照样可以结算：钱进了内部资金池，只是没有细分到某个账户。
+    tx.append(
+      (opId, now) => PlanFundingSettlementConfirmed(
+        id: opId,
+        deviceId: tx.deviceId,
+        recordedAt: now,
+        settlement: PlanSettlementConfirmed(
+          id: opId,
+          kind: kind,
+          nodeId: node.id,
+          accountId: txn.accountId ?? unassignedAccountId,
+          amountCents: amountCents,
+          occurredOn: txn.occurredAt,
+          ledgerTxnId: txn.id,
+          path: _settlementPath(tx.evidence, node.id, txn.occurredAt),
+        ),
+      ),
+    );
   }
 
   Future<String> _settle(

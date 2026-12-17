@@ -66,23 +66,35 @@ BudgetView compatibleBudgetView({
     }
 
     collect(node);
-    final settlements = funding
-        .settlementsOf(node.id)
+    final settlements = funding.settlementsOf(node.id);
+    final received = settlements
         .where(
-          (value) =>
-              (direction == PlanDirection.inflow
-                  ? value.kind == PlanSettlementKind.incomeReceived
-                  : value.kind == PlanSettlementKind.expensePaid) &&
-              !value.occurredOn.isBefore(node.period.start) &&
-              !value.occurredOn.isAfter(node.period.end),
-        );
-    final actual = settlements.fold(
-      0,
-      (sum, settlement) => sum + settlement.amountCents,
-    );
-    final todayActual = settlements
-        .where((settlement) => settlement.occurredOn == today)
+          (settlement) => settlement.kind == PlanSettlementKind.incomeReceived,
+        )
         .fold(0, (sum, settlement) => sum + settlement.amountCents);
+    final paid = settlements
+        .where(
+          (settlement) => settlement.kind == PlanSettlementKind.expensePaid,
+        )
+        .fold(0, (sum, settlement) => sum + settlement.amountCents);
+    // 收入计划下的支出会占用目标，支出计划下的收入会扩充额度。
+    final actual = direction == PlanDirection.inflow ? received - paid : paid;
+    final todaySettlements = settlements.where(
+      (settlement) => settlement.occurredOn == today,
+    );
+    final receivedToday = todaySettlements
+        .where(
+          (settlement) => settlement.kind == PlanSettlementKind.incomeReceived,
+        )
+        .fold(0, (sum, settlement) => sum + settlement.amountCents);
+    final paidToday = todaySettlements
+        .where(
+          (settlement) => settlement.kind == PlanSettlementKind.expensePaid,
+        )
+        .fold(0, (sum, settlement) => sum + settlement.amountCents);
+    final todayActual = direction == PlanDirection.inflow
+        ? receivedToday - paidToday
+        : paidToday;
     var committed = 0;
     var forecast = 0;
     for (final descendantId in subtreeIds) {
@@ -96,12 +108,7 @@ BudgetView compatibleBudgetView({
           childPolicy.usage != PlanUsage.activity) {
         continue;
       }
-      final settled = settlements
-          .where(
-            (settlement) => funding.settlementTouches(settlement, descendantId),
-          )
-          .fold(0, (sum, settlement) => sum + settlement.amountCents);
-      final left = descendant.amountCents - settled;
+      final left = _remainingForNode(funding, descendant);
       if (left <= 0) continue;
       if (childPolicy.commitment == CommitmentKind.committed) {
         committed += left;
@@ -141,7 +148,10 @@ BudgetView compatibleBudgetView({
         direction: direction,
         scope: categoryId == null ? BudgetScope.total : BudgetScope.category,
         categoryId: categoryId,
-        allocatedCents: node.amountCents + transferNet,
+        allocatedCents:
+            node.amountCents +
+            transferNet +
+            (direction == PlanDirection.outflow ? received : 0),
         carriedCents: carried,
         actualCents: actual,
         committedCents: committed,
@@ -179,7 +189,7 @@ int _carriedFromPriorPeriods({
     if (recurrence.isStoppedOn(ruleId, occurrence.period.start)) continue;
     final prior = tree.byId(occurrence.nodeId);
     if (prior == null) continue;
-    final leftover = prior.amountCents - _settledIn(funding, prior);
+    final leftover = _remainingForNode(funding, prior);
     if (policy == BudgetRolloverPolicy.carryBoth || leftover > 0) {
       carry += leftover;
     }
@@ -197,16 +207,15 @@ String? _ruleOf(PlanRecurrenceView recurrence, String nodeId) {
   return null;
 }
 
-int _settledIn(PlanFundingView funding, PlanBudgetNode node) {
-  final kind = node.direction == PlanBudgetDirection.inflow
-      ? PlanSettlementKind.incomeReceived
-      : PlanSettlementKind.expensePaid;
-  return funding
-      .settlementsOf(node.id)
-      .where((settlement) => settlement.kind == kind)
-      .where((settlement) => !settlement.occurredOn.isBefore(node.period.start))
-      .where((settlement) => !settlement.occurredOn.isAfter(node.period.end))
-      .fold(0, (sum, settlement) => sum + settlement.amountCents);
+/// 节点当前真正剩下或仍需补齐的额度。
+///
+/// 收入计划按「目标 − 收入 + 被支出占用的金额」计算；支出计划按
+/// 「额度 + 被收入扩充的金额 − 实际支出」计算。
+int _remainingForNode(PlanFundingView funding, PlanBudgetNode node) {
+  final net = funding.netSettledByNode(node.id);
+  return node.direction == PlanBudgetDirection.inflow
+      ? node.amountCents - net
+      : node.amountCents + net;
 }
 
 BudgetPeriodUnit _legacyPeriod(PlanBudgetPeriod period) {

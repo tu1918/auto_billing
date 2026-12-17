@@ -17,6 +17,7 @@ final class TxnPlanCandidate {
     required this.periodEnd,
     required this.amountCents,
     required this.settledCents,
+    required this.direction,
   });
 
   final String nodeId;
@@ -29,6 +30,7 @@ final class TxnPlanCandidate {
 
   /// 计划已结算的金额（含后代节点的结算）。
   final int settledCents;
+  final PlanBudgetDirection direction;
 }
 
 /// 这条流水已经归属到的计划及占用金额。
@@ -52,7 +54,7 @@ final class TxnPlanLinkActions {
     required this.link,
   });
 
-  /// 这条流水所在日期还能归属到的计划。
+  /// 这条流水还能归属到的有效计划。
   final List<TxnPlanCandidate> Function(Txn txn) candidates;
 
   /// 这条流水已经归属到的计划。
@@ -69,91 +71,72 @@ TxnPlanLinkActions txnPlanLinkActionsFor(LedgerSession session) =>
       linksOf: (txn) => txnPlanLinks(session, txn),
       link: (txn, nodeId, amountCents) async {
         final funding = PlanFundingUseCase(session: session);
-        final node = session.planBudgetView.byId(nodeId);
-        if (node == null) throw ArgumentError('计划不存在');
-        if (node.direction == PlanBudgetDirection.inflow) {
+        if (session.planBudgetView.byId(nodeId) == null) {
+          throw ArgumentError('计划不存在');
+        }
+        if (txn.flow == FlowKind.income) {
           await funding.linkExistingIncome(
             nodeId: nodeId,
             txnId: txn.id,
             amountCents: amountCents,
           );
-        } else {
+        } else if (txn.flow == FlowKind.expense) {
           await funding.linkExistingExpense(
             nodeId: nodeId,
             txnId: txn.id,
             amountCents: amountCents,
           );
+        } else {
+          throw ArgumentError('这笔流水不能关联计划');
         }
       },
     );
 
-/// 方向一致、未封存、期间包含流水日期的计划。
+/// 所有未封存的计划。
 ///
-/// 预算实际只认落在节点期间里的结算，所以期间外的计划不列出来，
-/// 免得选了也看不到效果。
+/// 不按方向或日期筛计划：补录、提前结算和跨方向占用都可以直接选任意有效计划。
 List<TxnPlanCandidate> txnPlanCandidates(LedgerSession session, Txn txn) {
-  final direction = switch (txn.flow) {
-    FlowKind.income => PlanBudgetDirection.inflow,
-    FlowKind.expense => PlanBudgetDirection.outflow,
-    _ => null,
-  };
-  if (direction == null) return const [];
-  final expectedTxnDirection = direction == PlanBudgetDirection.inflow
-      ? Direction.inflow
-      : Direction.outflow;
-  if (txn.direction != expectedTxnDirection) return const [];
-  return _planCandidates(
-    session,
-    direction: direction,
-    day: planBudgetDay(txn.occurredAt),
-  );
+  if (!_isLinkableTxn(txn)) return const [];
+  return _planCandidates(session);
 }
 
-/// 「记一笔」按收支方向取候选计划。
+/// 「记一笔」取候选计划。
 ///
-/// 支出对应支出预算，收入对应收入计划；不计入与资金转移没有候选。
+/// 真实收支可选任意有效计划；不计入与资金转移没有候选。
 List<TxnPlanCandidate> planCandidatesForEntry(
   LedgerSession session, {
   required FlowKind flow,
   required DateTime occurredAt,
 }) {
-  final direction = switch (flow) {
-    FlowKind.income => PlanBudgetDirection.inflow,
-    FlowKind.expense => PlanBudgetDirection.outflow,
-    _ => null,
-  };
-  if (direction == null) return const [];
-  return _planCandidates(
-    session,
-    direction: direction,
-    day: planBudgetDay(occurredAt),
-  );
+  if (flow != FlowKind.income && flow != FlowKind.expense) return const [];
+  return _planCandidates(session);
 }
 
-List<TxnPlanCandidate> _planCandidates(
-  LedgerSession session, {
-  required PlanBudgetDirection direction,
-  required DateTime day,
-}) {
+List<TxnPlanCandidate> _planCandidates(LedgerSession session) {
   final tree = session.planBudgetView;
   final closed = session.planBudgetLifecycleOn(session.now).closedNodeIds;
   final funding = session.planFunding;
   final candidates = <TxnPlanCandidate>[];
   for (final node in tree.nodes) {
-    if (node.direction != direction) continue;
     if (closed.contains(node.id)) continue;
-    if (!node.period.containsDay(day)) continue;
-    final settled = direction == PlanBudgetDirection.inflow
-        ? funding.actualReceivedByNode(node.id)
-        : funding.actualPaidByNode(node.id);
+    final net = funding.netSettledByNode(node.id);
+    final received = funding.actualReceivedByNode(node.id);
+    final paid = funding.actualPaidByNode(node.id);
+    final amount = node.direction == PlanBudgetDirection.inflow
+        ? node.amountCents - (net < 0 ? net : 0)
+        : node.amountCents + received;
+    final settled = node.direction == PlanBudgetDirection.inflow
+        ? (net > 0 ? net : 0)
+        : paid;
     candidates.add(
       TxnPlanCandidate(
         nodeId: node.id,
         title: _nodePathLabel(tree, node),
         periodStart: node.period.start,
         periodEnd: node.period.end,
-        amountCents: node.amountCents,
+        amountCents: amount,
         settledCents: settled,
+        direction: node.direction,
       ),
     );
   }
@@ -162,7 +145,7 @@ List<TxnPlanCandidate> _planCandidates(
 
 /// 把一笔流水归属到计划；只写结算记录，不写流水、不动余额。
 ///
-/// 计划方向决定写入哪种结算：收入计划记「已收到」，支出预算记「已支付」。
+/// 结算类型跟着流水方向走；目标计划方向任意，用来表达占用或扩充预算。
 Future<void> linkTxnToPlan(
   LedgerSession session, {
   required Txn txn,
@@ -172,18 +155,20 @@ Future<void> linkTxnToPlan(
   final node = session.planBudgetView.byId(nodeId);
   if (node == null) throw ArgumentError('计划不存在');
   final funding = PlanFundingUseCase(session: session);
-  if (node.direction == PlanBudgetDirection.inflow) {
+  if (txn.flow == FlowKind.income) {
     await funding.linkExistingIncome(
       nodeId: nodeId,
       txnId: txn.id,
       amountCents: amountCents,
     );
-  } else {
+  } else if (txn.flow == FlowKind.expense) {
     await funding.linkExistingExpense(
       nodeId: nodeId,
       txnId: txn.id,
       amountCents: amountCents,
     );
+  } else {
+    throw ArgumentError('这笔流水不能关联计划');
   }
 }
 
@@ -207,6 +192,85 @@ List<TxnPlanLink> txnPlanLinks(LedgerSession session, Txn txn) {
         amountCents: entry.value,
       ),
   ];
+}
+
+/// 给多笔流水选择同一个计划，并批量写入归属。
+///
+/// 已归属的金额不会重复计算：每笔流水只把尚未归属的余额关联到目标计划。
+/// 取消或没有可执行的关联时返回 null；保存成功返回实际关联的笔数。
+Future<int?> linkSelectedTxnsToPlan({
+  required BuildContext context,
+  required LedgerSession session,
+  required Iterable<String> txnIds,
+}) async {
+  final ids = txnIds.toSet();
+  final txnsById = {for (final txn in session.view.txns) txn.id: txn};
+  final selected = <Txn>[];
+  for (final id in ids) {
+    final txn = txnsById[id];
+    if (txn != null) selected.add(txn);
+  }
+  if (selected.length != ids.length) {
+    _showPlanLinkMessage(context, '部分流水已不存在，请重新选择');
+    return null;
+  }
+
+  final remainingById = <String, int>{};
+  for (final txn in selected) {
+    final linked = txnPlanLinks(
+      session,
+      txn,
+    ).fold(0, (sum, item) => sum + item.amountCents);
+    final remaining = txn.amountCents - linked;
+    if (remaining > 0) remainingById[txn.id] = remaining;
+  }
+  if (remainingById.isEmpty) {
+    _showPlanLinkMessage(context, '所选流水已全部归属到计划');
+    return null;
+  }
+
+  final pending = [
+    for (final txn in selected)
+      if (remainingById.containsKey(txn.id)) txn,
+  ];
+  if (pending.any((txn) => !_isLinkableTxn(txn))) {
+    _showPlanLinkMessage(context, '只能批量关联收入和支出流水');
+    return null;
+  }
+
+  final candidates = txnPlanCandidates(session, pending.first);
+  if (candidates.isEmpty) {
+    _showPlanLinkMessage(context, '没有可关联的计划');
+    return null;
+  }
+
+  final totalRemainingCents = remainingById.values.fold(
+    0,
+    (sum, value) => sum + value,
+  );
+  final nodeId = await showDialog<String>(
+    context: context,
+    builder: (context) => _PickBatchPlanDialog(
+      candidates: candidates,
+      transactionCount: remainingById.length,
+      totalRemainingCents: totalRemainingCents,
+    ),
+  );
+  if (nodeId == null) return null;
+  if (!context.mounted) return null;
+
+  return PlanFundingUseCase(session: session)
+      .linkExistingTransactions(nodeId: nodeId, txnIds: remainingById.keys);
+}
+
+bool _isLinkableTxn(Txn txn) =>
+    (txn.flow == FlowKind.income && txn.direction == Direction.inflow) ||
+    (txn.flow == FlowKind.expense && txn.direction == Direction.outflow);
+
+void _showPlanLinkMessage(BuildContext context, String message) {
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(message)));
 }
 
 String _nodePathLabel(PlanBudgetView tree, PlanBudgetNode node) {
@@ -252,6 +316,85 @@ Future<({String nodeId, int amountCents})?> choosePlanForTxn({
     builder: (context) =>
         _PickPlanDialog(candidates: candidates, remainingCents: remainingCents),
   );
+}
+
+class _PickBatchPlanDialog extends StatefulWidget {
+  const _PickBatchPlanDialog({
+    required this.candidates,
+    required this.transactionCount,
+    required this.totalRemainingCents,
+  });
+
+  final List<TxnPlanCandidate> candidates;
+  final int transactionCount;
+  final int totalRemainingCents;
+
+  @override
+  State<_PickBatchPlanDialog> createState() => _PickBatchPlanDialogState();
+}
+
+class _PickBatchPlanDialogState extends State<_PickBatchPlanDialog> {
+  late String _nodeId = widget.candidates.first.nodeId;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return AlertDialog(
+      title: const Text('关联到计划'),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              '将 ${widget.transactionCount} 笔流水尚未归属的金额'
+              '（共 ¥ ${Money(widget.totalRemainingCents)}）分别全额关联到同一计划。',
+              style: theme.textTheme.bodyMedium,
+            ),
+            const SizedBox(height: 6),
+            Text('这里只写归属关系，不新增流水，也不改变账户余额。', style: theme.textTheme.bodySmall),
+            const SizedBox(height: 12),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 300),
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  for (final candidate in widget.candidates)
+                    ListTile(
+                      key: ValueKey(
+                        'txn-batch-plan-link-node:${candidate.nodeId}',
+                      ),
+                      selected: candidate.nodeId == _nodeId,
+                      title: Text(candidate.title),
+                      subtitle: Text(
+                        '${_planDirectionLabel(candidate.direction)} · '
+                        '${_shortPlanDate(candidate.periodStart)} – '
+                        '${_shortPlanDate(candidate.periodEnd)} · '
+                        '已结 ¥ ${Money(candidate.settledCents)} / '
+                        '额度 ¥ ${Money(candidate.amountCents)}',
+                      ),
+                      onTap: () => setState(() => _nodeId = candidate.nodeId),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        TextButton(
+          key: const ValueKey('txn-batch-plan-link-confirm'),
+          onPressed: () => Navigator.of(context).pop(_nodeId),
+          child: Text('关联 ${widget.transactionCount} 笔'),
+        ),
+      ],
+    );
+  }
 }
 
 class _PickPlanDialog extends StatefulWidget {
@@ -306,6 +449,7 @@ class _PickPlanDialogState extends State<_PickPlanDialog> {
                       selected: candidate.nodeId == _nodeId,
                       title: Text(candidate.title),
                       subtitle: Text(
+                        '${_planDirectionLabel(candidate.direction)} · '
                         '${_date(candidate.periodStart)} – '
                         '${_date(candidate.periodEnd)} · '
                         '已结 ¥ ${Money(candidate.settledCents)} / '
@@ -360,3 +504,10 @@ class _PickPlanDialogState extends State<_PickPlanDialog> {
       '${value.month.toString().padLeft(2, '0')}.'
       '${value.day.toString().padLeft(2, '0')}';
 }
+
+String _shortPlanDate(DateTime value) =>
+    '${value.month.toString().padLeft(2, '0')}.'
+    '${value.day.toString().padLeft(2, '0')}';
+
+String _planDirectionLabel(PlanBudgetDirection direction) =>
+    direction == PlanBudgetDirection.inflow ? '收入计划' : '支出预算';

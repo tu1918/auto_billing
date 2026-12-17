@@ -46,19 +46,24 @@ PlanningView compatiblePlanningView({
   for (final node in tree.nodes) {
     if (closedNodeIds.contains(node.id)) continue;
     final policy = semantics.of(node.id);
-    if (policy?.usage != PlanUsage.activity &&
-        policy?.usage != PlanUsage.due) {
+    if (policy?.usage != PlanUsage.activity && policy?.usage != PlanUsage.due) {
       continue;
     }
     final kind = node.direction == PlanBudgetDirection.inflow
         ? PlanKind.income
         : PlanKind.expense;
+    final net = funding.netSettledByNode(node.id);
+    final received = funding.actualReceivedByNode(node.id);
+    final paid = funding.actualPaidByNode(node.id);
+    final amountCents = node.direction == PlanBudgetDirection.inflow
+        ? node.amountCents + (net < 0 ? -net : 0)
+        : node.amountCents + received;
     final settled = node.direction == PlanBudgetDirection.inflow
-        ? funding.actualReceivedByNode(node.id)
-        : funding.actualPaidByNode(node.id);
+        ? (net > 0 ? net : 0)
+        : paid;
     final state = settled == 0
         ? FutureFlowState.planned
-        : settled >= node.amountCents
+        : settled >= amountCents
         ? FutureFlowState.settled
         : FutureFlowState.partiallySettled;
     flows.add(
@@ -74,7 +79,7 @@ PlanningView compatiblePlanningView({
           id: node.id,
           kind: kind,
           title: node.title,
-          amount: AmountPolicy.fixed(node.amountCents),
+          amount: AmountPolicy.fixed(amountCents),
           timingCertainty: policy!.timingCertainty,
           commitment: policy.commitment,
           categoryId: policy.categoryId,

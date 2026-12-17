@@ -115,20 +115,18 @@ final class PlanQueries {
         day = DateTime(day.year, day.month, day.day + 1);
       }
     }
-    final actualThroughDay = session.planFunding
-        .settlementsOf(nodeId)
-        .where((value) => !_day(value.occurredOn).isAfter(end))
-        .where(
-          (value) => node.direction == PlanBudgetDirection.inflow
-              ? value.kind == PlanSettlementKind.incomeReceived
-              : value.kind == PlanSettlementKind.expensePaid,
-        )
-        .fold(0, (sum, value) => sum + value.amountCents);
+    final received = session.planFunding.actualReceivedByNode(nodeId);
+    final paid = session.planFunding.actualPaidByNode(nodeId);
+    if (node.direction == PlanBudgetDirection.outflow) {
+      planned += received;
+    }
     return PlanProgress(
       nodeId: nodeId,
       throughDay: end,
       plannedCents: planned,
-      actualCents: actualThroughDay,
+      actualCents: node.direction == PlanBudgetDirection.inflow
+          ? received - paid
+          : paid,
       direction: node.direction,
     );
   }
@@ -144,23 +142,38 @@ final class PlanQueries {
     final node = session.planBudgetView.byId(nodeId);
     if (node == null) throw ArgumentError.value(nodeId, 'nodeId', '计划预算不存在');
     final actualByDay = <DateTime, int>{};
+    final plannedByDay = <DateTime, int>{};
+    DateTime clampDay(DateTime value) {
+      final day = _day(value);
+      if (day.isBefore(start)) return start;
+      if (day.isAfter(end)) return end;
+      return day;
+    }
+
     for (final settlement in session.planFunding.settlementsOf(nodeId)) {
-      final matches = node.direction == PlanBudgetDirection.inflow
-          ? settlement.kind == PlanSettlementKind.incomeReceived
-          : settlement.kind == PlanSettlementKind.expensePaid;
-      if (!matches) continue;
-      actualByDay.update(
-        _day(settlement.occurredOn),
-        (value) => value + settlement.amountCents,
-        ifAbsent: () => settlement.amountCents,
-      );
+      final day = clampDay(settlement.occurredOn);
+      final income = settlement.kind == PlanSettlementKind.incomeReceived;
+      if (node.direction == PlanBudgetDirection.outflow && income) {
+        plannedByDay.update(
+          day,
+          (value) => value + settlement.amountCents,
+          ifAbsent: () => settlement.amountCents,
+        );
+        continue;
+      }
+      final delta = node.direction == PlanBudgetDirection.inflow && !income
+          ? -settlement.amountCents
+          : settlement.amountCents;
+      actualByDay.update(day, (value) => value + delta, ifAbsent: () => delta);
     }
     final result = <DailyPlanActual>[];
     var cumulativePlanned = 0;
     var cumulativeActual = 0;
     var day = start;
     while (!day.isAfter(end)) {
-      final planned = session.planBudgetDay(day).amountOf(nodeId);
+      final planned =
+          session.planBudgetDay(day).amountOf(nodeId) +
+          (plannedByDay[day] ?? 0);
       final actual = actualByDay[day] ?? 0;
       cumulativePlanned += planned;
       cumulativeActual += actual;

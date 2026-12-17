@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/money.dart';
+import '../../domain/model/plan_budget.dart';
 import '../theme/page_themes.dart';
 import 'ledger_modal_sheet.dart';
 import 'txn_plan_link.dart';
@@ -14,7 +15,7 @@ Future<PlanNodeChoice?> showPlanNodePicker(
   required List<TxnPlanCandidate> candidates,
   required String title,
   String? selectedNodeId,
-  String emptyHint = '这个日期没有可选的计划',
+  String emptyHint = '没有可选的计划',
 }) {
   return showLedgerModalBottomSheet<PlanNodeChoice>(
     context: context,
@@ -74,7 +75,8 @@ class _PlanNodePickerSheet extends StatelessWidget {
                     key: const ValueKey('plan-node-option-clear'),
                     leading: const Icon(Icons.link_off, size: 20),
                     title: const Text('不关联计划'),
-                    onTap: () => Navigator.of(context).pop((nodeId: null, clear: true)),
+                    onTap: () =>
+                        Navigator.of(context).pop((nodeId: null, clear: true)),
                   ),
                 for (final candidate in candidates)
                   ListTile(
@@ -82,14 +84,15 @@ class _PlanNodePickerSheet extends StatelessWidget {
                     selected: candidate.nodeId == selectedNodeId,
                     title: Text(candidate.title),
                     subtitle: Text(
+                      '${candidate.direction == PlanBudgetDirection.inflow ? '收入计划' : '支出预算'} · '
                       '${_date(candidate.periodStart)} – '
                       '${_date(candidate.periodEnd)} · '
                       '已结 ¥ ${Money(candidate.settledCents)} / '
                       '额度 ¥ ${Money(candidate.amountCents)}',
                     ),
-                    onTap: () => Navigator.of(context).pop(
-                      (nodeId: candidate.nodeId, clear: false),
-                    ),
+                    onTap: () =>
+                        Navigator.of(context)
+                            .pop((nodeId: candidate.nodeId, clear: false)),
                   ),
               ],
             ),

@@ -99,7 +99,7 @@ void main() {
     );
     final txn = session.view.txns.single;
 
-    // 期间包含流水日期的支出计划 → 候选。
+    // 方向一致的支出计划。
     final food = await _createNode(
       session,
       title: '餐饮预算',
@@ -108,7 +108,7 @@ void main() {
       start: DateTime(2026, 12, 15),
       end: DateTime(2026, 12, 20),
     );
-    // 方向不一致、期间不含流水日期、已封存 → 都不该出现。
+    // 收入计划也可跨方向关联；已封存预算无效，期间外的上月预算仍能用于补录。
     final income = await _createNode(
       session,
       title: '工资',
@@ -159,9 +159,12 @@ void main() {
     );
     expect(
       find.byKey(ValueKey('txn-plan-link-node:${income.id}')),
-      findsNothing,
+      findsOneWidget,
     );
-    expect(find.byKey(ValueKey('txn-plan-link-node:${old.id}')), findsNothing);
+    expect(
+      find.byKey(ValueKey('txn-plan-link-node:${old.id}')),
+      findsOneWidget,
+    );
     expect(
       find.byKey(ValueKey('txn-plan-link-node:${closed.id}')),
       findsNothing,
@@ -197,7 +200,7 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  test('候选只要方向一致、未封存且期间包含流水日期的计划', () async {
+  test('候选包含任意方向的有效计划，期间外也可用于补录或提前结算', () async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 16, 12));
     await AddTxnUseCase(session: session)(
       accountHint: '零钱',
@@ -215,7 +218,7 @@ void main() {
       start: DateTime(2026, 12, 1),
       end: DateTime(2026, 12, 31),
     );
-    await _createNode(
+    final income = await _createNode(
       session,
       title: '收入计划',
       direction: PlanBudgetDirection.inflow,
@@ -223,7 +226,7 @@ void main() {
       start: DateTime(2026, 12, 1),
       end: DateTime(2026, 12, 31),
     );
-    await _createNode(
+    final future = await _createNode(
       session,
       title: '下月预算',
       direction: PlanBudgetDirection.outflow,
@@ -233,7 +236,10 @@ void main() {
     );
 
     final candidates = txnPlanCandidates(session, txn);
-    expect(candidates.map((value) => value.nodeId), [inside.id]);
+    expect(
+      candidates.map((value) => value.nodeId),
+      unorderedEquals([inside.id, income.id, future.id]),
+    );
 
     // 不计入收支的流水不能选计划。
     await AddTxnUseCase(session: session)(

@@ -316,6 +316,210 @@ void main() {
     expect(session.planFunding.settlements.single.ledgerTxnId, txnId);
   });
 
+  test('批量关联同一计划时只占用每笔流水尚未归属的金额', () async {
+    final (session, clock) = await planningSession();
+    await ClaimAccountUseCase(session: session)(
+      name: '日常账户',
+      type: AccountType.cash,
+      openingBalanceCents: 100000,
+    );
+    final accountId = session.view.accounts.single.id;
+    final addTxn = AddTxnUseCase(session: session);
+    await addTxn(
+      accountHint: '日常账户',
+      amountCents: 2000,
+      flow: FlowKind.expense,
+      direction: Direction.outflow,
+      occurredAt: DateTime(2026, 11, 22, 12),
+      description: '午饭',
+    );
+    await addTxn(
+      accountHint: '日常账户',
+      amountCents: 3000,
+      flow: FlowKind.expense,
+      direction: Direction.outflow,
+      occurredAt: DateTime(2026, 11, 23, 12),
+      description: '晚饭',
+    );
+    final txns = session.view.txns.toList();
+    final plans = PlanBudgetUseCase(session: session);
+    final previousPlan = await plans.create(
+      CreatePlanBudget(
+        title: '上期预算',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 5000,
+        period: _period(),
+        projection: const PlanBudgetStraightLineProjection(),
+      ),
+    );
+    final targetPlan = await plans.create(
+      CreatePlanBudget(
+        title: '下月餐饮',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 10000,
+        period: PlanBudgetPeriod(
+          start: DateTime(2027, 1, 1),
+          end: DateTime(2027, 1, 31),
+        ),
+        projection: const PlanBudgetStraightLineProjection(),
+      ),
+    );
+    final funding = PlanFundingUseCase(session: session);
+    await funding.linkExistingExpense(
+      nodeId: previousPlan.id,
+      txnId: txns.first.id,
+      amountCents: 500,
+    );
+    final balanceBefore = session.view.balancesCents[accountId];
+
+    final linked = await funding.linkExistingTransactions(
+      nodeId: targetPlan.id,
+      txnIds: txns.map((txn) => txn.id),
+    );
+
+    expect(linked, 2);
+    expect(session.planFunding.actualPaidByNode(targetPlan.id), 4500);
+    expect(
+      session.planFunding.settlements
+          .where((item) => item.nodeId == targetPlan.id)
+          .map((item) => item.amountCents),
+      unorderedEquals([1500, 3000]),
+    );
+    expect(session.view.txns, hasLength(2));
+    expect(session.view.balancesCents[accountId], balanceBefore);
+  });
+
+  test('批量关联收入计划按收入流水方向写入已收到', () async {
+    final (session, clock) = await planningSession();
+    await ClaimAccountUseCase(session: session)(
+      name: '零钱',
+      type: AccountType.cash,
+      openingBalanceCents: 100000,
+    );
+    await AddTxnUseCase(session: session)(
+      accountHint: '零钱',
+      amountCents: 8000,
+      flow: FlowKind.income,
+      direction: Direction.inflow,
+      occurredAt: DateTime(2026, 11, 22, 12),
+      description: '工资',
+    );
+    final txn = session.view.txns.single;
+    final plan = await PlanBudgetUseCase(session: session).create(
+      CreatePlanBudget(
+        title: '本月收入',
+        direction: PlanBudgetDirection.inflow,
+        amountCents: 10000,
+        period: _period(),
+        projection: const PlanBudgetStraightLineProjection(),
+      ),
+    );
+
+    final linked = await PlanFundingUseCase(session: session)
+        .linkExistingTransactions(nodeId: plan.id, txnIds: [txn.id]);
+
+    expect(linked, 1);
+    expect(session.planFunding.actualReceivedByNode(plan.id), 8000);
+    expect(
+      session.planFunding.settlements.single.kind,
+      PlanSettlementKind.incomeReceived,
+    );
+  });
+
+  test('同一批混选收入与支出时按各自方向写入，并扩充支出计划额度', () async {
+    final (session, clock) = await planningSession();
+    await ClaimAccountUseCase(session: session)(
+      name: '零钱',
+      type: AccountType.cash,
+      openingBalanceCents: 100000,
+    );
+    final addTxn = AddTxnUseCase(session: session);
+    await addTxn(
+      accountHint: '零钱',
+      amountCents: 2000,
+      flow: FlowKind.expense,
+      direction: Direction.outflow,
+      occurredAt: DateTime(2026, 11, 22, 12),
+      description: '支出',
+    );
+    await addTxn(
+      accountHint: '零钱',
+      amountCents: 3000,
+      flow: FlowKind.income,
+      direction: Direction.inflow,
+      occurredAt: DateTime(2026, 11, 23, 12),
+      description: '收入',
+    );
+    final plan = await PlanBudgetUseCase(session: session).create(
+      CreatePlanBudget(
+        title: '本月预算',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 10000,
+        period: _period(),
+        projection: const PlanBudgetStraightLineProjection(),
+      ),
+    );
+
+    final linked = await PlanFundingUseCase(session: session)
+        .linkExistingTransactions(
+          nodeId: plan.id,
+          txnIds: session.view.txns.map((txn) => txn.id),
+        );
+
+    expect(linked, 2);
+    expect(session.planFunding.actualPaidByNode(plan.id), 2000);
+    expect(session.planFunding.actualReceivedByNode(plan.id), 3000);
+    expect(session.planFunding.netSettledByNode(plan.id), 1000);
+    final envelope = session.budgetNow.envelopes.single;
+    expect(envelope.allocatedCents, 13000);
+    expect(envelope.actualCents, 2000);
+  });
+
+  test('批量关联整批校验，任一笔不适用时不写入部分结果', () async {
+    final (session, clock) = await planningSession();
+    await ClaimAccountUseCase(session: session)(
+      name: '零钱',
+      type: AccountType.cash,
+      openingBalanceCents: 100000,
+    );
+    await AddTxnUseCase(session: session).call(
+      accountHint: '零钱',
+      amountCents: 2000,
+      flow: FlowKind.expense,
+      direction: Direction.outflow,
+      occurredAt: DateTime(2026, 11, 22, 12),
+      description: '支出',
+    );
+    await AddTxnUseCase(session: session).call(
+      accountHint: '零钱',
+      amountCents: 3000,
+      flow: FlowKind.excluded,
+      direction: Direction.outflow,
+      occurredAt: DateTime(2026, 11, 22, 12),
+      description: '不计收支',
+    );
+    final plan = await PlanBudgetUseCase(session: session).create(
+      CreatePlanBudget(
+        title: '餐饮',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 5000,
+        period: _period(),
+        projection: const PlanBudgetStraightLineProjection(),
+      ),
+    );
+
+    await expectLater(
+      PlanFundingUseCase(session: session).linkExistingTransactions(
+        nodeId: plan.id,
+        txnIds: session.view.txns.map((txn) => txn.id),
+      ),
+      throwsArgumentError,
+    );
+
+    expect(session.planFunding.settlements, isEmpty);
+    expect(session.planFunding.actualPaidByNode(plan.id), 0);
+  });
+
   test('结算写入路径快照，父节点与子节点看到同一笔已发生', () async {
     final (session, clock) = await planningSession();
     await ClaimAccountUseCase(session: session)(

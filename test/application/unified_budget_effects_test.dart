@@ -1,4 +1,5 @@
 import 'package:flowledger/application/usecases/budget_transfer.dart';
+import 'package:flowledger/application/usecases/add_txn.dart';
 import 'package:flowledger/application/usecases/claim_account.dart';
 import 'package:flowledger/application/usecases/plan_budget.dart';
 import 'package:flowledger/application/usecases/plan_funding.dart';
@@ -6,6 +7,7 @@ import 'package:flowledger/application/usecases/plan_recurrence.dart';
 import 'package:flowledger/domain/model/budget.dart';
 import 'package:flowledger/domain/model/budget_transfer.dart';
 import 'package:flowledger/domain/model/draft.dart';
+import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/plan_budget.dart';
 import 'package:flowledger/domain/model/plan_funding.dart';
 import 'package:flowledger/domain/model/plan_recurrence.dart';
@@ -102,6 +104,65 @@ void main() {
     );
     expect(envelope.carriedCents, 0);
     expect(envelope.effectiveAllocatedCents, 100000);
+  });
+
+  test('支出关联收入计划会占用收入预算，结转后要求多补同等金额', () async {
+    final (session, clock) = await planningSession(
+      now: DateTime(2026, 12, 16, 12),
+    );
+    await ClaimAccountUseCase(session: session)(
+      name: '零钱',
+      type: AccountType.cash,
+      openingBalanceCents: 500000,
+    );
+    final recurrence = PlanRecurrenceUseCase(session: session);
+    final ruleId = await recurrence.create(
+      CreatePlanRecurrence(
+        title: '每月收入',
+        direction: PlanBudgetDirection.inflow,
+        amountCents: 100000,
+        unit: PlanRecurrenceUnit.month,
+        anchorDate: DateTime(2026, 11, 1),
+        defaults: const PlanRecurrenceDefaults(
+          rolloverPolicy: BudgetRolloverPolicy.carryBalance,
+        ),
+      ),
+    );
+    await recurrence.materialize(
+      MaterializePlanRecurrence(
+        ruleId: ruleId,
+        throughDay: DateTime(2026, 12, 31),
+      ),
+    );
+    final occurrences = session.planRecurrences.occurrencesOf(ruleId);
+    final november = occurrences.first.nodeId;
+    final december = occurrences.last.nodeId;
+    clock.value = DateTime(2026, 11, 15, 12);
+    await AddTxnUseCase(session: session)(
+      accountHint: '零钱',
+      amountCents: 20000,
+      flow: FlowKind.expense,
+      direction: Direction.outflow,
+      occurredAt: clock.value,
+      description: '占用收入预算',
+    );
+    final txn = session.view.txns.single;
+
+    await PlanFundingUseCase(
+      session: session,
+    ).linkExistingExpense(nodeId: november, txnId: txn.id, amountCents: 20000);
+    clock.value = DateTime(2026, 12, 16, 12);
+
+    expect(
+      session.budgetNow.envelopes.map((value) => value.planId),
+      contains(december),
+    );
+    final envelope = session.budgetNow.envelopes.firstWhere(
+      (value) => value.planId == december,
+    );
+    expect(envelope.allocatedCents, 100000);
+    expect(envelope.carriedCents, 120000);
+    expect(envelope.effectiveAllocatedCents, 220000);
   });
 
   test('统一预算之间的调拨与借调会改变本期额度，结清后回到原样', () async {

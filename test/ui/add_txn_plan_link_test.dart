@@ -106,32 +106,29 @@ void main() {
     final box = await _openAddTxn(tester, session);
 
     expect(find.byKey(const ValueKey('add-txn-plan-picker')), findsOneWidget);
-    expect(find.text('支出预算'), findsOneWidget);
+    expect(find.text('关联计划'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('add-txn-plan-picker')));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(ValueKey('plan-node-option:${budget.id}')), findsOneWidget);
+    expect(
+      find.byKey(ValueKey('plan-node-option:${budget.id}')),
+      findsOneWidget,
+    );
     await tester.tap(find.byKey(ValueKey('plan-node-option:${budget.id}')));
     await tester.pumpAndSettle();
 
     expect(find.text('餐饮预算'), findsOneWidget);
 
-    await tester.enterText(
-      find.widgetWithText(TextFormField, '金额（元）'),
-      '30',
-    );
+    await tester.enterText(find.widgetWithText(TextFormField, '金额（元）'), '30');
     await tester.tap(find.widgetWithText(FilledButton, '保存'));
     await tester.pumpAndSettle();
 
     expect(box.result, isA<AddTxnEntry>());
-    expect(
-      (box.result as AddTxnEntry).input.planLink?.nodeId,
-      budget.id,
-    );
+    expect((box.result as AddTxnEntry).input.planLink?.nodeId, budget.id);
   });
 
-  testWidgets('记一笔的收入只列收入计划', (tester) async {
+  testWidgets('记一笔的收入也能选择支出预算', (tester) async {
     final (session, _) = await planningSession(now: _now);
     final budget = await _createNode(
       session,
@@ -151,31 +148,28 @@ void main() {
     await tester.tap(find.text('收入'));
     await tester.pumpAndSettle();
 
-    expect(find.text('收入计划'), findsOneWidget);
+    expect(find.text('关联计划'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('add-txn-plan-picker')));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(ValueKey('plan-node-option:${income.id}')), findsOneWidget);
+    expect(
+      find.byKey(ValueKey('plan-node-option:${income.id}')),
+      findsOneWidget,
+    );
     expect(
       find.byKey(ValueKey('plan-node-option:${budget.id}')),
-      findsNothing,
+      findsOneWidget,
     );
 
     await tester.tap(find.byKey(ValueKey('plan-node-option:${income.id}')));
     await tester.pumpAndSettle();
 
-    await tester.enterText(
-      find.widgetWithText(TextFormField, '金额（元）'),
-      '8000',
-    );
+    await tester.enterText(find.widgetWithText(TextFormField, '金额（元）'), '8000');
     await tester.tap(find.widgetWithText(FilledButton, '保存'));
     await tester.pumpAndSettle();
 
     expect(box.result, isA<AddTxnEntry>());
-    expect(
-      (box.result as AddTxnEntry).input.planLink?.nodeId,
-      income.id,
-    );
+    expect((box.result as AddTxnEntry).input.planLink?.nodeId, income.id);
   });
 
   testWidgets('不计入与资金转移没有计划入口', (tester) async {
@@ -217,9 +211,7 @@ void main() {
         home: HomePage(
           session: session,
           claim: ClaimAccountUseCase(session: session),
-          accountPrefs: AccountPrefsUseCase(
-            store: MemoryAccountPrefsStore(),
-          ),
+          accountPrefs: AccountPrefsUseCase(store: MemoryAccountPrefsStore()),
           merge: MergeAccountsUseCase(session: session),
           editTxn: EditTxnUseCase(session: session),
           confirmMerge: ConfirmTxnMergeUseCase(session: session),
@@ -237,10 +229,7 @@ void main() {
     await tester.tap(find.byTooltip('记一笔'));
     await tester.pumpAndSettle();
 
-    await tester.enterText(
-      find.widgetWithText(TextFormField, '金额（元）'),
-      '30',
-    );
+    await tester.enterText(find.widgetWithText(TextFormField, '金额（元）'), '30');
     await tester.tap(find.byKey(const ValueKey('add-txn-plan-picker')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(ValueKey('plan-node-option:${budget.id}')));

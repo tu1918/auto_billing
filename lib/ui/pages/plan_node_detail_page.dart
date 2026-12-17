@@ -41,14 +41,6 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
   PlanSemantics? get _semantics =>
       widget.session.planSemantics.of(widget.nodeId);
 
-  int get _settled {
-    final node = _node;
-    if (node == null) return 0;
-    return node.direction == PlanBudgetDirection.inflow
-        ? widget.session.planFunding.actualReceivedByNode(node.id)
-        : widget.session.planFunding.actualPaidByNode(node.id);
-  }
-
   Future<void> _run(Future<void> Function() action) async {
     setState(() => _busy = true);
     try {
@@ -76,8 +68,17 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
       );
     }
     final semantics = _semantics;
-    final settled = _settled;
-    final remaining = node.amountCents - settled;
+    final received = widget.session.planFunding.actualReceivedByNode(node.id);
+    final paid = widget.session.planFunding.actualPaidByNode(node.id);
+    final incomePlan = node.direction == PlanBudgetDirection.inflow;
+    final net = received - paid;
+    final effectiveAmount = incomePlan
+        ? node.amountCents - (net < 0 ? net : 0)
+        : node.amountCents + received;
+    final settled = incomePlan ? (net > 0 ? net : 0) : paid;
+    final remaining = incomePlan
+        ? node.amountCents - net
+        : node.amountCents + received - paid;
     final closed = widget.session
         .planBudgetLifecycleOn(widget.session.now)
         .closedNodeIds
@@ -102,7 +103,7 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    '¥ ${Money(node.amountCents)}',
+                    '¥ ${Money(effectiveAmount)}',
                     style: theme.textTheme.headlineSmall,
                   ),
                   const SizedBox(height: 8),
@@ -112,6 +113,24 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
                         : '已结清 ¥ ${Money(settled)}',
                     style: theme.textTheme.bodyMedium,
                   ),
+                  if (incomePlan && paid > 0) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      '已收到 ¥ ${Money(received)} · 支出占用 ¥ ${Money(paid)}',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                  if (!incomePlan && received > 0) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      '收入已扩充预算 ¥ ${Money(received)}',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                   if (closed) ...[
                     const SizedBox(height: 8),
                     Text(
@@ -242,8 +261,12 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
       return;
     }
     var accountId = accounts.first.id;
+    final net = widget.session.planFunding.netSettledByNode(node.id);
+    final remaining = node.direction == PlanBudgetDirection.inflow
+        ? node.amountCents - net
+        : node.amountCents + net;
     final amountController = TextEditingController(
-      text: ((node.amountCents - _settled) / 100).toStringAsFixed(2),
+      text: ((remaining > 0 ? remaining : 0) / 100).toStringAsFixed(2),
     );
     final confirmed = await showDialog<bool>(
       context: context,

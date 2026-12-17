@@ -1379,7 +1379,7 @@ class _HomePageState extends State<HomePage>
     }
   }
 
-  /// 「记一笔」里的候选计划：支出找支出预算，收入找收入计划。
+  /// 「记一笔」里的候选计划：真实收支都可关联任意有效计划。
   List<TxnPlanCandidate> _planCandidatesFor(
     FlowKind flow,
     DateTime occurredAt,
@@ -1910,6 +1910,11 @@ class _HomePageState extends State<HomePage>
         batchMode: _batchMode,
         onBatchExit: () => setState(() => _batchMode = false),
         onBatchSetFlow: _batchSetFlow,
+        onBatchLinkPlan: (ids) => linkSelectedTxnsToPlan(
+          context: context,
+          session: widget.session,
+          txnIds: ids,
+        ),
         onBatchDelete: _batchDelete,
         onAddTxn: _addTxn,
         onImport: widget.onImport,

@@ -51,6 +51,7 @@ final class TxnsView extends StatefulWidget {
     this.batchMode = false,
     this.onBatchExit,
     this.onBatchSetFlow,
+    this.onBatchLinkPlan,
     this.onBatchDelete,
     this.summaryView,
     this.onModeChanged,
@@ -140,6 +141,7 @@ final class TxnsView extends StatefulWidget {
   final bool batchMode;
   final VoidCallback? onBatchExit;
   final Future<void> Function(Set<String> ids, FlowKind flow)? onBatchSetFlow;
+  final Future<int?> Function(Set<String> ids)? onBatchLinkPlan;
   final Future<void> Function(Set<String> ids)? onBatchDelete;
 
   /// 汇总视图；非空时支持明细 / 汇总两种形态，切换入口由宿主顶栏提供。
@@ -870,7 +872,13 @@ class TxnsViewState extends State<TxnsView> {
             ],
           if (widget.footer != null) SliverToBoxAdapter(child: widget.footer),
           SliverToBoxAdapter(
-            child: SizedBox(height: _reconciling || widget.batchMode ? 88 : 24),
+            child: SizedBox(
+              height: _reconciling
+                  ? 88
+                  : widget.batchMode
+                  ? 136
+                  : 24,
+            ),
           ),
         ],
       ),
@@ -1141,6 +1149,31 @@ class TxnsViewState extends State<TxnsView> {
     }
   }
 
+  Future<void> _linkBatchToPlan() async {
+    if (_batchSelected.isEmpty ||
+        _batchBusy ||
+        widget.onBatchLinkPlan == null) {
+      return;
+    }
+    setState(() => _batchBusy = true);
+    try {
+      final linked = await widget.onBatchLinkPlan!({..._batchSelected});
+      if (linked == null || !mounted) return;
+      setState(_batchSelected.clear);
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text('已关联 $linked 笔流水')));
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text('批量关联计划失败：$error')));
+      }
+    } finally {
+      if (mounted) setState(() => _batchBusy = false);
+    }
+  }
+
   Future<void> _deleteBatch() async {
     if (_batchSelected.isEmpty || _batchBusy) return;
     final confirmed = await showLedgerDialog<bool>(
@@ -1180,45 +1213,71 @@ class TxnsViewState extends State<TxnsView> {
         elevation: 8,
         color: colors.surfaceContainerHigh,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
-          child: Row(
+          padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              IconButton(
-                key: const ValueKey('txn-batch-exit'),
-                tooltip: '退出批量操作',
-                onPressed: widget.onBatchExit,
-                icon: const Icon(Icons.close, size: 20),
+              Row(
+                children: [
+                  IconButton(
+                    key: const ValueKey('txn-batch-exit'),
+                    tooltip: '退出批量操作',
+                    onPressed: widget.onBatchExit,
+                    icon: const Icon(Icons.close, size: 20),
+                  ),
+                  Text('已选 ${_batchSelected.length} 笔'),
+                  const Spacer(),
+                  TextButton(
+                    onPressed: filtered.isEmpty
+                        ? null
+                        : () => setState(() {
+                            if (allSelected) {
+                              _batchSelected.clear();
+                            } else {
+                              _batchSelected
+                                ..clear()
+                                ..addAll(filtered.map((txn) => txn.id));
+                            }
+                          }),
+                    child: Text(allSelected ? '取消全选' : '全选'),
+                  ),
+                ],
               ),
-              Text('已选 ${_batchSelected.length} 笔'),
-              const Spacer(),
-              TextButton(
-                onPressed: filtered.isEmpty
-                    ? null
-                    : () => setState(() {
-                        if (allSelected) {
-                          _batchSelected.clear();
-                        } else {
-                          _batchSelected
-                            ..clear()
-                            ..addAll(filtered.map((txn) => txn.id));
-                        }
-                      }),
-                child: Text(allSelected ? '取消全选' : '全选'),
-              ),
-              FilledButton(
-                key: const ValueKey('txn-batch-flow'),
-                onPressed: _batchSelected.isEmpty || _batchBusy
-                    ? null
-                    : _setBatchFlow,
-                child: const Text('改类型'),
-              ),
-              const SizedBox(width: 8),
-              OutlinedButton(
-                key: const ValueKey('txn-batch-delete'),
-                onPressed: _batchSelected.isEmpty || _batchBusy
-                    ? null
-                    : _deleteBatch,
-                child: const Text('删除'),
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton(
+                      key: const ValueKey('txn-batch-flow'),
+                      onPressed: _batchSelected.isEmpty || _batchBusy
+                          ? null
+                          : _setBatchFlow,
+                      child: const Text('改类型'),
+                    ),
+                  ),
+                  if (widget.onBatchLinkPlan != null) ...[
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: FilledButton.tonal(
+                        key: const ValueKey('txn-batch-plan-link'),
+                        onPressed: _batchSelected.isEmpty || _batchBusy
+                            ? null
+                            : _linkBatchToPlan,
+                        child: const Text('关联计划'),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton(
+                      key: const ValueKey('txn-batch-delete'),
+                      onPressed: _batchSelected.isEmpty || _batchBusy
+                          ? null
+                          : _deleteBatch,
+                      child: const Text('删除'),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
