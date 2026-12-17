@@ -893,10 +893,26 @@ LedgerView derive(
         lock.value;
   }
 
+  /// 同一笔付款被反复截图识别时，这几条记录会并成一组，界面上只剩一条。
+  /// 组里只要有一份已经被人工复核过，整组就算复核过：否则那些合进来的
+  /// 重复记录会把待入账卡片一直钉住，而它们在界面上又看不到，用户按
+  /// 多少次「入账」都清不掉。
+  final reviewedSurvivors = <String>{
+    for (final entry in mergeOutcome.survivorOf.entries)
+      if (reviewedTxns.contains(entry.key)) entry.value,
+  };
+
   final merged = mergeOutcome.txns;
   final classified = merged
       .where((txn) => !deletedIds.contains(txn.id))
-      .map((txn) => txn.copyWith(flow: explicitFlows[txn.id] ?? classify(txn)))
+      .map(
+        (txn) => txn.copyWith(
+          flow: explicitFlows[txn.id] ?? classify(txn),
+          needsReview: reviewedSurvivors.contains(txn.id)
+              ? false
+              : txn.needsReview,
+        ),
+      )
       .toList();
 
   Txn withCorrections(Txn txn) {
