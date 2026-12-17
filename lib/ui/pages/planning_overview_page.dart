@@ -507,7 +507,6 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
     final rolling = period.end.isAfter(today)
         ? widget.session.rollingForecast(days: forecastDays, from: period.start)
         : null;
-    final net = forecast.expectedIncomeCents - forecast.expectedExpenseCents;
     final pendingConfirm = widget.session.planning.flows
         .where((flow) => flow.state == FutureFlowState.overdue)
         .length;
@@ -547,7 +546,7 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
             children: [
               _PlanningCard(
                 forecast: forecast,
-                net: net,
+                ledger: ledger,
                 pendingConfirm: pendingConfirm,
                 rolling: rolling,
                 calendar: PlanningCashflowCalendar(
@@ -754,17 +753,22 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
   }
 }
 
+/// 规划页顶部的金额总览。
+///
+/// 两个角度分开摆：计划看还没做完的事（完成 / 逾期 / 总数与未完成的钱），
+/// 流水看已经发生的事（总收入 / 总支出）。两侧都不再给净收支，
+/// 避免同一个数字换个说法再出现一次。
 class _PlanningCard extends StatelessWidget {
   const _PlanningCard({
     required this.forecast,
-    required this.net,
+    required this.ledger,
     required this.pendingConfirm,
     required this.rolling,
     required this.calendar,
   });
 
   final ForecastView forecast;
-  final int net;
+  final PlanningLedger ledger;
   final int pendingConfirm;
   final RollingForecastView? rolling;
   final Widget calendar;
@@ -794,30 +798,34 @@ class _PlanningCard extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
-            child: _NetMetric(
-              cents: net,
-              color: net >= 0
-                  ? theme.colorScheme.onSurface
-                  : theme.colorScheme.error,
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                const _SectionTitle(
+                  key: ValueKey('planning-summary-plan-title'),
+                  label: '计划',
+                  icon: Icons.event_note_outlined,
+                ),
+                const SizedBox(height: 10),
+                _PlanCounts(
+                  key: const ValueKey('planning-plan-counts'),
+                  completed: ledger.planCompletedCount,
+                  overdue: ledger.planOverdueCount,
+                  total: ledger.planTotalCount,
+                ),
+                const SizedBox(height: 12),
                 Row(
                   children: [
                     cell(
-                      '预计收入',
-                      forecast.expectedIncomeCents,
-                      theme.colorScheme.primary,
+                      '未完成支出',
+                      forecast.expectedExpenseCents,
+                      theme.colorScheme.error,
                     ),
                     const SizedBox(width: 12),
                     cell(
-                      '预计支出',
-                      forecast.expectedExpenseCents,
-                      theme.colorScheme.error,
+                      '未完成收入',
+                      forecast.expectedIncomeCents,
+                      theme.colorScheme.primary,
                     ),
                   ],
                 ),
@@ -855,6 +863,36 @@ class _PlanningCard extends StatelessWidget {
           if (rolling case final RollingForecastView rolling)
             _AllocationSummary(rolling: rolling),
           const Divider(height: 24),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const _SectionTitle(
+                  key: ValueKey('planning-summary-flow-title'),
+                  label: '流水',
+                  icon: Icons.receipt_long_outlined,
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    cell(
+                      '总收入',
+                      ledger.actualIncomeCents,
+                      theme.colorScheme.primary,
+                    ),
+                    const SizedBox(width: 12),
+                    cell(
+                      '总支出',
+                      ledger.actualExpenseCents,
+                      theme.colorScheme.error,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 24),
           calendar,
         ],
       ),
@@ -862,27 +900,81 @@ class _PlanningCard extends StatelessWidget {
   }
 }
 
-class _NetMetric extends StatelessWidget {
-  const _NetMetric({required this.cents, required this.color});
+/// 总览里的小标题：计划 / 流水。
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle({super.key, required this.label, required this.icon});
 
-  final int cents;
-  final Color color;
+  final String label;
+  final IconData icon;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    return Row(
       children: [
-        Text('净收支', style: theme.textTheme.bodySmall),
+        Icon(icon, size: 15, color: theme.colorScheme.onSurfaceVariant),
+        const SizedBox(width: 6),
         Text(
-          '¥ ${Money(cents)}',
-          style: theme.textTheme.headlineSmall?.copyWith(
+          label,
+          style: theme.textTheme.labelMedium?.copyWith(
+            fontWeight: FontWeight.w700,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 计划条数：已完成 / 逾期 / 总数。逾期有值时才用醒目色。
+class _PlanCounts extends StatelessWidget {
+  const _PlanCounts({
+    super.key,
+    required this.completed,
+    required this.overdue,
+    required this.total,
+  });
+
+  final int completed;
+  final int overdue;
+  final int total;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    Widget one(String label, int count, Color color) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          label,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(width: 4),
+        Text(
+          '$count',
+          style: theme.textTheme.titleMedium?.copyWith(
             color: color,
             fontWeight: FontWeight.w700,
             fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),
+      ],
+    );
+    return Row(
+      children: [
+        one('已完成', completed, theme.colorScheme.onSurface),
+        const SizedBox(width: 14),
+        one(
+          '逾期',
+          overdue,
+          overdue > 0
+              ? theme.colorScheme.error
+              : theme.colorScheme.onSurfaceVariant,
+        ),
+        const SizedBox(width: 14),
+        one('共', total, theme.colorScheme.onSurface),
       ],
     );
   }

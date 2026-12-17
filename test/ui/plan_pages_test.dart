@@ -3,12 +3,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flowledger/application/session/ledger_session.dart';
+import 'package:flowledger/application/usecases/add_txn.dart';
 import 'package:flowledger/application/usecases/budget.dart';
 import 'package:flowledger/application/usecases/plan.dart';
 import 'package:flowledger/application/usecases/claim_account.dart';
 import 'package:flowledger/application/usecases/planning.dart';
 import 'package:flowledger/domain/model/budget.dart';
 import 'package:flowledger/domain/model/draft.dart';
+import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/plan.dart';
 import 'package:flowledger/domain/model/planning.dart';
 import 'package:flowledger/ui/pages/planning_overview_page.dart';
@@ -439,8 +441,43 @@ void main() {
       find.descendant(of: summaryCard, matching: find.text('规划')),
       findsNothing,
     );
+    // 净收支已经拿掉：计划看未完成的钱，流水看已发生的钱。
     expect(
       find.descendant(of: summaryCard, matching: find.text('净收支')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('planning-summary-plan-title')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('planning-summary-flow-title')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: summaryCard, matching: find.text('未完成支出')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: summaryCard, matching: find.text('未完成收入')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: summaryCard, matching: find.text('总收入')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: summaryCard, matching: find.text('总支出')),
+      findsOneWidget,
+    );
+    final counts = find.byKey(const ValueKey('planning-plan-counts'));
+    expect(counts, findsOneWidget);
+    expect(
+      find.descendant(of: counts, matching: find.text('已完成')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: counts, matching: find.text('逾期')),
       findsOneWidget,
     );
     expect(
@@ -453,6 +490,76 @@ void main() {
     expect(find.byKey(const ValueKey('planning-add-plan')), findsNothing);
     expect(find.byKey(const ValueKey('plan-add')), findsNothing);
     expect(find.byKey(const ValueKey('plan-add-budget')), findsNothing);
+  });
+
+  testWidgets('PLP-16 金额总览按计划与流水两个角度摆，不再出现净收支', (
+    tester,
+  ) async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 10, 12));
+    await AddTxnUseCase(session: session)(
+      accountHint: '零钱',
+      amountCents: 56000,
+      flow: FlowKind.expense,
+      direction: Direction.outflow,
+      occurredAt: DateTime(2026, 12, 5, 19),
+      description: '聚餐',
+    );
+    await AddTxnUseCase(session: session)(
+      accountHint: '零钱',
+      amountCents: 300000,
+      flow: FlowKind.income,
+      direction: Direction.inflow,
+      occurredAt: DateTime(2026, 12, 6, 10),
+      description: '工资',
+    );
+    await PlanningUseCase(session: session).addFutureFlow(
+      kind: PlanKind.expense,
+      title: '旅行支出',
+      amountCents: 120000,
+      expectedAt: DateTime(2026, 12, 20),
+    );
+    await pumpOverview(tester, session);
+
+    final card = find.byKey(const ValueKey('planning-summary-calendar-card'));
+    expect(
+      find.descendant(of: card, matching: find.text('净收支')),
+      findsNothing,
+    );
+
+    // 流水：已发生的钱。
+    expect(
+      find.descendant(of: card, matching: find.text('总收入')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: card, matching: find.text('总支出')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: card, matching: find.text('¥ 3000.00')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: card, matching: find.text('¥ 560.00')),
+      findsOneWidget,
+    );
+
+    // 计划：还没做完的钱。
+    expect(
+      find.descendant(of: card, matching: find.text('未完成支出')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: card, matching: find.text('¥ 1200.00')),
+      findsOneWidget,
+    );
+
+    final counts = find.byKey(const ValueKey('planning-plan-counts'));
+    expect(counts, findsOneWidget);
+    expect(
+      find.descendant(of: counts, matching: find.text('1')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('PLP-13 计划独立筛选，点击展开后显示编辑入口', (tester) async {

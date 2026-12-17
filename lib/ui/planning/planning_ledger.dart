@@ -116,6 +116,8 @@ final class PlanningDaySnapshot {
   const PlanningDaySnapshot({
     required this.date,
     required this.netCents,
+    required this.incomeCents,
+    required this.expenseCents,
     required this.budgetCents,
     required this.forecast,
     required this.hasActivity,
@@ -123,6 +125,13 @@ final class PlanningDaySnapshot {
 
   final DateTime date;
   final int netCents;
+
+  /// 当天收入。过去的日期是已记录流水，未来的日期是计划预计。
+  final int incomeCents;
+
+  /// 当天支出，口径与 [incomeCents] 一致。
+  final int expenseCents;
+
   final int? budgetCents;
   final bool forecast;
   final bool hasActivity;
@@ -157,10 +166,18 @@ final class PlanningLedger {
     required this.entries,
     required this.days,
     required this.colorSeeds,
+    required this.actualIncomeCents,
+    required this.actualExpenseCents,
   });
 
   final ReportPeriod period;
   final List<PlanningEntry> entries;
+
+  /// 区间内已记录流水的收入合计（经济口径，不含转移与内部划转）。
+  final int actualIncomeCents;
+
+  /// 区间内已记录流水的支出合计，口径与 [actualIncomeCents] 一致。
+  final int actualExpenseCents;
 
   /// 按自然日索引，覆盖整个所选区间。
   final Map<DateTime, PlanningDaySnapshot> days;
@@ -183,6 +200,37 @@ final class PlanningLedger {
   List<PlanningEntry> get undatedEntries => [
     for (final entry in entries)
       if (entry.undated) entry,
+  ];
+
+  /// 计划总数：区间内统一列表里的全部计划。
+  int get planTotalCount => entries.length;
+
+  /// 已完成的计划条数。
+  int get planCompletedCount => entries
+      .where((entry) => entry.status == PlanningEntryStatus.completed)
+      .length;
+
+  /// 逾期的计划条数：到期没做完的。
+  int get planOverdueCount => entries
+      .where((entry) => entry.status == PlanningEntryStatus.unfinished)
+      .length;
+
+  /// 某一天落在区间内的计划条目。
+  List<PlanningEntry> entriesOn(DateTime day) => [
+    for (final entry in entries)
+      if (entry.start != null &&
+          !day.isBefore(entry.start!) &&
+          !day.isAfter(entry.end ?? entry.start!))
+        entry,
+  ];
+
+  /// 与 [from]–[to] 有交集的计划条目；跨天的计划只出现一次。
+  List<PlanningEntry> entriesBetween(DateTime from, DateTime to) => [
+    for (final entry in entries)
+      if (entry.start != null &&
+          !(entry.end ?? entry.start!).isBefore(from) &&
+          !entry.start!.isAfter(to))
+        entry,
   ];
 
   int? budgetOn(DateTime day) => days[dateOnly(day)]?.budgetCents;
@@ -351,11 +399,15 @@ PlanningLedger buildPlanningLedger({
     today: today,
   );
 
+  final actual = actualTotals(session: session, period: period);
+
   return PlanningLedger(
     period: period,
     entries: List.unmodifiable(entries),
     days: Map.unmodifiable(days),
     colorSeeds: Map.unmodifiable(seeds),
+    actualIncomeCents: actual.incomeCents,
+    actualExpenseCents: actual.expenseCents,
   );
 }
 
@@ -518,7 +570,8 @@ Map<DateTime, PlanningDaySnapshot> _buildDays({
     (txnsByDay[day] ??= []).add(txn);
   }
 
-  final forecastNet = <DateTime, int>{};
+  final forecastIncome = <DateTime, int>{};
+  final forecastExpense = <DateTime, int>{};
   final scheduled = <DateTime, int>{};
   for (final flow in session.planning.flows) {
     if (!_visibleFlow(flow)) continue;
@@ -530,9 +583,9 @@ Map<DateTime, PlanningDaySnapshot> _buildDays({
     if (day.isBefore(today) || !period.contains(day)) continue;
     scheduled[day] = (scheduled[day] ?? 0) + 1;
     if (flow.spec.kind == PlanKind.income) {
-      forecastNet[day] = (forecastNet[day] ?? 0) + flow.remainingCents;
+      forecastIncome[day] = (forecastIncome[day] ?? 0) + flow.remainingCents;
     } else if (flow.spec.kind == PlanKind.expense) {
-      forecastNet[day] = (forecastNet[day] ?? 0) - flow.remainingCents;
+      forecastExpense[day] = (forecastExpense[day] ?? 0) + flow.remainingCents;
     }
   }
 
@@ -544,11 +597,14 @@ Map<DateTime, PlanningDaySnapshot> _buildDays({
   ) {
     final budget = _dailyBudgetFor(budgetView, day);
     if (day.isAfter(today)) {
-      final net = forecastNet[day] ?? 0;
+      final income = forecastIncome[day] ?? 0;
+      final expense = forecastExpense[day] ?? 0;
       final has = (scheduled[day] ?? 0) > 0;
       days[day] = PlanningDaySnapshot(
         date: day,
-        netCents: net,
+        netCents: income - expense,
+        incomeCents: income,
+        expenseCents: expense,
         budgetCents: budget,
         forecast: true,
         hasActivity: has,
@@ -566,12 +622,30 @@ Map<DateTime, PlanningDaySnapshot> _buildDays({
     days[day] = PlanningDaySnapshot(
       date: day,
       netCents: income - expense,
+      incomeCents: income,
+      expenseCents: expense,
       budgetCents: budget,
       forecast: false,
       hasActivity: txns.isNotEmpty || isToday,
     );
   }
   return days;
+}
+
+/// 区间内已记录流水的收支合计：流水是「已发生」的唯一口径，
+/// 不和计划口径混算。
+({int incomeCents, int expenseCents}) actualTotals({
+  required LedgerSession session,
+  required ReportPeriod period,
+}) {
+  var income = 0;
+  var expense = 0;
+  for (final txn in session.view.txns) {
+    if (!period.contains(dateOnly(txn.occurredAt))) continue;
+    income += txn.countedIncomeCentsUnder(StatsBasis.economic);
+    expense += txn.countedExpenseCentsUnder(StatsBasis.economic);
+  }
+  return (incomeCents: income, expenseCents: expense);
 }
 
 int? _dailyBudgetFor(BudgetView view, DateTime day) {
