@@ -72,6 +72,7 @@ import '../widgets/transfer_mark_dialog.dart';
 import '../widgets/theme_edit_target.dart';
 import '../widgets/txn_detail_sheet.dart';
 import '../widgets/txn_edit_sheets.dart';
+import '../widgets/txn_filter_panel.dart';
 import '../widgets/txns_view.dart';
 import '../widgets/wechat_transfer_sheet.dart';
 import 'account_detail_page.dart';
@@ -289,6 +290,8 @@ class _HomePageState extends State<HomePage>
   static const _chromeScrollThreshold = 80.0;
   late final Map<ThemePageKind, ScrollController> _pageScrollControllers;
   final _txnsKey = GlobalKey<TxnsViewState>();
+  final _txnFilterController = TxnFilterController();
+  late final PageToolPopoverContentBuilder _txnFilterPopoverBuilder;
   final _accountsKey = GlobalKey<AccountsViewState>();
   final _reportKey = GlobalKey<ReportViewState>();
   final _planningKey = GlobalKey<PlanningOverviewPageState>();
@@ -431,6 +434,8 @@ class _HomePageState extends State<HomePage>
     };
     _tabs = TabController(length: _tabPageKinds.length, vsync: this);
     _tabs.addListener(_onTabChanged);
+    _txnFilterPopoverBuilder = _buildTxnFilterPopover;
+    _txnFilterController.addListener(_onTxnFilterChanged);
     _captureSub = widget.capture?.reports.listen((report) {
       if (!mounted) return;
       setState(() {});
@@ -463,6 +468,18 @@ class _HomePageState extends State<HomePage>
     }
     setState(() {});
   }
+
+  void _onTxnFilterChanged() {
+    if (mounted) setState(() {});
+  }
+
+  Widget _buildTxnFilterPopover(BuildContext context, VoidCallback close) =>
+      TxnFilterPanel(
+        controller: _txnFilterController,
+        categories: widget.session.view.categories,
+        now: widget.session.now,
+        onClose: close,
+      );
 
   @override
   void didUpdateWidget(HomePage oldWidget) {
@@ -559,6 +576,8 @@ class _HomePageState extends State<HomePage>
     widget.capture?.stop();
     _tabs.removeListener(_onTabChanged);
     _tabs.dispose();
+    _txnFilterController.removeListener(_onTxnFilterChanged);
+    _txnFilterController.dispose();
     for (final controller in _pageScrollControllers.values) {
       controller.dispose();
     }
@@ -1806,6 +1825,7 @@ class _HomePageState extends State<HomePage>
         view: view,
         now: now,
         basis: widget.statsBasis,
+        filterController: _txnFilterController,
         scrollController: _pageScrollControllers[ThemePageKind.transactions],
         contentTopInset: contentTopInset,
         summaryView: ReportPage(
@@ -2079,6 +2099,9 @@ class _HomePageState extends State<HomePage>
         unawaited(_editHomeStrips());
       case PageTool.import:
         widget.onImport?.call();
+      case PageTool.filter:
+        // 流水页的筛选按钮由 PageToolbar 的 GlassPopover 接管。
+        break;
       case PageTool.txnSummary:
         _txnsKey.currentState?.setMode(TxnViewMode.summary);
       case PageTool.txnDetail:
@@ -2146,9 +2169,10 @@ class _HomePageState extends State<HomePage>
           if (widget.onImport != null) PageTool.import,
         ];
       case ThemePageKind.transactions:
-        // 切换视图永远占顶栏最右侧同一格，位置不随形态变化；
-        // 时间切换已经并入筛选卡，上一期 / 下一期工具不再需要。
+        // 筛选、批量与明细 / 汇总切换都在顶栏玻璃工具组里；切换视图永远
+        // 占最右侧同一格，位置不随形态变化。
         pinned = [
+          PageTool.filter,
           PageTool.batch,
           _txnsMode == TxnViewMode.summary
               ? PageTool.txnDetail
@@ -2200,6 +2224,14 @@ class _HomePageState extends State<HomePage>
         .skip(leadingPinned.length)
         .toList(growable: false);
     final showScrollToTop = _topChromeCompact;
+    final badgeCounts = <PageTool, int>{
+      PageTool.notifications: unreadTodos,
+      if (page == ThemePageKind.transactions)
+        PageTool.filter: _txnFilterController.activeCount,
+    };
+    final filterPopover = page == ThemePageKind.transactions
+        ? _txnFilterPopoverBuilder
+        : null;
     final leadingVisibleCount =
         leadingPinned.length + (showScrollToTop ? 1 : 0);
     final leadingToolbar = leadingVisibleCount == 0
@@ -2207,8 +2239,10 @@ class _HomePageState extends State<HomePage>
         : PageToolbar(
             id: 'page-toolbar-leading',
             pinned: leadingPinned,
-            badgeCounts: {PageTool.notifications: unreadTodos},
+            badgeCounts: badgeCounts,
             onAction: _handlePageTool,
+            popoverItem: filterPopover == null ? null : PageTool.filter,
+            popoverContentBuilder: filterPopover,
             showScrollToTop: showScrollToTop,
             onScrollToTop: _scrollCurrentPageToTop,
             singleGroup: true,
@@ -2218,8 +2252,10 @@ class _HomePageState extends State<HomePage>
         : PageToolbar(
             pinned: trailingPinned,
             collapsed: collapsed,
-            badgeCounts: {PageTool.notifications: unreadTodos},
+            badgeCounts: badgeCounts,
             onAction: _handlePageTool,
+            popoverItem: filterPopover == null ? null : PageTool.filter,
+            popoverContentBuilder: filterPopover,
           );
     final scale = context.ledgerSpacing.scale;
     // 左侧槽位宽度必须等于 PageToolbar 真正渲染出的宽度：常用工具与

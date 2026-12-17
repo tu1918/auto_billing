@@ -15,7 +15,6 @@ import '../widgets/category_picker_sheet.dart';
 import '../widgets/ledger_selection_page.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/report_charts.dart';
-import '../widgets/txn_filter_card.dart';
 
 /// 报表页：统计图表与收支归类共用一页。
 final class ReportPage extends StatefulWidget {
@@ -135,8 +134,8 @@ class ReportViewState extends State<ReportPage> {
     final scope = TxnFilterScope.maybeOf(context);
     final filter = scope?.filter ?? const TxnFilter();
     final now = scope?.now ?? _now;
-    // 汇总与明细共用筛选卡：时间口径、平台与类目都来自同一份条件，
-    // 报表不再自带日 / 周 / 月 / 季 / 年切换。
+    // 汇总与明细共用顶栏玻璃弹窗里的筛选条件；报表不再自带日 / 周 / 月 /
+    // 季 / 年切换，也不在内容区重复放筛选入口。
     final period = filter.reportPeriodAt(now, earliest: _earliestTxn);
     final report = buildLedgerReport(
       view,
@@ -148,7 +147,6 @@ class ReportViewState extends State<ReportPage> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
       children: [
-        const TxnFilterHeader(padding: EdgeInsets.only(bottom: 12)),
         LedgerGlassCard(
           kind: ThemeComponentKind.reportCard,
           margin: EdgeInsets.zero,
@@ -287,7 +285,7 @@ class ReportViewState extends State<ReportPage> {
 
   Widget _buildClassify(BuildContext context, LedgerView view) {
     final theme = Theme.of(context);
-    // 归类列表只列未分类流水，类目筛选对它没有意义；时间与平台沿用筛选卡。
+    // 归类列表只列未分类流水，类目筛选对它没有意义；时间与平台沿用顶栏弹窗。
     final scope = TxnFilterScope.maybeOf(context);
     final filter = scope?.filter ?? const TxnFilter();
     final now = scope?.now ?? _now;

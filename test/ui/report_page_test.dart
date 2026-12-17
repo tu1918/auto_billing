@@ -190,7 +190,7 @@ void main() {
       findsOneWidget,
     );
 
-    // 时间口径已并入流水页筛选卡，报表不再自带周期切换。
+    // 时间口径由流水页顶栏筛选弹窗提供，报表不再自带周期切换。
     expect(find.byKey(const ValueKey('report-unit-day')), findsNothing);
     expect(find.byKey(const ValueKey('report-period-prev')), findsNothing);
 

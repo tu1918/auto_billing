@@ -5,7 +5,7 @@ import '../domain/model/ledger_view.dart';
 import '../domain/rules/report.dart';
 import 'widgets/txn_day_section.dart' show txnPlatformLabel;
 
-/// 流水页的时间快捷区间；筛选卡与两套形态共用。
+/// 流水页的时间快捷区间；顶栏筛选弹窗与两套形态共用。
 enum TxnRangePreset { all, thisMonth, lastMonth, recent90, custom }
 
 /// 流水页的一份筛选条件：时间、平台、类目。
@@ -185,6 +185,82 @@ final class TxnFilter {
   int get hashCode => Object.hash(preset, customRange, platform, categoryId);
 }
 
+/// 流水页筛选条件的唯一状态源。
+///
+/// 顶栏的玻璃筛选弹窗、明细列表和汇总报表都监听这一份状态，避免切换
+/// 形态或收起弹窗后各自保留一份筛选条件。
+final class TxnFilterController extends ChangeNotifier {
+  TxnFilterController({TxnFilter initialFilter = const TxnFilter()})
+    : _filter = initialFilter;
+
+  TxnFilter _filter;
+
+  TxnFilter get filter => _filter;
+
+  /// 当前生效的筛选维度数，用于顶栏筛选按钮上的角标。
+  int get activeCount =>
+      (filter.preset == TxnRangePreset.all ? 0 : 1) +
+      (filter.platform == null ? 0 : 1) +
+      (filter.categoryId == null ? 0 : 1);
+
+  bool get hasActiveFilter => activeCount > 0;
+
+  void setPreset(TxnRangePreset preset) {
+    if (preset == TxnRangePreset.custom) return;
+    _replace(
+      TxnFilter(
+        preset: preset,
+        customRange: _filter.customRange,
+        platform: _filter.platform,
+        categoryId: _filter.categoryId,
+      ),
+    );
+  }
+
+  void setCustomRange(DateTimeRange range) {
+    _replace(
+      TxnFilter(
+        preset: TxnRangePreset.custom,
+        customRange: range,
+        platform: _filter.platform,
+        categoryId: _filter.categoryId,
+      ),
+    );
+  }
+
+  void setPlatform(TxnPlatform? platform) {
+    _replace(
+      TxnFilter(
+        preset: _filter.preset,
+        customRange: _filter.customRange,
+        platform: platform,
+        categoryId: _filter.categoryId,
+      ),
+    );
+  }
+
+  void setCategoryId(String? categoryId) {
+    _replace(
+      TxnFilter(
+        preset: _filter.preset,
+        customRange: _filter.customRange,
+        platform: _filter.platform,
+        categoryId: categoryId,
+      ),
+    );
+  }
+
+  void reset() => _replace(const TxnFilter());
+
+  void replace(TxnFilter filter) => _replace(filter);
+
+  void _replace(TxnFilter next) {
+    if (next == _filter) return;
+    _filter = next;
+    notifyListeners();
+  }
+}
+
 /// 类目筛选的单个选项。
 final class TxnFilterCategoryOption {
   const TxnFilterCategoryOption(this.id, this.label);
@@ -193,32 +269,21 @@ final class TxnFilterCategoryOption {
   final String label;
 }
 
-/// 把筛选条件、展开态与修改入口挂到流水页子树。
+/// 把当前筛选条件挂到流水页子树，供明细列表与汇总报表读取。
 ///
-/// 明细列表与汇总报表都在这个子树里，各取所需地渲染筛选卡；
-/// 状态只存在宿主 [TxnsViewState] 一处。
+/// 条件只由宿主 [TxnFilterController] 修改；这里不重复暴露写入口。
 final class TxnFilterScope extends InheritedWidget {
   const TxnFilterScope({
     super.key,
     required this.filter,
     required this.now,
     required this.categories,
-    required this.expanded,
-    required this.onPresetSelected,
-    required this.onPlatformSelected,
-    required this.onCategorySelected,
-    required this.onToggleExpanded,
     required super.child,
   });
 
   final TxnFilter filter;
   final DateTime now;
   final CategoryTree categories;
-  final bool expanded;
-  final ValueChanged<TxnRangePreset> onPresetSelected;
-  final ValueChanged<TxnPlatform?> onPlatformSelected;
-  final ValueChanged<String?> onCategorySelected;
-  final VoidCallback onToggleExpanded;
 
   static TxnFilterScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<TxnFilterScope>();
@@ -227,6 +292,5 @@ final class TxnFilterScope extends InheritedWidget {
   bool updateShouldNotify(TxnFilterScope oldWidget) =>
       filter != oldWidget.filter ||
       now != oldWidget.now ||
-      categories != oldWidget.categories ||
-      expanded != oldWidget.expanded;
+      categories != oldWidget.categories;
 }

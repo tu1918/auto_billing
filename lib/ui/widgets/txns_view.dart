@@ -12,14 +12,13 @@ import '../txn_filter.dart';
 import 'ledger_empty_state.dart';
 import 'txn_day_section.dart';
 import 'txn_edit_sheets.dart';
-import 'txn_filter_card.dart';
 import 'txn_month_section.dart';
 import './ledger_form_dialog.dart';
 
 export '../../domain/model/txn_view_mode.dart';
-export '../txn_filter.dart' show TxnFilter, TxnRangePreset;
+export '../txn_filter.dart' show TxnFilter, TxnFilterController, TxnRangePreset;
 
-/// 流水视图：时间 / 平台 / 类目筛选卡两边共用，按自然日分组，每组可折叠。
+/// 流水视图：时间 / 平台 / 类目条件由顶栏玻璃弹窗提供，按自然日分组。
 final class TxnsView extends StatefulWidget {
   const TxnsView({
     super.key,
@@ -30,6 +29,7 @@ final class TxnsView extends StatefulWidget {
     this.contentTopInset = 0,
     this.footer,
     this.initialPreset = TxnRangePreset.all,
+    this.filterController,
     this.initialMode = TxnViewMode.detail,
     this.showFilters = true,
     this.showMonthHeaders = true,
@@ -77,11 +77,15 @@ final class TxnsView extends StatefulWidget {
   /// 初始区间；首页嵌的小视图用「本月」，完整流水页保持「全部」。
   final TxnRangePreset initialPreset;
 
+  /// 明细与汇总共用的筛选状态；为空时视图自己创建并在销毁时释放。
+  /// 完整流水页由宿主传入，供顶栏筛选弹窗修改同一份条件。
+  final TxnFilterController? filterController;
+
   /// 上次停留的形态；由界面偏好持久化，下次打开仍是这个视图。
   final TxnViewMode initialMode;
 
-  /// 是否显示区间切换与筛选区；首页的月视图隐藏它们，保持干净。
-  /// 隐藏时行内仍然保留「疑似同一笔」等可操作标记。
+  /// 是否显示当前筛选摘要与空态里的清除入口；首页的月视图隐藏它们，
+  /// 保持干净。隐藏时行内仍然保留「疑似同一笔」等可操作标记。
   final bool showFilters;
 
   /// 首页这类固定区间视图是否保留月份分组头。
@@ -153,11 +157,9 @@ final class TxnsView extends StatefulWidget {
 }
 
 class TxnsViewState extends State<TxnsView> {
-  TxnRangePreset _preset = TxnRangePreset.all;
-  DateTimeRange? _custom;
-  TxnPlatform? _platform;
-  String? _categoryId;
-  bool _filtersExpanded = true;
+  late TxnFilterController _filterController;
+  late bool _ownsFilterController;
+  bool _mutatingFilterFromView = false;
   TxnViewMode _mode = TxnViewMode.detail;
   final Set<DateTime> _collapsedMonths = {};
   late ScrollController _scroll;
@@ -187,7 +189,7 @@ class TxnsViewState extends State<TxnsView> {
   void initState() {
     super.initState();
     _attachScrollController();
-    _preset = widget.initialPreset;
+    _attachFilterController();
     _mode = widget.initialMode;
     // 被外层 TabBarView 回收后重建时，宿主的形态记录也要跟着复位。
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -208,6 +210,11 @@ class TxnsViewState extends State<TxnsView> {
   @override
   void didUpdateWidget(TxnsView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(widget.filterController, oldWidget.filterController)) {
+      _filterController.removeListener(_onFilterChanged);
+      if (_ownsFilterController) _filterController.dispose();
+      _attachFilterController();
+    }
     if (!identical(widget.scrollController, oldWidget.scrollController)) {
       if (_ownsScrollController) _scroll.dispose();
       _attachScrollController();
@@ -262,8 +269,35 @@ class TxnsViewState extends State<TxnsView> {
 
   @override
   void dispose() {
+    _filterController.removeListener(_onFilterChanged);
+    if (_ownsFilterController) _filterController.dispose();
     if (_ownsScrollController) _scroll.dispose();
     super.dispose();
+  }
+
+  void _attachFilterController() {
+    final external = widget.filterController;
+    _ownsFilterController = external == null;
+    _filterController =
+        external ??
+        TxnFilterController(
+          initialFilter: TxnFilter(preset: widget.initialPreset),
+        );
+    _filterController.addListener(_onFilterChanged);
+  }
+
+  void _onFilterChanged() {
+    if (!_mutatingFilterFromView) _dismissReveal();
+    if (mounted) setState(() {});
+  }
+
+  void _mutateFilter(VoidCallback change) {
+    _mutatingFilterFromView = true;
+    try {
+      change();
+    } finally {
+      _mutatingFilterFromView = false;
+    }
   }
 
   void _attachScrollController() {
@@ -288,12 +322,16 @@ class TxnsViewState extends State<TxnsView> {
         return;
       }
       final date = DateTime(day.year, day.month, day.day);
+      _mutateFilter(
+        () => _filterController.replace(
+          TxnFilter(
+            preset: TxnRangePreset.custom,
+            customRange: DateTimeRange(start: date, end: date),
+          ),
+        ),
+      );
       setState(() {
         _mode = TxnViewMode.detail;
-        _preset = TxnRangePreset.custom;
-        _custom = DateTimeRange(start: date, end: date);
-        _platform = null;
-        _categoryId = null;
         _collapsedMonths.remove(DateTime(date.year, date.month));
         _highlightIds = const {};
         _revealDay = date;
@@ -315,13 +353,10 @@ class TxnsViewState extends State<TxnsView> {
       return DateTime(at.year, at.month, at.day);
     });
     final day = days.reduce((a, b) => a.isAfter(b) ? a : b);
+    // 会挡住这批流水的筛选全部清掉。
+    _mutateFilter(() => _filterController.replace(const TxnFilter()));
     setState(() {
-      // 会挡住这批流水的筛选全部清掉。
       _mode = TxnViewMode.detail;
-      _preset = TxnRangePreset.all;
-      _custom = null;
-      _platform = null;
-      _categoryId = null;
       _collapsedMonths.remove(DateTime(day.year, day.month));
       _highlightIds = {for (final txn in found) txn.id};
       _revealDay = day;
@@ -361,6 +396,7 @@ class TxnsViewState extends State<TxnsView> {
       current.occurredAt.month,
       current.occurredAt.day,
     );
+    _mutateFilter(() => _filterController.replace(const TxnFilter()));
     setState(() {
       _mode = TxnViewMode.detail;
       _reconcile = todo;
@@ -369,10 +405,6 @@ class TxnsViewState extends State<TxnsView> {
       _reconcileCurrentId = current.id;
       _reconcileSignature =
           '${todo.id}|${todo.rows.map((row) => row.txnId).join(',')}';
-      _preset = TxnRangePreset.all;
-      _custom = null;
-      _platform = null;
-      _categoryId = null;
       _collapsedMonths.remove(DateTime(day.year, day.month));
       _revealDay = day;
       _revealDayKey = GlobalKey();
@@ -568,21 +600,11 @@ class TxnsViewState extends State<TxnsView> {
       a.year == b.year && a.month == b.month && a.day == b.day;
 
   /// 明细与汇总共用的筛选条件；宿主只维护这一份。
-  TxnFilter get _filter => TxnFilter(
-    preset: _preset,
-    customRange: _custom,
-    platform: _platform,
-    categoryId: _categoryId,
-  );
+  TxnFilter get _filter => _filterController.filter;
 
   void _resetFilters() {
     _dismissReveal();
-    setState(() {
-      _preset = TxnRangePreset.all;
-      _custom = null;
-      _platform = null;
-      _categoryId = null;
-    });
+    _mutateFilter(_filterController.reset);
   }
 
   /// 托盘在汇总态提供的时间快切：全部 → 本月 → 上月 → 近 90 天。
@@ -593,57 +615,10 @@ class TxnsViewState extends State<TxnsView> {
       TxnRangePreset.lastMonth,
       TxnRangePreset.recent90,
     ];
-    final index = order.indexOf(_preset);
+    final index = order.indexOf(_filter.preset);
     final next = order[(index < 0 ? 0 : index + 1) % order.length];
     _dismissReveal();
-    setState(() => _preset = next);
-  }
-
-  Future<void> _selectPreset(TxnRangePreset preset) async {
-    if (preset != TxnRangePreset.custom) {
-      _dismissReveal();
-      setState(() => _preset = preset);
-      return;
-    }
-
-    final today = DateTime(widget.now.year, widget.now.month, widget.now.day);
-    final picked = await showDateRangePicker(
-      context: context,
-      firstDate: DateTime(2000),
-      lastDate: DateTime(widget.now.year + 1, 12, 31),
-      initialDateRange:
-          _custom ??
-          DateTimeRange(
-            start: today.subtract(const Duration(days: 29)),
-            end: today,
-          ),
-      helpText: '选择流水时间范围',
-      cancelText: '取消',
-      confirmText: '确定',
-      saveText: '确定',
-    );
-    if (picked == null || !mounted) return;
-
-    _dismissReveal();
-    setState(() {
-      _custom = DateTimeRange(
-        start: DateTime(
-          picked.start.year,
-          picked.start.month,
-          picked.start.day,
-        ),
-        end: DateTime(
-          picked.end.year,
-          picked.end.month,
-          picked.end.day,
-          23,
-          59,
-          59,
-          999,
-        ),
-      );
-      _preset = TxnRangePreset.custom;
-    });
+    _mutateFilter(() => _filterController.setPreset(next));
   }
 
   /// 宿主顶栏触发的形态切换；对账进行中保持明细，避免对账条被藏住。
@@ -806,8 +781,7 @@ class TxnsViewState extends State<TxnsView> {
           if (widget.contentTopInset > 0)
             SliverToBoxAdapter(child: SizedBox(height: widget.contentTopInset)),
           if (widget.header != null) SliverToBoxAdapter(child: widget.header),
-          if (widget.showFilters) ...[
-            const SliverToBoxAdapter(child: TxnFilterHeader()),
+          if (widget.showFilters)
             SliverToBoxAdapter(
               child: _filterMeta(
                 context,
@@ -819,7 +793,6 @@ class TxnsViewState extends State<TxnsView> {
                 unreadCount: unreadCount,
               ),
             ),
-          ],
           if (months.isEmpty)
             SliverToBoxAdapter(
               child: _EmptyTxns(
@@ -963,24 +936,12 @@ class TxnsViewState extends State<TxnsView> {
         ],
       ],
     );
-    // 筛选条件挂在子树上一份：明细滚动的筛选卡与汇总报表内的筛选卡
-    // 读取同一份状态，切换视图时不会各自丢条件。
+    // 筛选条件挂在子树上一份：明细与汇总报表读取同一份状态，切换视图时
+    // 不会各自丢条件。
     return TxnFilterScope(
       filter: filter,
       now: widget.now,
       categories: widget.view.categories,
-      expanded: _filtersExpanded,
-      onPresetSelected: (preset) => unawaited(_selectPreset(preset)),
-      onPlatformSelected: (platform) {
-        _dismissReveal();
-        setState(() => _platform = platform);
-      },
-      onCategorySelected: (categoryId) {
-        _dismissReveal();
-        setState(() => _categoryId = categoryId);
-      },
-      onToggleExpanded: () =>
-          setState(() => _filtersExpanded = !_filtersExpanded),
       child: content,
     );
   }
@@ -1267,7 +1228,7 @@ class TxnsViewState extends State<TxnsView> {
   }
 
   /// 筛选结果概览：时间口径、笔数与各维度口径，加收入 / 支出合计。
-  /// 时间与平台、类目都在上方筛选卡里选择，这里不再放任何按钮。
+  /// 时间与平台、类目都在顶栏筛选弹窗里选择，这里不再放任何按钮。
   Widget _filterMeta(
     BuildContext context,
     ThemeData theme, {
@@ -1352,7 +1313,7 @@ class _EmptyTxns extends StatelessWidget {
 
   final bool hasAny;
 
-  /// 为空时不显示「清除筛选」：筛选区隐藏的嵌入视图自己决定跳转。
+  /// 为空时不显示「清除筛选」：隐藏筛选入口的嵌入视图自己决定跳转。
   final VoidCallback? onShowAll;
   final VoidCallback? onAddTxn;
   final VoidCallback? onImport;

@@ -7,7 +7,6 @@ import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/domain/model/planning.dart';
-import 'package:flowledger/domain/rules/recurrence.dart';
 import 'package:flowledger/ui/ledger_reveal.dart';
 import 'package:flowledger/ui/widgets/source_badge.dart';
 import 'package:flowledger/ui/widgets/txn_day_section.dart';
@@ -348,7 +347,7 @@ LedgerView revealView() {
   );
 }
 
-Future<void> pumpTxns(
+Future<TxnFilterController> pumpTxns(
   WidgetTester tester,
   LedgerView view, {
   void Function(Txn txn)? onTxnTap,
@@ -361,7 +360,9 @@ Future<void> pumpTxns(
   LedgerReveal? reveal,
   VoidCallback? onRevealDismiss,
   StatsBasis basis = StatsBasis.economic,
+  TxnFilterController? filterController,
 }) async {
+  final controller = filterController ?? TxnFilterController();
   usePhoneHeight(tester);
   await tester.pumpWidget(
     MaterialApp(
@@ -370,6 +371,7 @@ Future<void> pumpTxns(
           view: view,
           now: now,
           basis: basis,
+          filterController: controller,
           onTxnTap: onTxnTap,
           onSetFlow: onSetFlow,
           onMergeTap: onMergeTap,
@@ -383,12 +385,7 @@ Future<void> pumpTxns(
       ),
     ),
   );
-}
-
-Future<void> expandFilters(WidgetTester tester) async {
-  if (find.text('展开').evaluate().isEmpty) return;
-  await tester.tap(find.byKey(const ValueKey('txn-filter-toggle')));
-  await tester.pumpAndSettle();
+  return controller;
 }
 
 Txn txnWithSources({
@@ -457,28 +454,6 @@ TxnRowActions rowActionsFor({
 );
 
 void main() {
-  testWidgets('筛选卡默认展开，时间 / 平台 / 类目共用一份条件', (tester) async {
-    await pumpTxns(tester, sampleView());
-
-    expect(find.text('筛选'), findsOneWidget);
-    expect(find.byKey(const ValueKey('txn-filter-card')), findsOneWidget);
-    expect(find.text('时间'), findsOneWidget);
-    expect(find.text('平台'), findsOneWidget);
-    expect(find.text('类目'), findsOneWidget);
-    expect(find.widgetWithText(ChoiceChip, '本月'), findsOneWidget);
-    expect(find.widgetWithText(ChoiceChip, '上月'), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('txn-filter-platform-all')),
-      findsOneWidget,
-    );
-
-    // 收起后只留「筛选 / 展开」标题行，列表仍保留当前条件。
-    await tester.tap(find.byKey(const ValueKey('txn-filter-toggle')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('txn-filter-platform-all')), findsNothing);
-    expect(find.text('展开'), findsOneWidget);
-  });
-
   testWidgets('按日倒序、组内按时间倒序，日头显示当日收支', (tester) async {
     await pumpTxns(tester, sampleView());
 
@@ -544,17 +519,16 @@ void main() {
   });
 
   testWidgets('按时间筛选：上月只保留上月流水，本月排除旧流水', (tester) async {
-    await pumpTxns(tester, sampleView());
-    await expandFilters(tester);
+    final filter = await pumpTxns(tester, sampleView());
 
-    await tester.tap(find.text('上月'));
+    filter.setPreset(TxnRangePreset.lastMonth);
     await tester.pumpAndSettle();
     expect(find.text('旧账单'), findsOneWidget);
     expect(find.text('超市'), findsNothing);
     expect(find.text('1 笔 · 全部平台 · 全部类目'), findsOneWidget);
     expect(find.text('2026-10-01 至 2026-10-31'), findsOneWidget);
 
-    await tester.tap(find.text('本月'));
+    filter.setPreset(TxnRangePreset.thisMonth);
     await tester.pumpAndSettle();
     expect(find.text('旧账单'), findsNothing);
     expect(find.text('超市'), findsOneWidget);
@@ -563,8 +537,7 @@ void main() {
   });
 
   testWidgets('微信与支付宝流水分别标记，并可按平台筛选', (tester) async {
-    await pumpTxns(tester, platformView());
-    await expandFilters(tester);
+    final filter = await pumpTxns(tester, platformView());
 
     final wechatRow = find.ancestor(
       of: find.text('张三'),
@@ -583,21 +556,21 @@ void main() {
       findsOneWidget,
     );
 
-    await tester.tap(find.widgetWithText(ChoiceChip, '微信'));
+    filter.setPlatform(TxnPlatform.wechat);
     await tester.pumpAndSettle();
     expect(find.text('张三'), findsOneWidget);
     expect(find.text('便利店'), findsNothing);
     expect(find.text('1 笔 · 微信 · 全部类目'), findsOneWidget);
     expect(find.text('全部时间'), findsOneWidget);
 
-    await tester.tap(find.widgetWithText(ChoiceChip, '支付宝'));
+    filter.setPlatform(TxnPlatform.alipay);
     await tester.pumpAndSettle();
     expect(find.text('张三'), findsNothing);
     expect(find.text('便利店'), findsOneWidget);
     expect(find.text('1 笔 · 支付宝 · 全部类目'), findsOneWidget);
     expect(find.text('全部时间'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('txn-filter-platform-all')));
+    filter.setPlatform(null);
     await tester.pumpAndSettle();
     expect(find.text('张三'), findsOneWidget);
     expect(find.text('便利店'), findsOneWidget);
@@ -627,10 +600,9 @@ void main() {
       ]),
     );
 
-    await pumpTxns(tester, view);
-    await expandFilters(tester);
+    final filter = await pumpTxns(tester, view);
 
-    await tester.tap(find.text('上月'));
+    filter.setPreset(TxnRangePreset.lastMonth);
     await tester.pumpAndSettle();
     expect(find.text('没有符合条件的流水'), findsOneWidget);
 
@@ -1067,9 +1039,15 @@ void main() {
     );
     expect(target.occurredAt, DateTime(2025, 6, 15, 10));
     var dismissed = false;
+    final filterController = TxnFilterController();
 
-    await pumpTxns(tester, view, onRevealDismiss: () => dismissed = true);
-    await tester.tap(find.text('本月'));
+    await pumpTxns(
+      tester,
+      view,
+      onRevealDismiss: () => dismissed = true,
+      filterController: filterController,
+    );
+    filterController.setPreset(TxnRangePreset.thisMonth);
     await tester.pumpAndSettle();
     final dayHeader = find.byKey(const ValueKey('txn-day-header-2025-6-15'));
     expect(dayHeader, findsNothing);
@@ -1079,6 +1057,7 @@ void main() {
       view,
       reveal: LedgerReveal(txnIds: {target.id}),
       onRevealDismiss: () => dismissed = true,
+      filterController: filterController,
     );
     await tester.pumpAndSettle();
 
@@ -1143,7 +1122,6 @@ void main() {
     );
 
     await pumpTxns(tester, view);
-    await expandFilters(tester);
     expect(find.text('支出 ¥ 100.00'), findsNothing);
 
     // 切换入口在设置页；流水页只读口径，不重复放切换控件。

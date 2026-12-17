@@ -4,6 +4,7 @@
 /// 避免“记一笔”这类高频入口重复出现。
 enum PageTool {
   openSettings,
+  filter,
   toggleAmounts,
   txnSummary,
   txnDetail,

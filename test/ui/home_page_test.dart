@@ -44,6 +44,7 @@ import 'package:flowledger/ui/theme/theme_edit_session.dart';
 import 'package:flowledger/ui/widgets/background_preset_page.dart';
 import 'package:flowledger/ui/widgets/theme_edit_tray.dart';
 import 'package:flowledger/ui/widgets/txn_month_section.dart';
+import 'package:flowledger/ui/widgets/txn_filter_panel.dart';
 import 'package:flowledger/ui/widgets/txns_view.dart';
 import 'package:flowledger/ui/pages/home_page.dart';
 import 'package:flowledger/ui/theme/ledger_theme.dart';
@@ -551,16 +552,58 @@ void main() {
     expect(find.text('总资产'), findsNothing);
     expect(find.byKey(const ValueKey('home-view-all')), findsOneWidget);
 
-    // 流水页签：时间 / 平台 / 类目收在同一张筛选卡里，默认展开。
+    // 流水页签：筛选是顶栏玻璃工具组里的一颗功能按钮，内容区不再内嵌
+    // 筛选卡；点开后由液态玻璃弹窗承载时间 / 平台 / 类目三组条件。
     await tester.tap(find.byKey(const ValueKey('tray-tab-txns')).first);
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('txn-filter-card')), findsOneWidget);
-    expect(find.text('筛选'), findsOneWidget);
+    final filterButton = find.byKey(const ValueKey('page-tool-filter'));
+    expect(filterButton, findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(GlassButtonGroup),
+        matching: filterButton,
+      ),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('txn-filter-card')), findsNothing);
+    expect(find.byType(TxnFilterPanel), findsNothing);
+
+    await tester.tap(filterButton);
+    await tester.pumpAndSettle();
+    expect(find.byType(GlassPopover), findsOneWidget);
+    expect(find.byKey(const ValueKey('txn-filter-panel')), findsOneWidget);
     expect(find.widgetWithText(ChoiceChip, '本月'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('txn-filter-platform-all')),
       findsOneWidget,
     );
+    expect(
+      find.descendant(of: filterButton, matching: find.byType(Badge)),
+      findsNothing,
+    );
+
+    // 选中条件后顶栏按钮出现角标；弹窗内的“清除”一次还原三个维度。
+    await tester.tap(find.byKey(const ValueKey('txn-filter-time-lastMonth')));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: filterButton, matching: find.byType(Badge)),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('txn-filter-reset')));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: filterButton, matching: find.byType(Badge)),
+      findsNothing,
+    );
+    expect(
+      tester
+          .widget<ChoiceChip>(find.byKey(const ValueKey('txn-filter-time-all')))
+          .selected,
+      isTrue,
+    );
+    await tester.tap(find.byKey(const ValueKey('txn-filter-done')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('txn-filter-panel')), findsNothing);
 
     // 账户页签：总资产卡搬到这里。
     await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')).first);
@@ -598,8 +641,12 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('tray-tab-txns')).first);
     await tester.pumpAndSettle();
 
-    // 明细态先选「上月」，再记下切换按钮的位置。
+    // 明细态从顶栏玻璃弹窗选「上月」，关闭弹窗后再记下切换按钮的位置。
+    await tester.tap(find.byKey(const ValueKey('page-tool-filter')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('txn-filter-time-lastMonth')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('txn-filter-done')));
     await tester.pumpAndSettle();
     final toggleBefore = tester.getCenter(
       find.byKey(const ValueKey('page-tool-txnSummary')),
@@ -608,11 +655,13 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('page-tool-txnSummary')));
     await tester.pumpAndSettle();
 
-    // 汇总态：同一格显示「明细」，位置不跳；筛选条件仍是上月。
+    // 汇总态：同一格显示「明细」，位置不跳；弹窗里仍是上月。
     final toggleAfter = tester.getCenter(
       find.byKey(const ValueKey('page-tool-txnDetail')),
     );
     expect(toggleAfter, toggleBefore);
+    await tester.tap(find.byKey(const ValueKey('page-tool-filter')));
+    await tester.pumpAndSettle();
     expect(
       tester
           .widget<ChoiceChip>(
@@ -630,11 +679,15 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('txn-filter-platform-wechat')));
     await tester.pumpAndSettle();
     expect(find.textContaining('计入 0 笔'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('txn-filter-done')));
+    await tester.pumpAndSettle();
 
     // 托盘图标跟随形态变化；时间快切改的是同一份筛选条件。
     final summaryTray = tester.widget<GlassTabBar>(find.byType(GlassTabBar));
     expect(summaryTray.trailingButton!.label, '切换时间范围');
     await tester.tap(find.byTooltip('切换时间范围'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('page-tool-filter')));
     await tester.pumpAndSettle();
     expect(
       tester
@@ -644,8 +697,12 @@ void main() {
           .selected,
       isTrue,
     );
+    await tester.tap(find.byKey(const ValueKey('txn-filter-done')));
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const ValueKey('page-tool-txnDetail')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('page-tool-filter')));
     await tester.pumpAndSettle();
     expect(
       tester
@@ -655,6 +712,8 @@ void main() {
           .selected,
       isTrue,
     );
+    await tester.tap(find.byKey(const ValueKey('txn-filter-done')));
+    await tester.pumpAndSettle();
     expect(
       tester
           .widget<GlassTabBar>(find.byType(GlassTabBar))
@@ -1295,10 +1354,10 @@ void main() {
       const Offset(0, -320),
     );
     await tester.pumpAndSettle();
-    // 流水页左侧：「批量」与回顶钮共用一颗两格药丸。
-    expect(tester.getSize(leading).width, 88);
+    // 流水页左侧：筛选、批量与回顶钮共用一颗三格药丸。
+    expect(tester.getSize(leading).width, 132);
     final appBar = tester.widget<AppBar>(find.byType(AppBar).first);
-    expect(appBar.leadingWidth, 20 + 88);
+    expect(appBar.leadingWidth, 20 + 132);
     final txnTitle = find.descendant(
       of: find.byType(AppBar),
       matching: find.text('流水'),
@@ -2603,8 +2662,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 去对账落在流水页签：筛选摘要在、总资产卡不在。
-    expect(find.text('筛选'), findsOneWidget);
+    // 去对账落在流水页签：顶栏筛选入口在、总资产卡不在。
+    expect(find.byKey(const ValueKey('page-tool-filter')), findsOneWidget);
     expect(find.text('总资产'), findsNothing);
     expect(find.byKey(const ValueKey('txn-reveal-txn:r1:1')), findsOneWidget);
 

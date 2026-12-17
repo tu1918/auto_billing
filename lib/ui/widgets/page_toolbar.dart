@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
@@ -8,9 +9,15 @@ import '../../domain/theme/theme_tokens.dart';
 import '../theme/ledger_theme.dart';
 import 'ledger_glass_adaptation.dart';
 
+typedef PageToolPopoverContentBuilder = Widget Function(
+  BuildContext context,
+  VoidCallback close,
+);
+
 extension _PageToolVisuals on PageTool {
   String get label => switch (this) {
     PageTool.openSettings => '设置',
+    PageTool.filter => '筛选',
     PageTool.toggleAmounts => '金额显隐',
     PageTool.txnSummary => '汇总',
     PageTool.txnDetail => '明细',
@@ -24,6 +31,7 @@ extension _PageToolVisuals on PageTool {
 
   IconData get icon => switch (this) {
     PageTool.openSettings => Icons.settings_outlined,
+    PageTool.filter => Icons.tune_rounded,
     PageTool.toggleAmounts => Icons.visibility_off_outlined,
     PageTool.txnSummary => Icons.bar_chart_outlined,
     PageTool.txnDetail => Icons.receipt_long_outlined,
@@ -54,6 +62,9 @@ final class PageToolbar extends StatelessWidget {
     this.showScrollToTop = false,
     this.onScrollToTop,
     this.singleGroup = false,
+    this.popoverItem,
+    this.popoverContentBuilder,
+    this.popoverWidth = 336,
   });
 
   final List<PageTool> pinned;
@@ -65,6 +76,12 @@ final class PageToolbar extends StatelessWidget {
   final bool showScrollToTop;
   final VoidCallback? onScrollToTop;
   final bool singleGroup;
+
+  /// 某一项由外部提供玻璃弹窗内容时，不只是回调 [onAction]，而是让整颗
+  /// 工具药丸作为 [GlassPopover] 的触发器；其余工具仍各走各的点击逻辑。
+  final PageTool? popoverItem;
+  final PageToolPopoverContentBuilder? popoverContentBuilder;
+  final double popoverWidth;
 
   /// 顶栏浮层控件的统一图标尺寸。
   ///
@@ -150,7 +167,14 @@ final class PageToolbar extends StatelessWidget {
     BuildContext context,
     PageTool item, {
     required double iconSize,
+    VoidCallback? popoverToggle,
   }) {
+    final opensPopover = item == popoverItem;
+    final action = opensPopover
+        ? popoverToggle
+        : onAction == null
+        ? null
+        : () => onAction!(item);
     return GlassButtonGroupItem(
       icon: _icon(
         context,
@@ -159,8 +183,8 @@ final class PageToolbar extends StatelessWidget {
         size: iconSize,
       ),
       label: item.label,
-      enabled: onAction != null,
-      onTap: onAction == null ? null : () => onAction!(item),
+      enabled: action != null,
+      onTap: action,
     );
   }
 
@@ -199,16 +223,36 @@ final class PageToolbar extends StatelessWidget {
       enabled: onScrollToTop != null,
       onTap: onScrollToTop,
     );
-    final toolItems = [
-      for (final item in pinned) _tapItem(context, item, iconSize: iconSize),
-      if (collapsed.isNotEmpty)
-        GlassButtonGroupItem.menu(
-          icon: _triggerIcon(context, iconSize),
-          label: '更多工具',
-          menuAlignment: GlassMenuAlignment.topRight,
-          menuItems: _menuItems(context),
-          menuWidth: 230,
+    List<(PageTool?, GlassButtonGroupItem)> itemSpecs(
+      VoidCallback? popoverToggle,
+    ) => [
+      if (showScrollToTop) (null, scrollTopItem),
+      for (final item in pinned)
+        (
+          item,
+          _tapItem(
+            context,
+            item,
+            iconSize: iconSize,
+            popoverToggle: popoverToggle,
+          ),
         ),
+      if (collapsed.isNotEmpty)
+        (
+          null,
+          GlassButtonGroupItem.menu(
+            icon: _triggerIcon(context, iconSize),
+            label: '更多工具',
+            menuAlignment: GlassMenuAlignment.topRight,
+            menuItems: _menuItems(context),
+            menuWidth: 230,
+          ),
+        ),
+    ];
+
+    List<GlassButtonGroupItem> toolItems([VoidCallback? popoverToggle]) => [
+      for (final spec in itemSpecs(popoverToggle).skip(showScrollToTop ? 1 : 0))
+        spec.$2,
     ];
 
     Widget buildGroup(List<GlassButtonGroupItem> groupItems, int index) {
@@ -223,40 +267,82 @@ final class PageToolbar extends StatelessWidget {
       );
     }
 
-    // 左侧工具始终共用一颗玻璃药丸：回顶键出现时只把同一颗药丸向右
-    // 展开，按压时整颗药丸一起膨胀，不会出现两片独立玻璃互相压盖。
-    if (singleGroup) {
-      return _AnimatedSinglePill(
-        key: ValueKey(id),
-        id: id,
-        showScrollTop: showScrollToTop,
-        scrollTopIcon: _scrollTopIcon(context, iconSize),
-        onScrollToTop: onScrollToTop,
-        toolItems: toolItems,
-        iconSize: iconSize,
-        itemPadding: itemPadding,
-        itemExtent: itemExtent,
-        settings: ledgerTraySurfaceSettingsOf(context, tint: navColor),
+    Widget wrapPopover(
+      BuildContext context,
+      Widget Function(VoidCallback toggle) triggerBuilder,
+    ) {
+      final contentBuilder = popoverContentBuilder;
+      if (contentBuilder == null) return triggerBuilder(() {});
+      final width = math.min(
+        popoverWidth,
+        MediaQuery.sizeOf(context).width - 24,
+      );
+      return GlassPopover(
+        popoverWidth: width,
+        popoverBorderRadius: 28,
+        autoAdjustToScreen: true,
         quality: ledgerGlassQualityOf(context),
+        settings: ledgerTraySurfaceSettingsOf(context, tint: navColor),
+        glowIntensity: ledgerUsesLiquidGlass(context) ? 0.35 : 0,
+        semanticLabel: popoverItem?.label ?? '更多',
+        triggerBuilder: (context, toggle) => triggerBuilder(toggle),
+        contentBuilder: contentBuilder,
       );
     }
 
-    final items = [if (showScrollToTop) scrollTopItem, ...toolItems];
-    final groupSizes = switch (items.length) {
+    // 左侧工具始终共用一颗玻璃药丸：回顶键出现时只把同一颗药丸向右
+    // 展开，按压时整颗药丸一起膨胀，不会出现两片独立玻璃互相压盖。
+    if (singleGroup) {
+      Widget buildSinglePill(VoidCallback? popoverToggle) =>
+          _AnimatedSinglePill(
+            key: ValueKey(id),
+            id: id,
+            showScrollTop: showScrollToTop,
+            scrollTopIcon: _scrollTopIcon(context, iconSize),
+            onScrollToTop: onScrollToTop,
+            toolItems: toolItems(popoverToggle),
+            iconSize: iconSize,
+            itemPadding: itemPadding,
+            itemExtent: itemExtent,
+            settings: ledgerTraySurfaceSettingsOf(context, tint: navColor),
+            quality: ledgerGlassQualityOf(context),
+          );
+      final opensPopover =
+          popoverItem != null &&
+          popoverContentBuilder != null &&
+          pinned.contains(popoverItem);
+      return opensPopover
+          ? wrapPopover(context, (toggle) => buildSinglePill(toggle))
+          : buildSinglePill(null);
+    }
+
+    final itemCount = itemSpecs(null).length;
+    final groupSizes = switch (itemCount) {
       4 => const [1, 1, 2],
       3 => const [1, 2],
-      _ => [items.length],
+      _ => [itemCount],
     };
     final groups = <Widget>[];
     var itemOffset = 0;
     for (var groupIndex = 0; groupIndex < groupSizes.length; groupIndex++) {
       if (groupIndex > 0) groups.add(SizedBox(width: groupGap));
       final groupSize = groupSizes[groupIndex];
+      final start = itemOffset;
+      final end = start + groupSize;
+      Widget buildAt(VoidCallback? popoverToggle) => buildGroup([
+        for (final spec in itemSpecs(popoverToggle).sublist(start, end))
+          spec.$2,
+      ], groupIndex);
+      final opensPopover =
+          popoverItem != null &&
+          popoverContentBuilder != null &&
+          itemSpecs(null)
+              .sublist(start, end)
+              .any((spec) => spec.$1 == popoverItem);
       groups.add(
-        buildGroup(
-          items.sublist(itemOffset, itemOffset + groupSize),
-          groupIndex,
-        ),
+        opensPopover
+            ? wrapPopover(context, (toggle) => buildAt(toggle))
+            : buildAt(null),
       );
       itemOffset += groupSize;
     }

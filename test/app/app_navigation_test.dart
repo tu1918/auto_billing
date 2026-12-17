@@ -478,7 +478,7 @@ void main() {
     // 导入页与导入历史一起关闭，直接回到流水页并高亮这一笔。
     expect(find.text('邮箱配置'), findsNothing);
     expect(find.text('总资产'), findsNothing);
-    expect(find.text('筛选'), findsOneWidget);
+    expect(find.byKey(const ValueKey('page-tool-filter')), findsOneWidget);
     expect(find.byKey(const ValueKey('txn-reveal-txn:r1:1')), findsOneWidget);
 
     // 等高亮计时器结束，避免测试结束时报 pending timer。
