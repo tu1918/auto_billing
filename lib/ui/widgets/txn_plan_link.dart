@@ -102,7 +102,39 @@ List<TxnPlanCandidate> txnPlanCandidates(LedgerSession session, Txn txn) {
       ? Direction.inflow
       : Direction.outflow;
   if (txn.direction != expectedTxnDirection) return const [];
-  final day = planBudgetDay(txn.occurredAt);
+  return _planCandidates(
+    session,
+    direction: direction,
+    day: planBudgetDay(txn.occurredAt),
+  );
+}
+
+/// 「记一笔」按收支方向取候选计划。
+///
+/// 支出对应支出预算，收入对应收入计划；不计入与资金转移没有候选。
+List<TxnPlanCandidate> planCandidatesForEntry(
+  LedgerSession session, {
+  required FlowKind flow,
+  required DateTime occurredAt,
+}) {
+  final direction = switch (flow) {
+    FlowKind.income => PlanBudgetDirection.inflow,
+    FlowKind.expense => PlanBudgetDirection.outflow,
+    _ => null,
+  };
+  if (direction == null) return const [];
+  return _planCandidates(
+    session,
+    direction: direction,
+    day: planBudgetDay(occurredAt),
+  );
+}
+
+List<TxnPlanCandidate> _planCandidates(
+  LedgerSession session, {
+  required PlanBudgetDirection direction,
+  required DateTime day,
+}) {
   final tree = session.planBudgetView;
   final closed = session.planBudgetLifecycleOn(session.now).closedNodeIds;
   final funding = session.planFunding;
@@ -126,6 +158,33 @@ List<TxnPlanCandidate> txnPlanCandidates(LedgerSession session, Txn txn) {
     );
   }
   return candidates;
+}
+
+/// 把一笔流水归属到计划；只写结算记录，不写流水、不动余额。
+///
+/// 计划方向决定写入哪种结算：收入计划记「已收到」，支出预算记「已支付」。
+Future<void> linkTxnToPlan(
+  LedgerSession session, {
+  required Txn txn,
+  required String nodeId,
+  required int amountCents,
+}) async {
+  final node = session.planBudgetView.byId(nodeId);
+  if (node == null) throw ArgumentError('计划不存在');
+  final funding = PlanFundingUseCase(session: session);
+  if (node.direction == PlanBudgetDirection.inflow) {
+    await funding.linkExistingIncome(
+      nodeId: nodeId,
+      txnId: txn.id,
+      amountCents: amountCents,
+    );
+  } else {
+    await funding.linkExistingExpense(
+      nodeId: nodeId,
+      txnId: txn.id,
+      amountCents: amountCents,
+    );
+  }
 }
 
 /// 这条流水已经归属到的计划（同一计划分几笔结算会合并）。

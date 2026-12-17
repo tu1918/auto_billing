@@ -11,7 +11,9 @@ import 'add_open_item_dialog.dart';
 import 'category_grid.dart';
 import 'entry_mode_selector.dart';
 import 'party_picker.dart';
+import 'plan_node_picker_sheet.dart';
 import 'recurring_params_dialog.dart';
+import 'txn_plan_link.dart';
 import 'txn_planning_menu.dart';
 
 /// 手动补记时可选附带的一笔自己账户之间的资金转移。
@@ -29,6 +31,19 @@ final class ManualTransferInput {
   final bool needsRepay;
 }
 
+/// 记一笔时直接关联的计划节点。
+///
+/// 保存后按流水金额整体归属；只写结算记录，不再写流水、不动余额。
+final class ManualPlanLink {
+  const ManualPlanLink({required this.nodeId});
+
+  final String nodeId;
+}
+
+/// 「记一笔」按收支方向取候选计划。调用方已经绑定好当前会话。
+typedef EntryPlanCandidates =
+    List<TxnPlanCandidate> Function(FlowKind flow, DateTime occurredAt);
+
 /// 手动补记一条流水的输入。金额恒为正数，方向由状态决定。
 final class ManualTxnInput {
   const ManualTxnInput({
@@ -41,6 +56,7 @@ final class ManualTxnInput {
     this.categoryId,
     this.transfer,
     this.planMode,
+    this.planLink,
   });
 
   final String? accountHint;
@@ -58,6 +74,9 @@ final class ManualTxnInput {
 
   /// 保存流水后继续创建的计划；为空表示一次性流水。
   final RecurringPlanMode? planMode;
+
+  /// 保存时直接归属到的计划；为空表示不归属。
+  final ManualPlanLink? planLink;
 }
 
 /// 「记一笔」保存的结果：一条流水，或一笔对外往来。
@@ -102,6 +121,7 @@ Future<AddTxnResult?> showAddTxnDialog(
   bool autoFocusAmount = false,
   ManualTxnDefaults? defaults,
   bool accountTrackingEnabled = true,
+  EntryPlanCandidates? planCandidates,
 }) {
   final pageTheme = ledgerPageThemeOf(context);
   return Navigator.of(context, rootNavigator: true).push<AddTxnResult>(
@@ -113,6 +133,7 @@ Future<AddTxnResult?> showAddTxnDialog(
           autoFocusAmount: autoFocusAmount,
           defaults: defaults,
           accountTrackingEnabled: accountTrackingEnabled,
+          planCandidates: planCandidates,
         );
         return pageTheme == null ? page : Theme(data: pageTheme, child: page);
       },
@@ -127,6 +148,7 @@ class _AddTxnDialog extends StatefulWidget {
     this.autoFocusAmount = false,
     this.defaults,
     this.accountTrackingEnabled = true,
+    this.planCandidates,
   });
 
   final LedgerView view;
@@ -134,6 +156,9 @@ class _AddTxnDialog extends StatefulWidget {
   final bool autoFocusAmount;
   final ManualTxnDefaults? defaults;
   final bool accountTrackingEnabled;
+
+  /// 取候选计划的回调；不传就不显示「关联计划」入口。
+  final EntryPlanCandidates? planCandidates;
 
   @override
   State<_AddTxnDialog> createState() => _AddTxnDialogState();
@@ -163,6 +188,9 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
   String? _party;
   bool _partyIsNew = false;
 
+  /// 记一笔时直接归属的计划；为空表示不归属。
+  TxnPlanCandidate? _planCandidate;
+
   bool _transferNeedsRepay = false;
   late String _transferFromId;
   late String _transferToId;
@@ -183,6 +211,20 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
       _variant == LedgerEntryVariant.payable;
 
   bool get _isTransfer => _variant == LedgerEntryVariant.transfer;
+
+  /// 只有真实收支能关联计划；待收待还、资金转移都没有计划可挂。
+  bool get _canPickPlan =>
+      widget.planCandidates != null &&
+      !_isOpenItem &&
+      !_isTransfer &&
+      (_group == LedgerEntryGroup.expense || _group == LedgerEntryGroup.income);
+
+  /// 当前日期下、跟这条流水同方向的可选计划。
+  List<TxnPlanCandidate> get _planOptions {
+    final candidates = widget.planCandidates;
+    if (candidates == null) return const [];
+    return candidates(_flow, _occurredAt);
+  }
 
   FlowKind get _flow {
     if (_variant == LedgerEntryVariant.transfer) return FlowKind.transfer;
@@ -223,6 +265,34 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
       _plannedMode = null;
       _categoryId = null;
       _pruneCategory();
+      _prunePlanCandidate();
+    });
+  }
+
+  /// 日期或方向变了以后，原来选中的计划可能已经不在候选里。
+  void _prunePlanCandidate() {
+    final current = _planCandidate;
+    if (current == null) return;
+    if (!_planOptions.any((option) => option.nodeId == current.nodeId)) {
+      _planCandidate = null;
+    }
+  }
+
+  Future<void> _pickPlan() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final options = _planOptions;
+    final picked = await showPlanNodePicker(
+      context,
+      candidates: options,
+      title: _income ? '关联收入计划' : '关联支出预算',
+      selectedNodeId: _planCandidate?.nodeId,
+      emptyHint: _income ? '这个日期没有可选的收入计划' : '这个日期没有可选的支出预算',
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _planCandidate = picked.nodeId == null
+          ? null
+          : options.where((option) => option.nodeId == picked.nodeId).firstOrNull;
     });
   }
 
@@ -277,6 +347,7 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
           _categoryId = null;
       }
       _pruneCategory();
+      _prunePlanCandidate();
     });
   }
 
@@ -428,6 +499,7 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
         _occurredAt.hour,
         _occurredAt.minute,
       );
+      _prunePlanCandidate();
     });
   }
 
@@ -530,6 +602,9 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
           categoryId: isTransfer ? null : _categoryId,
           transfer: transfer,
           planMode: isTransfer ? null : _plannedMode,
+          planLink: _planCandidate == null
+              ? null
+              : ManualPlanLink(nodeId: _planCandidate!.nodeId),
         ),
       ),
     );
@@ -606,6 +681,10 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
                         _amountField(),
                         const SizedBox(height: 16),
                         ..._accountSection(theme),
+                        if (_canPickPlan) ...[
+                          const SizedBox(height: 16),
+                          _planRow(theme),
+                        ],
                         if (detail.isNotEmpty) ...[
                           const SizedBox(height: 16),
                           ...detail,
@@ -867,6 +946,28 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
         ),
       ],
     ];
+  }
+
+  Widget _planRow(ThemeData theme) {
+    return Row(
+      children: [
+        Text(
+          _income ? '收入计划' : '支出预算',
+          style: theme.textTheme.titleSmall,
+        ),
+        const Spacer(),
+        Flexible(
+          child: TextButton(
+            key: const ValueKey('add-txn-plan-picker'),
+            onPressed: _pickPlan,
+            child: Text(
+              _planCandidate?.title ?? '不关联',
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ),
+      ],
+    );
   }
 
   List<Widget> _detailSection(ThemeData theme) {

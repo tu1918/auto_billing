@@ -73,6 +73,7 @@ import '../widgets/theme_edit_target.dart';
 import '../widgets/txn_detail_sheet.dart';
 import '../widgets/txn_edit_sheets.dart';
 import '../widgets/txn_filter_panel.dart';
+import '../widgets/txn_plan_link.dart';
 import '../widgets/txns_view.dart';
 import '../widgets/wechat_transfer_sheet.dart';
 import 'account_detail_page.dart';
@@ -1270,9 +1271,11 @@ class _HomePageState extends State<HomePage>
         description: '微信转账',
         requireAccountChoice: true,
       ),
+      planCandidates: _planCandidatesFor,
     );
     if (result is! AddTxnEntry || !mounted) return;
     final input = result.input;
+    final beforeTxnIds = widget.session.view.txns.map((txn) => txn.id).toSet();
     String? txnId;
     try {
       txnId = await widget.addTxn(
@@ -1292,6 +1295,9 @@ class _HomePageState extends State<HomePage>
       if (mounted) _showMessage('添加流水失败：$error');
       return;
     }
+    if (!mounted) return;
+
+    await _linkPlanOf(input, beforeTxnIds);
     if (!mounted) return;
 
     if (txnId != null &&
@@ -1373,6 +1379,42 @@ class _HomePageState extends State<HomePage>
     }
   }
 
+  /// 「记一笔」里的候选计划：支出找支出预算，收入找收入计划。
+  List<TxnPlanCandidate> _planCandidatesFor(
+    FlowKind flow,
+    DateTime occurredAt,
+  ) => planCandidatesForEntry(
+    widget.session,
+    flow: flow,
+    occurredAt: occurredAt,
+  );
+
+  /// 记一笔时直接选了计划：流水落账后再按这笔金额归属过去。
+  ///
+  /// 归属只写结算记录，不改流水、不动余额；失败也只提示，不回滚流水。
+  Future<void> _linkPlanOf(
+    ManualTxnInput input,
+    Set<String> beforeTxnIds,
+  ) async {
+    final link = input.planLink;
+    if (link == null) return;
+    final created = widget.session.view.txns
+        .where((txn) => !beforeTxnIds.contains(txn.id))
+        .toList();
+    if (created.length != 1) return;
+    final txn = created.single;
+    try {
+      await linkTxnToPlan(
+        widget.session,
+        txn: txn,
+        nodeId: link.nodeId,
+        amountCents: txn.amountCents,
+      );
+    } catch (error) {
+      if (mounted) _showMessage('流水已保存，但关联计划失败：$error');
+    }
+  }
+
   Future<void> _addTxn() async {
     final autoFocusAmount = !_addTxnOpened;
     _addTxnOpened = true;
@@ -1382,6 +1424,7 @@ class _HomePageState extends State<HomePage>
       now: widget.session.now,
       autoFocusAmount: autoFocusAmount,
       accountTrackingEnabled: widget.accountTrackingEnabled,
+      planCandidates: _planCandidatesFor,
     );
     if (result == null || !mounted) return;
 
@@ -1414,6 +1457,9 @@ class _HomePageState extends State<HomePage>
       if (mounted) _showMessage('添加流水失败：$error');
       return;
     }
+    if (!mounted) return;
+
+    await _linkPlanOf(input, beforeTxnIds);
     if (!mounted) return;
 
     var planned = false;
