@@ -32,6 +32,7 @@ final class FakeDeviceBridge implements DeviceBridge {
   int restartCount = 0;
   int openAppSettingsCount = 0;
   int openShortcutsCount = 0;
+  int openPaymentShortcutSetupCount = 0;
   int importScreenshotCount = 0;
   int takePendingCaptureReviewCount = 0;
   String? importScreenshotMessage;
@@ -79,6 +80,11 @@ final class FakeDeviceBridge implements DeviceBridge {
   @override
   Future<void> openShortcuts() async {
     openShortcutsCount++;
+  }
+
+  @override
+  Future<void> openPaymentShortcutSetup() async {
+    openPaymentShortcutSetupCount++;
   }
 
   @override

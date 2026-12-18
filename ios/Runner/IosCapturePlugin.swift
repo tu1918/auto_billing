@@ -14,6 +14,12 @@ final class IosCapturePlugin: NSObject {
     private var pendingScreenshotResult: FlutterResult?
     private let sharedScreenshotImporter = SharedScreenshotImporter()
 
+    /// 「支付截图快捷指令」的 iCloud 共享链接。打开后快捷指令 App 直接显示
+    /// 「添加快捷指令」页；这条快捷指令是「获取当前 App → 全屏幕截屏 → 寄己记识别」。
+    private static let paymentScreenshotShortcutURL = URL(
+        string: "https://www.icloud.com/shortcuts/8d7ac95839044b0584bcc7999130ab63"
+    )!
+
     init(messenger: FlutterBinaryMessenger) {
         self.messenger = messenger
     }
@@ -110,6 +116,9 @@ final class IosCapturePlugin: NSObject {
                 return
             }
             UIApplication.shared.open(url)
+            result(nil)
+        case "openPaymentShortcutSetup":
+            UIApplication.shared.open(Self.paymentScreenshotShortcutURL)
             result(nil)
         case "captureLogPath":
             result(CaptureLog.sharedLogURL?.path)

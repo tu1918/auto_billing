@@ -57,6 +57,9 @@ final class AndroidDeviceBridge implements DeviceBridge {
   Future<void> openShortcuts() async {}
 
   @override
+  Future<void> openPaymentShortcutSetup() async {}
+
+  @override
   Future<String?> importScreenshot() async => null;
 
   @override

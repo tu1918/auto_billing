@@ -58,6 +58,10 @@ abstract interface class DeviceBridge {
   /// 打开系统的快捷指令 App；iOS 的截图与短信采集从这里配置。
   Future<void> openShortcuts();
 
+  /// 打开「支付截图快捷指令」的 iCloud 共享页（快捷指令 App）。
+  /// 在共享页点「添加快捷指令」即可完成「获取当前 App → 截屏 → 寄己记识别」配置。
+  Future<void> openPaymentShortcutSetup();
+
   /// 从相册选择一张截图并交给平台完成识别。返回给用户看的结果文案；
   /// 用户取消或平台不支持时返回 null。
   Future<String?> importScreenshot();
