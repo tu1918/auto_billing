@@ -3,10 +3,12 @@ import 'package:flutter/material.dart';
 
 import '../../application/session/ledger_session.dart';
 import '../../application/usecases/plan_funding.dart';
+import '../../application/usecases/plan_recurrence.dart';
 import '../../core/money.dart';
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/plan_budget.dart';
+import '../../domain/plan_recurrence_schedule.dart';
 
 /// 一条流水可以归属到的一个计划。
 final class TxnPlanCandidate {
@@ -18,6 +20,7 @@ final class TxnPlanCandidate {
     required this.amountCents,
     required this.settledCents,
     required this.direction,
+    this.recurrenceRuleId,
   });
 
   final String nodeId;
@@ -31,6 +34,11 @@ final class TxnPlanCandidate {
   /// 计划已结算的金额（含后代节点的结算）。
   final int settledCents;
   final PlanBudgetDirection direction;
+
+  /// 由周期规则生成的期次带规则 id；一次性计划为空。
+  final String? recurrenceRuleId;
+
+  bool get isRecurring => recurrenceRuleId != null;
 }
 
 /// 这条流水已经归属到的计划及占用金额。
@@ -112,10 +120,61 @@ List<TxnPlanCandidate> planCandidatesForEntry(
   return _planCandidates(session);
 }
 
+/// 记一笔下拉面板的周期计划分页。
+///
+/// 「下一月」由周期规则计算，因而尚未物化的下一期也能在松手时按需生成；
+/// 用户已经看过更远区间时，那些已物化期次仍会正常显示。
+final class EntryPlanPaging {
+  const EntryPlanPaging({required this.nextMonth, required this.loadMonth});
+
+  final DateTime? Function(FlowKind flow, DateTime afterMonth) nextMonth;
+  final Future<List<TxnPlanCandidate>> Function(
+    FlowKind flow,
+    DateTime occurredAt,
+    DateTime month,
+  )
+  loadMonth;
+}
+
+EntryPlanPaging entryPlanPagingFor(LedgerSession session) => EntryPlanPaging(
+  nextMonth: (flow, afterMonth) =>
+      nextRecurringPlanMonth(session, flow: flow, afterMonth: afterMonth),
+  loadMonth: (flow, occurredAt, month) async {
+    final through = DateTime(month.year, month.month + 1, 0);
+    await PlanRecurrenceUseCase(session: session)
+        .materializeAllThrough(through);
+    return planCandidatesForEntry(session, flow: flow, occurredAt: occurredAt);
+  },
+);
+
+DateTime? nextRecurringPlanMonth(
+  LedgerSession session, {
+  required FlowKind flow,
+  required DateTime afterMonth,
+}) {
+  if (flow != FlowKind.income && flow != FlowKind.expense) return null;
+  final monthEnd = DateTime(afterMonth.year, afterMonth.month + 1, 0);
+  final recurrence = session.planRecurrences;
+  DateTime? next;
+  for (final rule in recurrence.current.values) {
+    final start = nextPlanRecurrenceStart(rule, monthEnd);
+    if (start == null) continue;
+    final stoppedOn = recurrence.stoppedOn[rule.id];
+    if (stoppedOn != null && !stoppedOn.isAfter(start)) continue;
+    final month = DateTime(start.year, start.month);
+    if (next == null || month.isBefore(next)) next = month;
+  }
+  return next;
+}
+
 List<TxnPlanCandidate> _planCandidates(LedgerSession session) {
   final tree = session.planBudgetView;
   final closed = session.planBudgetLifecycleOn(session.now).closedNodeIds;
   final funding = session.planFunding;
+  final recurrenceByNode = <String, String>{
+    for (final entry in session.planRecurrences.occurrences.entries)
+      for (final occurrence in entry.value) occurrence.nodeId: entry.key,
+  };
   final candidates = <TxnPlanCandidate>[];
   for (final node in tree.nodes) {
     if (closed.contains(node.id)) continue;
@@ -137,9 +196,19 @@ List<TxnPlanCandidate> _planCandidates(LedgerSession session) {
         amountCents: amount,
         settledCents: settled,
         direction: node.direction,
+        recurrenceRuleId: recurrenceByNode[node.id],
       ),
     );
   }
+  candidates.sort((left, right) {
+    final byStart = left.periodStart.compareTo(right.periodStart);
+    if (byStart != 0) return byStart;
+    final byEnd = left.periodEnd.compareTo(right.periodEnd);
+    if (byEnd != 0) return byEnd;
+    final byTitle = left.title.compareTo(right.title);
+    if (byTitle != 0) return byTitle;
+    return left.nodeId.compareTo(right.nodeId);
+  });
   return candidates;
 }
 

@@ -42,6 +42,26 @@ List<PlanRecurrenceSlot> planRecurrenceSlots(
   return slots;
 }
 
+/// 排在 [afterDay] 之后的第一个期次开始日；没有后续期次时返回空。
+///
+/// 这里只回答时间表问题，不关心规则是否已停止；调用方结合停止日期判断
+/// 这一期是否仍会生成。
+DateTime? nextPlanRecurrenceStart(PlanRecurrenceRule rule, DateTime afterDay) {
+  final after = planBudgetDay(afterDay);
+  final anchor = planBudgetDay(rule.anchorDate);
+  final endingOn = rule.endingOn == null ? null : planBudgetDay(rule.endingOn!);
+  final hardLimit = rule.maxOccurrences ?? 1000000;
+  for (var index = 0; index < hardLimit; index++) {
+    final period = _periodAt(anchor, rule.unit, rule.interval, index);
+    if (endingOn != null && period.start.isAfter(endingOn)) return null;
+    if (rule.maxOccurrences != null && index >= rule.maxOccurrences!) {
+      return null;
+    }
+    if (period.start.isAfter(after)) return period.start;
+  }
+  return null;
+}
+
 PlanBudgetPeriod _periodAt(
   DateTime anchor,
   PlanRecurrenceUnit unit,

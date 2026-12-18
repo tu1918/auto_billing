@@ -10,8 +10,8 @@ import 'account_picker.dart';
 import 'add_open_item_dialog.dart';
 import 'category_grid.dart';
 import 'entry_mode_selector.dart';
+import 'linked_plan_dropdown.dart';
 import 'party_picker.dart';
-import 'plan_node_picker_sheet.dart';
 import 'recurring_params_dialog.dart';
 import 'txn_plan_link.dart';
 import 'txn_planning_menu.dart';
@@ -124,6 +124,7 @@ Future<AddTxnResult?> showAddTxnDialog(
   ManualTxnDefaults? defaults,
   bool accountTrackingEnabled = true,
   EntryPlanCandidates? planCandidates,
+  EntryPlanPaging? planPaging,
 }) {
   final pageTheme = ledgerPageThemeOf(context);
   return Navigator.of(context, rootNavigator: true).push<AddTxnResult>(
@@ -136,6 +137,7 @@ Future<AddTxnResult?> showAddTxnDialog(
           defaults: defaults,
           accountTrackingEnabled: accountTrackingEnabled,
           planCandidates: planCandidates,
+          planPaging: planPaging,
         );
         return pageTheme == null ? page : Theme(data: pageTheme, child: page);
       },
@@ -151,6 +153,7 @@ class _AddTxnDialog extends StatefulWidget {
     this.defaults,
     this.accountTrackingEnabled = true,
     this.planCandidates,
+    this.planPaging,
   });
 
   final LedgerView view;
@@ -161,6 +164,9 @@ class _AddTxnDialog extends StatefulWidget {
 
   /// 取候选计划的回调；不传就不显示「关联计划」入口。
   final EntryPlanCandidates? planCandidates;
+
+  /// 周期计划下拉的分页；不传时仍可翻阅已经传入的候选。
+  final EntryPlanPaging? planPaging;
 
   @override
   State<_AddTxnDialog> createState() => _AddTxnDialogState();
@@ -278,26 +284,6 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
     if (!_planOptions.any((option) => option.nodeId == current.nodeId)) {
       _planCandidate = null;
     }
-  }
-
-  Future<void> _pickPlan() async {
-    FocusManager.instance.primaryFocus?.unfocus();
-    final options = _planOptions;
-    final picked = await showPlanNodePicker(
-      context,
-      candidates: options,
-      title: '关联计划',
-      selectedNodeId: _planCandidate?.nodeId,
-      emptyHint: '没有可选的计划',
-    );
-    if (picked == null || !mounted) return;
-    setState(() {
-      _planCandidate = picked.nodeId == null
-          ? null
-          : options
-                .where((option) => option.nodeId == picked.nodeId)
-                .firstOrNull;
-    });
   }
 
   Set<TxnPlanningAction> get _selectedPlanningActions => {
@@ -953,18 +939,26 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
   }
 
   Widget _planRow(ThemeData theme) {
+    final paging = widget.planPaging;
     return Row(
       children: [
         Text('关联计划', style: theme.textTheme.titleSmall),
         const Spacer(),
         Flexible(
-          child: TextButton(
-            key: const ValueKey('add-txn-plan-picker'),
-            onPressed: _pickPlan,
-            child: Text(
-              _planCandidate?.title ?? '不关联',
-              overflow: TextOverflow.ellipsis,
-            ),
+          child: LinkedPlanDropdown(
+            controlKey: const ValueKey('add-txn-plan-picker'),
+            candidates: _planOptions,
+            selected: _planCandidate,
+            now: widget.now,
+            onChanged: (candidate) {
+              setState(() => _planCandidate = candidate);
+            },
+            nextPlanMonth: paging == null
+                ? null
+                : (afterMonth) => paging.nextMonth(_flow, afterMonth),
+            loadPlanMonth: paging == null
+                ? null
+                : (month) => paging.loadMonth(_flow, _occurredAt, month),
           ),
         ),
       ],
