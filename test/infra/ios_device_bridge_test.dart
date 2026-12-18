@@ -38,6 +38,7 @@ void main() {
     expect(await bridge.pickBackgroundImage(), Uint8List.fromList([1, 2, 3]));
     await bridge.openAppSettings();
     await bridge.openShortcuts();
+    await bridge.openPaymentShortcutSetup();
 
     expect(calls.map((call) => call.method), [
       'saveFile',
@@ -47,6 +48,7 @@ void main() {
       'pickBackgroundImage',
       'openAppSettings',
       'openShortcuts',
+      'openPaymentShortcutSetup',
     ]);
     expect(calls[0].arguments, {'path': '/tmp/diagnostics.json'});
     expect(calls[1].arguments, {'path': '/tmp/diagnostics.json'});

@@ -48,6 +48,11 @@ final class IosDeviceBridge implements DeviceBridge {
   }
 
   @override
+  Future<void> openPaymentShortcutSetup() async {
+    await _channel.invokeMethod<Object?>('openPaymentShortcutSetup');
+  }
+
+  @override
   Future<String?> importScreenshot() async {
     final raw = await _channel.invokeMapMethod<String, Object?>(
       'importScreenshot',

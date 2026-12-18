@@ -61,12 +61,12 @@ class _IosOnboardingPageState extends State<IosOnboardingPage> {
       title: '支付截图快捷指令',
       body: '配置后可以从支付成功页更快截屏并交给本 App，识别仍在手机本地完成。',
       bullets: [
-        '在快捷指令里新建「记录支付截图」：先「截屏」，再添加本 App 的「记录支付截图」动作',
+        '点下面的「一键配置」，在快捷指令页点「添加快捷指令」',
+        '这条快捷指令会：获取当前 App → 截屏 → 寄己记识别',
         '不配置快捷指令时，也可以在截屏预览点分享选择寄己记',
         '设置 → 辅助功能 → 触控 → 轻点背面 → 轻点两下 → 选择这条快捷指令',
         '打开微信/支付宝的支付成功页，轻点背面试一次',
         '详情页上的「全部账单」是入口链接，不影响识别',
-        '来源提示可以先留空，App 会根据截图内容识别',
         '图片只在本机暂存与识别，识别后立即删除，不上传',
       ],
     ),
@@ -138,6 +138,15 @@ class _IosOnboardingPageState extends State<IosOnboardingPage> {
       return;
     }
     await device.openShortcuts();
+  });
+
+  Future<void> _openPaymentShortcutSetup() => _run(() async {
+    final device = widget.device;
+    if (device == null) {
+      _show('当前平台没有快捷指令入口');
+      return;
+    }
+    await device.openPaymentShortcutSetup();
   });
 
   Future<void> _openAppSettings() => _run(() async {
@@ -323,10 +332,10 @@ class _IosOnboardingPageState extends State<IosOnboardingPage> {
     final actions = <Widget>[
       if (_index == 0) ...[
         FilledButton.icon(
-          key: const ValueKey('ios-onboarding-shortcuts'),
-          onPressed: _busy ? null : _openShortcuts,
+          key: const ValueKey('ios-onboarding-shortcut-setup'),
+          onPressed: _busy ? null : _openPaymentShortcutSetup,
           icon: const Icon(Icons.bolt_outlined),
-          label: const Text('打开快捷指令'),
+          label: const Text('一键配置快捷指令'),
         ),
         OutlinedButton.icon(
           key: const ValueKey('ios-onboarding-import-screenshot'),

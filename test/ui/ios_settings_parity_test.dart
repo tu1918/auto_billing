@@ -43,6 +43,45 @@ void main() {
     expect(prefs.autoOpenCaptureReview, isTrue);
   });
 
+  testWidgets('iOS 设置有一键配置支付截图快捷指令的入口', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
+    await prefs.load();
+    final device = FakeDeviceBridge();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildLedgerTheme(),
+        home: SettingsPage(
+          opCount: 0,
+          dataDirectory: '/data/ledger',
+          device: device,
+          uiPrefs: prefs,
+          showMaintenance: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('支付截图快捷指令'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+
+    expect(find.text('获取当前 App → 截屏 → 寄己记识别'), findsOneWidget);
+    final button = find.byKey(
+      const ValueKey('settings-ios-shortcut-setup-button'),
+    );
+    expect(button, findsOneWidget);
+
+    await tester.ensureVisible(button);
+    await tester.pumpAndSettle();
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(device.openPaymentShortcutSetupCount, 1);
+  });
+
   testWidgets('iOS 设置显示采集入口且不出现 Android 保活项', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);

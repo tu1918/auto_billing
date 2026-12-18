@@ -197,6 +197,17 @@ final class SettingsPage extends StatelessWidget {
     }
   }
 
+  Future<void> _openPaymentShortcutSetup(BuildContext context) async {
+    try {
+      await device.openPaymentShortcutSetup();
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('打开快捷指令失败：$error')));
+      }
+    }
+  }
+
   Future<bool> _changeStatsBasis(BuildContext context, StatsBasis basis) async {
     final previous = statsBasis;
     onStatsBasisChanged?.call(basis);
@@ -375,6 +386,25 @@ final class SettingsPage extends StatelessWidget {
           if (showCapturePermissions) ...[
             if (notifier != null && uiPrefs != null) ...[
               _NotificationSettingsEntry(notifier: notifier!, prefs: uiPrefs!),
+              const SizedBox(height: 12),
+            ],
+            if (defaultTargetPlatform == TargetPlatform.iOS) ...[
+              LedgerGlassCard(
+                key: const ValueKey('settings-ios-shortcut-setup'),
+                pill: true,
+                child: LedgerListTile(
+                  key: const ValueKey('settings-ios-shortcut-setup-button'),
+                  leading: const _SettingsIcon(
+                    Icons.bolt_outlined,
+                    SettingsIconColors.blue,
+                  ),
+                  title: Text('支付截图快捷指令', style: theme.settingsCardTitle),
+                  subtitle: const Text('获取当前 App → 截屏 → 寄己记识别'),
+                  trailing: const _ValueChevron('一键配置'),
+                  dense: true,
+                  onTap: () => _openPaymentShortcutSetup(context),
+                ),
+              ),
               const SizedBox(height: 12),
             ],
             if (defaultTargetPlatform == TargetPlatform.iOS &&

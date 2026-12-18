@@ -35,10 +35,7 @@ void main() {
     await tester.tap(find.text('下一步'));
     await tester.pumpAndSettle();
     expect(find.text('第 2/2 步'), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('ios-onboarding-notify')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const ValueKey('ios-onboarding-notify')), findsOneWidget);
 
     await tester.tap(find.text('开始使用'));
     await tester.pumpAndSettle();
@@ -70,10 +67,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        home: IosOnboardingPage(
-          notifier: notifier,
-          onDone: () async {},
-        ),
+        home: IosOnboardingPage(notifier: notifier, onDone: () async {}),
       ),
     );
 
@@ -106,7 +100,11 @@ void main() {
     expect(find.text('支付截图快捷指令'), findsOneWidget);
     expect(find.text('银行短信'), findsNothing);
     expect(find.text('来源提示'), findsNothing);
-    expect(find.byKey(const ValueKey('ios-onboarding-shortcuts')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('ios-onboarding-shortcut-setup')),
+      findsOneWidget,
+    );
+    expect(find.text('一键配置快捷指令'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('ios-onboarding-app-settings')),
       findsOneWidget,
@@ -121,14 +119,20 @@ void main() {
     expect(find.text('iOS 进阶设置 · 2/3'), findsOneWidget);
     expect(find.text('银行短信'), findsOneWidget);
     expect(find.text('可选'), findsOneWidget);
-    expect(find.byKey(const ValueKey('ios-onboarding-shortcuts')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('ios-onboarding-shortcuts')),
+      findsOneWidget,
+    );
 
     await tester.tap(find.text('下一步'));
     await tester.pumpAndSettle();
     expect(find.text('iOS 进阶设置 · 3/3'), findsOneWidget);
     expect(find.text('来源提示'), findsOneWidget);
     expect(find.text('可选'), findsOneWidget);
-    expect(find.byKey(const ValueKey('ios-onboarding-shortcuts')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('ios-onboarding-shortcuts')),
+      findsOneWidget,
+    );
 
     await tester.tap(find.byKey(const ValueKey('ios-onboarding-shortcuts')));
     await tester.pumpAndSettle();
@@ -149,14 +153,17 @@ void main() {
       ),
     );
 
-    await tester.tap(find.byKey(const ValueKey('ios-onboarding-shortcuts')));
+    await tester.tap(
+      find.byKey(const ValueKey('ios-onboarding-shortcut-setup')),
+    );
     await tester.tap(find.byKey(const ValueKey('ios-onboarding-app-settings')));
     await tester.tap(
       find.byKey(const ValueKey('ios-onboarding-import-screenshot')),
     );
     await tester.pumpAndSettle();
 
-    expect(device.openShortcutsCount, 1);
+    expect(device.openPaymentShortcutSetupCount, 1);
+    expect(device.openShortcutsCount, 0);
     expect(device.openAppSettingsCount, 1);
     expect(device.importScreenshotCount, 1);
     expect(find.text('已记录 1 笔，待确认'), findsOneWidget);
