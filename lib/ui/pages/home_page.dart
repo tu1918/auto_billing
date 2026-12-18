@@ -1339,6 +1339,7 @@ class _HomePageState extends State<HomePage>
         requireAccountChoice: true,
       ),
       planCandidates: _planCandidatesFor,
+      planPaging: entryPlanPagingFor(widget.session),
     );
     if (result is! AddTxnEntry || !mounted) return;
     final input = result.input;
@@ -1492,6 +1493,7 @@ class _HomePageState extends State<HomePage>
       autoFocusAmount: autoFocusAmount,
       accountTrackingEnabled: widget.accountTrackingEnabled,
       planCandidates: _planCandidatesFor,
+      planPaging: entryPlanPagingFor(widget.session),
     );
     if (result == null || !mounted) return;
 
