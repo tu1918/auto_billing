@@ -149,4 +149,211 @@ void main() {
     expect(session.view.txns, hasLength(txnCountBefore));
     expect(session.view.balancesCents[accountId], balanceBefore);
   });
+
+  testWidgets('统一节点详情可以新增子计划，额度从父计划让出', (tester) async {
+    usePhoneHeight(tester);
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 16, 12));
+    final day = DateTime(2026, 12, 20);
+    final ref = await PlanBudgetUseCase(session: session).create(
+      CreatePlanBudget(
+        title: '兼职结算',
+        direction: PlanBudgetDirection.inflow,
+        amountCents: 320000,
+        period: PlanBudgetPeriod(start: day, end: day),
+        projection: PlanBudgetByDayProjection(
+          entries: [PlanBudgetAmountOnDay(day: day, amountCents: 320000)],
+        ),
+      ),
+    );
+    await PlanSemanticsUseCase(session: session).configure(
+      ConfigurePlanSemantics(
+        nodeId: ref.id,
+        commitment: CommitmentKind.committed,
+        usage: PlanUsage.activity,
+      ),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PlanNodeDetailPage(session: session, nodeId: ref.id),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text('还没有子计划。可以把这笔计划拆成几部分，各自结算。'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('plan-node-add-child')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('plan-node-child-title')),
+      '定金部分',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('plan-node-child-amount')),
+      '1200',
+    );
+    await tester.tap(find.byKey(const ValueKey('plan-node-child-confirm')));
+    await tester.pumpAndSettle();
+
+    final children = session.planBudgetView.childrenOf(ref.id).toList();
+    expect(children, hasLength(1));
+    final child = children.single;
+    expect(child.title, '定金部分');
+    expect(child.amountCents, 120000);
+    expect(child.parentId, ref.id);
+    // 父计划自己负责的额度让出子计划占用的部分。
+    expect(session.planBudgetView.ownAmountAt(ref.id), 200000);
+    final policy = session.planSemantics.of(child.id)!;
+    expect(policy.usage, PlanUsage.activity);
+    expect(policy.commitment, CommitmentKind.committed);
+    expect(find.text('定金部分'), findsWidgets);
+
+    // 点子计划行进入子计划自己的详情。
+    await tester.tap(find.byKey(ValueKey('plan-node-child-${child.id}')));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('还没有子计划。可以把这笔计划拆成几部分，各自结算。'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('父计划带预计落点账户时，新增子计划会把账户下移到叶子', (tester) async {
+    usePhoneHeight(tester);
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 16, 12));
+    await ClaimAccountUseCase(session: session)(
+      name: '零钱',
+      type: AccountType.cash,
+      openingBalanceCents: 100000,
+    );
+    final accountId = session.view.accounts.single.id;
+    final day = DateTime(2026, 12, 20);
+    final ref = await PlanBudgetUseCase(session: session).create(
+      CreatePlanBudget(
+        title: '报销款',
+        direction: PlanBudgetDirection.inflow,
+        amountCents: 50000,
+        period: PlanBudgetPeriod(start: day, end: day),
+        projection: PlanBudgetByDayProjection(
+          entries: [PlanBudgetAmountOnDay(day: day, amountCents: 50000)],
+        ),
+      ),
+    );
+    await PlanSemanticsUseCase(session: session).configure(
+      ConfigurePlanSemantics(
+        nodeId: ref.id,
+        commitment: CommitmentKind.committed,
+        usage: PlanUsage.activity,
+        preferredAccountId: accountId,
+      ),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PlanNodeDetailPage(session: session, nodeId: ref.id),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('plan-node-add-child')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('plan-node-child-title')),
+      '第一笔报销',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('plan-node-child-amount')),
+      '300',
+    );
+    await tester.tap(find.byKey(const ValueKey('plan-node-child-confirm')));
+    await tester.pumpAndSettle();
+
+    final child = session.planBudgetView.childrenOf(ref.id).single;
+    // 账户关联只留在叶子上：父计划清空，默认预填给新子计划。
+    expect(session.planSemantics.of(ref.id)!.preferredAccountId, isNull);
+    expect(session.planSemantics.of(child.id)!.preferredAccountId, accountId);
+
+    // 第二个子计划可以明确不挂账户。
+    await tester.tap(find.byKey(const ValueKey('plan-node-add-child')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('plan-node-child-title')),
+      '第二笔报销',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('plan-node-child-amount')),
+      '200',
+    );
+    await tester.tap(find.byKey(const ValueKey('plan-node-child-account')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('结算时再定').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('plan-node-child-confirm')));
+    await tester.pumpAndSettle();
+
+    final children = session.planBudgetView.childrenOf(ref.id).toList();
+    expect(children, hasLength(2));
+    expect(
+      session.planSemantics.of(children.last.id)!.preferredAccountId,
+      isNull,
+    );
+  });
+
+  testWidgets('子计划额度超过父计划总额时按追加扩大根计划', (tester) async {
+    usePhoneHeight(tester);
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 16, 12));
+    final day = DateTime(2026, 12, 20);
+    final ref = await PlanBudgetUseCase(session: session).create(
+      CreatePlanBudget(
+        title: '年货',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 320000,
+        period: PlanBudgetPeriod(start: day, end: day),
+        projection: PlanBudgetByDayProjection(
+          entries: [PlanBudgetAmountOnDay(day: day, amountCents: 320000)],
+        ),
+      ),
+    );
+    await PlanSemanticsUseCase(session: session).configure(
+      ConfigurePlanSemantics(
+        nodeId: ref.id,
+        commitment: CommitmentKind.discretionary,
+        usage: PlanUsage.activity,
+      ),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PlanNodeDetailPage(session: session, nodeId: ref.id),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('plan-node-add-child')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('plan-node-child-title')),
+      '大件',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('plan-node-child-amount')),
+      '5000',
+    );
+    await tester.tap(find.byKey(const ValueKey('plan-node-child-confirm')));
+    await tester.pumpAndSettle();
+
+    final parent = session.planBudgetView.byId(ref.id)!;
+    expect(parent.amountCents, 500000);
+    expect(session.planBudgetView.ownAmountAt(ref.id), 0);
+    expect(
+      session.planBudgetView.childrenOf(ref.id).single.amountCents,
+      500000,
+    );
+  });
 }
