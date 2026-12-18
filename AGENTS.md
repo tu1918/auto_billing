@@ -1,11 +1,108 @@
 # AGENTS.md
 
+`auto_billing` 是 Flutter 项目（iOS + Android），主开发机是 macOS，Android 真机调试在 WSL2 侧。
+
 ## 子代理模型
 
 - 所有子代理默认使用 `qwen/qwen3.5-9b`（本地 LM Studio 上的 Qwen 3.5）。
 - 启动子代理时不要主动传 `model` 覆盖；省略 `model`，让 `~/.codex/config.toml` 中的 `[agents] default_subagent_model` 生效。
 - 只有用户在具体任务中明确指定其他模型时，才传 `model` 和 `reasoning_effort` 覆盖。
 - 不要仅因为任务复杂就自行升级到 `deepseek-v4-pro`。
+
+## 开发流程规范
+
+标准链路：**基线确认 → 开发 → 静态检查 → iPhone 17 模拟器验收 → 提交 → 回归 master**。
+
+### 1. 开始前确认基线
+
+```bash
+git status --short --branch
+git worktree list
+```
+
+- 工作区干净：继续在当前基线上开发。
+- 工作区不干净：先询问用户如何处理未提交改动（提交还是暂存/搁置），再询问本次开发用新工作树还是直接在当前分支上做，得到答复后再开始。
+- 不要在别人正在使用的分支或工作树上直接改代码。
+
+### 2. 开发
+
+- UI / 交互 / 业务逻辑改动默认在独立分支或独立 worktree 上做，分支名用 `feature/xxx` 或 `codex/xxx`。
+- 只改当前任务需要的文件，不顺手重构无关代码。
+- 改动完成后先跑静态检查：
+
+  ```bash
+  flutter analyze   # 不能有新增的 error / warning
+  flutter test      # 必须全绿
+  ```
+
+  仓库现存一批 `info` 级别提示（`material.dart` 弃用等），`flutter analyze` 因此退出码非 0，判定标准是**本次改动没有引入新的 error / warning**，不要顺手去清理历史提示。`flutter test` 有失败必须修到全绿；确实无法通过时，在最终说明里写清是哪一项、为什么失败。
+
+### 3. iPhone 17 模拟器验收（必须）
+
+**不允许只靠代码或 `flutter analyze` 判断效果。** 任何涉及界面、交互、数据展示的改动，都要在 iPhone 17 模拟器上实际跑一遍，确认和需求一致（布局不错位、交互可用、数据正确、没有红屏/报错）。
+
+```bash
+tool/install_ios_simulator.sh
+```
+
+脚本会构建、安装、启动 App，并截图到 `/tmp/ios-sim-iPhone-17.png`。随后：
+
+- 打开截图逐屏确认：`open /tmp/ios-sim-iPhone-17.png`
+- 需要真实交互时：`open -a Simulator`，在模拟器里手动点按；重新截图用
+  ```bash
+  xcrun simctl io A5067DAC-5131-4EC0-8F09-B5F386E7C883 screenshot /tmp/now.png
+  ```
+- 有报错先看日志：
+  ```bash
+  xcrun simctl spawn A5067DAC-5131-4EC0-8F09-B5F386E7C883 log show --last 2m --predicate 'process == "Runner"'
+  ```
+
+验收标准（全部满足才算通过）：
+
+- 改动涉及的页面都能打开，没有红屏、报错弹窗、布局溢出；
+- 交互链路能走通（点击、筛选、增删改、保存后回读）；
+- 数据展示符合预期（金额、日期、分类、状态等）；
+- 深浅色 / 大字体等边界情况若受影响，也要看一眼。
+
+验收不通过时：改代码 → 重新跑 `tool/install_ios_simulator.sh` → 再看截图，不要凭想象宣布完成。
+
+### 4. 提交
+
+- 验收通过后再提交，提交信息用中文 + Conventional Commits 前缀，与仓库既有风格一致：
+  - `feat(ui): 流水筛选改为下拉菜单`
+  - `fix(capture): 复核过的合并组不再把待入账卡片钉住`
+  - `docs(agents): 补充 iPhone 17 模拟器验收流程`
+- 一次提交只对应一件事；不要把无关文件（构建产物、临时脚本、日志）带进提交。
+- 提交前再确认一次 `git status`，确认待提交内容就是本次改动。
+
+### 5. 回归 master
+
+提交完成后，把改动合并回 master，并在 master 上再验一次。
+
+```bash
+# 1) 回到 master，先确认干净
+git checkout master
+git status --short --branch
+
+# 2) 合并功能分支（有冲突先解决，解决后重跑第 3 步验收）
+git merge --no-ff <feature-branch>
+
+# 3) 在 master 上复验：静态检查 + 模拟器验收
+flutter analyze
+flutter test
+tool/install_ios_simulator.sh
+open /tmp/ios-sim-iPhone-17.png
+
+# 4) 验收通过再推送
+git push origin master
+```
+
+- master 上验收失败：不要推送，回到功能分支修，重新走第 3 ~ 5 步。
+- 用完的工作树及时清理，避免堆积：
+  ```bash
+  git worktree remove <worktree 路径>
+  ```
+- 回归完成后，向用户汇报：改了什么、在 iPhone 17 模拟器上确认了哪些页面、master 提交号。
 
 ## 本机调试环境（WSL2）
 
@@ -158,7 +255,7 @@ $ADB connect 192.168.0.107:41485
 
 Tailscale Serve 走 tailnet 内部转发，不需要额外开放防火墙端口。
 
-Flutter 不在默认 `PATH` 里，用绝对路径 `/home/tutu/flutter/bin/flutter`。
+Flutter 不在默认 `PATH` 里：WSL 侧用 `/home/tutu/flutter/bin/flutter`，macOS 侧一般是 `/opt/homebrew/bin/flutter`。`tool/install_*.sh` 会自动查找，找不到时用 `FLUTTER=<路径>` 指定。
 
 ### iPhone 安装流程（macOS）
 
@@ -191,16 +288,49 @@ Flutter 不在默认 `PATH` 里，用绝对路径 `/home/tutu/flutter/bin/flutte
 
 ## 工作区
 
-仓库有多个 worktree，UI 改动可能不在当前目录：
+仓库用 worktree 并行开分支，UI 改动可能不在当前目录。以 `git worktree list` 的输出为准，常见的有：
 
-- `auto_billing`：master
-- `auto_billing-account-mgmt`：`feature/account-management`
-- `auto_billing-wechat-transfer`：`feature/wechat-transfer-state-machine`（微信转账状态机与相关弹层）
-- `auto_billing-retention-report`：`feature/retention-reports`（采集保留期与报表页）
+- `auto_billing`：`master`（主线）
+- `~/.codex/worktrees/<name>/auto_billing`：各类功能分支的工作树
 
-## 开发流程规范
+约定：
 
-- 开始开发前，先用 `git status` 确认工作区状态是否干净。
-- 工作区干净：继续在当前基线上开发。
-- 工作区不干净：先询问用户如何处理未提交改动（提交还是暂存/搁置），再询问本次开发是用新工作树，还是直接在主线上进行，得到答复后再开始。
-- 开发完成并验收通过后，提交本次改动。
+- master 只接受已验收的合并结果，不在 master 上直接开发。
+- 新功能优先开新 worktree，避免和其他任务互相污染。
+
+## iOS 模拟器验收流程（iPhone 17）
+
+本机可用模拟器（iOS 27.2）：
+
+```bash
+xcrun simctl list devices available
+```
+
+- `iPhone 17`：`A5067DAC-5131-4EC0-8F09-B5F386E7C883`（**默认验收机型**）
+- `iPhone 18 Pro`：`A758E4CD-47BD-4D64-A3AA-2D8DACBD854E`
+- 其他机型按需切换，脚本支持 `SIMULATOR_NAME` / `SIMULATOR_UDID`。
+
+一行命令完成「构建 → 安装 → 启动 → 截图」：
+
+```bash
+tool/install_ios_simulator.sh
+```
+
+常用变体：
+
+```bash
+MODE=release tool/install_ios_simulator.sh                 # 用 release 包验收
+SIMULATOR_NAME="iPhone 18 Pro" tool/install_ios_simulator.sh
+SIMULATOR_UDID=A5067DAC-5131-4EC0-8F09-B5F386E7C883 tool/install_ios_simulator.sh
+SCREENSHOT=/tmp/flow.png tool/install_ios_simulator.sh
+```
+
+手动操作：
+
+```bash
+open -a Simulator                                    # 打开模拟器窗口
+xcrun simctl boot A5067DAC-5131-4EC0-8F09-B5F386E7C883 # 启动（已启动会忽略）
+xcrun simctl io A5067DAC-5131-4EC0-8F09-B5F386E7C883 screenshot /tmp/now.png
+```
+
+模拟器只是验收环境，不用来做签名相关的验证；签名/真机问题看上面的「iPhone 安装流程（macOS）」。
