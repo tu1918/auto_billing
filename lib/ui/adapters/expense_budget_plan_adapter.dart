@@ -4,6 +4,7 @@ import '../../application/usecases/plan_semantics.dart';
 import '../../domain/model/plan_budget.dart';
 import '../../domain/model/plan_semantics.dart';
 import '../../domain/model/planning.dart';
+import 'plan_tree_adapter.dart';
 
 final class ExpenseBudgetItemInput {
   const ExpenseBudgetItemInput({
@@ -111,50 +112,13 @@ Future<void> reviseExpenseBudgetHeader({
   );
 }
 
-Future<void> _makeRoomInParent(
-  LedgerSession session,
-  String parentId,
-  int neededCents,
-) async {
-  final view = session.planBudgetView;
-  final parent = view.byId(parentId);
-  if (parent == null) throw ArgumentError('预算父节点不存在');
-  var deficit = neededCents - view.availableAt(parentId);
-  if (deficit <= 0) return;
-  final own = view.ownAmountAt(parentId);
-  if (own > 0) {
-    final reduce = deficit < own ? deficit : own;
-    await PlanBudgetUseCase(session: session).setOwnShare(
-      SetPlanBudgetOwnShare(
-        nodeId: parentId,
-        ownAmountCents: own - reduce,
-        effectiveOn: _day(session.now),
-      ),
-    );
-    deficit -= reduce;
-  }
-  if (deficit <= 0) return;
-  if (parent.parentId == null) {
-    await PlanBudgetUseCase(session: session).revise(
-      RevisePlanBudget(
-        nodeId: parentId,
-        title: parent.title,
-        amountCents: parent.amountCents + deficit,
-        period: parent.period,
-        projection: parent.projection,
-        effectiveOn: _day(session.now),
-      ),
-    );
-  }
-}
-
 Future<String> addExpenseBudgetItem({
   required LedgerSession session,
   required String parentId,
   required ExpenseBudgetItemInput item,
   String? categoryId,
 }) async {
-  await _makeRoomInParent(session, parentId, item.amountCents);
+  await makeRoomInParent(session, parentId, item.amountCents);
   final ref = await PlanBudgetUseCase(session: session).create(
     CreatePlanBudget(
       parentId: parentId,
@@ -191,7 +155,7 @@ Future<void> reviseExpenseBudgetItem({
   if (node == null) throw ArgumentError('预算明细不存在');
   final parentId = node.parentId;
   if (parentId != null && item.amountCents > node.amountCents) {
-    await _makeRoomInParent(
+    await makeRoomInParent(
       session,
       parentId,
       item.amountCents - node.amountCents,

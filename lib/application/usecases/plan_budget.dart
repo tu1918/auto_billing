@@ -209,13 +209,18 @@ final class PlanBudgetUseCase {
     await session.run((tx) async {
       final view = derivePlanBudgetView(tx.evidence);
       final current = _requireNode(view, command.nodeId);
+      final ownAmountCents =
+          command.ownAmountCents ?? view.ownAmountAt(current.id);
+      if (ownAmountCents < 0 || ownAmountCents > command.amountCents) {
+        throw ArgumentError('自己负责的额度必须在零和计划总额之间');
+      }
       final revised = PlanBudgetNode(
         id: current.id,
         parentId: current.parentId,
         title: title,
         direction: current.direction,
         amountCents: command.amountCents,
-        ownAmountCents: view.ownAmountAt(current.id),
+        ownAmountCents: ownAmountCents,
         period: command.period,
         projection: command.projection,
       );

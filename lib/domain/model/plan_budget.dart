@@ -209,6 +209,7 @@ final class RevisePlanBudget {
     required this.amountCents,
     required this.period,
     required this.projection,
+    this.ownAmountCents,
     this.effectiveOn,
   });
 
@@ -217,6 +218,12 @@ final class RevisePlanBudget {
   final int amountCents;
   final PlanBudgetPeriod period;
   final PlanBudgetProjection? projection;
+
+  /// 同时调整自己负责的额度；空表示保持现状。
+  ///
+  /// 逐日投影的合计必须等于自己负责的额度，所以从父计划让出额度时必须
+  /// 和投影在同一次修订里一起改，中间状态才不会违反不变量。
+  final int? ownAmountCents;
 
   /// 修订从哪一天开始生效；空表示决定发生的当天。
   final DateTime? effectiveOn;
