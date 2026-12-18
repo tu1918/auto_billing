@@ -362,6 +362,7 @@ Txn _mergeManualGroup(
         ? survivor.timeWindow
         : TimeWindow.point(overrideTime),
     amountCents: survivor.amountCents,
+    amountCandidatesCents: survivor.amountCandidatesCents,
     direction: survivor.direction,
     counterparty: survivor.counterparty,
     description: survivor.description,
@@ -494,6 +495,12 @@ Txn _mergeGroup(List<Txn> members, Map<String, DraftProvenance> provenance) {
         : (explicitTimes.isEmpty ? members : explicitTimes).first.occurredAt,
     timeWindow: _mergedTimeWindow(members),
     amountCents: survivor.amountCents,
+    amountCandidatesCents: [
+      for (final cents in {
+        for (final member in members) ...member.amountCandidatesCents,
+      })
+        cents,
+    ]..sort(),
     direction: survivor.direction,
     counterparty: explicitCounterparties.isNotEmpty
         ? explicitCounterparties.first

@@ -175,6 +175,7 @@ final class Txn {
     this.advanceSettledCents = 0,
     this.affectsBalance = true,
     this.needsReview = false,
+    this.amountCandidatesCents = const [],
   });
 
   final String id;
@@ -185,6 +186,11 @@ final class Txn {
   /// 不参与「同一笔」的时间判定。
   final TimeWindow? timeWindow;
   final int amountCents;
+
+  /// 金额有多个可信候选、仍在等待用户选择。选择前 [amountCents] 为 0，
+  /// 因此不会把任何猜测金额计入余额、报表或流水合计。
+  final List<int> amountCandidatesCents;
+
   final Direction direction;
   final String counterparty;
   final String description;
@@ -267,6 +273,9 @@ final class Txn {
   /// 截图 / 分享识别产生，仍等待用户补全并确认。与 [status] 无关：
   /// 支付成功页通常是普通有效流水，但仍需要一次人工复核。
   final bool needsReview;
+
+  bool get needsAmountChoice =>
+      amountCents <= 0 && amountCandidatesCents.length > 1;
 
   TxnEffects get effects => txnEffectsOf(this);
 
@@ -368,6 +377,7 @@ final class Txn {
     occurredAt: occurredAt,
     timeWindow: timeWindow ?? this.timeWindow,
     amountCents: amountCents ?? this.amountCents,
+    amountCandidatesCents: amountCandidatesCents,
     direction: direction ?? this.direction,
     counterparty: counterparty ?? this.counterparty,
     description: description ?? this.description,

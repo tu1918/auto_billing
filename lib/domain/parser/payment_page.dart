@@ -10,7 +10,7 @@ import 'csv_result.dart';
 import 'page_rules.dart';
 import 'payment_method_recognizers.dart';
 
-const paymentPageParserVersion = 18;
+const paymentPageParserVersion = 19;
 
 /// 支付页、密码页、历史账单页都会出现金额，只有结果页才允许记账。
 const _rejectWords = [
@@ -641,18 +641,23 @@ CsvParseResult parsePaymentPage(
 
   final candidates = _amountCandidates(lines);
   final distinct = {for (final amount in candidates) amount.cents};
-  final int amountCents;
+  late final int amountCents;
+  late final List<int> amountCandidatesCents;
   if (page.enrichment) {
     // 详情页可能不展示金额，也可能同时展示原价与实付；补充证据不靠金额记账。
     amountCents = distinct.length == 1 ? distinct.single : 0;
+    amountCandidatesCents = const [];
   } else {
-    if (distinct.length != 1 || distinct.single <= 0) {
-      final shown = distinct.isEmpty
-          ? '未识别到金额'
-          : '金额不唯一：${distinct.map((cents) => Money(cents)).join('、')}';
-      return _issue('金额', shown);
+    if (distinct.isEmpty) return _issue('金额', '未识别到金额');
+    if (distinct.length > 1) {
+      // 不替用户猜。保留所有正数候选，由待入账卡片让用户明确选择；
+      // 选择前草稿金额为 0，不会把任何一个候选提前计入余额或统计。
+      amountCents = 0;
+      amountCandidatesCents = List.unmodifiable(distinct);
+    } else {
+      amountCents = distinct.single;
+      amountCandidatesCents = const [];
     }
-    amountCents = distinct.single;
   }
 
   final balanceRecharge =
@@ -718,6 +723,7 @@ CsvParseResult parsePaymentPage(
         occurredAt: explicitTime ?? recordedAt,
         timeWindow: _windowOf(timeHit, page, recordedAt),
         amountCents: amountCents,
+        amountCandidatesCents: amountCandidatesCents,
         direction: inflow ? Direction.inflow : Direction.outflow,
         counterparty: effectiveCounterparty,
         description: '${source.label}页面',

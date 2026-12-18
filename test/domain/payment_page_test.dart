@@ -71,7 +71,7 @@ void main() {
     expect(result.drafts.single.amountCents, 1200);
   });
 
-  test('P-03 多个实付金额不猜', () {
+  test('P-03 多个实付金额保留候选等待用户选择', () {
     final result = parsePaymentPage(
       const PaymentPageText(
         packageName: 'com.tencent.mm',
@@ -81,8 +81,11 @@ void main() {
       recordedAt: t0,
     );
 
-    expect(result.drafts, isEmpty);
-    expect(result.issues.map((issue) => issue.field), contains('金额'));
+    expect(result.issues, isEmpty);
+    final draft = result.drafts.single;
+    expect(draft.amountCents, 0);
+    expect(draft.amountCandidatesCents, containsAll(<int>[1000, 1200]));
+    expect(draft.needsAmountChoice, isTrue);
   });
 
   test('P-04 密码页拒绝', () {
@@ -943,7 +946,7 @@ void main() {
     expect(result.drafts.single.amountCents, 860);
   });
 
-  test('P-38 手动分享没有实付金额或金额不唯一时不猜', () {
+  test('P-38 手动分享没有金额时报错，金额不唯一时保留候选不猜', () {
     final missing = parsePaymentPage(
       const PaymentPageText(
         packageName: 'ios.manual',
@@ -965,8 +968,49 @@ void main() {
 
     expect(missing.drafts, isEmpty);
     expect(missing.issues.single.message, contains('未识别到金额'));
-    expect(ambiguous.drafts, isEmpty);
-    expect(ambiguous.issues.single.message, contains('金额不唯一'));
+    expect(ambiguous.issues, isEmpty);
+    final draft = ambiguous.drafts.single;
+    expect(draft.amountCents, 0);
+    expect(draft.amountCandidatesCents, [1299, 1500]);
+    expect(draft.needsAmountChoice, isTrue);
+  });
+
+  test('P-41 支付宝公交详情保留实付与原价候选，交给卡片选择', () {
+    final result = parsePaymentPage(
+      const PaymentPageText(
+        packageName: 'ios.manual',
+        activity: 'ios.shortcut',
+        manualRecognition: true,
+        sourceHint: '支付宝',
+        lines: [
+          '账单详情',
+          '全部账单',
+          '南京交通一卡通有限公司',
+          '-1.80',
+          '交易成功',
+          '订单金额',
+          '2.00',
+          '现金抵价券',
+          '-0.20',
+          '支付时间',
+          '2026-12-18 08:23:54',
+          '付款方式',
+          '工商银行储蓄卡（5590）',
+          '收款方全称',
+          '南京交通一卡通有限公司',
+        ],
+      ),
+      recordedAt: t0,
+    );
+
+    expect(result.issues, isEmpty);
+    final draft = result.drafts.single;
+    expect(draft.amountCents, 0);
+    expect(draft.amountCandidatesCents, containsAll(<int>[180, 200]));
+    expect(draft.amountCandidatesCents, hasLength(2));
+    expect(draft.needsAmountChoice, isTrue);
+    expect(draft.counterparty, '南京交通一卡通有限公司');
+    expect(draft.accountHint, '工商银行储蓄卡（5590）');
   });
 
   test('P-39 手动分享优惠与实付同一行时按实付记账', () {

@@ -65,17 +65,20 @@ CsvParseResult? parseWithPageExtension(
   final allLabels = _allLabelsOf(extension);
   final amounts = _amountCandidates(lines, extension, allLabels);
   final distinct = {for (final amount in amounts) amount.cents};
-  final int amountCents;
+  late final int amountCents;
+  late final List<int> amountCandidatesCents;
   if (page.enrichment) {
     amountCents = distinct.length == 1 ? distinct.single : 0;
+    amountCandidatesCents = const [];
   } else {
-    if (distinct.length != 1 || distinct.single <= 0) {
-      final shown = distinct.isEmpty
-          ? '未识别到金额'
-          : '金额不唯一：${distinct.map((cents) => Money(cents)).join('、')}';
-      return _issue('金额', shown);
+    if (distinct.isEmpty) return _issue('金额', '未识别到金额');
+    if (distinct.length > 1) {
+      amountCents = 0;
+      amountCandidatesCents = List.unmodifiable(distinct);
+    } else {
+      amountCents = distinct.single;
+      amountCandidatesCents = const [];
     }
-    amountCents = distinct.single;
   }
 
   final inflow = _directionOf(lines, extension.direction);
@@ -113,6 +116,7 @@ CsvParseResult? parseWithPageExtension(
         occurredAt: explicitTime ?? recordedAt,
         timeWindow: _windowOf(timeHit, page, recordedAt),
         amountCents: amountCents,
+        amountCandidatesCents: amountCandidatesCents,
         direction: inflow ? Direction.inflow : Direction.outflow,
         counterparty: counterparty,
         description: _descriptionOf(lines, extension, allLabels),

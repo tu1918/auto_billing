@@ -74,11 +74,17 @@ final class TxnDraft {
     this.visitId,
     this.enrichmentOnly = false,
     this.categoryHint,
+    this.amountCandidatesCents = const [],
   });
 
   final String accountHint;
   final DateTime occurredAt;
   final int amountCents;
+
+  /// 页面同时出现多个可信金额、无法自动裁决时保留全部候选。
+  /// 此时 [amountCents] 为 0，等用户在待入账卡片里选定后再锁定。
+  final List<int> amountCandidatesCents;
+
   final Direction direction;
   final String counterparty;
   final String description;
@@ -128,6 +134,9 @@ final class TxnDraft {
   /// 只用于展示与自动归类，不反推收支方向。
   final String? categoryHint;
 
+  bool get needsAmountChoice =>
+      amountCents <= 0 && amountCandidatesCents.length > 1;
+
   TxnDraft copyWith({String? accountHint, bool? accountInferred}) => TxnDraft(
     accountHint: accountHint ?? this.accountHint,
     occurredAt: occurredAt,
@@ -150,6 +159,7 @@ final class TxnDraft {
     visitId: visitId,
     enrichmentOnly: enrichmentOnly,
     categoryHint: categoryHint,
+    amountCandidatesCents: amountCandidatesCents,
   );
 
   Map<String, Object?> toJson() => {
@@ -174,6 +184,7 @@ final class TxnDraft {
     'visitId': visitId,
     'enrichmentOnly': enrichmentOnly,
     'categoryHint': categoryHint,
+    'amountCandidatesCents': amountCandidatesCents,
   };
 
   static TxnDraft fromJson(Map<String, Object?> json) {
@@ -207,6 +218,11 @@ final class TxnDraft {
       visitId: json['visitId'] as String?,
       enrichmentOnly: json['enrichmentOnly'] as bool? ?? false,
       categoryHint: json['categoryHint'] as String?,
+      amountCandidatesCents: [
+        for (final value
+            in json['amountCandidatesCents'] as List<Object?>? ?? const [])
+          if (value is int) value,
+      ],
     );
   }
 }

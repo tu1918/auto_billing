@@ -705,6 +705,7 @@ LedgerView derive(
           occurredAt: draft.occurredAt,
           timeWindow: draft.effectiveTimeWindow,
           amountCents: draft.amountCents,
+          amountCandidatesCents: draft.amountCandidatesCents,
           direction: draft.direction,
           counterparty: draft.counterparty,
           description: draft.description,
@@ -723,7 +724,8 @@ LedgerView derive(
           accountInferred: accountTracking && draft.accountInferred,
           billCategoryHint: draft.categoryHint,
           needsReview:
-              raw?.meta['manual'] == 'true' && !reviewedTxns.contains(txnId),
+              (raw?.meta['manual'] == 'true' || draft.needsAmountChoice) &&
+              !reviewedTxns.contains(txnId),
         ),
       );
     }
@@ -964,6 +966,7 @@ LedgerView derive(
           ? txn.timeWindow
           : TimeWindow.point(lockedOccurredAt),
       amountCents: lockedAmountCents,
+      amountCandidatesCents: txn.amountCandidatesCents,
       direction: direction,
       counterparty: patch['counterparty'] as String? ?? txn.counterparty,
       description: patch['description'] as String? ?? txn.description,

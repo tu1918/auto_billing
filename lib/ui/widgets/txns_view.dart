@@ -639,6 +639,7 @@ class TxnsViewState extends State<TxnsView> {
     final filtered = widget.view.txns
         .where(
           (txn) =>
+              !txn.needsAmountChoice &&
               filter.matches(txn, widget.view.categories, now: widget.now) &&
               (fixed == null ||
                   (!txn.occurredAt.isBefore(fixed.start) &&
@@ -798,7 +799,7 @@ class TxnsViewState extends State<TxnsView> {
           if (months.isEmpty)
             SliverToBoxAdapter(
               child: _EmptyTxns(
-                hasAny: widget.view.txns.isNotEmpty,
+                hasAny: widget.view.txns.any((txn) => !txn.needsAmountChoice),
                 onAddTxn: widget.onAddTxn,
                 onImport: widget.onImport,
                 onShowAll: widget.showFilters
