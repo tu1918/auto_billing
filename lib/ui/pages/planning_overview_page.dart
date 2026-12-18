@@ -172,7 +172,11 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
       builder: (context, value, child) {
         // 药丸一滑到顶栏底下就开始化掉：越收越淡，最后交给顶栏那颗按钮。
         final fade = (value * value).clamp(0.0, 1.0);
-        return Opacity(opacity: 1 - fade, child: child);
+        // 化透之后不再接点击：这段时间由顶栏那颗日历按钮接管。
+        return IgnorePointer(
+          ignoring: fade > 0.9,
+          child: Opacity(opacity: 1 - fade, child: child),
+        );
       },
       child: selector,
     );

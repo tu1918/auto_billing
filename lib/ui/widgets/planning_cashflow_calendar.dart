@@ -310,7 +310,8 @@ class _PlanningCashflowCalendarState extends State<PlanningCashflowCalendar> {
       PlanningCalendarView.calendar => Icons.calendar_month_rounded,
     };
     return Tooltip(
-      message: '切换到${next.label}',
+      // tooltip 直接写「切换到日历」：按钮只有一个，说明它干什么就够。
+      message: '切换到日历',
       child: InkWell(
         key: const ValueKey('planning-calendar-view-switch'),
         onTap: () {

@@ -46,10 +46,7 @@ Key _viewMarker(PlanningCalendarView view) => switch (view) {
 };
 
 /// 视图切换收成一颗按钮：点一下就切到下一个视图。
-Future<void> _switchView(
-  WidgetTester tester,
-  PlanningCalendarView view,
-) async {
+Future<void> _switchView(WidgetTester tester, PlanningCalendarView view) async {
   for (var i = 0; i < PlanningCalendarView.values.length; i++) {
     if (find.byKey(_viewMarker(view)).evaluate().isNotEmpty) return;
     await tester.tap(
@@ -595,6 +592,9 @@ void main() {
     // 不再有展开视图的小菜单。
     expect(find.byKey(const ValueKey('planning-view-list')), findsNothing);
     expect(find.byKey(const ValueKey('planning-view-calendar')), findsNothing);
+
+    // tooltip 直接写「切换到日历」，不随当前视图变。
+    expect(find.byTooltip('切换到日历'), findsOneWidget);
   });
 
   testWidgets('PCV-06 日历里的流水合计与账本口径一致', (tester) async {

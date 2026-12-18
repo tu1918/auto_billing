@@ -587,6 +587,73 @@ void main() {
     expect(find.text('12月1日 – 12月31日'), findsWidgets);
   });
 
+  testWidgets('规划页的日历按钮跟着滚动进度连续长出来', (tester) async {
+    final (session, _) = await planningSession();
+    await pumpHome(tester, session);
+
+    await tester.tap(find.byKey(const ValueKey('tray-tab-planning')));
+    await tester.pumpAndSettle();
+    // 还没滚动时顶栏没有日历按钮。
+    expect(find.byKey(const ValueKey('planning-range-navbar')), findsNothing);
+
+    // 滑一段：按钮已经在药丸里，但只亮了一半，不是硬换。
+    var half = 0.0;
+    for (var i = 0; i < 6 && half <= 0; i++) {
+      await tester.drag(
+        find.byKey(const ValueKey('planning-summary-calendar-card')),
+        const Offset(0, -30),
+      );
+      await tester.pump();
+      if (find
+          .byKey(const ValueKey('planning-range-navbar'))
+          .evaluate()
+          .isEmpty) {
+        continue;
+      }
+      half = tester
+          .widget<Opacity>(
+            find
+                .ancestor(
+                  of: find.byKey(const ValueKey('planning-range-navbar')),
+                  matching: find.byType(Opacity),
+                )
+                .first,
+          )
+          .opacity;
+    }
+    expect(half, greaterThan(0));
+    expect(half, lessThan(1));
+
+    // 同一段滚动里，页面顶上的药丸也在化掉：两处共用一条进度。
+    final fade = tester.widget<Opacity>(
+      find
+          .descendant(
+            of: find.byKey(const ValueKey('planning-range-collapse-fade')),
+            matching: find.byType(Opacity),
+          )
+          .first,
+    );
+    expect(fade.opacity, lessThan(1));
+
+    // 滑到底：按钮完全亮起。
+    await tester.drag(
+      find.byKey(const ValueKey('planning-summary-calendar-card')),
+      const Offset(0, -400),
+    );
+    await tester.pumpAndSettle();
+    final full = tester
+        .widget<Opacity>(
+          find
+              .ancestor(
+                of: find.byKey(const ValueKey('planning-range-navbar')),
+                matching: find.byType(Opacity),
+              )
+              .first,
+        )
+        .opacity;
+    expect(full, 1);
+  });
+
   testWidgets('规划页的时间范围按钮与回顶键住在同一颗药丸里', (tester) async {
     final (session, _) = await planningSession();
     await pumpHome(tester, session);

@@ -3,7 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/cupertino.dart' show CupertinoTabBar, CupertinoTheme;
 import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, TargetPlatform;
+    show defaultTargetPlatform, TargetPlatform, ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback, SystemNavigator;
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -2369,10 +2369,11 @@ class _HomePageState extends State<HomePage>
         .skip(leadingPinned.length)
         .toList(growable: false);
     final showScrollToTop = _topChromeCompact;
-    // 规划页上滑后，页面顶上的时间范围选择器随内容滚出屏幕，
-    // 由顶栏左侧药丸里的日历按钮接管；它和回顶键住在同一颗药丸里。
-    final planningRangeInBar =
-        page == ThemePageKind.planning && _topChromeCompact;
+    // 规划页的时间范围交接给同一条滚动进度：页面顶上的药丸跟着进度淡出，
+    // 顶栏左侧药丸里的日历按钮同时长出来，两处不再硬换。
+    final planningRangeProgress = page == ThemePageKind.planning
+        ? _planningCollapse
+        : null;
     final badgeCounts = <PageTool, int>{
       PageTool.notifications: unreadTodos,
       if (page == ThemePageKind.transactions)
@@ -2384,7 +2385,7 @@ class _HomePageState extends State<HomePage>
     final leadingVisibleCount =
         leadingPinned.length +
         (showScrollToTop ? 1 : 0) +
-        (planningRangeInBar ? 1 : 0);
+        (planningRangeProgress != null ? 1 : 0);
     final Widget? leadingToolbar;
     if (leadingVisibleCount == 0) {
       leadingToolbar = null;
@@ -2397,14 +2398,14 @@ class _HomePageState extends State<HomePage>
         popoverItem: filterPopover == null ? null : PageTool.filter,
         popoverContentBuilder:
             filterPopover ??
-            (planningRangeInBar ? _buildPlanningRangePopover : null),
+            (planningRangeProgress != null ? _buildPlanningRangePopover : null),
         popoverLabel: filterPopover == null ? '时间范围' : null,
         showScrollToTop: showScrollToTop,
         onScrollToTop: _scrollCurrentPageToTop,
         singleGroup: true,
         // 时间范围按钮住进左侧药丸的最左边，和回顶键同一颗玻璃。
-        extraItem: planningRangeInBar ? _planningRangeItem : null,
-        extraVisible: planningRangeInBar,
+        extraItem: planningRangeProgress == null ? null : _planningRangeItem,
+        extraProgress: planningRangeProgress,
       );
     }
     final trailingToolbar = trailingPinned.isEmpty && collapsed.isEmpty
@@ -2421,15 +2422,6 @@ class _HomePageState extends State<HomePage>
     // 左侧槽位宽度必须等于 PageToolbar 真正渲染出的宽度：常用工具与
     // 回顶键同在一颗药丸里，没有额外的分桶间距。
     final toolbarItemWidth = PageToolbar.itemExtentOf(context);
-    final leadingToolbarWidth =
-        (leadingPinned.length +
-            (showScrollToTop ? 1 : 0) +
-            (planningRangeInBar ? 1 : 0)) *
-        toolbarItemWidth;
-    // 槽宽与工具实际宽度严格相等：多留的松弛量会把标题从屏幕正中挤开。
-    final leadingWidth = leadingToolbar == null
-        ? null
-        : 20 * scale + leadingToolbarWidth;
 
     final actions = <Widget>[
       if (showPlanningCreate)
@@ -2444,28 +2436,59 @@ class _HomePageState extends State<HomePage>
 
     final title = Text(_tabLabel(page, txnsMode: _txnsMode));
 
-    return LedgerAppBar(
-      key: page == ThemePageKind.planning
-          ? const ValueKey('appbar-planning')
-          : null,
-      toolbarHeight: appBarStyle?.height ?? 56,
-      title: title,
-      centerTitle: true,
-      leading: null,
-      leadingToolbar: leadingToolbar,
-      leadingWidth: leadingWidth,
-      automaticallyImplyLeading: false,
-      actions: actions.isEmpty ? null : actions,
-      bottom: shell == PageShell.topTabs
-          ? TabBar(
-              key: const ValueKey('shell-top-tabs'),
-              controller: _tabs,
-              tabs: [
-                for (final kind in _tabPageKinds)
-                  Tab(text: _tabLabel(kind, txnsMode: _txnsMode)),
-              ],
-            )
-          : null,
+    PreferredSizeWidget buildBar() {
+      // 药丸宽度按进度连续算：日历按钮的槽位长出来多少，左侧槽位就跟着
+      // 长多少，两边始终对得上。
+      final extraProgress = planningRangeProgress == null
+          ? 0.0
+          : planningRangeProgress.value;
+      final extraWidth = planningRangeProgress == null
+          ? 0.0
+          : toolbarItemWidth -
+                PageToolbar.iconSizeOf(context) +
+                PageToolbar.iconSizeOf(context) * extraProgress;
+      final leadingToolbarWidth =
+          (leadingPinned.length + (showScrollToTop ? 1 : 0)) *
+              toolbarItemWidth +
+          extraWidth;
+      // 槽宽与工具实际宽度严格相等：多留的松弛量会把标题从屏幕正中挤开。
+      final leadingWidth = leadingToolbar == null
+          ? null
+          : 20 * scale + leadingToolbarWidth;
+      return LedgerAppBar(
+        key: page == ThemePageKind.planning
+            ? const ValueKey('appbar-planning')
+            : null,
+        toolbarHeight: appBarStyle?.height ?? 56,
+        title: title,
+        centerTitle: true,
+        leading: null,
+        leadingToolbar: leadingToolbar,
+        leadingWidth: leadingWidth,
+        automaticallyImplyLeading: false,
+        actions: actions.isEmpty ? null : actions,
+        bottom: shell == PageShell.topTabs
+            ? TabBar(
+                key: const ValueKey('shell-top-tabs'),
+                controller: _tabs,
+                tabs: [
+                  for (final kind in _tabPageKinds)
+                    Tab(text: _tabLabel(kind, txnsMode: _txnsMode)),
+                ],
+              )
+            : null,
+      );
+    }
+
+    final progress = planningRangeProgress;
+    if (progress == null) return buildBar();
+    // 规划页的顶栏跟着滚动进度重建：药丸长出来时，左侧槽位与标题
+    // 一起连续变化，而不是等收起完成后才换一次。
+    final bar = buildBar();
+    return _ProgressAppBar(
+      progress: progress,
+      preferredSize: bar.preferredSize,
+      builder: (context) => buildBar(),
     );
   }
 
@@ -2827,6 +2850,29 @@ class _HomePageState extends State<HomePage>
     }
     return ThemeEditTarget(kind: ThemeComponentKind.navigation, child: tabs);
   }
+}
+
+/// 顶栏跟随一条滚动进度重建。
+///
+/// 规划页左侧药丸里的日历按钮是按进度长出来的，标题让位的槽位也得跟着
+/// 一起变；这里让顶栏按进度重建，两处才不会各走各的。
+final class _ProgressAppBar extends StatelessWidget
+    implements PreferredSizeWidget {
+  const _ProgressAppBar({
+    required this.progress,
+    required this.preferredSize,
+    required this.builder,
+  });
+
+  final ValueListenable<double> progress;
+  final Size preferredSize;
+  final PreferredSizeWidget Function(BuildContext context) builder;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<double>(
+    valueListenable: progress,
+    builder: (context, _, __) => builder(context),
+  );
 }
 
 String _flowName(FlowKind flow) => switch (flow) {
