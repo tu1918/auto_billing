@@ -133,8 +133,7 @@ String _tabLabel(
   TxnViewMode txnsMode = TxnViewMode.detail,
 }) => switch (kind) {
   ThemePageKind.home => '首页',
-  ThemePageKind.transactions =>
-    txnsMode == TxnViewMode.summary ? '报表' : '流水',
+  ThemePageKind.transactions => txnsMode == TxnViewMode.summary ? '报表' : '流水',
   ThemePageKind.accounts => '账户',
   ThemePageKind.reports => '报表',
   ThemePageKind.planning => '规划',
@@ -292,6 +291,16 @@ class _HomePageState extends State<HomePage>
   LedgerReveal? _reveal;
   Timer? _revealTimer;
   String? _reconcileId;
+
+  /// 规划页的时间范围：页面顶上的选择器与顶栏日历按钮共用同一份状态。
+  PlanningRange _planningRange = PlanningRange.week;
+  DateTimeRange? _planningCustomRange;
+
+  /// 规划页收起进度：0 是页面顶上的完整药丸，1 是顶栏药丸接管。
+  ///
+  /// 滚动时实时更新，页面顶上的药丸与顶栏那颗日历按钮都跟着它走，
+  /// 两处交接才是连续的。
+  final ValueNotifier<double> _planningCollapse = ValueNotifier(0);
   // 页面内部控件需要被顶栏 / 托盘调用时，用 GlobalKey 显式桥接。
   final Map<int, double> _scrollOffsets = <int, double>{};
   static const _chromeScrollThreshold = 80.0;
@@ -463,6 +472,11 @@ class _HomePageState extends State<HomePage>
     // 换页签后列表处于明确位置，托盘先恢复完整导航。
     _trayMinimize.expand();
     _scrollOffsets.putIfAbsent(_tabs.index, () => 0);
+    // 离开规划页时收起进度归零：回来时药丸重新是完整形态。
+    if (_tabPageKinds[_tabs.index] != ThemePageKind.planning &&
+        _planningCollapse.value != 0) {
+      _planningCollapse.value = 0;
+    }
     // 用户自己切到别的页签就结束高亮；去对账时的跳转不会误伤。
     if (_reveal != null &&
         _tabs.index != _tabPageKinds.indexOf(ThemePageKind.transactions)) {
@@ -487,6 +501,59 @@ class _HomePageState extends State<HomePage>
         now: widget.session.now,
         onClose: close,
       );
+
+  /// 顶栏左侧药丸里的时间范围按钮：点开就是页面顶上那份范围菜单。
+  ///
+  /// 药丸由 [PageToolbar] 统一画，这颗按钮只是药丸最左边的一格。
+  GlassButtonGroupItem _planningRangeItem(VoidCallback openPopover) {
+    final color =
+        Theme.of(context).appBarTheme.foregroundColor ??
+        Theme.of(context).colorScheme.onSurface;
+    return GlassButtonGroupItem(
+      icon: KeyedSubtree(
+        key: const ValueKey('planning-range-navbar'),
+        child: Icon(
+          Icons.calendar_month_outlined,
+          size: PageToolbar.iconSizeOf(context),
+          color: color,
+        ),
+      ),
+      label: '时间范围',
+      onTap: openPopover,
+    );
+  }
+
+  /// 药丸里弹出的时间范围面板：与页面顶上的药丸共用同一份状态。
+  Widget _buildPlanningRangePopover(BuildContext context, VoidCallback close) =>
+      PlanningRangePanel(
+        selected: _planningRange,
+        onSelected: (range) {
+          close();
+          unawaited(_selectPlanningRange(range, null));
+        },
+        onCustom: () {
+          close();
+          unawaited(_pickPlanningCustomRange());
+        },
+      );
+
+  /// 自定义区间：等弹层收完再开日历，避免两层玻璃叠在一起。
+  Future<void> _pickPlanningCustomRange() async {
+    await Future<void>.delayed(const Duration(milliseconds: 180));
+    if (!mounted) return;
+    await choosePlanningRange(
+      context,
+      value: PlanningRange.custom,
+      selected: _planningRange,
+      period: planningReportPeriod(
+        now: widget.session.now,
+        range: _planningRange,
+        customRange: _planningCustomRange,
+      ),
+      now: widget.session.now,
+      onSelected: _selectPlanningRange,
+    );
+  }
 
   @override
   void didUpdateWidget(HomePage oldWidget) {
@@ -1942,6 +2009,10 @@ class _HomePageState extends State<HomePage>
         onChanged: _refresh,
         accountTrackingEnabled: widget.accountTrackingEnabled,
         contentTopInset: contentTopInset,
+        range: _planningRange,
+        customRange: _planningCustomRange,
+        onRangeChanged: _selectPlanningRange,
+        collapseProgress: _planningCollapse,
       ),
       SettingsPage(
         capture: widget.capture,
@@ -2122,6 +2193,12 @@ class _HomePageState extends State<HomePage>
     final wasCompact = (_scrollOffsets[index] ?? 0) > _chromeScrollThreshold;
     final compact = offset > _chromeScrollThreshold;
     _scrollOffsets[index] = offset;
+    if (_tabPageKinds[index] == ThemePageKind.planning) {
+      final progress = (offset / _chromeScrollThreshold).clamp(0.0, 1.0);
+      if (_planningCollapse.value != progress) {
+        _planningCollapse.value = progress;
+      }
+    }
     if (compact != wasCompact) {
       setState(() {});
     }
@@ -2129,6 +2206,17 @@ class _HomePageState extends State<HomePage>
 
   bool get _topChromeCompact =>
       (_scrollOffsets[_tabs.index] ?? 0) > _chromeScrollThreshold;
+
+  Future<void> _selectPlanningRange(
+    PlanningRange range,
+    DateTimeRange? customRange,
+  ) async {
+    if (range == _planningRange && customRange == _planningCustomRange) return;
+    setState(() {
+      _planningRange = range;
+      _planningCustomRange = customRange;
+    });
+  }
 
   void _scrollCurrentPageToTop() {
     final controller = _pageScrollControllers[_tabPageKinds[_tabs.index]];
@@ -2281,6 +2369,10 @@ class _HomePageState extends State<HomePage>
         .skip(leadingPinned.length)
         .toList(growable: false);
     final showScrollToTop = _topChromeCompact;
+    // 规划页上滑后，页面顶上的时间范围选择器随内容滚出屏幕，
+    // 由顶栏左侧药丸里的日历按钮接管；它和回顶键住在同一颗药丸里。
+    final planningRangeInBar =
+        page == ThemePageKind.planning && _topChromeCompact;
     final badgeCounts = <PageTool, int>{
       PageTool.notifications: unreadTodos,
       if (page == ThemePageKind.transactions)
@@ -2290,20 +2382,31 @@ class _HomePageState extends State<HomePage>
         ? _txnFilterPopoverBuilder
         : null;
     final leadingVisibleCount =
-        leadingPinned.length + (showScrollToTop ? 1 : 0);
-    final leadingToolbar = leadingVisibleCount == 0
-        ? null
-        : PageToolbar(
-            id: 'page-toolbar-leading',
-            pinned: leadingPinned,
-            badgeCounts: badgeCounts,
-            onAction: _handlePageTool,
-            popoverItem: filterPopover == null ? null : PageTool.filter,
-            popoverContentBuilder: filterPopover,
-            showScrollToTop: showScrollToTop,
-            onScrollToTop: _scrollCurrentPageToTop,
-            singleGroup: true,
-          );
+        leadingPinned.length +
+        (showScrollToTop ? 1 : 0) +
+        (planningRangeInBar ? 1 : 0);
+    final Widget? leadingToolbar;
+    if (leadingVisibleCount == 0) {
+      leadingToolbar = null;
+    } else {
+      leadingToolbar = PageToolbar(
+        id: 'page-toolbar-leading',
+        pinned: leadingPinned,
+        badgeCounts: badgeCounts,
+        onAction: _handlePageTool,
+        popoverItem: filterPopover == null ? null : PageTool.filter,
+        popoverContentBuilder:
+            filterPopover ??
+            (planningRangeInBar ? _buildPlanningRangePopover : null),
+        popoverLabel: filterPopover == null ? '时间范围' : null,
+        showScrollToTop: showScrollToTop,
+        onScrollToTop: _scrollCurrentPageToTop,
+        singleGroup: true,
+        // 时间范围按钮住进左侧药丸的最左边，和回顶键同一颗玻璃。
+        extraItem: planningRangeInBar ? _planningRangeItem : null,
+        extraVisible: planningRangeInBar,
+      );
+    }
     final trailingToolbar = trailingPinned.isEmpty && collapsed.isEmpty
         ? null
         : PageToolbar(
@@ -2319,7 +2422,10 @@ class _HomePageState extends State<HomePage>
     // 回顶键同在一颗药丸里，没有额外的分桶间距。
     final toolbarItemWidth = PageToolbar.itemExtentOf(context);
     final leadingToolbarWidth =
-        (leadingPinned.length + (showScrollToTop ? 1 : 0)) * toolbarItemWidth;
+        (leadingPinned.length +
+            (showScrollToTop ? 1 : 0) +
+            (planningRangeInBar ? 1 : 0)) *
+        toolbarItemWidth;
     // 槽宽与工具实际宽度严格相等：多留的松弛量会把标题从屏幕正中挤开。
     final leadingWidth = leadingToolbar == null
         ? null

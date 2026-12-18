@@ -27,7 +27,7 @@ enum PlanningEntryTag {
 
 /// 计划在统一列表和收支日历中的状态。
 ///
-/// [completed] 与 [unfinished] 只用于已经过去的计划：前者转灰，后者转黄；
+/// [completed] 与 [unfinished] 只用于已经过去的计划：前者转灰，后者用警告色；
 /// 今天及之后的计划使用自己的独立颜色。
 enum PlanningEntryStatus {
   completed('已完成'),

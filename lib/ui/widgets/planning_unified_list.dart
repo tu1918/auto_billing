@@ -79,7 +79,8 @@ class _PlanningUnifiedPlanListState extends State<PlanningUnifiedPlanList> {
   Color _entryColor(PlanningEntry entry, ThemeData theme) =>
       switch (entry.status) {
         PlanningEntryStatus.completed => PlanningColors.completed,
-        PlanningEntryStatus.unfinished => PlanningColors.unfinished,
+        // 逾期未完成统一用警告色，不再用黄色。
+        PlanningEntryStatus.unfinished => theme.colorScheme.error,
         _ => PlanningPalette.colorFor(
           widget.ledger.colorSeeds[entry.id] ?? 0,
           theme.brightness,
@@ -111,7 +112,7 @@ class _PlanningEntryRow extends StatelessWidget {
     final statusColor = completed
         ? theme.colorScheme.onSurfaceVariant
         : unfinished
-        ? PlanningColors.unfinishedText
+        ? theme.colorScheme.error
         : entry.status == PlanningEntryStatus.active
         ? theme.colorScheme.onSurface
         : theme.colorScheme.onSurfaceVariant;

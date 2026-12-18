@@ -38,6 +38,28 @@ Future<void> _pumpCalendar(WidgetTester tester, LedgerSession session) async {
   await tester.pumpAndSettle();
 }
 
+/// 每个视图在图里的标记：用来确认当前已经是目标视图。
+Key _viewMarker(PlanningCalendarView view) => switch (view) {
+  PlanningCalendarView.list => const ValueKey('planning-calendar-list'),
+  PlanningCalendarView.multiDay => const ValueKey('planning-calendar-card'),
+  PlanningCalendarView.calendar => const ValueKey('planning-calendar-month'),
+};
+
+/// 视图切换收成一颗按钮：点一下就切到下一个视图。
+Future<void> _switchView(
+  WidgetTester tester,
+  PlanningCalendarView view,
+) async {
+  for (var i = 0; i < PlanningCalendarView.values.length; i++) {
+    if (find.byKey(_viewMarker(view)).evaluate().isNotEmpty) return;
+    await tester.tap(
+      find.byKey(const ValueKey('planning-calendar-view-switch')),
+    );
+    await tester.pumpAndSettle();
+  }
+  expect(find.byKey(_viewMarker(view)), findsOneWidget);
+}
+
 /// 色带的底色；同一个计划在三种视图里应当是同一个颜色。
 Color _bandColor(WidgetTester tester, Finder bar) =>
     (tester
@@ -84,7 +106,7 @@ void main() {
       amountCents: 56000,
       flow: FlowKind.expense,
       direction: Direction.outflow,
-      occurredAt: DateTime(2026, 12, 5, 19),
+      occurredAt: DateTime(2026, 12, 9, 19),
       description: '聚餐',
     );
     await PlanningUseCase(session: session).addFutureFlow(
@@ -96,8 +118,7 @@ void main() {
     );
     await _pumpCalendar(tester, session);
 
-    await tester.tap(find.text('列表'));
-    await tester.pumpAndSettle();
+    await _switchView(tester, PlanningCalendarView.list);
 
     expect(
       find.byKey(const ValueKey('planning-calendar-list')),
@@ -105,16 +126,16 @@ void main() {
     );
     expect(find.byKey(const ValueKey('planning-calendar-card')), findsNothing);
     expect(find.byKey(const ValueKey('planning-calendar-month')), findsNothing);
-    // 列表里日期是骨架，不提供「收起日期」。
+    // 视图切换不再有「收起日期」：日期一直都在。
     expect(
       find.byKey(const ValueKey('planning-calendar-collapse')),
       findsNothing,
     );
 
-    // 有收支的日子、有计划的日子都占一组；两样都没有的日子不占行。
+    // 只列有计划的日期；只有收支没有计划的日子不占行。
     expect(
       find.byKey(const ValueKey('planning-calendar-day:2026-12-05')),
-      findsOneWidget,
+      findsNothing,
     );
     expect(
       find.byKey(const ValueKey('planning-calendar-day:2026-12-08')),
@@ -150,11 +171,11 @@ void main() {
 
     // 收支在日期右边。
     final head = find.byKey(
-      const ValueKey('planning-calendar-day-head:2026-12-05'),
+      const ValueKey('planning-calendar-day-head:2026-12-09'),
     );
     final dateText = find.descendant(
       of: head,
-      matching: find.text('12月5日 – 周六'),
+      matching: find.text('12月9日 – 周三'),
     );
     final amount = find.descendant(of: head, matching: find.text('¥560'));
     expect(dateText, findsOneWidget);
@@ -196,8 +217,7 @@ void main() {
       find.byKey(ValueKey('planning-bar:flow:$flowId')),
     );
 
-    await tester.tap(find.text('日历'));
-    await tester.pumpAndSettle();
+    await _switchView(tester, PlanningCalendarView.calendar);
 
     expect(
       find.byKey(const ValueKey('planning-calendar-month')),
@@ -288,7 +308,7 @@ void main() {
     expect(bandTop, greaterThanOrEqualTo(cellBottom));
   });
 
-  testWidgets('PCV-04 多日视图收起日期后，只剩金额与色带', (tester) async {
+  testWidgets('PCV-04 多日视图一直带日期，不再提供收起日期', (tester) async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 10, 12));
     await AddTxnUseCase(session: session)(
       accountHint: '零钱',
@@ -304,11 +324,12 @@ void main() {
       find.byKey(const ValueKey('planning-calendar-dates')),
       findsOneWidget,
     );
-    await tester.tap(find.byKey(const ValueKey('planning-calendar-collapse')));
-    await tester.pumpAndSettle();
-
-    expect(find.byKey(const ValueKey('planning-calendar-dates')), findsNothing);
-    // 金额汇总与色带都不受影响。
+    // 收起日期的按钮整个删掉了。
+    expect(
+      find.byKey(const ValueKey('planning-calendar-collapse')),
+      findsNothing,
+    );
+    // 金额汇总与色带照常。
     expect(
       find.byKey(const ValueKey('planning-day:2026-12-05')),
       findsOneWidget,
@@ -316,7 +337,7 @@ void main() {
     expect(find.textContaining('560'), findsOneWidget);
   });
 
-  testWidgets('PCV-05 日历收起日期后，格子里只剩净收支', (tester) async {
+  testWidgets('PCV-05 日历格子里日期与净收支一直都在', (tester) async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 10, 12));
     await AddTxnUseCase(session: session)(
       accountHint: '零钱',
@@ -327,21 +348,20 @@ void main() {
       description: '聚餐',
     );
     await _pumpCalendar(tester, session);
-    await tester.tap(find.text('日历'));
-    await tester.pumpAndSettle();
+    await _switchView(tester, PlanningCalendarView.calendar);
 
     final cell = find.byKey(
       const ValueKey('planning-calendar-cell:2026-12-05'),
     );
     expect(find.descendant(of: cell, matching: find.text('5')), findsOneWidget);
-
-    await tester.tap(find.byKey(const ValueKey('planning-calendar-collapse')));
-    await tester.pumpAndSettle();
-
-    expect(find.descendant(of: cell, matching: find.text('5')), findsNothing);
     expect(
       find.descendant(of: cell, matching: find.text('−¥560')),
       findsOneWidget,
+    );
+    // 收起日期的按钮整个删掉了。
+    expect(
+      find.byKey(const ValueKey('planning-calendar-collapse')),
+      findsNothing,
     );
   });
 
@@ -380,18 +400,20 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('列表'));
+    // 默认区间是本周；先切回本月，整月的计划才都在区间里。
+    await tester.tap(find.byKey(const ValueKey('planning-range-selector')));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('planning-range-month')));
+    await tester.pumpAndSettle();
+
+    await _switchView(tester, PlanningCalendarView.list);
     expect(
       find.byKey(const ValueKey('planning-calendar-list')),
       findsOneWidget,
     );
 
-    await tester.tap(find.text('日历'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('planning-calendar-collapse')));
-    await tester.pumpAndSettle();
-    // 收起日期后的日历也摆得下；没有任何 RenderFlex 溢出。
+    await _switchView(tester, PlanningCalendarView.calendar);
+    // 日历也摆得下；没有任何 RenderFlex 溢出。
     expect(
       find.byKey(const ValueKey('planning-calendar-month')),
       findsOneWidget,
@@ -462,8 +484,7 @@ void main() {
     );
     await _pumpCalendar(tester, session);
 
-    await tester.tap(find.text('列表'));
-    await tester.pumpAndSettle();
+    await _switchView(tester, PlanningCalendarView.list);
 
     expect(
       find.byKey(const ValueKey('planning-calendar-list-budgets')),
@@ -479,6 +500,101 @@ void main() {
       findsNothing,
     );
     expect(find.text('支出总预算'), findsOneWidget);
+  });
+
+  testWidgets('PCV-11 区间跨月时图的上沿可以翻月', (tester) async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 10, 12));
+    await PlanningUseCase(session: session).addFutureFlow(
+      kind: PlanKind.expense,
+      title: '旅行支出',
+      amountCents: 120000,
+      expectedFrom: DateTime(2026, 12, 18),
+      expectedTo: DateTime(2026, 12, 24),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: PlanningCashflowCalendar(
+              ledger: buildPlanningLedger(
+                session: session,
+                // 跨月区间：2026年11月到2027年2月。
+                period: ReportPeriod(
+                  unit: ReportPeriodUnit.day,
+                  start: DateTime(2026, 11),
+                  end: DateTime(2027, 2),
+                ),
+              ),
+              month: DateTime(2026, 12),
+              today: session.now,
+              onEntryTap: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 标题行不再摆月份；翻月控件在图的上沿。
+    expect(find.text('2026年12月'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('planning-calendar-prev')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('planning-calendar-next')));
+    await tester.pumpAndSettle();
+    expect(find.text('2027年1月'), findsOneWidget);
+  });
+
+  testWidgets('PCV-10 视图切换是一颗循环按钮：点一下换一个视图', (tester) async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 10, 12));
+    // 列表视图只列有计划的日子，先放一条计划。
+    await PlanningUseCase(session: session).addFutureFlow(
+      kind: PlanKind.expense,
+      title: '旅行支出',
+      amountCents: 120000,
+      expectedFrom: DateTime(2026, 12, 8),
+      expectedTo: DateTime(2026, 12, 11),
+    );
+    await _pumpCalendar(tester, session);
+
+    // 默认是多日视图。
+    expect(
+      find.byKey(const ValueKey('planning-calendar-card')),
+      findsOneWidget,
+    );
+
+    // 点一下换到日历，再点换到列表，再点回到多日。
+    await tester.tap(
+      find.byKey(const ValueKey('planning-calendar-view-switch')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('planning-calendar-month')),
+      findsOneWidget,
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey('planning-calendar-view-switch')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('planning-calendar-list')),
+      findsOneWidget,
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey('planning-calendar-view-switch')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('planning-calendar-card')),
+      findsOneWidget,
+    );
+
+    // 不再有展开视图的小菜单。
+    expect(find.byKey(const ValueKey('planning-view-list')), findsNothing);
+    expect(find.byKey(const ValueKey('planning-view-calendar')), findsNothing);
   });
 
   testWidgets('PCV-06 日历里的流水合计与账本口径一致', (tester) async {

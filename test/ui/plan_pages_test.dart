@@ -73,15 +73,17 @@ void main() {
     expect(find.byKey(const ValueKey('planning-add-plan')), findsNothing);
   });
 
-  testWidgets('PLP-01b 规划页不再单独选日期，月份由收支日历切换', (tester) async {
+  testWidgets('PLP-01b 规划页顶上选时间范围，选次月后整个区间跟着换', (tester) async {
     final (session, _) = await planningSession();
     await pumpOverview(tester, session);
 
-    expect(find.byKey(const ValueKey('planning-range-selector')), findsNothing);
-    expect(find.text('2026年11月'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('planning-calendar-next')));
+    expect(find.byKey(const ValueKey('planning-range-selector')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('planning-range-selector')));
     await tester.pumpAndSettle();
-    expect(find.text('2026年12月'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('planning-range-nextMonth')));
+    await tester.pumpAndSettle();
+    // 页面顶上的药丸换成次月；图里不再重复一遍月份字样。
+    expect(find.text('12月1日 – 12月31日'), findsWidgets);
   });
 
   testWidgets('PLP-02 独立计划页按目标日计算每月需留', (tester) async {
@@ -427,7 +429,7 @@ void main() {
     expect(captured!.committed, isTrue);
   });
 
-  testWidgets('PLP-12 规划汇总与日历同卡，没有预算时不再出现预算卡', (tester) async {
+  testWidgets('PLP-12 规划汇总一卡、图另一卡，没有预算时不再出现预算卡', (tester) async {
     final (session, _) = await planningSession();
     await pumpOverview(tester, session);
 
@@ -480,11 +482,16 @@ void main() {
       find.descendant(of: counts, matching: find.text('逾期')),
       findsOneWidget,
     );
+    // 图单独一张卡片，不再和计划 / 流水汇总挤在同一张卡里。
     expect(
       find.descendant(
         of: summaryCard,
         matching: find.byKey(const ValueKey('planning-calendar-card')),
       ),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('planning-calendar-card')),
       findsOneWidget,
     );
     expect(find.byKey(const ValueKey('planning-add-plan')), findsNothing);
@@ -519,6 +526,12 @@ void main() {
       expectedAt: DateTime(2026, 12, 20),
     );
     await pumpOverview(tester, session);
+
+    // 默认区间是本周；切到本月，12 月的流水与计划才都在区间里。
+    await tester.tap(find.byKey(const ValueKey('planning-range-selector')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('planning-range-month')));
+    await tester.pumpAndSettle();
 
     final card = find.byKey(const ValueKey('planning-summary-calendar-card'));
     expect(
@@ -675,6 +688,8 @@ void main() {
         '${envelope.periodStart.microsecondsSinceEpoch}',
       ),
     );
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
     await tester.tap(row);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('budget-revise-pacing')));

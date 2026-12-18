@@ -1,7 +1,9 @@
 import 'dart:async';
 
 // ignore: deprecated_member_use
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../application/session/ledger_session.dart';
 import '../../application/usecases/budget.dart';
@@ -20,6 +22,10 @@ import '../adapters/budget_entry_plan_adapter.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
 import '../widgets/budget_entry_dialog.dart';
+import '../widgets/glass_effect.dart';
+import '../widgets/ledger_dropdown.dart';
+import '../widgets/ledger_glass_adaptation.dart';
+import '../widgets/ledger_glass_button.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_form_dialog.dart';
 import '../planning/planning_ledger.dart';
@@ -34,6 +40,32 @@ import 'plan_editor_page.dart';
 import 'plan_node_detail_page.dart';
 import 'planning_record_detail_page.dart';
 import 'recurring_event_editor_page.dart';
+
+/// 规划页的时间口径。所有区间都是左闭右开；
+/// 自定义日期选择器里的结束日含当天，存入状态前统一加一天。
+enum PlanningRange { week, month, year, nextMonth, custom }
+
+/// 由首页顶栏与规划页共同持有的时间区间。
+ReportPeriod planningReportPeriod({
+  required DateTime now,
+  required PlanningRange range,
+  DateTimeRange? customRange,
+}) {
+  return switch (range) {
+    PlanningRange.week => ReportPeriod.covering(now, ReportPeriodUnit.week),
+    PlanningRange.month => ReportPeriod.covering(now, ReportPeriodUnit.month),
+    PlanningRange.year => ReportPeriod.covering(now, ReportPeriodUnit.year),
+    PlanningRange.nextMonth => ReportPeriod.covering(
+      DateTime(now.year, now.month + 1, 1),
+      ReportPeriodUnit.month,
+    ),
+    PlanningRange.custom => ReportPeriod(
+      unit: ReportPeriodUnit.day,
+      start: customRange!.start,
+      end: customRange.end,
+    ),
+  };
+}
 
 enum _PlanningTagFilter { all, due, recurring, income, budget, transfer }
 
@@ -67,6 +99,10 @@ final class PlanningOverviewPage extends StatefulWidget {
     this.onChanged,
     this.accountTrackingEnabled = true,
     this.contentTopInset = 0,
+    this.range,
+    this.customRange,
+    this.onRangeChanged,
+    this.collapseProgress,
   });
 
   final LedgerSession session;
@@ -74,38 +110,103 @@ final class PlanningOverviewPage extends StatefulWidget {
   final bool accountTrackingEnabled;
   final double contentTopInset;
 
+  /// 首页顶栏持有区间时传入；为空时保留组件内的兜底状态。
+  final PlanningRange? range;
+  final DateTimeRange? customRange;
+  final Future<void> Function(PlanningRange range, DateTimeRange? customRange)?
+  onRangeChanged;
+
+  /// 收起进度：0 是页面顶上的完整药丸，1 是顶栏药丸接管。
+  ///
+  /// 顶栏首页按滚动位置喂这个值；药丸与顶栏按钮都跟着它走，
+  /// 收起过程才是连续的，而不是两处控件硬换。
+  final ValueListenable<double>? collapseProgress;
+
   @override
   State<PlanningOverviewPage> createState() => PlanningOverviewPageState();
 }
 
 class PlanningOverviewPageState extends State<PlanningOverviewPage> {
+  /// 没有外部状态（例如直接预览本页）时的兜底区间。
+  PlanningRange _localRange = PlanningRange.week;
+  DateTimeRange? _localCustomRange;
   _PlanningTagFilter _planFilter = _PlanningTagFilter.all;
-  late DateTime _calendarMonth;
+
+  PlanningRange get _range => widget.range ?? _localRange;
+  DateTimeRange? get _customRange => widget.customRange ?? _localCustomRange;
 
   @override
   void initState() {
     super.initState();
-    _calendarMonth = DateTime(
-      widget.session.now.year,
-      widget.session.now.month,
+    unawaited(_ensureOccurrences());
+  }
+
+  @override
+  void didUpdateWidget(covariant PlanningOverviewPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // 顶栏换了区间后，把新区间里的期次先补齐再渲染。
+    final oldPeriod = planningReportPeriod(
+      now: widget.session.now,
+      range: oldWidget.range ?? _localRange,
+      customRange: oldWidget.customRange ?? _localCustomRange,
     );
+    if (oldPeriod.end != _period.end) unawaited(_ensureOccurrences());
+  }
+
+  /// 页面顶上的时间范围药丸。
+  ///
+  /// 收起时药丸跟着滚动进度淡出：它滑到顶栏底下时化掉，
+  /// 顶栏那颗日历按钮同时亮起，两处交接是连续的。
+  Widget _rangeSelector(ReportPeriod period) {
+    final selector = PlanningRangeSelector(
+      selected: _range,
+      period: period,
+      now: widget.session.now,
+      onSelected: _selectRange,
+    );
+    final progress = widget.collapseProgress;
+    if (progress == null) return selector;
+    return ValueListenableBuilder<double>(
+      key: const ValueKey('planning-range-collapse-fade'),
+      valueListenable: progress,
+      builder: (context, value, child) {
+        // 药丸一滑到顶栏底下就开始化掉：越收越淡，最后交给顶栏那颗按钮。
+        final fade = (value * value).clamp(0.0, 1.0);
+        return Opacity(opacity: 1 - fade, child: child);
+      },
+      child: selector,
+    );
+  }
+
+  Future<void> _selectRange(PlanningRange value, DateTimeRange? custom) async {
+    final onRangeChanged = widget.onRangeChanged;
+    if (onRangeChanged != null) {
+      await onRangeChanged(value, custom);
+      return;
+    }
+    setState(() {
+      _localRange = value;
+      _localCustomRange = custom;
+    });
     unawaited(_ensureOccurrences());
   }
 
   /// 列表与日历只渲染期次节点、不渲染规则：看哪个区间，就先把该区间的期次补齐。
   Future<void> _ensureOccurrences() async {
     try {
-      final created = await PlanRecurrenceUseCase(
-        session: widget.session,
-      ).materializeAllThrough(_period.end);
+      final created = await PlanRecurrenceUseCase(session: widget.session)
+          .materializeAllThrough(_period.end);
       if (created > 0 && mounted) setState(() {});
     } on Object {
       // 物化失败不影响既有节点照常展示。
     }
   }
 
-  ReportPeriod get _period =>
-      ReportPeriod.covering(_calendarMonth, ReportPeriodUnit.month);
+  ReportPeriod get _period => planningReportPeriod(
+    now: widget.session.now,
+    range: _range,
+    customRange: _customRange,
+  );
 
   Future<void> _editBudget(BudgetEnvelope envelope) async {
     if (isUnifiedBudgetNode(widget.session, envelope.planId)) {
@@ -185,15 +286,13 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
     );
     if (confirmed != true) return;
     try {
-      final discarded = await PlanMigrationUseCase(
-        session: widget.session,
-      ).discardPending();
+      final discarded = await PlanMigrationUseCase(session: widget.session)
+          .discardPending();
       if (!mounted) return;
       setState(() {});
       widget.onChanged?.call();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('已丢弃 $discarded 条旧计划')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('已丢弃 $discarded 条旧计划')));
     } on Object catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
@@ -544,21 +643,24 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
           padding: EdgeInsets.fromLTRB(20, 8 + widget.contentTopInset, 20, 168),
           sliver: SliverList.list(
             children: [
+              // 时间范围放在页面最顶上；上滑收起后由首页顶栏的
+              // 日历按钮接管。
+              Center(child: _rangeSelector(period)),
+              const SizedBox(height: 14),
               _PlanningCard(
                 forecast: forecast,
                 ledger: ledger,
                 pendingConfirm: pendingConfirm,
                 rolling: rolling,
-                calendar: PlanningCashflowCalendar(
-                  ledger: ledger,
-                  month: _calendarMonth,
-                  today: widget.session.now,
-                  onEntryTap: _openEntry,
-                  onMonthChanged: (month) {
-                    setState(() => _calendarMonth = month);
-                    unawaited(_ensureOccurrences());
-                  },
-                ),
+              ),
+              const SizedBox(height: 16),
+              // 图单独一张卡片，和计划 / 流水的汇总卡分开。
+              PlanningCashflowCalendar(
+                ledger: ledger,
+                month: DateTime(period.start.year, period.start.month),
+                today: widget.session.now,
+                onEntryTap: _openEntry,
+                showContainer: true,
               ),
               const SizedBox(height: 22),
               Row(
@@ -696,7 +798,10 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
                     if (ledger.archivedEntries.isNotEmpty) ...[
                       ActionChip(
                         key: const ValueKey('plan-archive'),
-                        avatar: const Icon(Icons.inventory_2_outlined, size: 16),
+                        avatar: const Icon(
+                          Icons.inventory_2_outlined,
+                          size: 16,
+                        ),
                         label: Text('归档 ${ledger.archivedEntries.length}'),
                         onPressed: () => showPlanArchiveSheet(
                           context,
@@ -764,14 +869,12 @@ class _PlanningCard extends StatelessWidget {
     required this.ledger,
     required this.pendingConfirm,
     required this.rolling,
-    required this.calendar,
   });
 
   final ForecastView forecast;
   final PlanningLedger ledger;
   final int pendingConfirm;
   final RollingForecastView? rolling;
-  final Widget calendar;
 
   @override
   Widget build(BuildContext context) {
@@ -895,8 +998,6 @@ class _PlanningCard extends StatelessWidget {
               ],
             ),
           ),
-          const Divider(height: 24),
-          calendar,
         ],
       ),
     );
@@ -1131,6 +1232,550 @@ class _AllocationSummary extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+/// 打开自定义区间弹层：在一张月历里直接选择起点与终点。
+Future<DateTimeRange?> showPlanningRangePicker(
+  BuildContext context, {
+  required DateTime initialStart,
+  required DateTime initialEnd,
+  required DateTime firstDate,
+  required DateTime lastDate,
+}) async {
+  // 对话框走根 Navigator Overlay，不会继承页面里的材质 Scope；
+  // 显式把当前档位与强度带进弹层，日期网格才能保持液态玻璃。
+  final glassMode = GlassEffectScope.notifierOf(context);
+  final glassStrength = LiquidGlassStrengthScope.notifierOf(context);
+  return showLedgerDialog<DateTimeRange>(
+    context: context,
+    builder: (_) {
+      Widget dialog = _PlanningRangePickerDialog(
+        initialStart: initialStart,
+        initialEnd: initialEnd,
+        firstDate: firstDate,
+        lastDate: lastDate,
+      );
+      if (glassStrength != null) {
+        dialog = LiquidGlassStrengthScope(
+          notifier: glassStrength,
+          child: dialog,
+        );
+      }
+      if (glassMode != null) {
+        dialog = GlassEffectScope(notifier: glassMode, child: dialog);
+      }
+      return dialog;
+    },
+  );
+}
+
+/// 选择规划页的时间范围：普通档位直接回调，自定义档位弹日历。
+///
+/// 页面顶上的药丸与顶栏药丸里的面板都走这一条流程，两处状态天然一致。
+Future<void> choosePlanningRange(
+  BuildContext context, {
+  required PlanningRange value,
+  required PlanningRange selected,
+  required ReportPeriod period,
+  required DateTime now,
+  required Future<void> Function(
+    PlanningRange range,
+    DateTimeRange? customRange,
+  )
+  onSelected,
+}) async {
+  if (value != PlanningRange.custom) {
+    await onSelected(value, null);
+    return;
+  }
+  final today = DateTime(now.year, now.month, now.day);
+  final first = selected == PlanningRange.custom ? period.start : today;
+  final last = selected == PlanningRange.custom
+      ? period.end.subtract(const Duration(days: 1))
+      : today.add(const Duration(days: 29));
+  final picked = await showPlanningRangePicker(
+    context,
+    initialStart: first,
+    initialEnd: last,
+    firstDate: DateTime(now.year - 5),
+    lastDate: DateTime(now.year + 10, 12, 31),
+  );
+  if (picked == null) return;
+  await onSelected(
+    PlanningRange.custom,
+    DateTimeRange(
+      start: picked.start,
+      end: picked.end.add(const Duration(days: 1)),
+    ),
+  );
+}
+
+/// 顶栏药丸里弹出的时间范围面板。
+///
+/// 与页面顶上的 [PlanningRangeSelector] 共用同一份状态：面板里换档位，
+/// 页面顶上的药丸立刻跟着变。
+final class PlanningRangePanel extends StatelessWidget {
+  const PlanningRangePanel({
+    super.key,
+    required this.selected,
+    required this.onSelected,
+    required this.onCustom,
+  });
+
+  final PlanningRange selected;
+  final ValueChanged<PlanningRange> onSelected;
+  final VoidCallback onCustom;
+
+  static const _labels = <PlanningRange, String>{
+    PlanningRange.week: '本周',
+    PlanningRange.month: '本月',
+    PlanningRange.year: '今年',
+    PlanningRange.nextMonth: '次月',
+    PlanningRange.custom: '自定义',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Material(
+      type: MaterialType.transparency,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 10, 14),
+        child: Column(
+          key: const ValueKey('planning-range-panel'),
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('时间范围', style: theme.textTheme.titleSmall),
+            const SizedBox(height: 4),
+            for (final range in PlanningRange.values) _row(context, range),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _row(BuildContext context, PlanningRange range) {
+    final theme = Theme.of(context);
+    return InkWell(
+      key: ValueKey('planning-range-${range.name}'),
+      onTap: range == PlanningRange.custom ? onCustom : () => onSelected(range),
+      borderRadius: context.ledgerShapes.circular(10),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 4),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(_labels[range]!, style: theme.textTheme.bodyMedium),
+            ),
+            if (range == selected)
+              Icon(
+                Icons.check_rounded,
+                size: 18,
+                color: theme.colorScheme.primary,
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 规划页的时间范围选择。
+///
+/// 页面顶上用完整形态；页面上滑收起后由首页顶栏药丸里的日历按钮接管。
+final class PlanningRangeSelector extends StatelessWidget {
+  const PlanningRangeSelector({
+    super.key,
+    required this.selected,
+    required this.period,
+    required this.now,
+    required this.onSelected,
+  });
+
+  final PlanningRange selected;
+  final ReportPeriod period;
+  final DateTime now;
+  final Future<void> Function(PlanningRange range, DateTimeRange? customRange)
+  onSelected;
+
+  String get _rangeLabel {
+    final start = period.start;
+    final end = period.end.subtract(const Duration(days: 1));
+    final startText = '${start.month}月${start.day}日';
+    final endText = '${end.month}月${end.day}日';
+    if (start.year != end.year) {
+      return '${start.year}年$startText – ${end.year}年$endText';
+    }
+    return '$startText – $endText';
+  }
+
+  Future<void> _select(BuildContext dialogContext, PlanningRange value) async {
+    await choosePlanningRange(
+      dialogContext,
+      value: value,
+      selected: selected,
+      period: period,
+      now: now,
+      onSelected: onSelected,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final liquid = ledgerUsesLiquidGlass(context);
+    const items = [
+      (PlanningRange.week, '本周'),
+      (PlanningRange.month, '本月'),
+      (PlanningRange.year, '今年'),
+      (PlanningRange.nextMonth, '次月'),
+      (PlanningRange.custom, '自定义'),
+    ];
+    return LedgerPopupMenu<PlanningRange>(
+      key: const ValueKey('planning-range-selector'),
+      tooltip: '切换时间范围',
+      glassTrigger: true,
+      initialValue: selected,
+      offset: const Offset(0, 10),
+      constraints: const BoxConstraints(minWidth: 172, maxWidth: 236),
+      onSelected: (value) {
+        unawaited(_select(context, value));
+      },
+      itemBuilder: (context) => [
+        for (final (value, label) in items)
+          PopupMenuItem(
+            key: ValueKey('planning-range-${value.name}'),
+            value: value,
+            child: Row(
+              children: [
+                Expanded(child: Text(label)),
+                if (value == selected)
+                  Icon(
+                    Icons.check_rounded,
+                    size: 18,
+                    color: theme.colorScheme.primary,
+                  ),
+              ],
+            ),
+          ),
+      ],
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 330),
+        child: Container(
+          height: 48,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            // 液态玻璃由下拉触发器自己绘制；自定义容器只在常规档位
+            // 保留实色底，避免静态时把玻璃盖住。
+            color: liquid
+                ? Colors.transparent
+                : theme.colorScheme.surfaceContainerHigh,
+            borderRadius: context.ledgerShapes.circular(18),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Text(
+                  _rangeLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onSurface,
+                    height: 1.05,
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Icon(
+                Icons.keyboard_arrow_down_rounded,
+                size: 21,
+                color: theme.colorScheme.onSurface,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 自定义区间弹层：在一张月历里直接选择起点与终点。
+class _PlanningRangePickerDialog extends StatefulWidget {
+  const _PlanningRangePickerDialog({
+    required this.initialStart,
+    required this.initialEnd,
+    required this.firstDate,
+    required this.lastDate,
+  });
+
+  final DateTime initialStart;
+  final DateTime initialEnd;
+  final DateTime firstDate;
+  final DateTime lastDate;
+
+  @override
+  State<_PlanningRangePickerDialog> createState() =>
+      _PlanningRangePickerDialogState();
+}
+
+class _PlanningRangePickerDialogState
+    extends State<_PlanningRangePickerDialog> {
+  late DateTime _start = DateTime(
+    widget.initialStart.year,
+    widget.initialStart.month,
+    widget.initialStart.day,
+  );
+  late DateTime _end = DateTime(
+    widget.initialEnd.year,
+    widget.initialEnd.month,
+    widget.initialEnd.day,
+  );
+  late DateTime _month = DateTime(_start.year, _start.month);
+  bool _selectingEnd = false;
+
+  static const _weekdayNames = ['一', '二', '三', '四', '五', '六', '日'];
+
+  void _pick(DateTime value) {
+    final date = DateTime(value.year, value.month, value.day);
+    setState(() {
+      if (!_selectingEnd) {
+        _start = date;
+        _end = date;
+        _selectingEnd = true;
+      } else {
+        if (date.isBefore(_start)) {
+          _end = _start;
+          _start = date;
+        } else {
+          _end = date;
+        }
+        _selectingEnd = false;
+      }
+    });
+  }
+
+  void _shiftMonth(int delta) {
+    final next = DateTime(_month.year, _month.month + delta);
+    final first = DateTime(widget.firstDate.year, widget.firstDate.month);
+    final last = DateTime(widget.lastDate.year, widget.lastDate.month);
+    if (next.isBefore(first) || next.isAfter(last)) return;
+    setState(() => _month = next);
+  }
+
+  LiquidGlassSettings? _settings(BuildContext context) =>
+      ledgerUsesLiquidGlass(context)
+      ? ledgerGlassSettingsOf(
+          context,
+          tint: Theme.of(context).colorScheme.surfaceContainerLow,
+        )
+      : null;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final liquid = ledgerUsesLiquidGlass(context);
+    final settings = _settings(context);
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      child: GlassContainer.card(
+        useOwnLayer: true,
+        settings: settings,
+        quality: liquid ? ledgerGlassQualityOf(context) : null,
+        surfaceStyle: ledgerGlassButtonStyleOf(context),
+        padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('自定义区间', style: theme.textTheme.titleLarge),
+              const SizedBox(height: 6),
+              Text(
+                _selectingEnd
+                    ? '选择结束日'
+                    : '${_dateText(_start)} → ${_dateText(_end)}',
+                key: const ValueKey('planning-picker-range'),
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  IconButton(
+                    key: const ValueKey('planning-picker-prev'),
+                    tooltip: '上个月',
+                    onPressed: () => _shiftMonth(-1),
+                    icon: const Icon(Icons.chevron_left_rounded),
+                  ),
+                  Expanded(
+                    child: Text(
+                      '${_month.year}年 ${_month.month}月',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.titleMedium,
+                    ),
+                  ),
+                  IconButton(
+                    key: const ValueKey('planning-picker-next'),
+                    tooltip: '下个月',
+                    onPressed: () => _shiftMonth(1),
+                    icon: const Icon(Icons.chevron_right_rounded),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  for (final day in _weekdayNames)
+                    Expanded(
+                      child: Text(
+                        day,
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              _RangeCalendarGrid(
+                month: _month,
+                start: _start,
+                end: _end,
+                firstDate: widget.firstDate,
+                lastDate: widget.lastDate,
+                onSelected: _pick,
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: LedgerGlassButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      height: 42,
+                      variant: LedgerGlassButtonVariant.transparent,
+                      child: const Text('取消'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: LedgerGlassButton(
+                      onPressed: !_selectingEnd && !_end.isBefore(_start)
+                          ? () => Navigator.of(context)
+                                .pop(DateTimeRange(start: _start, end: _end))
+                          : null,
+                      height: 42,
+                      child: const Text('确定'),
+                    ),
+                  ),
+                ],
+              ),
+              if (!liquid) const SizedBox(height: 2),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 一张月历同时选择起止日。起点为实心，终点为空心，中间日期用浅色带
+/// 连成区间，避免在两个日期选择器之间来回切换。
+class _RangeCalendarGrid extends StatelessWidget {
+  const _RangeCalendarGrid({
+    required this.month,
+    required this.start,
+    required this.end,
+    required this.firstDate,
+    required this.lastDate,
+    required this.onSelected,
+  });
+
+  final DateTime month;
+  final DateTime start;
+  final DateTime end;
+  final DateTime firstDate;
+  final DateTime lastDate;
+  final ValueChanged<DateTime> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final first = DateTime(month.year, month.month);
+    final next = DateTime(month.year, month.month + 1);
+    final leading = first.weekday - 1;
+    final total = leading + next.difference(first).inDays;
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      itemCount: (total / 7).ceil() * 7,
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 7,
+        childAspectRatio: 1.08,
+      ),
+      itemBuilder: (context, index) {
+        final dayNumber = index - leading + 1;
+        final count = next.difference(first).inDays;
+        if (dayNumber < 1 || dayNumber > count) return const SizedBox.shrink();
+        final date = DateTime(month.year, month.month, dayNumber);
+        final enabled = !date.isBefore(firstDate) && !date.isAfter(lastDate);
+        final isStart = date == start;
+        final isEnd = date == end && end != start;
+        final inRange = date.isAfter(start) && date.isBefore(end);
+        return InkWell(
+          key: ValueKey('planning-picker-day-$dayNumber'),
+          borderRadius: context.ledgerShapes.circular(14),
+          onTap: enabled ? () => onSelected(date) : null,
+          child: Ink(
+            key: isEnd ? const ValueKey('planning-picker-end') : null,
+            decoration: BoxDecoration(
+              color: inRange
+                  ? theme.colorScheme.primaryContainer.withValues(alpha: 0.55)
+                  : null,
+              shape: BoxShape.circle,
+              border: isEnd
+                  ? Border.all(color: theme.colorScheme.primary, width: 1.6)
+                  : null,
+            ),
+            child: Center(
+              child: Container(
+                key: isStart ? const ValueKey('planning-picker-start') : null,
+                width: 34,
+                height: 34,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: isStart ? theme.colorScheme.primary : null,
+                ),
+                child: Text(
+                  '$dayNumber',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: !enabled
+                        ? theme.colorScheme.onSurface.withValues(alpha: 0.28)
+                        : isStart
+                        ? theme.colorScheme.onPrimary
+                        : isEnd
+                        ? theme.colorScheme.primary
+                        : null,
+                    fontWeight: isStart || isEnd
+                        ? FontWeight.w700
+                        : FontWeight.w400,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

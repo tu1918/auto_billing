@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'package:flowledger/application/capture/watcher_parsers.dart';
 
@@ -530,7 +531,7 @@ void main() {
     expect(find.byKey(const ValueKey('txn-filter-panel')), findsOneWidget);
   });
 
-  testWidgets('规划页只有日历月份导航，不再单独选日期', (tester) async {
+  testWidgets('规划页顶上的时间范围选择器控制整个区间', (tester) async {
     final (session, _) = await planningSession();
     await PlanningUseCase(session: session).addFutureFlow(
       kind: PlanKind.expense,
@@ -543,14 +544,102 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('tray-tab-planning')));
     await tester.pumpAndSettle();
     expect(find.text('下月房租'), findsNothing);
-    expect(find.byKey(const ValueKey('planning-range-selector')), findsNothing);
-    expect(find.text('2026年11月'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('planning-range-selector')),
+      findsOneWidget,
+    );
 
-    await tester.tap(find.byKey(const ValueKey('planning-calendar-next')));
+    await tester.tap(find.byKey(const ValueKey('planning-range-selector')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('planning-range-nextMonth')));
     await tester.pumpAndSettle();
 
-    expect(find.text('2026年12月'), findsOneWidget);
+    // 页面顶上的药丸跟着换成次月；图里不再重复一遍月份字样。
+    expect(find.text('12月1日 – 12月31日'), findsWidgets);
     expect(find.text('下月房租'), findsWidgets);
+  });
+
+  testWidgets('规划页上滑后，顶栏日历按钮接管时间范围', (tester) async {
+    final (session, _) = await planningSession();
+    await pumpHome(tester, session);
+
+    await tester.tap(find.byKey(const ValueKey('tray-tab-planning')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('planning-range-navbar')), findsNothing);
+
+    // 上滑：页面顶上的选择器滚出屏幕后，顶栏左侧出现日历按钮。
+    await tester.drag(
+      find.byKey(const ValueKey('planning-summary-calendar-card')),
+      const Offset(0, -400),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('planning-range-navbar')), findsOneWidget);
+
+    // 日历按钮展开同一份范围菜单。
+    await tester.tap(find.byKey(const ValueKey('planning-range-navbar')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('planning-range-nextMonth')));
+    await tester.pumpAndSettle();
+
+    // 回到顶部：页面顶上的选择器同步显示新区间。
+    await tester.tap(find.byTooltip('返回顶部'));
+    await tester.pumpAndSettle();
+    expect(find.text('12月1日 – 12月31日'), findsWidgets);
+  });
+
+  testWidgets('规划页的时间范围按钮与回顶键住在同一颗药丸里', (tester) async {
+    final (session, _) = await planningSession();
+    await pumpHome(tester, session);
+
+    await tester.tap(find.byKey(const ValueKey('tray-tab-planning')));
+    await tester.pumpAndSettle();
+
+    // 页面顶上的药丸在收起过程中化掉，交接是连续的。
+    await tester.drag(
+      find.byKey(const ValueKey('planning-summary-calendar-card')),
+      const Offset(0, -60),
+    );
+    await tester.pumpAndSettle();
+    final fade = tester.widget<Opacity>(
+      find
+          .descendant(
+            of: find.byKey(const ValueKey('planning-range-collapse-fade')),
+            matching: find.byType(Opacity),
+          )
+          .first,
+    );
+    expect(fade.opacity, lessThan(1));
+
+    await tester.drag(
+      find.byKey(const ValueKey('planning-summary-calendar-card')),
+      const Offset(0, -400),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('planning-range-navbar')), findsOneWidget);
+    expect(find.byKey(const ValueKey('page-tool-scrollTop')), findsOneWidget);
+
+    // 两颗按钮属于同一颗玻璃药丸：按压时整颗一起膨胀。
+    final rangePill = find.ancestor(
+      of: find.byKey(const ValueKey('planning-range-navbar')),
+      matching: find.byType(GlassButtonGroup),
+    );
+    final scrollTopPill = find.ancestor(
+      of: find.byKey(const ValueKey('page-tool-scrollTop')),
+      matching: find.byType(GlassButtonGroup),
+    );
+    expect(rangePill, findsOneWidget);
+    expect(scrollTopPill, findsOneWidget);
+    expect(tester.element(rangePill), same(tester.element(scrollTopPill)));
+
+    // 药丸里弹出的面板就是那份范围菜单，「自定义」照旧弹区间日历。
+    await tester.tap(find.byKey(const ValueKey('planning-range-navbar')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('planning-range-panel')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('planning-range-custom')));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(find.text('自定义区间'), findsOneWidget);
   });
 
   testWidgets('规划页签托盘右侧按钮创建计划', (tester) async {

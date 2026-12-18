@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -65,6 +64,9 @@ final class PageToolbar extends StatelessWidget {
     this.popoverItem,
     this.popoverContentBuilder,
     this.popoverWidth = 336,
+    this.popoverLabel,
+    this.extraItem,
+    this.extraVisible = false,
   });
 
   final List<PageTool> pinned;
@@ -82,6 +84,20 @@ final class PageToolbar extends StatelessWidget {
   final PageTool? popoverItem;
   final PageToolPopoverContentBuilder? popoverContentBuilder;
   final double popoverWidth;
+
+  /// 弹层在无障碍树里的名字；默认取工具自己的名字。
+  final String? popoverLabel;
+
+  /// 额外放进同一颗药丸的项（例如规划页的时间范围按钮）。
+  ///
+  /// 回调拿到弹层开关：拿到就能像流水页的筛选按钮那样从药丸里弹出
+  /// 玻璃弹层，而不是在药丸旁边另起一颗独立玻璃钮。
+  final GlassButtonGroupItem Function(VoidCallback openPopover)? extraItem;
+
+  /// 额外项是否出现（例如页面上滑收起后，规划页的时间范围按钮接管）。
+  ///
+  /// 出现与收起都有淡入淡出，药丸宽度也跟着连续变化。
+  final bool extraVisible;
 
   /// 顶栏浮层控件的统一图标尺寸。
   ///
@@ -284,7 +300,7 @@ final class PageToolbar extends StatelessWidget {
         quality: ledgerGlassQualityOf(context),
         settings: ledgerTraySurfaceSettingsOf(context, tint: navColor),
         glowIntensity: ledgerUsesLiquidGlass(context) ? 0.35 : 0,
-        semanticLabel: popoverItem?.label ?? '更多',
+        semanticLabel: popoverItem?.label ?? popoverLabel ?? '更多',
         triggerBuilder: (context, toggle) => triggerBuilder(toggle),
         contentBuilder: contentBuilder,
       );
@@ -301,16 +317,21 @@ final class PageToolbar extends StatelessWidget {
             scrollTopIcon: _scrollTopIcon(context, iconSize),
             onScrollToTop: onScrollToTop,
             toolItems: toolItems(popoverToggle),
+            extraItems: extraItem == null
+                ? const <GlassButtonGroupItem>[]
+                : [extraItem!(popoverToggle ?? () {})],
+            extraVisible: extraVisible,
             iconSize: iconSize,
             itemPadding: itemPadding,
             itemExtent: itemExtent,
             settings: ledgerTraySurfaceSettingsOf(context, tint: navColor),
             quality: ledgerGlassQualityOf(context),
           );
+      // 额外项自己也是弹层触发器：它拿到开关，点开的就是同一颗玻璃弹层。
       final opensPopover =
-          popoverItem != null &&
           popoverContentBuilder != null &&
-          pinned.contains(popoverItem);
+          (extraItem != null ||
+              (popoverItem != null && pinned.contains(popoverItem)));
       return opensPopover
           ? wrapPopover(context, (toggle) => buildSinglePill(toggle))
           : buildSinglePill(null);
@@ -360,6 +381,9 @@ final class PageToolbar extends StatelessWidget {
 /// 回顶键与常用工具始终属于同一颗 [GlassButtonGroup]，所以按压时膨胀的是
 /// 一整片玻璃，而不是相邻的两片独立玻璃。展开/收起时只改变药丸的可见宽度，
 /// 完成后不再裁切，按压膨胀可以画出槽位。
+///
+/// 「收起时才出现」的额外项（例如规划页的时间范围按钮）与回顶键一样
+/// 住在这颗药丸里：出现与收起都带淡入淡出，药丸宽度连续变化。
 final class _AnimatedSinglePill extends StatefulWidget {
   const _AnimatedSinglePill({
     super.key,
@@ -368,6 +392,8 @@ final class _AnimatedSinglePill extends StatefulWidget {
     required this.scrollTopIcon,
     required this.onScrollToTop,
     required this.toolItems,
+    required this.extraItems,
+    required this.extraVisible,
     required this.iconSize,
     required this.itemPadding,
     required this.itemExtent,
@@ -380,6 +406,11 @@ final class _AnimatedSinglePill extends StatefulWidget {
   final Widget scrollTopIcon;
   final VoidCallback? onScrollToTop;
   final List<GlassButtonGroupItem> toolItems;
+
+  /// 收起时才出现的额外项；它们排在药丸最左边。
+  final List<GlassButtonGroupItem> extraItems;
+  final bool extraVisible;
+
   final double iconSize;
   final EdgeInsetsGeometry itemPadding;
   final double itemExtent;
@@ -391,21 +422,34 @@ final class _AnimatedSinglePill extends StatefulWidget {
 }
 
 final class _AnimatedSinglePillState extends State<_AnimatedSinglePill>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
+  static const Duration _duration = Duration(milliseconds: 220);
+
   late final AnimationController _controller;
+  late final AnimationController _extraController;
   late final CurvedAnimation _iconOpacity;
   late final CurvedAnimation _iconScaleCurve;
   late final Animation<double> _iconScale;
+  late final CurvedAnimation _extraOpacity;
+  late final CurvedAnimation _extraScaleCurve;
+  late final Animation<double> _extraScale;
   late bool _scrollTopMounted;
+  late bool _extraMounted;
 
   @override
   void initState() {
     super.initState();
     _scrollTopMounted = widget.showScrollTop;
+    _extraMounted = widget.extraVisible;
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 220),
+      duration: _duration,
       value: widget.showScrollTop ? 1 : 0,
+    )..addStatusListener(_handleStatus);
+    _extraController = AnimationController(
+      vsync: this,
+      duration: _duration,
+      value: widget.extraVisible ? 1 : 0,
     )..addStatusListener(_handleStatus);
     _iconOpacity = CurvedAnimation(
       parent: _controller,
@@ -416,25 +460,45 @@ final class _AnimatedSinglePillState extends State<_AnimatedSinglePill>
       curve: Curves.easeOutBack,
     );
     _iconScale = Tween<double>(begin: 0.82, end: 1).animate(_iconScaleCurve);
+    _extraOpacity = CurvedAnimation(
+      parent: _extraController,
+      curve: Curves.easeOutCubic,
+    );
+    _extraScaleCurve = CurvedAnimation(
+      parent: _extraController,
+      curve: Curves.easeOutBack,
+    );
+    _extraScale = Tween<double>(begin: 0.82, end: 1).animate(_extraScaleCurve);
   }
 
   void _handleStatus(AnimationStatus status) {
-    if (status == AnimationStatus.dismissed &&
-        _scrollTopMounted &&
-        !widget.showScrollTop) {
+    if (status != AnimationStatus.dismissed) return;
+    if (_scrollTopMounted && !widget.showScrollTop) {
       setState(() => _scrollTopMounted = false);
+    }
+    if (_extraMounted && !widget.extraVisible) {
+      setState(() => _extraMounted = false);
     }
   }
 
   @override
   void didUpdateWidget(covariant _AnimatedSinglePill oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.showScrollTop == oldWidget.showScrollTop) return;
-    if (widget.showScrollTop) {
-      setState(() => _scrollTopMounted = true);
-      _controller.forward();
-    } else {
-      _controller.reverse();
+    if (widget.showScrollTop != oldWidget.showScrollTop) {
+      if (widget.showScrollTop) {
+        setState(() => _scrollTopMounted = true);
+        _controller.forward();
+      } else {
+        _controller.reverse();
+      }
+    }
+    if (widget.extraVisible != oldWidget.extraVisible) {
+      if (widget.extraVisible) {
+        setState(() => _extraMounted = true);
+        _extraController.forward();
+      } else {
+        _extraController.reverse();
+      }
     }
   }
 
@@ -442,7 +506,10 @@ final class _AnimatedSinglePillState extends State<_AnimatedSinglePill>
   void dispose() {
     _iconOpacity.dispose();
     _iconScaleCurve.dispose();
+    _extraOpacity.dispose();
+    _extraScaleCurve.dispose();
     _controller.dispose();
+    _extraController.dispose();
     super.dispose();
   }
 
@@ -458,20 +525,65 @@ final class _AnimatedSinglePillState extends State<_AnimatedSinglePill>
     );
   }
 
+  /// 额外项套一层淡入淡出：出现时不是硬邦邦地蹦出来。
+  List<GlassButtonGroupItem> _extraItems() {
+    if (!_extraMounted) return const <GlassButtonGroupItem>[];
+    return [
+      for (final item in widget.extraItems)
+        if (item.menuItems != null)
+          item
+        else
+          GlassButtonGroupItem(
+            icon: FadeTransition(
+              opacity: _extraOpacity,
+              child: ScaleTransition(
+                scale: _extraScale,
+                child: SlideTransition(
+                  // 从页面内容那一侧滑进顶栏：看起来像它从下方走上来。
+                  position:
+                      Tween<Offset>(
+                        begin: const Offset(0.32, 0.32),
+                        end: Offset.zero,
+                      ).animate(
+                        CurvedAnimation(
+                          parent: _extraController,
+                          curve: Curves.easeOutCubic,
+                        ),
+                      ),
+                  child: item.icon,
+                ),
+              ),
+            ),
+            label: item.label,
+            enabled: item.enabled,
+            onTap: item.onTap,
+          ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final items = [
+      ..._extraItems(),
       ...widget.toolItems,
       if (_scrollTopMounted) _scrollTopItem(),
     ];
     if (items.isEmpty) return const SizedBox.shrink();
-    final collapsedWidth = widget.itemExtent * widget.toolItems.length;
-    final expandedWidth = widget.itemExtent * (widget.toolItems.length + 1);
     return AnimatedBuilder(
-      animation: _controller,
+      animation: Listenable.merge([_controller, _extraController]),
       builder: (context, _) {
-        final progress = Curves.easeOutCubic.transform(_controller.value);
-        final width = lerpDouble(collapsedWidth, expandedWidth, progress)!;
+        // 宽度跟着两项的出现进度连续变化：药丸不会突然多出一格。
+        final scrollTopProgress = Curves.easeOutCubic.transform(
+          _controller.value,
+        );
+        final extraProgress = Curves.easeOutCubic.transform(
+          _extraController.value,
+        );
+        final slots =
+            widget.toolItems.length +
+            scrollTopProgress +
+            extraProgress * widget.extraItems.length;
+        final width = widget.itemExtent * slots;
         final group = GlassButtonGroup.icons(
           key: ValueKey('${widget.id}-group-${items.length}'),
           items: items,
@@ -487,7 +599,7 @@ final class _AnimatedSinglePillState extends State<_AnimatedSinglePill>
           child: group,
         );
         // 只在展开/收起过程中裁切；静止后放开裁切，让按压膨胀画出槽位。
-        if (_controller.isAnimating) {
+        if (_controller.isAnimating || _extraController.isAnimating) {
           content = ClipRect(child: content);
         }
         return SizedBox(

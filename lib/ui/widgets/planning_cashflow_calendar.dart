@@ -5,7 +5,6 @@ import '../planning/planning_ledger.dart';
 import '../theme/brand_colors.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
-import 'ledger_controls.dart';
 import 'ledger_glass_card.dart';
 
 /// 规划页的三种视图。
@@ -25,9 +24,9 @@ enum PlanningCalendarView {
 
 /// 收支日历：三种视图共用同一份计划与每日汇总。
 ///
-/// 同一个计划在三种视图里都是同一条连续色带，色带起点用计划自己的颜色；
+/// 同一个计划在三种视图里都是同一条连续色带，色带用计划自己的颜色；
 /// 列表与多日把收支分开摆，日历只在日期下面放净收支。
-/// 「收起日期」把日期字样收起来，只留下金额与计划（列表视图里日期是骨架，不收起）。
+/// 三个视图由标题行右侧那颗按钮循环切换，不再展开下拉菜单。
 final class PlanningCashflowCalendar extends StatefulWidget {
   const PlanningCashflowCalendar({
     super.key,
@@ -65,9 +64,6 @@ class _PlanningCashflowCalendarState extends State<PlanningCashflowCalendar> {
   final ScrollController _scroll = ScrollController();
   late DateTime _month;
   late PlanningCalendarView _view;
-
-  /// 收起日期：只留金额与计划，日期字样折起来。
-  bool _collapsed = false;
 
   DateTime get _periodFirstMonth => DateTime(
     widget.ledger.period.start.year,
@@ -251,27 +247,38 @@ class _PlanningCashflowCalendarState extends State<PlanningCashflowCalendar> {
         ),
       );
     }
+    final budget =
+        widget.ledger.budgetOn(widget.today) ??
+        widget.ledger.days.values
+            .map((day) => day.budgetCents)
+            .whereType<int>()
+            .firstOrNull;
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _header(context),
-        const SizedBox(height: 8),
-        _viewSwitch(context),
         const SizedBox(height: 10),
-        _legend(context),
+        _monthNav(context),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: _legend(context)),
+            if (budget != null)
+              Text(
+                '日预算 ¥ ${_money(budget)}',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+          ],
+        ),
         const SizedBox(height: 8),
         _body(context),
         if (widget.ledger.undatedEntries.isNotEmpty) ...[
           const SizedBox(height: 10),
           _undated(context),
         ],
-        const SizedBox(height: 8),
-        Text(
-          '色带起点是计划标识色 · 灰色仅表示已完成 · 黄色仅表示未完成',
-          style: theme.textTheme.labelSmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-        ),
       ],
     );
     if (!widget.showContainer) return content;
@@ -280,118 +287,109 @@ class _PlanningCashflowCalendarState extends State<PlanningCashflowCalendar> {
     );
   }
 
+  /// 标题行：左边不再摆日期，右侧只留一颗视图切换按钮。
+  ///
+  /// 日期的范围由页面顶上的时间范围选择器负责说清；图里再写一遍
+  /// 只会和它重复。区间跨月时翻月控件移到图的上沿（见 [_monthNav]）。
   Widget _header(BuildContext context) {
+    return Align(
+      alignment: Alignment.centerRight,
+      child: _viewSwitchButton(context),
+    );
+  }
+
+  /// 三个视图的切换收成一颗按钮：点一下就切到下一个视图。
+  ///
+  /// 不再展开下拉菜单；图标跟着当前视图走，tooltip 说明下一个视图是什么。
+  Widget _viewSwitchButton(BuildContext context) {
     final theme = Theme.of(context);
-    final title = _compact
-        ? '${_md(widget.ledger.period.start)}–'
-              '${_md(widget.ledger.period.end.subtract(const Duration(days: 1)))}'
-        : '${_month.year}年${_month.month}月';
-    return Row(
-      children: [
-        if (!_compact) ...[
+    final next = _nextView;
+    final icon = switch (_view) {
+      PlanningCalendarView.list => Icons.view_list_rounded,
+      PlanningCalendarView.multiDay => Icons.view_week_rounded,
+      PlanningCalendarView.calendar => Icons.calendar_month_rounded,
+    };
+    return Tooltip(
+      message: '切换到${next.label}',
+      child: InkWell(
+        key: const ValueKey('planning-calendar-view-switch'),
+        onTap: () {
+          setState(() => _view = next);
+          _focusAfterLayout();
+        },
+        borderRadius: context.ledgerShapes.circular(10),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 220),
+            transitionBuilder: (child, animation) => FadeTransition(
+              opacity: animation,
+              child: ScaleTransition(
+                scale: Tween<double>(begin: 0.72, end: 1).animate(
+                  CurvedAnimation(parent: animation, curve: Curves.easeOutBack),
+                ),
+                child: child,
+              ),
+            ),
+            child: Icon(
+              icon,
+              key: ValueKey('planning-view-icon-${_view.name}'),
+              size: 20,
+              color: theme.colorScheme.onSurface,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 下一个视图；循环顺序是列表 → 多日 → 日历 → 列表。
+  PlanningCalendarView get _nextView {
+    final values = PlanningCalendarView.values;
+    return values[(values.indexOf(_view) + 1) % values.length];
+  }
+
+  /// 区间跨月时才需要翻月：控件放在图的上沿右侧。
+  ///
+  /// 单月区间没有翻月的必要，也不必再摆一遍月份字样。
+  Widget _monthNav(BuildContext context) {
+    if (_compact) return const SizedBox.shrink();
+    final first = _periodFirstMonth;
+    final last = _periodLastMonth;
+    if (first.year == last.year && first.month == last.month) {
+      return const SizedBox.shrink();
+    }
+    final theme = Theme.of(context);
+    final canPrev = _canShiftMonth || _month.isAfter(first);
+    final canNext = _canShiftMonth || _month.isBefore(last);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
           IconButton(
             key: const ValueKey('planning-calendar-prev'),
             tooltip: '上个月',
             visualDensity: VisualDensity.compact,
-            onPressed: _canShiftMonth || _month.isAfter(_periodFirstMonth)
-                ? () => _shiftMonth(-1)
-                : null,
+            onPressed: canPrev ? () => _shiftMonth(-1) : null,
             icon: const Icon(Icons.chevron_left_rounded, size: 20),
           ),
-        ],
-        Flexible(
-          child: Text(
-            title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.titleSmall?.copyWith(
+          Text(
+            '${_month.year}年${_month.month}月',
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
-        ),
-        if (!_compact) ...[
           IconButton(
             key: const ValueKey('planning-calendar-next'),
             tooltip: '下个月',
             visualDensity: VisualDensity.compact,
-            onPressed: _canShiftMonth || _month.isBefore(_periodLastMonth)
-                ? () => _shiftMonth(1)
-                : null,
+            onPressed: canNext ? () => _shiftMonth(1) : null,
             icon: const Icon(Icons.chevron_right_rounded, size: 20),
           ),
         ],
-        const Spacer(),
-        if (_view != PlanningCalendarView.list)
-          TextButton.icon(
-            key: const ValueKey('planning-calendar-collapse'),
-            onPressed: () => setState(() => _collapsed = !_collapsed),
-            style: TextButton.styleFrom(
-              visualDensity: VisualDensity.compact,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              minimumSize: const Size(0, 32),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
-            icon: Icon(
-              _collapsed
-                  ? Icons.unfold_more_rounded
-                  : Icons.unfold_less_rounded,
-              size: 16,
-            ),
-            label: Text(_collapsed ? '展开日期' : '收起日期'),
-          ),
-      ],
-    );
-  }
-
-  Widget _viewSwitch(BuildContext context) {
-    final theme = Theme.of(context);
-    final budget =
-        widget.ledger.budgetOn(widget.today) ??
-        widget.ledger.days.values
-            .map((day) => day.budgetCents)
-            .whereType<int>()
-            .firstOrNull;
-    return Row(
-      children: [
-        SizedBox(
-          width: 204,
-          child: LedgerSegmentedButton<PlanningCalendarView>(
-            showSelectedIcon: false,
-            segments: const [
-              ButtonSegment(
-                value: PlanningCalendarView.list,
-                label: Text('列表'),
-              ),
-              ButtonSegment(
-                value: PlanningCalendarView.multiDay,
-                label: Text('多日'),
-              ),
-              ButtonSegment(
-                value: PlanningCalendarView.calendar,
-                label: Text('日历'),
-              ),
-            ],
-            selected: {_view},
-            onSelectionChanged: (selection) {
-              if (selection.isEmpty) return;
-              setState(() => _view = selection.first);
-              _focusAfterLayout();
-            },
-          ),
-        ),
-        const SizedBox(width: 12),
-        if (budget != null)
-          Expanded(
-            child: Text(
-              '日预算 ¥ ${_money(budget)}',
-              textAlign: TextAlign.end,
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-          ),
-      ],
+      ),
     );
   }
 
@@ -419,7 +417,7 @@ class _PlanningCashflowCalendarState extends State<PlanningCashflowCalendar> {
       runSpacing: 4,
       children: [
         item(PlanningColors.completed, '已完成'),
-        item(PlanningColors.unfinished, '未完成'),
+        item(theme.colorScheme.error, '逾期未完成'),
         item(PlanningPalette.colorFor(0, theme.brightness), '计划独立色'),
       ],
     );
@@ -463,7 +461,7 @@ class _PlanningCashflowCalendarState extends State<PlanningCashflowCalendar> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (!_collapsed) _dateRow(context, days, todayIndex),
+              _dateRow(context, days, todayIndex),
               _daySummaryRow(context, days, todayIndex),
               SizedBox(
                 height: lanesHeight + 10,
@@ -511,8 +509,8 @@ class _PlanningCashflowCalendarState extends State<PlanningCashflowCalendar> {
 
   /// 列表：一天一组，日期在左、收支在右，日期下面排这一天的计划。
   ///
-  /// 既没有收支也没有计划的日子不占行；跨天的计划在它覆盖的每一天里
-  /// 各出现一次，同一条计划用同一种颜色。预算额度没有到期日，
+  /// 只列有计划的日期；跨天的计划在它覆盖的每一天里各出现一次，
+  /// 同一条计划用同一种颜色。预算额度没有到期日，
   /// 不算某一天的计划，只在列表顶上列一次。
   Widget _dayList(BuildContext context) {
     final theme = Theme.of(context);
@@ -523,7 +521,7 @@ class _PlanningCashflowCalendarState extends State<PlanningCashflowCalendar> {
     ];
     if (days.isEmpty && budgets.isEmpty) {
       return Text(
-        '这个区间没有收支和计划。',
+        '这个区间没有计划。',
         style: theme.textTheme.bodySmall?.copyWith(
           color: theme.colorScheme.onSurfaceVariant,
         ),
@@ -561,12 +559,8 @@ class _PlanningCashflowCalendarState extends State<PlanningCashflowCalendar> {
     );
   }
 
-  bool _hasListContent(DateTime day) {
-    final snapshot = widget.ledger.days[day];
-    if ((snapshot?.incomeCents ?? 0) != 0) return true;
-    if ((snapshot?.expenseCents ?? 0) != 0) return true;
-    return _plansOn(day).isNotEmpty;
-  }
+  /// 列表只看有计划的日期；只有流水没有计划的日子不占行。
+  bool _hasListContent(DateTime day) => _plansOn(day).isNotEmpty;
 
   /// 某一天的计划：预算额度没有到期日，不算这一天的计划。
   List<PlanningEntry> _plansOn(DateTime day) => [
@@ -922,16 +916,7 @@ class _PlanningCashflowCalendarState extends State<PlanningCashflowCalendar> {
               ),
               child: Row(
                 children: [
-                  SizedBox(width: span == 1 ? 4 : 6),
-                  Container(
-                    width: 5,
-                    height: 5,
-                    decoration: BoxDecoration(
-                      color: style.dot,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  SizedBox(width: span == 1 ? 3 : 5),
+                  SizedBox(width: span == 1 ? 5 : 7),
                   Expanded(
                     child: Text(
                       entry.title,
@@ -944,7 +929,7 @@ class _PlanningCashflowCalendarState extends State<PlanningCashflowCalendar> {
                       ),
                     ),
                   ),
-                  SizedBox(width: span == 1 ? 2 : 4),
+                  SizedBox(width: span == 1 ? 3 : 5),
                 ],
               ),
             ),
@@ -978,20 +963,17 @@ class _PlanningCashflowCalendarState extends State<PlanningCashflowCalendar> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (!_collapsed)
-              Text(
-                '${day.day}',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  fontSize: context.ledgerType(11),
-                  fontWeight: isToday ? FontWeight.w700 : FontWeight.w500,
-                  color: outside
-                      ? theme.colorScheme.onSurfaceVariant.withValues(
-                          alpha: 0.4,
-                        )
-                      : theme.colorScheme.onSurface,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
+            Text(
+              '${day.day}',
+              style: theme.textTheme.labelSmall?.copyWith(
+                fontSize: context.ledgerType(11),
+                fontWeight: isToday ? FontWeight.w700 : FontWeight.w500,
+                color: outside
+                    ? theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.4)
+                    : theme.colorScheme.onSurface,
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
+            ),
             const SizedBox(height: 2),
             _cellNet(context, snapshot?.netCents ?? 0, outside),
           ],
@@ -1198,23 +1180,8 @@ class _PlanningCashflowCalendarState extends State<PlanningCashflowCalendar> {
               ),
               child: Stack(
                 children: [
-                  Positioned(
-                    left: 7,
-                    top: 0,
-                    bottom: 0,
-                    child: Center(
-                      child: Container(
-                        width: 6,
-                        height: 6,
-                        decoration: BoxDecoration(
-                          color: style.dot,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                    ),
-                  ),
                   Positioned.fill(
-                    left: 18,
+                    left: 10,
                     right: span >= 3 ? 54 : 6,
                     child: Align(
                       alignment: Alignment.centerLeft,
@@ -1298,7 +1265,8 @@ class _PlanningCashflowCalendarState extends State<PlanningCashflowCalendar> {
   Color _entryColor(PlanningEntry entry, ThemeData theme) {
     return switch (entry.status) {
       PlanningEntryStatus.completed => PlanningColors.completed,
-      PlanningEntryStatus.unfinished => PlanningColors.unfinished,
+      // 逾期未完成统一用警告色，不再用黄色。
+      PlanningEntryStatus.unfinished => theme.colorScheme.error,
       _ => PlanningPalette.colorFor(
         widget.ledger.colorSeeds[entry.id] ?? 0,
         theme.brightness,
@@ -1306,30 +1274,20 @@ class _PlanningCashflowCalendarState extends State<PlanningCashflowCalendar> {
     };
   }
 
-  /// 色带的底色、描边、文字色与起点圆点；多日与日历共用同一套。
+  /// 色带的底色、描边与文字色；多日与日历共用同一套。
   _BandStyle _bandStyle(PlanningEntry entry, ThemeData theme) {
     final color = _entryColor(entry, theme);
     final completed = entry.status == PlanningEntryStatus.completed;
-    final unfinished = entry.status == PlanningEntryStatus.unfinished;
     return _BandStyle(
       background: completed
           ? PlanningColors.completedSurface
-          : unfinished
-          ? PlanningColors.unfinishedSurface.withValues(alpha: 0.22)
           : color.withValues(
               alpha: theme.brightness == Brightness.dark ? 0.30 : 0.17,
             ),
       border: completed
           ? PlanningColors.completedBorder
-          : unfinished
-          ? PlanningColors.unfinished.withValues(alpha: 0.32)
           : color.withValues(alpha: 0.42),
-      foreground: completed
-          ? theme.colorScheme.onSurfaceVariant
-          : unfinished
-          ? PlanningColors.unfinishedText
-          : color,
-      dot: color,
+      foreground: completed ? theme.colorScheme.onSurfaceVariant : color,
     );
   }
 
@@ -1364,19 +1322,17 @@ class _WeekSegment {
   final bool continuesAfter;
 }
 
-/// 一条色带的四种颜色。
+/// 一条色带的三种颜色。
 class _BandStyle {
   const _BandStyle({
     required this.background,
     required this.border,
     required this.foreground,
-    required this.dot,
   });
 
   final Color background;
   final Color border;
   final Color foreground;
-  final Color dot;
 }
 
 class _DayCell extends StatelessWidget {
@@ -1610,7 +1566,7 @@ class _PlanningDaySheet extends StatelessWidget {
                         PlanningEntryStatus.completed =>
                           PlanningColors.completed,
                         PlanningEntryStatus.unfinished =>
-                          PlanningColors.unfinished,
+                          theme.colorScheme.error,
                         _ => PlanningPalette.colorFor(
                           ledger.colorSeeds[entry.id] ?? 0,
                           theme.brightness,
@@ -1636,9 +1592,6 @@ class _PlanningDaySheet extends StatelessWidget {
 
 String _weekday(DateTime value) =>
     const ['周一', '周二', '周三', '周四', '周五', '周六', '周日'][value.weekday - 1];
-
-String _md(DateTime value) =>
-    '${value.month.toString().padLeft(2, '0')}.${value.day.toString().padLeft(2, '0')}';
 
 String _ymd(DateTime value) =>
     '${value.year.toString().padLeft(4, '0')}-'
