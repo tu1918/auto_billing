@@ -152,6 +152,34 @@ LedgerView platformView() => derive(
   ]),
 );
 
+LedgerView unresolvedAmountView() => derive(
+  fold([
+    Parsed(
+      id: 'p-ambiguous',
+      deviceId: 'dev',
+      recordedAt: now,
+      rawId: 'raw-ambiguous',
+      parserVersion: 19,
+      drafts: [
+        TxnDraft(
+          accountHint: '工商银行储蓄卡(5590)',
+          occurredAt: DateTime(2026, 11, 6, 8, 23, 54),
+          amountCents: 0,
+          amountCandidatesCents: const [180, 200],
+          direction: Direction.outflow,
+          counterparty: '南京交通一卡通有限公司',
+          description: '支付宝页面',
+          externalId: null,
+          status: TxnStatus.ok,
+          flowHint: FlowHint.none,
+          rowIndex: 0,
+        ),
+      ],
+      issues: const [],
+    ),
+  ]),
+);
+
 /// 同额同账户的两条流水：自动规则判为「疑似同一笔」。
 LedgerView mergeCandidateView() => derive(
   fold([
@@ -454,6 +482,16 @@ TxnRowActions rowActionsFor({
 );
 
 void main() {
+  testWidgets('待选金额只进入待入账卡片，不在普通流水里显示成 0 元', (tester) async {
+    final view = unresolvedAmountView();
+    expect(view.txns.single.needsAmountChoice, isTrue);
+
+    await pumpTxns(tester, view);
+
+    expect(find.textContaining('南京交通一卡通有限公司'), findsNothing);
+    expect(find.textContaining('-¥ 0.00'), findsNothing);
+  });
+
   testWidgets('按日倒序、组内按时间倒序，日头显示当日收支', (tester) async {
     await pumpTxns(tester, sampleView());
 

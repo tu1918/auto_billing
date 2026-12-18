@@ -265,9 +265,11 @@ class _CaptureReviewPageState extends State<_CaptureReviewPage> {
                       );
                       // 表单已由回车提交，不再为底部按钮预留高度；有账户
                       // 选择时多一行，两处都保持内容上下各约 16 的留白。
-                      final preferredCardHeight = widget.accountTrackingEnabled
-                          ? 524.0
-                          : 422.0;
+                      final preferredCardHeight =
+                          (widget.accountTrackingEnabled ? 524.0 : 422.0) +
+                          (_items.any((txn) => txn.needsAmountChoice)
+                              ? 72.0
+                              : 0.0);
                       final cardHeight = math.min(
                         preferredCardHeight,
                         constraints.maxHeight,
@@ -489,6 +491,10 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
     final txn = widget.txn;
     final sheet = _sheet;
     final accountId = _accountId;
+    if (txn.needsAmountChoice && _amountCents <= 0) {
+      _message('请选择实际支付金额');
+      return false;
+    }
     if (sheet.accountTrackingEnabled && accountId.isEmpty) {
       _message('请选择入账账户');
       return false;
@@ -649,7 +655,7 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
       context,
       title: '修改金额',
       label: '金额（元）',
-      initial: Money(widget.txn.amountCents).toString(),
+      initial: _amountCents > 0 ? Money(_amountCents).toString() : '',
       hint: '例如 12.50',
       prefixText: '¥ ',
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -862,6 +868,7 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
       FlowKind.transfer => '资金转移',
       _ => '支出',
     };
+    final amountCandidates = [...txn.amountCandidatesCents]..sort();
 
     final content = LayoutBuilder(
       builder: (context, constraints) => SingleChildScrollView(
@@ -893,39 +900,103 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
                             horizontal: showMoreMenu ? 44 : 0,
                           ),
                           child: Center(
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: InkWell(
-                                key: ValueKey(
-                                  'capture-review-amount-${txn.id}',
-                                ),
-                                onTap: _saving ? null : _editAmount,
-                                borderRadius: context.ledgerShapes.chipRadius,
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 2,
-                                    horizontal: 6,
-                                  ),
-                                  child: Text(
-                                    '${txn.direction == Direction.inflow ? '+' : '-'}'
-                                    '¥ ${Money(_amountCents)}',
-                                    key: ValueKey(
-                                      'capture-review-amount-text-${txn.id}',
-                                    ),
-                                    style: theme.textTheme.headlineSmall
-                                        ?.copyWith(
-                                          fontSize: context.ledgerType(32),
-                                          height: 1.05,
-                                          fontWeight: FontWeight.w800,
-                                          letterSpacing: -0.6,
-                                          fontFeatures: const [
-                                            FontFeature.tabularFigures(),
-                                          ],
+                            child: txn.needsAmountChoice
+                                ? Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        _amountCents > 0
+                                            ? '已选 ${txn.direction == Direction.inflow ? '+' : '-'}'
+                                                  '¥ ${Money(_amountCents)}'
+                                            : '识别到多个金额',
+                                        style: theme.textTheme.titleMedium
+                                            ?.copyWith(
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Wrap(
+                                        alignment: WrapAlignment.center,
+                                        spacing: 8,
+                                        runSpacing: 6,
+                                        children: [
+                                          for (final cents in amountCandidates)
+                                            ChoiceChip(
+                                              key: ValueKey(
+                                                'capture-review-amount-option-'
+                                                '${txn.id}-$cents',
+                                              ),
+                                              label: Text(
+                                                '¥ ${Money(cents)}',
+                                                style: const TextStyle(
+                                                  fontFeatures: [
+                                                    FontFeature.tabularFigures(),
+                                                  ],
+                                                ),
+                                              ),
+                                              selected: _amountCents == cents,
+                                              onSelected: _saving
+                                                  ? null
+                                                  : (selected) {
+                                                      if (selected) {
+                                                        ScaffoldMessenger.of(
+                                                          context,
+                                                        ).hideCurrentSnackBar();
+                                                        setState(
+                                                          () => _amountCents =
+                                                              cents,
+                                                        );
+                                                      }
+                                                    },
+                                            ),
+                                        ],
+                                      ),
+                                      TextButton(
+                                        key: ValueKey(
+                                          'capture-review-other-amount-'
+                                          '${txn.id}',
                                         ),
+                                        onPressed: _saving ? null : _editAmount,
+                                        child: const Text('其他金额'),
+                                      ),
+                                    ],
+                                  )
+                                : FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: InkWell(
+                                      key: ValueKey(
+                                        'capture-review-amount-${txn.id}',
+                                      ),
+                                      onTap: _saving ? null : _editAmount,
+                                      borderRadius:
+                                          context.ledgerShapes.chipRadius,
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 2,
+                                          horizontal: 6,
+                                        ),
+                                        child: Text(
+                                          '${txn.direction == Direction.inflow ? '+' : '-'}'
+                                          '¥ ${Money(_amountCents)}',
+                                          key: ValueKey(
+                                            'capture-review-amount-text-${txn.id}',
+                                          ),
+                                          style: theme.textTheme.headlineSmall
+                                              ?.copyWith(
+                                                fontSize: context.ledgerType(
+                                                  32,
+                                                ),
+                                                height: 1.05,
+                                                fontWeight: FontWeight.w800,
+                                                letterSpacing: -0.6,
+                                                fontFeatures: const [
+                                                  FontFeature.tabularFigures(),
+                                                ],
+                                              ),
+                                        ),
+                                      ),
+                                    ),
                                   ),
-                                ),
-                              ),
-                            ),
                           ),
                         ),
                         const SizedBox(height: 8),

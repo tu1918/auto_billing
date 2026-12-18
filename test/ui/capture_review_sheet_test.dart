@@ -88,7 +88,90 @@ Future<LedgerSession> _session({
   return session;
 }
 
+Future<LedgerSession> _ambiguousSession() async {
+  final store = MemoryStore();
+  await store.append([
+    RawCaptured(
+      id: 'raw-ambiguous',
+      deviceId: 'dev',
+      recordedAt: _at,
+      source: CaptureKind.alipayPage,
+      payload: '交易成功 -1.80 订单金额 2.00 现金抵价券 -0.20',
+      occurredAt: _at,
+      meta: const {'manual': 'true'},
+    ),
+    Parsed(
+      id: 'parsed-ambiguous',
+      deviceId: 'dev',
+      recordedAt: _at,
+      rawId: 'raw-ambiguous',
+      parserVersion: 19,
+      drafts: [
+        TxnDraft(
+          accountHint: '工商银行储蓄卡（5590）',
+          occurredAt: _at,
+          amountCents: 0,
+          amountCandidatesCents: const [180, 200],
+          direction: Direction.outflow,
+          counterparty: '南京交通一卡通有限公司',
+          description: '支付宝页面',
+          externalId: null,
+          status: TxnStatus.ok,
+          flowHint: FlowHint.none,
+          rowIndex: 0,
+        ),
+      ],
+      issues: const [],
+    ),
+  ], base: 0);
+  final session = LedgerSession(
+    store: store,
+    clock: _FixedClock(),
+    idGen: _SeqIdGen(),
+    deviceId: 'dev',
+  );
+  await session.load();
+  return session;
+}
+
 void main() {
+  testWidgets('金额不唯一时在待入账卡片里选择，选择前不会计入猜测金额', (tester) async {
+    usePhoneHeight(tester);
+    final session = await _ambiguousSession();
+    final txn = session.view.captureReviewTxns.single;
+    expect(txn.amountCents, 0);
+    expect(txn.amountCandidatesCents, [180, 200]);
+
+    await _openSheet(tester, session, accountTrackingEnabled: false);
+
+    expect(find.text('识别到多个金额'), findsOneWidget);
+    expect(
+      find.byKey(ValueKey('capture-review-amount-option-${txn.id}-180')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(ValueKey('capture-review-amount-option-${txn.id}-200')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byTooltip('入账'));
+    await tester.pumpAndSettle();
+    expect(find.text('请选择实际支付金额'), findsWidgets);
+    expect(session.view.captureReviewTxns, hasLength(1));
+    expect(session.view.txns.single.amountCents, 0);
+
+    await tester.tap(
+      find.byKey(ValueKey('capture-review-amount-option-${txn.id}-180')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('已选 -¥ 1.80'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('入账'));
+    await tester.pumpAndSettle();
+    expect(session.view.captureReviewTxns, isEmpty);
+    expect(session.view.txns.single.amountCents, 180);
+  });
+
   testWidgets('待入账卡片在说明输入完成后回车自动入账', (tester) async {
     usePhoneHeight(tester);
     final session = await _session();
