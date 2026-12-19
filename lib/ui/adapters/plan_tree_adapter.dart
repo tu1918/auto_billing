@@ -81,6 +81,147 @@ PlanBudgetProjection? _projectionAfterOwnChange(
   return PlanBudgetByDayProjection(entries: entries);
 }
 
+/// 在父计划下新增明细：一笔待收 / 待支出，额度从父级让出。
+///
+/// 明细是一笔，不带子项；它的日期必须落在父计划期间内。
+/// 父计划原有的账户关联只允许留在叶子上，因此新增明细后父计划不再持有账户。
+Future<String> addPlanDetail({
+  required LedgerSession session,
+  required String parentId,
+  required String title,
+  required int amountCents,
+  required DateTime date,
+  String? categoryId,
+  String? preferredAccountId,
+  CommitmentKind? commitment,
+}) async {
+  final view = session.planBudgetView;
+  final parent = view.byId(parentId);
+  if (parent == null) throw ArgumentError('父计划不存在');
+  final parentPolicy = session.planSemantics.of(parentId);
+  final day = planTreeDay(date);
+  if (!parent.period.containsDay(day)) {
+    throw ArgumentError('明细日期必须落在父计划期间内');
+  }
+  await makeRoomInParent(session, parentId, amountCents);
+  final ref = await PlanBudgetUseCase(session: session).create(
+    CreatePlanBudget(
+      parentId: parentId,
+      title: title,
+      direction: parent.direction,
+      amountCents: amountCents,
+      period: PlanBudgetPeriod(start: day, end: day),
+      projection: PlanBudgetByDayProjection(
+        entries: [PlanBudgetAmountOnDay(day: day, amountCents: amountCents)],
+      ),
+      fundFromAncestors: true,
+    ),
+  );
+  await PlanSemanticsUseCase(session: session).configure(
+    ConfigurePlanSemantics(
+      nodeId: ref.id,
+      commitment:
+          commitment ??
+          parentPolicy?.commitment ??
+          CommitmentKind.committed,
+      usage: PlanUsage.detail,
+      categoryId: categoryId ?? parentPolicy?.categoryId,
+      preferredAccountId: preferredAccountId,
+      timingCertainty: parentPolicy?.timingCertainty ?? TimingCertainty.fixed,
+    ),
+  );
+  await _clearParentAccount(session, parentId, parentPolicy);
+  return ref.id;
+}
+
+/// 修改明细：名称、金额与日期。金额变大时先从父级让出额度。
+Future<void> revisePlanDetail({
+  required LedgerSession session,
+  required String nodeId,
+  required String title,
+  required int amountCents,
+  required DateTime date,
+  String? categoryId,
+  String? preferredAccountId,
+}) async {
+  final node = session.planBudgetView.byId(nodeId);
+  if (node == null) throw ArgumentError('明细不存在');
+  final parentId = node.parentId;
+  final day = planTreeDay(date);
+  if (parentId != null && amountCents > node.amountCents) {
+    await makeRoomInParent(
+      session,
+      parentId,
+      amountCents - node.amountCents,
+    );
+  }
+  await PlanBudgetUseCase(session: session).revise(
+    RevisePlanBudget(
+      nodeId: nodeId,
+      title: title,
+      amountCents: amountCents,
+      period: PlanBudgetPeriod(start: day, end: day),
+      projection: PlanBudgetByDayProjection(
+        entries: [PlanBudgetAmountOnDay(day: day, amountCents: amountCents)],
+      ),
+      effectiveOn: planTreeDay(session.now),
+    ),
+  );
+  final current = session.planSemantics.of(nodeId);
+  await PlanSemanticsUseCase(session: session).configure(
+    ConfigurePlanSemantics(
+      nodeId: nodeId,
+      commitment: current?.commitment ?? CommitmentKind.committed,
+      usage: PlanUsage.detail,
+      categoryId: categoryId ?? current?.categoryId,
+      preferredAccountId: preferredAccountId ?? current?.preferredAccountId,
+      timingCertainty: current?.timingCertainty ?? TimingCertainty.fixed,
+    ),
+  );
+}
+
+/// 删除明细：封存这个节点，额度回到父级的未分配额度。
+Future<void> deletePlanDetail({
+  required LedgerSession session,
+  required String nodeId,
+}) => PlanBudgetUseCase(session: session)
+    .sealTree(SealPlanBudget(nodeId: nodeId, effectiveOn: planTreeDay(session.now)));
+
+/// 父计划长出子项后不再是叶子，预计落点账户只允许留在叶子上：
+/// 把父计划原有的账户关联清掉。
+Future<void> _clearParentAccount(
+  LedgerSession session,
+  String parentId,
+  PlanSemantics? parentPolicy,
+) async {
+  if (parentPolicy?.preferredAccountId == null) return;
+  await PlanSemanticsUseCase(session: session).configure(
+    ConfigurePlanSemantics(
+      nodeId: parentId,
+      commitment: parentPolicy!.commitment,
+      categoryId: parentPolicy.categoryId,
+      counterpartyId: parentPolicy.counterpartyId,
+      rolloverPolicy: parentPolicy.rolloverPolicy,
+      dailyPacingEnabled: parentPolicy.dailyPacingEnabled,
+      dailyPaceCents: parentPolicy.dailyPaceCents,
+      usage: parentPolicy.usage,
+      timingCertainty: parentPolicy.timingCertainty,
+      windowDays: parentPolicy.windowDays,
+      sinkingMode: parentPolicy.sinkingMode,
+      periodicSaveCents: parentPolicy.periodicSaveCents,
+      fundedByBudgetId: parentPolicy.fundedByBudgetId,
+      priority: parentPolicy.priority,
+      collect: parentPolicy.collect,
+      collectCategoryId: parentPolicy.collectCategoryId,
+      initialSavedCents: parentPolicy.initialSavedCents,
+      goalTargetCents: parentPolicy.goalTargetCents,
+      sourceTxnId: parentPolicy.sourceTxnId,
+      servesBudgetId: parentPolicy.servesBudgetId,
+      savingPlan: parentPolicy.savingPlan,
+    ),
+  );
+}
+
 /// 在已有计划下新增子计划：额度从父计划让出，语义默认继承父计划。
 ///
 /// 父计划长出子计划后不再是叶子，预计落点账户只允许留在叶子上，
@@ -131,38 +272,12 @@ Future<String> addSubPlan({
           commitment ??
           parentPolicy?.commitment ??
           CommitmentKind.discretionary,
-      usage: PlanUsage.activity,
+      usage: PlanUsage.subPlan,
       categoryId: categoryId ?? parentPolicy?.categoryId,
       preferredAccountId: preferredAccountId,
       timingCertainty: parentPolicy?.timingCertainty ?? TimingCertainty.fixed,
     ),
   );
-  if (parentPolicy?.preferredAccountId != null) {
-    await PlanSemanticsUseCase(session: session).configure(
-      ConfigurePlanSemantics(
-        nodeId: parentId,
-        commitment: parentPolicy!.commitment,
-        categoryId: parentPolicy.categoryId,
-        counterpartyId: parentPolicy.counterpartyId,
-        rolloverPolicy: parentPolicy.rolloverPolicy,
-        dailyPacingEnabled: parentPolicy.dailyPacingEnabled,
-        dailyPaceCents: parentPolicy.dailyPaceCents,
-        usage: parentPolicy.usage,
-        timingCertainty: parentPolicy.timingCertainty,
-        windowDays: parentPolicy.windowDays,
-        sinkingMode: parentPolicy.sinkingMode,
-        periodicSaveCents: parentPolicy.periodicSaveCents,
-        fundedByBudgetId: parentPolicy.fundedByBudgetId,
-        priority: parentPolicy.priority,
-        collect: parentPolicy.collect,
-        collectCategoryId: parentPolicy.collectCategoryId,
-        initialSavedCents: parentPolicy.initialSavedCents,
-        goalTargetCents: parentPolicy.goalTargetCents,
-        sourceTxnId: parentPolicy.sourceTxnId,
-        servesBudgetId: parentPolicy.servesBudgetId,
-        savingPlan: parentPolicy.savingPlan,
-      ),
-    );
-  }
+  await _clearParentAccount(session, parentId, parentPolicy);
   return ref.id;
 }

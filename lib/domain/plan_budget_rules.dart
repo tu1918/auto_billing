@@ -14,6 +14,7 @@ enum PlanBudgetIssueKind {
   missingEffectiveProjection,
   invalidProjection,
   accountOnNonLeaf,
+  detailHasChildren,
 }
 
 final class PlanBudgetIssue {
@@ -139,6 +140,18 @@ List<PlanBudgetIssue> diagnosePlanSemantics({
   required PlanSemanticsView semantics,
 }) {
   final issues = <PlanBudgetIssue>[];
+  for (final node in tree.nodes) {
+    final policy = semantics.of(node.id);
+    if (policy?.usage != PlanUsage.detail) continue;
+    if (tree.childrenOf(node.id).isEmpty) continue;
+    issues.add(
+      PlanBudgetIssue(
+        nodeId: node.id,
+        kind: PlanBudgetIssueKind.detailHasChildren,
+        message: '明细是一笔待收待支出，不能有子项',
+      ),
+    );
+  }
   for (final policy in semantics.all) {
     final accountId = policy.preferredAccountId;
     if (accountId == null || accountId.isEmpty) continue;

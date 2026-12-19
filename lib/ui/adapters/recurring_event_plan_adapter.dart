@@ -31,7 +31,7 @@ Future<String> createRecurringActivity({
       defaults: PlanRecurrenceDefaults(
         categoryId: categoryId,
         commitment: CommitmentKind.committed,
-        usage: PlanUsage.activity,
+        usage: PlanUsage.detail,
         timingCertainty: TimingCertainty.fixed,
         savingPlan: savingPlan,
       ),
@@ -89,7 +89,7 @@ List<PlanRecurrenceRule> activeActivityRules(LedgerSession session) {
   final stopped = session.planRecurrences.stoppedOn;
   return [
     for (final rule in session.planRecurrences.current.values)
-      if (rule.defaults.usage == PlanUsage.activity &&
+      if (rule.defaults.usage == PlanUsage.detail &&
           !stopped.containsKey(rule.id))
         rule,
   ]..sort((a, b) => a.title.compareTo(b.title));

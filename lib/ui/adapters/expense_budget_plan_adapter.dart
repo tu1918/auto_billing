@@ -72,7 +72,7 @@ Future<String> createExpenseBudgetTree({
       ConfigurePlanSemantics(
         nodeId: child.id,
         commitment: CommitmentKind.committed,
-        usage: PlanUsage.activity,
+        usage: PlanUsage.detail,
         categoryId: categoryId,
       ),
     );
@@ -112,78 +112,35 @@ Future<void> reviseExpenseBudgetHeader({
   );
 }
 
+/// 预算明细就是一笔待收 / 待支出，走统一计划树的明细写入。
 Future<String> addExpenseBudgetItem({
   required LedgerSession session,
   required String parentId,
   required ExpenseBudgetItemInput item,
   String? categoryId,
-}) async {
-  await makeRoomInParent(session, parentId, item.amountCents);
-  final ref = await PlanBudgetUseCase(session: session).create(
-    CreatePlanBudget(
-      parentId: parentId,
-      title: item.title,
-      direction: PlanBudgetDirection.outflow,
-      amountCents: item.amountCents,
-      period: PlanBudgetPeriod(start: item.date, end: item.date),
-      projection: PlanBudgetByDayProjection(
-        entries: [
-          PlanBudgetAmountOnDay(day: item.date, amountCents: item.amountCents),
-        ],
-      ),
-      fundFromAncestors: true,
-    ),
-  );
-  await PlanSemanticsUseCase(session: session).configure(
-    ConfigurePlanSemantics(
-      nodeId: ref.id,
-      commitment: CommitmentKind.committed,
-      usage: PlanUsage.activity,
-      categoryId: categoryId,
-    ),
-  );
-  return ref.id;
-}
+}) => addPlanDetail(
+  session: session,
+  parentId: parentId,
+  title: item.title,
+  amountCents: item.amountCents,
+  date: item.date,
+  categoryId: categoryId,
+  commitment: CommitmentKind.committed,
+);
 
 Future<void> reviseExpenseBudgetItem({
   required LedgerSession session,
   required String nodeId,
   required ExpenseBudgetItemInput item,
   String? categoryId,
-}) async {
-  final node = session.planBudgetView.byId(nodeId);
-  if (node == null) throw ArgumentError('预算明细不存在');
-  final parentId = node.parentId;
-  if (parentId != null && item.amountCents > node.amountCents) {
-    await makeRoomInParent(
-      session,
-      parentId,
-      item.amountCents - node.amountCents,
-    );
-  }
-  await PlanBudgetUseCase(session: session).revise(
-    RevisePlanBudget(
-      nodeId: nodeId,
-      title: item.title,
-      amountCents: item.amountCents,
-      period: PlanBudgetPeriod(start: item.date, end: item.date),
-      projection: PlanBudgetByDayProjection(
-        entries: [
-          PlanBudgetAmountOnDay(day: item.date, amountCents: item.amountCents),
-        ],
-      ),
-      effectiveOn: _day(session.now),
-    ),
-  );
-  await PlanSemanticsUseCase(session: session).configure(
-    ConfigurePlanSemantics(
-      nodeId: nodeId,
-      commitment: CommitmentKind.committed,
-      usage: PlanUsage.activity,
-      categoryId: categoryId,
-    ),
-  );
-}
+}) => revisePlanDetail(
+  session: session,
+  nodeId: nodeId,
+  title: item.title,
+  amountCents: item.amountCents,
+  date: item.date,
+  categoryId: categoryId,
+);
 
 Future<void> deleteExpenseBudgetTree({
   required LedgerSession session,
@@ -209,8 +166,7 @@ Future<void> deleteExpenseBudgetTree({
 Future<void> deleteExpenseBudgetItem({
   required LedgerSession session,
   required String nodeId,
-}) => PlanBudgetUseCase(session: session)
-    .sealTree(SealPlanBudget(nodeId: nodeId, effectiveOn: _day(session.now)));
+}) => deletePlanDetail(session: session, nodeId: nodeId);
 
 Future<String?> createCompanionSavingPlan({
   required LedgerSession session,

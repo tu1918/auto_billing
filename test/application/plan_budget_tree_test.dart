@@ -308,14 +308,14 @@ void main() {
       ConfigurePlanSemantics(
         nodeId: children[0].id,
         commitment: CommitmentKind.committed,
-        usage: PlanUsage.activity,
+        usage: PlanUsage.detail,
       ),
     );
     await semantics.configure(
       ConfigurePlanSemantics(
         nodeId: children[1].id,
         commitment: CommitmentKind.discretionary,
-        usage: PlanUsage.activity,
+        usage: PlanUsage.detail,
       ),
     );
 
@@ -402,7 +402,7 @@ void main() {
       ConfigurePlanSemantics(
         nodeId: child.id,
         commitment: CommitmentKind.committed,
-        usage: PlanUsage.activity,
+        usage: PlanUsage.detail,
       ),
     );
     expect(

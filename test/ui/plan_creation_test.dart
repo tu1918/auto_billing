@@ -159,7 +159,7 @@ void main() {
     final rule = session.planRecurrences.current.values.single;
     expect(rule.title, '工资');
     expect(rule.direction, PlanBudgetDirection.inflow);
-    expect(rule.defaults.usage, PlanUsage.activity);
+    expect(rule.defaults.usage, PlanUsage.detail);
     expect(session.planRecurrences.occurrencesOf(rule.id), isNotEmpty);
   });
 
@@ -236,6 +236,9 @@ void main() {
         ),
       ),
     );
+    await tester.pumpAndSettle();
+    // 页面底部还有子计划卡片，删除按钮要先滚到可见。
+    await tester.ensureVisible(find.byKey(const ValueKey('expense-budget-delete')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('expense-budget-delete')));
     await tester.pumpAndSettle();

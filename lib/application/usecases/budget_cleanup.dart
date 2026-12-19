@@ -43,8 +43,8 @@ final class BudgetCleanupUseCase {
 
   /// 封存「预算」用途的统一计划节点，并停止仍在产出的预算周期规则。
   ///
-  /// 只看根节点：攒钱目标（[PlanUsage.goal]）和收支计划
-  /// （[PlanUsage.activity]）都不受影响；没有语义记录的旧节点按预算处理，
+  /// 只看根节点：攒钱目标（[PlanUsage.goal]）、明细（[PlanUsage.detail]）和
+  /// 子计划（[PlanUsage.subPlan]）都不受影响；没有语义记录的旧节点按预算处理，
   /// 因为这类节点在预算卡里就是按日常预算展示的。
   Future<int> closeRoutineBudgets() async {
     final semantics = session.planSemantics;
@@ -54,7 +54,11 @@ final class BudgetCleanupUseCase {
         if (node.parentId == null &&
             !lifecycle.closedNodeIds.contains(node.id) &&
             switch (semantics.of(node.id)?.usage) {
-              PlanUsage.goal || PlanUsage.activity || PlanUsage.due => false,
+              PlanUsage.goal ||
+              PlanUsage.detail ||
+              PlanUsage.subPlan ||
+              PlanUsage.due =>
+                false,
               PlanUsage.budget || null => true,
             })
           node,

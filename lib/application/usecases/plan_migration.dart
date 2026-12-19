@@ -364,7 +364,7 @@ final class PlanMigrationUseCase {
       counterpartyId: session.view.parties.byName(version.counterparty)?.id,
       preferredAccountId: version.accountId,
       commitment: version.commitment,
-      usage: PlanUsage.activity,
+      usage: PlanUsage.detail,
       timingCertainty: version.timingCertainty,
       windowDays: version.windowDays,
       sourceTxnId: version.sourceTxnId,

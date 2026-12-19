@@ -86,7 +86,7 @@ Future<String> createUnifiedGoalFromEditor({
       ConfigurePlanSemantics(
         nodeId: child.id,
         commitment: CommitmentKind.discretionary,
-        usage: PlanUsage.activity,
+        usage: PlanUsage.detail,
       ),
     );
   }

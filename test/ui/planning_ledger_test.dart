@@ -70,7 +70,7 @@ void main() {
         amountCents: 420000,
         unit: PlanRecurrenceUnit.month,
         anchorDate: DateTime(2026, 12, 20),
-        defaults: const PlanRecurrenceDefaults(usage: PlanUsage.activity),
+        defaults: const PlanRecurrenceDefaults(usage: PlanUsage.detail),
       ),
     );
     // 列表与日历只渲染期次节点、不渲染规则：读区间之前先按需物化。

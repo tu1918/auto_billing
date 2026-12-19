@@ -72,7 +72,7 @@ final class PlanRecurrenceDefaults {
             BudgetRolloverPolicy.none,
         dailyPacingEnabled: json['dailyPacingEnabled'] as bool? ?? true,
         dailyPaceCents: json['dailyPaceCents'] as int?,
-        usage: PlanUsage.values.asNameMap()[json['usage']] ?? PlanUsage.budget,
+        usage: planUsageOf(json['usage'] as String?),
         timingCertainty:
             TimingCertainty.values.asNameMap()[json['timingCertainty']] ??
             TimingCertainty.fixed,

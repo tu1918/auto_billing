@@ -38,7 +38,7 @@ void main() {
     expect(node.period.start, DateTime(2026, 12, 10));
     expect(node.period.end, DateTime(2026, 12, 12));
     expect(node.projection, isA<PlanBudgetStraightLineProjection>());
-    expect(session.planSemantics.of(nodeId)?.usage, PlanUsage.activity);
+    expect(session.planSemantics.of(nodeId)?.usage, PlanUsage.detail);
     expect(
       session.planSemantics.of(nodeId)?.timingCertainty,
       TimingCertainty.likely,
@@ -62,7 +62,7 @@ void main() {
     );
     expect(occurrence, hasLength(1));
     expect(occurrence.single.nodeId, id);
-    expect(session.planSemantics.of(id!)?.usage, PlanUsage.activity);
+    expect(session.planSemantics.of(id!)?.usage, PlanUsage.detail);
   });
 
   test('转账和往来归还仍交回账户与往来域', () async {

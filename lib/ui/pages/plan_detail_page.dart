@@ -472,7 +472,7 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
             commitment: input.committed
                 ? CommitmentKind.committed
                 : CommitmentKind.discretionary,
-            usage: PlanUsage.activity,
+            usage: PlanUsage.detail,
           ),
         );
         return;
