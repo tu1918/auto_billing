@@ -119,14 +119,24 @@ struct PaidAmountEvidenceTests {
   }
 
   @Test
-  func autoOpenFollowsOnlyTheUserSetting() {
-    // 开关打开时不再看识别结果：没识别出待入账也把 App 拉起来，
-    // 由 App 前台弹窗说明原因；关着时任何结果都不打开。
+  func onlyRecognizedCaptureCanOpenTheApp() {
     #expect(
-      SharedCaptureReviewHandoff.opensAutomatically(userEnabled: true)
+      !SharedCaptureReviewHandoff.opensAutomatically(
+        captureAccepted: false,
+        userEnabled: true
+      )
     )
     #expect(
-      !SharedCaptureReviewHandoff.opensAutomatically(userEnabled: false)
+      SharedCaptureReviewHandoff.opensAutomatically(
+        captureAccepted: true,
+        userEnabled: true
+      )
+    )
+    #expect(
+      !SharedCaptureReviewHandoff.opensAutomatically(
+        captureAccepted: true,
+        userEnabled: false
+      )
     )
   }
 

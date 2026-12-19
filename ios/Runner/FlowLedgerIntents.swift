@@ -1,8 +1,17 @@
 import AppIntents
 import Foundation
 
+/// 快捷指令识别失败时把原因交给系统弹窗；成功时不返回 dialog，
+/// 否则那个弹窗会一直停在屏幕上等用户点「完成」。
+struct CaptureIntentError: LocalizedError {
+    let message: String
+
+    var errorDescription: String? { message }
+}
+
 /// 识别完成后交给快捷指令「如果」分支判断的结果值：要不要把 App 打开。
-/// 开关打开时一律返回「打开」，由快捷指令里的「打开 App」动作直接拉起（无系统确认窗）。
+/// 识别到新流水且开关打开时返回「打开」，由快捷指令里的「打开 App」动作直接拉起
+/// （无系统确认窗）；否则返回「不打开」。
 let captureIntentOpenResult = "打开"
 let captureIntentStayResult = "不打开"
 
@@ -15,6 +24,8 @@ struct RecordPaymentScreenshotIntent: AppIntent {
     /// 识别始终在后台完成。是否打开 App 由返回值交给快捷指令决定：
     /// 「如果结果=打开 → 打开寄己记」。声明为后台意图后不能在 perform() 里
     /// 自行请求前台（那会弹系统确认窗），交给快捷指令自己的「打开 App」动作则没有。
+    /// 只有识别出新流水、且「识别后自动打开应用」开关打开时才返回「打开」；
+    /// 没识别出结果不打开 App，由系统弹窗说明原因。
     static var openAppWhenRun = false
 
     @Parameter(title: "截图")
@@ -49,19 +60,18 @@ struct RecordPaymentScreenshotIntent: AppIntent {
             "autoOpenReview": autoOpen,
         ])
         if autoOpen {
-            if outcome.accepted && !outcome.duplicate {
-                // 识别到新流水：先落盘交接，App 一激活就打开待入账卡片。
-                SharedCaptureReviewHandoff.request(openAutomatically: true)
-            } else if !outcome.requiresConsent {
-                // 没识别出结果（被拒 / 重复）：不留交接，App 激活后弹窗说明原因。
-                // 未同意隐私政策时 App 自己会进同意页，无需再留说明。
-                SharedCaptureOutcomeNotice.record(
-                    title: outcome.accepted ? "截图已收到过" : "截图未识别",
-                    message: outcome.message
-                )
+            guard outcome.accepted && !outcome.duplicate else {
+                // 没识别出新流水（被拒 / 重复）：不打开 App，交给系统弹窗说明原因。
+                CaptureLog.log(.info, "capture.ios_intent_no_result", [
+                    "accepted": outcome.accepted,
+                    "duplicate": outcome.duplicate,
+                    "message": outcome.message,
+                ])
+                throw CaptureIntentError(message: outcome.message)
             }
+            // 识别到新流水：先落盘交接，App 一激活就打开待入账卡片。
+            SharedCaptureReviewHandoff.request(openAutomatically: true)
             CaptureLog.log(.info, "capture.ios_intent_open_requested", [
-                "accepted": outcome.accepted,
                 "duplicate": outcome.duplicate,
             ])
             return .result(value: captureIntentOpenResult)

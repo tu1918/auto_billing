@@ -40,10 +40,6 @@ final class UnsupportedDeviceBridge implements DeviceBridge {
   Future<bool> takePendingCaptureReview() async => false;
 
   @override
-  Future<CaptureOutcomeNotice?> takePendingCaptureOutcomeNotice() async =>
-      null;
-
-  @override
   Future<LocalBillFile?> pickBillFile() async => null;
 
   @override

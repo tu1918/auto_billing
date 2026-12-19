@@ -97,10 +97,12 @@ enum SharedCaptureReviewHandoff {
     static let openURL = URL(string: "flowledger://capture/review")!
     private static let fileName = "capture_review_request.json"
 
-    /// 「识别后自动打开应用」开关打开时，不再看这次识别结果，一律拉起宿主 App：
-    /// 识别到待入账就走交接卡片，没有结果由 App 前台弹窗说明原因。
-    static func opensAutomatically(userEnabled: Bool) -> Bool {
-        userEnabled
+    /// 用户打开自动跳转开关后，也只有已识别到有效实付金额的截图能拉起宿主 App。
+    static func opensAutomatically(
+        captureAccepted: Bool,
+        userEnabled: Bool
+    ) -> Bool {
+        captureAccepted && userEnabled
     }
 
     static func request(openAutomatically: Bool, at: Date = Date()) {
@@ -178,73 +180,6 @@ enum SharedCaptureReviewHandoff {
     }
 
     private static var requestURL: URL? {
-        guard let root = FileManager.default.containerURL(
-            forSecurityApplicationGroupIdentifier:
-                SharedScreenshotQueue.appGroupID
-        ) else {
-            return nil
-        }
-        return root
-            .appendingPathComponent("Library", isDirectory: true)
-            .appendingPathComponent("capture-state", isDirectory: true)
-            .appendingPathComponent(fileName, isDirectory: false)
-    }
-}
-
-/// 识别完成却没有产出待入账（被拒 / 重复）时留给 App 的一次性说明。
-/// 快捷指令与分享扩展在开关打开时都会直接拉起 App，原因由 App 前台弹窗负责。
-enum SharedCaptureOutcomeNotice {
-    private static let fileName = "capture_outcome_notice.json"
-
-    static func record(title: String, message: String, at: Date = Date()) {
-        guard let url = noticeURL else { return }
-        let payload: [String: Any] = [
-            "title": title,
-            "message": message,
-            "atMs": Int64(at.timeIntervalSince1970 * 1_000),
-        ]
-        do {
-            try FileManager.default.createDirectory(
-                at: url.deletingLastPathComponent(),
-                withIntermediateDirectories: true
-            )
-            let data = try JSONSerialization.data(
-                withJSONObject: payload,
-                options: [.sortedKeys]
-            )
-            try data.write(to: url, options: .atomic)
-            CaptureLog.log(.info, "capture.ios_outcome_notice_queued", [
-                "title": title,
-            ])
-        } catch {
-            CaptureLog.log(.error, "capture.ios_outcome_notice_failed", [
-                "error": error.localizedDescription,
-            ])
-        }
-    }
-
-    /// 读出并清掉待展示的说明；没有记录时返回 nil。
-    static func consume() -> [String: Any]? {
-        guard let url = noticeURL,
-              let data = try? Data(contentsOf: url) else {
-            return nil
-        }
-        defer { try? FileManager.default.removeItem(at: url) }
-        guard let raw = try? JSONSerialization.jsonObject(with: data),
-              let json = raw as? [String: Any],
-              let message = json["message"] as? String,
-              !message.isEmpty else {
-            return nil
-        }
-        let title = json["title"] as? String ?? ""
-        let atMs = (json["atMs"] as? NSNumber)?.int64Value ?? 0
-        CaptureLog.log(.info, "capture.ios_outcome_notice_consumed", [
-            "title": title,
-        ])
-        return ["title": title, "message": message, "atMs": atMs]
-    }
-
-    private static var noticeURL: URL? {
         guard let root = FileManager.default.containerURL(
             forSecurityApplicationGroupIdentifier:
                 SharedScreenshotQueue.appGroupID
