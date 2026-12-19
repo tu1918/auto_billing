@@ -249,7 +249,7 @@ void main() {
     expect(view.balancesCents['acct:零钱'], 0);
   });
 
-  test('A-05 部分收回后结束垫付：未收回部分按原月份计个人支出，不新增流水', () {
+  test('A-05 部分收回后结束垫付：损失在结束月份确认，不改写原支出月份', () {
     final view = derive(
       fold([
         parsed('r1', [
@@ -275,8 +275,8 @@ void main() {
     expect(view.borrows.single.state, AdvanceState.writtenOff);
     expect(view.borrows.single.outstandingCents, 0);
     expect(view.receivablesCents, 0);
-    expect(view.expenseCents(DateTime(2026, 11)), 4000);
-    expect(view.expenseCents(DateTime(2026, 12)), 0);
+    expect(view.expenseCents(DateTime(2026, 11)), 0);
+    expect(view.expenseCents(DateTime(2026, 12)), 4000);
     expect(view.expenseCents(month, basis: StatsBasis.cashFlow), 0);
     expect(view.poolCashFlow(month).claimLendingOutCents, 10000);
     expect(view.incomeCents(month), 0);
@@ -287,13 +287,47 @@ void main() {
     final origin = view.txns.singleWhere(
       (txn) => txn.advanceRole == AdvanceRole.origin,
     );
-    expect(origin.personalExpenseCents, 4000);
+    expect(origin.personalExpenseCents, 0);
     expect(origin.amountCents, 10000);
     expect(view.txns, hasLength(2));
     expect(
       view.txns.where((txn) => txn.advanceRole == AdvanceRole.settlement),
       hasLength(1),
     );
+  });
+
+  test('A-05b 核销只确认扣除预计损失后的账面净值', () {
+    final view = derive(
+      fold([
+        parsed('r1', [
+          draft(
+            at: DateTime(2026, 11, 9, 12),
+            amount: 10000,
+            description: '差旅住宿',
+          ),
+        ]),
+        reimbursable(),
+        BorrowLossEstimated(
+          id: 'loss',
+          deviceId: 'dev',
+          recordedAt: DateTime(2026, 11, 15, 12),
+          borrowId: 'adv',
+          estimatedLossCents: 1000,
+        ),
+        repaid(amount: 6000, at: DateTime(2026, 11, 20, 12)),
+        BorrowWrittenOff(
+          id: 'close',
+          deviceId: 'dev',
+          recordedAt: DateTime(2026, 12, 3, 12),
+          borrowId: 'adv',
+          amountCents: 4000,
+          occurredAt: DateTime(2026, 12, 3, 12),
+        ),
+      ]),
+    );
+
+    expect(view.expenseCents(DateTime(2026, 11)), 0);
+    expect(view.expenseCents(DateTime(2026, 12)), 3000);
   });
 
   test('A-06 取消内部补回要求后资金流转恢复为普通转移', () {

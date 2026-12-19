@@ -744,7 +744,7 @@ class AccountsViewState extends State<AccountsView> {
           if (receivables.isNotEmpty)
             _section(
               title: '待收',
-              note: '未计入总资产',
+              note: '按预计可收回计入总资产',
               children: [
                 for (final party in receivables)
                   _partyRow(party, payable: false),
@@ -753,7 +753,7 @@ class AccountsViewState extends State<AccountsView> {
           if (payableParties.isNotEmpty)
             _section(
               title: '待还',
-              note: '不计入总资产',
+              note: '计入总负债',
               children: [
                 for (final party in payableParties)
                   _partyRow(party, payable: true),
@@ -879,7 +879,9 @@ class AccountsViewState extends State<AccountsView> {
       // 已登记对象即使没有欠条也保留；欠条里的名称按金额汇总。
       byName[name] = _PartyBalance(
         name: name,
-        cents: (current?.cents ?? 0) + borrow.outstandingCents,
+        cents:
+            (current?.cents ?? 0) +
+            (payable ? borrow.outstandingCents : borrow.recoverableCents),
         note: current?.note ?? '',
       );
     }

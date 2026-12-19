@@ -431,8 +431,36 @@ final class AdvanceUseCase {
     await _settleCompanion(borrow, amountCents, linked);
   }
 
-  /// 结束垫付：剩下的不再等收回，未收回部分按原支出计为个人消费。
-  /// 不新增流水，也不改账户余额。
+  /// 更新对外应收的预计损失。名义未结金额不改，预计可收回金额由它
+  /// 减去预计损失派生。
+  Future<void> estimateLoss({
+    required String borrowId,
+    required int estimatedLossCents,
+  }) async {
+    final borrow = _require(borrowId);
+    if (!borrow.isExternalReceivable) {
+      throw ArgumentError('只有对外应收可以设置预计损失');
+    }
+    if (estimatedLossCents < 0 ||
+        estimatedLossCents > borrow.outstandingCents) {
+      throw ArgumentError('预计损失必须在零和未收金额之间');
+    }
+    if (estimatedLossCents == borrow.estimatedLossCents) return;
+    await session.run((tx) async {
+      tx.append(
+        (opId, now) => BorrowLossEstimated(
+          id: opId,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          borrowId: borrowId,
+          estimatedLossCents: estimatedLossCents,
+        ),
+      );
+    });
+  }
+
+  /// 结束垫付：剩下的不再等收回，在结束月份确认损失。
+  /// 不新增资金流水，也不改账户余额。
   Future<void> close(String borrowId) async {
     final borrow = _require(borrowId);
     if (borrow.isInternal) {

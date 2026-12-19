@@ -24,6 +24,7 @@ final class _Transfer {
   bool accountInferred;
   bool timeInferred;
   DateTime? receivedAt;
+  DateTime? refundedAt;
   String? refundTxnId;
   String? refundAccountHint;
 
@@ -47,6 +48,7 @@ final class _Transfer {
     refundTxnId: refundTxnId,
     refundAccountHint: refundAccountHint,
     receivedAt: receivedAt,
+    refundedAt: refundedAt,
   );
 }
 
@@ -320,6 +322,7 @@ WechatTransferState resolveWechatTransfers(Iterable<Op> decisions) {
     transfer.receivedAt = event.receivedAt ?? transfer.receivedAt;
     if (kind == WechatTransferEventKind.refunded ||
         kind == WechatTransferEventKind.expired) {
+      transfer.refundedAt = event.recordedAt;
       final refundHint = event.accountHint;
       if (refundHint != null && refundHint.trim().isNotEmpty) {
         transfer.refundAccountHint = refundHint;

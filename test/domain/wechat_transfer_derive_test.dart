@@ -46,10 +46,11 @@ WechatTransferEvent refundEvent({
   String counterparty = '方晶',
   String? account,
   int? amount,
+  DateTime? recordedAt,
 }) => WechatTransferEvent(
   id: 'op:$rawId',
   deviceId: 'dev',
-  recordedAt: t0.add(const Duration(minutes: 60)),
+  recordedAt: recordedAt ?? t0.add(const Duration(minutes: 60)),
   eventKind: WechatTransferEventKind.refunded,
   direction: WechatTransferDirection.outgoing,
   amountCents: amount,
@@ -123,6 +124,18 @@ void main() {
     );
   });
 
+  test('D-02b 微信转账跨月退还时，退款在观察到账的月份冲减', () {
+    final view = viewOf([
+      ...claimedCash(),
+      initiatedEvent(amount: 100),
+      refundEvent(recordedAt: DateTime(2026, 12, 3, 12)),
+    ]);
+
+    expect(view.expenseCents(DateTime(2026, 11)), 100);
+    expect(view.expenseCents(DateTime(2026, 12)), -100);
+    expect(view.expenseCents(DateTime(2026)), 0);
+  });
+
   test('D-03 页面没有账户 → 不生成流水，待确认桶标记 accountMissing', () {
     final view = viewOf([
       ...claimedCash(),
@@ -147,8 +160,7 @@ void main() {
         payload: '已退还\n1.00',
         occurredAt: t0,
         meta: const {
-          'activity':
-              'com.tencent.mm.plugin.remittance.ui.RemittanceDetailUI',
+          'activity': 'com.tencent.mm.plugin.remittance.ui.RemittanceDetailUI',
         },
       ),
       Parsed(
@@ -224,7 +236,10 @@ void main() {
       refundEvent(rawId: 'raw:refund-page'),
       refundEvent(rawId: 'raw:refund-notify', counterparty: ''),
     ]);
-    expect(view.txns.where((t) => t.direction == Direction.inflow), hasLength(1));
+    expect(
+      view.txns.where((t) => t.direction == Direction.inflow),
+      hasLength(1),
+    );
     expect(view.wechatTransferInbox.refunded, isEmpty);
   });
 

@@ -455,7 +455,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('待收'), findsOneWidget);
-    expect(find.text('未计入总资产'), findsOneWidget);
+    expect(find.text('按预计可收回计入总资产'), findsOneWidget);
     expect(find.text('示例公司'), findsOneWidget);
     expect(find.text('待还'), findsNothing);
     expect(find.text('管理对象'), findsNothing);
@@ -466,7 +466,7 @@ void main() {
     await tester.tap(row);
     await tester.pumpAndSettle();
 
-    expect(find.text('待收合计'), findsOneWidget);
+    expect(find.text('预计可收回'), findsOneWidget);
     expect(find.text('这个对象的流水'), findsOneWidget);
     expect(find.byKey(const ValueKey('party-add')), findsOneWidget);
   });

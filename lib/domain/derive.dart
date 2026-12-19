@@ -379,6 +379,7 @@ LedgerView derive(
   final confirmedPaths = <PathLinked>[];
   final rejectedPathIds = <String>{};
   final claimedBorrowIds = <String>{};
+  final estimatedLossByBorrowId = <String, int>{};
   final writtenOffBorrows = <BorrowWrittenOff>[];
   final cancelledBorrowIds = <String>{};
   final transferEventRaws = <String>{
@@ -448,6 +449,9 @@ LedgerView derive(
         rejectedPathIds.addAll(decision.txnIds);
       case BorrowClaimed():
         claimedBorrowIds.add(decision.borrowId);
+      case BorrowLossEstimated():
+        estimatedLossByBorrowId[decision.borrowId] =
+            decision.estimatedLossCents;
       case BorrowWrittenOff():
         writtenOffBorrows.add(decision);
       case BorrowCancelled():
@@ -559,6 +563,7 @@ LedgerView derive(
             : AdvanceClaimStatus.none,
         settleToOrigin: op.settleToOrigin,
         writtenOffCents: writtenOffById[op.id] ?? 0,
+        estimatedLossCents: estimatedLossByBorrowId[op.id] ?? 0,
         settlementTxnIds: settlementTxnIdsById[op.id] ?? const [],
         cancelled: cancelledBorrowIds.contains(op.id),
       ),
@@ -835,7 +840,7 @@ LedgerView derive(
       Txn(
         id: refundId,
         accountId: refundAccountId,
-        occurredAt: transfer.occurredAt,
+        occurredAt: transfer.refundedAt ?? transfer.occurredAt,
         amountCents: amountCents,
         direction: Direction.inflow,
         counterparty: transfer.counterparty,
@@ -1678,7 +1683,7 @@ LedgerView derive(
             advanceRole: AdvanceRole.origin,
             advanceKind: borrow.advanceKind,
             advanceState: borrow.state,
-            personalExpenseCents: borrow.personalCents,
+            personalExpenseCents: 0,
           );
         }
       }
@@ -1968,15 +1973,37 @@ LedgerView derive(
 
   final refundLinks = _refundLinksOf(txns);
   if (refundLinks.isNotEmpty) {
-    // 历史退款行可能是按「不计收支」记成流出的；关联到原笔后按流入展示，
-    // 退款状态本身不计入收支，改方向只影响这一行怎么读。
-    final refundIds = {for (final link in refundLinks) link.refundTxnId};
+    // 退款是退款期间的费用冲减，不回头删除原期间的支出。关联成功后保留
+    // 原笔在它的发生期间，退款腿统一为反方向的费用调整。
     for (var index = 0; index < txns.length; index++) {
       final txn = txns[index];
-      if (!refundIds.contains(txn.id) || txn.direction == Direction.inflow) {
+      final link = refundLinks
+          .where(
+            (item) =>
+                item.originalTxnId == txn.id || item.refundTxnId == txn.id,
+          )
+          .firstOrNull;
+      if (link == null) continue;
+      if (link.originalTxnId == txn.id &&
+          txn.flow == FlowKind.expense &&
+          txn.status != TxnStatus.ok &&
+          txn.status != TxnStatus.pending) {
+        txns[index] = txn.copyWith(status: TxnStatus.ok);
         continue;
       }
-      txns[index] = txn.copyWith(direction: Direction.inflow);
+      if (link.refundTxnId == txn.id) {
+        final original = txns
+            .where((item) => item.id == link.originalTxnId)
+            .firstOrNull;
+        if (original?.flow == FlowKind.expense) {
+          txns[index] = txn.copyWith(
+            direction: Direction.inflow,
+            flow: FlowKind.expense,
+          );
+        } else if (txn.direction != Direction.inflow) {
+          txns[index] = txn.copyWith(direction: Direction.inflow);
+        }
+      }
     }
   }
 
@@ -2005,6 +2032,31 @@ LedgerView derive(
         ),
   ];
 
+  final expenseAdjustments = <ExpenseAdjustment>[];
+  for (final op in writtenOffBorrows) {
+    final borrow = borrows
+        .where((item) => item.id == op.borrowId && item.isExternalReceivable)
+        .firstOrNull;
+    if (borrow == null) continue;
+    final nominalBefore =
+        borrow.amountCents -
+        borrow.repaidCents -
+        (borrow.writtenOffCents - op.amountCents);
+    final outstandingBefore = nominalBefore < 0 ? 0 : nominalBefore;
+    final lossEstimate = borrow.estimatedLossCents < outstandingBefore
+        ? borrow.estimatedLossCents
+        : outstandingBefore;
+    expenseAdjustments.add(
+      ExpenseAdjustment(
+        id: 'writeoff:${op.id}',
+        occurredAt: op.occurredAt ?? op.recordedAt,
+        amountCents: outstandingBefore - lossEstimate,
+        categoryId: op.categoryId,
+        label: '垫付无法收回',
+      ),
+    );
+  }
+
   return LedgerView(
     accounts: accountTracking ? accountList : const [],
     txns: txns,
@@ -2029,6 +2081,7 @@ LedgerView derive(
     wechatTransferInbox: wechatTransfers,
     refundLinks: refundLinks,
     accountAttributions: accountAttributions,
+    expenseAdjustments: expenseAdjustments,
   );
 }
 

@@ -115,7 +115,7 @@ class _BalanceDialogState extends State<_BalanceDialog> {
             Text(
               widget.claiming
                   ? account.isLiability
-                        ? '负债填负数，例如欠 1000 元填 -1000。花呗和信用卡不计入总资产。'
+                        ? '负债填负数，例如欠 1000 元填 -1000。花呗和信用卡欠款计入总负债。'
                         : '登记账户当前余额。之前导入的流水已经包含在这个数里，不会再重复计入。'
                   : '账单不含余额，请填入你此刻看到的实际余额；校准之后的流水会自动累加。',
               style: theme.textTheme.bodySmall,

@@ -223,6 +223,13 @@ List<Op> allOps() => [
     settledAt: t,
   ),
   BorrowClaimed(id: 'x', deviceId: 'dev', recordedAt: t, borrowId: 'v'),
+  BorrowLossEstimated(
+    id: 'x-loss',
+    deviceId: 'dev',
+    recordedAt: t,
+    borrowId: 'v',
+    estimatedLossCents: 1000,
+  ),
   BorrowWrittenOff(
     id: 'y',
     deviceId: 'dev',
@@ -418,9 +425,9 @@ List<Op> allOps() => [
 ];
 
 void main() {
-  test('O-01 四十九种 op 都能 JSON 往返', () {
+  test('O-01 五十种 op 都能 JSON 往返', () {
     final ops = allOps();
-    expect(ops, hasLength(49));
+    expect(ops, hasLength(50));
     for (final op in ops) {
       expect(
         Op.fromJson(op.toJson()).toJson(),
