@@ -10,6 +10,7 @@ import '../../domain/model/plan_semantics.dart';
 import '../../domain/rules/report.dart';
 import '../adapters/expense_budget_plan_adapter.dart';
 import '../adapters/plan_tree_adapter.dart';
+import '../account_tracking_scope.dart';
 import '../theme/page_themes.dart';
 import '../widgets/category_picker_sheet.dart';
 import '../widgets/ledger_app_bar.dart';
@@ -156,8 +157,9 @@ class _ExpenseBudgetEditorPageState extends State<ExpenseBudgetEditorPage> {
   }
 
   /// 动态预算的总额由明细和子计划反推；静态预算的总额由用户填写。
-  int get _totalCents =>
-      _dynamic ? _itemTotalCents + _subPlanTotalCents : (_staticTotalCents ?? 0);
+  int get _totalCents => _dynamic
+      ? _itemTotalCents + _subPlanTotalCents
+      : (_staticTotalCents ?? 0);
 
   PlanBudgetNode? get _companionNode {
     final root = _root;
@@ -365,9 +367,15 @@ class _ExpenseBudgetEditorPageState extends State<ExpenseBudgetEditorPage> {
     setState(() {});
   }
 
-  List<Account> get _accounts => widget.session.view.accounts
-      .where((account) => !account.deleted)
-      .toList();
+  List<Account> get _accounts =>
+      AccountTrackingScope.enabledOf(
+        context,
+        fallback: widget.session.config.accountTrackingEnabled,
+      )
+      ? widget.session.view.accounts
+            .where((account) => !account.deleted)
+            .toList()
+      : const [];
 
   Future<void> _removeItem(int index) async {
     final current = _items[index];
@@ -719,7 +727,9 @@ class _ExpenseBudgetEditorPageState extends State<ExpenseBudgetEditorPage> {
                             ),
                             IconButton(
                               tooltip: '删除明细',
-                              onPressed: _busy ? null : () => _removeItem(index),
+                              onPressed: _busy
+                                  ? null
+                                  : () => _removeItem(index),
                               icon: const Icon(Icons.delete_outline, size: 18),
                             ),
                           ],
@@ -741,7 +751,10 @@ class _ExpenseBudgetEditorPageState extends State<ExpenseBudgetEditorPage> {
                     Row(
                       children: [
                         Expanded(
-                          child: Text('子计划', style: theme.textTheme.titleMedium),
+                          child: Text(
+                            '子计划',
+                            style: theme.textTheme.titleMedium,
+                          ),
                         ),
                         TextButton.icon(
                           key: const ValueKey('expense-budget-add-sub-plan'),

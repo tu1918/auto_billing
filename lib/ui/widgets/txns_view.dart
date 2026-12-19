@@ -18,6 +18,28 @@ import './ledger_form_dialog.dart';
 export '../../domain/model/txn_view_mode.dart';
 export '../txn_filter.dart' show TxnFilter, TxnFilterController, TxnRangePreset;
 
+/// 流水批量选择的可观察快照；底部批量托盘和顶栏据此同步。
+final class TxnBatchSelection {
+  const TxnBatchSelection({
+    required this.count,
+    required this.visibleCount,
+    required this.allSelected,
+    required this.busy,
+  });
+
+  static const empty = TxnBatchSelection(
+    count: 0,
+    visibleCount: 0,
+    allSelected: false,
+    busy: false,
+  );
+
+  final int count;
+  final int visibleCount;
+  final bool allSelected;
+  final bool busy;
+}
+
 /// 流水视图：时间 / 平台 / 类目条件由顶栏玻璃弹窗提供，按自然日分组。
 final class TxnsView extends StatefulWidget {
   const TxnsView({
@@ -33,6 +55,7 @@ final class TxnsView extends StatefulWidget {
     this.initialMode = TxnViewMode.detail,
     this.showFilters = true,
     this.showMonthHeaders = true,
+    this.accountTrackingEnabled = true,
     this.fixedRange,
     this.onShowAll,
     this.onTxnTap,
@@ -53,6 +76,7 @@ final class TxnsView extends StatefulWidget {
     this.onBatchSetFlow,
     this.onBatchLinkPlan,
     this.onBatchDelete,
+    this.onBatchSelectionChanged,
     this.summaryView,
     this.onModeChanged,
     this.scrollController,
@@ -92,6 +116,9 @@ final class TxnsView extends StatefulWidget {
   /// 首页这类固定区间视图是否保留月份分组头。
   /// 今日 / 本月只按日呈现，季度 / 年可先看月份再看每一天。
   final bool showMonthHeaders;
+
+  /// 关闭账户功能时，流水行不再展示账户名与账户未读状态。
+  final bool accountTrackingEnabled;
 
   /// 由宿主直接给定的区间；设置后忽略内部预设筛选。
   final DateTimeRange? fixedRange;
@@ -144,6 +171,10 @@ final class TxnsView extends StatefulWidget {
   final Future<int?> Function(Set<String> ids)? onBatchLinkPlan;
   final Future<void> Function(Set<String> ids)? onBatchDelete;
 
+  /// 选择数量与“当前结果是否已全选”变化时通知宿主，供玻璃顶栏和底部
+  /// 批量托盘共用；选择本身仍只有这一份状态。
+  final ValueChanged<TxnBatchSelection>? onBatchSelectionChanged;
+
   /// 汇总视图；非空时支持明细 / 汇总两种形态，切换入口由宿主顶栏提供。
   /// 首页嵌的小视图不传，保持纯明细。
   final Widget? summaryView;
@@ -175,6 +206,8 @@ class TxnsViewState extends State<TxnsView> {
   bool _revealScrolling = false;
   bool _batchBusy = false;
   Set<String> _batchSelected = {};
+  Set<String> _batchVisibleIds = {};
+  String? _lastBatchSelectionSignature;
 
   static const _reconciliationBannerExtent = 64.0;
 
@@ -223,6 +256,7 @@ class TxnsViewState extends State<TxnsView> {
     }
     if (!widget.batchMode && oldWidget.batchMode) {
       _batchSelected = {};
+      _scheduleBatchSelectionUpdate();
     }
     if (widget.initialMode != oldWidget.initialMode &&
         widget.initialMode != _mode) {
@@ -646,6 +680,7 @@ class TxnsViewState extends State<TxnsView> {
                       !txn.occurredAt.isAfter(fixed.end))),
         )
         .toList();
+    _syncBatchContext(filtered);
 
     final income = filtered.fold<int>(
       0,
@@ -655,11 +690,14 @@ class TxnsViewState extends State<TxnsView> {
       0,
       (sum, txn) => sum + txn.countedExpenseCentsUnder(widget.basis),
     );
-    final unreadCount = filtered.where((txn) => txn.isAccountUnread).length;
+    final unreadCount = widget.accountTrackingEnabled
+        ? filtered.where((txn) => txn.isAccountUnread).length
+        : 0;
 
     final accountNames = {
-      for (final account in widget.view.accounts)
-        account.id: account.displayName,
+      if (widget.accountTrackingEnabled)
+        for (final account in widget.view.accounts)
+          account.id: account.displayName,
     };
 
     /// 疑似同一笔的候选组：组内每条流水都挂同一个 chip。
@@ -692,7 +730,10 @@ class TxnsViewState extends State<TxnsView> {
     /// 已配对的转账组折叠成一行；还挂着待确认 chip 的组先不折叠，
     /// 避免把「疑似同一笔」「路径待确认」藏起来。
     final rawGroupByTxn = <String, TransferGroup>{};
-    for (final group in widget.view.groups) {
+    for (final group
+        in widget.accountTrackingEnabled
+            ? widget.view.groups
+            : const <TransferGroup>[]) {
       // 用户把某一侧的收支改掉后，这组已经不是资金转移，
       // 拆回独立流水显示，避免另一侧还挂着「资金转移」。
       final stillTransfer = group.txnIds.every(
@@ -749,6 +790,7 @@ class TxnsViewState extends State<TxnsView> {
         txns: entry.txns,
         basis: widget.basis,
         accountNames: accountNames,
+        showAccountName: widget.accountTrackingEnabled,
         mergeGroups: mergeGroups,
         pathGroups: pathGroups,
         transferGroups: transferGroups,
@@ -769,9 +811,7 @@ class TxnsViewState extends State<TxnsView> {
         batchMode: widget.batchMode && !_reconciling,
         selectedTxnIds: _batchSelected,
         onBatchSelect: widget.batchMode
-            ? (id) => setState(() {
-                if (!_batchSelected.add(id)) _batchSelected.remove(id);
-              })
+            ? (id) => _toggleBatchSelection(id)
             : null,
       );
     }
@@ -872,15 +912,7 @@ class TxnsViewState extends State<TxnsView> {
                   ),
             ],
           if (widget.footer != null) SliverToBoxAdapter(child: widget.footer),
-          SliverToBoxAdapter(
-            child: SizedBox(
-              height: _reconciling
-                  ? 88
-                  : widget.batchMode
-                  ? 136
-                  : 24,
-            ),
-          ),
+          SliverToBoxAdapter(child: SizedBox(height: _reconciling ? 88 : 24)),
         ],
       ),
     );
@@ -906,13 +938,6 @@ class TxnsViewState extends State<TxnsView> {
     final content = Stack(
       children: [
         Positioned.fill(child: body),
-        if (!showSummary && widget.batchMode && !_reconciling)
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 80,
-            child: _batchBar(context, filtered),
-          ),
         if (!showSummary && _reconciling) ...[
           Positioned(
             top: widget.contentTopInset,
@@ -1098,6 +1123,60 @@ class TxnsViewState extends State<TxnsView> {
     );
   }
 
+  void _syncBatchContext(List<Txn> filtered) {
+    _batchVisibleIds = {for (final txn in filtered) txn.id};
+    _scheduleBatchSelectionUpdate();
+  }
+
+  void _scheduleBatchSelectionUpdate() {
+    final visibleSelected = _batchVisibleIds.where(_batchSelected.contains);
+    final allSelected =
+        _batchVisibleIds.isNotEmpty &&
+        visibleSelected.length == _batchVisibleIds.length;
+    final signature =
+        '${_batchSelected.length}|${_batchVisibleIds.length}|$allSelected|$_batchBusy';
+    if (signature == _lastBatchSelectionSignature) return;
+    _lastBatchSelectionSignature = signature;
+    final selection = TxnBatchSelection(
+      count: _batchSelected.length,
+      visibleCount: _batchVisibleIds.length,
+      allSelected: allSelected,
+      busy: _batchBusy,
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      widget.onBatchSelectionChanged?.call(selection);
+    });
+  }
+
+  void _toggleBatchSelection(String id) {
+    setState(() {
+      if (!_batchSelected.add(id)) _batchSelected.remove(id);
+    });
+    _scheduleBatchSelectionUpdate();
+  }
+
+  void toggleBatchAll() {
+    if (!widget.batchMode || _batchBusy) return;
+    final allSelected =
+        _batchVisibleIds.isNotEmpty &&
+        _batchVisibleIds.every(_batchSelected.contains);
+    setState(() {
+      if (allSelected) {
+        _batchSelected.removeAll(_batchVisibleIds);
+      } else {
+        _batchSelected.addAll(_batchVisibleIds);
+      }
+    });
+    _scheduleBatchSelectionUpdate();
+  }
+
+  Future<void> showBatchFlow() => _setBatchFlow();
+
+  Future<void> linkBatchToPlan() => _linkBatchToPlan();
+
+  Future<void> deleteBatch() => _deleteBatch();
+
   Future<void> _setBatchFlow() async {
     if (_batchSelected.isEmpty || _batchBusy) return;
     final flow = await showLedgerModalBottomSheet<FlowKind>(
@@ -1136,17 +1215,24 @@ class TxnsViewState extends State<TxnsView> {
     );
     if (flow == null || !mounted) return;
     setState(() => _batchBusy = true);
+    _scheduleBatchSelectionUpdate();
     try {
       await widget.onBatchSetFlow?.call({..._batchSelected}, flow);
-      if (mounted) setState(_batchSelected.clear);
+      if (mounted) {
+        setState(_batchSelected.clear);
+        _scheduleBatchSelectionUpdate();
+      }
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text('批量改类型失败：\$error')));
+          ..showSnackBar(SnackBar(content: Text('批量改类型失败：$error')));
       }
     } finally {
-      if (mounted) setState(() => _batchBusy = false);
+      if (mounted) {
+        setState(() => _batchBusy = false);
+        _scheduleBatchSelectionUpdate();
+      }
     }
   }
 
@@ -1157,10 +1243,12 @@ class TxnsViewState extends State<TxnsView> {
       return;
     }
     setState(() => _batchBusy = true);
+    _scheduleBatchSelectionUpdate();
     try {
       final linked = await widget.onBatchLinkPlan!({..._batchSelected});
       if (linked == null || !mounted) return;
       setState(_batchSelected.clear);
+      _scheduleBatchSelectionUpdate();
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(content: Text('已关联 $linked 笔流水')));
@@ -1171,7 +1259,10 @@ class TxnsViewState extends State<TxnsView> {
           ..showSnackBar(SnackBar(content: Text('批量关联计划失败：$error')));
       }
     } finally {
-      if (mounted) setState(() => _batchBusy = false);
+      if (mounted) {
+        setState(() => _batchBusy = false);
+        _scheduleBatchSelectionUpdate();
+      }
     }
   }
 
@@ -1189,102 +1280,25 @@ class TxnsViewState extends State<TxnsView> {
     );
     if (confirmed != true || !mounted) return;
     setState(() => _batchBusy = true);
+    _scheduleBatchSelectionUpdate();
     try {
       await widget.onBatchDelete?.call({..._batchSelected});
-      if (mounted) setState(_batchSelected.clear);
+      if (mounted) {
+        setState(_batchSelected.clear);
+        _scheduleBatchSelectionUpdate();
+      }
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text('批量删除失败：\$error')));
+          ..showSnackBar(SnackBar(content: Text('批量删除失败：$error')));
       }
     } finally {
-      if (mounted) setState(() => _batchBusy = false);
+      if (mounted) {
+        setState(() => _batchBusy = false);
+        _scheduleBatchSelectionUpdate();
+      }
     }
-  }
-
-  Widget _batchBar(BuildContext context, List<Txn> filtered) {
-    final colors = Theme.of(context).colorScheme;
-    final allSelected =
-        filtered.isNotEmpty &&
-        filtered.every((txn) => _batchSelected.contains(txn.id));
-    return SafeArea(
-      top: false,
-      child: Material(
-        elevation: 8,
-        color: colors.surfaceContainerHigh,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                children: [
-                  IconButton(
-                    key: const ValueKey('txn-batch-exit'),
-                    tooltip: '退出批量操作',
-                    onPressed: widget.onBatchExit,
-                    icon: const Icon(Icons.close, size: 20),
-                  ),
-                  Text('已选 ${_batchSelected.length} 笔'),
-                  const Spacer(),
-                  TextButton(
-                    onPressed: filtered.isEmpty
-                        ? null
-                        : () => setState(() {
-                            if (allSelected) {
-                              _batchSelected.clear();
-                            } else {
-                              _batchSelected
-                                ..clear()
-                                ..addAll(filtered.map((txn) => txn.id));
-                            }
-                          }),
-                    child: Text(allSelected ? '取消全选' : '全选'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              Row(
-                children: [
-                  Expanded(
-                    child: FilledButton(
-                      key: const ValueKey('txn-batch-flow'),
-                      onPressed: _batchSelected.isEmpty || _batchBusy
-                          ? null
-                          : _setBatchFlow,
-                      child: const Text('改类型'),
-                    ),
-                  ),
-                  if (widget.onBatchLinkPlan != null) ...[
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: FilledButton.tonal(
-                        key: const ValueKey('txn-batch-plan-link'),
-                        onPressed: _batchSelected.isEmpty || _batchBusy
-                            ? null
-                            : _linkBatchToPlan,
-                        child: const Text('关联计划'),
-                      ),
-                    ),
-                  ],
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: OutlinedButton(
-                      key: const ValueKey('txn-batch-delete'),
-                      onPressed: _batchSelected.isEmpty || _batchBusy
-                          ? null
-                          : _deleteBatch,
-                      child: const Text('删除'),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 
   /// 筛选结果概览：时间口径、笔数与各维度口径，加收入 / 支出合计。

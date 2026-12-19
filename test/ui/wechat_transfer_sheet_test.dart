@@ -557,4 +557,45 @@ void main() {
 
     expect(find.text('已选 2 条'), findsOneWidget);
   });
+  testWidgets('账户关闭时微信转账面板不显示账户推断与账户补选', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => showWechatTransferInboxSheet(
+                context,
+                inbox: WechatTransferState(
+                  transfers: [
+                    transfer(accountHint: null, accountInferred: true),
+                  ],
+                  received: const [],
+                  refunded: const [],
+                  refunds: const [],
+                  intents: const [],
+                ),
+                txnsById: const {},
+                accounts: const [],
+                accountTrackingEnabled: false,
+                onAssignAccount: (_) async {},
+                onAssignAccountHint: (transfer, hint) async {},
+                onMatch: (_) async {},
+                onAdd: (_) async {},
+                onIgnore: (_) async {},
+                onTxnTap: (_) {},
+              ),
+              child: const Text('打开'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('待确认 1'), findsOneWidget);
+    expect(find.textContaining('账户'), findsNothing);
+    expect(find.text('其他'), findsNothing);
+    expect(find.text('零钱'), findsNothing);
+  });
 }

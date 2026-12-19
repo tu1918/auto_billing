@@ -15,6 +15,7 @@ import '../../domain/model/plan_budget.dart';
 import '../../domain/model/funding_allocation.dart';
 import '../../domain/model/planning.dart';
 import '../../domain/model/plan_semantics.dart';
+import '../account_tracking_scope.dart';
 import '../theme/page_themes.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_dropdown.dart';
@@ -43,6 +44,12 @@ final class PlanDetailPage extends StatefulWidget {
 }
 
 class _PlanDetailPageState extends State<PlanDetailPage> {
+  bool get _accountTrackingEnabled => AccountTrackingScope.enabledOf(
+    context,
+    fallback:
+        widget.accountTrackingEnabled &&
+        widget.session.config.accountTrackingEnabled,
+  );
   bool _busy = false;
 
   PlanUseCase get _usecase => PlanUseCase(session: widget.session);
@@ -80,6 +87,7 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
   }
 
   Future<void> _arrangeFunding() async {
+    if (!_accountTrackingEnabled) return;
     if (widget.session.planBudgetView.byId(widget.planId) != null) {
       await Navigator.of(context).push<void>(
         MaterialPageRoute<void>(
@@ -180,7 +188,11 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
         confirmLabel: '删除',
         confirmKey: const ValueKey('plan-delete-confirm'),
         onConfirm: () => Navigator.of(dialogContext).pop(true),
-        child: const Text('删除后这个计划不会再出现在列表里；真实流水、账户余额和已经结算的记录都保留。'),
+        child: Text(
+          _accountTrackingEnabled
+              ? '删除后这个计划不会再出现在列表里；真实流水、账户余额和已经结算的记录都保留。'
+              : '删除后这个计划不会再出现在列表里；真实流水和已经结算的记录都保留。',
+        ),
       ),
     );
     if (confirmed != true) return;
@@ -323,7 +335,9 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
                       ],
                     ),
                   ],
-                  if (!summary.plan.closed && !summary.plan.paused) ...[
+                  if (_accountTrackingEnabled &&
+                      !summary.plan.closed &&
+                      !summary.plan.paused) ...[
                     const SizedBox(height: 8),
                     OutlinedButton.icon(
                       key: const ValueKey('plan-arrange-funding'),
@@ -411,7 +425,7 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
       context,
       view: widget.session.view,
       now: widget.session.now,
-      accountTrackingEnabled: widget.accountTrackingEnabled,
+      accountTrackingEnabled: _accountTrackingEnabled,
     );
     if (input == null) return;
     await _run(() async {

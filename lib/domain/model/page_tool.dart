@@ -13,5 +13,10 @@ enum PageTool {
   editStrips,
   import,
   batch,
+  batchExit,
+  batchSelectAll,
+  batchFlow,
+  batchLinkPlan,
+  batchDelete,
   themeEdit,
 }

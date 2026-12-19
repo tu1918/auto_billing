@@ -6,6 +6,7 @@ import '../../application/usecases/smart_repayment_plans.dart';
 import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/smart_repayment_plan.dart';
+import '../account_tracking_scope.dart';
 import '../theme/page_themes.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_form_dialog.dart';
@@ -158,14 +159,20 @@ class _SmartRepaymentPlansPageState extends State<SmartRepaymentPlansPage> {
       text: (occurrence.remainingCents / 100).toStringAsFixed(2),
     );
     String? fundingId;
-    final funds = widget.session.view.accounts
-        .where(
-          (account) =>
-              !account.deleted &&
-              account.claimed &&
-              account.kind == AccountKind.funds,
-        )
-        .toList();
+    final accountTrackingEnabled = AccountTrackingScope.enabledOf(
+      context,
+      fallback: widget.session.config.accountTrackingEnabled,
+    );
+    final funds = accountTrackingEnabled
+        ? widget.session.view.accounts
+              .where(
+                (account) =>
+                    !account.deleted &&
+                    account.claimed &&
+                    account.kind == AccountKind.funds,
+              )
+              .toList()
+        : const <Account>[];
     final confirmed = await showLedgerDialog<bool>(
       context: context,
       builder: (dialogContext) => LedgerFormDialog(

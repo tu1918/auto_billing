@@ -17,6 +17,7 @@ import '../ui/pages/import_page.dart';
 import '../ui/pages/ios_onboarding_page.dart';
 import '../ui/pages/privacy_consent_page.dart';
 import '../ui/theme/ledger_theme.dart';
+import '../ui/account_tracking_scope.dart';
 import '../ui/theme/page_themes.dart';
 import '../ui/theme/theme_edit_scope.dart';
 import '../ui/theme/theme_edit_session.dart';
@@ -518,7 +519,10 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
           ? kThemeAnimationDuration
           : Duration.zero,
       builder: (context, child) {
-        final route = child ?? const SizedBox.shrink();
+        final route = AccountTrackingScope(
+          enabled: _bootData?.features.accountTrackingEnabled ?? true,
+          child: child ?? const SizedBox.shrink(),
+        );
         final scoped = active == null
             ? route
             : ThemeEditScope(notifier: active, child: route);

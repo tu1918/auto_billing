@@ -239,6 +239,7 @@ Widget _buildTxnRow(BuildContext context, TxnDaySection widget, Txn txn) {
     accountName: widget.showAccountName
         ? widget.accountNames[txn.accountId]
         : null,
+    showAccountStatus: widget.showAccountName,
     highlighted: widget.highlightIds.contains(txn.id),
     current: txn.id == widget.currentTxnId,
     mergeCandidates: widget.mergeGroups[txn.id] ?? const [],
@@ -692,7 +693,7 @@ class _RefundGroupTileState extends State<_RefundGroupTile> {
     final note = isWechatTransfer
         ? '对方未领取，款项已原路退回'
         : widget.refund.description.trim().isEmpty
-        ? '款项已退回原账户'
+        ? '款项已原路退回'
         : widget.refund.description.trim();
     return Padding(
       padding: const EdgeInsets.only(bottom: 2),
@@ -775,6 +776,7 @@ class _TxnTile extends StatelessWidget {
   const _TxnTile({
     required this.txn,
     required this.accountName,
+    this.showAccountStatus = true,
     this.highlighted = false,
     this.current = false,
     this.mergeCandidates = const [],
@@ -792,6 +794,7 @@ class _TxnTile extends StatelessWidget {
 
   final Txn txn;
   final String? accountName;
+  final bool showAccountStatus;
 
   /// 导入对账时临时高亮这一行。
   final bool highlighted;
@@ -902,7 +905,7 @@ class _TxnTile extends StatelessWidget {
       ],
     );
     final chips = [
-      if (txn.isAccountUnread)
+      if (showAccountStatus && txn.isAccountUnread)
         Chip(
           key: ValueKey('txn-unread-${txn.id}'),
           label: const Text('未读'),

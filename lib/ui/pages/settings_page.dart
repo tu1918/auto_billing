@@ -23,6 +23,7 @@ import '../widgets/background_keep_alive_card.dart';
 import '../widgets/capture_status_card.dart';
 import '../widgets/page_extension_card.dart';
 import 'theme_pack_page.dart';
+import '../account_tracking_scope.dart';
 import '../theme/page_themes.dart';
 import 'categories_page.dart';
 import 'ios_onboarding_page.dart';
@@ -315,7 +316,7 @@ final class SettingsPage extends StatelessWidget {
           ),
           if (uiPrefs != null) ...[
             const _SectionHeader('首页内容'),
-            _HomeContentCard(prefs: uiPrefs!, onChanged: onChanged),
+            HomeContentSettingsCard(prefs: uiPrefs!, onChanged: onChanged),
             const SizedBox(height: 12),
           ],
           if (onImport != null) ...[
@@ -358,10 +359,11 @@ final class SettingsPage extends StatelessWidget {
                       ),
                     ),
                   ),
-                  _StatsBasisCard(
-                    value: statsBasis,
-                    onChanged: (value) => _changeStatsBasis(context, value),
-                  ),
+                  if (accountTrackingEnabled)
+                    _StatsBasisCard(
+                      value: statsBasis,
+                      onChanged: (value) => _changeStatsBasis(context, value),
+                    ),
                   if (uiPrefs != null)
                     _IgnoreDeletedCapturesRow(
                       prefs: uiPrefs!,
@@ -579,22 +581,30 @@ final class SettingsPage extends StatelessWidget {
   }
 }
 
-final class _HomeContentCard extends StatefulWidget {
-  const _HomeContentCard({required this.prefs, this.onChanged});
+final class HomeContentSettingsCard extends StatefulWidget {
+  const HomeContentSettingsCard({
+    super.key,
+    required this.prefs,
+    this.onChanged,
+    this.onClose,
+  });
 
   final UiPrefsUseCase prefs;
   final VoidCallback? onChanged;
 
+  /// 首页原地展开时提供收起入口；设置页没有这个参数，不重复显示标题。
+  final VoidCallback? onClose;
+
   @override
-  State<_HomeContentCard> createState() => _HomeContentCardState();
+  State<HomeContentSettingsCard> createState() => _HomeContentCardState();
 }
 
-class _HomeContentCardState extends State<_HomeContentCard> {
+class _HomeContentCardState extends State<HomeContentSettingsCard> {
   late HomeStripsSettings _value = widget.prefs.homeStrips;
   bool _saving = false;
 
   @override
-  void didUpdateWidget(covariant _HomeContentCard oldWidget) {
+  void didUpdateWidget(covariant HomeContentSettingsCard oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!_saving && widget.prefs.homeStrips != oldWidget.prefs.homeStrips) {
       _value = widget.prefs.homeStrips;
@@ -630,6 +640,21 @@ class _HomeContentCardState extends State<_HomeContentCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (widget.onClose != null) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 6, 6, 0),
+              child: Row(
+                children: [
+                  Expanded(child: Text('首页设置', style: theme.settingsCardTitle)),
+                  TextButton(
+                    key: const ValueKey('home-inline-settings-close'),
+                    onPressed: widget.onClose,
+                    child: const Text('收起'),
+                  ),
+                ],
+              ),
+            ),
+          ],
           LedgerSwitchListTile(
             key: const ValueKey('settings-home-calendar'),
             contentPadding: EdgeInsets.zero,
@@ -722,12 +747,12 @@ class _AccountTrackingRowState extends State<_AccountTrackingRow> {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
-        ..showSnackBar(const SnackBar(content: Text('流水账户将在重启后生效')));
+        ..showSnackBar(const SnackBar(content: Text('资金追踪将在重启后生效')));
     } catch (error) {
       if (mounted) {
         setState(() => _enabled = previous);
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('保存账户设置失败：$error')));
+            .showSnackBar(SnackBar(content: Text('保存资金追踪设置失败：$error')));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -750,7 +775,7 @@ class _AccountTrackingRowState extends State<_AccountTrackingRow> {
           Icons.account_balance_wallet_outlined,
           SettingsIconColors.teal,
         ),
-        title: Text('流水账户', style: theme.settingsCardTitle),
+        title: Text('启用资金追踪', style: theme.settingsCardTitle),
       ),
     );
   }
@@ -1384,7 +1409,14 @@ class _WechatTransferReplayCardState extends State<_WechatTransferReplayCard> {
         title: const Text('重新解析历史微信转账？'),
         confirmLabel: '重新解析',
         onConfirm: () => Navigator.of(context).pop(true),
-        child: const Text('历史转出可能暂时离开流水，补上出账账户后会重新入账。'),
+        child: Text(
+          AccountTrackingScope.enabledOf(
+                context,
+                fallback: widget.session.config.accountTrackingEnabled,
+              )
+              ? '历史转出可能暂时离开流水，补上出账账户后会重新入账。'
+              : '历史转出可能暂时离开流水，稍后补充完整后会重新入账。',
+        ),
       ),
     );
     if (confirmed != true || !mounted) return;

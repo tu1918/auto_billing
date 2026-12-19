@@ -18,6 +18,7 @@ final class TxnFilter {
     this.customRange,
     this.platform,
     this.categoryId,
+    this.query = '',
   });
 
   /// 未分类流水在筛选里使用的哨兵 id，避免和真实类目 id 冲突。
@@ -27,6 +28,9 @@ final class TxnFilter {
   final DateTimeRange? customRange;
   final TxnPlatform? platform;
   final String? categoryId;
+
+  /// 流水搜索词；与筛选一起保存，明细、汇总和批量全选看到的是同一批结果。
+  final String query;
 
   /// 时间区间；[TxnRangePreset.all] 返回 null 表示全部时间。
   DateTimeRange? rangeAt(DateTime now) => switch (preset) {
@@ -107,6 +111,7 @@ final class TxnFilter {
     if (selectedPlatform != null && !txn.platforms.contains(selectedPlatform)) {
       return false;
     }
+    if (!_matchesQuery(txn, categories)) return false;
     if (!applyCategory) return true;
     final selectedCategory = categoryId;
     if (selectedCategory == null) return true;
@@ -126,6 +131,27 @@ final class TxnFilter {
       node = categories.byId(parentId);
     }
     return false;
+  }
+
+  bool _matchesQuery(Txn txn, CategoryTree categories) {
+    final normalized = query.trim().toLowerCase();
+    if (normalized.isEmpty) return true;
+    final amount = (txn.amountCents.abs() / 100).toStringAsFixed(2);
+    final category =
+        categories.pathOf(txn.categoryId) ?? txn.categoryPath ?? '';
+    final haystack = <String>[
+      txn.title,
+      txn.counterparty,
+      txn.description,
+      txn.displayTitle,
+      category,
+      amount,
+      '${txn.occurredAt.year}-${txn.occurredAt.month.toString().padLeft(2, '0')}-${txn.occurredAt.day.toString().padLeft(2, '0')}',
+    ].join(' ').toLowerCase();
+    return normalized
+        .split(RegExp(r'\s+'))
+        .where((token) => token.isNotEmpty)
+        .every(haystack.contains);
   }
 
   /// 时间口径的展示文案。
@@ -179,10 +205,12 @@ final class TxnFilter {
       other.preset == preset &&
       other.customRange == customRange &&
       other.platform == platform &&
-      other.categoryId == categoryId;
+      other.categoryId == categoryId &&
+      other.query == query;
 
   @override
-  int get hashCode => Object.hash(preset, customRange, platform, categoryId);
+  int get hashCode =>
+      Object.hash(preset, customRange, platform, categoryId, query);
 }
 
 /// 流水页筛选条件的唯一状态源。
@@ -201,7 +229,8 @@ final class TxnFilterController extends ChangeNotifier {
   int get activeCount =>
       (filter.preset == TxnRangePreset.all ? 0 : 1) +
       (filter.platform == null ? 0 : 1) +
-      (filter.categoryId == null ? 0 : 1);
+      (filter.categoryId == null ? 0 : 1) +
+      (filter.query.trim().isEmpty ? 0 : 1);
 
   bool get hasActiveFilter => activeCount > 0;
 
@@ -213,6 +242,7 @@ final class TxnFilterController extends ChangeNotifier {
         customRange: _filter.customRange,
         platform: _filter.platform,
         categoryId: _filter.categoryId,
+        query: _filter.query,
       ),
     );
   }
@@ -224,6 +254,7 @@ final class TxnFilterController extends ChangeNotifier {
         customRange: range,
         platform: _filter.platform,
         categoryId: _filter.categoryId,
+        query: _filter.query,
       ),
     );
   }
@@ -235,6 +266,7 @@ final class TxnFilterController extends ChangeNotifier {
         customRange: _filter.customRange,
         platform: platform,
         categoryId: _filter.categoryId,
+        query: _filter.query,
       ),
     );
   }
@@ -246,6 +278,19 @@ final class TxnFilterController extends ChangeNotifier {
         customRange: _filter.customRange,
         platform: _filter.platform,
         categoryId: categoryId,
+        query: _filter.query,
+      ),
+    );
+  }
+
+  void setQuery(String query) {
+    _replace(
+      TxnFilter(
+        preset: _filter.preset,
+        customRange: _filter.customRange,
+        platform: _filter.platform,
+        categoryId: _filter.categoryId,
+        query: query,
       ),
     );
   }

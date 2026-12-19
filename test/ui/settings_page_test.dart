@@ -162,14 +162,19 @@ void main() {
         showMaintenance: false,
         prefs: prefs,
         accountTrackingEnabled: false,
+        session: await emptyLedgerSession(),
       ),
     );
     await tester.pumpAndSettle();
 
-    await scrollToSettingsRow(tester, find.text('流水账户'));
+    await scrollToSettingsRow(tester, find.text('收支类型'));
+    expect(find.byKey(const ValueKey('settings-stats-basis')), findsNothing);
+
+    await scrollToSettingsRow(tester, find.text('启用资金追踪'));
     final control = find.byKey(const ValueKey('settings-account-tracking'));
     expect(control, findsOneWidget);
     expect(find.text('按应用设置默认账户'), findsNothing);
+    expect(find.textContaining('账户'), findsNothing);
 
     await tester.tap(control);
     await tester.pump();
@@ -184,7 +189,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(prefs.accountTrackingPreference, isTrue);
-    expect(find.text('流水账户将在重启后生效'), findsOneWidget);
+    expect(find.text('资金追踪将在重启后生效'), findsOneWidget);
   });
 
   testWidgets('应用背景有独立入口，不依赖空白处长按', (tester) async {

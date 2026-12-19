@@ -121,7 +121,7 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.descendant(of: automationCard, matching: find.text('流水账户')),
+      find.descendant(of: automationCard, matching: find.text('启用资金追踪')),
       findsOneWidget,
     );
     expect(find.text('开启后记录资金位置和余额'), findsNothing);

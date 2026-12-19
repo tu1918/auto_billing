@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../application/session/ledger_session.dart';
 import '../../core/money.dart';
 import '../../domain/model/planning.dart';
+import '../account_tracking_scope.dart';
 import '../theme/page_themes.dart';
 
 /// 弹出当月周期性收支汇总。
@@ -25,6 +26,10 @@ Future<void> showMonthlyRecurringSheet(
       return byDate != 0 ? byDate : a.spec.title.compareTo(b.spec.title);
     });
 
+  final accountTrackingEnabled = AccountTrackingScope.enabledOf(
+    context,
+    fallback: session.config.accountTrackingEnabled,
+  );
   return showLedgerModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -32,6 +37,7 @@ Future<void> showMonthlyRecurringSheet(
     builder: (context) => _MonthlyRecurringSheet(
       month: start,
       flows: flows,
+      showAccountRoute: accountTrackingEnabled,
       accountNames: {
         for (final account in session.view.accounts)
           account.id: account.displayName,
@@ -47,11 +53,13 @@ final class _MonthlyRecurringSheet extends StatelessWidget {
   const _MonthlyRecurringSheet({
     required this.month,
     required this.flows,
+    required this.showAccountRoute,
     required this.accountNames,
   });
 
   final DateTime month;
   final List<FutureFlow> flows;
+  final bool showAccountRoute;
 
   /// 账户 id → 显示名，用于转移行的「转出 → 转入」。
   final Map<String, String> accountNames;
@@ -87,9 +95,11 @@ final class _MonthlyRecurringSheet extends StatelessWidget {
     );
     final repayment = flows.fold<int>(
       0,
-      (sum, flow) => sum + (flow.spec.kind.isAdvance
-          ? flow.spec.principalOf(flow.spec.amount.expectedCents)
-          : 0),
+      (sum, flow) =>
+          sum +
+          (flow.spec.kind.isAdvance
+              ? flow.spec.principalOf(flow.spec.amount.expectedCents)
+              : 0),
     );
 
     return SafeArea(
@@ -129,7 +139,8 @@ final class _MonthlyRecurringSheet extends StatelessWidget {
                     final kind = spec.kind;
                     final neutral = kind == PlanKind.transfer || kind.isAdvance;
                     final icon = switch (kind) {
-                      PlanKind.income || PlanKind.receivable => Icons.south_west,
+                      PlanKind.income ||
+                      PlanKind.receivable => Icons.south_west,
                       PlanKind.expense || PlanKind.payable => Icons.north_east,
                       PlanKind.transfer => Icons.swap_horiz,
                     };
@@ -145,7 +156,8 @@ final class _MonthlyRecurringSheet extends StatelessWidget {
                       subtitle: Text(
                         [
                           at == null ? '日期未定' : _date(at),
-                          if (kind == PlanKind.transfer) _transferRoute(spec),
+                          if (kind == PlanKind.transfer)
+                            showAccountRoute ? _transferRoute(spec) : '计划转移',
                           _state(flow.state),
                           if (flow.settledCents > 0)
                             '已关联 ¥ ${Money(flow.settledCents)}',

@@ -297,4 +297,66 @@ void main() {
     expect(find.text('¥ 80.00'), findsWidgets);
     expect(find.textContaining('内部待归还'), findsOneWidget);
   });
+  testWidgets('账户关闭时往来页隐藏信贷账户和内部账户往来', (tester) async {
+    final session = LedgerSession(
+      store: MemoryStore(),
+      clock: FixedClock(),
+      idGen: SeqIdGen(),
+      deviceId: 'dev',
+    );
+    await session.load();
+    await session.run((tx) async {
+      tx.append(
+        (opId, now) => AccountClaimed(
+          id: opId,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          accountId: 'acct:信用卡',
+          name: '招行信用卡',
+          type: AccountType.creditCard,
+          openingBalanceCents: 0,
+        ),
+      );
+      tx.append(
+        (opId, now) => AccountClaimed(
+          id: opId,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          accountId: 'acct:银行卡',
+          name: '银行卡',
+          type: AccountType.bankCard,
+          openingBalanceCents: 100000,
+        ),
+      );
+      tx.append(
+        (opId, now) => Borrowed(
+          id: opId,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          fromAccountId: 'acct:零钱',
+          toAccountId: 'acct:银行卡',
+          amountCents: 3000,
+          dueAt: DateTime(2026, 12, 1),
+          reason: '临时周转',
+        ),
+      );
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: OpenItemsPage(session: session, accountTrackingEnabled: false),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('待还'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('payables-total')), findsOneWidget);
+    expect(find.textContaining('账户'), findsNothing);
+    expect(find.byKey(const ValueKey('payables-internal-total')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('payable-account-acct:信用卡')),
+      findsNothing,
+    );
+  });
 }

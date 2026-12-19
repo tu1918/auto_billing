@@ -10,6 +10,7 @@ import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/plan_budget.dart';
 import 'package:flowledger/domain/model/plan_semantics.dart';
 import 'package:flowledger/domain/model/planning.dart';
+import 'package:flowledger/ui/account_tracking_scope.dart';
 import 'package:flowledger/ui/pages/plan_node_detail_page.dart';
 
 import '../support/planning_test_support.dart';
@@ -181,10 +182,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(
-      find.text('还没有子计划。可以把这笔计划拆成几部分，各自结算。'),
-      findsOneWidget,
-    );
+    expect(find.text('还没有子计划。可以把这笔计划拆成几部分，各自结算。'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('plan-node-add-child')));
     await tester.pumpAndSettle();
@@ -215,10 +213,7 @@ void main() {
     // 点子计划行进入子计划自己的详情。
     await tester.tap(find.byKey(ValueKey('plan-node-child-${child.id}')));
     await tester.pumpAndSettle();
-    expect(
-      find.text('还没有子计划。可以把这笔计划拆成几部分，各自结算。'),
-      findsOneWidget,
-    );
+    expect(find.text('还没有子计划。可以把这笔计划拆成几部分，各自结算。'), findsOneWidget);
   });
 
   testWidgets('父计划带预计落点账户时，新增子计划会把账户下移到叶子', (tester) async {
@@ -355,5 +350,52 @@ void main() {
       session.planBudgetView.childrenOf(ref.id).single.amountCents,
       500000,
     );
+  });
+
+  testWidgets('账户关闭时节点详情不露出预计账户和入账动作', (tester) async {
+    usePhoneHeight(tester);
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 16, 12));
+    await ClaimAccountUseCase(session: session)(
+      name: '零钱',
+      type: AccountType.cash,
+      openingBalanceCents: 100000,
+    );
+    final accountId = session.view.accounts.single.id;
+    final day = DateTime(2026, 12, 20);
+    final ref = await PlanBudgetUseCase(session: session).create(
+      CreatePlanBudget(
+        title: '押金',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 50000,
+        period: PlanBudgetPeriod(start: day, end: day),
+        projection: PlanBudgetByDayProjection(
+          entries: [PlanBudgetAmountOnDay(day: day, amountCents: 50000)],
+        ),
+      ),
+    );
+    await PlanSemanticsUseCase(session: session).configure(
+      ConfigurePlanSemantics(
+        nodeId: ref.id,
+        commitment: CommitmentKind.committed,
+        usage: PlanUsage.detail,
+        preferredAccountId: accountId,
+      ),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AccountTrackingScope(
+          enabled: false,
+          child: Scaffold(
+            body: PlanNodeDetailPage(session: session, nodeId: ref.id),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('账户'), findsNothing);
+    expect(find.byKey(const ValueKey('plan-node-settle')), findsNothing);
+    expect(find.byKey(const ValueKey('plan-node-link')), findsOneWidget);
   });
 }

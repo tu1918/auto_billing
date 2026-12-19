@@ -24,6 +24,7 @@ final class OpenItemsPage extends StatefulWidget {
   const OpenItemsPage({
     super.key,
     required this.session,
+    this.accountTrackingEnabled = true,
     this.onOpenBorrow,
     this.onOpenAccount,
     this.onChanged,
@@ -31,6 +32,7 @@ final class OpenItemsPage extends StatefulWidget {
   });
 
   final LedgerSession session;
+  final bool accountTrackingEnabled;
   final Future<void> Function(Borrow borrow)? onOpenBorrow;
   final Future<void> Function(Account account)? onOpenAccount;
   final VoidCallback? onChanged;
@@ -49,6 +51,10 @@ class _OpenItemsPageState extends State<OpenItemsPage>
   bool _busy = false;
 
   AdvanceUseCase get _advances => AdvanceUseCase(session: widget.session);
+
+  bool get _trackingAccounts =>
+      widget.accountTrackingEnabled &&
+      widget.session.config.accountTrackingEnabled;
 
   @override
   void initState() {
@@ -73,7 +79,8 @@ class _OpenItemsPageState extends State<OpenItemsPage>
           (borrow) =>
               !borrow.isSettled &&
               !borrow.cancelled &&
-              borrow.outstandingCents > 0,
+              borrow.outstandingCents > 0 &&
+              (_trackingAccounts || !borrow.isInternal),
         )
         .toList();
     list.sort((a, b) {
@@ -105,6 +112,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
       _pending.where((borrow) => borrow.isInternal).toList();
 
   List<Account> get _creditAccounts {
+    if (!_trackingAccounts) return const [];
     final balances = widget.session.view.balancesCents;
     return widget.session.view.accounts
         .where(
@@ -570,7 +578,11 @@ class _OpenItemsPageState extends State<OpenItemsPage>
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  total == 0 ? '没有待还款项' : '账户欠款与对外借入，计入总负债',
+                  total == 0
+                      ? '没有待还款项'
+                      : _trackingAccounts
+                      ? '账户欠款与对外借入，计入总负债'
+                      : '对外借入，计入待还',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -676,7 +688,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
       if (borrow.dueAt != null) '约定 ${_dateText(borrow.dueAt!)}',
       if (borrow.reason.trim().isNotEmpty) borrow.reason,
       if (origin != null) '来源 ${origin.displayTitle}',
-      accountNote,
+      if (_trackingAccounts) accountNote,
     ];
     return Card(
       key: ValueKey('payable-borrow-${borrow.id}'),
@@ -747,7 +759,8 @@ class _OpenItemsPageState extends State<OpenItemsPage>
       if (borrow.dueAt != null) '约定 ${_dateText(borrow.dueAt!)}',
       if (borrow.reason.trim().isNotEmpty) borrow.reason,
       if (origin != null) '来源 ${origin.displayTitle}',
-      if (!borrow.isInternal && fromId == null) '只记欠条，未指定账户',
+      if (_trackingAccounts && !borrow.isInternal && fromId == null)
+        '只记欠条，未指定账户',
       if (borrow.isExternalReceivable && borrow.appliedEstimatedLossCents > 0)
         '名义 ¥ ${Money(borrow.outstandingCents)} · '
             '预计损失 ¥ ${Money(borrow.appliedEstimatedLossCents)}',

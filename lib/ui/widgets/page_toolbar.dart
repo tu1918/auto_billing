@@ -26,6 +26,11 @@ extension _PageToolVisuals on PageTool {
     PageTool.editStrips => '编辑提示条',
     PageTool.import => '导入账单',
     PageTool.batch => '批量操作',
+    PageTool.batchExit => '退出批量操作',
+    PageTool.batchSelectAll => '全选当前结果',
+    PageTool.batchFlow => '批量改类型',
+    PageTool.batchLinkPlan => '批量关联计划',
+    PageTool.batchDelete => '批量删除',
     PageTool.themeEdit => '主题编辑',
   };
 
@@ -40,6 +45,11 @@ extension _PageToolVisuals on PageTool {
     PageTool.editStrips => Icons.dashboard_customize_outlined,
     PageTool.import => Icons.file_download_outlined,
     PageTool.batch => Icons.checklist_rtl,
+    PageTool.batchExit => Icons.close,
+    PageTool.batchSelectAll => Icons.select_all,
+    PageTool.batchFlow => Icons.swap_horiz_rounded,
+    PageTool.batchLinkPlan => Icons.link_rounded,
+    PageTool.batchDelete => Icons.delete_outline,
     PageTool.themeEdit => Icons.palette_outlined,
   };
 }
@@ -56,6 +66,7 @@ final class PageToolbar extends StatelessWidget {
     required this.pinned,
     this.collapsed = const [],
     this.badgeCounts = const {},
+    this.disabledItems = const {},
     this.onAction,
     this.foregroundColor,
     this.id = 'page-toolbar',
@@ -73,6 +84,9 @@ final class PageToolbar extends StatelessWidget {
   final List<PageTool> pinned;
   final List<PageTool> collapsed;
   final Map<PageTool, int> badgeCounts;
+
+  /// 当前动作不可用的工具；批量态未选择流水时用于保持玻璃层形状稳定。
+  final Set<PageTool> disabledItems;
   final ValueChanged<PageTool>? onAction;
   final Color? foregroundColor;
   final String id;
@@ -201,7 +215,7 @@ final class PageToolbar extends StatelessWidget {
         size: iconSize,
       ),
       label: item.label,
-      enabled: action != null,
+      enabled: action != null && !disabledItems.contains(item),
       onTap: action,
     );
   }

@@ -5,6 +5,7 @@ import '../../application/session/ledger_session.dart';
 import '../../application/usecases/plan_budget.dart';
 import '../../core/money.dart';
 import '../../domain/model/plan_budget.dart';
+import '../account_tracking_scope.dart';
 import 'plan_funding_page.dart';
 
 final class PlanBudgetWorkspacePage extends StatefulWidget {
@@ -201,23 +202,28 @@ class _PlanBudgetWorkspacePageState extends State<PlanBudgetWorkspacePage> {
       appendChildren(root, 0);
     }
 
+    final accountTrackingEnabled = AccountTrackingScope.enabledOf(
+      context,
+      fallback: widget.session.config.accountTrackingEnabled,
+    );
     return Scaffold(
       appBar: AppBar(
         title: const Text('计划预算'),
         actions: [
-          IconButton(
-            key: const ValueKey('plan-budget-open-funding'),
-            tooltip: '资金安排',
-            onPressed: () async {
-              await Navigator.of(context).push<void>(
-                MaterialPageRoute<void>(
-                  builder: (_) => PlanFundingPage(session: widget.session),
-                ),
-              );
-              if (mounted) setState(() {});
-            },
-            icon: const Icon(Icons.account_balance_wallet_outlined),
-          ),
+          if (accountTrackingEnabled)
+            IconButton(
+              key: const ValueKey('plan-budget-open-funding'),
+              tooltip: '资金安排',
+              onPressed: () async {
+                await Navigator.of(context).push<void>(
+                  MaterialPageRoute<void>(
+                    builder: (_) => PlanFundingPage(session: widget.session),
+                  ),
+                );
+                if (mounted) setState(() {});
+              },
+              icon: const Icon(Icons.account_balance_wallet_outlined),
+            ),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
