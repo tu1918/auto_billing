@@ -14,6 +14,7 @@ import '../../domain/derive_plan_recurrence.dart';
 import '../../domain/derive_planning.dart';
 import '../../domain/derive_rolling_forecast.dart';
 import '../../domain/derive_spending_guidance.dart';
+import '../../domain/derive_smart_repayment_plans.dart';
 import '../../domain/fold.dart';
 import '../../domain/forecast.dart';
 import '../../domain/funding_allocation_effects.dart';
@@ -33,6 +34,7 @@ import '../../domain/model/plan_semantics.dart';
 import '../../domain/model/plan_recurrence.dart';
 import '../../domain/model/planning_view.dart';
 import '../../domain/model/spending_guidance.dart';
+import '../../domain/model/smart_repayment_plan.dart';
 import '../../domain/plan_budget_history.dart' as plan_history;
 import '../../domain/plan_budget_compatibility.dart';
 import '../../domain/plan_goal_compatibility.dart';
@@ -80,12 +82,14 @@ final class LedgerSession {
     required this._idGen,
     required this._deviceId,
     DerivationConfig? config,
+    this.repaymentRuleRegistry = const StatementCutoffRegistry(),
   }) : _config = config ?? const DerivationConfig();
 
   final LedgerStore _store;
   final Clock _clock;
   final IdGen _idGen;
   final String _deviceId;
+  final StatementCutoffRegistry repaymentRuleRegistry;
   DerivationConfig _config;
 
   Evidence _evidence = Evidence.empty();
@@ -96,6 +100,14 @@ final class LedgerSession {
   Evidence get evidence => _evidence;
 
   LedgerView get view => _view;
+
+  SmartRepaymentPlanView get smartRepaymentPlans =>
+      deriveSmartRepaymentPlanView(
+        evidence: _evidence,
+        ledger: _view,
+        now: now,
+        registry: repaymentRuleRegistry,
+      );
 
   PlanningView get planning => compatiblePlanningView(
     legacy: _planning,

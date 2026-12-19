@@ -1,0 +1,267 @@
+import '../../domain/model/draft.dart';
+import '../../domain/model/ledger_view.dart';
+import '../../domain/model/op.dart';
+import '../../domain/model/smart_repayment_plan.dart';
+import '../session/ledger_session.dart';
+
+/// 规划页的智能还款计划入口。
+///
+/// 写操作仍落在统一账户上：把消费归入计划就是改记到对应的负债账户，记还款
+/// 则可在有关联资金账户时同时写一笔内部转移。产品界面不需要暴露这些账户。
+final class SmartRepaymentPlanUseCase {
+  const SmartRepaymentPlanUseCase({required this.session});
+
+  final LedgerSession session;
+
+  Future<String> configure({
+    String? profileId,
+    required String title,
+    required int? statementDay,
+    required int? dueDay,
+    String handlerId = defaultStatementCutoffRuleId,
+    bool archived = false,
+  }) async {
+    final name = title.trim();
+    if (name.isEmpty) throw ArgumentError('还款计划名称不能为空');
+    _checkDay(statementDay, '出账日');
+    _checkDay(dueDay, '还款日');
+    if (!session.repaymentRuleRegistry.contains(handlerId)) {
+      throw ArgumentError('未知的账期处理规则：$handlerId');
+    }
+    final existing = profileId == null
+        ? null
+        : session.smartRepaymentPlans.profileById(profileId);
+    if (profileId != null && existing == null) {
+      throw ArgumentError('智能还款计划不存在');
+    }
+
+    late String configuredId;
+    await session.run((tx) async {
+      tx.append((opId, now) {
+        configuredId = existing?.id ?? opId;
+        return SmartRepaymentPlanConfigured(
+          id: opId,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          profileId: configuredId,
+          accountId:
+              existing?.accountId ?? 'acct:smart-repayment:$configuredId',
+          title: name,
+          providerId: existing?.providerId ?? 'custom',
+          direction: existing?.direction ?? SmartRepaymentDirection.payable,
+          handlerId: handlerId,
+          statementDay: statementDay,
+          dueDay: dueDay,
+          archived: archived,
+        );
+      });
+      if (existing == null) {
+        tx.append(
+          (opId, now) => AccountClaimed(
+            id: opId,
+            deviceId: tx.deviceId,
+            recordedAt: now,
+            accountId: 'acct:smart-repayment:$configuredId',
+            name: name,
+            type: AccountType.creditCard,
+            openingBalanceCents: 0,
+          ),
+        );
+      }
+    });
+    return configuredId;
+  }
+
+  /// 把一笔支出归入智能还款计划。
+  ///
+  /// 当消费原先记在资金账户上时，这里只是把它的核算位置改为对应的负债账户；
+  /// 支出口径不变，仍是一笔消费，不会被当成已经还款，也不会减少资金余额。
+  Future<void> assignExpense({
+    required String txnId,
+    required String profileId,
+  }) async {
+    final profile = session.smartRepaymentPlans.profileById(profileId);
+    if (profile == null) throw ArgumentError('智能还款计划不存在');
+    if (profile.archived) throw ArgumentError('这个还款计划已经停用');
+    if (profile.direction != SmartRepaymentDirection.payable) {
+      throw ArgumentError('只有待还计划可以归集消费');
+    }
+    final txn = session.view.txns.where((item) => item.id == txnId).firstOrNull;
+    if (txn == null) throw ArgumentError('流水不存在');
+    if (!txn.isEffective || txn.flow != FlowKind.expense) {
+      throw ArgumentError('只有有效的消费支出可以加入还款计划');
+    }
+    if (txn.direction != Direction.outflow || txn.amountCents <= 0) {
+      throw ArgumentError('只有正数流出可以加入还款计划');
+    }
+
+    final account = session.view.accounts
+        .where((item) => item.id == profile.accountId)
+        .firstOrNull;
+    if (account?.deleted ?? false) throw ArgumentError('对应的负债账户已经删除');
+    if (account != null && !account.isLiability) {
+      throw ArgumentError('目标位置不是负债账户');
+    }
+
+    final now = session.now;
+    await session.run((tx) async {
+      if (account == null || !account.claimed) {
+        final opening = _openingForAssignment(profile.accountId, txn, now);
+        tx.append(
+          (opId, now) => AccountClaimed(
+            id: opId,
+            deviceId: tx.deviceId,
+            recordedAt: now,
+            accountId: profile.accountId,
+            name: profile.title,
+            type: _accountTypeOf(profile),
+            openingBalanceCents: opening,
+          ),
+        );
+      } else {
+        final openingAt = account.openingBalanceAt;
+        if (txn.accountId != profile.accountId &&
+            openingAt != null &&
+            !txn.occurredAt.isAfter(openingAt)) {
+          // 已登记账户的期初之后才收到这笔新归因，但流水本身发生在期初
+          // 之前。用一笔负债调整补入，不能让期初吸收掉它。
+          tx.append(
+            (opId, now) => AdjustmentAdded(
+              id: opId,
+              deviceId: tx.deviceId,
+              recordedAt: now,
+              accountId: profile.accountId,
+              amountCents: txn.direction == Direction.inflow
+                  ? txn.amountCents
+                  : -txn.amountCents,
+              occurredAt: now.add(const Duration(microseconds: 1)),
+              note: '消费归入${profile.title}还款计划',
+            ),
+          );
+        }
+      }
+      tx.append(
+        (opId, now) => FieldLocked(
+          id: opId,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          txnId: txn.id,
+          field: 'accountId',
+          value: profile.accountId,
+        ),
+      );
+    });
+  }
+
+  /// 记一笔计划还款。没有选择资金账户时只结清计划，适合关闭账户功能时
+  /// 先维护未来现金流；选择资金账户时同时写内部转移，使账户余额一致。
+  Future<void> recordRepayment({
+    required String occurrenceId,
+    required int amountCents,
+    String? fundingAccountId,
+    DateTime? occurredOn,
+    String? note,
+  }) async {
+    if (amountCents <= 0) throw ArgumentError('还款金额必须大于 0');
+    final view = session.smartRepaymentPlans;
+    final occurrence = view.occurrences
+        .where((item) => item.id == occurrenceId)
+        .firstOrNull;
+    if (occurrence == null) throw ArgumentError('还款计划不存在或已经结清');
+    if (occurrence.direction != SmartRepaymentDirection.payable) {
+      throw ArgumentError('只有待还计划可以记还款');
+    }
+    if (amountCents > occurrence.remainingCents) {
+      throw ArgumentError('还款金额不能超过当前剩余应还');
+    }
+    final profile = view.profileById(occurrence.profileId)!;
+    final funding = fundingAccountId?.trim();
+    if (funding != null && funding.isNotEmpty) {
+      final account = session.view.accounts
+          .where((item) => item.id == funding)
+          .firstOrNull;
+      if (account == null ||
+          account.deleted ||
+          account.kind != AccountKind.funds) {
+        throw ArgumentError('请选择有效的资金账户');
+      }
+    }
+
+    final now = session.now;
+    final picked = occurredOn;
+    final day = picked == null
+        ? now.add(const Duration(seconds: 1))
+        : picked.year == now.year &&
+              picked.month == now.month &&
+              picked.day == now.day
+        ? now.add(const Duration(seconds: 1))
+        : DateTime(picked.year, picked.month, picked.day, 12);
+    await session.run((tx) async {
+      String? transferId;
+      if (funding != null && funding.isNotEmpty) {
+        transferId = '';
+        tx.append((opId, now) {
+          transferId = opId;
+          return TransferAdded(
+            id: opId,
+            deviceId: tx.deviceId,
+            recordedAt: now,
+            fromAccountHint: _hintOfAccountId(funding),
+            toAccountHint: _hintOfAccountId(profile.accountId),
+            amountCents: amountCents,
+            occurredAt: day,
+          );
+        });
+      }
+      tx.append(
+        (opId, now) => SmartRepaymentRecorded(
+          id: opId,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          profileId: profile.id,
+          statementDate: occurrence.statementDate,
+          amountCents: amountCents,
+          occurredOn: day,
+          transferId: transferId,
+        ),
+      );
+    });
+  }
+
+  int _openingForAssignment(String accountId, Txn current, DateTime now) {
+    var signed = 0;
+    for (final item in session.view.txns) {
+      if (!item.isEffective || item.isAccountUnread || !item.affectsBalance) {
+        continue;
+      }
+      if (item.accountId == accountId &&
+          item.id != current.id &&
+          !item.occurredAt.isAfter(now)) {
+        signed += item.direction == Direction.inflow
+            ? item.amountCents
+            : -item.amountCents;
+      }
+    }
+    if (!current.occurredAt.isAfter(now)) {
+      signed += current.direction == Direction.inflow
+          ? current.amountCents
+          : -current.amountCents;
+    }
+    return signed;
+  }
+
+  AccountType _accountTypeOf(SmartRepaymentPlanProfile profile) =>
+      profile.id == huabeiRepaymentPlanId
+      ? AccountType.huabei
+      : AccountType.creditCard;
+
+  void _checkDay(int? value, String label) {
+    if (value != null && (value < 1 || value > 31)) {
+      throw ArgumentError('$label必须是每月 1 至 31 日');
+    }
+  }
+}
+
+String _hintOfAccountId(String accountId) => accountId.startsWith('acct:')
+    ? accountId.substring('acct:'.length)
+    : accountId;

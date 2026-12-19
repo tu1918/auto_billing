@@ -14,6 +14,7 @@ import 'plan_funding.dart';
 import 'internal_loan.dart';
 import 'plan_migration.dart';
 import 'planning.dart';
+import 'smart_repayment_plan.dart';
 import 'wechat_transfer.dart';
 
 /// op 结构版本。语义只增不改。
@@ -58,6 +59,8 @@ enum OpKind {
   partyAdded,
   partyRenamed,
   partyArchived,
+  smartRepaymentPlanConfigured,
+  smartRepaymentRecorded,
   recurringRuleCreated,
   recurringRuleRevised,
   recurringRuleStopped,
@@ -180,6 +183,9 @@ sealed class Op {
       OpKind.partyAdded => PartyAdded.fromJson(json),
       OpKind.partyRenamed => PartyRenamed.fromJson(json),
       OpKind.partyArchived => PartyArchived.fromJson(json),
+      OpKind.smartRepaymentPlanConfigured =>
+        SmartRepaymentPlanConfigured.fromJson(json),
+      OpKind.smartRepaymentRecorded => SmartRepaymentRecorded.fromJson(json),
       OpKind.recurringRuleCreated => RecurringRuleCreated.fromJson(json),
       OpKind.recurringRuleRevised => RecurringRuleRevised.fromJson(json),
       OpKind.recurringRuleStopped => RecurringRuleStopped.fromJson(json),
@@ -1749,6 +1755,118 @@ final class PartyArchived extends Op {
     partyId: json['partyId']! as String,
     archived: json['archived'] as bool? ?? true,
   );
+}
+
+/// 配置一个智能还款计划。内置产品直接沿用稳定 id；信用卡等可创建自己的
+/// 计划 id。账户属性保存在这里，但规划页只把结果呈现为智能还款计划。
+final class SmartRepaymentPlanConfigured extends Op {
+  const SmartRepaymentPlanConfigured({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.profileId,
+    required this.accountId,
+    required this.title,
+    required this.providerId,
+    required this.direction,
+    required this.handlerId,
+    this.statementDay,
+    this.dueDay,
+    this.archived = false,
+  });
+
+  final String profileId;
+  final String accountId;
+  final String title;
+  final String providerId;
+  final SmartRepaymentDirection direction;
+  final String handlerId;
+  final int? statementDay;
+  final int? dueDay;
+  final bool archived;
+
+  @override
+  OpKind get kind => OpKind.smartRepaymentPlanConfigured;
+
+  @override
+  Map<String, Object?> fields() => {
+    'profileId': profileId,
+    'accountId': accountId,
+    'title': title,
+    'providerId': providerId,
+    'direction': direction.name,
+    'handlerId': handlerId,
+    'statementDay': statementDay,
+    'dueDay': dueDay,
+    'archived': archived,
+  };
+
+  factory SmartRepaymentPlanConfigured.fromJson(Map<String, Object?> json) =>
+      SmartRepaymentPlanConfigured(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        profileId: json['profileId']! as String,
+        accountId: json['accountId']! as String,
+        title: json['title']! as String,
+        providerId: json['providerId']! as String,
+        direction: SmartRepaymentDirection.values.byName(
+          json['direction']! as String,
+        ),
+        handlerId: json['handlerId']! as String,
+        statementDay: json['statementDay'] as int?,
+        dueDay: json['dueDay'] as int?,
+        archived: json['archived'] as bool? ?? false,
+      );
+}
+
+/// 一次已经发生的计划还款。它不必依赖某一条导入流水，也可以由账户之间的
+/// 内部转移触发；金额只冲减指定账期的计划，不重新解释为消费支出。
+final class SmartRepaymentRecorded extends Op {
+  const SmartRepaymentRecorded({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.profileId,
+    required this.statementDate,
+    required this.amountCents,
+    required this.occurredOn,
+    this.transferId,
+  });
+
+  final String profileId;
+
+  /// `null` 表示没有配置出账日时形成的未定账期计划。
+  final DateTime? statementDate;
+  final int amountCents;
+  final DateTime occurredOn;
+  final String? transferId;
+
+  @override
+  OpKind get kind => OpKind.smartRepaymentRecorded;
+
+  @override
+  Map<String, Object?> fields() => {
+    'profileId': profileId,
+    'statementDate': statementDate?.toIso8601String(),
+    'amountCents': amountCents,
+    'occurredOn': occurredOn.toIso8601String(),
+    'transferId': transferId,
+  };
+
+  factory SmartRepaymentRecorded.fromJson(Map<String, Object?> json) =>
+      SmartRepaymentRecorded(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        profileId: json['profileId']! as String,
+        statementDate: json['statementDate'] == null
+            ? null
+            : DateTime.parse(json['statementDate']! as String),
+        amountCents: json['amountCents']! as int,
+        occurredOn: _time(json, 'occurredOn'),
+        transferId: json['transferId'] as String?,
+      );
 }
 
 final class RecurringRuleCreated extends Op {

@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 
 import '../../core/money.dart';
 import '../../domain/model/category.dart';
+import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/party.dart';
 import '../../domain/model/planning.dart';
+import '../../domain/model/smart_repayment_plan.dart';
 import '../theme/page_themes.dart';
 import 'category_grid.dart';
 import 'entry_mode_selector.dart';
@@ -51,6 +53,8 @@ final class AdvanceActions {
     required this.close,
     required this.cancel,
     this.createParty,
+    this.assignToRepaymentPlan,
+    this.repaymentPlans = const [],
   });
 
   final Future<void> Function({
@@ -81,6 +85,15 @@ final class AdvanceActions {
   /// 选择器里临时新建的对象，先存成可复用名称再标记垫付。
   final Future<void> Function(String name, {required PartyKind kind})?
   createParty;
+
+  /// 把消费支出归入一个内置或自定义的智能还款计划。
+  final Future<void> Function({
+    required String txnId,
+    required String profileId,
+  })?
+  assignToRepaymentPlan;
+
+  final List<SmartRepaymentPlanProfile> repaymentPlans;
 }
 
 // ---------------------------------------------------------------------------
@@ -538,6 +551,68 @@ Future<bool> markTxnAdvance(
   required AdvanceActions advanceActions,
   required void Function()? onChanged,
 }) async {
+  if (payable && txn.direction == Direction.outflow) {
+    final assign = advanceActions.assignToRepaymentPlan;
+    final profiles = advanceActions.repaymentPlans.isEmpty
+        ? builtInSmartRepaymentPlanProfiles
+        : advanceActions.repaymentPlans
+              .where((profile) => !profile.archived)
+              .toList();
+    final selected = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: ListView(
+          key: const ValueKey('txn-smart-repayment-picker'),
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 4, 4, 10),
+              child: Text(
+                '加入哪个智能还款计划？',
+                style: Theme.of(sheetContext).textTheme.titleMedium,
+              ),
+            ),
+            for (final profile in profiles)
+              ListTile(
+                key: ValueKey('txn-smart-repayment-${profile.id}'),
+                leading: const Icon(Icons.event_repeat_outlined),
+                title: Text(profile.title),
+                subtitle: Text(
+                  profile.statementDay == null && profile.dueDay == null
+                      ? '尚未设置账期'
+                      : '${profile.statementDay == null ? '出账日未设置' : '${profile.statementDay} 日出账'}'
+                            ' · '
+                            '${profile.dueDay == null ? '还款日未设置' : '${profile.dueDay} 日还款'}',
+                ),
+                onTap: () => Navigator.of(sheetContext).pop(profile.id),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (selected == null || !context.mounted) return false;
+    if (assign == null) {
+      _snack(context, '智能还款计划暂不可用');
+      return false;
+    }
+    try {
+      await assign(txnId: txn.id, profileId: selected);
+      onChanged?.call();
+      if (!context.mounted) return true;
+      final title = profiles
+          .where((profile) => profile.id == selected)
+          .firstOrNull
+          ?.title;
+      _snack(context, '已加入${title ?? ''}还款计划');
+      return true;
+    } catch (error) {
+      if (context.mounted) _snack(context, '加入还款计划失败：$error');
+      return false;
+    }
+  }
+
   final selection = await showPartyPicker(
     context,
     view: view,

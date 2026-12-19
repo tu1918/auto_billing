@@ -6,6 +6,7 @@ import 'package:flowledger/domain/model/category.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/planning.dart';
+import 'package:flowledger/domain/model/smart_repayment_plan.dart';
 import 'package:flowledger/domain/rules/category_classify.dart';
 import 'package:flowledger/ui/widgets/ledger_glass_button.dart';
 import 'package:flowledger/ui/widgets/recurring_params_dialog.dart';
@@ -212,6 +213,68 @@ Future<void> _pumpMarkAdvance(
 }
 
 void main() {
+  testWidgets('消费可以标记到内置智能还款计划，不再要求选择往来对象', (tester) async {
+    String? assignedTxn;
+    String? assignedProfile;
+    final actions = AdvanceActions(
+      markReimbursable: ({
+        required txnId,
+        required externalParty,
+        dueAt,
+        reason,
+        settleToOrigin = true,
+      }) async {},
+      markPayable: ({
+        required txnId,
+        required externalParty,
+        dueAt,
+        reason,
+        settleToOrigin = true,
+      }) async {},
+      settle: ({required borrowId, required amountCents, txnId}) async {},
+      close: (_) async {},
+      cancel: (_) async {},
+      repaymentPlans: builtInSmartRepaymentPlanProfiles,
+      assignToRepaymentPlan: ({required txnId, required profileId}) async {
+        assignedTxn = txnId;
+        assignedProfile = profileId;
+      },
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => markTxnAdvance(
+                context,
+                txn: _txn(),
+                view: _view(),
+                payable: true,
+                advanceActions: actions,
+                onChanged: null,
+              ),
+              child: const Text('打开标记'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开标记'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('加入哪个智能还款计划？'), findsOneWidget);
+    expect(find.text('花呗'), findsOneWidget);
+    expect(find.text('抖音月付'), findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey('txn-smart-repayment-$huabeiRepaymentPlanId')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(assignedTxn, 'txn');
+    expect(assignedProfile, huabeiRepaymentPlanId);
+    expect(find.textContaining('已加入花呗还款计划'), findsOneWidget);
+  });
+
   testWidgets('D-01 分类页与记一笔共用收支分组，资金转移归入不计入', (tester) async {
     await _pumpSheet(tester, actions: _actions());
 
@@ -451,7 +514,7 @@ void main() {
     expect(savedDueAt, DateTime(now.year, now.month, 15, 12));
   });
 
-  testWidgets('R-01 右上角把待收、分期、周期作为三个独立规划动作', (tester) async {
+  testWidgets('R-01 消费右上角把加入智能还款计划、分期和周期作为独立动作', (tester) async {
     final created = <RecurringFromTxn>[];
     await _pumpSheet(
       tester,
@@ -467,7 +530,7 @@ void main() {
     expect(find.byKey(const ValueKey('txn-recurring')), findsNothing);
 
     await _openTxnMenu(tester);
-    expect(find.text('待收'), findsOneWidget);
+    expect(find.text('待还'), findsOneWidget);
     expect(find.text('分期'), findsOneWidget);
     expect(find.text('周期'), findsOneWidget);
 

@@ -2710,23 +2710,26 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('accounts-add-entry')));
     await tester.pumpAndSettle();
-    expect(find.text('添加账户'), findsWidgets);
-
-    await tester.tap(find.text('信贷账户'));
+    expect(find.text('添加资金账户'), findsOneWidget);
+    expect(find.text('信贷账户'), findsNothing);
+    await tester.tap(find.widgetWithText(ChoiceChip, '微信零钱'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextFormField, '账户名称'), '零钱通');
     await tester.enterText(
-      find.widgetWithText(TextFormField, '当前欠款（元）'),
+      find.byKey(const ValueKey('funding-account-name')),
+      '零钱通',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('funding-account-opening')),
       '500.00',
     );
-    await tester.tap(find.byKey(const ValueKey('add-account-submit')));
+    await tester.tap(find.widgetWithText(FilledButton, '添加'));
     await tester.pumpAndSettle();
 
     expect(session.view.txns, isEmpty);
     expect(session.view.accounts, hasLength(1));
     expect(session.view.accounts.single.id, 'acct:零钱通');
-    expect(session.view.accounts.single.type, AccountType.creditCard);
-    expect(find.text('已添加信贷账户「零钱通」'), findsOneWidget);
+    expect(session.view.accounts.single.type, AccountType.wechatWallet);
+    expect(find.text('已添加资金账户「零钱通」'), findsOneWidget);
   });
 
   testWidgets('滑到账户页后添加账户仍可达', (tester) async {

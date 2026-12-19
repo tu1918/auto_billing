@@ -730,14 +730,17 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
   Widget? _moreActionsMenu(BuildContext context) {
     if (!_hasBottomActions) return null;
     final payable = _txn.flow == FlowKind.income;
+    final chargeToRepaymentPlan = _txn.flow == FlowKind.expense;
     return TxnPlanningMenu(
       menuKey: const ValueKey('txn-actions-menu'),
       advanceKey: ValueKey(
-        payable ? 'txn-mark-payable' : 'txn-mark-receivable',
+        payable || chargeToRepaymentPlan
+            ? 'txn-mark-payable'
+            : 'txn-mark-receivable',
       ),
       installmentKey: const ValueKey('txn-installment'),
       recurringKey: const ValueKey('txn-recurring'),
-      advanceTitle: payable ? '待还' : '待收',
+      advanceTitle: payable || chargeToRepaymentPlan ? '待还' : '待收',
       canAdvance: _canMarkAdvance,
       canInstallment: _canRecur && _canInstallment,
       canRecurring: _canRecur,
@@ -748,7 +751,7 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
       onSelected: (action) {
         switch (action) {
           case TxnPlanningAction.advance:
-            unawaited(_markAdvance(payable: payable));
+            unawaited(_markAdvance(payable: payable || chargeToRepaymentPlan));
             break;
           case TxnPlanningAction.installment:
             unawaited(

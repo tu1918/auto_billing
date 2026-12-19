@@ -1,0 +1,62 @@
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:flowledger/application/usecases/add_txn.dart';
+import 'package:flowledger/application/usecases/smart_repayment_plans.dart';
+import 'package:flowledger/domain/model/draft.dart';
+import 'package:flowledger/domain/model/ledger_view.dart';
+import 'package:flowledger/domain/model/smart_repayment_plan.dart';
+import 'package:flowledger/ui/pages/smart_repayment_plans_page.dart';
+
+import '../support/planning_test_support.dart';
+import 'phone_viewport.dart';
+
+void main() {
+  testWidgets('智能还款页显示账期结果，并可从计划记还款', (tester) async {
+    usePhoneHeight(tester);
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 10, 12));
+    final plans = SmartRepaymentPlanUseCase(session: session);
+    await plans.configure(
+      profileId: huabeiRepaymentPlanId,
+      title: '花呗',
+      statementDay: 5,
+      dueDay: 25,
+    );
+    final opId = await AddTxnUseCase(session: session).call(
+      accountHint: '零钱',
+      amountCents: 8800,
+      flow: FlowKind.expense,
+      direction: Direction.outflow,
+      occurredAt: DateTime(2026, 12, 4),
+      counterparty: '便利店',
+      description: '消费',
+    );
+    await plans.assignExpense(
+      txnId: 'manual:$opId',
+      profileId: huabeiRepaymentPlanId,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(home: SmartRepaymentPlansPage(session: session)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('智能还款计划'), findsOneWidget);
+    expect(find.text('花呗'), findsOneWidget);
+    expect(find.text('每月 5 日出账 · 每月 25 日还款'), findsOneWidget);
+    expect(find.text('应还 ¥ 88.00'), findsOneWidget);
+    expect(find.textContaining('已出账并冻结'), findsOneWidget);
+
+    final occurrence = session.smartRepaymentPlans.occurrences.single;
+    await tester.tap(
+      find.byKey(ValueKey('smart-repayment-pay-${occurrence.id}')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '记还款'));
+    await tester.pumpAndSettle();
+
+    expect(session.smartRepaymentPlans.occurrences, isEmpty);
+    expect(find.text('目前没有待还金额'), findsWidgets);
+  });
+}
