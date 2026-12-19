@@ -1356,6 +1356,29 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
                                       'txn-edit-description-label',
                                     ),
                                   ),
+                                  if (repaymentPlan != null) ...[
+                                    Divider(
+                                      height: 1,
+                                      color: colors.outlineVariant,
+                                    ),
+                                    KeyedSubtree(
+                                      key: const ValueKey('txn-repayment-plan'),
+                                      child: _EditableRowBody(
+                                        label: '负债',
+                                        value:
+                                            '${repaymentPlan.title}还款计划 · 已自动关联',
+                                        enabled: true,
+                                        labelKey: const ValueKey(
+                                          'txn-repayment-plan-label',
+                                        ),
+                                        trailing: Icon(
+                                          Icons.link,
+                                          size: 18,
+                                          color: colors.primary,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                   if (_canPickPlan) ...[
                                     Divider(
                                       height: 1,

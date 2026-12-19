@@ -7,6 +7,7 @@ import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/domain/model/planning.dart';
+import 'package:flowledger/domain/model/smart_repayment_plan.dart';
 import 'package:flowledger/ui/ledger_reveal.dart';
 import 'package:flowledger/ui/widgets/source_badge.dart';
 import 'package:flowledger/ui/widgets/txn_day_section.dart';
@@ -833,6 +834,18 @@ void main() {
       find.byKey(const ValueKey('txn-badge-recurring-t1')),
       findsOneWidget,
     );
+  });
+
+  testWidgets('归属于负债账户的消费支出在列表主图标下显示负债徽标', (tester) async {
+    final txn = txnWithSources(
+      id: 'huabei',
+      sources: const {TxnSource.manual},
+    ).copyWith(accountId: huabeiPlanAccountId, accountKind: AccountKind.debt);
+
+    await pumpDaySection(tester, [txn]);
+
+    expect(find.byKey(const ValueKey('txn-badge-debt-huabei')), findsOneWidget);
+    expect(find.byTooltip('计入负债'), findsOneWidget);
   });
 
   testWidgets('不计入用中性金额并显式标注', (tester) async {

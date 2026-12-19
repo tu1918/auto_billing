@@ -270,6 +270,7 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
       cancel: (borrowId) => _advances.cancel(borrowId),
       createParty: (name, {required kind}) =>
           PartyUseCase(session: widget.session).add(name, kind: kind),
+      repaymentPlans: widget.session.smartRepaymentPlans.profiles,
     );
   }
 
