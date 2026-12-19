@@ -101,17 +101,6 @@ final class FakeDeviceBridge implements DeviceBridge {
     return value;
   }
 
-  CaptureOutcomeNotice? pendingCaptureOutcomeNotice;
-  int takePendingCaptureOutcomeNoticeCount = 0;
-
-  @override
-  Future<CaptureOutcomeNotice?> takePendingCaptureOutcomeNotice() async {
-    takePendingCaptureOutcomeNoticeCount++;
-    final value = pendingCaptureOutcomeNotice;
-    pendingCaptureOutcomeNotice = null;
-    return value;
-  }
-
   @override
   Future<LocalBillFile?> pickBillFile() async {
     pickBillFileCount++;

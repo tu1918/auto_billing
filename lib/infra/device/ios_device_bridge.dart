@@ -70,25 +70,6 @@ final class IosDeviceBridge implements DeviceBridge {
   }
 
   @override
-  Future<CaptureOutcomeNotice?> takePendingCaptureOutcomeNotice() async {
-    final raw = await _channel.invokeMapMethod<String, Object?>(
-      'takePendingCaptureOutcomeNotice',
-    );
-    if (raw == null) return null;
-    final message = raw['message'];
-    if (message is! String || message.isEmpty) return null;
-    final title = raw['title'];
-    final atMs = raw['atMs'];
-    return CaptureOutcomeNotice(
-      title: title is String ? title : '',
-      message: message,
-      at: atMs is num
-          ? DateTime.fromMillisecondsSinceEpoch(atMs.toInt())
-          : DateTime.now(),
-    );
-  }
-
-  @override
   Future<LocalBillFile?> pickBillFile() async {
     final raw = await _channel.invokeMapMethod<Object?, Object?>(
       'pickBillFile',

@@ -678,37 +678,6 @@ class _HomePageState extends State<HomePage>
   Future<void> _refreshFromSourcesThenReview() async {
     await _refreshFromSources();
     await _consumePendingCaptureReview();
-    await _consumePendingCaptureOutcomeNotice();
-  }
-
-  /// 识别失败的一次性说明只在该次识别之后有效，过期就不再弹窗打扰。
-  static const _captureOutcomeNoticeTtl = Duration(minutes: 2);
-
-  /// 快捷指令 / 分享扩展识别完没产出待入账时，原生侧留下了原因；
-  /// 开关把 App 直接拉起来后在这里弹窗说明。
-  Future<void> _consumePendingCaptureOutcomeNotice() async {
-    if (!mounted) return;
-    CaptureOutcomeNotice? notice;
-    try {
-      notice = await widget.device.takePendingCaptureOutcomeNotice();
-    } catch (error) {
-      _log('capture.outcome_notice_failed', {'error': '$error'});
-      return;
-    }
-    if (notice == null || !mounted) return;
-    final age = DateTime.now().difference(notice.at);
-    if (age > _captureOutcomeNoticeTtl) {
-      _log('capture.outcome_notice_expired', {
-        'title': notice.title,
-        'ageMs': age.inMilliseconds,
-      });
-      return;
-    }
-    _log('capture.outcome_notice_consumed', {'title': notice.title});
-    await _showCaptureOutcomeDialog(
-      title: notice.title,
-      message: notice.message,
-    );
   }
 
   Future<void> _showCaptureOutcomeDialog({
