@@ -25,6 +25,7 @@ import 'package:flowledger/infra/store/account_prefs_store.dart';
 import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/ports/billing_watcher.dart';
+import 'package:flowledger/ports/device_bridge.dart';
 import 'package:flowledger/ports/diagnostics.dart';
 import 'package:flowledger/ui/pages/home_page.dart';
 import 'package:flowledger/ui/widgets/capture_review_sheet.dart';
@@ -223,6 +224,24 @@ void main() {
 
     expect(device.takePendingCaptureReviewCount, greaterThanOrEqualTo(1));
     expect(find.byKey(const ValueKey('capture-review-stack')), findsNothing);
+  });
+
+  testWidgets('回到前台没有待入账时弹窗说明识别失败原因', (tester) async {
+    final device = FakeDeviceBridge()
+      ..pendingCaptureOutcomeNotice = CaptureOutcomeNotice(
+        title: '截图未识别',
+        message: '截图里没有可识别文字',
+        at: DateTime.now(),
+      );
+    await pumpHome(tester, device: device);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+
+    expect(device.takePendingCaptureOutcomeNoticeCount, greaterThanOrEqualTo(1));
+    expect(find.text('截图未识别'), findsOneWidget);
+    expect(find.text('截图里没有可识别文字'), findsOneWidget);
+    expect(find.text('知道了'), findsOneWidget);
   });
 
   testWidgets('点首页待入账提醒卡片后由 Hero 展开复核卡片', (tester) async {

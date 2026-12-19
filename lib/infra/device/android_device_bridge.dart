@@ -66,6 +66,10 @@ final class AndroidDeviceBridge implements DeviceBridge {
   Future<bool> takePendingCaptureReview() async => false;
 
   @override
+  Future<CaptureOutcomeNotice?> takePendingCaptureOutcomeNotice() async =>
+      null;
+
+  @override
   Future<LocalBillFile?> pickBillFile() async {
     final raw = await _captureChannel.invokeMapMethod<Object?, Object?>(
       'pickBillFile',

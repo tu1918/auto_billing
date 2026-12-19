@@ -38,6 +38,21 @@ struct RunnerTests {
   }
 
   @Test
+  func captureOutcomeNoticeRoundTripClearsAfterConsume() {
+    SharedCaptureOutcomeNotice.record(
+      title: "截图未识别",
+      message: "截图里没有可识别文字"
+    )
+
+    let notice = SharedCaptureOutcomeNotice.consume()
+
+    #expect(notice?["title"] as? String == "截图未识别")
+    #expect(notice?["message"] as? String == "截图里没有可识别文字")
+    // 消费即清空：弹过一次的说明不能在下一次激活时再来一遍。
+    #expect(SharedCaptureOutcomeNotice.consume() == nil)
+  }
+
+  @Test
   func captureStoreDeduplicatesSameImageAcrossEntries() throws {
     let root = FileManager.default.temporaryDirectory
       .appendingPathComponent(UUID().uuidString)

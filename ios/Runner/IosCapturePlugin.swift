@@ -85,6 +85,8 @@ final class IosCapturePlugin: NSObject {
             pickScreenshot(result: result)
         case "takePendingCaptureReview":
             result(SharedCaptureReviewHandoff.consume())
+        case "takePendingCaptureOutcomeNotice":
+            result(SharedCaptureOutcomeNotice.consume())
         case "pickBillFile":
             pickDocument(.bill, result: result)
         case "pendingSharedBillFiles":
