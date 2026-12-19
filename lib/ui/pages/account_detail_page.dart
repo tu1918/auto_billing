@@ -179,6 +179,7 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
             .settle(borrowId: borrowId, amountCents: amountCents, txnId: txnId),
         close: (borrowId) => advances.close(borrowId),
         cancel: (borrowId) => advances.cancel(borrowId),
+        repaymentPlans: widget.session.smartRepaymentPlans.profiles,
       ),
       recurringActions: _recurringActions(),
       planLinkActions: txnPlanLinkActionsFor(widget.session),

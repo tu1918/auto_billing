@@ -358,6 +358,53 @@ void main() {
     expect(find.text('智能还款计划 · 记入待还'), findsNothing);
   });
 
+  testWidgets('负债账户里的消费在详情中自动关联对应还款计划', (tester) async {
+    const huabei = Account(
+      id: huabeiPlanAccountId,
+      displayName: '花呗',
+      type: AccountType.huabei,
+      claimed: true,
+      openingBalanceCents: 0,
+      countsAsAsset: false,
+    );
+    final txn = _txn(accountId: huabeiPlanAccountId)
+        .copyWith(accountKind: AccountKind.debt);
+    final view = LedgerView(
+      accounts: const [_wechat, _bank, huabei],
+      txns: [txn],
+      groups: const [],
+      pending: const [],
+      gaps: const [],
+      borrows: const [],
+      balancesCents: const {
+        _wechatAccountId: 0,
+        'acct:银行卡': 0,
+        huabeiPlanAccountId: -12860,
+      },
+      netInvestedCents: const {},
+      categories: const CategoryTree(nodes: builtInCategories),
+      paths: const [],
+    );
+
+    await _pumpSheet(
+      tester,
+      txn: txn,
+      view: view,
+      actions: _actions(),
+      advanceActions: _advanceActions(
+        repaymentPlans: builtInSmartRepaymentPlanProfiles,
+      ),
+    );
+
+    final row = find.byKey(const ValueKey('txn-repayment-plan'));
+    expect(row, findsOneWidget);
+    expect(find.descendant(of: row, matching: find.text('负债')), findsOneWidget);
+    expect(
+      find.descendant(of: row, matching: find.textContaining('花呗还款计划')),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('支出详情可直接记入尚未建号的智能还款计划', (tester) async {
     String? assignedTxn;
     String? assignedProfile;

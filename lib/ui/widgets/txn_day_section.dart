@@ -1078,6 +1078,19 @@ class _TxnTile extends StatelessWidget {
   List<Widget> _rowBadges(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final badges = <Widget>[];
+    if (txn.isEffective &&
+        txn.flow == FlowKind.expense &&
+        txn.direction == Direction.outflow &&
+        txn.accountKind == AccountKind.debt) {
+      badges.add(
+        _TxnIconBadge(
+          key: ValueKey('txn-badge-debt-${txn.id}'),
+          icon: Icons.credit_card_outlined,
+          color: colors.tertiary,
+          tooltip: '计入负债',
+        ),
+      );
+    }
     if (txn.advanceId != null) {
       final payable =
           txn.advanceKind == AdvanceKind.debt || txn.flow == FlowKind.income;
