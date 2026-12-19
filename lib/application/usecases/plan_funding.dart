@@ -224,6 +224,63 @@ final class PlanFundingUseCase {
   }) =>
       _linkExisting(PlanSettlementKind.expensePaid, nodeId, txnId, amountCents);
 
+  /// 更换或取消一条流水当前的计划归属。
+  ///
+  /// [nodeId] 为空时只撤销旧归属；否则在同一批 op 中撤销旧记录并写入新计划，
+  /// 保持流水总额、账户余额和其他账本数据不变。
+  Future<void> setExistingTxnPlan({
+    required String txnId,
+    required String? nodeId,
+    required int amountCents,
+  }) async {
+    await session.run((tx) async {
+      final txn = session.view.txns
+          .where((value) => value.id == txnId)
+          .firstOrNull;
+      if (txn == null) throw ArgumentError('流水不存在');
+      final kind = txn.flow == FlowKind.income
+          ? PlanSettlementKind.incomeReceived
+          : PlanSettlementKind.expensePaid;
+      _validateExistingTxnLink(txn: txn, kind: kind, settledCents: 0);
+
+      PlanBudgetNode? node;
+      if (nodeId != null) {
+        if (amountCents <= 0) throw ArgumentError('关联金额必须大于 0');
+        if (amountCents > txn.amountCents) {
+          throw ArgumentError('关联金额超过这笔流水的金额');
+        }
+        node = derivePlanBudgetView(tx.evidence).byId(nodeId);
+        if (node == null) throw ArgumentError('计划预算不存在');
+      } else if (amountCents != 0) {
+        throw ArgumentError('取消计划归属时金额必须为零');
+      }
+
+      final funding = derivePlanFundingView(tx.evidence);
+      final existing = funding.settlements
+          .where((settlement) => settlement.ledgerTxnId == txnId)
+          .toList(growable: false);
+      for (final settlement in existing) {
+        tx.append(
+          (opId, now) => PlanFundingSettlementRevoked(
+            id: opId,
+            deviceId: tx.deviceId,
+            recordedAt: now,
+            settlementId: settlement.id,
+          ),
+        );
+      }
+      if (node != null) {
+        _appendExistingTxnLink(
+          tx,
+          node: node,
+          kind: kind,
+          txn: txn,
+          amountCents: amountCents,
+        );
+      }
+    });
+  }
+
   /// 把多笔流水的未归属金额一次性写进同一个计划。
   ///
   /// 整批先校验、再追加 op；任意一笔不适用时不会留下部分关联。

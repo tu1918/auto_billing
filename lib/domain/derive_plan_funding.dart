@@ -172,6 +172,7 @@ PlanFundingView derivePlanFundingView(Evidence evidence) {
   final coverages = <String, IncomeFundingCoverage>{};
   final withdrawn = <String>{};
   final settlements = <PlanSettlementConfirmed>[];
+  final revokedSettlements = <String>{};
 
   for (final op in evidence.decisions) {
     switch (op) {
@@ -191,17 +192,23 @@ PlanFundingView derivePlanFundingView(Evidence evidence) {
         withdrawn.add(coverageId);
       case PlanFundingSettlementConfirmed(:final settlement):
         settlements.add(settlement);
-        final reservationId = settlement.reservationId;
-        if (reservationId != null) {
-          consumed.update(
-            reservationId,
-            (value) => value + settlement.amountCents,
-            ifAbsent: () => settlement.amountCents,
-          );
-        }
+      case PlanFundingSettlementRevoked(:final settlementId):
+        revokedSettlements.add(settlementId);
       default:
         break;
     }
+  }
+  settlements.removeWhere(
+    (settlement) => revokedSettlements.contains(settlement.id),
+  );
+  for (final settlement in settlements) {
+    final reservationId = settlement.reservationId;
+    if (reservationId == null) continue;
+    consumed.update(
+      reservationId,
+      (value) => value + settlement.amountCents,
+      ifAbsent: () => settlement.amountCents,
+    );
   }
   // 旧结算没有路径快照，读侧要按当前树补出祖先；全部带路径时不必推导整棵树。
   final hasPathless = settlements.any((settlement) => settlement.path.isEmpty);

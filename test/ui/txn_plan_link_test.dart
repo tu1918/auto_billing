@@ -192,12 +192,66 @@ void main() {
     // 详情里的计划行显示已归属的计划与金额。
     expect(find.text('餐饮预算 · ¥ 120.00'), findsOneWidget);
 
-    // 再点一次：只剩 180 元没归属，默认金额跟着变。
+    // 再点一次会打开底部弹层，默认编辑当前计划，也可以切换为追加归属。
     await tester.tap(find.byKey(const ValueKey('txn-plan-link')));
     await tester.pumpAndSettle();
-    expect(find.text('这笔流水还有 ¥ 180.00 没归属到计划'), findsOneWidget);
-    await tester.tap(find.text('取消'));
+    expect(find.byType(BottomSheet), findsOneWidget);
+    expect(find.text('更换当前计划归属'), findsOneWidget);
+    expect(find.textContaining('当前：餐饮预算'), findsOneWidget);
+    expect(find.text('更换计划'), findsOneWidget);
+    expect(find.text('再关联一个'), findsOneWidget);
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const ValueKey('txn-plan-link-amount')))
+          .controller
+          ?.text,
+      '120.00',
+    );
+
+    await tester.tap(find.text('再关联一个'));
     await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const ValueKey('txn-plan-link-amount')))
+          .controller
+          ?.text,
+      '180.00',
+    );
+    await tester.tap(find.byKey(ValueKey('txn-plan-link-node:${income.id}')));
+    await tester.tap(find.byKey(const ValueKey('txn-plan-link-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(
+      session.planFunding.settlements.map(
+        (item) => (item.nodeId, item.amountCents),
+      ),
+      unorderedEquals([(food.id, 12000), (income.id, 18000)]),
+    );
+    expect(find.text('2 个计划 · ¥ 300.00'), findsOneWidget);
+
+    // 全额归属后仍可重新打开弹层，并把已有归属整体换到另一个计划。
+    await tester.tap(find.byKey(const ValueKey('txn-plan-link')));
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsOneWidget);
+    expect(find.textContaining('当前：2 个计划 · ¥ 300.00'), findsOneWidget);
+    await tester.tap(find.byKey(ValueKey('txn-plan-link-node:${old.id}')));
+    await tester.tap(find.byKey(const ValueKey('txn-plan-link-confirm')));
+    await tester.pumpAndSettle();
+
+    final replaced = session.planFunding.settlements.single;
+    expect(replaced.nodeId, old.id);
+    expect(replaced.amountCents, 30000);
+    expect(session.planFunding.actualPaidByNode(food.id), 0);
+    expect(session.planFunding.actualPaidByNode(income.id), 0);
+    expect(session.planFunding.actualPaidByNode(old.id), 30000);
+    expect(find.text('上月预算 · ¥ 300.00'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('txn-plan-link')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('txn-plan-link-clear')));
+    await tester.pumpAndSettle();
+    expect(session.planFunding.settlements, isEmpty);
+    expect(find.text('选计划'), findsOneWidget);
   });
 
   test('候选包含任意方向的有效计划，期间外也可用于补录或提前结算', () async {
