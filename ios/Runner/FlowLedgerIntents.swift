@@ -1,22 +1,20 @@
 import AppIntents
 import Foundation
 
-/// 快捷指令识别失败时把原因交给系统弹窗；成功时不返回 dialog，
-/// 否则那个弹窗会一直停在屏幕上等用户点「完成」。
-struct CaptureIntentError: LocalizedError {
-    let message: String
+/// 识别完成后交给快捷指令「如果」分支判断的结果值：要不要把 App 打开。
+/// 开关打开时一律返回「打开」，由快捷指令里的「打开 App」动作直接拉起（无系统确认窗）。
+let captureIntentOpenResult = "打开"
+let captureIntentStayResult = "不打开"
 
-    var errorDescription: String? { message }
-}
-
-struct RecordPaymentScreenshotIntent: AppIntent, ForegroundContinuableIntent {
+struct RecordPaymentScreenshotIntent: AppIntent {
     static var title: LocalizedStringResource = "记录支付截图"
     static var description = IntentDescription(
         "在本机识别快捷指令传入的含有效实付金额截图，并写入待确认队列。"
     )
 
-    /// 先让意图在后台完成 OCR 与实付金额校验；只有识别成功且用户开启了
-    /// 「识别后自动打开应用」，才在 perform() 内请求进入前台。
+    /// 识别始终在后台完成。是否打开 App 由返回值交给快捷指令决定：
+    /// 「如果结果=打开 → 打开寄己记」。声明为后台意图后不能在 perform() 里
+    /// 自行请求前台（那会弹系统确认窗），交给快捷指令自己的「打开 App」动作则没有。
     static var openAppWhenRun = false
 
     @Parameter(title: "截图")
@@ -28,7 +26,7 @@ struct RecordPaymentScreenshotIntent: AppIntent, ForegroundContinuableIntent {
     @Parameter(title: "截图时间")
     var at: Date?
 
-    func perform() async throws -> some IntentResult {
+    func perform() async throws -> some IntentResult & ReturnsValue<String> {
         let capturedAt = at ?? Date()
         let autoOpen = SharedCaptureConsent.autoOpenCaptureReviewAllowed()
         CaptureLog.log(.info, "capture.ios_intent_started", [
@@ -50,37 +48,33 @@ struct RecordPaymentScreenshotIntent: AppIntent, ForegroundContinuableIntent {
             "message": outcome.message,
             "autoOpenReview": autoOpen,
         ])
-        guard outcome.accepted else {
-            throw CaptureIntentError(message: outcome.message)
-        }
-        if autoOpen && !outcome.duplicate {
-            // 与分享扩展共用同一条交接：先落盘，再请求进入前台，App 激活后
-            // 由 Dart 消费并打开待入账卡片。识别失败不会走到这里。
-            SharedCaptureReviewHandoff.request(openAutomatically: true)
-            CaptureLog.log(.info, "capture.ios_intent_review_requested", [
-                "duplicate": outcome.duplicate,
-            ])
-            do {
-                try await requestToContinueInForeground()
-            } catch {
-                SharedCaptureReviewHandoff.cancel()
-                CaptureLog.log(.warning, "capture.ios_intent_open_failed", [
-                    "error": error.localizedDescription,
-                ])
-                await CaptureNotificationService.shared.postCapture(
-                    title: "截图已识别",
-                    body: "打开寄己记确认待入账",
-                    txnId: nil
+        if autoOpen {
+            if outcome.accepted && !outcome.duplicate {
+                // 识别到新流水：先落盘交接，App 一激活就打开待入账卡片。
+                SharedCaptureReviewHandoff.request(openAutomatically: true)
+            } else if !outcome.requiresConsent {
+                // 没识别出结果（被拒 / 重复）：不留交接，App 激活后弹窗说明原因。
+                // 未同意隐私政策时 App 自己会进同意页，无需再留说明。
+                SharedCaptureOutcomeNotice.record(
+                    title: outcome.accepted ? "截图已收到过" : "截图未识别",
+                    message: outcome.message
                 )
             }
-        } else {
-            await CaptureNotificationService.shared.postCapture(
-                title: outcome.duplicate ? "截图已收到过" : "截图已识别",
-                body: "打开寄己记确认待入账",
-                txnId: nil
-            )
+            CaptureLog.log(.info, "capture.ios_intent_open_requested", [
+                "accepted": outcome.accepted,
+                "duplicate": outcome.duplicate,
+            ])
+            return .result(value: captureIntentOpenResult)
         }
-        return .result()
+        // 开关关着：不打开 App，交给系统通知。
+        await CaptureNotificationService.shared.postCapture(
+            title: outcome.accepted
+                ? (outcome.duplicate ? "截图已收到过" : "截图已识别")
+                : "截图未识别",
+            body: outcome.accepted ? "打开寄己记确认待入账" : outcome.message,
+            txnId: nil
+        )
+        return .result(value: captureIntentStayResult)
     }
 }
 

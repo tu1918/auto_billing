@@ -22,6 +22,7 @@ import '../ui/theme/theme_edit_scope.dart';
 import '../ui/theme/theme_edit_session.dart';
 import '../ui/widgets/glass_effect.dart';
 import '../ui/widgets/ledger_backdrop.dart';
+import 'app_notice_bar.dart';
 import 'bootstrap.dart';
 
 final class FlowLedgerApp extends StatefulWidget {
@@ -133,8 +134,6 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
   bool _editSaving = false;
   bool _editStarting = false;
   bool _backgroundEdit = false;
-  final GlobalKey<ScaffoldMessengerState> _messengerKey =
-      GlobalKey<ScaffoldMessengerState>();
 
   Future<BootData> _load() async {
     final data = await (widget.boot ?? bootstrap)();
@@ -420,7 +419,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
   );
 
   void _message(String text) {
-    _messengerKey.currentState
+    appMessengerKey.currentState
       ?..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(text)));
   }
@@ -489,7 +488,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
       scrollBehavior: const LedgerScrollBehavior(),
-      scaffoldMessengerKey: _messengerKey,
+      scaffoldMessengerKey: appMessengerKey,
       theme: buildLedgerThemeWithBackground(
         Brightness.light,
         tokens,

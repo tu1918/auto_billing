@@ -17,6 +17,20 @@ final class LocalBillFile {
   final Uint8List bytes;
 }
 
+/// 快捷指令 / 分享识别完却没有产出待入账时，原生侧留下的一次性说明。
+/// 开关打开时 App 会被直接拉起，这条说明就是届时前台弹窗的内容。
+final class CaptureOutcomeNotice {
+  const CaptureOutcomeNotice({
+    required this.title,
+    required this.message,
+    required this.at,
+  });
+
+  final String title;
+  final String message;
+  final DateTime at;
+}
+
 /// 保活相关的设备状态。自启动与最近任务锁定无法查询，只记用户确认过的时间。
 final class DeviceHealthStatus {
   const DeviceHealthStatus({
@@ -68,6 +82,9 @@ abstract interface class DeviceBridge {
 
   /// 分享扩展请求打开待入账时返回 true，并消费一次性请求。
   Future<bool> takePendingCaptureReview();
+
+  /// 取走并清空原生侧留下的识别失败说明；没有时返回 null。
+  Future<CaptureOutcomeNotice?> takePendingCaptureOutcomeNotice();
 
   /// 打开系统文件管理器，让用户直接选择一份本地账单。
   Future<LocalBillFile?> pickBillFile();

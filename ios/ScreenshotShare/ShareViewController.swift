@@ -251,9 +251,10 @@ final class ShareViewController: UIViewController {
                 }
                 let autoOpenEnabled =
                     SharedCaptureConsent.autoOpenCaptureReviewAllowed()
+                // 与快捷指令动作同一套语义：开关打开时不再看识别结果，一律
+                // 直接打开 App；没识别出结果时留下原因交给 App 前台弹窗。
                 let openAutomatically =
                     SharedCaptureReviewHandoff.opensAutomatically(
-                        captureAccepted: capture.accepted,
                         userEnabled: autoOpenEnabled
                     )
                 CaptureLog.log(.info, "capture.ios_share_open_decision", [
@@ -261,18 +262,31 @@ final class ShareViewController: UIViewController {
                     "openAutomatically": openAutomatically,
                     "imageSha256": capture.imageHash,
                 ])
-                if capture.accepted {
+                if openAutomatically {
+                    if capture.accepted {
+                        SharedCaptureReviewHandoff.request(
+                            openAutomatically: true
+                        )
+                    } else if !capture.requiresConsent {
+                        SharedCaptureOutcomeNotice.record(
+                            title: "截图未识别",
+                            message: capture.message
+                        )
+                    }
+                } else if capture.accepted {
                     SharedCaptureReviewHandoff.request(
-                        openAutomatically: openAutomatically
+                        openAutomatically: false
                     )
                 }
-                let notificationPosted =
-                    await SharedCaptureNotification.postResult(
+                // 会自动打开 App 时不再发系统通知：结果由 App 前台呈现。
+                let notificationPosted = openAutomatically
+                    ? false
+                    : await SharedCaptureNotification.postResult(
                         capture,
                         openPending: capture.accepted
                     )
                 await MainActor.run {
-                    if capture.requiresConsent {
+                    if capture.requiresConsent && !openAutomatically {
                         self?.finish(
                             success: false,
                             message: "请先打开寄己记同意隐私政策"
@@ -290,12 +304,10 @@ final class ShareViewController: UIViewController {
                             autoDismiss: openAutomatically
                                 || (!capture.accepted && notificationPosted)
                         )
-                        if capture.accepted {
-                            if openAutomatically {
-                                self?.openPendingReview(automatically: true)
-                            } else {
-                                self?.showOpenReviewButton()
-                            }
+                        if openAutomatically {
+                            self?.openPendingReview(automatically: true)
+                        } else if capture.accepted {
+                            self?.showOpenReviewButton()
                         }
                     }
                 }

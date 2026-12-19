@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../application/capture/capture_commit_service.dart';
@@ -61,6 +62,7 @@ import '../infra/mail/imap_mailbox_source.dart';
 import '../infra/mail/zip_bill_unpacker.dart';
 import '../infra/notify/android_bill_password_notifier.dart';
 import '../infra/notify/android_txn_notifier.dart';
+import '../infra/notify/app_notice_center.dart';
 import '../infra/notify/ios_bill_password_notifier.dart';
 import '../infra/notify/ios_txn_notifier.dart';
 import '../infra/notify/unsupported_bill_password_notifier.dart';
@@ -84,6 +86,7 @@ import '../ports/local_data.dart';
 import '../ports/password_ball.dart';
 import '../ports/txn_notifier.dart';
 import 'app_features.dart';
+import 'app_notice_bar.dart';
 
 /// 启动时装配好的依赖。界面只读取这里暴露的数据。
 final class BootData {
@@ -478,16 +481,25 @@ Future<BootData> bootstrap() async {
         });
       }
     }
-    final TxnNotifier notifier = Platform.isAndroid
+    final TxnNotifier systemNotifier = Platform.isAndroid
         ? AndroidTxnNotifier()
         : Platform.isIOS
         ? IosTxnNotifier()
         : const UnsupportedTxnNotifier();
-    final BillPasswordNotifier passwordNotifier = Platform.isAndroid
+    final BillPasswordNotifier systemPasswordNotifier = Platform.isAndroid
         ? const AndroidBillPasswordNotifier()
         : Platform.isIOS
         ? const IosBillPasswordNotifier()
         : const UnsupportedBillPasswordNotifier();
+    // 所有提醒都从这里出去：应用在前台时显示应用内通知条，只有不在前台
+    // （后台 / 未打开）才发系统通知。
+    final notifier = AppNoticeCenter(
+      system: systemNotifier,
+      passwords: systemPasswordNotifier,
+      isForeground: _appIsForeground,
+      showInAppBar: showAppNoticeBar,
+    );
+    final passwordNotifier = notifier;
     final passwordFeedback = BillPasswordFeedback(notifier: passwordNotifier);
     final captureSignals = Platform.isAndroid
         ? AndroidCaptureSignals()
@@ -695,3 +707,7 @@ Future<String> _deviceId(Directory directory) async {
   await file.writeAsString(id, flush: true);
   return id;
 }
+
+/// App 是否在前台可见：只有在 resumed 状态才拦下系统通知，改用应用内通知条。
+bool _appIsForeground() =>
+    WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
