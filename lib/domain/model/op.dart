@@ -54,6 +54,7 @@ enum OpKind {
   categoryRenamed,
   categoryArchived,
   borrowClaimed,
+  borrowLossEstimated,
   borrowWrittenOff,
   borrowCancelled,
   partyAdded,
@@ -179,6 +180,7 @@ sealed class Op {
       OpKind.categoryRenamed => CategoryRenamed.fromJson(json),
       OpKind.categoryArchived => CategoryArchived.fromJson(json),
       OpKind.borrowClaimed => BorrowClaimed.fromJson(json),
+      OpKind.borrowLossEstimated => BorrowLossEstimated.fromJson(json),
       OpKind.borrowWrittenOff => BorrowWrittenOff.fromJson(json),
       OpKind.borrowCancelled => BorrowCancelled.fromJson(json),
       OpKind.partyAdded => PartyAdded.fromJson(json),
@@ -1578,6 +1580,38 @@ final class BorrowClaimed extends Op {
     recordedAt: _time(json, 'recordedAt'),
     borrowId: json['borrowId']! as String,
   );
+}
+
+/// 用户更新一笔应收的预计损失。名义金额和已收回金额不变。
+final class BorrowLossEstimated extends Op {
+  const BorrowLossEstimated({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.borrowId,
+    required this.estimatedLossCents,
+  });
+
+  final String borrowId;
+  final int estimatedLossCents;
+
+  @override
+  OpKind get kind => OpKind.borrowLossEstimated;
+
+  @override
+  Map<String, Object?> fields() => {
+    'borrowId': borrowId,
+    'estimatedLossCents': estimatedLossCents,
+  };
+
+  factory BorrowLossEstimated.fromJson(Map<String, Object?> json) =>
+      BorrowLossEstimated(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        borrowId: json['borrowId']! as String,
+        estimatedLossCents: json['estimatedLossCents']! as int,
+      );
 }
 
 /// 用户结束垫付，把未收回部分转为个人支出。

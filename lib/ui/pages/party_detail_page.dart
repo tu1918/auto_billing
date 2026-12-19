@@ -18,6 +18,7 @@ import '../widgets/ledger_empty_state.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/recurring_params_dialog.dart';
+import '../widgets/recoverable_estimate_dialog.dart';
 import '../widgets/settle_open_item_dialog.dart';
 import '../widgets/txn_day_section.dart';
 import '../widgets/txn_detail_sheet.dart';
@@ -154,6 +155,29 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
       _showMessage(borrow.isPayable ? '已记还款' : '已记收回');
     } catch (error) {
       if (mounted) _showMessage('$error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _estimateRecoverable(Borrow borrow) async {
+    if (_busy) return;
+    final recoverable = await showRecoverableEstimateDialog(
+      context,
+      borrow: borrow,
+    );
+    if (recoverable == null || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await _advances.estimateLoss(
+        borrowId: borrow.id,
+        estimatedLossCents: borrow.outstandingCents - recoverable,
+      );
+      if (!mounted) return;
+      _refresh();
+      _showMessage('已更新预计可收回金额');
+    } catch (error) {
+      if (mounted) _showMessage('更新失败：$error');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -473,6 +497,10 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
       0,
       (sum, borrow) => sum + borrow.outstandingCents,
     );
+    final expectedTotal = outstanding.fold(
+      0,
+      (sum, borrow) => sum + borrow.recoverableCents,
+    );
     final txns = _partyTxns(view, borrows);
     final months = groupTxnsByMonth(txns);
     final accountNames = {
@@ -498,7 +526,8 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
                   padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
                   child: _SummaryCard(
                     payable: widget.payable,
-                    totalCents: total,
+                    totalCents: widget.payable ? total : expectedTotal,
+                    nominalCents: total,
                     note: party?.note ?? '',
                     openCount: outstanding.length,
                   ),
@@ -512,6 +541,7 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
                       accountNames: accountNames,
                       busy: _busy,
                       onSettle: _settleBorrow,
+                      onEstimate: _estimateRecoverable,
                     ),
                   ),
                 Padding(
@@ -593,12 +623,14 @@ class _SummaryCard extends StatelessWidget {
   const _SummaryCard({
     required this.payable,
     required this.totalCents,
+    required this.nominalCents,
     required this.note,
     required this.openCount,
   });
 
   final bool payable;
   final int totalCents;
+  final int nominalCents;
   final String note;
   final int openCount;
 
@@ -612,7 +644,7 @@ class _SummaryCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(payable ? '待还合计' : '待收合计', style: theme.textTheme.labelLarge),
+            Text(payable ? '待还合计' : '预计可收回', style: theme.textTheme.labelLarge),
             const SizedBox(height: 4),
             Text(
               '¥ ${Money(totalCents)}',
@@ -625,12 +657,28 @@ class _SummaryCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 4),
+            if (!payable) ...[
+              Row(
+                children: [
+                  Text('名义金额', style: theme.textTheme.bodySmall),
+                  const Spacer(),
+                  Text(
+                    '¥ ${Money(nominalCents)}',
+                    key: const ValueKey('party-nominal-total'),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+            ],
             Text(
               totalCents == 0
                   ? (payable ? '没有待还款项' : '没有待收款项')
                   : [
                       openCount > 0 ? '$openCount 笔未结' : null,
-                      payable ? '对外欠款，不计入总资产' : '对外垫付 / 借出，未计入总资产',
+                      if (!payable) '按预计可收回计入总资产' else '对外欠款计入总负债',
                     ].whereType<String>().join(' · '),
               style: theme.textTheme.bodySmall?.copyWith(
                 color: colors.onSurfaceVariant,
@@ -659,6 +707,7 @@ class _AdvanceRecords extends StatelessWidget {
     required this.accountNames,
     required this.busy,
     required this.onSettle,
+    required this.onEstimate,
   });
 
   final bool payable;
@@ -666,6 +715,7 @@ class _AdvanceRecords extends StatelessWidget {
   final Map<String, String> accountNames;
   final bool busy;
   final void Function(Borrow borrow) onSettle;
+  final void Function(Borrow borrow) onEstimate;
 
   String _dateText(DateTime at) => '${at.month}月${at.day}日';
 
@@ -703,18 +753,28 @@ class _AdvanceRecords extends StatelessWidget {
                     '出账 ${accountNames[borrow.fromAccountId] ?? borrow.fromAccountId}',
                   if (borrow.toAccountId != null)
                     '到账 ${accountNames[borrow.toAccountId] ?? borrow.toAccountId}',
+                  if (!payable && borrow.appliedEstimatedLossCents > 0)
+                    '名义 ¥ ${Money(borrow.outstandingCents)} · '
+                        '预计损失 ¥ ${Money(borrow.appliedEstimatedLossCents)}',
                 ].join(' · '),
               ),
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    '¥ ${Money(borrow.outstandingCents)}',
+                    '¥ ${Money(payable ? borrow.outstandingCents : borrow.recoverableCents)}',
                     style: theme.textTheme.titleSmall?.copyWith(
                       fontWeight: FontWeight.w600,
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
+                  if (!payable)
+                    IconButton(
+                      key: ValueKey('party-estimate-recoverable-${borrow.id}'),
+                      tooltip: '设置预计可收回',
+                      onPressed: busy ? null : () => onEstimate(borrow),
+                      icon: const Icon(Icons.fact_check_outlined, size: 20),
+                    ),
                   IconButton(
                     key: ValueKey('party-settle-${borrow.id}'),
                     tooltip: payable ? '记还款' : '记收回',

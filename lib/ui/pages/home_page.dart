@@ -2987,14 +2987,65 @@ class _AssetsCard extends EditableComponent {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                '总资产',
+                '净资产',
                 style: theme.textTheme.labelLarge?.copyWith(color: muted),
               ),
               LedgerMoneyText(
-                view.assetsCents,
+                view.netWorthCents,
                 obscured: obscured,
                 size: 38,
                 color: foreground,
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '总资产',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: muted,
+                          ),
+                        ),
+                        Text(
+                          obscured
+                              ? '••••••'
+                              : '¥ ${Money(view.totalAssetsCents)}',
+                          key: const ValueKey('accounting-total-assets'),
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            color: foreground,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '总负债',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: muted,
+                          ),
+                        ),
+                        Text(
+                          obscured
+                              ? '••••••'
+                              : '¥ ${Money(view.totalLiabilitiesCents)}',
+                          key: const ValueKey('accounting-total-liabilities'),
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            color: foreground,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -3029,20 +3080,8 @@ class _MonthCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final monthTxns = view.txns.where(
-      (txn) =>
-          txn.isEffective &&
-          txn.occurredAt.year == now.year &&
-          txn.occurredAt.month == now.month,
-    );
-    final income = monthTxns.fold<int>(
-      0,
-      (sum, txn) => sum + txn.countedIncomeCentsUnder(basis),
-    );
-    final expense = monthTxns.fold<int>(
-      0,
-      (sum, txn) => sum + txn.countedExpenseCentsUnder(basis),
-    );
+    final income = view.incomeCents(now, basis: basis);
+    final expense = view.expenseCents(now, basis: basis);
     final balance = income - expense;
     final muted = colors.onSurfaceVariant;
 

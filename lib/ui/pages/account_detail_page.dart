@@ -824,10 +824,10 @@ String _statusLine(Account account) {
   final at = account.openingBalanceAt;
   final parts = [
     if (!account.claimed)
-      '未注册 · 当前数字只按流水推算，不计入总资产'
+      '未登记 · 当前数字只按流水推算'
     else
       '校准于 ${_dateTimeText(at)} · 之后的流水已累加',
-    if (account.isLiability) '负债不计入总资产',
+    if (account.isLiability) '欠款计入总负债',
     if (account.isInvestment) '现金成本口径',
   ];
   return parts.join(' · ');

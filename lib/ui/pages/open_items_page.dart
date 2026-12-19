@@ -120,6 +120,11 @@ class _OpenItemsPageState extends State<OpenItemsPage>
   int get _externalTotal =>
       _external.fold(0, (sum, borrow) => sum + borrow.outstandingCents);
 
+  int get _externalRecoverable =>
+      _external.fold(0, (sum, borrow) => sum + borrow.recoverableCents);
+
+  int get _externalLoss => _externalTotal - _externalRecoverable;
+
   int get _internalTotal =>
       _internal.fold(0, (sum, borrow) => sum + borrow.outstandingCents);
 
@@ -495,7 +500,11 @@ class _OpenItemsPageState extends State<OpenItemsPage>
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  _externalTotal == 0 ? '没有对外垫付或借出' : '对外垫付 / 借出，未计入总资产',
+                  _externalTotal == 0
+                      ? '没有对外垫付或借出'
+                      : '预计可收回 ¥ ${Money(_externalRecoverable)}'
+                            '${_externalLoss > 0 ? ' · 预计损失 ¥ ${Money(_externalLoss)}' : ''}'
+                            ' · 按预计可收回计入总资产',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -561,7 +570,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  total == 0 ? '没有待还款项' : '账户欠款与对外借入，不计入总资产',
+                  total == 0 ? '没有待还款项' : '账户欠款与对外借入，计入总负债',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -617,7 +626,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
     final details = [
       accountTypeLabel(account.type),
       if (!account.claimed) '未注册',
-      '不计入总资产',
+      '欠款计入总负债',
     ];
     return Card(
       key: ValueKey('payable-account-${account.id}'),
@@ -739,6 +748,9 @@ class _OpenItemsPageState extends State<OpenItemsPage>
       if (borrow.reason.trim().isNotEmpty) borrow.reason,
       if (origin != null) '来源 ${origin.displayTitle}',
       if (!borrow.isInternal && fromId == null) '只记欠条，未指定账户',
+      if (borrow.isExternalReceivable && borrow.appliedEstimatedLossCents > 0)
+        '名义 ¥ ${Money(borrow.outstandingCents)} · '
+            '预计损失 ¥ ${Money(borrow.appliedEstimatedLossCents)}',
     ];
     final selected = _selected.contains(borrow.id);
     final openable = !borrow.isInternal && origin == null
@@ -769,7 +781,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              '¥ ${Money(borrow.outstandingCents)}',
+              '¥ ${Money(borrow.isInternal ? borrow.outstandingCents : borrow.recoverableCents)}',
               style: theme.textTheme.titleSmall?.copyWith(
                 fontWeight: FontWeight.w600,
                 fontFeatures: const [FontFeature.tabularFigures()],

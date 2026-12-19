@@ -1119,6 +1119,12 @@ void main() {
 
     expect(find.text('¥ 0.00'), findsNWidgets(3));
     expect(find.text('还没有流水'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')).first);
+    await tester.pumpAndSettle();
+    expect(find.text('净资产'), findsOneWidget);
+    expect(find.text('总资产'), findsOneWidget);
+    expect(find.text('总负债'), findsOneWidget);
   });
 
   testWidgets('顶部页签骨架使用顶部页签与浮动记一笔', (tester) async {

@@ -140,6 +140,26 @@ final class Account {
   AccountKind get kind => isLiability ? AccountKind.debt : AccountKind.funds;
 }
 
+/// 不伴随账户资金移动、但需要在确认期间进入报表的支出。
+///
+/// 例如垫付最终无法收回：现金在原始付款日已经流出，损失则在确认无法
+/// 收回的日期确认，两者不能互相覆盖。
+final class ExpenseAdjustment {
+  const ExpenseAdjustment({
+    required this.id,
+    required this.occurredAt,
+    required this.amountCents,
+    this.categoryId,
+    this.label = '',
+  });
+
+  final String id;
+  final DateTime occurredAt;
+  final int amountCents;
+  final String? categoryId;
+  final String label;
+}
+
 final class Txn {
   const Txn({
     required this.id,
@@ -310,7 +330,7 @@ final class Txn {
     }
   }
 
-  bool get countsAsExpense => effects.economicExpenseCents > 0;
+  bool get countsAsExpense => effects.economicExpenseCents != 0;
 
   bool countsAsIncomeUnder(StatsBasis basis) => effects.incomeUnder(basis) > 0;
 
@@ -349,6 +369,7 @@ final class Txn {
     String? accountId,
     AccountKind? accountKind,
     int? amountCents,
+    TxnStatus? status,
     FlowKind? flow,
     Direction? direction,
     String? counterparty,
@@ -392,7 +413,7 @@ final class Txn {
     description: description ?? this.description,
     title: title ?? this.title,
     externalId: externalId,
-    status: status,
+    status: status ?? this.status,
     flow: flow ?? this.flow,
     sources: sources ?? this.sources,
     platforms: platforms ?? this.platforms,
@@ -478,6 +499,7 @@ final class Borrow {
     this.claimStatus = AdvanceClaimStatus.none,
     this.settleToOrigin = true,
     this.writtenOffCents = 0,
+    this.estimatedLossCents = 0,
     this.settlementTxnIds = const [],
     this.cancelled = false,
   });
@@ -511,6 +533,10 @@ final class Borrow {
   /// 结束垫付时不再收回、转为自己承担的金额。不改余额。
   final int writtenOffCents;
 
+  /// 对尚未收回金额作出的预计损失。名义应收和损失估计分开保存，
+  /// 后续收款或核销不会改写当初的名义金额。
+  final int estimatedLossCents;
+
   /// 已关联到真实到账流水的 id。
   final List<String> settlementTxnIds;
 
@@ -523,6 +549,14 @@ final class Borrow {
   }
 
   bool get isSettled => outstandingCents == 0;
+
+  /// 当前未收金额能够承载的损失估计。部分收回后，原估计超过未收
+  /// 余额的部分自动封顶，不把预计可收回金额变成负数。
+  int get appliedEstimatedLossCents => estimatedLossCents < outstandingCents
+      ? estimatedLossCents
+      : outstandingCents;
+
+  int get recoverableCents => outstandingCents - appliedEstimatedLossCents;
 
   bool get isReimbursement => advanceKind == AdvanceKind.reimbursement;
 
@@ -616,6 +650,7 @@ final class LedgerView {
     this.refundLinks = const [],
     this.reconciliationTodos = const [],
     this.accountAttributions = const [],
+    this.expenseAdjustments = const [],
   });
 
   factory LedgerView.empty() => const LedgerView(
@@ -638,6 +673,9 @@ final class LedgerView {
 
   /// 流水到账户的独立归因；自动候选不写 op。
   final List<AccountAttribution> accountAttributions;
+
+  /// 不经过账户余额、但计入确认期间费用的事件。
+  final List<ExpenseAdjustment> expenseAdjustments;
 
   /// 自动识别后还没人工确认的截图流水，按时间从新到旧。
   List<Txn> get captureReviewTxns {
@@ -694,8 +732,8 @@ final class LedgerView {
       .where((account) => account.kind == AccountKind.funds && !account.deleted)
       .fold(0, (sum, account) => sum + (balancesCents[account.id] ?? 0));
 
-  /// 账户页的总资产只统计已登记、有期初锚点的常规账户；未登记账户的
-  /// 流水仍计入物理资金池，但不在注册前后改变总资产展示。
+  /// 已登记、有期初锚点的常规账户余额。这个值仍供预算 / 支出建议使用，
+  /// 不是包含应收、溢缴款和负债的财务报表总资产。
   int get assetsCents => accounts
       .where(
         (account) =>
@@ -705,7 +743,7 @@ final class LedgerView {
       )
       .fold(0, (sum, account) => sum + (balancesCents[account.id] ?? 0));
 
-  /// 已登记的信用卡与花呗欠款合计。正余额（多还了）不算负债。
+  /// 已登记信用账户的欠款合计。正余额（多还了）不算负债，另计入资产。
   int get liabilitiesCents => accounts
       .where(
         (account) =>
@@ -758,6 +796,23 @@ final class LedgerView {
       .where((account) => account.kind == AccountKind.claim)
       .fold(0, (sum, account) => sum + account.balanceCents);
 
+  /// 信用账户多还形成的正余额是资产，不能因为账户类型是负债就忽略。
+  int get creditBalanceAssetsCents => accounts
+      .where((account) => account.kind == AccountKind.debt && !account.deleted)
+      .fold(0, (sum, account) {
+        final balance = balancesCents[account.id] ?? 0;
+        return balance > 0 ? sum + balance : sum;
+      });
+
+  /// 名义应收中预计无法收回的部分。
+  int get receivableAllowanceCents => borrows
+      .where((borrow) => borrow.isExternalReceivable)
+      .fold(0, (sum, borrow) => sum + borrow.appliedEstimatedLossCents);
+
+  /// 当前预计能够收回的应收金额。
+  int get recoverableReceivablesCents =>
+      receivablesCents - receivableAllowanceCents;
+
   /// 对外欠款（借入）的未结金额。信用卡等负债账户由 [liabilitiesCents] 汇总。
   int get externalPayablesCents => borrows
       .where((borrow) => borrow.isPayable)
@@ -768,9 +823,17 @@ final class LedgerView {
       .where((account) => account.kind == AccountKind.debt)
       .fold(0, (sum, account) => sum + account.balanceCents);
 
-  /// 同一核算主体的净资产。内部资金位置互抵，不计入待收或负债。
-  int get netWorthCents =>
-      fundsBalanceCents + claimBalanceCents - debtBalanceCents;
+  /// 报表口径下的资产合计，使用有符号信用余额和预计可收回的应收。
+  int get totalAssetsCents =>
+      fundsBalanceCents +
+      creditBalanceAssetsCents +
+      recoverableReceivablesCents;
+
+  /// 报表口径下的负债合计。
+  int get totalLiabilitiesCents => debtBalanceCents;
+
+  /// 同一核算主体的净资产。与总资产、总负债使用完全相同的账户范围。
+  int get netWorthCents => totalAssetsCents - totalLiabilitiesCents;
 
   /// 每个资金位置的待补回金额：正数是被挪走、待收回；负数是占用了别的钱、待归还。
   /// 同一笔欠条两侧一正一负，合计为零。对外往来没有账户的一侧不产生位置。
@@ -807,9 +870,14 @@ final class LedgerView {
       )
       .fold(0, (sum, txn) => sum + txn.amountCents);
 
-  int expenseCents(DateTime month, {StatsBasis basis = StatsBasis.economic}) =>
-      _effectsInMonth(month)
-          .fold(0, (sum, effects) => sum + effects.expenseUnder(basis));
+  int expenseCents(DateTime month, {StatsBasis basis = StatsBasis.economic}) {
+    final fromTxns = _effectsInMonth(month)
+        .fold(0, (sum, effects) => sum + effects.expenseUnder(basis));
+    if (basis != StatsBasis.economic) return fromTxns;
+    return expenseAdjustments
+        .where((item) => _inMonth(item.occurredAt, month))
+        .fold(fromTxns, (sum, item) => sum + item.amountCents);
+  }
 
   PoolCashFlow poolCashFlow(DateTime month) => _effectsInMonth(month).fold(
     PoolCashFlow.zero,
@@ -913,8 +981,23 @@ TxnEffects txnEffectsOf(
           countedIncome > 0
       ? countedIncome
       : 0;
-  final economicExpense =
-      effective && txn.flow == FlowKind.expense && countedExpense > 0
+  final refundReversal =
+      txn.isRefunded &&
+      !txn.isClosed &&
+      txn.flow == FlowKind.expense &&
+      txn.direction == Direction.inflow;
+  final refundedPurchase =
+      txn.isRefunded &&
+      !txn.isClosed &&
+      txn.flow == FlowKind.expense &&
+      txn.direction == Direction.outflow;
+  final economicExpense = txn.flow != FlowKind.expense || countedExpense <= 0
+      ? 0
+      : effective
+      ? countedExpense
+      : refundReversal
+      ? -countedExpense
+      : refundedPurchase
       ? countedExpense
       : 0;
   final isFundsTransfer =

@@ -246,6 +246,37 @@ void main() {
     expect(session.view.borrows.single.dueAt, isNull);
   });
 
+  test('ADV-09 应收名义金额与预计损失分开记录并参与净资产', () async {
+    final session = await sessionWithExpense(10000);
+    final advances = AdvanceUseCase(session: session);
+    final borrowId = await advances.markReimbursable(
+      txnId: 'txn:raw-expense:1',
+      externalParty: '示例公司',
+    );
+
+    await advances.estimateLoss(borrowId: borrowId, estimatedLossCents: 4000);
+
+    final borrow = session.view.borrows.single;
+    expect(borrow.outstandingCents, 10000);
+    expect(borrow.estimatedLossCents, 4000);
+    expect(borrow.recoverableCents, 6000);
+    expect(session.view.receivablesCents, 10000);
+    expect(session.view.receivableAllowanceCents, 4000);
+    expect(session.view.recoverableReceivablesCents, 6000);
+    expect(session.view.netWorthCents, -4000);
+
+    expect(
+      () =>
+          advances.estimateLoss(borrowId: borrowId, estimatedLossCents: 10001),
+      throwsArgumentError,
+    );
+
+    await advances.settle(borrowId: borrowId, amountCents: 8000);
+    expect(session.view.borrows.single.outstandingCents, 2000);
+    expect(session.view.borrows.single.appliedEstimatedLossCents, 2000);
+    expect(session.view.borrows.single.recoverableCents, 0);
+  });
+
   test('ADV-07 非支出流水不能标记为可报销', () async {
     final session = LedgerSession(
       store: MemoryStore(),

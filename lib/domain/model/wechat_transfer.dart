@@ -30,6 +30,7 @@ final class WechatTransferView {
     this.refundTxnId,
     this.refundAccountHint,
     this.receivedAt,
+    this.refundedAt,
   });
 
   final String transferId;
@@ -55,6 +56,9 @@ final class WechatTransferView {
 
   /// 对方收款页写明的实际收款时间。
   final DateTime? receivedAt;
+
+  /// 首次观察到退还 / 过期终态的时间，用来在确认期间冲减原支出。
+  final DateTime? refundedAt;
 
   bool get accountMissing => (accountHint ?? '').isEmpty;
   bool get amountMissing => amountCents == null;

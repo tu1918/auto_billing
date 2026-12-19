@@ -137,8 +137,7 @@ final class ReportTrendPoint {
 }
 
 /// 账本报表。资金转移、不计收支、垫付原始支出与收回都不进合计：
-/// 全部通过 [Txn.countsAsIncome] / [Txn.countsAsExpense] 与
-/// [Txn.countedExpenseCents] 取数，与流水页共用同一套口径。
+/// 普通流水通过经济效果取数，非现金损失和退款冲减按确认日期进入报表。
 final class LedgerReport {
   const LedgerReport({
     required this.period,
@@ -183,7 +182,7 @@ LedgerReport buildLedgerReport(
   final byAccount = <String, int>{};
   for (final txn in inPeriod) {
     final effects = txn.effects;
-    if (effects.economicIncomeCents > 0 || effects.economicExpenseCents > 0) {
+    if (effects.economicIncomeCents != 0 || effects.economicExpenseCents != 0) {
       counted++;
     }
     income += effects.incomeUnder(StatsBasis.economic);
@@ -191,7 +190,7 @@ LedgerReport buildLedgerReport(
       yield += txn.amountCents;
     }
     final expenseCents = effects.expenseUnder(StatsBasis.economic);
-    if (expenseCents <= 0) continue;
+    if (expenseCents == 0) continue;
     expense += expenseCents;
     byCategory.update(
       txn.categoryId,
@@ -205,6 +204,19 @@ LedgerReport buildLedgerReport(
         ifAbsent: () => expenseCents,
       );
     }
+  }
+  for (final adjustment in view.expenseAdjustments) {
+    if (!period.contains(adjustment.occurredAt) ||
+        adjustment.amountCents == 0) {
+      continue;
+    }
+    counted++;
+    expense += adjustment.amountCents;
+    byCategory.update(
+      adjustment.categoryId,
+      (value) => value + adjustment.amountCents,
+      ifAbsent: () => adjustment.amountCents,
+    );
   }
 
   final categoryShares = [
@@ -242,6 +254,11 @@ LedgerReport buildLedgerReport(
       if (!target.contains(txn.occurredAt) || !included(txn)) continue;
       periodIncome += txn.effects.incomeUnder(StatsBasis.economic);
       periodExpense += txn.effects.expenseUnder(StatsBasis.economic);
+    }
+    for (final adjustment in view.expenseAdjustments) {
+      if (target.contains(adjustment.occurredAt)) {
+        periodExpense += adjustment.amountCents;
+      }
     }
     trend.add(
       ReportTrendPoint(
