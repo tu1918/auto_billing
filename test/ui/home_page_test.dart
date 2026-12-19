@@ -2109,11 +2109,13 @@ void main() {
 
     await tester.tap(find.byTooltip('记一笔'));
     await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(const ValueKey('add-txn-repayment-plan-picker')),
-    );
+    // 智能还款计划收在右上角「更多操作 → 待还」里。
+    await _openAddTxnActions(tester);
+    await tester.tap(find.byKey(const ValueKey('add-txn-plan-payable')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('花呗').last);
+    await tester.tap(
+      find.byKey(ValueKey('txn-smart-repayment-$huabeiRepaymentPlanId')),
+    );
     await tester.pumpAndSettle();
     await tester.enterText(
       find.widgetWithText(TextFormField, '金额（元）'),
@@ -2136,11 +2138,12 @@ void main() {
 
     await tester.tap(find.byTooltip('记一笔'));
     await tester.pumpAndSettle();
-    final picker = find.byKey(const ValueKey('add-txn-repayment-plan-picker'));
-    await tester.ensureVisible(picker);
-    await tester.tap(picker);
+    await _openAddTxnActions(tester);
+    await tester.tap(find.byKey(const ValueKey('add-txn-plan-payable')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('花呗').last);
+    await tester.tap(
+      find.byKey(ValueKey('txn-smart-repayment-$huabeiRepaymentPlanId')),
+    );
     await tester.pumpAndSettle();
     await tester.enterText(
       find.widgetWithText(TextFormField, '金额（元）'),
@@ -2176,11 +2179,14 @@ void main() {
 
       await tester.tap(find.text('原始支出'));
       await tester.pumpAndSettle();
-      final picker = find.byKey(const ValueKey('txn-account-dropdown'));
-      await tester.ensureVisible(picker);
-      await tester.tap(picker);
+      // 智能还款计划从右上角「待还」进入，不混在账户下拉里。
+      await tester.tap(find.byKey(const ValueKey('txn-actions-menu')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('花呗').last);
+      await tester.tap(find.byKey(const ValueKey('txn-mark-payable')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(ValueKey('txn-smart-repayment-$huabeiRepaymentPlanId')),
+      );
       await tester.pumpAndSettle();
 
       final txn = session.view.txns.single;
@@ -2193,7 +2199,7 @@ void main() {
       if (trackingEnabled) {
         expect(session.view.balancesCents[huabeiPlanAccountId], -6600);
       }
-      expect(find.text('已记入「花呗」还款计划'), findsOneWidget);
+      expect(find.text('已加入花呗还款计划'), findsOneWidget);
     });
   }
 
@@ -2483,6 +2489,7 @@ void main() {
     expect(find.text('不计入'), findsOneWidget);
     expect(find.text('普通支出'), findsNothing);
     expect(find.text('待收'), findsNothing);
+    expect(find.text('待还'), findsNothing);
     expect(find.text('分期'), findsNothing);
     expect(find.text('周期'), findsNothing);
     expect(find.text('资金转移'), findsNothing);
@@ -2490,6 +2497,7 @@ void main() {
 
     await _openAddTxnActions(tester);
     expect(find.text('待收'), findsOneWidget);
+    expect(find.text('待还'), findsOneWidget);
     expect(find.text('分期'), findsOneWidget);
     expect(find.text('周期'), findsOneWidget);
     expect(find.text('资金转移'), findsNothing);

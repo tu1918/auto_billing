@@ -17,6 +17,7 @@ import 'account_picker.dart';
 import 'account_visuals.dart';
 import 'ledger_backdrop.dart';
 import 'ledger_glass_button.dart';
+import 'linked_plan_dropdown.dart';
 import 'recurring_params_dialog.dart';
 import 'source_badge.dart';
 import 'transfer_mark_dialog.dart';
@@ -164,8 +165,8 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
   /// 分期只给待收 / 待还：挂了欠条的流水，或负债账户（待还）的流水。
   bool get _canInstallment => txnAllowsInstallment(widget.view, _txn);
 
-  /// 详情里能把这笔消费直接记入的智能还款计划。尚无对应负债账户的计划
-  /// 也要出现在选择器里，选择后再由归因用例建号并记入待还。
+  /// 这笔消费能记入的智能还款计划，用于在「更多操作 → 待还」里回显。
+  /// 智能还款计划只从右上角菜单选择，不再混进账户下拉。
   List<SmartRepaymentPlanProfile> get _repaymentPlans {
     final configured = widget.advanceActions?.repaymentPlans ?? const [];
     final source = configured.isEmpty
@@ -187,10 +188,6 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
       _txn.amountCents > 0 &&
       _txn.advanceRole == AdvanceRole.none;
 
-  bool get _canAssignSmartRepaymentPlan =>
-      _canUseSmartRepaymentPlan &&
-      widget.advanceActions?.assignToRepaymentPlan != null;
-
   SmartRepaymentPlanProfile? _repaymentPlanOfAccount(String? accountId) {
     if (!_canUseSmartRepaymentPlan || accountId == null) return null;
     return _repaymentPlans
@@ -201,36 +198,10 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
   List<LedgerAccountOption> get _accountOptions {
     final accounts = widget.view.accounts.toList()
       ..sort((a, b) => a.displayName.compareTo(b.displayName));
-    final options = [
+    return [
       for (final account in accounts) LedgerAccountOption.account(account),
     ];
-    if (!_canAssignSmartRepaymentPlan) return options;
-    final existing = {for (final account in accounts) account.id};
-    return [
-      ...options,
-      for (final profile in _repaymentPlans)
-        if (!existing.contains(profile.accountId))
-          LedgerAccountOption(
-            value: profile.accountId,
-            label: profile.title,
-            subtitle: '智能还款计划 · 记入待还',
-            icon: Icons.event_repeat_outlined,
-          ),
-    ];
   }
-
-  List<LedgerAccountOption> get _repaymentPlanOptions =>
-      !_canAssignSmartRepaymentPlan
-      ? const []
-      : [
-          for (final profile in _repaymentPlans)
-            LedgerAccountOption(
-              value: profile.accountId,
-              label: profile.title,
-              subtitle: '智能还款计划 · 记入待还',
-              icon: Icons.event_repeat_outlined,
-            ),
-        ];
 
   Future<void> _saveDetails({
     String? title,
@@ -429,35 +400,6 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
     final account = widget.view.accounts
         .where((item) => item.id == accountId)
         .firstOrNull;
-    final repaymentPlan = _repaymentPlanOfAccount(accountId);
-    final assignToRepaymentPlan = widget.advanceActions?.assignToRepaymentPlan;
-    if (account == null && repaymentPlan != null) {
-      if (assignToRepaymentPlan == null) {
-        _message('智能还款计划暂不可用');
-        return;
-      }
-      setState(() => _busy = true);
-      try {
-        await assignToRepaymentPlan(
-          txnId: _txn.id,
-          profileId: repaymentPlan.id,
-        );
-        if (!mounted) return;
-        setState(
-          () => _txn = _txn.copyWith(
-            accountId: repaymentPlan.accountId,
-            accountKind: AccountKind.debt,
-          ),
-        );
-        actions.onChanged?.call();
-        _message('已记入「${repaymentPlan.title}」还款计划');
-      } catch (error) {
-        if (mounted) _message('记入还款计划失败：$error');
-      } finally {
-        if (mounted) setState(() => _busy = false);
-      }
-      return;
-    }
     setState(() => _busy = true);
     try {
       await actions.setAccount(accountId);
@@ -795,29 +737,43 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
   Future<void> _pickPlan() async {
     final actions = widget.planLinkActions;
     if (actions == null || _busy) return;
-    final picked = await choosePlanForTxn(
-      context: context,
-      txn: _txn,
-      actions: actions,
+    final links = _planLinks;
+    final flow = _txn.flow;
+    final occurredAt = _txn.occurredAt;
+    final paging = actions.paging;
+    final choice = await showLinkedPlanPicker(
+      context,
+      candidates: actions.candidates(_txn),
+      selectedNodeId: links.length == 1 ? links.single.nodeId : null,
+      showClear: links.isNotEmpty,
+      now: actions.now ?? DateTime.now(),
+      nextPlanMonth: paging == null
+          ? null
+          : (afterMonth) => paging.nextMonth(flow, afterMonth),
+      loadPlanMonth: paging == null
+          ? null
+          : (month) => paging.loadMonth(flow, occurredAt, month),
     );
-    if (picked == null || !mounted) return;
+    if (choice == null || !mounted) return;
+    final picked = choice.candidate;
+    if (picked == null && links.isEmpty) return;
+    if (picked != null &&
+        links.length == 1 &&
+        links.single.nodeId == picked.nodeId &&
+        links.single.amountCents == _txn.amountCents) {
+      return;
+    }
     setState(() => _busy = true);
     try {
-      if (picked.replaceExisting) {
-        await actions.replaceLinks(_txn, picked.nodeId, picked.amountCents);
-      } else {
-        await actions.link(_txn, picked.nodeId!, picked.amountCents);
-      }
+      await actions.replaceLinks(
+        _txn,
+        picked?.nodeId,
+        picked == null ? 0 : _txn.amountCents,
+      );
       if (!mounted) return;
       setState(() {});
       _actions?.onChanged?.call();
-      _message(
-        picked.nodeId == null
-            ? '已取消计划关联'
-            : picked.replaceExisting
-            ? '已更换计划归属'
-            : '已归属到计划',
-      );
+      _message(picked == null ? '已取消计划关联' : '已归属到计划');
     } catch (error) {
       if (mounted) _message('归属失败：$error');
     } finally {
@@ -837,29 +793,35 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
 
   Widget? _moreActionsMenu(BuildContext context) {
     if (!_hasBottomActions) return null;
-    final payable = _txn.flow == FlowKind.income;
-    final chargeToRepaymentPlan = _txn.flow == FlowKind.expense;
+    final isExpense = _txn.flow == FlowKind.expense;
+    final isIncome = _txn.flow == FlowKind.income;
+    final canMark = _canMarkAdvance;
+    final repaymentPlan = isExpense
+        ? _repaymentPlanOfAccount(_txn.accountId)
+        : null;
     return TxnPlanningMenu(
       menuKey: const ValueKey('txn-actions-menu'),
-      advanceKey: ValueKey(
-        payable || chargeToRepaymentPlan
-            ? 'txn-mark-payable'
-            : 'txn-mark-receivable',
-      ),
+      receivableKey: const ValueKey('txn-mark-receivable'),
+      payableKey: const ValueKey('txn-mark-payable'),
       installmentKey: const ValueKey('txn-installment'),
       recurringKey: const ValueKey('txn-recurring'),
-      advanceTitle: payable || chargeToRepaymentPlan ? '待还' : '待收',
-      canAdvance: _canMarkAdvance,
+      canReceivable: canMark && isExpense,
+      canPayable: canMark && (isExpense || isIncome),
       canInstallment: _canRecur && _canInstallment,
       canRecurring: _canRecur,
+      payableSubtitle: repaymentPlan?.title,
       recurringStatus: _recurringVersion == null
           ? null
           : recurringRuleLabel(_recurringVersion!),
+      selectedActions: {if (repaymentPlan != null) TxnPlanningAction.payable},
       enabled: !_busy,
       onSelected: (action) {
         switch (action) {
-          case TxnPlanningAction.advance:
-            unawaited(_markAdvance(payable: payable || chargeToRepaymentPlan));
+          case TxnPlanningAction.receivable:
+            unawaited(_markAdvance(payable: false));
+            break;
+          case TxnPlanningAction.payable:
+            unawaited(_markAdvance(payable: true));
             break;
           case TxnPlanningAction.installment:
             unawaited(
@@ -1029,18 +991,10 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
         .firstOrNull;
     final repaymentPlan = _repaymentPlanOfAccount(_txn.accountId);
     final accountName = account?.displayName ?? repaymentPlan?.title ?? '未记录账户';
-    final showAccountPicker =
-        widget.accountTrackingEnabled || _repaymentPlanOptions.isNotEmpty;
-    final repaymentPlanPicker =
-        !widget.accountTrackingEnabled && _canUseSmartRepaymentPlan;
-    final pickerUnselectedLabel = repaymentPlanPicker
-        ? '选择智能还款计划'
-        : accountName.isEmpty
-        ? '选择账户'
-        : accountName;
-    final pickerUnselectedSubtitle = repaymentPlanPicker
-        ? '把消费记入对应计划的待还'
-        : account != null
+    // 智能还款计划只从右上角「更多操作 → 待还」里选；账户下拉只列账户。
+    final showAccountPicker = widget.accountTrackingEnabled;
+    final pickerUnselectedLabel = accountName.isEmpty ? '选择账户' : accountName;
+    final pickerUnselectedSubtitle = account != null
         ? '${accountTypeLabel(account.type)} · ${account.claimed ? '已登记' : '未登记'}'
         : repaymentPlan != null
         ? '智能还款计划 · 记入待还'
@@ -1348,24 +1302,9 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
                                 leadingKey: const ValueKey(
                                   'txn-account-leading',
                                 ),
-                                enabled:
-                                    _actions != null &&
-                                    !_busy &&
-                                    (widget.accountTrackingEnabled ||
-                                        widget
-                                                .advanceActions
-                                                ?.assignToRepaymentPlan !=
-                                            null),
-                                fieldLabel: repaymentPlanPicker
-                                    ? '记入智能还款计划'
-                                    : null,
-                                helperText: repaymentPlanPicker
-                                    ? '选择后这笔消费会计入对应负债的待还'
-                                    : null,
+                                enabled: _actions != null && !_busy,
                                 value: _txn.accountId ?? '',
-                                options: widget.accountTrackingEnabled
-                                    ? _accountOptions
-                                    : _repaymentPlanOptions,
+                                options: _accountOptions,
                                 unselectedLabel: pickerUnselectedLabel,
                                 unselectedSubtitle: pickerUnselectedSubtitle,
                                 onChanged: _setAccount,

@@ -153,102 +153,58 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('txn-plan-link')));
     await tester.pumpAndSettle();
 
+    // 和记一笔共用同一个底部弹层：同一套列表项 key 与「不关联计划」。
+    expect(find.byType(BottomSheet), findsOneWidget);
+    expect(find.text('关联计划'), findsOneWidget);
+    expect(find.byKey(const ValueKey('linked-plan-options')), findsOneWidget);
+    expect(find.byKey(ValueKey('plan-node-option:${food.id}')), findsOneWidget);
     expect(
-      find.byKey(ValueKey('txn-plan-link-node:${food.id}')),
+      find.byKey(ValueKey('plan-node-option:${income.id}')),
       findsOneWidget,
     );
-    expect(
-      find.byKey(ValueKey('txn-plan-link-node:${income.id}')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(ValueKey('txn-plan-link-node:${old.id}')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(ValueKey('txn-plan-link-node:${closed.id}')),
-      findsNothing,
-    );
+    expect(find.byKey(ValueKey('plan-node-option:${old.id}')), findsOneWidget);
+    expect(find.byKey(ValueKey('plan-node-option:${closed.id}')), findsNothing);
+    expect(find.byKey(const ValueKey('plan-node-option-clear')), findsNothing);
 
-    await tester.tap(find.byKey(ValueKey('txn-plan-link-node:${food.id}')));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.byKey(const ValueKey('txn-plan-link-amount')),
-      '120',
-    );
-    await tester.tap(find.byKey(const ValueKey('txn-plan-link-confirm')));
+    // 点选即按整笔金额归属；只写结算记录，不写流水、不动余额。
+    await tester.tap(find.byKey(ValueKey('plan-node-option:${food.id}')));
     await tester.pumpAndSettle();
 
     final settlement = session.planFunding.settlements.single;
     expect(settlement.nodeId, food.id);
     expect(settlement.ledgerTxnId, txn.id);
-    expect(settlement.amountCents, 12000);
+    expect(settlement.amountCents, 30000);
     expect(settlement.path, contains(food.id));
-    expect(session.planFunding.actualPaidByNode(food.id), 12000);
+    expect(session.planFunding.actualPaidByNode(food.id), 30000);
     // 归属不重复记账：不写新流水，也不改变余额。
     expect(session.view.txns, hasLength(txnCountBefore));
     expect(session.view.balancesCents[accountId], balanceBefore);
 
     // 详情里的计划行显示已归属的计划与金额。
-    expect(find.text('餐饮预算 · ¥ 120.00'), findsOneWidget);
+    expect(find.text('餐饮预算 · ¥ 300.00'), findsOneWidget);
 
-    // 再点一次会打开底部弹层，默认编辑当前计划，也可以切换为追加归属。
+    // 再打开时回显当前计划；改选另一个计划会整体换掉旧归属。
     await tester.tap(find.byKey(const ValueKey('txn-plan-link')));
     await tester.pumpAndSettle();
     expect(find.byType(BottomSheet), findsOneWidget);
-    expect(find.text('更换当前计划归属'), findsOneWidget);
-    expect(find.textContaining('当前：餐饮预算'), findsOneWidget);
-    expect(find.text('更换计划'), findsOneWidget);
-    expect(find.text('再关联一个'), findsOneWidget);
     expect(
-      tester
-          .widget<TextField>(find.byKey(const ValueKey('txn-plan-link-amount')))
-          .controller
-          ?.text,
-      '120.00',
+      find.byKey(const ValueKey('plan-node-option-clear')),
+      findsOneWidget,
     );
-
-    await tester.tap(find.text('再关联一个'));
-    await tester.pumpAndSettle();
-    expect(
-      tester
-          .widget<TextField>(find.byKey(const ValueKey('txn-plan-link-amount')))
-          .controller
-          ?.text,
-      '180.00',
-    );
-    await tester.tap(find.byKey(ValueKey('txn-plan-link-node:${income.id}')));
-    await tester.tap(find.byKey(const ValueKey('txn-plan-link-confirm')));
-    await tester.pumpAndSettle();
-
-    expect(
-      session.planFunding.settlements.map(
-        (item) => (item.nodeId, item.amountCents),
-      ),
-      unorderedEquals([(food.id, 12000), (income.id, 18000)]),
-    );
-    expect(find.text('2 个计划 · ¥ 300.00'), findsOneWidget);
-
-    // 全额归属后仍可重新打开弹层，并把已有归属整体换到另一个计划。
-    await tester.tap(find.byKey(const ValueKey('txn-plan-link')));
-    await tester.pumpAndSettle();
-    expect(find.byType(BottomSheet), findsOneWidget);
-    expect(find.textContaining('当前：2 个计划 · ¥ 300.00'), findsOneWidget);
-    await tester.tap(find.byKey(ValueKey('txn-plan-link-node:${old.id}')));
-    await tester.tap(find.byKey(const ValueKey('txn-plan-link-confirm')));
+    await tester.tap(find.byKey(ValueKey('plan-node-option:${income.id}')));
     await tester.pumpAndSettle();
 
     final replaced = session.planFunding.settlements.single;
-    expect(replaced.nodeId, old.id);
+    expect(replaced.nodeId, income.id);
     expect(replaced.amountCents, 30000);
     expect(session.planFunding.actualPaidByNode(food.id), 0);
-    expect(session.planFunding.actualPaidByNode(income.id), 0);
-    expect(session.planFunding.actualPaidByNode(old.id), 30000);
-    expect(find.text('上月预算 · ¥ 300.00'), findsOneWidget);
+    expect(session.planFunding.actualPaidByNode(income.id), 30000);
+    expect(find.text('工资 · ¥ 300.00'), findsOneWidget);
 
+    // 「不关联计划」清空归属。
     await tester.tap(find.byKey(const ValueKey('txn-plan-link')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('txn-plan-link-clear')));
+    await tester.tap(find.byKey(const ValueKey('plan-node-option-clear')));
     await tester.pumpAndSettle();
     expect(session.planFunding.settlements, isEmpty);
     expect(find.text('选计划'), findsOneWidget);

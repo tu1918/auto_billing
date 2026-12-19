@@ -341,12 +341,30 @@ void main() {
     expect(changed, _bank.id);
   });
 
+  testWidgets('账户下拉只列账户，不混入智能还款计划', (tester) async {
+    await _pumpSheet(
+      tester,
+      actions: _actions(),
+      advanceActions: _advanceActions(
+        repaymentPlans: builtInSmartRepaymentPlanProfiles,
+        onAssignRepaymentPlan: (_, _) {},
+      ),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('txn-account-dropdown')));
+    await tester.pumpAndSettle();
+    expect(find.text('招商银行'), findsOneWidget);
+    expect(find.text('花呗'), findsNothing);
+    expect(find.text('智能还款计划 · 记入待还'), findsNothing);
+  });
+
   testWidgets('支出详情可直接记入尚未建号的智能还款计划', (tester) async {
     String? assignedTxn;
     String? assignedProfile;
     await _pumpSheet(
       tester,
       actions: _actions(),
+      recurringActions: _recurringActions(),
       advanceActions: _advanceActions(
         repaymentPlans: builtInSmartRepaymentPlanProfiles,
         onAssignRepaymentPlan: (txnId, profileId) {
@@ -356,15 +374,22 @@ void main() {
       ),
     );
 
-    await tester.tap(find.byKey(const ValueKey('txn-account-dropdown')));
+    // 支出右上角同时有待收、待还、分期、周期；待还才是智能还款计划入口。
+    await _openTxnMenu(tester);
+    expect(find.text('待收'), findsOneWidget);
+    expect(find.text('待还'), findsOneWidget);
+    expect(find.text('分期'), findsOneWidget);
+    expect(find.text('周期'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('txn-mark-payable')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('花呗').last);
+    await tester.tap(
+      find.byKey(ValueKey('txn-smart-repayment-$huabeiRepaymentPlanId')),
+    );
     await tester.pumpAndSettle();
 
     expect(assignedTxn, 'txn');
     expect(assignedProfile, huabeiRepaymentPlanId);
-    expect(find.text('花呗'), findsOneWidget);
-    expect(find.text('已记入「花呗」还款计划'), findsOneWidget);
+    expect(find.text('已加入花呗还款计划'), findsOneWidget);
   });
 
   testWidgets('关闭账户功能时支出详情仍可选择智能还款计划', (tester) async {
@@ -398,15 +423,19 @@ void main() {
       ),
     );
 
-    expect(find.text('记入智能还款计划'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('txn-account-dropdown')));
+    // 关闭账户功能时没有账户下拉，智能还款计划仍然只在右上角菜单里。
+    expect(find.byKey(const ValueKey('txn-account-dropdown')), findsNothing);
+    await _openTxnMenu(tester);
+    await tester.tap(find.byKey(const ValueKey('txn-mark-payable')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('花呗').last);
+    await tester.tap(
+      find.byKey(ValueKey('txn-smart-repayment-$huabeiRepaymentPlanId')),
+    );
     await tester.pumpAndSettle();
 
     expect(assignedTxn, 'txn');
     expect(assignedProfile, huabeiRepaymentPlanId);
-    expect(find.text('花呗'), findsOneWidget);
+    expect(find.text('已加入花呗还款计划'), findsOneWidget);
   });
 
   testWidgets('支出详情可选择已有负债账户', (tester) async {

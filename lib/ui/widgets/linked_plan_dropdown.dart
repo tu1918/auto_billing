@@ -91,6 +91,49 @@ List<TxnPlanCandidate> _sortCandidates(Iterable<TxnPlanCandidate> candidates) {
 
 DateTime _monthOf(DateTime value) => DateTime(value.year, value.month);
 
+/// 统一的关联计划底部弹层：记一笔与流水详情共用同一份面板。
+///
+/// 返回选中的计划；`candidate` 为空表示明确选了「不关联计划」，
+/// 整个返回值为 null 表示用户直接关掉了弹层、没有做选择。
+Future<({TxnPlanCandidate? candidate})?> showLinkedPlanPicker(
+  BuildContext context, {
+  required List<TxnPlanCandidate> candidates,
+  required String? selectedNodeId,
+  required DateTime now,
+  bool? showClear,
+  DateTime? Function(DateTime afterMonth)? nextPlanMonth,
+  Future<List<TxnPlanCandidate>> Function(DateTime month)? loadPlanMonth,
+}) async {
+  return showLedgerModalBottomSheet<({TxnPlanCandidate? candidate})>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (sheetContext) {
+      final media = MediaQuery.of(sheetContext);
+      final availableHeight =
+          media.size.height -
+          math.max(media.viewInsets.bottom, media.padding.bottom);
+      return SafeArea(
+        top: false,
+        child: SizedBox(
+          height: math.min(620, availableHeight * 0.72),
+          child: _LinkedPlanPanel(
+            candidates: candidates,
+            selectedNodeId: selectedNodeId,
+            now: now,
+            showClear: showClear ?? selectedNodeId != null,
+            nextPlanMonth: nextPlanMonth,
+            loadPlanMonth: loadPlanMonth,
+            onClose: () => Navigator.of(sheetContext).pop(),
+            onSelected: (candidate) =>
+                Navigator.of(sheetContext).pop((candidate: candidate)),
+          ),
+        ),
+      );
+    },
+  );
+}
+
 /// 「记一笔」里的关联计划选择器。
 ///
 /// 触发器留在表单行内，点击后用底部弹层展示完整计划列表。
@@ -116,32 +159,13 @@ final class LinkedPlanDropdown extends StatelessWidget {
 
   Future<void> _openPicker(BuildContext context) async {
     FocusManager.instance.primaryFocus?.unfocus();
-    final choice = await showLedgerModalBottomSheet<_LinkedPlanChoice>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (sheetContext) {
-        final media = MediaQuery.of(sheetContext);
-        final availableHeight =
-            media.size.height -
-            math.max(media.viewInsets.bottom, media.padding.bottom);
-        return SafeArea(
-          top: false,
-          child: SizedBox(
-            height: math.min(620, availableHeight * 0.72),
-            child: _LinkedPlanPanel(
-              candidates: candidates,
-              selectedNodeId: selected?.nodeId,
-              now: now,
-              nextPlanMonth: nextPlanMonth,
-              loadPlanMonth: loadPlanMonth,
-              onClose: () => Navigator.of(sheetContext).pop(),
-              onSelected: (candidate) =>
-                  Navigator.of(sheetContext).pop(_LinkedPlanChoice(candidate)),
-            ),
-          ),
-        );
-      },
+    final choice = await showLinkedPlanPicker(
+      context,
+      candidates: candidates,
+      selectedNodeId: selected?.nodeId,
+      now: now,
+      nextPlanMonth: nextPlanMonth,
+      loadPlanMonth: loadPlanMonth,
     );
     if (choice == null || !context.mounted) return;
     onChanged(choice.candidate);
@@ -196,17 +220,12 @@ final class LinkedPlanDropdown extends StatelessWidget {
   }
 }
 
-final class _LinkedPlanChoice {
-  const _LinkedPlanChoice(this.candidate);
-
-  final TxnPlanCandidate? candidate;
-}
-
 class _LinkedPlanPanel extends StatefulWidget {
   const _LinkedPlanPanel({
     required this.candidates,
     required this.selectedNodeId,
     required this.now,
+    required this.showClear,
     required this.onSelected,
     required this.onClose,
     this.nextPlanMonth,
@@ -216,6 +235,7 @@ class _LinkedPlanPanel extends StatefulWidget {
   final List<TxnPlanCandidate> candidates;
   final String? selectedNodeId;
   final DateTime now;
+  final bool showClear;
   final ValueChanged<TxnPlanCandidate?> onSelected;
   final VoidCallback onClose;
   final DateTime? Function(DateTime afterMonth)? nextPlanMonth;
@@ -357,8 +377,8 @@ class _LinkedPlanPanelState extends State<_LinkedPlanPanel> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final visible = _pager.visible;
-    final hasSelection = widget.selectedNodeId != null;
-    final empty = visible.isEmpty && !hasSelection;
+    final showClear = widget.showClear;
+    final empty = visible.isEmpty && !showClear;
     final next = _nextMonth;
     return Material(
       color: Colors.transparent,
@@ -421,9 +441,9 @@ class _LinkedPlanPanelState extends State<_LinkedPlanPanel> {
                             horizontal: 7,
                             vertical: 6,
                           ),
-                          itemCount: visible.length + (hasSelection ? 1 : 0),
+                          itemCount: visible.length + (showClear ? 1 : 0),
                           itemBuilder: (context, index) {
-                            if (hasSelection && index == 0) {
+                            if (showClear && index == 0) {
                               return _PlanOptionRow(
                                 key: const ValueKey('plan-node-option-clear'),
                                 title: '不关联计划',
@@ -434,7 +454,7 @@ class _LinkedPlanPanelState extends State<_LinkedPlanPanel> {
                               );
                             }
                             final candidate =
-                                visible[index - (hasSelection ? 1 : 0)];
+                                visible[index - (showClear ? 1 : 0)];
                             return _PlanOptionRow(
                               key: ValueKey(
                                 'plan-node-option:${candidate.nodeId}',
