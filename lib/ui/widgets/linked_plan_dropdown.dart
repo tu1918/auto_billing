@@ -7,6 +7,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../core/money.dart';
 import '../../domain/model/plan_budget.dart';
+import '../theme/page_themes.dart';
 import '../theme/ledger_theme.dart';
 import 'ledger_glass_adaptation.dart';
 import 'txn_plan_link.dart';
@@ -90,9 +91,9 @@ List<TxnPlanCandidate> _sortCandidates(Iterable<TxnPlanCandidate> candidates) {
 
 DateTime _monthOf(DateTime value) => DateTime(value.year, value.month);
 
-/// 「记一笔」里的关联计划下拉。
+/// 「记一笔」里的关联计划选择器。
 ///
-/// 触发器留在表单行内，选项浮层锚定在触发器附近，不再使用底部弹层。
+/// 触发器留在表单行内，点击后用底部弹层展示完整计划列表。
 final class LinkedPlanDropdown extends StatelessWidget {
   const LinkedPlanDropdown({
     super.key,
@@ -113,83 +114,92 @@ final class LinkedPlanDropdown extends StatelessWidget {
   final DateTime? Function(DateTime afterMonth)? nextPlanMonth;
   final Future<List<TxnPlanCandidate>> Function(DateTime month)? loadPlanMonth;
 
+  Future<void> _openPicker(BuildContext context) async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final choice = await showLedgerModalBottomSheet<_LinkedPlanChoice>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        final media = MediaQuery.of(sheetContext);
+        final availableHeight =
+            media.size.height -
+            math.max(media.viewInsets.bottom, media.padding.bottom);
+        return SafeArea(
+          top: false,
+          child: SizedBox(
+            height: math.min(620, availableHeight * 0.72),
+            child: _LinkedPlanPanel(
+              candidates: candidates,
+              selectedNodeId: selected?.nodeId,
+              now: now,
+              nextPlanMonth: nextPlanMonth,
+              loadPlanMonth: loadPlanMonth,
+              onClose: () => Navigator.of(sheetContext).pop(),
+              onSelected: (candidate) =>
+                  Navigator.of(sheetContext).pop(_LinkedPlanChoice(candidate)),
+            ),
+          ),
+        );
+      },
+    );
+    if (choice == null || !context.mounted) return;
+    onChanged(choice.candidate);
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final screen = MediaQuery.sizeOf(context);
-    final menuWidth = math.min(math.max(264.0, screen.width - 40), 360.0);
-    final menuHeight = math.min(460.0, screen.height * 0.58);
     final liquid = ledgerUsesLiquidGlass(context);
-    return GlassPopover(
-      popoverWidth: menuWidth,
-      popoverHeight: menuHeight,
-      popoverBorderRadius: kLedgerMenuRadius,
-      autoAdjustToScreen: true,
-      screenPadding: const EdgeInsets.all(12),
-      quality: ledgerGlassQualityOf(context),
-      settings: ledgerGlassSettingsOf(
-        context,
-        tint: colors.surfaceContainerLow,
-      ),
-      glowIntensity: liquid ? 0.35 : 0,
-      triggerBuilder: (context, toggle) => GlassButton.custom(
-        key: controlKey,
-        onTap: toggle,
-        shape: _linkedPlanCapsuleShape,
-        style: GlassButtonStyle.transparent,
-        surfaceStyle: ledgerGlassButtonStyleOf(context),
-        color: Colors.transparent,
-        tintColor: colors.primary,
-        quality: liquid ? ledgerGlassQualityOf(context) : null,
-        useOwnLayer: liquid,
-        stretch: 0.12,
-        interactionScale: 1.015,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 196),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(
-                  child: Text(
-                    selected?.title ?? '不关联',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: colors.primary,
-                      fontWeight: selected == null ? null : FontWeight.w600,
-                    ),
+    return GlassButton.custom(
+      key: controlKey,
+      onTap: () => unawaited(_openPicker(context)),
+      shape: _linkedPlanCapsuleShape,
+      style: GlassButtonStyle.transparent,
+      surfaceStyle: ledgerGlassButtonStyleOf(context),
+      color: Colors.transparent,
+      tintColor: colors.primary,
+      quality: liquid ? ledgerGlassQualityOf(context) : null,
+      useOwnLayer: liquid,
+      stretch: 0.12,
+      interactionScale: 1.015,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 196),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Text(
+                  selected?.title ?? '不关联',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: colors.primary,
+                    fontWeight: selected == null ? null : FontWeight.w600,
                   ),
                 ),
-                const SizedBox(width: 2),
-                Icon(
-                  Icons.keyboard_arrow_down_rounded,
-                  size: 20,
-                  color: colors.primary,
-                ),
-              ],
-            ),
+              ),
+              const SizedBox(width: 2),
+              Icon(
+                Icons.keyboard_arrow_down_rounded,
+                size: 20,
+                color: colors.primary,
+              ),
+            ],
           ),
-        ),
-      ),
-      contentBuilder: (context, close) => SizedBox.expand(
-        child: _LinkedPlanPanel(
-          candidates: candidates,
-          selectedNodeId: selected?.nodeId,
-          now: now,
-          nextPlanMonth: nextPlanMonth,
-          loadPlanMonth: loadPlanMonth,
-          onClose: close,
-          onSelected: (candidate) {
-            onChanged(candidate);
-            close();
-          },
         ),
       ),
     );
   }
+}
+
+final class _LinkedPlanChoice {
+  const _LinkedPlanChoice(this.candidate);
+
+  final TxnPlanCandidate? candidate;
 }
 
 class _LinkedPlanPanel extends StatefulWidget {
