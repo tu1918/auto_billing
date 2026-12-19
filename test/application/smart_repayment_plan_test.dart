@@ -182,6 +182,28 @@ void main() {
     expect(occurrence.remainingCents, 8800);
   });
 
+  test('账户功能开启时可直接把消费记入尚未建号的负债计划', () async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 10, 12));
+    final txnId = await AddTxnUseCase(session: session)(
+      accountHint: null,
+      amountCents: 6600,
+      flow: FlowKind.expense,
+      direction: Direction.outflow,
+      occurredAt: DateTime(2026, 12, 4),
+      description: '消费',
+      smartRepaymentPlanId: huabeiRepaymentPlanId,
+    );
+    await SmartRepaymentPlanUseCase(
+      session: session,
+    ).assignExpense(txnId: 'manual:$txnId', profileId: huabeiRepaymentPlanId);
+
+    final txn = session.view.txns.single;
+    expect(txn.accountId, huabeiPlanAccountId);
+    expect(txn.accountKind, AccountKind.debt);
+    expect(session.smartRepaymentPlans.occurrences.single.remainingCents, 6600);
+    expect(session.view.balancesCents[huabeiPlanAccountId], -6600);
+  });
+
   test('从资金账户还款时计划与底层账户余额同时结清', () async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 10, 12));
     await ClaimAccountUseCase(session: session)(

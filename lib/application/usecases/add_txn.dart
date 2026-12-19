@@ -2,6 +2,7 @@ import '../../domain/model/category.dart';
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/op.dart';
+import '../../domain/model/smart_repayment_plan.dart';
 import '../session/ledger_session.dart';
 import 'edit_txn.dart';
 
@@ -28,9 +29,26 @@ final class AddTxnUseCase {
     String? transferToAccountHint,
     int? transferAmountCents,
     bool transferNeedsRepay = false,
+    String? smartRepaymentPlanId,
   }) async {
     final hint = accountHint?.trim() ?? '';
-    if (session.config.accountTrackingEnabled && hint.isEmpty) {
+    final smartPlanId = smartRepaymentPlanId?.trim();
+    final smartPlan = smartPlanId == null || smartPlanId.isEmpty
+        ? null
+        : session.smartRepaymentPlans.profileById(smartPlanId);
+    if (smartPlanId != null && smartPlanId.isNotEmpty) {
+      if (smartPlan == null ||
+          smartPlan.archived ||
+          smartPlan.direction != SmartRepaymentDirection.payable) {
+        throw ArgumentError('智能还款计划不存在或已经停用');
+      }
+      if (flow != FlowKind.expense) {
+        throw ArgumentError('只有消费支出可以记入智能还款计划');
+      }
+    }
+    if (session.config.accountTrackingEnabled &&
+        hint.isEmpty &&
+        smartPlan == null) {
       throw ArgumentError('账户不能为空');
     }
     if (amountCents <= 0) throw ArgumentError('金额必须大于 0');
