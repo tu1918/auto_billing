@@ -1121,7 +1121,7 @@ void main() {
     expect(dismissed, isTrue);
   });
 
-  testWidgets('垫付流水默认按经济实质统计，切换口径后按现金流计入', (tester) async {
+  testWidgets('垫付流水在两种视角下都不冒充普通消费支出', (tester) async {
     final view = derive(
       fold([
         Parsed(
@@ -1164,9 +1164,9 @@ void main() {
 
     // 切换入口在设置页；流水页只读口径，不重复放切换控件。
     expect(find.text('统计口径'), findsNothing);
-    expect(find.text('现金流'), findsNothing);
+    expect(find.text('资金池现金'), findsNothing);
 
     await pumpTxns(tester, view, basis: StatsBasis.cashFlow);
-    expect(find.text('支出 ¥ 100.00'), findsWidgets);
+    expect(find.text('支出 ¥ 100.00'), findsNothing);
   });
 }

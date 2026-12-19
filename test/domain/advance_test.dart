@@ -99,8 +99,17 @@ void main() {
     expect(origin.advanceState, AdvanceState.claimable);
     expect(origin.categoryPath, isNotNull);
     expect(view.expenseCents(month), 0);
-    expect(view.expenseCents(month, basis: StatsBasis.cashFlow), 10000);
+    expect(view.expenseCents(month, basis: StatsBasis.cashFlow), 0);
+    expect(view.poolCashFlow(month).claimLendingOutCents, 10000);
     expect(view.balancesCents['acct:零钱'], -10000);
+    expect(view.fundsBalanceCents, -10000);
+    expect(view.claimBalanceCents, 10000);
+    expect(view.netWorthCents, 0);
+    final claim = view.specialAccounts.single;
+    expect(claim.id, 'advance:adv');
+    expect(claim.displayName, '示例公司');
+    expect(claim.kind, AccountKind.claim);
+    expect(claim.balanceCents, 10000);
     expect(view.receivablesCents, 10000);
     expect(view.borrows.single.state, AdvanceState.claimable);
   });
@@ -176,7 +185,8 @@ void main() {
 
     expect(view.borrows.single.state, AdvanceState.pending);
     expect(view.expenseCents(month), 0);
-    expect(view.expenseCents(month, basis: StatsBasis.cashFlow), 10000);
+    expect(view.expenseCents(month, basis: StatsBasis.cashFlow), 0);
+    expect(view.poolCashFlow(month).claimLendingOutCents, 10000);
   });
 
   test('A-03 部分收回：收回不计收入，未结金额减少', () {
@@ -204,8 +214,11 @@ void main() {
     expect(settlement.flow, FlowKind.income);
     expect(settlement.amountCents, 6000);
     expect(view.incomeCents(month), 0);
-    expect(view.incomeCents(month, basis: StatsBasis.cashFlow), 6000);
+    expect(view.incomeCents(month, basis: StatsBasis.cashFlow), 0);
+    expect(view.poolCashFlow(month).claimCollectionInCents, 6000);
     expect(view.balancesCents['acct:零钱'], -4000);
+    expect(view.claimBalanceCents, 4000);
+    expect(view.netWorthCents, 0);
   });
 
   test('A-04 全部收回：状态结清，经济实质收支都为零', () {
@@ -229,8 +242,10 @@ void main() {
     expect(view.receivablesCents, 0);
     expect(view.incomeCents(month), 0);
     expect(view.expenseCents(month), 0);
-    expect(view.incomeCents(month, basis: StatsBasis.cashFlow), 10000);
-    expect(view.expenseCents(month, basis: StatsBasis.cashFlow), 10000);
+    expect(view.incomeCents(month, basis: StatsBasis.cashFlow), 0);
+    expect(view.expenseCents(month, basis: StatsBasis.cashFlow), 0);
+    expect(view.poolCashFlow(month).claimLendingOutCents, 10000);
+    expect(view.poolCashFlow(month).claimCollectionInCents, 10000);
     expect(view.balancesCents['acct:零钱'], 0);
   });
 
@@ -262,9 +277,11 @@ void main() {
     expect(view.receivablesCents, 0);
     expect(view.expenseCents(DateTime(2026, 11)), 4000);
     expect(view.expenseCents(DateTime(2026, 12)), 0);
-    expect(view.expenseCents(month, basis: StatsBasis.cashFlow), 10000);
+    expect(view.expenseCents(month, basis: StatsBasis.cashFlow), 0);
+    expect(view.poolCashFlow(month).claimLendingOutCents, 10000);
     expect(view.incomeCents(month), 0);
-    expect(view.incomeCents(month, basis: StatsBasis.cashFlow), 6000);
+    expect(view.incomeCents(month, basis: StatsBasis.cashFlow), 0);
+    expect(view.poolCashFlow(month).claimCollectionInCents, 6000);
     expect(view.balancesCents['acct:零钱'], -4000);
 
     final origin = view.txns.singleWhere(
@@ -335,7 +352,8 @@ void main() {
     );
     expect(settlement.id, 'txn:r1:2');
     expect(view.incomeCents(month), 0);
-    expect(view.incomeCents(month, basis: StatsBasis.cashFlow), 6000);
+    expect(view.incomeCents(month, basis: StatsBasis.cashFlow), 0);
+    expect(view.poolCashFlow(month).claimCollectionInCents, 6000);
     expect(view.balancesCents['acct:零钱'], -4000);
   });
 
@@ -367,5 +385,6 @@ void main() {
     expect(view.incomeCents(month), 0);
     expect(view.expenseCents(month), 0);
     expect(view.borrowPositionsCents, isEmpty);
+    expect(view.specialAccounts, isEmpty);
   });
 }

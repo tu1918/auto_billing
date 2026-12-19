@@ -1149,7 +1149,7 @@ class _StatsBasisCardState extends State<_StatsBasisCard> {
 
   String get _label => switch (_value) {
     StatsBasis.economic => '经济实质',
-    StatsBasis.cashFlow => '现金流',
+    StatsBasis.cashFlow => '资金池现金',
   };
 
   @override
@@ -1195,12 +1195,12 @@ class _StatsBasisCardState extends State<_StatsBasisCard> {
               ),
               LedgerSelectionOption(
                 value: StatsBasis.cashFlow,
-                label: '现金流',
+                label: '资金池现金',
                 description:
-                    '支出 = Σ 账户实际流出\n'
-                    '收入 = Σ 账户实际流入\n'
-                    '收回垫付 = 收入\n'
-                    '账户详情 = 现金流',
+                    '只统计常规账户实际进出\n'
+                    '特殊账户消费不动资金池\n'
+                    '还款 / 收款本金单列为结算\n'
+                    '垫付、还款不再冒充消费',
               ),
             ],
           ),
