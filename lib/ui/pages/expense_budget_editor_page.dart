@@ -4,16 +4,20 @@ import 'package:flutter/material.dart';
 import '../../application/session/ledger_session.dart';
 import '../../core/money.dart';
 import '../../domain/model/category.dart';
+import '../../domain/model/ledger_view.dart';
 import '../../domain/model/plan_budget.dart';
 import '../../domain/model/plan_semantics.dart';
 import '../../domain/rules/report.dart';
 import '../adapters/expense_budget_plan_adapter.dart';
+import '../adapters/plan_tree_adapter.dart';
 import '../theme/page_themes.dart';
 import '../widgets/category_picker_sheet.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_controls.dart';
 import '../widgets/ledger_form_dialog.dart';
 import '../widgets/ledger_glass_card.dart';
+import '../widgets/plan_tree_dialogs.dart';
+import 'plan_node_detail_page.dart';
 
 final class BudgetItemDraft {
   const BudgetItemDraft({
@@ -97,7 +101,7 @@ class _ExpenseBudgetEditorPageState extends State<ExpenseBudgetEditorPage> {
           .where(
             (child) =>
                 widget.session.planSemantics.of(child.id)?.usage ==
-                PlanUsage.activity,
+                PlanUsage.detail,
           )
           .toList();
       _items.addAll([
@@ -131,12 +135,29 @@ class _ExpenseBudgetEditorPageState extends State<ExpenseBudgetEditorPage> {
   int get _itemTotalCents =>
       _items.fold(0, (sum, item) => sum + item.amountCents);
 
+  /// 预算根下面的子计划：可以再拆分的计划节点。
+  List<PlanBudgetNode> get _subPlans {
+    final root = _root;
+    if (root == null) return const [];
+    return [
+      for (final child in widget.session.planBudgetView.childrenOf(root.id))
+        if (widget.session.planSemantics.of(child.id)?.usage ==
+            PlanUsage.subPlan)
+          child,
+    ];
+  }
+
+  int get _subPlanTotalCents =>
+      _subPlans.fold(0, (sum, node) => sum + node.amountCents);
+
   int? get _staticTotalCents {
     final money = Money.tryParse(_amountController.text);
     return money != null && money.cents > 0 ? money.cents : null;
   }
 
-  int get _totalCents => _dynamic ? _itemTotalCents : (_staticTotalCents ?? 0);
+  /// 动态预算的总额由明细和子计划反推；静态预算的总额由用户填写。
+  int get _totalCents =>
+      _dynamic ? _itemTotalCents + _subPlanTotalCents : (_staticTotalCents ?? 0);
 
   PlanBudgetNode? get _companionNode {
     final root = _root;
@@ -199,7 +220,7 @@ class _ExpenseBudgetEditorPageState extends State<ExpenseBudgetEditorPage> {
     }
     for (final child in widget.session.planBudgetView.childrenOf(root.id)) {
       if (widget.session.planSemantics.of(child.id)?.usage !=
-          PlanUsage.activity) {
+          PlanUsage.detail) {
         continue;
       }
       _items.add(
@@ -214,16 +235,21 @@ class _ExpenseBudgetEditorPageState extends State<ExpenseBudgetEditorPage> {
   }
 
   Future<void> _addItem() async {
-    final result = await showDialog<BudgetItemDraft>(
-      context: context,
-      builder: (_) => _BudgetItemDialog(
-        title: '添加预算明细',
-        initialDate: _start.isBefore(_today) ? _today : _start,
-        minDate: _start,
-        maxDate: _end,
-      ),
+    final result = await showPlanDetailDialog(
+      context,
+      minDate: _start,
+      maxDate: _end,
+      accounts: _accounts,
+      initialDate: _start.isBefore(_today) ? _today : _start,
+      keyPrefix: 'budget-item',
+      title: '添加明细',
     );
     if (result == null) return;
+    final draft = BudgetItemDraft(
+      title: result.title,
+      amountCents: result.amountCents,
+      date: result.date,
+    );
     if (_editing) {
       final root = _root;
       if (root == null) return;
@@ -232,35 +258,41 @@ class _ExpenseBudgetEditorPageState extends State<ExpenseBudgetEditorPage> {
           session: widget.session,
           parentId: root.id,
           item: ExpenseBudgetItemInput(
-            title: result.title,
-            amountCents: result.amountCents,
-            date: result.date,
+            title: draft.title,
+            amountCents: draft.amountCents,
+            date: draft.date,
           ),
           categoryId: _categoryId,
         );
         _reloadItems();
       });
     } else {
-      setState(() => _items.add(result));
+      setState(() => _items.add(draft));
     }
   }
 
   Future<void> _editItem(int index) async {
     final current = _items[index];
-    final result = await showDialog<BudgetItemDraft>(
-      context: context,
-      builder: (_) => _BudgetItemDialog(
-        title: '编辑预算明细',
-        initialTitle: current.title,
-        initialAmountCents: current.amountCents,
-        initialDate: current.date,
-        minDate: _start,
-        maxDate: _end,
-      ),
+    final result = await showPlanDetailDialog(
+      context,
+      minDate: _start,
+      maxDate: _end,
+      accounts: _accounts,
+      initialDate: current.date,
+      keyPrefix: 'budget-item',
+      title: '修改明细',
+      initialTitle: current.title,
+      initialAmountCents: current.amountCents,
     );
     if (result == null) return;
+    final draft = BudgetItemDraft(
+      nodeId: current.nodeId,
+      title: result.title,
+      amountCents: result.amountCents,
+      date: result.date,
+    );
     if (!_editing) {
-      setState(() => _items[index] = result);
+      setState(() => _items[index] = draft);
       return;
     }
     final nodeId = current.nodeId;
@@ -272,15 +304,70 @@ class _ExpenseBudgetEditorPageState extends State<ExpenseBudgetEditorPage> {
         session: widget.session,
         nodeId: nodeId,
         item: ExpenseBudgetItemInput(
-          title: result.title,
-          amountCents: result.amountCents,
-          date: result.date,
+          title: draft.title,
+          amountCents: draft.amountCents,
+          date: draft.date,
         ),
         categoryId: _categoryId,
       );
       _reloadItems();
     });
   }
+
+  /// 新增子计划：把这笔预算拆成几部分，子计划下面还能再挂明细。
+  Future<void> _addSubPlan() async {
+    final root = _root;
+    if (root == null) return;
+    final input = await showSubPlanDialog(
+      context,
+      parentTitle: root.title,
+      minDate: root.period.start,
+      maxDate: root.period.end,
+      accounts: _accounts,
+      availableCents: widget.session.planBudgetView.availableAt(root.id),
+      today: _today,
+      keyPrefix: 'budget-sub-plan',
+    );
+    if (input == null) return;
+    final total = _staticTotalCents;
+    if (!_dynamic && total != null) {
+      final used = _itemTotalCents + _subPlanTotalCents + input.amountCents;
+      if (used > total) {
+        _error('明细和子计划合计不能超过预算总额，请先提高预算总额');
+        return;
+      }
+    }
+    await _run(() async {
+      await addSubPlan(
+        session: widget.session,
+        parentId: root.id,
+        title: input.title,
+        amountCents: input.amountCents,
+        start: input.start,
+        end: input.end,
+        preferredAccountId: input.accountId,
+      );
+    });
+  }
+
+  /// 打开子计划：子计划有自己的明细与子计划，可以进去继续拆。
+  Future<void> _openSubPlan(String nodeId) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => PlanNodeDetailPage(
+          session: widget.session,
+          nodeId: nodeId,
+          onChanged: widget.onChanged,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  List<Account> get _accounts => widget.session.view.accounts
+      .where((account) => !account.deleted)
+      .toList();
 
   Future<void> _removeItem(int index) async {
     final current = _items[index];
@@ -325,8 +412,8 @@ class _ExpenseBudgetEditorPageState extends State<ExpenseBudgetEditorPage> {
       _error('预算金额必须大于 0');
       return;
     }
-    if (!_dynamic && _itemTotalCents > total) {
-      _error('明细合计不能超过预算总额');
+    if (!_dynamic && _itemTotalCents + _subPlanTotalCents > total) {
+      _error('明细和子计划合计不能超过预算总额');
       return;
     }
     if (_createCompanion && !_start.isAfter(_today)) {
@@ -383,8 +470,8 @@ class _ExpenseBudgetEditorPageState extends State<ExpenseBudgetEditorPage> {
       _error('预算金额必须大于 0');
       return;
     }
-    if (!_dynamic && _itemTotalCents > total) {
-      _error('明细合计不能超过预算总额');
+    if (!_dynamic && _itemTotalCents + _subPlanTotalCents > total) {
+      _error('明细和子计划合计不能超过预算总额');
       return;
     }
     setState(() => _busy = true);
@@ -561,8 +648,8 @@ class _ExpenseBudgetEditorPageState extends State<ExpenseBudgetEditorPage> {
                     )
                   else
                     _ReadonlyMetric(
-                      label: '明细合计',
-                      value: '¥ ${Money(_itemTotalCents)}',
+                      label: '明细与子计划合计',
+                      value: '¥ ${Money(_itemTotalCents + _subPlanTotalCents)}',
                     ),
                   const SizedBox(height: 8),
                   LedgerSwitchListTile(
@@ -587,61 +674,115 @@ class _ExpenseBudgetEditorPageState extends State<ExpenseBudgetEditorPage> {
             ),
           ),
           const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(child: Text('预算明细', style: theme.textTheme.titleMedium)),
-              TextButton.icon(
-                key: const ValueKey('expense-budget-add-item'),
-                onPressed: _busy ? null : _addItem,
-                icon: const Icon(Icons.add, size: 18),
-                label: const Text('添加事项'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          if (_items.isEmpty)
-            LedgerGlassCard(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text(
-                  _dynamic
-                      ? '还没有明细。动态预算至少要添加一笔待支出事项。'
-                      : '还没有明细。可以只设一个总额，也可以把它拆成具体事项。',
-                  style: theme.textTheme.bodySmall,
-                ),
-              ),
-            )
-          else
-            LedgerGlassCard(
+          LedgerGlassCard(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  for (final (index, item) in _items.indexed) ...[
-                    if (index > 0) const Divider(height: 1),
-                    ListTile(
-                      key: ValueKey('expense-budget-item-$index'),
-                      title: Text(item.title),
-                      subtitle: Text(_dateText(item.date)),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text('¥ ${Money(item.amountCents)}'),
-                          IconButton(
-                            tooltip: '编辑明细',
-                            onPressed: _busy ? null : () => _editItem(index),
-                            icon: const Icon(Icons.edit_outlined, size: 18),
-                          ),
-                          IconButton(
-                            tooltip: '删除明细',
-                            onPressed: _busy ? null : () => _removeItem(index),
-                            icon: const Icon(Icons.delete_outline, size: 18),
-                          ),
-                        ],
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text('明细', style: theme.textTheme.titleMedium),
                       ),
-                    ),
-                  ],
+                      TextButton.icon(
+                        key: const ValueKey('expense-budget-add-item'),
+                        onPressed: _busy ? null : _addItem,
+                        icon: const Icon(Icons.add, size: 18),
+                        label: const Text('添加明细'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  if (_items.isEmpty)
+                    Text(
+                      _dynamic
+                          ? '还没有明细。动态预算至少要有一笔待支出。'
+                          : '还没有明细。可以只设一个总额，也可以把它拆成具体事项。',
+                      style: theme.textTheme.bodySmall,
+                    )
+                  else
+                    for (final (index, item) in _items.indexed) ...[
+                      if (index > 0) const Divider(height: 1),
+                      ListTile(
+                        key: ValueKey('expense-budget-item-$index'),
+                        title: Text(item.title),
+                        subtitle: Text(_dateText(item.date)),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text('¥ ${Money(item.amountCents)}'),
+                            IconButton(
+                              tooltip: '编辑明细',
+                              onPressed: _busy ? null : () => _editItem(index),
+                              icon: const Icon(Icons.edit_outlined, size: 18),
+                            ),
+                            IconButton(
+                              tooltip: '删除明细',
+                              onPressed: _busy ? null : () => _removeItem(index),
+                              icon: const Icon(Icons.delete_outline, size: 18),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                 ],
               ),
             ),
+          ),
+          if (_editing) ...[
+            const SizedBox(height: 12),
+            LedgerGlassCard(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text('子计划', style: theme.textTheme.titleMedium),
+                        ),
+                        TextButton.icon(
+                          key: const ValueKey('expense-budget-add-sub-plan'),
+                          onPressed: _busy ? null : _addSubPlan,
+                          icon: const Icon(Icons.add, size: 18),
+                          label: const Text('新增子计划'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    if (_subPlans.isEmpty)
+                      Text(
+                        '子计划把这笔预算拆成几部分，各自结算；子计划下面还能再挂明细。',
+                        style: theme.textTheme.bodySmall,
+                      )
+                    else
+                      for (final node in _subPlans) ...[
+                        const Divider(height: 1),
+                        ListTile(
+                          key: ValueKey('expense-budget-sub-plan-${node.id}'),
+                          title: Text(node.title),
+                          subtitle: Text(
+                            '${_dateText(node.period.start)} – '
+                            '${_dateText(node.period.end)}',
+                          ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text('¥ ${Money(node.amountCents)}'),
+                              const SizedBox(width: 4),
+                              const Icon(Icons.chevron_right, size: 18),
+                            ],
+                          ),
+                          onTap: () => _openSubPlan(node.id),
+                        ),
+                      ],
+                  ],
+                ),
+              ),
+            ),
+          ],
           if (_editing) ...[
             const SizedBox(height: 16),
             LedgerGlassCard(
@@ -714,118 +855,6 @@ class _ReadonlyMetric extends StatelessWidget {
         style: theme.textTheme.titleMedium?.copyWith(
           fontFeatures: const [FontFeature.tabularFigures()],
         ),
-      ),
-    );
-  }
-}
-
-class _BudgetItemDialog extends StatefulWidget {
-  const _BudgetItemDialog({
-    required this.title,
-    required this.initialDate,
-    required this.minDate,
-    required this.maxDate,
-    this.initialTitle,
-    this.initialAmountCents,
-  });
-
-  final String title;
-  final DateTime initialDate;
-  final DateTime minDate;
-  final DateTime maxDate;
-  final String? initialTitle;
-  final int? initialAmountCents;
-
-  @override
-  State<_BudgetItemDialog> createState() => _BudgetItemDialogState();
-}
-
-class _BudgetItemDialogState extends State<_BudgetItemDialog> {
-  late final TextEditingController _titleController = TextEditingController(
-    text: widget.initialTitle,
-  );
-  late final TextEditingController _amountController = TextEditingController(
-    text: widget.initialAmountCents == null
-        ? ''
-        : Money(widget.initialAmountCents!).toString(),
-  );
-  late final TextEditingController _dateController = TextEditingController(
-    text: _dateText(widget.initialDate),
-  );
-  late DateTime _date = widget.initialDate;
-
-  @override
-  void dispose() {
-    _titleController.dispose();
-    _amountController.dispose();
-    _dateController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _pickDate() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _date,
-      firstDate: widget.minDate,
-      lastDate: widget.maxDate,
-      helpText: '选择事项日期',
-    );
-    if (picked == null) return;
-    setState(() {
-      _date = DateTime(picked.year, picked.month, picked.day);
-      _dateController.text = _dateText(_date);
-    });
-  }
-
-  void _submit() {
-    final title = _titleController.text.trim();
-    final money = Money.tryParse(_amountController.text);
-    if (title.isEmpty || money == null || money.cents <= 0) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('请填写名称和大于 0 的金额')));
-      return;
-    }
-    Navigator.of(
-      context,
-    ).pop(BudgetItemDraft(title: title, amountCents: money.cents, date: _date));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return LedgerFormDialog(
-      title: Text(widget.title),
-      confirmLabel: '保存',
-      onConfirm: _submit,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TextField(
-            key: const ValueKey('budget-item-title'),
-            controller: _titleController,
-            decoration: const InputDecoration(labelText: '事项名称'),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            key: const ValueKey('budget-item-amount'),
-            controller: _amountController,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: const InputDecoration(
-              labelText: '金额',
-              prefixText: '¥ ',
-            ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            key: const ValueKey('budget-item-date'),
-            controller: _dateController,
-            readOnly: true,
-            onTap: _pickDate,
-            decoration: const InputDecoration(
-              labelText: '日期',
-              suffixIcon: Icon(Icons.calendar_today_outlined),
-            ),
-          ),
-        ],
       ),
     );
   }

@@ -2,6 +2,8 @@ import '../../domain/derive_plan_budget.dart';
 import '../../domain/model/evidence.dart';
 import '../../domain/model/op.dart';
 import '../../domain/model/plan_budget.dart';
+import '../../domain/model/plan_semantics.dart';
+import '../../domain/derive_plan_semantics.dart';
 import '../../domain/plan_budget_rules.dart';
 import '../session/ledger_session.dart';
 
@@ -18,8 +20,10 @@ final class PlanBudgetUseCase {
     late PlanBudgetRef ref;
     await session.run((tx) async {
       final view = derivePlanBudgetView(tx.evidence);
+      final semantics = derivePlanSemantics(tx.evidence);
       final planning = _prepareCreate(
         view: view,
+        semantics: semantics,
         command: command,
         forcedParentId: command.parentId,
       );
@@ -505,6 +509,7 @@ final class PlanBudgetUseCase {
 
   _PlannedCreate _prepareCreate({
     required PlanBudgetView view,
+    required PlanSemanticsView semantics,
     required CreatePlanBudget command,
     required String? forcedParentId,
   }) {
@@ -531,6 +536,10 @@ final class PlanBudgetUseCase {
       }
       if (!parent.period.contains(command.period)) {
         throw ArgumentError('子计划期间必须位于父计划期间内');
+      }
+      // 明细是一笔待收 / 待支出，本身就是叶子，不能再往下挂东西。
+      if (semantics.of(parent.id)?.usage == PlanUsage.detail) {
+        throw ArgumentError('明细是一笔待收待支出，不能再往下加计划');
       }
     }
     final projection = command.projection ?? _inheritedFlat(parent, view);

@@ -4,9 +4,28 @@ import 'plan.dart';
 
 /// 节点的用途。
 ///
+/// [detail] 是明细：本质是一笔待收 / 待支出，可以是周期收支在计划时间范围内的
+/// 一个实例，被一笔真实流水结算后结束。
+///
+/// [subPlan] 是子计划：可以继续往下拆分的计划节点。它自己负责的额度经时间投影
+/// 后在期间内产生待收 / 待支出，本身不是「一笔」。
+///
 /// [due] 是待收待还的伴生计划：由一条真实流水标记而来的一次性外部流入 / 流出，
 /// 计划层不挂欠条，状态只看自己的结算记录。
-enum PlanUsage { budget, activity, goal, due }
+enum PlanUsage { budget, detail, subPlan, goal, due }
+
+/// 解析节点用途。
+///
+/// 旧值 [PlanUsage.activity] 表达的就是「一笔待收 / 待支出」，按明细读回，
+/// 历史数据不需要迁移。
+PlanUsage planUsageOf(String? raw) => switch (raw) {
+  'budget' => PlanUsage.budget,
+  'detail' || 'activity' => PlanUsage.detail,
+  'subPlan' => PlanUsage.subPlan,
+  'goal' => PlanUsage.goal,
+  'due' => PlanUsage.due,
+  _ => PlanUsage.budget,
+};
 
 /// 计划节点上可以替换的产品语义。
 ///
@@ -101,7 +120,7 @@ final class PlanSemantics {
         BudgetRolloverPolicy.none,
     dailyPacingEnabled: json['dailyPacingEnabled'] as bool? ?? true,
     dailyPaceCents: json['dailyPaceCents'] as int?,
-    usage: PlanUsage.values.asNameMap()[json['usage']] ?? PlanUsage.budget,
+    usage: planUsageOf(json['usage'] as String?),
     timingCertainty:
         TimingCertainty.values.asNameMap()[json['timingCertainty']] ??
         TimingCertainty.fixed,

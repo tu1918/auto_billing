@@ -40,7 +40,7 @@ void main() {
       ConfigurePlanSemantics(
         nodeId: ref.id,
         commitment: CommitmentKind.committed,
-        usage: PlanUsage.activity,
+        usage: PlanUsage.detail,
       ),
     );
 
@@ -169,7 +169,7 @@ void main() {
       ConfigurePlanSemantics(
         nodeId: ref.id,
         commitment: CommitmentKind.committed,
-        usage: PlanUsage.activity,
+        usage: PlanUsage.subPlan,
       ),
     );
 
@@ -208,7 +208,7 @@ void main() {
     // 父计划自己负责的额度让出子计划占用的部分。
     expect(session.planBudgetView.ownAmountAt(ref.id), 200000);
     final policy = session.planSemantics.of(child.id)!;
-    expect(policy.usage, PlanUsage.activity);
+    expect(policy.usage, PlanUsage.subPlan);
     expect(policy.commitment, CommitmentKind.committed);
     expect(find.text('定金部分'), findsWidgets);
 
@@ -246,7 +246,7 @@ void main() {
       ConfigurePlanSemantics(
         nodeId: ref.id,
         commitment: CommitmentKind.committed,
-        usage: PlanUsage.activity,
+        usage: PlanUsage.subPlan,
         preferredAccountId: accountId,
       ),
     );
@@ -323,7 +323,7 @@ void main() {
       ConfigurePlanSemantics(
         nodeId: ref.id,
         commitment: CommitmentKind.discretionary,
-        usage: PlanUsage.activity,
+        usage: PlanUsage.subPlan,
       ),
     );
 

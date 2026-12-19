@@ -14,6 +14,7 @@ import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/plan_settlement_link.dart';
 import '../adapters/plan_tree_adapter.dart';
+import '../widgets/plan_tree_dialogs.dart';
 
 /// 统一计划节点的详情：收支计划、周期期次与待收待还的伴生计划都走这里。
 ///
@@ -88,6 +89,19 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
     final children = widget.session.planBudgetView
         .childrenOf(node.id)
         .toList();
+    // 子计划与明细是两种东西：子计划还可以再拆，明细是一笔待收或待支出。
+    final subPlans = [
+      for (final child in children)
+        if (widget.session.planSemantics.of(child.id)?.usage ==
+            PlanUsage.subPlan)
+          child,
+    ];
+    final details = [
+      for (final child in children)
+        if (widget.session.planSemantics.of(child.id)?.usage ==
+            PlanUsage.detail)
+          child,
+    ];
     return Scaffold(
       appBar: LedgerAppBar(title: Text(node.title)),
       body: ListView(
@@ -204,7 +218,7 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
                     ],
                   ),
                   const SizedBox(height: 8),
-                  if (children.isEmpty)
+                  if (subPlans.isEmpty)
                     Text(
                       '还没有子计划。可以把这笔计划拆成几部分，各自结算。',
                       style: theme.textTheme.bodySmall?.copyWith(
@@ -212,7 +226,7 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
                       ),
                     )
                   else
-                    for (final (index, child) in children.indexed) ...[
+                    for (final (index, child) in subPlans.indexed) ...[
                       if (index > 0) const Divider(height: 1),
                       ListTile(
                         key: ValueKey('plan-node-child-${child.id}'),
@@ -230,6 +244,71 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
                           ],
                         ),
                         onTap: () => _openChild(child.id),
+                      ),
+                    ],
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          LedgerGlassCard(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text('明细', style: theme.textTheme.titleMedium),
+                      ),
+                      if (!closed)
+                        TextButton.icon(
+                          key: const ValueKey('plan-node-add-detail'),
+                          onPressed: _busy ? null : _addDetail,
+                          icon: const Icon(Icons.add, size: 18),
+                          label: const Text('添加明细'),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  if (details.isEmpty)
+                    Text(
+                      '还没有明细。明细是一笔待收或待支出，周期收支的每一期也算一笔。',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    )
+                  else
+                    for (final (index, detail) in details.indexed) ...[
+                      if (index > 0) const Divider(height: 1),
+                      ListTile(
+                        key: ValueKey('plan-node-detail-${detail.id}'),
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(detail.title),
+                        subtitle: Text(
+                          '${_date(detail.period.start)} · '
+                          '待${detail.direction == PlanBudgetDirection.inflow ? '收' : '付'}',
+                        ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text('¥ ${Money(detail.amountCents)}'),
+                            const SizedBox(width: 4),
+                            PopupMenuButton<String>(
+                              key: ValueKey('plan-node-detail-menu-${detail.id}'),
+                              onSelected: (action) => switch (action) {
+                                'edit' => _editDetail(detail),
+                                _ => _deleteDetail(detail),
+                              },
+                              itemBuilder: (_) => const [
+                                PopupMenuItem(value: 'edit', child: Text('修改')),
+                                PopupMenuItem(value: 'delete', child: Text('删除')),
+                              ],
+                            ),
+                          ],
+                        ),
+                        onTap: () => _openChild(detail.id),
                       ),
                     ],
                 ],
@@ -299,7 +378,8 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
 
   String _usageLabel(PlanUsage? usage) => switch (usage) {
     PlanUsage.budget => '日常预算',
-    PlanUsage.activity => '收支计划',
+    PlanUsage.detail => '明细',
+    PlanUsage.subPlan => '子计划',
     PlanUsage.goal => '专项目标',
     PlanUsage.due => '待收待还',
     null => '收支计划',
@@ -507,18 +587,16 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
   Future<void> _addChild() async {
     final node = _node;
     if (node == null) return;
-    final input = await showDialog<_ChildPlanInput>(
-      context: context,
-      builder: (_) => _AddChildPlanDialog(
-        node: node,
-        accounts: widget.session.view.accounts
-            .where((account) => !account.deleted)
-            .toList(),
-        initialAccountId:
-            widget.session.planSemantics.of(node.id)?.preferredAccountId,
-        availableCents: widget.session.planBudgetView.availableAt(node.id),
-        today: planTreeDay(widget.session.now),
-      ),
+    final input = await showSubPlanDialog(
+      context,
+      parentTitle: node.title,
+      minDate: node.period.start,
+      maxDate: node.period.end,
+      accounts: _accounts,
+      initialAccountId:
+          widget.session.planSemantics.of(node.id)?.preferredAccountId,
+      availableCents: widget.session.planBudgetView.availableAt(node.id),
+      today: planTreeDay(widget.session.now),
     );
     if (input == null) return;
     await _run(
@@ -533,185 +611,76 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
       ),
     );
   }
-}
 
-final class _ChildPlanInput {
-  const _ChildPlanInput({
-    required this.title,
-    required this.amountCents,
-    required this.start,
-    required this.end,
-    this.accountId,
-  });
-
-  final String title;
-  final int amountCents;
-  final DateTime start;
-  final DateTime end;
-  final String? accountId;
-}
-
-/// 在父计划下新增子计划的表单：额度从父计划让出，期间不能超出父计划。
-final class _AddChildPlanDialog extends StatefulWidget {
-  const _AddChildPlanDialog({
-    required this.node,
-    required this.accounts,
-    required this.availableCents,
-    required this.today,
-    this.initialAccountId,
-  });
-
-  final PlanBudgetNode node;
-  final List<Account> accounts;
-  final String? initialAccountId;
-  final int availableCents;
-  final DateTime today;
-
-  @override
-  State<_AddChildPlanDialog> createState() => _AddChildPlanDialogState();
-}
-
-class _AddChildPlanDialogState extends State<_AddChildPlanDialog> {
-  late final TextEditingController _titleController;
-  late final TextEditingController _amountController;
-  late DateTime _start;
-  late DateTime _end;
-  String? _accountId;
-
-  @override
-  void initState() {
-    super.initState();
-    _titleController = TextEditingController();
-    _amountController = TextEditingController();
-    _start = widget.today.isBefore(widget.node.period.start)
-        ? widget.node.period.start
-        : (widget.today.isAfter(widget.node.period.end)
-              ? widget.node.period.end
-              : widget.today);
-    _end = _start;
-    _accountId = widget.initialAccountId;
-  }
-
-  @override
-  void dispose() {
-    _titleController.dispose();
-    _amountController.dispose();
-    super.dispose();
-  }
-
-  String _date(DateTime value) =>
-      '${value.year}.${value.month.toString().padLeft(2, '0')}.${value.day.toString().padLeft(2, '0')}';
-
-  Future<void> _pick(bool isStart) async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: isStart ? _start : _end,
-      firstDate: widget.node.period.start,
-      lastDate: widget.node.period.end,
-      helpText: isStart ? '子计划开始日' : '子计划结束日',
+  /// 新增明细：一笔待收或待支出，额度从自己负责的部分让出。
+  Future<void> _addDetail() async {
+    final node = _node;
+    if (node == null) return;
+    final input = await showPlanDetailDialog(
+      context,
+      minDate: node.period.start,
+      maxDate: node.period.end,
+      accounts: _accounts,
+      initialDate: _todayIn(node),
+      initialAccountId:
+          widget.session.planSemantics.of(node.id)?.preferredAccountId,
     );
-    if (picked == null) return;
-    setState(() {
-      final day = planTreeDay(picked);
-      if (isStart) {
-        _start = day;
-        if (_end.isBefore(_start)) _end = _start;
-      } else {
-        _end = day;
-        if (_end.isBefore(_start)) _start = _end;
-      }
-    });
-  }
-
-  void _confirm() {
-    final title = _titleController.text.trim();
-    final cents =
-        (double.tryParse(_amountController.text.trim()) ?? 0) * 100;
-    if (title.isEmpty || cents <= 0) return;
-    Navigator.of(context).pop(
-      _ChildPlanInput(
-        title: title,
-        amountCents: cents.round(),
-        start: _start,
-        end: _end,
-        accountId: _accountId,
+    if (input == null) return;
+    await _run(
+      () => addPlanDetail(
+        session: widget.session,
+        parentId: node.id,
+        title: input.title,
+        amountCents: input.amountCents,
+        date: input.date,
+        preferredAccountId: input.accountId,
       ),
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return AlertDialog(
-      title: Text('在「${widget.node.title}」下新增子计划'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TextField(
-            key: const ValueKey('plan-node-child-title'),
-            controller: _titleController,
-            decoration: const InputDecoration(labelText: '名称'),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            key: const ValueKey('plan-node-child-amount'),
-            controller: _amountController,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: const InputDecoration(labelText: '金额（元）'),
-          ),
-          const SizedBox(height: 4),
-          Row(
-            children: [
-              Expanded(
-                child: TextButton(
-                  key: const ValueKey('plan-node-child-start'),
-                  onPressed: () => _pick(true),
-                  child: Text('开始 ${_date(_start)}'),
-                ),
-              ),
-              Expanded(
-                child: TextButton(
-                  key: const ValueKey('plan-node-child-end'),
-                  onPressed: () => _pick(false),
-                  child: Text('结束 ${_date(_end)}'),
-                ),
-              ),
-            ],
-          ),
-          if (widget.accounts.isNotEmpty) ...[
-            DropdownButtonFormField<String?>(
-              key: const ValueKey('plan-node-child-account'),
-              initialValue: _accountId,
-              items: [
-                const DropdownMenuItem(value: null, child: Text('结算时再定')),
-                for (final account in widget.accounts)
-                  DropdownMenuItem(value: account.id, child: Text(account.displayName)),
-              ],
-              onChanged: (value) => setState(() => _accountId = value),
-              decoration: const InputDecoration(labelText: '预计落点账户'),
-            ),
-          ],
-          const SizedBox(height: 8),
-          Text(
-            '父计划还可分配 ¥ ${Money(widget.availableCents)}；'
-            '不足部分会从父计划自己负责的额度让出。',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        TextButton(
-          key: const ValueKey('plan-node-child-confirm'),
-          onPressed: _confirm,
-          child: const Text('创建'),
-        ),
-      ],
+  Future<void> _editDetail(PlanBudgetNode detail) async {
+    final node = _node;
+    if (node == null) return;
+    final input = await showPlanDetailDialog(
+      context,
+      minDate: node.period.start,
+      maxDate: node.period.end,
+      accounts: _accounts,
+      initialDate: detail.period.start,
+      initialAccountId:
+          widget.session.planSemantics.of(detail.id)?.preferredAccountId,
+      initialTitle: detail.title,
+      initialAmountCents: detail.amountCents,
+      title: '修改明细',
     );
+    if (input == null) return;
+    await _run(
+      () => revisePlanDetail(
+        session: widget.session,
+        nodeId: detail.id,
+        title: input.title,
+        amountCents: input.amountCents,
+        date: input.date,
+        preferredAccountId: input.accountId,
+      ),
+    );
+  }
+
+  Future<void> _deleteDetail(PlanBudgetNode detail) async {
+    await _run(
+      () => deletePlanDetail(session: widget.session, nodeId: detail.id),
+    );
+  }
+
+  List<Account> get _accounts => widget.session.view.accounts
+      .where((account) => !account.deleted)
+      .toList();
+
+  /// 明细的日期默认落在今天与父计划期间之间的那一天。
+  DateTime _todayIn(PlanBudgetNode node) {
+    final today = planTreeDay(widget.session.now);
+    if (today.isBefore(node.period.start)) return node.period.start;
+    if (today.isAfter(node.period.end)) return node.period.end;
+    return today;
   }
 }

@@ -103,12 +103,19 @@ BudgetView compatibleBudgetView({
       }
       final descendant = tree.byId(descendantId);
       final childPolicy = semantics.of(descendantId);
+      // 明细与子计划都算承诺 / 预计；子计划只算自己负责的额度，额度已经落到
+      // 明细上的部分由明细自己算，父子不会重复。
       if (descendant == null ||
           childPolicy == null ||
-          childPolicy.usage != PlanUsage.activity) {
+          (childPolicy.usage != PlanUsage.detail &&
+              childPolicy.usage != PlanUsage.subPlan)) {
         continue;
       }
-      final left = _remainingForNode(funding, descendant);
+      final left = _remainingForNode(
+        funding,
+        descendant,
+        tree.ownAmountAt(descendantId),
+      );
       if (left <= 0) continue;
       if (childPolicy.commitment == CommitmentKind.committed) {
         committed += left;
@@ -189,7 +196,11 @@ int _carriedFromPriorPeriods({
     if (recurrence.isStoppedOn(ruleId, occurrence.period.start)) continue;
     final prior = tree.byId(occurrence.nodeId);
     if (prior == null) continue;
-    final leftover = _remainingForNode(funding, prior);
+    final leftover = _remainingForNode(
+      funding,
+      prior,
+      tree.ownAmountAt(prior.id),
+    );
     if (policy == BudgetRolloverPolicy.carryBoth || leftover > 0) {
       carry += leftover;
     }
@@ -209,13 +220,17 @@ String? _ruleOf(PlanRecurrenceView recurrence, String nodeId) {
 
 /// 节点当前真正剩下或仍需补齐的额度。
 ///
-/// 收入计划按「目标 − 收入 + 被支出占用的金额」计算；支出计划按
-/// 「额度 + 被收入扩充的金额 − 实际支出」计算。
-int _remainingForNode(PlanFundingView funding, PlanBudgetNode node) {
+/// [ownAmountCents] 是节点自己负责的部分：明细是整笔金额，子计划只算自己
+/// 留下的部分，其余由它的明细分别承担。
+int _remainingForNode(
+  PlanFundingView funding,
+  PlanBudgetNode node,
+  int ownAmountCents,
+) {
   final net = funding.netSettledByNode(node.id);
   return node.direction == PlanBudgetDirection.inflow
-      ? node.amountCents - net
-      : node.amountCents + net;
+      ? ownAmountCents - net
+      : ownAmountCents + net;
 }
 
 BudgetPeriodUnit _legacyPeriod(PlanBudgetPeriod period) {

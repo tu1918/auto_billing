@@ -46,7 +46,11 @@ PlanningView compatiblePlanningView({
   for (final node in tree.nodes) {
     if (closedNodeIds.contains(node.id)) continue;
     final policy = semantics.of(node.id);
-    if (policy?.usage != PlanUsage.activity && policy?.usage != PlanUsage.due) {
+    // 明细是一笔待收 / 待支出；子计划按自己负责的额度成条，额度全部落到明细上
+    // 时不再单独成条，父子不会各算一遍。
+    if (policy?.usage != PlanUsage.detail &&
+        policy?.usage != PlanUsage.subPlan &&
+        policy?.usage != PlanUsage.due) {
       continue;
     }
     final kind = node.direction == PlanBudgetDirection.inflow
@@ -55,9 +59,13 @@ PlanningView compatiblePlanningView({
     final net = funding.netSettledByNode(node.id);
     final received = funding.actualReceivedByNode(node.id);
     final paid = funding.actualPaidByNode(node.id);
+    final base = policy?.usage == PlanUsage.due
+        ? node.amountCents
+        : tree.ownAmountAt(node.id);
     final amountCents = node.direction == PlanBudgetDirection.inflow
-        ? node.amountCents + (net < 0 ? -net : 0)
-        : node.amountCents + received;
+        ? base + (net < 0 ? -net : 0)
+        : base + received;
+    if (amountCents <= 0) continue;
     final settled = node.direction == PlanBudgetDirection.inflow
         ? (net > 0 ? net : 0)
         : paid;
