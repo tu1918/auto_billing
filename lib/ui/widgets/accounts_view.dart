@@ -8,6 +8,7 @@ import '../../application/usecases/merge_accounts.dart';
 import '../../application/usecases/parties.dart';
 import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
+import '../../domain/model/party.dart';
 import '../../domain/theme/theme_tokens.dart';
 import '../pages/account_detail_page.dart';
 import '../pages/party_detail_page.dart';
@@ -203,7 +204,11 @@ class AccountsViewState extends State<AccountsView> {
       final input = await showAddAccountDialog(context);
       if (input == null || !mounted) return;
       if (input.isReceivable) {
-        if (widget.session.view.parties.byName(input.name) != null) {
+        if (widget.session.view.parties.byName(
+              input.name,
+              kind: PartyKind.receivable,
+            ) !=
+            null) {
           setState(() => _error = '已经有同名待收对象「${input.name}」');
           return;
         }
@@ -796,11 +801,12 @@ class AccountsViewState extends State<AccountsView> {
   /// 历史名称并进来，旧数据不迁移也能继续显示。
   List<_PartyBalance> _partyBalances(LedgerView view, {required bool payable}) {
     final byName = <String, _PartyBalance>{};
-    if (!payable) {
-      for (final party in view.parties.parties) {
-        if (party.archived) continue;
-        byName[party.name] = _PartyBalance(name: party.name, cents: 0);
-      }
+    // 已登记的对象即使没有欠条也保留；待收对象与待还对象各查各的。
+    final kind = payable ? PartyKind.payable : PartyKind.receivable;
+    for (final party in view.parties.parties) {
+      if (party.archived) continue;
+      if (party.kind != kind) continue;
+      byName[party.name] = _PartyBalance(name: party.name, cents: 0);
     }
     for (final borrow in view.borrows) {
       if (borrow.isSettled ||

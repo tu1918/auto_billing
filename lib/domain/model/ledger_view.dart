@@ -3,7 +3,7 @@ import 'category.dart';
 import 'draft.dart';
 import 'financial_effect.dart';
 import 'payment_path.dart';
-import 'receivable_party.dart';
+import 'party.dart';
 import 'time_window.dart';
 import 'wechat_transfer.dart';
 

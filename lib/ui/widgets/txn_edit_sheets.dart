@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/money.dart';
 import '../../domain/model/category.dart';
 import '../../domain/model/ledger_view.dart';
+import '../../domain/model/party.dart';
 import '../../domain/model/planning.dart';
 import '../theme/page_themes.dart';
 import 'category_grid.dart';
@@ -78,7 +79,8 @@ final class AdvanceActions {
   final Future<void> Function(String borrowId) cancel;
 
   /// 选择器里临时新建的对象，先存成可复用名称再标记垫付。
-  final Future<void> Function(String name)? createParty;
+  final Future<void> Function(String name, {required PartyKind kind})?
+  createParty;
 }
 
 // ---------------------------------------------------------------------------
@@ -536,7 +538,11 @@ Future<bool> markTxnAdvance(
   required AdvanceActions advanceActions,
   required void Function()? onChanged,
 }) async {
-  final selection = await showPartyPicker(context, view: view);
+  final selection = await showPartyPicker(
+    context,
+    view: view,
+    kind: payable ? PartyKind.payable : PartyKind.receivable,
+  );
   if (selection == null || !context.mounted) return false;
   final reason = TextEditingController();
   DateTime? dueAt;
@@ -608,7 +614,10 @@ Future<bool> markTxnAdvance(
   if (confirmed != true || !context.mounted) return false;
   try {
     if (selection.isNew) {
-      await advanceActions.createParty?.call(selection.name);
+      await advanceActions.createParty?.call(
+        selection.name,
+        kind: payable ? PartyKind.payable : PartyKind.receivable,
+      );
     }
     if (payable) {
       await advanceActions.markPayable(

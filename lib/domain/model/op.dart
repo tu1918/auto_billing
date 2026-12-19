@@ -4,6 +4,7 @@ import 'category.dart';
 import 'draft.dart';
 import 'funding_allocation.dart';
 import 'payment_method.dart';
+import 'party.dart';
 import 'ledger_view.dart';
 import 'plan.dart';
 import 'plan_budget.dart';
@@ -1640,7 +1641,7 @@ final class BorrowCancelled extends Op {
       );
 }
 
-/// 新增一个可复用的待收对象（公司、保险、个人）。
+/// 新增一个可复用的往来对象（公司、保险、个人）。
 final class PartyAdded extends Op {
   const PartyAdded({
     required super.id,
@@ -1648,11 +1649,15 @@ final class PartyAdded extends Op {
     required super.recordedAt,
     required this.partyId,
     required this.name,
+    this.partyKind = PartyKind.receivable,
     this.note = '',
   });
 
   final String partyId;
   final String name;
+
+  /// 对象用在哪个方向。旧数据没有这个字段，一律按待收读。
+  final PartyKind partyKind;
   final String note;
 
   @override
@@ -1662,6 +1667,7 @@ final class PartyAdded extends Op {
   Map<String, Object?> fields() => {
     'partyId': partyId,
     'name': name,
+    'partyKind': partyKind.name,
     'note': note,
   };
 
@@ -1671,9 +1677,15 @@ final class PartyAdded extends Op {
     recordedAt: _time(json, 'recordedAt'),
     partyId: json['partyId']! as String,
     name: json['name']! as String,
+    partyKind: _partyKindByName(json['partyKind']),
     note: json['note'] as String? ?? '',
   );
 }
+
+PartyKind _partyKindByName(Object? raw) => switch (raw) {
+  'payable' => PartyKind.payable,
+  _ => PartyKind.receivable,
+};
 
 final class PartyRenamed extends Op {
   const PartyRenamed({

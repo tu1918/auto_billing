@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
+import '../../domain/model/party.dart';
 import '../theme/page_themes.dart';
 import 'account_visuals.dart';
 import 'party_picker.dart';
@@ -119,6 +120,7 @@ class _AddOpenItemDialogState extends State<_AddOpenItemDialog> {
       context,
       view: widget.view,
       initial: _party,
+      kind: _payable ? PartyKind.payable : PartyKind.receivable,
     );
     if (selection == null || !mounted) return;
     setState(() {

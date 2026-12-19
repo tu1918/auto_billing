@@ -18,7 +18,7 @@ import 'rules/gap.dart';
 import 'rules/own_account.dart';
 import 'rules/pairing.dart';
 import 'rules/path_matching.dart';
-import 'rules/receivable_parties.dart';
+import 'rules/party_book.dart';
 import 'rules/transfer_chain.dart';
 import 'rules/wechat_transfer_state.dart';
 
