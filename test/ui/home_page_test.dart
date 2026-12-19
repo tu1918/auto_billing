@@ -2156,6 +2156,47 @@ void main() {
     expect(find.textContaining('记入智能还款计划失败'), findsNothing);
   });
 
+  for (final trackingEnabled in [false, true]) {
+    testWidgets('${trackingEnabled ? '开启' : '关闭'}账户功能时可在已有支出详情记入花呗', (
+      tester,
+    ) async {
+      final session = await sessionWith(const []);
+      if (!trackingEnabled) {
+        await session.setAccountTrackingEnabled(false);
+      }
+      await AddTxnUseCase(session: session)(
+        accountHint: trackingEnabled ? '零钱' : null,
+        amountCents: 6600,
+        flow: FlowKind.expense,
+        direction: Direction.outflow,
+        occurredAt: t0,
+        description: '原始支出',
+      );
+      await pumpHome(tester, session, accountTrackingEnabled: trackingEnabled);
+
+      await tester.tap(find.text('原始支出'));
+      await tester.pumpAndSettle();
+      final picker = find.byKey(const ValueKey('txn-account-dropdown'));
+      await tester.ensureVisible(picker);
+      await tester.tap(picker);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('花呗').last);
+      await tester.pumpAndSettle();
+
+      final txn = session.view.txns.single;
+      expect(txn.accountId, huabeiPlanAccountId);
+      expect(txn.accountKind, AccountKind.debt);
+      expect(
+        session.smartRepaymentPlans.occurrences.single.remainingCents,
+        6600,
+      );
+      if (trackingEnabled) {
+        expect(session.view.balancesCents[huabeiPlanAccountId], -6600);
+      }
+      expect(find.text('已记入「花呗」还款计划'), findsOneWidget);
+    });
+  }
+
   testWidgets('记一笔第一次打开聚焦金额，重开不再抢焦点', (tester) async {
     final session = await sessionWith(const []);
     await pumpHome(tester, session);
