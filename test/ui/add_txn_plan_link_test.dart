@@ -415,7 +415,45 @@ void main() {
     expect(session.planFunding.actualPaidByNode(budget.id), 3000);
   });
 
-  testWidgets('关联计划使用下拉并在底部上滑达到阈值后松手加载下一期', (tester) async {
+  testWidgets('已选计划后可以重新打开底部弹层并改选', (tester) async {
+    final (session, _) = await planningSession(now: _now);
+    final first = await _createNode(
+      session,
+      title: '餐饮预算',
+      direction: PlanBudgetDirection.outflow,
+      amountCents: 50000,
+    );
+    final second = await _createNode(
+      session,
+      title: '出行预算',
+      direction: PlanBudgetDirection.outflow,
+      amountCents: 80000,
+    );
+    final box = await _openAddTxn(tester, session);
+
+    await tester.tap(find.byKey(const ValueKey('add-txn-plan-picker')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(ValueKey('plan-node-option:${first.id}')));
+    await tester.pumpAndSettle();
+    expect(find.text('餐饮预算'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('add-txn-plan-picker')));
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsOneWidget);
+    await tester.tap(find.byKey(ValueKey('plan-node-option:${second.id}')));
+    await tester.pumpAndSettle();
+    expect(find.text('出行预算'), findsOneWidget);
+    expect(find.text('餐饮预算'), findsNothing);
+
+    await tester.enterText(find.widgetWithText(TextFormField, '金额（元）'), '30');
+    await tester.tap(find.widgetWithText(FilledButton, '保存'));
+    await tester.pumpAndSettle();
+
+    expect(box.result, isA<AddTxnEntry>());
+    expect((box.result as AddTxnEntry).input.planLink?.nodeId, second.id);
+  });
+
+  testWidgets('关联计划使用底部弹层并在上滑达到阈值后松手加载下一期', (tester) async {
     usePhoneHeight(tester);
     final (session, _) = await planningSession(now: _now);
     final recurrence = PlanRecurrenceUseCase(session: session);
@@ -441,7 +479,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('add-txn-plan-picker')));
     await tester.pumpAndSettle();
 
-    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.byType(BottomSheet), findsOneWidget);
     expect(find.text('上滑加载 2027年1月'), findsOneWidget);
     expect(find.byKey(ValueKey('plan-node-option:$january')), findsNothing);
 
