@@ -35,6 +35,7 @@ import 'package:flowledger/domain/model/page_shell.dart';
 import 'package:flowledger/domain/model/planning.dart';
 import 'package:flowledger/domain/model/plan_budget.dart';
 import 'package:flowledger/domain/model/plan_funding.dart';
+import 'package:flowledger/domain/model/smart_repayment_plan.dart';
 import 'package:flowledger/domain/model/wechat_transfer.dart';
 import 'package:flowledger/domain/theme/theme_tokens.dart';
 import 'package:flowledger/infra/store/account_prefs_store.dart';
@@ -2099,6 +2100,60 @@ void main() {
     expect(session.view.txns, hasLength(1));
     expect(find.text('地铁'), findsOneWidget);
     expect(find.text('-¥ 12.50'), findsOneWidget);
+  });
+
+  testWidgets('账户功能关闭时记一笔支出会直接进入智能还款计划', (tester) async {
+    final session = await sessionWith(const []);
+    await session.setAccountTrackingEnabled(false);
+    await pumpHome(tester, session, accountTrackingEnabled: false);
+
+    await tester.tap(find.byTooltip('记一笔'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('add-txn-repayment-plan-picker')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('花呗').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, '金额（元）'),
+      '88.00',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, '保存'));
+    await tester.pumpAndSettle();
+
+    final txn = session.view.txns.single;
+    final occurrence = session.smartRepaymentPlans.occurrences.single;
+    expect(txn.accountId, huabeiPlanAccountId);
+    expect(occurrence.profileId, huabeiRepaymentPlanId);
+    expect(occurrence.remainingCents, 8800);
+    expect(find.textContaining('记入智能还款计划失败'), findsNothing);
+  });
+
+  testWidgets('账户功能开启时记一笔支出可直接进入负债账户', (tester) async {
+    final session = await sessionWith(const []);
+    await pumpHome(tester, session);
+
+    await tester.tap(find.byTooltip('记一笔'));
+    await tester.pumpAndSettle();
+    final picker = find.byKey(const ValueKey('add-txn-repayment-plan-picker'));
+    await tester.ensureVisible(picker);
+    await tester.tap(picker);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('花呗').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, '金额（元）'),
+      '66.00',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, '保存'));
+    await tester.pumpAndSettle();
+
+    final txn = session.view.txns.single;
+    expect(txn.accountKind, AccountKind.debt);
+    expect(session.view.balancesCents[huabeiPlanAccountId], -6600);
+    expect(session.smartRepaymentPlans.occurrences.single.remainingCents, 6600);
+    expect(find.textContaining('记入智能还款计划失败'), findsNothing);
   });
 
   testWidgets('记一笔第一次打开聚焦金额，重开不再抢焦点', (tester) async {

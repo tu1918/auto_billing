@@ -6,6 +6,7 @@ import '../../domain/model/category.dart';
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/party.dart';
+import '../../domain/model/smart_repayment_plan.dart';
 import '../theme/page_themes.dart';
 import 'account_picker.dart';
 import 'add_open_item_dialog.dart';
@@ -60,6 +61,7 @@ final class ManualTxnInput {
     this.transfer,
     this.planMode,
     this.planLink,
+    this.smartRepaymentPlanId,
   });
 
   final String? accountHint;
@@ -80,6 +82,10 @@ final class ManualTxnInput {
 
   /// 保存时直接归属到的计划；为空表示不归属。
   final ManualPlanLink? planLink;
+
+  /// 保存后记入的智能还款计划。账户功能关闭时仍用它表达这笔消费由哪笔
+  /// 负债承担；账户功能开启、目标负债账户尚未建立时也走同一条路径。
+  final String? smartRepaymentPlanId;
 }
 
 /// 「记一笔」保存的结果：一条流水，或一笔对外往来。
@@ -126,6 +132,7 @@ Future<AddTxnResult?> showAddTxnDialog(
   bool accountTrackingEnabled = true,
   EntryPlanCandidates? planCandidates,
   EntryPlanPaging? planPaging,
+  List<SmartRepaymentPlanProfile> repaymentPlans = const [],
 }) {
   final pageTheme = ledgerPageThemeOf(context);
   return Navigator.of(context, rootNavigator: true).push<AddTxnResult>(
@@ -139,6 +146,7 @@ Future<AddTxnResult?> showAddTxnDialog(
           accountTrackingEnabled: accountTrackingEnabled,
           planCandidates: planCandidates,
           planPaging: planPaging,
+          repaymentPlans: repaymentPlans,
         );
         return pageTheme == null ? page : Theme(data: pageTheme, child: page);
       },
@@ -155,6 +163,7 @@ class _AddTxnDialog extends StatefulWidget {
     this.accountTrackingEnabled = true,
     this.planCandidates,
     this.planPaging,
+    this.repaymentPlans = const [],
   });
 
   final LedgerView view;
@@ -168,6 +177,9 @@ class _AddTxnDialog extends StatefulWidget {
 
   /// 周期计划下拉的分页；不传时仍可翻阅已经传入的候选。
   final EntryPlanPaging? planPaging;
+
+  /// 可用于承担消费的智能还款计划；已停用或非待还计划会被过滤。
+  final List<SmartRepaymentPlanProfile> repaymentPlans;
 
   @override
   State<_AddTxnDialog> createState() => _AddTxnDialogState();
@@ -185,9 +197,19 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
   final _accountController = TextEditingController();
   final _scrollController = ScrollController();
 
-  late final List<Account> _accounts = [...widget.view.accounts]
-    ..sort((a, b) => a.displayName.compareTo(b.displayName));
+  late final List<Account> _accounts =
+      widget.view.accounts.where((account) => !account.deleted).toList()
+        ..sort((a, b) => a.displayName.compareTo(b.displayName));
+  late final List<SmartRepaymentPlanProfile> _repaymentPlans = widget
+      .repaymentPlans
+      .where(
+        (profile) =>
+            !profile.archived &&
+            profile.direction == SmartRepaymentDirection.payable,
+      )
+      .toList();
   late String _accountId;
+  String? _smartRepaymentPlanId;
   String _openItemAccountId = _noAccount;
   late DateTime _occurredAt;
   late LedgerEntryGroup _group;
@@ -208,6 +230,30 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
 
   Account? get _selectedAccount =>
       _accounts.where((account) => account.id == _accountId).firstOrNull;
+
+  bool get _canUseRepaymentPlan =>
+      _group == LedgerEntryGroup.expense &&
+      _variant == LedgerEntryVariant.standard &&
+      !_isOpenItem;
+
+  List<SmartRepaymentPlanProfile> get _availableRepaymentPlans {
+    if (!_canUseRepaymentPlan) return const [];
+    if (!widget.accountTrackingEnabled) return _repaymentPlans;
+    final existingAccountIds = {for (final account in _accounts) account.id};
+    return [
+      for (final profile in _repaymentPlans)
+        if (!existingAccountIds.contains(profile.accountId)) profile,
+    ];
+  }
+
+  SmartRepaymentPlanProfile? get _selectedRepaymentPlan {
+    if (!_canUseRepaymentPlan) return null;
+    final profileId = _smartRepaymentPlanId;
+    if (profileId == null) return null;
+    return _repaymentPlans
+        .where((profile) => profile.id == profileId)
+        .firstOrNull;
+  }
 
   bool get _canTransfer => _accounts.length >= 2;
 
@@ -275,7 +321,13 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
       _categoryId = null;
       _pruneCategory();
       _prunePlanCandidate();
+      _pruneRepaymentPlanChoice();
     });
+  }
+
+  /// 计划只承担消费支出。切到收入、往来或转移后，不能继续沿用隐藏的计划 id。
+  void _pruneRepaymentPlanChoice() {
+    if (!_canUseRepaymentPlan) _smartRepaymentPlanId = null;
   }
 
   /// 日期或方向变了以后，原来选中的计划可能已经不在候选里。
@@ -339,6 +391,7 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
       }
       _pruneCategory();
       _prunePlanCandidate();
+      _pruneRepaymentPlanChoice();
     });
   }
 
@@ -530,10 +583,22 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
     for (final account in _accounts) LedgerAccountOption.account(account),
   ];
 
+  List<LedgerAccountOption> get _repaymentPlanOptions => [
+    for (final profile in _availableRepaymentPlans)
+      LedgerAccountOption(
+        value: profile.id,
+        label: profile.title,
+        subtitle: '智能还款计划 · 记入待还',
+        icon: Icons.event_repeat_outlined,
+      ),
+  ];
+
   void _submit() {
     if (!(_formKey.currentState?.validate() ?? false)) return;
+    final selectedRepaymentPlan = _selectedRepaymentPlan;
     if (!_isTransfer &&
         !_isOpenItem &&
+        selectedRepaymentPlan == null &&
         widget.accountTrackingEnabled &&
         _accounts.isNotEmpty &&
         _accountId == _unselectedAccount) {
@@ -551,7 +616,7 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
     }
 
     final isTransfer = _isTransfer;
-    final hint = !widget.accountTrackingEnabled
+    final hint = !widget.accountTrackingEnabled || selectedRepaymentPlan != null
         ? null
         : isTransfer
         ? _accountHintOf(_transferToId)
@@ -597,6 +662,9 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
           planLink: _planCandidate == null
               ? null
               : ManualPlanLink(nodeId: _planCandidate!.nodeId),
+          smartRepaymentPlanId: _canUseRepaymentPlan
+              ? selectedRepaymentPlan?.id
+              : null,
         ),
       ),
     );
@@ -832,7 +900,61 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
   }
 
   List<Widget> _accountSection(ThemeData theme) {
-    if (!widget.accountTrackingEnabled) return const [];
+    final planPicker = _smartRepaymentPicker(theme);
+    if (!widget.accountTrackingEnabled) {
+      return planPicker == null ? const [] : [planPicker];
+    }
+    // 选中负债计划后，消费由该计划承担，不再同时要求填写资金账户。
+    if (_selectedRepaymentPlan != null && planPicker != null) {
+      return [planPicker];
+    }
+    final accountFields = _accountFields(theme);
+    if (planPicker == null) return accountFields;
+    return [...accountFields, const SizedBox(height: 12), planPicker];
+  }
+
+  Widget? _smartRepaymentPicker(ThemeData theme) {
+    if (!_canUseRepaymentPlan) return null;
+    final options = _repaymentPlanOptions;
+    if (options.isEmpty) return null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LedgerAccountPicker(
+          controlKey: const ValueKey('add-txn-repayment-plan-picker'),
+          fieldLabel: widget.accountTrackingEnabled ? '或记入智能还款计划' : '记入智能还款计划',
+          helperText: widget.accountTrackingEnabled
+              ? '选择后这笔消费会计入对应负债的待还'
+              : '关闭账户功能后仍可把消费记入对应计划',
+          unselectedLabel: '不记入还款计划',
+          unselectedSubtitle: '这笔支出只计入收支',
+          value: _smartRepaymentPlanId ?? _noAccount,
+          options: [
+            const LedgerAccountOption(
+              value: _noAccount,
+              label: '不记入还款计划',
+              subtitle: '这笔支出只计入收支',
+              icon: Icons.remove_circle_outline,
+            ),
+            ...options,
+          ],
+          onChanged: (value) => setState(
+            () => _smartRepaymentPlanId = value == _noAccount ? null : value,
+          ),
+        ),
+        if (_selectedRepaymentPlan case final plan?)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              '这笔支出会计入「${plan.title}」的待还',
+              style: theme.textTheme.bodySmall,
+            ),
+          ),
+      ],
+    );
+  }
+
+  List<Widget> _accountFields(ThemeData theme) {
     if (_isTransfer) {
       if (!_canTransfer) {
         return [

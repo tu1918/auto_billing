@@ -1347,6 +1347,7 @@ class _HomePageState extends State<HomePage>
       ),
       planCandidates: _planCandidatesFor,
       planPaging: entryPlanPagingFor(widget.session),
+      repaymentPlans: widget.session.smartRepaymentPlans.profiles,
     );
     if (result is! AddTxnEntry || !mounted) return;
     final input = result.input;
@@ -1365,11 +1366,18 @@ class _HomePageState extends State<HomePage>
         transferToAccountHint: input.transfer?.toAccountHint,
         transferAmountCents: input.transfer?.amountCents,
         transferNeedsRepay: input.transfer?.needsRepay ?? false,
+        smartRepaymentPlanId: input.smartRepaymentPlanId,
       );
     } catch (error) {
       if (mounted) _showMessage('添加流水失败：$error');
       return;
     }
+    if (!mounted) return;
+
+    final repaymentPlanSaved = await _assignSmartRepaymentPlan(
+      txnId: txnId,
+      input: input,
+    );
     if (!mounted) return;
 
     await _linkPlanOf(input, beforeTxnIds);
@@ -1386,7 +1394,7 @@ class _HomePageState extends State<HomePage>
       );
     }
     if (!mounted) return;
-    _showMessage('已保存流水');
+    if (repaymentPlanSaved) _showMessage('已保存流水');
     _refresh();
   }
 
@@ -1464,6 +1472,33 @@ class _HomePageState extends State<HomePage>
     occurredAt: occurredAt,
   );
 
+  /// 把刚记下的消费归到智能还款计划。关闭账户功能时，这份归属关系是
+  /// 还款计划能看见这笔消费的唯一入口；账户功能开启时也兼容尚未建号的
+  /// 内置负债计划。
+  Future<bool> _assignSmartRepaymentPlan({
+    required String? txnId,
+    required ManualTxnInput input,
+  }) async {
+    final planId = input.smartRepaymentPlanId;
+    if (planId == null) return true;
+    if (txnId == null) return false;
+    final txn = widget.session.view.txns
+        .where((item) => item.id == 'manual:$txnId')
+        .firstOrNull;
+    if (txn == null) {
+      if (mounted) _showMessage('流水已保存，但没有找到对应的还款计划归属');
+      return false;
+    }
+    try {
+      await SmartRepaymentPlanUseCase(session: widget.session)
+          .assignExpense(txnId: txn.id, profileId: planId);
+      return true;
+    } catch (error) {
+      if (mounted) _showMessage('流水已保存，但记入智能还款计划失败：$error');
+      return false;
+    }
+  }
+
   /// 记一笔时直接选了计划：流水落账后再按这笔金额归属过去。
   ///
   /// 归属只写结算记录，不改流水、不动余额；失败也只提示，不回滚流水。
@@ -1501,6 +1536,7 @@ class _HomePageState extends State<HomePage>
       accountTrackingEnabled: widget.accountTrackingEnabled,
       planCandidates: _planCandidatesFor,
       planPaging: entryPlanPagingFor(widget.session),
+      repaymentPlans: widget.session.smartRepaymentPlans.profiles,
     );
     if (result == null || !mounted) return;
 
@@ -1528,11 +1564,18 @@ class _HomePageState extends State<HomePage>
         transferToAccountHint: input.transfer?.toAccountHint,
         transferAmountCents: input.transfer?.amountCents,
         transferNeedsRepay: input.transfer?.needsRepay ?? false,
+        smartRepaymentPlanId: input.smartRepaymentPlanId,
       );
     } catch (error) {
       if (mounted) _showMessage('添加流水失败：$error');
       return;
     }
+    if (!mounted) return;
+
+    final repaymentPlanSaved = await _assignSmartRepaymentPlan(
+      txnId: txnId,
+      input: input,
+    );
     if (!mounted) return;
 
     await _linkPlanOf(input, beforeTxnIds);
@@ -1562,7 +1605,7 @@ class _HomePageState extends State<HomePage>
       }
     }
     if (!mounted) return;
-    if (!planned) {
+    if (!planned && repaymentPlanSaved) {
       _showMessage(
         input.flow == FlowKind.transfer
             ? '已保存资金转移'

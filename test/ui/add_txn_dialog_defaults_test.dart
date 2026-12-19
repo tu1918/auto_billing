@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
+import 'package:flowledger/domain/model/smart_repayment_plan.dart';
 import 'package:flowledger/ui/widgets/add_txn_dialog.dart';
 import 'package:flowledger/ui/widgets/recurring_params_dialog.dart';
 
@@ -175,5 +176,146 @@ void main() {
     expect(find.text('微信零钱'), findsWidgets);
     expect(find.text('微信零钱 · 已登记'), findsWidgets);
     expect(find.text('其他（手动输入）'), findsOneWidget);
+  });
+
+  testWidgets('关闭账户功能时支出仍可直接记入智能还款计划', (tester) async {
+    AddTxnResult? result;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () async {
+                result = await showAddTxnDialog(
+                  context,
+                  view: LedgerView.empty(),
+                  now: DateTime(2026, 12, 9),
+                  accountTrackingEnabled: false,
+                  repaymentPlans: builtInSmartRepaymentPlanProfiles,
+                );
+              },
+              child: const Text('打开'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byKey(const ValueKey('add-txn-repayment-plan-picker')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('花呗'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, '金额（元）'),
+      '88.00',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, '保存'));
+    await tester.pumpAndSettle();
+
+    expect(result, isA<AddTxnEntry>());
+    final input = (result! as AddTxnEntry).input;
+    expect(input.smartRepaymentPlanId, huabeiRepaymentPlanId);
+    expect(input.accountHint, isNull);
+  });
+
+  testWidgets('尚未建号的负债计划也能直接承担一笔支出', (tester) async {
+    AddTxnResult? result;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () async {
+                result = await showAddTxnDialog(
+                  context,
+                  view: LedgerView.empty(),
+                  now: DateTime(2026, 12, 9),
+                  repaymentPlans: builtInSmartRepaymentPlanProfiles,
+                );
+              },
+              child: const Text('打开'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byKey(const ValueKey('add-txn-repayment-plan-picker')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('花呗'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, '金额（元）'),
+      '66.00',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, '保存'));
+    await tester.pumpAndSettle();
+
+    expect(result, isA<AddTxnEntry>());
+    expect(
+      (result! as AddTxnEntry).input.smartRepaymentPlanId,
+      huabeiRepaymentPlanId,
+    );
+  });
+
+  testWidgets('已有负债账户可以直接作为支出的入账账户', (tester) async {
+    const liability = Account(
+      id: huabeiPlanAccountId,
+      displayName: '花呗',
+      type: AccountType.huabei,
+      claimed: true,
+      openingBalanceCents: 0,
+      countsAsAsset: false,
+    );
+    AddTxnResult? result;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () async {
+                result = await showAddTxnDialog(
+                  context,
+                  view: const LedgerView(
+                    accounts: [liability],
+                    txns: [],
+                    groups: [],
+                    pending: [],
+                    gaps: [],
+                    borrows: [],
+                    balancesCents: {},
+                    netInvestedCents: {},
+                  ),
+                  now: DateTime(2026, 12, 9),
+                );
+              },
+              child: const Text('打开'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('花呗'), findsOneWidget);
+    await tester.enterText(
+      find.widgetWithText(TextFormField, '金额（元）'),
+      '66.00',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, '保存'));
+    await tester.pumpAndSettle();
+
+    final input = (result! as AddTxnEntry).input;
+    expect(input.accountHint, '花呗');
+    expect(input.smartRepaymentPlanId, isNull);
   });
 }
