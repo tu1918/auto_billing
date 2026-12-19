@@ -1,10 +1,12 @@
 import '../../domain/model/op.dart';
-import '../../domain/model/receivable_party.dart';
+import '../../domain/model/party.dart';
 import '../session/ledger_session.dart';
 
-/// 待收对象维护：新增、改名、停用与恢复。
+/// 往来对象维护：新增、改名、停用与恢复。
 /// 对象只用于选择与展示；垫付仍把名称写进 `Borrowed.externalParty`，
 /// 因此改名不会回溯已有垫付。
+///
+/// 对象分方向：待收对象与待还对象各存各的，同名可以各有一个。
 final class PartyUseCase {
   const PartyUseCase({required this.session});
 
@@ -19,16 +21,27 @@ final class PartyUseCase {
     return name;
   }
 
-  void _assertUnique(String name, {String? exceptId}) {
+  /// 同一个方向里名字唯一；另一个方向可以有同名对象。
+  void _assertUnique(String name, {required PartyKind kind, String? exceptId}) {
     for (final party in book.parties) {
       if (party.id == exceptId) continue;
-      if (party.name == name) throw ArgumentError('已经有同名对象');
+      if (party.kind != kind) continue;
+      if (party.name == name) throw ArgumentError(_duplicateMessage(kind));
     }
   }
 
-  Future<String> add(String name, {String note = ''}) async {
+  String _duplicateMessage(PartyKind kind) => switch (kind) {
+    PartyKind.receivable => '已经有同名待收对象',
+    PartyKind.payable => '已经有同名待还对象',
+  };
+
+  Future<String> add(
+    String name, {
+    PartyKind kind = PartyKind.receivable,
+    String note = '',
+  }) async {
     final trimmed = _name(name);
-    _assertUnique(trimmed);
+    _assertUnique(trimmed, kind: kind);
     var created = '';
     await session.run((tx) async {
       tx.append((opId, now) {
@@ -39,6 +52,7 @@ final class PartyUseCase {
           recordedAt: now,
           partyId: opId,
           name: trimmed,
+          partyKind: kind,
           note: note.trim(),
         );
       });
@@ -54,7 +68,7 @@ final class PartyUseCase {
     final party = book.byId(partyId);
     if (party == null) throw ArgumentError('对象不存在');
     final trimmed = _name(name);
-    _assertUnique(trimmed, exceptId: partyId);
+    _assertUnique(trimmed, kind: party.kind, exceptId: partyId);
     await session.run((tx) async {
       tx.append(
         (opId, now) => PartyRenamed(

@@ -6,6 +6,7 @@ import '../../domain/model/draft.dart';
 import '../../application/usecases/parties.dart';
 import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
+import '../../domain/model/party.dart';
 import '../advance_labels.dart';
 import '../widgets/account_visuals.dart';
 import '../widgets/add_open_item_dialog.dart';
@@ -237,7 +238,12 @@ class _OpenItemsPageState extends State<OpenItemsPage>
     try {
       if (input.partyIsNew) {
         try {
-          await PartyUseCase(session: widget.session).add(input.party);
+          await PartyUseCase(session: widget.session).add(
+            input.party,
+            kind: kind == OpenItemKind.payable
+                ? PartyKind.payable
+                : PartyKind.receivable,
+          );
         } catch (_) {
           // 同名对象已经存在时不用再写一次。
         }
@@ -793,8 +799,6 @@ class _OpenItemsPageState extends State<OpenItemsPage>
       ),
     );
   }
-
-
 
   /// 账户间欠条记补回：候选是欠条待收回那一侧、还没挂别的往来的
   /// 入账转移腿。候选只建议，不自动应用；关联后欠条按关联金额减少。

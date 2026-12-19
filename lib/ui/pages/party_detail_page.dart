@@ -9,6 +9,7 @@ import '../../application/usecases/parties.dart';
 import '../../application/usecases/planning.dart';
 import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
+import '../../domain/model/party.dart';
 import '../../domain/model/planning.dart';
 import '../advance_labels.dart';
 import '../widgets/add_open_item_dialog.dart';
@@ -102,7 +103,10 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
     try {
       if (input.partyIsNew) {
         try {
-          await PartyUseCase(session: widget.session).add(input.party);
+          await PartyUseCase(session: widget.session).add(
+            input.party,
+            kind: widget.payable ? PartyKind.payable : PartyKind.receivable,
+          );
         } catch (_) {
           // 同名对象已经存在时不用再写一次。
         }
@@ -154,7 +158,6 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
       if (mounted) setState(() => _busy = false);
     }
   }
-
 
   /// 这条流水已经挂的周期规则；徽标与「修改周期」用。
   RecurringRule? _recurringRuleOf(Txn txn) => widget.session.planning.rules
@@ -265,7 +268,8 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
           .settle(borrowId: borrowId, amountCents: amountCents, txnId: txnId),
       close: (borrowId) => _advances.close(borrowId),
       cancel: (borrowId) => _advances.cancel(borrowId),
-      createParty: (name) => PartyUseCase(session: widget.session).add(name),
+      createParty: (name, {required kind}) =>
+          PartyUseCase(session: widget.session).add(name, kind: kind),
     );
   }
 
@@ -452,7 +456,10 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
   @override
   Widget build(BuildContext context) {
     final view = widget.session.view;
-    final party = view.parties.byName(widget.partyName);
+    final party = view.parties.byName(
+      widget.partyName,
+      kind: widget.payable ? PartyKind.payable : PartyKind.receivable,
+    );
     final borrows = _partyBorrows(view);
     final outstanding = [
       for (final borrow in borrows)
