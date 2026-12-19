@@ -5,23 +5,29 @@ import '../../domain/theme/theme_tokens.dart';
 import '../theme/ledger_theme.dart';
 import 'ledger_glass_adaptation.dart';
 
-/// 对一条流水做规划的三个入口。待入账卡片和流水详情共用同一套菜单，
+/// 对一条流水做规划的入口。记一笔、待入账卡片和流水详情共用同一套菜单，
 /// 分类入口则只负责修正收支方向与类目。
-enum TxnPlanningAction { advance, installment, recurring, transfer }
+///
+/// 待收是对外垫付、之后要收回的钱；待还既指收入侧的借入，
+/// 也指支出侧把消费记入智能还款计划（见各处调用）。
+enum TxnPlanningAction { receivable, payable, installment, recurring, transfer }
 
 final class TxnPlanningMenu extends StatelessWidget {
   const TxnPlanningMenu({
     super.key,
     required this.menuKey,
-    required this.advanceKey,
+    this.receivableKey,
+    this.payableKey,
+    this.canReceivable = false,
+    this.canPayable = false,
     required this.installmentKey,
     required this.recurringKey,
-    required this.advanceTitle,
-    required this.canAdvance,
     required this.canInstallment,
     required this.canRecurring,
     required this.enabled,
     required this.onSelected,
+    this.receivableSubtitle,
+    this.payableSubtitle,
     this.recurringStatus,
     this.installmentStatus,
     this.selectedAction,
@@ -32,15 +38,18 @@ final class TxnPlanningMenu extends StatelessWidget {
   });
 
   final Key menuKey;
-  final Key advanceKey;
+  final Key? receivableKey;
+  final Key? payableKey;
   final Key installmentKey;
   final Key recurringKey;
-  final String advanceTitle;
-  final bool canAdvance;
+  final bool canReceivable;
+  final bool canPayable;
   final bool canInstallment;
   final bool canRecurring;
   final bool enabled;
   final ValueChanged<TxnPlanningAction> onSelected;
+  final String? receivableSubtitle;
+  final String? payableSubtitle;
   final String? recurringStatus;
   final String? installmentStatus;
   final TxnPlanningAction? selectedAction;
@@ -51,7 +60,11 @@ final class TxnPlanningMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!canAdvance && !canInstallment && !canRecurring && !canTransfer) {
+    if (!canReceivable &&
+        !canPayable &&
+        !canInstallment &&
+        !canRecurring &&
+        !canTransfer) {
       return const SizedBox.shrink();
     }
 
@@ -61,19 +74,27 @@ final class TxnPlanningMenu extends StatelessWidget {
         isSelected(action) ? const Icon(Icons.check_rounded, size: 18) : null;
 
     final menuItems = <Widget>[
-      if (canAdvance)
+      if (canReceivable)
         GlassMenuItem(
-          key: advanceKey,
-          title: advanceTitle,
-          icon: Icon(
-            advanceTitle == '待还'
-                ? Icons.assignment_return_outlined
-                : Icons.call_received_outlined,
-          ),
+          key: receivableKey,
+          title: '待收',
+          icon: const Icon(Icons.call_received_outlined),
+          subtitle: receivableSubtitle,
           enabled: enabled,
-          isSelected: isSelected(TxnPlanningAction.advance),
-          trailing: selectedMark(TxnPlanningAction.advance),
-          onTap: () => onSelected(TxnPlanningAction.advance),
+          isSelected: isSelected(TxnPlanningAction.receivable),
+          trailing: selectedMark(TxnPlanningAction.receivable),
+          onTap: () => onSelected(TxnPlanningAction.receivable),
+        ),
+      if (canPayable)
+        GlassMenuItem(
+          key: payableKey,
+          title: '待还',
+          icon: const Icon(Icons.assignment_return_outlined),
+          subtitle: payableSubtitle,
+          enabled: enabled,
+          isSelected: isSelected(TxnPlanningAction.payable),
+          trailing: selectedMark(TxnPlanningAction.payable),
+          onTap: () => onSelected(TxnPlanningAction.payable),
         ),
       if (canInstallment)
         GlassMenuItem(

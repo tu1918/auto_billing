@@ -541,6 +541,73 @@ Future<void> _pickAdvanceDate(
   }
 }
 
+/// 智能还款计划选择结果：`profileId` 为空表示明确选了「不记入还款计划」。
+typedef SmartRepaymentPlanChoice = ({String? profileId});
+
+/// 从底部弹层里挑一个智能还款计划。
+///
+/// 记一笔与流水详情共用这一个弹层：记一笔直接带回选择，
+/// 已经落账的流水则交给 [markTxnAdvance] 写入归属。
+/// 返回 null 表示用户没有选择、直接关掉了弹层。
+Future<SmartRepaymentPlanChoice?> showSmartRepaymentPlanPicker(
+  BuildContext context, {
+  required List<SmartRepaymentPlanProfile> profiles,
+  String? selectedId,
+  bool allowClear = false,
+}) {
+  return showLedgerModalBottomSheet<SmartRepaymentPlanChoice>(
+    context: context,
+    showDragHandle: true,
+    builder: (sheetContext) => SafeArea(
+      child: ListView(
+        key: const ValueKey('txn-smart-repayment-picker'),
+        shrinkWrap: true,
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 4, 4, 10),
+            child: Text(
+              '加入哪个智能还款计划？',
+              style: Theme.of(sheetContext).textTheme.titleMedium,
+            ),
+          ),
+          if (allowClear)
+            ListTile(
+              key: const ValueKey('txn-smart-repayment-clear'),
+              leading: const Icon(Icons.link_off_rounded),
+              title: const Text('不记入还款计划'),
+              subtitle: const Text('这笔支出只计入收支'),
+              selected: selectedId == null,
+              trailing: selectedId == null
+                  ? const Icon(Icons.check_rounded)
+                  : null,
+              onTap: () => Navigator.of(sheetContext).pop((profileId: null)),
+            ),
+          for (final profile in profiles)
+            ListTile(
+              key: ValueKey('txn-smart-repayment-${profile.id}'),
+              leading: const Icon(Icons.event_repeat_outlined),
+              title: Text(profile.title),
+              subtitle: Text(
+                profile.statementDay == null && profile.dueDay == null
+                    ? '尚未设置账期'
+                    : '${profile.statementDay == null ? '出账日未设置' : '${profile.statementDay} 日出账'}'
+                          ' · '
+                          '${profile.dueDay == null ? '还款日未设置' : '${profile.dueDay} 日还款'}',
+              ),
+              selected: profile.id == selectedId,
+              trailing: profile.id == selectedId
+                  ? const Icon(Icons.check_rounded)
+                  : null,
+              onTap: () =>
+                  Navigator.of(sheetContext).pop((profileId: profile.id)),
+            ),
+        ],
+      ),
+    ),
+  );
+}
+
 /// 标记待收（支出）或待还（收入）：选对象、填备注后落库。
 /// 成功返回 true；详情弹层借此关闭自己，流水行只刷新。
 Future<bool> markTxnAdvance(
@@ -558,40 +625,11 @@ Future<bool> markTxnAdvance(
         : advanceActions.repaymentPlans
               .where((profile) => !profile.archived)
               .toList();
-    final selected = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        child: ListView(
-          key: const ValueKey('txn-smart-repayment-picker'),
-          shrinkWrap: true,
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(4, 4, 4, 10),
-              child: Text(
-                '加入哪个智能还款计划？',
-                style: Theme.of(sheetContext).textTheme.titleMedium,
-              ),
-            ),
-            for (final profile in profiles)
-              ListTile(
-                key: ValueKey('txn-smart-repayment-${profile.id}'),
-                leading: const Icon(Icons.event_repeat_outlined),
-                title: Text(profile.title),
-                subtitle: Text(
-                  profile.statementDay == null && profile.dueDay == null
-                      ? '尚未设置账期'
-                      : '${profile.statementDay == null ? '出账日未设置' : '${profile.statementDay} 日出账'}'
-                            ' · '
-                            '${profile.dueDay == null ? '还款日未设置' : '${profile.dueDay} 日还款'}',
-                ),
-                onTap: () => Navigator.of(sheetContext).pop(profile.id),
-              ),
-          ],
-        ),
-      ),
+    final picked = await showSmartRepaymentPlanPicker(
+      context,
+      profiles: profiles,
     );
+    final selected = picked?.profileId;
     if (selected == null || !context.mounted) return false;
     if (assign == null) {
       _snack(context, '智能还款计划暂不可用');

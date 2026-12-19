@@ -203,12 +203,16 @@ void main() {
     await tester.tap(find.text('打开'));
     await tester.pumpAndSettle();
 
+    // 智能还款计划只在右上角「更多操作 → 待还」里选。
+    await tester.tap(find.byKey(const ValueKey('add-txn-actions-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('add-txn-plan-payable')));
+    await tester.pumpAndSettle();
     await tester.tap(
-      find.byKey(const ValueKey('add-txn-repayment-plan-picker')),
+      find.byKey(ValueKey('txn-smart-repayment-$huabeiRepaymentPlanId')),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('花呗'));
-    await tester.pumpAndSettle();
+    expect(find.text('这笔支出会计入「花呗」的待还'), findsOneWidget);
     await tester.enterText(
       find.widgetWithText(TextFormField, '金额（元）'),
       '88.00',
@@ -246,11 +250,13 @@ void main() {
     await tester.tap(find.text('打开'));
     await tester.pumpAndSettle();
 
-    await tester.tap(
-      find.byKey(const ValueKey('add-txn-repayment-plan-picker')),
-    );
+    await tester.tap(find.byKey(const ValueKey('add-txn-actions-menu')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('花呗'));
+    await tester.tap(find.byKey(const ValueKey('add-txn-plan-payable')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(ValueKey('txn-smart-repayment-$huabeiRepaymentPlanId')),
+    );
     await tester.pumpAndSettle();
     await tester.enterText(
       find.widgetWithText(TextFormField, '金额（元）'),

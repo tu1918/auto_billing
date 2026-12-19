@@ -766,7 +766,7 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
     });
   }
 
-  Future<void> _markAdvance() async {
+  Future<void> _markAdvance({required bool payable}) async {
     final txn = _currentTxn;
     final sheet = _sheet;
     final actions = sheet.advanceActions;
@@ -779,7 +779,7 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
       context,
       txn: txn,
       view: sheet.session.view,
-      payable: _flow == FlowKind.income,
+      payable: payable,
       advanceActions: actions,
       onChanged: null,
     );
@@ -1036,19 +1036,20 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
                           menuKey: const ValueKey(
                             'capture-review-actions-menu',
                           ),
-                          advanceKey: ValueKey(
-                            _flow == FlowKind.income
-                                ? 'capture-review-payable'
-                                : 'capture-review-receivable',
+                          receivableKey: const ValueKey(
+                            'capture-review-receivable',
                           ),
+                          payableKey: const ValueKey('capture-review-payable'),
                           installmentKey: const ValueKey(
                             'capture-review-installment',
                           ),
                           recurringKey: const ValueKey(
                             'capture-review-recurring',
                           ),
-                          advanceTitle: _flow == FlowKind.income ? '待还' : '待收',
-                          canAdvance: canMarkAdvance,
+                          canReceivable:
+                              canMarkAdvance && _flow == FlowKind.expense,
+                          canPayable:
+                              canMarkAdvance && _flow == FlowKind.income,
                           canInstallment: canInstallment,
                           canRecurring: canRecurring,
                           recurringStatus: recurringVersion == null
@@ -1057,8 +1058,11 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
                           enabled: !_saving,
                           onSelected: (action) {
                             switch (action) {
-                              case TxnPlanningAction.advance:
-                                unawaited(_markAdvance());
+                              case TxnPlanningAction.receivable:
+                                unawaited(_markAdvance(payable: false));
+                                break;
+                              case TxnPlanningAction.payable:
+                                unawaited(_markAdvance(payable: true));
                                 break;
                               case TxnPlanningAction.installment:
                                 unawaited(

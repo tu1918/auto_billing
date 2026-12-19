@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
@@ -7,6 +9,7 @@ import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/party.dart';
 import '../../domain/model/smart_repayment_plan.dart';
+import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
 import 'account_picker.dart';
 import 'add_open_item_dialog.dart';
@@ -15,6 +18,7 @@ import 'entry_mode_selector.dart';
 import 'linked_plan_dropdown.dart';
 import 'party_picker.dart';
 import 'recurring_params_dialog.dart';
+import 'txn_edit_sheets.dart' show showSmartRepaymentPlanPicker;
 import 'txn_plan_link.dart';
 import 'txn_planning_menu.dart';
 
@@ -236,18 +240,7 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
       _variant == LedgerEntryVariant.standard &&
       !_isOpenItem;
 
-  List<SmartRepaymentPlanProfile> get _availableRepaymentPlans {
-    if (!_canUseRepaymentPlan) return const [];
-    if (!widget.accountTrackingEnabled) return _repaymentPlans;
-    final existingAccountIds = {for (final account in _accounts) account.id};
-    return [
-      for (final profile in _repaymentPlans)
-        if (!existingAccountIds.contains(profile.accountId)) profile,
-    ];
-  }
-
   SmartRepaymentPlanProfile? get _selectedRepaymentPlan {
-    if (!_canUseRepaymentPlan) return null;
     final profileId = _smartRepaymentPlanId;
     if (profileId == null) return null;
     return _repaymentPlans
@@ -340,9 +333,10 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
   }
 
   Set<TxnPlanningAction> get _selectedPlanningActions => {
-    if (_variant == LedgerEntryVariant.receivable ||
-        _variant == LedgerEntryVariant.payable)
-      TxnPlanningAction.advance,
+    if (_variant == LedgerEntryVariant.receivable) TxnPlanningAction.receivable,
+    if (_variant == LedgerEntryVariant.payable) TxnPlanningAction.payable,
+    if (_group == LedgerEntryGroup.expense && _smartRepaymentPlanId != null)
+      TxnPlanningAction.payable,
     if (_variant == LedgerEntryVariant.transfer) TxnPlanningAction.transfer,
     if (_plannedMode == RecurringPlanMode.installment)
       TxnPlanningAction.installment,
@@ -350,35 +344,47 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
   };
 
   void _selectPlanningAction(TxnPlanningAction action) {
-    setState(() {
-      switch (action) {
-        case TxnPlanningAction.advance:
-          if (_group != LedgerEntryGroup.expense &&
-              _group != LedgerEntryGroup.income) {
-            return;
-          }
-          final target = _income
-              ? LedgerEntryVariant.payable
+    switch (action) {
+      case TxnPlanningAction.receivable:
+        if (_group != LedgerEntryGroup.expense) return;
+        setState(() {
+          _variant = _variant == LedgerEntryVariant.receivable
+              ? LedgerEntryVariant.standard
               : LedgerEntryVariant.receivable;
-          _variant = _variant == target ? LedgerEntryVariant.standard : target;
           if (_variant != LedgerEntryVariant.standard) _categoryId = null;
-        case TxnPlanningAction.installment:
+          _pruneCategory();
+          _prunePlanCandidate();
+          _pruneRepaymentPlanChoice();
+        });
+      case TxnPlanningAction.payable:
+        if (_group == LedgerEntryGroup.income) {
+          setState(() {
+            _variant = _variant == LedgerEntryVariant.payable
+                ? LedgerEntryVariant.standard
+                : LedgerEntryVariant.payable;
+            if (_variant != LedgerEntryVariant.standard) _categoryId = null;
+            _pruneCategory();
+            _prunePlanCandidate();
+            _pruneRepaymentPlanChoice();
+          });
+          return;
+        }
+        // 支出侧的「待还」是记入智能还款计划；只在右上角菜单里选。
+        if (_group == LedgerEntryGroup.expense) {
+          unawaited(_pickSmartRepaymentPlan());
+        }
+      case TxnPlanningAction.installment:
+        setState(() {
           if (_group == LedgerEntryGroup.excluded) return;
-          final selected = _plannedMode == RecurringPlanMode.installment;
-          if (_variant == LedgerEntryVariant.transfer) {
-            _variant = LedgerEntryVariant.standard;
-            _categoryId = null;
-          }
-          _plannedMode = selected ? null : RecurringPlanMode.installment;
-        case TxnPlanningAction.recurring:
+          _applyRecurringMode(RecurringPlanMode.installment);
+        });
+      case TxnPlanningAction.recurring:
+        setState(() {
           if (_group == LedgerEntryGroup.excluded) return;
-          final selected = _plannedMode == RecurringPlanMode.period;
-          if (_variant == LedgerEntryVariant.transfer) {
-            _variant = LedgerEntryVariant.standard;
-            _categoryId = null;
-          }
-          _plannedMode = selected ? null : RecurringPlanMode.period;
-        case TxnPlanningAction.transfer:
+          _applyRecurringMode(RecurringPlanMode.period);
+        });
+      case TxnPlanningAction.transfer:
+        setState(() {
           if (!widget.accountTrackingEnabled ||
               _group != LedgerEntryGroup.excluded) {
             return;
@@ -388,6 +394,48 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
               : LedgerEntryVariant.transfer;
           _plannedMode = null;
           _categoryId = null;
+          _pruneCategory();
+          _prunePlanCandidate();
+          _pruneRepaymentPlanChoice();
+        });
+    }
+  }
+
+  void _applyRecurringMode(RecurringPlanMode mode) {
+    _plannedMode = _plannedMode == mode ? null : mode;
+    if (_variant == LedgerEntryVariant.transfer) {
+      _variant = LedgerEntryVariant.standard;
+      _categoryId = null;
+    }
+    _pruneCategory();
+    _prunePlanCandidate();
+    _pruneRepaymentPlanChoice();
+  }
+
+  /// 支出侧的「待还」：从右上角菜单进入，挑选智能还款计划。
+  Future<void> _pickSmartRepaymentPlan() async {
+    if (_group != LedgerEntryGroup.expense) return;
+    if (_repaymentPlans.isEmpty) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('还没有可用的智能还款计划')));
+      return;
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    final choice = await showSmartRepaymentPlanPicker(
+      context,
+      profiles: _repaymentPlans,
+      selectedId: _smartRepaymentPlanId,
+      allowClear: _smartRepaymentPlanId != null,
+    );
+    if (choice == null || !mounted) return;
+    setState(() {
+      _smartRepaymentPlanId = choice.profileId;
+      if (_smartRepaymentPlanId != null &&
+          _variant != LedgerEntryVariant.standard) {
+        // 智能还款计划只承担普通消费支出；从待收切回来再记入。
+        _variant = LedgerEntryVariant.standard;
+        _categoryId = null;
       }
       _pruneCategory();
       _prunePlanCandidate();
@@ -581,16 +629,6 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
 
   List<LedgerAccountOption> get _accountOptions => [
     for (final account in _accounts) LedgerAccountOption.account(account),
-  ];
-
-  List<LedgerAccountOption> get _repaymentPlanOptions => [
-    for (final profile in _availableRepaymentPlans)
-      LedgerAccountOption(
-        value: profile.id,
-        label: profile.title,
-        subtitle: '智能还款计划 · 记入待还',
-        icon: Icons.event_repeat_outlined,
-      ),
   ];
 
   void _submit() {
@@ -788,14 +826,15 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
           Expanded(child: Text('记一笔', style: theme.textTheme.titleLarge)),
           TxnPlanningMenu(
             menuKey: const ValueKey('add-txn-actions-menu'),
-            advanceKey: ValueKey(
-              _income ? 'add-txn-plan-payable' : 'add-txn-plan-receivable',
-            ),
+            receivableKey: const ValueKey('add-txn-plan-receivable'),
+            payableKey: const ValueKey('add-txn-plan-payable'),
             installmentKey: const ValueKey('add-txn-plan-installment'),
             recurringKey: const ValueKey('add-txn-plan-recurring'),
             transferKey: const ValueKey('add-txn-plan-transfer'),
-            advanceTitle: _income ? '待还' : '待收',
-            canAdvance:
+            // 支出：待收（垫付）、待还（智能还款计划）、分期、周期；
+            // 收入：待还（借入）、分期、周期。
+            canReceivable: _group == LedgerEntryGroup.expense,
+            canPayable:
                 _group == LedgerEntryGroup.expense ||
                 _group == LedgerEntryGroup.income,
             canInstallment: _group != LedgerEntryGroup.excluded,
@@ -804,6 +843,9 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
                 widget.accountTrackingEnabled &&
                 _group == LedgerEntryGroup.excluded,
             selectedActions: _selectedPlanningActions,
+            payableSubtitle: _group == LedgerEntryGroup.expense
+                ? _selectedRepaymentPlan?.title
+                : null,
             installmentStatus: _plannedMode == RecurringPlanMode.installment
                 ? '保存后设置'
                 : null,
@@ -900,57 +942,37 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
   }
 
   List<Widget> _accountSection(ThemeData theme) {
-    final planPicker = _smartRepaymentPicker(theme);
-    if (!widget.accountTrackingEnabled) {
-      return planPicker == null ? const [] : [planPicker];
+    // 选中智能还款计划后，消费由该计划承担，不再同时要求填写资金账户；
+    // 智能还款计划本身只从右上角「更多操作 → 待还」里选。
+    if (_selectedRepaymentPlan case final plan?) {
+      return [_repaymentPlanNote(theme, plan)];
     }
-    // 选中负债计划后，消费由该计划承担，不再同时要求填写资金账户。
-    if (_selectedRepaymentPlan != null && planPicker != null) {
-      return [planPicker];
-    }
-    final accountFields = _accountFields(theme);
-    if (planPicker == null) return accountFields;
-    return [...accountFields, const SizedBox(height: 12), planPicker];
+    if (!widget.accountTrackingEnabled) return const [];
+    return _accountFields(theme);
   }
 
-  Widget? _smartRepaymentPicker(ThemeData theme) {
-    if (!_canUseRepaymentPlan) return null;
-    final options = _repaymentPlanOptions;
-    if (options.isEmpty) return null;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        LedgerAccountPicker(
-          controlKey: const ValueKey('add-txn-repayment-plan-picker'),
-          fieldLabel: widget.accountTrackingEnabled ? '或记入智能还款计划' : '记入智能还款计划',
-          helperText: widget.accountTrackingEnabled
-              ? '选择后这笔消费会计入对应负债的待还'
-              : '关闭账户功能后仍可把消费记入对应计划',
-          unselectedLabel: '不记入还款计划',
-          unselectedSubtitle: '这笔支出只计入收支',
-          value: _smartRepaymentPlanId ?? _noAccount,
-          options: [
-            const LedgerAccountOption(
-              value: _noAccount,
-              label: '不记入还款计划',
-              subtitle: '这笔支出只计入收支',
-              icon: Icons.remove_circle_outline,
-            ),
-            ...options,
-          ],
-          onChanged: (value) => setState(
-            () => _smartRepaymentPlanId = value == _noAccount ? null : value,
-          ),
-        ),
-        if (_selectedRepaymentPlan case final plan?)
-          Padding(
-            padding: const EdgeInsets.only(top: 4),
+  Widget _repaymentPlanNote(ThemeData theme, SmartRepaymentPlanProfile plan) {
+    final colors = theme.colorScheme;
+    return Container(
+      key: const ValueKey('add-txn-repayment-plan-note'),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerLowest,
+        borderRadius: context.ledgerShapes.cardRadius,
+        border: Border.all(color: colors.outlineVariant),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.event_repeat_outlined, size: 18, color: colors.primary),
+          const SizedBox(width: 8),
+          Expanded(
             child: Text(
               '这笔支出会计入「${plan.title}」的待还',
               style: theme.textTheme.bodySmall,
             ),
           ),
-      ],
+        ],
+      ),
     );
   }
 
