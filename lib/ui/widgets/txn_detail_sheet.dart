@@ -803,11 +803,21 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
     if (picked == null || !mounted) return;
     setState(() => _busy = true);
     try {
-      await actions.link(_txn, picked.nodeId, picked.amountCents);
+      if (picked.replaceExisting) {
+        await actions.replaceLinks(_txn, picked.nodeId, picked.amountCents);
+      } else {
+        await actions.link(_txn, picked.nodeId!, picked.amountCents);
+      }
       if (!mounted) return;
       setState(() {});
       _actions?.onChanged?.call();
-      _message('已归属到计划');
+      _message(
+        picked.nodeId == null
+            ? '已取消计划关联'
+            : picked.replaceExisting
+            ? '已更换计划归属'
+            : '已归属到计划',
+      );
     } catch (error) {
       if (mounted) _message('归属失败：$error');
     } finally {

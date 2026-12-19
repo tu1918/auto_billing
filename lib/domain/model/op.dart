@@ -103,6 +103,7 @@ enum OpKind {
   incomeCoverageAdded,
   incomeCoverageWithdrawn,
   planFundingSettlementConfirmed,
+  planFundingSettlementRevoked,
   internalLoanOpened,
   internalLoanRepaid,
   internalLoanForgiven,
@@ -243,6 +244,8 @@ sealed class Op {
       OpKind.incomeCoverageWithdrawn => IncomeCoverageWithdrawn.fromJson(json),
       OpKind.planFundingSettlementConfirmed =>
         PlanFundingSettlementConfirmed.fromJson(json),
+      OpKind.planFundingSettlementRevoked =>
+        PlanFundingSettlementRevoked.fromJson(json),
       OpKind.internalLoanOpened => InternalLoanOpened.fromJson(json),
       OpKind.internalLoanRepaid => InternalLoanRepaid.fromJson(json),
       OpKind.internalLoanForgiven => InternalLoanForgiven.fromJson(json),
@@ -3176,6 +3179,34 @@ final class PlanFundingSettlementConfirmed extends Op {
         settlement: PlanSettlementConfirmed.fromJson(
           json['settlement']! as Map<String, Object?>,
         ),
+      );
+}
+
+/// 撤销一条动态计划归属，常用于更换或取消流水已选的计划。
+///
+/// 原始确认记录继续保留，作为只追加账本历史；读侧按撤销记录过滤。
+final class PlanFundingSettlementRevoked extends Op {
+  const PlanFundingSettlementRevoked({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.settlementId,
+  });
+
+  final String settlementId;
+
+  @override
+  OpKind get kind => OpKind.planFundingSettlementRevoked;
+
+  @override
+  Map<String, Object?> fields() => {'settlementId': settlementId};
+
+  factory PlanFundingSettlementRevoked.fromJson(Map<String, Object?> json) =>
+      PlanFundingSettlementRevoked(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        settlementId: json['settlementId']! as String,
       );
 }
 

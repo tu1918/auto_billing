@@ -9,6 +9,9 @@ import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/plan_budget.dart';
 import '../../domain/plan_recurrence_schedule.dart';
+import '../theme/ledger_theme.dart';
+import '../theme/page_themes.dart';
+import 'ledger_modal_sheet.dart';
 
 /// 一条流水可以归属到的一个计划。
 final class TxnPlanCandidate {
@@ -60,6 +63,7 @@ final class TxnPlanLinkActions {
     required this.candidates,
     required this.linksOf,
     required this.link,
+    required this.replaceLinks,
   });
 
   /// 这条流水还能归属到的有效计划。
@@ -70,6 +74,10 @@ final class TxnPlanLinkActions {
 
   /// 占用流水的一部分金额归属到计划；只写结算记录，不写流水、不动余额。
   final Future<void> Function(Txn txn, String nodeId, int amountCents) link;
+
+  /// 更换或取消整笔流水当前的计划归属。[nodeId] 为空表示全部取消。
+  final Future<void> Function(Txn txn, String? nodeId, int amountCents)
+  replaceLinks;
 }
 
 /// 把会话里的统一计划节点包成详情弹层要用的写操作。
@@ -97,6 +105,13 @@ TxnPlanLinkActions txnPlanLinkActionsFor(LedgerSession session) =>
         } else {
           throw ArgumentError('这笔流水不能关联计划');
         }
+      },
+      replaceLinks: (txn, nodeId, amountCents) async {
+        await PlanFundingUseCase(session: session).setExistingTxnPlan(
+          txnId: txn.id,
+          nodeId: nodeId,
+          amountCents: amountCents,
+        );
       },
     );
 
@@ -355,35 +370,36 @@ String _nodePathLabel(PlanBudgetView tree, PlanBudgetNode node) {
   return names.join(' › ');
 }
 
+typedef _PlanLinkChoice = ({
+  String? nodeId,
+  int amountCents,
+  bool replaceExisting,
+});
+
 /// 从流水详情选一个计划、填占用金额；只收集选择，不写任何东西。
-///
-/// 没有可选计划或流水已经全部归属时给出提示并返回 null。
-Future<({String nodeId, int amountCents})?> choosePlanForTxn({
+Future<({String? nodeId, int amountCents, bool replaceExisting})?>
+choosePlanForTxn({
   required BuildContext context,
   required Txn txn,
   required TxnPlanLinkActions actions,
 }) async {
   final candidates = actions.candidates(txn);
-  if (candidates.isEmpty) {
+  final links = actions.linksOf(txn);
+  if (candidates.isEmpty && links.isEmpty) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(const SnackBar(content: Text('这笔流水所在日期没有可选的计划')));
     return null;
   }
-  final alreadyLinked = actions
-      .linksOf(txn)
-      .fold(0, (sum, link) => sum + link.amountCents);
-  final remainingCents = txn.amountCents - alreadyLinked;
-  if (remainingCents <= 0) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(const SnackBar(content: Text('这笔流水已全部归属到计划')));
-    return null;
-  }
-  return showDialog<({String nodeId, int amountCents})>(
+  return showLedgerModalBottomSheet<_PlanLinkChoice>(
     context: context,
-    builder: (context) =>
-        _PickPlanDialog(candidates: candidates, remainingCents: remainingCents),
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (sheetContext) => _PickPlanSheet(
+      candidates: candidates,
+      links: links,
+      txnAmountCents: txn.amountCents,
+    ),
   );
 }
 
@@ -466,24 +482,64 @@ class _PickBatchPlanDialogState extends State<_PickBatchPlanDialog> {
   }
 }
 
-class _PickPlanDialog extends StatefulWidget {
-  const _PickPlanDialog({
+enum _PlanLinkEditMode { add, replace }
+
+class _PickPlanSheet extends StatefulWidget {
+  const _PickPlanSheet({
     required this.candidates,
-    required this.remainingCents,
+    required this.links,
+    required this.txnAmountCents,
   });
 
   final List<TxnPlanCandidate> candidates;
-  final int remainingCents;
+  final List<TxnPlanLink> links;
+  final int txnAmountCents;
 
   @override
-  State<_PickPlanDialog> createState() => _PickPlanDialogState();
+  State<_PickPlanSheet> createState() => _PickPlanSheetState();
 }
 
-class _PickPlanDialogState extends State<_PickPlanDialog> {
-  late String _nodeId = widget.candidates.first.nodeId;
-  late final TextEditingController _amount = TextEditingController(
-    text: (widget.remainingCents / 100).toStringAsFixed(2),
+class _PickPlanSheetState extends State<_PickPlanSheet> {
+  late final int _existingTotalCents = widget.links.fold(
+    0,
+    (sum, link) => sum + link.amountCents,
   );
+  int get _remainingCents {
+    final remaining = widget.txnAmountCents - _existingTotalCents;
+    return remaining > 0 ? remaining : 0;
+  }
+
+  bool get _hasExisting => widget.links.isNotEmpty;
+  late _PlanLinkEditMode _mode = _hasExisting
+      ? _PlanLinkEditMode.replace
+      : _PlanLinkEditMode.add;
+  late String? _nodeId = _initialNodeId;
+
+  String? get _initialNodeId {
+    if (_hasExisting && widget.links.length == 1) {
+      final currentId = widget.links.single.nodeId;
+      if (widget.candidates.any((candidate) => candidate.nodeId == currentId)) {
+        return currentId;
+      }
+    }
+    return widget.candidates.firstOrNull?.nodeId;
+  }
+
+  late final TextEditingController _amount = TextEditingController(
+    text: _initialAmountText,
+  );
+  String? _error;
+
+  int get _maximumCents => _mode == _PlanLinkEditMode.replace
+      ? widget.txnAmountCents
+      : _remainingCents;
+
+  String get _initialAmountText {
+    final cents = _hasExisting && _mode == _PlanLinkEditMode.replace
+        ? _existingTotalCents
+        : _remainingCents;
+    return (cents / 100).toStringAsFixed(2);
+  }
 
   @override
   void dispose() {
@@ -494,84 +550,168 @@ class _PickPlanDialogState extends State<_PickPlanDialog> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return AlertDialog(
-      title: const Text('选计划'),
-      content: SizedBox(
-        width: 420,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              '这笔流水还有 ¥ ${Money(widget.remainingCents)} 没归属到计划',
-              style: theme.textTheme.bodySmall,
+    final replacing = _mode == _PlanLinkEditMode.replace && _hasExisting;
+    return LedgerModalSheet(
+      title: '关联计划',
+      subtitle: replacing ? '更换当前计划归属' : '选择计划并填写归属金额',
+      maxHeightFactor: 0.88,
+      scrollable: false,
+      contentPadding: EdgeInsets.zero,
+      footer: Row(
+        children: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('取消'),
+          ),
+          const Spacer(),
+          FilledButton(
+            key: const ValueKey('txn-plan-link-confirm'),
+            onPressed: widget.candidates.isEmpty ? null : _confirm,
+            child: Text(
+              replacing
+                  ? '保存计划'
+                  : _hasExisting
+                  ? '追加归属'
+                  : '关联计划',
             ),
-            const SizedBox(height: 8),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 280),
-              child: ListView(
-                shrinkWrap: true,
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_hasExisting)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 12, 8),
+              child: Row(
                 children: [
-                  for (final candidate in widget.candidates)
-                    ListTile(
-                      key: ValueKey('txn-plan-link-node:${candidate.nodeId}'),
-                      selected: candidate.nodeId == _nodeId,
-                      title: Text(candidate.title),
-                      subtitle: Text(
-                        '${_planDirectionLabel(candidate.direction)} · '
-                        '${_date(candidate.periodStart)} – '
-                        '${_date(candidate.periodEnd)} · '
-                        '已结 ¥ ${Money(candidate.settledCents)} / '
-                        '额度 ¥ ${Money(candidate.amountCents)}',
+                  Expanded(
+                    child: Text(
+                      '当前：${_existingSummary()}',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
                       ),
-                      onTap: () => setState(() => _nodeId = candidate.nodeId),
                     ),
+                  ),
+                  TextButton(
+                    key: const ValueKey('txn-plan-link-clear'),
+                    onPressed: _clear,
+                    child: const Text('取消关联'),
+                  ),
                 ],
               ),
             ),
-            const SizedBox(height: 12),
-            TextField(
+          if (_hasExisting && _remainingCents > 0)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: SegmentedButton<_PlanLinkEditMode>(
+                segments: const [
+                  ButtonSegment(
+                    value: _PlanLinkEditMode.replace,
+                    label: Text('更换计划'),
+                    icon: Icon(Icons.swap_horiz_rounded),
+                  ),
+                  ButtonSegment(
+                    value: _PlanLinkEditMode.add,
+                    label: Text('再关联一个'),
+                    icon: Icon(Icons.add_link_rounded),
+                  ),
+                ],
+                selected: {_mode},
+                onSelectionChanged: (selection) {
+                  setState(() {
+                    _mode = selection.single;
+                    _error = null;
+                    _amount.text = _initialAmountText;
+                  });
+                },
+              ),
+            ),
+          Expanded(
+            child: ListView.separated(
+              padding: const EdgeInsets.fromLTRB(12, 2, 12, 8),
+              itemCount: widget.candidates.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 2),
+              itemBuilder: (context, index) {
+                final candidate = widget.candidates[index];
+                final selected = candidate.nodeId == _nodeId;
+                return ListTile(
+                  key: ValueKey('txn-plan-link-node:${candidate.nodeId}'),
+                  selected: selected,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: context.ledgerShapes.circular(14),
+                  ),
+                  leading: Icon(
+                    selected
+                        ? Icons.check_circle_rounded
+                        : Icons.radio_button_unchecked_rounded,
+                  ),
+                  title: Text(candidate.title),
+                  subtitle: Text(
+                    '${_planDirectionLabel(candidate.direction)} · '
+                    '${_shortPlanDate(candidate.periodStart)} – '
+                    '${_shortPlanDate(candidate.periodEnd)}\n'
+                    '已结 ¥ ${Money(candidate.settledCents)} / '
+                    '额度 ¥ ${Money(candidate.amountCents)}',
+                  ),
+                  onTap: () => setState(() {
+                    _nodeId = candidate.nodeId;
+                    _error = null;
+                  }),
+                );
+              },
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+            child: TextField(
               key: const ValueKey('txn-plan-link-amount'),
               controller: _amount,
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),
-              decoration: const InputDecoration(labelText: '归属金额（元）'),
+              onChanged: (_) {
+                if (_error != null) setState(() => _error = null);
+              },
+              decoration: InputDecoration(
+                labelText: replacing ? '更换后的归属金额（元）' : '归属金额（元）',
+                errorText: _error,
+                helperText: '最多 ¥ ${Money(_maximumCents)}',
+              ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        TextButton(
-          key: const ValueKey('txn-plan-link-confirm'),
-          onPressed: () {
-            final cents = ((double.tryParse(_amount.text.trim()) ?? 0) * 100)
-                .round();
-            if (cents <= 0 || cents > widget.remainingCents) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    '金额要在 0 和 ¥ ${Money(widget.remainingCents)} 之间',
-                  ),
-                ),
-              );
-              return;
-            }
-            Navigator.of(context).pop((nodeId: _nodeId, amountCents: cents));
-          },
-          child: const Text('归属'),
-        ),
-      ],
     );
   }
 
-  String _date(DateTime value) =>
-      '${value.month.toString().padLeft(2, '0')}.'
-      '${value.day.toString().padLeft(2, '0')}';
+  String _existingSummary() {
+    if (widget.links.length == 1) {
+      final link = widget.links.single;
+      return '${link.title} · ¥ ${Money(link.amountCents)}';
+    }
+    return '${widget.links.length} 个计划 · ¥ ${Money(_existingTotalCents)}';
+  }
+
+  void _clear() {
+    Navigator.of(context)
+        .pop((nodeId: null, amountCents: 0, replaceExisting: true));
+  }
+
+  void _confirm() {
+    final cents = Money.tryParse(_amount.text)?.cents ?? 0;
+    if (cents <= 0 || cents > _maximumCents) {
+      setState(() {
+        _error = '金额要在 0 和 ¥ ${Money(_maximumCents)} 之间';
+      });
+      return;
+    }
+    Navigator.of(context).pop((
+      nodeId: _nodeId!,
+      amountCents: cents,
+      replaceExisting: _mode == _PlanLinkEditMode.replace && _hasExisting,
+    ));
+  }
 }
 
 String _shortPlanDate(DateTime value) =>

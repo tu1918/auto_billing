@@ -276,7 +276,7 @@ void main() {
     expect(session.planFunding.needs, isEmpty);
   });
 
-  test('已有真实流水可以归属计划，但不会再次记账或改变余额', () async {
+  test('已有真实流水可以归属、更换或取消计划，但不会再次记账或改变余额', () async {
     final (session, clock) = await planningSession();
     await ClaimAccountUseCase(session: session)(
       name: '日常账户',
@@ -314,6 +314,45 @@ void main() {
     expect(session.view.txns, hasLength(txnCount));
     expect(session.planFunding.actualPaidByNode(plan.id), 2000);
     expect(session.planFunding.settlements.single.ledgerTxnId, txnId);
+
+    final replacement = await PlanBudgetUseCase(session: session).create(
+      CreatePlanBudget(
+        title: '出行',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 5000,
+        period: _period(),
+        projection: const PlanBudgetStraightLineProjection(),
+      ),
+    );
+    final funding = PlanFundingUseCase(session: session);
+    await funding.setExistingTxnPlan(
+      txnId: txnId,
+      nodeId: replacement.id,
+      amountCents: 2000,
+    );
+
+    expect(session.planFunding.settlements.single.nodeId, replacement.id);
+    expect(session.planFunding.settlements.single.amountCents, 2000);
+    expect(session.planFunding.actualPaidByNode(plan.id), 0);
+    expect(session.planFunding.actualPaidByNode(replacement.id), 2000);
+    expect(
+      session.evidence.decisions.whereType<PlanFundingSettlementRevoked>(),
+      hasLength(1),
+    );
+    expect(session.view.txns, hasLength(txnCount));
+    expect(session.view.balancesCents[account.id], balanceBefore);
+
+    await funding.setExistingTxnPlan(
+      txnId: txnId,
+      nodeId: null,
+      amountCents: 0,
+    );
+    expect(session.planFunding.settlements, isEmpty);
+    expect(session.planFunding.actualPaidByNode(replacement.id), 0);
+    expect(
+      session.evidence.decisions.whereType<PlanFundingSettlementRevoked>(),
+      hasLength(2),
+    );
   });
 
   test('批量关联同一计划时只占用每笔流水尚未归属的金额', () async {
