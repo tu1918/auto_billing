@@ -9,6 +9,7 @@ import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/payment_path.dart';
 import '../../domain/model/planning.dart';
+import '../../domain/model/smart_repayment_plan.dart';
 import '../advance_labels.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
@@ -162,6 +163,74 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
 
   /// 分期只给待收 / 待还：挂了欠条的流水，或负债账户（待还）的流水。
   bool get _canInstallment => txnAllowsInstallment(widget.view, _txn);
+
+  /// 详情里能把这笔消费直接记入的智能还款计划。尚无对应负债账户的计划
+  /// 也要出现在选择器里，选择后再由归因用例建号并记入待还。
+  List<SmartRepaymentPlanProfile> get _repaymentPlans {
+    final configured = widget.advanceActions?.repaymentPlans ?? const [];
+    final source = configured.isEmpty
+        ? builtInSmartRepaymentPlanProfiles
+        : configured;
+    return source
+        .where(
+          (profile) =>
+              !profile.archived &&
+              profile.direction == SmartRepaymentDirection.payable,
+        )
+        .toList();
+  }
+
+  bool get _canUseSmartRepaymentPlan =>
+      _txn.isEffective &&
+      _txn.flow == FlowKind.expense &&
+      _txn.direction == Direction.outflow &&
+      _txn.amountCents > 0 &&
+      _txn.advanceRole == AdvanceRole.none;
+
+  bool get _canAssignSmartRepaymentPlan =>
+      _canUseSmartRepaymentPlan &&
+      widget.advanceActions?.assignToRepaymentPlan != null;
+
+  SmartRepaymentPlanProfile? _repaymentPlanOfAccount(String? accountId) {
+    if (!_canUseSmartRepaymentPlan || accountId == null) return null;
+    return _repaymentPlans
+        .where((profile) => profile.accountId == accountId)
+        .firstOrNull;
+  }
+
+  List<LedgerAccountOption> get _accountOptions {
+    final accounts = widget.view.accounts.toList()
+      ..sort((a, b) => a.displayName.compareTo(b.displayName));
+    final options = [
+      for (final account in accounts) LedgerAccountOption.account(account),
+    ];
+    if (!_canAssignSmartRepaymentPlan) return options;
+    final existing = {for (final account in accounts) account.id};
+    return [
+      ...options,
+      for (final profile in _repaymentPlans)
+        if (!existing.contains(profile.accountId))
+          LedgerAccountOption(
+            value: profile.accountId,
+            label: profile.title,
+            subtitle: '智能还款计划 · 记入待还',
+            icon: Icons.event_repeat_outlined,
+          ),
+    ];
+  }
+
+  List<LedgerAccountOption> get _repaymentPlanOptions =>
+      !_canAssignSmartRepaymentPlan
+      ? const []
+      : [
+          for (final profile in _repaymentPlans)
+            LedgerAccountOption(
+              value: profile.accountId,
+              label: profile.title,
+              subtitle: '智能还款计划 · 记入待还',
+              icon: Icons.event_repeat_outlined,
+            ),
+        ];
 
   Future<void> _saveDetails({
     String? title,
@@ -360,6 +429,35 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
     final account = widget.view.accounts
         .where((item) => item.id == accountId)
         .firstOrNull;
+    final repaymentPlan = _repaymentPlanOfAccount(accountId);
+    final assignToRepaymentPlan = widget.advanceActions?.assignToRepaymentPlan;
+    if (account == null && repaymentPlan != null) {
+      if (assignToRepaymentPlan == null) {
+        _message('智能还款计划暂不可用');
+        return;
+      }
+      setState(() => _busy = true);
+      try {
+        await assignToRepaymentPlan(
+          txnId: _txn.id,
+          profileId: repaymentPlan.id,
+        );
+        if (!mounted) return;
+        setState(
+          () => _txn = _txn.copyWith(
+            accountId: repaymentPlan.accountId,
+            accountKind: AccountKind.debt,
+          ),
+        );
+        actions.onChanged?.call();
+        _message('已记入「${repaymentPlan.title}」还款计划');
+      } catch (error) {
+        if (mounted) _message('记入还款计划失败：$error');
+      } finally {
+        if (mounted) setState(() => _busy = false);
+      }
+      return;
+    }
     setState(() => _busy = true);
     try {
       await actions.setAccount(accountId);
@@ -919,7 +1017,24 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
     final account = widget.view.accounts
         .where((item) => item.id == _txn.accountId)
         .firstOrNull;
-    final accountName = account?.displayName ?? '未记录账户';
+    final repaymentPlan = _repaymentPlanOfAccount(_txn.accountId);
+    final accountName = account?.displayName ?? repaymentPlan?.title ?? '未记录账户';
+    final showAccountPicker =
+        widget.accountTrackingEnabled || _repaymentPlanOptions.isNotEmpty;
+    final repaymentPlanPicker =
+        !widget.accountTrackingEnabled && _canUseSmartRepaymentPlan;
+    final pickerUnselectedLabel = repaymentPlanPicker
+        ? '选择智能还款计划'
+        : accountName.isEmpty
+        ? '选择账户'
+        : accountName;
+    final pickerUnselectedSubtitle = repaymentPlanPicker
+        ? '把消费记入对应计划的待还'
+        : account != null
+        ? '${accountTypeLabel(account.type)} · ${account.claimed ? '已登记' : '未登记'}'
+        : repaymentPlan != null
+        ? '智能还款计划 · 记入待还'
+        : '账户信息缺失';
     final classificationColor = switch (_txn.flow) {
       FlowKind.income || FlowKind.yieldIncome => colors.primary,
       FlowKind.expense => colors.error,
@@ -1215,7 +1330,7 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
                         ignoring: _busy,
                         child: Column(
                           children: [
-                            if (widget.accountTrackingEnabled) ...[
+                            if (showAccountPicker) ...[
                               LedgerAccountPicker(
                                 controlKey: const ValueKey(
                                   'txn-account-dropdown',
@@ -1223,26 +1338,26 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
                                 leadingKey: const ValueKey(
                                   'txn-account-leading',
                                 ),
-                                enabled: _actions != null && !_busy,
+                                enabled:
+                                    _actions != null &&
+                                    !_busy &&
+                                    (widget.accountTrackingEnabled ||
+                                        widget
+                                                .advanceActions
+                                                ?.assignToRepaymentPlan !=
+                                            null),
+                                fieldLabel: repaymentPlanPicker
+                                    ? '记入智能还款计划'
+                                    : null,
+                                helperText: repaymentPlanPicker
+                                    ? '选择后这笔消费会计入对应负债的待还'
+                                    : null,
                                 value: _txn.accountId ?? '',
-                                options: [
-                                  for (final item
-                                      in widget.view.accounts.toList()..sort(
-                                        (a, b) => a.displayName.compareTo(
-                                          b.displayName,
-                                        ),
-                                      ))
-                                    LedgerAccountOption.account(item),
-                                ],
-                                unselectedLabel: accountName.isEmpty
-                                    ? '选择账户'
-                                    : accountName,
-                                unselectedSubtitle: account == null
-                                    ? '账户信息缺失'
-                                    : [
-                                        accountTypeLabel(account.type),
-                                        account.claimed ? '已登记' : '未登记',
-                                      ].join(' · '),
+                                options: widget.accountTrackingEnabled
+                                    ? _accountOptions
+                                    : _repaymentPlanOptions,
+                                unselectedLabel: pickerUnselectedLabel,
+                                unselectedSubtitle: pickerUnselectedSubtitle,
                                 onChanged: _setAccount,
                               ),
                               const SizedBox(height: 12),
@@ -1334,7 +1449,11 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
                       if (widget.accountTrackingEnabled)
                         _DetailRow(
                           label: '账户状态',
-                          value: account?.claimed == true ? '已登记' : '未登记',
+                          value: account?.claimed == true
+                              ? '已登记'
+                              : repaymentPlan != null
+                              ? '已记入智能还款计划'
+                              : '未登记',
                         ),
                       if (_txn.categorySource != CategorySource.none)
                         _DetailRow(
