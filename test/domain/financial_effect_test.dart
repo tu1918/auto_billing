@@ -8,13 +8,17 @@ Txn txn({
   required int amountCents,
   required FlowKind flow,
   Direction direction = Direction.outflow,
+  String accountId = 'acct:零钱',
+  String? groupId,
+  AccountKind accountKind = AccountKind.funds,
   int personalExpenseCents = 0,
   AdvanceRole advanceRole = AdvanceRole.none,
+  AdvanceKind? advanceKind,
   int advanceSettledCents = 0,
   bool affectsBalance = true,
 }) => Txn(
   id: 'txn:test',
-  accountId: 'acct:零钱',
+  accountId: accountId,
   occurredAt: at,
   amountCents: amountCents,
   direction: direction,
@@ -24,11 +28,13 @@ Txn txn({
   status: TxnStatus.ok,
   flow: flow,
   sources: const {TxnSource.manual},
-  groupId: null,
+  groupId: groupId,
   rawId: '',
   rowIndex: 0,
+  accountKind: accountKind,
   personalExpenseCents: personalExpenseCents,
   advanceRole: advanceRole,
+  advanceKind: advanceKind,
   advanceSettledCents: advanceSettledCents,
   affectsBalance: affectsBalance,
 );
@@ -52,7 +58,7 @@ void main() {
     expect(effects.cashExpenseCents, 0);
   });
 
-  test('FE-03 垫付经济实质按个人承担额，现金口径按实际流出', () {
+  test('FE-03 垫付只形成待收，不冒充资金池消费支出', () {
     final effects = txnEffectsOf(
       txn(
         amountCents: 10000,
@@ -63,10 +69,11 @@ void main() {
     );
     expect(effects.accountDeltaCents, -10000);
     expect(effects.economicExpenseCents, 4000);
-    expect(effects.cashExpenseCents, 10000);
+    expect(effects.cashExpenseCents, 0);
+    expect(effects.claimLendingOutCents, 10000);
   });
 
-  test('FE-04 收回垫付只把溢余算经济收入', () {
+  test('FE-04 收回垫付本金单列，只把溢余算收入', () {
     final effects = txnEffectsOf(
       txn(
         amountCents: 6000,
@@ -78,7 +85,8 @@ void main() {
     );
     expect(effects.accountDeltaCents, 6000);
     expect(effects.economicIncomeCents, 0);
-    expect(effects.cashIncomeCents, 6000);
+    expect(effects.cashIncomeCents, 0);
+    expect(effects.claimCollectionInCents, 6000);
   });
 
   test('FE-06 还款流水只把利息算支出，冲本金不进支出', () {
@@ -93,7 +101,8 @@ void main() {
     );
     expect(effects.accountDeltaCents, -680000);
     expect(effects.economicExpenseCents, 300000);
-    expect(effects.cashExpenseCents, 680000);
+    expect(effects.cashExpenseCents, 300000);
+    expect(effects.debtSettlementOutCents, 380000);
 
     // 整笔都是本金（免息分期）时支出为 0，与「还款不计支出」一致。
     final interestFree = txnEffectsOf(
@@ -114,5 +123,158 @@ void main() {
     expect(effects.accountDeltaCents, 0);
     expect(effects.economicExpenseCents, 0);
     expect(effects.cashExpenseCents, 0);
+  });
+
+  test('FE-07 负债账户消费不构成资金池现金支出', () {
+    final month = DateTime(2026, 11);
+    final view = LedgerView(
+      accounts: const [
+        Account(
+          id: 'acct:花呗',
+          displayName: '花呗',
+          type: AccountType.huabei,
+          claimed: true,
+          openingBalanceCents: 0,
+          countsAsAsset: false,
+        ),
+      ],
+      txns: [
+        Txn(
+          id: 'txn:huabei',
+          accountId: 'acct:花呗',
+          occurredAt: at,
+          amountCents: 10000,
+          direction: Direction.outflow,
+          counterparty: '便利店',
+          description: '日用品',
+          externalId: null,
+          status: TxnStatus.ok,
+          flow: FlowKind.expense,
+          sources: const {TxnSource.manual},
+          groupId: null,
+          rawId: '',
+          rowIndex: 0,
+        ),
+      ],
+      groups: const [],
+      pending: const [],
+      gaps: const [],
+      borrows: const [],
+      balancesCents: const {'acct:花呗': -10000},
+      netInvestedCents: const {},
+    );
+
+    expect(view.expenseCents(month), 10000);
+    expect(view.expenseCents(month, basis: StatsBasis.cashFlow), 0);
+    expect(view.liabilitiesCents, 10000);
+    expect(view.fundsBalanceCents, 0);
+    expect(view.debtBalanceCents, 10000);
+    expect(view.netWorthCents, -10000);
+    final special = view.specialAccounts.single;
+    expect(special.id, 'acct:花呗');
+    expect(special.kind, AccountKind.debt);
+    expect(special.balanceCents, 10000);
+  });
+
+  test('FE-08 还款只确认一次资金池流出并归入债务结算', () {
+    final month = DateTime(2026, 11);
+    final view = LedgerView(
+      accounts: const [
+        Account(
+          id: 'acct:零钱',
+          displayName: '零钱',
+          type: AccountType.wechatWallet,
+          claimed: true,
+          openingBalanceCents: 0,
+          countsAsAsset: true,
+        ),
+        Account(
+          id: 'acct:花呗',
+          displayName: '花呗',
+          type: AccountType.huabei,
+          claimed: true,
+          openingBalanceCents: 0,
+          countsAsAsset: false,
+        ),
+      ],
+      txns: [
+        Txn(
+          id: 'txn:repay-cash',
+          accountId: 'acct:零钱',
+          occurredAt: at,
+          amountCents: 10000,
+          direction: Direction.outflow,
+          counterparty: '花呗',
+          description: '还花呗',
+          externalId: null,
+          status: TxnStatus.ok,
+          flow: FlowKind.transfer,
+          sources: const {TxnSource.manual},
+          groupId: 'repay',
+          rawId: '',
+          rowIndex: 0,
+        ),
+        Txn(
+          id: 'txn:repay-debt',
+          accountId: 'acct:花呗',
+          occurredAt: at,
+          amountCents: 10000,
+          direction: Direction.inflow,
+          counterparty: '零钱',
+          description: '还花呗',
+          externalId: null,
+          status: TxnStatus.ok,
+          flow: FlowKind.transfer,
+          sources: const {TxnSource.manual},
+          groupId: 'repay',
+          rawId: '',
+          rowIndex: 1,
+        ),
+      ],
+      groups: const [],
+      pending: const [],
+      gaps: const [],
+      borrows: const [],
+      balancesCents: const {'acct:零钱': -10000, 'acct:花呗': 0},
+      netInvestedCents: const {},
+    );
+
+    final flow = view.poolCashFlow(month);
+    expect(flow.consumptionExpenseCents, 0);
+    expect(flow.incomeCents, 0);
+    expect(flow.debtSettlementOutCents, 10000);
+    expect(view.assetsCents, -10000);
+    expect(view.liabilitiesCents, 0);
+  });
+
+  test('FE-09 流水携带账户位置，单条投影不再把负债消费算作现金', () {
+    final effects = txn(
+      amountCents: 10000,
+      flow: FlowKind.expense,
+      accountKind: AccountKind.debt,
+    ).effects;
+
+    expect(effects.poolDeltaCents, 0);
+    expect(effects.debtDeltaCents, 10000);
+    expect(effects.economicExpenseCents, 10000);
+    expect(effects.cashExpenseCents, 0);
+  });
+
+  test('FE-10 对外借入同时增加资金和负债，不冒充现金收入', () {
+    final effects = txnEffectsOf(
+      txn(
+        amountCents: 100000,
+        flow: FlowKind.income,
+        direction: Direction.inflow,
+        advanceRole: AdvanceRole.origin,
+        advanceKind: AdvanceKind.debt,
+      ),
+    );
+
+    expect(effects.poolDeltaCents, 100000);
+    expect(effects.debtDeltaCents, 100000);
+    expect(effects.economicIncomeCents, 0);
+    expect(effects.cashIncomeCents, 0);
+    expect(effects.debtBorrowingInCents, 100000);
   });
 }

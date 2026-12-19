@@ -1955,6 +1955,17 @@ LedgerView derive(
   final accountList = accounts.values.toList()
     ..sort((a, b) => a.id.compareTo(b.id));
 
+  final accountKinds = {
+    for (final account in accountList) account.id: account.kind,
+  };
+  for (var index = 0; index < txns.length; index++) {
+    final txn = txns[index];
+    final kind = accountKinds[txn.accountId];
+    if (kind != null && kind != txn.accountKind) {
+      txns[index] = txn.copyWith(accountKind: kind);
+    }
+  }
+
   final refundLinks = _refundLinksOf(txns);
   if (refundLinks.isNotEmpty) {
     // 历史退款行可能是按「不计收支」记成流出的；关联到原笔后按流入展示，

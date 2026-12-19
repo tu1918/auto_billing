@@ -638,4 +638,28 @@ void main() {
     expect(find.text('右上角工具栏'), findsNothing);
     expect(find.text('记一笔加号'), findsNothing);
   });
+
+  testWidgets('现金视角明确限定为资金池边界', (tester) async {
+    tester.view.physicalSize = const Size(1600, 3200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
+    await prefs.load();
+    final session = await emptyLedgerSession();
+    await tester.pumpWidget(
+      settings(showMaintenance: false, prefs: prefs, session: session),
+    );
+    await tester.pumpAndSettle();
+
+    final stats = find.byKey(const ValueKey('settings-stats-basis'));
+    await scrollToSettingsRow(tester, stats);
+    await tester.tap(stats);
+    await tester.pumpAndSettle();
+
+    expect(find.text('资金池现金'), findsOneWidget);
+    expect(find.textContaining('只统计常规账户实际进出'), findsOneWidget);
+    expect(find.text('现金流'), findsNothing);
+  });
 }

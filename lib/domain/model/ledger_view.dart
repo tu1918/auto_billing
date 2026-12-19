@@ -135,12 +135,16 @@ final class Account {
       type == AccountType.huabei ||
       type == AccountType.creditCard ||
       type == AccountType.othersAdvance;
+
+  /// 核算位置。花呗、信用卡和他人垫付是负债，其余现有账户都是资金池账户。
+  AccountKind get kind => isLiability ? AccountKind.debt : AccountKind.funds;
 }
 
 final class Txn {
   const Txn({
     required this.id,
     required this.accountId,
+    this.accountKind = AccountKind.funds,
     required this.occurredAt,
     this.timeWindow,
     required this.amountCents,
@@ -180,6 +184,9 @@ final class Txn {
 
   final String id;
   final String? accountId;
+
+  /// 派生时从账户登记写入的核算位置。原生手工构造的旧流水默认是资金账户。
+  final AccountKind accountKind;
   final DateTime occurredAt;
 
   /// 真实发生时间可能落在的区间。为空表示这条来源没有给出可信时间，
@@ -277,7 +284,7 @@ final class Txn {
   bool get needsAmountChoice =>
       amountCents <= 0 && amountCandidatesCents.length > 1;
 
-  TxnEffects get effects => txnEffectsOf(this);
+  TxnEffects get effects => txnEffectsOf(this, accountKind: accountKind);
 
   bool get countsAsIncome => effects.economicIncomeCents > 0;
 
@@ -340,6 +347,7 @@ final class Txn {
 
   Txn copyWith({
     String? accountId,
+    AccountKind? accountKind,
     int? amountCents,
     FlowKind? flow,
     Direction? direction,
@@ -374,6 +382,7 @@ final class Txn {
   }) => Txn(
     id: id,
     accountId: accountId ?? this.accountId,
+    accountKind: accountKind ?? this.accountKind,
     occurredAt: occurredAt,
     timeWindow: timeWindow ?? this.timeWindow,
     amountCents: amountCents ?? this.amountCents,
@@ -527,6 +536,15 @@ final class Borrow {
   bool get isInternal =>
       !isPayable && fromAccountId != null && toAccountId != null;
 
+  /// 对外应收 / 应付才构成特殊账户位置；同一资金池内部周转不生成
+  /// claim 或 debt 账户。
+  AccountKind? get specialAccountKind {
+    if (isInternal) return null;
+    if (isPayable) return AccountKind.debt;
+    if (isExternalReceivable) return AccountKind.claim;
+    return null;
+  }
+
   /// 不再等收回、最终由自己承担的部分。取消垫付时是整笔未收回金额；
   /// 结束垫付时是剩余未结部分。
   int get personalCents {
@@ -549,6 +567,22 @@ final class Borrow {
     if (claimStatus == AdvanceClaimStatus.pending) return AdvanceState.pending;
     return AdvanceState.claimable;
   }
+}
+
+/// 资金池边界外的账户位置。余额统一为正的「还欠多少」或「应收多少」。
+final class SpecialAccount {
+  const SpecialAccount({
+    required this.id,
+    required this.displayName,
+    required this.kind,
+    required this.balanceCents,
+  }) : assert(kind != AccountKind.funds),
+       assert(balanceCents >= 0);
+
+  final String id;
+  final String displayName;
+  final AccountKind kind;
+  final int balanceCents;
 }
 
 final class Gap {
@@ -654,16 +688,30 @@ final class LedgerView {
   /// 理财账户的累计净投入（转入 − 申购/赎回流出），不是市值。
   final Map<String, int> netInvestedCents;
 
-  /// 自己的钱：注册过的现金、银行卡、理财与小荷包账户余额之和。
-  /// 未注册的账户没有期初锚点，不计入，避免注册前后总资产跳变。
+  /// 资金池余额：只含常规账户。未登记账户也能先有流水余额，仍属于物理位置；
+  /// 是否已有期初锚点由账户页的 [assetsCents] 另行处理。
+  int get fundsBalanceCents => accounts
+      .where((account) => account.kind == AccountKind.funds && !account.deleted)
+      .fold(0, (sum, account) => sum + (balancesCents[account.id] ?? 0));
+
+  /// 账户页的总资产只统计已登记、有期初锚点的常规账户；未登记账户的
+  /// 流水仍计入物理资金池，但不在注册前后改变总资产展示。
   int get assetsCents => accounts
-      .where((account) => account.countsAsAsset)
+      .where(
+        (account) =>
+            account.kind == AccountKind.funds &&
+            account.countsAsAsset &&
+            !account.deleted,
+      )
       .fold(0, (sum, account) => sum + (balancesCents[account.id] ?? 0));
 
   /// 已登记的信用卡与花呗欠款合计。正余额（多还了）不算负债。
   int get liabilitiesCents => accounts
       .where(
-        (account) => account.claimed && !account.deleted && account.isLiability,
+        (account) =>
+            account.kind == AccountKind.debt &&
+            account.claimed &&
+            !account.deleted,
       )
       .fold(0, (sum, account) {
         final balance = balancesCents[account.id] ?? 0;
@@ -680,10 +728,49 @@ final class LedgerView {
       .where((borrow) => borrow.isExternalReceivable)
       .fold(0, (sum, borrow) => sum + borrow.outstandingCents);
 
+  /// 常规账户中的负债位置与对外借入合并为统一特殊账户视图。待收对象
+  /// 也在这里获得稳定 id、类别和余额，计划可以关联而不必读取欠条状态。
+  List<SpecialAccount> get specialAccounts {
+    final result = <SpecialAccount>[
+      for (final account in accounts)
+        if (account.kind == AccountKind.debt && !account.deleted)
+          SpecialAccount(
+            id: account.id,
+            displayName: account.displayName,
+            kind: AccountKind.debt,
+            balanceCents: _positiveOwed(balancesCents[account.id] ?? 0),
+          ),
+      for (final borrow in borrows)
+        if (borrow.specialAccountKind case final kind?)
+          if (borrow.outstandingCents > 0)
+            SpecialAccount(
+              id: 'advance:${borrow.id}',
+              displayName: _specialAccountNameOf(borrow),
+              kind: kind,
+              balanceCents: borrow.outstandingCents,
+            ),
+    ]..sort((left, right) => left.id.compareTo(right.id));
+    return List.unmodifiable(result);
+  }
+
+  /// 待收特殊账户余额。内部资金往来两头相抵，不属于对外待收账户。
+  int get claimBalanceCents => specialAccounts
+      .where((account) => account.kind == AccountKind.claim)
+      .fold(0, (sum, account) => sum + account.balanceCents);
+
   /// 对外欠款（借入）的未结金额。信用卡等负债账户由 [liabilitiesCents] 汇总。
   int get externalPayablesCents => borrows
       .where((borrow) => borrow.isPayable)
       .fold(0, (sum, borrow) => sum + borrow.outstandingCents);
+
+  /// 全部负债特殊账户：信用卡 / 花呗 / 他人垫付，加上对外借入。
+  int get debtBalanceCents => specialAccounts
+      .where((account) => account.kind == AccountKind.debt)
+      .fold(0, (sum, account) => sum + account.balanceCents);
+
+  /// 同一核算主体的净资产。内部资金位置互抵，不计入待收或负债。
+  int get netWorthCents =>
+      fundsBalanceCents + claimBalanceCents - debtBalanceCents;
 
   /// 每个资金位置的待补回金额：正数是被挪走、待收回；负数是占用了别的钱、待归还。
   /// 同一笔欠条两侧一正一负，合计为零。对外往来没有账户的一侧不产生位置。
@@ -707,9 +794,8 @@ final class LedgerView {
       at.year == month.year && at.month == month.month;
 
   int incomeCents(DateTime month, {StatsBasis basis = StatsBasis.economic}) =>
-      txns
-          .where((txn) => _inMonth(txn.occurredAt, month))
-          .fold(0, (sum, txn) => sum + txn.effects.incomeUnder(basis));
+      _effectsInMonth(month)
+          .fold(0, (sum, effects) => sum + effects.incomeUnder(basis));
 
   /// 收入里由理财产生的那部分。
   int yieldCents(DateTime month) => txns
@@ -722,21 +808,81 @@ final class LedgerView {
       .fold(0, (sum, txn) => sum + txn.amountCents);
 
   int expenseCents(DateTime month, {StatsBasis basis = StatsBasis.economic}) =>
-      txns
-          .where((txn) => _inMonth(txn.occurredAt, month))
-          .fold(0, (sum, txn) => sum + txn.effects.expenseUnder(basis));
+      _effectsInMonth(month)
+          .fold(0, (sum, effects) => sum + effects.expenseUnder(basis));
+
+  PoolCashFlow poolCashFlow(DateTime month) => _effectsInMonth(month).fold(
+    PoolCashFlow.zero,
+    (sum, effects) => sum + PoolCashFlow.fromEffects(effects),
+  );
+
+  Iterable<TxnEffects> _effectsInMonth(DateTime month) sync* {
+    // 同一组的几条账户腿共同表达一次业务。先汇总物理变化，再按视角投影，
+    // 否则还款会在资金腿和负债腿各被解释一次。
+    final logicalTransactions = <String, List<Txn>>{};
+    for (final txn in txns) {
+      if (!_inMonth(txn.occurredAt, month)) continue;
+      final key = txn.groupId == null
+          ? 'txn:${txn.id}'
+          : 'group:${txn.groupId}';
+      logicalTransactions.putIfAbsent(key, () => []).add(txn);
+    }
+    for (final legs in logicalTransactions.values) {
+      yield TxnEffects.combine(legs.map(effectsOf));
+    }
+  }
+
+  AccountKind _kindOf(Txn txn) {
+    for (final account in accounts) {
+      if (account.id == txn.accountId) return account.kind;
+    }
+    return AccountKind.funds;
+  }
+
+  TxnEffects effectsOf(Txn txn) => txnEffectsOf(txn, accountKind: _kindOf(txn));
 }
 
-TxnEffects txnEffectsOf(Txn txn) {
+TxnEffects txnEffectsOf(
+  Txn txn, {
+  AccountKind accountKind = AccountKind.funds,
+}) {
   final effective = txn.isEffective;
   final balanceAffects =
       txn.accountId != null &&
       !txn.isClosed &&
       !txn.isAccountUnread &&
       txn.affectsBalance;
-  final accountDelta = balanceAffects
+  final signedAccountDelta = balanceAffects
       ? (txn.direction == Direction.inflow ? txn.amountCents : -txn.amountCents)
       : 0;
+  final poolDelta = accountKind == AccountKind.funds ? signedAccountDelta : 0;
+  var debtDelta = accountKind == AccountKind.debt ? -signedAccountDelta : 0;
+  var claimDelta = accountKind == AccountKind.claim ? -signedAccountDelta : 0;
+  final externalAdvance = txn.advanceKind != AdvanceKind.internalTransfer;
+  if (balanceAffects &&
+      accountKind == AccountKind.funds &&
+      externalAdvance &&
+      txn.advanceRole == AdvanceRole.origin) {
+    if (txn.advanceKind == AdvanceKind.debt) {
+      if (txn.direction == Direction.inflow) debtDelta += txn.amountCents;
+    } else if (txn.direction == Direction.outflow) {
+      claimDelta += txn.amountCents;
+    }
+  }
+  if (balanceAffects &&
+      accountKind == AccountKind.funds &&
+      externalAdvance &&
+      txn.advanceRole == AdvanceRole.settlement &&
+      txn.direction == Direction.inflow) {
+    claimDelta -= txn.advanceSettledCents;
+  }
+  if (balanceAffects &&
+      accountKind == AccountKind.funds &&
+      externalAdvance &&
+      txn.advanceRole == AdvanceRole.settlement &&
+      txn.direction == Direction.outflow) {
+    debtDelta -= txn.advanceSettledCents;
+  }
 
   final incomeAfterSettlement = txn.amountCents - txn.advanceSettledCents;
   final countedIncome = txn.advanceRole != AdvanceRole.settlement
@@ -771,22 +917,32 @@ TxnEffects txnEffectsOf(Txn txn) {
       effective && txn.flow == FlowKind.expense && countedExpense > 0
       ? countedExpense
       : 0;
-  final cashIncome =
-      effective &&
-          txn.affectsBalance &&
-          (txn.flow == FlowKind.income || txn.flow == FlowKind.yieldIncome)
-      ? txn.amountCents
-      : 0;
-  final cashExpense =
-      effective && txn.affectsBalance && txn.flow == FlowKind.expense
-      ? txn.amountCents
-      : 0;
+  final isFundsTransfer =
+      balanceAffects &&
+      accountKind == AccountKind.funds &&
+      (txn.flow == FlowKind.transfer ||
+          txn.flow == FlowKind.investmentIn ||
+          txn.flow == FlowKind.investmentOut);
 
   return TxnEffects(
-    accountDeltaCents: accountDelta,
+    accountDeltaCents: signedAccountDelta,
+    poolDeltaCents: poolDelta,
+    claimDeltaCents: claimDelta,
+    debtDeltaCents: debtDelta,
     economicIncomeCents: economicIncome,
     economicExpenseCents: economicExpense,
-    cashIncomeCents: cashIncome,
-    cashExpenseCents: cashExpense,
+    transferInCents: isFundsTransfer && txn.direction == Direction.inflow
+        ? txn.amountCents
+        : 0,
+    transferOutCents: isFundsTransfer && txn.direction == Direction.outflow
+        ? txn.amountCents
+        : 0,
   );
+}
+
+int _positiveOwed(int balanceCents) => balanceCents < 0 ? -balanceCents : 0;
+
+String _specialAccountNameOf(Borrow borrow) {
+  final party = borrow.externalParty?.trim() ?? '';
+  return party.isEmpty ? borrow.reason : party;
 }

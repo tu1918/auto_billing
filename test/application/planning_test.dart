@@ -268,11 +268,12 @@ void main() {
     // 欠条未结金额减少本金部分。
     final borrow = session.view.borrows.single;
     expect(borrow.outstandingCents, 62000000 - 380000);
-    // 那笔扣款只把利息 3000 计支出；现金流仍按整笔 6800。
+    // 本金 3800 是债务结算，利息 3000 才是当期支出。
     final debit = session.view.txns.firstWhere((item) => item.id == txnId);
     expect(debit.advanceRole, AdvanceRole.settlement);
     expect(debit.effects.economicExpenseCents, 300000);
-    expect(debit.effects.cashExpenseCents, 680000);
+    expect(debit.effects.cashExpenseCents, 300000);
+    expect(debit.effects.debtSettlementOutCents, 380000);
 
     // 往来归还的关联不能解除。
     await expectLater(
