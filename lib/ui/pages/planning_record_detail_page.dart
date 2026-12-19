@@ -5,6 +5,7 @@ import '../../application/session/ledger_session.dart';
 import '../../application/usecases/planning.dart';
 import '../../core/money.dart';
 import '../../domain/model/planning.dart';
+import '../account_tracking_scope.dart';
 import '../theme/page_themes.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_form_dialog.dart';
@@ -35,6 +36,11 @@ final class PlanningRecordDetailPage extends StatefulWidget {
 
 class _PlanningRecordDetailPageState extends State<PlanningRecordDetailPage> {
   String? _ruleId;
+
+  bool get _accountTrackingEnabled => AccountTrackingScope.enabledOf(
+    context,
+    fallback: widget.session.config.accountTrackingEnabled,
+  );
 
   @override
   void initState() {
@@ -74,6 +80,7 @@ class _PlanningRecordDetailPageState extends State<PlanningRecordDetailPage> {
       context,
       view: widget.session.view,
       now: widget.session.now,
+      accountTrackingEnabled: _accountTrackingEnabled,
       initial: PlanningEntryInput(
         kind: version.kind,
         title: version.title,
@@ -132,7 +139,7 @@ class _PlanningRecordDetailPageState extends State<PlanningRecordDetailPage> {
       context,
       view: widget.session.view,
       now: widget.session.now,
-      accountTrackingEnabled: true,
+      accountTrackingEnabled: _accountTrackingEnabled,
       initial: PlanningEntryInput(
         kind: spec.kind,
         title: spec.title,
@@ -199,7 +206,9 @@ class _PlanningRecordDetailPageState extends State<PlanningRecordDetailPage> {
   Future<void> _deleteOccurrence(FutureFlow flow) async {
     final confirmed = await _confirmDelete(
       title: '删除这条规划记录？',
-      message: '删除后，这条计划收支不会补回，也不会影响真实流水和账户余额。是否确认删除？',
+      message: _accountTrackingEnabled
+          ? '删除后，这条计划收支不会补回，也不会影响真实流水和账户余额。是否确认删除？'
+          : '删除后，这条计划收支不会补回，也不会影响真实流水。是否确认删除？',
       confirmKey: const ValueKey('planning-flow-delete-confirm'),
     );
     if (!confirmed) return;
@@ -331,13 +340,14 @@ class _PlanningRecordDetailPageState extends State<PlanningRecordDetailPage> {
                     _DetailLine(label: '日期', value: _dateText(date)),
                   if (flow != null)
                     _DetailLine(label: '状态', value: _stateLabel(flow)),
-                  if (spec?.accountId case final accountId?)
-                    _DetailLine(
-                      label: '账户',
-                      value:
-                          accountNames[accountId] ??
-                          accountId.replaceFirst('acct:', ''),
-                    ),
+                  if (_accountTrackingEnabled)
+                    if (spec?.accountId case final accountId?)
+                      _DetailLine(
+                        label: '账户',
+                        value:
+                            accountNames[accountId] ??
+                            accountId.replaceFirst('acct:', ''),
+                      ),
                   if (category != null)
                     _DetailLine(label: '分类', value: category),
                 ],
@@ -414,7 +424,9 @@ class _PlanningRecordDetailPageState extends State<PlanningRecordDetailPage> {
           ],
           const SizedBox(height: 18),
           Text(
-            '删除只影响规划记录，不会修改真实流水或账户余额。',
+            _accountTrackingEnabled
+                ? '删除只影响规划记录，不会修改真实流水或账户余额。'
+                : '删除只影响规划记录，不会修改真实流水。',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),

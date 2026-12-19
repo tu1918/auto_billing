@@ -434,22 +434,28 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
         final planId = added.last.id;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: const Text('计划已保存。下一步可以安排资金，也可以暂时不安排。'),
-            action: SnackBarAction(
-              key: const ValueKey('plan-next-arrange'),
-              label: '安排资金',
-              onPressed: () {
-                Navigator.of(context).push<void>(
-                  MaterialPageRoute<void>(
-                    builder: (_) => PlanDetailPage(
-                      session: widget.session,
-                      planId: planId,
-                      onChanged: widget.onChanged,
-                    ),
-                  ),
-                );
-              },
+            content: Text(
+              widget.accountTrackingEnabled
+                  ? '计划已保存。下一步可以安排资金，也可以暂时不安排。'
+                  : '计划已保存。',
             ),
+            action: widget.accountTrackingEnabled
+                ? SnackBarAction(
+                    key: const ValueKey('plan-next-arrange'),
+                    label: '安排资金',
+                    onPressed: () {
+                      Navigator.of(context).push<void>(
+                        MaterialPageRoute<void>(
+                          builder: (_) => PlanDetailPage(
+                            session: widget.session,
+                            planId: planId,
+                            onChanged: widget.onChanged,
+                          ),
+                        ),
+                      );
+                    },
+                  )
+                : null,
           ),
         );
       }
@@ -602,7 +608,7 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
         confirmLabel: '删除',
         confirmKey: const ValueKey('plan-delete-confirm'),
         onConfirm: () => Navigator.of(dialogContext).pop(true),
-        child: const Text('删除后这个计划不会再出现在列表里；真实流水、账户余额和已经结算的记录都保留。'),
+        child: const Text('删除后这个计划不会再出现在列表里；真实流水和已经结算的记录都保留。'),
       ),
     );
     if (confirmed != true || !mounted) return;

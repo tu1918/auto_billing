@@ -317,4 +317,39 @@ void main() {
       findsOneWidget,
     );
   });
+  testWidgets('退出批量后汇总页恢复报表而不是停留在归类', (tester) async {
+    final session = await sessionWith([
+      Parsed(
+        id: 'p',
+        deviceId: 'dev',
+        recordedAt: t0,
+        rawId: 'r',
+        parserVersion: 1,
+        drafts: [
+          draft(
+            at: DateTime(2026, 11, 10, 10),
+            amount: 1200,
+            direction: Direction.outflow,
+            account: '零钱',
+            row: 1,
+          ),
+        ],
+        issues: const [],
+      ),
+    ]);
+
+    await tester.pumpWidget(page(session, batchMode: true));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('report-section-classify')),
+      findsOneWidget,
+    );
+
+    await tester.pumpWidget(page(session));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('report-section-summary')),
+      findsOneWidget,
+    );
+  });
 }

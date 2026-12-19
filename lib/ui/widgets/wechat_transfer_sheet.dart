@@ -24,25 +24,37 @@ String _stateLabel(WechatTransferEventKind kind) => switch (kind) {
   WechatTransferEventKind.expired => '已过期退回',
 };
 
-int _waitingCount(WechatTransferState inbox) => inbox.transfers
+int _waitingCount(
+  WechatTransferState inbox, {
+  required bool accountTrackingEnabled,
+}) => inbox.transfers
     .where(
       (transfer) =>
           transfer.state == WechatTransferEventKind.initiated ||
-          transfer.accountMissing ||
+          (accountTrackingEnabled && transfer.accountMissing) ||
           transfer.amountMissing,
     )
     .length;
 
 /// 流水页资产卡下方的独立区块。三个桶都为空时不占位置。
 final class WechatTransferCard extends StatelessWidget {
-  const WechatTransferCard({super.key, required this.inbox, this.onTap});
+  const WechatTransferCard({
+    super.key,
+    required this.inbox,
+    this.onTap,
+    this.accountTrackingEnabled = true,
+  });
 
   final WechatTransferState inbox;
   final VoidCallback? onTap;
+  final bool accountTrackingEnabled;
 
   @override
   Widget build(BuildContext context) {
-    final waiting = _waitingCount(inbox);
+    final waiting = _waitingCount(
+      inbox,
+      accountTrackingEnabled: accountTrackingEnabled,
+    );
     if (waiting == 0 && inbox.received.isEmpty && inbox.refunded.isEmpty) {
       return const SizedBox.shrink();
     }
@@ -117,6 +129,7 @@ Future<void> showWechatTransferInboxSheet(
   required Future<void> Function(WechatTransferNotice notice) onAdd,
   required Future<void> Function(String sourceRawId) onIgnore,
   required void Function(Txn txn) onTxnTap,
+  bool accountTrackingEnabled = true,
 }) {
   return showLedgerModalBottomSheet<void>(
     context: context,
@@ -132,6 +145,7 @@ Future<void> showWechatTransferInboxSheet(
       onAdd: onAdd,
       onIgnore: onIgnore,
       onTxnTap: onTxnTap,
+      accountTrackingEnabled: accountTrackingEnabled,
     ),
   );
 }
@@ -147,6 +161,7 @@ class _WechatTransferInboxSheet extends StatefulWidget {
     required this.onAdd,
     required this.onIgnore,
     required this.onTxnTap,
+    required this.accountTrackingEnabled,
   });
 
   final WechatTransferState inbox;
@@ -159,6 +174,7 @@ class _WechatTransferInboxSheet extends StatefulWidget {
   final Future<void> Function(WechatTransferNotice notice) onAdd;
   final Future<void> Function(String sourceRawId) onIgnore;
   final void Function(Txn txn) onTxnTap;
+  final bool accountTrackingEnabled;
 
   @override
   State<_WechatTransferInboxSheet> createState() =>
@@ -258,7 +274,7 @@ class _WechatTransferInboxSheetState extends State<_WechatTransferInboxSheet> {
           (transfer) =>
               !_resolved.contains(transfer.transferId) &&
               (transfer.state == WechatTransferEventKind.initiated ||
-                  transfer.accountMissing ||
+                  (widget.accountTrackingEnabled && transfer.accountMissing) ||
                   transfer.amountMissing),
         )
         .toList();
@@ -315,14 +331,17 @@ class _WechatTransferInboxSheetState extends State<_WechatTransferInboxSheet> {
                         subtitle: Text(
                           '${_dateTimeText(transfer.occurredAt)}'
                           ' · ${_stateLabel(transfer.state)}'
-                          ' · ${transfer.accountMissing
-                              ? '未确认出账账户'
-                              : transfer.accountInferred
-                              ? '${transfer.accountHint}（页面推断）'
-                              : transfer.accountHint}',
+                          '${widget.accountTrackingEnabled ? ' · ${transfer.accountMissing
+                                    ? '未确认出账账户'
+                                    : transfer.accountInferred
+                                    ? '${transfer.accountHint}（页面推断）'
+                                    : transfer.accountHint}' : ''}',
                         ),
                         onTap: () async {
-                          if (transfer.accountMissing) return;
+                          if (widget.accountTrackingEnabled &&
+                              transfer.accountMissing) {
+                            return;
+                          }
                           Navigator.of(context).pop();
                           final txn = widget.txnsById[transfer.originalTxnId];
                           if (txn != null) widget.onTxnTap(txn);
@@ -337,7 +356,8 @@ class _WechatTransferInboxSheetState extends State<_WechatTransferInboxSheet> {
                               )
                             : const Icon(Icons.chevron_right),
                       ),
-                      if (transfer.accountMissing)
+                      if (widget.accountTrackingEnabled &&
+                          transfer.accountMissing)
                         Padding(
                           padding: const EdgeInsets.only(left: 2, bottom: 8),
                           child: Wrap(
@@ -669,6 +689,7 @@ Future<String?> showWechatTransferMatchSheet(
   required WechatTransferNotice notice,
   required List<WechatTransferView> candidates,
   List<WechatTransferView> available = const [],
+  bool accountTrackingEnabled = true,
 }) {
   final noIdentity =
       notice.counterparty.trim().isEmpty && notice.amountCents == null;
@@ -707,7 +728,7 @@ Future<String?> showWechatTransferMatchSheet(
                   subtitle: Text(
                     '${_dateTimeText(candidate.occurredAt)}'
                     ' · ${_amountText(candidate.amountCents)}'
-                    ' · ${candidate.accountMissing ? '未确认出账账户' : candidate.accountHint}',
+                    '${accountTrackingEnabled ? ' · ${candidate.accountMissing ? '未确认出账账户' : candidate.accountHint}' : ''}',
                   ),
                   onTap: () => Navigator.of(context).pop(candidate.transferId),
                 ),

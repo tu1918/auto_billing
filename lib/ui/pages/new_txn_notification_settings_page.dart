@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../application/usecases/ui_prefs.dart';
 import '../../ports/txn_notifier.dart';
 import '../../ports/ui_prefs.dart';
+import '../account_tracking_scope.dart';
 import '../theme/ledger_theme.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_controls.dart';
@@ -109,6 +110,15 @@ class _NewTxnNotificationSettingsPageState
     final spacing = context.ledgerSpacing;
     final state = _state;
     final granted = state == NotifyState.granted;
+    final accountTrackingEnabled = AccountTrackingScope.enabledOf(
+      context,
+      fallback: true,
+    );
+    final notificationTypes = [
+      for (final type in TxnNotifyType.values)
+        if (accountTrackingEnabled || type != TxnNotifyType.accountConfirm)
+          type,
+    ];
 
     return Scaffold(
       appBar: const LedgerAppBar(title: Text('新流水提醒')),
@@ -137,7 +147,7 @@ class _NewTxnNotificationSettingsPageState
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: Column(
                       children: [
-                        for (final type in TxnNotifyType.values) ...[
+                        for (final type in notificationTypes) ...[
                           LedgerSwitchListTile(
                             controlKey: ValueKey('notify-${type.name}'),
                             contentPadding: EdgeInsets.zero,
@@ -151,7 +161,7 @@ class _NewTxnNotificationSettingsPageState
                               style: theme.settingsItemTitle,
                             ),
                           ),
-                          if (type != TxnNotifyType.values.last)
+                          if (type != notificationTypes.last)
                             const Divider(height: 1),
                         ],
                       ],

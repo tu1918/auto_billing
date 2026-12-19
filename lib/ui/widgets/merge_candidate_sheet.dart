@@ -22,6 +22,7 @@ Future<MergeCandidateChoice?> showMergeCandidateSheet(
   BuildContext context, {
   required List<Txn> candidates,
   required Map<String, String> accountNames,
+  bool accountTrackingEnabled = true,
 }) {
   final sorted = [...candidates]
     ..sort((a, b) {
@@ -33,7 +34,7 @@ Future<MergeCandidateChoice?> showMergeCandidateSheet(
   final first = sorted.first;
   final mergeable = sorted.every(
     (txn) =>
-        txn.accountId == first.accountId &&
+        (!accountTrackingEnabled || txn.accountId == first.accountId) &&
         txn.amountCents == first.amountCents &&
         txn.direction == first.direction &&
         _timeCompatible(first, txn),
@@ -47,6 +48,7 @@ Future<MergeCandidateChoice?> showMergeCandidateSheet(
       candidates: sorted,
       accountNames: accountNames,
       mergeable: mergeable,
+      accountTrackingEnabled: accountTrackingEnabled,
     ),
   );
 }
@@ -56,11 +58,13 @@ class _MergeCandidateSheet extends StatefulWidget {
     required this.candidates,
     required this.accountNames,
     required this.mergeable,
+    required this.accountTrackingEnabled,
   });
 
   final List<Txn> candidates;
   final Map<String, String> accountNames;
   final bool mergeable;
+  final bool accountTrackingEnabled;
 
   @override
   State<_MergeCandidateSheet> createState() => _MergeCandidateSheetState();
@@ -87,10 +91,10 @@ class _MergeCandidateSheetState extends State<_MergeCandidateSheet> {
                   child: Text('疑似同一笔', style: theme.textTheme.titleLarge),
                 ),
                 if (widget.mergeable)
-                  const LedgerHelpTip(
-                    message:
-                        '这些流水的金额、账户与方向一致；'
-                        '其余流水会被移除，不再重复计入',
+                  LedgerHelpTip(
+                    message: widget.accountTrackingEnabled
+                        ? '这些流水的金额、账户与方向一致；其余流水会被移除，不再重复计入'
+                        : '这些流水的金额与方向一致；其余流水会被移除，不再重复计入',
                   ),
               ],
             ),
@@ -98,7 +102,10 @@ class _MergeCandidateSheetState extends State<_MergeCandidateSheet> {
             Text(
               widget.mergeable
                   ? '选择要保留的一条，其余会被移除。'
-                  : '下面 ${widget.candidates.length} 条流水的账户、金额、方向或时间'
+                  : widget.accountTrackingEnabled
+                  ? '下面 ${widget.candidates.length} 条流水的账户、金额、方向或时间'
+                        '对不上，只保留一条会丢掉真实记录，只能分别保留。'
+                  : '下面 ${widget.candidates.length} 条流水的金额、方向或时间'
                         '对不上，只保留一条会丢掉真实记录，只能分别保留。',
               style: theme.textTheme.bodySmall,
             ),
@@ -135,7 +142,9 @@ class _MergeCandidateSheetState extends State<_MergeCandidateSheet> {
                                 subtitle: Text(
                                   _detailOf(
                                     txn,
-                                    widget.accountNames[txn.accountId],
+                                    widget.accountTrackingEnabled
+                                        ? widget.accountNames[txn.accountId]
+                                        : null,
                                   ),
                                   style: theme.textTheme.bodySmall,
                                 ),
@@ -160,7 +169,9 @@ class _MergeCandidateSheetState extends State<_MergeCandidateSheet> {
                           for (final txn in widget.candidates)
                             _PlainCandidateRow(
                               txn: txn,
-                              accountName: widget.accountNames[txn.accountId],
+                              accountName: widget.accountTrackingEnabled
+                                  ? widget.accountNames[txn.accountId]
+                                  : null,
                             ),
                         ],
                       ),

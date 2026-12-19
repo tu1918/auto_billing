@@ -51,7 +51,7 @@ class _IosOnboardingPageState extends State<IosOnboardingPage> {
     ),
     _OnboardingStep(
       title: '新流水提醒',
-      body: '识别到新流水时发一条本地通知，只报条数，不带金额、商户与账户。',
+      body: '识别到新流水时发一条本地通知，只报条数，不带金额与商户。',
       bullets: ['稍后可以在系统设置里关闭通知', '通知不是采集权限，不影响记账'],
     ),
   ];

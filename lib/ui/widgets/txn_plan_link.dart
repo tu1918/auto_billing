@@ -412,7 +412,7 @@ class _PickBatchPlanDialogState extends State<_PickBatchPlanDialog> {
               style: theme.textTheme.bodyMedium,
             ),
             const SizedBox(height: 6),
-            Text('这里只写归属关系，不新增流水，也不改变账户余额。', style: theme.textTheme.bodySmall),
+            Text('这里只写归属关系，不新增流水，也不改动真实账目。', style: theme.textTheme.bodySmall),
             const SizedBox(height: 12),
             ConstrainedBox(
               constraints: const BoxConstraints(maxHeight: 300),

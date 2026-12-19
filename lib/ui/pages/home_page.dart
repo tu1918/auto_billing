@@ -57,6 +57,7 @@ import '../widgets/add_txn_dialog.dart';
 import '../widgets/budget_pace_bar.dart';
 import '../widgets/capture_review_sheet.dart';
 import '../widgets/ledger_backdrop.dart';
+import '../widgets/ledger_glass_adaptation.dart';
 import '../widgets/ledger_glass_surface.dart';
 import '../widgets/page_toolbar.dart';
 import '../widgets/home_strips_section.dart';
@@ -88,6 +89,7 @@ import '../theme/page_themes.dart';
 import '../theme/theme_edit_scope.dart';
 import '../widgets/background_preset_page.dart';
 import '../widgets/theme_edit_tray.dart';
+import '../account_tracking_scope.dart';
 import '../widgets/glass_effect.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_form_dialog.dart';
@@ -280,6 +282,9 @@ class _HomePageState extends State<HomePage>
   StreamSubscription<String>? _openTxnSub;
   bool _reloading = false;
   bool _batchMode = false;
+  TxnBatchSelection _txnBatchSelection = TxnBatchSelection.empty;
+  bool _homeSettingsExpanded = false;
+  final _homeSettingsKey = GlobalKey();
   bool _addTxnOpened = false;
   bool _amountsHidden = false;
   bool _pageAlertDismissed = false;
@@ -309,6 +314,13 @@ class _HomePageState extends State<HomePage>
   late final Map<ThemePageKind, ScrollController> _pageScrollControllers;
   final _txnsKey = GlobalKey<TxnsViewState>();
   final _txnFilterController = TxnFilterController();
+  final _txnSearchController = TextEditingController();
+  final _txnSearchFocus = FocusNode();
+  late final AnimationController _txnSearchMotion;
+  late final CurvedAnimation _txnSearchCurve;
+  bool _txnSearchOpen = false;
+  bool _txnSearchPresented = false;
+  bool _txnSearchFromMinimized = false;
   late final PageToolPopoverContentBuilder _txnFilterPopoverBuilder;
   final _accountsKey = GlobalKey<AccountsViewState>();
   final _reportKey = GlobalKey<ReportViewState>();
@@ -450,6 +462,18 @@ class _HomePageState extends State<HomePage>
       duration: const Duration(milliseconds: 160),
       reverseDuration: const Duration(milliseconds: 240),
     );
+    // 展开走快出慢停，收起走更短、更直接的缓入；和系统搜索栏的
+    // 可逆连续动效一致，而不是同一个时长机械倒放。
+    _txnSearchMotion = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 360),
+      reverseDuration: const Duration(milliseconds: 220),
+    );
+    _txnSearchCurve = CurvedAnimation(
+      parent: _txnSearchMotion,
+      curve: Curves.easeOutQuint,
+      reverseCurve: Curves.easeInCubic,
+    );
     _tabPageKinds = _enabledTabPageKinds(widget.accountTrackingEnabled);
     _txnsMode = widget.uiPrefs?.txnsViewMode ?? TxnViewMode.detail;
     _pageScrollControllers = {
@@ -476,6 +500,10 @@ class _HomePageState extends State<HomePage>
 
   void _onTabChanged() {
     if (!mounted) return;
+    if (_tabPageKinds[_tabs.index] != ThemePageKind.transactions &&
+        _txnSearchPresented) {
+      _closeTxnSearch();
+    }
     // 换页签后列表处于明确位置，托盘先恢复完整导航。
     _trayMinimize.expand();
     _scrollOffsets.putIfAbsent(_tabs.index, () => 0);
@@ -499,6 +527,39 @@ class _HomePageState extends State<HomePage>
 
   void _onTxnFilterChanged() {
     if (mounted) setState(() {});
+  }
+
+  void _toggleTxnSearch() {
+    if (_txnSearchOpen) {
+      _closeTxnSearch();
+    } else {
+      _openTxnSearch();
+    }
+  }
+
+  void _openTxnSearch() {
+    if (_txnSearchOpen) {
+      _txnSearchFocus.requestFocus();
+      return;
+    }
+    setState(() {
+      _txnSearchOpen = true;
+      _txnSearchPresented = true;
+      _txnSearchFromMinimized = _trayMinimize.minimized;
+    });
+    _txnSearchMotion.forward(from: 0);
+  }
+
+  void _closeTxnSearch() {
+    if (!_txnSearchOpen && !_txnSearchPresented) return;
+    _txnSearchFocus.unfocus();
+    _txnSearchController.clear();
+    _txnFilterController.setQuery('');
+    if (mounted) setState(() => _txnSearchOpen = false);
+    _txnSearchMotion.reverse().whenComplete(() {
+      if (!mounted || _txnSearchOpen) return;
+      setState(() => _txnSearchPresented = false);
+    });
   }
 
   Widget _buildTxnFilterPopover(BuildContext context, VoidCallback close) =>
@@ -659,6 +720,10 @@ class _HomePageState extends State<HomePage>
     _tabs.dispose();
     _txnFilterController.removeListener(_onTxnFilterChanged);
     _txnFilterController.dispose();
+    _txnSearchCurve.dispose();
+    _txnSearchMotion.dispose();
+    _txnSearchFocus.dispose();
+    _txnSearchController.dispose();
     for (final controller in _pageScrollControllers.values) {
       controller.dispose();
     }
@@ -751,9 +816,7 @@ class _HomePageState extends State<HomePage>
         final duplicate = report.skipped > 0;
         await _showCaptureOutcomeDialog(
           title: duplicate ? '截图已收到过' : '截图未识别',
-          message: duplicate
-              ? '这张截图已经收到过，没有重复入账'
-              : '没有从这张截图里识别出可入账的流水',
+          message: duplicate ? '这张截图已经收到过，没有重复入账' : '没有从这张截图里识别出可入账的流水',
         );
       }
       return;
@@ -875,6 +938,7 @@ class _HomePageState extends State<HomePage>
 
   Future<void> _setFlow(Txn txn, FlowKind flow) async {
     if (flow == FlowKind.transfer) {
+      if (!widget.accountTrackingEnabled) return;
       await _markTransfer(txn);
       return;
     }
@@ -951,7 +1015,9 @@ class _HomePageState extends State<HomePage>
         }
         return;
       }
-      _showMessage('金额、方向或账户不一致，不能合并');
+      _showMessage(
+        widget.accountTrackingEnabled ? '金额、方向或账户不一致，不能合并' : '金额、方向或时间不一致，不能合并',
+      );
       return;
     }
     try {
@@ -1000,7 +1066,8 @@ class _HomePageState extends State<HomePage>
     final choice = await showMergeCandidateSheet(
       context,
       candidates: candidates,
-      accountNames: accountNames,
+      accountNames: widget.accountTrackingEnabled ? accountNames : const {},
+      accountTrackingEnabled: widget.accountTrackingEnabled,
     );
     if (choice == null || !mounted) return;
 
@@ -1065,6 +1132,7 @@ class _HomePageState extends State<HomePage>
       MaterialPageRoute<void>(
         builder: (_) => OpenItemsPage(
           session: widget.session,
+          accountTrackingEnabled: widget.accountTrackingEnabled,
           onOpenBorrow: _openBorrow,
           onOpenAccount: _openAccount,
           onChanged: _refresh,
@@ -1248,7 +1316,9 @@ class _HomePageState extends State<HomePage>
           payable: payable,
           advanceActions: _advanceActions,
           onChanged: _refresh,
+          accountTrackingEnabled: widget.accountTrackingEnabled,
         ),
+        allowTransfer: widget.accountTrackingEnabled,
       );
       _refresh();
     },
@@ -1270,6 +1340,7 @@ class _HomePageState extends State<HomePage>
       payable: txn.flow == FlowKind.income,
       advanceActions: _advanceActions,
       onChanged: _refresh,
+      accountTrackingEnabled: widget.accountTrackingEnabled,
     ),
     recurring: (txn, group) {
       final rule = _recurringRuleOf(txn);
@@ -1292,6 +1363,7 @@ class _HomePageState extends State<HomePage>
       onChanged: _refresh,
     ),
     recurringRuleOf: _recurringRuleOf,
+    showTransfer: widget.accountTrackingEnabled,
   );
 
   Future<void> _openWechatTransfers() async {
@@ -1305,7 +1377,8 @@ class _HomePageState extends State<HomePage>
       context,
       inbox: inbox,
       txnsById: txnsById,
-      accounts: view.accounts,
+      accounts: widget.accountTrackingEnabled ? view.accounts : const [],
+      accountTrackingEnabled: widget.accountTrackingEnabled,
       onAssignAccount: (transfer) async {
         final hint = await showWechatTransferAccountSheet(
           context,
@@ -1335,6 +1408,7 @@ class _HomePageState extends State<HomePage>
           context,
           notice: notice,
           candidates: candidates,
+          accountTrackingEnabled: widget.accountTrackingEnabled,
           available: [
             for (final transfer in inbox.transfers)
               if (transfer.state == WechatTransferEventKind.initiated) transfer,
@@ -1373,7 +1447,7 @@ class _HomePageState extends State<HomePage>
         amountCents: notice.amountCents,
         occurredAt: notice.receivedAt ?? notice.occurredAt,
         description: '微信转账',
-        requireAccountChoice: true,
+        requireAccountChoice: widget.accountTrackingEnabled,
       ),
       planCandidates: _planCandidatesFor,
       planPaging: entryPlanPagingFor(widget.session),
@@ -1472,7 +1546,7 @@ class _HomePageState extends State<HomePage>
       context,
       candidatePaths: candidatePaths,
       txnsById: txnsById,
-      accountNames: accountNames,
+      accountNames: widget.accountTrackingEnabled ? accountNames : const {},
     );
     if (choice == null || !mounted) return;
 
@@ -1755,7 +1829,7 @@ class _HomePageState extends State<HomePage>
         done++;
       } catch (error) {
         if (mounted) {
-          _showMessage('批量改类型失败：\$error');
+          _showMessage('批量改类型失败：$error');
           break;
         }
       }
@@ -1774,7 +1848,7 @@ class _HomePageState extends State<HomePage>
         done++;
       } catch (error) {
         if (mounted) {
-          _showMessage('批量删除失败：\$error');
+          _showMessage('批量删除失败：$error');
           break;
         }
       }
@@ -1831,6 +1905,28 @@ class _HomePageState extends State<HomePage>
     } finally {
       if (mounted) setState(() => _reloading = false);
     }
+  }
+
+  void _toggleHomeSettings() {
+    if (widget.uiPrefs == null) {
+      _gotoTabPage(ThemePageKind.settings);
+      return;
+    }
+    final opening = !_homeSettingsExpanded;
+    setState(() => _homeSettingsExpanded = opening);
+    if (!opening) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final target = _homeSettingsKey.currentContext;
+      if (!mounted || target == null) return;
+      Scrollable.ensureVisible(
+        target,
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+      );
+    });
   }
 
   /// 按页面语义跳页签；报表并入流水页后不再写死下标。
@@ -1918,6 +2014,7 @@ class _HomePageState extends State<HomePage>
             strips.flowPeriod == HomeFlowPeriod.year,
         contentTopInset: contentTopInset,
         showFilters: false,
+        accountTrackingEnabled: widget.accountTrackingEnabled,
         onTxnTap: _openTxnDetail,
         onSetFlow: _setFlow,
         onMergeTap: _resolveMerge,
@@ -1944,6 +2041,24 @@ class _HomePageState extends State<HomePage>
           ),
           child: Column(
             children: [
+              AnimatedSize(
+                duration: const Duration(milliseconds: 300),
+                curve: Curves.easeOutCubic,
+                alignment: Alignment.topCenter,
+                child: _homeSettingsExpanded
+                    ? Padding(
+                        key: _homeSettingsKey,
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: HomeContentSettingsCard(
+                          prefs: widget.uiPrefs!,
+                          onChanged: () {
+                            if (mounted) setState(() {});
+                          },
+                          onClose: _toggleHomeSettings,
+                        ),
+                      )
+                    : const SizedBox.shrink(),
+              ),
               _MonthCard(
                 view: view,
                 now: now,
@@ -2016,6 +2131,7 @@ class _HomePageState extends State<HomePage>
                 kind: ThemeComponentKind.card,
                 child: WechatTransferCard(
                   inbox: view.wechatTransferInbox,
+                  accountTrackingEnabled: widget.accountTrackingEnabled,
                   onTap: _openWechatTransfers,
                 ),
               ),
@@ -2040,6 +2156,7 @@ class _HomePageState extends State<HomePage>
           contentTopInset: contentTopInset,
         ),
         initialMode: _txnsMode,
+        accountTrackingEnabled: widget.accountTrackingEnabled,
         onModeChanged: (mode) {
           if (_txnsMode == mode) return;
           setState(() => _txnsMode = mode);
@@ -2068,6 +2185,9 @@ class _HomePageState extends State<HomePage>
           txnIds: ids,
         ),
         onBatchDelete: _batchDelete,
+        onBatchSelectionChanged: (selection) {
+          if (mounted) setState(() => _txnBatchSelection = selection);
+        },
         onAddTxn: _addTxn,
         onImport: widget.onImport,
       ),
@@ -2258,13 +2378,16 @@ class _HomePageState extends State<HomePage>
           ),
       ],
     );
-    return BackdropGroup(
-      child: PopScope(
-        canPop: false,
-        onPopInvokedWithResult: (didPop, _) {
-          if (!didPop) _handleBack();
-        },
-        child: content,
+    return AccountTrackingScope(
+      enabled: widget.accountTrackingEnabled,
+      child: BackdropGroup(
+        child: PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) _handleBack();
+          },
+          child: content,
+        ),
       ),
     );
   }
@@ -2318,7 +2441,11 @@ class _HomePageState extends State<HomePage>
   void _handlePageTool(PageTool item) {
     switch (item) {
       case PageTool.openSettings:
-        _gotoTabPage(ThemePageKind.settings);
+        if (_tabPageKinds[_tabs.index] == ThemePageKind.home) {
+          _toggleHomeSettings();
+        } else {
+          _gotoTabPage(ThemePageKind.settings);
+        }
       case PageTool.toggleAmounts:
         setState(() => _amountsHidden = !_amountsHidden);
       case PageTool.notifications:
@@ -2337,7 +2464,30 @@ class _HomePageState extends State<HomePage>
       case PageTool.txnDetail:
         _txnsKey.currentState?.setMode(TxnViewMode.detail);
       case PageTool.batch:
-        setState(() => _batchMode = !_batchMode);
+        if (_batchMode && _txnSearchPresented) _closeTxnSearch();
+        if (!_batchMode && _txnsMode == TxnViewMode.summary) {
+          // 汇总态的归类勾选是报表内部状态；统一进入批量前先回明细，
+          // 让选择、全选和底部批量动作始终由同一份流水集合驱动。
+          _txnsKey.currentState?.setMode(TxnViewMode.detail);
+        }
+        setState(() {
+          _batchMode = !_batchMode;
+          if (!_batchMode) _txnBatchSelection = TxnBatchSelection.empty;
+        });
+      case PageTool.batchExit:
+        if (_txnSearchPresented) _closeTxnSearch();
+        setState(() {
+          _batchMode = false;
+          _txnBatchSelection = TxnBatchSelection.empty;
+        });
+      case PageTool.batchSelectAll:
+        _txnsKey.currentState?.toggleBatchAll();
+      case PageTool.batchFlow:
+        unawaited(_txnsKey.currentState?.showBatchFlow());
+      case PageTool.batchLinkPlan:
+        unawaited(_txnsKey.currentState?.linkBatchToPlan());
+      case PageTool.batchDelete:
+        unawaited(_txnsKey.currentState?.deleteBatch());
       case PageTool.themeEdit:
         _enterThemeEdit();
     }
@@ -2379,6 +2529,23 @@ class _HomePageState extends State<HomePage>
     );
   }
 
+  Set<PageTool> get _batchToolbarDisabledItems {
+    if (!_batchMode ||
+        _tabPageKinds[_tabs.index] != ThemePageKind.transactions) {
+      return const {};
+    }
+    final selection = _txnBatchSelection;
+    return {
+      if (selection.visibleCount == 0 || selection.busy)
+        PageTool.batchSelectAll,
+      if (selection.count == 0 || selection.busy) ...[
+        PageTool.batchFlow,
+        PageTool.batchLinkPlan,
+        PageTool.batchDelete,
+      ],
+    };
+  }
+
   PreferredSizeWidget? _buildAppBar(BuildContext context, int unreadTodos) {
     final shell = _shell;
     final page = _tabPageKinds[_tabs.index];
@@ -2399,21 +2566,33 @@ class _HomePageState extends State<HomePage>
           if (widget.onImport != null) PageTool.import,
         ];
       case ThemePageKind.transactions:
-        // 筛选、批量与明细 / 汇总切换都在顶栏玻璃工具组里；切换视图永远
-        // 占最右侧同一格，位置不随形态变化。
-        pinned = [
-          PageTool.filter,
-          PageTool.batch,
-          _txnsMode == TxnViewMode.summary
-              ? PageTool.txnDetail
-              : PageTool.txnSummary,
-        ];
-        collapsed = [
-          if (widget.onImport != null) PageTool.import,
-          PageTool.notifications,
-          PageTool.recurring,
-          ...themeEdit,
-        ];
+        if (_batchMode) {
+          // 批量态不是叠一条普通批注栏，而是让整组玻璃顶栏工具换语义。
+          pinned = const [
+            PageTool.batchExit,
+            PageTool.batchSelectAll,
+            PageTool.batchFlow,
+            PageTool.batchLinkPlan,
+            PageTool.batchDelete,
+          ];
+          collapsed = const [];
+        } else {
+          // 筛选、批量与明细 / 汇总切换都在顶栏玻璃工具组里；切换视图永远
+          // 占最右侧同一格，位置不随形态变化。
+          pinned = [
+            PageTool.filter,
+            PageTool.batch,
+            _txnsMode == TxnViewMode.summary
+                ? PageTool.txnDetail
+                : PageTool.txnSummary,
+          ];
+          collapsed = [
+            if (widget.onImport != null) PageTool.import,
+            PageTool.notifications,
+            PageTool.recurring,
+            ...themeEdit,
+          ];
+        }
       case ThemePageKind.accounts:
         pinned = [PageTool.batch, PageTool.toggleAmounts];
         collapsed = [
@@ -2464,7 +2643,7 @@ class _HomePageState extends State<HomePage>
       if (page == ThemePageKind.transactions)
         PageTool.filter: _txnFilterController.activeCount,
     };
-    final filterPopover = page == ThemePageKind.transactions
+    final filterPopover = page == ThemePageKind.transactions && !_batchMode
         ? _txnFilterPopoverBuilder
         : null;
     final leadingVisibleCount =
@@ -2479,6 +2658,7 @@ class _HomePageState extends State<HomePage>
         id: 'page-toolbar-leading',
         pinned: leadingPinned,
         badgeCounts: badgeCounts,
+        disabledItems: _batchToolbarDisabledItems,
         onAction: _handlePageTool,
         popoverItem: filterPopover == null ? null : PageTool.filter,
         popoverContentBuilder:
@@ -2499,6 +2679,7 @@ class _HomePageState extends State<HomePage>
             pinned: trailingPinned,
             collapsed: collapsed,
             badgeCounts: badgeCounts,
+            disabledItems: _batchToolbarDisabledItems,
             onAction: _handlePageTool,
             popoverItem: filterPopover == null ? null : PageTool.filter,
             popoverContentBuilder: filterPopover,
@@ -2519,7 +2700,11 @@ class _HomePageState extends State<HomePage>
       ?trailingToolbar,
     ];
 
-    final title = Text(_tabLabel(page, txnsMode: _txnsMode));
+    final title = Text(
+      page == ThemePageKind.transactions && _batchMode
+          ? '已选 ${_txnBatchSelection.count} 笔'
+          : _tabLabel(page, txnsMode: _txnsMode),
+    );
 
     PreferredSizeWidget buildBar() {
       // 药丸宽度按进度连续算：日历按钮的槽位长出来多少，左侧槽位就跟着
@@ -2589,11 +2774,196 @@ class _HomePageState extends State<HomePage>
   }
 
   Widget? _buildBottomBar(BuildContext context) {
+    if (_batchMode &&
+        _tabPageKinds[_tabs.index] == ThemePageKind.transactions) {
+      return _buildTxnBatchTray(context);
+    }
+    if (_txnSearchPresented) {
+      return _buildSearchAwareTray(context);
+    }
     return switch (_shell) {
       PageShell.tray => _buildTray(context),
       PageShell.ios => _buildIosTabs(context),
       PageShell.topTabs => null,
     };
+  }
+
+  Widget _buildSearchAwareTray(BuildContext context) {
+    final tray = _shell == PageShell.tray
+        ? _buildTray(context)
+        : _buildIosTabs(context);
+    if (_txnSearchFromMinimized) {
+      return AnimatedBuilder(
+        animation: _txnSearchCurve,
+        child: tray,
+        builder: (context, tray) {
+          final value = _txnSearchCurve.value;
+          return Stack(
+            alignment: Alignment.bottomCenter,
+            children: [
+              if (tray != null)
+                Opacity(
+                  opacity: (1 - value).clamp(0.0, 1.0),
+                  child: IgnorePointer(child: tray),
+                ),
+              Align(
+                key: const ValueKey('txn-search-reveal'),
+                alignment: Alignment.centerRight,
+                widthFactor: value.clamp(0.001, 1.0),
+                child: Opacity(
+                  opacity: value.clamp(0.0, 1.0),
+                  child: IgnorePointer(
+                    ignoring: !_txnSearchOpen,
+                    child: _buildTxnSearchBar(context),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      );
+    }
+    return AnimatedBuilder(
+      animation: _txnSearchCurve,
+      child: _buildTxnSearchBar(context),
+      builder: (context, searchBar) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Align(
+            key: const ValueKey('txn-search-reveal'),
+            heightFactor: _txnSearchCurve.value.clamp(0.001, 1.0),
+            alignment: Alignment.bottomCenter,
+            child: Opacity(
+              opacity: _txnSearchCurve.value.clamp(0.0, 1.0),
+              child: IgnorePointer(ignoring: !_txnSearchOpen, child: searchBar),
+            ),
+          ),
+          SizedBox(height: 8 * _txnSearchCurve.value),
+          tray,
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTxnSearchBar(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      key: const ValueKey('txn-search-bar-container'),
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 0),
+      child: GlassSearchBar(
+        key: const ValueKey('txn-search-bar'),
+        controller: _txnSearchController,
+        focusNode: _txnSearchFocus,
+        placeholder: '搜索金额、商户、说明或日期',
+        autofocus: true,
+        showsCancelButton: true,
+        cancelButtonAlwaysVisible: true,
+        onChanged: _txnFilterController.setQuery,
+        onCancel: _closeTxnSearch,
+        useOwnLayer: true,
+        quality: ledgerGlassQualityOf(context),
+        settings: ledgerTraySurfaceSettingsOf(
+          context,
+          tint: colors.surfaceContainerLowest,
+        ),
+        textStyle: TextStyle(color: colors.onSurface),
+        placeholderStyle: TextStyle(color: colors.onSurfaceVariant),
+        searchIconColor: colors.onSurfaceVariant,
+        clearIconColor: colors.onSurfaceVariant,
+        cancelButtonColor: colors.onSurface,
+        height: 50,
+      ),
+    );
+  }
+
+  Widget _buildTxnBatchTray(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final selection = _txnBatchSelection;
+    final canAct = selection.count > 0 && !selection.busy;
+    final canSelect = selection.visibleCount > 0 && !selection.busy;
+    final navStyle = context.ledgerComponentStyle(
+      ThemeComponentKind.navigation,
+    );
+    final tint = navStyle?.background == null
+        ? colors.surfaceContainerLowest
+        : Color(navStyle!.background!);
+    final iconColor = navStyle?.foreground == null
+        ? colors.onSurface
+        : Color(navStyle!.foreground!);
+    GlassButtonGroupItem item({
+      required Key key,
+      required String label,
+      required IconData icon,
+      required VoidCallback onTap,
+      bool enabled = true,
+    }) => GlassButtonGroupItem(
+      icon: KeyedSubtree(
+        key: key,
+        child: Tooltip(
+          message: label,
+          child: Icon(icon, color: iconColor),
+        ),
+      ),
+      label: label,
+      enabled: enabled,
+      onTap: enabled ? onTap : null,
+    );
+
+    return Padding(
+      padding: EdgeInsets.only(
+        bottom: (MediaQuery.paddingOf(context).bottom + 8) / 2,
+      ),
+      child: ThemeEditTarget(
+        kind: ThemeComponentKind.navigation,
+        child: Align(
+          heightFactor: 1,
+          alignment: Alignment.center,
+          child: GlassButtonGroup.icons(
+            key: const ValueKey('txn-batch-toolbar'),
+            items: [
+              item(
+                key: const ValueKey('txn-batch-exit'),
+                label: '退出批量操作',
+                icon: Icons.close,
+                onTap: () => _handlePageTool(PageTool.batchExit),
+              ),
+              item(
+                key: const ValueKey('txn-batch-select-all'),
+                label: selection.allSelected ? '取消全选' : '全选当前结果',
+                icon: selection.allSelected ? Icons.deselect : Icons.select_all,
+                enabled: canSelect,
+                onTap: () => _handlePageTool(PageTool.batchSelectAll),
+              ),
+              item(
+                key: const ValueKey('txn-batch-flow'),
+                label: '批量改类型',
+                icon: Icons.swap_horiz_rounded,
+                enabled: canAct,
+                onTap: () => _handlePageTool(PageTool.batchFlow),
+              ),
+              item(
+                key: const ValueKey('txn-batch-plan-link'),
+                label: '批量关联计划',
+                icon: Icons.link_rounded,
+                enabled: canAct,
+                onTap: () => _handlePageTool(PageTool.batchLinkPlan),
+              ),
+              item(
+                key: const ValueKey('txn-batch-delete'),
+                label: '批量删除',
+                icon: Icons.delete_outline,
+                enabled: canAct,
+                onTap: () => _handlePageTool(PageTool.batchDelete),
+              ),
+            ],
+            settings: ledgerTraySurfaceSettingsOf(context, tint: tint),
+            quality: ledgerGlassQualityOf(context),
+            iconSize: 22,
+            itemPadding: const EdgeInsets.all(13),
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _buildTray(BuildContext context) {
@@ -2662,26 +3032,18 @@ class _HomePageState extends State<HomePage>
             onTap: _addTxn,
           );
         case ThemePageKind.transactions:
-          if (_txnsMode == TxnViewMode.summary) {
-            return GlassTabBarTrailingButton(
-              icon: KeyedSubtree(
-                key: const ValueKey('tray-action'),
-                child: Tooltip(
-                  message: '切换时间范围',
-                  child: const Icon(Icons.calendar_month_outlined),
-                ),
-              ),
-              label: '切换时间范围',
-              onTap: () => _txnsKey.currentState?.cycleTimePreset(),
-            );
-          }
           return GlassTabBarTrailingButton(
             icon: KeyedSubtree(
               key: const ValueKey('tray-action'),
-              child: Tooltip(message: '记一笔', child: const Icon(Icons.add)),
+              child: Tooltip(
+                message: _txnSearchOpen ? '收起搜索' : '搜索流水',
+                child: Icon(
+                  _txnSearchOpen ? Icons.search_off_rounded : Icons.search,
+                ),
+              ),
             ),
-            label: '记一笔',
-            onTap: _addTxn,
+            label: _txnSearchOpen ? '收起搜索' : '搜索流水',
+            onTap: _toggleTxnSearch,
           );
         case ThemePageKind.accounts:
           return GlassTabBarTrailingButton(

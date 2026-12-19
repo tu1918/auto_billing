@@ -293,7 +293,7 @@ final class _PlanningCalendarCardState extends State<PlanningCalendarCard> {
               const LedgerHelpTip(
                 message:
                     '点击日期查看当天计划明细；'
-                    '日历只作规划参考，不会改动账户余额。',
+                    '日历只作规划参考，不会自动写入真实流水。',
               ),
             ],
           ),

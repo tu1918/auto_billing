@@ -782,6 +782,7 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
       payable: payable,
       advanceActions: actions,
       onChanged: null,
+      accountTrackingEnabled: sheet.accountTrackingEnabled,
     );
     if (ok && mounted) widget.onSessionChanged?.call();
   }

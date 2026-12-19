@@ -116,6 +116,7 @@ Future<TxnClassificationChoice?> showTxnClassificationChoice(
   required FlowKind initialFlow,
   required String? initialCategoryId,
   bool showVariants = true,
+  bool allowTransfer = true,
 }) {
   return showLedgerModalBottomSheet<TxnClassificationChoice>(
     context: context,
@@ -126,6 +127,7 @@ Future<TxnClassificationChoice?> showTxnClassificationChoice(
       initialFlow: initialFlow,
       initialCategoryId: initialCategoryId,
       showVariants: showVariants,
+      allowTransfer: allowTransfer,
     ),
   );
 }
@@ -155,12 +157,14 @@ Future<void> classifyTxnEntry(
   required Future<void> Function(String? categoryId) setCategory,
   required Future<bool> Function() markTransfer,
   required Future<bool> Function(bool payable) markAdvance,
+  bool allowTransfer = true,
 }) async {
   final choice = await showTxnClassificationChoice(
     context,
     tree: tree,
     initialFlow: editableFlowOf(txn.flow),
     initialCategoryId: txn.categoryId,
+    allowTransfer: allowTransfer,
   );
   if (choice == null || !context.mounted) return;
   if (choice.action == TxnClassificationAction.transfer) {
@@ -189,6 +193,7 @@ class TxnClassificationSheet extends StatefulWidget {
     required this.initialFlow,
     required this.initialCategoryId,
     this.showVariants = true,
+    this.allowTransfer = true,
   });
 
   final CategoryTree tree;
@@ -196,13 +201,16 @@ class TxnClassificationSheet extends StatefulWidget {
   final String? initialCategoryId;
   final bool showVariants;
 
+  final bool allowTransfer;
+
   @override
   State<TxnClassificationSheet> createState() => _TxnClassificationSheetState();
 }
 
 class _TxnClassificationSheetState extends State<TxnClassificationSheet> {
   late LedgerEntryGroup _group = _groupOf(widget.initialFlow);
-  late LedgerEntryVariant _variant = widget.initialFlow == FlowKind.transfer
+  late LedgerEntryVariant _variant =
+      widget.allowTransfer && widget.initialFlow == FlowKind.transfer
       ? LedgerEntryVariant.transfer
       : LedgerEntryVariant.standard;
   late String? _categoryId = _initialCategory();
@@ -301,6 +309,7 @@ class _TxnClassificationSheetState extends State<TxnClassificationSheet> {
                 onGroupChanged: _setGroup,
                 onVariantChanged: _setVariant,
                 showVariants: widget.showVariants,
+                showTransfer: widget.allowTransfer,
               ),
             ),
             const SizedBox(height: 12),
@@ -617,6 +626,7 @@ Future<bool> markTxnAdvance(
   required bool payable,
   required AdvanceActions advanceActions,
   required void Function()? onChanged,
+  bool accountTrackingEnabled = true,
 }) async {
   if (payable && txn.direction == Direction.outflow) {
     final assign = advanceActions.assignToRepaymentPlan;
@@ -709,7 +719,7 @@ Future<bool> markTxnAdvance(
                 onChanged: (value) => setDialogState(() => dueAt = value),
               ),
             ),
-            if (txn.accountId != null)
+            if (accountTrackingEnabled && txn.accountId != null)
               LedgerSwitchListTile(
                 key: const ValueKey('txn-advance-settle-origin'),
                 contentPadding: EdgeInsets.zero,
@@ -1137,6 +1147,7 @@ final class TxnRowActions {
     required this.recurring,
     required this.delete,
     this.recurringRuleOf,
+    this.showTransfer = true,
   });
 
   /// 点主 icon：改记法与分类。
@@ -1156,6 +1167,9 @@ final class TxnRowActions {
 
   /// 这条流水已挂的周期规则；徽标亮起用。
   final RecurringRule? Function(Txn txn)? recurringRuleOf;
+
+  /// 关闭账户功能时不提供资金转移及其两侧账户选择。
+  final bool showTransfer;
 }
 
 /// 长按流水行弹出的下拉操作：修改状态（资金转移行）、待收 / 待还、周期事件、删除。
@@ -1242,7 +1256,8 @@ Future<void> showTxnRowActionMenu(
         flowItem(FlowKind.expense, _TxnRowActionChoice.flowExpense),
         flowItem(FlowKind.income, _TxnRowActionChoice.flowIncome),
         flowItem(FlowKind.excluded, _TxnRowActionChoice.flowExcluded),
-        flowItem(FlowKind.transfer, _TxnRowActionChoice.flowTransfer),
+        if (actions.showTransfer)
+          flowItem(FlowKind.transfer, _TxnRowActionChoice.flowTransfer),
       ],
       if (canSetFlow && (canMarkAdvance || canRecur))
         const PopupMenuDivider(height: 8),

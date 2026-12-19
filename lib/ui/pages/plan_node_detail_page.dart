@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 
 import '../../application/session/ledger_session.dart';
+import '../account_tracking_scope.dart';
 import '../../application/usecases/plan_budget.dart';
 import '../../application/usecases/plan_funding.dart';
 import '../../core/money.dart';
@@ -36,6 +37,10 @@ final class PlanNodeDetailPage extends StatefulWidget {
 }
 
 class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
+  bool get _accountTrackingEnabled => AccountTrackingScope.enabledOf(
+    context,
+    fallback: widget.session.config.accountTrackingEnabled,
+  );
   bool _busy = false;
 
   PlanBudgetNode? get _node =>
@@ -86,9 +91,7 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
         .planBudgetLifecycleOn(widget.session.now)
         .closedNodeIds
         .contains(node.id);
-    final children = widget.session.planBudgetView
-        .childrenOf(node.id)
-        .toList();
+    final children = widget.session.planBudgetView.childrenOf(node.id).toList();
     // 子计划与明细是两种东西：子计划还可以再拆，明细是一笔待收或待支出。
     final subPlans = [
       for (final child in children)
@@ -178,11 +181,12 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
                         ? '已承诺'
                         : '可自由支配',
                   ),
-                  _line(
-                    theme,
-                    '预计落点账户',
-                    _accountName(semantics?.preferredAccountId) ?? '结算时再定',
-                  ),
+                  if (_accountTrackingEnabled)
+                    _line(
+                      theme,
+                      '预计落点账户',
+                      _accountName(semantics?.preferredAccountId) ?? '结算时再定',
+                    ),
                   if (semantics?.counterpartyId != null)
                     _line(
                       theme,
@@ -296,14 +300,19 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
                             Text('¥ ${Money(detail.amountCents)}'),
                             const SizedBox(width: 4),
                             PopupMenuButton<String>(
-                              key: ValueKey('plan-node-detail-menu-${detail.id}'),
+                              key: ValueKey(
+                                'plan-node-detail-menu-${detail.id}',
+                              ),
                               onSelected: (action) => switch (action) {
                                 'edit' => _editDetail(detail),
                                 _ => _deleteDetail(detail),
                               },
                               itemBuilder: (_) => const [
                                 PopupMenuItem(value: 'edit', child: Text('修改')),
-                                PopupMenuItem(value: 'delete', child: Text('删除')),
+                                PopupMenuItem(
+                                  value: 'delete',
+                                  child: Text('删除'),
+                                ),
                               ],
                             ),
                           ],
@@ -317,16 +326,18 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
           ),
           const SizedBox(height: 16),
           if (!closed) ...[
-            FilledButton(
-              key: const ValueKey('plan-node-settle'),
-              onPressed: _busy ? null : _settle,
-              child: Text(
-                node.direction == PlanBudgetDirection.inflow
-                    ? '记一笔到账'
-                    : '记一笔付款',
+            if (_accountTrackingEnabled) ...[
+              FilledButton(
+                key: const ValueKey('plan-node-settle'),
+                onPressed: _busy ? null : _settle,
+                child: Text(
+                  node.direction == PlanBudgetDirection.inflow
+                      ? '记一笔到账'
+                      : '记一笔付款',
+                ),
               ),
-            ),
-            const SizedBox(height: 8),
+              const SizedBox(height: 8),
+            ],
             OutlinedButton(
               key: const ValueKey('plan-node-link'),
               onPressed: _busy ? null : _linkExisting,
@@ -593,8 +604,9 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
       minDate: node.period.start,
       maxDate: node.period.end,
       accounts: _accounts,
-      initialAccountId:
-          widget.session.planSemantics.of(node.id)?.preferredAccountId,
+      initialAccountId: widget.session.planSemantics
+          .of(node.id)
+          ?.preferredAccountId,
       availableCents: widget.session.planBudgetView.availableAt(node.id),
       today: planTreeDay(widget.session.now),
     );
@@ -622,8 +634,9 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
       maxDate: node.period.end,
       accounts: _accounts,
       initialDate: _todayIn(node),
-      initialAccountId:
-          widget.session.planSemantics.of(node.id)?.preferredAccountId,
+      initialAccountId: widget.session.planSemantics
+          .of(node.id)
+          ?.preferredAccountId,
     );
     if (input == null) return;
     await _run(
@@ -647,8 +660,9 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
       maxDate: node.period.end,
       accounts: _accounts,
       initialDate: detail.period.start,
-      initialAccountId:
-          widget.session.planSemantics.of(detail.id)?.preferredAccountId,
+      initialAccountId: widget.session.planSemantics
+          .of(detail.id)
+          ?.preferredAccountId,
       initialTitle: detail.title,
       initialAmountCents: detail.amountCents,
       title: '修改明细',
@@ -672,9 +686,11 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
     );
   }
 
-  List<Account> get _accounts => widget.session.view.accounts
-      .where((account) => !account.deleted)
-      .toList();
+  List<Account> get _accounts => _accountTrackingEnabled
+      ? widget.session.view.accounts
+            .where((account) => !account.deleted)
+            .toList()
+      : const [];
 
   /// 明细的日期默认落在今天与父计划期间之间的那一天。
   DateTime _todayIn(PlanBudgetNode node) {

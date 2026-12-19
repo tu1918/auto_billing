@@ -5,6 +5,7 @@ import 'package:flowledger/application/usecases/ui_prefs.dart';
 import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 import 'package:flowledger/ports/txn_notifier.dart';
 import 'package:flowledger/ports/ui_prefs.dart';
+import 'package:flowledger/ui/account_tracking_scope.dart';
 import 'package:flowledger/ui/pages/new_txn_notification_settings_page.dart';
 
 final class FakeNotifier implements TxnNotifier {
@@ -55,12 +56,16 @@ Future<void> pumpCard(
   WidgetTester tester,
   TxnNotifier notifier, {
   UiPrefsUseCase? prefs,
+  bool accountTrackingEnabled = true,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
-      home: NewTxnNotificationSettingsPage(
-        notifier: notifier,
-        prefs: prefs ?? UiPrefsUseCase(store: MemoryUiPrefsStore()),
+      home: AccountTrackingScope(
+        enabled: accountTrackingEnabled,
+        child: NewTxnNotificationSettingsPage(
+          notifier: notifier,
+          prefs: prefs ?? UiPrefsUseCase(store: MemoryUiPrefsStore()),
+        ),
       ),
     ),
   );
@@ -110,6 +115,19 @@ void main() {
     await tester.tap(find.text('系统设置'));
     await tester.pumpAndSettle();
     expect(notifier.opens, 1);
+  });
+
+  testWidgets('账户关闭时不提供账户确认通知类型', (tester) async {
+    await pumpCard(
+      tester,
+      FakeNotifier(NotifyState.granted),
+      accountTrackingEnabled: false,
+    );
+
+    expect(find.text('支出账户确认通知'), findsNothing);
+    expect(find.text('新流水通知'), findsOneWidget);
+    expect(find.text('微信转账通知'), findsOneWidget);
+    expect(find.text('未识别到流水通知'), findsOneWidget);
   });
 
   testWidgets('平台不支持通知时显示不可用说明', (tester) async {

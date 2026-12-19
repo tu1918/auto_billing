@@ -9,6 +9,7 @@ import '../../domain/model/category.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/rules/report.dart';
 import '../../domain/theme/theme_tokens.dart';
+import '../account_tracking_scope.dart';
 import '../advance_labels.dart';
 import '../txn_filter.dart';
 import '../widgets/category_picker_sheet.dart';
@@ -76,6 +77,10 @@ class ReportViewState extends State<ReportPage> {
     super.didUpdateWidget(oldWidget);
     if (widget.batchMode && !oldWidget.batchMode) {
       _section = _ReportSection.classify;
+    } else if (!widget.batchMode && oldWidget.batchMode) {
+      // 批量模式即使从明细页启动，隐藏的汇总视图也会收到 batchMode。
+      // 退出时恢复报表，避免下次切到汇总仍停在旧归类态。
+      _section = _ReportSection.summary;
     }
   }
 
@@ -136,6 +141,10 @@ class ReportViewState extends State<ReportPage> {
     final now = scope?.now ?? _now;
     // 汇总与明细共用顶栏玻璃弹窗里的筛选条件；报表不再自带日 / 周 / 月 /
     // 季 / 年切换，也不在内容区重复放筛选入口。
+    final accountTrackingEnabled = AccountTrackingScope.enabledOf(
+      context,
+      fallback: widget.session.config.accountTrackingEnabled,
+    );
     final period = filter.reportPeriodAt(now, earliest: _earliestTxn);
     final report = buildLedgerReport(
       view,
@@ -258,25 +267,27 @@ class ReportViewState extends State<ReportPage> {
                       setState(() => _selectedCategory = index),
                 ),
         ),
-        const SizedBox(height: 20),
-        const _ReportSectionTitle(title: '账户占比', subtitle: '资金去向'),
-        const SizedBox(height: 8),
-        _PieReportCard(
-          empty: '这个周期没有支出',
-          child: report.accountShares.isEmpty
-              ? null
-              : ReportPieChart(
-                  key: const ValueKey('report-account-pie-chart'),
-                  keyPrefix: 'report-account',
-                  data: [
-                    for (final item in report.accountShares)
-                      ReportPieDatum(label: item.name, cents: item.cents),
-                  ],
-                  selectedIndex: _selectedAccount,
-                  onSelected: (index) =>
-                      setState(() => _selectedAccount = index),
-                ),
-        ),
+        if (accountTrackingEnabled) ...[
+          const SizedBox(height: 20),
+          const _ReportSectionTitle(title: '账户占比', subtitle: '资金去向'),
+          const SizedBox(height: 8),
+          _PieReportCard(
+            empty: '这个周期没有支出',
+            child: report.accountShares.isEmpty
+                ? null
+                : ReportPieChart(
+                    key: const ValueKey('report-account-pie-chart'),
+                    keyPrefix: 'report-account',
+                    data: [
+                      for (final item in report.accountShares)
+                        ReportPieDatum(label: item.name, cents: item.cents),
+                    ],
+                    selectedIndex: _selectedAccount,
+                    onSelected: (index) =>
+                        setState(() => _selectedAccount = index),
+                  ),
+          ),
+        ],
       ],
     );
   }
@@ -289,6 +300,10 @@ class ReportViewState extends State<ReportPage> {
     final scope = TxnFilterScope.maybeOf(context);
     final filter = scope?.filter ?? const TxnFilter();
     final now = scope?.now ?? _now;
+    final accountTrackingEnabled = AccountTrackingScope.enabledOf(
+      context,
+      fallback: widget.session.config.accountTrackingEnabled,
+    );
     final candidates = [
       for (final txn in view.txns)
         if (txn.categoryId == null &&
@@ -427,9 +442,12 @@ class ReportViewState extends State<ReportPage> {
                         overflow: TextOverflow.ellipsis,
                       ),
                       subtitle: Text(
-                        '${_shortDate(txn.occurredAt)} · '
-                        '¥ ${Money(txn.amountCents)} · '
-                        '${_accountName(txn.accountId ?? '')}',
+                        [
+                          _shortDate(txn.occurredAt),
+                          '¥ ${Money(txn.amountCents)}',
+                          if (accountTrackingEnabled)
+                            _accountName(txn.accountId ?? ''),
+                        ].join(' · '),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),

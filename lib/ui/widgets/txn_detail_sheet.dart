@@ -447,6 +447,7 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
         return true;
       },
       markAdvance: (payable) => _markAdvance(payable: payable),
+      allowTransfer: widget.accountTrackingEnabled,
     );
   }
 
@@ -504,6 +505,7 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
       payable: payable,
       advanceActions: actions,
       onChanged: () => txnActions?.onChanged?.call(),
+      accountTrackingEnabled: widget.accountTrackingEnabled,
     );
     if (ok && mounted) Navigator.of(context).pop();
     return ok;
@@ -961,7 +963,10 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
           Text('借入的还款在「往来 → 待还」里记录。', style: theme.textTheme.bodySmall),
         ] else if (!external) ...[
           const SizedBox(height: 4),
-          Text('内部垫付在账户页用资金转移补回。', style: theme.textTheme.bodySmall),
+          Text(
+            widget.accountTrackingEnabled ? '内部垫付在账户页用资金转移补回。' : '补回可在往来里继续记录。',
+            style: theme.textTheme.bodySmall,
+          ),
         ],
         if (origin != null &&
             origin.id != _txn.id &&
@@ -1039,7 +1044,10 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
     final sourceLabel = fullSourcesLabel(_txn.sources);
     final externalId = _txn.externalId?.trim() ?? '';
     final hasChannel = _txn.channel?.trim().isNotEmpty ?? false;
-    final isTransfer = widget.transferMembers.length > 1 && !_leftTransfer;
+    final isTransfer =
+        widget.accountTrackingEnabled &&
+        widget.transferMembers.length > 1 &&
+        !_leftTransfer;
     final transferMembers = widget.transferGroup == null
         ? widget.transferMembers
         : orderTransferMembers(widget.transferGroup!, widget.transferMembers);
@@ -1473,9 +1481,13 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
                         for (final member in pathTxns)
                           _RelatedTxnRow(
                             txn: member.id == _txn.id ? _txn : member,
-                            account: widget.view.accounts
-                                .where((item) => item.id == member.accountId)
-                                .firstOrNull,
+                            account: widget.accountTrackingEnabled
+                                ? widget.view.accounts
+                                      .where(
+                                        (item) => item.id == member.accountId,
+                                      )
+                                      .firstOrNull
+                                : null,
                             isCurrent: member.id == _txn.id,
                             onTap:
                                 widget.onOpenTxn == null || member.id == _txn.id
