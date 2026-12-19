@@ -40,6 +40,7 @@ import 'plan_editor_page.dart';
 import 'plan_node_detail_page.dart';
 import 'planning_record_detail_page.dart';
 import 'recurring_event_editor_page.dart';
+import 'smart_repayment_plans_page.dart';
 
 /// 规划页的时间口径。所有区间都是左闭右开；
 /// 自定义日期选择器里的结束日含当天，存入状态前统一加一天。
@@ -344,6 +345,16 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
             ),
           ),
         );
+      case SmartRepaymentEntrySource(:final occurrence):
+        await Navigator.of(context).push<bool>(
+          MaterialPageRoute<bool>(
+            builder: (_) => SmartRepaymentPlansPage(
+              session: widget.session,
+              initialProfileId: occurrence.profileId,
+              onChanged: widget.onChanged,
+            ),
+          ),
+        );
     }
     if (!mounted) return;
     setState(() {});
@@ -352,6 +363,20 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
 
   /// 供首页底部托盘的「创建计划」按钮调用。
   Future<void> openPlanEditor() => _openPlanEditor();
+
+  Future<void> openSmartRepaymentPlans() async {
+    await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => SmartRepaymentPlansPage(
+          session: widget.session,
+          onChanged: widget.onChanged,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    setState(() {});
+    widget.onChanged?.call();
+  }
 
   Future<void> _openPlanEditor() async {
     final kind = await showPlanCreateSheet(context);

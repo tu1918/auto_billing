@@ -5,8 +5,8 @@ import '../../application/usecases/account_prefs.dart';
 import '../../application/usecases/claim_account.dart';
 import '../../application/usecases/delete_account.dart';
 import '../../application/usecases/merge_accounts.dart';
-import '../../application/usecases/parties.dart';
 import '../../core/money.dart';
+import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/party.dart';
 import '../../domain/theme/theme_tokens.dart';
@@ -16,7 +16,6 @@ import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
 import 'account_visuals.dart';
 import 'account_merge_dialog.dart';
-import 'add_account_dialog.dart';
 import 'ledger_empty_state.dart';
 import 'ledger_glass_card.dart';
 import './ledger_list_tile.dart';
@@ -201,41 +200,93 @@ class AccountsViewState extends State<AccountsView> {
 
   Future<void> _addAccount() async {
     try {
-      final input = await showAddAccountDialog(context);
+      final input = await _showFundingAccountDialog();
       if (input == null || !mounted) return;
-      if (input.isReceivable) {
-        if (widget.session.view.parties.byName(
-              input.name,
-              kind: PartyKind.receivable,
-            ) !=
-            null) {
-          setState(() => _error = '已经有同名待收对象「${input.name}」');
-          return;
-        }
-        await PartyUseCase(session: widget.session)
-            .add(input.name, note: input.note);
-      } else {
-        await widget.claim(
-          name: input.name,
-          type: input.type!,
-          openingBalanceCents: -input.cents,
-        );
-      }
+      await widget.claim(
+        name: input.name,
+        type: input.type,
+        openingBalanceCents: input.openingBalanceCents,
+      );
       if (!mounted) return;
       setState(() => _error = null);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            input.isReceivable
-                ? '已添加待收对象「${input.name}」'
-                : '已添加信贷账户「${input.name}」',
-          ),
-        ),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('已添加资金账户「${input.name}」')));
       _refresh();
     } catch (error) {
       if (mounted) setState(() => _error = '添加失败：$error');
     }
+  }
+
+  Future<({String name, AccountType type, int openingBalanceCents})?>
+  _showFundingAccountDialog() async {
+    final name = TextEditingController();
+    final opening = TextEditingController(text: '0');
+    var type = AccountType.bankCard;
+    return showLedgerDialog<
+      ({String name, AccountType type, int openingBalanceCents})
+    >(
+      context: context,
+      builder: (dialogContext) => LedgerFormDialog(
+        title: const Text('添加资金账户'),
+        confirmLabel: '添加',
+        onConfirm: () {
+          final accountName = name.text.trim();
+          final money = Money.tryParse(opening.text);
+          if (accountName.isEmpty || money == null) return;
+          Navigator.of(dialogContext).pop((
+            name: accountName,
+            type: type,
+            openingBalanceCents: money.cents,
+          ));
+        },
+        child: StatefulBuilder(
+          builder: (context, setDialogState) => Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                key: const ValueKey('funding-account-name'),
+                controller: name,
+                decoration: const InputDecoration(
+                  labelText: '账户名称',
+                  hintText: '例如 工商银行储蓄卡(5590)',
+                ),
+              ),
+              TextField(
+                key: const ValueKey('funding-account-opening'),
+                controller: opening,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(
+                  labelText: '当前余额',
+                  prefixText: '¥ ',
+                ),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final option in const [
+                    AccountType.bankCard,
+                    AccountType.wechatWallet,
+                    AccountType.alipayWallet,
+                    AccountType.cash,
+                    AccountType.savingsPouch,
+                    AccountType.investment,
+                  ])
+                    ChoiceChip(
+                      label: Text(accountTypeLabel(option)),
+                      selected: type == option,
+                      onSelected: (_) => setDialogState(() => type = option),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _deleteAccount(Account account) async {
@@ -619,14 +670,18 @@ class AccountsViewState extends State<AccountsView> {
   @override
   Widget build(BuildContext context) {
     final view = widget.session.view;
-    final accounts = view.accounts.where((account) => !account.deleted).toList()
-      ..sort(_byName);
+    // 债权、负债账户仍在统一账户域中核算，但账户页只展示用户认得的
+    // 资金账户。智能待收 / 待还计划在规划页呈现和操作。
+    final accounts =
+        view.accounts
+            .where((account) => !account.deleted && !account.isLiability)
+            .toList()
+          ..sort(_byName);
     final unregistered = accounts
         .where((account) => !account.claimed && !_ignored.contains(account.id))
         .toList();
     final claimed = accounts.where((account) => account.claimed).toList();
     final mine = claimed.where((account) => !account.isLiability).toList();
-    final payables = claimed.where((account) => account.isLiability).toList();
     final ignored = accounts
         .where((account) => !account.claimed && _ignored.contains(account.id))
         .toList();
@@ -695,13 +750,11 @@ class AccountsViewState extends State<AccountsView> {
                   _partyRow(party, payable: false),
               ],
             ),
-          if (payables.isNotEmpty || payableParties.isNotEmpty)
+          if (payableParties.isNotEmpty)
             _section(
               title: '待还',
               note: '不计入总资产',
               children: [
-                for (final account in payables)
-                  _accountRow(account, accountCount: accounts.length),
                 for (final party in payableParties)
                   _partyRow(party, payable: true),
               ],
@@ -737,7 +790,7 @@ class AccountsViewState extends State<AccountsView> {
     );
   }
 
-  /// 列表最底部的添加入口：同一个弹层里选待收对象或信贷账户。
+  /// 列表最底部的添加入口只创建实际资金账户。
   Widget _addEntry() {
     final colors = Theme.of(context).colorScheme;
     return Padding(
@@ -747,7 +800,7 @@ class AccountsViewState extends State<AccountsView> {
         onTap: _busy ? null : _addAccount,
         leading: _iconTile(Icons.add),
         title: _rowTitle('添加账户'),
-        subtitle: _rowSubtitle('待收对象或信贷账户'),
+        subtitle: _rowSubtitle('银行卡、钱包或现金'),
         trailing: Icon(Icons.chevron_right, color: colors.onSurfaceVariant),
       ),
     );

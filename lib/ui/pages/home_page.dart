@@ -25,6 +25,7 @@ import '../../application/usecases/merge_txns.dart';
 import '../../application/usecases/page_extensions.dart';
 import '../../application/usecases/parties.dart';
 import '../../application/usecases/planning.dart';
+import '../../application/usecases/smart_repayment_plans.dart';
 import '../../application/usecases/theme_extensions.dart';
 import '../../application/usecases/ui_prefs.dart';
 import '../../application/usecases/wechat_transfers.dart';
@@ -358,6 +359,10 @@ class _HomePageState extends State<HomePage>
     cancel: (borrowId) => _advances.cancel(borrowId),
     createParty: (name, {required kind}) =>
         PartyUseCase(session: widget.session).add(name, kind: kind),
+    assignToRepaymentPlan: ({required txnId, required profileId}) =>
+        SmartRepaymentPlanUseCase(session: widget.session)
+            .assignExpense(txnId: txnId, profileId: profileId),
+    repaymentPlans: widget.session.smartRepaymentPlans.profiles,
   );
 
   /// 详情弹层里「记为周期性」的写操作，落到计划层的周期规则。

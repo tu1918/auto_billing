@@ -2,6 +2,7 @@ import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/add_txn.dart';
 import 'package:flowledger/application/usecases/planning.dart';
 import 'package:flowledger/core/clock.dart';
+import 'package:flowledger/domain/derivation_config.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/planning.dart';
@@ -25,6 +26,7 @@ final class PlanningTestIdGen implements IdGen {
 
 Future<(LedgerSession, PlanningTestClock)> planningSession({
   DateTime? now,
+  DerivationConfig config = const DerivationConfig(),
 }) async {
   final clock = PlanningTestClock(now ?? DateTime(2026, 11, 22, 12));
   final session = LedgerSession(
@@ -32,6 +34,7 @@ Future<(LedgerSession, PlanningTestClock)> planningSession({
     clock: clock,
     idGen: PlanningTestIdGen(),
     deviceId: 'test',
+    config: config,
   );
   await session.load();
   return (session, clock);

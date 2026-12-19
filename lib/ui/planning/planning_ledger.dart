@@ -9,6 +9,7 @@ import '../../domain/model/plan.dart';
 import '../../domain/model/plan_semantics.dart';
 import '../../domain/model/plan_view.dart';
 import '../../domain/model/planning.dart';
+import '../../domain/model/smart_repayment_plan.dart';
 import '../../domain/rules/report.dart';
 import '../theme/brand_colors.dart';
 
@@ -62,6 +63,12 @@ final class GoalEntrySource extends PlanningEntrySource {
   const GoalEntrySource(this.summary);
 
   final PlanSummary summary;
+}
+
+final class SmartRepaymentEntrySource extends PlanningEntrySource {
+  const SmartRepaymentEntrySource(this.occurrence);
+
+  final SmartRepaymentOccurrence occurrence;
 }
 
 /// 一条统一计划。列表与日历共用同一对象，颜色也由同一条种子分配。
@@ -228,8 +235,7 @@ final class PlanningLedger {
   /// 预算只占额度，不参与完成与逾期的计数。
   int get budgetCount => {
     for (final entry in entries)
-      if (entry.source case BudgetEntrySource(:final envelope))
-        envelope.planId,
+      if (entry.source case BudgetEntrySource(:final envelope)) envelope.planId,
   }.length;
 
   /// 某一天落在区间内的计划条目。
@@ -364,7 +370,49 @@ PlanningLedger buildPlanningLedger({
     );
   }
 
-  // 3. 专项目标：按目标方向落进收入计划 / 支出预算标签。
+  // 3. 智能还款计划：由负债账户的真实消费按账期归集。未结金额为零的
+  // 期次不会进入这里，因此预算为零的计划在列表和日历里都不存在。
+  for (final occurrence in session.smartRepaymentPlans.occurrences) {
+    final due = occurrence.dueDate;
+    final status = occurrence.state == SmartRepaymentOccurrenceState.overdue
+        ? PlanningEntryStatus.unfinished
+        : due != null && due.isAfter(today)
+        ? PlanningEntryStatus.upcoming
+        : PlanningEntryStatus.active;
+    final phase = switch (occurrence.state) {
+      SmartRepaymentOccurrenceState.accumulating => '累计中',
+      SmartRepaymentOccurrenceState.frozen => '已出账',
+      SmartRepaymentOccurrenceState.overdue => '已逾期',
+    };
+    final statement = occurrence.statementDate;
+    entries.add(
+      PlanningEntry(
+        id: occurrence.id,
+        title: '${occurrence.title}智能还款',
+        tag: PlanningEntryTag.due,
+        amountCents: occurrence.remainingCents,
+        inflow: occurrence.direction == SmartRepaymentDirection.receivable,
+        status: status,
+        source: SmartRepaymentEntrySource(occurrence),
+        start: due,
+        end: due,
+        meta: [
+          '智能还款',
+          if (statement != null) '出账 ${_shortDay(statement)}',
+          if (due != null) '${_shortDay(due)} 应还',
+          phase,
+        ].join(' · '),
+        progress: occurrence.totalCents <= 0
+            ? null
+            : (occurrence.paidCents / occurrence.totalCents).clamp(0.0, 1.0),
+        progressLabel: occurrence.paidCents <= 0
+            ? null
+            : '已还 ¥ ${Money(occurrence.paidCents)} / ¥ ${Money(occurrence.totalCents)}',
+      ),
+    );
+  }
+
+  // 4. 专项目标：按目标方向落进收入计划 / 支出预算标签。
   for (final item in session.unifiedPlans) {
     if (item is! SpecialPlanItem) continue;
     final summary = item.summary;
@@ -428,8 +476,11 @@ PlanningLedger buildPlanningLedger({
   );
 }
 
-/// 未结的期次：还没收回、没取消、没结束的还款安排。
+String _shortDay(DateTime value) =>
+    '${value.month.toString().padLeft(2, '0')}.'
+    '${value.day.toString().padLeft(2, '0')}';
 
+/// 未结的期次：还没收回、没取消、没结束的还款安排。
 
 bool _hasBorrow(String? advanceId, List<Borrow> borrows) {
   if (advanceId == null || advanceId.isEmpty) return false;
@@ -469,16 +520,14 @@ PlanningEntry _entryForFlow(
     tag: isDue
         ? PlanningEntryTag.due
         : switch (spec.kind) {
-      PlanKind.receivable || PlanKind.payable => PlanningEntryTag.due,
-      PlanKind.transfer => PlanningEntryTag.transfer,
-      // 周期规则的期次：脱离规则后仍是独立计划，只用标签说明它来自周期。
-      PlanKind.income => fromRule
-          ? PlanningEntryTag.recurring
-          : PlanningEntryTag.income,
-      PlanKind.expense => fromRule
-          ? PlanningEntryTag.recurring
-          : PlanningEntryTag.budget,
-    },
+            PlanKind.receivable || PlanKind.payable => PlanningEntryTag.due,
+            PlanKind.transfer => PlanningEntryTag.transfer,
+            // 周期规则的期次：脱离规则后仍是独立计划，只用标签说明它来自周期。
+            PlanKind.income =>
+              fromRule ? PlanningEntryTag.recurring : PlanningEntryTag.income,
+            PlanKind.expense =>
+              fromRule ? PlanningEntryTag.recurring : PlanningEntryTag.budget,
+          },
     amountCents: amount,
     inflow: inflow,
     status: status,
@@ -502,7 +551,8 @@ PlanningEntry _entryForFlow(
 String _overdueText(DateTime? end, DateTime today) {
   if (end == null) return '没有具体的结清时间';
   final days = today.difference(end).inDays;
-  final label = '${end.month.toString().padLeft(2, '0')}.${end.day.toString().padLeft(2, '0')}';
+  final label =
+      '${end.month.toString().padLeft(2, '0')}.${end.day.toString().padLeft(2, '0')}';
   return days > 0 ? '应于 $label · 逾期 $days 天' : '应于 $label';
 }
 
@@ -604,6 +654,12 @@ Map<DateTime, PlanningDaySnapshot> _buildDays({
     } else if (flow.spec.kind == PlanKind.expense) {
       forecastExpense[day] = (forecastExpense[day] ?? 0) + flow.remainingCents;
     }
+  }
+
+  for (final occurrence in session.smartRepaymentPlans.occurrences) {
+    final due = occurrence.dueDate;
+    if (due == null || due.isBefore(today) || !period.contains(due)) continue;
+    scheduled[due] = (scheduled[due] ?? 0) + 1;
   }
 
   final days = <DateTime, PlanningDaySnapshot>{};

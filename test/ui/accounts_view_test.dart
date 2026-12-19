@@ -317,7 +317,7 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('列表底部的添加入口可以创建待还信贷账户', (tester) async {
+  testWidgets('列表底部的添加入口只创建资金账户', (tester) async {
     final session = LedgerSession(
       store: MemoryStore(),
       clock: MutableClock(t0),
@@ -334,26 +334,28 @@ void main() {
     await tester.tap(addEntry);
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('信贷账户'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextFormField, '账户名称'), '招行信用卡');
+    expect(find.text('添加资金账户'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, '花呗'), findsNothing);
     await tester.enterText(
-      find.widgetWithText(TextFormField, '当前欠款（元）'),
+      find.byKey(const ValueKey('funding-account-name')),
+      '招商银行储蓄卡',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('funding-account-opening')),
       '100.00',
     );
-    await tester.tap(find.byKey(const ValueKey('add-account-submit')));
+    await tester.tap(find.widgetWithText(FilledButton, '添加'));
     await tester.pumpAndSettle();
 
     final account = session.view.accounts.single;
-    expect(account.id, 'acct:招行信用卡');
+    expect(account.id, 'acct:招商银行储蓄卡');
     expect(account.claimed, isTrue);
-    expect(account.type, AccountType.creditCard);
-    expect(session.view.balancesCents['acct:招行信用卡'], -10000);
-    expect(find.text('待还'), findsOneWidget);
-    expect(find.text('负债 ¥ 100.00'), findsOneWidget);
+    expect(account.type, AccountType.bankCard);
+    expect(session.view.balancesCents['acct:招商银行储蓄卡'], 10000);
+    expect(find.text('我的账户'), findsOneWidget);
   });
 
-  testWidgets('待还信贷账户可以按图标选择负债类型', (tester) async {
+  testWidgets('账户页不再提供智能还款计划入口', (tester) async {
     final session = LedgerSession(
       store: MemoryStore(),
       clock: MutableClock(t0),
@@ -370,26 +372,12 @@ void main() {
     await tester.tap(addEntry);
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('信贷账户'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextFormField, '账户名称'), '花呗');
-    await tester.tap(find.widgetWithText(ChoiceChip, '花呗'));
-    await tester.pumpAndSettle();
-
-    await tester.enterText(
-      find.widgetWithText(TextFormField, '当前欠款（元）'),
-      '100.00',
-    );
-    await tester.tap(find.byKey(const ValueKey('add-account-submit')));
-    await tester.pumpAndSettle();
-
-    final account = session.view.accounts.single;
-    expect(account.id, 'acct:花呗');
-    expect(account.type, AccountType.huabei);
-    expect(session.view.balancesCents['acct:花呗'], -10000);
+    expect(find.text('信贷账户'), findsNothing);
+    expect(find.text('待收对象'), findsNothing);
+    expect(find.text('添加资金账户'), findsWidgets);
   });
 
-  testWidgets('添加信贷账户的类型图标在窄屏下不溢出', (tester) async {
+  testWidgets('添加资金账户的类型在窄屏下不溢出', (tester) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.resetPhysicalSize);
@@ -409,15 +397,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(addEntry);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('信贷账户'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('负债类型'), findsOneWidget);
-    expect(find.widgetWithText(ChoiceChip, '花呗'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, '银行卡'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, '现金'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('负债账户归到「待还」并显示欠款', (tester) async {
+  testWidgets('负债账户仍在统一核算中，但不出现在账户页', (tester) async {
     final session = LedgerSession(
       store: MemoryStore(),
       clock: MutableClock(t0),
@@ -434,10 +419,10 @@ void main() {
     await tester.pumpWidget(accountsView(session));
     await tester.pumpAndSettle();
 
-    expect(find.text('总负债 ¥ 100.00'), findsNothing);
+    expect(session.view.debtBalanceCents, 10000);
     expect(find.text('我的账户'), findsNothing);
-    expect(find.text('待还'), findsOneWidget);
-    expect(find.text('负债 ¥ 100.00'), findsOneWidget);
+    expect(find.text('花呗'), findsNothing);
+    expect(find.text('待还'), findsNothing);
   });
 
   testWidgets('360dp 窄屏与长账户名不溢出', (tester) async {
@@ -486,7 +471,7 @@ void main() {
     expect(find.byKey(const ValueKey('party-add')), findsOneWidget);
   });
 
-  testWidgets('没有往来数据时也能从底部创建待收对象', (tester) async {
+  testWidgets('没有往来数据时，底部添加入口也不再创建待收对象', (tester) async {
     final session = await importedSession();
     await tester.pumpWidget(accountsView(session));
     await tester.pumpAndSettle();
@@ -498,22 +483,10 @@ void main() {
     await tester.tap(addEntry);
     await tester.pumpAndSettle();
 
-    await tester.enterText(find.widgetWithText(TextFormField, '对象名称'), '示例公司');
-    await tester.tap(find.byKey(const ValueKey('add-account-submit')));
-    await tester.pumpAndSettle();
-
-    expect(session.view.parties.byName('示例公司'), isNotNull);
-    expect(find.text('示例公司'), findsOneWidget);
-    expect(find.text('¥ 0.00'), findsOneWidget);
-
-    final row = find.byKey(const ValueKey('party-row-示例公司'));
-    await tester.ensureVisible(row);
-    await tester.pumpAndSettle();
-    await tester.tap(row);
-    await tester.pumpAndSettle();
-
-    expect(find.text('待收合计'), findsOneWidget);
-    expect(find.text('没有待收款项'), findsOneWidget);
+    expect(find.text('待收对象'), findsNothing);
+    expect(find.text('信贷账户'), findsNothing);
+    expect(find.text('添加资金账户'), findsWidgets);
+    expect(session.view.parties.byName('示例公司'), isNull);
   });
 
   testWidgets('没有流水的账户可以从菜单删除', (tester) async {
@@ -568,12 +541,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('已选 2 个「我的账户」'), findsOneWidget);
 
-    // 负债大类在资产账户合并选择态中禁用，不能混入合并集合。
-    await tester.tap(
+    // 智能还款计划背后的负债账户不出现在账户页，也不能混入资金账户合并。
+    expect(
       find.byKey(const ValueKey('account-batch-select-acct:花呗')),
-      warnIfMissed: false,
+      findsNothing,
     );
-    await tester.pumpAndSettle();
     expect(find.textContaining('已选 2 个「我的账户」'), findsOneWidget);
 
     await tester.tap(
