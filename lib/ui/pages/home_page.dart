@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/cupertino.dart' show CupertinoTabBar, CupertinoTheme;
@@ -320,7 +321,6 @@ class _HomePageState extends State<HomePage>
   late final CurvedAnimation _txnSearchCurve;
   bool _txnSearchOpen = false;
   bool _txnSearchPresented = false;
-  bool _txnSearchFromMinimized = false;
   late final PageToolPopoverContentBuilder _txnFilterPopoverBuilder;
   final _accountsKey = GlobalKey<AccountsViewState>();
   final _reportKey = GlobalKey<ReportViewState>();
@@ -545,7 +545,6 @@ class _HomePageState extends State<HomePage>
     setState(() {
       _txnSearchOpen = true;
       _txnSearchPresented = true;
-      _txnSearchFromMinimized = _trayMinimize.minimized;
     });
     _txnSearchMotion.forward(from: 0);
   }
@@ -2788,91 +2787,176 @@ class _HomePageState extends State<HomePage>
     };
   }
 
+  /// 流水搜索栏的底部停靠：键盘弹起时悬在键盘上方；键盘收起后，托盘
+  /// 展开时留在托盘上方，托盘收起时收进底部两枚圆钮之间。
   Widget _buildSearchAwareTray(BuildContext context) {
     final tray = _shell == PageShell.tray
         ? _buildTray(context)
         : _buildIosTabs(context);
-    if (_txnSearchFromMinimized) {
-      return AnimatedBuilder(
-        animation: _txnSearchCurve,
-        child: tray,
-        builder: (context, tray) {
-          final value = _txnSearchCurve.value;
-          return Stack(
-            alignment: Alignment.bottomCenter,
-            children: [
-              if (tray != null)
-                Opacity(
-                  opacity: (1 - value).clamp(0.0, 1.0),
-                  child: IgnorePointer(child: tray),
-                ),
-              Align(
-                key: const ValueKey('txn-search-reveal'),
-                alignment: Alignment.centerRight,
-                widthFactor: value.clamp(0.001, 1.0),
-                child: Opacity(
-                  opacity: value.clamp(0.0, 1.0),
-                  child: IgnorePointer(
-                    ignoring: !_txnSearchOpen,
-                    child: _buildTxnSearchBar(context),
-                  ),
-                ),
-              ),
-            ],
-          );
-        },
-      );
-    }
+    final geometry = _trayGeometry(context);
     return AnimatedBuilder(
-      animation: _txnSearchCurve,
-      child: _buildTxnSearchBar(context),
-      builder: (context, searchBar) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Align(
-            key: const ValueKey('txn-search-reveal'),
-            heightFactor: _txnSearchCurve.value.clamp(0.001, 1.0),
-            alignment: Alignment.bottomCenter,
-            child: Opacity(
-              opacity: _txnSearchCurve.value.clamp(0.0, 1.0),
-              child: IgnorePointer(ignoring: !_txnSearchOpen, child: searchBar),
-            ),
-          ),
-          SizedBox(height: 8 * _txnSearchCurve.value),
-          tray,
-        ],
+      animation: Listenable.merge([_txnSearchCurve, _trayMinimize]),
+      child: tray,
+      builder: (context, tray) => TweenAnimationBuilder<double>(
+        // 收起 / 展开托盘时，搜索栏跟着在两枚圆钮之间与托盘上方之间迁移。
+        // 时长与曲线跟 GlassTabBar 自己变高变矮的那一段一致，托盘落下去
+        // 的同时搜索栏也收到位，不会先跳一下再等它。
+        tween: Tween<double>(
+          end:
+              _shell == PageShell.tray &&
+                  _trayMinimize.minimized &&
+                  MediaQuery.viewInsetsOf(context).bottom == 0
+              ? 1
+              : 0,
+        ),
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOut,
+        builder: (context, dock, _) =>
+            _buildSearchDock(context, tray, geometry, dock),
       ),
     );
   }
 
-  Widget _buildTxnSearchBar(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Padding(
-      key: const ValueKey('txn-search-bar-container'),
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 0),
-      child: GlassSearchBar(
-        key: const ValueKey('txn-search-bar'),
-        controller: _txnSearchController,
-        focusNode: _txnSearchFocus,
-        placeholder: '搜索金额、商户、说明或日期',
-        autofocus: true,
-        showsCancelButton: true,
-        cancelButtonAlwaysVisible: true,
-        onChanged: _txnFilterController.setQuery,
-        onCancel: _closeTxnSearch,
-        useOwnLayer: true,
-        quality: ledgerGlassQualityOf(context),
-        settings: ledgerTraySurfaceSettingsOf(
-          context,
-          tint: colors.surfaceContainerLowest,
+  /// [dock] 0 是托盘上方（或键盘上方），1 是收进底部两枚圆钮之间。
+  Widget _buildSearchDock(
+    BuildContext context,
+    Widget? tray,
+    _TrayGeometry geometry,
+    double dock,
+  ) {
+    const gap = 8.0;
+    const expandedBarHeight = 50.0;
+    final value = _txnSearchCurve.value.clamp(0.0, 1.0);
+    final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
+    final keyboardUp = keyboardInset > 0;
+
+    final barHeight = ui.lerpDouble(
+      expandedBarHeight,
+      geometry.itemExtent,
+      dock,
+    )!;
+    final horizontalInset = ui.lerpDouble(
+      20.0,
+      geometry.horizontalPadding + geometry.itemExtent + gap,
+      dock,
+    )!;
+    final restingBottom = ui.lerpDouble(
+      geometry.expandedHeight + gap * value,
+      geometry.bottomInset + geometry.verticalPadding,
+      dock,
+    )!;
+    // 键盘弹起时搜索栏跟着键盘走；键盘还没完全顶上来时仍停在原位，
+    // 不会先往下掉一段再升回去。
+    final bottom = math.max(restingBottom, keyboardInset + gap);
+    // 键盘弹起时托盘留在键盘后面：底栏只给搜索栏和键盘这段留高。
+    // 键盘收起后，托盘上方要空出搜索栏 + 间距；收进圆钮之间则不额外占高。
+    final reserve = keyboardUp
+        ? bottom + barHeight
+        : value * (expandedBarHeight + gap) * (1 - dock);
+    final compact = dock > 0.001;
+
+    return Stack(
+      alignment: Alignment.bottomCenter,
+      clipBehavior: Clip.none,
+      children: [
+        SizedBox(
+          width: double.infinity,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(height: reserve),
+              // 键盘弹起时托盘留在键盘后面，不跟着浮上来；Offstage 让它
+              // 仍留在树上，键盘收起时接着用原来的状态。
+              Offstage(offstage: keyboardUp, child: tray),
+            ],
+          ),
         ),
-        textStyle: TextStyle(color: colors.onSurface),
-        placeholderStyle: TextStyle(color: colors.onSurfaceVariant),
-        searchIconColor: colors.onSurfaceVariant,
-        clearIconColor: colors.onSurfaceVariant,
-        cancelButtonColor: colors.onSurface,
-        height: 50,
+        Positioned(
+          left: horizontalInset,
+          right: horizontalInset,
+          bottom: bottom,
+          height: barHeight,
+          child: _buildSearchReveal(
+            _buildTxnSearchBar(context, compact: compact, height: barHeight),
+            value: value,
+            dock: dock,
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// 搜索栏的露出 / 收起：托盘上方时从原位淡入，收进圆钮之间时贴着右侧
+  /// 圆钮向左展开。
+  Widget _buildSearchReveal(
+    Widget bar, {
+    required double value,
+    required double dock,
+  }) {
+    final widthFactor = ((1 - dock) + dock * value).clamp(0.0, 1.0);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final fullWidth = constraints.maxWidth;
+        final fullHeight = constraints.maxHeight;
+        return Opacity(
+          opacity: value,
+          child: IgnorePointer(
+            ignoring: !_txnSearchOpen,
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: SizedBox(
+                key: const ValueKey('txn-search-reveal'),
+                width: fullWidth * widthFactor,
+                height: fullHeight,
+                child: ClipRect(
+                  child: OverflowBox(
+                    alignment: Alignment.centerRight,
+                    minWidth: fullWidth,
+                    maxWidth: fullWidth,
+                    minHeight: fullHeight,
+                    maxHeight: fullHeight,
+                    child: bar,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildTxnSearchBar(
+    BuildContext context, {
+    required bool compact,
+    required double height,
+  }) {
+    final colors = Theme.of(context).colorScheme;
+    return GlassSearchBar(
+      key: const ValueKey('txn-search-bar'),
+      controller: _txnSearchController,
+      focusNode: _txnSearchFocus,
+      // 收进两枚圆钮之间后搜索栏窄一截，占位提示跟着收短，别在末尾被切掉。
+      placeholder: compact ? '搜索金额、商户、说明' : '搜索金额、商户、说明或日期',
+      autofocus: true,
+      // 收进两枚圆钮之间时右侧那颗「收起搜索」就是退出口，搜索栏里
+      // 不再重复放一颗取消钮。
+      showsCancelButton: !compact,
+      cancelButtonAlwaysVisible: !compact,
+      onChanged: _txnFilterController.setQuery,
+      onCancel: _closeTxnSearch,
+      useOwnLayer: true,
+      quality: ledgerGlassQualityOf(context),
+      settings: ledgerTraySurfaceSettingsOf(
+        context,
+        tint: colors.surfaceContainerLowest,
       ),
+      textStyle: TextStyle(color: colors.onSurface),
+      placeholderStyle: TextStyle(color: colors.onSurfaceVariant),
+      searchIconColor: colors.onSurfaceVariant,
+      clearIconColor: colors.onSurfaceVariant,
+      cancelButtonColor: colors.onSurface,
+      height: height,
     );
   }
 
@@ -3001,13 +3085,8 @@ class _HomePageState extends State<HomePage>
       fontSize: context.ledgerType(navStyle?.fontSize ?? 10),
       fontWeight: FontWeight.w600,
     );
-    const verticalPadding = 8.0;
-    final barHeight = navStyle?.height == null
-        ? 64 * scale
-        : (navStyle!.height! - verticalPadding * 2 * scale)
-              .clamp(44 * scale, double.infinity)
-              .toDouble();
-    final barBorderRadius = barHeight / 2;
+    final geometry = _trayGeometry(context);
+    final barBorderRadius = geometry.barHeight / 2;
 
     GlassTab tab({
       required Key key,
@@ -3087,9 +3166,7 @@ class _HomePageState extends State<HomePage>
 
     return Padding(
       // 原生 Tab Bar 贴近屏幕底边；原有安全区与呼吸位整体缩到 1/4。
-      padding: EdgeInsets.only(
-        bottom: (MediaQuery.paddingOf(context).bottom + 12 * scale) / 4,
-      ),
+      padding: EdgeInsets.only(bottom: geometry.bottomInset),
       child: ThemeEditTarget(
         kind: ThemeComponentKind.navigation,
         child: GlassTabBar.minimizable(
@@ -3110,11 +3187,11 @@ class _HomePageState extends State<HomePage>
           minimizeController: _trayMinimize,
           onMinimizedTabTap: _trayMinimize.expand,
           trailingButton: trailingAction(),
-          horizontalPadding: 20 * scale,
-          verticalPadding: verticalPadding * scale,
-          barHeight: barHeight,
+          horizontalPadding: geometry.horizontalPadding,
+          verticalPadding: geometry.verticalPadding,
+          barHeight: geometry.barHeight,
           // 收起态只剩选中页签圆钮和右侧动作圆钮，两者与顶部工具同尺寸。
-          minimizedBarHeight: PageToolbar.itemExtentOf(context),
+          minimizedBarHeight: geometry.itemExtent,
           barBorderRadius: barBorderRadius,
           iconSize: navStyle?.iconSize ?? 22 * scale,
           labelFontSize: context.ledgerType(navStyle?.fontSize ?? 10),
@@ -3860,4 +3937,54 @@ final class _PageTheme extends StatelessWidget {
           : scoped,
     );
   }
+}
+
+/// 底部托盘与流水搜索栏共用的几何。
+///
+/// 搜索栏要在托盘上方、收起后的两枚圆钮之间、键盘上方三处对齐，这些内距
+/// 必须和托盘自己画出来的那份完全一致，所以只在这里算一次。
+final class _TrayGeometry {
+  const _TrayGeometry({
+    required this.bottomInset,
+    required this.verticalPadding,
+    required this.horizontalPadding,
+    required this.barHeight,
+    required this.itemExtent,
+  });
+
+  /// 托盘外层底部内距（含安全区的那 1/4 呼吸位）。
+  final double bottomInset;
+
+  /// 玻璃条内部上下内距。
+  final double verticalPadding;
+
+  /// 玻璃条内部左右内距。
+  final double horizontalPadding;
+
+  /// 展开态玻璃条高度。
+  final double barHeight;
+
+  /// 收起态圆钮直径，也等于收起态玻璃条的高度。
+  final double itemExtent;
+
+  /// 展开态托盘整体高度（含外层底部内距）。
+  double get expandedHeight => bottomInset + barHeight + verticalPadding * 2;
+}
+
+_TrayGeometry _trayGeometry(BuildContext context) {
+  final scale = context.ledgerSpacing.scale;
+  const verticalPadding = 8.0;
+  final navStyle = context.ledgerComponentStyle(ThemeComponentKind.navigation);
+  final barHeight = navStyle?.height == null
+      ? 64 * scale
+      : (navStyle!.height! - verticalPadding * 2 * scale)
+            .clamp(44 * scale, double.infinity)
+            .toDouble();
+  return _TrayGeometry(
+    bottomInset: (MediaQuery.paddingOf(context).bottom + 12 * scale) / 4,
+    verticalPadding: verticalPadding * scale,
+    horizontalPadding: 20 * scale,
+    barHeight: barHeight,
+    itemExtent: PageToolbar.itemExtentOf(context),
+  );
 }
