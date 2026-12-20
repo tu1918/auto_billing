@@ -4,9 +4,12 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'dart:convert';
 
+import 'package:flowledger/domain/model/draft.dart';
+import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/domain/model/privacy.dart';
 import 'package:flowledger/infra/privacy/file_local_data.dart';
 import 'package:flowledger/infra/privacy/file_privacy_marker.dart';
+import 'package:flowledger/infra/store/sqlite_event_store.dart';
 import 'package:flowledger/ports/secure_store.dart';
 
 final class _MemorySecureStore implements SecureStore {
@@ -44,11 +47,54 @@ void main() {
     expect(await File(path).readAsString(), '{"op":1}\n');
   });
 
+  test('SQLite 权威事件按批次导出为兼容 JSONL', () async {
+    final support = await Directory.systemTemp.createTemp('local_data_sqlite');
+    addTearDown(() => support.delete(recursive: true));
+    final ledger = Directory('${support.path}/ledger');
+    await ledger.create(recursive: true);
+    final store = SqliteEventStore(
+      file: File('${ledger.path}/ledger.sqlite3'),
+      legacyLogFile: File('${ledger.path}/absent.jsonl'),
+      clock: () => DateTime(2026, 12, 20, 9),
+    );
+    addTearDown(store.close);
+    await store.append([
+      RawCaptured(
+        id: 'a',
+        deviceId: 'dev',
+        recordedAt: DateTime.utc(2026, 12, 20, 9),
+        source: CaptureKind.bankSms,
+        payload: '原文',
+        occurredAt: DateTime.utc(2026, 12, 20, 9),
+        meta: const {},
+      ),
+    ], base: 0);
+
+    final data = FileLocalData(
+      support: support,
+      secure: _MemorySecureStore(),
+      ledgerStore: store,
+      clock: () => DateTime(2026, 12, 20, 9, 30, 5),
+    );
+    final path = await data.exportLedger();
+    final line = (await File(path).readAsString()).trim();
+    final decoded = jsonDecode(line) as Map<String, Object?>;
+    expect(decoded['format'], 1);
+    expect(decoded['base'], 0);
+    final ops = decoded['ops']! as List<Object?>;
+    expect((ops.single! as Map<String, Object?>)['id'], 'a');
+  });
+
   test('清除全部数据会删除私有目录与系统凭据', () async {
     final support = await Directory.systemTemp.createTemp('local_data');
     addTearDown(() => support.delete(recursive: true));
     await Directory('${support.path}/ledger').create(recursive: true);
     await File('${support.path}/ledger/op_log.jsonl').writeAsString('x');
+    await File('${support.path}/ledger/ledger.sqlite3').writeAsString('db');
+    await File('${support.path}/ledger/ledger.sqlite3-wal')
+        .writeAsString('wal');
+    await File('${support.path}/ledger/ledger.sqlite3-shm')
+        .writeAsString('shm');
     await Directory('${support.path}/bills').create(recursive: true);
     await File('${support.path}/ui_prefs.json').writeAsString('{}');
     final secure = _MemorySecureStore();
