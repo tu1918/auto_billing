@@ -44,11 +44,39 @@ final class VisionTextRecognizer {
                 box: observation.boundingBox
             )
         }
-        return lines.sorted { left, right in
-            let yDelta = left.box.midY - right.box.midY
-            if abs(yDelta) > 0.012 { return yDelta > 0 }
-            return left.box.minX < right.box.minX
-        }.map(\.text)
+        return readingOrder(lines).map(\.text)
+    }
+
+    /// Vision 返回的是每个文本块的包围盒，不是阅读顺序。先按纵向重叠把
+    /// 同一视觉行的块合并，再在这一行内按 x 坐标排序；行间按 y 坐标从上到下
+    /// 输出。这样「订单金额 / ¥17.20」这类左右分栏不会和下一行混排。
+    private func readingOrder(_ lines: [TextLine]) -> [TextLine] {
+        let topToBottom = lines.sorted { left, right in
+            left.box.midY > right.box.midY
+        }
+        var rows: [[TextLine]] = []
+        for line in topToBottom {
+            if let lastRow = rows.last,
+               let previous = lastRow.last,
+               isSameRow(previous, line) {
+                rows[rows.count - 1].append(line)
+            } else {
+                rows.append([line])
+            }
+        }
+        return rows.flatMap { row in
+            row.sorted { left, right in left.box.minX < right.box.minX }
+        }
+    }
+
+    /// 相邻文本块的纵向重叠至少覆盖较短块的一半，才视为同一视觉行。
+    /// 这比固定 midY 阈值更能适应不同字号与行距。
+    private func isSameRow(_ left: TextLine, _ right: TextLine) -> Bool {
+        let overlap = min(left.box.maxY, right.box.maxY)
+            - max(left.box.minY, right.box.minY)
+        let shorter = max(0.001, min(left.box.height, right.box.height))
+        let centerDelta = abs(left.box.midY - right.box.midY)
+        return overlap / shorter >= 0.5 || centerDelta <= 0.012
     }
 
     private func cgImageOrientation(

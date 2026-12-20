@@ -54,6 +54,23 @@ extension PageIngressDecision {
     }
 }
 
+/// OCR / 无障碍文本的几何行已经排好，但换行与空格会随版式变化。
+/// 金额上下文匹配前先把整页压缩成一行，去空格、去换行：
+/// 「支付成功\n¥9.80」和「支付成功 ¥9.80」都会归一成「支付成功¥9.80」。
+enum PageTextNormalizer {
+    static func flatten(lines: [String]) -> String {
+        lines
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .map { line in
+                line.filter { character in
+                    !character.isWhitespace && !character.isNewline
+                }
+            }
+            .joined()
+    }
+}
+
 /// 用户主动分享截图时的前景跳转预判：只确认画面里有没有唯一、正向的
 /// 实付金额，不决定最终流水字段。真正入账仍由 Dart 解析器完成。
 struct PaidAmountEvidence {
@@ -117,6 +134,59 @@ struct PaidAmountEvidence {
             + #"[\s:：·•]*(?:¥|￥)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)"#
     )
 
+    /// 压缩后的整页文本用「上下文锚点」找实付：标签、成功词或付款字段
+    /// 旁边的金额才是候选；推荐位、红包和代金券里新增多少金额都不影响。
+    private static let flatAmountPattern =
+        #"[-−－]?([0-9][0-9,]*(?:\.[0-9]{1,2})?)"#
+    private static let flatSeparatorPattern = #"[:：·•]?"#
+    private static let flatCurrencyPattern = #"(?:¥|￥)?"#
+    private static let flatContextPaidAmountLabels = [
+        "实付款", "实付金额", "实际付款", "实际支付", "支付金额", "付款金额",
+        "交易金额", "转账金额", "收款金额", "支出金额", "收入金额", "实付",
+    ]
+    private static let flatAmountFieldLabels = [
+        "付款方式", "支付方式", "扣款方式", "付款账户", "支付账户", "支付渠道",
+        "支付时间", "付款时间", "交易时间", "完成时间", "商户全称", "商户名称",
+        "收款方全称", "收款方",
+    ]
+    private static var orderedFlatContextPaidAmountLabels: [String] {
+        flatContextPaidAmountLabels.sorted { $0.count > $1.count }
+    }
+    private static var orderedPagePrompts: [String] {
+        pagePrompts.sorted { $0.count > $1.count }
+    }
+    private static var orderedFlatAmountFieldLabels: [String] {
+        flatAmountFieldLabels.sorted { $0.count > $1.count }
+    }
+    private static let flatLabelledAmountRegex = try! NSRegularExpression(
+        pattern: "(" + orderedFlatContextPaidAmountLabels.joined(separator: "|") + ")"
+            + flatSeparatorPattern + flatCurrencyPattern + flatAmountPattern
+    )
+    private static let flatPromptAmountRegex = try! NSRegularExpression(
+        pattern: "(" + orderedPagePrompts.joined(separator: "|") + ")"
+            + flatSeparatorPattern + flatCurrencyPattern + flatAmountPattern
+    )
+    /// 金额在上下文前时必须带货币符号或「元」，避免把日期、时间和卡号
+    /// 尾号当成金额。主金额在前、成功词/字段在后的页面仍能命中。
+    private static let flatMoneyBeforeContextPattern =
+        #"(?:(?:¥|￥)|(?=[-−－]?[0-9][0-9,]*元))"#
+    private static let flatAmountBeforePromptRegex = try! NSRegularExpression(
+        pattern: flatMoneyBeforeContextPattern + flatAmountPattern
+            + flatSeparatorPattern + "(" + orderedPagePrompts.joined(separator: "|") + ")"
+    )
+    private static let flatAmountBeforeFieldRegex = try! NSRegularExpression(
+        pattern: flatMoneyBeforeContextPattern + flatAmountPattern
+            + flatSeparatorPattern + #"[^0-9¥￥]{0,24}("#
+            + orderedFlatAmountFieldLabels.joined(separator: "|") + ")"
+    )
+    private static var flatContextRegexPools: [[(regex: NSRegularExpression, amountGroup: Int)]] {
+        [
+            [(flatLabelledAmountRegex, 2)],
+            [(flatPromptAmountRegex, 2), (flatAmountBeforePromptRegex, 1)],
+            [(flatAmountBeforeFieldRegex, 1)],
+        ]
+    }
+
     static func inspect(lines rawLines: [String]) -> PaidAmountEvidence {
         let lines = rawLines
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -125,6 +195,13 @@ struct PaidAmountEvidence {
             lines.contains(where: { $0.contains(word) })
         }) {
             return rejected("不是支付结果页：出现「\(word)」")
+        }
+
+        // 上下文锚点优先。只要「实付 / 支付成功 / 付款方式」等稳定语义
+        // 旁边能读出唯一金额，就不再依赖页面上其它金额是否唯一。
+        let flatText = PageTextNormalizer.flatten(lines: lines)
+        if let result = resolved(contextAnchoredAmounts(flatText)) {
+            return result
         }
 
         let joined = joinCurrencyLines(lines)
@@ -217,6 +294,24 @@ struct PaidAmountEvidence {
         return midLineLabelledRegex.matches(in: line, range: full).compactMap { match in
             cents(ns.substring(with: match.range(at: 2)))
         }
+    }
+
+    private static func contextAnchoredAmounts(_ flatText: String) -> [Int] {
+        let ns = flatText as NSString
+        let full = NSRange(location: 0, length: ns.length)
+        for pool in flatContextRegexPools {
+            var result: [Int] = []
+            for entry in pool {
+                result.append(
+                    contentsOf: entry.regex.matches(in: flatText, range: full).compactMap {
+                        match in
+                        cents(ns.substring(with: match.range(at: entry.amountGroup)))
+                    }
+                )
+            }
+            if !result.isEmpty { return result }
+        }
+        return []
     }
 
     private static func followingValue(_ lines: [String], after index: Int) -> String? {

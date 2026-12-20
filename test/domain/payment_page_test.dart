@@ -975,6 +975,89 @@ void main() {
     expect(draft.needsAmountChoice, isTrue);
   });
 
+  test('P-42 压缩上下文锚定支付宝成功页金额，推荐位金额不参与', () {
+    final withoutSuccessWord = parsePaymentPage(
+      const PaymentPageText(
+        packageName: 'ios.manual',
+        activity: 'ios.shortcut',
+        manualRecognition: true,
+        sourceHint: '支付宝',
+        lines: [
+          '22:30',
+          '回首页',
+          '¥9.80',
+          '懒猫社长中海国际店',
+          '¥9.80',
+          '付款方式',
+          '工商银行储蓄卡（5590）',
+          '支金豆+100',
+          '里程币+20',
+          '键领',
+          '支付有礼',
+          '即将过期',
+          '下笔碰一下支付可减',
+          '0.08元',
+          '去查看',
+          '还有1个红包待使用',
+          '大猫',
+          '鲜朗宠物家用禽肉猫粮低.',
+          '支付最高减8元',
+          '包邮 先用后…',
+          '去看看',
+          '广告',
+          '附近神券',
+          '抢更多优惠 00：53.9',
+          'JC钱大妈',
+          '钱大妈',
+          '｜100元代金券全场任选-',
+          '¥100',
+          '钱大妈年终狂欢',
+          '代金券・全品可用',
+          '◎ 152m 步行3分钟',
+          '过期退随时退',
+          '¥90（',
+          '←团购神券减5元',
+          '完成',
+        ],
+      ),
+      recordedAt: t0,
+    );
+    final withSuccessWord = parsePaymentPage(
+      const PaymentPageText(
+        packageName: 'ios.manual',
+        activity: 'ios.share',
+        manualRecognition: true,
+        sourceHint: '支付宝',
+        lines: [
+          '22:31',
+          '回首页',
+          '♥ 支付成功',
+          '¥9.80',
+          '懒猫社长中海国际店',
+          '¥9.80',
+          '付款方式',
+          '工商银行储蓄卡（5590）',
+          '支付有礼',
+          '下笔碰一下支付可减',
+          '0.08元',
+          '支付最高减8元',
+          '¥100',
+          '¥90（',
+          '←团购神券减5元',
+          '完成',
+        ],
+      ),
+      recordedAt: t0,
+    );
+
+    expect(withoutSuccessWord.issues, isEmpty);
+    expect(withoutSuccessWord.drafts.single.amountCents, 980);
+    expect(withoutSuccessWord.drafts.single.amountCandidatesCents, isEmpty);
+    expect(withSuccessWord.issues, isEmpty);
+    expect(withSuccessWord.drafts.single.amountCents, 980);
+    expect(withSuccessWord.drafts.single.amountCandidatesCents, isEmpty);
+  });
+
   test('P-41 支付宝公交详情保留实付与原价候选，交给卡片选择', () {
     final result = parsePaymentPage(
       const PaymentPageText(

@@ -10,7 +10,7 @@ import 'csv_result.dart';
 import 'page_rules.dart';
 import 'payment_method_recognizers.dart';
 
-const paymentPageParserVersion = 19;
+const paymentPageParserVersion = 20;
 
 /// 支付页、密码页、历史账单页都会出现金额，只有结果页才允许记账。
 const _rejectWords = [
@@ -146,6 +146,66 @@ final _midLineLabelledAmount = RegExp(
 
 /// 无障碍节点会把「¥」和数字拆成两行或两段。
 final _currencyOnlyLine = RegExp(r'[¥￥]$');
+
+/// 上下文锚定使用的标签不包含裸「支出 / 收入」：压缩成一行后它们容易
+/// 出现在「本月统计支出」这类非金额字段里，误当实付标签。
+const _flatContextPaidAmountLabels = [
+  '实付款',
+  '实付金额',
+  '实际付款',
+  '实际支付',
+  '支付金额',
+  '付款金额',
+  '交易金额',
+  '转账金额',
+  '收款金额',
+  '支出金额',
+  '收入金额',
+  '实付',
+];
+
+const _flatAmountFieldLabels = [
+  '付款方式',
+  '支付方式',
+  '扣款方式',
+  '付款账户',
+  '支付账户',
+  '支付渠道',
+  '支付时间',
+  '付款时间',
+  '交易时间',
+  '完成时间',
+  '商户全称',
+  '商户名称',
+  '收款方全称',
+  '收款方',
+];
+
+final _whitespace = RegExp(r'[\s\u00A0\u3000]+');
+final _flatAmountPattern = r'[-−－]?([0-9][0-9,]*(?:\.[0-9]{1,2})?)';
+
+String _orderedAlternatives(List<String> values) =>
+    (values.toList()..sort((a, b) => b.length.compareTo(a.length))).join('|');
+
+final _flatLabelledAmount = RegExp(
+  '(${_orderedAlternatives(_flatContextPaidAmountLabels)})'
+  r'[:：·•]?(?:¥|￥)?'
+  '$_flatAmountPattern',
+);
+final _flatPromptAmount = RegExp(
+  '(${_orderedAlternatives(_amountAnchorPrompts)})'
+  r'[:：·•]?(?:¥|￥)?'
+  '$_flatAmountPattern',
+);
+final _flatMoneyBeforeContext = r'(?:(?:¥|￥)|(?=[-−－]?[0-9][0-9,]*元))';
+final _flatAmountBeforePrompt = RegExp(
+  '$_flatMoneyBeforeContext$_flatAmountPattern'
+  '[:：·•]?(${_orderedAlternatives(_amountAnchorPrompts)})',
+);
+final _flatAmountBeforeField = RegExp(
+  '$_flatMoneyBeforeContext$_flatAmountPattern'
+  '[:：·•]?[^0-9¥￥]{0,24}(${_orderedAlternatives(_flatAmountFieldLabels)})',
+);
 
 /// 带年份的日期；时间部分可有可无。
 final _dateTime = RegExp(
@@ -396,10 +456,39 @@ List<Money> _plainAmounts(List<String> lines) {
   return result;
 }
 
-/// 按证据强度取第一组非空金额：成功词同行 > 标签 > 成功词邻行 > 全页。
-/// 结果必须恰好一个且大于 0，否则不猜。
+/// 先把几何行压成一行并去掉空白，再用稳定上下文锚定金额。
+/// 版式把「支付成功 / ¥9.80」拆成几行、中间加多少推荐位，都不影响锚点。
+String _flattenPageText(List<String> lines) =>
+    lines.map((line) => line.replaceAll(_whitespace, '')).join();
+
+List<Money> _flatContextAnchoredAmounts(List<String> lines) {
+  final flat = _flattenPageText(lines);
+
+  List<Money> amounts(RegExp regex, int group) {
+    final result = <Money>[];
+    for (final match in regex.allMatches(flat)) {
+      final amount = Money.tryParse(match.group(group) ?? '');
+      if (amount != null && amount.cents > 0) result.add(amount);
+    }
+    return result;
+  }
+
+  final pools = [
+    amounts(_flatLabelledAmount, 2),
+    [...amounts(_flatPromptAmount, 2), ...amounts(_flatAmountBeforePrompt, 1)],
+    amounts(_flatAmountBeforeField, 1),
+  ];
+  for (final pool in pools) {
+    if (pool.isNotEmpty) return pool;
+  }
+  return const [];
+}
+
+/// 按证据强度取第一组非空金额：压缩上下文 > 成功词同行 > 标签 >
+/// 成功词邻行 > 全页。结果必须恰好一个且大于 0，否则不猜。
 List<Money> _amountCandidates(List<String> lines) {
   final pools = [
+    _flatContextAnchoredAmounts(lines),
     _successAnchoredAmounts(lines),
     _labelledAmounts(lines),
     _successAdjacentAmounts(lines),
