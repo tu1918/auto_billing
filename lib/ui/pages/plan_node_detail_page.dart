@@ -16,6 +16,7 @@ import '../widgets/ledger_glass_card.dart';
 import '../widgets/plan_settlement_link.dart';
 import '../adapters/plan_tree_adapter.dart';
 import '../widgets/plan_tree_dialogs.dart';
+import 'plan_actual_transactions_page.dart';
 
 /// 统一计划节点的详情：收支计划、周期期次与待收待还的伴生计划都走这里。
 ///
@@ -76,7 +77,9 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
       );
     }
     final semantics = _semantics;
-    final received = widget.session.projectionQueries.effectiveReceivedCentsOf(node.id);
+    final received = widget.session.projectionQueries.effectiveReceivedCentsOf(
+      node.id,
+    );
     final paid = widget.session.projectionQueries.effectivePaidCentsOf(node.id);
     final incomePlan = node.direction == PlanBudgetDirection.inflow;
     final net = received - paid;
@@ -165,6 +168,23 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
                 ],
               ),
             ),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            key: const ValueKey('plan-actual-transactions'),
+            onPressed: _busy
+                ? null
+                : () => Navigator.of(context).push<void>(
+                    MaterialPageRoute<void>(
+                      builder: (_) => PlanActualTransactionsPage(
+                        session: widget.session,
+                        planId: node.id,
+                        planTitle: node.title,
+                      ),
+                    ),
+                  ),
+            icon: const Icon(Icons.receipt_long_outlined),
+            label: const Text('实际收支明细'),
           ),
           const SizedBox(height: 12),
           LedgerGlassCard(
