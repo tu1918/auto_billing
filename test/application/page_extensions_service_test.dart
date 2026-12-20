@@ -189,6 +189,44 @@ void main() {
     expect(service.needsRestart, isTrue, reason: '失败不覆盖已有待重启状态');
   });
 
+  test('运行时加载的页面金额正则直接参与解析', () async {
+    final extension = PageExtension.fromJsonString(r'''
+{
+  "schema": 1,
+  "id": "demo.amount_regex",
+  "name": "金额正则页面",
+  "priority": 100,
+  "match": {
+    "package": "com.example.pay",
+    "activityContains": ["ResultActivity"],
+    "anyLineContains": ["支付成功"]
+  },
+  "successWords": ["支付成功"],
+  "amount": {
+    "regex": ["实付款\\s*[:：]?\\s*¥?([0-9]+(?:\\.[0-9]{1,2})?)"]
+  },
+  "account": { "default": "示例余额" }
+}
+''');
+    final service = await _serviceFor(_Repository(_catalog([extension])));
+
+    final result = service.parser(
+      CapturedEvent(
+        id: 'p-regex',
+        kind: CaptureKind.page,
+        payload: ['支付成功', '实付款', '¥ 12.00'].join('\n'),
+        occurredAt: DateTime(2026, 11, 14, 12),
+        meta: const {
+          'package': 'com.example.pay',
+          'activity': 'com.example.pay.ResultActivity',
+        },
+      ),
+    );
+
+    expect(result.drafts.single.amountCents, 1200);
+    expect(result.issues, isEmpty);
+  });
+
   test('管理改动只更新列表，不替换当前生效规则', () async {
     final repository = _Repository(_catalog([_extension('demo.cashier')]));
     final session = LedgerSession(

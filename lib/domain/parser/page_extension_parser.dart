@@ -177,6 +177,7 @@ final _currencyAmount = RegExp(
   r'(?:¥|￥)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)|([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*元',
 );
 final _bareAmount = RegExp(r'([0-9][0-9,]*(?:\.[0-9]{1,2})?)');
+final _pageWhitespace = RegExp(r'[\s\u00A0\u3000]+');
 final _bareAmountLine = RegExp(r'^[+\-−－]?[0-9][0-9,]*\.[0-9]{1,2}$');
 final _currencyOnlyLine = RegExp(r'[¥￥]$');
 final _orderIdValue = RegExp(r'[A-Za-z0-9][A-Za-z0-9_-]*');
@@ -323,6 +324,10 @@ List<Money> _amountCandidates(
   PageExtension extension,
   Set<String> allLabels,
 ) {
+  if (extension.amount.regex.isNotEmpty) {
+    return _regexAmounts(lines, extension.amount.regex);
+  }
+
   final pools = <List<Money>>[
     if (extension.amount.successLine)
       _successAmounts(lines, extension.successWords),
@@ -339,6 +344,36 @@ List<Money> _amountCandidates(
     if (distinct.isNotEmpty) return distinct.values.toList();
   }
   return const [];
+}
+
+/// 压缩文本保留行边界：金额和锚点可以跨行，但不能凭空拼出新标签。
+String _compressedPageText(List<String> lines) =>
+    [for (final line in lines) line.replaceAll(_pageWhitespace, '')].join('\n');
+
+/// 页面专属金额正则。声明正则后金额只来自这里；捕获组交给 [Money]
+/// 解析，避免把整段匹配里的锚点文字当金额。
+const _amountRegexBudget = Duration(milliseconds: 50);
+const _amountRegexTextMaxLength = 8000;
+
+List<Money> _regexAmounts(
+  List<String> lines,
+  List<PageAmountPattern> patterns,
+) {
+  if (patterns.isEmpty) return const [];
+  final text = _compressedPageText(lines);
+  if (text.length > _amountRegexTextMaxLength) return const [];
+  final clock = Stopwatch()..start();
+  final result = <Money>[];
+  for (final rule in patterns) {
+    if (clock.elapsed >= _amountRegexBudget) break;
+    for (final match in rule.pattern.allMatches(text)) {
+      if (clock.elapsed >= _amountRegexBudget) break;
+      final raw = match.group(1);
+      final amount = raw == null ? null : Money.tryParse(raw);
+      if (amount != null && amount.cents > 0) result.add(amount);
+    }
+  }
+  return result;
 }
 
 List<Money> _successAmounts(List<String> lines, List<String> successWords) {
