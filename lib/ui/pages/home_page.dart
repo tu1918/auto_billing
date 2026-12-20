@@ -3714,9 +3714,8 @@ class _BudgetFooter extends StatelessWidget {
     final available = envelope.spendableAvailableCents;
     final over = available < 0;
     final progress = envelope.progress.clamp(0.0, 1.0);
-    final daily = guidance.usableNow.cents;
-    final knownBudgetOnly =
-        guidance.freeFunds.state == GuidanceValueState.unknown;
+    // 与规划页同口径：今日可用优先取预算动态日均，不要混入现金可用。
+    final daily = envelope.dailyAvailableCents;
     return Padding(
       key: const ValueKey('home-budget-footer'),
       padding: const EdgeInsets.fromLTRB(8, 12, 8, 0),
@@ -3740,7 +3739,7 @@ class _BudgetFooter extends StatelessWidget {
           const SizedBox(height: 8),
           Row(
             children: [
-              if (daily != null && !knownBudgetOnly) ...[
+              if (daily != null) ...[
                 Text('今日可用', style: captionStyle),
                 const SizedBox(width: 5),
                 Text(
@@ -3751,14 +3750,7 @@ class _BudgetFooter extends StatelessWidget {
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
-              ] else if (knownBudgetOnly)
-                Text(
-                  '今日可用资金未知',
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: colors.onSurfaceVariant,
-                  ),
-                )
-              else
+              ] else
                 Text(
                   obscured ? '今日可用 ¥ ••••••' : '本期剩余 ¥ ${Money(available)}',
                   style: theme.textTheme.labelMedium?.copyWith(
