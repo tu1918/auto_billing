@@ -620,6 +620,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
             localData: data.localData,
             notifier: data.notifier,
             uiPrefs: data.uiPrefs,
+            reminderScheduler: data.reminderScheduler,
             themePreference: _theme,
             onThemeChanged: (theme) => setState(() => _theme = theme),
             statsBasis: _statsBasis,

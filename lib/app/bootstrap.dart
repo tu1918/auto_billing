@@ -65,6 +65,7 @@ import '../infra/notify/android_txn_notifier.dart';
 import '../infra/notify/app_notice_center.dart';
 import '../infra/notify/ios_bill_password_notifier.dart';
 import '../infra/notify/ios_txn_notifier.dart';
+import '../infra/notify/local_notification_plan_reminder_scheduler.dart';
 import '../infra/notify/unsupported_bill_password_notifier.dart';
 import '../infra/notify/unsupported_txn_notifier.dart';
 import '../infra/parser/page_extension_store.dart';
@@ -85,6 +86,7 @@ import '../ports/device_bridge.dart';
 import '../ports/diagnostics.dart';
 import '../ports/local_data.dart';
 import '../ports/password_ball.dart';
+import '../ports/plan_reminder_scheduler.dart';
 import '../ports/txn_notifier.dart';
 import 'app_features.dart';
 import 'app_notice_bar.dart';
@@ -118,6 +120,7 @@ final class BootData {
     this.passwordBall,
     this.pageExtensions,
     this.themePacks,
+    this.reminderScheduler,
   });
 
   final LedgerSession session;
@@ -146,6 +149,9 @@ final class BootData {
   final PasswordBall? passwordBall;
   final PageExtensionService? pageExtensions;
   final ThemeExtensionService? themePacks;
+
+  /// 计划前一天提醒的跨进程预约能力；测试默认不启用。
+  final PlanReminderScheduler? reminderScheduler;
 }
 
 Future<BootData> bootstrap() async {
@@ -505,6 +511,10 @@ Future<BootData> bootstrap() async {
       showInAppBar: showAppNoticeBar,
     );
     final passwordNotifier = notifier;
+    final reminderScheduler =
+        Platform.isAndroid || Platform.isIOS
+        ? LocalNotificationPlanReminderScheduler()
+        : null;
     final passwordFeedback = BillPasswordFeedback(notifier: passwordNotifier);
     final captureSignals = Platform.isAndroid
         ? AndroidCaptureSignals()
@@ -613,6 +623,7 @@ Future<BootData> bootstrap() async {
       passwordBall: passwordBall,
       pageExtensions: pageExtensions,
       themePacks: themePacks,
+      reminderScheduler: reminderScheduler,
     );
   } catch (error, stack) {
     diagnostics.log(LogLevel.error, 'boot_failed', {
