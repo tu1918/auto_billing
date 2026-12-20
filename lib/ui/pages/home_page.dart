@@ -812,11 +812,22 @@ class _HomePageState extends State<HomePage>
       });
       if (explicit) {
         // 用户主动识别（快捷指令 / 分享）却没有待入账：告诉原因，别静默吞掉。
-        final duplicate = report.skipped > 0;
-        await _showCaptureOutcomeDialog(
-          title: duplicate ? '截图已收到过' : '截图未识别',
-          message: duplicate ? '这张截图已经收到过，没有重复入账' : '没有从这张截图里识别出可入账的流水',
-        );
+        if (report.newTxns > 0) {
+          await _showCaptureOutcomeDialog(
+            title: '已并入已有流水',
+            message: '已识别 ${report.newTxns} 笔并入账（与已有流水合并）',
+          );
+        } else if (report.skipped > 0) {
+          await _showCaptureOutcomeDialog(
+            title: '截图已收到过',
+            message: '这张截图已经收到过，没有重复入账',
+          );
+        } else {
+          await _showCaptureOutcomeDialog(
+            title: '截图未识别',
+            message: '没有从这张截图里识别出可入账的流水',
+          );
+        }
       }
       return;
     }
@@ -982,7 +993,10 @@ class _HomePageState extends State<HomePage>
 
   Future<void> _reconcileDrop(String draggedId, String targetId) async {
     final view = widget.session.view;
-    final dragged = view.txnsOf().where((txn) => txn.id == draggedId).firstOrNull;
+    final dragged = view
+        .txnsOf()
+        .where((txn) => txn.id == draggedId)
+        .firstOrNull;
     final target = view.txnsOf().where((txn) => txn.id == targetId).firstOrNull;
     if (dragged == null || target == null) return;
     if (dragged.amountCents != target.amountCents ||
@@ -1091,7 +1105,8 @@ class _HomePageState extends State<HomePage>
   Future<void> _openTxnById(String txnId) async {
     if (!mounted) return;
     _gotoTabPage(ThemePageKind.transactions);
-    var txn = widget.session.view.txnsOf()
+    var txn = widget.session.view
+        .txnsOf()
         .where((item) => item.id == txnId)
         .firstOrNull;
     if (txn == null) {
@@ -1101,7 +1116,8 @@ class _HomePageState extends State<HomePage>
         // 找不到时下面统一提示，不把 reload 失败单独抛给界面。
       }
       if (!mounted) return;
-      txn = widget.session.view.txnsOf()
+      txn = widget.session.view
+          .txnsOf()
           .where((item) => item.id == txnId)
           .firstOrNull;
     }
@@ -1157,7 +1173,8 @@ class _HomePageState extends State<HomePage>
   Future<void> _openBorrow(Borrow borrow) async {
     final view = widget.session.view;
     final origin =
-        view.txnsOf()
+        view
+            .txnsOf()
             .where(
               (txn) =>
                   txn.advanceId == borrow.id &&
@@ -1180,7 +1197,8 @@ class _HomePageState extends State<HomePage>
       try {
         await widget.editTxn(txnId: txn.id, accountId: txn.accountId);
         current =
-            widget.session.view.txnsOf()
+            widget.session.view
+                .txnsOf()
                 .where((item) => item.id == txn.id)
                 .firstOrNull ??
             txn;
@@ -1454,7 +1472,10 @@ class _HomePageState extends State<HomePage>
     );
     if (result is! AddTxnEntry || !mounted) return;
     final input = result.input;
-    final beforeTxnIds = widget.session.view.txnsOf().map((txn) => txn.id).toSet();
+    final beforeTxnIds = widget.session.view
+        .txnsOf()
+        .map((txn) => txn.id)
+        .toSet();
     String? txnId;
     try {
       txnId = await widget.addTxn(
@@ -1585,7 +1606,8 @@ class _HomePageState extends State<HomePage>
     final planId = input.smartRepaymentPlanId;
     if (planId == null) return true;
     if (txnId == null) return false;
-    final txn = widget.session.view.txnsOf()
+    final txn = widget.session.view
+        .txnsOf()
         .where((item) => item.id == 'manual:$txnId')
         .firstOrNull;
     if (txn == null) {
@@ -1611,7 +1633,8 @@ class _HomePageState extends State<HomePage>
   ) async {
     final link = input.planLink;
     if (link == null) return;
-    final created = widget.session.view.txnsOf()
+    final created = widget.session.view
+        .txnsOf()
         .where((txn) => !beforeTxnIds.contains(txn.id))
         .toList();
     if (created.length != 1) return;
@@ -1652,7 +1675,10 @@ class _HomePageState extends State<HomePage>
   }
 
   Future<void> _createTxn(ManualTxnInput input) async {
-    final beforeTxnIds = widget.session.view.txnsOf().map((txn) => txn.id).toSet();
+    final beforeTxnIds = widget.session.view
+        .txnsOf()
+        .map((txn) => txn.id)
+        .toSet();
     String? txnId;
     try {
       txnId = await widget.addTxn(

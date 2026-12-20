@@ -142,10 +142,11 @@ final class CaptureRunner {
       uiPrefs?.isNotificationEnabled(type) ?? true;
 
   /// 用户主动分享截图或跑快捷指令，但这次没有识别出任何流水时提醒一次。
+  /// 识别结果并入已有流水时 drafts > 0，不代表漏记，也不发提醒。
   /// 后台通知 / 短信 / 页面采集不触发，避免把日常轮询变成噪音。
   Future<void> _notifyMissedCapture(CaptureCommit report) async {
     if (report.manualReceived <= 0) return;
-    if (report.newTxns > 0 || report.skipped > 0) return;
+    if (report.newTxns > 0 || report.skipped > 0 || report.drafts > 0) return;
     if (!_notifyEnabled(TxnNotifyType.captureMissed)) return;
     final notifier = this.notifier;
     if (notifier == null) return;
