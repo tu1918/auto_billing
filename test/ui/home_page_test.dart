@@ -25,6 +25,7 @@ import 'package:flowledger/application/usecases/merge_txns.dart';
 import 'package:flowledger/application/usecases/edit_txn.dart';
 import 'package:flowledger/application/usecases/ui_prefs.dart';
 import 'package:flowledger/core/clock.dart';
+import 'package:flowledger/core/money.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 import 'package:flowledger/domain/model/budget.dart';
@@ -1908,6 +1909,26 @@ void main() {
     expect(find.text('今日可用'), findsOneWidget);
     expect(find.textContaining('¥ 0.00 / ¥ 2000.00'), findsOneWidget);
     expect(find.text('暂时没有预算，点击去创建'), findsNothing);
+  });
+
+  testWidgets('首页今日可用与规划页预算日均口径一致', (tester) async {
+    usePhoneHeight(tester);
+    final session = await sessionWith(sampleOps());
+    await BudgetUseCase(session: session).create(
+      direction: PlanDirection.outflow,
+      period: BudgetPeriodUnit.month,
+      scope: BudgetScope.total,
+      allocatedCents: 200000,
+      anchorDate: DateTime(t0.year, t0.month, 1),
+    );
+    await pumpHome(tester, session);
+
+    final envelope = session.budgetNow.envelopes.single;
+    expect(envelope.dailyAvailableCents, 200000 ~/ 26);
+    expect(
+      find.text('¥ ${Money(envelope.dailyAvailableCents!)}'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('首页预算卡片显示节奏偏离', (tester) async {
