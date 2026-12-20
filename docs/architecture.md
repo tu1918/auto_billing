@@ -298,6 +298,9 @@ abstract interface class LedgerTx {
 | `op_log` | `(device_id, seq)` 主键，op payload（msgpack/json），`op_format_version`，`recorded_at` |
 | `snapshot` | 单行：`last_seq`、`evidence_hash`、`derivation_version`、`config_version`、派生视图 payload |
 
+> 2026-12-20 修订草案：业务状态增多后，读取侧需要显式的状态投影。该结论拟由
+> `docs/state-projection-architecture.md` 修订；评审通过前，本节仍描述现行实现。
+
 - **不建 drift 投影表。** M1/M2 阶段派生字段一定会改（配对规则、`flow_kind`、锁定粒度），投影表的迁移成本是纯负担；而 drift 生成类一旦被当 `LedgerState` 用，drift 类型就会漏出 infra。
 - 读路径：内存里的 `LedgerView`。启动时加载快照 → 校验 → 重放 `last_seq` 之后的 op → 派生一次。
 - 量级判断：两万笔以内的派生是几十毫秒级。若某次派生超过 300ms，再考虑加 SQL 投影表——到那时再加，不提前。
@@ -486,7 +489,7 @@ test/
 ## 16. 明确不做的事
 
 - 不拆 monorepo / melos：边界用 lint + 守卫测试守。
-- 不建 SQL 投影表（见 §5），不达到性能瓶颈不加。
+- 不建 SQL 投影表（见 §5）；该取舍已提出修订草案，见 `docs/state-projection-architecture.md`。
 - 不做通用解析配置引擎：第二个格式变体出现之前，抽象是纯成本。规则写在代码里，列名集中在每解析器顶部的一处常量。
 - 不做 `readOpsSince` / 增量同步游标：一期备份是整包，没有调用方。
 - 不做事件总线：用例直接返回值。
