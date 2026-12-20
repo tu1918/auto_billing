@@ -81,6 +81,14 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
     return DateTime(now.year, now.month, now.day);
   }
 
+  /// 新建只走攒钱；支出计划已经在统一的支出计划编辑器里。
+  /// 只有还没迁到统一节点的旧计划，才需要在这里切换攒钱 / 支出。
+  bool get _showLegacyKindToggle {
+    final planId = widget.planId;
+    if (planId == null) return false;
+    return widget.session.planBudgetView.byId(planId) == null;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -511,23 +519,25 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
                     textInputAction: TextInputAction.next,
                     decoration: const InputDecoration(labelText: '计划名称'),
                   ),
-                  const SizedBox(height: 16),
-                  LedgerSegmentedButton<_PlanEditorKind>(
-                    controlKey: const ValueKey('plan-editor-kind'),
-                    segments: const [
-                      ButtonSegment(
-                        value: _PlanEditorKind.saving,
-                        label: Text('攒钱计划'),
-                      ),
-                      ButtonSegment(
-                        value: _PlanEditorKind.spending,
-                        label: Text('支出计划'),
-                      ),
-                    ],
-                    selected: {_kind},
-                    onSelectionChanged: (selection) =>
-                        _setKind(selection.single),
-                  ),
+                  if (_showLegacyKindToggle) ...[
+                    const SizedBox(height: 16),
+                    LedgerSegmentedButton<_PlanEditorKind>(
+                      controlKey: const ValueKey('plan-editor-kind'),
+                      segments: const [
+                        ButtonSegment(
+                          value: _PlanEditorKind.saving,
+                          label: Text('攒钱计划'),
+                        ),
+                        ButtonSegment(
+                          value: _PlanEditorKind.spending,
+                          label: Text('支出计划'),
+                        ),
+                      ],
+                      selected: {_kind},
+                      onSelectionChanged: (selection) =>
+                          _setKind(selection.single),
+                    ),
+                  ],
                 ],
               ),
             ),

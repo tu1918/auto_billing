@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import '../theme/page_themes.dart';
 import '../widgets/ledger_glass_card.dart';
 
-enum PlanCreateKind { expenseBudget, savingPlan, recurringEvent }
+enum PlanCreateKind { expensePlan, savingPlan, recurringEvent }
 
 /// 规划页唯一的创建入口：先选场景，再进入对应表单。
 Future<PlanCreateKind?> showPlanCreateSheet(BuildContext context) {
@@ -51,17 +51,17 @@ class _PlanCreateSheet extends StatelessWidget {
             Text('新建', style: theme.textTheme.titleLarge),
             const SizedBox(height: 4),
             Text(
-              '支出记预算，攒钱记计划，工资房租这类重复收支记周期事件。',
+              '支出计划分额度预算和支出目标；攒钱记计划；工资房租这类重复收支记周期事件。',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
             const SizedBox(height: 16),
             option(
-              kind: PlanCreateKind.expenseBudget,
+              kind: PlanCreateKind.expensePlan,
               icon: Icons.pie_chart_outline,
-              title: '支出预算',
-              subtitle: '静态总额或按明细反推；可拆类目、记事项、动态看今日可用',
+              title: '支出计划',
+              subtitle: '定额度做预算，或定目标攒一笔支出；可列明细、拆子计划',
             ),
             option(
               kind: PlanCreateKind.savingPlan,

@@ -1,6 +1,8 @@
 import '../../application/session/ledger_session.dart';
 import '../../application/usecases/plan_budget.dart';
 import '../../application/usecases/plan_semantics.dart';
+import '../../domain/model/budget.dart';
+import '../../domain/model/plan.dart';
 import '../../domain/model/plan_budget.dart';
 import '../../domain/model/plan_semantics.dart';
 import '../../domain/model/planning.dart';
@@ -208,3 +210,63 @@ String? companionSavingNodeId(LedgerSession session, String budgetId) {
 }
 
 DateTime _day(DateTime value) => DateTime(value.year, value.month, value.day);
+
+/// 修订支出目标（usage = goal 的支出方向节点）。
+///
+/// 目标金额是可选的：没填目标时总额就是明细合计；填了目标时「自己负责」
+/// 的额度是目标超出明细的那部分，两者不重复计入总额。
+Future<void> reviseExpenseGoalFromEditor({
+  required LedgerSession session,
+  required String nodeId,
+  required String title,
+  required PlanBudgetPeriod period,
+  required int? targetCents,
+  required bool sinkingMode,
+}) async {
+  final view = session.planBudgetView;
+  final node = view.byId(nodeId);
+  if (node == null) throw ArgumentError('支出计划不存在');
+  final allocated = view.allocatedByParent(nodeId);
+  final own = targetCents == null
+      ? 0
+      : (targetCents > allocated ? targetCents - allocated : 0);
+  final total = own + allocated > 0 ? own + allocated : node.amountCents;
+  await PlanBudgetUseCase(session: session).revise(
+    RevisePlanBudget(
+      nodeId: nodeId,
+      title: title,
+      amountCents: total,
+      ownAmountCents: own,
+      period: period,
+      projection: node.projection,
+      effectiveOn: _day(session.now),
+    ),
+  );
+  final current = session.planSemantics.of(nodeId);
+  await PlanSemanticsUseCase(session: session).configure(
+    ConfigurePlanSemantics(
+      nodeId: nodeId,
+      categoryId: current?.categoryId,
+      counterpartyId: current?.counterpartyId,
+      preferredAccountId: current?.preferredAccountId,
+      commitment: current?.commitment ?? CommitmentKind.committed,
+      rolloverPolicy: current?.rolloverPolicy ?? BudgetRolloverPolicy.none,
+      dailyPacingEnabled: current?.dailyPacingEnabled ?? true,
+      dailyPaceCents: current?.dailyPaceCents,
+      usage: PlanUsage.goal,
+      timingCertainty: current?.timingCertainty ?? TimingCertainty.fixed,
+      windowDays: current?.windowDays ?? 0,
+      sinkingMode: sinkingMode,
+      periodicSaveCents: current?.periodicSaveCents,
+      fundedByBudgetId: current?.fundedByBudgetId,
+      priority: current?.priority ?? PlanPriority.normal,
+      collect: current?.collect ?? PlanCollect.none,
+      collectCategoryId: current?.collectCategoryId,
+      initialSavedCents: current?.initialSavedCents ?? 0,
+      goalTargetCents: targetCents,
+      sourceTxnId: current?.sourceTxnId,
+      servesBudgetId: current?.servesBudgetId,
+      savingPlan: current?.savingPlan ?? false,
+    ),
+  );
+}

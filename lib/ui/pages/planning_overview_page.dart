@@ -14,6 +14,7 @@ import '../../core/money.dart';
 import '../../domain/model/budget_view.dart';
 import '../../domain/model/forecast_view.dart';
 import '../../domain/model/plan.dart';
+import '../../domain/model/plan_budget.dart';
 import '../../domain/model/plan_view.dart';
 import '../../domain/model/planning.dart';
 import '../../domain/model/rolling_forecast_view.dart';
@@ -33,7 +34,7 @@ import '../widgets/planning_cashflow_calendar.dart';
 import '../widgets/plan_archive_sheet.dart';
 import '../widgets/planning_unified_list.dart';
 import '../widgets/recurrence_rule_sheet.dart';
-import 'expense_budget_editor_page.dart';
+import 'expense_plan_editor_page.dart';
 import 'plan_create_sheet.dart';
 import 'plan_detail_page.dart';
 import 'plan_editor_page.dart';
@@ -217,7 +218,7 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
     if (isUnifiedBudgetNode(widget.session, envelope.planId)) {
       final changed = await Navigator.of(context).push<bool>(
         MaterialPageRoute<bool>(
-          builder: (_) => ExpenseBudgetEditorPage(
+          builder: (_) => ExpensePlanEditorPage(
             session: widget.session,
             initialPeriod: _period,
             nodeId: envelope.planId,
@@ -382,10 +383,10 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
     final kind = await showPlanCreateSheet(context);
     if (kind == null || !mounted) return;
     switch (kind) {
-      case PlanCreateKind.expenseBudget:
+      case PlanCreateKind.expensePlan:
         final created = await Navigator.of(context).push<bool>(
           MaterialPageRoute<bool>(
-            builder: (_) => ExpenseBudgetEditorPage(
+            builder: (_) => ExpensePlanEditorPage(
               session: widget.session,
               initialPeriod: _period,
               onChanged: widget.onChanged,
@@ -463,14 +464,25 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
   }
 
   Future<void> _editPlan(PlanSummary summary) async {
+    // 统一之后的支出目标走同一个支出计划编辑器；攒钱计划和还没迁移的旧计划
+    // 仍走攒钱编辑器（旧计划的方向由它自己的分段切换决定）。
+    final node = widget.session.planBudgetView.byId(summary.plan.id);
+    final expenseGoal = node?.direction == PlanBudgetDirection.outflow;
     final changed = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
-        builder: (_) => PlanEditorPage(
-          session: widget.session,
-          initialPeriod: _period,
-          planId: summary.plan.id,
-          onChanged: widget.onChanged,
-        ),
+        builder: (_) => expenseGoal
+            ? ExpensePlanEditorPage(
+                session: widget.session,
+                initialPeriod: _period,
+                nodeId: summary.plan.id,
+                onChanged: widget.onChanged,
+              )
+            : PlanEditorPage(
+                session: widget.session,
+                initialPeriod: _period,
+                planId: summary.plan.id,
+                onChanged: widget.onChanged,
+              ),
       ),
     );
     if (changed == true && mounted) {
