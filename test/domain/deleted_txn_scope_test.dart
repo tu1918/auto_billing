@@ -12,6 +12,10 @@ List<Op> _capture(
   DateTime at, {
   String counterparty = '某收款方',
   String description = '支付凭证',
+  DateTime? occurredAt,
+  int amountCents = 4753,
+  List<int> amountCandidatesCents = const [],
+  String? externalId = 'order-47.53',
 }) => [
   RawCaptured(
     id: 'raw-$suffix',
@@ -31,12 +35,13 @@ List<Op> _capture(
     drafts: [
       TxnDraft(
         accountHint: '支付宝余额',
-        occurredAt: at,
-        amountCents: 4753,
+        occurredAt: occurredAt ?? at,
+        amountCents: amountCents,
+        amountCandidatesCents: amountCandidatesCents,
         direction: Direction.outflow,
         counterparty: counterparty,
         description: description,
-        externalId: 'order-47.53',
+        externalId: externalId,
         status: TxnStatus.ok,
         flowHint: FlowHint.none,
         rowIndex: 0,
@@ -100,6 +105,65 @@ void main() {
     expect(review.single.categoryId, isNull);
     expect(review.single.counterparty, '某收款方');
     expect(review.single.description, '支付凭证');
+  });
+
+  test('删除后由新证据复活的合并组，新的复核和金额选择必须生效', () {
+    // 先截到服务消息（old），删除后另一张更早发生的账单详情（detail）到达。
+    // 两条原文合并到 detail 这个 survivor，old 的删除记录仍指向同一合并组。
+    final old = _capture(
+      'old',
+      _start,
+      occurredAt: _start.add(const Duration(seconds: 30)),
+      amountCents: 0,
+      amountCandidatesCents: const [200, 180],
+      externalId: null,
+    );
+    final oldTxnId = derive(fold(old)).txnsOf().single.id;
+    final detail = _capture(
+      'detail',
+      _start.add(const Duration(seconds: 10)),
+      occurredAt: _start,
+      amountCents: 0,
+      amountCandidatesCents: const [180, 200],
+      externalId: null,
+    );
+    final ops = <Op>[
+      ...old,
+      TxnDeleted(
+        id: 'delete-old',
+        deviceId: 'dev',
+        recordedAt: _start.add(const Duration(seconds: 5)),
+        txnId: oldTxnId,
+      ),
+      ...detail,
+    ];
+
+    final pending = derive(fold(ops));
+    expect(pending.txnsOf(), hasLength(1));
+    expect(pending.captureReviewTxns, hasLength(1));
+    final visibleId = pending.captureReviewTxns.single.id;
+
+    ops.addAll([
+      FieldLocked(
+        id: 'select-amount',
+        deviceId: 'dev',
+        recordedAt: _start.add(const Duration(seconds: 20)),
+        txnId: visibleId,
+        field: 'amountCents',
+        value: 180,
+      ),
+      TxnReviewCompleted(
+        id: 'review-detail',
+        deviceId: 'dev',
+        recordedAt: _start.add(const Duration(seconds: 20)),
+        txnId: visibleId,
+      ),
+    ]);
+    final reviewed = derive(fold(ops));
+    expect(reviewed.captureReviewTxns, isEmpty);
+    expect(reviewed.txnsOf(), hasLength(1));
+    expect(reviewed.txnsOf().single.amountCents, 180);
+    expect(reviewed.txnsOf().single.needsReview, isFalse);
   });
 
   test('删除后没有新证据时视图为空，审计接口仍能看到删除组', () {
