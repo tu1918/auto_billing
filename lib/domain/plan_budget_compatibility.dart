@@ -45,12 +45,11 @@ BudgetView compatibleBudgetView({
     if ((policy?.usage ?? PlanUsage.budget) != PlanUsage.budget) {
       continue;
     }
-    final nodeEndExclusive = DateTime(
-      node.period.end.year,
-      node.period.end.month,
-      node.period.end.day + 1,
-    );
-    if (!nodeEndExclusive.isAfter(start) ||
+    final periodEnd = node.period.end;
+    final nodeEndExclusive = periodEnd == null
+        ? null
+        : DateTime(periodEnd.year, periodEnd.month, periodEnd.day + 1);
+    if ((nodeEndExclusive != null && !nodeEndExclusive.isAfter(start)) ||
         node.period.start.isAfter(endExclusive)) {
       continue;
     }
@@ -123,9 +122,11 @@ BudgetView compatibleBudgetView({
         forecast += left;
       }
     }
-    final remaining = today.isAfter(node.period.end)
+    // 没有结束日的长期计划没有「剩余天数」；日均由开关和结束日一起决定，
+    // 缺结束日时在组装信封时关掉，不在这里硬算。
+    final remaining = periodEnd == null || today.isAfter(periodEnd)
         ? 1
-        : node.period.end.difference(today).inDays + 1;
+        : periodEnd.difference(today).inDays + 1;
     final categoryId = policy?.categoryId;
     final rolloverPolicy = policy?.rolloverPolicy ?? BudgetRolloverPolicy.none;
     final carried =
@@ -144,14 +145,18 @@ BudgetView compatibleBudgetView({
             transfers: transfers,
             planId: node.id,
             start: node.period.start,
-            end: nodeEndExclusive,
+            end: nodeEndExclusive ?? endExclusive,
           );
+    // 长期计划没有结束日，算不出「剩余天数」，所以日均只是开关打开还不够。
+    final dailyPacingEnabled =
+        (policy?.dailyPacingEnabled ?? true) && periodEnd != null;
     envelopes.add(
       BudgetEnvelope(
         planId: node.id,
         period: _legacyPeriod(node.period),
         periodStart: node.period.start,
-        periodEnd: nodeEndExclusive,
+        periodEnd: nodeEndExclusive ?? endExclusive,
+        openEnded: periodEnd == null,
         direction: direction,
         scope: categoryId == null ? BudgetScope.total : BudgetScope.category,
         categoryId: categoryId,
@@ -164,7 +169,7 @@ BudgetView compatibleBudgetView({
         committedCents: committed,
         forecastCents: forecast,
         rolloverPolicy: policy?.rolloverPolicy ?? BudgetRolloverPolicy.none,
-        dailyPacingEnabled: policy?.dailyPacingEnabled ?? true,
+        dailyPacingEnabled: dailyPacingEnabled,
         dailyPaceCents: policy?.dailyPaceCents,
         daysRemaining: remaining < 1 ? 1 : remaining,
         todayActualCents: todayActual,
@@ -234,12 +239,13 @@ int _remainingForNode(
 }
 
 BudgetPeriodUnit _legacyPeriod(PlanBudgetPeriod period) {
-  if (period.start == period.end) return BudgetPeriodUnit.day;
+  final end = period.end;
+  if (end == null) return BudgetPeriodUnit.day;
+  if (period.start == end) return BudgetPeriodUnit.day;
   if (period.start.day == 1 &&
-      period.end.year == period.start.year &&
-      period.end.month == period.start.month &&
-      DateTime(period.end.year, period.end.month + 1, 0).day ==
-          period.end.day) {
+      end.year == period.start.year &&
+      end.month == period.start.month &&
+      DateTime(end.year, end.month + 1, 0).day == end.day) {
     return BudgetPeriodUnit.month;
   }
   return BudgetPeriodUnit.week;

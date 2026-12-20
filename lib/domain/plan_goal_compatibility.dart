@@ -89,13 +89,14 @@ PlanFunding goalFundingFor(
   final need = node.amountCents;
   final saved = policy.initialSavedCents.clamp(0, need);
   final gap = need - saved;
-  final deadline = policy.periodicSaveCents == null ? node.period.end : null;
-  final months = _monthsBetween(
-    today,
-    deadline ?? node.period.end,
-  ).clamp(1, 100000);
-  final monthly = (gap + months - 1) ~/ months;
   final periodic = policy.periodicSaveCents;
+  final deadline = periodic == null ? node.period.end : null;
+  // 有截止日按剩余月数反推月留存；没截止日时只能沿用每月计划留存，
+  // 两者都没有就不给月数（长期目标不瞎猜期限）。
+  final months = deadline == null
+      ? 0
+      : _monthsBetween(today, deadline).clamp(1, 100000);
+  final monthly = months > 0 ? (gap + months - 1) ~/ months : 0;
   final expectedDate = periodic != null && periodic > 0
       ? _addMonths(today, (gap + periodic - 1) ~/ periodic)
       : null;

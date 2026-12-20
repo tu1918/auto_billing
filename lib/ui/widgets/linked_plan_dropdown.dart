@@ -66,13 +66,17 @@ final class LinkedPlanPager {
     if (!candidate.isRecurring) return true;
     if (_isOverdue(candidate)) return true;
     final monthEnd = DateTime(_loadedThrough.year, _loadedThrough.month + 1, 1);
-    return !candidate.periodEnd.isBefore(_anchorMonth) &&
+    final end = candidate.periodEnd;
+    return (end == null || !end.isBefore(_anchorMonth)) &&
         candidate.periodStart.isBefore(monthEnd);
   }
 
-  bool _isOverdue(TxnPlanCandidate candidate) =>
-      candidate.periodEnd.isBefore(_today) &&
-      candidate.settledCents < candidate.amountCents;
+  bool _isOverdue(TxnPlanCandidate candidate) {
+    final end = candidate.periodEnd;
+    return end != null &&
+        end.isBefore(_today) &&
+        candidate.settledCents < candidate.amountCents;
+  }
 }
 
 List<TxnPlanCandidate> _sortCandidates(Iterable<TxnPlanCandidate> candidates) {
@@ -80,7 +84,7 @@ List<TxnPlanCandidate> _sortCandidates(Iterable<TxnPlanCandidate> candidates) {
   sorted.sort((left, right) {
     final byStart = left.periodStart.compareTo(right.periodStart);
     if (byStart != 0) return byStart;
-    final byEnd = left.periodEnd.compareTo(right.periodEnd);
+    final byEnd = _comparePlanEnd(left.periodEnd, right.periodEnd);
     if (byEnd != 0) return byEnd;
     final byTitle = left.title.compareTo(right.title);
     if (byTitle != 0) return byTitle;
@@ -504,9 +508,10 @@ class _LinkedPlanPanelState extends State<_LinkedPlanPanel> {
     final tags = [
       if (candidate.isRecurring) '周期',
       if (candidate.isRecurring &&
-          candidate.periodEnd.isBefore(
-            DateTime(widget.now.year, widget.now.month, widget.now.day),
-          ) &&
+          (candidate.periodEnd?.isBefore(
+                DateTime(widget.now.year, widget.now.month, widget.now.day),
+              ) ??
+              false) &&
           candidate.settledCents < candidate.amountCents)
         '逾期',
       direction,
@@ -747,14 +752,22 @@ class _LoadFeedback extends StatelessWidget {
   }
 }
 
-String _periodText(DateTime start, DateTime end) {
+String _periodText(DateTime start, DateTime? end) {
   String short(DateTime value) =>
       '${value.month.toString().padLeft(2, '0')}.'
       '${value.day.toString().padLeft(2, '0')}';
 
+  if (end == null) return '${short(start)} 起';
   if (start == end) return short(start);
   if (start.year == end.year) return '${short(start)} – ${short(end)}';
   return '${start.year}.${short(start)} – ${end.year}.${short(end)}';
+}
+
+int _comparePlanEnd(DateTime? left, DateTime? right) {
+  if (left == null && right == null) return 0;
+  if (left == null) return 1;
+  if (right == null) return -1;
+  return left.compareTo(right);
 }
 
 String _monthText(DateTime value) => '${value.year}年${value.month}月';

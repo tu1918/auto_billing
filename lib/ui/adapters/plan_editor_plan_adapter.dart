@@ -29,8 +29,11 @@ Future<String> createUnifiedGoalFromEditor({
   final calculatedEnd = periodic != null && spec.targetCents != null
       ? _addMonths(start, _ceilDiv(spec.targetCents!, periodic))
       : null;
-  final end = _day(spec.endAt ?? calculatedEnd ?? start);
-  if (end.isBefore(start)) throw ArgumentError('目标结束日期不能早于开始日期');
+  final rawEnd = spec.endAt ?? calculatedEnd;
+  final end = rawEnd == null ? null : _day(rawEnd);
+  if (end != null && end.isBefore(start)) {
+    throw ArgumentError('目标结束日期不能早于开始日期');
+  }
 
   final direction = spec.targetDirection == PlanTargetDirection.inflow
       ? PlanBudgetDirection.inflow
@@ -105,7 +108,11 @@ Future<void> reviseUnifiedGoalFromEditor({
   final calculatedEnd = periodic != null && spec.targetCents != null
       ? _addMonths(start, _ceilDiv(spec.targetCents!, periodic))
       : null;
-  final end = _day(spec.endAt ?? calculatedEnd ?? start);
+  final rawEnd = spec.endAt ?? calculatedEnd;
+  final end = rawEnd == null ? null : _day(rawEnd);
+  if (end != null && end.isBefore(start)) {
+    throw ArgumentError('目标结束日期不能早于开始日期');
+  }
   final target = spec.targetCents ?? node.amountCents;
   await PlanBudgetUseCase(session: session).revise(
     RevisePlanBudget(

@@ -28,7 +28,9 @@ final class TxnPlanCandidate {
   /// 展示用名称；子节点带上祖先，形如「11 月支出 › 餐饮」。
   final String title;
   final DateTime periodStart;
-  final DateTime periodEnd;
+
+  /// 最后一天；空 = 不设结束日（长期计划）。
+  final DateTime? periodEnd;
   final int amountCents;
 
   /// 计划已结算的金额（含后代节点的结算）。
@@ -226,7 +228,7 @@ List<TxnPlanCandidate> _planCandidates(LedgerSession session) {
   candidates.sort((left, right) {
     final byStart = left.periodStart.compareTo(right.periodStart);
     if (byStart != 0) return byStart;
-    final byEnd = left.periodEnd.compareTo(right.periodEnd);
+    final byEnd = _comparePlanEnd(left.periodEnd, right.periodEnd);
     if (byEnd != 0) return byEnd;
     final byTitle = left.title.compareTo(right.title);
     if (byTitle != 0) return byTitle;
@@ -429,8 +431,7 @@ class _PickBatchPlanDialogState extends State<_PickBatchPlanDialog> {
                       title: Text(candidate.title),
                       subtitle: Text(
                         '${_planDirectionLabel(candidate.direction)} · '
-                        '${_shortPlanDate(candidate.periodStart)} – '
-                        '${_shortPlanDate(candidate.periodEnd)} · '
+                        '${_planPeriodText(candidate.periodStart, candidate.periodEnd)} · '
                         '已结 ¥ ${Money(candidate.settledCents)} / '
                         '额度 ¥ ${Money(candidate.amountCents)}',
                       ),
@@ -460,6 +461,17 @@ class _PickBatchPlanDialogState extends State<_PickBatchPlanDialog> {
 String _shortPlanDate(DateTime value) =>
     '${value.month.toString().padLeft(2, '0')}.'
     '${value.day.toString().padLeft(2, '0')}';
+
+String _planPeriodText(DateTime start, DateTime? end) => end == null
+    ? '${_shortPlanDate(start)} 起'
+    : '${_shortPlanDate(start)} – ${_shortPlanDate(end)}';
+
+int _comparePlanEnd(DateTime? left, DateTime? right) {
+  if (left == null && right == null) return 0;
+  if (left == null) return 1;
+  if (right == null) return -1;
+  return left.compareTo(right);
+}
 
 String _planDirectionLabel(PlanBudgetDirection direction) =>
     direction == PlanBudgetDirection.inflow ? '收入计划' : '支出预算';

@@ -457,7 +457,7 @@ class _NeedDialogState extends State<_NeedDialog> {
                 context: context,
                 initialDate: _due,
                 firstDate: node.period.start,
-                lastDate: node.period.end,
+                lastDate: node.period.end ?? DateTime(2100),
               );
               if (value != null) setState(() => _due = value);
             },

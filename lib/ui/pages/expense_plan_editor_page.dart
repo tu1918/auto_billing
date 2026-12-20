@@ -75,7 +75,9 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
   late final TextEditingController _startController;
   late final TextEditingController _endController;
   late DateTime _start;
-  late DateTime _end;
+
+  /// 结束日可以留空：不设结束日表示长期计划；开始日必须有值。
+  DateTime? _end;
   ExpensePlanMode _mode = ExpensePlanMode.budget;
   bool _dynamic = false;
   bool _dailyPacingEnabled = true;
@@ -96,6 +98,9 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
     return DateTime(now.year, now.month, now.day);
   }
 
+  /// 参考日历的右端：没有结束日时先看半年，只是展示窗口，不写回计划。
+  DateTime get _calendarEnd => _end ?? addClampedMonths(_start, 6);
+
   @override
   void initState() {
     super.initState();
@@ -108,7 +113,9 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
       _start = root.period.start;
       _end = root.period.end;
       _titleController.text = root.title;
-      _dailyPacingEnabled = policy?.dailyPacingEnabled ?? true;
+      // 没有结束日就没有剩余天数，动态今日可用不成立。
+      _dailyPacingEnabled =
+          (policy?.dailyPacingEnabled ?? true) && root.period.end != null;
       _categoryId = policy?.categoryId;
       _sinkingMode = policy?.sinkingMode ?? false;
       if (_mode == ExpensePlanMode.goal) {
@@ -126,13 +133,15 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
             _items.isNotEmpty && (root.ownAmountCents ?? root.amountCents) == 0;
       }
     } else {
-      final periodStart = widget.initialPeriod.start;
-      _start = DateTime(periodStart.year, periodStart.month, 1);
+      // 新计划默认今天开始，结束日可以留空不设。
+      _start = _today;
       _end = DateTime(_start.year, _start.month + 1, 0);
       _titleController.text = '${_start.month} 月支出预算';
     }
     _startController = TextEditingController(text: _dateText(_start));
-    _endController = TextEditingController(text: _dateText(_end));
+    _endController = TextEditingController(
+      text: _end == null ? '' : _dateText(_end!),
+    );
   }
 
   @override
@@ -179,14 +188,10 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
     setState(() {
       _mode = mode;
       if (_editing || mode != ExpensePlanMode.goal) return;
-      final periodStart = widget.initialPeriod.start;
-      final defaultStart = DateTime(periodStart.year, periodStart.month, 1);
-      final defaultEnd = DateTime(defaultStart.year, defaultStart.month + 1, 0);
-      if (_start == defaultStart && _end == defaultEnd) {
-        _start = _today;
+      final defaultEnd = DateTime(_today.year, _today.month + 1, 0);
+      if (_start == _today && _end == defaultEnd) {
         _end = addClampedMonths(_start, 6);
-        _startController.text = _dateText(_start);
-        _endController.text = _dateText(_end);
+        _endController.text = _dateText(_end!);
       }
     });
   }
@@ -253,17 +258,19 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
     setState(() {
       _start = DateTime(picked.year, picked.month, picked.day);
       _startController.text = _dateText(_start);
-      if (_end.isBefore(_start)) {
+      final end = _end;
+      if (end != null && end.isBefore(_start)) {
         _end = DateTime(_start.year, _start.month + 1, 0);
-        _endController.text = _dateText(_end);
+        _endController.text = _dateText(_end!);
       }
     });
   }
 
   Future<void> _pickEnd() async {
+    final end = _end;
     final picked = await showDatePicker(
       context: context,
-      initialDate: _end.isBefore(_start) ? _start : _end,
+      initialDate: end == null || end.isBefore(_start) ? _start : end,
       firstDate: _start,
       lastDate: DateTime(2100),
       helpText: '选择计划结束日',
@@ -271,8 +278,31 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
     if (picked == null) return;
     setState(() {
       _end = DateTime(picked.year, picked.month, picked.day);
-      _endController.text = _dateText(_end);
+      _endController.text = _dateText(_end!);
     });
+  }
+
+  /// 清掉结束日 = 不设结束日（长期）。「动态显示今日可用」要按剩余天数算，
+  /// 没有结束日就算不出来，所以清掉结束日时顺手把这个功能关掉。
+  void _clearEnd() {
+    final hadPacing = _dailyPacingEnabled;
+    setState(() {
+      _end = null;
+      _endController.text = '';
+      _dailyPacingEnabled = false;
+    });
+    if (hadPacing) {
+      _error('没有结束日时，动态显示今日可用按关闭处理');
+    }
+  }
+
+  /// 校验只在真正要开启「动态显示今日可用」时做：它要按结束日算剩余天数。
+  void _setDailyPacingEnabled(bool value) {
+    if (value && _end == null) {
+      _error('先设置结束日，才能开启动态显示今日可用');
+      return;
+    }
+    setState(() => _dailyPacingEnabled = value);
   }
 
   Future<void> _pickCategory() async {
@@ -488,8 +518,13 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
       _error('请填写预算名称');
       return;
     }
-    if (_end.isBefore(_start)) {
+    final end = _end;
+    if (end != null && end.isBefore(_start)) {
       _error('预算结束日不能早于开始日');
+      return;
+    }
+    if (_dailyPacingEnabled && end == null) {
+      _error('开启动态显示今日可用需要设置结束日');
       return;
     }
     if (_dynamic && _items.isEmpty) {
@@ -548,7 +583,8 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
       _error('请填写计划名称');
       return;
     }
-    if (_end.isBefore(_start)) {
+    final end = _end;
+    if (end != null && end.isBefore(_start)) {
       _error('结束日不能早于开始日');
       return;
     }
@@ -604,8 +640,13 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
       _error('请填写预算名称');
       return;
     }
-    if (_end.isBefore(_start)) {
+    final end = _end;
+    if (end != null && end.isBefore(_start)) {
       _error('预算结束日不能早于开始日');
+      return;
+    }
+    if (_dailyPacingEnabled && end == null) {
+      _error('开启动态显示今日可用需要设置结束日');
       return;
     }
     final total = _dynamic ? _itemTotalCents : _totalCents;
@@ -645,7 +686,8 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
       _error('请填写计划名称');
       return;
     }
-    if (_end.isBefore(_start)) {
+    final end = _end;
+    if (end != null && end.isBefore(_start)) {
       _error('结束日不能早于开始日');
       return;
     }
@@ -827,13 +869,23 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
                           controller: _endController,
                           readOnly: true,
                           onTap: _pickEnd,
-                          decoration: const InputDecoration(
+                          decoration: InputDecoration(
                             labelText: '结束日',
-                            suffixIcon: Icon(
-                              Icons.calendar_today_outlined,
-                              size: 18,
-                            ),
-                            suffixIconConstraints: BoxConstraints(
+                            hintText: '不设结束日',
+                            suffixIcon: _end == null
+                                ? const Icon(
+                                    Icons.calendar_today_outlined,
+                                    size: 18,
+                                  )
+                                : IconButton(
+                                    key: const ValueKey(
+                                      'expense-plan-end-clear',
+                                    ),
+                                    tooltip: '清除结束日',
+                                    onPressed: _clearEnd,
+                                    icon: const Icon(Icons.close, size: 18),
+                                  ),
+                            suffixIconConstraints: const BoxConstraints(
                               minWidth: 32,
                               minHeight: 32,
                             ),
@@ -889,8 +941,7 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
                       title: const Text('动态显示今日可用'),
                       subtitle: const Text('按剩余额度和剩余天数重算，不改变预算总额'),
                       value: _dailyPacingEnabled,
-                      onChanged: (value) =>
-                          setState(() => _dailyPacingEnabled = value),
+                      onChanged: _setDailyPacingEnabled,
                     ),
                     ListTile(
                       key: const ValueKey('expense-plan-category'),
@@ -1042,13 +1093,17 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
               period: ReportPeriod(
                 unit: ReportPeriodUnit.day,
                 start: _start,
-                end: DateTime(_end.year, _end.month, _end.day + 1),
+                end: DateTime(
+                  _calendarEnd.year,
+                  _calendarEnd.month,
+                  _calendarEnd.day + 1,
+                ),
               ),
               entries: _calendarEntries,
               today: widget.session.now,
               title: '参考收支日历',
               caption:
-                  '${_dateText(_start)} 至 ${_dateText(_end)}'
+                  '${_end == null ? '${_dateText(_start)} 起（不设结束日）' : '${_dateText(_start)} 至 ${_dateText(_end!)}'}'
                   ' · 草稿明细会立即出现在日历中',
             ),
           ],
@@ -1089,8 +1144,10 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
                           key: ValueKey('expense-plan-sub-plan-${node.id}'),
                           title: Text(node.title),
                           subtitle: Text(
-                            '${_dateText(node.period.start)} – '
-                            '${_dateText(node.period.end)}',
+                            node.period.end == null
+                                ? '${_dateText(node.period.start)} 起'
+                                : '${_dateText(node.period.start)} – '
+                                      '${_dateText(node.period.end!)}',
                           ),
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,

@@ -86,7 +86,7 @@ class _PlanNodePickerSheet extends StatelessWidget {
                     subtitle: Text(
                       '${candidate.direction == PlanBudgetDirection.inflow ? '收入计划' : '支出预算'} · '
                       '${_date(candidate.periodStart)} – '
-                      '${_date(candidate.periodEnd)} · '
+                      '${candidate.periodEnd == null ? '长期' : _date(candidate.periodEnd!)} · '
                       '已结 ¥ ${Money(candidate.settledCents)} / '
                       '额度 ¥ ${Money(candidate.amountCents)}',
                     ),

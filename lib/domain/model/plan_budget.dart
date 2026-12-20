@@ -5,35 +5,51 @@ DateTime planBudgetDay(DateTime value) =>
     DateTime(value.year, value.month, value.day);
 
 /// 计划预算的有效期间，首尾两天都包含在内。
+///
+/// [end] 为空表示不设结束日：从 [start] 起一直有效，直到计划被封存。
 final class PlanBudgetPeriod {
-  PlanBudgetPeriod({required DateTime start, required DateTime end})
+  PlanBudgetPeriod({required DateTime start, DateTime? end})
     : start = planBudgetDay(start),
-      end = planBudgetDay(end) {
-    if (this.end.isBefore(this.start)) {
+      end = end == null ? null : planBudgetDay(end) {
+    final endDay = this.end;
+    if (endDay != null && endDay.isBefore(this.start)) {
       throw ArgumentError('计划结束日期不能早于开始日期');
     }
   }
 
   final DateTime start;
-  final DateTime end;
+
+  /// 最后一天（含当天）；空 = 不设结束日。
+  final DateTime? end;
+
+  bool get isOpenEnded => end == null;
 
   bool containsDay(DateTime day) {
     final value = planBudgetDay(day);
-    return !value.isBefore(start) && !value.isAfter(end);
+    if (value.isBefore(start)) return false;
+    final endDay = end;
+    return endDay == null || !value.isAfter(endDay);
   }
 
-  bool contains(PlanBudgetPeriod other) =>
-      !other.start.isBefore(start) && !other.end.isAfter(end);
+  bool contains(PlanBudgetPeriod other) {
+    if (other.start.isBefore(start)) return false;
+    final endDay = end;
+    if (endDay == null) return true;
+    final otherEnd = other.end;
+    return otherEnd != null && !otherEnd.isAfter(endDay);
+  }
 
   Map<String, Object?> toJson() => {
     'start': start.toIso8601String(),
-    'end': end.toIso8601String(),
+    if (end != null) 'end': end!.toIso8601String(),
   };
 
   factory PlanBudgetPeriod.fromJson(Map<String, Object?> json) =>
       PlanBudgetPeriod(
         start: DateTime.parse(json['start']! as String),
-        end: DateTime.parse(json['end']! as String),
+        end: json['end'] == null
+            ? null
+            : DateTime.parse(json['end']! as String),
       );
 }
 

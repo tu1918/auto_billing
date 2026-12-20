@@ -80,9 +80,47 @@ void main() {
     final envelope = session.budgetNow.envelopes.single;
     expect(envelope.direction, PlanDirection.outflow);
     expect(envelope.allocatedCents, 100000);
-    expect(envelope.periodStart, DateTime(2026, 12, 1));
+    // 新计划默认今天开始（2026-12-15），结束日默认到本月底。
+    expect(envelope.periodStart, DateTime(2026, 12, 15));
     expect(envelope.periodEnd, DateTime(2027, 1, 1));
     expect(session.planSemantics.of(envelope.planId)?.usage, PlanUsage.budget);
+  });
+
+  testWidgets('新建支出计划可清空结束日；动态今日可用要先有结束日', (tester) async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
+    final key = await pumpOverview(tester, session);
+    await openCreate(tester, key, 'plan-create-expensePlan');
+
+    await tester.enterText(
+      find.byKey(const ValueKey('expense-plan-title')),
+      '长期预算',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('expense-plan-amount')),
+      '1000',
+    );
+    await tester.tap(find.byKey(const ValueKey('expense-plan-end-clear')));
+    await tester.pumpAndSettle();
+    expect(find.text('没有结束日时，动态显示今日可用按关闭处理'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('expense-plan-pacing')),
+    );
+    await tester.tap(find.byKey(const ValueKey('expense-plan-pacing')));
+    await tester.pumpAndSettle();
+    expect(find.text('先设置结束日，才能开启动态显示今日可用'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('expense-plan-save')));
+    await tester.pumpAndSettle();
+
+    final node = session.planBudgetView.nodes.single;
+    expect(node.period.start, DateTime(2026, 12, 15));
+    expect(node.period.end, isNull);
+    expect(session.planSemantics.of(node.id)!.dailyPacingEnabled, isFalse);
   });
 
   testWidgets('新建动态预算按明细反推总额', (tester) async {

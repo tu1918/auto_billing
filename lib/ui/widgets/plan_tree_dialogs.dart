@@ -44,7 +44,8 @@ Future<SubPlanInput?> showSubPlanDialog(
   BuildContext context, {
   required String parentTitle,
   required DateTime minDate,
-  required DateTime maxDate,
+  /// 父计划没有结束日时传空：子计划也不受上限约束。
+  DateTime? maxDate,
   required List<Account> accounts,
   required int availableCents,
   required DateTime today,
@@ -68,7 +69,8 @@ Future<SubPlanInput?> showSubPlanDialog(
 Future<PlanDetailInput?> showPlanDetailDialog(
   BuildContext context, {
   required DateTime minDate,
-  required DateTime maxDate,
+  /// 父计划没有结束日时传空：明细日期也不受上限约束。
+  DateTime? maxDate,
   required List<Account> accounts,
   required DateTime initialDate,
   String? initialAccountId,
@@ -108,7 +110,7 @@ class _SubPlanDialog extends StatefulWidget {
 
   final String parentTitle;
   final DateTime minDate;
-  final DateTime maxDate;
+  final DateTime? maxDate;
   final List<Account> accounts;
   final int availableCents;
   final DateTime today;
@@ -131,10 +133,11 @@ class _SubPlanDialogState extends State<_SubPlanDialog> {
     super.initState();
     _titleController = TextEditingController();
     _amountController = TextEditingController();
+    final maxDate = widget.maxDate;
     _start = widget.today.isBefore(widget.minDate)
         ? widget.minDate
-        : (widget.today.isAfter(widget.maxDate)
-              ? widget.maxDate
+        : (maxDate != null && widget.today.isAfter(maxDate)
+              ? maxDate
               : widget.today);
     _end = _start;
     _accountId = widget.initialAccountId;
@@ -152,7 +155,7 @@ class _SubPlanDialogState extends State<_SubPlanDialog> {
       context: context,
       initialDate: isStart ? _start : _end,
       firstDate: widget.minDate,
-      lastDate: widget.maxDate,
+      lastDate: widget.maxDate ?? DateTime(2100),
       helpText: isStart ? '子计划开始日' : '子计划结束日',
     );
     if (picked == null) return;
@@ -269,7 +272,7 @@ class _PlanDetailDialog extends StatefulWidget {
   });
 
   final DateTime minDate;
-  final DateTime maxDate;
+  final DateTime? maxDate;
   final List<Account> accounts;
   final DateTime initialDate;
   final String keyPrefix;
@@ -316,7 +319,7 @@ class _PlanDetailDialogState extends State<_PlanDetailDialog> {
       context: context,
       initialDate: _date,
       firstDate: widget.minDate,
-      lastDate: widget.maxDate,
+      lastDate: widget.maxDate ?? DateTime(2100),
       helpText: '选择明细日期',
     );
     if (picked == null) return;

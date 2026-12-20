@@ -87,6 +87,56 @@ void main() {
     expect(find.byKey(const ValueKey('plan-node-settle')), findsNothing);
   });
 
+  testWidgets('统一节点详情可以修改计划时间，结束日可清空为长期', (tester) async {
+    usePhoneHeight(tester);
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 16, 12));
+    final ref = await PlanBudgetUseCase(session: session).create(
+      CreatePlanBudget(
+        title: '旅行',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 100000,
+        period: PlanBudgetPeriod(
+          start: DateTime(2026, 12, 1),
+          end: DateTime(2026, 12, 31),
+        ),
+        projection: const PlanBudgetStraightLineProjection(),
+      ),
+    );
+    await PlanSemanticsUseCase(session: session).configure(
+      ConfigurePlanSemantics(
+        nodeId: ref.id,
+        commitment: CommitmentKind.discretionary,
+        usage: PlanUsage.subPlan,
+      ),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PlanNodeDetailPage(session: session, nodeId: ref.id),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('plan-node-revise')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('plan-node-revise-start')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('10'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('plan-node-revise-end-clear')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('plan-node-revise-confirm')));
+    await tester.pumpAndSettle();
+
+    final node = session.planBudgetView.byId(ref.id)!;
+    expect(node.period.start, DateTime(2026, 12, 10));
+    expect(node.period.end, isNull);
+  });
+
   testWidgets('统一节点详情可以关联已有流水，只占用其中一部分金额', (tester) async {
     usePhoneHeight(tester);
     final (session, _) = await planningSession(now: DateTime(2026, 12, 16, 12));

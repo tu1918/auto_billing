@@ -254,7 +254,7 @@ class _PlanBudgetWorkspacePageState extends State<PlanBudgetWorkspacePage> {
                   '总额 ${Money(node.amountCents)} · '
                   '自己 ${Money(view.ownAmountAt(node.id))} · '
                   '待分 ${Money(view.availableAt(node.id))}\n'
-                  '${_date(node.period.start)} 至 ${_date(node.period.end)}'
+                  '${node.period.end == null ? '${_date(node.period.start)} 起' : '${_date(node.period.start)} 至 ${_date(node.period.end!)}'}'
                   '${lifecycle.isActive(view, node.id) ? '' : ' · 已关闭'}',
                 ),
                 isThreeLine: true,
