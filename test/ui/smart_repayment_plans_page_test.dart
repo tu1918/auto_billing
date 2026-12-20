@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/application/usecases/add_txn.dart';
+import 'package:flowledger/application/usecases/claim_account.dart';
 import 'package:flowledger/application/usecases/smart_repayment_plans.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
@@ -58,5 +59,77 @@ void main() {
 
     expect(session.smartRepaymentPlans.occurrences, isEmpty);
     expect(find.text('目前没有待还金额'), findsWidgets);
+  });
+
+  testWidgets('未创建计划时显示空状态，停用后从列表移除', (tester) async {
+    usePhoneHeight(tester);
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 10, 12));
+    await tester.pumpWidget(
+      MaterialApp(home: SmartRepaymentPlansPage(session: session)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('还没有还款计划'), findsOneWidget);
+
+    await ClaimAccountUseCase(session: session)(
+      name: '招商银行信用卡(4444)',
+      type: AccountType.creditCard,
+      openingBalanceCents: 0,
+    );
+    final id = await SmartRepaymentPlanUseCase(session: session)
+        .configure(title: '招行卡', accountId: session.view.accounts.single.id);
+    await session.reload();
+    await tester.pumpWidget(
+      MaterialApp(home: SmartRepaymentPlansPage(session: session)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('招行卡'), findsOneWidget);
+
+    await tester.tap(find.byKey(ValueKey('smart-repayment-archive-$id')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('smart-repayment-archive-confirm')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('还没有还款计划'), findsOneWidget);
+  });
+
+  testWidgets('新建计划可以关联已有信用卡并按账户归集', (tester) async {
+    usePhoneHeight(tester);
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 10, 12));
+    await ClaimAccountUseCase(session: session)(
+      name: '招商银行信用卡(5555)',
+      type: AccountType.creditCard,
+      openingBalanceCents: 0,
+    );
+    await tester.pumpWidget(
+      MaterialApp(home: SmartRepaymentPlansPage(session: session)),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('smart-repayment-add')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('smart-repayment-title')),
+      '招行卡',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('smart-repayment-statement-day')),
+      '4',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('smart-repayment-due-day')),
+      '24',
+    );
+    await tester.tap(find.byKey(const ValueKey('smart-repayment-account')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('招商银行信用卡(5555)').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '保存'));
+    await tester.pumpAndSettle();
+
+    final profile = session.smartRepaymentPlans.profiles.single;
+    expect(profile.title, '招行卡');
+    expect(profile.accountId, session.view.accounts.single.id);
+    expect(find.text('关联信用卡：招商银行信用卡(5555)'), findsOneWidget);
   });
 }

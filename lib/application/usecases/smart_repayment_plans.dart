@@ -16,9 +16,10 @@ final class SmartRepaymentPlanUseCase {
   Future<String> configure({
     String? profileId,
     required String title,
-    required int? statementDay,
-    required int? dueDay,
+    int? statementDay,
+    int? dueDay,
     String handlerId = defaultStatementCutoffRuleId,
+    String? accountId,
     bool archived = false,
   }) async {
     final name = title.trim();
@@ -30,12 +31,31 @@ final class SmartRepaymentPlanUseCase {
     }
     final existing = profileId == null
         ? null
-        : session.smartRepaymentPlans.profileById(profileId);
+        : session.smartRepaymentPlans.profileById(profileId) ??
+              builtInSmartRepaymentPlanProfileById(profileId);
     if (profileId != null && existing == null) {
       throw ArgumentError('智能还款计划不存在');
     }
-
     late String configuredId;
+    final targetAccountId =
+        existing?.accountId ??
+        (accountId?.trim().isEmpty ?? true ? null : accountId!.trim());
+    // 内置身份保留历史虚拟账户，可以先配置账期；新建计划如果要关联
+    // 已有信用卡，则必须确认目标确实是可用负债账户且没有被别的计划占用。
+    if (existing == null && targetAccountId != null) {
+      final account = session.view.accounts
+          .where((item) => item.id == targetAccountId)
+          .firstOrNull;
+      if (account == null || account.deleted || !account.isLiability) {
+        throw ArgumentError('关联位置必须是可用的信用卡负债账户');
+      }
+      if (session.smartRepaymentPlans.profiles.any(
+        (item) => !item.archived && item.accountId == targetAccountId,
+      )) {
+        throw ArgumentError('这个账户已经有还款计划');
+      }
+    }
+
     await session.run((tx) async {
       tx.append((opId, now) {
         configuredId = existing?.id ?? opId;
@@ -44,8 +64,7 @@ final class SmartRepaymentPlanUseCase {
           deviceId: tx.deviceId,
           recordedAt: now,
           profileId: configuredId,
-          accountId:
-              existing?.accountId ?? 'acct:smart-repayment:$configuredId',
+          accountId: targetAccountId ?? 'acct:smart-repayment:$configuredId',
           title: name,
           providerId: existing?.providerId ?? 'custom',
           direction: existing?.direction ?? SmartRepaymentDirection.payable,
@@ -56,20 +75,55 @@ final class SmartRepaymentPlanUseCase {
         );
       });
       if (existing == null) {
-        tx.append(
-          (opId, now) => AccountClaimed(
-            id: opId,
-            deviceId: tx.deviceId,
-            recordedAt: now,
-            accountId: 'acct:smart-repayment:$configuredId',
-            name: name,
-            type: AccountType.creditCard,
-            openingBalanceCents: 0,
-          ),
-        );
+        final linkedAccount = targetAccountId == null
+            ? null
+            : session.view.accounts
+                  .where((item) => item.id == targetAccountId)
+                  .firstOrNull;
+        if (linkedAccount == null || !linkedAccount.claimed) {
+          tx.append(
+            (opId, now) => AccountClaimed(
+              id: opId,
+              deviceId: tx.deviceId,
+              recordedAt: now,
+              accountId:
+                  targetAccountId ?? 'acct:smart-repayment:$configuredId',
+              name: name,
+              type: AccountType.creditCard,
+              openingBalanceCents: 0,
+            ),
+          );
+        }
       }
     });
     return configuredId;
+  }
+
+  /// 停用计划。事件账本不抹历史；列表与选择器随后都不可见。
+  Future<void> archive(String profileId) async {
+    final profile =
+        session.smartRepaymentPlans.profileById(profileId) ??
+        builtInSmartRepaymentPlanProfileById(profileId);
+    if (profile == null) throw ArgumentError('智能还款计划不存在');
+    if (profile.archived) return;
+    await session.run((tx) async {
+      tx.append(
+        (opId, now) => SmartRepaymentPlanConfigured(
+          id: opId,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          profileId: profile.id,
+          accountId: profile.accountId,
+          title: profile.title,
+          providerId: profile.providerId,
+          direction: profile.direction,
+          handlerId: profile.handlerId,
+          statementDay: profile.statementDay,
+          dueDay: profile.dueDay,
+          archived: true,
+        ),
+      );
+    });
   }
 
   /// 把一笔支出归入智能还款计划。
@@ -86,7 +140,10 @@ final class SmartRepaymentPlanUseCase {
     if (profile.direction != SmartRepaymentDirection.payable) {
       throw ArgumentError('只有待还计划可以归集消费');
     }
-    final txn = session.view.txnsOf().where((item) => item.id == txnId).firstOrNull;
+    final txn = session.view
+        .txnsOf()
+        .where((item) => item.id == txnId)
+        .firstOrNull;
     if (txn == null) throw ArgumentError('流水不存在');
     if (!txn.isEffective || txn.flow != FlowKind.expense) {
       throw ArgumentError('只有有效的消费支出可以加入还款计划');

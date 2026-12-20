@@ -176,6 +176,13 @@ const builtInSmartRepaymentPlanProfiles = <SmartRepaymentPlanProfile>[
   ),
 ];
 
+SmartRepaymentPlanProfile? builtInSmartRepaymentPlanProfileById(String id) {
+  for (final profile in builtInSmartRepaymentPlanProfiles) {
+    if (profile.id == id) return profile;
+  }
+  return null;
+}
+
 final class SmartRepaymentPlanView {
   const SmartRepaymentPlanView({
     this.profiles = const [],

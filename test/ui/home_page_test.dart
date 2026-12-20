@@ -18,6 +18,7 @@ import 'package:flowledger/application/usecases/budget.dart';
 import 'package:flowledger/application/usecases/claim_account.dart';
 import 'package:flowledger/application/usecases/planning.dart';
 import 'package:flowledger/application/usecases/plan_budget.dart';
+import 'package:flowledger/application/usecases/smart_repayment_plans.dart';
 import 'package:flowledger/application/usecases/delete_txn.dart';
 import 'package:flowledger/application/usecases/link_paths.dart';
 import 'package:flowledger/application/usecases/merge_accounts.dart';
@@ -740,6 +741,24 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('plan-create-savingPlan')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('plan-editor-page')), findsOneWidget);
+  });
+
+  testWidgets('规划右上角更多操作打开智能还款计划管理', (tester) async {
+    final (session, _) = await planningSession();
+    await pumpHome(tester, session);
+
+    await tester.tap(find.byKey(const ValueKey('tray-tab-planning')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('planning-more-actions')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('planning-menu-smart-repayment')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('智能还款计划'), findsOneWidget);
+    expect(find.text('还没有还款计划'), findsOneWidget);
+    expect(find.byKey(const ValueKey('smart-repayment-add')), findsOneWidget);
   });
 
   testWidgets('账户关闭时各主视图都不露出账户入口、名称或报表', (tester) async {
@@ -2338,6 +2357,8 @@ void main() {
   testWidgets('账户功能关闭时记一笔支出会直接进入智能还款计划', (tester) async {
     final session = await sessionWith(const []);
     await session.setAccountTrackingEnabled(false);
+    await SmartRepaymentPlanUseCase(session: session)
+        .configure(profileId: huabeiRepaymentPlanId, title: '花呗');
     await pumpHome(tester, session, accountTrackingEnabled: false);
 
     await tester.tap(find.byTooltip('记一笔'));
@@ -2367,6 +2388,8 @@ void main() {
 
   testWidgets('账户功能开启时记一笔支出可直接进入负债账户', (tester) async {
     final session = await sessionWith(const []);
+    await SmartRepaymentPlanUseCase(session: session)
+        .configure(profileId: huabeiRepaymentPlanId, title: '花呗');
     await pumpHome(tester, session);
 
     await tester.tap(find.byTooltip('记一笔'));
@@ -2400,6 +2423,8 @@ void main() {
       if (!trackingEnabled) {
         await session.setAccountTrackingEnabled(false);
       }
+      await SmartRepaymentPlanUseCase(session: session)
+          .configure(profileId: huabeiRepaymentPlanId, title: '花呗');
       await AddTxnUseCase(session: session)(
         accountHint: trackingEnabled ? '零钱' : null,
         amountCents: 6600,
