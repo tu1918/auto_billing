@@ -23,6 +23,7 @@ import '../widgets/ledger_form_dialog.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/planning_entry_dialog.dart';
 import '../widgets/funding_allocation_dialog.dart';
+import 'plan_actual_transactions_page.dart';
 import 'plan_funding_page.dart';
 
 final class PlanDetailPage extends StatefulWidget {
@@ -128,6 +129,24 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
             (planEnd == null
                 ? DateTime(today.year, today.month, today.day + 90)
                 : DateTime(planEnd.year, planEnd.month, planEnd.day + 1)),
+      ),
+    );
+  }
+
+  void _openActualTransactions() {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => PlanActualTransactionsPage(
+          session: widget.session,
+          planId: widget.planId,
+          planTitle:
+              widget.session.planView
+                  .summaryById(widget.planId)
+                  ?.plan
+                  .spec
+                  .title ??
+              '计划',
+        ),
       ),
     );
   }
@@ -349,6 +368,13 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
                 ],
               ),
             ),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            key: const ValueKey('plan-actual-transactions'),
+            onPressed: _openActualTransactions,
+            icon: const Icon(Icons.receipt_long_outlined),
+            label: const Text('实际收支明细'),
           ),
           Padding(
             padding: const EdgeInsets.only(top: 20),
