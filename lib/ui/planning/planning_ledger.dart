@@ -6,10 +6,13 @@ import '../../domain/model/budget.dart';
 import '../../domain/model/budget_view.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/plan.dart';
+import '../../domain/model/plan_budget.dart';
+import '../../domain/model/plan_recurrence.dart';
 import '../../domain/model/plan_semantics.dart';
 import '../../domain/model/plan_view.dart';
 import '../../domain/model/planning.dart';
 import '../../domain/model/smart_repayment_plan.dart';
+import '../../domain/plan_recurrence_schedule.dart';
 import '../../domain/rules/report.dart';
 import '../theme/brand_colors.dart';
 
@@ -69,6 +72,14 @@ final class SmartRepaymentEntrySource extends PlanningEntrySource {
   const SmartRepaymentEntrySource(this.occurrence);
 
   final SmartRepaymentOccurrence occurrence;
+}
+
+/// 还没有落到所选区间里的周期计划。规则只是底层时间表，
+/// 列表里仍以“计划”的样子展示，点击进入同一条周期编辑页。
+final class RecurrenceRuleEntrySource extends PlanningEntrySource {
+  const RecurrenceRuleEntrySource(this.rule);
+
+  final PlanRecurrenceRule rule;
 }
 
 /// 一条统一计划。列表与日历共用同一对象，颜色也由同一条种子分配。
@@ -328,7 +339,8 @@ PlanningLedger buildPlanningLedger({
     );
   }
 
-  // 2. 一次性收支、周期期次与往来：每一条计划各自成条，规则本身不成条。
+  // 2. 一次性收支、周期期次与往来：每一条计划各自成条；时间外规则在
+  //    最后统一作为周期计划入口成条，不给用户另开规则列表。
   final occurrenceNodeIds = {
     for (final occurrences in session.planRecurrences.occurrences.values)
       for (final occurrence in occurrences) occurrence.nodeId,
@@ -450,6 +462,43 @@ PlanningLedger buildPlanningLedger({
         progressLabel: amount <= 0
             ? null
             : '${inflow ? '已攒' : '已留'} ¥ ${_money(saved)} / ¥ ${_money(amount)}',
+      ),
+    );
+  }
+
+  // 5. 不在所选区间内的周期计划：不给用户另开一个“生成规则”列表，
+  //    只是在同一张周期列表里用“时间外”说明它的下一次期次。
+  for (final rule in session.planRecurrences.current.values) {
+    if (session.planRecurrences.stoppedOn.containsKey(rule.id)) continue;
+    if (rule.defaults.usage != PlanUsage.detail) continue;
+    final lastDay = dateOnly(period.end.subtract(const Duration(days: 1)));
+    final firstDay = dateOnly(period.start);
+    final inside = planRecurrenceSlots(rule, lastDay).any(
+      (slot) => _rangesOverlap(
+        dateOnly(slot.period.start),
+        dateOnly(slot.period.end ?? slot.period.start),
+        firstDay,
+        lastDay,
+      ),
+    );
+    if (inside) continue;
+    final next = nextPlanRecurrenceStart(rule, lastDay);
+    if (next == null) continue;
+    final inflow = rule.direction == PlanBudgetDirection.inflow;
+    entries.add(
+      PlanningEntry(
+        id: 'rule:${rule.id}',
+        title: rule.title,
+        tag: PlanningEntryTag.recurring,
+        amountCents: rule.amountCents,
+        inflow: inflow,
+        status: next.isAfter(today)
+            ? PlanningEntryStatus.upcoming
+            : PlanningEntryStatus.active,
+        source: RecurrenceRuleEntrySource(rule),
+        start: next,
+        end: next,
+        meta: '下期 ${_shortDay(next)} · 时间外',
       ),
     );
   }

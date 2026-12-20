@@ -33,7 +33,6 @@ import '../planning/planning_ledger.dart';
 import '../widgets/planning_cashflow_calendar.dart';
 import '../widgets/plan_archive_sheet.dart';
 import '../widgets/planning_unified_list.dart';
-import '../widgets/recurrence_rule_sheet.dart';
 import 'expense_plan_editor_page.dart';
 import 'plan_create_sheet.dart';
 import 'plan_detail_page.dart';
@@ -352,6 +351,17 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
             builder: (_) => SmartRepaymentPlansPage(
               session: widget.session,
               initialProfileId: occurrence.profileId,
+              onChanged: widget.onChanged,
+            ),
+          ),
+        );
+      case RecurrenceRuleEntrySource(:final rule):
+        await Navigator.of(context).push<bool>(
+          MaterialPageRoute<bool>(
+            builder: (_) => RecurringEventEditorPage(
+              session: widget.session,
+              initialPeriod: _period,
+              ruleId: rule.id,
               onChanged: widget.onChanged,
             ),
           ),
@@ -854,22 +864,6 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
                           context,
                           ledger: ledger,
                           onEntryTap: _openEntry,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                    ],
-                    if (widget.session.planRecurrences.current.isNotEmpty) ...[
-                      ActionChip(
-                        key: const ValueKey('plan-recurrence-rules'),
-                        avatar: const Icon(Icons.repeat_rounded, size: 16),
-                        label: Text(
-                          '生成规则 ${widget.session.planRecurrences.current.length}',
-                        ),
-                        onPressed: () => showRecurrenceRuleSheet(
-                          context,
-                          session: widget.session,
-                          period: period,
-                          onChanged: widget.onChanged,
                         ),
                       ),
                       const SizedBox(width: 8),

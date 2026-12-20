@@ -74,9 +74,8 @@ void main() {
       ),
     );
     // 列表与日历只渲染期次节点、不渲染规则：读区间之前先按需物化。
-    await PlanRecurrenceUseCase(
-      session: session,
-    ).materializeAllThrough(DateTime(2027, 1, 1));
+    await PlanRecurrenceUseCase(session: session)
+        .materializeAllThrough(DateTime(2027, 1, 1));
 
     final ledger = buildPlanningLedger(
       session: session,
@@ -94,7 +93,7 @@ void main() {
         PlanningEntryTag.recurring,
       ]),
     );
-    // 规则本身不占条目，只有它物化出来的期次成条。
+    // 时间内的规则由期次代表，不再重复成条；时间外规则见下一条用例。
     expect(
       ledger.entries.where((entry) => entry.id.startsWith('rule:')),
       isEmpty,
@@ -137,6 +136,38 @@ void main() {
     ];
     expect(colors.toSet(), hasLength(colors.length));
   });
+
+  test('时间外的周期计划回到统一周期列表，不再单独做规则列表', () async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 16, 12));
+    await PlanRecurrenceUseCase(session: session).create(
+      CreatePlanRecurrence(
+        title: '明年房租',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 300000,
+        unit: PlanRecurrenceUnit.month,
+        anchorDate: DateTime(2027, 1, 10),
+        defaults: const PlanRecurrenceDefaults(usage: PlanUsage.detail),
+      ),
+    );
+
+    final ledger = buildPlanningLedger(
+      session: session,
+      period: ReportPeriod.covering(
+        DateTime(2026, 12, 16),
+        ReportPeriodUnit.month,
+      ),
+    );
+
+    final ruleEntry = ledger.entries.firstWhere(
+      (entry) => entry.source is RecurrenceRuleEntrySource,
+    );
+    expect(ruleEntry.id, startsWith('rule:'));
+    expect(ruleEntry.tag, PlanningEntryTag.recurring);
+    expect(ruleEntry.title, '明年房租');
+    expect(ruleEntry.start, DateTime(2027, 1, 10));
+    expect(ruleEntry.meta, contains('时间外'));
+  });
+
   test('已完成的计划归档，不占统一列表主区', () async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 16, 12));
     final planning = PlanningUseCase(session: session);
