@@ -40,6 +40,7 @@ final class CaptureCommit {
     this.issues = 0,
     this.newTxnIds = const [],
     this.newReviewIds = const [],
+    this.mergedIntoExistingIds = const [],
     this.manualReceived = 0,
     this.perSource = const {},
     this.storedBySource = const {},
@@ -67,6 +68,10 @@ final class CaptureCommit {
   /// 本轮新增流水里进入待入账的 id；只有这些才值得自动跳转复核卡片。
   final List<String> newReviewIds;
 
+  /// 识别成功、但和账上已有流水是同一笔时被合并进去的那条流水 id。
+  /// 这种情况没有新增流水，也不该报「截图未识别」，要告诉用户并到了哪里。
+  final List<String> mergedIntoExistingIds;
+
   /// 本轮提交的用户主动识别事件数（分享截图 / 快捷指令）。
   final int manualReceived;
 
@@ -78,6 +83,9 @@ final class CaptureCommit {
   final Map<TxnSource, int> skippedBySource;
 
   int get newTxns => newTxnIds.length;
+
+  /// 本轮有几笔识别结果被并进了已有流水。
+  int get mergedIntoExisting => mergedIntoExistingIds.length;
 
   bool get hasNewReview => newReviewIds.isNotEmpty;
 }

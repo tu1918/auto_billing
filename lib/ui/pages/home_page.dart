@@ -824,6 +824,12 @@ class _HomePageState extends State<HomePage>
             title: '已并入已有流水',
             message: '已识别 ${report.newTxns} 笔并入账（与已有流水合并）',
           );
+        } else if (report.mergedIntoExisting > 0) {
+          // 识别成功、但账上早就有同一笔：合并进原记录，不是识别失败。
+          await _showCaptureOutcomeDialog(
+            title: '这笔已经记过了',
+            message: _mergedIntoExistingMessage(report),
+          );
         } else if (report.skipped > 0) {
           await _showCaptureOutcomeDialog(
             title: '截图已收到过',
@@ -839,6 +845,33 @@ class _HomePageState extends State<HomePage>
       return;
     }
     await _openCaptureReview();
+  }
+
+  /// 识别到的内容被合并进已有流水时，说清并到了哪一条，
+  /// 不要再让用户以为截图没识别出来。
+  String _mergedIntoExistingMessage(CaptureCommit report) {
+    final byId = {
+      for (final txn in widget.session.view.txnsOf()) txn.id: txn,
+    };
+    final targets = [
+      for (final id in report.mergedIntoExistingIds)
+        if (byId[id] != null) byId[id]!,
+    ];
+    if (targets.isEmpty) {
+      return '识别到的内容与账上已有流水是同一笔，已合并进原记录，没有重复入账。';
+    }
+    final described = targets
+        .take(2)
+        .map((txn) {
+          final title = txn.displayTitle.trim();
+          final day = '${txn.occurredAt.month}月${txn.occurredAt.day}日';
+          final amount = '¥ ${Money(txn.amountCents)}';
+          return title.isEmpty ? '$day $amount' : '$day $amount · $title';
+        })
+        .join('；');
+    final more = targets.length > 2 ? '等 ${targets.length} 笔' : '';
+    return '识别到的内容与账上已有流水是同一笔（$described$more），'
+        '已合并进原记录，没有重复入账。';
   }
 
   /// 自动跳转请求只在该次识别前后有效，避免隔了很久才误开待入账。

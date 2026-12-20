@@ -161,6 +161,7 @@ final class CaptureEventsUseCase {
       issues: commit.issues,
       newTxnIds: commit.newTxnIds,
       newReviewIds: commit.newReviewIds,
+      mergedIntoExistingIds: commit.mergedIntoExistingIds,
       manualReceived: commit.manualReceived,
       perSource: Map<TxnSource, int>.unmodifiable(perSource),
       storedBySource: commit.storedBySource,

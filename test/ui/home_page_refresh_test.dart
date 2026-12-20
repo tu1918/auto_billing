@@ -57,10 +57,12 @@ final class SilentDiagnostics implements Diagnostics {
 
 /// 采集队列由测试手动追加；每次 drain 返回当前队列。
 final class QueueWatcher implements BillingWatcher {
+  QueueWatcher({this.source = TxnSource.notify});
+
   final events = <CapturedEvent>[];
 
   @override
-  TxnSource get source => TxnSource.notify;
+  final TxnSource source;
 
   @override
   Future<WatcherStatus> status() async =>
@@ -98,6 +100,27 @@ CapturedEvent manualScreenshot(String id) => CapturedEvent(
   meta: const {'package': 'com.tencent.mm', 'manual': 'true'},
 );
 
+/// 支付宝账单详情页整页文字：显式支付时间，重复提交时按同一笔合并。
+const alipayDetailPayload =
+    '账单详情\n'
+    '抖音电商商家\n'
+    '-354.00\n'
+    '交易成功\n'
+    '支付时间\n'
+    '2026-12-02 18:09:36\n'
+    '付款方式\n'
+    '花呗\n'
+    '收款方全称\n'
+    '上海格物致品网络科技有限公司';
+
+CapturedEvent alipayDetail(String id) => CapturedEvent(
+  id: id,
+  kind: CaptureKind.page,
+  payload: alipayDetailPayload,
+  occurredAt: t0,
+  meta: const {'package': 'ios.manual', 'manual': 'true', 'sourceHint': '支付宝'},
+);
+
 CapturedEvent manualUnrecognized(String id) => CapturedEvent(
   id: id,
   kind: CaptureKind.page,
@@ -110,6 +133,7 @@ Future<(LedgerSession, QueueWatcher, CaptureRunner)> pumpHome(
   WidgetTester tester, {
   FakeDeviceBridge? device,
   UiPrefsUseCase? prefs,
+  TxnSource source = TxnSource.notify,
 }) async {
   usePhoneHeight(tester);
   final session = LedgerSession(
@@ -120,7 +144,7 @@ Future<(LedgerSession, QueueWatcher, CaptureRunner)> pumpHome(
   );
   await session.load();
 
-  final watcher = QueueWatcher();
+  final watcher = QueueWatcher(source: source);
   final registry = WatcherRegistry([watcher]);
   final runner = CaptureRunner(
     registry: registry,
@@ -259,6 +283,35 @@ void main() {
     expect(device.takePendingCaptureReviewCount, greaterThanOrEqualTo(1));
     expect(find.byKey(const ValueKey('capture-review-stack')), findsOneWidget);
     expect(find.text('对方'), findsOneWidget);
+  });
+
+  testWidgets('重复识别同一笔时提示已经记过，不再报截图未识别', (tester) async {
+    final device = FakeDeviceBridge();
+    final (session, watcher, runner) = await pumpHome(
+      tester,
+      device: device,
+      source: TxnSource.page,
+    );
+
+    watcher.events.add(alipayDetail('manual-dup-1'));
+    await runner.poll();
+    await tester.pumpAndSettle();
+    expect(session.view.txnsOf(), hasLength(1));
+    final existingId = session.view.txnsOf().single.id;
+
+    // 同一笔再来一次（真机上是 19 秒内连按两次快捷指令）：证据照存，
+    // 但不新增流水。跳转请求消费掉之后要说清「已经记过了」。
+    device.pendingCaptureReview = true;
+    watcher.events.add(alipayDetail('manual-dup-2'));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+
+    expect(session.view.txnsOf(), hasLength(1));
+    expect(session.view.txnsOf().single.id, existingId);
+    expect(find.byKey(const ValueKey('capture-review-stack')), findsNothing);
+    expect(find.text('这笔已经记过了'), findsOneWidget);
+    expect(find.textContaining('已合并进原记录'), findsOneWidget);
+    expect(find.text('截图未识别'), findsNothing);
   });
 
   testWidgets('采集轮询到新流水后首页立即刷新', (tester) async {
