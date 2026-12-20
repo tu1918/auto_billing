@@ -890,7 +890,7 @@ void main() {
     expect(tester.getSize(control).height, expandedHeight);
   });
 
-  testWidgets('流水搜索在托盘上方和收起态都按行程展开，并过滤同一份流水', (tester) async {
+  testWidgets('流水搜索在托盘上方展开，收起托盘后收进两个圆钮之间', (tester) async {
     usePhoneHeight(tester);
     final session = await sessionWith(scrollableOps());
     await pumpHome(tester, session);
@@ -899,22 +899,34 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byTooltip('搜索流水'), findsOneWidget);
 
-    // 展开态：搜索栏从托盘上沿向上长出，托盘仍保留在下面。
+    final bar = find.byKey(const ValueKey('txn-search-bar'));
+    final trayControl = find.byKey(const ValueKey('tray-control'));
+    final logicalWidth =
+        tester.view.physicalSize.width / tester.view.devicePixelRatio;
+
+    // 展开态：搜索栏从托盘上沿向上让出来，托盘仍保留在下面。
     await tester.tap(find.byTooltip('搜索流水'));
     await tester.pump();
-    final reveal = find.byKey(const ValueKey('txn-search-reveal'));
-    final startHeight = tester.getSize(reveal).height;
+    final trayTop = tester.getRect(trayControl).top;
+    final startBottom = tester.getRect(bar).bottom;
     await tester.pump(const Duration(milliseconds: 100));
-    final middleHeight = tester.getSize(reveal).height;
+    final middleBottom = tester.getRect(bar).bottom;
     await tester.pumpAndSettle();
-    final endHeight = tester.getSize(reveal).height;
-    expect(startHeight, lessThan(middleHeight));
-    expect(middleHeight, lessThan(endHeight));
-    expect(find.byKey(const ValueKey('tray-control')), findsOneWidget);
-    expect(find.byKey(const ValueKey('txn-search-bar')), findsOneWidget);
+    final endBottom = tester.getRect(bar).bottom;
+    expect(startBottom, closeTo(trayTop, 1));
+    expect(middleBottom, lessThan(startBottom));
+    expect(endBottom, lessThan(middleBottom));
+    expect(endBottom, closeTo(trayTop - 8, 1));
+    expect(trayControl, findsOneWidget);
+    final expandedBar = tester.getRect(bar);
+    expect(expandedBar.left, closeTo(20, 1));
+    expect(expandedBar.right, closeTo(logicalWidth - 20, 1));
+    expect(expandedBar.height, closeTo(50, 1));
+    expect(tester.widget<GlassSearchBar>(bar).showsCancelButton, isTrue);
+    expect(find.text('搜索金额、商户、说明或日期'), findsOneWidget);
 
     final editable = find.descendant(
-      of: find.byKey(const ValueKey('txn-search-bar')),
+      of: bar,
       matching: find.byType(EditableText),
     );
     await tester.enterText(editable, '滚动流水 33');
@@ -924,34 +936,139 @@ void main() {
     expect(find.text('滚动流水 34'), findsNothing);
 
     // 收起沿用更短的缓入，结束后查询清空，列表恢复完整结果。
-    final search = tester.widget<GlassSearchBar>(
-      find.byKey(const ValueKey('txn-search-bar')),
-    );
+    final search = tester.widget<GlassSearchBar>(bar);
     search.onCancel!();
     await tester.pump(const Duration(milliseconds: 90));
-    expect(tester.getSize(reveal).height, greaterThan(startHeight));
+    expect(bar, findsOneWidget);
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('txn-search-bar')), findsNothing);
+    expect(bar, findsNothing);
     expect(find.textContaining('41 笔 · 全部平台'), findsOneWidget);
 
-    // 收起态：右下搜索按钮原地横向展开为搜索栏。
+    // 托盘收起后再打开搜索：搜索栏收进两枚圆钮之间，不再盖住托盘。
     final tray = tester.widget<GlassTabBar>(find.byType(GlassTabBar));
     tray.minimizeController!.minimize();
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('搜索流水'));
     await tester.pump();
-    final horizontalReveal = find.byKey(const ValueKey('txn-search-reveal'));
-    final startWidth = tester.getSize(horizontalReveal).width;
+    final reveal = find.byKey(const ValueKey('txn-search-reveal'));
+    final startWidth = tester.getSize(reveal).width;
     await tester.pump(const Duration(milliseconds: 100));
-    final middleWidth = tester.getSize(horizontalReveal).width;
+    final middleWidth = tester.getSize(reveal).width;
     await tester.pumpAndSettle();
-    final endWidth = tester.getSize(horizontalReveal).width;
+    final endWidth = tester.getSize(reveal).width;
     expect(startWidth, lessThan(middleWidth));
     expect(middleWidth, lessThan(endWidth));
-    final logicalWidth =
-        tester.view.physicalSize.width / tester.view.devicePixelRatio;
-    expect(endWidth, closeTo(logicalWidth, 1));
-    expect(find.byKey(const ValueKey('txn-search-bar')), findsOneWidget);
+
+    final collapsedTray = tester.getRect(trayControl);
+    final dockedBar = tester.getRect(bar);
+    expect(dockedBar.height, closeTo(44, 1));
+    expect(dockedBar.left, closeTo(collapsedTray.left + 20 + 44 + 8, 1));
+    expect(dockedBar.right, closeTo(collapsedTray.right - 20 - 44 - 8, 1));
+    expect(dockedBar.center.dy, closeTo(collapsedTray.center.dy, 1));
+    expect(endWidth, closeTo(dockedBar.width, 1));
+    // 右侧圆钮就是退出口，搜索栏里不再重复一颗取消钮；占位提示也跟着收短。
+    expect(tester.widget<GlassSearchBar>(bar).showsCancelButton, isFalse);
+    expect(find.text('搜索金额、商户、说明'), findsOneWidget);
+    expect(find.byTooltip('收起搜索'), findsOneWidget);
+
+    // 托盘重新展开：搜索栏回到托盘上方；再收起又回到圆钮之间。
+    tray.minimizeController!.expand();
+    await tester.pumpAndSettle();
+    final reExpandedTray = tester.getRect(trayControl);
+    final reExpandedBar = tester.getRect(bar);
+    expect(reExpandedBar.height, closeTo(50, 1));
+    expect(reExpandedBar.bottom, closeTo(reExpandedTray.top - 8, 1));
+    expect(tester.widget<GlassSearchBar>(bar).showsCancelButton, isTrue);
+
+    tray.minimizeController!.minimize();
+    await tester.pumpAndSettle();
+    final reCollapsedTray = tester.getRect(trayControl);
+    final reCollapsedBar = tester.getRect(bar);
+    expect(reCollapsedBar.height, closeTo(44, 1));
+    expect(reCollapsedBar.center.dy, closeTo(reCollapsedTray.center.dy, 1));
+    expect(reCollapsedBar.left, closeTo(72, 1));
+  });
+
+  testWidgets('流水搜索在键盘弹起时悬在键盘上方，键盘收起后按托盘形态归位', (tester) async {
+    usePhoneHeight(tester);
+    final session = await sessionWith(scrollableOps());
+    await pumpHome(tester, session);
+
+    await tester.tap(find.byKey(const ValueKey('tray-tab-txns')).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('搜索流水'));
+    await tester.pumpAndSettle();
+
+    final bar = find.byKey(const ValueKey('txn-search-bar'));
+    final trayControl = find.byKey(const ValueKey('tray-control'));
+    final dpr = tester.view.devicePixelRatio;
+    final screenHeight = tester.view.physicalSize.height / dpr;
+    final screenWidth = tester.view.physicalSize.width / dpr;
+    expect(trayControl, findsOneWidget);
+
+    // 键盘弹起：搜索栏贴着键盘上方，托盘留在键盘后面不跟着浮上来。
+    tester.view.viewInsets = FakeViewPadding(bottom: 300 * dpr);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpAndSettle();
+    final aboveKeyboard = tester.getRect(bar);
+    expect(aboveKeyboard.bottom, closeTo(screenHeight - 300 - 8, 1));
+    expect(aboveKeyboard.left, closeTo(20, 1));
+    expect(aboveKeyboard.right, closeTo(screenWidth - 20, 1));
+    expect(aboveKeyboard.height, closeTo(50, 1));
+    expect(tester.widget<GlassSearchBar>(bar).showsCancelButton, isTrue);
+    expect(trayControl, findsNothing);
+
+    // 键盘收起：回到托盘上方。
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
+    final backAboveTray = tester.getRect(bar);
+    expect(
+      backAboveTray.bottom,
+      closeTo(tester.getRect(trayControl).top - 8, 1),
+    );
+    expect(trayControl, findsOneWidget);
+  });
+
+  testWidgets('托盘收起时键盘弹起，搜索栏仍悬在键盘上方，键盘收起后回到两个圆钮之间', (tester) async {
+    usePhoneHeight(tester);
+    final session = await sessionWith(scrollableOps());
+    await pumpHome(tester, session);
+
+    await tester.tap(find.byKey(const ValueKey('tray-tab-txns')).first);
+    await tester.pumpAndSettle();
+    final tray = tester.widget<GlassTabBar>(find.byType(GlassTabBar));
+    tray.minimizeController!.minimize();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('搜索流水'));
+    await tester.pumpAndSettle();
+
+    final bar = find.byKey(const ValueKey('txn-search-bar'));
+    final trayControl = find.byKey(const ValueKey('tray-control'));
+    final dpr = tester.view.devicePixelRatio;
+    final screenHeight = tester.view.physicalSize.height / dpr;
+    final screenWidth = tester.view.physicalSize.width / dpr;
+    final dockedBar = tester.getRect(bar);
+    expect(dockedBar.left, closeTo(72, 1));
+
+    tester.view.viewInsets = FakeViewPadding(bottom: 300 * dpr);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpAndSettle();
+    final aboveKeyboard = tester.getRect(bar);
+    expect(aboveKeyboard.bottom, closeTo(screenHeight - 300 - 8, 1));
+    expect(aboveKeyboard.left, closeTo(20, 1));
+    expect(aboveKeyboard.right, closeTo(screenWidth - 20, 1));
+    expect(aboveKeyboard.height, closeTo(50, 1));
+    expect(tester.widget<GlassSearchBar>(bar).showsCancelButton, isTrue);
+    expect(trayControl, findsNothing);
+
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
+    final backBetweenButtons = tester.getRect(bar);
+    final collapsedTray = tester.getRect(trayControl);
+    expect(backBetweenButtons.left, closeTo(72, 1));
+    expect(backBetweenButtons.right, closeTo(screenWidth - 72, 1));
+    expect(backBetweenButtons.center.dy, closeTo(collapsedTray.center.dy, 1));
+    expect(tester.widget<GlassSearchBar>(bar).showsCancelButton, isFalse);
   });
 
   testWidgets('切换汇总视图时按钮位置不变，筛选条件两边共用', (tester) async {
