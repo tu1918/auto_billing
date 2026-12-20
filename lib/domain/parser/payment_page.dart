@@ -147,6 +147,11 @@ final _midLineLabelledAmount = RegExp(
 /// 无障碍节点会把「¥」和数字拆成两行或两段。
 final _currencyOnlyLine = RegExp(r'[¥￥]$');
 
+/// 整行是带负号的货币金额（账单详情头部的「-¥1.90」）。
+final _signedCurrencyLine = RegExp(
+  r'^[-−－]\s*(?:¥|￥)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)$',
+);
+
 /// 上下文锚定使用的标签不包含裸「支出 / 收入」：压缩成一行后它们容易
 /// 出现在「本月统计支出」这类非金额字段里，误当实付标签。
 const _flatContextPaidAmountLabels = [
@@ -486,6 +491,10 @@ List<Money> _flatContextAnchoredAmounts(List<String> lines) {
 
 /// 按证据强度取第一组非空金额：压缩上下文 > 成功词同行 > 标签 >
 /// 成功词邻行 > 全页。结果必须恰好一个且大于 0，否则不猜。
+///
+/// 唯一例外是账单详情的版式：实付写在「交易成功」上方，下方是
+/// 「订单金额 / 红包 / 立减」明细。成功词邻行会把两侧都收进来，
+/// 这时头部金额就是实付，不必再让用户在原价与实付之间选一次。
 List<Money> _amountCandidates(List<String> lines) {
   final pools = [
     _flatContextAnchoredAmounts(lines),
@@ -499,9 +508,42 @@ List<Money> _amountCandidates(List<String> lines) {
     for (final amount in pool) {
       if (amount.cents > 0) distinct[amount.cents] = amount;
     }
-    if (distinct.isNotEmpty) return distinct.values.toList();
+    if (distinct.isEmpty) continue;
+    if (distinct.length > 1) {
+      final header = _headerAmountOf(lines);
+      if (header != null) {
+        final picked = distinct[header.cents];
+        if (picked != null) return [picked];
+      }
+    }
+    return distinct.values.toList();
   }
   return const [];
+}
+
+/// 成功词上方最近的那个独立金额，也就是账单详情头部的实付。
+/// 上方是标签、优惠行，或者读不出唯一金额时返回 null，仍按候选处理。
+Money? _headerAmountOf(List<String> lines) {
+  final joined = _joinCurrencyLines(lines);
+  for (var index = 0; index < joined.length; index++) {
+    if (!_amountAnchorPrompts.any(joined[index].contains)) continue;
+    var seen = 0;
+    for (var cursor = index - 1; cursor >= 0 && seen < 3; cursor--) {
+      final line = joined[cursor];
+      if (line.isEmpty) continue;
+      seen++;
+      if (_isNoiseAmountLine(line)) return null;
+      if (_allLabels.any((label) => _startsWithLabel(line, label))) return null;
+      final bare = _bareAmountOfLine(line);
+      if (bare != null) return bare;
+      final signed = _signedCurrencyLine.firstMatch(line);
+      if (signed != null) return Money.tryParse(signed.group(1)!);
+      final amounts = _amountsInLine(line);
+      return amounts.length == 1 ? amounts.single : null;
+    }
+    return null;
+  }
+  return null;
 }
 
 /// 按标签优先级逐行找；支出先找收款方/商户，收入先找付款方。
