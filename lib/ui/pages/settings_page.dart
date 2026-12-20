@@ -364,11 +364,6 @@ final class SettingsPage extends StatelessWidget {
                       value: statsBasis,
                       onChanged: (value) => _changeStatsBasis(context, value),
                     ),
-                  if (uiPrefs != null)
-                    _IgnoreDeletedCapturesRow(
-                      prefs: uiPrefs!,
-                      onChanged: onChanged,
-                    ),
                 ]),
               ),
             ),
@@ -776,58 +771,6 @@ class _AccountTrackingRowState extends State<_AccountTrackingRow> {
           SettingsIconColors.teal,
         ),
         title: Text('启用资金追踪', style: theme.settingsCardTitle),
-      ),
-    );
-  }
-}
-
-final class _IgnoreDeletedCapturesRow extends StatefulWidget {
-  const _IgnoreDeletedCapturesRow({required this.prefs, this.onChanged});
-
-  final UiPrefsUseCase prefs;
-  final VoidCallback? onChanged;
-
-  @override
-  State<_IgnoreDeletedCapturesRow> createState() =>
-      _IgnoreDeletedCapturesRowState();
-}
-
-class _IgnoreDeletedCapturesRowState extends State<_IgnoreDeletedCapturesRow> {
-  bool _busy = false;
-
-  Future<void> _toggle(bool enabled) async {
-    if (_busy) return;
-    setState(() => _busy = true);
-    try {
-      await widget.prefs.setIgnoreDeletedCaptures(enabled);
-      widget.onChanged?.call();
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('保存识别设置失败：$error')));
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: LedgerSwitchListTile(
-        controlKey: const ValueKey('settings-ignore-deleted-captures'),
-        contentPadding: EdgeInsets.zero,
-        dense: true,
-        liquid: true,
-        value: widget.prefs.ignoreDeletedCaptures,
-        onChanged: _busy ? null : _toggle,
-        leading: const _SettingsIcon(
-          Icons.delete_sweep_outlined,
-          SettingsIconColors.orange,
-        ),
-        title: Text('删除后不再识别', style: theme.settingsCardTitle),
       ),
     );
   }

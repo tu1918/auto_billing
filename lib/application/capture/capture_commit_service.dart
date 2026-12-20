@@ -1,5 +1,4 @@
 import '../../core/money.dart';
-import '../../domain/derive.dart' show txnIdOf;
 import '../../domain/model/bill_password.dart';
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
@@ -13,7 +12,6 @@ import '../recognition/account_recognition_post_processor.dart';
 import '../recognition/recognition_post_processor.dart';
 import '../session/ledger_session.dart';
 import '../usecases/bill_passwords.dart';
-import '../usecases/ui_prefs.dart';
 import 'capture_commit_gateway.dart';
 
 /// 实时采集的唯一业务提交入口：负责去重、补全、证据写入和结果统计。
@@ -25,7 +23,6 @@ final class CaptureCommitService implements CaptureCommitGateway {
     this.onNewPasswords,
     this.trace,
     this.postProcessors = const [AccountRecognitionPostProcessor()],
-    this.uiPrefs,
   });
 
   final LedgerSession session;
@@ -36,9 +33,6 @@ final class CaptureCommitService implements CaptureCommitGateway {
 
   /// 业务对象识别后处理器；组合根在账户模块关闭时显式传空列表。
   final List<RecognitionPostProcessor> postProcessors;
-
-  /// 用户对删除截图后续识别的偏好；未注入时保持旧行为。
-  final UiPrefsUseCase? uiPrefs;
 
   /// 页面 / 通知里读到的解压码进这个密码本；不传时只采集流水。
   final BillPasswords? passwords;
@@ -63,7 +57,6 @@ final class CaptureCommitService implements CaptureCommitGateway {
       );
     }
 
-    final deletedTxnsByCaptureHash = _deletedTxnsByCaptureHash();
     var skipped = 0;
     final skippedBySource = <TxnSource, int>{};
     final fresh = <RecognizedCapture>[];
@@ -80,30 +73,6 @@ final class CaptureCommitService implements CaptureCommitGateway {
           'reason': 'raw_exists',
         });
         continue;
-      }
-
-      final imageHash = event.meta['imageSha256']?.trim() ?? '';
-      final deletedTxnIds = deletedTxnsByCaptureHash[imageHash];
-      if (uiPrefs != null &&
-          imageHash.isNotEmpty &&
-          deletedTxnIds?.isNotEmpty == true) {
-        if (uiPrefs!.ignoreDeletedCaptures) {
-          skipped++;
-          skippedBySource.update(
-            source,
-            (value) => value + 1,
-            ifAbsent: () => 1,
-          );
-          diagnostics.log(LogLevel.info, 'capture.event_skipped', {
-            'eventId': event.id,
-            'rawId': rawId,
-            'reason': 'deleted_capture',
-            'imageSha256': imageHash,
-          });
-          continue;
-        }
-        await _restoreDeletedCaptureTxn(deletedTxnIds!);
-        deletedTxnsByCaptureHash.remove(imageHash);
       }
 
       await _rememberPasswords(event);
@@ -288,7 +257,10 @@ final class CaptureCommitService implements CaptureCommitGateway {
         }
       });
       final freshTxns =
-          session.view.txnsOf().where((txn) => !beforeIds.contains(txn.id)).toList()
+          session.view
+              .txnsOf()
+              .where((txn) => !beforeIds.contains(txn.id))
+              .toList()
             ..sort((a, b) {
               final byTime = b.occurredAt.compareTo(a.occurredAt);
               return byTime != 0 ? byTime : b.id.compareTo(a.id);
@@ -402,52 +374,6 @@ final class CaptureCommitService implements CaptureCommitGateway {
   }
 
   String _rawIdOf(CapturedEvent event) => 'raw:${event.id}';
-
-  Map<String, Set<String>> _deletedTxnsByCaptureHash() {
-    final deleted = <String>{};
-    for (final decision in session.evidence.decisions) {
-      switch (decision) {
-        case TxnDeleted():
-          deleted.add(decision.txnId);
-        case TxnRestored():
-          deleted.remove(decision.txnId);
-        default:
-          break;
-      }
-    }
-    final byHash = <String, Set<String>>{};
-    for (final raw in session.evidence.raws.values) {
-      final imageHash = raw.meta['imageSha256']?.trim() ?? '';
-      if (imageHash.isEmpty) continue;
-      final parsed = session.evidence.parsedByRaw[raw.id];
-      if (parsed == null) continue;
-      for (final draft in parsed.drafts) {
-        final txnId = txnIdOf(raw.id, draft.rowIndex);
-        if (deleted.contains(txnId)) {
-          byHash.putIfAbsent(imageHash, () => {}).add(txnId);
-        }
-      }
-    }
-    return byHash;
-  }
-
-  Future<void> _restoreDeletedCaptureTxn(Set<String> txnIds) async {
-    await session.run((tx) async {
-      for (final txnId in txnIds) {
-        tx.append(
-          (id, now) => TxnRestored(
-            id: id,
-            deviceId: tx.deviceId,
-            recordedAt: now,
-            txnId: txnId,
-          ),
-        );
-      }
-    });
-    diagnostics.log(LogLevel.info, 'capture.deleted_capture_restored', {
-      'count': txnIds.length,
-    });
-  }
 
   Future<void> _trace(String event, Map<String, Object?> fields) async {
     diagnostics.log(LogLevel.info, event, fields);

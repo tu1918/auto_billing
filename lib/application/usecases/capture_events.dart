@@ -15,7 +15,6 @@ import '../recognition/recognition_post_processor.dart';
 import '../recognition/recognition_registry.dart';
 import '../session/ledger_session.dart';
 import 'bill_passwords.dart';
-import 'ui_prefs.dart';
 
 final class CaptureEventsUseCase {
   CaptureEventsUseCase({
@@ -27,7 +26,6 @@ final class CaptureEventsUseCase {
     this.passwords,
     this.onNewPasswords,
     this.postProcessors = const [AccountRecognitionPostProcessor()],
-    this.uiPrefs,
     this.trace,
   }) : commitGateway =
            commitGateway ??
@@ -38,7 +36,6 @@ final class CaptureEventsUseCase {
              onNewPasswords: onNewPasswords,
              trace: trace,
              postProcessors: postProcessors,
-             uiPrefs: uiPrefs,
            );
 
   final LedgerSession session;
@@ -55,9 +52,6 @@ final class CaptureEventsUseCase {
 
   /// 业务对象识别后处理器；组合根在账户模块关闭时显式传空列表。
   final List<RecognitionPostProcessor> postProcessors;
-
-  /// 用户对删除截图后续识别的偏好；未注入时保持旧行为。
-  final UiPrefsUseCase? uiPrefs;
 
   /// 关键识别节点同时写一份到 logcat；不传时只写诊断文件。
   final CaptureTrace? trace;

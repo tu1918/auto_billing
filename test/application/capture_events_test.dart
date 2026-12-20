@@ -7,7 +7,6 @@ import 'package:flowledger/application/recognition/recognition_registry.dart';
 import 'package:flowledger/application/capture/watcher_registry.dart';
 import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/capture_events.dart';
-import 'package:flowledger/application/usecases/ui_prefs.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
@@ -15,7 +14,6 @@ import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/domain/model/wechat_transfer.dart';
 import 'package:flowledger/domain/parser/csv_result.dart';
 import 'package:flowledger/domain/parser/sms.dart';
-import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/ports/billing_watcher.dart';
 import 'package:flowledger/ports/diagnostics.dart';
@@ -107,7 +105,6 @@ CaptureEventsUseCase useCaseWith(
   LedgerSession session,
   BillingWatcher watcher,
   Diagnostics diagnostics, {
-  UiPrefsUseCase? uiPrefs,
   CsvParseResult Function(CapturedEvent event)? notify,
 }) => CaptureEventsUseCase(
   session: session,
@@ -143,7 +140,6 @@ CaptureEventsUseCase useCaseWith(
     ),
   ]),
   diagnostics: diagnostics,
-  uiPrefs: uiPrefs,
 );
 
 CapturedEvent notification({
@@ -309,40 +305,8 @@ void main() {
     );
   });
 
-  test('删除后不再识别开启时同图截图不再次入账', () async {
+  test('删除后同图截图作为新证据重新入账', () async {
     final session = await sessionWithDeletedScreenshot();
-    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
-    await prefs.load();
-    final diagnostics = RecordingDiagnostics();
-    final watcher = FakeWatcher(
-      source: TxnSource.notify,
-      events: [notification(id: 'page-again', imageSha256: 'same-image')],
-    );
-
-    final report = await useCaseWith(
-      session,
-      watcher,
-      diagnostics,
-      uiPrefs: prefs,
-    )();
-
-    expect(report.received, 1);
-    expect(report.stored, 0);
-    expect(report.skipped, 1);
-    expect(report.newTxns, 0);
-    expect(session.evidence.raws.keys, ['raw:old-page']);
-    expect(session.view.txnsOf(), isEmpty);
-    final skipped = diagnostics.logs.singleWhere(
-      (entry) => entry.event == 'capture.event_skipped',
-    );
-    expect(skipped.fields!['reason'], 'deleted_capture');
-  });
-
-  test('删除后不再识别关闭时同图截图重新恢复并入账', () async {
-    final session = await sessionWithDeletedScreenshot();
-    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
-    await prefs.load();
-    await prefs.setIgnoreDeletedCaptures(false);
     final watcher = FakeWatcher(
       source: TxnSource.notify,
       events: [notification(id: 'page-again', imageSha256: 'same-image')],
@@ -352,39 +316,15 @@ void main() {
       session,
       watcher,
       RecordingDiagnostics(),
-      uiPrefs: prefs,
     )();
 
     expect(report.received, 1);
     expect(report.stored, 1);
     expect(report.skipped, 0);
     expect(session.view.txnsOf().single.amountCents, 1200);
-    expect(session.evidence.decisions.whereType<TxnRestored>(), hasLength(1));
+    expect(session.evidence.raws.keys, ['raw:old-page', 'raw:page-again']);
+    expect(session.evidence.decisions.whereType<TxnRestored>(), isEmpty);
   });
-
-  test('删除后不再识别关闭时同一账单的新截图重新入账', () async {
-    final session = await sessionWithDeletedScreenshot();
-    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
-    await prefs.load();
-    await prefs.setIgnoreDeletedCaptures(false);
-    final watcher = FakeWatcher(
-      source: TxnSource.notify,
-      events: [notification(id: 'page-reshot', imageSha256: 'new-image')],
-    );
-
-    final report = await useCaseWith(
-      session,
-      watcher,
-      RecordingDiagnostics(),
-      uiPrefs: prefs,
-    )();
-
-    expect(report.received, 1);
-    expect(report.stored, 1);
-    expect(report.skipped, 0);
-    expect(session.view.txnsOf().single.amountCents, 1200);
-  });
-
   test('结果页与等待收货详情截图作为同一笔主证据合并', () async {
     final session = await emptySession();
     final watcher = FakeWatcher(
