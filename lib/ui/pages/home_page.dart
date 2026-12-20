@@ -49,7 +49,9 @@ import '../../ports/device_bridge.dart';
 import '../../ports/diagnostics.dart';
 import '../../ports/local_data.dart';
 import '../../ports/theme_extensions.dart';
+import '../../ports/plan_reminder_scheduler.dart';
 import '../../ports/txn_notifier.dart';
+import '../../application/usecases/plan_reminder_service.dart';
 import '../../ports/ui_prefs.dart';
 import '../ledger_reveal.dart';
 import '../widgets/accounts_view.dart';
@@ -190,6 +192,7 @@ final class HomePage extends StatefulWidget {
     this.accountTrackingEnabled = true,
     this.notifier,
     this.uiPrefs,
+    this.reminderScheduler,
     this.themePreference = ThemePreference.system,
     this.onThemeChanged,
     this.statsBasis = StatsBasis.economic,
@@ -237,6 +240,9 @@ final class HomePage extends StatefulWidget {
   final bool accountTrackingEnabled;
   final TxnNotifier? notifier;
   final UiPrefsUseCase? uiPrefs;
+
+  /// null 表示测试环境 / 当前平台不启用计划前一天提醒。
+  final PlanReminderScheduler? reminderScheduler;
   final ThemePreference themePreference;
   final ValueChanged<ThemePreference>? onThemeChanged;
   final StatsBasis statsBasis;
@@ -291,6 +297,7 @@ class _HomePageState extends State<HomePage>
   bool _pageAlertDismissed = false;
   bool _consumingOpenTxn = false;
   bool _consumePendingReview = false;
+  bool _refreshingReminders = false;
   bool _reviewSheetOpen = false;
   bool _reviewRequested = false;
   DateTime? _reviewRequestedAt;
@@ -936,6 +943,7 @@ class _HomePageState extends State<HomePage>
     await widget.capture?.poll();
     if (!mounted) return;
     setState(() {});
+    unawaited(_refreshPlanReminders());
     final report = localReport;
     if (report != null && report.received > 0 && report.message.isNotEmpty) {
       _showMessage(report.message);
@@ -944,6 +952,21 @@ class _HomePageState extends State<HomePage>
 
   void _refresh() {
     if (mounted) setState(() {});
+    unawaited(_refreshPlanReminders());
+  }
+
+  /// 预约失败不打扰用户；下一次刷新 / 启动会再尝试。
+  Future<void> _refreshPlanReminders() async {
+    final scheduler = widget.reminderScheduler;
+    if (scheduler == null || _refreshingReminders) return;
+    _refreshingReminders = true;
+    try {
+      await PlanReminderService(scheduler: scheduler).refresh(widget.session);
+    } catch (_) {
+      // 预约失败不影响首页展示。
+    } finally {
+      _refreshingReminders = false;
+    }
   }
 
   Future<void> _setFlow(Txn txn, FlowKind flow) async {
