@@ -114,6 +114,61 @@ void main() {
     expect(view.borrows.single.state, AdvanceState.claimable);
   });
 
+  test('A-13 原始支出被删除后欠条降级为独立待收，不再报待确认', () {
+    final origin = parsed('r1', [
+      draft(
+        at: DateTime(2026, 11, 9, 12),
+        amount: 10000,
+        counterparty: '某酒店',
+        description: '差旅住宿',
+      ),
+    ]);
+    final advance = reimbursable();
+    final deleted = TxnDeleted(
+      id: 'del-1',
+      deviceId: 'dev',
+      recordedAt: now,
+      txnId: 'txn:r1:1',
+    );
+
+    List<PendingItem> issues(LedgerView view) => [
+      for (final item in view.pending)
+        if (item.kind == PendingKind.advanceIssue) item,
+    ];
+
+    final before = derive(fold([origin, advance]));
+    expect(before.txnsOf().single.advanceRole, AdvanceRole.origin);
+    expect(issues(before), isEmpty);
+
+    // 常见操作：手输那条删掉，换成截图识别出来的真实流水。
+    // 欠条不该因为来源没了就报异常，钱还是要收。
+    final after = derive(fold([origin, advance, deleted]));
+    expect(issues(after), isEmpty);
+    final borrow = after.borrows.single;
+    expect(borrow.originMissing, isTrue);
+    expect(borrow.outstandingCents, 10000);
+    expect(borrow.state, AdvanceState.claimable);
+    expect(after.receivablesCents, 10000);
+
+    // 撤销删除后关联自动接回，不需要补写任何 op。
+    final restored = derive(
+      fold([
+        origin,
+        advance,
+        deleted,
+        TxnRestored(
+          id: 'res-1',
+          deviceId: 'dev',
+          recordedAt: now,
+          txnId: 'txn:r1:1',
+        ),
+      ]),
+    );
+    expect(restored.borrows.single.originMissing, isFalse);
+    expect(restored.txnsOf().single.advanceRole, AdvanceRole.origin);
+    expect(issues(restored), isEmpty);
+  });
+
   test('A-11 settleToOrigin=false：无关联流水收回时不补资金腿，余额不动', () {
     final view = derive(
       fold([

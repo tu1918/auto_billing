@@ -1,4 +1,5 @@
 import '../../core/money.dart';
+import '../../domain/derive.dart' show txnIdOf;
 import '../../domain/model/bill_password.dart';
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
@@ -188,6 +189,7 @@ final class CaptureCommitService implements CaptureCommitGateway {
     var issues = 0;
     final newTxnIds = <String>[];
     final newReviewIds = <String>[];
+    final mergedIntoExisting = <String>{};
     final storedBySource = <TxnSource, int>{};
     if (fresh.isNotEmpty) {
       final beforeIds = {for (final txn in session.view.txnsOf()) txn.id};
@@ -282,6 +284,39 @@ final class CaptureCommitService implements CaptureCommitGateway {
           'status': txn.status.name,
         });
       }
+
+      // 草稿没变成新流水、却被合并进本轮之前就存在的流水：账上已经记过
+      // 同一笔（同一张页面反复截图、页面与账单各记一次）。结果里要点名
+      // 并到了哪条，界面才不至于把「已记过」说成「截图未识别」。
+      final afterIds = {for (final txn in session.view.txnsOf()) txn.id};
+      final survivorOf = session.view.mergeSurvivorOf;
+      String survivorOfId(String id) {
+        var current = id;
+        final seen = <String>{current};
+        while (true) {
+          final next = survivorOf[current];
+          if (next == null || next == current || !seen.add(next)) break;
+          current = next;
+        }
+        return current;
+      }
+
+      for (final item in fresh) {
+        for (final draft in item.result.drafts) {
+          if (draft.enrichmentOnly) continue;
+          final draftId = txnIdOf(_rawIdOf(item.event), draft.rowIndex);
+          if (afterIds.contains(draftId)) continue;
+          final survivor = survivorOfId(draftId);
+          if (survivor == draftId || !beforeIds.contains(survivor)) continue;
+          if (mergedIntoExisting.add(survivor)) {
+            diagnostics.log(LogLevel.info, 'capture.draft_merged', {
+              'eventId': item.event.id,
+              'draftTxnId': draftId,
+              'mergedIntoTxnId': survivor,
+            });
+          }
+        }
+      }
     }
 
     final commit = CaptureCommit(
@@ -292,6 +327,7 @@ final class CaptureCommitService implements CaptureCommitGateway {
       issues: issues,
       newTxnIds: List.unmodifiable(newTxnIds),
       newReviewIds: List.unmodifiable(newReviewIds),
+      mergedIntoExistingIds: List.unmodifiable(mergedIntoExisting),
       manualReceived: manualReceived,
       perSource: Map<TxnSource, int>.unmodifiable(perSource),
       storedBySource: Map<TxnSource, int>.unmodifiable(storedBySource),
@@ -306,6 +342,8 @@ final class CaptureCommitService implements CaptureCommitGateway {
       'newTxns': commit.newTxns,
       'newTxnIds': commit.newTxnIds,
       'newReviewIds': commit.newReviewIds,
+      'mergedIntoExisting': commit.mergedIntoExisting,
+      'mergedIntoExistingIds': commit.mergedIntoExistingIds,
       'manualReceived': commit.manualReceived,
     });
     return commit;

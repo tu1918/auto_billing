@@ -54,6 +54,7 @@ import 'package:flowledger/ui/widgets/txn_month_section.dart';
 import 'package:flowledger/ui/widgets/txn_filter_panel.dart';
 import 'package:flowledger/ui/widgets/txns_view.dart';
 import 'package:flowledger/ui/pages/home_page.dart';
+import 'package:flowledger/ui/pages/open_items_page.dart';
 import 'package:flowledger/ui/theme/ledger_theme.dart';
 import 'package:flowledger/ui/theme/page_themes.dart';
 import 'package:flowledger/ui/widgets/add_txn_dialog.dart';
@@ -253,6 +254,63 @@ List<Op> transferOps() => [
     amountCents: 50000,
     occurredAt: DateTime(2026, 11, 9, 10),
     needsRepay: false,
+  ),
+];
+
+/// 垫付结算关联到一条不存在的流水：待确认项没有可点的流水 id。
+List<Op> advanceIssueOps() => [
+  Parsed(
+    id: 'p-adv',
+    deviceId: 'dev',
+    recordedAt: t0,
+    rawId: 'r-adv',
+    parserVersion: 1,
+    drafts: [
+      TxnDraft(
+        accountHint: '零钱',
+        occurredAt: DateTime(2026, 11, 9, 12),
+        amountCents: 10000,
+        direction: Direction.outflow,
+        counterparty: '某酒店',
+        description: '差旅住宿',
+        externalId: null,
+        status: TxnStatus.ok,
+        flowHint: FlowHint.none,
+        rowIndex: 1,
+      ),
+    ],
+    issues: const [],
+  ),
+  AccountClaimed(
+    id: 'c-adv',
+    deviceId: 'dev',
+    recordedAt: t0,
+    accountId: 'acct:零钱',
+    name: '微信零钱',
+    type: AccountType.wechatWallet,
+    openingBalanceCents: 0,
+  ),
+  Borrowed(
+    id: 'adv',
+    deviceId: 'dev',
+    recordedAt: t0,
+    fromAccountId: 'acct:零钱',
+    toAccountId: null,
+    amountCents: 10000,
+    dueAt: null,
+    reason: '报销垫付',
+    advanceKind: AdvanceKind.reimbursement,
+    originTxnId: 'txn:r-adv:1',
+    externalParty: '甲公司',
+  ),
+  BorrowRepaid(
+    id: 'rep-adv',
+    deviceId: 'dev',
+    recordedAt: t0,
+    borrowId: 'adv',
+    amountCents: 10000,
+    txnId: 'txn:missing:1',
+    settledAt: t0,
   ),
 ];
 
@@ -2275,6 +2333,17 @@ void main() {
 
     expect(find.text('路径待确认'), findsWidgets);
     expect(find.text('确认这条路径'), findsOneWidget);
+  });
+
+  testWidgets('垫付待确认没有可点流水时带去往来页处理', (tester) async {
+    final session = await sessionWith(advanceIssueOps());
+    await pumpHome(tester, session);
+
+    expect(find.text('1 项待确认'), findsOneWidget);
+    await tester.tap(find.text('去处理'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(OpenItemsPage), findsOneWidget);
   });
 
   testWidgets('疑似同一笔可以保留一条', (tester) async {

@@ -1058,7 +1058,7 @@ void main() {
     expect(withSuccessWord.drafts.single.amountCandidatesCents, isEmpty);
   });
 
-  test('P-41 支付宝公交详情保留实付与原价候选，交给卡片选择', () {
+  test('P-41 支付宝公交详情按头部实付记账，订单金额不参与候选', () {
     final result = parsePaymentPage(
       const PaymentPageText(
         packageName: 'ios.manual',
@@ -1088,12 +1088,100 @@ void main() {
 
     expect(result.issues, isEmpty);
     final draft = result.drafts.single;
-    expect(draft.amountCents, 0);
-    expect(draft.amountCandidatesCents, containsAll(<int>[180, 200]));
-    expect(draft.amountCandidatesCents, hasLength(2));
-    expect(draft.needsAmountChoice, isTrue);
+    // 头部的 -1.80 是实付，下面的「订单金额 2.00」是原价明细，不再让用户选。
+    expect(draft.amountCents, 180);
+    expect(draft.amountCandidatesCents, isEmpty);
+    expect(draft.needsAmountChoice, isFalse);
     expect(draft.counterparty, '南京交通一卡通有限公司');
     expect(draft.accountHint, '工商银行储蓄卡（5590）');
+  });
+
+  test('P-41b 真机样本：公交「扣费解读」页头部 -1.90 与订单金额 2.00 并存取实付', () {
+    // 2026-12-21 07:11 快捷指令提交的整页文字，当时识别成金额待选。
+    final result = parsePaymentPage(
+      const PaymentPageText(
+        packageName: 'ios.manual',
+        activity: 'ios.shortcut',
+        manualRecognition: true,
+        sourceHint: '支付宝',
+        lines: [
+          '07:11',
+          '• 扣费解读',
+          '南京交通一卡通有限公司',
+          '-1.90',
+          '交易成功',
+          '订单金额',
+          '2.00',
+          '红包',
+          '-0.10',
+          '支付时间',
+          '2026-12-07 08:14:41',
+          '付款方式',
+          '工商银行储蓄卡（5590）＞',
+          '查看扣款顺序',
+          '商品说明',
+          '公交-南京公交718路（票价：2.0元）-车号［1',
+          '39032］ 2026-12-07 08:14:37',
+          '乘车时间',
+          '2026-12-07 08:14:37',
+          '收款方全称',
+          '南京交通一卡通有限公司',
+          '账单分类',
+          '交通出行＞',
+        ],
+      ),
+      recordedAt: t0,
+    );
+
+    expect(result.issues, isEmpty);
+    final draft = result.drafts.single;
+    expect(draft.amountCents, 190);
+    expect(draft.amountCandidatesCents, isEmpty);
+    expect(draft.needsAmountChoice, isFalse);
+    expect(draft.occurredAt, DateTime(2026, 12, 7, 8, 14, 41));
+    expect(draft.counterparty, '南京交通一卡通有限公司');
+  });
+
+  test('P-41c 真机样本：碰一下立减页头部 -17.10 与订单金额 18.00 并存取实付', () {
+    // 2026-12-21 07:12 快捷指令提交的整页文字，当时识别成金额待选。
+    final result = parsePaymentPage(
+      const PaymentPageText(
+        packageName: 'ios.manual',
+        activity: 'ios.shortcut',
+        manualRecognition: true,
+        sourceHint: '支付宝',
+        lines: [
+          '07:12',
+          '账单详情',
+          '懒猫社长中海国际店',
+          '-17.10',
+          '交易成功',
+          '订单金额',
+          '18.00',
+          '碰一下立减',
+          '-0.90',
+          '支付时间',
+          '2026-12-06 10:18:30',
+          '付款方式',
+          '工商银行储蓄卡（5590）＞',
+          '查看扣款顺序',
+          '商品说明',
+          '2000471924979977',
+          '收款方全称',
+          '**星（个人）',
+          '账单分类',
+          '日用百货＞',
+        ],
+      ),
+      recordedAt: t0,
+    );
+
+    expect(result.issues, isEmpty);
+    final draft = result.drafts.single;
+    expect(draft.amountCents, 1710);
+    expect(draft.amountCandidatesCents, isEmpty);
+    expect(draft.needsAmountChoice, isFalse);
+    expect(draft.occurredAt, DateTime(2026, 12, 6, 10, 18, 30));
   });
 
   test('P-39 手动分享优惠与实付同一行时按实付记账', () {
