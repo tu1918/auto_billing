@@ -1,9 +1,22 @@
 # 状态投影读模型改造设计
 
 - 日期：2026-12-20
-- 状态：提案，待评审
+- 状态：已实现（Phase 0–4 核心链路）
 - 关联文档：`docs/architecture.md`、`docs/accounting-model.md`
 - 触发问题：已关联计划的支出被删除后，流水读模型不再统计该支出，但计划资金读模型仍继续统计对应结算。
+
+---
+
+## 0. 实施记录（2026-12-20）
+
+核心链路已按本设计落地：
+
+- **Phase 0**：`derivePlanFundingView` 现在跟踪 `TxnDeleted` / `TxnRestored`，已删除流水不再计入有效计划结算；恢复流水后未显式撤销的结算恢复统计。
+- **Phase 1 / 2**：新增 `LedgerStateProjection`，维护流水生命周期、计划生命周期和计划结算状态；`LedgerSession` 缓存 `PlanBudgetView`、`PlanFundingView` 与核心投影，`LedgerTx` 可读取投影快照。
+- **Phase 3**：新增 `ProjectionStore` Port 与 `SqliteProjectionStore`，以 SQLite 表持久化 `projection_meta`、`projected_txns`、`projected_plans`、`projected_settlements`。启动时按 `applied_op_seq` 校验恢复；不一致则从事件日志重建。
+- **Phase 4**：新增 `ProjectionQueries` 统一查询入口；计划进度、计划详情与关联计划候选已切换到投影有效收支口径。
+
+op_log 与 SQLite 投影仍是两个物理文件。写入顺序是先提交 op_log，再更新投影；投影失败或版本落后时，下次启动按 op_log 重建，不允许把落后投影当作权威状态。
 
 ---
 

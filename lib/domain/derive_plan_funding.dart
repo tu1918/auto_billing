@@ -173,6 +173,7 @@ PlanFundingView derivePlanFundingView(Evidence evidence) {
   final withdrawn = <String>{};
   final settlements = <PlanSettlementConfirmed>[];
   final revokedSettlements = <String>{};
+  final deletedTxns = <String>{};
 
   for (final op in evidence.decisions) {
     switch (op) {
@@ -194,12 +195,19 @@ PlanFundingView derivePlanFundingView(Evidence evidence) {
         settlements.add(settlement);
       case PlanFundingSettlementRevoked(:final settlementId):
         revokedSettlements.add(settlementId);
+      case TxnDeleted(:final txnId):
+        deletedTxns.add(txnId);
+      case TxnRestored(:final txnId):
+        deletedTxns.remove(txnId);
       default:
         break;
     }
   }
   settlements.removeWhere(
-    (settlement) => revokedSettlements.contains(settlement.id),
+    (settlement) =>
+        revokedSettlements.contains(settlement.id) ||
+        (settlement.ledgerTxnId.isNotEmpty &&
+            deletedTxns.contains(settlement.ledgerTxnId)),
   );
   for (final settlement in settlements) {
     final reservationId = settlement.reservationId;

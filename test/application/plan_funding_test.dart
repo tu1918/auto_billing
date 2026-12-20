@@ -1,5 +1,6 @@
 import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/claim_account.dart';
+import 'package:flowledger/application/usecases/delete_txn.dart';
 import 'package:flowledger/application/usecases/add_txn.dart';
 import 'package:flowledger/application/usecases/plan_budget.dart';
 import 'package:flowledger/application/usecases/plan_funding.dart';
@@ -353,6 +354,50 @@ void main() {
       session.evidence.decisions.whereType<PlanFundingSettlementRevoked>(),
       hasLength(2),
     );
+  });
+
+  test('删除已关联支出的流水后释放计划占用，恢复后重新占用', () async {
+    final (session, clock) = await planningSession();
+    await ClaimAccountUseCase(session: session)(
+      name: '日常账户',
+      type: AccountType.cash,
+      openingBalanceCents: 100000,
+    );
+    final account = session.view.accounts.single;
+    clock.value = DateTime(2026, 11, 22, 12, 1);
+    await AddTxnUseCase(session: session)(
+      accountHint: account.displayName,
+      amountCents: 2000,
+      flow: FlowKind.expense,
+      direction: Direction.outflow,
+      occurredAt: clock.value,
+      description: '已有支出',
+    );
+    final txn = session.view.txnsOf().single;
+    final plan = await PlanBudgetUseCase(session: session).create(
+      CreatePlanBudget(
+        title: '餐饮',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 5000,
+        period: _period(),
+        projection: const PlanBudgetStraightLineProjection(),
+      ),
+    );
+    await PlanFundingUseCase(session: session).linkExistingExpense(
+      nodeId: plan.id,
+      txnId: txn.id,
+      amountCents: 2000,
+    );
+    expect(session.planFunding.actualPaidByNode(plan.id), 2000);
+
+    await DeleteTxnUseCase(session: session)(txn.id);
+    expect(session.view.txnsOf(), isEmpty);
+    expect(session.planFunding.settlements, isEmpty);
+    expect(session.planFunding.actualPaidByNode(plan.id), 0);
+
+    await DeleteTxnUseCase(session: session).restore(txn.id);
+    expect(session.planFunding.settlements.single.ledgerTxnId, txn.id);
+    expect(session.planFunding.actualPaidByNode(plan.id), 2000);
   });
 
   test('批量关联同一计划时只占用每笔流水尚未归属的金额', () async {

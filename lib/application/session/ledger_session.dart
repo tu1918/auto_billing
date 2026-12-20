@@ -32,6 +32,8 @@ import '../../domain/model/internal_loan.dart';
 import '../../domain/model/plan_migration.dart';
 import '../../domain/model/plan_semantics.dart';
 import '../../domain/model/plan_recurrence.dart';
+import '../queries/projection_queries.dart';
+import '../../domain/projection/ledger_projection.dart';
 import '../../domain/model/planning_view.dart';
 import '../../domain/model/spending_guidance.dart';
 import '../../domain/model/smart_repayment_plan.dart';
@@ -40,6 +42,7 @@ import '../../domain/plan_budget_compatibility.dart';
 import '../../domain/plan_goal_compatibility.dart';
 import '../../domain/plan_planning_compatibility.dart';
 import '../../ports/ledger_store.dart';
+import '../../ports/projection_store.dart';
 
 /// 一次写入里可用的上下文。append 接收构造闭包，
 /// 保证 op 的 id 与时间只能来自注入的 Clock / IdGen。
@@ -47,12 +50,14 @@ final class LedgerTx {
   LedgerTx({
     required this.evidence,
     required this.view,
+    required this.projection,
     required this.base,
     required this.deviceId,
   });
 
   final Evidence evidence;
   final LedgerView view;
+  final LedgerStateProjection projection;
   final int base;
   final String deviceId;
   final List<Op Function(String id, DateTime now)> _builders = [];
@@ -82,10 +87,12 @@ final class LedgerSession {
     required this._idGen,
     required this._deviceId,
     DerivationConfig? config,
+    this._projectionStore,
     this.repaymentRuleRegistry = const StatementCutoffRegistry(),
   }) : _config = config ?? const DerivationConfig();
 
   final LedgerStore _store;
+  final ProjectionStore? _projectionStore;
   final Clock _clock;
   final IdGen _idGen;
   final String _deviceId;
@@ -95,6 +102,10 @@ final class LedgerSession {
   Evidence _evidence = Evidence.empty();
   LedgerView _view = LedgerView.empty();
   PlanningView _planning = PlanningView.empty;
+  PlanBudgetView _planBudget = derivePlanBudgetView(Evidence.empty());
+  PlanFundingView _planFunding = derivePlanFundingView(Evidence.empty());
+  LedgerStateProjection _projection = LedgerStateProjection.empty();
+  int _appliedSeq = 0;
   Future<void> _tail = Future.value();
 
   Evidence get evidence => _evidence;
@@ -204,7 +215,12 @@ final class LedgerSession {
     );
   }
 
-  PlanBudgetView get planBudgetView => derivePlanBudgetView(_evidence);
+  PlanBudgetView get planBudgetView => _planBudget;
+
+  /// 核心业务实体状态投影：流水生命周期、计划生命周期与计划结算。
+  LedgerStateProjection get projection => _projection;
+
+  ProjectionQueries get projectionQueries => ProjectionQueries(_projection);
 
   PlanBudgetView planBudgetViewOn(DateTime day) =>
       derivePlanBudgetViewOn(_evidence, day);
@@ -222,7 +238,7 @@ final class LedgerSession {
 
   PlanRecurrenceView get planRecurrences => derivePlanRecurrenceView(_evidence);
 
-  PlanFundingView get planFunding => derivePlanFundingView(_evidence);
+  PlanFundingView get planFunding => _planFunding;
 
   InternalLoanView get internalLoans => deriveInternalLoanView(_evidence);
 
@@ -324,8 +340,10 @@ final class LedgerSession {
   }
 
   Future<void> load() async {
-    _evidence = fold(await _store.readAll());
-    _rebuildViews();
+    final ops = await _store.readAll();
+    _evidence = fold(ops);
+    _appliedSeq = await _store.version();
+    await _rebuildViews();
   }
 
   /// 调试用：重新读全部 op 并重跑派生。规则改了之后不必重启，就能让历史
@@ -336,7 +354,9 @@ final class LedgerSession {
     _tail = gate.future;
     await previous;
     try {
-      _evidence = fold(await _store.readAll());
+      final ops = await _store.readAll();
+      _evidence = fold(ops);
+      _appliedSeq = await _store.version();
       _rebuildViews();
     } finally {
       gate.complete();
@@ -358,6 +378,7 @@ final class LedgerSession {
       }
       await _store.rewrite(after);
       _evidence = fold(after);
+      _appliedSeq = await _store.version();
       _rebuildViews();
     } finally {
       gate.complete();
@@ -376,6 +397,7 @@ final class LedgerSession {
         final tx = LedgerTx(
           evidence: _evidence,
           view: _view,
+          projection: _projection,
           base: base,
           deviceId: _deviceId,
         );
@@ -403,7 +425,7 @@ final class LedgerSession {
     }
   }
 
-  void _rebuildViews() {
+  Future<void> _rebuildViews({bool restoreProjection = true}) async {
     final now = _clock.now();
     _view = derive(_evidence, _config);
     _planning = derivePlanning(
@@ -412,5 +434,41 @@ final class LedgerSession {
       pastMonths: _config.planningPastMonths,
       aheadMonths: _config.planningAheadMonths,
     );
+    _planBudget = derivePlanBudgetView(_evidence);
+    _planFunding = derivePlanFundingView(_evidence);
+    final deletedTxns = <String, DateTime>{};
+    final revokedSettlements = <String>{};
+    for (final op in _evidence.decisions) {
+      switch (op) {
+        case TxnDeleted(:final txnId):
+          deletedTxns[txnId] = op.recordedAt;
+        case TxnRestored(:final txnId):
+          deletedTxns.remove(txnId);
+        case PlanFundingSettlementRevoked(:final settlementId):
+          revokedSettlements.add(settlementId);
+        default:
+          break;
+      }
+    }
+    final persisted = restoreProjection ? await _projectionStore?.load() : null;
+    if (persisted != null &&
+        persisted.metadata.appliedOpSeq == _appliedSeq &&
+        persisted.metadata.projectionVersion ==
+            LedgerStateProjection.projectionVersion) {
+      _projection = persisted;
+      return;
+    }
+    _projection = LedgerStateProjection.seed(
+      ledger: _view,
+      plans: _planBudget.nodes,
+      settlements: _evidence.decisions
+          .whereType<PlanFundingSettlementConfirmed>()
+          .map((op) => op.settlement),
+      deletedTxns: deletedTxns,
+      closedPlanIds: planBudgetLifecycleOn(now).closedNodeIds,
+      revokedSettlementIds: revokedSettlements,
+      appliedOpSeq: _appliedSeq,
+    );
+    await _projectionStore?.save(_projection);
   }
 }

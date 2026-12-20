@@ -76,6 +76,7 @@ import '../infra/store/file_bill_archive_store.dart';
 import '../infra/store/file_bill_password_store.dart';
 import '../infra/store/file_store.dart';
 import '../infra/store/file_ui_prefs_store.dart';
+import '../infra/store/sqlite_projection_store.dart';
 import '../infra/text/text_decoder.dart';
 import '../infra/theme/theme_extension_store.dart';
 import '../ports/bill_password_notifier.dart';
@@ -165,6 +166,9 @@ Future<BootData> bootstrap() async {
       await _injectPageWords(diagnostics);
     }
     final store = FileStore(directory: ledgerDirectory);
+    final projectionStore = SqliteProjectionStore(
+      file: File('${ledgerDirectory.path}${Platform.pathSeparator}projection.sqlite3'),
+    );
     final accountPrefsStore = FileAccountPrefsStore(directory: support);
     final secure = FlutterSecureStore();
     final uiPrefs = UiPrefsUseCase(
@@ -236,6 +240,7 @@ Future<BootData> bootstrap() async {
       idGen: UuidV7IdGen(),
       deviceId: await _deviceId(ledgerDirectory),
       config: DerivationConfig(appDefaultAccounts: appDefaults),
+      projectionStore: projectionStore,
     );
     await session.load();
     // 旧计划迁到统一节点：迁移幂等，已处理过的来源直接跳过，失败不挡启动。
