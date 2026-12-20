@@ -288,6 +288,10 @@ final class LedgerStateProjection {
   final Map<String, ProjectedPlanSettlement> _settlements;
   ProjectionMetadata metadata;
 
+  /// 持久化读模型的语义版本，而不是 SQLite 物理 `schema_version`。
+  ///
+  /// 当字段口径、增量状态机或投影规则发生不兼容变化时递增；启动时版本
+  /// 不一致会触发从权威事件全量重建，而不是尝试信任旧投影。
   static const int projectionVersion = 1;
 
   factory LedgerStateProjection.empty({int appliedOpSeq = 0}) =>
