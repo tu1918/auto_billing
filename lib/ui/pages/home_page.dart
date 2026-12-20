@@ -2715,6 +2715,23 @@ class _HomePageState extends State<HomePage>
     final toolbarItemWidth = PageToolbar.itemExtentOf(context);
 
     final actions = <Widget>[
+      if (page == ThemePageKind.planning)
+        PopupMenuButton<String>(
+          key: const ValueKey('planning-more-actions'),
+          tooltip: '更多操作',
+          onSelected: (value) {
+            if (value == 'smart-repayment') {
+              _planningKey.currentState?.openSmartRepaymentPlans();
+            }
+          },
+          itemBuilder: (context) => const [
+            PopupMenuItem<String>(
+              value: 'smart-repayment',
+              key: ValueKey('planning-menu-smart-repayment'),
+              child: Text('智能还款计划'),
+            ),
+          ],
+        ),
       if (showPlanningCreate)
         IconButton(
           key: const ValueKey('appbar-create-plan'),

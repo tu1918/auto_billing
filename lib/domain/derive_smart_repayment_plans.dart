@@ -14,10 +14,9 @@ SmartRepaymentPlanView deriveSmartRepaymentPlanView({
   required DateTime now,
   StatementCutoffRegistry registry = const StatementCutoffRegistry(),
 }) {
-  final byId = <String, SmartRepaymentPlanProfile>{
-    for (final profile in builtInSmartRepaymentPlanProfiles)
-      profile.id: profile,
-  };
+  // 只有用户显式创建/启用的计划才进入管理列表；内置身份只是配置时的
+  // 稳定锚点，不能在用户尚未创建前预先铺满列表。
+  final byId = <String, SmartRepaymentPlanProfile>{};
   final paymentByKey = <String, int>{};
   final assignedAccountByTxn = <String, String>{};
 

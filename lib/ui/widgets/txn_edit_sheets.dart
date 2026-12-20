@@ -630,11 +630,9 @@ Future<bool> markTxnAdvance(
 }) async {
   if (payable && txn.direction == Direction.outflow) {
     final assign = advanceActions.assignToRepaymentPlan;
-    final profiles = advanceActions.repaymentPlans.isEmpty
-        ? builtInSmartRepaymentPlanProfiles
-        : advanceActions.repaymentPlans
-              .where((profile) => !profile.archived)
-              .toList();
+    final profiles = advanceActions.repaymentPlans
+        .where((profile) => !profile.archived)
+        .toList();
     final picked = await showSmartRepaymentPlanPicker(
       context,
       profiles: profiles,

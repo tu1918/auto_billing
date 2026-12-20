@@ -138,13 +138,12 @@ void main() {
     expect(Op.fromJson(recorded.toJson()).toJson(), recorded.toJson());
   });
 
-  test('内置计划即使没有账户功能也始终可选，配置操作可往返存储', () async {
+  test('未创建的内置身份不预铺列表，配置操作可往返存储', () async {
     final (session, _) = await planningSession();
-    expect(
-      session.smartRepaymentPlans.profiles.map((item) => item.title),
-      containsAll(['花呗', '抖音月付', '京东白条', '信用卡']),
-    );
+    expect(session.smartRepaymentPlans.profiles, isEmpty);
     final plans = SmartRepaymentPlanUseCase(session: session);
+    await plans.configure(profileId: huabeiRepaymentPlanId, title: '花呗');
+    expect(session.smartRepaymentPlans.profiles.single.title, '花呗');
     final id = await plans.configure(
       title: '招商银行信用卡',
       statementDay: 18,
@@ -158,7 +157,7 @@ void main() {
 
     final configured = session.evidence.decisions
         .whereType<SmartRepaymentPlanConfigured>()
-        .single;
+        .last;
     expect(Op.fromJson(configured.toJson()).toJson(), configured.toJson());
   });
 
@@ -184,6 +183,8 @@ void main() {
 
   test('账户功能开启时可直接把消费记入尚未建号的负债计划', () async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 10, 12));
+    await SmartRepaymentPlanUseCase(session: session)
+        .configure(profileId: huabeiRepaymentPlanId, title: '花呗');
     final txnId = await AddTxnUseCase(session: session)(
       accountHint: null,
       amountCents: 6600,
@@ -232,5 +233,81 @@ void main() {
     expect(session.smartRepaymentPlans.occurrences, isEmpty);
     expect(session.view.balancesCents['acct:银行卡'], 91200);
     expect(session.view.balancesCents[huabeiPlanAccountId], 0);
+  });
+
+  test('不同信用卡创建计划后按各自账户分开归集', () async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 10, 12));
+    await ClaimAccountUseCase(session: session)(
+      name: '招商银行信用卡(1111)',
+      type: AccountType.creditCard,
+      openingBalanceCents: 0,
+    );
+    await ClaimAccountUseCase(session: session)(
+      name: '工商银行信用卡(2222)',
+      type: AccountType.creditCard,
+      openingBalanceCents: 0,
+    );
+    final accounts = {
+      for (final account in session.view.accounts)
+        account.displayName: account.id,
+    };
+    final plans = SmartRepaymentPlanUseCase(session: session);
+    await plans.configure(
+      title: '招行卡',
+      statementDay: 4,
+      dueDay: 24,
+      accountId: accounts['招商银行信用卡(1111)'],
+    );
+    await plans.configure(
+      title: '工行卡',
+      statementDay: 8,
+      dueDay: 28,
+      accountId: accounts['工商银行信用卡(2222)'],
+    );
+    await AddTxnUseCase(session: session)(
+      accountHint: '招商银行信用卡(1111)',
+      amountCents: 1100,
+      flow: FlowKind.expense,
+      direction: Direction.outflow,
+      occurredAt: _day(2026, 12, 2),
+    );
+    await AddTxnUseCase(session: session)(
+      accountHint: '工商银行信用卡(2222)',
+      amountCents: 2200,
+      flow: FlowKind.expense,
+      direction: Direction.outflow,
+      occurredAt: _day(2026, 12, 6),
+    );
+
+    final occurrences = session.smartRepaymentPlans.occurrences;
+    expect(
+      occurrences.map((item) => item.title),
+      unorderedEquals(['招行卡', '工行卡']),
+    );
+    expect(
+      occurrences.map((item) => item.totalCents),
+      containsAll([1100, 2200]),
+    );
+    expect(occurrences.map((item) => item.accountId).toSet().length, 2);
+  });
+
+  test('停用计划后不再出现在列表，账户可重新建计划', () async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 10, 12));
+    await ClaimAccountUseCase(session: session)(
+      name: '招商银行信用卡(3333)',
+      type: AccountType.creditCard,
+      openingBalanceCents: 0,
+    );
+    final accountId = session.view.accounts.single.id;
+    final plans = SmartRepaymentPlanUseCase(session: session);
+    final id = await plans.configure(title: '招行卡', accountId: accountId);
+    await plans.archive(id);
+    expect(
+      session.smartRepaymentPlans.profiles.where((item) => !item.archived),
+      isEmpty,
+    );
+    final recreated = await plans.configure(title: '招行卡', accountId: accountId);
+    expect(recreated, isNot(id));
+    expect(session.smartRepaymentPlans.profileById(recreated), isNotNull);
   });
 }

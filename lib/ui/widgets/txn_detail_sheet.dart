@@ -169,10 +169,7 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
   /// 智能还款计划只从右上角菜单选择，不再混进账户下拉。
   List<SmartRepaymentPlanProfile> get _repaymentPlans {
     final configured = widget.advanceActions?.repaymentPlans ?? const [];
-    final source = configured.isEmpty
-        ? builtInSmartRepaymentPlanProfiles
-        : configured;
-    return source
+    return configured
         .where(
           (profile) =>
               !profile.archived &&
@@ -520,7 +517,8 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
     );
     String? linkedId;
     final inflowCandidates =
-        widget.view.txnsOf()
+        widget.view
+            .txnsOf()
             .where(
               (txn) =>
                   txn.direction == Direction.inflow &&
@@ -870,7 +868,8 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
     final colors = theme.colorScheme;
     final payable = advance.isPayable;
     final external = advance.isExternalReceivable;
-    final origin = widget.view.txnsOf()
+    final origin = widget.view
+        .txnsOf()
         .where(
           (txn) =>
               txn.advanceId == advance.id &&

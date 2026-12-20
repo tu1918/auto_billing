@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../application/session/ledger_session.dart';
 import '../../application/usecases/smart_repayment_plans.dart';
 import '../../core/money.dart';
+import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/smart_repayment_plan.dart';
 import '../account_tracking_scope.dart';
@@ -35,6 +36,7 @@ final class SmartRepaymentPlansPage extends StatefulWidget {
 
 class _SmartRepaymentPlansPageState extends State<SmartRepaymentPlansPage> {
   bool _busy = false;
+  String? _linkedAccountId;
 
   Future<void> _run(Future<void> Function() action) async {
     if (_busy) return;
@@ -54,6 +56,7 @@ class _SmartRepaymentPlansPageState extends State<SmartRepaymentPlansPage> {
   }
 
   Future<void> _editProfile([SmartRepaymentPlanProfile? profile]) async {
+    _linkedAccountId = null;
     final title = TextEditingController(text: profile?.title ?? '');
     final statement = TextEditingController(
       text: profile?.statementDay?.toString() ?? '',
@@ -79,6 +82,38 @@ class _SmartRepaymentPlansPageState extends State<SmartRepaymentPlansPage> {
                   hintText: '例如 招商银行信用卡',
                 ),
               ),
+              if (profile == null) ...[
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String?>(
+                  key: const ValueKey('smart-repayment-account'),
+                  initialValue: _linkedAccountId,
+                  decoration: const InputDecoration(
+                    labelText: '关联信用卡（可选）',
+                    helperText: '选择后这张卡的消费会自动归入计划',
+                  ),
+                  items: [
+                    const DropdownMenuItem<String?>(
+                      value: null,
+                      child: Text('先不关联已有卡'),
+                    ),
+                    for (final account in widget.session.view.accounts)
+                      if (!account.deleted &&
+                          account.type == AccountType.creditCard)
+                        DropdownMenuItem<String?>(
+                          value: account.id,
+                          enabled: !widget.session.smartRepaymentPlans.profiles
+                              .any(
+                                (item) =>
+                                    !item.archived &&
+                                    item.accountId == account.id,
+                              ),
+                          child: Text(account.displayName),
+                        ),
+                  ],
+                  onChanged: (value) =>
+                      setDialogState(() => _linkedAccountId = value),
+                ),
+              ],
               const SizedBox(height: 8),
               Row(
                 children: [
@@ -150,8 +185,33 @@ class _SmartRepaymentPlansPageState extends State<SmartRepaymentPlansPage> {
         statementDay: _optionalDay(statement.text),
         dueDay: _optionalDay(due.text),
         handlerId: handlerId,
+        accountId: _linkedAccountId,
       ),
     );
+  }
+
+  Future<void> _archiveProfile(SmartRepaymentPlanProfile profile) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('停用这个还款计划？'),
+        content: Text('「${profile.title}」会从计划和选择器中移除，历史流水与已还记录保留。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            key: const ValueKey('smart-repayment-archive-confirm'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('停用'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final plans = SmartRepaymentPlanUseCase(session: widget.session);
+    await _run(() => plans.archive(profile.id));
   }
 
   Future<void> _repay(SmartRepaymentOccurrence occurrence) async {
@@ -255,87 +315,135 @@ class _SmartRepaymentPlansPageState extends State<SmartRepaymentPlansPage> {
           ),
         ],
       ),
-      body: ListView.separated(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 80),
-        itemCount: profiles.length + 1,
-        separatorBuilder: (_, _) => const SizedBox(height: 12),
-        itemBuilder: (context, index) {
-          if (index == 0) {
-            return const Padding(
-              padding: EdgeInsets.fromLTRB(4, 0, 4, 4),
-              child: Text(
-                '消费会按出账日自动归入还款计划。出账后的新消费进入下一期，'
-                '还款后计划完成；没有应还金额的期次不会显示。',
-              ),
-            );
-          }
-          final profile = profiles[index - 1];
-          final occurrences = view.occurrencesOf(profile.id).toList();
-          return LedgerGlassCard(
-            key: ValueKey('smart-repayment-plan-${profile.id}'),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          profile.title,
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                      ),
-                      IconButton(
-                        key: ValueKey('smart-repayment-edit-${profile.id}'),
-                        tooltip: '设置账期',
-                        onPressed: _busy ? null : () => _editProfile(profile),
-                        icon: const Icon(Icons.tune),
-                      ),
-                    ],
-                  ),
-                  Text(_scheduleText(profile)),
-                  if (occurrences.isEmpty) ...[
+      body: profiles.isEmpty
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.event_repeat_outlined,
+                      size: 40,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
                     const SizedBox(height: 12),
+                    const Text('还没有还款计划'),
+                    const SizedBox(height: 6),
                     Text(
-                      '目前没有待还金额',
+                      '先创建计划并设置账期；可以关联不同信用卡，分别归集消费和记录还款。',
+                      textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ],
-                  for (final occurrence in occurrences) ...[
-                    const Divider(height: 24),
-                    Row(
+                ),
+              ),
+            )
+          : ListView.separated(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 80),
+              itemCount: profiles.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 12),
+              itemBuilder: (context, index) {
+                final profile = profiles[index];
+                final occurrences = view.occurrencesOf(profile.id).toList();
+                final linkedAccountName = widget.session.view.accounts
+                    .where((account) => account.id == profile.accountId)
+                    .firstOrNull
+                    ?.displayName;
+                return LedgerGlassCard(
+                  key: ValueKey('smart-repayment-plan-${profile.id}'),
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '应还 ¥ ${Money(occurrence.remainingCents)}',
-                                style: Theme.of(context).textTheme.titleSmall,
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                profile.title,
+                                style: Theme.of(context).textTheme.titleMedium,
                               ),
-                              const SizedBox(height: 3),
-                              Text(
-                                _occurrenceText(occurrence),
-                                style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                            IconButton(
+                              key: ValueKey(
+                                'smart-repayment-edit-${profile.id}',
+                              ),
+                              tooltip: '设置账期',
+                              onPressed: _busy
+                                  ? null
+                                  : () => _editProfile(profile),
+                              icon: const Icon(Icons.tune),
+                            ),
+                            IconButton(
+                              key: ValueKey(
+                                'smart-repayment-archive-${profile.id}',
+                              ),
+                              tooltip: '停用计划',
+                              onPressed: _busy
+                                  ? null
+                                  : () => _archiveProfile(profile),
+                              icon: const Icon(Icons.delete_outline),
+                            ),
+                          ],
+                        ),
+                        Text(_scheduleText(profile)),
+                        if (linkedAccountName != null) ...[
+                          const SizedBox(height: 3),
+                          Text(
+                            '关联信用卡：$linkedAccountName',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ],
+                        if (occurrences.isEmpty) ...[
+                          const SizedBox(height: 12),
+                          Text(
+                            '目前没有待还金额',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ],
+                        for (final occurrence in occurrences) ...[
+                          const Divider(height: 24),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      '应还 ¥ ${Money(occurrence.remainingCents)}',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleSmall,
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      _occurrenceText(occurrence),
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              TextButton(
+                                key: ValueKey(
+                                  'smart-repayment-pay-${occurrence.id}',
+                                ),
+                                onPressed: _busy
+                                    ? null
+                                    : () => _repay(occurrence),
+                                child: const Text('记还款'),
                               ),
                             ],
                           ),
-                        ),
-                        TextButton(
-                          key: ValueKey('smart-repayment-pay-${occurrence.id}'),
-                          onPressed: _busy ? null : () => _repay(occurrence),
-                          child: const Text('记还款'),
-                        ),
+                        ],
                       ],
                     ),
-                  ],
-                ],
-              ),
+                  ),
+                );
+              },
             ),
-          );
-        },
-      ),
     );
   }
 }
