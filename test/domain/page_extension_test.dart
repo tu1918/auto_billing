@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/page_text.dart';
 import 'package:flowledger/domain/model/payment_method.dart';
+import 'package:flowledger/domain/parser/csv_result.dart';
 import 'package:flowledger/domain/parser/page_extension.dart';
 import 'package:flowledger/domain/parser/page_extension_parser.dart';
 import 'package:flowledger/domain/parser/payment_page.dart';
@@ -349,6 +350,180 @@ void main() {
       () => PageExtension.fromJson({...base, 'successWords': <String>[]}),
       throwsA(isA<PageExtensionError>()),
     );
+  });
+
+  test('X-08c 金额正则导入期编译且必须且只能有一个捕获金额的分组', () {
+    final base = builtins().first.toJson();
+    final amount = (base['amount'] as Map).cast<String, Object?>();
+    final validPattern = r'实付款\s*[:：]?\s*¥?([0-9]+(?:\.[0-9]{1,2})?)';
+
+    expect(
+      () => PageExtension.fromJson({
+        ...base,
+        'amount': {
+          ...amount,
+          'regex': ['支付成功'],
+        },
+      }),
+      throwsA(isA<PageExtensionError>()),
+    );
+    expect(
+      () => PageExtension.fromJson({
+        ...base,
+        'amount': {
+          ...amount,
+          'regex': [r'实付(款?)([0-9]+)'],
+        },
+      }),
+      throwsA(isA<PageExtensionError>()),
+    );
+    expect(
+      () => PageExtension.fromJson({
+        ...base,
+        'amount': {
+          ...amount,
+          'regex': ['('],
+        },
+      }),
+      throwsA(isA<PageExtensionError>()),
+    );
+    expect(
+      () => PageExtension.fromJson({
+        ...base,
+        'amount': {
+          ...amount,
+          'regex': [r'([0-9]+)+'],
+        },
+      }),
+      throwsA(isA<PageExtensionError>()),
+    );
+
+    final valid = PageExtension.fromJson({
+      ...base,
+      'amount': {
+        ...amount,
+        'regex': [validPattern],
+      },
+    });
+    expect(valid.amount.regex.single.source, validPattern);
+    expect(
+      valid.amount.regex.single.pattern.hasMatch('实付款¥12.00'),
+      isTrue,
+      reason: '正则在加载规则时已经编译，解析页面时直接复用',
+    );
+    expect((valid.toJson()['amount'] as Map)['regex'], [validPattern]);
+  });
+
+  test('X-41 页面金额正则在压缩文本上跨行取数且不回退通用规则', () {
+    final extension = PageExtension.fromJsonString(r"""
+{
+  "schema": 1,
+  "id": "demo.amount_regex",
+  "name": "示例金额正则",
+  "priority": 100,
+  "match": {
+    "package": "com.example.pay",
+    "activityContains": ["ResultActivity"],
+    "anyLineContains": ["支付成功"]
+  },
+  "successWords": ["支付成功"],
+  "amount": {
+    "regex": ["实付款\\s*[:：]?\\s*¥?([0-9]+(?:\\.[0-9]{1,2})?)"],
+    "labels": ["支付金额"]
+  },
+  "account": { "default": "示例余额" }
+}
+""");
+
+    final recognized = parseWithPageExtension(
+      const PaymentPageText(
+        packageName: 'com.example.pay',
+        activity: 'com.example.pay.ui.ResultActivity',
+        lines: ['支付成功', '实付款', '¥ 12.00', '优惠券 ¥100.00'],
+      ),
+      [extension],
+      recordedAt: t0,
+    );
+    final missed = parseWithPageExtension(
+      const PaymentPageText(
+        packageName: 'com.example.pay',
+        activity: 'com.example.pay.ui.ResultActivity',
+        lines: ['支付成功', '支付金额 12.00', '优惠券 ¥100.00'],
+      ),
+      [extension],
+      recordedAt: t0,
+    );
+
+    expect(recognized!.drafts.single.amountCents, 1200);
+    expect(recognized.drafts.single.amountCandidatesCents, isEmpty);
+    expect(missed!.drafts, isEmpty);
+    expect(missed.issues.single.message, '未识别到金额');
+  });
+
+  test('X-41b 压缩文本保留行边界，不会跨行拼出金额锚点', () {
+    final extension = PageExtension.fromJsonString(r"""
+{
+  "schema": 1,
+  "id": "demo.amount_regex_boundary",
+  "name": "金额锚点边界",
+  "priority": 100,
+  "match": {
+    "package": "com.example.pay",
+    "activityContains": ["ResultActivity"],
+    "anyLineContains": ["支付成功"]
+  },
+  "successWords": ["支付成功"],
+  "amount": {
+    "regex": ["交易金额\\s*[:：]?\\s*¥?([0-9]+(?:\\.[0-9]{1,2})?)"]
+  },
+  "account": { "default": "示例余额" }
+}
+""");
+
+    CsvParseResult parse(List<String> lines) => parseWithPageExtension(
+      PaymentPageText(
+        packageName: 'com.example.pay',
+        activity: 'com.example.pay.ui.ResultActivity',
+        lines: lines,
+      ),
+      [extension],
+      recordedAt: t0,
+    )!;
+
+    final synthesized = parse(const ['支付成功', '交易', '金额', '¥12.00']);
+    final anchored = parse(const ['支付成功', '交易金额', '¥12.00']);
+
+    expect(synthesized.drafts, isEmpty);
+    expect(synthesized.issues.single.message, '未识别到金额');
+    expect(anchored.drafts.single.amountCents, 1200);
+  });
+
+  test('X-42 支付宝收银台金额正则跨行锚定并忽略推荐位金额', () {
+    final result = parseWithPageExtension(
+      const PaymentPageText(
+        packageName: 'com.eg.android.AlipayGphone',
+        activity: 'com.alipay.android.msp.ui.views.MspContainerActivity',
+        lines: [
+          '22:30',
+          '回首页',
+          '支付成功',
+          '¥9.80',
+          '懒猫社长中海国际店',
+          '¥9.80',
+          '付款方式',
+          '工商银行储蓄卡（5590）',
+          '支付有礼',
+          '0.08元',
+          '支付最高减8元',
+          '¥100',
+        ],
+      ),
+      builtins(),
+      recordedAt: t0,
+    );
+
+    expect(result!.drafts.single.amountCents, 980);
+    expect(result.drafts.single.amountCandidatesCents, isEmpty);
   });
 
   test('X-08b 对方正则导入期校验：无效语法与嵌套量词拒绝', () {

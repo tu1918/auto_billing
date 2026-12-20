@@ -15,8 +15,8 @@ final class PageExtensionError implements Exception {
 
 /// 扩展匹配条件。只允许字面量，不写正则：扩展数据由应用侧导入，
 /// 正则回溯会同时卡住采集与界面。
-/// 例外是 `counterparty.regex`：只用于从整行取昵称，加载期校验、
-/// 禁嵌套量词，单页匹配共享 50ms 预算。
+/// 例外是 `amount.regex` 与 `counterparty.regex`：加载期校验、
+/// 禁嵌套量词，解析时单页共享 50ms 预算。
 final class PageExtensionMatch {
   const PageExtensionMatch({
     required this.packageName,
@@ -132,14 +132,32 @@ final class PageExtensionMatch {
   };
 }
 
-/// 金额取数规则。优先级固定：成功词同行 > 标签金额 > 成功词邻行 > 全页。
+/// 一条已编译的页面金额正则。声明文件里保存 [source]，加载规则时只编译一次，
+/// 解析页面时直接复用 [pattern]。
+final class PageAmountPattern {
+  PageAmountPattern(this.source, this.pattern);
+
+  final String source;
+  final RegExp pattern;
+}
+
+/// 金额取数规则。声明 `regex` 时只按页面正则取数；否则按
+/// 成功词同行 > 标签金额 > 成功词邻行 > 全页回退。
 final class PageAmountRules {
-  const PageAmountRules({
+  PageAmountRules({
+    this.regex = const [],
     this.labels = const [],
     this.originalLabels = const [],
     this.noiseWords = const [],
     this.successLine = true,
   });
+
+  /// 页面专属金额正则。在「压缩文本」上执行：每行去掉空白后用 `\n` 连接；
+  /// 正则里的 `\s*` 可以跨行，但不会把两行文字拼成一个词。
+  /// 每条正则必须且只能有一个捕获组，且该组只放金额文本；声明了正则后
+  /// 不再回退到成功词、标签或全页金额，例如
+  /// `实付款\s*[:：]?\s*¥?([0-9]+(?:\.[0-9]{1,2})?)`。
+  final List<PageAmountPattern> regex;
 
   final List<String> labels;
   final List<String> originalLabels;
@@ -149,6 +167,7 @@ final class PageAmountRules {
   final bool successLine;
 
   Map<String, Object?> toJson() => {
+    if (regex.isNotEmpty) 'regex': [for (final item in regex) item.source],
     'labels': labels,
     'originalLabels': originalLabels,
     'noiseWords': noiseWords,
@@ -369,6 +388,7 @@ final class PageExtension {
     final amountJson = _map(json, 'amount');
     _rejectUnknown(amountJson, _amountKeys, 'amount');
     final amount = PageAmountRules(
+      regex: _amountRegexes(amountJson, 'regex'),
       labels: _strings(amountJson, 'labels'),
       originalLabels: _strings(amountJson, 'originalLabels'),
       noiseWords: _strings(amountJson, 'noiseWords'),
@@ -652,7 +672,13 @@ const _matchKeys = {
   'ocrActivityContains',
 };
 
-const _amountKeys = {'labels', 'originalLabels', 'noiseWords', 'successLine'};
+const _amountKeys = {
+  'regex',
+  'labels',
+  'originalLabels',
+  'noiseWords',
+  'successLine',
+};
 const _directionKeys = {'inflowWhenAny', 'outflowWhenAny', 'fixed'};
 const _accountKeys = {
   'default',
@@ -720,7 +746,11 @@ bool _bool(Map<String, Object?> json, String key) {
   return value;
 }
 
-List<String> _strings(Map<String, Object?> json, String key) {
+List<String> _strings(
+  Map<String, Object?> json,
+  String key, {
+  int maxLength = 64,
+}) {
   final value = json[key];
   if (value == null) return const [];
   if (value is! List) throw PageExtensionError('$key 必须是字符串数组');
@@ -730,7 +760,9 @@ List<String> _strings(Map<String, Object?> json, String key) {
     if (item is! String || item.trim().isEmpty) {
       throw PageExtensionError('$key 只能包含非空字符串');
     }
-    if (item.length > 64) throw PageExtensionError('$key 里有字符串过长');
+    if (item.length > maxLength) {
+      throw PageExtensionError('$key 里有字符串过长');
+    }
     result.add(item);
   }
   return result;
@@ -749,14 +781,132 @@ List<PageKind> _pageKinds(Map<String, Object?> json) {
   return result;
 }
 
-/// 括号里已有量词、括号本身又带量词（`(a+)+`、`(.*)*`）会指数回溯，
+/// 无界量词包在另一个无界量词里（`(a+)+`、`(.*)*`）会指数回溯，
 /// 短行也可能卡住；导入时直接拒绝，避免只能靠 50ms 预算兜底。
-final _nestedQuantifier = RegExp(r'\([^)]*[*+?][^)]*\)\s*[*+?{]');
+/// 普通分组里的 `[0-9]+`、`(?:...)?` 和 `{1,2}` 不算嵌套风险。
+bool _hasNestedQuantifier(String pattern) {
+  final containsUnbounded = <bool>[];
+  var escaped = false;
+  var inClass = false;
+  for (var index = 0; index < pattern.length; index++) {
+    final character = pattern[index];
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (character == '\\') {
+      escaped = true;
+      continue;
+    }
+    if (inClass) {
+      if (character == ']') inClass = false;
+      continue;
+    }
+    if (character == '[') {
+      inClass = true;
+      continue;
+    }
+    if (character == '(') {
+      containsUnbounded.add(false);
+      continue;
+    }
+    if (character == ')') {
+      if (containsUnbounded.isEmpty) continue;
+      final inner = containsUnbounded.removeLast();
+      final outer = _unboundedQuantifierAt(pattern, index + 1);
+      if (inner && outer) return true;
+      if (containsUnbounded.isNotEmpty) {
+        containsUnbounded[containsUnbounded.length - 1] =
+            containsUnbounded.last || inner || outer;
+      }
+      continue;
+    }
+    if (_unboundedQuantifierAt(pattern, index) &&
+        containsUnbounded.isNotEmpty) {
+      containsUnbounded[containsUnbounded.length - 1] = true;
+    }
+  }
+  return false;
+}
+
+bool _unboundedQuantifierAt(String pattern, int index) {
+  if (index >= pattern.length) return false;
+  final character = pattern[index];
+  if (character == '*' || character == '+') return true;
+  if (character != '{') return false;
+  final close = pattern.indexOf('}', index + 1);
+  if (close < 0) return false;
+  final body = pattern.substring(index + 1, close);
+  final comma = body.indexOf(',');
+  if (comma < 0) return false;
+  return comma == body.length - 1 && body.substring(0, comma).isNotEmpty;
+}
+
+/// 金额正则必须且只能带一个捕获组；该组只放数字，锚点文字留在组外。
+List<PageAmountPattern> _amountRegexes(Map<String, Object?> json, String key) {
+  final patterns = _strings(json, key, maxLength: 256);
+  final result = <PageAmountPattern>[];
+  for (final pattern in patterns) {
+    if (_hasNestedQuantifier(pattern)) {
+      throw PageExtensionError('$key 里有嵌套量词，回溯会失控：$pattern');
+    }
+    final RegExp compiled;
+    try {
+      compiled = RegExp(pattern);
+    } on FormatException catch (error) {
+      throw PageExtensionError('$key 里的正则无效：$pattern（${error.message}）');
+    }
+    if (_capturingGroupCount(pattern) != 1) {
+      throw PageExtensionError('$key 每条正则必须且只能有一个捕获金额的分组：$pattern');
+    }
+    result.add(PageAmountPattern(pattern, compiled));
+  }
+  return List.unmodifiable(result);
+}
+
+int _capturingGroupCount(String pattern) {
+  var count = 0;
+  var escaped = false;
+  var inClass = false;
+  for (var index = 0; index < pattern.length; index++) {
+    final character = pattern[index];
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (character == '\\') {
+      escaped = true;
+      continue;
+    }
+    if (inClass) {
+      if (character == ']') inClass = false;
+      continue;
+    }
+    if (character == '[') {
+      inClass = true;
+      continue;
+    }
+    if (character != '(') continue;
+    final next = index + 1 < pattern.length ? pattern[index + 1] : '';
+    if (next != '?') {
+      count++;
+      continue;
+    }
+    final named = index + 2 < pattern.length ? pattern[index + 2] : '';
+    if (named == '<' &&
+        index + 3 < pattern.length &&
+        pattern[index + 3] != '=' &&
+        pattern[index + 3] != '!') {
+      count++;
+    }
+  }
+  return count;
+}
 
 List<String> _regexes(Map<String, Object?> json, String key) {
   final patterns = _strings(json, key);
   for (final pattern in patterns) {
-    if (_nestedQuantifier.hasMatch(pattern)) {
+    if (_hasNestedQuantifier(pattern)) {
       throw PageExtensionError('$key 里有嵌套量词，回溯会失控：$pattern');
     }
     try {

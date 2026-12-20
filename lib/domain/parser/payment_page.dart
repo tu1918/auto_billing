@@ -10,7 +10,7 @@ import 'csv_result.dart';
 import 'page_rules.dart';
 import 'payment_method_recognizers.dart';
 
-const paymentPageParserVersion = 20;
+const paymentPageParserVersion = 21;
 
 /// 支付页、密码页、历史账单页都会出现金额，只有结果页才允许记账。
 const _rejectWords = [
