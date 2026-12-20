@@ -76,8 +76,8 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
       );
     }
     final semantics = _semantics;
-    final received = widget.session.planFunding.actualReceivedByNode(node.id);
-    final paid = widget.session.planFunding.actualPaidByNode(node.id);
+    final received = widget.session.projectionQueries.effectiveReceivedCentsOf(node.id);
+    final paid = widget.session.projectionQueries.effectivePaidCentsOf(node.id);
     final incomePlan = node.direction == PlanBudgetDirection.inflow;
     final net = received - paid;
     final effectiveAmount = incomePlan

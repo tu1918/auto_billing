@@ -7,6 +7,7 @@ import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/planning.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
+import 'package:flowledger/ports/projection_store.dart';
 
 final class PlanningTestClock implements Clock {
   PlanningTestClock(this.value);
@@ -27,6 +28,7 @@ final class PlanningTestIdGen implements IdGen {
 Future<(LedgerSession, PlanningTestClock)> planningSession({
   DateTime? now,
   DerivationConfig config = const DerivationConfig(),
+  ProjectionStore? projectionStore,
 }) async {
   final clock = PlanningTestClock(now ?? DateTime(2026, 11, 22, 12));
   final session = LedgerSession(
@@ -35,6 +37,7 @@ Future<(LedgerSession, PlanningTestClock)> planningSession({
     idGen: PlanningTestIdGen(),
     deviceId: 'test',
     config: config,
+    projectionStore: projectionStore,
   );
   await session.load();
   return (session, clock);

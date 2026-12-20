@@ -193,6 +193,7 @@ List<TxnPlanCandidate> _planCandidates(LedgerSession session) {
   final tree = session.planBudgetView;
   final closed = session.planBudgetLifecycleOn(session.now).closedNodeIds;
   final funding = session.planFunding;
+  final projectionQueries = session.projectionQueries;
   final recurrenceByNode = <String, String>{
     for (final entry in session.planRecurrences.occurrences.entries)
       for (final occurrence in entry.value) occurrence.nodeId: entry.key,
@@ -201,8 +202,8 @@ List<TxnPlanCandidate> _planCandidates(LedgerSession session) {
   for (final node in tree.nodes) {
     if (closed.contains(node.id)) continue;
     final net = funding.netSettledByNode(node.id);
-    final received = funding.actualReceivedByNode(node.id);
-    final paid = funding.actualPaidByNode(node.id);
+    final received = projectionQueries.effectiveReceivedCentsOf(node.id);
+    final paid = projectionQueries.effectivePaidCentsOf(node.id);
     final amount = node.direction == PlanBudgetDirection.inflow
         ? node.amountCents - (net < 0 ? net : 0)
         : node.amountCents + received;

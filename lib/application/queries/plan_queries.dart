@@ -115,8 +115,8 @@ final class PlanQueries {
         day = DateTime(day.year, day.month, day.day + 1);
       }
     }
-    final received = session.planFunding.actualReceivedByNode(nodeId);
-    final paid = session.planFunding.actualPaidByNode(nodeId);
+    final received = session.projectionQueries.effectiveReceivedCentsOf(nodeId);
+    final paid = session.projectionQueries.effectivePaidCentsOf(nodeId);
     if (node.direction == PlanBudgetDirection.outflow) {
       planned += received;
     }
